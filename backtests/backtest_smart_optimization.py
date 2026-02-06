@@ -20,7 +20,6 @@ import argparse
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -29,7 +28,20 @@ import pandas as pd
 import yfinance as yf
 
 from src.config import get_config
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
+
+# =============================================================================
+# HELPER FUNCTIONS (replicate local Position method behavior)
+# =============================================================================
+
+
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
+
+
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -84,7 +96,7 @@ _SMART_DEFAULTS = {
 }
 
 # =============================================================================
-# DATA CLASSES
+# CONFIGURATION DATA CLASSES
 # =============================================================================
 
 
@@ -120,44 +132,9 @@ class SMARTConfig:
 
 
 @dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    initial_shares: float
-    stop_loss: float
-    target: float
-    is_crypto: bool
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    partial_exit_done: bool = False
-    signal_score: float = 0.0
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    is_crypto: bool
-
-
-@dataclass
 class BacktestResult:
     config_name: str
-    trades: List[Trade] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
     equity: float = INITIAL_CAPITAL
     partial_exits: int = 0
     time_exits: int = 0
@@ -205,10 +182,10 @@ class SMARTOptimizer:
         self.scorer = UnifiedSignalScorer()
 
         self.result = BacktestResult(config_name=config.name)
-        self.positions: Dict[str, Position] = {}
+        self.positions: dict[str, Position] = {}
         self.equity = INITIAL_CAPITAL
 
-    def _fetch_data(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
+    def _fetch_data(self, symbol: str, interval: str) -> pd.DataFrame | None:
         try:
             end = datetime.now()
             start = end - timedelta(days=self.months * 30 + 10)
@@ -240,7 +217,7 @@ class SMARTOptimizer:
 
     def _check_entry(
         self, signal, df: pd.DataFrame, regime: str
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """Check SMART entry with A2, A3, A5."""
         if (
             not signal
@@ -299,9 +276,9 @@ class SMARTOptimizer:
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float
-    ) -> Tuple[bool, str, float, float]:
+    ) -> tuple[bool, str, float, float]:
         """Check exit with A1, A4."""
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
         trail_mult = self._get_trail_mult(pos.symbol)
         partial_shares = 0.0
 
@@ -492,7 +469,7 @@ class SMARTOptimizer:
 # =============================================================================
 
 
-def create_test_configs() -> List[SMARTConfig]:
+def create_test_configs() -> list[SMARTConfig]:
     """Create test configurations for A1-A5 optimization."""
     configs = []
 
@@ -655,7 +632,7 @@ def create_test_configs() -> List[SMARTConfig]:
     return configs
 
 
-def create_combination_configs() -> List[SMARTConfig]:
+def create_combination_configs() -> list[SMARTConfig]:
     """Create configs for feature combinations."""
     configs = []
 
@@ -728,7 +705,7 @@ def create_combination_configs() -> List[SMARTConfig]:
 # =============================================================================
 
 
-def print_results(results: List[BacktestResult]):
+def print_results(results: list[BacktestResult]):
     """Print comparison table."""
     print("\n" + "=" * 100)
     print("SMART A1-A5 OPTIMIZATION RESULTS")

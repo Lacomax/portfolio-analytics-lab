@@ -15,12 +15,11 @@ This is ONE OF THE MOST CONSISTENTLY mentioned strategies by profitable traders.
 
 from dataclasses import dataclass
 from datetime import datetime, time
-from typing import Union
 
 import numpy as np
 import pandas as pd
 
-ArrayLike = Union[np.ndarray, pd.Series]
+ArrayLike = np.ndarray | pd.Series
 
 
 @dataclass

@@ -41,6 +41,7 @@ from backtests.shared_config import (
     MAX_POSITIONS,
     SMART_MIN_SCORE,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -84,46 +85,23 @@ US_STOCK_SYMBOLS = [
 ]
 
 # =============================================================================
-# DATA CLASSES
+# DATA CLASSES (Position and Trade imported from src/core/types.py)
 # =============================================================================
 
 
-@dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    stop_loss: float
-    target: float
-    portfolio: str
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-
-    def unrealized_pnl(self, current_price: float) -> float:
-        if self.direction == "long":
-            return (current_price - self.entry_price) * self.shares
-        return (self.entry_price - current_price) * self.shares
-
-    def unrealized_pct(self, current_price: float) -> float:
-        if self.direction == "long":
-            return (current_price - self.entry_price) / self.entry_price * 100
-        return (self.entry_price - current_price) / self.entry_price * 100
+# Helper functions for Position (to avoid modifying core types)
+def position_unrealized_pnl(pos: Position, current_price: float) -> float:
+    """Calculate unrealized P&L for a position."""
+    if pos.direction == "long":
+        return (current_price - pos.entry_price) * pos.shares
+    return (pos.entry_price - current_price) * pos.shares
 
 
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    portfolio: str
+def position_unrealized_pct(pos: Position, current_price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    if pos.direction == "long":
+        return (current_price - pos.entry_price) / pos.entry_price * 100
+    return (pos.entry_price - current_price) / pos.entry_price * 100
 
 
 @dataclass
@@ -215,7 +193,7 @@ class FourPortfolioBacktester:
         self, pos: Position, price: float, bar: int, atr_val: float
     ) -> tuple[bool, str, float]:
         """Check if position should exit."""
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
 
         # Breakeven logic
         if not pos.at_breakeven and pnl_pct >= BREAKEVEN_PCT * 100:

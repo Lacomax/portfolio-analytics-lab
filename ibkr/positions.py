@@ -7,10 +7,10 @@ Gestión de posiciones abiertas con IB
 
 import logging
 from dataclasses import dataclass
-from typing import Dict, List, Optional
 
 try:
     from ib_async import IB
+
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
@@ -19,8 +19,9 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class Position:
-    """Información de una posición"""
+class IBPosition:
+    """Información de una posición de Interactive Brokers (IB-specific wrapper)"""
+
     symbol: str
     position: float  # Positivo=long, negativo=short
     avg_cost: float
@@ -34,16 +35,16 @@ class Position:
     def side(self) -> str:
         return "LONG" if self.position > 0 else "SHORT" if self.position < 0 else "FLAT"
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
-            'symbol': self.symbol,
-            'position': self.position,
-            'side': self.side,
-            'avg_cost': self.avg_cost,
-            'market_price': self.market_price,
-            'market_value': self.market_value,
-            'unrealized_pnl': self.unrealized_pnl,
-            'realized_pnl': self.realized_pnl
+            "symbol": self.symbol,
+            "position": self.position,
+            "side": self.side,
+            "avg_cost": self.avg_cost,
+            "market_price": self.market_price,
+            "market_value": self.market_value,
+            "unrealized_pnl": self.unrealized_pnl,
+            "realized_pnl": self.realized_pnl,
         }
 
 
@@ -58,22 +59,22 @@ class PositionManager:
         self.account_id = account_id
         logger.info(f"PositionManager initialized for {account_id}")
 
-    def get_all_positions(self) -> List[Position]:
+    def get_all_positions(self) -> list[IBPosition]:
         """Obtiene todas las posiciones abiertas"""
         try:
             ib_positions = self.ib.positions(self.account_id)
             result = []
 
             for pos in ib_positions:
-                position = Position(
+                position = IBPosition(
                     symbol=pos.contract.symbol,
                     position=pos.position,
                     avg_cost=pos.avgCost,
-                    market_price=getattr(pos, 'marketPrice', 0.0),
-                    market_value=getattr(pos, 'marketValue', 0.0),
-                    unrealized_pnl=getattr(pos, 'unrealizedPNL', 0.0),
-                    realized_pnl=getattr(pos, 'realizedPNL', 0.0),
-                    contract=pos.contract
+                    market_price=getattr(pos, "marketPrice", 0.0),
+                    market_value=getattr(pos, "marketValue", 0.0),
+                    unrealized_pnl=getattr(pos, "unrealizedPNL", 0.0),
+                    realized_pnl=getattr(pos, "realizedPNL", 0.0),
+                    contract=pos.contract,
                 )
                 result.append(position)
 
@@ -83,7 +84,7 @@ class PositionManager:
             logger.error(f"Error getting positions: {e}")
             return []
 
-    def get_position(self, symbol: str) -> Optional[Position]:
+    def get_position(self, symbol: str) -> IBPosition | None:
         """Obtiene posición de un símbolo específico"""
         positions = self.get_all_positions()
         for pos in positions:
@@ -95,7 +96,7 @@ class PositionManager:
         """Verifica si tiene posición en un símbolo"""
         return self.get_position(symbol) is not None
 
-    def get_total_pnl(self) -> Dict[str, float]:
+    def get_total_pnl(self) -> dict[str, float]:
         """Calcula PnL total de todas las posiciones"""
         positions = self.get_all_positions()
 
@@ -104,9 +105,9 @@ class PositionManager:
         total_pnl = total_unrealized + total_realized
 
         return {
-            'unrealized': total_unrealized,
-            'realized': total_realized,
-            'total': total_pnl
+            "unrealized": total_unrealized,
+            "realized": total_realized,
+            "total": total_pnl,
         }
 
     def print_positions_summary(self):
@@ -121,19 +122,25 @@ class PositionManager:
             print("No open positions")
             return
 
-        print(f"{'Symbol':<10} {'Side':<6} {'Qty':>8} {'Avg Cost':>12} {'Mkt Price':>12} {'P&L':>12}")
+        print(
+            f"{'Symbol':<10} {'Side':<6} {'Qty':>8} {'Avg Cost':>12} {'Mkt Price':>12} {'P&L':>12}"
+        )
         print(f"{'-'*70}")
 
         for pos in positions:
             pnl_str = f"${pos.unrealized_pnl:>10,.2f}"
-            print(f"{pos.symbol:<10} {pos.side:<6} {pos.position:>8.2f} "
-                  f"${pos.avg_cost:>10,.2f} ${pos.market_price:>10,.2f} {pnl_str}")
+            print(
+                f"{pos.symbol:<10} {pos.side:<6} {pos.position:>8.2f} "
+                f"${pos.avg_cost:>10,.2f} ${pos.market_price:>10,.2f} {pnl_str}"
+            )
 
         pnl_summary = self.get_total_pnl()
         print(f"{'-'*70}")
-        print(f"Total P&L: ${pnl_summary['total']:,.2f} "
-              f"(Unrealized: ${pnl_summary['unrealized']:,.2f}, "
-              f"Realized: ${pnl_summary['realized']:,.2f})")
+        print(
+            f"Total P&L: ${pnl_summary['total']:,.2f} "
+            f"(Unrealized: ${pnl_summary['unrealized']:,.2f}, "
+            f"Realized: ${pnl_summary['realized']:,.2f})"
+        )
         print(f"{'='*70}")
 
     def __repr__(self):

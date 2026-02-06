@@ -31,7 +31,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -57,6 +56,7 @@ from backtests.shared_config import (
     TIERED_TIER2_MULTIPLIER,
     TIERED_TIER2_PROFIT_PCT,
 )
+from src.core.types import Trade
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.symbol_utils import is_asian, is_crypto, is_european
@@ -105,20 +105,6 @@ WEIGHT_STABILITY = 0.05
 
 
 @dataclass
-class Trade:
-    """A completed trade from the simulation."""
-
-    entry_price: float
-    exit_price: float
-    direction: str  # 'long' or 'short'
-    shares: float
-    pnl: float  # Net P&L after commissions
-    pnl_pct: float  # Percentage gain/loss
-    bars_held: int
-    exit_reason: str  # 'target', 'stop', 'trailing', 'breakeven_stop', 'end_of_fold'
-
-
-@dataclass
 class FoldMetrics:
     """Metrics computed from a single CPCV fold."""
 
@@ -147,7 +133,7 @@ class SymbolMetrics:
     avg_pnl: float = 0.0
     avg_max_dd: float = 0.0
     composite_score: float = 0.0
-    fold_details: List[FoldMetrics] = field(default_factory=list)
+    fold_details: list[FoldMetrics] = field(default_factory=list)
 
 
 # =============================================================================
@@ -180,7 +166,7 @@ class TradeSimulator:
         comm += shares * price * (SPREAD_PCT_STOCK + SLIPPAGE_PCT_STOCK)
         return comm
 
-    def simulate_trades(self, df: pd.DataFrame, symbol: str) -> List[Trade]:
+    def simulate_trades(self, df: pd.DataFrame, symbol: str) -> list[Trade]:
         """
         Generate signals and simulate trades over a DataFrame.
 
@@ -412,6 +398,7 @@ class TradeSimulator:
 
             trades.append(
                 Trade(
+                    symbol=symbol,
                     entry_price=entry_price,
                     exit_price=exit_price,
                     direction=direction,
@@ -438,7 +425,7 @@ class TradeSimulator:
 
 
 def calculate_fold_metrics(
-    trades: List[Trade], fold_id: int, capital: float = INITIAL_CAPITAL
+    trades: list[Trade], fold_id: int, capital: float = INITIAL_CAPITAL
 ) -> FoldMetrics:
     """Calculate performance metrics from a list of trades."""
     if not trades:
@@ -532,7 +519,7 @@ class CPCVValidator:
     # Data Loading
     # -------------------------------------------------------------------------
 
-    def load_us_symbols(self) -> List[str]:
+    def load_us_symbols(self) -> list[str]:
         """Load US stock symbols from validated_watchlist.json."""
         watchlist_path = ROOT / "data" / "validated_watchlist.json"
         with open(watchlist_path) as f:
@@ -552,7 +539,7 @@ class CPCVValidator:
         log.info(f"Loaded {len(us_symbols)} US symbols from {len(all_symbols)} total")
         return sorted(us_symbols)
 
-    def download_data(self, symbols: List[str]) -> Dict[str, pd.DataFrame]:
+    def download_data(self, symbols: list[str]) -> dict[str, pd.DataFrame]:
         """
         Download 60-day 5min data for all symbols in batches.
 
@@ -644,7 +631,7 @@ class CPCVValidator:
     # Fold Management
     # -------------------------------------------------------------------------
 
-    def create_fold_indices(self, n_bars: int) -> List[Tuple[int, int]]:
+    def create_fold_indices(self, n_bars: int) -> list[tuple[int, int]]:
         """
         Split data into N equal chronological folds.
 
@@ -659,7 +646,7 @@ class CPCVValidator:
             folds.append((start, end))
         return folds
 
-    def get_cpcv_paths(self) -> List[Tuple[List[int], int]]:
+    def get_cpcv_paths(self) -> list[tuple[list[int], int]]:
         """
         Generate CPCV paths: C(N, k=1) combinations.
 
@@ -677,10 +664,10 @@ class CPCVValidator:
     def apply_purge_embargo(
         self,
         df: pd.DataFrame,
-        fold_indices: List[Tuple[int, int]],
-        train_folds: List[int],
+        fold_indices: list[tuple[int, int]],
+        train_folds: list[int],
         test_fold: int,
-    ) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Apply purging and embargo to create clean train/test splits.
 
@@ -727,7 +714,7 @@ class CPCVValidator:
     # Symbol Validation
     # -------------------------------------------------------------------------
 
-    def validate_symbol(self, symbol: str, df: pd.DataFrame) -> Optional[SymbolMetrics]:
+    def validate_symbol(self, symbol: str, df: pd.DataFrame) -> SymbolMetrics | None:
         """
         Run full CPCV validation for a single symbol.
 
@@ -746,7 +733,7 @@ class CPCVValidator:
         fold_indices = self.create_fold_indices(n_bars)
         paths = self.get_cpcv_paths()
 
-        fold_metrics_list: List[FoldMetrics] = []
+        fold_metrics_list: list[FoldMetrics] = []
         zero_trade_count = 0
 
         for path_idx, (train_folds, test_fold) in enumerate(paths):
@@ -812,7 +799,7 @@ class CPCVValidator:
     # Ranking
     # -------------------------------------------------------------------------
 
-    def _normalize(self, values: List[float]) -> List[float]:
+    def _normalize(self, values: list[float]) -> list[float]:
         """Min-max normalize values to [0, 1]."""
         if not values:
             return []
@@ -822,7 +809,7 @@ class CPCVValidator:
             return [0.5] * len(values)
         return ((arr - vmin) / (vmax - vmin)).tolist()
 
-    def rank_symbols(self, all_metrics: List[SymbolMetrics]) -> List[SymbolMetrics]:
+    def rank_symbols(self, all_metrics: list[SymbolMetrics]) -> list[SymbolMetrics]:
         """
         Compute composite scores and rank symbols.
 
@@ -871,9 +858,9 @@ class CPCVValidator:
 
     def run(
         self,
-        symbols: Optional[List[str]] = None,
-        data: Optional[Dict[str, pd.DataFrame]] = None,
-    ) -> List[SymbolMetrics]:
+        symbols: list[str] | None = None,
+        data: dict[str, pd.DataFrame] | None = None,
+    ) -> list[SymbolMetrics]:
         """
         Execute the full CPCV validation pipeline.
 
@@ -902,12 +889,12 @@ class CPCVValidator:
 
         # 3. Validate each symbol
         log.info(f"Running CPCV on {len(data)} symbols with {self.workers} workers...")
-        all_metrics: List[SymbolMetrics] = []
+        all_metrics: list[SymbolMetrics] = []
         skipped = 0
 
         start_time = time.time()
 
-        def _validate_one(sym: str) -> Optional[SymbolMetrics]:
+        def _validate_one(sym: str) -> SymbolMetrics | None:
             try:
                 return self.validate_symbol(sym, data[sym])
             except Exception as e:
@@ -962,7 +949,7 @@ class CPCVValidator:
 # =============================================================================
 
 
-def print_ranking_table(ranked: List[SymbolMetrics], top_n: int = 40):
+def print_ranking_table(ranked: list[SymbolMetrics], top_n: int = 40):
     """Print a formatted ranking table to console."""
     print()
     print("=" * 85)
@@ -1014,7 +1001,7 @@ def print_ranking_table(ranked: List[SymbolMetrics], top_n: int = 40):
     print()
 
 
-def save_results(ranked: List[SymbolMetrics], all_count: int, top_n: int = 40):
+def save_results(ranked: list[SymbolMetrics], all_count: int, top_n: int = 40):
     """Save results to JSON file."""
     output_path = ROOT / "backtests" / "results" / "cpcv_us_top40.json"
     top = ranked[:top_n]

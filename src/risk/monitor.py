@@ -26,7 +26,6 @@ Usage:
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional
 
 
 class AlertSeverity(Enum):
@@ -39,17 +38,21 @@ class AlertSeverity(Enum):
 
 
 @dataclass
-class Position:
-    """Represents an open trading position"""
+class MonitoredPosition:
+    """Represents an open trading position for risk monitoring purposes.
+
+    Note: This is a simplified position type for the risk monitor module.
+    For trading positions, use Position from src.core.types.
+    """
 
     symbol: str
     direction: str  # LONG or SHORT
     entry_price: float
     current_price: float
     quantity: float
-    stop_loss: Optional[float] = None
-    target: Optional[float] = None
-    entry_time: Optional[datetime] = None
+    stop_loss: float | None = None
+    target: float | None = None
+    entry_time: datetime | None = None
 
     @property
     def pnl(self) -> float:
@@ -75,7 +78,7 @@ class Position:
         return abs(self.current_price * self.quantity)
 
     @property
-    def distance_to_stop(self) -> Optional[float]:
+    def distance_to_stop(self) -> float | None:
         """Distance to stop loss as percentage"""
         if self.stop_loss is None:
             return None
@@ -87,7 +90,7 @@ class Position:
             return (self.stop_loss - self.current_price) / self.current_price * 100
 
     @property
-    def distance_to_target(self) -> Optional[float]:
+    def distance_to_target(self) -> float | None:
         """Distance to target as percentage"""
         if self.target is None:
             return None
@@ -105,12 +108,12 @@ class RiskAlert:
 
     severity: AlertSeverity
     category: str
-    symbol: Optional[str]
+    symbol: str | None
     message: str
-    details: Dict = field(default_factory=dict)
+    details: dict = field(default_factory=dict)
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary for API response"""
         return {
             "severity": self.severity.value,
@@ -163,8 +166,8 @@ class RiskMonitor:
 
     def __init__(
         self,
-        positions: Optional[Dict[str, Position]] = None,
-        config: Optional[RiskConfig] = None,
+        positions: dict[str, MonitoredPosition] | None = None,
+        config: RiskConfig | None = None,
         portfolio_value: float = 100000.0,
         daily_pnl: float = 0.0,
     ):
@@ -182,7 +185,7 @@ class RiskMonitor:
         self.portfolio_value = portfolio_value
         self.daily_pnl = daily_pnl
 
-    def check_all_risks(self) -> List[RiskAlert]:
+    def check_all_risks(self) -> list[RiskAlert]:
         """
         Run all risk checks and return alerts.
 
@@ -212,7 +215,7 @@ class RiskMonitor:
 
         return alerts
 
-    def check_position_risks(self, position: Position) -> List[RiskAlert]:
+    def check_position_risks(self, position: MonitoredPosition) -> list[RiskAlert]:
         """Check risks for a single position"""
         alerts = []
 
@@ -284,7 +287,7 @@ class RiskMonitor:
 
         return alerts
 
-    def check_portfolio_risks(self) -> List[RiskAlert]:
+    def check_portfolio_risks(self) -> list[RiskAlert]:
         """Check portfolio-level risks"""
         alerts = []
 
@@ -357,7 +360,7 @@ class RiskMonitor:
 
         return alerts
 
-    def check_daily_pnl_risks(self) -> List[RiskAlert]:
+    def check_daily_pnl_risks(self) -> list[RiskAlert]:
         """Check daily P&L limits"""
         alerts = []
 
@@ -400,7 +403,7 @@ class RiskMonitor:
 
         return alerts
 
-    def get_risk_summary(self) -> Dict:
+    def get_risk_summary(self) -> dict:
         """
         Get a compact risk summary for API response.
 
@@ -476,7 +479,7 @@ if __name__ == "__main__":
 
     # Create sample positions
     positions = {
-        "SPY": Position(
+        "SPY": MonitoredPosition(
             symbol="SPY",
             direction="LONG",
             entry_price=480.0,
@@ -485,7 +488,7 @@ if __name__ == "__main__":
             stop_loss=472.0,  # Close to stop
             target=495.0,
         ),
-        "QQQ": Position(
+        "QQQ": MonitoredPosition(
             symbol="QQQ",
             direction="LONG",
             entry_price=420.0,
@@ -494,7 +497,7 @@ if __name__ == "__main__":
             stop_loss=400.0,
             target=430.0,  # Close to target
         ),
-        "TSLA": Position(
+        "TSLA": MonitoredPosition(
             symbol="TSLA",
             direction="SHORT",
             entry_price=250.0,

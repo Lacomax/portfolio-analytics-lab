@@ -33,7 +33,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import product
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -60,7 +59,20 @@ from backtests.shared_config import (
 from backtests.shared_config import (
     SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
+
+# =============================================================================
+# HELPER FUNCTIONS (replicate local Position method behavior)
+# =============================================================================
+
+
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
+
+
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -84,44 +96,10 @@ EXCLUDED_SYMBOLS = EXCLUDED_QUANTUM | EXCLUDED_CRYPTO
 
 
 @dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    initial_shares: float
-    stop_loss: float
-    target: float
-    is_crypto: bool
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    partial_exit_done: bool = False
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    is_crypto: bool
-
-
-@dataclass
 class SweepResult:
     """Result of a single parameter configuration test."""
 
-    params: Dict
+    params: dict
     trades: int
     crypto_trades: int
     stock_trades: int
@@ -135,7 +113,7 @@ class SweepResult:
     profit_factor: float
     avg_trade: float
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "params": self.params,
             "trades": self.trades,
@@ -192,12 +170,12 @@ class HybridSweepBacktester:
         self.mode = mode  # 'hybrid' or 'unified'
 
         self.unified = UnifiedSignalScorer()
-        self.trades: List[Trade] = []
-        self.positions: Dict[str, Position] = {}
+        self.trades: list[Trade] = []
+        self.positions: dict[str, Position] = {}
         self.equity = INITIAL_CAPITAL
         self.partial_exits = 0
 
-    def _fetch_data(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
+    def _fetch_data(self, symbol: str, interval: str) -> pd.DataFrame | None:
         """Fetch historical data for a symbol."""
         try:
             end = datetime.now()
@@ -251,7 +229,7 @@ class HybridSweepBacktester:
 
     def _check_entry_crypto(
         self, signal, df: pd.DataFrame, regime: str
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """
         SMART entry logic for crypto (used by HYBRID for crypto positions).
         Includes A2 (momentum) and A3 (volume) filters.
@@ -300,7 +278,7 @@ class HybridSweepBacktester:
 
         return True, direction, size_mult
 
-    def _check_entry_stock(self, signal, regime: str) -> Tuple[bool, str, float]:
+    def _check_entry_stock(self, signal, regime: str) -> tuple[bool, str, float]:
         """
         CARVER entry logic for stocks (used by HYBRID for stock positions).
         """
@@ -328,7 +306,7 @@ class HybridSweepBacktester:
 
     def _check_entry(
         self, signal, symbol: str, df: pd.DataFrame, regime: str
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """
         Entry check that delegates based on asset type (HYBRID logic).
         """
@@ -353,9 +331,9 @@ class HybridSweepBacktester:
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float
-    ) -> Tuple[bool, str, float, float]:
+    ) -> tuple[bool, str, float, float]:
         """Check exit conditions."""
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
         trail_mult = self._get_trail_mult(pos.symbol)
         partial_shares = 0.0
 
@@ -553,20 +531,20 @@ class HybridSweepBacktester:
         crypto_trades = [t for t in self.trades if t.is_crypto]
         stock_trades = [t for t in self.trades if not t.is_crypto]
 
-        def win_rate(trades: List[Trade]) -> float:
+        def win_rate(trades: list[Trade]) -> float:
             if not trades:
                 return 0.0
             return sum(1 for t in trades if t.pnl > 0) / len(trades) * 100
 
-        def total_pnl(trades: List[Trade]) -> float:
+        def total_pnl(trades: list[Trade]) -> float:
             return sum(t.pnl for t in trades)
 
-        def profit_factor(trades: List[Trade]) -> float:
+        def profit_factor(trades: list[Trade]) -> float:
             wins = sum(t.pnl for t in trades if t.pnl > 0)
             losses = abs(sum(t.pnl for t in trades if t.pnl < 0))
             return wins / losses if losses > 0 else float("inf")
 
-        def max_drawdown(trades: List[Trade]) -> float:
+        def max_drawdown(trades: list[Trade]) -> float:
             if not trades:
                 return 0.0
             curve = [INITIAL_CAPITAL]
@@ -610,7 +588,7 @@ class HybridSweepBacktester:
 # =============================================================================
 
 
-def run_score_sweep(months: int = 3) -> List[SweepResult]:
+def run_score_sweep(months: int = 3) -> list[SweepResult]:
     """
     Test different score thresholds.
     Tests: 35, 40, 45, 50 for both crypto and stocks.
@@ -658,7 +636,7 @@ def run_score_sweep(months: int = 3) -> List[SweepResult]:
     return results
 
 
-def run_atr_sweep(months: int = 3) -> List[SweepResult]:
+def run_atr_sweep(months: int = 3) -> list[SweepResult]:
     """
     Test different ATR trailing multipliers.
     Stock: 1.5, 2.0, 2.5
@@ -707,7 +685,7 @@ def run_atr_sweep(months: int = 3) -> List[SweepResult]:
     return results
 
 
-def run_correlation_sweep(months: int = 3) -> List[SweepResult]:
+def run_correlation_sweep(months: int = 3) -> list[SweepResult]:
     """
     Test different correlation thresholds.
     Note: Correlation is not directly used in single-symbol backtests,
@@ -743,7 +721,7 @@ def run_correlation_sweep(months: int = 3) -> List[SweepResult]:
     return [result]
 
 
-def run_hybrid_vs_unified(months: int = 3) -> Tuple[SweepResult, SweepResult]:
+def run_hybrid_vs_unified(months: int = 3) -> tuple[SweepResult, SweepResult]:
     """
     KEY TEST: Compare HYBRID (different params per asset) vs UNIFIED (same params for all).
 
@@ -843,7 +821,7 @@ def run_hybrid_vs_unified(months: int = 3) -> Tuple[SweepResult, SweepResult]:
     return result_hybrid, result_unified
 
 
-def run_full_sweep(months: int = 3) -> Dict:
+def run_full_sweep(months: int = 3) -> dict:
     """Run all parameter sweeps and compile results."""
     print("\n" + "=" * 80)
     print("HYBRID PORTFOLIO INTENSIVE PARAMETER SWEEP")

@@ -30,6 +30,7 @@ import pandas as pd
 import yfinance as yf
 
 from src.config import get_config
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -68,36 +69,11 @@ STOCK_SYMBOLS = ["NVDA", "AMD", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA",
 QUANTUM_SYMBOLS = {"IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"}
 
 
-@dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    stop_loss: float
-    target: float
-    is_crypto: bool
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    is_crypto: bool
+# Helper function for Position (to avoid modifying core types)
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
 
 
 @dataclass
@@ -249,7 +225,7 @@ class ConservativeParameterSweep:
                 # Check exits
                 if symbol in positions:
                     pos = positions[symbol]
-                    pnl_pct = pos.unrealized_pct(price)
+                    pnl_pct = position_unrealized_pct(pos, price)
 
                     should_exit = False
                     exit_reason = ""

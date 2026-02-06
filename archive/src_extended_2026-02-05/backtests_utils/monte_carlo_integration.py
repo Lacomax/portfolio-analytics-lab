@@ -16,7 +16,6 @@ Usage in backtest_production_v2.py:
 
 import logging
 from dataclasses import dataclass
-from typing import List, Optional
 
 import numpy as np
 
@@ -44,11 +43,11 @@ class MonteCarloBacktestResult:
 
 
 def run_monte_carlo_analysis(
-    trades: List[dict],
+    trades: list[dict],
     initial_capital: float = 10000.0,
     num_simulations: int = 5000,
     confidence_level: float = 0.95,
-) -> Optional[MonteCarloBacktestResult]:
+) -> MonteCarloBacktestResult | None:
     """
     Run Monte Carlo analysis on backtest trade results.
 

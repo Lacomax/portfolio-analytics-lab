@@ -24,7 +24,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import product
 from pathlib import Path
-from typing import List, Optional
 
 import numpy as np
 import pandas as pd
@@ -169,13 +168,15 @@ def calculate_risk_reward(
 
 
 @dataclass
-class Trade:
+class SweepTrade:
+    """Trade record for parametric sweep backtests (includes stop/target tracking)."""
+
     symbol: str
     direction: str
     entry_price: float
     entry_time: datetime
     exit_price: float = 0.0
-    exit_time: Optional[datetime] = None
+    exit_time: datetime | None = None
     pnl: float = 0.0
     exit_reason: str = ""
     shares: float = 0.0
@@ -228,7 +229,7 @@ class BacktestResult:
 
 
 def run_single_backtest(
-    symbols: List[str],
+    symbols: list[str],
     interval: str,
     months: int,
     er_threshold: float,
@@ -247,7 +248,7 @@ def run_single_backtest(
     )
 
     scorer = UnifiedSignalScorer()
-    trades: List[Trade] = []
+    trades: list[SweepTrade] = []
     equity_curve = [INITIAL_CAPITAL]
 
     # Download data for all symbols
@@ -502,7 +503,7 @@ def run_single_backtest(
             entry_commission = current_price * shares * commission_rate
 
             # Open position
-            pos = Trade(
+            pos = SweepTrade(
                 symbol=symbol,
                 direction=direction,
                 entry_price=current_price,
@@ -578,7 +579,7 @@ def run_single_backtest(
 
 def run_sweep(
     asset_type: str, months: int, quick: bool = False, verbose: bool = True
-) -> List[BacktestResult]:
+) -> list[BacktestResult]:
     """Run parameter sweep for an asset type."""
 
     if asset_type == "crypto":
@@ -643,7 +644,7 @@ def run_sweep(
     return results
 
 
-def print_results(results: List[BacktestResult], top_n: int = 10):
+def print_results(results: list[BacktestResult], top_n: int = 10):
     """Print top results sorted by different metrics."""
 
     if not results:

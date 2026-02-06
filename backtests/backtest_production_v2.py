@@ -77,6 +77,7 @@ from backtests.shared_config import (
 from backtests.shared_config import (
     SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -197,55 +198,22 @@ CRYPTO_SYMBOLS = [
 STOCK_SYMBOLS = ["NVDA", "AMD", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "COIN"]
 
 # =============================================================================
-# DATA CLASSES
+# DATA CLASSES (Position and Trade imported from src/core/types.py)
 # =============================================================================
 
 
-@dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    initial_shares: float
-    stop_loss: float
-    target: float
-    portfolio: str
-    is_crypto: bool
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    partial_exit_done: bool = False
-    trailing_resets: int = 0
-    last_reset_bar: int = 0
-    # Added for parity with src/core/types.py
-    entry_time: datetime | None = None
-    atr: float = 0.0
-    region: str = "us"
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-    def hours_held(self, current_bar: int, interval_hours: float = 1.0) -> float:
-        """Calculate hours held based on bars and interval."""
-        return (current_bar - self.entry_bar) * interval_hours
+# Helper methods for Position (as functions to avoid modifying the core type)
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
 
 
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    portfolio: str
-    is_crypto: bool
-    region: str = "us"
+def position_hours_held(
+    pos: Position, current_bar: int, interval_hours: float = 1.0
+) -> float:
+    """Calculate hours held based on bars and interval."""
+    return (current_bar - pos.entry_bar) * interval_hours
 
 
 @dataclass
@@ -639,7 +607,7 @@ class ProductionBacktesterV2:
         - MAX: Crypto=24h, Stocks=48h
         """
         interval_hours = self.symbol_interval_hours.get(pos.symbol, 1.0)
-        hours_held = pos.hours_held(bar, interval_hours)
+        hours_held = position_hours_held(pos, bar, interval_hours)
 
         # Crypto 24h rule (applies to all portfolios)
         if pos.is_crypto:
@@ -693,7 +661,7 @@ class ProductionBacktesterV2:
             eod_threshold = 2  # Last 2 bars
 
         # Only trigger EOD on positions held > 4h to avoid over-trading
-        hours_held = pos.hours_held(bar, interval_hours)
+        hours_held = position_hours_held(pos, bar, interval_hours)
         if hours_held >= 4 and bars_from_end <= eod_threshold:
             return True, f"EOD_CLOSE ({market})"
 
@@ -719,10 +687,10 @@ class ProductionBacktesterV2:
 
         # Original logic (disabled):
         # interval_hours = self.symbol_interval_hours.get(pos.symbol, 1.0)
-        # hours_held = pos.hours_held(bar, interval_hours)
+        # hours_held = position_hours_held(pos, bar, interval_hours)
         # if hours_held < 4:
         #     return False, ""
-        # pnl_pct = pos.unrealized_pct(price)
+        # pnl_pct = position_unrealized_pct(pos, price)
         # if abs(pnl_pct) < 0.5:
         #     return True, "PROTECTIVE_CLOSE (flat)"
         # return False, ""
@@ -736,7 +704,7 @@ class ProductionBacktesterV2:
         signal=None,
         total_bars: int = 0,
     ) -> tuple[bool, str, float, float]:
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
         trail_mult = self._get_trail_mult(pos.symbol)
         partial_shares = 0.0
 

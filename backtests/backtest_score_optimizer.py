@@ -23,13 +23,13 @@ import argparse
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
 from src.config import get_config
+from src.core.types import Position, Trade
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 # Load config
@@ -85,38 +85,6 @@ STOCK_SYMBOLS = [
 
 
 @dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    shares: float
-    stop_loss: float
-    target: float
-    entry_time: datetime
-    atr: float
-    signal_score: float
-    signal_quality: str
-    components: Dict[str, float] = field(default_factory=dict)
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    entry_time: datetime
-    exit_time: datetime
-    pnl: float
-    pnl_pct: float
-    exit_reason: str
-    signal_score: float
-    signal_quality: str
-    components: Dict[str, float] = field(default_factory=dict)
-
-
-@dataclass
 class BacktestResult:
     config_name: str
     threshold: int
@@ -128,7 +96,7 @@ class BacktestResult:
     profit_factor: float
     max_drawdown: float
     avg_score: float
-    score_bins: Dict[str, Dict] = field(default_factory=dict)
+    score_bins: dict[str, dict] = field(default_factory=dict)
 
 
 # =============================================================================
@@ -139,12 +107,12 @@ class BacktestResult:
 class ScoreOptimizer:
     def __init__(
         self,
-        symbols: List[str],
+        symbols: list[str],
         interval: str = "4h",
         months: int = MONTHS,
         min_score: int = 40,
         min_quality: str = "GOOD",
-        custom_weights: Optional[Dict[str, float]] = None,
+        custom_weights: dict[str, float] | None = None,
     ):
         self.symbols = symbols
         self.interval = interval
@@ -163,10 +131,10 @@ class ScoreOptimizer:
 
         self.end_date = datetime.now()
         self.start_date = self.end_date - timedelta(days=months * 30)
-        self.data: Dict[str, pd.DataFrame] = {}
+        self.data: dict[str, pd.DataFrame] = {}
 
         # Track all trades with their scores
-        self.all_trades: List[Trade] = []
+        self.all_trades: list[Trade] = []
 
     def load_data(self) -> bool:
         """Load historical data."""
@@ -203,7 +171,7 @@ class ScoreOptimizer:
         )
         return float(np.mean(tr[-period:]))
 
-    def _generate_signal(self, symbol: str, df: pd.DataFrame) -> Optional[Dict]:
+    def _generate_signal(self, symbol: str, df: pd.DataFrame) -> dict | None:
         if len(df) < 50:
             return None
         try:
@@ -255,8 +223,8 @@ class ScoreOptimizer:
 
         # Simple portfolio tracking
         cash = INITIAL_CAPITAL
-        positions: Dict[str, Position] = {}
-        trades: List[Trade] = []
+        positions: dict[str, Position] = {}
+        trades: list[Trade] = []
         equity_curve = [INITIAL_CAPITAL]
         score_list = []
 
@@ -457,7 +425,7 @@ class ScoreOptimizer:
             score_bins=score_bins,
         )
 
-    def _analyze_score_bins(self, trades: List[Trade]) -> Dict[str, Dict]:
+    def _analyze_score_bins(self, trades: list[Trade]) -> dict[str, dict]:
         """Analyze trade outcomes by score ranges."""
         bins = {
             "30-39": {"trades": [], "wins": 0, "losses": 0, "pnl": 0},
@@ -518,7 +486,7 @@ class ScoreOptimizer:
 # =============================================================================
 
 
-def test_threshold_sweep(symbols: List[str], interval: str = "4h"):
+def test_threshold_sweep(symbols: list[str], interval: str = "4h"):
     """Test different score thresholds."""
     print("\n" + "=" * 80)
     print("SCORE THRESHOLD SWEEP TEST")
@@ -556,7 +524,7 @@ def test_threshold_sweep(symbols: List[str], interval: str = "4h"):
     return results
 
 
-def test_score_bins(symbols: List[str], interval: str = "4h"):
+def test_score_bins(symbols: list[str], interval: str = "4h"):
     """Analyze score vs outcome by score ranges."""
     print("\n" + "=" * 80)
     print("SCORE BIN ANALYSIS (Score vs Outcome)")
@@ -628,7 +596,7 @@ def test_score_bins(symbols: List[str], interval: str = "4h"):
     return result
 
 
-def test_component_weights(symbols: List[str], interval: str = "4h"):
+def test_component_weights(symbols: list[str], interval: str = "4h"):
     """Test different component weight configurations."""
     print("\n" + "=" * 80)
     print("COMPONENT WEIGHT OPTIMIZATION")
@@ -705,7 +673,7 @@ def test_component_weights(symbols: List[str], interval: str = "4h"):
     return results
 
 
-def test_asymmetric_thresholds(symbols: List[str], interval: str = "4h"):
+def test_asymmetric_thresholds(symbols: list[str], interval: str = "4h"):
     """Test different thresholds for long vs short."""
     print("\n" + "=" * 80)
     print("ASYMMETRIC THRESHOLD TEST (Long vs Short)")

@@ -19,7 +19,6 @@ import warnings
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -38,12 +37,23 @@ from backtests.shared_config import (
     MAX_POSITION_PCT,
     MAX_POSITIONS,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
 
+# =============================================================================
+# HELPER FUNCTIONS (replicate local Position method behavior)
+# =============================================================================
 
-def load_validated_symbols() -> Dict[str, List[str]]:
+
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
+
+
+def load_validated_symbols() -> dict[str, list[str]]:
     """Load symbols from validated_watchlist.json organized by timeframe."""
     watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
 
@@ -74,40 +84,6 @@ def load_validated_symbols() -> Dict[str, List[str]]:
             symbols["emerging_1h"].append(symbol)
 
     return symbols
-
-
-@dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    stop_loss: float
-    target: float
-    is_crypto: bool
-    entry_score: float = 0.0
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    is_crypto: bool
-    entry_score: float = 0.0
 
 
 @dataclass
@@ -163,14 +139,14 @@ class ScoreThresholdBacktester:
         self.months = months
         self.unified = UnifiedSignalScorer()
 
-        self.positions: Dict[str, Position] = {}
-        self.trades: List[Trade] = []
+        self.positions: dict[str, Position] = {}
+        self.trades: list[Trade] = []
         self.equity = INITIAL_CAPITAL
-        self.daily_returns: List[float] = []
+        self.daily_returns: list[float] = []
         self.peak_equity = INITIAL_CAPITAL
         self.max_dd = 0.0
 
-    def _fetch_data(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
+    def _fetch_data(self, symbol: str, interval: str) -> pd.DataFrame | None:
         try:
             end = datetime.now()
             start = end - timedelta(days=self.months * 30 + 10)
@@ -189,7 +165,7 @@ class ScoreThresholdBacktester:
 
     def _check_entry(
         self, signal, symbol: str, regime: str
-    ) -> Tuple[bool, str, float, float]:
+    ) -> tuple[bool, str, float, float]:
         """
         Entry check with configurable score threshold.
         Returns: (can_enter, direction, size_mult, score)
@@ -220,9 +196,9 @@ class ScoreThresholdBacktester:
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """Check if position should exit."""
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
         trail_mult = self._get_trail_mult(pos.symbol)
 
         # Breakeven
@@ -380,7 +356,7 @@ class ScoreThresholdBacktester:
             del self.positions[symbol]
 
     def run(
-        self, symbols_dict: Dict[str, List[str]], verbose: bool = True
+        self, symbols_dict: dict[str, list[str]], verbose: bool = True
     ) -> ScoreThresholdResult:
         """Run backtest on all symbols."""
         dead_zone_str = " (excl. 60-69)" if self.exclude_dead_zone else ""
@@ -475,7 +451,7 @@ class ScoreThresholdBacktester:
 
 def run_score_sweep(
     months: int = 6, verbose: bool = True
-) -> List[ScoreThresholdResult]:
+) -> list[ScoreThresholdResult]:
     """Run backtest across all score thresholds."""
     # Standard thresholds
     score_thresholds = [40, 45, 50, 55, 60, 65, 70, 75]
@@ -525,7 +501,7 @@ def run_score_sweep(
     return results
 
 
-def print_results_table(results: List[ScoreThresholdResult]):
+def print_results_table(results: list[ScoreThresholdResult]):
     """Print formatted results table."""
     print(f"\n{'='*100}")
     print("SCORE THRESHOLD COMPARISON - SUMMARY")

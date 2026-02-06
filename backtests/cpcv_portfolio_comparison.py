@@ -29,7 +29,6 @@ import warnings
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -41,6 +40,7 @@ import yfinance as yf
 
 from src.core.commission import CommissionSchedule, calculate_commission
 from src.core.trading_config import TradingConfig
+from src.core.types import Trade
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -144,7 +144,7 @@ class PortfolioParams:
         return self.rr_ratio_crypto * STOP_ATR_MULT
 
 
-def get_portfolio_configs() -> Dict[str, PortfolioParams]:
+def get_portfolio_configs() -> dict[str, PortfolioParams]:
     """Define parameters for each portfolio based on config.yaml."""
     return {
         "CONSERVATIVE": PortfolioParams(
@@ -216,20 +216,6 @@ def get_portfolio_configs() -> Dict[str, PortfolioParams]:
 
 
 @dataclass
-class Trade:
-    """A completed trade."""
-
-    entry_price: float
-    exit_price: float
-    direction: str
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-
-
-@dataclass
 class FoldResult:
     """Result from a single CPCV fold."""
 
@@ -257,7 +243,7 @@ class PortfolioResult:
     is_sharpe: float = 0.0
     overfitting_ratio: float = 0.0
     consistency: float = 0.0
-    fold_results: List[FoldResult] = None
+    fold_results: list[FoldResult] = None
 
     def __post_init__(self):
         if self.fold_results is None:
@@ -287,7 +273,7 @@ class PortfolioComparator:
             leveraged_set=_CONFIG.leveraged_etfs,
         )
 
-    def create_fold_indices(self, n_bars: int) -> List[Tuple[int, int]]:
+    def create_fold_indices(self, n_bars: int) -> list[tuple[int, int]]:
         """Split data into N chronological folds."""
         fold_size = n_bars // self.n_folds
         folds = []
@@ -297,7 +283,7 @@ class PortfolioComparator:
             folds.append((start, end))
         return folds
 
-    def get_cpcv_paths(self) -> List[Tuple[List[int], int]]:
+    def get_cpcv_paths(self) -> list[tuple[list[int], int]]:
         """Generate C(N,1) = N CPCV paths."""
         paths = []
         for test_fold in range(self.n_folds):
@@ -308,12 +294,12 @@ class PortfolioComparator:
     def apply_purge_embargo(
         self,
         df: pd.DataFrame,
-        fold_indices: List[Tuple[int, int]],
-        train_folds: List[int],
+        fold_indices: list[tuple[int, int]],
+        train_folds: list[int],
         test_fold: int,
         purge_bars: int,
         embargo_bars: int,
-    ) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """Apply purging and embargo for clean train/test splits."""
         test_start, test_end = fold_indices[test_fold]
         test_df = df.iloc[test_start:test_end].copy()
@@ -339,8 +325,8 @@ class PortfolioComparator:
         symbol: str,
         params: PortfolioParams,
         is_crypto_sym: bool,
-        regime_map: Optional[Dict[str, str]] = None,
-    ) -> List[Trade]:
+        regime_map: dict[str, str] | None = None,
+    ) -> list[Trade]:
         """Simulate trades for a portfolio on given data."""
         if len(df) < MIN_BARS_SIGNAL + 10:
             return []
@@ -481,6 +467,7 @@ class PortfolioComparator:
                         ) + self._calc_commission(half, entry_price, symbol)
                         trades.append(
                             Trade(
+                                symbol=symbol,
                                 entry_price=entry_price,
                                 exit_price=price,
                                 direction=direction,
@@ -547,6 +534,7 @@ class PortfolioComparator:
                         ) + self._calc_commission(half, entry_price, symbol)
                         trades.append(
                             Trade(
+                                symbol=symbol,
                                 entry_price=entry_price,
                                 exit_price=price,
                                 direction=direction,
@@ -617,6 +605,7 @@ class PortfolioComparator:
             net = gross - entry_comm - exit_comm
             trades.append(
                 Trade(
+                    symbol=symbol,
                     entry_price=entry_price,
                     exit_price=exit_price,
                     direction=direction,
@@ -634,7 +623,7 @@ class PortfolioComparator:
 
         return trades
 
-    def compute_metrics(self, trades: List[Trade], fold_id: int) -> FoldResult:
+    def compute_metrics(self, trades: list[Trade], fold_id: int) -> FoldResult:
         """Compute performance metrics from trades."""
         if not trades:
             return FoldResult(fold_id=fold_id)
@@ -690,8 +679,8 @@ class PortfolioComparator:
     def evaluate_portfolio(
         self,
         params: PortfolioParams,
-        data: Dict[str, Tuple[pd.DataFrame, bool]],
-        regime_map: Optional[Dict[str, str]] = None,
+        data: dict[str, tuple[pd.DataFrame, bool]],
+        regime_map: dict[str, str] | None = None,
     ) -> PortfolioResult:
         """Run CPCV evaluation for a portfolio."""
         all_oos = []
@@ -758,8 +747,8 @@ class PortfolioComparator:
 
 
 def download_data(
-    symbols: List[str], interval: str, months: int = DATA_MONTHS
-) -> Dict[str, pd.DataFrame]:
+    symbols: list[str], interval: str, months: int = DATA_MONTHS
+) -> dict[str, pd.DataFrame]:
     """Download historical data."""
     data = {}
     end = datetime.now()
@@ -781,7 +770,7 @@ def download_data(
     return data
 
 
-def download_vix(months: int = DATA_MONTHS) -> Optional[pd.DataFrame]:
+def download_vix(months: int = DATA_MONTHS) -> pd.DataFrame | None:
     """Download VIX for regime detection."""
     try:
         end = datetime.now()
@@ -795,7 +784,7 @@ def download_vix(months: int = DATA_MONTHS) -> Optional[pd.DataFrame]:
     return None
 
 
-def calculate_regime_map(vix_df: Optional[pd.DataFrame]) -> Dict[str, str]:
+def calculate_regime_map(vix_df: pd.DataFrame | None) -> dict[str, str]:
     """Calculate regime for each date."""
     if vix_df is None:
         return {}
@@ -823,7 +812,7 @@ def calculate_regime_map(vix_df: Optional[pd.DataFrame]) -> Dict[str, str]:
 # =============================================================================
 
 
-def print_results(results: Dict[str, PortfolioResult]):
+def print_results(results: dict[str, PortfolioResult]):
     """Print comparison table."""
     print()
     print("=" * 120)
@@ -868,7 +857,7 @@ def print_results(results: Dict[str, PortfolioResult]):
     print()
 
 
-def save_results(results: Dict[str, PortfolioResult], output_path: Path):
+def save_results(results: dict[str, PortfolioResult], output_path: Path):
     """Save results to JSON."""
     output = {
         "comparison_date": datetime.now().strftime("%Y-%m-%d %H:%M"),

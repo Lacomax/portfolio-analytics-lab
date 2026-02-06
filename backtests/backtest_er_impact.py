@@ -20,7 +20,6 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Optional
 
 import numpy as np
 import pandas as pd
@@ -87,14 +86,16 @@ STOCK_SYMBOLS = [
 
 
 @dataclass
-class Trade:
+class ERTrade:
+    """Trade record with Efficiency Ratio (ER) tracking for ER impact analysis."""
+
     symbol: str
     direction: str
     entry_price: float
     entry_time: datetime
-    entry_er: float  # ER at entry
+    entry_er: float  # ER at entry (specific to ER impact backtest)
     exit_price: float = 0.0
-    exit_time: Optional[datetime] = None
+    exit_time: datetime | None = None
     pnl: float = 0.0
     exit_reason: str = ""
     shares: float = 0.0
@@ -131,7 +132,7 @@ class ERResult:
 
 
 def run_er_backtest(
-    symbols: List[str],
+    symbols: list[str],
     interval: str,
     months: int,
     er_threshold: float,
@@ -143,7 +144,7 @@ def run_er_backtest(
     result = ERResult(er_threshold=er_threshold, asset_type=asset_type)
 
     scorer = UnifiedSignalScorer()
-    trades: List[Trade] = []
+    trades: list[ERTrade] = []
     equity_curve = [INITIAL_CAPITAL]
 
     # Download data
@@ -360,7 +361,7 @@ def run_er_backtest(
             shares = position_value / current_price
             entry_commission = current_price * shares * commission_rate
 
-            pos = Trade(
+            pos = ERTrade(
                 symbol=symbol,
                 direction=direction,
                 entry_price=current_price,
@@ -424,7 +425,7 @@ def run_er_backtest(
     return result
 
 
-def run_er_sweep(asset_type: str, months: int, verbose: bool = True) -> List[ERResult]:
+def run_er_sweep(asset_type: str, months: int, verbose: bool = True) -> list[ERResult]:
     """Run ER sweep for an asset type."""
 
     if asset_type == "crypto":
@@ -471,7 +472,7 @@ def run_er_sweep(asset_type: str, months: int, verbose: bool = True) -> List[ERR
     return results
 
 
-def print_er_analysis(results: List[ERResult]):
+def print_er_analysis(results: list[ERResult]):
     """Print comprehensive ER analysis."""
 
     if not results:

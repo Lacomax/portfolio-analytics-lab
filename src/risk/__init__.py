@@ -11,17 +11,23 @@ from .analytics import (
     RiskMetrics,
     TradeRecord,
 )
-from .monitor import AlertSeverity, Position, RiskAlert, RiskConfig, RiskMonitor
+from .monitor import (
+    AlertSeverity,
+    MonitoredPosition,
+    RiskAlert,
+    RiskConfig,
+    RiskMonitor,
+)
 
 __all__ = [
-    'RiskMonitor',
-    'RiskAlert',
-    'RiskConfig',
-    'Position',
-    'AlertSeverity',
-    'RiskLevel',
-    'TradeRecord',
-    'RiskMetrics',
-    'RiskAnalyzer',
-    'PositionSizer',
+    "RiskMonitor",
+    "RiskAlert",
+    "RiskConfig",
+    "MonitoredPosition",
+    "AlertSeverity",
+    "RiskLevel",
+    "TradeRecord",
+    "RiskMetrics",
+    "RiskAnalyzer",
+    "PositionSizer",
 ]

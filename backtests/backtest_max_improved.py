@@ -30,7 +30,6 @@ import time
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -77,7 +76,20 @@ from backtests.shared_config import (
 from backtests.shared_config import (
     SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
+
+# =============================================================================
+# HELPER FUNCTIONS (replicate local Position method behavior)
+# =============================================================================
+
+
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
+
+
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -148,79 +160,38 @@ SMART_A5_DYNAMIC_SIZING = False  # From config: false (disabled)
 
 
 @dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    initial_shares: float
-    stop_loss: float
-    target: float
-    portfolio: str
-    is_crypto: bool
-    region: str = "US"
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    partial_exit_done: bool = False
-    trailing_resets: int = 0
-    last_reset_bar: int = 0
-    entry_volume_ratio: float = 1.0
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    portfolio: str
-    is_crypto: bool
-    region: str = "US"
-
-
-@dataclass
 class PortfolioResult:
     name: str
-    trades: List[Trade] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
     equity: float = INITIAL_CAPITAL
     partial_exits: int = 0
     trailing_resets: int = 0
 
-    def trades_by_region(self, region: str) -> List[Trade]:
+    def trades_by_region(self, region: str) -> list[Trade]:
         return [t for t in self.trades if t.region == region]
 
     @property
-    def crypto_trades(self) -> List[Trade]:
+    def crypto_trades(self) -> list[Trade]:
         return [t for t in self.trades if t.is_crypto]
 
     @property
-    def stock_trades(self) -> List[Trade]:
+    def stock_trades(self) -> list[Trade]:
         return [t for t in self.trades if not t.is_crypto]
 
     @property
-    def us_trades(self) -> List[Trade]:
+    def us_trades(self) -> list[Trade]:
         return self.trades_by_region("US")
 
     @property
-    def eu_trades(self) -> List[Trade]:
+    def eu_trades(self) -> list[Trade]:
         return self.trades_by_region("EUROPE")
 
     @property
-    def asia_trades(self) -> List[Trade]:
+    def asia_trades(self) -> list[Trade]:
         return self.trades_by_region("ASIA")
 
     @property
-    def intl_trades(self) -> List[Trade]:
+    def intl_trades(self) -> list[Trade]:
         return self.eu_trades + self.asia_trades
 
     @property
@@ -239,19 +210,19 @@ class PortfolioResult:
     def intl_pnl(self) -> float:
         return sum(t.pnl for t in self.intl_trades)
 
-    def win_rate(self, trades: List[Trade] = None) -> float:
+    def win_rate(self, trades: list[Trade] = None) -> float:
         t = trades or self.trades
         if not t:
             return 0.0
         return sum(1 for x in t if x.pnl > 0) / len(t) * 100
 
-    def profit_factor(self, trades: List[Trade] = None) -> float:
+    def profit_factor(self, trades: list[Trade] = None) -> float:
         t = trades or self.trades
         wins = sum(x.pnl for x in t if x.pnl > 0)
         losses = abs(sum(x.pnl for x in t if x.pnl < 0))
         return wins / losses if losses > 0 else float("inf")
 
-    def max_drawdown(self, trades: List[Trade] = None) -> float:
+    def max_drawdown(self, trades: list[Trade] = None) -> float:
         t = trades or self.trades
         if not t:
             return 0.0
@@ -355,7 +326,7 @@ class ImprovedMaxBacktester:
         self.results = {
             name: PortfolioResult(name=name) for name in self.PORTFOLIO_NAMES
         }
-        self.positions: Dict[str, Dict[str, Position]] = {
+        self.positions: dict[str, dict[str, Position]] = {
             name: {} for name in self.PORTFOLIO_NAMES
         }
         self.equity = dict.fromkeys(self.PORTFOLIO_NAMES, INITIAL_CAPITAL)
@@ -376,7 +347,7 @@ class ImprovedMaxBacktester:
     # DATA FETCHING
     # =========================================================================
 
-    def _fetch_data(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
+    def _fetch_data(self, symbol: str, interval: str) -> pd.DataFrame | None:
         """Fetch historical data with yfinance. Uses period param for longer data."""
         try:
             # yfinance max data by interval:
@@ -451,7 +422,7 @@ class ImprovedMaxBacktester:
 
     def _check_entry_conservative(
         self, signal, symbol: str, regime: str, is_crypto: bool
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """CON: Quality GOOD+, score >= 45, regime filter, quantum exclusion."""
         if not signal or symbol in QUANTUM_SYMBOLS:
             return False, None, 1.0
@@ -477,7 +448,7 @@ class ImprovedMaxBacktester:
 
     def _check_entry_smart(
         self, signal, df: pd.DataFrame, regime: str, is_crypto: bool
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """
         SMART: Quality GOOD+, score >= 45, regime filter.
         A2 (momentum): DISABLED (momentum_bars=0 in config)
@@ -547,7 +518,7 @@ class ImprovedMaxBacktester:
 
     def _check_entry_carver(
         self, signal, df: pd.DataFrame, regime: str, is_crypto: bool
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """CARVER: Quality GOOD+, score >= 45, Half-Kelly sizing, regime transitions."""
         if not signal or signal.entry_quality not in ["EXCELLENT", "GOOD"]:
             return False, None, 1.0
@@ -581,7 +552,7 @@ class ImprovedMaxBacktester:
 
     def _check_entry_hybrid(
         self, signal, df: pd.DataFrame, regime: str, is_crypto: bool
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """HYBRID: SMART for crypto, CARVER for stocks. Score >= 40."""
         if not signal or signal.entry_quality not in ["EXCELLENT", "GOOD"]:
             return False, None, 1.0
@@ -615,7 +586,7 @@ class ImprovedMaxBacktester:
         regime: str,
         atr_val: float,
         is_crypto: bool,
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """
         MAX Entry: Combines best features.
         - Quality: EXCELLENT/GOOD
@@ -702,7 +673,7 @@ class ImprovedMaxBacktester:
         regime: str,
         atr_val: float,
         is_crypto: bool,
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         if pf_name == "CONSERVATIVE":
             return self._check_entry_conservative(signal, symbol, regime, is_crypto)
         elif pf_name == "HYBRID":
@@ -787,8 +758,8 @@ class ImprovedMaxBacktester:
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float, signal=None
-    ) -> Tuple[bool, str, float, float]:
-        pnl_pct = pos.unrealized_pct(price)
+    ) -> tuple[bool, str, float, float]:
+        pnl_pct = position_unrealized_pct(pos, price)
         trail_mult = self._get_trail_mult(pos.symbol)
         partial_shares = 0.0
 

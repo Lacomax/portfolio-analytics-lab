@@ -57,6 +57,7 @@ from backtests.shared_config import (
 from backtests.shared_config import (
     SMART_MIN_SCORE as SMT_MIN_SCORE,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -64,102 +65,35 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 # AGG_MIN_SCORE and RDT_MIN_SCORE removed - no longer used
 
 # =============================================================================
-# DATA CLASSES
+# DATA CLASSES (Position and Trade imported from src/core/types.py)
 # =============================================================================
 
 
-@dataclass
-class Position:
-    """Represents an open position."""
-
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    stop_loss: float
-    target: float
-    portfolio: str
-    atr: float
-
-    # MAE/MFE tracking
-    highest_price: float = 0.0
-    lowest_price: float = 999999.0
-    mae: float = 0.0  # Max Adverse Excursion (%)
-    mfe: float = 0.0  # Max Favorable Excursion (%)
-
-    # Exit management
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    partial_exit_done: bool = False
-
-    def update_mae_mfe(self, current_price: float):
-        """Update MAE and MFE based on current price."""
-        self.highest_price = max(self.highest_price, current_price)
-        self.lowest_price = min(self.lowest_price, current_price)
-
-        if self.direction == "long":
-            # MFE: Best profit
-            self.mfe = max(
-                self.mfe,
-                (self.highest_price - self.entry_price) / self.entry_price * 100,
-            )
-            # MAE: Worst drawdown
-            self.mae = min(
-                self.mae,
-                (self.lowest_price - self.entry_price) / self.entry_price * 100,
-            )
-        else:  # short
-            # MFE: Best profit (price going down)
-            self.mfe = max(
-                self.mfe,
-                (self.entry_price - self.lowest_price) / self.entry_price * 100,
-            )
-            # MAE: Worst drawdown (price going up)
-            self.mae = min(
-                self.mae,
-                (self.entry_price - self.highest_price) / self.entry_price * 100,
-            )
-
-    def unrealized_pnl_pct(self, price: float) -> float:
-        """Calculate unrealized P&L %."""
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
+# Helper functions for Position (to avoid modifying core types)
+def position_unrealized_pnl_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L %."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
 
 
-@dataclass
-class Trade:
-    """Represents a closed trade."""
+def trade_hold_bars(trade: Trade) -> int:
+    """Calculate bars held for a trade."""
+    return trade.bars_held if hasattr(trade, "bars_held") else 0
 
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    entry_bar: int
-    exit_bar: int
-    portfolio: str
-    exit_reason: str
-    mae: float  # Max Adverse Excursion (%)
-    mfe: float  # Max Favorable Excursion (%)
 
-    @property
-    def hold_bars(self) -> int:
-        return self.exit_bar - self.entry_bar
+def trade_is_win(trade: Trade) -> bool:
+    """Check if trade is a winner."""
+    return trade.pnl > 1
 
-    @property
-    def is_win(self) -> bool:
-        return self.pnl > 1
 
-    @property
-    def is_loss(self) -> bool:
-        return self.pnl < -1
+def trade_is_loss(trade: Trade) -> bool:
+    """Check if trade is a loss."""
+    return trade.pnl < -1
 
-    @property
-    def is_breakeven(self) -> bool:
-        return -1 <= self.pnl <= 1
+
+def trade_is_breakeven(trade: Trade) -> bool:
+    """Check if trade is breakeven."""
+    return -1 <= trade.pnl <= 1
 
 
 @dataclass
@@ -194,8 +128,8 @@ class ProfessionalMetrics:
         1. EXPECTANCY: Average $ per trade
         Formula: (Win Rate × Avg Win) + (Loss Rate × Avg Loss)
         """
-        wins = [t for t in trades if t.is_win]
-        losses = [t for t in trades if t.is_loss]
+        wins = [t for t in trades if trade_is_win(t)]
+        losses = [t for t in trades if trade_is_loss(t)]
 
         if not wins and not losses:
             return 0.0
@@ -263,7 +197,7 @@ class ProfessionalMetrics:
         current_streak = 0
 
         for t in sorted(trades, key=lambda x: x.exit_bar):
-            if t.is_loss:
+            if trade_is_loss(t):
                 current_streak += 1
                 max_streak = max(max_streak, current_streak)
             else:
@@ -289,8 +223,8 @@ class ProfessionalMetrics:
         6. KELLY CRITERION: Optimal position size
         Formula: ((Win Rate × Avg R) - Loss Rate) / Avg R
         """
-        wins = [t for t in trades if t.is_win]
-        losses = [t for t in trades if t.is_loss]
+        wins = [t for t in trades if trade_is_win(t)]
+        losses = [t for t in trades if trade_is_loss(t)]
 
         if not wins and not losses:
             return 0.0
@@ -329,9 +263,9 @@ class ProfessionalMetrics:
         exit_reasons = cls.calculate_exit_reasons(trades)
         kelly = cls.calculate_kelly(trades, avg_r)
 
-        wins = [t for t in trades if t.is_win]
-        losses = [t for t in trades if t.is_loss]
-        breakevens = [t for t in trades if t.is_breakeven]
+        wins = [t for t in trades if trade_is_win(t)]
+        losses = [t for t in trades if trade_is_loss(t)]
+        breakevens = [t for t in trades if trade_is_breakeven(t)]
 
         return {
             "portfolio": portfolio_name,
@@ -436,10 +370,10 @@ def check_exit(
     """Check if position should exit. Returns (should_exit, exit_reason)."""
 
     # Update MAE/MFE
-    pos.update_mae_mfe(current_price)
+    pos.update_mae_mfe(current_price)  # Method exists in src/core/types.Position
 
     # Calculate unrealized P&L
-    pnl_pct = pos.unrealized_pnl_pct(current_price)
+    pnl_pct = position_unrealized_pnl_pct(pos, current_price)
 
     # 1. Target hit
     if pos.direction == "long" and current_price >= pos.target:
@@ -534,7 +468,7 @@ def run_backtest_symbol(
                 if should_exit:
                     # Close position
                     exit_price = current_price
-                    pnl_pct = pos.unrealized_pnl_pct(exit_price)
+                    pnl_pct = position_unrealized_pnl_pct(pos, exit_price)
                     pnl_dollar = (
                         pos.shares
                         * (exit_price - pos.entry_price)

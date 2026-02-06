@@ -62,6 +62,7 @@ from backtests.shared_config import (
     TIERED_TIER2_PROFIT_PCT,
     VIX_ELEVATED,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -96,62 +97,25 @@ CRYPTO_SYMBOLS = [
 
 
 # =============================================================================
-# DATA CLASSES (matching production)
+# DATA CLASSES (Position and Trade imported from src/core/types.py)
 # =============================================================================
-@dataclass
-class Position:
-    """Position matching production CARVER logic."""
-
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    entry_time: datetime
-    shares: float
-    initial_shares: float
-    stop_loss: float
-    target: float
-    atr: float
-    is_crypto: bool = False
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    trailing_resets: int = 0
-    last_reset_bar: int = 0
-    highest_price: float = 0.0
-    lowest_price: float = 0.0
-
-    def unrealized_pct(self, price: float) -> float:
-        if self.entry_price <= 0:
-            return 0.0
-        if self.direction == "long":
-            return ((price - self.entry_price) / self.entry_price) * 100
-        return ((self.entry_price - price) / self.entry_price) * 100
-
-    def unrealized_pnl(self, price: float) -> float:
-        if self.direction == "long":
-            return (price - self.entry_price) * self.shares
-        return (self.entry_price - price) * self.shares
 
 
-@dataclass
-class Trade:
-    """Completed trade record."""
+# Helper functions for Position (to avoid modifying core types)
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    if pos.entry_price <= 0:
+        return 0.0
+    if pos.direction == "long":
+        return ((price - pos.entry_price) / pos.entry_price) * 100
+    return ((pos.entry_price - price) / pos.entry_price) * 100
 
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    exit_reason: str
-    entry_time: datetime
-    exit_time: datetime
-    bars_held: int
-    is_crypto: bool = False
-    # For overnight analysis
-    next_open_price: float = 0.0  # Price at next day open
-    overnight_pnl: float = 0.0  # P&L if held to next open
+
+def position_unrealized_pnl(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L for a position."""
+    if pos.direction == "long":
+        return (price - pos.entry_price) * pos.shares
+    return (pos.entry_price - price) * pos.shares
 
 
 @dataclass
@@ -317,7 +281,7 @@ class CarverBacktester:
         if pos.is_crypto:
             return False, ""
 
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
         hold_hours = (bar_time - pos.entry_time).total_seconds() / 3600
 
         # Rule 1: Loss + High VIX
@@ -493,7 +457,7 @@ class CarverBacktester:
         - Tiered trailing (tightens at +1.5% and +3%)
         - Signal-aware trailing (max 2 resets)
         """
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
         trail_mult = self._get_trail_mult(pos.symbol)
 
         # Update high/low tracking
@@ -587,8 +551,8 @@ class CarverBacktester:
         """Close position and record trade."""
         pos = self.positions.pop(symbol)
 
-        pnl = pos.unrealized_pnl(exit_price)
-        pnl_pct = pos.unrealized_pct(exit_price)
+        pnl = position_unrealized_pnl(pos, exit_price)
+        pnl_pct = position_unrealized_pct(pos, exit_price)
 
         # Commission
         commission = self._get_commission(symbol, pos.shares, exit_price)

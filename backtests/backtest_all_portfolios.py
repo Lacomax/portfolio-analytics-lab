@@ -88,6 +88,7 @@ from backtests.shared_config import (
     TIERED_TIER2_MULTIPLIER,
     TIERED_TIER2_PROFIT_PCT,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 
@@ -125,50 +126,15 @@ STOCK_SYMBOLS = [
 ALL_PORTFOLIOS = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]
 
 # =============================================================================
-# DATA CLASSES
+# DATA CLASSES (Position and Trade imported from src/core/types.py)
 # =============================================================================
 
 
-@dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    initial_shares: float
-    stop_loss: float
-    target: float
-    portfolio: str
-    is_crypto: bool
-    is_leveraged: bool = False
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    partial_exit_done: bool = False
-    atr: float = 0.0
-    signal_score: int = 0
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    gross_pnl: float
-    fees: float
-    net_pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    portfolio: str
-    is_crypto: bool
-    is_leveraged: bool = False
+# Helper function for Position (to avoid modifying core types)
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
 
 
 @dataclass
@@ -753,7 +719,7 @@ def run_backtest(
                     continue
 
                 # Calculate unrealized P&L
-                unreal_pct = pos.unrealized_pct(current_price)
+                unreal_pct = position_unrealized_pct(pos, current_price)
 
                 # Get portfolio-specific thresholds
                 be_pct = get_breakeven_pct(portfolio, is_crypto_sym)

@@ -108,6 +108,7 @@ from src.core.symbol_classifier import (
 
 # src/core imports for parity with paper_trader_v4
 from src.core.trading_config import TradingConfig
+from src.core.types import Trade
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -344,20 +345,6 @@ def build_param_grid(quick: bool = False, extended: bool = True) -> list[ParamSe
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
-
-
-@dataclass
-class Trade:
-    """A completed trade from the simulation."""
-
-    entry_price: float
-    exit_price: float
-    direction: str
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
 
 
 @dataclass
@@ -796,6 +783,7 @@ class ParameterizedSimulator:
                         partial_net = partial_pnl - partial_comm
                         trades.append(
                             Trade(
+                                symbol=symbol,
                                 entry_price=entry_price,
                                 exit_price=price,
                                 direction=direction,
@@ -864,6 +852,7 @@ class ParameterizedSimulator:
                         partial_net = partial_pnl - partial_comm
                         trades.append(
                             Trade(
+                                symbol=symbol,
                                 entry_price=entry_price,
                                 exit_price=price,
                                 direction=direction,
@@ -942,6 +931,7 @@ class ParameterizedSimulator:
 
             trades.append(
                 Trade(
+                    symbol=symbol,
                     entry_price=entry_price,
                     exit_price=exit_price,
                     direction=direction,
@@ -1531,6 +1521,7 @@ def batch_simulate_entries(
                 total_pnl += p_net
                 all_trades[param_idx].append(
                     Trade(
+                        symbol=symbol,
                         entry_price=entry_price,
                         exit_price=pp,
                         direction=sig.direction,
@@ -1555,6 +1546,7 @@ def batch_simulate_entries(
 
             all_trades[param_idx].append(
                 Trade(
+                    symbol=symbol,
                     entry_price=entry_price,
                     exit_price=ex_price,
                     direction=sig.direction,

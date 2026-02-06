@@ -25,7 +25,6 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -43,9 +42,21 @@ from backtests.shared_config import (
     INITIAL_CAPITAL,
     MAX_POSITIONS,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
+
+# =============================================================================
+# HELPER FUNCTIONS (replicate local Position method behavior)
+# =============================================================================
+
+
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
+
 
 # =============================================================================
 # SYMBOL LISTS
@@ -112,40 +123,9 @@ class CarverConfig:
 
 
 @dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    stop_loss: float
-    target: float
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    is_crypto: bool = False
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-
-
-@dataclass
 class CarverResult:
     config_name: str
-    trades: List[Trade] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
     equity: float = INITIAL_CAPITAL
 
     @property
@@ -217,7 +197,7 @@ class CarverBacktester:
         self.config = config
         self.scorer = UnifiedSignalScorer()
         self.result = CarverResult(config_name=config.name)
-        self.positions: Dict[str, Position] = {}
+        self.positions: dict[str, Position] = {}
         self.equity = INITIAL_CAPITAL
 
         # Kelly tracking
@@ -227,9 +207,9 @@ class CarverBacktester:
         self.kelly_avg_loss = 0.0
 
         # VIX data for regime filter
-        self.vix_data: Optional[pd.DataFrame] = None
+        self.vix_data: pd.DataFrame | None = None
 
-    def _fetch_data(self, symbol: str) -> Optional[pd.DataFrame]:
+    def _fetch_data(self, symbol: str) -> pd.DataFrame | None:
         """Fetch historical data for symbol."""
         try:
             end = datetime.now()
@@ -243,7 +223,7 @@ class CarverBacktester:
         except Exception:
             return None
 
-    def _fetch_vix(self) -> Optional[pd.DataFrame]:
+    def _fetch_vix(self) -> pd.DataFrame | None:
         """Fetch VIX data for regime filtering."""
         try:
             end = datetime.now()
@@ -371,7 +351,7 @@ class CarverBacktester:
 
     def _check_entry(
         self, signal, symbol: str, regime: str, timestamp
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """Check if CARVER should enter this trade."""
         if not signal:
             return False, None, 1.0
@@ -406,9 +386,9 @@ class CarverBacktester:
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """Check if position should exit."""
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
         trail_mult = ATR_TRAIL_CRYPTO if pos.is_crypto else ATR_TRAIL_STOCK
 
         # Breakeven
@@ -591,7 +571,7 @@ class CarverBacktester:
 # =============================================================================
 
 
-def create_atr_risk_tests(months: int = 3) -> List[CarverConfig]:
+def create_atr_risk_tests(months: int = 3) -> list[CarverConfig]:
     """Test different ATR risk percentages (Kelly disabled to isolate ATR effect)."""
     return [
         CarverConfig(
@@ -625,7 +605,7 @@ def create_atr_risk_tests(months: int = 3) -> List[CarverConfig]:
     ]
 
 
-def create_kelly_fraction_tests(months: int = 3) -> List[CarverConfig]:
+def create_kelly_fraction_tests(months: int = 3) -> list[CarverConfig]:
     """Test different Kelly fractions."""
     return [
         CarverConfig(
@@ -655,7 +635,7 @@ def create_kelly_fraction_tests(months: int = 3) -> List[CarverConfig]:
     ]
 
 
-def create_kelly_min_trades_tests(months: int = 3) -> List[CarverConfig]:
+def create_kelly_min_trades_tests(months: int = 3) -> list[CarverConfig]:
     """Test different minimum trades before Kelly kicks in."""
     return [
         CarverConfig(
@@ -685,7 +665,7 @@ def create_kelly_min_trades_tests(months: int = 3) -> List[CarverConfig]:
     ]
 
 
-def create_regime_tests(months: int = 3) -> List[CarverConfig]:
+def create_regime_tests(months: int = 3) -> list[CarverConfig]:
     """Test regime filter on/off and VIX thresholds."""
     return [
         CarverConfig(
@@ -721,7 +701,7 @@ def create_regime_tests(months: int = 3) -> List[CarverConfig]:
     ]
 
 
-def create_comparison_tests(months: int = 3) -> List[CarverConfig]:
+def create_comparison_tests(months: int = 3) -> list[CarverConfig]:
     """Compare CARVER volatility targeting vs fixed sizing."""
     return [
         CarverConfig(
@@ -767,7 +747,7 @@ def create_comparison_tests(months: int = 3) -> List[CarverConfig]:
 # =============================================================================
 
 
-def format_results(results: List[CarverResult]) -> str:
+def format_results(results: list[CarverResult]) -> str:
     """Format results as a comparison table."""
     lines = []
     lines.append(f"\n{'='*100}")
@@ -807,7 +787,7 @@ def format_results(results: List[CarverResult]) -> str:
     return "\n".join(lines)
 
 
-def run_test_suite(configs: List[CarverConfig], test_name: str) -> List[CarverResult]:
+def run_test_suite(configs: list[CarverConfig], test_name: str) -> list[CarverResult]:
     """Run a suite of tests."""
     print(f"\n{'='*80}")
     print(f"  {test_name}")

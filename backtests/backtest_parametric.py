@@ -28,6 +28,7 @@ import pandas as pd
 import yfinance as yf
 
 from src.config import get_config
+from src.core.types import Position, Trade
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 # HIGH-5 FIX (2026-01-20): Load config for leveraged ETFs
@@ -276,50 +277,8 @@ TEST_F_WITH_SIGNAL_AWARE_V2 = TestConfig(
 )
 
 # =============================================================================
-# DATA CLASSES
+# DATA CLASSES (Position and Trade imported from src/core/types.py)
 # =============================================================================
-
-
-@dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    shares: float
-    stop_loss: float
-    target: float
-    entry_time: datetime
-    entry_commission: float
-    atr: float
-    highest_price: float = 0.0
-    lowest_price: float = float("inf")
-    trailing_stop: float | None = None
-    at_breakeven: bool = False
-    signal_quality: str = ""
-    signal_score: float = 0.0
-    # Signal-aware trailing stop fields (V1 and V2)
-    trailing_resets: int = 0  # V1: count of resets
-    trailing_holds: int = 0  # V2: count of holds (no exit because no opposing signal)
-    last_reset_bar: int = -999  # Bar index of last reset/hold (for cooldown)
-    # SMART A1-A5 fields
-    partial_exit_done: bool = False  # A1: Track if 50% taken
-    original_shares: float = 0.0  # Track original size for partial exits
-    entry_bar: int = 0  # A4: Track entry bar for time-based exit
-    entry_volume_ratio: float = 1.0  # A3: Volume at entry vs average
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    entry_time: datetime
-    exit_time: datetime
-    pnl: float
-    pnl_pct: float
-    exit_reason: str
 
 
 @dataclass

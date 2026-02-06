@@ -17,7 +17,7 @@ import pytest
 
 from src.risk import (
     AlertSeverity,
-    Position,
+    MonitoredPosition,
     PositionSizer,
     RiskAnalyzer,
     RiskConfig,
@@ -30,6 +30,7 @@ from src.risk import (
 # ============================================================================
 # Fixtures
 # ============================================================================
+
 
 @pytest.fixture
 def sample_trades():
@@ -45,7 +46,7 @@ def sample_trades():
             quantity=100,
             side="LONG",
             pnl=1500.0,
-            return_pct=10.0
+            return_pct=10.0,
         ),
         TradeRecord(
             symbol="GOOGL",
@@ -56,7 +57,7 @@ def sample_trades():
             quantity=50,
             side="LONG",
             pnl=-400.0,
-            return_pct=-8.0
+            return_pct=-8.0,
         ),
         TradeRecord(
             symbol="MSFT",
@@ -67,7 +68,7 @@ def sample_trades():
             quantity=30,
             side="LONG",
             pnl=900.0,
-            return_pct=10.0
+            return_pct=10.0,
         ),
         TradeRecord(
             symbol="TSLA",
@@ -78,7 +79,7 @@ def sample_trades():
             quantity=40,
             side="LONG",
             pnl=-400.0,
-            return_pct=-5.0
+            return_pct=-5.0,
         ),
         TradeRecord(
             symbol="NVDA",
@@ -89,7 +90,7 @@ def sample_trades():
             quantity=20,
             side="LONG",
             pnl=900.0,
-            return_pct=10.0
+            return_pct=10.0,
         ),
     ]
     return trades
@@ -109,7 +110,7 @@ def winning_trades():
             quantity=100,
             side="LONG",
             pnl=1000.0,
-            return_pct=10.0
+            return_pct=10.0,
         ),
         TradeRecord(
             symbol="MSFT",
@@ -120,7 +121,7 @@ def winning_trades():
             quantity=50,
             side="LONG",
             pnl=1500.0,
-            return_pct=15.0
+            return_pct=15.0,
         ),
     ]
 
@@ -139,7 +140,7 @@ def losing_trades():
             quantity=100,
             side="LONG",
             pnl=-1000.0,
-            return_pct=-10.0
+            return_pct=-10.0,
         ),
         TradeRecord(
             symbol="MSFT",
@@ -150,7 +151,7 @@ def losing_trades():
             quantity=50,
             side="LONG",
             pnl=-1000.0,
-            return_pct=-10.0
+            return_pct=-10.0,
         ),
     ]
 
@@ -174,9 +175,7 @@ def risk_analyzer():
 def position_sizer():
     """Create PositionSizer instance"""
     return PositionSizer(
-        portfolio_value=100000,
-        risk_per_trade=0.02,
-        max_position_pct=0.20
+        portfolio_value=100000, risk_per_trade=0.02, max_position_pct=0.20
     )
 
 
@@ -185,17 +184,15 @@ def risk_monitor():
     """Create RiskMonitor instance"""
     config = RiskConfig(
         max_daily_loss_pct=5.0,  # 5% daily loss limit
-        max_position_pct=25.0,   # 25% concentration limit
+        max_position_pct=25.0,  # 25% concentration limit
     )
-    return RiskMonitor(
-        portfolio_value=100000,
-        config=config
-    )
+    return RiskMonitor(portfolio_value=100000, config=config)
 
 
 # ============================================================================
 # RiskLevel Tests
 # ============================================================================
+
 
 class TestRiskLevel:
     """Tests for RiskLevel enum"""
@@ -223,6 +220,7 @@ class TestRiskLevel:
 # TradeRecord Tests
 # ============================================================================
 
+
 class TestTradeRecord:
     """Tests for TradeRecord dataclass"""
 
@@ -236,7 +234,7 @@ class TestTradeRecord:
             quantity=100,
             side="LONG",
             pnl=1500.0,
-            return_pct=10.0
+            return_pct=10.0,
         )
         assert trade.symbol == "AAPL"
         assert trade.quantity == 100
@@ -251,7 +249,7 @@ class TestTradeRecord:
             quantity=100,
             side="LONG",
             pnl=1000.0,
-            return_pct=10.0
+            return_pct=10.0,
         )
         assert trade.holding_days == 9
 
@@ -266,7 +264,7 @@ class TestTradeRecord:
             quantity=100,
             side="LONG",
             pnl=100.0,
-            return_pct=1.0
+            return_pct=1.0,
         )
         assert trade.holding_days == 0
 
@@ -280,7 +278,7 @@ class TestTradeRecord:
             quantity=100,
             side="LONG",
             pnl=1000.0,
-            return_pct=10.0
+            return_pct=10.0,
         )
         assert trade.is_winner is True
 
@@ -294,7 +292,7 @@ class TestTradeRecord:
             quantity=100,
             side="LONG",
             pnl=-1000.0,
-            return_pct=-10.0
+            return_pct=-10.0,
         )
         assert trade.is_winner is False
 
@@ -309,7 +307,7 @@ class TestTradeRecord:
             quantity=100,
             side="LONG",
             pnl=0.0,
-            return_pct=0.0
+            return_pct=0.0,
         )
         assert trade.is_winner is False
 
@@ -323,7 +321,7 @@ class TestTradeRecord:
             quantity=100,
             side="SHORT",
             pnl=1000.0,
-            return_pct=10.0
+            return_pct=10.0,
         )
         assert trade.side == "SHORT"
         assert trade.is_winner is True
@@ -332,6 +330,7 @@ class TestTradeRecord:
 # ============================================================================
 # RiskMetrics Tests
 # ============================================================================
+
 
 class TestRiskMetrics:
     """Tests for RiskMetrics dataclass"""
@@ -361,7 +360,7 @@ class TestRiskMetrics:
             largest_loss=800.0,
             avg_holding_days=5.5,
             calmar_ratio=2.50,
-            risk_reward_ratio=1.67
+            risk_reward_ratio=1.67,
         )
 
     def test_to_dict_returns_dict(self, sample_metrics):
@@ -419,6 +418,7 @@ class TestRiskMetrics:
 # RiskAnalyzer Tests
 # ============================================================================
 
+
 class TestRiskAnalyzer:
     """Tests for RiskAnalyzer class"""
 
@@ -432,7 +432,7 @@ class TestRiskAnalyzer:
 
     def test_daily_rf_calculation(self, risk_analyzer):
         # Daily RF should be annualized rate adjusted for daily
-        expected_daily = (1 + 0.05) ** (1/252) - 1
+        expected_daily = (1 + 0.05) ** (1 / 252) - 1
         assert abs(risk_analyzer.daily_rf - expected_daily) < 1e-10
 
     def test_analyze_trades_empty(self, risk_analyzer):
@@ -470,7 +470,9 @@ class TestRiskAnalyzer:
         expected_pf = 3300 / 800
         assert abs(result.profit_factor - expected_pf) < 0.01
 
-    def test_analyze_trades_profit_factor_no_losses(self, risk_analyzer, winning_trades):
+    def test_analyze_trades_profit_factor_no_losses(
+        self, risk_analyzer, winning_trades
+    ):
         result = risk_analyzer.analyze_trades(winning_trades)
         assert result.profit_factor == 999.99  # Capped at inf replacement
 
@@ -544,7 +546,7 @@ class TestRiskAnalyzer:
             quantity=100,
             side="LONG",
             pnl=1000.0,
-            return_pct=10.0
+            return_pct=10.0,
         )
         result = risk_analyzer.analyze_trades([trade])
         assert result.total_trades == 1
@@ -638,6 +640,7 @@ class TestRiskAnalyzer:
 # PositionSizer Tests
 # ============================================================================
 
+
 class TestPositionSizer:
     """Tests for PositionSizer class"""
 
@@ -648,8 +651,7 @@ class TestPositionSizer:
 
     def test_fixed_fractional_basic(self, position_sizer):
         shares, value = position_sizer.fixed_fractional(
-            entry_price=100.0,
-            stop_loss_price=95.0
+            entry_price=100.0, stop_loss_price=95.0
         )
         # Risk $2000 (2% of $100k), $5 risk per share = 400 shares
         # But max position is 20% = $20,000 = 200 shares at $100
@@ -660,7 +662,7 @@ class TestPositionSizer:
     def test_fixed_fractional_max_position_limit(self, position_sizer):
         shares, value = position_sizer.fixed_fractional(
             entry_price=100.0,
-            stop_loss_price=99.0  # Only $1 risk per share
+            stop_loss_price=99.0,  # Only $1 risk per share
         )
         # Without limit: $2000 / $1 = 2000 shares = $200k (200%)
         # With 20% limit: 200 shares max
@@ -670,7 +672,7 @@ class TestPositionSizer:
     def test_fixed_fractional_zero_risk(self, position_sizer):
         shares, value = position_sizer.fixed_fractional(
             entry_price=100.0,
-            stop_loss_price=100.0  # No risk
+            stop_loss_price=100.0,  # No risk
         )
         assert shares == 0
         assert value == 0
@@ -678,8 +680,7 @@ class TestPositionSizer:
     def test_fixed_fractional_short_position(self, position_sizer):
         # Stop loss above entry for short
         shares, value = position_sizer.fixed_fractional(
-            entry_price=100.0,
-            stop_loss_price=105.0
+            entry_price=100.0, stop_loss_price=105.0
         )
         # $5 risk per share, $2000 risk = 400 shares
         # But capped at 20% = 200 shares
@@ -690,7 +691,7 @@ class TestPositionSizer:
             win_rate=0.55,
             avg_win=1000,
             avg_loss=500,
-            kelly_fraction=1.0  # Full Kelly for testing
+            kelly_fraction=1.0,  # Full Kelly for testing
         )
         # b = 1000/500 = 2
         # f = (2*0.55 - 0.45) / 2 = (1.1 - 0.45) / 2 = 0.325
@@ -702,16 +703,10 @@ class TestPositionSizer:
         # b = 1000/500 = 2, p = 0.60, q = 0.40
         # kelly = (b*p - q) / b = (1.2 - 0.4) / 2 = 0.40
         full_kelly = position_sizer.kelly_criterion(
-            win_rate=0.60,
-            avg_win=1000,
-            avg_loss=500,
-            kelly_fraction=1.0
+            win_rate=0.60, avg_win=1000, avg_loss=500, kelly_fraction=1.0
         )
         quarter_kelly = position_sizer.kelly_criterion(
-            win_rate=0.60,
-            avg_win=1000,
-            avg_loss=500,
-            kelly_fraction=0.25
+            win_rate=0.60, avg_win=1000, avg_loss=500, kelly_fraction=0.25
         )
         # Full kelly = min(0.40, 0.20) = 0.20 (capped)
         # Quarter kelly = min(0.40 * 0.25, 0.20) = min(0.10, 0.20) = 0.10
@@ -721,43 +716,32 @@ class TestPositionSizer:
     def test_kelly_criterion_negative(self, position_sizer):
         # Poor win rate should give 0
         position_pct = position_sizer.kelly_criterion(
-            win_rate=0.30,
-            avg_win=500,
-            avg_loss=500
+            win_rate=0.30, avg_win=500, avg_loss=500
         )
         assert position_pct == 0
 
     def test_kelly_criterion_zero_win_rate(self, position_sizer):
         position_pct = position_sizer.kelly_criterion(
-            win_rate=0,
-            avg_win=1000,
-            avg_loss=500
+            win_rate=0, avg_win=1000, avg_loss=500
         )
         assert position_pct == 0
 
     def test_kelly_criterion_zero_avg_loss(self, position_sizer):
         position_pct = position_sizer.kelly_criterion(
-            win_rate=0.60,
-            avg_win=1000,
-            avg_loss=0
+            win_rate=0.60, avg_win=1000, avg_loss=0
         )
         assert position_pct == 0
 
     def test_kelly_criterion_max_position_cap(self, position_sizer):
         # Very favorable edge should be capped
         position_pct = position_sizer.kelly_criterion(
-            win_rate=0.80,
-            avg_win=2000,
-            avg_loss=500,
-            kelly_fraction=1.0
+            win_rate=0.80, avg_win=2000, avg_loss=500, kelly_fraction=1.0
         )
         assert position_pct <= 0.20
 
     def test_volatility_based_basic(self, position_sizer):
         shares, value = position_sizer.volatility_based(
-            entry_price=100.0,
-            atr=5.0,
-            atr_multiplier=2.0
+            entry_price=100.0, atr=5.0, atr_multiplier=2.0
         )
         # Risk per share = 5 * 2 = $10
         # Risk amount = $2000
@@ -769,7 +753,7 @@ class TestPositionSizer:
         shares, value = position_sizer.volatility_based(
             entry_price=100.0,
             atr=1.0,  # Very low volatility
-            atr_multiplier=1.0
+            atr_multiplier=1.0,
         )
         # $1 risk = 2000 shares without limit
         # With 20% limit = 200 shares max
@@ -777,9 +761,7 @@ class TestPositionSizer:
 
     def test_volatility_based_zero_atr(self, position_sizer):
         shares, value = position_sizer.volatility_based(
-            entry_price=100.0,
-            atr=0,
-            atr_multiplier=2.0
+            entry_price=100.0, atr=0, atr_multiplier=2.0
         )
         assert shares == 0
         assert value == 0
@@ -788,7 +770,7 @@ class TestPositionSizer:
         shares, value = position_sizer.volatility_based(
             entry_price=100.0,
             atr=20.0,  # High volatility
-            atr_multiplier=2.0
+            atr_multiplier=2.0,
         )
         # Risk per share = $40
         # Risk amount = $2000
@@ -802,8 +784,7 @@ class TestPositionSizer:
 
         # Position sizes should now be larger
         shares, value = position_sizer.fixed_fractional(
-            entry_price=100.0,
-            stop_loss_price=95.0
+            entry_price=100.0, stop_loss_price=95.0
         )
         # Risk $3000 (2% of $150k), $5 risk = 600 shares
         # But max position is 20% of $150k = $30,000 = 300 shares at $100
@@ -813,6 +794,7 @@ class TestPositionSizer:
 # ============================================================================
 # RiskMonitor Tests
 # ============================================================================
+
 
 class TestRiskMonitor:
     """Tests for RiskMonitor class with new position-based API"""
@@ -827,7 +809,7 @@ class TestRiskMonitor:
     def test_init_with_positions(self):
         """Test initializing RiskMonitor with positions"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -854,7 +836,7 @@ class TestRiskMonitor:
     def test_check_all_risks_no_alerts(self):
         """Test that no alerts are generated for healthy positions"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -874,7 +856,7 @@ class TestRiskMonitor:
     def test_stop_loss_warning(self):
         """Test stop loss proximity warning"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -884,7 +866,9 @@ class TestRiskMonitor:
             )
         }
         config = RiskConfig(stop_warning_pct=2.0, stop_critical_pct=1.0)
-        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        monitor = RiskMonitor(
+            positions=positions, config=config, portfolio_value=100000
+        )
         alerts = monitor.check_all_risks()
 
         stop_alerts = [a for a in alerts if a.category == "STOP_LOSS"]
@@ -894,7 +878,7 @@ class TestRiskMonitor:
     def test_stop_loss_critical(self):
         """Test stop loss critical alert when very close"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -904,7 +888,9 @@ class TestRiskMonitor:
             )
         }
         config = RiskConfig(stop_critical_pct=1.0)
-        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        monitor = RiskMonitor(
+            positions=positions, config=config, portfolio_value=100000
+        )
         alerts = monitor.check_all_risks()
 
         stop_alerts = [a for a in alerts if a.category == "STOP_LOSS"]
@@ -914,7 +900,7 @@ class TestRiskMonitor:
     def test_target_proximity_alert(self):
         """Test target proximity info alert"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -925,7 +911,9 @@ class TestRiskMonitor:
             )
         }
         config = RiskConfig(target_warning_pct=2.0)
-        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        monitor = RiskMonitor(
+            positions=positions, config=config, portfolio_value=100000
+        )
         alerts = monitor.check_all_risks()
 
         target_alerts = [a for a in alerts if a.category == "TARGET"]
@@ -935,7 +923,7 @@ class TestRiskMonitor:
     def test_position_count_warning(self):
         """Test max positions warning"""
         positions = {
-            f"STOCK{i}": Position(
+            f"STOCK{i}": MonitoredPosition(
                 symbol=f"STOCK{i}",
                 direction="LONG",
                 entry_price=100.0,
@@ -945,7 +933,9 @@ class TestRiskMonitor:
             for i in range(3)  # 3 positions
         }
         config = RiskConfig(max_positions=3)
-        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        monitor = RiskMonitor(
+            positions=positions, config=config, portfolio_value=100000
+        )
         alerts = monitor.check_all_risks()
 
         count_alerts = [a for a in alerts if a.category == "POSITION_COUNT"]
@@ -955,7 +945,7 @@ class TestRiskMonitor:
     def test_concentration_warning(self):
         """Test position concentration warning"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=100.0,
@@ -964,7 +954,9 @@ class TestRiskMonitor:
             )
         }
         config = RiskConfig(max_position_pct=20.0)
-        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        monitor = RiskMonitor(
+            positions=positions, config=config, portfolio_value=100000
+        )
         alerts = monitor.check_all_risks()
 
         conc_alerts = [a for a in alerts if a.category == "CONCENTRATION"]
@@ -975,7 +967,7 @@ class TestRiskMonitor:
         """Test daily loss circuit breaker"""
         monitor = RiskMonitor(
             portfolio_value=100000,
-            daily_pnl=-5500  # -5.5% daily loss
+            daily_pnl=-5500,  # -5.5% daily loss
         )
         alerts = monitor.check_all_risks()
 
@@ -988,7 +980,7 @@ class TestRiskMonitor:
         """Test daily loss warning (approaching limit)"""
         monitor = RiskMonitor(
             portfolio_value=100000,
-            daily_pnl=-3500  # -3.5% daily loss, within warning range
+            daily_pnl=-3500,  # -3.5% daily loss, within warning range
         )
         alerts = monitor.check_all_risks()
 
@@ -999,7 +991,7 @@ class TestRiskMonitor:
     def test_get_risk_summary_ok_status(self):
         """Test get_risk_summary returns OK status for healthy portfolio"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -1020,7 +1012,7 @@ class TestRiskMonitor:
         """Test get_risk_summary returns ALERT status when critical"""
         monitor = RiskMonitor(
             portfolio_value=100000,
-            daily_pnl=-5500  # Circuit breaker triggered
+            daily_pnl=-5500,  # Circuit breaker triggered
         )
         summary = monitor.get_risk_summary()
 
@@ -1031,7 +1023,7 @@ class TestRiskMonitor:
     def test_get_risk_summary_portfolio_metrics(self):
         """Test portfolio metrics in risk summary"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -1042,17 +1034,19 @@ class TestRiskMonitor:
         monitor = RiskMonitor(
             positions=positions,
             portfolio_value=100000,
-            daily_pnl=200  # $200 realized
+            daily_pnl=200,  # $200 realized
         )
         summary = monitor.get_risk_summary()
 
         assert summary["portfolio"]["unrealized_pnl"] == 500.0
-        assert summary["portfolio"]["daily_pnl"] == 700.0  # 200 realized + 500 unrealized
+        assert (
+            summary["portfolio"]["daily_pnl"] == 700.0
+        )  # 200 realized + 500 unrealized
         assert summary["portfolio"]["positions"] == 1
 
     def test_short_position_pnl(self):
         """Test P&L calculation for short positions"""
-        position = Position(
+        position = MonitoredPosition(
             symbol="TSLA",
             direction="SHORT",
             entry_price=250.0,
@@ -1069,7 +1063,7 @@ class TestRiskMonitor:
     def test_alerts_sorted_by_severity(self):
         """Test that alerts are sorted by severity (most critical first)"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -1078,7 +1072,7 @@ class TestRiskMonitor:
                 stop_loss=145.0,
                 target=165.0,
             ),
-            "MSFT": Position(
+            "MSFT": MonitoredPosition(
                 symbol="MSFT",
                 direction="LONG",
                 entry_price=380.0,
@@ -1100,19 +1094,22 @@ class TestRiskMonitor:
                 AlertSeverity.INFO: 3,
             }
             for i in range(len(alerts) - 1):
-                assert severity_order[alerts[i].severity] <= severity_order[alerts[i + 1].severity]
+                assert (
+                    severity_order[alerts[i].severity]
+                    <= severity_order[alerts[i + 1].severity]
+                )
 
     def test_multiple_concentration_alerts(self):
         """Test multiple concentration alerts for different symbols"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=100.0,
                 current_price=100.0,
                 quantity=250,  # 25% of portfolio
             ),
-            "MSFT": Position(
+            "MSFT": MonitoredPosition(
                 symbol="MSFT",
                 direction="LONG",
                 entry_price=100.0,
@@ -1121,7 +1118,9 @@ class TestRiskMonitor:
             ),
         }
         config = RiskConfig(max_position_pct=20.0)
-        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        monitor = RiskMonitor(
+            positions=positions, config=config, portfolio_value=100000
+        )
         alerts = monitor.check_all_risks()
 
         conc_alerts = [a for a in alerts if a.category == "CONCENTRATION"]
@@ -1130,14 +1129,14 @@ class TestRiskMonitor:
     def test_unrealized_loss_warning(self):
         """Test unrealized P&L warning when portfolio is losing"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
                 current_price=140.0,  # -6.67% loss
                 quantity=50,  # -$500 unrealized = -0.5% of portfolio
             ),
-            "MSFT": Position(
+            "MSFT": MonitoredPosition(
                 symbol="MSFT",
                 direction="LONG",
                 entry_price=400.0,
@@ -1154,7 +1153,7 @@ class TestRiskMonitor:
     def test_alert_to_dict(self):
         """Test RiskAlert to_dict method"""
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -1178,6 +1177,7 @@ class TestRiskMonitor:
 # Integration Tests
 # ============================================================================
 
+
 class TestRiskIntegration:
     """Integration tests combining multiple risk components"""
 
@@ -1193,7 +1193,7 @@ class TestRiskIntegration:
         kelly_size = sizer.kelly_criterion(
             win_rate=metrics.win_rate,
             avg_win=metrics.avg_win,
-            avg_loss=metrics.avg_loss
+            avg_loss=metrics.avg_loss,
         )
 
         assert kelly_size >= 0
@@ -1203,7 +1203,7 @@ class TestRiskIntegration:
         """Test monitor with changing position values"""
         # Start with winning position
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -1220,7 +1220,7 @@ class TestRiskIntegration:
         assert summary["portfolio"]["unrealized_pnl"] == 1000.0
 
         # Update position to losing
-        positions["AAPL"] = Position(
+        positions["AAPL"] = MonitoredPosition(
             symbol="AAPL",
             direction="LONG",
             entry_price=150.0,
@@ -1246,12 +1246,12 @@ class TestRiskIntegration:
         kelly = sizer.kelly_criterion(
             win_rate=trade_metrics.win_rate,
             avg_win=trade_metrics.avg_win,
-            avg_loss=trade_metrics.avg_loss
+            avg_loss=trade_metrics.avg_loss,
         )
 
         # Set up monitoring with positions
         positions = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=150.0,
@@ -1278,7 +1278,10 @@ class TestRiskIntegration:
         assert metrics.winning_trades + metrics.losing_trades == metrics.total_trades
 
         # Win rate calculation
-        assert abs(metrics.win_rate - metrics.winning_trades / metrics.total_trades) < 0.001
+        assert (
+            abs(metrics.win_rate - metrics.winning_trades / metrics.total_trades)
+            < 0.001
+        )
 
         # Risk metrics should be consistent
         if metrics.max_drawdown != 0:
@@ -1291,12 +1294,12 @@ class TestRiskIntegration:
         sizer = PositionSizer(portfolio_value=100000)
         shares, value = sizer.fixed_fractional(
             entry_price=100.0,
-            stop_loss_price=95.0  # $5 risk per share
+            stop_loss_price=95.0,  # $5 risk per share
         )
 
         # Create position with sized quantity
         positions = {
-            "SPY": Position(
+            "SPY": MonitoredPosition(
                 symbol="SPY",
                 direction="LONG",
                 entry_price=100.0,
@@ -1321,7 +1324,7 @@ class TestRiskIntegration:
         # First day: Circuit breaker triggered
         monitor1 = RiskMonitor(
             portfolio_value=100000,
-            daily_pnl=-5500  # -5.5% loss
+            daily_pnl=-5500,  # -5.5% loss
         )
         summary1 = monitor1.get_risk_summary()
         assert summary1["action"] == "STOP_TRADING"
@@ -1329,7 +1332,7 @@ class TestRiskIntegration:
         # Next day: Reset with smaller portfolio
         monitor2 = RiskMonitor(
             portfolio_value=94500,  # After the loss
-            daily_pnl=0  # Fresh day
+            daily_pnl=0,  # Fresh day
         )
         summary2 = monitor2.get_risk_summary()
         assert summary2["action"] == "CONTINUE"
@@ -1339,24 +1342,19 @@ class TestRiskIntegration:
 # Edge Case Tests
 # ============================================================================
 
+
 class TestRiskEdgeCases:
     """Edge case tests"""
 
     def test_very_small_portfolio(self):
         sizer = PositionSizer(portfolio_value=100)
-        shares, value = sizer.fixed_fractional(
-            entry_price=50.0,
-            stop_loss_price=45.0
-        )
+        shares, value = sizer.fixed_fractional(entry_price=50.0, stop_loss_price=45.0)
         # $2 risk, $5 per share = 0 shares
         assert shares == 0
 
     def test_very_large_portfolio(self):
         sizer = PositionSizer(portfolio_value=1_000_000_000)
-        shares, value = sizer.fixed_fractional(
-            entry_price=100.0,
-            stop_loss_price=95.0
-        )
+        shares, value = sizer.fixed_fractional(entry_price=100.0, stop_loss_price=95.0)
         # Should still respect max position limit
         max_shares = int(1_000_000_000 * 0.20 / 100)
         assert shares <= max_shares
@@ -1368,7 +1366,11 @@ class TestRiskEdgeCases:
         metrics = analyzer.analyze_returns(returns)
 
         assert np.isfinite(metrics.sharpe_ratio)
-        assert np.isfinite(metrics.volatility if hasattr(metrics, 'volatility') else metrics.annualized_volatility)
+        assert np.isfinite(
+            metrics.volatility
+            if hasattr(metrics, "volatility")
+            else metrics.annualized_volatility
+        )
 
     def test_all_zero_returns(self):
         analyzer = RiskAnalyzer()
@@ -1392,7 +1394,7 @@ class TestRiskEdgeCases:
                 quantity=100,
                 side="LONG",
                 pnl=-5000.0,
-                return_pct=-50.0
+                return_pct=-50.0,
             )
         ]
         metrics = analyzer.analyze_trades(trades)
@@ -1408,7 +1410,7 @@ class TestRiskEdgeCases:
         """Test boundary conditions for concentration alerts"""
         # Position exactly at 25% limit - should NOT trigger (limit is > not >=)
         positions_at_limit = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=100.0,
@@ -1417,7 +1419,9 @@ class TestRiskEdgeCases:
             )
         }
         config = RiskConfig(max_position_pct=25.0)
-        monitor = RiskMonitor(positions=positions_at_limit, config=config, portfolio_value=100000)
+        monitor = RiskMonitor(
+            positions=positions_at_limit, config=config, portfolio_value=100000
+        )
         alerts = monitor.check_all_risks()
 
         conc_alerts = [a for a in alerts if a.category == "CONCENTRATION"]
@@ -1425,7 +1429,7 @@ class TestRiskEdgeCases:
 
         # Position slightly over 25% limit - should trigger
         positions_over_limit = {
-            "AAPL": Position(
+            "AAPL": MonitoredPosition(
                 symbol="AAPL",
                 direction="LONG",
                 entry_price=100.0,
@@ -1433,7 +1437,9 @@ class TestRiskEdgeCases:
                 quantity=260,  # $26,000 = 26%
             )
         }
-        monitor2 = RiskMonitor(positions=positions_over_limit, config=config, portfolio_value=100000)
+        monitor2 = RiskMonitor(
+            positions=positions_over_limit, config=config, portfolio_value=100000
+        )
         alerts2 = monitor2.check_all_risks()
 
         conc_alerts2 = [a for a in alerts2 if a.category == "CONCENTRATION"]
@@ -1442,10 +1448,7 @@ class TestRiskEdgeCases:
     def test_very_high_win_rate_kelly(self):
         sizer = PositionSizer(portfolio_value=100000)
         kelly = sizer.kelly_criterion(
-            win_rate=0.99,
-            avg_win=1000,
-            avg_loss=100,
-            kelly_fraction=1.0
+            win_rate=0.99, avg_win=1000, avg_loss=100, kelly_fraction=1.0
         )
         # Should be capped at max position
         assert kelly <= 0.20

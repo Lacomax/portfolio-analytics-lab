@@ -15,12 +15,11 @@ Key insight: "Price action tells you what IS happening, indicators tell you what
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Union
 
 import numpy as np
 import pandas as pd
 
-ArrayLike = Union[np.ndarray, pd.Series]
+ArrayLike = np.ndarray | pd.Series
 
 
 class SwingType(Enum):

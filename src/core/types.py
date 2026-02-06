@@ -114,6 +114,9 @@ class Position:
     is_crypto: bool = False  # pre-classified asset type
     region: str = ""  # regional classification
 
+    # --- Signal component analysis (for score optimizer backtest) ---
+    components: dict[str, float] | None = None  # Individual component scores
+
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
         if self.lowest_price <= 0:
@@ -214,6 +217,9 @@ class Trade:
     # --- Partial exit tracking (FIX: combine for accurate WR) ---
     is_partial: bool = False  # True if this is a partial exit (not final)
     position_id: str = ""  # Links partial + final exits for same position
+
+    # --- Signal component analysis (for score optimizer backtest) ---
+    components: dict[str, float] | None = None  # Individual component scores
 
 
 @dataclass

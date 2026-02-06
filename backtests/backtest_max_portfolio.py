@@ -85,6 +85,7 @@ from backtests.shared_config import (
 from backtests.shared_config import (
     SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
 )
+from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -115,47 +116,15 @@ MAX_AGG_US_STOCK_MIN_SCORE = 45  # Slightly relaxed
 MAX_AGG_POSITION_MULTIPLIER = 1.15  # 15% larger positions
 
 # =============================================================================
-# DATA CLASSES
+# DATA CLASSES (Position and Trade imported from src/core/types.py)
 # =============================================================================
 
 
-@dataclass
-class Position:
-    symbol: str
-    direction: str
-    entry_price: float
-    entry_bar: int
-    shares: float
-    initial_shares: float
-    stop_loss: float
-    target: float
-    portfolio: str
-    is_crypto: bool
-    trailing_stop: float = 0.0
-    at_breakeven: bool = False
-    partial_exit_done: bool = False
-    trailing_resets: int = 0
-    last_reset_bar: int = 0
-    entry_volume_ratio: float = 1.0
-
-    def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == "long" else -1
-        return mult * (price - self.entry_price) / self.entry_price * 100
-
-
-@dataclass
-class Trade:
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    pnl: float
-    pnl_pct: float
-    bars_held: int
-    exit_reason: str
-    portfolio: str
-    is_crypto: bool
+# Helper function for Position (to avoid modifying core types)
+def position_unrealized_pct(pos: Position, price: float) -> float:
+    """Calculate unrealized P&L percentage for a position."""
+    mult = 1 if pos.direction == "long" else -1
+    return mult * (price - pos.entry_price) / pos.entry_price * 100
 
 
 @dataclass
@@ -657,7 +626,7 @@ class MaxPortfolioBacktester:
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float, signal=None
     ) -> tuple[bool, str, float, float]:
-        pnl_pct = pos.unrealized_pct(price)
+        pnl_pct = position_unrealized_pct(pos, price)
         trail_mult = self._get_trail_mult(pos.symbol)
         partial_shares = 0.0
 

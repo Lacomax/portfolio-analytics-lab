@@ -7,12 +7,10 @@ All functions accept either pandas Series or numpy arrays.
 Returns are always numpy arrays for consistency and performance.
 """
 
-from typing import Union
-
 import numpy as np
 import pandas as pd
 
-ArrayLike = Union[np.ndarray, pd.Series]
+ArrayLike = np.ndarray | pd.Series
 
 
 def _to_numpy(data: ArrayLike) -> np.ndarray:

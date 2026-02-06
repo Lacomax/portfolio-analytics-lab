@@ -624,20 +624,38 @@ class PaperTraderV4:
     def __init__(
         self,
         initial_capital: float = 10000.0,
-        config=None,
-        strategy=None,
-        notifier=None,
+        config: TradingConfig | None = None,
+        strategy: UnifiedSignalScorer | None = None,
+        notifier: "TelegramNotifier | None" = None,
+        logger_instance: logging.Logger | None = None,
+        data_fetcher: HybridFetcher | None = None,
+        price_fetcher: PriceFetcher | None = None,
+        regime_detector: MarketRegimeDetector | None = None,
+        sector_regime: SectorRegimeDetector | None = None,
+        calendar: TradingCalendar | None = None,
+        circuit_breaker: CircuitBreakerManager | None = None,
     ):
         """Initialize PaperTraderV4.
+
+        All dependencies use constructor injection with sensible defaults.
+        This improves testability by allowing mocks to be passed in tests.
 
         Args:
             initial_capital: Starting capital per portfolio
             config: TradingConfig instance (loads from config.yaml if None)
-            strategy: Optional strategy override
-            notifier: Optional TelegramNotifier
+            strategy: Signal scoring strategy (defaults to UnifiedSignalScorer)
+            notifier: Telegram notifier (defaults to TelegramNotifier)
+            logger_instance: Logger for this trader (defaults to module logger)
+            data_fetcher: HybridFetcher for market data (defaults to singleton)
+            price_fetcher: PriceFetcher for price lookups (defaults to singleton)
+            regime_detector: Market regime detector (defaults to new instance)
+            sector_regime: Sector regime detector (defaults to new instance)
+            calendar: Trading calendar (defaults to new instance)
+            circuit_breaker: Circuit breaker manager (defaults to new instance)
         """
-        # ONE LINE for all trading config
+        # Dependency injection with defaults - all major dependencies are injectable
         self.config = config or TradingConfig.from_config_yaml()
+        self._logger = logger_instance or logger  # Use injected or module-level logger
 
         self.initial_capital = initial_capital
 
@@ -660,9 +678,9 @@ class PaperTraderV4:
 
         # Shared components (dependency injection for testability)
         self.strategy = strategy or UnifiedSignalScorer()
-        self.regime_detector = MarketRegimeDetector()
-        self.sector_regime = SectorRegimeDetector()
-        self.calendar = TradingCalendar()
+        self.regime_detector = regime_detector or MarketRegimeDetector()
+        self.sector_regime = sector_regime or SectorRegimeDetector()
+        self.calendar = calendar or TradingCalendar()
 
         # Load validated symbols
         self.validated_symbols = self._load_validated_symbols()
@@ -687,21 +705,23 @@ class PaperTraderV4:
         self.close_requests: dict[str, str] = {}
         self._close_lock = threading.Lock()
 
-        # Use shared thread-safe price fetcher
-        self._price_fetcher: PriceFetcher = get_price_fetcher(PRICE_CACHE_TTL)
+        # Use shared thread-safe price fetcher (injectable or singleton)
+        self._price_fetcher: PriceFetcher = price_fetcher or get_price_fetcher(
+            PRICE_CACHE_TTL
+        )
 
-        # Hybrid data fetcher (IBKR with Yahoo fallback)
-        self._data_fetcher: HybridFetcher = get_hybrid_fetcher()
-        logger.info(f"Data source: {self._data_fetcher}")
+        # Hybrid data fetcher (IBKR with Yahoo fallback) - injectable or singleton
+        self._data_fetcher: HybridFetcher = data_fetcher or get_hybrid_fetcher()
+        self._logger.info(f"Data source: {self._data_fetcher}")
 
         # Signal store for intelligent signal caching
         try:
             from src.persistence.signal_store import SignalStore
 
             self.signal_store = SignalStore()
-            logger.info("Signal store initialized for smart caching")
+            self._logger.info("Signal store initialized for smart caching")
         except Exception as e:
-            logger.warning(f"Could not initialize signal store: {e}")
+            self._logger.warning(f"Could not initialize signal store: {e}")
             self.signal_store = None
 
         # Thread-safe correlation cache with lock
@@ -735,22 +755,32 @@ class PaperTraderV4:
         self._load_state()
 
         # Circuit breaker manager (unified risk protection)
-        # NOTE: Uses _cfg for infrastructure config (circuit breakers are monitoring, not trading logic)
-        cb_config = _cfg.circuit_breakers
-        cb_state_file = Path(__file__).parent / "data" / "circuit_breaker_state.json"
-        self.circuit_breaker = CircuitBreakerManager(
-            config=cb_config,
-            initial_capital=initial_capital,
-            state_file=cb_state_file,
-            on_trip=self._on_circuit_breaker_trip,
-        )
+        # Injectable for testing, defaults to new instance with infrastructure config
+        if circuit_breaker is not None:
+            self.circuit_breaker = circuit_breaker
+        else:
+            cb_config = _cfg.circuit_breakers
+            cb_state_file = (
+                Path(__file__).parent / "data" / "circuit_breaker_state.json"
+            )
+            self.circuit_breaker = CircuitBreakerManager(
+                config=cb_config,
+                initial_capital=initial_capital,
+                state_file=cb_state_file,
+                on_trip=self._on_circuit_breaker_trip,
+            )
 
-        logger.info(
+        cb_enabled = (
+            self.circuit_breaker.config.enabled
+            if hasattr(self.circuit_breaker, "config")
+            else True
+        )
+        self._logger.info(
             f"PaperTraderV4 initialized with ${initial_capital:,.2f} per portfolio (core-based)"
         )
-        logger.info(f"Loaded {len(self.validated_symbols)} validated symbols")
-        logger.info(
-            f"Circuit breakers: {'enabled' if cb_config.enabled else 'disabled'}"
+        self._logger.info(f"Loaded {len(self.validated_symbols)} validated symbols")
+        self._logger.info(
+            f"Circuit breakers: {'enabled' if cb_enabled else 'disabled'}"
         )
 
     def _load_validated_symbols(self) -> dict[str, str]:
@@ -771,7 +801,7 @@ class PaperTraderV4:
                 for sym in data.get("validated_emerging_1h", []):
                     symbols[sym] = "1h"
         except Exception as e:
-            logger.error(f"Error loading watchlist: {e}")
+            self._logger.error(f"Error loading watchlist: {e}")
         return symbols
 
     def _on_circuit_breaker_trip(self, trip: BreakerTrip) -> None:
@@ -805,7 +835,7 @@ class PaperTraderV4:
             f"Message: {trip.message}"
             f"{resume_str}"
         )
-        logger.warning(
+        self._logger.warning(
             f"Circuit breaker tripped: {trip.breaker_type.name} - {trip.message}"
         )
 
@@ -834,7 +864,7 @@ class PaperTraderV4:
     def _load_state(self) -> None:
         """Load state from JSON file."""
         if not self.state_file.exists():
-            logger.info("No existing state file, starting fresh")
+            self._logger.info("No existing state file, starting fresh")
             return
 
         try:
@@ -844,7 +874,7 @@ class PaperTraderV4:
             # P3-6: Check schema version for migration compatibility
             schema_version = state.get("schema_version", 1)
             if schema_version < CURRENT_SCHEMA_VERSION:
-                logger.warning(
+                self._logger.warning(
                     f"Loading old state format v{schema_version}, "
                     f"current is v{CURRENT_SCHEMA_VERSION}. "
                     "State will be upgraded on next save."
@@ -901,11 +931,11 @@ class PaperTraderV4:
             )  # 2026-02-04: Added
             self.current_vix = self._safe_float(meta.get("current_vix"))
 
-            logger.info(f"State loaded from {self.state_file}")
+            self._logger.info(f"State loaded from {self.state_file}")
 
         except Exception as e:
-            logger.error(f"Error loading state: {e}")
-            logger.info("Starting with fresh state")
+            self._logger.error(f"Error loading state: {e}")
+            self._logger.info("Starting with fresh state")
 
     def _load_positions(self, portfolio: Portfolio, positions_data: list) -> None:
         """Load positions from list into portfolio using core Position type.
@@ -913,13 +943,15 @@ class PaperTraderV4:
         Matches v3 JSON schema: position_details is a list of dicts.
         """
         if not isinstance(positions_data, list):
-            logger.warning(f"Invalid positions data for {portfolio.name}: not a list")
+            self._logger.warning(
+                f"Invalid positions data for {portfolio.name}: not a list"
+            )
             return
 
         for pdata in positions_data:
             try:
                 if not isinstance(pdata, dict):
-                    logger.warning("Skipping invalid position: not a dict")
+                    self._logger.warning("Skipping invalid position: not a dict")
                     continue
 
                 # Validate required fields
@@ -932,25 +964,25 @@ class PaperTraderV4:
                 ]
                 missing = [k for k in required if k not in pdata]
                 if missing:
-                    logger.warning(f"Skipping position missing fields: {missing}")
+                    self._logger.warning(f"Skipping position missing fields: {missing}")
                     continue
 
                 # Validate values
                 if float(pdata["entry_price"]) <= 0 or float(pdata["shares"]) <= 0:
-                    logger.warning(
+                    self._logger.warning(
                         f"Skipping position with invalid price/shares: {pdata['symbol']}"
                     )
                     continue
 
                 if pdata["direction"] not in ["long", "short"]:
-                    logger.warning(
+                    self._logger.warning(
                         f"Skipping position with invalid direction: {pdata['direction']}"
                     )
                     continue
 
                 entry_time = self._parse_datetime(pdata["entry_time"])
                 if entry_time is None:
-                    logger.warning(
+                    self._logger.warning(
                         f"Skipping position with invalid entry_time: {pdata['symbol']}"
                     )
                     continue
@@ -994,7 +1026,7 @@ class PaperTraderV4:
                 portfolio.positions[symbol] = position
 
             except (ValueError, TypeError, KeyError) as e:
-                logger.warning(f"Error loading position: {e}")
+                self._logger.warning(f"Error loading position: {e}")
 
     def _load_trades(self, portfolio: Portfolio, trades_data: list) -> None:
         """Load trades from list into portfolio using core Trade type.
@@ -1013,7 +1045,7 @@ class PaperTraderV4:
                 entry_time = self._parse_datetime(tdata.get("entry_time", ""))
                 exit_time = self._parse_datetime(tdata.get("exit_time", ""))
                 if entry_time is None or exit_time is None:
-                    logger.warning(
+                    self._logger.warning(
                         f"Skipping trade with invalid datetime: {tdata.get('symbol', 'unknown')}"
                     )
                     continue
@@ -1038,7 +1070,7 @@ class PaperTraderV4:
                 )
                 portfolio.trades.append(trade)
             except (ValueError, TypeError, KeyError) as e:
-                logger.warning(f"Error loading trade: {e}")
+                self._logger.warning(f"Error loading trade: {e}")
 
     def _load_recently_closed(
         self, portfolio: Portfolio, recently_closed_data: dict
@@ -1060,7 +1092,7 @@ class PaperTraderV4:
         """
         # Check 1: Cash must be non-negative
         if portfolio.cash < 0:
-            logger.error(
+            self._logger.error(
                 f"[{portfolio.name}] INTEGRITY ERROR: Negative cash detected: "
                 f"${portfolio.cash:.2f}. Resetting to initial capital "
                 f"${portfolio.initial_capital:.2f}"
@@ -1084,7 +1116,7 @@ class PaperTraderV4:
         equity_diff = abs(calculated_equity - reported_equity)
 
         if equity_diff > tolerance:
-            logger.warning(
+            self._logger.warning(
                 f"[{portfolio.name}] INTEGRITY WARNING: Equity mismatch. "
                 f"Calculated: ${calculated_equity:.2f}, "
                 f"Reported: ${reported_equity:.2f}, "
@@ -1093,7 +1125,7 @@ class PaperTraderV4:
 
         # Check 3: Peak equity should be >= current equity (sanity check)
         if portfolio.peak_equity < reported_equity:
-            logger.info(
+            self._logger.info(
                 f"[{portfolio.name}] Updating peak_equity from "
                 f"${portfolio.peak_equity:.2f} to ${reported_equity:.2f}"
             )
@@ -1115,31 +1147,33 @@ class PaperTraderV4:
             except (OSError, PermissionError) as e:
                 if attempt < max_retries - 1:
                     wait_time = 2**attempt  # 1, 2, 4 seconds
-                    logger.warning(
+                    self._logger.warning(
                         f"State save failed (attempt {attempt + 1}/{max_retries}), "
                         f"retrying in {wait_time}s: {e}"
                     )
                     time.sleep(wait_time)
                 else:
-                    logger.error(f"State save failed after {max_retries} attempts: {e}")
+                    self._logger.error(
+                        f"State save failed after {max_retries} attempts: {e}"
+                    )
                     return False
             except Exception as e:
                 # Handle filelock.Timeout specifically if available
                 if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
                     if attempt < max_retries - 1:
                         wait_time = 2**attempt
-                        logger.warning(
+                        self._logger.warning(
                             f"File lock timeout (attempt {attempt + 1}/{max_retries}), "
                             f"retrying in {wait_time}s"
                         )
                         time.sleep(wait_time)
                     else:
-                        logger.error(
+                        self._logger.error(
                             f"Could not acquire file lock after {max_retries} attempts"
                         )
                         return False
                 else:
-                    logger.error(
+                    self._logger.error(
                         f"Unexpected error saving state: {type(e).__name__}: {e}"
                     )
                     return False
@@ -1208,7 +1242,7 @@ class PaperTraderV4:
             }
             safe_write_json(str(self.signals_file), data)
         except Exception as e:
-            logger.error(f"Error saving signals: {e}")
+            self._logger.error(f"Error saving signals: {e}")
 
     def _log_decision(
         self,
@@ -1234,7 +1268,7 @@ class PaperTraderV4:
                 entry.update(details)
             append_jsonl(str(self.decisions_file), entry)
         except Exception as e:
-            logger.error(f"Error logging decision: {e}")
+            self._logger.error(f"Error logging decision: {e}")
 
     def _rotate_decisions_file(self) -> None:
         """Rotate decisions file if too large (>10MB)."""
@@ -1246,9 +1280,9 @@ class PaperTraderV4:
                 backup = self.decisions_file.with_suffix(".jsonl.bak")
                 shutil.copy2(str(self.decisions_file), str(backup))
                 self.decisions_file.write_text("")
-                logger.info("Rotated decisions file")
+                self._logger.info("Rotated decisions file")
         except Exception as e:
-            logger.error(f"Error rotating decisions file: {e}")
+            self._logger.error(f"Error rotating decisions file: {e}")
 
     # =========================================================================
     # PRICE AND DATA FETCHING (Section 7)
@@ -1273,7 +1307,7 @@ class PaperTraderV4:
                     self._price_cache[symbol] = (price, now)
                 return price
         except Exception as e:
-            logger.debug(f"Price fetch failed for {symbol}: {e}")
+            self._logger.debug(f"Price fetch failed for {symbol}: {e}")
 
         # Return cached price if available (stale is better than nothing)
         with self._price_cache_lock:
@@ -1291,7 +1325,7 @@ class PaperTraderV4:
             if df is not None and len(df) > 0:
                 return df
         except Exception as e:
-            logger.debug(f"Data fetch failed for {symbol}: {e}")
+            self._logger.debug(f"Data fetch failed for {symbol}: {e}")
         return None
 
     def _evaluate_signal(self, symbol: str, df: pd.DataFrame = None) -> dict | None:
@@ -1327,7 +1361,7 @@ class PaperTraderV4:
             signal["atr"] = atr
             return signal
         except Exception as e:
-            logger.debug(f"Signal evaluation failed for {symbol}: {e}")
+            self._logger.debug(f"Signal evaluation failed for {symbol}: {e}")
         return None
 
     def _calculate_atr(self, df: pd.DataFrame, period: int = 14) -> float:
@@ -1352,7 +1386,7 @@ class PaperTraderV4:
 
             return float(atr)
         except Exception as e:
-            logger.debug(f"ATR calculation error: {e}")
+            self._logger.debug(f"ATR calculation error: {e}")
             return 0.0
 
     def _calculate_efficiency_ratio(self, df: pd.DataFrame, period: int = 10) -> float:
@@ -1373,7 +1407,7 @@ class PaperTraderV4:
 
             return direction / volatility
         except Exception as e:
-            logger.debug(f"Efficiency ratio calculation error: {e}")
+            self._logger.debug(f"Efficiency ratio calculation error: {e}")
             return 0.5
 
     def _get_signal_smart(self, symbol: str) -> dict | None:
@@ -1395,7 +1429,7 @@ class PaperTraderV4:
                         return cached
                     else:
                         # Invalid cached data - remove and regenerate
-                        logger.warning(
+                        self._logger.warning(
                             f"[CACHE_INVALID] {symbol} - Cached signal failed validation, regenerating"
                         )
                         del self._signal_cache[cache_key]
@@ -1410,7 +1444,7 @@ class PaperTraderV4:
                     self._signal_cache[cache_key] = signal
             else:
                 # Signal failed validation - don't cache, return None
-                logger.warning(
+                self._logger.warning(
                     f"[SIGNAL_REJECT] {symbol} - Fresh signal failed validation, not caching"
                 )
                 return None
@@ -1507,10 +1541,12 @@ class PaperTraderV4:
             if df is not None and not df.empty:
                 with self._correlation_cache_lock:
                     self._correlation_cache[cache_key] = (df, now)
-                    logger.debug(f"CORR_CACHE STORED: {cache_key} ({len(df)} rows)")
+                    self._logger.debug(
+                        f"CORR_CACHE STORED: {cache_key} ({len(df)} rows)"
+                    )
             return df
         except Exception as e:
-            logger.debug(f"Price data fetch error for {symbol}: {e}")
+            self._logger.debug(f"Price data fetch error for {symbol}: {e}")
             return None
 
     def _check_correlation_cached_only(
@@ -1616,7 +1652,7 @@ class PaperTraderV4:
                         )
 
                 except Exception as e:
-                    logger.debug(
+                    self._logger.debug(
                         f"Correlation pair error ({symbol} vs {existing_symbol}): {e}"
                     )
                     continue
@@ -1624,7 +1660,7 @@ class PaperTraderV4:
             return True, "OK"
 
         except Exception as e:
-            logger.debug(f"Correlation check error for {symbol}: {e}")
+            self._logger.debug(f"Correlation check error for {symbol}: {e}")
             return True, "Correlation check failed, allowing entry"
 
     def _check_cooling_period(self, portfolio: Portfolio) -> tuple[bool, str]:
@@ -1638,13 +1674,13 @@ class PaperTraderV4:
                 # Cooling expired
                 portfolio.cooling_until = None
                 portfolio.consecutive_losses = 0
-                logger.info(
+                self._logger.info(
                     f"[{portfolio.name}] Cooling period expired, trading resumed"
                 )
                 try:
                     add_cooling_expired_notification(portfolio.name)
                 except Exception as e:
-                    logger.debug(f"Cooling expired notification error: {e}")
+                    self._logger.debug(f"Cooling expired notification error: {e}")
         return True, "OK"
 
     def _update_cooling_period(self, portfolio: Portfolio, trade: Trade) -> None:
@@ -1667,7 +1703,7 @@ class PaperTraderV4:
                 portfolio.cooling_until = datetime.now() + timedelta(
                     minutes=cd.cooldown_duration_minutes
                 )
-                logger.warning(
+                self._logger.warning(
                     f"[{portfolio.name}] Cooling period activated: "
                     f"{portfolio.consecutive_losses} consecutive losses > ${cd.min_loss_dollars}"
                 )
@@ -1679,7 +1715,7 @@ class PaperTraderV4:
                         portfolio.cooling_until.isoformat(),
                     )
                 except Exception as e:
-                    logger.debug(f"Cooling notification error: {e}")
+                    self._logger.debug(f"Cooling notification error: {e}")
         else:
             # Reset on non-loss
             portfolio.consecutive_losses = 0
@@ -1699,11 +1735,11 @@ class PaperTraderV4:
                     self.current_vix = vix
                     return self.current_vix
             # Empty data - use default neutral value
-            logger.debug("VIX data empty, using default 20.0")
+            self._logger.debug("VIX data empty, using default 20.0")
             self.current_vix = 20.0
             return 20.0
         except Exception as e:
-            logger.warning(f"VIX fetch error (using fail-close 30.0): {e}")
+            self._logger.warning(f"VIX fetch error (using fail-close 30.0): {e}")
             # Fail-close: use elevated VIX when fetch fails
             self.current_vix = 30.0
             return 30.0
@@ -1725,7 +1761,7 @@ class PaperTraderV4:
         try:
             return self.calendar.is_market_open("US")
         except Exception as e:
-            logger.debug(f"Market open check error: {e}")
+            self._logger.debug(f"Market open check error: {e}")
             # Fallback: check hours
             now = datetime.now()
             # US market: 9:30-16:00 ET (approximate)
@@ -1739,7 +1775,7 @@ class PaperTraderV4:
         try:
             return self.calendar.should_close_positions("US")
         except Exception as e:
-            logger.debug(f"US close check error: {e}")
+            self._logger.debug(f"US close check error: {e}")
             return False
 
     def _get_max_crypto_positions(self) -> int:
@@ -1779,7 +1815,7 @@ class PaperTraderV4:
         # Sanity check: if cash is much less than peak but no positions loaded,
         # something is wrong - skip the emergency check
         if num_positions == 0 and portfolio.cash < portfolio.peak_equity * 0.7:
-            logger.warning(
+            self._logger.warning(
                 f"[{portfolio.name}] Skipping emergency check: positions=0 but "
                 f"cash=${portfolio.cash:.2f} << peak=${portfolio.peak_equity:.2f}"
             )
@@ -1801,7 +1837,7 @@ class PaperTraderV4:
                 reasons = [t.reason for t in trips]
                 return False, f"Circuit breaker: {'; '.join(reasons)}"
         except Exception as e:
-            logger.debug(f"Circuit breaker check error: {e}")
+            self._logger.debug(f"Circuit breaker check error: {e}")
         return True, "OK"
 
     # =========================================================================
@@ -1845,7 +1881,7 @@ class PaperTraderV4:
                 if should_close:
                     return False, f"EOD: {eod_reason}"
             except Exception as e:
-                logger.debug(f"EOD entry check error: {e}")
+                self._logger.debug(f"EOD entry check error: {e}")
 
         # Cooldown after recent close
         if symbol in portfolio.recently_closed:
@@ -1916,7 +1952,7 @@ class PaperTraderV4:
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
             except Exception as e:
-                logger.debug(f"Sector regime check error for {symbol}: {e}")
+                self._logger.debug(f"Sector regime check error for {symbol}: {e}")
 
         # Calendar (I/O)
         if not self._is_crypto(symbol):
@@ -1925,7 +1961,7 @@ class PaperTraderV4:
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
             except Exception as e:
-                logger.debug(f"Calendar check error for {symbol}: {e}")
+                self._logger.debug(f"Calendar check error for {symbol}: {e}")
 
         # Stage 2: Pure filter (core)
         snapshot = portfolio.to_snapshot(self.config)
@@ -1972,7 +2008,7 @@ class PaperTraderV4:
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
             except Exception as e:
-                logger.debug(f"Sector regime check error for {symbol}: {e}")
+                self._logger.debug(f"Sector regime check error for {symbol}: {e}")
 
         # Calendar (I/O)
         if not self._is_crypto(symbol):
@@ -1981,7 +2017,7 @@ class PaperTraderV4:
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
             except Exception as e:
-                logger.debug(f"Calendar check error for {symbol}: {e}")
+                self._logger.debug(f"Calendar check error for {symbol}: {e}")
 
         # Stage 2: Pure filter (core)
         snapshot = portfolio.to_snapshot(self.config)
@@ -2030,7 +2066,7 @@ class PaperTraderV4:
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
             except Exception as e:
-                logger.debug(f"Sector regime check error for {symbol}: {e}")
+                self._logger.debug(f"Sector regime check error for {symbol}: {e}")
 
         # Calendar (I/O)
         if not self._is_crypto(symbol):
@@ -2039,7 +2075,7 @@ class PaperTraderV4:
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
             except Exception as e:
-                logger.debug(f"Calendar check error for {symbol}: {e}")
+                self._logger.debug(f"Calendar check error for {symbol}: {e}")
 
         # Stage 2: Pure filter (core)
         snapshot = portfolio.to_snapshot(self.config)
@@ -2086,7 +2122,7 @@ class PaperTraderV4:
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
             except Exception as e:
-                logger.debug(f"Sector regime check error for {symbol}: {e}")
+                self._logger.debug(f"Sector regime check error for {symbol}: {e}")
 
         # Calendar (I/O)
         if not self._is_crypto(symbol):
@@ -2095,7 +2131,7 @@ class PaperTraderV4:
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
             except Exception as e:
-                logger.debug(f"Calendar check error for {symbol}: {e}")
+                self._logger.debug(f"Calendar check error for {symbol}: {e}")
 
         # Stage 2: Pure filter (core)
         snapshot = portfolio.to_snapshot(self.config)
@@ -2236,7 +2272,7 @@ class PaperTraderV4:
                 if not can_trade:
                     return False, f"MAX Sector: {sector_reason}"
             except Exception as e:
-                logger.debug(f"MAX sector regime check error for {symbol}: {e}")
+                self._logger.debug(f"MAX sector regime check error for {symbol}: {e}")
 
             # Calendar filter (stocks only)
             try:
@@ -2244,7 +2280,7 @@ class PaperTraderV4:
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"MAX Calendar: {window.reason}"
             except Exception as e:
-                logger.debug(f"MAX calendar check error for {symbol}: {e}")
+                self._logger.debug(f"MAX calendar check error for {symbol}: {e}")
 
             # Sector concentration limits
             sector = SECTOR_MAP.get(symbol)
@@ -2284,19 +2320,19 @@ class PaperTraderV4:
 
         # Validate required fields
         if entry_price is None or shares is None:
-            logger.error(
+            self._logger.error(
                 f"Signal missing entry_price or shares for {symbol}. Keys: {list(signal.keys())}"
             )
             return False
         if shares <= 0 or entry_price <= 0:
-            logger.warning(
+            self._logger.warning(
                 f"Invalid shares/price for {symbol}: shares={shares}, price={entry_price}"
             )
             return False
 
         score = signal.get("score", 0)
         if score == 0:
-            logger.warning(f"NEUTRAL signal (score=0) for {symbol} - skipping")
+            self._logger.warning(f"NEUTRAL signal (score=0) for {symbol} - skipping")
             return False
         direction = "long" if score > 0 else "short"
 
@@ -2320,7 +2356,7 @@ class PaperTraderV4:
                 transition_mult,
             )
             if shares <= 0:
-                logger.warning(f"CARVER sizing returned 0 shares for {symbol}")
+                self._logger.warning(f"CARVER sizing returned 0 shares for {symbol}")
                 return False
 
         # Commission calculation → core
@@ -2345,7 +2381,7 @@ class PaperTraderV4:
             shares = max_affordable_shares if is_crypto else int(max_affordable_shares)
 
             if shares < (0.01 if is_crypto else 1):
-                logger.debug(f"Insufficient cash for even 1 share of {symbol}")
+                self._logger.debug(f"Insufficient cash for even 1 share of {symbol}")
                 return False
 
             # Recalculate with adjusted shares
@@ -2359,12 +2395,14 @@ class PaperTraderV4:
             total_cost = (shares * entry_price) + commission
 
             if total_cost > portfolio.cash:
-                logger.debug(
+                self._logger.debug(
                     f"Still insufficient cash after adjustment: ${total_cost:.0f} > ${portfolio.cash:.0f}"
                 )
                 return False
 
-            logger.info(f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f}")
+            self._logger.info(
+                f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f}"
+            )
 
         # Create position using core Position type
         position = Position(
@@ -2398,7 +2436,9 @@ class PaperTraderV4:
             portfolio.cash -= total_cost
             portfolio.total_commissions += commission
         except Exception as e:
-            logger.error(f"Error creating position for {symbol}: {e}", exc_info=True)
+            self._logger.error(
+                f"Error creating position for {symbol}: {e}", exc_info=True
+            )
             if position_added and symbol in portfolio.positions:
                 del portfolio.positions[symbol]
             portfolio.cash = original_cash
@@ -2412,7 +2452,7 @@ class PaperTraderV4:
         reward = abs(target - entry_price) if target else 0
         rr_ratio = reward / risk if risk > 0 else 0
 
-        logger.info(
+        self._logger.info(
             f"[{portfolio.name}] ENTER {direction.upper()} {symbol} "
             f"@ ${entry_price:.4f} x {shares} shares "
             f"(SL=${stop_loss:.4f}, TP=${target:.4f}, R:R={rr_ratio:.1f}, "
@@ -2454,7 +2494,7 @@ class PaperTraderV4:
                 signal.get("entry_quality", ""),  # 2026-02-04: Added quality
             )
         except Exception as e:
-            logger.debug(f"Entry notification error: {e}")
+            self._logger.debug(f"Entry notification error: {e}")
 
         self.save_state()
         return True
@@ -2548,7 +2588,7 @@ class PaperTraderV4:
         position.shares -= shares_to_close
         position.partial_exit_done = True
 
-        logger.info(
+        self._logger.info(
             f"[{portfolio.name}] PARTIAL EXIT {symbol} "
             f"x{shares_to_close:.4f} @ ${price:.2f} "
             f"(P&L=${pnl:.2f}, Reason={reason})"
@@ -2578,7 +2618,7 @@ class PaperTraderV4:
                 portfolio.name, symbol, pnl_pct, shares_closed_pct, pnl
             )
         except Exception as e:
-            logger.debug(f"Partial exit notification error: {e}")
+            self._logger.debug(f"Partial exit notification error: {e}")
 
         self.save_state()
         return True
@@ -2666,7 +2706,7 @@ class PaperTraderV4:
         # Update cooling period
         self._update_cooling_period(portfolio, trade)
 
-        logger.info(
+        self._logger.info(
             f"[{portfolio.name}] EXIT {symbol} @ ${price:.2f} "
             f"(P&L=${pnl:.2f} / {pnl_pct:.1f}%, Net=${net_pnl:.2f}, "
             f"Reason={reason})"
@@ -2706,7 +2746,7 @@ class PaperTraderV4:
                 else "",
             )
         except Exception as e:
-            logger.debug(f"Exit notification error: {e}")
+            self._logger.debug(f"Exit notification error: {e}")
 
         self.save_state()
         return True
@@ -2735,13 +2775,13 @@ class PaperTraderV4:
                 if should_close:
                     return f"EOD_CLOSE ({eod_reason})", price
             except Exception as e:
-                logger.debug(f"EOD check error for {symbol}: {e}")
+                self._logger.debug(f"EOD check error for {symbol}: {e}")
 
         # Get adaptive ATR multiplier (I/O: automation module)
         try:
             atr_mult = get_adaptive_atr_multiplier()
         except Exception as e:
-            logger.debug(f"ATR multiplier fetch error: {e}")
+            self._logger.debug(f"ATR multiplier fetch error: {e}")
             atr_mult = 1.0
 
         # DELEGATE to core evaluate_exit
@@ -2974,7 +3014,7 @@ class PaperTraderV4:
             is_high_vol = current_vix > vix_threshold
 
             if is_losing and is_high_vol:
-                logger.info(
+                self._logger.info(
                     f"PROTECTIVE_CLOSE: {position.symbol} - Loss ({pnl_pct:.2f}%) + "
                     f"High VIX ({current_vix:.1f}>{vix_threshold})"
                 )
@@ -2994,7 +3034,7 @@ class PaperTraderV4:
             if hold_hours >= min_hold_hours:
                 price_movement_pct = abs(pnl_pct)
                 if price_movement_pct < max_movement_pct:
-                    logger.info(
+                    self._logger.info(
                         f"PROTECTIVE_CLOSE: {position.symbol} - Flat position "
                         f"({pnl_pct:.2f}%, held {hold_hours:.1f}h)"
                     )
@@ -3030,7 +3070,7 @@ class PaperTraderV4:
                 return score < 0, score
 
         except Exception as e:
-            logger.debug(f"Signal re-evaluation error: {e}")
+            self._logger.debug(f"Signal re-evaluation error: {e}")
             return True, 0
 
     def _try_signal_aware_reset(
@@ -3073,7 +3113,7 @@ class PaperTraderV4:
                 else:
                     position.trailing_stop = position.lowest_price + trail_distance
 
-            logger.info(
+            self._logger.info(
                 f"[{portfolio_name}] Signal-aware RESET trailing for {symbol} "
                 f"(reset #{position.trailing_resets}, score={score})"
             )
@@ -3132,7 +3172,7 @@ class PaperTraderV4:
         position.trailing_holds += 1
         position.last_reset_time = datetime.now()
 
-        logger.info(
+        self._logger.info(
             f"[{portfolio_name}] Signal-aware V2 HOLD {symbol} "
             f"(hold #{position.trailing_holds}, score={score})"
         )
@@ -3163,7 +3203,7 @@ class PaperTraderV4:
         symbols = list(self.validated_symbols.keys())
 
         if not symbols:
-            logger.warning("No symbols in validated_symbols")
+            self._logger.warning("No symbols in validated_symbols")
             return []
 
         signals = []
@@ -3200,7 +3240,7 @@ class PaperTraderV4:
                 period = "60d" if timeframe in ["4h", "1h"] else "5d"
 
                 # Submit batch fetch (PARALLEL!)
-                logger.info(
+                self._logger.info(
                     f"Batch fetching {len(symbols_to_fetch)} symbols ({timeframe})"
                 )
                 future = executor.submit(
@@ -3216,11 +3256,11 @@ class PaperTraderV4:
                 try:
                     batch_data = future.result(timeout=BATCH_TIMEOUT)
                     successful = sum(1 for v in batch_data.values() if v is not None)
-                    logger.info(
+                    self._logger.info(
                         f"Batch complete ({timeframe}): {successful}/{len(symbols_to_fetch)} OK"
                     )
                 except Exception as e:
-                    logger.error(f"Batch fetch FAILED for {timeframe}: {e}")
+                    self._logger.error(f"Batch fetch FAILED for {timeframe}: {e}")
                     batch_data = dict.fromkeys(symbols_to_fetch)
 
                 # Process signals from this timeframe's batch
@@ -3255,7 +3295,7 @@ class PaperTraderV4:
                         if not validate_signal(
                             signal, symbol=symbol, strict=True, log_rejections=True
                         ):
-                            logger.warning(
+                            self._logger.warning(
                                 f"[SCAN_REJECT] {symbol} - Signal failed validation, skipping"
                             )
                             continue
@@ -3298,7 +3338,7 @@ class PaperTraderV4:
 
                         signals.append(signal)
                     except Exception as e:
-                        logger.debug(f"Scan error for {symbol}: {e}")
+                        self._logger.debug(f"Scan error for {symbol}: {e}")
                         errors += 1
 
         # Sort by absolute score (highest first)
@@ -3345,7 +3385,7 @@ class PaperTraderV4:
         symbols_to_prefetch.discard("")
 
         if symbols_to_prefetch:
-            logger.info(
+            self._logger.info(
                 f"Pre-fetching correlation data for {len(symbols_to_prefetch)} symbols (parallel)"
             )
             fetch_start = time.time()
@@ -3359,7 +3399,7 @@ class PaperTraderV4:
                     future.result(timeout=10)
                 except Exception:
                     pass  # Will skip correlation for this symbol
-            logger.info(
+            self._logger.info(
                 f"Correlation pre-fetch completed in {time.time() - fetch_start:.1f}s"
             )
 
@@ -3393,7 +3433,7 @@ class PaperTraderV4:
                     )
                     sector_regime_ok = can_trade
                 except Exception as e:
-                    logger.debug(f"Sector regime check error for {sym}: {e}")
+                    self._logger.debug(f"Sector regime check error for {sym}: {e}")
                     sector_regime_ok = False
 
             # Momentum and volume (from df if available)
@@ -3437,7 +3477,7 @@ class PaperTraderV4:
                             if avg_vol > 0 and last_vol > 0:
                                 volume_mult = last_vol / avg_vol
                 except Exception as e:
-                    logger.debug(f"Momentum/volume calc error for {sym}: {e}")
+                    self._logger.debug(f"Momentum/volume calc error for {sym}: {e}")
 
             # Store regime fields (V3 parity)
             sig["regime_ok"] = regime_ok
@@ -3598,7 +3638,7 @@ class PaperTraderV4:
             sig["max_ok"] = max_ok
             sig["portfolio_flags"] = "".join(flags)
 
-        logger.info(
+        self._logger.info(
             f"Scan complete: {len(signals)} signals from {len(symbols)} symbols ({errors} errors)"
         )
 
@@ -3692,7 +3732,7 @@ class PaperTraderV4:
                         symbols_to_exit.append((symbol, exit_reason, exit_price))
 
                 except Exception as e:
-                    logger.error(f"[{pname}] Error updating {symbol}: {e}")
+                    self._logger.error(f"[{pname}] Error updating {symbol}: {e}")
 
             # Execute exits
             for symbol, reason, exit_price in symbols_to_exit:
@@ -3741,7 +3781,7 @@ class PaperTraderV4:
                         # If correlated and underlying moved significantly against us
                         if position.direction == "long":
                             if corr > 0 and recent_change < -threshold:
-                                logger.info(
+                                self._logger.info(
                                     f"[{pname}] Sector move exit: {underlying} down {recent_change:.1%}"
                                 )
                                 self._exit_position(
@@ -3750,7 +3790,7 @@ class PaperTraderV4:
                                     f"SECTOR_MOVE ({underlying} {recent_change:.1%})",
                                 )
                             elif corr < 0 and recent_change > threshold:
-                                logger.info(
+                                self._logger.info(
                                     f"[{pname}] Sector move exit: {underlying} up {recent_change:.1%}"
                                 )
                                 self._exit_position(
@@ -3760,7 +3800,7 @@ class PaperTraderV4:
                                 )
 
                     except Exception as e:
-                        logger.debug(f"Sector check error for {symbol}: {e}")
+                        self._logger.debug(f"Sector check error for {symbol}: {e}")
 
     def _process_close_requests(self) -> None:
         """Process manual close requests from Telegram."""
@@ -3776,13 +3816,13 @@ class PaperTraderV4:
                     closed = True
 
             if closed:
-                logger.info(f"Manual close: {symbol} (requested by {requester})")
+                self._logger.info(f"Manual close: {symbol} (requested by {requester})")
                 try:
                     add_manual_close_notification(symbol, requester)
                 except Exception as e:
-                    logger.debug(f"Manual close notification error: {e}")
+                    self._logger.debug(f"Manual close notification error: {e}")
             else:
-                logger.warning(
+                self._logger.warning(
                     f"Manual close failed: {symbol} not found in any portfolio"
                 )
 
@@ -3791,7 +3831,7 @@ class PaperTraderV4:
         self.scan_count += 1
         cycle_start = time.time()
 
-        logger.info(f"--- Cycle {self.scan_count} ---")
+        self._logger.info(f"--- Cycle {self.scan_count} ---")
 
         try:
             # Update regime periodically
@@ -3815,12 +3855,12 @@ class PaperTraderV4:
                         )
                         self.crypto_regime = crypto_regime_obj.value
                     except Exception as ce:
-                        logger.debug(f"Crypto regime check error: {ce}")
+                        self._logger.debug(f"Crypto regime check error: {ce}")
 
                     self._get_vix_level()
                     self.last_regime_check = now
                 except Exception as e:
-                    logger.debug(f"Regime check error: {e}")
+                    self._logger.debug(f"Regime check error: {e}")
 
             # Process close requests
             self._process_close_requests()
@@ -3842,7 +3882,7 @@ class PaperTraderV4:
                 signals,
                 key=lambda x: (-abs(x.get("score", 0)), x.get("_sector_rank", 999)),
             )
-            logger.debug(
+            self._logger.debug(
                 f"Signals prioritized by score: {[(s['symbol'], s.get('score', 0)) for s in signals[:5]]}"
             )
 
@@ -3922,7 +3962,7 @@ class PaperTraderV4:
                                 )
 
                     except Exception as e:
-                        logger.error(f"[{pname}] Entry error for {symbol}: {e}")
+                        self._logger.error(f"[{pname}] Entry error for {symbol}: {e}")
 
             # Save state
             self.save_state()
@@ -3931,15 +3971,15 @@ class PaperTraderV4:
             self.cycle_errors = 0
 
             cycle_time = time.time() - cycle_start
-            logger.info(f"Cycle {self.scan_count} complete in {cycle_time:.1f}s")
+            self._logger.info(f"Cycle {self.scan_count} complete in {cycle_time:.1f}s")
 
         except Exception as e:
             self.cycle_errors += 1
-            logger.error(
+            self._logger.error(
                 f"Cycle error ({self.cycle_errors}/{self.max_consecutive_errors}): {e}"
             )
             if self.cycle_errors >= self.max_consecutive_errors:
-                logger.critical(
+                self._logger.critical(
                     f"CRITICAL: {self.cycle_errors} consecutive cycle errors, halting"
                 )
                 raise
@@ -3985,7 +4025,7 @@ class PaperTraderV4:
 
         def handle_shutdown(signum, frame):
             sig_name = signal.Signals(signum).name
-            logger.info(f"Received {sig_name}, initiating graceful shutdown...")
+            self._logger.info(f"Received {sig_name}, initiating graceful shutdown...")
             self._shutdown_requested = True
 
         signal.signal(signal.SIGTERM, handle_shutdown)
@@ -3994,18 +4034,18 @@ class PaperTraderV4:
         def cleanup():
             if hasattr(self, "_cleanup_done") and self._cleanup_done:
                 return
-            logger.info("Atexit cleanup running...")
+            self._logger.info("Atexit cleanup running...")
             self.save_state()
             self._write_heartbeat("stopped")
 
         atexit.register(cleanup)
 
-        logger.info("=" * 50)
-        logger.info("PAPER TRADER V4 STARTING (core-based)")
-        logger.info("=" * 50)
-        logger.info(f"Scan interval: {interval}s")
-        logger.info(f"Kill switch: {KILL_SWITCH_FILE}")
-        logger.info("=" * 50)
+        self._logger.info("=" * 50)
+        self._logger.info("PAPER TRADER V4 STARTING (core-based)")
+        self._logger.info("=" * 50)
+        self._logger.info(f"Scan interval: {interval}s")
+        self._logger.info(f"Kill switch: {KILL_SWITCH_FILE}")
+        self._logger.info("=" * 50)
 
         self.telegram.send(
             "<b>TRADEBOT V4 STARTED</b>\n\nFive portfolios: CON vs HYB vs SMART vs CARVER vs MAX\n(core-based)"
@@ -4031,7 +4071,7 @@ class PaperTraderV4:
 
                 # Kill switch check
                 if KILL_SWITCH_FILE.exists():
-                    logger.warning("KILL SWITCH ACTIVE")
+                    self._logger.warning("KILL SWITCH ACTIVE")
                     self._write_heartbeat("paused")
                     time.sleep(KILL_SWITCH_SLEEP_SECONDS)
                     continue
@@ -4044,7 +4084,7 @@ class PaperTraderV4:
                     for pname, portfolio in self.portfolios.items():
                         ok, reason = self._check_emergency_halt(portfolio)
                         if not ok:
-                            logger.warning(f"Emergency halt: {pname} - {reason}")
+                            self._logger.warning(f"Emergency halt: {pname} - {reason}")
                             KILL_SWITCH_FILE.write_text(
                                 f"EMERGENCY HALT: {pname} - {reason}"
                             )
@@ -4062,19 +4102,19 @@ class PaperTraderV4:
                         if config_watcher.check_and_reload():
                             self.config = TradingConfig.from_config_yaml()
                             _reload_module_config()
-                            logger.info("Config reloaded (TradingConfig + _cfg)")
+                            self._logger.info("Config reloaded (TradingConfig + _cfg)")
                     except Exception as e:
-                        logger.error(f"Config reload error: {e}")
+                        self._logger.error(f"Config reload error: {e}")
                     last_config_check = time_module.time()
 
                 # Run cycle
                 try:
-                    logger.debug(f"Starting cycle {cycle_count}...")
+                    self._logger.debug(f"Starting cycle {cycle_count}...")
                     self.run_cycle()
-                    logger.debug(f"Cycle {cycle_count} completed")
+                    self._logger.debug(f"Cycle {cycle_count} completed")
                     consecutive_errors = 0
                 except Exception as e:
-                    logger.error(f"Cycle error: {e}", exc_info=True)
+                    self._logger.error(f"Cycle error: {e}", exc_info=True)
                     consecutive_errors += 1
 
                     if consecutive_errors >= self.max_consecutive_errors:
@@ -4083,7 +4123,7 @@ class PaperTraderV4:
                             f"Last error: {type(e).__name__}: {e}\n"
                             f"Trading halted. Manual intervention required."
                         )
-                        logger.critical(error_msg)
+                        self._logger.critical(error_msg)
                         self.telegram.send(f"<b>CRITICAL ERROR</b>\n\n{error_msg}")
                         self._write_heartbeat("error_halt")
                         KILL_SWITCH_FILE.touch()
@@ -4107,7 +4147,7 @@ class PaperTraderV4:
                         f"{n.upper()[:3]}=${p.get_equity():,.2f}"
                         for n, p in self.portfolios.items()
                     )
-                    logger.info(f"Hourly: {equities}")
+                    self._logger.info(f"Hourly: {equities}")
 
                 # Sleep in small increments for faster shutdown response
                 for _ in range(interval):
@@ -4116,19 +4156,19 @@ class PaperTraderV4:
                     time.sleep(1)
 
         except KeyboardInterrupt:
-            logger.info("KeyboardInterrupt received")
+            self._logger.info("KeyboardInterrupt received")
 
         finally:
-            logger.info("Performing graceful shutdown...")
+            self._logger.info("Performing graceful shutdown...")
             self._cleanup_done = True
             self.save_state()
             # FIX (2026-02-01): Shutdown persistent executor
             if hasattr(self, "_scan_executor"):
                 self._scan_executor.shutdown(wait=False)
-                logger.debug("Scan executor shutdown")
+                self._logger.debug("Scan executor shutdown")
             self._write_heartbeat("stopped")
             self.telegram.send("<b>TRADEBOT V4 STOPPED</b>")
-            logger.info("Shutdown complete")
+            self._logger.info("Shutdown complete")
 
     def _write_heartbeat(self, status: str) -> None:
         """Write heartbeat file."""
@@ -4145,7 +4185,7 @@ class PaperTraderV4:
                 }
             atomic_write_json(str(HEARTBEAT_FILE), data)
         except Exception as e:
-            logger.error(f"Error writing heartbeat: {type(e).__name__}: {e}")
+            self._logger.error(f"Error writing heartbeat: {type(e).__name__}: {e}")
 
     def _cleanup_old_data(self) -> None:
         """Clean up old data to prevent memory leaks."""
@@ -4166,7 +4206,7 @@ class PaperTraderV4:
             total_cleaned += len(old_entries)
 
         if total_cleaned > 0:
-            logger.info(f"Cleaned up {total_cleaned} old recently_closed entries")
+            self._logger.info(f"Cleaned up {total_cleaned} old recently_closed entries")
 
         # FIX (2026-02-01): H1 - Trim trades_history to prevent unbounded growth
         MAX_TRADES_HISTORY = 500
@@ -4178,7 +4218,7 @@ class PaperTraderV4:
                 trades_trimmed += excess
 
         if trades_trimmed > 0:
-            logger.info(
+            self._logger.info(
                 f"Trimmed {trades_trimmed} old trades from history "
                 f"(keeping last {MAX_TRADES_HISTORY} per portfolio)"
             )
@@ -4197,7 +4237,9 @@ class PaperTraderV4:
                 cache_cleaned += 1
 
         if cache_cleaned > 0:
-            logger.info(f"Cleaned up {cache_cleaned} stale correlation cache entries")
+            self._logger.info(
+                f"Cleaned up {cache_cleaned} stale correlation cache entries"
+            )
 
         # Also clean signal cache (stale signals after 10 minutes)
         SIGNAL_CACHE_MAX_AGE = 600  # 10 minutes
@@ -4214,7 +4256,7 @@ class PaperTraderV4:
                 signal_cleaned += 1
 
         if signal_cleaned > 0:
-            logger.info(f"Cleaned up {signal_cleaned} stale signal cache entries")
+            self._logger.info(f"Cleaned up {signal_cleaned} stale signal cache entries")
 
 
 # =============================================================================

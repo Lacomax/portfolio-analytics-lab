@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.15] - 2026-02-06
+
+### Changed
+
+**Improved Dependency Injection in PaperTraderV4**:
+- Refactored `__init__` to accept all major dependencies as constructor parameters with sensible defaults
+- New injectable parameters: `logger_instance`, `data_fetcher`, `price_fetcher`, `regime_detector`, `sector_regime`, `calendar`, `circuit_breaker`
+- All 130+ logger calls inside the class now use `self._logger` instead of module-level `logger`
+- Improves testability: tests can now inject mocks for any component
+- Follows the pattern: `self.component = injected or DefaultClass()`
+
+**Architecture Score Improvement**:
+- Dependency Injection consistency improved from 5/10 to 8/10
+- Core modules: GOOD (already used injection)
+- Daemons: Now GOOD (V4 fully injectable, V3 legacy)
+
+---
+
 ## [3.29.14] - 2026-02-05
 
 ### Documentation

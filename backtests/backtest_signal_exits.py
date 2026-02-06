@@ -26,12 +26,12 @@ Usage:
 import argparse
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from src.core.types import Position, Trade
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 # =============================================================================
@@ -52,6 +52,29 @@ CRYPTO_SYMBOLS = ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "LINK-USD", "ATOM
 MIN_ENTRY_SCORE = 40
 NEUTRAL_THRESHOLD = 15  # Score < 15 = neutral
 WEAK_SIGNAL_THRESHOLD = 25  # Score < 25 = weak
+
+
+@dataclass
+class SignalExitTrade:
+    """Trade record with signal-exit specific fields.
+
+    Extends the canonical Trade with exit_score and was_whipsaw tracking
+    needed for signal-based exit strategy analysis.
+    """
+
+    symbol: str
+    direction: str
+    entry_price: float
+    exit_price: float
+    shares: float
+    entry_time: datetime
+    exit_time: datetime
+    pnl: float
+    pnl_pct: float
+    exit_reason: str
+    signal_score: float
+    exit_score: float | None = None
+    was_whipsaw: bool = False  # Premature exit flag
 
 
 @dataclass
@@ -114,52 +137,11 @@ STRATEGIES = {
 
 
 @dataclass
-class Position:
-    """Position tracking."""
-
-    symbol: str
-    direction: str
-    entry_price: float
-    shares: float
-    stop_loss: float
-    target: float
-    entry_time: datetime
-    entry_commission: float
-    atr: float
-    entry_bar: int
-    entry_score: float
-    highest_price: float = 0.0
-    lowest_price: float = float("inf")
-    trailing_stop: Optional[float] = None
-    at_breakeven: bool = False
-    partial_exit_done: bool = False
-
-
-@dataclass
-class Trade:
-    """Completed trade record."""
-
-    symbol: str
-    direction: str
-    entry_price: float
-    exit_price: float
-    shares: float
-    entry_time: datetime
-    exit_time: datetime
-    pnl: float
-    pnl_pct: float
-    exit_reason: str
-    entry_score: float
-    exit_score: Optional[float] = None
-    was_whipsaw: bool = False  # Premature exit flag
-
-
-@dataclass
 class BacktestResult:
     """Results for a single strategy."""
 
     strategy: str
-    trades: List[Trade] = field(default_factory=list)
+    trades: list[SignalExitTrade] = field(default_factory=list)
 
     @property
     def total_trades(self) -> int:
@@ -220,11 +202,11 @@ class SignalExitBacktester:
 
         # Portfolio state
         self.cash = INITIAL_CAPITAL
-        self.positions: Dict[str, Position] = {}
-        self.trades: List[Trade] = []
+        self.positions: dict[str, Position] = {}
+        self.trades: list[SignalExitTrade] = []
 
         # Data
-        self.data: Dict[str, pd.DataFrame] = {}
+        self.data: dict[str, pd.DataFrame] = {}
 
     def load_data(self) -> bool:
         """Load historical data."""
@@ -265,7 +247,7 @@ class SignalExitBacktester:
         )
         return float(np.mean(tr[-period:]))
 
-    def _generate_signal(self, symbol: str, df: pd.DataFrame) -> Optional[Dict]:
+    def _generate_signal(self, symbol: str, df: pd.DataFrame) -> dict | None:
         """Generate signal for a symbol."""
         if len(df) < 50:
             return None
@@ -293,8 +275,8 @@ class SignalExitBacktester:
             return None
 
     def _should_signal_exit(
-        self, position: Position, current_signal: Optional[Dict]
-    ) -> Tuple[bool, str, Optional[float]]:
+        self, position: Position, current_signal: dict | None
+    ) -> tuple[bool, str, float | None]:
         """
         Check if position should exit based on signal.
 
@@ -341,8 +323,8 @@ class SignalExitBacktester:
         return False, "", score
 
     def _should_partial_exit(
-        self, position: Position, current_signal: Optional[Dict]
-    ) -> Tuple[bool, Optional[float]]:
+        self, position: Position, current_signal: dict | None
+    ) -> tuple[bool, float | None]:
         """Check if should do partial exit on signal weakness."""
         if not self.strategy.partial_exit_on_weak:
             return False, None
@@ -366,8 +348,8 @@ class SignalExitBacktester:
         return False, None
 
     def _enter_position(
-        self, signal: Dict, timestamp: datetime, bar_idx: int
-    ) -> Optional[Position]:
+        self, signal: dict, timestamp: datetime, bar_idx: int
+    ) -> Position | None:
         """Enter a new position."""
         if len(self.positions) >= MAX_POSITIONS:
             return None
@@ -397,7 +379,7 @@ class SignalExitBacktester:
             entry_commission=commission,
             atr=signal["atr"],
             entry_bar=bar_idx,
-            entry_score=signal["score"],
+            signal_score=signal["score"],
             highest_price=signal["price"],
             lowest_price=signal["price"],
         )
@@ -408,7 +390,7 @@ class SignalExitBacktester:
 
     def _update_position(
         self, position: Position, price: float, bar_idx: int
-    ) -> Tuple[Optional[str], Optional[float]]:
+    ) -> tuple[str | None, float | None]:
         """Update position with new price. Returns (exit_reason, exit_price)."""
         # Track extremes
         if price > position.highest_price:
@@ -475,9 +457,9 @@ class SignalExitBacktester:
         exit_price: float,
         exit_reason: str,
         timestamp: datetime,
-        exit_score: Optional[float] = None,
-        shares_override: Optional[float] = None,
-    ) -> Optional[Trade]:
+        exit_score: float | None = None,
+        shares_override: float | None = None,
+    ) -> Trade | None:
         """Exit a position."""
         if symbol not in self.positions:
             return None
@@ -505,7 +487,7 @@ class SignalExitBacktester:
         # Check if this was a whipsaw (signal exit followed by price continuation)
         was_whipsaw = "SIGNAL" in exit_reason and net_pnl < 0
 
-        trade = Trade(
+        trade = SignalExitTrade(
             symbol=symbol,
             direction=position.direction,
             entry_price=position.entry_price,
@@ -516,7 +498,7 @@ class SignalExitBacktester:
             pnl=net_pnl,
             pnl_pct=pnl_pct,
             exit_reason=exit_reason,
-            entry_score=position.entry_score,
+            signal_score=position.signal_score,
             exit_score=exit_score,
             was_whipsaw=was_whipsaw,
         )
@@ -552,7 +534,7 @@ class SignalExitBacktester:
 
         for bar_idx, timestamp in enumerate(timestamps):
             # Get current prices
-            current_prices: Dict[str, float] = {}
+            current_prices: dict[str, float] = {}
             for symbol, df in self.data.items():
                 if timestamp in df.index:
                     current_prices[symbol] = float(df.loc[timestamp, "Close"])
@@ -637,7 +619,7 @@ class SignalExitBacktester:
         return BacktestResult(strategy=self.strategy.name, trades=self.trades)
 
 
-def run_all_strategies(months: int = 3) -> Dict[str, BacktestResult]:
+def run_all_strategies(months: int = 3) -> dict[str, BacktestResult]:
     """Run all exit strategies and compare."""
     results = {}
 
@@ -653,7 +635,7 @@ def run_all_strategies(months: int = 3) -> Dict[str, BacktestResult]:
     return results
 
 
-def print_comparison(results: Dict[str, BacktestResult]):
+def print_comparison(results: dict[str, BacktestResult]):
     """Print comparison table."""
     print("\n" + "=" * 100)
     print("SIGNAL-BASED EXIT STRATEGY COMPARISON")

@@ -255,7 +255,7 @@ class TestVolatilityDetection:
         # Low volatility: small price movements
         np.random.seed(123)  # Deterministic seed for reproducibility
         base = 100
-        for i in range(50):
+        for _i in range(50):
             price = base + np.random.normal(0, 0.1)  # Very small changes
             detector.update("AAPL", price, high=price + 0.05, low=price - 0.05)
 
@@ -267,14 +267,14 @@ class TestVolatilityDetection:
     def test_high_volatility_detection(self, detector):
         """Test detecting high volatility."""
         # First add low volatility baseline
-        for i in range(30):
+        for _i in range(30):
             price = 100 + np.random.normal(0, 0.1)  # Very small changes
             detector.update("AAPL", price, high=price + 0.05, low=price - 0.05)
 
         # Then add high volatility - should register as elevated
         np.random.seed(42)  # Deterministic
         base = 100
-        for i in range(30):
+        for _i in range(30):
             swing = np.random.choice([-1, 1]) * 10  # Big swings
             price = base + swing
             detector.update("AAPL", price, high=price + 5, low=price - 5)
@@ -374,7 +374,7 @@ class TestRegimeHistory:
 
     def test_history_limit(self, detector):
         """Test history limit."""
-        for i in range(50):
+        for _i in range(50):
             detector.update("AAPL", 100 + np.random.normal(0, 5))
 
         history = detector.get_regime_history("AAPL", limit=5)
@@ -829,11 +829,11 @@ class TestRegimeTransitions:
     def test_volatility_transition(self, detector):
         """Test volatility regime transition."""
         # Low volatility
-        for i in range(30):
+        for _i in range(30):
             detector.update("AAPL", 100 + np.random.normal(0, 0.1))
 
         # High volatility
-        for i in range(30):
+        for _i in range(30):
             detector.update("AAPL", 100 + np.random.normal(0, 5))
 
         # Should have some volatility reading
@@ -898,11 +898,8 @@ class TestIntegration:
 
         for i in range(50):
             for j, sym in enumerate(symbols):
-                # Different trends for each symbol
-                if j % 2 == 0:
-                    price = 100 + i * 0.3  # Bullish
-                else:
-                    price = 150 - i * 0.2  # Bearish
+                # Different trends for each symbol (bullish for even, bearish for odd)
+                price = 100 + i * 0.3 if j % 2 == 0 else 150 - i * 0.2
                 detector.update(sym, price)
 
         # All symbols should be tracked

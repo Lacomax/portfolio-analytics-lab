@@ -68,8 +68,8 @@ class TransactionCosts:
 
 
 @dataclass
-class Trade:
-    """Record of a single trade"""
+class SignalBacktestTrade:
+    """Trade record for signal backtest (includes high/low water marks and cost breakdown)."""
 
     entry_time: datetime
     exit_time: datetime | None
@@ -109,7 +109,7 @@ class BacktestResult:
     max_drawdown: float
     sharpe_ratio: float
     buy_hold_return: float
-    trades: list[Trade] = field(default_factory=list)
+    trades: list[SignalBacktestTrade] = field(default_factory=list)
     equity_curve: list[float] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -526,8 +526,8 @@ class SignalBacktester:
         # Initialize
         capital = self.initial_capital
         equity_curve = [capital]
-        trades: list[Trade] = []
-        current_trade: Trade | None = None
+        trades: list[SignalBacktestTrade] = []
+        current_trade: SignalBacktestTrade | None = None
         lookback = 150  # Need this many bars for indicator calculation
 
         print(f"\nRunning backtest with score threshold: {self.score_threshold}")
@@ -780,7 +780,7 @@ class SignalBacktester:
                             if self.realistic_costs
                             else current_price
                         )
-                        current_trade = Trade(
+                        current_trade = SignalBacktestTrade(
                             entry_time=bar_timestamp,
                             exit_time=None,
                             symbol=symbol,
@@ -806,7 +806,7 @@ class SignalBacktester:
                             if self.realistic_costs
                             else current_price
                         )
-                        current_trade = Trade(
+                        current_trade = SignalBacktestTrade(
                             entry_time=bar_timestamp,
                             exit_time=None,
                             symbol=symbol,
@@ -864,7 +864,7 @@ class SignalBacktester:
         self,
         symbol: str,
         df: pl.DataFrame,
-        trades: list[Trade],
+        trades: list[SignalBacktestTrade],
         equity_curve: list[float],
     ) -> BacktestResult:
         """Calculate performance metrics using Polars"""
