@@ -783,6 +783,45 @@ ibkr_live:
   watchlist_source: "validated_watchlist.json"
 
 # =============================================================================
+# IBKR LIVE V4 SETTINGS (ib_live_v4.py - src/core integrated)
+# =============================================================================
+# V4: Single-portfolio IB trader using src/core for backtest/production parity
+# Fixes: stop order orphaning, client ID proliferation, no src/core usage
+ib_live_v4:
+  enabled: true
+  portfolio: "CARVER"               # One of: CONSERVATIVE, HYBRID, SMART, CARVER, MAX
+  host: "127.0.0.1"
+  port: 4002                        # IB Gateway paper (4001=live, 7497=TWS paper)
+  client_id: 10                     # Fixed client ID (no random — prevents ghost clients)
+  timeout: 30                       # Connection timeout seconds
+
+  # Equity mode
+  use_virtual_equity: true          # Virtual tracking (for V4 paper comparison)
+  virtual_initial_capital: 10000    # Virtual starting capital (matches V4 portfolios)
+
+  # Scan intervals
+  scan_interval: 300                # Signal scan every 5 minutes
+  trailing_update_interval: 60      # Trailing stop sync every 1 minute
+
+  # Order reliability
+  order_monitor_interval: 60        # Check stop order health every 60 seconds
+  reconcile_interval: 300           # Reconcile state vs IB every 5 minutes
+  bracket_order_timeout: 10         # Max seconds to wait for bracket child IDs
+  stop_max_failures: 3              # Replace stop after this many consecutive failures
+  order_max_retries: 3              # Max retries on order placement failure
+  fill_timeout_seconds: 30          # Max wait for order fill
+
+  # Reconnection
+  max_reconnect_attempts: 5
+  zombie_wait_seconds: 30           # Wait for zombie client to expire
+  connection_check_cycles: 10       # Check IB health every N main loop cycles
+
+  # State files
+  state_file: "data/ib_live_v4.json"
+  decisions_file: "data/ib_live_v4_decisions.jsonl"
+  heartbeat_file: "data/heartbeat_ib_live_v4.json"
+
+# =============================================================================
 # ANALYTICS SETTINGS
 # =============================================================================
 analytics:

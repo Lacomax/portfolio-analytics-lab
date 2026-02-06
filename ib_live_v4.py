@@ -1,0 +1,1552 @@
+#!/usr/bin/env python3
+"""
+IB LIVE V4 TRADER — src/core Integrated IB Gateway Trader
+==========================================================
+
+Single-portfolio IB trader using src/core modules for backtest/production
+parity. Fixes the three critical problems in paper_trader_ib_live.py:
+
+    1. Stop orders become orphaned → 3-layer stop protection
+    2. Client ID proliferation     → Fixed client ID with zombie wait
+    3. No src/core usage           → Full integration for parity
+
+Architecture:
+    - Uses src/core for ALL trading logic (entry/exit/sizing/commission)
+    - IBPositionBridge wraps Position + IB order IDs (composition)
+    - OrderMonitor provides continuous stop order health checks
+    - Fixed client ID with graceful reconnection
+
+Usage:
+    python ib_live_v4.py                          # Run CARVER (default)
+    python ib_live_v4.py --portfolio SMART         # Run SMART portfolio
+    python ib_live_v4.py --status                  # Show status
+    python ib_live_v4.py --dry-run                 # Log decisions, no orders
+    python ib_live_v4.py --capital 20000           # Custom virtual equity
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import signal
+import time
+from datetime import datetime
+from pathlib import Path
+
+# ── IB Integration ──────────────────────────────────────────────────────────
+from ibkr.connector import IBKRConnector
+from ibkr.order_monitor import OrderMonitor
+from ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
+from ibkr.position_bridge import IBOrderState, IBPositionBridge
+from ibkr.symbol_router import create_ib_contract, parse_symbol
+
+# ── Utilities ───────────────────────────────────────────────────────────────
+from src.config import get_config
+
+# ── Core Trading Logic (shared with backtests) ──────────────────────────────
+from src.core.commission import calculate_commission
+from src.core.entry_filters import (
+    EntryDecision,
+    can_enter_carver,
+    can_enter_conservative,
+    can_enter_hybrid,
+    can_enter_max,
+    can_enter_smart,
+)
+from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
+from src.core.position_sizer import (
+    calculate_carver_size,
+    calculate_smart_size,
+    calculate_standard_size,
+    get_transition_multiplier,
+)
+from src.core.symbol_classifier import (
+    is_asian,
+    is_crypto,
+    is_emerging,
+    is_european,
+    is_leveraged_etf,
+    is_us_stock,
+)
+from src.core.trading_config import TradingConfig
+from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
+from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
+
+# ── Optional Dependencies (fail gracefully) ─────────────────────────────────
+try:
+    from src.calendar.trading_calendar import TradingCalendar
+except ImportError:
+    TradingCalendar = None
+
+try:
+    from src.market_data.hybrid_fetcher import HybridFetcher
+except ImportError:
+    HybridFetcher = None
+
+try:
+    from src.regime.market_regime import MarketRegimeDetector
+except ImportError:
+    MarketRegimeDetector = None
+
+try:
+    from src.regime.sector_regime import SectorRegimeDetector
+except ImportError:
+    SectorRegimeDetector = None
+
+try:
+    from src.risk.circuit_breaker import CircuitBreakerManager
+except ImportError:
+    CircuitBreakerManager = None
+
+try:
+    from src.signals.unified_scorer import UnifiedSignalScorer
+except ImportError:
+    UnifiedSignalScorer = None
+
+try:
+    from src.utils.price_fetcher import PriceFetcher
+except ImportError:
+    PriceFetcher = None
+
+# ── Logging ─────────────────────────────────────────────────────────────────
+logger = logging.getLogger("ib_live_v4")
+
+# Project root for file paths
+PROJECT_ROOT = Path(__file__).parent
+
+
+# =============================================================================
+# MAIN TRADER CLASS
+# =============================================================================
+
+
+class IBLiveTraderV4:
+    """IB Live Trader V4 — single portfolio with src/core parity.
+
+    Uses dependency injection for all major components, following the
+    same pattern as PaperTraderV4.
+
+    Args:
+        portfolio_name: One of CONSERVATIVE, HYBRID, SMART, CARVER, MAX
+        config: TradingConfig (frozen, from config.yaml)
+        logger_instance: Logger for this trader
+        connector: IBKRConnector (manages IB Gateway connection)
+        order_manager: OrderManager (places/modifies/cancels orders)
+        data_fetcher: HybridFetcher (Yahoo/IBKR market data)
+        price_fetcher: PriceFetcher (cached current prices)
+        regime_detector: MarketRegimeDetector (SPY trend)
+        sector_regime: SectorRegimeDetector (sector momentum)
+        calendar: TradingCalendar (market hours)
+        circuit_breaker: CircuitBreakerManager (risk halts)
+        virtual_equity: If set, use virtual equity tracking (default $10K)
+        dry_run: If True, log decisions but don't place orders
+    """
+
+    def __init__(
+        self,
+        portfolio_name: str,
+        config: TradingConfig,
+        *,
+        logger_instance: logging.Logger | None = None,
+        connector: IBKRConnector | None = None,
+        order_manager: OrderManager | None = None,
+        data_fetcher=None,
+        price_fetcher=None,
+        regime_detector=None,
+        sector_regime=None,
+        calendar=None,
+        circuit_breaker=None,
+        scorer=None,
+        virtual_equity: float | None = None,
+        dry_run: bool = False,
+    ):
+        self.portfolio_name = portfolio_name.upper()
+        self.config = config
+        self.logger = logger_instance or logger
+        self.dry_run = dry_run
+
+        # ── IB Connection ───────────────────────────────────────────────
+        self.connector = connector
+        self.order_manager = order_manager
+
+        # ── Data & Signals ──────────────────────────────────────────────
+        self.data_fetcher = data_fetcher
+        self.price_fetcher = price_fetcher
+        self.scorer = scorer
+        self.regime_detector = regime_detector
+        self.sector_regime = sector_regime
+        self.calendar = calendar
+        self.circuit_breaker = circuit_breaker
+
+        # ── Equity ──────────────────────────────────────────────────────
+        self.virtual_equity_mode = virtual_equity is not None
+        self.initial_capital = virtual_equity or 10000.0
+        self.equity = self.initial_capital
+        self.cash = self.initial_capital
+        self.total_commissions = 0.0
+        self.peak_equity = self.initial_capital
+        self.day_start_equity = self.initial_capital
+        self.day_start_date = datetime.now().strftime("%Y-%m-%d")
+
+        # ── Positions & Trades ──────────────────────────────────────────
+        self.positions: dict[str, IBPositionBridge] = {}
+        self.trades: list[Trade] = []
+        self.recently_closed: dict[str, datetime] = {}
+        self.consecutive_losses = 0
+        self.cooling_until: datetime | None = None
+
+        # ── Regime State ────────────────────────────────────────────────
+        self.current_regime = "SIDEWAYS"
+        self.current_vix = 20.0
+
+        # ── Contract Cache ──────────────────────────────────────────────
+        self._contract_cache: dict[str, object] = {}
+
+        # ── File Paths ──────────────────────────────────────────────────
+        app_cfg = get_config()
+        ib_cfg = app_cfg.ib_live_v4
+        self.state_file = PROJECT_ROOT / ib_cfg.state_file
+        self.decisions_file = PROJECT_ROOT / ib_cfg.decisions_file
+        self.heartbeat_file = PROJECT_ROOT / ib_cfg.heartbeat_file
+
+        # ── Order Monitor (Layer 2 stop protection) ─────────────────────
+        self.order_monitor: OrderMonitor | None = None
+
+        # ── Intervals ───────────────────────────────────────────────────
+        self.scan_interval = ib_cfg.scan_interval
+        self.trailing_update_interval = ib_cfg.trailing_update_interval
+        self.reconcile_interval = ib_cfg.reconcile_interval
+        self.stop_max_failures = ib_cfg.stop_max_failures
+        self.bracket_order_timeout = ib_cfg.bracket_order_timeout
+
+        # ── Shutdown ────────────────────────────────────────────────────
+        self._shutdown_requested = False
+
+        self.logger.info(
+            f"IBLiveTraderV4 initialized: portfolio={self.portfolio_name}, "
+            f"dry_run={self.dry_run}, equity=${self.initial_capital:,.2f}"
+        )
+
+    # =========================================================================
+    # STATE MANAGEMENT
+    # =========================================================================
+
+    def load_state(self) -> None:
+        """Load persisted state from JSON file."""
+        if not self.state_file.exists():
+            self.logger.info("No state file found, starting fresh")
+            return
+
+        try:
+            state = safe_read_json(str(self.state_file))
+            if not state:
+                return
+
+            # Restore equity
+            self.equity = state.get("equity", self.initial_capital)
+            self.cash = state.get("cash", self.equity)
+            self.total_commissions = state.get("total_commissions", 0.0)
+            self.peak_equity = state.get("peak_equity", self.equity)
+            self.consecutive_losses = state.get("consecutive_losses", 0)
+            self.day_start_equity = state.get("day_start_equity", self.equity)
+            self.day_start_date = state.get(
+                "day_start_date", datetime.now().strftime("%Y-%m-%d")
+            )
+
+            # Restore positions
+            for sym, bridge_data in state.get("positions", {}).items():
+                try:
+                    self.positions[sym] = IBPositionBridge.from_dict(bridge_data)
+                except Exception as e:
+                    self.logger.error(f"Failed to restore position {sym}: {e}")
+
+            # Restore trades
+            for trade_data in state.get("trades", []):
+                try:
+                    # Parse datetime fields
+                    for key in ("entry_time", "exit_time"):
+                        val = trade_data.get(key)
+                        if val is not None and isinstance(val, str):
+                            try:
+                                trade_data[key] = datetime.fromisoformat(val)
+                            except (ValueError, TypeError):
+                                trade_data[key] = None
+                    trade_data.pop("components", None)
+                    self.trades.append(Trade(**trade_data))
+                except Exception as e:
+                    self.logger.error(f"Failed to restore trade: {e}")
+
+            # Restore recently closed
+            for sym, ts in state.get("recently_closed", {}).items():
+                try:
+                    self.recently_closed[sym] = datetime.fromisoformat(ts)
+                except (ValueError, TypeError):
+                    pass
+
+            self.logger.info(
+                f"State loaded: {len(self.positions)} positions, "
+                f"{len(self.trades)} trades, equity=${self.equity:,.2f}"
+            )
+
+        except Exception as e:
+            self.logger.error(f"Error loading state: {e}", exc_info=True)
+
+    def save_state(self) -> None:
+        """Persist state to JSON file."""
+        try:
+            state = {
+                "schema_version": 1,
+                "version": "ib_live_v4",
+                "portfolio": self.portfolio_name,
+                "timestamp": datetime.now().isoformat(),
+                "equity": self.equity,
+                "cash": self.cash,
+                "total_commissions": self.total_commissions,
+                "peak_equity": self.peak_equity,
+                "consecutive_losses": self.consecutive_losses,
+                "day_start_equity": self.day_start_equity,
+                "day_start_date": self.day_start_date,
+                "positions": {
+                    sym: bridge.to_dict() for sym, bridge in self.positions.items()
+                },
+                "trades": [
+                    {
+                        k: (v.isoformat() if isinstance(v, datetime) else v)
+                        for k, v in {
+                            "symbol": t.symbol,
+                            "direction": t.direction,
+                            "entry_price": t.entry_price,
+                            "exit_price": t.exit_price,
+                            "shares": t.shares,
+                            "pnl": t.pnl,
+                            "pnl_pct": t.pnl_pct,
+                            "exit_reason": t.exit_reason,
+                            "entry_time": t.entry_time,
+                            "exit_time": t.exit_time,
+                            "entry_commission": t.entry_commission,
+                            "exit_commission": t.exit_commission,
+                            "signal_quality": t.signal_quality,
+                            "signal_score": t.signal_score,
+                            "mae": t.mae,
+                            "mfe": t.mfe,
+                            "is_partial": t.is_partial,
+                            "position_id": t.position_id,
+                        }.items()
+                    }
+                    for t in self.trades[-100:]  # Keep last 100 trades
+                ],
+                "recently_closed": {
+                    sym: ts.isoformat() for sym, ts in self.recently_closed.items()
+                },
+            }
+            safe_write_json(str(self.state_file), state)
+        except Exception as e:
+            self.logger.error(f"Error saving state: {e}", exc_info=True)
+
+    def _log_decision(
+        self,
+        dtype: str,
+        symbol: str,
+        reason: str,
+        details: dict | None = None,
+    ) -> None:
+        """Append entry to decisions JSONL log."""
+        record = {
+            "timestamp": datetime.now().isoformat(),
+            "type": dtype,
+            "portfolio": self.portfolio_name,
+            "symbol": symbol,
+            "reason": reason,
+        }
+        if details:
+            record["details"] = details
+        try:
+            append_jsonl(str(self.decisions_file), record)
+        except Exception:
+            pass  # Non-critical
+
+    def _write_heartbeat(self, status: str = "running") -> None:
+        """Write heartbeat file for watchdog monitoring.
+
+        Args:
+            status: Current daemon state. One of: running, connecting,
+                    reconnecting, error. The watchdog can use this to
+                    distinguish between a healthy daemon and one that is
+                    stuck reconnecting.
+        """
+        try:
+            safe_write_json(
+                str(self.heartbeat_file),
+                {
+                    "timestamp": datetime.now().isoformat(),
+                    "portfolio": self.portfolio_name,
+                    "positions": len(self.positions),
+                    "equity": round(self.equity, 2),
+                    "dry_run": self.dry_run,
+                    "status": status,
+                },
+            )
+        except Exception:
+            pass  # Non-critical
+
+    # =========================================================================
+    # PORTFOLIO SNAPSHOT (for src/core pure functions)
+    # =========================================================================
+
+    def _build_snapshot(self) -> PortfolioSnapshot:
+        """Build a PortfolioSnapshot for src/core entry filter functions."""
+        counts = self._count_positions()
+        daily_pnl = self.equity - self.day_start_equity
+
+        return PortfolioSnapshot(
+            name=self.portfolio_name,
+            equity=self.equity,
+            cash=self.cash,
+            num_positions=len(self.positions),
+            num_crypto=counts["crypto"],
+            num_stocks=counts["stocks"],
+            num_us_stocks=counts["us_stocks"],
+            num_international=counts["international"],
+            num_leveraged=counts["leveraged"],
+            open_symbols=list(self.positions.keys()),
+            recent_trades=self.trades[-20:],
+            recently_closed_symbols=self.recently_closed,
+            peak_equity=self.peak_equity,
+            daily_pnl=daily_pnl,
+            weekly_pnl=0.0,
+            consecutive_losses=self.consecutive_losses,
+            last_loss_time=None,
+        )
+
+    def _count_positions(self) -> dict[str, int]:
+        counts = {
+            "crypto": 0,
+            "stocks": 0,
+            "us_stocks": 0,
+            "international": 0,
+            "leveraged": 0,
+        }
+        for bridge in self.positions.values():
+            sym = bridge.symbol
+            if is_crypto(sym):
+                counts["crypto"] += 1
+            else:
+                counts["stocks"] += 1
+                if is_us_stock(sym):
+                    counts["us_stocks"] += 1
+                if is_european(sym) or is_asian(sym) or is_emerging(sym):
+                    counts["international"] += 1
+                if is_leveraged_etf(sym):
+                    counts["leveraged"] += 1
+        return counts
+
+    # =========================================================================
+    # ENTRY LOGIC (delegates to src/core)
+    # =========================================================================
+
+    def _can_enter(self, signal: dict) -> EntryDecision:
+        """Dispatch to the appropriate src/core entry filter."""
+        snapshot = self._build_snapshot()
+        common_kw = {
+            "current_regime": self.current_regime,
+        }
+
+        dispatch = {
+            "CONSERVATIVE": can_enter_conservative,
+            "SMART": can_enter_smart,
+            "HYBRID": can_enter_hybrid,
+            "CARVER": can_enter_carver,
+            "MAX": can_enter_max,
+        }
+        func = dispatch.get(self.portfolio_name)
+        if func is None:
+            return EntryDecision(
+                can_enter=False, reason=f"Unknown portfolio: {self.portfolio_name}"
+            )
+
+        # SMART/HYBRID/MAX need df for A2/A3 checks
+        if self.portfolio_name in ("SMART", "HYBRID", "MAX"):
+            common_kw["df"] = signal.get("df")
+        if self.portfolio_name == "MAX":
+            common_kw["vix_level"] = self.current_vix
+
+        return func(signal, snapshot, self.config, **common_kw)
+
+    def _calculate_shares(self, signal: dict) -> float:
+        """Calculate position size using src/core sizer."""
+        entry_price = signal.get("entry_price", signal.get("price", 0))
+        atr = signal.get("atr", 0)
+
+        if self.portfolio_name == "CARVER":
+            shares = calculate_carver_size(
+                equity=self.equity,
+                entry_price=entry_price,
+                atr=atr,
+                trades_pnl=[t.pnl for t in self.trades],
+                config=self.config,
+                transition_multiplier=get_transition_multiplier(
+                    self.current_regime, self.config
+                ),
+            )
+        elif self.portfolio_name == "SMART":
+            base = calculate_standard_size(
+                equity=self.equity,
+                entry_price=entry_price,
+                max_position_pct=self.config.positions.max_position_pct,
+            )
+            shares = calculate_smart_size(base, signal.get("score", 0), self.config)
+        elif self.portfolio_name == "MAX":
+            shares = calculate_carver_size(
+                equity=self.equity,
+                entry_price=entry_price,
+                atr=atr,
+                trades_pnl=[t.pnl for t in self.trades],
+                config=self.config,
+                transition_multiplier=get_transition_multiplier(
+                    self.current_regime, self.config
+                ),
+            )
+        else:
+            shares = calculate_standard_size(
+                equity=self.equity,
+                entry_price=entry_price,
+                max_position_pct=self.config.positions.max_position_pct,
+            )
+
+        return max(shares, 0)
+
+    def _execute_entry(self, symbol: str, signal: dict) -> bool:
+        """Execute entry: size position, place bracket order, create bridge.
+
+        Returns True if entry was successful.
+        """
+        entry_price = signal.get("entry_price", signal.get("price", 0))
+        if entry_price <= 0:
+            return False
+
+        direction = "long" if signal.get("score", 0) > 0 else "short"
+        shares = self._calculate_shares(signal)
+        if shares <= 0:
+            self._log_decision("SKIP", symbol, "Shares = 0")
+            return False
+
+        stop_loss = signal.get("stop_loss", 0)
+        target = signal.get("target", 0)
+        atr = signal.get("atr", 0)
+
+        # Commission estimate
+        commission = calculate_commission(
+            shares=shares,
+            price=entry_price,
+            symbol=symbol,
+            schedule=self.config.commissions,
+            leveraged_set=set(self.config.leveraged_etfs),
+        )
+
+        # Check cash
+        cost = shares * entry_price + commission
+        if cost > self.cash:
+            self._log_decision(
+                "SKIP", symbol, f"Insufficient cash: ${cost:.2f} > ${self.cash:.2f}"
+            )
+            return False
+
+        # ── Create core Position ────────────────────────────────────────
+        position = Position(
+            symbol=symbol,
+            direction=direction,
+            entry_price=entry_price,
+            shares=shares,
+            stop_loss=stop_loss,
+            target=target,
+            entry_time=datetime.now(),
+            entry_commission=commission,
+            atr=atr,
+            signal_quality=signal.get("entry_quality", ""),
+            signal_score=signal.get("score", 0),
+        )
+
+        # ── Place IB Bracket Order ──────────────────────────────────────
+        parent_order_id = 0
+        sl_order_id = None
+        tp_order_id = None
+
+        if not self.dry_run and self.order_manager:
+            contract = self._get_contract(symbol)
+            if contract is None:
+                self._log_decision("SKIP", symbol, "Failed to create IB contract")
+                return False
+
+            action = "BUY" if direction == "long" else "SELL"
+            tif = TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
+
+            order_req = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares,
+                order_type=OrderType.MARKET,
+                stop_loss=stop_loss,
+                take_profit=target,
+                time_in_force=tif,
+            )
+
+            parent_order_id = self.order_manager.create_order(order_req)
+            if not parent_order_id:
+                self._log_decision("SKIP", symbol, "Order placement failed")
+                return False
+
+            # Wait for bracket child IDs
+            bracket = self.order_manager.wait_for_bracket_ids(
+                parent_order_id, timeout=self.bracket_order_timeout
+            )
+            sl_order_id = bracket.get("sl_order_id")
+            tp_order_id = bracket.get("tp_order_id")
+
+            if sl_order_id is None:
+                self.logger.warning(
+                    f"SL order ID null for {symbol} — placing protective stop"
+                )
+                sl_order_id = self._place_protective_stop(
+                    symbol, direction, shares, stop_loss
+                )
+
+            # Track in order monitor
+            if self.order_monitor and sl_order_id:
+                self.order_monitor.track(sl_order_id, symbol)
+
+        # ── Create Bridge ───────────────────────────────────────────────
+        bridge = IBPositionBridge(
+            position=position,
+            orders=IBOrderState(
+                parent_order_id=parent_order_id,
+                sl_order_id=sl_order_id,
+                tp_order_id=tp_order_id,
+                state="OPEN",
+            ),
+            last_ib_stop_price=stop_loss,
+        )
+
+        self.positions[symbol] = bridge
+        self.cash -= cost
+        self.total_commissions += commission
+
+        self._log_decision(
+            "ENTER",
+            symbol,
+            f"{direction} @ ${entry_price:.2f}",
+            details={
+                "shares": round(shares, 4),
+                "stop_loss": round(stop_loss, 2),
+                "target": round(target, 2),
+                "commission": round(commission, 2),
+                "score": signal.get("score", 0),
+                "quality": signal.get("entry_quality", ""),
+            },
+        )
+
+        self.logger.info(
+            f"ENTRY: {symbol} {direction.upper()} x{shares:.4f} "
+            f"@ ${entry_price:.2f} (SL=${stop_loss:.2f}, TP=${target:.2f})"
+        )
+
+        self.save_state()
+        return True
+
+    # =========================================================================
+    # EXIT LOGIC (delegates to src/core)
+    # =========================================================================
+
+    def _update_all_positions(self) -> None:
+        """Evaluate exits for all open positions using src/core exit engine."""
+        for symbol in list(self.positions.keys()):
+            bridge = self.positions.get(symbol)
+            if bridge is None or not bridge.is_open:
+                continue
+
+            try:
+                self._update_position(bridge)
+            except Exception as e:
+                self.logger.error(f"Error updating {symbol}: {e}", exc_info=True)
+
+    def _update_position(self, bridge: IBPositionBridge) -> None:
+        """Update a single position: price tracking, exit evaluation, stop sync."""
+        pos = bridge.position
+        symbol = pos.symbol
+
+        # Fetch current price
+        current_price = self._get_current_price(symbol)
+        if current_price <= 0:
+            return
+
+        pos.update_price_tracking(current_price)
+
+        # ── Portfolio-specific partial exits ─────────────────────────────
+        if self.portfolio_name in ("SMART", "HYBRID", "CARVER", "MAX"):
+            partial = check_smart_partial_exit(pos, current_price, self.config)
+            if partial.should_exit and partial.is_partial:
+                self._execute_partial_exit(bridge, partial, current_price)
+                return  # Don't evaluate full exit this cycle
+
+        # ── Main exit evaluation (src/core) ──────────────────────────────
+        decision = evaluate_exit(
+            position=pos,
+            current_price=current_price,
+            config=self.config,
+            now=datetime.now(),
+            portfolio_name=self.portfolio_name,
+        )
+
+        if decision.should_exit:
+            exit_price = decision.exit_price or current_price
+            self._execute_full_exit(bridge, decision.exit_reason, exit_price)
+            return
+
+        # ── Sync trailing stop to IB ────────────────────────────────────
+        if bridge.stop_needs_update():
+            self._sync_stop_to_ib(bridge)
+
+    def _sync_stop_to_ib(self, bridge: IBPositionBridge) -> None:
+        """Propagate core trailing stop to IB order."""
+        new_stop = bridge.effective_stop()
+        if new_stop <= 0:
+            return
+
+        if self.dry_run or not self.order_manager:
+            bridge.last_ib_stop_price = new_stop
+            bridge.reset_stop_failures()
+            return
+
+        if bridge.orders.sl_order_id is None:
+            self.logger.warning(
+                f"[SYNC] {bridge.symbol}: No SL order, placing protective"
+            )
+            new_id = self._place_protective_stop(
+                bridge.symbol,
+                bridge.position.direction,
+                bridge.position.shares,
+                new_stop,
+            )
+            if new_id:
+                bridge.orders.sl_order_id = new_id
+                bridge.last_ib_stop_price = new_stop
+                bridge.reset_stop_failures()
+                if self.order_monitor:
+                    self.order_monitor.track(new_id, bridge.symbol)
+            return
+
+        success = self.order_manager.modify_order(
+            bridge.orders.sl_order_id, new_stop_price=new_stop
+        )
+
+        if success:
+            bridge.last_ib_stop_price = new_stop
+            bridge.reset_stop_failures()
+        else:
+            count = bridge.record_stop_failure()
+            self.logger.warning(
+                f"[SYNC] {bridge.symbol}: Stop modify failed "
+                f"({count}/{self.stop_max_failures})"
+            )
+            if count >= self.stop_max_failures:
+                self.logger.error(
+                    f"[SYNC] {bridge.symbol}: Replacing stop order after "
+                    f"{self.stop_max_failures} failures"
+                )
+                # Untrack old, place new
+                if self.order_monitor and bridge.orders.sl_order_id:
+                    self.order_monitor.untrack(bridge.orders.sl_order_id)
+
+                new_id = self._place_protective_stop(
+                    bridge.symbol,
+                    bridge.position.direction,
+                    bridge.position.shares,
+                    new_stop,
+                )
+                if new_id:
+                    bridge.orders.sl_order_id = new_id
+                    bridge.last_ib_stop_price = new_stop
+                    bridge.reset_stop_failures()
+                    if self.order_monitor:
+                        self.order_monitor.track(new_id, bridge.symbol)
+
+    def _execute_full_exit(
+        self, bridge: IBPositionBridge, exit_reason: str, exit_price: float
+    ) -> None:
+        """Execute full position exit: cancel bracket, market close, record trade."""
+        pos = bridge.position
+        symbol = pos.symbol
+
+        # Cancel existing bracket orders
+        if not self.dry_run and self.order_manager:
+            if bridge.orders.sl_order_id:
+                if self.order_monitor:
+                    self.order_monitor.untrack(bridge.orders.sl_order_id)
+                self.order_manager.cancel_order(bridge.orders.sl_order_id)
+            if bridge.orders.tp_order_id:
+                self.order_manager.cancel_order(bridge.orders.tp_order_id)
+
+            # Place market close order
+            contract = self._get_contract(symbol)
+            if contract:
+                close_action = "SELL" if pos.direction == "long" else "BUY"
+                close_req = OrderRequest(
+                    contract=contract,
+                    action=close_action,
+                    quantity=pos.shares,
+                    order_type=OrderType.MARKET,
+                    time_in_force=(
+                        TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
+                    ),
+                )
+                self.order_manager.create_order(close_req)
+
+        # Commission
+        exit_commission = calculate_commission(
+            shares=pos.shares,
+            price=exit_price,
+            symbol=symbol,
+            schedule=self.config.commissions,
+            leveraged_set=set(self.config.leveraged_etfs),
+        )
+
+        pnl = pos.get_pnl(exit_price)
+        net_pnl = pnl - pos.entry_commission - exit_commission
+        pnl_pct = pos.get_pnl_pct(exit_price)
+
+        # Create Trade record
+        trade = Trade(
+            symbol=symbol,
+            direction=pos.direction,
+            entry_price=pos.entry_price,
+            exit_price=exit_price,
+            shares=pos.shares,
+            pnl=net_pnl,
+            pnl_pct=pnl_pct,
+            exit_reason=exit_reason,
+            entry_time=pos.entry_time,
+            exit_time=datetime.now(),
+            entry_commission=pos.entry_commission,
+            exit_commission=exit_commission,
+            signal_quality=pos.signal_quality,
+            signal_score=pos.signal_score,
+            mae=pos.mae,
+            mfe=pos.mfe,
+        )
+        self.trades.append(trade)
+
+        # Update equity
+        self.cash += pos.shares * exit_price - exit_commission
+        self.total_commissions += exit_commission
+        self._recalculate_equity()
+
+        # Update consecutive losses
+        if net_pnl < 0:
+            self.consecutive_losses += 1
+        else:
+            self.consecutive_losses = 0
+
+        # Track recently closed
+        self.recently_closed[symbol] = datetime.now()
+
+        # Remove position
+        bridge.orders.state = "CLOSED"
+        del self.positions[symbol]
+
+        self._log_decision(
+            "EXIT",
+            symbol,
+            exit_reason,
+            details={
+                "exit_price": round(exit_price, 2),
+                "pnl": round(net_pnl, 2),
+                "pnl_pct": round(pnl_pct, 2),
+            },
+        )
+
+        self.logger.info(
+            f"EXIT: {symbol} @ ${exit_price:.2f} ({exit_reason}) "
+            f"P&L: ${net_pnl:+.2f} ({pnl_pct:+.1f}%)"
+        )
+
+        self.save_state()
+
+    def _execute_partial_exit(
+        self,
+        bridge: IBPositionBridge,
+        decision: ExitDecision,
+        current_price: float,
+    ) -> None:
+        """Execute partial exit (SMART A1: 50% at threshold)."""
+        pos = bridge.position
+        symbol = pos.symbol
+        partial_shares = decision.partial_shares
+
+        if partial_shares <= 0:
+            return
+
+        exit_price = decision.exit_price or current_price
+
+        # Place partial close order
+        if not self.dry_run and self.order_manager:
+            contract = self._get_contract(symbol)
+            if contract:
+                close_action = "SELL" if pos.direction == "long" else "BUY"
+                close_req = OrderRequest(
+                    contract=contract,
+                    action=close_action,
+                    quantity=partial_shares,
+                    order_type=OrderType.MARKET,
+                    time_in_force=(
+                        TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
+                    ),
+                )
+                self.order_manager.create_order(close_req)
+
+                # Modify SL/TP quantity for remaining shares
+                remaining = pos.shares - partial_shares
+                if bridge.orders.sl_order_id:
+                    self.order_manager.modify_order(
+                        bridge.orders.sl_order_id, new_quantity=remaining
+                    )
+                if bridge.orders.tp_order_id:
+                    self.order_manager.modify_order(
+                        bridge.orders.tp_order_id, new_quantity=remaining
+                    )
+
+        # Commission
+        exit_commission = calculate_commission(
+            shares=partial_shares,
+            price=exit_price,
+            symbol=symbol,
+            schedule=self.config.commissions,
+            leveraged_set=set(self.config.leveraged_etfs),
+        )
+
+        pnl = pos.get_pnl(exit_price) * (partial_shares / pos.shares)
+        net_pnl = pnl - exit_commission
+        pnl_pct = pos.get_pnl_pct(exit_price)
+
+        # Record partial trade
+        trade = Trade(
+            symbol=symbol,
+            direction=pos.direction,
+            entry_price=pos.entry_price,
+            exit_price=exit_price,
+            shares=partial_shares,
+            pnl=net_pnl,
+            pnl_pct=pnl_pct,
+            exit_reason="PARTIAL_PROFIT",
+            entry_time=pos.entry_time,
+            exit_time=datetime.now(),
+            entry_commission=0,
+            exit_commission=exit_commission,
+            signal_quality=pos.signal_quality,
+            signal_score=pos.signal_score,
+            is_partial=True,
+        )
+        self.trades.append(trade)
+
+        # Update position
+        pos.shares -= partial_shares
+        pos.partial_exit_done = True
+        self.cash += partial_shares * exit_price - exit_commission
+        self.total_commissions += exit_commission
+        self._recalculate_equity()
+
+        bridge.orders.state = "PARTIAL"
+
+        self.logger.info(
+            f"PARTIAL EXIT: {symbol} x{partial_shares:.4f} @ ${exit_price:.2f} "
+            f"P&L: ${net_pnl:+.2f} (remaining: {pos.shares:.4f})"
+        )
+
+        self.save_state()
+
+    # =========================================================================
+    # IB ORDER HELPERS
+    # =========================================================================
+
+    def _get_contract(self, symbol: str) -> object | None:
+        """Get or create an IB contract (cached)."""
+        if symbol in self._contract_cache:
+            return self._contract_cache[symbol]
+
+        if not self.connector:
+            return None
+
+        contract = create_ib_contract(symbol, self.connector)
+        if contract:
+            self._contract_cache[symbol] = contract
+        return contract
+
+    def _place_protective_stop(
+        self,
+        symbol: str,
+        direction: str,
+        shares: float,
+        stop_price: float,
+    ) -> int | None:
+        """Place a standalone protective stop order (recovery).
+
+        Returns the new order ID, or None on failure.
+        """
+        if self.dry_run or not self.order_manager:
+            return None
+
+        contract = self._get_contract(symbol)
+        if not contract:
+            return None
+
+        action = "SELL" if direction == "long" else "BUY"
+        tif = TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
+
+        order_req = OrderRequest(
+            contract=contract,
+            action=action,
+            quantity=shares,
+            order_type=OrderType.STOP,
+            stop_price=stop_price,
+            time_in_force=tif,
+        )
+
+        order_id = self.order_manager.create_order(order_req)
+        if order_id:
+            self.logger.info(
+                f"[PROTECT] Placed protective stop for {symbol}: "
+                f"ID={order_id} @ ${stop_price:.2f}"
+            )
+        else:
+            self.logger.error(f"[PROTECT] FAILED to place stop for {symbol}")
+        return order_id
+
+    def _get_current_price(self, symbol: str) -> float:
+        """Get current price for a symbol."""
+        if self.price_fetcher:
+            try:
+                price = self.price_fetcher.get_price(symbol)
+                if price and price > 0:
+                    return float(price)
+            except Exception:
+                pass
+        return 0.0
+
+    def _recalculate_equity(self) -> None:
+        """Recalculate equity from cash + open position values."""
+        positions_value = sum(
+            b.position.current_price * b.position.shares
+            for b in self.positions.values()
+            if b.is_open
+        )
+        self.equity = self.cash + positions_value
+        if self.equity > self.peak_equity:
+            self.peak_equity = self.equity
+
+    # =========================================================================
+    # RECONCILIATION
+    # =========================================================================
+
+    def _periodic_reconciliation(self) -> None:
+        """Compare state positions vs actual IB positions."""
+        if not self.connector or self.dry_run:
+            return
+
+        try:
+            ib_positions = self.connector.get_positions()
+            ib_symbols = {
+                p["symbol"]: p for p in ib_positions if p.get("position", 0) != 0
+            }
+
+            state_symbols = set(self.positions.keys())
+
+            # Positions in state but NOT in IB
+            for sym in state_symbols - set(ib_symbols.keys()):
+                # Check if the yahoo symbol maps to a different IB symbol
+                params = parse_symbol(sym)
+                ib_sym = params["symbol"]
+                if ib_sym in ib_symbols:
+                    continue  # Symbol just has different format
+
+                self.logger.warning(
+                    f"[RECONCILE] {sym} in state but not in IB "
+                    "(may have been closed in TWS)"
+                )
+
+            # Positions in IB but NOT in state
+            for ib_sym, _pos_data in ib_symbols.items():
+                found = False
+                for sym in state_symbols:
+                    params = parse_symbol(sym)
+                    if params["symbol"] == ib_sym:
+                        found = True
+                        break
+                if not found:
+                    self.logger.warning(
+                        f"[RECONCILE] {ib_sym} in IB but not in state "
+                        "(may have been entered in TWS)"
+                    )
+
+        except Exception as e:
+            self.logger.error(f"[RECONCILE] Error: {e}", exc_info=True)
+
+    # =========================================================================
+    # ORDER MONITOR CALLBACK (Layer 2+3 stop protection)
+    # =========================================================================
+
+    def _on_orphaned_order(self, order_id: int, symbol: str, reason: str) -> None:
+        """Callback from OrderMonitor when a stop order becomes unhealthy.
+
+        Wrapped in try/except because this runs from the OrderMonitor
+        background thread — an unhandled exception here would kill the
+        monitor thread silently.
+        """
+        try:
+            self.logger.warning(f"[ORPHAN] {symbol}: {reason} — auto-recovering")
+
+            bridge = self.positions.get(symbol)
+            if not bridge or not bridge.is_open:
+                return
+
+            # Place replacement stop
+            new_id = self._place_protective_stop(
+                symbol=symbol,
+                direction=bridge.position.direction,
+                shares=bridge.position.shares,
+                stop_price=bridge.effective_stop(),
+            )
+
+            if new_id:
+                # Untrack old, track new
+                if self.order_monitor:
+                    self.order_monitor.untrack(order_id)
+                    self.order_monitor.track(new_id, symbol)
+                bridge.orders.sl_order_id = new_id
+                bridge.last_ib_stop_price = bridge.effective_stop()
+                bridge.reset_stop_failures()
+                self.save_state()
+                self.logger.info(
+                    f"[ORPHAN] {symbol}: Replaced stop {order_id} → {new_id}"
+                )
+        except Exception:
+            self.logger.error(f"[ORPHAN] Recovery failed for {symbol}", exc_info=True)
+
+    # =========================================================================
+    # IB ERROR CALLBACK (Layer 3 stop protection)
+    # =========================================================================
+
+    def _on_ib_error(self, reqId, errorCode, errorString, contract=None):
+        """IB error event handler — detect stop order cancellations."""
+        critical_codes = {201, 202, 104, 105, 110, 161}
+        if errorCode not in critical_codes:
+            return
+
+        for sym, bridge in self.positions.items():
+            if bridge.orders.sl_order_id == reqId:
+                self.logger.error(
+                    f"[IB_ERROR] Stop order {reqId} for {sym}: "
+                    f"{errorCode} — {errorString}"
+                )
+                self._on_orphaned_order(reqId, sym, f"IB error {errorCode}")
+                break
+
+    # =========================================================================
+    # CONNECTION & MONITOR HELPERS
+    # =========================================================================
+
+    def _connect_with_retry(self) -> bool:
+        """Connect to IB with infinite retry. Only returns False on shutdown.
+
+        Instead of giving up after N attempts (which kills the daemon),
+        this loops forever with exponential backoff (30s, 60s, 90s, ...
+        capped at 5 minutes). The watchdog can see the "connecting" status
+        in the heartbeat file.
+        """
+        app_cfg = get_config()
+        ib_cfg = app_cfg.ib_live_v4
+        attempt = 0
+        while not self._shutdown_requested:
+            attempt += 1
+            try:
+                if self.connector.connect(
+                    max_retries=ib_cfg.max_reconnect_attempts,
+                    zombie_wait_seconds=ib_cfg.zombie_wait_seconds,
+                ):
+                    return True
+            except Exception as e:
+                self.logger.error(f"[CONNECT] Attempt {attempt} error: {e}")
+
+            wait = min(30 * attempt, 300)  # 30s, 60s, 90s, ... cap 5min
+            self.logger.warning(f"[CONNECT] Retry in {wait}s (attempt {attempt})...")
+            self._write_heartbeat(status="connecting")
+            # Sleep in 1s increments for responsive shutdown
+            for _ in range(wait):
+                if self._shutdown_requested:
+                    return False
+                time.sleep(1)
+        return False
+
+    def _setup_order_manager(self) -> None:
+        """Create OrderManager from connector if not injected."""
+        if self.order_manager is None and self.connector and self.connector.ib:
+            self.order_manager = OrderManager(
+                self.connector.ib, self.connector.account_id
+            )
+        # Register IB error callback (Layer 3 stop protection)
+        if self.connector and self.connector.ib:
+            self.connector.on_error_callback = self._on_ib_error
+
+    def _start_order_monitor(self) -> None:
+        """Start or restart the OrderMonitor (Layer 2 stop protection)."""
+        if self.dry_run or not self.order_manager:
+            return
+
+        app_cfg = get_config()
+        ib_cfg = app_cfg.ib_live_v4
+        self.order_monitor = OrderMonitor(
+            order_manager=self.order_manager,
+            check_interval=ib_cfg.order_monitor_interval,
+        )
+        self.order_monitor.on_orphaned = self._on_orphaned_order
+        self.order_monitor.start()
+
+        # Re-track existing stop orders
+        for sym, bridge in self.positions.items():
+            if bridge.orders.sl_order_id:
+                self.order_monitor.track(bridge.orders.sl_order_id, sym)
+
+    # =========================================================================
+    # MAIN LOOP
+    # =========================================================================
+
+    def run(self) -> None:
+        """Main daemon loop: scan → enter → update → reconcile → repeat.
+
+        Resilience features:
+        - Infinite retry on connection failure (never exits silently)
+        - Each loop action wrapped in try/except (one failing won't crash all)
+        - Periodic connection health check with auto-reconnect
+        - OrderMonitor thread death detection and restart
+        - Windows SIGBREAK support (SIGTERM not available on Windows)
+        """
+        self.logger.info("=" * 70)
+        self.logger.info(f"IB LIVE V4 TRADER — {self.portfolio_name} portfolio")
+        self.logger.info(f"Equity: ${self.equity:,.2f} | Dry run: {self.dry_run}")
+        self.logger.info("=" * 70)
+
+        # Load state
+        self.load_state()
+
+        # Connect to IB (infinite retry — only exits on shutdown signal)
+        if not self.dry_run and self.connector:
+            if not self._connect_with_retry():
+                return  # Only reaches here on explicit shutdown signal
+
+            self._setup_order_manager()
+
+        # Start order monitor (Layer 2)
+        self._start_order_monitor()
+
+        # Signal handlers for graceful shutdown
+        def _handle_signal(signum, frame):
+            self.logger.info(f"Signal {signum} received, shutting down...")
+            self._shutdown_requested = True
+
+        signal.signal(signal.SIGINT, _handle_signal)
+        # Windows uses SIGBREAK (Ctrl+Break); SIGTERM only works on Unix
+        try:
+            signal.signal(signal.SIGBREAK, _handle_signal)  # Windows
+        except (AttributeError, ValueError):
+            pass
+        try:
+            signal.signal(signal.SIGTERM, _handle_signal)  # Unix
+        except (ValueError, OSError):
+            pass
+
+        # Read connection_check_cycles from config
+        app_cfg = get_config()
+        ib_cfg = app_cfg.ib_live_v4
+        connection_check_cycles = ib_cfg.connection_check_cycles
+
+        last_scan = 0
+        last_trailing = 0
+        last_reconcile = 0
+        cycle_count = 0
+
+        try:
+            while not self._shutdown_requested:
+                now = time.time()
+                cycle_count += 1
+
+                # ── Day reset ────────────────────────────────────────
+                today = datetime.now().strftime("%Y-%m-%d")
+                if today != self.day_start_date:
+                    self.day_start_equity = self.equity
+                    self.day_start_date = today
+
+                # ── Connection health check ──────────────────────────
+                if (
+                    not self.dry_run
+                    and self.connector
+                    and cycle_count % connection_check_cycles == 0
+                    and not self.connector.is_connection_alive()
+                ):
+                    self.logger.warning("[HEALTH] IB connection lost, reconnecting...")
+                    if self.order_monitor:
+                        self.order_monitor.stop()
+                    if self._connect_with_retry():
+                        self._setup_order_manager()
+                        self._start_order_monitor()
+                    else:
+                        break  # Shutdown requested during reconnect
+
+                # ── Monitor thread health ────────────────────────────
+                if self.order_monitor and not self.order_monitor.is_running:
+                    self.logger.error(
+                        "[HEALTH] OrderMonitor thread died! Restarting..."
+                    )
+                    self._start_order_monitor()
+
+                # ── Update positions (trailing stops) ────────────────
+                if now - last_trailing >= self.trailing_update_interval:
+                    try:
+                        self._update_all_positions()
+                    except Exception:
+                        self.logger.error(
+                            "[CYCLE] Error updating positions", exc_info=True
+                        )
+                    last_trailing = now
+
+                # ── Scan for signals ─────────────────────────────────
+                if now - last_scan >= self.scan_interval:
+                    try:
+                        self._scan_and_enter()
+                    except Exception:
+                        self.logger.error(
+                            "[CYCLE] Error scanning signals", exc_info=True
+                        )
+                    last_scan = now
+
+                # ── Reconciliation ───────────────────────────────────
+                if now - last_reconcile >= self.reconcile_interval:
+                    try:
+                        self._periodic_reconciliation()
+                    except Exception:
+                        self.logger.error(
+                            "[CYCLE] Error in reconciliation", exc_info=True
+                        )
+                    last_reconcile = now
+
+                # ── Heartbeat ────────────────────────────────────────
+                try:
+                    self._write_heartbeat()
+                except Exception:
+                    pass  # Heartbeat failure is non-critical
+
+                # Sleep (check for shutdown every second)
+                for _ in range(min(30, self.trailing_update_interval)):
+                    if self._shutdown_requested:
+                        break
+                    time.sleep(1)
+
+        except KeyboardInterrupt:
+            self.logger.info("Keyboard interrupt received")
+        finally:
+            self._shutdown()
+
+    def _scan_and_enter(self) -> None:
+        """Scan for signals and attempt entries."""
+        if not self.scorer or not self.data_fetcher:
+            self.logger.debug("No scorer/fetcher available, skipping scan")
+            return
+
+        # Placeholder: full signal scanning would be implemented here,
+        # following paper_trader_v4.py scan_for_signals() pattern.
+        # For now, log that scan was attempted.
+        self.logger.debug(
+            f"Scan cycle (positions: {len(self.positions)}, "
+            f"equity: ${self.equity:,.2f})"
+        )
+
+    def _shutdown(self) -> None:
+        """Graceful shutdown: save state, stop monitors, disconnect."""
+        self.logger.info("Shutting down...")
+
+        if self.order_monitor:
+            self.order_monitor.stop()
+
+        self.save_state()
+
+        if self.connector and not self.dry_run:
+            self.connector.disconnect()
+
+        self.logger.info("Shutdown complete")
+
+    # =========================================================================
+    # STATUS
+    # =========================================================================
+
+    def print_status(self) -> None:
+        """Print current status summary."""
+        self.load_state()
+
+        print(f"\n{'=' * 60}")
+        print(f"IB LIVE V4 — {self.portfolio_name} Portfolio")
+        print(f"{'=' * 60}")
+        print(f"  Equity:     ${self.equity:>10,.2f}")
+        print(f"  Cash:       ${self.cash:>10,.2f}")
+        print(f"  Positions:  {len(self.positions)}")
+        print(f"  Trades:     {len(self.trades)}")
+        print(f"  Commissions:${self.total_commissions:>10,.2f}")
+
+        if self.trades:
+            wins = sum(1 for t in self.trades if t.pnl > 0 and not t.is_partial)
+            losses = sum(1 for t in self.trades if t.pnl <= 0 and not t.is_partial)
+            total = wins + losses
+            wr = (wins / total * 100) if total > 0 else 0
+            total_pnl = sum(t.pnl for t in self.trades)
+            print(f"  Win Rate:   {wr:.1f}% ({wins}W / {losses}L)")
+            print(f"  Total P&L:  ${total_pnl:>+10,.2f}")
+
+        if self.positions:
+            print(f"\n{'─' * 60}")
+            print("  Open Positions:")
+            for sym, bridge in self.positions.items():
+                pos = bridge.position
+                pnl = pos.get_pnl(pos.current_price)
+                pnl_pct = pos.get_pnl_pct(pos.current_price)
+                sl_id = bridge.orders.sl_order_id or "NONE"
+                print(
+                    f"    {sym:>10s}  {pos.direction:>5s}  "
+                    f"x{pos.shares:.4f}  "
+                    f"P&L: ${pnl:>+8.2f} ({pnl_pct:>+5.1f}%)  "
+                    f"SL: {sl_id}"
+                )
+
+        print(f"{'=' * 60}\n")
+
+
+# =============================================================================
+# CLI ENTRY POINT
+# =============================================================================
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="IB Live V4 Trader — src/core integrated"
+    )
+    parser.add_argument(
+        "--portfolio",
+        default=None,
+        help="Portfolio: CONSERVATIVE, HYBRID, SMART, CARVER, MAX",
+    )
+    parser.add_argument(
+        "--capital",
+        type=float,
+        default=None,
+        help="Virtual initial capital (default: from config)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Log decisions but don't place orders",
+    )
+    parser.add_argument(
+        "--status", action="store_true", help="Show current status and exit"
+    )
+    parser.add_argument(
+        "--interval",
+        type=int,
+        default=None,
+        help="Scan interval in seconds",
+    )
+    args = parser.parse_args()
+
+    # ── Logging Setup ───────────────────────────────────────────────────
+    log_file = PROJECT_ROOT / "logs" / "ib_live_v4.log"
+    log_file.parent.mkdir(exist_ok=True)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=[
+            logging.FileHandler(str(log_file)),
+            logging.StreamHandler(),
+        ],
+    )
+
+    # ── Config ──────────────────────────────────────────────────────────
+    app_cfg = get_config()
+    ib_cfg = app_cfg.ib_live_v4
+
+    portfolio_name = args.portfolio or ib_cfg.portfolio
+    virtual_equity = args.capital or (
+        ib_cfg.virtual_initial_capital if ib_cfg.use_virtual_equity else None
+    )
+
+    # Load TradingConfig (frozen, for src/core)
+    trading_config = TradingConfig.from_config_yaml()
+
+    # ── Create Trader ───────────────────────────────────────────────────
+    connector = None
+    if not args.dry_run and not args.status:
+        connector = IBKRConnector(
+            host=ib_cfg.host,
+            port=ib_cfg.port,
+            client_id=ib_cfg.client_id,
+            timeout=ib_cfg.timeout,
+            max_reconnect_attempts=ib_cfg.max_reconnect_attempts,
+        )
+
+    # Optional dependencies (best-effort)
+    data_fetcher = None
+    price_fetcher = None
+    regime_detector = None
+    scorer = None
+
+    if HybridFetcher:
+        try:
+            data_fetcher = HybridFetcher()
+        except Exception:
+            pass
+
+    if PriceFetcher:
+        try:
+            price_fetcher = PriceFetcher(data_fetcher=data_fetcher)
+        except Exception:
+            pass
+
+    if MarketRegimeDetector:
+        try:
+            regime_detector = MarketRegimeDetector()
+        except Exception:
+            pass
+
+    if UnifiedSignalScorer:
+        try:
+            scorer = UnifiedSignalScorer()
+        except Exception:
+            pass
+
+    trader = IBLiveTraderV4(
+        portfolio_name=portfolio_name,
+        config=trading_config,
+        connector=connector,
+        data_fetcher=data_fetcher,
+        price_fetcher=price_fetcher,
+        regime_detector=regime_detector,
+        scorer=scorer,
+        virtual_equity=virtual_equity,
+        dry_run=args.dry_run or args.status,
+    )
+
+    if args.interval:
+        trader.scan_interval = args.interval
+
+    # ── Execute ─────────────────────────────────────────────────────────
+    if args.status:
+        trader.print_status()
+    else:
+        trader.run()
+
+
+if __name__ == "__main__":
+    main()

@@ -454,6 +454,34 @@ class PathsConfig:
     kill_switch_file: Path
 
 
+@dataclass
+class IBLiveV4Config:
+    """IBKR Live V4 trader settings (ib_live_v4.py)."""
+
+    enabled: bool = True
+    portfolio: str = "CARVER"
+    host: str = "127.0.0.1"
+    port: int = 4002
+    client_id: int = 10
+    timeout: int = 30
+    use_virtual_equity: bool = True
+    virtual_initial_capital: float = 10000.0
+    scan_interval: int = 300
+    trailing_update_interval: int = 60
+    order_monitor_interval: int = 60
+    reconcile_interval: int = 300
+    bracket_order_timeout: int = 10
+    stop_max_failures: int = 3
+    order_max_retries: int = 3
+    fill_timeout_seconds: int = 30
+    max_reconnect_attempts: int = 5
+    zombie_wait_seconds: int = 30
+    connection_check_cycles: int = 10
+    state_file: str = "data/ib_live_v4.json"
+    decisions_file: str = "data/ib_live_v4_decisions.jsonl"
+    heartbeat_file: str = "data/heartbeat_ib_live_v4.json"
+
+
 class ConfigValidationError(Exception):
     """Raised when configuration validation fails."""
 
@@ -1047,6 +1075,7 @@ class Config:
             "max",  # 2026-01-27: MAX portfolio with CPCV-optimized params
             "core_modules",  # 2026-01-27: Feature flag for src/core/ module integration
             "overnight_holding",  # 2026-01-31: Overnight holding strategy
+            "ib_live_v4",  # 2026-02-06: IB Live V4 src/core-integrated trader
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -1475,6 +1504,35 @@ class Config:
                 ibkr_max_per_second=rate_cfg.get("ibkr_max_per_second", 50),
                 backoff_base_seconds=rate_cfg.get("backoff_base_seconds", 1.0),
             ),
+        )
+
+    @property
+    def ib_live_v4(self) -> IBLiveV4Config:
+        """IB Live V4 trader configuration."""
+        c = self._raw.get("ib_live_v4", {})
+        return IBLiveV4Config(
+            enabled=c.get("enabled", True),
+            portfolio=c.get("portfolio", "CARVER"),
+            host=c.get("host", "127.0.0.1"),
+            port=c.get("port", 4002),
+            client_id=c.get("client_id", 10),
+            timeout=c.get("timeout", 30),
+            use_virtual_equity=c.get("use_virtual_equity", True),
+            virtual_initial_capital=c.get("virtual_initial_capital", 10000.0),
+            scan_interval=c.get("scan_interval", 300),
+            trailing_update_interval=c.get("trailing_update_interval", 60),
+            order_monitor_interval=c.get("order_monitor_interval", 60),
+            reconcile_interval=c.get("reconcile_interval", 300),
+            bracket_order_timeout=c.get("bracket_order_timeout", 10),
+            stop_max_failures=c.get("stop_max_failures", 3),
+            order_max_retries=c.get("order_max_retries", 3),
+            fill_timeout_seconds=c.get("fill_timeout_seconds", 30),
+            max_reconnect_attempts=c.get("max_reconnect_attempts", 5),
+            zombie_wait_seconds=c.get("zombie_wait_seconds", 30),
+            connection_check_cycles=c.get("connection_check_cycles", 10),
+            state_file=c.get("state_file", "data/ib_live_v4.json"),
+            decisions_file=c.get("decisions_file", "data/ib_live_v4_decisions.jsonl"),
+            heartbeat_file=c.get("heartbeat_file", "data/heartbeat_ib_live_v4.json"),
         )
 
     @property

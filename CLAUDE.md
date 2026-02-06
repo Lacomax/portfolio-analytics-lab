@@ -37,7 +37,14 @@ python paper_trader_v4.py --interval 60        # Custom scan interval
 # Note: V4 uses shared src/core modules for backtest/production parity
 # V3 archived to archive/v3_deprecated_2026-02-05/
 
-# IB LIVE INDEPENDENT TRADER
+# IB LIVE V4 TRADER (src/core integrated, 3-layer stop protection)
+python ib_live_v4.py                           # Run CARVER (default)
+python ib_live_v4.py --portfolio SMART         # Run specific portfolio
+python ib_live_v4.py --status                  # Show status
+python ib_live_v4.py --dry-run                 # Log decisions, no orders
+python ib_live_v4.py --capital 20000           # Custom virtual equity
+
+# IB LIVE INDEPENDENT TRADER (LEGACY)
 python paper_trader_ib_live.py                 # Run IB trader
 python paper_trader_ib_live.py --status        # Show status
 python paper_trader_ib_live.py --dry-run       # Log without executing
@@ -178,7 +185,8 @@ start_dashboard.bat
 | File | Purpose |
 |------|---------|
 | `paper_trader_v4.py` | V4: 5-portfolio trader (PRODUCTION, uses src/core for backtest parity) |
-| `paper_trader_ib_live.py` | Independent IB trader (bracket orders) |
+| `ib_live_v4.py` | **IB Live V4**: src/core integrated, 3-layer stop protection |
+| `paper_trader_ib_live.py` | IB trader legacy (bracket orders) |
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
 | `dashboard_app.py` | **NEW**: Real-time web dashboard (Streamlit) |
@@ -196,7 +204,8 @@ start_dashboard.bat
 |------|---------|
 | `data/paper_trading_v4.json` | V4 portfolio state (5 portfolios including MAX) |
 | `data/paper_trading_v3.json` | V3 portfolio state (historical reference) |
-| `data/paper_trading_ib_live.json` | IB Live state |
+| `data/paper_trading_ib_live.json` | IB Live state (legacy) |
+| `data/ib_live_v4.json` | IB Live V4 state |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
 | `data/v3_signals.json` | V3 signals (historical reference) |
@@ -348,17 +357,23 @@ tail -50 logs/paper_trader_v4.log
 
 ### IB Live stop orders missing?
 ```bash
-# Check logs for "Order X not found" warnings
+# IB Live V4 has 3-layer automatic stop protection:
+# L1: Immediate recovery on modify failure (60s)
+# L2: OrderMonitor background health checks (120s)
+# L3: IB error event callbacks (~1s)
+# No position is ever unprotected for more than 2 minutes.
+
+# Check V4 logs for stop recovery events:
+tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
+
+# For legacy paper_trader_ib_live.py:
 tail -100 logs/paper_trader_ib_live.log | grep "not found"
 
-# Stop orders can become orphaned (exist in state but not in IB)
-# Causes: Order expiry, corporate actions, manual cancellation in TWS
-
-# To manually place replacement stops, use ib_async (NOT ib_insync):
+# Manual replacement stops (use ib_async, NOT ib_insync):
 python -c "
 from ib_async import IB, Stock, Order
 ib = IB()
-ib.connect('127.0.0.1', 4002, clientId=99)  # Use clientId != 12 (daemon's ID)
+ib.connect('127.0.0.1', 4002, clientId=99)  # Use clientId != 10 (V4's ID)
 
 # Example: Trailing stop for LONG position
 contract = Stock('GOOGL', 'SMART', 'USD')
@@ -374,6 +389,34 @@ ib.disconnect()
 # - orderType='STP' + auxPrice=340.0 → Fixed stop at $340
 # - orderType='TRAIL' + auxPrice=1.50 → Trailing stop, $1.50 from price
 # - action='SELL' for LONG positions, 'BUY' for SHORT positions
+```
+
+### IB Live V4 daemon not running / keeps dying?
+```bash
+# v3.30.1 resilience: The daemon should NEVER die silently.
+# - Infinite retry on IB connection failure (exponential backoff, no max attempts)
+# - Connection health check every 10 cycles (configurable: connection_check_cycles)
+# - OrderMonitor thread death detection + automatic restart
+# - Each main loop action wrapped in individual try/except (one failure won't crash all)
+# - Windows SIGBREAK support (SIGTERM does not work on Windows)
+# - Heartbeat reports status: running / connecting / reconnecting / error
+
+# Check heartbeat status:
+cat data/heartbeat_ib_live_v4.json
+
+# Check for reconnection events:
+tail -200 logs/ib_live_v4.log | grep "CONNECT\|HEALTH\|reconnect"
+
+# Check for OrderMonitor thread restarts:
+tail -200 logs/ib_live_v4.log | grep "OrderMonitor thread died"
+
+# Check for frozen OrderMonitor (alive but not checking):
+# The order_monitor.seconds_since_last_check property detects this.
+tail -200 logs/ib_live_v4.log | grep "MONITOR"
+
+# IB farm status messages (2104/2106/2107/2108/2119/2158) are now INFO, not ERROR.
+# These are normal IB Gateway messages and do NOT indicate a problem.
+tail -100 logs/ib_live_v4.log | grep "Farm Status"
 ```
 
 ---
@@ -500,6 +543,8 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-06**: IB Live V4 resilience (v3.30.1) — 11 crash vectors fixed: infinite connection retry, connection health checks, OrderMonitor thread restart, SIGBREAK, heartbeat status, IB farm codes downgraded to INFO
+**2026-02-06**: IB Live V4 — New `ib_live_v4.py` with src/core integration, 3-layer stop protection, fixed client ID, IBPositionBridge, OrderMonitor, symbol_router
 **2026-02-05**: V3 archived - V4 is now production, archived paper_trader_v3.py and related V3-specific files
 **2026-02-04**: Telegram UI polish (v3.28.23) - QTY fix, 3-letter exit codes, emerging markets time, centralized regime helper, /daily command
 **2026-01-30**: Architecture refactor - removed 108 sys.path.insert hacks, V3 now uses src/core types, added requirements.lock, archived 3 unused modules

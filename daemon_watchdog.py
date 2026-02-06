@@ -7,7 +7,7 @@ Monitors and automatically restarts crashed daemons.
 Daemons monitored:
 - paper_trader_v4.py: Paper trading (V4 - 5 portfolios: CON/HYB/SMART/CARVER/MAX, uses src/core)
 - telegram_daemon.py: Telegram bot
-- paper_trader_ib_live.py: IBKR Independent Live Trader (HYBRID strategy)
+- ib_live_v4.py: IB Live V4 Trader (src/core integrated, 3-layer stop protection)
 
 Usage:
     python daemon_watchdog.py              # Run watchdog
@@ -55,9 +55,9 @@ DAEMONS = {
         "restart_delay": 15,  # longer delay for Telegram API
         "max_restarts": 3,
     },
-    "paper_trader_ib_live": {
-        "script": "paper_trader_ib_live.py",
-        "description": "IBKR Independent Live Trader (HYBRID)",
+    "ib_live_v4": {
+        "script": "ib_live_v4.py",
+        "description": "IB Live V4 Trader (src/core integrated, fixed client ID)",
         "required": False,  # Optional - only if IB Gateway is running
         "restart_delay": 20,  # longer delay for IBKR reconnection
         "max_restarts": 3,
@@ -96,7 +96,7 @@ HEARTBEAT_TIMEOUT = _watchdog_cfg[
 ]  # From config.yaml, default 2 minutes
 HEARTBEAT_FILES = {
     "paper_trader_v4": Path(__file__).parent / "data" / "heartbeat_v4.json",
-    "paper_trader_ib_live": Path(__file__).parent / "data" / "heartbeat_ib_live.json",
+    "ib_live_v4": Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json",
     "telegram_daemon": Path(__file__).parent / "data" / "heartbeat_telegram.json",
 }
 
@@ -260,24 +260,10 @@ class DaemonWatchdog:
                         continue
                     pid = parts[0]
 
-                    # H3 FIX: Verify command line still contains script name (TOCTOU mitigation)
-                    try:
-                        verify_cmd = f"(Get-Process -Id {pid} -ErrorAction SilentlyContinue).CommandLine"
-                        verify_result = subprocess.run(
-                            ["powershell", "-NoProfile", "-Command", verify_cmd],
-                            capture_output=True,
-                            text=True,
-                            timeout=3,
-                        )
-                        if script_name not in verify_result.stdout:
-                            logger.debug(
-                                f"PID {pid} no longer matches {script_name}, skipping"
-                            )
-                            continue
-                    except Exception as e:
-                        # P1 FIX: Log verification failures instead of silently continuing
-                        logger.debug(f"PID verification failed for {pid}: {e}")
-                        continue
+                    # Get-CimInstance already matched CommandLine reliably.
+                    # Previous TOCTOU verification via Get-Process.CommandLine
+                    # was broken: it returns empty on Windows, causing all
+                    # kills to be skipped silently.
 
                     try:
                         # taskkill is fast and reliable
@@ -381,28 +367,28 @@ class DaemonWatchdog:
                     cmdline_lower = cmdline.lower()
 
                     # Check if this is one of our trading processes
-                    should_kill = False
+                    matched_script = None
                     for pattern in script_patterns:
                         if pattern.lower() in cmdline_lower:
-                            should_kill = True
+                            matched_script = pattern
                             break
-                    if not should_kill and "tradebot" in cmdline_lower:
-                        should_kill = True
-                    if not should_kill and "13_claude" in cmdline_lower:
-                        should_kill = True
+                    if not matched_script and "tradebot" in cmdline_lower:
+                        matched_script = "tradebot"
+                    if not matched_script and "13_claude" in cmdline_lower:
+                        matched_script = "tradebot"
 
-                    if should_kill:
-                        pids_to_kill.append(pid)
+                    if matched_script:
+                        pids_to_kill.append((pid, matched_script))
 
                 # Kill found processes
-                for pid in pids_to_kill:
+                for pid, script in pids_to_kill:
                     try:
                         subprocess.run(
                             ["taskkill", "/F", "/PID", str(pid)],
                             capture_output=True,
                             timeout=5,
                         )
-                        logger.info(f"Killed trading process PID {pid}")
+                        logger.info(f"Killed {script} (PID {pid})")
                         killed += 1
                     except Exception as e:
                         logger.debug(f"Could not kill PID {pid}: {e}")
@@ -552,8 +538,14 @@ class DaemonWatchdog:
                     return False
             return True
 
-    def start_daemon(self, name: str) -> bool:
-        """Start a specific daemon."""
+    def start_daemon(self, name: str, skip_kill: bool = False) -> bool:
+        """Start a specific daemon.
+
+        Args:
+            name: Daemon name (key in DAEMONS dict).
+            skip_kill: If True, skip killing existing instances first.
+                       Used by --restart-all which already did a bulk kill.
+        """
         if name not in DAEMONS:
             logger.error(f"Unknown daemon: {name}")
             return False
@@ -566,7 +558,8 @@ class DaemonWatchdog:
             return False
 
         # Kill any existing instances first to prevent duplicates
-        self._kill_existing_instances(config["script"])
+        if not skip_kill:
+            self._kill_existing_instances(config["script"])
 
         try:
             # Build command with optional args
@@ -1087,6 +1080,7 @@ def main():
         for state_file in [
             "paper_trading_v3.json",
             "paper_trading_ib_live.json",
+            "ib_live_v4.json",
             "v3_signals.json",
         ]:
             path = data_dir / state_file
@@ -1129,27 +1123,15 @@ def main():
         return
 
     if args.stop_all:
-        print("\nStopping all daemons (aggressive mode)...")
+        print("\nStopping all daemons...")
         watchdog = DaemonWatchdog()
 
-        # First try normal stop for each daemon
-        for name, config in DAEMONS.items():
-            watchdog._kill_existing_instances(config["script"])
-            print(f"Stopped: {name}")
-
-        # Then kill any remaining zombies
-        time.sleep(1)
-        zombies_killed = watchdog._kill_all_trading_processes()
-        if zombies_killed > 0:
-            print(f"Also killed {zombies_killed} zombie process(es)")
-
-        # Verify all stopped
-        time.sleep(2)
-        if watchdog._verify_all_stopped():
-            print("All daemons stopped successfully")
+        killed = watchdog._kill_all_trading_processes()
+        if killed > 0:
+            print(f"  Stopped {killed} process(es)")
         else:
-            print("WARNING: Some processes may still be running")
-            print("Run: python daemon_watchdog.py --kill-zombies")
+            print("  No trading processes found")
+        print("All daemons stopped")
         return
 
     if args.start:
@@ -1190,55 +1172,23 @@ def main():
         return
 
     if args.restart_all:
-        # Restart all daemons with aggressive zombie cleanup
-        print("\nRestarting all daemons (with zombie cleanup)...")
+        print("\nRestarting all daemons...")
         watchdog = DaemonWatchdog()
 
-        # Step 1: Kill ALL trading processes aggressively
-        print("Step 1: Killing all trading processes...")
-
-        # First pass: kill by script name
-        for name, config in DAEMONS.items():
-            watchdog._kill_existing_instances(config["script"])
-            print(f"  Stopped: {name}")
-
-        # Wait for processes to die
-        print("  Waiting for processes to terminate...")
-        time.sleep(3)
-
-        # Second pass: kill any zombies
-        zombies = watchdog._kill_all_trading_processes()
-        if zombies > 0:
-            print(f"  Killed {zombies} additional zombie(s)")
-            time.sleep(2)
-
-        # Third pass: verify and force kill if needed
-        max_retries = 3
-        for retry in range(max_retries):
-            if watchdog._verify_all_stopped():
-                print("  All processes stopped successfully")
-                break
-            else:
-                print(
-                    f"  Retry {retry + 1}/{max_retries}: Some processes still running..."
-                )
-                watchdog._kill_all_trading_processes()
-                time.sleep(2)
+        # Step 1: Kill all trading processes (single bulk operation)
+        print("Step 1: Stopping all daemons...")
+        killed = watchdog._kill_all_trading_processes()
+        if killed > 0:
+            print(f"  Stopped {killed} process(es)")
         else:
-            print("  WARNING: Could not stop all processes. Continuing anyway...")
+            print("  No trading processes found")
 
-        # Step 2: Start all daemons (one at a time, with verification)
+        # Step 2: Start all daemons (skip_kill=True: we already cleaned up)
         print("Step 2: Starting daemons...")
         for name in DAEMONS:
-            # Kill any instance that might have respawned
-            config = DAEMONS[name]
-            watchdog._kill_existing_instances(config["script"])
-            time.sleep(1)
-
-            # Now start fresh
-            watchdog.start_daemon(name)
+            watchdog.start_daemon(name, skip_kill=True)
             print(f"  Started: {name}")
-            time.sleep(2)  # Let it initialize before next
+            time.sleep(5)  # Let it initialize before next
 
         print("\nAll daemons restarted successfully")
         return

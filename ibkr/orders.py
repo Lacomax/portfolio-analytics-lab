@@ -588,6 +588,56 @@ class OrderManager:
 
         return result
 
+    def wait_for_bracket_ids(
+        self,
+        parent_order_id: int,
+        timeout: float = 10.0,
+        poll_interval: float = 0.5,
+    ) -> dict[str, int | None]:
+        """
+        Poll for bracket child order IDs until found or timeout.
+
+        After placing a bracket order, IB may take a moment to register
+        the child SL/TP orders. This method polls until at least the SL
+        order ID is available, or the timeout expires.
+
+        Args:
+            parent_order_id: Parent order ID from create_order().
+            timeout: Maximum seconds to wait.
+            poll_interval: Seconds between polls.
+
+        Returns:
+            Dict with 'sl_order_id' and 'tp_order_id' (may be None on timeout).
+        """
+        import time
+
+        start = time.time()
+
+        while time.time() - start < timeout:
+            result = self.get_bracket_order_ids(parent_order_id)
+
+            # Return as soon as we find the SL order (critical for protection)
+            if result["sl_order_id"] is not None:
+                elapsed = time.time() - start
+                logger.info(
+                    f"Bracket IDs found in {elapsed:.1f}s: "
+                    f"SL={result['sl_order_id']}, TP={result['tp_order_id']}"
+                )
+                return result
+
+            # Process IB events to let new orders register
+            try:
+                self.ib.sleep(poll_interval)
+            except Exception:
+                time.sleep(poll_interval)
+
+        # Timeout
+        logger.warning(
+            f"Bracket IDs not found for parent {parent_order_id} "
+            f"after {timeout}s timeout"
+        )
+        return self.get_bracket_order_ids(parent_order_id)
+
     def get_order_status(self, order_id: int) -> OrderInfo | None:
         """
         Obtiene el estado de una orden

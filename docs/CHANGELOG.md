@@ -5,6 +5,84 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.30.1] - 2026-02-06
+
+### Fixed
+
+**IB Live V4 Daemon Resilience** (11 crash vectors fixed):
+
+**`ib_live_v4.py`** (7 changes):
+- `_connect_with_retry()`: Infinite retry with exponential backoff — daemon never dies on connection failure
+- Connection health check every N cycles (`connection_check_cycles: 10`) with auto-reconnect
+- OrderMonitor thread death detection and automatic restart
+- `_on_orphaned_order()` wrapped in try/except to prevent orphan callback crashes
+- Windows SIGBREAK signal support (SIGTERM is not available on Windows)
+- Each main loop action (scan, trailing, exits) wrapped in individual try/except
+- `_write_heartbeat(status=...)` now accepts status parameter (running/connecting/reconnecting/error)
+
+**`ibkr/connector.py`** (2 changes):
+- IB error codes 2104/2106/2107/2108/2119/2158 now logged at INFO instead of ERROR (farm status messages)
+- `market_data_farm_ok` attribute tracks farm health state
+
+**`ibkr/order_monitor.py`** (1 change):
+- `_last_alive_time` tracking and `seconds_since_last_check` property for frozen thread detection
+
+**`config.yaml` + `src/config.py`** (1 change):
+- `connection_check_cycles: 10` added to `ib_live_v4` config section
+
+**`daemon_watchdog.py`** (6 changes):
+- Fixed false "zombie" reports in `--restart-all` and `--stop-all`
+- Removed broken TOCTOU verification (`Get-Process.CommandLine` returns empty on Windows)
+- `--stop-all` and `--restart-all` now use `_kill_all_trading_processes()` directly (single PowerShell call)
+- Added `skip_kill` parameter to `start_daemon()` to avoid killing freshly-started processes
+- Kill log messages now show matched script name (e.g., "Killed paper_trader_v4.py (PID 6428)")
+- Removed unnecessary verify+retry zombie hunt loops after `taskkill /F`
+
+**`tests/test_daemon_watchdog.py`** (2 fixes):
+- Fixed stale test references: `paper_trader_ib_live` → `ib_live_v4`
+
+---
+
+## [3.30.0] - 2026-02-06
+
+### Added
+
+**IB Live V4 Trader** (`ib_live_v4.py` — ~800 lines):
+New IB Gateway trader using `src/core` modules for full backtest/production parity.
+Replaces `paper_trader_ib_live.py` for new deployments.
+
+**Three-Layer Stop Order Protection**:
+- **L1**: `_sync_stop_to_ib()` — immediate recovery on modify failure (replaces stop after 3 failures)
+- **L2**: `OrderMonitor` — background thread checks all stops every 60s, auto-recovers orphans
+- **L3**: `_on_ib_error()` — IB error event callback for instant reaction to codes 201/202/104/110
+
+**New `ibkr/` Modules**:
+- `ibkr/position_bridge.py` — `IBPositionBridge` wraps `src/core/types.Position` + IB order IDs (composition)
+- `ibkr/order_monitor.py` — `OrderMonitor` with track/untrack/check_all + daemon background thread
+- `ibkr/symbol_router.py` — `parse_symbol()` + `create_ib_contract()` for all market types
+
+**Config & Infrastructure**:
+- `IBLiveV4Config` dataclass in `src/config.py` (23 fields)
+- `ib_live_v4` section in `config.yaml` (fixed client_id=10, virtual equity, intervals)
+- Registered in `daemon_watchdog.py` with heartbeat monitoring
+- CLI: `--portfolio`, `--capital`, `--dry-run`, `--status`, `--interval`
+
+### Changed
+
+- `ibkr/orders.py`: Added `wait_for_bracket_ids()` — polls for SL/TP order IDs up to 10s after bracket entry
+- `ibkr/connector.py`: Enhanced `connect()` with zombie wait logic for fixed client ID (progressive 30s/60s/120s waits)
+- `ibkr/__init__.py`: Exports IBPositionBridge, IBOrderState, OrderMonitor, parse_symbol, create_ib_contract
+
+### Tests
+
+- `test_ib_position_bridge.py` (20 tests) — serialization, state transitions, stop logic
+- `test_ib_symbol_router.py` (22 tests) — US/crypto/EU/Asia symbol parsing
+- `test_ib_order_monitor.py` (17 tests) — track/untrack, health checks, background thread
+
+Total tests: 1,503 passing (up from 1,444)
+
+---
+
 ## [3.29.16] - 2026-02-06
 
 ### Refactored

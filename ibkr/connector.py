@@ -31,10 +31,10 @@ Usage:
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Dict, List, Optional
 
 try:
     from ib_async import (
@@ -112,7 +112,7 @@ class AccountInfo:
     available_funds: float
     excess_liquidity: float
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "account_id": self.account_id,
             "net_liquidation": self.net_liquidation,
@@ -141,7 +141,7 @@ class IBKRConnector:
         auto_reconnect: bool = True,
         max_reconnect_attempts: int = 5,
         readonly: bool = False,
-        account_id: Optional[str] = None,
+        account_id: str | None = None,
     ):
         """
         Inicializa el conector IBKR
@@ -171,15 +171,18 @@ class IBKRConnector:
         self.account_id = account_id
 
         # IB object
-        self.ib: Optional[IB] = None
+        self.ib: IB | None = None
         self.status = ConnectionStatus.DISCONNECTED
         self.reconnect_attempts = 0
         self._reconnecting = False  # Prevents recursive reconnect loops
 
         # Callbacks
-        self.on_connected_callback: Optional[Callable] = None
-        self.on_disconnected_callback: Optional[Callable] = None
-        self.on_error_callback: Optional[Callable] = None
+        self.on_connected_callback: Callable | None = None
+        self.on_disconnected_callback: Callable | None = None
+        self.on_error_callback: Callable | None = None
+
+        # Farm status tracking (set by IB info codes 2104/2108)
+        self.market_data_farm_ok: bool = False
 
         # Note: self.account_id already set from constructor parameter (line 134)
 
@@ -193,20 +196,29 @@ class IBKRConnector:
             self.account_type = "LIVE"
             logger.warning("💰 LIVE TRADING MODE - Real money at risk!")
 
-    def connect(self, max_retries: Optional[int] = None) -> bool:
+    def connect(
+        self,
+        max_retries: int | None = None,
+        zombie_wait_seconds: int = 30,
+    ) -> bool:
         """
         Connect to TWS/IB Gateway with exponential backoff retry.
 
+        Uses a fixed client ID. When the same client ID is already in use
+        (zombie from a previous crash), waits for it to expire rather than
+        switching to a random ID (which would create ghost clients).
+
         Args:
             max_retries: Override max attempts (uses self.max_reconnect_attempts if None)
+            zombie_wait_seconds: Base wait time when client ID is in use (escalates)
 
         Returns:
             True if connection successful, False if failed
 
-        Improvement (2026-01-20):
-            - Exponential backoff: 1s, 2s, 4s, 8s, 16s
-            - 90% of socket errors resolve with retry
-            - Better error messages with custom exceptions
+        Improvement (2026-02-06):
+            - Fixed client ID with zombie wait (no more random IDs)
+            - Progressive zombie waits: 30s, 60s, 120s
+            - Exponential backoff for other errors: 1s, 2s, 4s, 8s, 16s
         """
         from ibkr.exceptions import IBKRConnectionError
 
@@ -225,7 +237,8 @@ class IBKRConnector:
                     time.sleep(wait_time)
 
                 logger.info(
-                    f"Connecting to IB at {self.host}:{self.port} (attempt {attempt + 1}/{max_attempts})..."
+                    f"Connecting to IB at {self.host}:{self.port} "
+                    f"(client_id={self.client_id}, attempt {attempt + 1}/{max_attempts})..."
                 )
                 self.status = ConnectionStatus.CONNECTING
 
@@ -238,7 +251,7 @@ class IBKRConnector:
                     self.ib.disconnectedEvent += self._on_disconnected
                     self.ib.errorEvent += self._on_error
 
-                # Connect
+                # Connect with fixed client ID (never random)
                 self.ib.connect(
                     host=self.host,
                     port=self.port,
@@ -257,7 +270,8 @@ class IBKRConnector:
                     if accounts:
                         self.account_id = accounts[0]
                         logger.info(
-                            f"[OK] Connected to account: {self.account_id} (attempt {attempt + 1})"
+                            f"[OK] Connected to account: {self.account_id} "
+                            f"(client_id={self.client_id}, attempt {attempt + 1})"
                         )
                     else:
                         logger.warning("[WARN] No managed accounts found")
@@ -272,6 +286,34 @@ class IBKRConnector:
                         return False
 
             except Exception as e:
+                error_msg = str(e).lower()
+
+                # Detect "client ID already in use" (zombie connection)
+                if "clientid" in error_msg or "already in use" in error_msg:
+                    # Progressive zombie wait: 30s, 60s, 120s
+                    wait = zombie_wait_seconds * (2**attempt)
+                    wait = min(wait, 120)  # Cap at 2 minutes
+                    logger.warning(
+                        f"[ZOMBIE] Client ID {self.client_id} already in use. "
+                        f"Waiting {wait}s for zombie to expire "
+                        f"(attempt {attempt + 1}/{max_attempts})..."
+                    )
+                    # Reset IB instance so we get a fresh socket
+                    self.ib = None
+                    time.sleep(wait)
+
+                    if attempt >= max_attempts - 1:
+                        self.status = ConnectionStatus.ERROR
+                        raise IBKRConnectionError(
+                            f"Client ID {self.client_id} still in use after "
+                            f"{max_attempts} attempts. Restart IB Gateway or "
+                            f"use a different client_id in config.yaml.",
+                            host=self.host,
+                            port=self.port,
+                            last_error=str(e),
+                        ) from e
+                    continue
+
                 logger.error(f"[ERR] Connection error (attempt {attempt + 1}): {e}")
 
                 if attempt < max_attempts - 1:
@@ -411,7 +453,7 @@ class IBKRConnector:
         finally:
             self._reconnecting = False
 
-    def get_account_summary(self) -> Optional[AccountInfo]:
+    def get_account_summary(self) -> AccountInfo | None:
         """
         Obtiene resumen de cuenta
 
@@ -453,7 +495,7 @@ class IBKRConnector:
             logger.error(f"Error getting account summary: {e}")
             return None
 
-    def get_positions(self) -> List[Dict]:
+    def get_positions(self) -> list[dict]:
         """
         Obtiene todas las posiciones abiertas
 
@@ -544,7 +586,7 @@ class IBKRConnector:
         security_type: str = "STK",
         exchange: str = "SMART",
         currency: str = "USD",
-    ) -> Optional[Dict]:
+    ) -> dict | None:
         """
         Obtiene datos de mercado en tiempo real
 
@@ -593,8 +635,8 @@ class IBKRConnector:
         exchange: str = "SMART",
         currency: str = "USD",
         use_rth: bool = True,
-        what_to_show: Optional[str] = None,
-    ) -> Optional[List[Dict]]:
+        what_to_show: str | None = None,
+    ) -> list[dict] | None:
         """
         Obtiene datos históricos
 
@@ -660,7 +702,7 @@ class IBKRConnector:
             logger.error(f"Error getting historical data: {e}")
             return None
 
-    def check_connection_health(self) -> Dict:
+    def check_connection_health(self) -> dict:
         """
         Verifica el estado de la conexión
 
@@ -714,7 +756,29 @@ class IBKRConnector:
             self.reconnect()
 
     def _on_error(self, reqId, errorCode, errorString, contract):
-        """Handler de errores"""
+        """Handler de errores.
+
+        IB sends many informational "error" codes that are really just farm
+        status updates (e.g., 2108 = "inactive:ushmds"). These are logged at
+        INFO level and do NOT trigger reconnection or error callbacks.
+        """
+        # Informational farm status messages (not real errors)
+        # 2104: Market data farm connection is OK
+        # 2106: HMDS data farm connection is OK
+        # 2107: HMDS data farm connection is inactive
+        # 2108: Market data farm connection is inactive (e.g., ushmds)
+        # 2119: Market data farm is connecting
+        # 2158: Sec-def data farm connection is OK
+        info_codes = {2104, 2106, 2107, 2108, 2119, 2158}
+        if errorCode in info_codes:
+            logger.info(f"IB Farm Status {errorCode}: {errorString}")
+            # Track farm health for main loop awareness
+            if errorCode in (2104, 2106, 2158):
+                self.market_data_farm_ok = True
+            elif errorCode in (2107, 2108):
+                self.market_data_farm_ok = False
+            return
+
         logger.error(f"IB Error {errorCode}: {errorString} (reqId={reqId})")
 
         # Errores críticos que requieren reconexión

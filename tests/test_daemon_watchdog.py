@@ -148,7 +148,7 @@ class TestHeartbeat:
         # V3 removed 2026-02-03: V4 is now the primary paper trader
         expected_daemons = [
             "paper_trader_v4",
-            "paper_trader_ib_live",
+            "ib_live_v4",
             "telegram_daemon",
         ]
 
@@ -242,7 +242,7 @@ class TestDaemonConfig:
         # V3 removed 2026-02-03: V4 is now the primary paper trader
         expected_daemons = [
             "paper_trader_v4",
-            "paper_trader_ib_live",
+            "ib_live_v4",
             "telegram_daemon",
         ]
 
