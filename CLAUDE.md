@@ -543,6 +543,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-06**: IB Live V4 full signal scanning (v3.31.0) — `_scan_and_enter()` fully implemented: batch fetch by timeframe, UnifiedSignalScorer, I/O checks (circuit breakers, VIX, EOD, sector regime, calendar), core filters, execute entry
 **2026-02-06**: IB Live V4 resilience (v3.30.1) — 11 crash vectors fixed: infinite connection retry, connection health checks, OrderMonitor thread restart, SIGBREAK, heartbeat status, IB farm codes downgraded to INFO
 **2026-02-06**: IB Live V4 — New `ib_live_v4.py` with src/core integration, 3-layer stop protection, fixed client ID, IBPositionBridge, OrderMonitor, symbol_router
 **2026-02-05**: V3 archived - V4 is now production, archived paper_trader_v3.py and related V3-specific files

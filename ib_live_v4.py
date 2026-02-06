@@ -27,10 +27,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import signal
 import time
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 
 # ── IB Integration ──────────────────────────────────────────────────────────
@@ -72,6 +74,11 @@ from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
 
+try:
+    from src.signals.validation import validate_signal
+except ImportError:
+    validate_signal = None
+
 # ── Optional Dependencies (fail gracefully) ─────────────────────────────────
 try:
     from src.calendar.trading_calendar import TradingCalendar
@@ -89,7 +96,7 @@ except ImportError:
     MarketRegimeDetector = None
 
 try:
-    from src.regime.sector_regime import SectorRegimeDetector
+    from src.regime.market_regime import SectorRegimeDetector
 except ImportError:
     SectorRegimeDetector = None
 
@@ -113,6 +120,55 @@ logger = logging.getLogger("ib_live_v4")
 
 # Project root for file paths
 PROJECT_ROOT = Path(__file__).parent
+
+# ── Constants (mirrored from paper_trader_v4.py) ─────────────────────────────
+INVERSE_ETFS = {"TZA", "SOXS", "LABD", "SPXS", "SDOW", "TECS", "FAZ", "ERY", "YANG"}
+BULL_ETFS = {"LABU", "SOXL", "TQQQ", "SPXL", "UDOW", "TECL", "FAS", "YINN"}
+
+SECTOR_MAP = {
+    "IONQ": "quantum",
+    "RGTI": "quantum",
+    "QBTS": "quantum",
+    "ARQQ": "quantum",
+    "QUBT": "quantum",
+    "JDST": "gold_miners",
+    "DUST": "gold_miners",
+    "LABD": "biotech",
+    "LABU": "biotech",
+    "SOXS": "semiconductors",
+    "SOXL": "semiconductors",
+}
+
+# Currency conversion rates for international stocks (approximate)
+CURRENCY_TO_USD = {
+    ".T": 0.0067,
+    ".HK": 0.128,
+    ".L": 0.0127,
+    ".PA": 1.08,
+    ".DE": 1.08,
+    ".MI": 1.08,
+    ".MC": 1.08,
+    ".AS": 1.08,
+    ".SW": 1.08,
+    ".SI": 0.74,
+    ".NS": 0.012,
+    ".KS": 0.00077,
+    ".AX": 0.65,
+}
+
+MAX_PER_SECTOR = 2
+MAX_LEVERAGED_ETFS = 1
+MIN_TREND_BARS = 50
+BATCH_TIMEOUT = 180
+REOPEN_COOLDOWN_MINUTES = 30
+
+
+def get_price_in_usd(price: float, symbol: str) -> float:
+    """Convert local currency price to USD for position sizing."""
+    for suffix, rate in CURRENCY_TO_USD.items():
+        if symbol.endswith(suffix):
+            return price * rate
+    return price
 
 
 # =============================================================================
@@ -199,11 +255,15 @@ class IBLiveTraderV4:
         self.current_regime = "SIDEWAYS"
         self.current_vix = 20.0
 
+        # ── Validated Symbols ──────────────────────────────────────────
+        self.validated_symbols = self._load_validated_symbols()
+
         # ── Contract Cache ──────────────────────────────────────────────
         self._contract_cache: dict[str, object] = {}
 
-        # ── File Paths ──────────────────────────────────────────────────
+        # ── App Config (for I/O-dependent values not in TradingConfig) ──
         app_cfg = get_config()
+        self._app_cfg = app_cfg  # For circuit_breakers, market_hours, etc.
         ib_cfg = app_cfg.ib_live_v4
         self.state_file = PROJECT_ROOT / ib_cfg.state_file
         self.decisions_file = PROJECT_ROOT / ib_cfg.decisions_file
@@ -218,6 +278,9 @@ class IBLiveTraderV4:
         self.reconcile_interval = ib_cfg.reconcile_interval
         self.stop_max_failures = ib_cfg.stop_max_failures
         self.bracket_order_timeout = ib_cfg.bracket_order_timeout
+
+        # ── Persistent Thread Pool (CLAUDE.md #8: no per-cycle creation) ─
+        self._fetch_executor = ThreadPoolExecutor(max_workers=4)
 
         # ── Shutdown ────────────────────────────────────────────────────
         self._shutdown_requested = False
@@ -441,14 +504,118 @@ class IBLiveTraderV4:
         return counts
 
     # =========================================================================
+    # WATCHLIST & HELPERS
+    # =========================================================================
+
+    def _load_validated_symbols(self) -> dict[str, str]:
+        """Load validated symbols with their timeframes from watchlist JSON."""
+        symbols: dict[str, str] = {}
+        watchlist_path = PROJECT_ROOT / "data" / "validated_watchlist.json"
+        try:
+            with open(watchlist_path, encoding="utf-8") as f:
+                data = json.load(f)
+            for sym in data.get("validated", []):
+                symbols[sym] = "5m"
+            for sym in data.get("validated_4h", []):
+                symbols[sym] = "4h"
+            for sym in data.get("validated_europe_4h", []):
+                symbols[sym] = "4h"
+            for sym in data.get("validated_asia_1h", []):
+                symbols[sym] = "1h"
+            for sym in data.get("validated_emerging_1h", []):
+                symbols[sym] = "1h"
+        except Exception as e:
+            self.logger.error(f"Error loading watchlist: {e}")
+        self.logger.info(f"Loaded {len(symbols)} validated symbols")
+        return symbols
+
+    def _get_timeframe(self, symbol: str) -> str:
+        """Get appropriate timeframe for a symbol."""
+        if symbol in self.validated_symbols:
+            return self.validated_symbols[symbol]
+        if is_crypto(symbol):
+            return "4h"
+        if is_european(symbol):
+            return "4h"
+        if is_asian(symbol):
+            return "1h"
+        return "5m"
+
+    @staticmethod
+    def _calculate_atr(df, period: int = 14) -> float:
+        """Calculate Average True Range using Wilder smoothing."""
+        if df is None or len(df) < period + 1:
+            return 0.0
+        try:
+            high = df["high"].values if "high" in df.columns else df["High"].values
+            low = df["low"].values if "low" in df.columns else df["Low"].values
+            close = df["close"].values if "close" in df.columns else df["Close"].values
+
+            tr_list = []
+            for i in range(1, len(df)):
+                tr_list.append(
+                    max(
+                        high[i] - low[i],
+                        abs(high[i] - close[i - 1]),
+                        abs(low[i] - close[i - 1]),
+                    )
+                )
+
+            atr = sum(tr_list[:period]) / period
+            for t in tr_list[period:]:
+                atr = (atr * (period - 1) + t) / period
+            return float(atr)
+        except Exception:
+            return 0.0
+
+    @staticmethod
+    def _calculate_efficiency_ratio(df, period: int = 10) -> float:
+        """Calculate Perry Kaufman Efficiency Ratio."""
+        if df is None or len(df) < period + 1:
+            return 0.5
+        try:
+            close = df["close"].values if "close" in df.columns else df["Close"].values
+            direction = abs(float(close[-1]) - float(close[-period - 1]))
+            volatility = sum(
+                abs(float(close[i]) - float(close[i - 1])) for i in range(-period, 0)
+            )
+            if volatility == 0:
+                return 0.5
+            return direction / volatility
+        except Exception:
+            return 0.5
+
+    # =========================================================================
     # ENTRY LOGIC (delegates to src/core)
     # =========================================================================
 
     def _can_enter(self, signal: dict) -> EntryDecision:
-        """Dispatch to the appropriate src/core entry filter."""
+        """Dispatch to the appropriate src/core entry filter.
+
+        Passes all I/O-derived context (regime, sector counts, leveraged
+        counts) that the pure entry filters need to make decisions.
+        """
         snapshot = self._build_snapshot()
-        common_kw = {
+
+        # Build sector counts from current positions
+        sector_counts: dict[str, int] = {}
+        for bridge in self.positions.values():
+            sector = SECTOR_MAP.get(bridge.symbol, "other")
+            sector_counts[sector] = sector_counts.get(sector, 0) + 1
+
+        leveraged_count = sum(
+            1 for b in self.positions.values() if is_leveraged_etf(b.symbol)
+        )
+
+        common_kw: dict = {
             "current_regime": self.current_regime,
+            "inverse_etfs": frozenset(INVERSE_ETFS),
+            "bull_etfs": frozenset(BULL_ETFS),
+            "sector_map": SECTOR_MAP,
+            "sector_counts": sector_counts,
+            "max_per_sector": MAX_PER_SECTOR,
+            "max_leveraged": MAX_LEVERAGED_ETFS,
+            "leveraged_count": leveraged_count,
         }
 
         dispatch = {
@@ -464,7 +631,7 @@ class IBLiveTraderV4:
                 can_enter=False, reason=f"Unknown portfolio: {self.portfolio_name}"
             )
 
-        # SMART/HYBRID/MAX need df for A2/A3 checks
+        # SMART/HYBRID/MAX need df for A2/A3 momentum/volume checks
         if self.portfolio_name in ("SMART", "HYBRID", "MAX"):
             common_kw["df"] = signal.get("df")
         if self.portfolio_name == "MAX":
@@ -1269,6 +1436,7 @@ class IBLiveTraderV4:
         last_scan = 0
         last_trailing = 0
         last_reconcile = 0
+        last_regime = 0
         cycle_count = 0
 
         try:
@@ -1281,6 +1449,14 @@ class IBLiveTraderV4:
                 if today != self.day_start_date:
                     self.day_start_equity = self.equity
                     self.day_start_date = today
+
+                # ── Regime update (every 5min) ────────────────────────
+                if now - last_regime >= 300:
+                    try:
+                        self._update_regime()
+                    except Exception:
+                        self.logger.error("[CYCLE] Regime update error", exc_info=True)
+                    last_regime = now
 
                 # ── Connection health check ──────────────────────────
                 if (
@@ -1352,19 +1528,255 @@ class IBLiveTraderV4:
         finally:
             self._shutdown()
 
+    # =========================================================================
+    # REGIME & I/O ENTRY CHECKS
+    # =========================================================================
+
+    def _update_regime(self) -> None:
+        """Update market regime and VIX (called every ~5min)."""
+        if self.regime_detector:
+            try:
+                regime_state = self.regime_detector.get_full_regime()
+                if regime_state:
+                    self.current_regime = regime_state.trend_regime.value
+            except Exception as e:
+                self.logger.debug(f"Regime update error: {e}")
+
+        # VIX update via price fetcher
+        if self.price_fetcher:
+            try:
+                vix = self.price_fetcher.get_price("^VIX")
+                if vix and vix > 0:
+                    self.current_vix = float(vix)
+            except Exception:
+                pass  # Keep previous VIX value
+
+    def _check_io_entry_criteria(self, signal: dict) -> tuple[bool, str]:
+        """I/O-dependent entry checks (before pure core filter).
+
+        Replicates paper_trader_v4.py's _check_base_entry_criteria():
+        circuit breakers, cooling, VIX halt, EOD, cooldown, sector regime,
+        calendar safety.
+        """
+        symbol = signal.get("symbol", "")
+        direction = "long" if signal.get("score", 0) > 0 else "short"
+
+        # Circuit breakers
+        if self.circuit_breaker:
+            try:
+                positions_dict = {
+                    sym: {
+                        "entry_price": b.position.entry_price,
+                        "stop_loss": b.position.stop_loss,
+                        "shares": b.position.shares,
+                    }
+                    for sym, b in self.positions.items()
+                }
+                can_trade, cb_reason = self.circuit_breaker.check_all(
+                    equity=self.equity,
+                    vix=self.current_vix,
+                    positions=positions_dict,
+                )
+                if not can_trade:
+                    return False, f"Circuit breaker: {cb_reason}"
+            except Exception:
+                pass
+
+        # Cooling period (smart cooldown: 3 losses > $3 = 30min pause)
+        if self.cooling_until and datetime.now() < self.cooling_until:
+            remaining = (self.cooling_until - datetime.now()).total_seconds() / 60
+            return False, f"Cooling ({remaining:.0f}min)"
+
+        # VIX halt
+        vix_threshold = self._app_cfg.circuit_breakers.vix_halt_level
+        if self.current_vix > vix_threshold:
+            return False, f"VIX {self.current_vix:.0f} > {vix_threshold}"
+
+        # EOD check (non-crypto): don't enter near market close
+        if not is_crypto(symbol) and self.calendar:
+            try:
+                eod_minutes = self._app_cfg.market_hours.eod_close_minutes
+                should_close, eod_reason = self.calendar.should_close_for_eod(
+                    symbol, minutes_before_close=eod_minutes
+                )
+                if should_close:
+                    return False, f"EOD: {eod_reason}"
+            except Exception as e:
+                self.logger.debug(f"EOD check error for {symbol}: {e}")
+
+        # Recently closed cooldown
+        if symbol in self.recently_closed:
+            closed_time = self.recently_closed[symbol]
+            elapsed = datetime.now() - closed_time
+            if elapsed < timedelta(minutes=REOPEN_COOLDOWN_MINUTES):
+                remaining = REOPEN_COOLDOWN_MINUTES - elapsed.total_seconds() / 60
+                return False, f"Cooldown ({remaining:.0f}min)"
+
+        # Sector regime (non-crypto): check sector momentum
+        if not is_crypto(symbol) and self.sector_regime:
+            try:
+                can_trade, _, sector_reason = (
+                    self.sector_regime.should_trade_with_sector(symbol, direction)
+                )
+                if not can_trade:
+                    return False, f"Sector: {sector_reason}"
+            except Exception:
+                pass
+
+        # Calendar safety (non-crypto): FOMC, CPI, earnings, etc.
+        if not is_crypto(symbol) and self.calendar:
+            try:
+                window = self.calendar.is_safe_to_trade(symbol)
+                if hasattr(window, "can_trade") and not window.can_trade:
+                    return False, f"Calendar: {window.reason}"
+            except Exception:
+                pass
+
+        return True, "OK"
+
+    # =========================================================================
+    # SIGNAL SCANNING
+    # =========================================================================
+
     def _scan_and_enter(self) -> None:
-        """Scan for signals and attempt entries."""
+        """Scan all validated symbols for signals and attempt entries.
+
+        Replicates paper_trader_v4.py scan_for_signals() pattern:
+        1. Group symbols by timeframe
+        2. Filter out closed markets (non-crypto)
+        3. Batch fetch market data per timeframe (parallel)
+        4. Score each symbol via UnifiedSignalScorer
+        5. Validate signals, sort by |score|
+        6. For each signal: I/O checks → core filter → execute entry
+        """
         if not self.scorer or not self.data_fetcher:
             self.logger.debug("No scorer/fetcher available, skipping scan")
             return
 
-        # Placeholder: full signal scanning would be implemented here,
-        # following paper_trader_v4.py scan_for_signals() pattern.
-        # For now, log that scan was attempted.
-        self.logger.debug(
-            f"Scan cycle (positions: {len(self.positions)}, "
-            f"equity: ${self.equity:,.2f})"
+        symbols = list(self.validated_symbols.keys())
+        if not symbols:
+            self.logger.warning("No validated symbols to scan")
+            return
+
+        # ── Group by timeframe ────────────────────────────────────────
+        by_timeframe: dict[str, list[str]] = {}
+        for symbol in symbols:
+            tf = self._get_timeframe(symbol)
+            by_timeframe.setdefault(tf, []).append(symbol)
+
+        # ── Filter closed markets (non-crypto) ───────────────────────
+        if self.calendar:
+            for tf in list(by_timeframe.keys()):
+                by_timeframe[tf] = [
+                    s
+                    for s in by_timeframe[tf]
+                    if is_crypto(s) or self.calendar.is_market_open(s)
+                ]
+                if not by_timeframe[tf]:
+                    del by_timeframe[tf]
+
+        total_symbols = sum(len(v) for v in by_timeframe.values())
+        if total_symbols == 0:
+            self.logger.debug("No markets open, skipping scan")
+            return
+
+        # ── Batch fetch & score (parallel per timeframe) ──────────────
+        signals: list[dict] = []
+        executor = self._fetch_executor
+        fetch_tasks: dict[str, tuple] = {}
+        for tf, tf_symbols in by_timeframe.items():
+            period = "60d" if tf in ("4h", "1h") else "5d"
+            self.logger.info(f"Batch fetching {len(tf_symbols)} symbols ({tf})")
+            future = executor.submit(
+                self.data_fetcher.fetch_batch,
+                tf_symbols,
+                interval=tf,
+                period=period,
+            )
+            fetch_tasks[tf] = (future, tf_symbols)
+
+        for tf, (future, tf_symbols) in fetch_tasks.items():
+            try:
+                batch_data = future.result(timeout=BATCH_TIMEOUT)
+            except Exception as e:
+                self.logger.error(f"Batch fetch FAILED ({tf}): {e}")
+                continue
+
+            for symbol in tf_symbols:
+                try:
+                    df = batch_data.get(symbol)
+                    if df is None or len(df) < MIN_TREND_BARS:
+                        continue
+
+                    signal_obj = self.scorer.generate_signal(df, symbol)
+                    if signal_obj is None or signal_obj.score == 0:
+                        continue
+
+                    sig = {
+                        "symbol": symbol,
+                        "score": signal_obj.score,
+                        "direction": signal_obj.direction,
+                        "entry_quality": signal_obj.entry_quality,
+                        "entry_price": signal_obj.price,
+                        "stop_loss": signal_obj.stop_loss,
+                        "target": signal_obj.target,
+                        "risk_reward": signal_obj.risk_reward,
+                        "efficiency_ratio": self._calculate_efficiency_ratio(df),
+                        "atr": self._calculate_atr(df),
+                        "df": df,  # For A2/A3 momentum/volume checks
+                    }
+
+                    # Validate signal integrity
+                    if validate_signal and not validate_signal(
+                        sig, symbol=symbol, strict=True, log_rejections=True
+                    ):
+                        continue
+
+                    # Use live price if available
+                    price = self._get_current_price(symbol)
+                    if price and price > 0:
+                        sig["entry_price"] = price
+
+                    signals.append(sig)
+                except Exception as e:
+                    self.logger.debug(f"Signal error {symbol}: {e}")
+
+        # ── Sort by absolute score (strongest first) ──────────────────
+        signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
+
+        self.logger.info(
+            f"Scan complete: {len(signals)} signals from {total_symbols} symbols"
         )
+
+        # ── Attempt entries ───────────────────────────────────────────
+        for sig in signals:
+            symbol = sig.get("symbol", "")
+
+            # Skip symbols we already hold
+            if symbol in self.positions:
+                continue
+
+            # Stage 1: I/O checks (circuit breakers, calendar, VIX, cooldown)
+            ok, reason = self._check_io_entry_criteria(sig)
+            if not ok:
+                self._log_decision("SKIP", symbol, reason)
+                continue
+
+            # Stage 2: Pure core filter (position limits, quality, R:R, sector)
+            decision = self._can_enter(sig)
+            if not decision.can_enter:
+                self._log_decision("SKIP", symbol, decision.reason)
+                continue
+
+            # Stage 3: Execute entry (places IB bracket order)
+            self.logger.info(
+                f"[SIGNAL] {symbol}: score={sig['score']}, "
+                f"quality={sig.get('entry_quality')}, "
+                f"R:R={sig.get('risk_reward', 0):.1f}"
+            )
+            success = self._execute_entry(symbol, sig)
+            if success:
+                self.logger.info(f"[ENTRY] {symbol} executed successfully")
 
     def _shutdown(self) -> None:
         """Graceful shutdown: save state, stop monitors, disconnect."""
@@ -1372,6 +1784,8 @@ class IBLiveTraderV4:
 
         if self.order_monitor:
             self.order_monitor.stop()
+
+        self._fetch_executor.shutdown(wait=False)
 
         self.save_state()
 
@@ -1500,6 +1914,9 @@ def main():
     data_fetcher = None
     price_fetcher = None
     regime_detector = None
+    sector_regime = None
+    calendar = None
+    circuit_breaker = None
     scorer = None
 
     if HybridFetcher:
@@ -1520,6 +1937,30 @@ def main():
         except Exception:
             pass
 
+    if SectorRegimeDetector:
+        try:
+            sector_regime = SectorRegimeDetector()
+        except Exception:
+            pass
+
+    if TradingCalendar:
+        try:
+            calendar = TradingCalendar()
+        except Exception:
+            pass
+
+    if CircuitBreakerManager:
+        try:
+            circuit_breaker = CircuitBreakerManager(
+                config=app_cfg.circuit_breakers,
+                initial_capital=virtual_equity or 10000.0,
+                state_file=PROJECT_ROOT
+                / "data"
+                / f"circuit_breaker_ib_{portfolio_name.lower()}.json",
+            )
+        except Exception:
+            pass
+
     if UnifiedSignalScorer:
         try:
             scorer = UnifiedSignalScorer()
@@ -1533,6 +1974,9 @@ def main():
         data_fetcher=data_fetcher,
         price_fetcher=price_fetcher,
         regime_detector=regime_detector,
+        sector_regime=sector_regime,
+        calendar=calendar,
+        circuit_breaker=circuit_breaker,
         scorer=scorer,
         virtual_equity=virtual_equity,
         dry_run=args.dry_run or args.status,

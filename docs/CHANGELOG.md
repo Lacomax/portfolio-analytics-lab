@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.31.0] - 2026-02-06
+
+### Added
+
+**IB Live V4 Full Signal Scanning** (`ib_live_v4.py`):
+
+The `_scan_and_enter()` method is now fully implemented, replacing the placeholder with
+complete trading functionality that mirrors `paper_trader_v4.py`:
+
+- Groups symbols by timeframe (5m/1h/4h) for efficient batch fetching
+- Filters closed markets via TradingCalendar (non-crypto only)
+- Batch fetches market data per timeframe using persistent ThreadPoolExecutor
+- Scores all symbols via UnifiedSignalScorer
+- Validates signals with `validate_signal()` (strict mode)
+- Sorts signals by absolute score (strongest first)
+- Two-stage entry pipeline:
+  - Stage 1: I/O checks (`_check_io_entry_criteria()`) — circuit breakers, cooling, VIX halt, EOD, cooldown, sector regime, calendar safety
+  - Stage 2: Pure core filter (`_can_enter()`) — position limits, quality, R:R, sector constraints
+  - Stage 3: Execute entry via `_execute_entry()` (IB bracket order placement)
+
+**Supporting methods**: `_update_regime()`, `_check_io_entry_criteria()`, `_load_validated_symbols()`, `_get_timeframe()`, `_calculate_atr()`, `_calculate_efficiency_ratio()`
+
+**Module-level constants**: `INVERSE_ETFS`, `BULL_ETFS`, `SECTOR_MAP`, `CURRENCY_TO_USD`, `get_price_in_usd()`
+
+### Changed
+
+- `_can_enter()`: Now passes all required kwargs to entry filters (inverse_etfs, bull_etfs, sector_map, sector_counts, leveraged_count, df, vix_level)
+- `main()`: Initializes sector_regime, calendar, and circuit_breaker (with persistent state file)
+- Main loop: Calls `_update_regime()` every 5min to keep regime/VIX state fresh
+- Fixed `SectorRegimeDetector` import to correct module (`src.regime.market_regime`)
+- Persistent ThreadPoolExecutor (CLAUDE.md recurring bug #8)
+
 ## [3.30.1] - 2026-02-06
 
 ### Fixed
