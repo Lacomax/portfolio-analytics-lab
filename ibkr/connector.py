@@ -29,6 +29,7 @@ Usage:
         print(f"Net Liquidation: ${account_info['NetLiquidation']}")
 """
 
+import atexit
 import logging
 import time
 from collections.abc import Callable
@@ -163,7 +164,11 @@ class IBKRConnector:
 
         self.host = host
         self.port = port
-        self.client_id = client_id
+        self.base_client_id = client_id  # Preferred client ID
+        self.client_id = (
+            client_id  # Actual connected client ID (may differ after fallback)
+        )
+        self.max_client_id_offset = 5  # Try base_id through base_id+5
         self.timeout = timeout
         self.auto_reconnect = auto_reconnect
         self.max_reconnect_attempts = max_reconnect_attempts
@@ -184,7 +189,8 @@ class IBKRConnector:
         # Farm status tracking (set by IB info codes 2104/2108)
         self.market_data_farm_ok: bool = False
 
-        # Note: self.account_id already set from constructor parameter (line 134)
+        # Register cleanup on process exit
+        self._register_cleanup()
 
         logger.info(f"IBKRConnector initialized: {host}:{port} (client_id={client_id})")
 
@@ -196,29 +202,112 @@ class IBKRConnector:
             self.account_type = "LIVE"
             logger.warning("💰 LIVE TRADING MODE - Real money at risk!")
 
+    def _clear_stale_session(self, cid: int) -> None:
+        """Try to clear a stale IB session by quick connect+disconnect.
+
+        When a previous instance crashed without disconnecting, the IB Gateway
+        holds the client ID for ~30-60s. A quick connect+disconnect forces
+        the stale session to release sooner.
+
+        Args:
+            cid: Client ID to clear
+        """
+        try:
+            temp_ib = IB()
+            temp_ib.connect(
+                host=self.host,
+                port=self.port,
+                clientId=cid,
+                timeout=5,
+                readonly=True,
+            )
+            temp_ib.disconnect()
+            time.sleep(1)  # Brief pause for Gateway to process disconnect
+            logger.info(f"[STALE] Cleared stale session for client_id={cid}")
+        except Exception:
+            pass  # Stale session might already be gone, or connect failed
+
+    def _try_connect_with_id(self, cid: int) -> bool:
+        """Attempt connection with a specific client ID.
+
+        Args:
+            cid: Client ID to use
+
+        Returns:
+            True if connected successfully
+        """
+        # Create fresh IB instance
+        if self.ib is None:
+            self.ib = IB()
+            self.ib.connectedEvent += self._on_connected
+            self.ib.disconnectedEvent += self._on_disconnected
+            self.ib.errorEvent += self._on_error
+
+        self.ib.connect(
+            host=self.host,
+            port=self.port,
+            clientId=cid,
+            timeout=self.timeout,
+            readonly=self.readonly,
+        )
+
+        if self.ib.isConnected():
+            self.client_id = cid
+            self.status = ConnectionStatus.CONNECTED
+            self.reconnect_attempts = 0
+
+            accounts = self.ib.managedAccounts()
+            if accounts:
+                self.account_id = accounts[0]
+                logger.info(
+                    f"[OK] Connected to account: {self.account_id} "
+                    f"(client_id={cid})"
+                )
+            else:
+                logger.warning("[WARN] No managed accounts found")
+            return True
+
+        return False
+
+    def _register_cleanup(self) -> None:
+        """Register atexit handler to ensure IB disconnects on process exit."""
+
+        def _cleanup():
+            if self.ib and self.ib.isConnected():
+                try:
+                    self.ib.disconnect()
+                    logger.info("IB disconnected (atexit cleanup)")
+                except Exception:
+                    pass  # Best-effort cleanup
+
+        atexit.register(_cleanup)
+
     def connect(
         self,
         max_retries: int | None = None,
         zombie_wait_seconds: int = 30,
     ) -> bool:
         """
-        Connect to TWS/IB Gateway with exponential backoff retry.
+        Connect to TWS/IB Gateway with stale session clearing and ID fallback.
 
-        Uses a fixed client ID. When the same client ID is already in use
-        (zombie from a previous crash), waits for it to expire rather than
-        switching to a random ID (which would create ghost clients).
+        Connection strategy (per retry attempt):
+        1. Clear stale session on base_client_id (quick connect+disconnect)
+        2. Try base_client_id
+        3. If Error 326 (ID in use), try base_id+1, +2, ..., +5
+        4. If all IDs exhausted, wait and retry the whole sequence
 
         Args:
             max_retries: Override max attempts (uses self.max_reconnect_attempts if None)
-            zombie_wait_seconds: Base wait time when client ID is in use (escalates)
+            zombie_wait_seconds: Wait time between retry rounds when all IDs fail
 
         Returns:
             True if connection successful, False if failed
 
         Improvement (2026-02-06):
-            - Fixed client ID with zombie wait (no more random IDs)
-            - Progressive zombie waits: 30s, 60s, 120s
-            - Exponential backoff for other errors: 1s, 2s, 4s, 8s, 16s
+            - Stale session clearing (quick connect+disconnect)
+            - Client ID fallback: base_id through base_id+5
+            - atexit cleanup to prevent future zombie sessions
+            - Exponential backoff between retry rounds
         """
         from ibkr.exceptions import IBKRConnectionError
 
@@ -227,107 +316,69 @@ class IBKRConnector:
         )
 
         for attempt in range(max_attempts):
-            try:
-                if attempt > 0:
-                    # Exponential backoff: 1s, 2s, 4s, 8s, 16s (max 16s)
-                    wait_time = min(2**attempt, 16)
-                    logger.info(
-                        f"Retry attempt {attempt + 1}/{max_attempts} in {wait_time}s..."
-                    )
-                    time.sleep(wait_time)
-
+            if attempt > 0:
+                # Exponential backoff between retry rounds: 5s, 10s, 20s, 30s (max)
+                wait_time = min(5 * (2 ** (attempt - 1)), zombie_wait_seconds)
                 logger.info(
-                    f"Connecting to IB at {self.host}:{self.port} "
-                    f"(client_id={self.client_id}, attempt {attempt + 1}/{max_attempts})..."
+                    f"Retry round {attempt + 1}/{max_attempts} in {wait_time}s..."
                 )
-                self.status = ConnectionStatus.CONNECTING
+                time.sleep(wait_time)
 
-                # Create IB instance if needed
-                if self.ib is None:
-                    self.ib = IB()
+            self.status = ConnectionStatus.CONNECTING
 
-                    # Event handlers
-                    self.ib.connectedEvent += self._on_connected
-                    self.ib.disconnectedEvent += self._on_disconnected
-                    self.ib.errorEvent += self._on_error
+            # Step 1: Try to clear stale session on base ID
+            self._clear_stale_session(self.base_client_id)
 
-                # Connect with fixed client ID (never random)
-                self.ib.connect(
+            # Step 2: Try base_client_id, then fallback IDs
+            for offset in range(self.max_client_id_offset + 1):
+                cid = self.base_client_id + offset
+
+                try:
+                    # Reset IB instance for each ID attempt
+                    self.ib = None
+
+                    logger.info(
+                        f"Connecting to IB at {self.host}:{self.port} "
+                        f"(client_id={cid}, round {attempt + 1}/{max_attempts})..."
+                    )
+
+                    if self._try_connect_with_id(cid):
+                        return True
+
+                    # Connected but isConnected() returned False
+                    logger.warning(
+                        f"[WARN] Connection to client_id={cid} did not verify"
+                    )
+
+                except Exception as e:
+                    error_msg = str(e).lower()
+
+                    # Error 326: client ID already in use
+                    if "clientid" in error_msg or "already in use" in error_msg:
+                        logger.warning(
+                            f"[ZOMBIE] client_id={cid} in use, " f"trying next..."
+                        )
+                        self.ib = None
+                        continue  # Try next client ID
+
+                    # Other connection error — don't try more IDs, go to next retry round
+                    logger.error(f"[ERR] Connection error with client_id={cid}: {e}")
+                    self.ib = None
+                    break  # Exit ID loop, go to next retry round
+
+            # All IDs exhausted for this round
+            if attempt >= max_attempts - 1:
+                self.status = ConnectionStatus.ERROR
+                raise IBKRConnectionError(
+                    f"Failed to connect after {max_attempts} rounds "
+                    f"(tried client_ids {self.base_client_id}-"
+                    f"{self.base_client_id + self.max_client_id_offset}). "
+                    f"Restart IB Gateway or check config.",
                     host=self.host,
                     port=self.port,
-                    clientId=self.client_id,
-                    timeout=self.timeout,
-                    readonly=self.readonly,
                 )
 
-                # Verify connection
-                if self.ib.isConnected():
-                    self.status = ConnectionStatus.CONNECTED
-                    self.reconnect_attempts = 0
-
-                    # Get managed accounts
-                    accounts = self.ib.managedAccounts()
-                    if accounts:
-                        self.account_id = accounts[0]
-                        logger.info(
-                            f"[OK] Connected to account: {self.account_id} "
-                            f"(client_id={self.client_id}, attempt {attempt + 1})"
-                        )
-                    else:
-                        logger.warning("[WARN] No managed accounts found")
-
-                    return True
-                else:
-                    logger.warning(f"[WARN] Connection failed on attempt {attempt + 1}")
-                    if attempt < max_attempts - 1:
-                        continue  # Try again
-                    else:
-                        self.status = ConnectionStatus.ERROR
-                        return False
-
-            except Exception as e:
-                error_msg = str(e).lower()
-
-                # Detect "client ID already in use" (zombie connection)
-                if "clientid" in error_msg or "already in use" in error_msg:
-                    # Progressive zombie wait: 30s, 60s, 120s
-                    wait = zombie_wait_seconds * (2**attempt)
-                    wait = min(wait, 120)  # Cap at 2 minutes
-                    logger.warning(
-                        f"[ZOMBIE] Client ID {self.client_id} already in use. "
-                        f"Waiting {wait}s for zombie to expire "
-                        f"(attempt {attempt + 1}/{max_attempts})..."
-                    )
-                    # Reset IB instance so we get a fresh socket
-                    self.ib = None
-                    time.sleep(wait)
-
-                    if attempt >= max_attempts - 1:
-                        self.status = ConnectionStatus.ERROR
-                        raise IBKRConnectionError(
-                            f"Client ID {self.client_id} still in use after "
-                            f"{max_attempts} attempts. Restart IB Gateway or "
-                            f"use a different client_id in config.yaml.",
-                            host=self.host,
-                            port=self.port,
-                            last_error=str(e),
-                        ) from e
-                    continue
-
-                logger.error(f"[ERR] Connection error (attempt {attempt + 1}): {e}")
-
-                if attempt < max_attempts - 1:
-                    continue  # Try again
-                else:
-                    # Final attempt failed
-                    self.status = ConnectionStatus.ERROR
-                    raise IBKRConnectionError(
-                        f"Failed to connect after {max_attempts} attempts",
-                        host=self.host,
-                        port=self.port,
-                        last_error=str(e),
-                    ) from e
-
+        self.status = ConnectionStatus.ERROR
         return False
 
     def disconnect(self):

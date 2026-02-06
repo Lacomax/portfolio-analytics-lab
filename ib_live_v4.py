@@ -1903,6 +1903,22 @@ class IBLiveTraderV4:
 
 
 def main():
+    # ── Windows UTF-8 Fix (must be before any logging) ─────────────────
+    # Windows console defaults to cp1252, which can't encode emoji (🧪, etc.)
+    # Wrap stdout/stderr with UTF-8 to prevent UnicodeEncodeError
+    import io
+    import sys
+
+    if sys.platform == "win32":
+        if hasattr(sys.stdout, "buffer"):
+            sys.stdout = io.TextIOWrapper(
+                sys.stdout.buffer, encoding="utf-8", errors="replace"
+            )
+        if hasattr(sys.stderr, "buffer"):
+            sys.stderr = io.TextIOWrapper(
+                sys.stderr.buffer, encoding="utf-8", errors="replace"
+            )
+
     parser = argparse.ArgumentParser(
         description="IB Live V4 Trader — src/core integrated"
     )
@@ -1941,7 +1957,7 @@ def main():
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         handlers=[
-            logging.FileHandler(str(log_file)),
+            logging.FileHandler(str(log_file), encoding="utf-8"),
             logging.StreamHandler(),
         ],
     )
