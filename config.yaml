@@ -9,7 +9,7 @@ positions:
   max_stocks: 9              # Maximum stock positions total
   max_us_stocks: 2           # Maximum US stock positions (2026-01-22: limited due to 23.5% WR)
   max_international: 7       # Maximum international stock positions (prioritized: 55.8% WR, +$3934)
-  max_crypto: 2              # Maximum crypto positions
+  max_crypto: 4              # Maximum crypto positions
   max_crypto_weekend: 2      # Maximum crypto weekend (2026-01-22: reverted, weekend WR=0%)
   max_position_pct: 0.20     # Maximum % of equity per position (20%)
 

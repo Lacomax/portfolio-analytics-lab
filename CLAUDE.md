@@ -43,6 +43,8 @@ python ib_live_v4.py --portfolio SMART         # Run specific portfolio
 python ib_live_v4.py --status                  # Show status
 python ib_live_v4.py --dry-run                 # Log decisions, no orders
 python ib_live_v4.py --capital 20000           # Custom virtual equity
+python ib_live_v4.py --close-all               # Close all IB positions + reset
+python ib_live_v4.py --reset                   # Reset state file only (no IB)
 
 # IB LIVE INDEPENDENT TRADER (LEGACY)
 python paper_trader_ib_live.py                 # Run IB trader
@@ -419,6 +421,18 @@ tail -200 logs/ib_live_v4.log | grep "MONITOR"
 tail -100 logs/ib_live_v4.log | grep "Farm Status"
 ```
 
+### IB paper account has stale positions?
+```bash
+# Option 1: Programmatic close + reset (recommended)
+python ib_live_v4.py --close-all
+
+# Option 2: Reset state only (if IB account already clean)
+python ib_live_v4.py --reset
+
+# Option 3: IB Client Portal reset (nuclear - resets entire paper account)
+# Login → Settings → Paper Trading → Reset Account
+```
+
 ---
 
 ## Configuration Quick Reference
@@ -543,6 +557,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-06**: IB Live V4 close-all + reset (v3.32.3) — `--close-all` (cancel orders, market-close positions, reset state) and `--reset` (local state reset, no IB needed)
 **2026-02-06**: IB Live V4 full signal scanning (v3.31.0) — `_scan_and_enter()` fully implemented: batch fetch by timeframe, UnifiedSignalScorer, I/O checks (circuit breakers, VIX, EOD, sector regime, calendar), core filters, execute entry
 **2026-02-06**: IB Live V4 resilience (v3.30.1) — 11 crash vectors fixed: infinite connection retry, connection health checks, OrderMonitor thread restart, SIGBREAK, heartbeat status, IB farm codes downgraded to INFO
 **2026-02-06**: IB Live V4 — New `ib_live_v4.py` with src/core integration, 3-layer stop protection, fixed client ID, IBPositionBridge, OrderMonitor, symbol_router

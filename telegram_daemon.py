@@ -3108,7 +3108,7 @@ Kill switch - para trading
 
                 # Portfolio flags (compact) - 5 chars (2026-02-04: enhanced with special symbols)
                 # Use portfolio_flags from signal directly - contains:
-                # lowercase=holding, UPPERCASE=would enter, !=correlation, €=no cash, *=max positions
+                # UPPERCASE=would enter, lowercase=holding, !=correlation, €=no cash, *=max positions
                 flags = s.get("portfolio_flags", "-----")
 
                 # Fixed width: SYM(7) DIR(2) SCR(4) Q(1) R:R(3) ER(4) VX(2) SC(2) MO(2) VL(4) FLAGS(5)
@@ -3245,7 +3245,7 @@ Kill switch - para trading
             msg += "\n<code>Q=Quality(E/G/F/P) ER=EfficiencyRatio</code>\n"
             msg += "<code>VX=VIX/Global SC=Sector regime</code>\n"
             msg += "<code>MO=momentum VL=volume</code>\n"
-            msg += "<code>CHSKM: c/h/s/k/m=holding -=no entry</code>\n"
+            msg += "<code>CHSKM: C=would enter c=holding -=no</code>\n"
             msg += "<code>  €=no cash !=correlation *=max pos</code>"
 
             await update.message.reply_text(

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.32.3] - 2026-02-06
+
+### Added
+
+**IB Live V4 Close-All + State Reset** (`ib_live_v4.py`):
+
+- `--close-all`: Connect to IB, cancel all orders (reqGlobalCancel), market-close all positions, wait for fills, reset state
+- `--reset`: Reset state file + circuit breaker locally (no IB connection needed)
+- `_reset_state_files()`: Writes clean ib_live_v4.json and circuit_breaker_ib_{portfolio}.json
+- `_close_all_positions()`: Full cleanup with 30s fill timeout and safety guard (won't reset if orders unfilled)
+- Updated CLAUDE.md quick commands and diagnostics sections
+
 ## [3.31.0] - 2026-02-06
 
 ### Added

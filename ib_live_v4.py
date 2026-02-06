@@ -22,6 +22,8 @@ Usage:
     python ib_live_v4.py --status                  # Show status
     python ib_live_v4.py --dry-run                 # Log decisions, no orders
     python ib_live_v4.py --capital 20000           # Custom virtual equity
+    python ib_live_v4.py --close-all               # Close all IB positions + reset
+    python ib_live_v4.py --reset                   # Reset state file only (no IB)
 """
 
 from __future__ import annotations
@@ -1898,6 +1900,160 @@ class IBLiveTraderV4:
 
 
 # =============================================================================
+# CLI HELPERS — reset / close-all
+# =============================================================================
+
+
+def _reset_state_files(portfolio_name: str, initial_capital: float) -> None:
+    """Reset state file and circuit breaker to clean initial state."""
+    now = datetime.now().isoformat()
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    # ── Reset ib_live_v4.json ──────────────────────────────────────────
+    state_file = PROJECT_ROOT / "data" / "ib_live_v4.json"
+    clean_state = {
+        "schema_version": 1,
+        "version": "ib_live_v4",
+        "portfolio": portfolio_name.upper(),
+        "timestamp": now,
+        "equity": initial_capital,
+        "cash": initial_capital,
+        "total_commissions": 0.0,
+        "peak_equity": initial_capital,
+        "consecutive_losses": 0,
+        "day_start_equity": initial_capital,
+        "day_start_date": today,
+        "positions": {},
+        "trades": [],
+        "recently_closed": {},
+    }
+    safe_write_json(str(state_file), clean_state)
+    print(
+        f"  [OK] Reset {state_file.name}: equity=${initial_capital:,.0f}, 0 positions"
+    )
+
+    # ── Reset circuit breaker ──────────────────────────────────────────
+    cb_file = (
+        PROJECT_ROOT / "data" / f"circuit_breaker_ib_{portfolio_name.lower()}.json"
+    )
+    clean_cb = {
+        "day_start_equity": initial_capital,
+        "week_start_equity": initial_capital,
+        "peak_equity": initial_capital,
+        "day_start_timestamp": now,
+        "week_start_timestamp": now,
+        "halted_until": None,
+        "halt_reason": "",
+        "halt_breaker": None,
+        "trip_history": [],
+        "saved_at": now,
+    }
+    safe_write_json(str(cb_file), clean_cb)
+    print(f"  [OK] Reset {cb_file.name}: peak=${initial_capital:,.0f}, no halts")
+
+
+def _close_all_positions(
+    connector: IBKRConnector,
+    portfolio_name: str,
+    initial_capital: float,
+) -> None:
+    """Cancel all orders, close all IB positions, then reset state files."""
+    logger = logging.getLogger("ib_live_v4.close_all")
+
+    # ── Step 1: Cancel ALL open orders (including ghosts) ──────────────
+    print("\n[1/4] Cancelling all open orders...")
+    connector.ib.reqGlobalCancel()
+    time.sleep(2)  # Let IB process cancellations
+    print("  [OK] Global cancel sent")
+
+    # ── Step 2: Get real IB positions ──────────────────────────────────
+    print("\n[2/4] Fetching IB positions...")
+    positions = connector.get_positions()
+    # Filter out zero-quantity positions (fully closed)
+    positions = [p for p in positions if p["position"] != 0]
+
+    if not positions:
+        print("  No open positions found in IB account")
+        print("\n[3/4] Skipping (no positions to close)")
+        print("\n[4/4] Resetting state files...")
+        _reset_state_files(
+            portfolio_name=portfolio_name, initial_capital=initial_capital
+        )
+        print("\nDone! Account is clean.")
+        return
+
+    print(f"  Found {len(positions)} positions:")
+    for p in positions:
+        direction = "LONG" if p["position"] > 0 else "SHORT"
+        print(
+            f"    {p['symbol']}: {direction} {abs(p['position']):.4g} @ avg ${p['avg_cost']:.2f}"
+        )
+
+    # ── Step 3: Place market close orders ──────────────────────────────
+    print(f"\n[3/4] Placing {len(positions)} market close orders...")
+    order_mgr = OrderManager(ib=connector.ib, account_id=connector.account_id)
+    order_ids = []
+
+    for p in positions:
+        action = "SELL" if p["position"] > 0 else "BUY"
+        qty = abs(p["position"])
+        req = OrderRequest(
+            contract=p["contract"],  # Already qualified by IB
+            action=action,
+            quantity=qty,
+            order_type=OrderType.MARKET,
+            time_in_force=TimeInForce.GTC,
+        )
+        order_id = order_mgr.create_order(req)
+        if order_id is not None:
+            order_ids.append((order_id, p["symbol"]))
+            print(f"  Sent: {action} {qty:.4g} {p['symbol']} (order #{order_id})")
+        else:
+            logger.error(f"Failed to place close order for {p['symbol']}")
+            print(f"  FAILED: {p['symbol']} — could not place order")
+
+    if not order_ids:
+        print("\n  ERROR: No close orders placed. State NOT reset (safety).")
+        return
+
+    # ── Step 4: Wait for fills ─────────────────────────────────────────
+    print(f"\n[4/4] Waiting for {len(order_ids)} fills (30s timeout)...")
+    timeout = 30
+    start = time.time()
+    filled = set()
+
+    while time.time() - start < timeout and len(filled) < len(order_ids):
+        # Let IB process events
+        try:
+            connector.ib.sleep(0.5)
+        except Exception:
+            time.sleep(0.5)
+
+        for oid, sym in order_ids:
+            if oid in filled:
+                continue
+            info = order_mgr.get_order_status(oid)
+            if info and info.status == "Filled":
+                filled.add(oid)
+                fill_price = info.avg_fill_price or 0
+                print(f"  Filled: {sym} @ ${fill_price:.2f}")
+
+    # ── Result ─────────────────────────────────────────────────────────
+    if len(filled) == len(order_ids):
+        print(f"\n  All {len(filled)} positions closed!")
+        print("\nResetting state files...")
+        _reset_state_files(
+            portfolio_name=portfolio_name, initial_capital=initial_capital
+        )
+        print("\nDone! Account is clean.")
+    else:
+        unfilled = [sym for oid, sym in order_ids if oid not in filled]
+        print(f"\n  WARNING: {len(unfilled)} orders not filled: {', '.join(unfilled)}")
+        print("  State NOT reset (safety). Check IB Gateway manually.")
+        logger.warning(f"Close-all incomplete: unfilled orders for {unfilled}")
+
+
+# =============================================================================
 # CLI ENTRY POINT
 # =============================================================================
 
@@ -1947,6 +2103,16 @@ def main():
         default=None,
         help="Scan interval in seconds",
     )
+    parser.add_argument(
+        "--close-all",
+        action="store_true",
+        help="Close all IB positions, cancel orders, reset state",
+    )
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Reset state file and circuit breaker (no IB connection)",
+    )
     args = parser.parse_args()
 
     # ── Logging Setup ───────────────────────────────────────────────────
@@ -1970,6 +2136,38 @@ def main():
     virtual_equity = args.capital or (
         ib_cfg.virtual_initial_capital if ib_cfg.use_virtual_equity else None
     )
+
+    # ── Early exit: --reset (no IB connection needed) ────────────────
+    if args.reset:
+        capital = virtual_equity or 10000.0
+        print(f"Resetting IB Live V4 state for {portfolio_name}...")
+        _reset_state_files(portfolio_name=portfolio_name, initial_capital=capital)
+        print("\nDone!")
+        return
+
+    # ── Early exit: --close-all (needs IB only) ───────────────────────
+    if args.close_all:
+        capital = virtual_equity or 10000.0
+        print(f"Close-all for IB Live V4 ({portfolio_name})...")
+        connector = IBKRConnector(
+            host=ib_cfg.host,
+            port=ib_cfg.port,
+            client_id=ib_cfg.client_id,
+            timeout=ib_cfg.timeout,
+            max_reconnect_attempts=ib_cfg.max_reconnect_attempts,
+        )
+        if not connector.connect():
+            print("ERROR: Failed to connect to IB Gateway")
+            return
+        try:
+            _close_all_positions(
+                connector=connector,
+                portfolio_name=portfolio_name,
+                initial_capital=capital,
+            )
+        finally:
+            connector.disconnect()
+        return
 
     # Load TradingConfig (frozen, for src/core)
     trading_config = TradingConfig.from_config_yaml()

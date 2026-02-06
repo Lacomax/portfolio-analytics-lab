@@ -3488,12 +3488,12 @@ class PaperTraderV4:
 
             # Check each portfolio and store individual flags
             # 2026-02-04 FIX: New flag logic:
+            # - UPPERCASE = would enter (passes all filters)
             # - lowercase = holding position
             # - "-" = signal doesn't pass criteria (VX!!, SC!!, bad quality/score/RR)
             # - "€" = signal passes ALL criteria but no cash
             # - "!" = signal passes ALL criteria but correlation conflict
             # - "*" = signal passes ALL criteria but max positions reached
-            # - UPPERCASE removed (no longer used)
             flags = []
             con_ok = hybrid_ok = smart_ok = carver_ok = max_ok = False
             flag_letters = {
@@ -3504,33 +3504,64 @@ class PaperTraderV4:
                 "max": "m",
             }
 
-            # First check if signal passes basic signal-level criteria
-            # These are criteria that apply regardless of portfolio state
+            # Extract signal fields for per-portfolio criteria check
             score = sig.get("score", 0)
             quality = sig.get("entry_quality", "POOR")
             rr = sig.get("risk_reward", 0)
             er = sig.get("efficiency_ratio", 0)
 
-            # Signal must pass: VX OK, SC OK, quality GOOD+, score >= 40, R:R >= 1.1
-            signal_passes_criteria = (
-                regime_ok
-                and sector_regime_ok
-                and quality in ("EXCELLENT", "GOOD")
-                and abs(score) >= 40
-                and rr >= 1.1
+            # Pre-compute per-portfolio signal criteria (avoids B023 closure lint)
+            _portfolio_criteria: dict[str, bool] = {}
+            _base_ok = (
+                regime_ok and sector_regime_ok and quality in ("EXCELLENT", "GOOD")
             )
+            for _pn in self.portfolios:
+                if not _base_ok:
+                    _portfolio_criteria[_pn] = False
+                    continue
+                if _pn == "max":
+                    max_cfg = self.config.max_portfolio
+                    entry_cfg = (
+                        max_cfg.entry_crypto if is_crypto else max_cfg.entry_stock
+                    )
+                    if abs(score) < entry_cfg.min_score:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                    # Dynamic R:R based on VIX
+                    if entry_cfg.dynamic_rr:
+                        vix = self.current_vix or 20.0
+                        if vix > 25:
+                            _min_rr = entry_cfg.rr_high_vol
+                        elif vix < 15:
+                            _min_rr = entry_cfg.rr_low_vol
+                        else:
+                            _min_rr = entry_cfg.rr_normal_vol
+                    else:
+                        _min_rr = entry_cfg.min_rr_ratio
+                    if rr > 0 and rr < _min_rr:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                else:
+                    thresholds = self.config.get_entry_thresholds(_pn)
+                    if abs(score) < thresholds.min_score:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                    if rr > 0 and rr < self.config.risk.min_risk_reward:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                _portfolio_criteria[_pn] = True
 
             def get_flag_symbol(
                 can: bool, reason: str, letter: str, signal_ok: bool
             ) -> str:
                 r"""Determine flag symbol based on entry result and reason.
 
-                2026-02-05 v3: Full flag order with cached correlation:
+                2026-02-06: Per-portfolio criteria with UPPERCASE distinction:
                 1. Pass criteria? No → "-"
                 2. Correlation conflict? Yes → "!"
                 3. Max positions? Yes → "*"
                 4. No cash? Yes → "€"
-                5. Would enter? Yes → lowercase letter
+                5. Would enter? Yes → UPPERCASE letter
                 """
                 # 1. If signal doesn't pass basic criteria, always show "-"
                 if not signal_ok:
@@ -3551,9 +3582,9 @@ class PaperTraderV4:
                 if "insufficient cash" in reason_lower:
                     return "€"
 
-                # 5. Would enter - show lowercase letter
+                # 5. Would enter - show UPPERCASE letter
                 if can:
-                    return letter
+                    return letter.upper()
 
                 # Other blocking reasons (signal criteria not fully met)
                 return "-"
@@ -3585,8 +3616,8 @@ class PaperTraderV4:
                     snapshot = portfolio.to_snapshot(self.config)
                     limits = self.config.positions
 
-                    # 1. Signal must pass basic criteria first
-                    if not signal_passes_criteria:
+                    # 1. Signal must pass portfolio-specific criteria
+                    if not _portfolio_criteria.get(pname, False):
                         reason = "Signal criteria not met"
 
                     # 2. Correlation check (cached only - no I/O)
@@ -3627,7 +3658,12 @@ class PaperTraderV4:
                         max_ok = can
 
                     flags.append(
-                        get_flag_symbol(can, reason, letter, signal_passes_criteria)
+                        get_flag_symbol(
+                            can,
+                            reason,
+                            letter,
+                            _portfolio_criteria.get(pname, False),
+                        )
                     )
 
             # Store individual portfolio flags (V3 parity)
