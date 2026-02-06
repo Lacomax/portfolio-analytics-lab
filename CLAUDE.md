@@ -88,15 +88,15 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 
 | Portfolio | Quality | Score | Key Feature |
 |-----------|---------|-------|-------------|
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | All defensive filters, no quantum |
+| **CONSERVATIVE** | EXCELLENT/GOOD | > 45 | All defensive filters, no quantum |
 | **HYBRID** | EXCELLENT/GOOD | >= 40 | CARVER (stocks) + SMART (crypto) |
-| **SMART** | EXCELLENT/GOOD | > 40 | CON filters + A1-A5 enhancements |
-| **CARVER** | EXCELLENT/GOOD | > 40 | ATR sizing + Half-Kelly + Regime |
-| **MAX** | EXCELLENT/GOOD | > 40 | CPCV-optimized, 22 symbols, crypto-focused |
+| **SMART** | EXCELLENT/GOOD | > 45 | CON filters + A1-A5 enhancements |
+| **CARVER** | EXCELLENT/GOOD | > 45 | ATR sizing + Half-Kelly + Regime |
+| **MAX** | EXCELLENT/GOOD | >= 40 | CPCV-optimized, 22 symbols, crypto-focused |
 
 **Note**: AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22. MAX portfolio added on 2026-01-27 with CPCV optimization.
 
-**Shared features**: $10K capital, same fees, ATR trailing stops, correlation filter (0.70 stocks, 0.90 crypto), smart cooldown (3 losses > $3 = 30min pause), R:R >= 1.1
+**Shared features**: $10K capital, same fees, ATR trailing stops, correlation filter (0.70 stocks, 0.90 crypto), smart cooldown (3 losses > $3 = 30min pause), R:R >= 1.2
 
 **Details**: See `docs/portfolios.md` for complete strategy descriptions.
 
@@ -109,7 +109,7 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 - **Max stocks**: 9 positions total
 - **Max US stocks**: 2 positions (limited due to 23.5% WR)
 - **Max international**: 7 positions (prioritized: 55.8% WR, +$3,934)
-- **Max crypto**: 2 positions (all days - weekend edge disproved)
+- **Max crypto**: 4 positions (all days - weekend edge disproved)
 - **Per position**: Max 20% of equity, min $200 value
 
 ### Market Priority (Scanner Order)
@@ -122,7 +122,7 @@ Based on performance analysis:
 ### Exit Rules
 - **Stop Loss**: 2x ATR
 - **Breakeven**: +0.75% profit → stop moves to entry
-- **Trailing Stop**: 2.0x ATR (stocks), 1.5x ATR (crypto - tighter), 3.0x ATR (leveraged ETFs)
+- **Trailing Stop**: 2.0x ATR (stocks), 1.5x ATR (crypto - tighter), 3.0x ATR (leveraged ETFs) (per config.yaml)
 - **Tiered Trailing**: Tightens at +1.5% (1.0x ATR) and +3% (0.75x ATR)
 - **Target**: 3x ATR from entry
 - **Time Exit (Crypto)**: Auto-exit after 24 hours (analysis showed longer holds = larger losses)
@@ -212,7 +212,7 @@ start_dashboard.bat
 | `data/v4_decisions.jsonl` | V4 decisions log |
 | `data/v3_signals.json` | V3 signals (historical reference) |
 | `data/v3_decisions.jsonl` | V3 decisions log (historical reference) |
-| `data/validated_watchlist.json` | Validated symbols (58 total) |
+| `data/validated_watchlist.json` | Validated symbols (79 total) |
 | `logs/paper_trader_v4.log` | V4 trading logs |
 | `logs/paper_trader_v3.log` | V3 trading logs (historical reference) |
 
@@ -236,7 +236,6 @@ start_dashboard.bat
 ### Analysis & Backtest
 | Tool | Purpose |
 |------|---------|
-| `analysis/performance.py` | Trade analysis |
 | `backtests/backtest_production_v2.py` | Production backtest (4 portfolios) |
 | `backtests/backtest_parametric.py` | Parametric testing |
 | `scripts/profile_performance.py` | Performance profiling |
@@ -444,7 +443,7 @@ python ib_live_v4.py --reset
 ```yaml
 # Position limits
 positions:
-  max_total: 5
+  max_total: 10
   max_position_pct: 0.20
   min_position_value: 200       # Reject positions < $200
 
@@ -478,8 +477,8 @@ data_source:
 ```yaml
 # SMART (A1-A5)
 smart:
-  partial_exit_pct: 0.015    # A1: 50% at +1.5%
-  momentum_bars: 2           # A2: Confirmation
+  partial_exit_pct: 2.5      # A1: 50% at +2.5%
+  momentum_bars: 0           # A2: DISABLED (backtest showed -$426)
   volume_multiplier: 1.3     # A3: Volume filter
   max_hold_hours: 48         # A4: Time exit
 
@@ -517,9 +516,9 @@ data_source:
 
 ---
 
-## Validated Symbols (58 Total)
+## Validated Symbols (79 Total)
 
-**US Stocks (5m)**: IONQ, RGTI, QBTS, ARQQ, QUBT, SOXS, LABD, TZA, HOOD, RKLB, PLTR, etc.
+**US Stocks (5m)**: BA, BBAI, CTEV, GE, HUBS, HUT, LC, MRNA, NUAI, OSCR, QBTS, RGTI, TZA, UPST, etc.
 
 **Crypto (4H)**: BTC-USD, ETH-USD, SOL-USD, ATOM-USD, NEAR-USD, DOT-USD, AVAX-USD, LINK-USD, etc.
 
@@ -544,7 +543,7 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ```powershell
 # Start (hidden)
-Start-Process python -ArgumentList 'paper_trader_v3.py' -WindowStyle Hidden
+Start-Process python -ArgumentList 'paper_trader_v4.py' -WindowStyle Hidden
 Start-Process python -ArgumentList 'telegram_daemon.py' -WindowStyle Hidden
 
 # Stop
@@ -587,7 +586,7 @@ python daemon_watchdog.py --restart-all
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 3,882 tests, maintain 100% pass rate
+3. **Test coverage** - 1,503 tests, maintain 100% pass rate
 4. **Parallel agents** - Use multiple agents for independent tasks
 5. **Commit frequently** - Document changes, use co-authored commits
 

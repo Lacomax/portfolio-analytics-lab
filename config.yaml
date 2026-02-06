@@ -560,10 +560,10 @@ daemon:
 paths:
   data_dir: "data"
   logs_dir: "logs"
-  state_file: "data/paper_trading_v3.json"
-  signals_file: "data/v3_signals.json"
-  decisions_file: "data/v3_decisions.jsonl"
-  heartbeat_file: "data/heartbeat_v3.json"
+  state_file: "data/paper_trading_v4.json"
+  signals_file: "data/v4_signals.json"
+  decisions_file: "data/v4_decisions.jsonl"
+  heartbeat_file: "data/heartbeat_v4.json"
   watchlist_file: "data/validated_watchlist.json"
   kill_switch_file: "STOP_TRADING"
 
@@ -834,7 +834,7 @@ analytics:
 # =============================================================================
 api:
   port: 8080                      # REST API port
-  host: "0.0.0.0"                 # Bind address
+  host: "127.0.0.1"               # Bind address (localhost only for security)
   rate_limit_requests: 100        # Max requests per window
   rate_limit_window_seconds: 60   # Rate limit window (1 minute)
   max_request_size_mb: 10         # Max request body size

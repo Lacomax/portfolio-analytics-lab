@@ -7,6 +7,7 @@ during concurrent writes from paper_trader_v3.py
 """
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,22 @@ import pandas as pd
 import streamlit as st
 
 from src.utils.file_io import safe_file_lock, safe_read_json
+
+
+def _calc_trade_duration_hours(trade: dict) -> float:
+    """Compute trade duration in hours from entry_time and exit_time strings."""
+    entry_str = trade.get("entry_time", "")
+    exit_str = trade.get("exit_time", "")
+    if not entry_str or not exit_str:
+        return 0.0
+    try:
+        fmt = "%Y-%m-%d %H:%M"
+        entry_dt = datetime.strptime(str(entry_str)[:16], fmt)
+        exit_dt = datetime.strptime(str(exit_str)[:16], fmt)
+        return max(0.0, (exit_dt - entry_dt).total_seconds() / 3600)
+    except (ValueError, TypeError):
+        return 0.0
+
 
 # =============================================================================
 # FILE PATHS
@@ -31,7 +48,9 @@ SIGNALS_FILE_V4 = DATA_DIR / "v4_signals.json"
 SIGNALS_FILE_V3 = DATA_DIR / "v3_signals.json"
 SIGNALS_FILE = SIGNALS_FILE_V4 if SIGNALS_FILE_V4.exists() else SIGNALS_FILE_V3
 
-DECISIONS_FILE = DATA_DIR / "v3_decisions.jsonl"  # V3 decisions still used
+DECISIONS_FILE_V4 = DATA_DIR / "v4_decisions.jsonl"
+DECISIONS_FILE_V3 = DATA_DIR / "v3_decisions.jsonl"
+DECISIONS_FILE = DECISIONS_FILE_V4 if DECISIONS_FILE_V4.exists() else DECISIONS_FILE_V3
 
 
 # =============================================================================
@@ -203,7 +222,7 @@ def get_portfolio_summary(state: dict[str, Any]) -> pd.DataFrame:
                 "Open Positions": p.get("open_positions", 0),
                 "Total Trades": p.get("total_trades", 0),
                 "Win Rate": p.get("win_rate", 0),
-                "Max DD": p.get("max_drawdown", 0) * 100,  # Convert to percentage
+                "Max DD": p.get("max_drawdown", 0),  # Already stored as percentage
                 "Sharpe": sharpe,
             }
         )
@@ -283,11 +302,11 @@ def get_all_trades(state: dict[str, Any]) -> pd.DataFrame:
                     "Exit": trade["exit_price"],
                     "Shares": trade["shares"],
                     "P&L": trade["pnl"],
-                    "P&L %": trade.get("return_pct", 0),
+                    "P&L %": trade.get("pnl_pct", 0),
                     "Exit Reason": trade.get("exit_reason", "N/A"),
                     "Entry Time": trade.get("entry_time", ""),
                     "Exit Time": trade.get("exit_time", ""),
-                    "Duration Hours": trade.get("holding_hours", 0),
+                    "Duration Hours": _calc_trade_duration_hours(trade),
                 }
             )
 

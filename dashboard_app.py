@@ -186,6 +186,7 @@ with tab_overview:
                 "HYBRID": "#A23B72",  # Purple
                 "SMART": "#F18F01",  # Orange
                 "CARVER": "#C73E1D",  # Red
+                "MAX": "#2ECC71",  # Green
             },
         )
 

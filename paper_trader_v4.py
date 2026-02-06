@@ -579,6 +579,8 @@ class Portfolio:
                     "exit_commission": t.exit_commission,
                     "mae": t.mae,
                     "mfe": t.mfe,
+                    "is_partial": t.is_partial,
+                    "position_id": t.position_id,
                 }
                 for t in self.trades
             ],
@@ -868,7 +870,7 @@ class PaperTraderV4:
             return
 
         try:
-            with open(self.state_file) as f:
+            with open(self.state_file, encoding="utf-8") as f:
                 state = json.load(f)
 
             # P3-6: Check schema version for migration compatibility
@@ -1067,6 +1069,8 @@ class PaperTraderV4:
                     signal_score=float(tdata.get("signal_score", 0)),
                     mae=float(tdata.get("mae", 0)),
                     mfe=float(tdata.get("mfe", 0)),
+                    is_partial=bool(tdata.get("is_partial", False)),
+                    position_id=str(tdata.get("position_id", "")),
                 )
                 portfolio.trades.append(trade)
             except (ValueError, TypeError, KeyError) as e:
@@ -1830,14 +1834,25 @@ class PaperTraderV4:
         return True, "OK"
 
     def _check_circuit_breakers(self, portfolio: Portfolio) -> tuple[bool, str]:
-        """Check circuit breakers."""
+        """Check circuit breakers using check_all API."""
         try:
-            trips = self.circuit_breaker.check(portfolio)
-            if trips:
-                reasons = [t.reason for t in trips]
-                return False, f"Circuit breaker: {'; '.join(reasons)}"
+            positions_dict = {
+                p.symbol: {
+                    "entry_price": p.entry_price,
+                    "stop_loss": p.stop_loss,
+                    "shares": p.shares,
+                }
+                for p in portfolio.positions
+            }
+            can_trade, reason = self.circuit_breaker.check_all(
+                equity=portfolio.get_equity(),
+                vix=self.current_vix,
+                positions=positions_dict,
+            )
+            if not can_trade:
+                return False, f"Circuit breaker: {reason}"
         except Exception as e:
-            self._logger.debug(f"Circuit breaker check error: {e}")
+            self._logger.warning(f"Circuit breaker check error: {e}")
         return True, "OK"
 
     # =========================================================================
@@ -1908,7 +1923,7 @@ class PaperTraderV4:
         # Cash check: ensure enough cash for minimum position
         # FIX (2026-02-04): For crypto, check if we can buy at least 0.01 fractional share
         # FIX (2026-02-04): Convert international stock prices to USD before cash check
-        price = signal.get("price", 0)
+        price = signal.get("entry_price", signal.get("price", 0))
         if price > 0:
             is_crypto = symbol.endswith("-USD")
             # Convert to USD for international stocks (prices from Yahoo are in local currency)
@@ -2186,7 +2201,7 @@ class PaperTraderV4:
                 return MAX_STOCK_MIN_RR
 
             # For stocks, also consider VIX
-            vix = self.vix_store.get_vix() if hasattr(self, "vix_store") else 20.0
+            vix = self.current_vix if self.current_vix > 0 else 20.0
 
             if vix > 25 or vol_regime == "HIGH":
                 return MAX_STOCK_RR_HIGH  # 2.5 - elevated volatility
@@ -2960,13 +2975,18 @@ class PaperTraderV4:
                         "PARTIAL_EXIT",
                         "MAX",
                         symbol,
-                        pnl_pct=pnl_pct,
-                        shares_closed=shares_to_close,
-                        shares_remaining=position.shares,
-                        asset_type=asset_type,
+                        reason=f"PARTIAL_PROFIT pnl={pnl_pct:.1f}%",
+                        details={
+                            "pnl_pct": pnl_pct,
+                            "shares_closed": shares_to_close,
+                            "shares_remaining": position.shares,
+                            "asset_type": asset_type,
+                        },
                     )
 
         # Time-Based Exit (differentiated hold hours)
+        if position.entry_time is None:
+            return None
         hold_time = datetime.now() - position.entry_time
         hold_hours = hold_time.total_seconds() / 3600
         if hold_hours > max_hold_hours:
@@ -3324,8 +3344,11 @@ class PaperTraderV4:
                             self.portfolios["hybrid"].get_equity(),
                             self.portfolios["smart"].get_equity(),
                             self.portfolios["carver"].get_equity(),
+                            self.portfolios["max"].get_equity(),
                         )
-                        max_position_pct = self.config.positions.max_position_pct / 100
+                        max_position_pct = (
+                            self.config.positions.max_position_pct
+                        )  # already a fraction (0.20 = 20%)
                         vix_adjustment = self._get_vix_adjustment()
                         max_position = equity * max_position_pct * vix_adjustment
                         signal_price = price if price else signal_obj.price

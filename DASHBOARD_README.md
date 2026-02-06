@@ -1,8 +1,8 @@
 # Trading Dashboard - Real-Time Web UI
 
-Web-based dashboard for monitoring the 4-portfolio trading bot (CON/HYB/SMA/CAR) in real-time.
+Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.20.4 (Phase 3 Complete + UI Optimizations)
+**Current Version**: v3.33.0 (Phase 3 Complete + UI Optimizations)
 
 ## 🚀 Quick Start
 
@@ -32,7 +32,7 @@ start_dashboard.bat
 
 ### Tab 1: 📊 Overview
 **Portfolio Comparison**
-- Side-by-side comparison of 4 portfolios (CON, HYB, SMA, CAR)
+- Side-by-side comparison of 5 portfolios (CON, HYB, SMA, CAR, MAX)
 - Key metrics: Equity, Total P&L, Win Rate, Sharpe Ratio, Max Drawdown
 - Color-coded performance (green = profit, red = loss)
 - 🏆 Leader badge for best-performing portfolio
@@ -46,7 +46,7 @@ start_dashboard.bat
 
 **Equity Curves**
 - Interactive time-series chart (Plotly)
-- All 4 portfolio curves overlaid
+- All 5 portfolio curves overlaid
 - Zoom, pan, toggle portfolios
 - Hover tooltips with exact values
 - $10K initial capital reference line
@@ -115,11 +115,11 @@ No manual refresh needed!
 ## 📁 Data Sources
 
 The dashboard reads from:
-- `data/paper_trading_v3.json` - Portfolio state (equity, positions, trades)
-- `data/v3_signals.json` - Real-time signals (future phases)
-- `data/v3_decisions.jsonl` - Decision log (future phases)
+- `data/paper_trading_v4.json` - Portfolio state (equity, positions, trades)
+- `data/v4_signals.json` - Real-time signals
+- `data/v4_decisions.jsonl` - Decision log
 
-**Note**: The trading bot (`paper_trader_v3.py`) must be running to generate data.
+**Note**: The trading bot (`paper_trader_v4.py`) must be running to generate data.
 
 ## 🎨 Color Scheme
 
@@ -129,6 +129,7 @@ The dashboard reads from:
 | HYBRID | Purple | CARVER stocks + SMART crypto |
 | SMART | Orange | CON filters + A1-A5 enhancements |
 | CARVER | Red | ATR sizing + Half-Kelly + Regime |
+| MAX | Green | CPCV-optimized, crypto-focused |
 
 ## 🛠️ Troubleshooting
 
@@ -143,8 +144,8 @@ pip install -r requirements-dashboard.txt
 
 ### No data showing
 - **Error**: "No portfolio data found"
-- **Fix**: Make sure `paper_trader_v3.py` is running
-- **Check**: `cat data/paper_trading_v3.json`
+- **Fix**: Make sure `paper_trader_v4.py` is running
+- **Check**: `cat data/paper_trading_v4.json`
 
 ### Stale data (not refreshing)
 - Hard refresh browser: `Ctrl+Shift+R` (Windows) or `Cmd+Shift+R` (Mac)

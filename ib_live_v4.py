@@ -164,6 +164,9 @@ MIN_TREND_BARS = 50
 BATCH_TIMEOUT = 180
 REOPEN_COOLDOWN_MINUTES = 30
 
+# Kill switch file - same as paper_trader_v4.py
+KILL_SWITCH_FILE = Path("STOP_TRADING")
+
 
 def get_price_in_usd(price: float, symbol: str) -> float:
     """Convert local currency price to USD for position sizing."""
@@ -1510,6 +1513,16 @@ class IBLiveTraderV4:
                 now = time.time()
                 cycle_count += 1
 
+                # ── Kill switch check ─────────────────────────────────
+                if KILL_SWITCH_FILE.exists():
+                    self.logger.warning(
+                        "[KILL SWITCH] STOP_TRADING file detected — "
+                        "pausing entries (positions still monitored)"
+                    )
+                    self._write_heartbeat("paused_kill_switch")
+                    time.sleep(30)
+                    continue
+
                 # ── Day reset ────────────────────────────────────────
                 today = datetime.now().strftime("%Y-%m-%d")
                 if today != self.day_start_date:
@@ -1620,8 +1633,9 @@ class IBLiveTraderV4:
                 vix = self.price_fetcher.get_price("^VIX")
                 if vix and vix > 0:
                     self.current_vix = float(vix)
-            except Exception:
-                pass  # Keep previous VIX value
+            except Exception as e:
+                self.logger.warning(f"VIX fetch failed (fail-close to 30.0): {e}")
+                self.current_vix = 30.0  # Fail-close: assume elevated VIX
 
     def _check_io_entry_criteria(self, signal: dict) -> tuple[bool, str]:
         """I/O-dependent entry checks (before pure core filter).
@@ -1651,8 +1665,9 @@ class IBLiveTraderV4:
                 )
                 if not can_trade:
                     return False, f"Circuit breaker: {cb_reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                self.logger.warning(f"Circuit breaker check error (fail-close): {e}")
+                return False, "Circuit breaker error (fail-close)"
 
         # Cooling period (smart cooldown: 3 losses > $3 = 30min pause)
         if self.cooling_until and datetime.now() < self.cooling_until:
@@ -2206,32 +2221,32 @@ def main():
     if HybridFetcher:
         try:
             data_fetcher = HybridFetcher()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to init HybridFetcher: {e}")
 
     if PriceFetcher:
         try:
             price_fetcher = PriceFetcher(data_fetcher=data_fetcher)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to init PriceFetcher: {e}")
 
     if MarketRegimeDetector:
         try:
             regime_detector = MarketRegimeDetector()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to init MarketRegimeDetector: {e}")
 
     if SectorRegimeDetector:
         try:
             sector_regime = SectorRegimeDetector()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to init SectorRegimeDetector: {e}")
 
     if TradingCalendar:
         try:
             calendar = TradingCalendar()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to init TradingCalendar: {e}")
 
     if CircuitBreakerManager:
         try:
@@ -2242,14 +2257,14 @@ def main():
                 / "data"
                 / f"circuit_breaker_ib_{portfolio_name.lower()}.json",
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to init CircuitBreakerManager: {e}")
 
     if UnifiedSignalScorer:
         try:
             scorer = UnifiedSignalScorer()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to init UnifiedSignalScorer: {e}")
 
     trader = IBLiveTraderV4(
         portfolio_name=portfolio_name,

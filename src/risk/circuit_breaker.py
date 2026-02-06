@@ -262,7 +262,7 @@ class CircuitBreakerManager:
             self.state.peak_equity = equity
 
         # Check for daily/weekly reset
-        self._check_reset(now)
+        self._check_reset(now, equity)
 
         # 1. Daily loss check (disabled by default - B4 handles per-portfolio)
         if (
@@ -424,7 +424,7 @@ class CircuitBreakerManager:
         self.state.halt_reason = ""
         self.state.halt_breaker = None
 
-    def _check_reset(self, now: datetime) -> None:
+    def _check_reset(self, now: datetime, equity: float = 0.0) -> None:
         """Check and perform daily/weekly resets."""
         # Daily reset
         if self.state.day_start_timestamp:
@@ -433,8 +433,10 @@ class CircuitBreakerManager:
                 now.hour == reset_hour
                 and now.date() > self.state.day_start_timestamp.date()
             ):
-                logger.info(f"Daily reset triggered at {now}")
-                # Don't reset day_start_equity here - it should be done with current equity
+                logger.info(f"Daily reset triggered at {now}, equity=${equity:,.2f}")
+                if equity > 0:
+                    self.state.day_start_equity = equity
+                    self.state.day_start_timestamp = now
 
         # Weekly reset (on configured day)
         reset_day = self.config.weekly_reset_day
@@ -444,8 +446,10 @@ class CircuitBreakerManager:
         ):
             week_diff = (now.date() - self.state.week_start_timestamp.date()).days
             if week_diff >= 7:
-                logger.info(f"Weekly reset triggered at {now}")
-                # Don't reset week_start_equity here - it should be done with current equity
+                logger.info(f"Weekly reset triggered at {now}, equity=${equity:,.2f}")
+                if equity > 0:
+                    self.state.week_start_equity = equity
+                    self.state.week_start_timestamp = now
 
     def _get_next_daily_reset(self, now: datetime) -> datetime:
         """Calculate next daily reset time."""

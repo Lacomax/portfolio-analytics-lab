@@ -1,18 +1,20 @@
 # Portfolio Strategies - Detailed Documentation
 
-## Four Portfolio Architecture
+## Five Portfolio Architecture
 
 **Updated 2026-01-22**: AGGRESSIVE and REDDIT portfolios eliminated based on performance analysis.
+**Updated 2026-01-27**: MAX portfolio added with CPCV-optimized parameters.
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
-V3 runs **four portfolios** simultaneously to compare different trading approaches:
+V4 runs **five portfolios** simultaneously to compare different trading approaches:
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
-| **HYBRID** | EXCELLENT/GOOD | >= 35 | Uses CARVER for stocks, SMART for crypto |
-| **SMART** | EXCELLENT/GOOD | > 35 | All CON filters + A1-A5 enhancements |
-| **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
+| **CONSERVATIVE** | EXCELLENT/GOOD | > 45 | + Regime + Calendar + Sector limits + No Quantum |
+| **HYBRID** | EXCELLENT/GOOD | >= 40 | Uses CARVER for stocks, SMART for crypto |
+| **SMART** | EXCELLENT/GOOD | > 45 | All CON filters + A1-A5 enhancements |
+| **CARVER** | EXCELLENT/GOOD | > 45 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
+| **MAX** | EXCELLENT/GOOD | >= 40 | CPCV-optimized, 22 symbols, crypto-focused |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -23,8 +25,8 @@ All portfolios share:
 - B1 Correlation filter (no entry if correlation > 0.70)
 - B1b Crypto correlation uses 0.90 threshold
 - B2 Smart Cooldown (3 consecutive losses > $3 = 30min pause)
-- B5 Risk:Reward filter (no entry if R:R < 1.1)
-- Crypto limits: 2 positions (weekend edge disproved)
+- B5 Risk:Reward filter (no entry if R:R < 1.2)
+- Crypto limits: 4 positions (weekend edge disproved)
 - US stocks: 2 positions max (23.5% WR - limited)
 - International: 7 positions max (55.8% WR - prioritized)
 - Crypto time exit: 24h max hold (longer holds = larger losses)
@@ -48,23 +50,20 @@ SMART includes ALL Conservative defensive filters plus these enhancements:
 
 | Feature | Description | Config |
 |---------|-------------|--------|
-| **A1** | Partial exits - Take 50% profit at threshold | `partial_exit_pct: 1.5%` |
-| **A2** | Momentum confirmation - N consecutive bars | `momentum_bars: 2` |
+| **A1** | Partial exits - Take 50% profit at threshold | `partial_exit_pct: 2.5%` |
+| **A2** | Momentum confirmation - DISABLED | `momentum_bars: 0` |
 | **A3** | Volume filter - Volume > Nx average | `volume_multiplier: 1.3` |
 | **A4** | Time-based exit - Exit after N hours | `max_hold_hours: 48` |
 | **A5** | Dynamic sizing - Larger positions on strong signals | Score-based |
 
 ### A1: Partial Exits
-When unrealized profit reaches 1.5%, close 50% of the position:
+When unrealized profit reaches 2.5%, close 50% of the position:
 - Locks in profits early
 - Reduces risk while keeping upside potential
 - Only applies to crypto (high volatility)
 
-### A2: Momentum Confirmation
-Requires 2 consecutive bars with signal confirmation:
-- Filters whipsaws and false signals
-- Increases entry quality
-- Reduces trades but improves win rate
+### A2: Momentum Confirmation (DISABLED)
+Previously required 2 consecutive bars with signal confirmation. Backtest showed -$426 impact due to late entries missing moves. Currently disabled (`momentum_bars: 0`).
 
 ### A3: Volume Filter
 Entry requires volume > 1.3x 20-bar average:
@@ -94,8 +93,8 @@ Named after Rob Carver's systematic trading approach. Uses volatility-adjusted p
 | Feature | Description | Config |
 |---------|-------------|--------|
 | **ATR Risk** | Risk 1% of equity per trade | `atr_risk_pct: 1.0` |
-| **ATR Stop** | Stop at 2x ATR distance | `atr_multiplier: 2.0` |
-| **Max Position** | Max 15% of equity (lower than 20%) | `max_position_pct: 0.15` |
+| **ATR Stop** | Stop at 1.5x ATR distance | `atr_multiplier: 1.5` |
+| **Max Position** | Max 20% of equity | `max_position_pct: 0.20` |
 | **Half-Kelly** | Kelly criterion with 0.5x multiplier | `kelly_max_fraction: 0.10` |
 | **Regime Transitions** | Adjust size based on market phase | See multipliers below |
 
@@ -154,6 +153,27 @@ Example: CARVER calculates 10 shares, but regime is "Bull Late":
 
 ---
 
+## MAX Portfolio (CPCV-Optimized)
+
+Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on CPCV optimization with 22 symbols and 10,368 parameter combinations. Full results: `docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md`.
+
+| Feature | Crypto | Stocks |
+|---------|--------|--------|
+| **Min Score** | 45 | 50 |
+| **R:R Ratio** | Dynamic (1.2-2.0) | Dynamic (1.5-2.5) |
+| **Trailing Stop** | 1.5x ATR | 2.5x ATR |
+| **Breakeven** | +1.25% | +1.25% |
+| **Partial Exit** | 50% at +2.0% | 50% at +1.5% |
+| **Time Exit** | 24h max hold | 48h max hold |
+
+### Key Differentiators
+- **CPCV-validated**: Parameters selected via Combinatorial Purged Cross-Validation (IS/OOS ratio < 2.0 = robust)
+- **Asset-class differentiation**: Separate parameters for crypto vs stocks (unlike other portfolios)
+- **Dynamic R:R**: Risk:Reward adapts to current volatility regime (High/Normal/Low)
+- **Carver-style sizing**: Uses ATR-based position sizing with Kelly criterion
+
+---
+
 ## Archived: REDDIT and AGGRESSIVE Portfolios
 
 > **⚠️ ELIMINATED (2026-01-22)**: AGGRESSIVE and REDDIT portfolios were removed based on performance analysis.
@@ -194,24 +214,26 @@ This prevents low-quality memecoins from blocking high-quality majors.
 
 ---
 
-## Portfolio Comparison Summary
+## Portfolio Comparison Summary (Active)
 
-| Metric | AGG | CON | HYB | SMT | CVR | RDT |
-|--------|-----|-----|-----|-----|-----|-----|
-| **Philosophy** | Momentum | Safety | Best-of | Enhanced CON | Volatility | Price Action |
-| **Filters** | Basic | Maximum | Hybrid | CON + A1-A5 | Regime + Kelly | r/Daytrading |
-| **Score Threshold** | 35 | 40 | 40 | 40 | 40 | 30 |
-| **Best For** | Trending | Choppy | Diversified | Balanced | Pro | Experimental |
-| **Trade Frequency** | High | Low | Medium | Low | Medium | High |
-| **Risk Level** | High | Low | Medium | Low-Medium | Medium | Medium-High |
+| Metric | CON | HYB | SMT | CVR | MAX |
+|--------|-----|-----|-----|-----|-----|
+| **Philosophy** | Safety | Best-of | Enhanced CON | Volatility | CPCV-Optimized |
+| **Filters** | Maximum | Hybrid | CON + A1-A5 | Regime + Kelly | Per-asset-class |
+| **Score Threshold** | 45 | 40 | 45 | 45 | 40 |
+| **Best For** | Choppy | Diversified | Balanced | Pro | Crypto-focused |
+| **Trade Frequency** | Low | Medium | Low | Medium | Medium |
+| **Risk Level** | Low | Medium | Low-Medium | Medium | Medium |
 
 **When to use each:**
 
-- **AGGRESSIVE**: Strong trending markets, high risk tolerance
 - **CONSERVATIVE**: Uncertain markets, safety first, event-driven
 - **HYBRID**: Balanced approach, delegates to specialists
 - **SMART**: Want CON safety + profit optimization
 - **CARVER**: Professional volatility targeting, systematic
+- **MAX**: CPCV-optimized parameters, differentiated crypto/stock handling
+
+*Note: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22.*
 
 ---
 

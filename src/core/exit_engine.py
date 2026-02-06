@@ -117,7 +117,11 @@ def evaluate_exit(
         _update_trailing_stop(position, atr_mult)
 
     # --- 7. Check stop loss / trailing stop hit ---
-    stop = position.trailing_stop or position.stop_loss
+    stop = (
+        position.trailing_stop
+        if position.trailing_stop is not None
+        else position.stop_loss
+    )
     # Guard: only check stop if we have a valid stop price (> 0)
     if stop and stop > 0:
         stop_result = _check_stop_hit(position, current_price, stop)

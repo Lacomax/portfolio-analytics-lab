@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.33.0] - 2026-02-06
+
+### Fixed (Deep Audit v2 — 7 parallel agents, 99 findings, 25 fixes applied)
+
+**CRITICAL Bug Fixes** (`paper_trader_v4.py`):
+
+- **Dead VIX code**: `self.vix_store.get_vix()` never worked (attribute never created) — replaced with `self.current_vix`. Dynamic R:R for stocks was completely dead.
+- **Position sizing 100x too small**: `max_position_pct / 100` when config already stores fraction (0.20) — removed `/100`. CON and HYBRID positions were sized at 0.2% of equity instead of 20%.
+- **MAX equity excluded from sizing**: `min()` for equity sizing didn't include MAX portfolio — added.
+- **Cash check bypassed**: Signal dict key mismatch (`"price"` vs `"entry_price"`) — cash validation always skipped.
+- **Circuit breaker never checked**: `_check_circuit_breakers` called non-existent `.check()` method, silently caught by `except` — rewritten to use `.check_all()`.
+- **MAX partial exit crash**: `_log_decision()` called with wrong kwargs — TypeError every time MAX did a partial exit.
+- **MAX time exit crash**: `position.entry_time` can be None — unguarded datetime subtraction.
+
+**CRITICAL Bug Fixes** (`ib_live_v4.py`):
+
+- **No kill switch**: IB Live continued real-money trading when `/pause` activated — added `STOP_TRADING` file check.
+- **Circuit breaker fail-open**: Error in circuit breaker check silently allowed trading — changed to fail-close.
+- **VIX fail-open**: VIX fetch failure kept stale value — now defaults to 30.0 (elevated, blocks risky entries).
+- **Silent dependency failures**: 7 bare `except: pass` in init hid missing circuit breakers/scoring — added warning logs.
+
+**CRITICAL Bug Fixes** (other):
+
+- **Exit engine trailing stop**: `trailing_stop or stop_loss` treated `0.0` as falsy — changed to `is not None` check (`src/core/exit_engine.py`).
+- **Circuit breaker reset stale**: Daily/weekly resets logged but never updated equity — `_check_reset()` now actually updates thresholds (`src/risk/circuit_breaker.py`).
+
+**HIGH Bug Fixes**:
+
+- **Trade serialization**: `is_partial`/`position_id` not saved/loaded — partial exit tracking lost on restart.
+- **Windows encoding**: Missing `encoding="utf-8"` in `_load_state()` — Unicode crash risk.
+- **Dashboard decisions file**: Pointed to V3 (`v3_decisions.jsonl`) — changed to V4.
+- **Dashboard max_drawdown**: Multiplied by 100 when already percentage — 100x too large.
+- **Dashboard P&L%**: Used non-existent `"return_pct"` field — always showed 0.
+- **Dashboard duration**: No calculation — always showed 0. Added `_calc_trade_duration_hours()`.
+- **Dashboard MAX color**: Missing from equity chart — added.
+- **Config paths**: V3 file paths in `config.yaml` `paths:` section — updated to V4.
+- **Config API host**: `0.0.0.0` bound all interfaces — changed to `127.0.0.1`.
+- **pyproject.toml**: Version stuck at 2.56.0, stale packages and ruff ignores — cleaned.
+
+### Changed
+
+- Documentation sync across CLAUDE.md, README.md, docs/portfolios.md, docs/configuration.md
+- Full audit report: `findings/AUDIT_2026-02-06.md`
+- Individual agent findings: `findings/AGENT_{01,04,06,07,08,09,10}.md`
+
 ## [3.32.4] - 2026-02-06
 
 ### Added

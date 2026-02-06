@@ -32,11 +32,11 @@ value = _section_cfg.get('param_name', default_value)
 
 ```yaml
 positions:
-  max_total: 5                # Max total positions per portfolio
-  max_stocks: 3               # Max stock positions
-  max_crypto: 3               # Max crypto positions
+  max_total: 10               # Max total positions per portfolio
+  max_stocks: 9               # Max stock positions
+  max_crypto: 4               # Max crypto positions
   max_position_pct: 0.20      # Max 20% equity per position
-  max_european: 6             # European symbols get +1 slot
+  min_position_value: 200     # Skip entries with position value < $200
 ```
 
 ### Risk Management
@@ -56,16 +56,16 @@ risk:
 ```yaml
 commissions:
   crypto:
-    percentage: 0.0014        # 0.14% (Coinbase Pro tier)
-    minimum: 0.0
-  stock:
+    rate_pct: 0.0014          # 0.14% flat (Coinbase Pro tier)
+    min_usd: 0.50             # Minimum $0.50
+  stocks:
     per_share: 0.005          # $0.005/share (IBKR Pro)
-    percentage: 0.0004        # 0.04% regulatory fees
-    minimum: 0.35
-  leveraged_etf:
+    min_usd: 1.00             # Minimum $1.00 (confirmed via IB)
+    max_pct: 0.01             # Maximum 1% of value
+  leveraged_etfs:
     per_share: 0.005
-    percentage: 0.0007        # 0.07% (wider spreads)
-    minimum: 0.35
+    min_usd: 1.00
+    max_pct: 0.01
 ```
 
 ### Slippage Model (Non-Linear)
@@ -114,12 +114,9 @@ circuit_breakers:
 
 ```yaml
 trailing_stop:
-  stocks:
-    base_multiplier: 1.5      # 1.5x ATR for stocks
-  crypto:
-    base_multiplier: 2.0      # 2.0x ATR for crypto (higher volatility)
-  leveraged_etf:
-    base_multiplier: 2.5      # 2.5x ATR for leveraged ETFs
+  stock: 2.0                  # 2.0x ATR for stocks (was 1.5 - wider to avoid whipsaws)
+  crypto: 1.5                 # 1.5x ATR for crypto (was 2.0 - tighter based on analysis)
+  leveraged: 3.0              # 3.0x ATR for leveraged ETFs
 
   # Tiered trailing (tightens as profit grows)
   tiered:
@@ -134,8 +131,8 @@ trailing_stop:
 
 ```yaml
 signal_aware_trailing:
-  enabled: true
-  portfolios: [hybrid, smart, carver]  # Not applied to AGG/CON
+  enabled: false              # DISABLED (V2 is enabled instead)
+  portfolios: [hybrid, smart, carver]  # Not applied to CON/MAX
   max_resets_per_position: 2           # Prevent infinite loops
   cooldown_minutes: 30                 # Min time between resets
   min_score_for_reset: 20              # Min signal score to reset
@@ -175,7 +172,7 @@ vix_thresholds:
 timing:
   file_lock_timeout: 10               # Seconds to wait for file locks
   thread_timeout: 10                  # Seconds for thread operations
-  correlation_cache_seconds: 300      # Cache TTL for correlations (5 min)
+  correlation_cache_seconds: 600      # Cache TTL for correlations (10 min)
   opening_volatility_minutes: 30      # Avoid first 30 min after open
   closing_volatility_minutes: 30      # Avoid last 30 min before close
   heartbeat_interval: 60              # Daemon heartbeat every 60s
@@ -258,8 +255,8 @@ scoring:
 
 ```yaml
 smart:
-  partial_exit_pct: 0.015     # A1: Exit 50% at +1.5% profit
-  momentum_bars: 2            # A2: N consecutive bars for confirmation
+  partial_exit_pct: 2.5       # A1: Exit 50% at +2.5% profit
+  momentum_bars: 0            # A2: DISABLED (backtest showed -$426)
   volume_multiplier: 1.3      # A3: Volume > 1.3x average
   max_hold_hours: 48          # A4: Max hold time before forced exit
 
@@ -274,8 +271,8 @@ smart:
 ```yaml
 carver:
   atr_risk_pct: 0.01          # Risk 1% equity per trade
-  atr_multiplier: 2.0         # Stop at 2x ATR
-  max_position_pct: 0.15      # Max 15% per position (vs 20% others)
+  atr_multiplier: 1.5         # Stop at 1.5x ATR (was 2.0 - tighter initial stops)
+  max_position_pct: 0.20      # Max 20% of equity per position (same as default)
 
   # Half-Kelly sizing
   kelly_enabled: true
@@ -559,7 +556,7 @@ crypto_priority:
 ```yaml
 logging:
   level: "INFO"               # DEBUG, INFO, WARNING, ERROR
-  file_path: "logs/paper_trader_v3.log"
+  file_path: "logs/paper_trader_v4.log"
   max_bytes: 10485760         # 10 MB per log file
   backup_count: 5             # Keep 5 rotated logs
   format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
