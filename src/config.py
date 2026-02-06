@@ -27,6 +27,7 @@ class PositionConfig:
     max_us_stocks: int = 2
     max_international: int = 7
     max_crypto_weekend: int = 2
+    min_position_value: float = 200.0
 
 
 @dataclass

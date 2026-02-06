@@ -12,6 +12,7 @@ positions:
   max_crypto: 4              # Maximum crypto positions
   max_crypto_weekend: 2      # Maximum crypto weekend (2026-01-22: reverted, weekend WR=0%)
   max_position_pct: 0.20     # Maximum % of equity per position (20%)
+  min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
 
 # =============================================================================
 # ENTRY THRESHOLDS (by portfolio type)

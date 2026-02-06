@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.32.4] - 2026-02-06
+
+### Added
+
+**Minimum Position Value Floor** (`config.yaml`, `paper_trader_v4.py`, `ib_live_v4.py`):
+
+- New `positions.min_position_value: 200` config — rejects entries where position value < $200
+- Prevents "death by fees" when cash adjustment reduces position to micro-size
+- Real example: BBAI in CARVER sized to $123 → partial exit profit $0.31 < $1.00 commission → net loss on a +2.9% winner
+- Applied in both paper trader (`_enter_position`) and IB live (`_execute_entry`)
+- Sizer stays pure — the floor check lives in the entry decision layer, not position_sizer.py
+
 ## [3.32.3] - 2026-02-06
 
 ### Added

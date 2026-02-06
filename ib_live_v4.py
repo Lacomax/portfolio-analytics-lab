@@ -773,6 +773,17 @@ class IBLiveTraderV4:
             )
             return False
 
+        # Reject positions too small to overcome fees
+        position_value = shares * entry_price
+        min_val = self.config.positions.min_position_value
+        if position_value < min_val:
+            self._log_decision(
+                "SKIP",
+                symbol,
+                f"Position too small: ${position_value:.0f} < ${min_val:.0f}",
+            )
+            return False
+
         # ── Create core Position ────────────────────────────────────────
         position = Position(
             symbol=symbol,

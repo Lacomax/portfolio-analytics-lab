@@ -110,7 +110,7 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 - **Max US stocks**: 2 positions (limited due to 23.5% WR)
 - **Max international**: 7 positions (prioritized: 55.8% WR, +$3,934)
 - **Max crypto**: 2 positions (all days - weekend edge disproved)
-- **Per position**: Max 20% of equity
+- **Per position**: Max 20% of equity, min $200 value
 
 ### Market Priority (Scanner Order)
 Based on performance analysis:
@@ -446,6 +446,7 @@ python ib_live_v4.py --reset
 positions:
   max_total: 5
   max_position_pct: 0.20
+  min_position_value: 200       # Reject positions < $200
 
 # Risk management
 risk:
@@ -557,6 +558,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-06**: Minimum position value floor (v3.32.4) — Positions below $200 are rejected (config: `positions.min_position_value`)
 **2026-02-06**: IB Live V4 close-all + reset (v3.32.3) — `--close-all` (cancel orders, market-close positions, reset state) and `--reset` (local state reset, no IB needed)
 **2026-02-06**: IB Live V4 full signal scanning (v3.31.0) — `_scan_and_enter()` fully implemented: batch fetch by timeframe, UnifiedSignalScorer, I/O checks (circuit breakers, VIX, EOD, sector regime, calendar), core filters, execute entry
 **2026-02-06**: IB Live V4 resilience (v3.30.1) — 11 crash vectors fixed: infinite connection retry, connection health checks, OrderMonitor thread restart, SIGBREAK, heartbeat status, IB farm codes downgraded to INFO

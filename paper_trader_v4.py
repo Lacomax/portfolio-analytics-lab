@@ -2404,6 +2404,15 @@ class PaperTraderV4:
                 f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f}"
             )
 
+        # Reject positions too small to overcome fees
+        position_value = shares * entry_price
+        min_val = self.config.positions.min_position_value
+        if position_value < min_val:
+            self._logger.debug(
+                f"Position too small for {symbol}: ${position_value:.0f} < ${min_val:.0f}"
+            )
+            return False
+
         # Create position using core Position type
         position = Position(
             symbol=symbol,
