@@ -453,6 +453,59 @@ class IBLiveTraderV4:
             pass  # Non-critical
 
     # =========================================================================
+    # CLOSE REQUEST PROCESSING (from Telegram /close SYM IB)
+    # =========================================================================
+
+    def _process_close_requests(self) -> None:
+        """Process manual close requests from Telegram.
+
+        Reads data/ib_close_requests.json, clears it immediately, then
+        executes _execute_full_exit() for each matching position.
+        """
+        close_file = self.state_file.parent / "ib_close_requests.json"
+        if not close_file.exists():
+            return
+
+        try:
+            requests = safe_read_json(str(close_file))
+            if not requests:
+                return
+
+            # Clear file immediately to prevent re-processing
+            safe_write_json(str(close_file), [])
+
+            for req in requests:
+                symbol = req.get("symbol", "")
+                if symbol in self.positions:
+                    bridge = self.positions[symbol]
+                    # Get current price for P&L calculation
+                    current_price = bridge.position.current_price
+                    if self.price_fetcher:
+                        try:
+                            fetched = self.price_fetcher.get_price(symbol)
+                            if fetched and fetched > 0:
+                                current_price = float(fetched)
+                        except Exception:
+                            pass  # Use last known price
+
+                    self.logger.info(
+                        f"[MANUAL CLOSE] {symbol} @ ${current_price:.2f} "
+                        f"(requested via Telegram: {req.get('reason', 'MANUAL')})"
+                    )
+                    self._execute_full_exit(
+                        bridge=bridge,
+                        exit_reason="MANUAL_TELEGRAM",
+                        exit_price=current_price,
+                    )
+                else:
+                    self.logger.warning(
+                        f"[MANUAL CLOSE] {symbol} not found in positions "
+                        f"(available: {list(self.positions.keys())})"
+                    )
+        except Exception as e:
+            self.logger.error(f"Error processing close requests: {e}", exc_info=True)
+
+    # =========================================================================
     # PORTFOLIO SNAPSHOT (for src/core pure functions)
     # =========================================================================
 
@@ -1480,6 +1533,12 @@ class IBLiveTraderV4:
                         "[HEALTH] OrderMonitor thread died! Restarting..."
                     )
                     self._start_order_monitor()
+
+                # ── Process manual close requests (from Telegram) ─────
+                try:
+                    self._process_close_requests()
+                except Exception:
+                    self.logger.error("[CYCLE] Close request error", exc_info=True)
 
                 # ── Update positions (trailing stops) ────────────────
                 if now - last_trailing >= self.trailing_update_interval:

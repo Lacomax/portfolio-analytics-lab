@@ -482,6 +482,56 @@ class TradingTelegramBot:
         return spy_regime, crypto_regime
 
     # =========================================================================
+    # IB Live V4 Helpers
+    # =========================================================================
+
+    async def _read_ib_live_v4_state(self) -> dict | None:
+        """Read IB Live V4 state file."""
+        ib_state_file = Path(__file__).parent / "data" / "ib_live_v4.json"
+        return await async_read_json(ib_state_file)
+
+    def _check_ib_v4_heartbeat(self) -> tuple[bool, dict | None]:
+        """Check if IB Live V4 is running.
+
+        Returns:
+            (is_running, heartbeat_data) — is_running is True if heartbeat < 2min old
+        """
+        hb_path = Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json"
+        if not hb_path.exists():
+            return False, None
+        try:
+            hb_data = json.loads(hb_path.read_text(encoding="utf-8"))
+            last_hb = datetime.fromisoformat(
+                hb_data.get("timestamp", "").replace("Z", "+00:00")
+            )
+            if last_hb.tzinfo:
+                last_hb = last_hb.replace(tzinfo=None)
+            age_secs = (datetime.now() - last_hb).total_seconds()
+            return age_secs < 120, hb_data
+        except Exception as e:
+            logger.debug(f"Could not parse IB V4 heartbeat: {e}")
+            return False, None
+
+    def _extract_ib_positions(self, state: dict) -> list[dict]:
+        """Extract positions from IB Live V4 state (IBPositionBridge format -> flat list).
+
+        Converts the dict-of-bridges format used by ib_live_v4.py into a flat
+        list of position dicts compatible with the telegram display functions.
+        """
+        positions = []
+        for sym, bridge in state.get("positions", {}).items():
+            pos = bridge.get("position", {})
+            pos["symbol"] = sym
+            # Add IB-specific order info
+            orders = bridge.get("orders", {})
+            pos["ib_state"] = orders.get("state", "UNKNOWN")
+            pos["sl_order_id"] = orders.get("sl_order_id")
+            pos["tp_order_id"] = orders.get("tp_order_id")
+            pos["last_ib_stop"] = bridge.get("last_ib_stop_price", 0)
+            positions.append(pos)
+        return positions
+
+    # =========================================================================
     # D3: External Operations with Timeouts
     # =========================================================================
 
@@ -846,6 +896,9 @@ class TradingTelegramBot:
         # 2026-02-04: Daily performance breakdown
         app.add_handler(CommandHandler("daily", self.cmd_daily))
 
+        # IB Live V4 commands
+        app.add_handler(CommandHandler("ib", self.cmd_ib))
+
         # Trading control commands
         # Use Regex handler for /close because symbols with dots (ENEL.MI) break CommandHandler
         app.add_handler(MessageHandler(filters.Regex(r"^/close\b"), self.cmd_close))
@@ -1002,6 +1055,9 @@ class TradingTelegramBot:
             "/analyze SYM - Analizar simbolo\n"
             "/metrics - Metricas unificadas\n"
             "/daily [N] - P&L diario (N dias)\n\n"
+            "<b>IB Live:</b>\n"
+            "/ib - IB Live V4 status\n"
+            "/close SYM IB - Cerrar pos IB\n\n"
             "<b>Control:</b>\n"
             "/close SYM [PORT] - Cerrar pos\n"
             "/close ALL PORT - Cerrar portfolio\n"
@@ -1073,11 +1129,19 @@ Tabla unificada de metricas (columnas=portfolios):
 • Alpha Decay: Sharpe/WR 30d vs 6m
 Muestra alerta si hay degradacion
 
+<b>/ib</b>
+IB Live V4 dashboard:
+• Portfolio, equity, cash, fees
+• Posiciones con P&L y estado IB
+• Stats (W/L, WR%) y exits recientes
+
 <b>/close SYMBOL [PORT]</b>
 <b>/close ALL PORT</b>
 Cerrar posiciones manualmente:
-• /close AAPL - de todos
+• /close AAPL - de todos (paper)
 • /close AAPL CON - solo CON
+• /close AAPL IB - posicion IB Live
+• /close ALL IB - todo IB Live
 • /close ALL CON - todo CON
 
 <b>/pause /resume</b>
@@ -1675,24 +1739,8 @@ Kill switch - para trading
         stop_file = Path(__file__).parent / "STOP_TRADING"
         is_paused = stop_file.exists()
 
-        # Check IB live trader status (check heartbeat file or process)
-        ib_heartbeat = Path(__file__).parent / "data" / "heartbeat_ib_live.json"
-        ib_running = False
-        if ib_heartbeat.exists():
-            try:
-                import json
-
-                hb_data = json.loads(ib_heartbeat.read_text(encoding="utf-8"))
-                last_hb = datetime.fromisoformat(
-                    hb_data.get("timestamp", "").replace("Z", "+00:00")
-                )
-                if last_hb.tzinfo:
-                    last_hb = last_hb.replace(tzinfo=None)
-                age_secs = (datetime.now() - last_hb).total_seconds()
-                ib_running = age_secs < 120  # Consider running if heartbeat < 2 min old
-            except Exception as e:
-                # M3 FIX (2026-01-20): Log IB heartbeat parse error instead of silent pass
-                logger.debug(f"Could not parse IB heartbeat: {e}")
+        # Check IB Live V4 trader status (2026-02-06: migrated to V4 heartbeat)
+        ib_running, ib_hb = self._check_ib_v4_heartbeat()
 
         # FIX (2026-02-04): Simplified status line - removed V4 sync section (V4 is now primary)
         status_line = ""
@@ -1701,8 +1749,11 @@ Kill switch - para trading
         else:
             status_line += "▶️ Running"
 
-        if ib_running:
-            status_line += " | 🟢 IB"
+        if ib_running and ib_hb:
+            ib_portfolio = ib_hb.get("portfolio", "?")
+            ib_eq = ib_hb.get("equity", 0)
+            ib_dry = " DRY" if ib_hb.get("dry_run") else ""
+            status_line += f" | 🟢 IB {ib_portfolio}{ib_dry} ${ib_eq:,.0f}"
         else:
             status_line += " | ⚫ IB off"
 
@@ -2468,6 +2519,21 @@ Kill switch - para trading
             msg += format_positions(carver_positions, "CVR")
             msg += format_positions(max_positions, "MAX")
 
+            # IB Live V4 positions
+            ib_state = await self._read_ib_live_v4_state()
+            if ib_state:
+                ib_positions = self._extract_ib_positions(ib_state)
+                ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
+                if ib_positions:
+                    # Fetch IB live prices (extend existing batch)
+                    ib_symbols = [p["symbol"] for p in ib_positions]
+                    ib_prices = await self._fetch_prices_with_timeout(
+                        list(set(ib_symbols))
+                    )
+                    # Temporarily override live_prices for format_positions
+                    live_prices.update(ib_prices)
+                    msg += format_positions(ib_positions, ib_label)
+
             await update.message.reply_text(
                 self._truncate_message(msg), parse_mode="HTML"
             )
@@ -2649,6 +2715,22 @@ Kill switch - para trading
             msg += "\n"
             msg += format_summary(max_portfolio, "MAX", max_trades)
             msg += format_trades(max_trades)
+
+            # IB Live V4 trades
+            ib_state = await self._read_ib_live_v4_state()
+            if ib_state:
+                ib_trades_list = ib_state.get("trades", [])
+                if ib_trades_list:
+                    ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
+                    wins = sum(1 for t in ib_trades_list if t.get("pnl", 0) > 0)
+                    losses = sum(1 for t in ib_trades_list if t.get("pnl", 0) <= 0)
+                    total = len(ib_trades_list)
+                    wr = (wins / total * 100) if total > 0 else 0
+                    realized = sum(t.get("pnl", 0) for t in ib_trades_list)
+                    msg += "\n"
+                    msg += f"<b>{ib_label}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized:+,.0f}\n"
+                    msg += format_trades(ib_trades_list)
+
             # Legend for MAE/MFE bracket (now in dollars)
             msg += "\n<i>[MAE,MFE] = worst/best $ during trade</i>"
 
@@ -4347,6 +4429,138 @@ Kill switch - para trading
             logger.exception(f"Error in cmd_daily: {e}")
             await update.message.reply_text(self._format_error("obtener daily"))
 
+    async def cmd_ib(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Show IB Live V4 status dashboard."""
+        if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
+            return
+        if not await self._check_rate_limit(update):
+            return
+        try:
+            # Check daemon status
+            ib_running, ib_hb = self._check_ib_v4_heartbeat()
+
+            # Read state
+            state = await self._read_ib_live_v4_state()
+
+            if state is None and not ib_running:
+                await update.message.reply_text(
+                    "IB Live V4 no ha iniciado aun.\n"
+                    "<code>python ib_live_v4.py</code>",
+                    parse_mode="HTML",
+                )
+                return
+
+            portfolio = (state or {}).get(
+                "portfolio", ib_hb.get("portfolio", "?") if ib_hb else "?"
+            )
+            equity = (state or {}).get("equity", 0)
+            cash = (state or {}).get("cash", 0)
+            total_commissions = (state or {}).get("total_commissions", 0)
+            dry_run = ib_hb.get("dry_run", False) if ib_hb else False
+            status_str = "Running" if ib_running else "Offline"
+            dry_str = " DRY" if dry_run else ""
+
+            # Header
+            msg = f"<b>IB LIVE V4 | {portfolio}{dry_str}</b>\n"
+            msg += f"Equity: ${equity:,.0f} | Cash: ${cash:,.0f}\n"
+            msg += f"Status: {status_str} | Fees: ${total_commissions:,.1f}\n"
+
+            # Positions
+            if state:
+                ib_positions = self._extract_ib_positions(state)
+                if ib_positions:
+                    # Fetch live prices
+                    all_symbols = [p["symbol"] for p in ib_positions]
+                    live_prices = await self._fetch_prices_with_timeout(
+                        list(set(all_symbols))
+                    )
+
+                    msg += f"\n<b>Positions ({len(ib_positions)})</b>\n<pre>"
+                    msg += f"{'SYM':<8} {'DIR':>3} {'ENTRY':>7} {'NOW':>7} {'P&L':>6} {'IB':>3}\n"
+                    msg += "─" * 40 + "\n"
+                    total_unrl = 0.0
+                    for pos in ib_positions:
+                        symbol = pos.get("symbol", "?")
+                        direction = pos.get("direction", "long").upper()
+                        entry_price = float(pos.get("entry_price", 0))
+                        current = float(
+                            live_prices.get(
+                                symbol, pos.get("current_price", entry_price)
+                            )
+                        )
+                        shares = float(pos.get("shares", 0))
+                        ib_state = pos.get("ib_state", "?")
+
+                        if entry_price <= 0:
+                            continue
+
+                        if direction == "LONG":
+                            pnl = (current - entry_price) * shares
+                        else:
+                            pnl = (entry_price - current) * shares
+                        total_unrl += pnl
+
+                        dir_s = "L" if direction == "LONG" else "S"
+                        # IB order state: OK if FILLED, else first 3 chars
+                        ib_s = (
+                            "OK" if ib_state in ("FILLED", "ACTIVE") else ib_state[:3]
+                        )
+                        sym_s = symbol[:8]
+                        msg += f"{sym_s:<8} {dir_s:>3} {entry_price:>7.1f} {current:>7.1f} {pnl:>+6.0f} {ib_s:>3}\n"
+
+                    msg += f"{'':─<40}\n"
+                    msg += f"{'Unrealized':>30} {total_unrl:>+6.0f}\n"
+                    msg += "</pre>"
+                else:
+                    msg += "\nNo open positions\n"
+
+                # Trade stats
+                trades = state.get("trades", [])
+                if trades:
+                    wins = sum(1 for t in trades if t.get("pnl", 0) > 0)
+                    losses = sum(1 for t in trades if t.get("pnl", 0) <= 0)
+                    total_trades = len(trades)
+                    wr = (wins / total_trades * 100) if total_trades > 0 else 0
+                    realized = sum(t.get("pnl", 0) for t in trades)
+                    msg += f"\n<b>Stats:</b> {total_trades} trades | {wins}W/{losses}L ({wr:.0f}%) | Real ${realized:+,.0f}\n"
+
+                # Recent exits (last 5)
+                if trades:
+                    recent = trades[-5:]
+                    msg += "\n<b>Recent exits:</b>\n<pre>"
+                    for t in reversed(recent):
+                        sym = t.get("symbol", "?")[:8]
+                        reason = t.get("exit_reason", "?")
+                        reason_upper = reason.upper()
+                        if "TRAILING" in reason_upper:
+                            reason_s = "TRL"
+                        elif "STOP_LOSS" in reason_upper:
+                            reason_s = "STP"
+                        elif "TARGET" in reason_upper:
+                            reason_s = "TGT"
+                        elif "TIME" in reason_upper:
+                            reason_s = "TIM"
+                        elif "MANUAL" in reason_upper:
+                            reason_s = "MAN"
+                        elif "EOD" in reason_upper:
+                            reason_s = "EOD"
+                        elif "PARTIAL" in reason_upper:
+                            reason_s = "50%"
+                        else:
+                            reason_s = reason_upper[:3]
+                        pnl = t.get("pnl", 0)
+                        msg += f"{sym:<8} {reason_s}  {pnl:>+.2f}\n"
+                    msg += "</pre>"
+
+            await update.message.reply_text(
+                self._truncate_message(msg), parse_mode="HTML"
+            )
+        except Exception as e:
+            logger.exception(f"Error in cmd_ib: {e}")
+            await update.message.reply_text(self._format_error("obtener IB status"))
+
     async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Manual close position: /close SYMBOL [PORTFOLIO] or /close ALL PORTFOLIO
 
@@ -4376,8 +4590,9 @@ Kill switch - para trading
                     "<b>Examples:</b>\n"
                     "<code>/close AAPL</code> - Close from all\n"
                     "<code>/close AAPL CON</code> - Close from CONSERVATIVE\n"
+                    "<code>/close AAPL IB</code> - Close from IB Live\n"
                     "<code>/close ALL CON</code> - Close ALL from CONSERVATIVE\n"
-                    "<code>/close ALL HYB</code> - Close ALL from HYBRID",
+                    "<code>/close ALL IB</code> - Close ALL from IB Live",
                     parse_mode="HTML",
                 )
                 return
@@ -4398,6 +4613,7 @@ Kill switch - para trading
                 "V": "carver",
                 "MAX": "max",
                 "M": "max",
+                "IB": "_ib_live_v4",
             }
 
             # Handle /close ALL PORTFOLIO
@@ -4415,6 +4631,67 @@ Kill switch - para trading
                     await update.message.reply_text(
                         f"Unknown portfolio: {portfolio_filter}"
                     )
+                    return
+
+                # IB Live V4: close all positions via ib_close_requests.json
+                if target_portfolio == "_ib_live_v4":
+                    ib_state = await self._read_ib_live_v4_state()
+                    if not ib_state:
+                        await update.message.reply_text("IB Live V4 state not found.")
+                        return
+                    ib_positions = self._extract_ib_positions(ib_state)
+                    if not ib_positions:
+                        await update.message.reply_text("No IB positions to close.")
+                        return
+                    ib_close_file = (
+                        Path(__file__).parent / "data" / "ib_close_requests.json"
+                    )
+                    ib_requests = [
+                        {
+                            "symbol": p["symbol"],
+                            "requested_at": datetime.now().isoformat(),
+                            "reason": "MANUAL_TELEGRAM_ALL",
+                        }
+                        for p in ib_positions
+                    ]
+
+                    def write_ib_bulk():
+                        existing = []
+                        if FILE_LOCK_AVAILABLE:
+                            lock = filelock.FileLock(
+                                str(ib_close_file) + ".lock", timeout=5
+                            )
+                            with lock:
+                                if ib_close_file.exists():
+                                    try:
+                                        existing = json.loads(
+                                            ib_close_file.read_text(encoding="utf-8")
+                                        )
+                                    except json.JSONDecodeError:
+                                        existing = []
+                                existing.extend(ib_requests)
+                                ib_close_file.write_text(
+                                    json.dumps(existing, indent=2), encoding="utf-8"
+                                )
+                        else:
+                            if ib_close_file.exists():
+                                try:
+                                    existing = json.loads(
+                                        ib_close_file.read_text(encoding="utf-8")
+                                    )
+                                except json.JSONDecodeError:
+                                    existing = []
+                            existing.extend(ib_requests)
+                            ib_close_file.write_text(
+                                json.dumps(existing, indent=2), encoding="utf-8"
+                            )
+
+                    await asyncio.to_thread(write_ib_bulk)
+                    msg = f"<b>CLOSE ALL IB</b>\n\nQueued {len(ib_requests)} IB positions:\n<pre>"
+                    for r in ib_requests:
+                        msg += f"  {r['symbol'][:10]}\n"
+                    msg += "</pre>\n<i>Will be processed in next IB scan cycle.</i>"
+                    await update.message.reply_text(msg, parse_mode="HTML")
                     return
 
                 # Load state and get all positions from that portfolio
@@ -4524,6 +4801,74 @@ Kill switch - para trading
                 or not all(c.isalnum() or c in ".-" for c in symbol)
             ):
                 await update.message.reply_text("Invalid symbol format.")
+                return
+
+            # IB Live V4: single-symbol close via ib_close_requests.json
+            if (
+                portfolio_filter
+                and portfolio_map.get(portfolio_filter) == "_ib_live_v4"
+            ):
+                ib_state = await self._read_ib_live_v4_state()
+                if not ib_state:
+                    await update.message.reply_text("IB Live V4 state not found.")
+                    return
+                ib_positions = self._extract_ib_positions(ib_state)
+                found = [p for p in ib_positions if p.get("symbol") == symbol]
+                if not found:
+                    all_ib_syms = [p.get("symbol") for p in ib_positions]
+                    await update.message.reply_text(
+                        f"No IB position for {symbol}.\nIB symbols: {all_ib_syms}"
+                    )
+                    return
+                ib_close_file = (
+                    Path(__file__).parent / "data" / "ib_close_requests.json"
+                )
+                ib_req = {
+                    "symbol": symbol,
+                    "requested_at": datetime.now().isoformat(),
+                    "reason": "MANUAL_TELEGRAM",
+                }
+
+                def write_ib_single():
+                    existing = []
+                    if FILE_LOCK_AVAILABLE:
+                        lock = filelock.FileLock(
+                            str(ib_close_file) + ".lock", timeout=5
+                        )
+                        with lock:
+                            if ib_close_file.exists():
+                                try:
+                                    existing = json.loads(
+                                        ib_close_file.read_text(encoding="utf-8")
+                                    )
+                                except json.JSONDecodeError:
+                                    existing = []
+                            existing.append(ib_req)
+                            ib_close_file.write_text(
+                                json.dumps(existing, indent=2), encoding="utf-8"
+                            )
+                    else:
+                        if ib_close_file.exists():
+                            try:
+                                existing = json.loads(
+                                    ib_close_file.read_text(encoding="utf-8")
+                                )
+                            except json.JSONDecodeError:
+                                existing = []
+                        existing.append(ib_req)
+                        ib_close_file.write_text(
+                            json.dumps(existing, indent=2), encoding="utf-8"
+                        )
+
+                await asyncio.to_thread(write_ib_single)
+                pos = found[0]
+                msg = (
+                    f"<b>Close request queued (IB)</b>\n\n"
+                    f"📤 IB: {symbol} {pos.get('direction', 'long').upper()}\n"
+                    f"   {float(pos.get('shares', 0)):.2f} shares @ ${float(pos.get('entry_price', 0)):.2f}\n\n"
+                    f"<i>Will be processed in next IB scan cycle.</i>"
+                )
+                await update.message.reply_text(msg, parse_mode="HTML")
                 return
 
             # Load state (async-safe with file locking)
