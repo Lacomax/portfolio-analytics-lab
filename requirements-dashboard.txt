@@ -4,7 +4,5 @@
 streamlit>=1.30.0
 plotly>=5.18.0
 streamlit-autorefresh>=0.0.1
-pandas>=1.5.0
 
-# Note: numpy, scipy, pytz are already in main requirements.txt
-# Removed: openpyxl (unused - 0 files import it, per FASE1_8 audit)
+# Note: pandas, numpy, scipy, pytz are already in main requirements.txt

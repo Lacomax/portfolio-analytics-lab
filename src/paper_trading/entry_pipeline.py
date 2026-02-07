@@ -1,0 +1,760 @@
+"""
+Entry Pipeline - Entry Orchestration for Paper Trading
+=======================================================
+
+Handles all entry-related operations:
+  - _check_base_entry_criteria: I/O-dependent checks (circuit breakers,
+    cooling, EOD, correlation, VIX, cash)
+  - _can_enter_conservative / _can_enter_hybrid / _can_enter_smart /
+    _can_enter_carver / _can_enter_max: Per-portfolio entry filters
+    (I/O stage + core filter delegation)
+  - _enter_position: Position creation with commission, sizing, rollback
+  - _get_dynamic_rr_threshold: MAX portfolio dynamic R:R
+
+The actual entry filter logic is in src/core/entry_filters.py;
+this module is the I/O wrapper that checks calendar, sector regime,
+circuit breakers, etc. before calling core.
+
+Extracted from paper_trader_v4.py (Phase 3 of Task #14).
+
+Created: 2026-02-07
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta
+
+import pandas as pd
+
+from src.core import (
+    BULL_ETFS,
+    INVERSE_ETFS,
+    SECTOR_MAP,
+    Position,
+    TradingConfig,
+    calculate_carver_size,
+    calculate_commission,
+    calculate_smart_size,
+    can_enter_carver,
+    can_enter_conservative,
+    can_enter_hybrid,
+    can_enter_max,
+    can_enter_smart,
+    get_price_in_usd,
+    get_transition_multiplier,
+    is_crypto,
+    is_leveraged_etf,
+)
+from src.paper_trading.constants import (
+    MAX_CRYPTO_DYNAMIC_RR,
+    MAX_CRYPTO_MIN_RR,
+    MAX_CRYPTO_RR_HIGH,
+    MAX_CRYPTO_RR_LOW,
+    MAX_CRYPTO_RR_NORMAL,
+    MAX_LEVERAGED_ETFS,
+    MAX_PER_SECTOR,
+    MAX_STOCK_DYNAMIC_RR,
+    MAX_STOCK_MIN_RR,
+    MAX_STOCK_RR_HIGH,
+    MAX_STOCK_RR_LOW,
+    MAX_STOCK_RR_NORMAL,
+    REOPEN_COOLDOWN_MINUTES,
+    VOLUME_AVG_BARS,
+)
+from src.paper_trading.portfolio import Portfolio
+from src.paper_trading.state_manager import StateManager
+from src.utils.notification_queue import (
+    add_cooling_expired_notification,
+    add_cooling_notification,
+    add_entry_notification,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class EntryPipeline:
+    """Orchestrates entry decisions across all five portfolios.
+
+    Performs I/O-dependent checks (circuit breakers, calendar, sector regime,
+    correlation, VIX) then delegates to src/core entry_filters for pure logic.
+
+    Args:
+        config: Trading configuration.
+        scanner: Scanner instance for correlation checks and price data.
+        calendar: Trading calendar for market hours / EOD.
+        sector_regime: Sector regime detector.
+        circuit_breaker: Circuit breaker manager.
+        state_manager: StateManager for decision logging.
+        get_vix_adjustment: Callable returning VIX position multiplier.
+        get_transition_state: Callable returning regime transition state.
+        current_vix_getter: Callable returning current VIX level.
+        logger_instance: Logger to use.
+    """
+
+    def __init__(
+        self,
+        config: TradingConfig,
+        scanner,
+        calendar,
+        sector_regime,
+        circuit_breaker,
+        state_manager: StateManager,
+        get_vix_adjustment: callable,
+        get_transition_state: callable,
+        current_vix_getter: callable,
+        logger_instance: logging.Logger | None = None,
+    ):
+        self.config = config
+        self.scanner = scanner
+        self.calendar = calendar
+        self.sector_regime = sector_regime
+        self.circuit_breaker = circuit_breaker
+        self.state_manager = state_manager
+        self._get_vix_adjustment = get_vix_adjustment
+        self._get_transition_state = get_transition_state
+        self._get_current_vix = current_vix_getter
+        self._logger = logger_instance or logger
+
+        # Reference to infrastructure config for EOD minutes
+        from src.config import get_config
+
+        self._cfg = get_config()
+
+    # =========================================================================
+    # RISK CHECKS
+    # =========================================================================
+
+    def _check_cooling_period(self, portfolio: Portfolio) -> tuple[bool, str]:
+        """Check if portfolio is in cooling period after consecutive losses."""
+        if portfolio.cooling_until:
+            now = datetime.now()
+            if now < portfolio.cooling_until:
+                remaining = (portfolio.cooling_until - now).total_seconds() / 60
+                return False, f"Cooling period ({remaining:.0f}min left)"
+            else:
+                portfolio.cooling_until = None
+                portfolio.consecutive_losses = 0
+                self._logger.info(
+                    f"[{portfolio.name}] Cooling period expired, trading resumed"
+                )
+                try:
+                    add_cooling_expired_notification(portfolio.name)
+                except Exception as e:
+                    self._logger.debug(f"Cooling expired notification error: {e}")
+        return True, "OK"
+
+    def update_cooling_period(self, portfolio: Portfolio, trade) -> None:
+        """Update cooling period state after a trade closes."""
+        cd = self.config.cooldown
+
+        if not cd.enabled:
+            return
+
+        if (
+            cd.exclude_breakeven
+            and cd.breakeven_range_low <= trade.pnl <= cd.breakeven_range_high
+        ):
+            return
+
+        if trade.pnl < cd.min_loss_dollars:
+            portfolio.consecutive_losses += 1
+            if portfolio.consecutive_losses >= cd.consecutive_losses_threshold:
+                portfolio.cooling_until = datetime.now() + timedelta(
+                    minutes=cd.cooldown_duration_minutes
+                )
+                self._logger.warning(
+                    f"[{portfolio.name}] Cooling period activated: "
+                    f"{portfolio.consecutive_losses} consecutive losses > ${cd.min_loss_dollars}"
+                )
+                try:
+                    add_cooling_notification(
+                        portfolio.name,
+                        portfolio.consecutive_losses,
+                        portfolio.cooling_until.isoformat(),
+                    )
+                except Exception as e:
+                    self._logger.debug(f"Cooling notification error: {e}")
+        else:
+            portfolio.consecutive_losses = 0
+
+    def _check_daily_loss_limit(self, portfolio: Portfolio) -> tuple[bool, str]:
+        """Check B4: Daily loss limit."""
+        today = datetime.now().strftime("%Y-%m-%d")
+        if portfolio.day_start_date != today:
+            portfolio.day_start_equity = portfolio.get_equity()
+            portfolio.day_start_date = today
+
+        equity = portfolio.get_equity()
+        if portfolio.day_start_equity > 0:
+            daily_pnl_pct = (
+                (equity - portfolio.day_start_equity) / portfolio.day_start_equity
+            ) * 100
+        else:
+            daily_pnl_pct = 0.0
+
+        if daily_pnl_pct <= self.config.risk.daily_loss_limit_pct:
+            return (
+                False,
+                f"Daily loss limit ({daily_pnl_pct:.1f}% <= {self.config.risk.daily_loss_limit_pct}%)",
+            )
+
+        return True, "OK"
+
+    def _check_emergency_halt(self, portfolio: Portfolio) -> tuple[bool, str]:
+        """Check B5: Emergency drawdown halt."""
+        num_positions = len(portfolio.positions)
+
+        if num_positions == 0 and portfolio.cash < portfolio.peak_equity * 0.7:
+            self._logger.warning(
+                f"[{portfolio.name}] Skipping emergency check: positions=0 but "
+                f"cash=${portfolio.cash:.2f} << peak=${portfolio.peak_equity:.2f}"
+            )
+            return True, "Skipped (positions not loaded)"
+
+        drawdown = portfolio.get_drawdown()
+        if drawdown >= self.config.risk.emergency_drawdown_pct:
+            return (
+                False,
+                f"Emergency halt (drawdown {drawdown:.1f}% >= {self.config.risk.emergency_drawdown_pct}%)",
+            )
+        return True, "OK"
+
+    def check_emergency_halt(self, portfolio: Portfolio) -> tuple[bool, str]:
+        """Public accessor for emergency halt check (used by run loop)."""
+        return self._check_emergency_halt(portfolio)
+
+    def _check_circuit_breakers(self, portfolio: Portfolio) -> tuple[bool, str]:
+        """Check circuit breakers using check_all API."""
+        try:
+            positions_dict = {
+                p.symbol: {
+                    "entry_price": p.entry_price,
+                    "stop_loss": p.stop_loss,
+                    "shares": p.shares,
+                }
+                for p in portfolio.positions
+            }
+            can_trade, reason = self.circuit_breaker.check_all(
+                equity=portfolio.get_equity(),
+                vix=self._get_current_vix(),
+                positions=positions_dict,
+            )
+            if not can_trade:
+                return False, f"Circuit breaker: {reason}"
+        except Exception as e:
+            self._logger.warning(f"Circuit breaker check error: {e}")
+        return True, "OK"
+
+    # =========================================================================
+    # BASE ENTRY CRITERIA
+    # =========================================================================
+
+    def check_base_entry_criteria(
+        self, signal: dict, portfolio: Portfolio
+    ) -> tuple[bool, str]:
+        """Check I/O-dependent base entry criteria (before core filter)."""
+        symbol = signal.get("symbol", "")
+
+        # Circuit breakers
+        ok, reason = self._check_circuit_breakers(portfolio)
+        if not ok:
+            return False, reason
+
+        # Cooling period
+        ok, reason = self._check_cooling_period(portfolio)
+        if not ok:
+            return False, reason
+
+        # Daily loss limit
+        ok, reason = self._check_daily_loss_limit(portfolio)
+        if not ok:
+            return False, reason
+
+        # Emergency halt
+        ok, reason = self._check_emergency_halt(portfolio)
+        if not ok:
+            return False, reason
+
+        # EOD check (I/O: calendar)
+        if not is_crypto(symbol):
+            try:
+                eod_minutes = self._cfg.market_hours.eod_close_minutes
+                should_close, eod_reason = self.calendar.should_close_for_eod(
+                    symbol, minutes_before_close=eod_minutes
+                )
+                if should_close:
+                    return False, f"EOD: {eod_reason}"
+            except Exception as e:
+                self._logger.debug(f"EOD entry check error: {e}")
+
+        # Cooldown after recent close
+        if symbol in portfolio.recently_closed:
+            closed_time = portfolio.recently_closed[symbol]
+            if datetime.now() - closed_time < timedelta(
+                minutes=REOPEN_COOLDOWN_MINUTES
+            ):
+                remaining = (
+                    REOPEN_COOLDOWN_MINUTES
+                    - (datetime.now() - closed_time).total_seconds() / 60
+                )
+                return False, f"Cooldown ({remaining:.0f}min)"
+
+        # Correlation filter (I/O: fetches price data)
+        ok, reason = self.scanner.check_correlation(symbol, portfolio)
+        if not ok:
+            return False, reason
+
+        # VIX check
+        vix_mult = self._get_vix_adjustment()
+        if vix_mult <= 0:
+            return False, "VIX panic: no entries"
+
+        # Cash check
+        price = signal.get("entry_price", signal.get("price", 0))
+        if price > 0:
+            is_crypto_sym = symbol.endswith("-USD")
+            price_usd = get_price_in_usd(price, symbol)
+            min_shares = 0.01 if is_crypto_sym else 1
+            min_cost = price_usd * min_shares
+            min_commission = calculate_commission(
+                min_shares,
+                price_usd,
+                symbol,
+                self.config.commissions,
+                self.config.leveraged_etfs,
+            )
+            if portfolio.cash < min_cost + min_commission:
+                return False, "Insufficient cash"
+
+        return True, "OK"
+
+    # =========================================================================
+    # I/O CHECKS SHARED BY MULTIPLE PORTFOLIOS
+    # =========================================================================
+
+    def _io_checks_sector_calendar(self, symbol: str, score: float) -> tuple[bool, str]:
+        """Sector regime + calendar checks (shared by all portfolios)."""
+        direction = "long" if score > 0 else "short"
+
+        if not is_crypto(symbol):
+            try:
+                can_trade, _, sector_reason = (
+                    self.sector_regime.should_trade_with_sector(symbol, direction)
+                )
+                if not can_trade:
+                    return False, f"Sector: {sector_reason}"
+            except Exception as e:
+                self._logger.debug(f"Sector regime check error for {symbol}: {e}")
+
+        if not is_crypto(symbol):
+            try:
+                window = self.calendar.is_safe_to_trade(symbol)
+                if hasattr(window, "can_trade") and not window.can_trade:
+                    return False, f"Calendar: {window.reason}"
+            except Exception as e:
+                self._logger.debug(f"Calendar check error for {symbol}: {e}")
+
+        return True, "OK"
+
+    def _get_leveraged_count(self, portfolio: Portfolio) -> int:
+        """Count leveraged ETF positions in portfolio."""
+        return sum(
+            1
+            for s in portfolio.positions
+            if is_leveraged_etf(s, self.config.leveraged_etfs)
+        )
+
+    # =========================================================================
+    # PER-PORTFOLIO ENTRY FILTERS
+    # =========================================================================
+
+    def can_enter_conservative(
+        self, signal: dict, portfolio: Portfolio
+    ) -> tuple[bool, str]:
+        """CONSERVATIVE entry: I/O checks + core filter."""
+        symbol = signal.get("symbol", "")
+
+        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        if not ok:
+            return False, reason
+
+        ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
+        if not ok:
+            return False, reason
+
+        snapshot = portfolio.to_snapshot(self.config)
+        decision = can_enter_conservative(
+            signal=signal,
+            snapshot=snapshot,
+            config=self.config,
+            current_regime=self._get_current_regime(),
+            inverse_etfs=INVERSE_ETFS,
+            bull_etfs=BULL_ETFS,
+            sector_map=SECTOR_MAP,
+            sector_counts=portfolio.get_sector_counts(),
+            max_per_sector=MAX_PER_SECTOR,
+            max_leveraged=MAX_LEVERAGED_ETFS,
+            leveraged_count=self._get_leveraged_count(portfolio),
+        )
+        return decision.can_enter, decision.reason
+
+    def can_enter_hybrid(
+        self, signal: dict, portfolio: Portfolio, df=None
+    ) -> tuple[bool, str]:
+        """HYBRID entry: I/O checks + core filter."""
+        symbol = signal.get("symbol", "")
+
+        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        if not ok:
+            return False, reason
+
+        ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
+        if not ok:
+            return False, reason
+
+        snapshot = portfolio.to_snapshot(self.config)
+        decision = can_enter_hybrid(
+            signal=signal,
+            snapshot=snapshot,
+            config=self.config,
+            df=df,
+            current_regime=self._get_current_regime(),
+            inverse_etfs=INVERSE_ETFS,
+            bull_etfs=BULL_ETFS,
+            sector_map=SECTOR_MAP,
+            sector_counts=portfolio.get_sector_counts(),
+            max_per_sector=MAX_PER_SECTOR,
+            max_leveraged=MAX_LEVERAGED_ETFS,
+            leveraged_count=self._get_leveraged_count(portfolio),
+            volume_avg_bars=VOLUME_AVG_BARS,
+        )
+        return decision.can_enter, decision.reason
+
+    def can_enter_smart(
+        self, signal: dict, portfolio: Portfolio, df=None
+    ) -> tuple[bool, str]:
+        """SMART entry: I/O checks + core filter."""
+        symbol = signal.get("symbol", "")
+
+        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        if not ok:
+            return False, reason
+
+        ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
+        if not ok:
+            return False, reason
+
+        snapshot = portfolio.to_snapshot(self.config)
+        decision = can_enter_smart(
+            signal=signal,
+            snapshot=snapshot,
+            config=self.config,
+            df=df,
+            current_regime=self._get_current_regime(),
+            inverse_etfs=INVERSE_ETFS,
+            bull_etfs=BULL_ETFS,
+            sector_map=SECTOR_MAP,
+            sector_counts=portfolio.get_sector_counts(),
+            max_per_sector=MAX_PER_SECTOR,
+            max_leveraged=MAX_LEVERAGED_ETFS,
+            leveraged_count=self._get_leveraged_count(portfolio),
+            volume_avg_bars=VOLUME_AVG_BARS,
+        )
+        return decision.can_enter, decision.reason
+
+    def can_enter_carver(self, signal: dict, portfolio: Portfolio) -> tuple[bool, str]:
+        """CARVER entry: I/O checks + core filter."""
+        symbol = signal.get("symbol", "")
+
+        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        if not ok:
+            return False, reason
+
+        ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
+        if not ok:
+            return False, reason
+
+        snapshot = portfolio.to_snapshot(self.config)
+        decision = can_enter_carver(
+            signal=signal,
+            snapshot=snapshot,
+            config=self.config,
+            current_regime=self._get_current_regime(),
+            inverse_etfs=INVERSE_ETFS,
+            bull_etfs=BULL_ETFS,
+            sector_map=SECTOR_MAP,
+            sector_counts=portfolio.get_sector_counts(),
+            max_per_sector=MAX_PER_SECTOR,
+            max_leveraged=MAX_LEVERAGED_ETFS,
+            leveraged_count=self._get_leveraged_count(portfolio),
+        )
+        return decision.can_enter, decision.reason
+
+    def can_enter_max(
+        self, signal: dict, portfolio: Portfolio, df: pd.DataFrame = None
+    ) -> tuple[bool, str]:
+        """MAX entry: I/O checks + core filter."""
+        symbol = signal.get("symbol", "")
+
+        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        if not ok:
+            return False, reason
+
+        ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
+        if not ok:
+            return False, reason
+
+        snapshot = portfolio.to_snapshot(self.config)
+        vix = self._get_current_vix() if self._get_current_vix() > 0 else 20.0
+        decision = can_enter_max(
+            signal=signal,
+            snapshot=snapshot,
+            config=self.config,
+            df=df,
+            current_regime=self._get_current_regime(),
+            inverse_etfs=INVERSE_ETFS,
+            bull_etfs=BULL_ETFS,
+            sector_map=SECTOR_MAP,
+            sector_counts=portfolio.get_sector_counts(),
+            max_per_sector=MAX_PER_SECTOR,
+            max_leveraged=MAX_LEVERAGED_ETFS,
+            leveraged_count=self._get_leveraged_count(portfolio),
+            vix_level=vix,
+            volume_avg_bars=VOLUME_AVG_BARS,
+        )
+        return decision.can_enter, decision.reason
+
+    def _get_current_regime(self) -> str:
+        """Get current regime from parent trader via closure."""
+        # This will be set by the parent PaperTraderV4 instance
+        return self._current_regime_ref()
+
+    # =========================================================================
+    # DYNAMIC R:R (MAX portfolio)
+    # =========================================================================
+
+    def get_dynamic_rr_threshold(self, signal: dict, is_crypto_sym: bool) -> float:
+        """Calculate dynamic R:R threshold based on volatility regime."""
+        vol_regime = signal.get("volatility_regime", "NORMAL")
+
+        if is_crypto_sym:
+            if not MAX_CRYPTO_DYNAMIC_RR:
+                return MAX_CRYPTO_MIN_RR
+            if vol_regime == "HIGH":
+                return MAX_CRYPTO_RR_HIGH
+            elif vol_regime == "LOW":
+                return MAX_CRYPTO_RR_LOW
+            else:
+                return MAX_CRYPTO_RR_NORMAL
+        else:
+            if not MAX_STOCK_DYNAMIC_RR:
+                return MAX_STOCK_MIN_RR
+            vix = self._get_current_vix() if self._get_current_vix() > 0 else 20.0
+            if vix > 25 or vol_regime == "HIGH":
+                return MAX_STOCK_RR_HIGH
+            elif vix < 15 or vol_regime == "LOW":
+                return MAX_STOCK_RR_LOW
+            else:
+                return MAX_STOCK_RR_NORMAL
+
+    # =========================================================================
+    # ENTER POSITION
+    # =========================================================================
+
+    def enter_position(
+        self,
+        portfolio: Portfolio,
+        signal: dict,
+        use_smart_sizing: bool = False,
+        use_carver_sizing: bool = False,
+        df: pd.DataFrame = None,
+    ) -> bool:
+        """Enter a new position."""
+        symbol = signal["symbol"]
+        entry_price = signal.get("entry_price")
+        shares = signal.get("shares")
+
+        if entry_price is None or shares is None:
+            self._logger.error(
+                f"Signal missing entry_price or shares for {symbol}. Keys: {list(signal.keys())}"
+            )
+            return False
+        if shares <= 0 or entry_price <= 0:
+            self._logger.warning(
+                f"Invalid shares/price for {symbol}: shares={shares}, price={entry_price}"
+            )
+            return False
+
+        score = signal.get("score", 0)
+        if score == 0:
+            self._logger.warning(f"NEUTRAL signal (score=0) for {symbol} - skipping")
+            return False
+        direction = "long" if score > 0 else "short"
+
+        # A5: Dynamic position sizing for SMART portfolio
+        if use_smart_sizing:
+            shares = calculate_smart_size(shares, score, self.config)
+
+        # CARVER: ATR-based volatility targeting + Kelly + Transition states
+        if use_carver_sizing and signal.get("atr", 0) > 0:
+            equity = portfolio.get_equity()
+            pnl_list = [t.pnl for t in portfolio.trades]
+            transition_mult = get_transition_multiplier(
+                self._get_transition_state(), self.config
+            )
+            shares = calculate_carver_size(
+                equity,
+                entry_price,
+                signal["atr"],
+                pnl_list,
+                self.config,
+                transition_mult,
+            )
+            if shares <= 0:
+                self._logger.warning(f"CARVER sizing returned 0 shares for {symbol}")
+                return False
+
+        # Commission calculation
+        commission = calculate_commission(
+            shares,
+            entry_price,
+            symbol,
+            self.config.commissions,
+            self.config.leveraged_etfs,
+        )
+
+        total_cost = (shares * entry_price) + commission
+
+        # If not enough cash, reduce shares to fit
+        if total_cost > portfolio.cash:
+            is_crypto_sym = is_crypto(symbol)
+            available_for_shares = portfolio.cash * 0.98
+            max_affordable_shares = available_for_shares / entry_price
+
+            shares = (
+                max_affordable_shares if is_crypto_sym else int(max_affordable_shares)
+            )
+
+            if shares < (0.01 if is_crypto_sym else 1):
+                self._logger.debug(f"Insufficient cash for even 1 share of {symbol}")
+                return False
+
+            commission = calculate_commission(
+                shares,
+                entry_price,
+                symbol,
+                self.config.commissions,
+                self.config.leveraged_etfs,
+            )
+            total_cost = (shares * entry_price) + commission
+
+            if total_cost > portfolio.cash:
+                self._logger.debug(
+                    f"Still insufficient cash after adjustment: ${total_cost:.0f} > ${portfolio.cash:.0f}"
+                )
+                return False
+
+            self._logger.info(
+                f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f}"
+            )
+
+        # Reject positions too small to overcome fees
+        position_value = shares * entry_price
+        min_val = self.config.positions.min_position_value
+        if position_value < min_val:
+            self._logger.debug(
+                f"Position too small for {symbol}: ${position_value:.0f} < ${min_val:.0f}"
+            )
+            return False
+
+        # Create position
+        position = Position(
+            symbol=symbol,
+            direction=direction,
+            entry_price=entry_price,
+            shares=shares,
+            stop_loss=signal["stop_loss"],
+            target=signal["target"],
+            entry_time=datetime.now(),
+            entry_commission=commission,
+            atr=signal.get("atr", 0),
+            current_price=entry_price,
+            highest_price=entry_price,
+            lowest_price=entry_price,
+            signal_quality=signal.get("entry_quality", ""),
+            signal_score=signal.get("score", 0),
+            partial_exit_done=False,
+            entry_volume_ratio=signal.get("volume_ratio", 1.0),
+            original_shares=shares,
+        )
+
+        # Atomic entry with rollback
+        original_cash = portfolio.cash
+        original_commissions = portfolio.total_commissions
+        position_added = False
+
+        try:
+            portfolio.positions[symbol] = position
+            position_added = True
+            portfolio.cash -= total_cost
+            portfolio.total_commissions += commission
+        except Exception as e:
+            self._logger.error(
+                f"Error creating position for {symbol}: {e}", exc_info=True
+            )
+            if position_added and symbol in portfolio.positions:
+                del portfolio.positions[symbol]
+            portfolio.cash = original_cash
+            portfolio.total_commissions = original_commissions
+            return False
+
+        # Log entry
+        stop_loss = signal["stop_loss"]
+        target = signal["target"]
+        risk = abs(entry_price - stop_loss) if stop_loss else 0
+        reward = abs(target - entry_price) if target else 0
+        rr_ratio = reward / risk if risk > 0 else 0
+
+        self._logger.info(
+            f"[{portfolio.name}] ENTER {direction.upper()} {symbol} "
+            f"@ ${entry_price:.4f} x {shares} shares "
+            f"(SL=${stop_loss:.4f}, TP=${target:.4f}, R:R={rr_ratio:.1f}, "
+            f"Commission=${commission:.2f})"
+        )
+
+        self.state_manager.log_decision(
+            "ENTER",
+            portfolio.name,
+            symbol,
+            f"{direction} @ ${entry_price:.4f}",
+            {
+                "price": entry_price,
+                "shares": shares,
+                "stop_loss": stop_loss,
+                "target": target,
+                "score": score,
+                "quality": signal.get("entry_quality", ""),
+                "commission": commission,
+                "rr_ratio": rr_ratio,
+            },
+        )
+
+        # Notification
+        try:
+            add_entry_notification(
+                portfolio.name,
+                symbol,
+                entry_price,
+                shares,
+                direction,
+                stop_loss,
+                target,
+                score,
+                rr_ratio,
+                signal.get("entry_quality", ""),
+            )
+        except Exception as e:
+            self._logger.debug(f"Entry notification error: {e}")
+
+        return True

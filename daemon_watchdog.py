@@ -567,12 +567,16 @@ class DaemonWatchdog:
             if "args" in config:
                 cmd.extend(config["args"])
 
-            # Start the process
+            # Start the process (stderr → log file for post-mortem debugging)
+            log_dir = self.base_path / "logs"
+            log_dir.mkdir(exist_ok=True)
+            stderr_path = log_dir / f"{name}_stderr.log"
+            stderr_file = open(stderr_path, "a", encoding="utf-8")  # noqa: SIM115
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(self.base_path),
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=stderr_file,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
                 if os.name == "nt"
                 else 0,

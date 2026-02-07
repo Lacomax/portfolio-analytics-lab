@@ -722,7 +722,7 @@ class TestStateRoundTrip:
                 "paper_trader_v4.SIGNALS_FILE", state_file.parent / "v4_signals.json"
             ),
             patch("paper_trader_v4.UnifiedSignalScorer", return_value=mock_strategy),
-            patch("paper_trader_v4.FILE_LOCK_AVAILABLE", False),
+            patch("src.paper_trading.state_manager.FILE_LOCK_AVAILABLE", False),
         ):
             # Mock config object to avoid reading config.yaml
             mock_cfg_obj = MagicMock()

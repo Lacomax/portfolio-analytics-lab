@@ -5,6 +5,55 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.34.2] - 2026-02-07
+
+### Fixed (12 LOW Audit Items)
+
+**Logging hygiene**:
+
+- **L-01**: Promoted `debug` → `warning` for price/data fetch failures (scanner.py, hybrid_fetcher.py) — operational errors now visible in normal logs
+- **L-02**: Added `order_id` context to orphan recovery error log in ib_live_v4.py
+- **L-03**: Removed 10 emojis from hybrid_fetcher.py log messages (cache hit/miss/error)
+- **L-04**: Converted 118+ f-string logger calls to lazy `%s` format in paper_trader_v4.py and ib_live_v4.py
+- **L-05**: Removed redundant `print()` in paper_trader_v4.py startup (already covered by `logging.warning()`)
+- **L-06**: Daemon subprocess stderr now redirected to `logs/{name}_stderr.log` instead of DEVNULL
+- **L-07**: Added structured JSON logging option (`logging.json_format: true` in config.yaml) + `src/utils/json_formatter.py`
+
+**Dependencies & packaging**:
+
+- **DEP-03**: Removed duplicate `pandas` from requirements-dashboard.txt (already in main)
+- **DEP-05**: Narrowed pyproject.toml package discovery to `src*`, `ibkr*`, `cli*` (removed backtests/validation/scripts)
+- **ENV-02**: Updated pyproject.toml description to accurate project summary
+- **ADD-04**: Updated pyproject.toml version from `3.33.0` to `3.34.2`
+
+### Refactored (God File Decomposition)
+
+**paper_trader_v4.py**: 4,100 LOC → 961 LOC (5 modules extracted to `src/paper_trading/`):
+
+- `constants.py` (186 LOC): Infrastructure constants, paths, symbol sets
+- `state_manager.py` (698 LOC): Save/load/backup state, heartbeat, decisions JSONL
+- `scanner.py` (916 LOC): Market scanning, signal evaluation, data fetching
+- `entry_pipeline.py` (761 LOC): Entry orchestration (I/O checks + core filters)
+- `exit_pipeline.py` (894 LOC): Exit orchestration (position updates, all exit types)
+
+**telegram_daemon.py**: 5,100 LOC → 2,098 LOC (6 modules extracted to `src/telegram/`):
+
+- `commands_basic.py` (758 LOC): /status, /positions, /trades, /help
+- `commands_analytics.py` (869 LOC): /metrics, /stats, /daily
+- `commands_market.py` (1,045 LOC): /regime, /signals, /calendar, /analyze
+- `commands_actions.py` (552 LOC): /close, /pause, /resume, /reset
+- `commands_ib.py` (143 LOC): /ib_status, IB Live integration
+- `scheduler.py` (216 LOC): Periodic jobs (hourly summary, daily report)
+
+### Added (Test Coverage Expansion)
+
+- `test_circuit_breaker_expanded.py` (842 LOC): Comprehensive circuit breaker tests
+- `test_config_parity.py` (604 LOC): Config sync validation (config.yaml ↔ dataclass ↔ TradingConfig)
+- `test_market_hours_expanded.py` (632 LOC): Market hours edge cases
+- `test_notification_queue.py` (920 LOC): Notification queue tests
+
+**Stats**: 12 modified files, 16 new files. Tests: 1,593 passing (from 1,299). Net -6,200 LOC.
+
 ## [3.34.0] - 2026-02-07
 
 ### Refactored (Deep Audit v2 — Architecture Fixes #14-#24)

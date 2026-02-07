@@ -1,0 +1,918 @@
+"""
+Scanner - Market Scanning and Signal Evaluation
+================================================
+
+Handles all market scanning operations:
+  - scan_for_signals: Batch-fetch data, score signals, build portfolio flags
+  - Signal evaluation helpers (_evaluate_signal, _get_signal_smart, etc.)
+  - ATR / efficiency ratio calculations
+  - Symbol classification wrappers
+  - Correlation data pre-fetching
+  - Price and data fetching with caching
+
+This module does I/O (network fetches, cache reads/writes) and is part
+of the daemon layer, not src/core/.
+
+Extracted from paper_trader_v4.py (Phase 2 of Task #14).
+
+Created: 2026-02-07
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pandas as pd
+
+from src.core import (
+    TradingConfig,
+    get_price_in_usd,
+    is_asian,
+    is_crypto,
+    is_european,
+    is_leveraged_etf,
+)
+from src.core.symbol_classifier import is_emerging
+from src.market_data.hybrid_fetcher import HybridFetcher
+from src.paper_trading.constants import (
+    BATCH_TIMEOUT,
+    CORRELATION_CACHE_TTL,
+    MIN_CORRELATION_COMBINED,
+    MIN_CORRELATION_DATA_POINTS,
+    MIN_TREND_BARS,
+    PRICE_CACHE_TTL,
+)
+from src.paper_trading.portfolio import Portfolio
+from src.paper_trading.state_manager import StateManager
+from src.signals.unified_scorer import UnifiedSignalScorer
+from src.signals.validation import is_valid_signal, validate_signal
+from src.utils.price_fetcher import PriceFetcher
+
+logger = logging.getLogger(__name__)
+
+
+class Scanner:
+    """Handles market scanning, signal evaluation, and data fetching.
+
+    Encapsulates all the I/O-heavy scanning logic: batch data fetching,
+    signal scoring, correlation pre-fetching, and portfolio flag generation.
+
+    Args:
+        config: Trading configuration.
+        strategy: Signal scoring strategy.
+        data_fetcher: HybridFetcher for market data.
+        price_fetcher: PriceFetcher for price lookups.
+        calendar: Trading calendar for market hours.
+        sector_regime: Sector regime detector.
+        validated_symbols: Dict of symbol -> timeframe.
+        portfolios: Dict of portfolio_key -> Portfolio.
+        state_manager: StateManager for signal/decision persistence.
+        logger_instance: Logger to use.
+    """
+
+    def __init__(
+        self,
+        config: TradingConfig,
+        strategy: UnifiedSignalScorer,
+        data_fetcher: HybridFetcher,
+        price_fetcher: PriceFetcher,
+        calendar,
+        sector_regime,
+        validated_symbols: dict[str, str],
+        portfolios: dict[str, Portfolio],
+        state_manager: StateManager,
+        logger_instance: logging.Logger | None = None,
+    ):
+        self.config = config
+        self.strategy = strategy
+        self._data_fetcher = data_fetcher
+        self._price_fetcher = price_fetcher
+        self.calendar = calendar
+        self.sector_regime = sector_regime
+        self.validated_symbols = validated_symbols
+        self.portfolios = portfolios
+        self.state_manager = state_manager
+        self._logger = logger_instance or logger
+
+        # Thread-safe price cache
+        self._price_cache: dict[str, tuple[float, float]] = {}
+        self._price_cache_lock = threading.RLock()
+
+        # Thread-safe signal cache
+        self._signal_cache: dict[str, dict] = {}
+        self._signal_cache_lock = threading.RLock()
+
+        # Thread-safe correlation cache
+        self._correlation_cache: dict[str, tuple[pd.DataFrame, float]] = {}
+        self._correlation_cache_lock = threading.Lock()
+        self._CORRELATION_CACHE_TTL = CORRELATION_CACHE_TTL
+
+        # Persistent ThreadPoolExecutor to avoid thread churn
+        self._scan_executor = ThreadPoolExecutor(
+            max_workers=8, thread_name_prefix="scan"
+        )
+
+    def shutdown(self) -> None:
+        """Shutdown the persistent scan executor."""
+        self._scan_executor.shutdown(wait=False)
+        self._logger.debug("Scan executor shutdown")
+
+    # =========================================================================
+    # PRICE AND DATA FETCHING
+    # =========================================================================
+
+    def get_current_price(self, symbol: str) -> float | None:
+        """Get current price with caching (thread-safe)."""
+        now = time.time()
+
+        with self._price_cache_lock:
+            if symbol in self._price_cache:
+                cached_price, cached_time = self._price_cache[symbol]
+                if now - cached_time < PRICE_CACHE_TTL:
+                    return cached_price
+
+        # Network fetch outside lock
+        try:
+            price = self._price_fetcher.get_price(symbol)
+            if price and price > 0:
+                with self._price_cache_lock:
+                    self._price_cache[symbol] = (price, now)
+                return price
+        except Exception as e:
+            self._logger.warning(f"Price fetch failed for {symbol}: {e}")
+
+        # Return cached price if available (stale is better than nothing)
+        with self._price_cache_lock:
+            if symbol in self._price_cache:
+                return self._price_cache[symbol][0]
+
+        return None
+
+    def fetch_data(
+        self, symbol: str, period: str = "60d", interval: str = "1h"
+    ) -> pd.DataFrame | None:
+        """Fetch OHLCV data for a symbol."""
+        try:
+            df = self._data_fetcher.fetch(symbol, period=period, interval=interval)
+            if df is not None and len(df) > 0:
+                return df
+        except Exception as e:
+            self._logger.warning(f"Data fetch failed for {symbol}: {e}")
+        return None
+
+    def get_cached_price_data(
+        self, symbol: str, period: str = "30d", interval: str = "1d"
+    ) -> pd.DataFrame | None:
+        """Fetch price data with correlation cache TTL."""
+        cache_key = f"{symbol}_{period}_{interval}"
+        now = time.time()
+
+        with self._correlation_cache_lock:
+            if cache_key in self._correlation_cache:
+                cached_df, cached_time = self._correlation_cache[cache_key]
+                if now - cached_time < self._CORRELATION_CACHE_TTL:
+                    return cached_df.copy()
+
+        try:
+            df = self.fetch_data(symbol, period=period, interval=interval)
+            if df is not None and not df.empty:
+                with self._correlation_cache_lock:
+                    self._correlation_cache[cache_key] = (df, now)
+                    self._logger.debug(
+                        f"CORR_CACHE STORED: {cache_key} ({len(df)} rows)"
+                    )
+            return df
+        except Exception as e:
+            self._logger.debug(f"Price data fetch error for {symbol}: {e}")
+            return None
+
+    # =========================================================================
+    # SIGNAL EVALUATION
+    # =========================================================================
+
+    def evaluate_signal(self, symbol: str, df: pd.DataFrame = None) -> dict | None:
+        """Evaluate trading signal for a symbol."""
+        try:
+            if df is None:
+                timeframe = self.get_timeframe(symbol)
+                df = self.fetch_data(symbol, period="60d", interval=timeframe)
+                if df is None:
+                    return None
+
+            signal_obj = self.strategy.generate_signal(df, symbol)
+            if signal_obj is None:
+                return None
+
+            signal = {
+                "symbol": symbol,
+                "score": signal_obj.score,
+                "direction": signal_obj.direction,
+                "entry_quality": signal_obj.entry_quality,
+                "entry_price": signal_obj.price,
+                "stop_loss": signal_obj.stop_loss,
+                "target": signal_obj.target,
+                "risk_reward": signal_obj.risk_reward,
+            }
+            er = self.calculate_efficiency_ratio(df)
+            signal["efficiency_ratio"] = er
+            atr = self.calculate_atr(df)
+            signal["atr"] = atr
+            return signal
+        except Exception as e:
+            self._logger.debug(f"Signal evaluation failed for {symbol}: {e}")
+        return None
+
+    def get_signal_smart(self, symbol: str) -> dict | None:
+        """Get signal with smart caching (thread-safe)."""
+        cache_key = symbol
+        now = time.time()
+
+        with self._signal_cache_lock:
+            if cache_key in self._signal_cache:
+                cached = self._signal_cache[cache_key]
+                cache_time = cached.get("_cache_time", 0)
+                if now - cache_time < PRICE_CACHE_TTL * 2:
+                    if is_valid_signal(cached, log_rejections=False):
+                        return cached
+                    else:
+                        self._logger.warning(
+                            f"[CACHE_INVALID] {symbol} - Cached signal failed validation, regenerating"
+                        )
+                        del self._signal_cache[cache_key]
+
+        signal = self.evaluate_signal(symbol)
+        if signal:
+            if validate_signal(signal, symbol=symbol, strict=True, log_rejections=True):
+                signal["_cache_time"] = now
+                with self._signal_cache_lock:
+                    self._signal_cache[cache_key] = signal
+            else:
+                self._logger.warning(
+                    f"[SIGNAL_REJECT] {symbol} - Fresh signal failed validation, not caching"
+                )
+                return None
+
+        return signal
+
+    def generate_fresh_signal(self, symbol: str) -> dict | None:
+        """Generate a fresh signal (bypass cache)."""
+        return self.evaluate_signal(symbol)
+
+    # =========================================================================
+    # CALCULATIONS
+    # =========================================================================
+
+    @staticmethod
+    def calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
+        """Calculate Average True Range using Wilder smoothing."""
+        if df is None or len(df) < period + 1:
+            return 0.0
+
+        try:
+            high = df["high"].values
+            low = df["low"].values
+            close = df["close"].values
+
+            tr = np.maximum(
+                high[1:] - low[1:],
+                np.maximum(np.abs(high[1:] - close[:-1]), np.abs(low[1:] - close[:-1])),
+            )
+
+            # Wilder smoothing
+            atr = np.mean(tr[:period])
+            for i in range(period, len(tr)):
+                atr = (atr * (period - 1) + tr[i]) / period
+
+            return float(atr)
+        except Exception:
+            return 0.0
+
+    @staticmethod
+    def calculate_efficiency_ratio(df: pd.DataFrame, period: int = 10) -> float:
+        """Calculate Perry Kaufman Efficiency Ratio."""
+        if df is None or len(df) < period + 1:
+            return 0.5
+
+        try:
+            close = df["close"].values
+            if len(close) < period + 1:
+                return 0.5
+
+            direction = abs(close[-1] - close[-period - 1])
+            volatility = sum(abs(close[i] - close[i - 1]) for i in range(-period, 0))
+
+            if volatility == 0:
+                return 0.5
+
+            return direction / volatility
+        except Exception:
+            return 0.5
+
+    # =========================================================================
+    # SYMBOL CLASSIFICATION
+    # =========================================================================
+
+    def get_timeframe(self, symbol: str) -> str:
+        """Get appropriate timeframe for a symbol from validated_symbols dict."""
+        if symbol in self.validated_symbols:
+            return self.validated_symbols[symbol]
+        if is_crypto(symbol):
+            return "4h"
+        if is_european(symbol):
+            return "4h"
+        if is_asian(symbol):
+            return "1h"
+        if self._is_international(symbol):
+            return "4h"
+        return "5m"
+
+    @staticmethod
+    def _is_international(symbol: str) -> bool:
+        return (
+            is_european(symbol)
+            or is_asian(symbol)
+            or is_emerging(symbol)
+            or any(symbol.endswith(ext) for ext in [".BA", ".SN", ".JO", ".AX"])
+        )
+
+    def sort_symbols_by_priority(self, symbols: list[str]) -> list[str]:
+        """Sort symbols by market priority: international > leveraged > crypto > US."""
+        leveraged_etfs = self.config.leveraged_etfs
+
+        def priority(s):
+            if self._is_international(s):
+                return 0
+            if is_leveraged_etf(s, leveraged_etfs):
+                return 1
+            if is_crypto(s):
+                return 2
+            return 3
+
+        return sorted(symbols, key=priority)
+
+    # =========================================================================
+    # CORRELATION CHECKS
+    # =========================================================================
+
+    def check_correlation(self, symbol: str, portfolio: Portfolio) -> tuple[bool, str]:
+        """Check if new position would be too correlated with existing positions."""
+        if not portfolio.positions:
+            return True, "No existing positions"
+
+        try:
+            threshold = (
+                self.config.crypto.correlation_threshold
+                if is_crypto(symbol)
+                else self.config.risk.correlation_threshold_stock
+            )
+
+            new_data = self.get_cached_price_data(symbol)
+            if new_data is None or len(new_data) < MIN_CORRELATION_DATA_POINTS:
+                return True, "Not enough data for correlation check"
+
+            for existing_symbol in portfolio.positions:
+                try:
+                    existing_data = self.get_cached_price_data(existing_symbol)
+                    if (
+                        existing_data is None
+                        or len(existing_data) < MIN_CORRELATION_DATA_POINTS
+                    ):
+                        continue
+
+                    combined = pd.DataFrame(
+                        {"new": new_data["close"], "existing": existing_data["close"]}
+                    ).dropna()
+
+                    if len(combined) < MIN_CORRELATION_COMBINED:
+                        continue
+
+                    corr = combined["new"].corr(combined["existing"])
+                    if abs(corr) >= threshold:
+                        return (
+                            False,
+                            f"High correlation with {existing_symbol} ({corr:.2f})",
+                        )
+
+                except Exception as e:
+                    self._logger.debug(
+                        f"Correlation pair error ({symbol} vs {existing_symbol}): {e}"
+                    )
+                    continue
+
+            return True, "OK"
+
+        except Exception as e:
+            self._logger.debug(f"Correlation check error for {symbol}: {e}")
+            return True, "Correlation check failed, allowing entry"
+
+    def check_correlation_cached_only(
+        self, symbol: str, portfolio: Portfolio
+    ) -> tuple[bool | None, str]:
+        """Check correlation using ONLY cached data (no I/O).
+
+        Returns:
+            (True, "OK") - No correlation conflict
+            (False, "reason") - Correlation conflict detected
+            (None, "") - Cannot determine (no cached data)
+        """
+        if not portfolio.positions:
+            return True, "No existing positions"
+
+        try:
+            threshold = (
+                self.config.crypto.correlation_threshold
+                if is_crypto(symbol)
+                else self.config.risk.correlation_threshold_stock
+            )
+
+            cache_key = f"{symbol}_30d_1d"
+            with self._correlation_cache_lock:
+                if cache_key not in self._correlation_cache:
+                    return None, ""
+                new_data, _ = self._correlation_cache[cache_key]
+
+            if new_data is None or len(new_data) < MIN_CORRELATION_DATA_POINTS:
+                return None, ""
+
+            for existing_symbol in portfolio.positions:
+                pos_cache_key = f"{existing_symbol}_30d_1d"
+                with self._correlation_cache_lock:
+                    if pos_cache_key not in self._correlation_cache:
+                        continue
+                    existing_data, _ = self._correlation_cache[pos_cache_key]
+
+                if (
+                    existing_data is None
+                    or len(existing_data) < MIN_CORRELATION_DATA_POINTS
+                ):
+                    continue
+
+                try:
+                    combined = pd.DataFrame(
+                        {"new": new_data["close"], "existing": existing_data["close"]}
+                    ).dropna()
+                    if len(combined) < MIN_CORRELATION_COMBINED:
+                        continue
+                    corr = combined["new"].corr(combined["existing"])
+                    if abs(corr) >= threshold:
+                        return False, f"Correlation with {existing_symbol} ({corr:.2f})"
+                except Exception as e:
+                    self._logger.debug(
+                        f"Correlation calc error for {existing_symbol}: {e}"
+                    )
+                    continue
+
+            return True, "OK"
+
+        except Exception as e:
+            self._logger.debug(f"Correlation batch check error: {e}", exc_info=True)
+            return True, "Correlation check error (fail-open)"
+
+    # =========================================================================
+    # MAIN SCAN
+    # =========================================================================
+
+    def scan_for_signals(
+        self,
+        current_regime: str,
+        crypto_regime: str,
+        current_vix: float,
+        scan_count: int,
+        get_vix_adjustment: callable,
+    ) -> list[dict]:
+        """Scan all symbols for trading signals using batch fetching.
+
+        Args:
+            current_regime: Current market regime (BULL/BEAR/SIDEWAYS).
+            crypto_regime: Current crypto regime.
+            current_vix: Current VIX level.
+            scan_count: Current scan count for logging.
+            get_vix_adjustment: Callable that returns VIX position multiplier.
+
+        Returns:
+            List of signal dicts sorted by absolute score.
+        """
+        symbols = list(self.validated_symbols.keys())
+
+        if not symbols:
+            self._logger.warning("No symbols in validated_symbols")
+            return []
+
+        signals = []
+        errors = 0
+
+        # Group symbols by timeframe
+        by_timeframe: dict[str, list[str]] = {}
+        for symbol in symbols:
+            tf = self.get_timeframe(symbol)
+            by_timeframe.setdefault(tf, []).append(symbol)
+
+        # BATCH FETCH: Launch all timeframe fetches in parallel
+        fetch_tasks = {}
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            for timeframe, tf_symbols in by_timeframe.items():
+                tf_symbols = self.sort_symbols_by_priority(tf_symbols)
+
+                # Filter by market hours
+                symbols_to_fetch = []
+                for symbol in tf_symbols:
+                    if not is_crypto(symbol) and not self.calendar.is_market_open(
+                        symbol
+                    ):
+                        continue
+                    symbols_to_fetch.append(symbol)
+
+                if not symbols_to_fetch:
+                    continue
+
+                period = "60d" if timeframe in ["4h", "1h"] else "5d"
+
+                self._logger.info(
+                    f"Batch fetching {len(symbols_to_fetch)} symbols ({timeframe})"
+                )
+                future = executor.submit(
+                    self._data_fetcher.fetch_batch,
+                    symbols_to_fetch,
+                    interval=timeframe,
+                    period=period,
+                )
+                fetch_tasks[timeframe] = (future, symbols_to_fetch, period)
+
+            # Process results
+            for timeframe, (future, symbols_to_fetch, _period) in fetch_tasks.items():
+                try:
+                    batch_data = future.result(timeout=BATCH_TIMEOUT)
+                    successful = sum(1 for v in batch_data.values() if v is not None)
+                    self._logger.info(
+                        f"Batch complete ({timeframe}): {successful}/{len(symbols_to_fetch)} OK"
+                    )
+                except Exception as e:
+                    self._logger.error(f"Batch fetch FAILED for {timeframe}: {e}")
+                    batch_data = dict.fromkeys(symbols_to_fetch)
+
+                for symbol in symbols_to_fetch:
+                    try:
+                        df = batch_data.get(symbol)
+                        if df is None or len(df) < MIN_TREND_BARS:
+                            continue
+
+                        signal_obj = self.strategy.generate_signal(df, symbol)
+                        if signal_obj is None or signal_obj.score == 0:
+                            continue
+
+                        signal = {
+                            "symbol": symbol,
+                            "score": signal_obj.score,
+                            "direction": signal_obj.direction,
+                            "entry_quality": signal_obj.entry_quality,
+                            "entry_price": signal_obj.price,
+                            "stop_loss": signal_obj.stop_loss,
+                            "target": signal_obj.target,
+                            "risk_reward": signal_obj.risk_reward,
+                        }
+
+                        er = self.calculate_efficiency_ratio(df)
+                        signal["efficiency_ratio"] = er
+                        atr = self.calculate_atr(df)
+                        signal["atr"] = atr
+
+                        if not validate_signal(
+                            signal, symbol=symbol, strict=True, log_rejections=True
+                        ):
+                            self._logger.warning(
+                                f"[SCAN_REJECT] {symbol} - Signal failed validation, skipping"
+                            )
+                            continue
+
+                        signal["_cache_time"] = time.time()
+                        with self._signal_cache_lock:
+                            self._signal_cache[symbol] = signal
+
+                        price = self.get_current_price(symbol)
+                        if price:
+                            signal["price"] = price
+
+                        # Calculate shares
+                        equity = min(p.get_equity() for p in self.portfolios.values())
+                        max_position_pct = self.config.positions.max_position_pct
+                        vix_adjustment = get_vix_adjustment()
+                        max_position = equity * max_position_pct * vix_adjustment
+                        signal_price = price if price else signal_obj.price
+                        if signal_price > 0:
+                            price_usd = get_price_in_usd(signal_price, symbol)
+                            shares = max_position / price_usd
+                            is_crypto_sym = is_crypto(symbol)
+                            if not is_crypto_sym:
+                                shares = int(shares)
+                            signal["shares"] = (
+                                shares
+                                if shares >= (0.01 if is_crypto_sym else 1)
+                                else 0
+                            )
+                        else:
+                            signal["shares"] = 0
+
+                        signal["_df"] = df
+                        signals.append(signal)
+                    except Exception as e:
+                        self._logger.debug(f"Scan error for {symbol}: {e}")
+                        errors += 1
+
+        # Sort by absolute score
+        signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
+
+        # Pre-fetch correlation data
+        symbols_to_prefetch: set[str] = set()
+        for portfolio in self.portfolios.values():
+            symbols_to_prefetch.update(portfolio.positions.keys())
+
+        for sig in signals:
+            sym = sig.get("symbol", "")
+            is_crypto_sym = is_crypto(sym)
+            direction = sig.get("direction", "")
+            quality = sig.get("entry_quality", "POOR")
+            score = abs(sig.get("score", 0))
+            rr = sig.get("risk_reward", 0)
+
+            if is_crypto_sym:
+                regime_ok = True
+            else:
+                is_long = direction in ["LONG", "STRONG_LONG"]
+                regime = current_regime
+                if direction == "NEUTRAL":
+                    regime_ok = False
+                elif is_long:
+                    regime_ok = regime in ["BULL", "SIDEWAYS"]
+                else:
+                    regime_ok = regime in ["BEAR", "SIDEWAYS"]
+
+            if (
+                regime_ok
+                and quality in ("EXCELLENT", "GOOD")
+                and score >= 40
+                and rr >= 1.1
+            ):
+                symbols_to_prefetch.add(sym)
+
+        symbols_to_prefetch.discard("")
+
+        if symbols_to_prefetch:
+            self._logger.info(
+                f"Pre-fetching correlation data for {len(symbols_to_prefetch)} symbols (parallel)"
+            )
+            fetch_start = time.time()
+            futures = []
+            for sym in symbols_to_prefetch:
+                future = self._scan_executor.submit(self.get_cached_price_data, sym)
+                futures.append((sym, future))
+            for _sym, future in futures:
+                try:
+                    future.result(timeout=10)
+                except Exception as e:
+                    self._logger.debug(f"Correlation pre-fetch failed for {_sym}: {e}")
+            self._logger.info(
+                f"Correlation pre-fetch completed in {time.time() - fetch_start:.1f}s"
+            )
+
+        # Build portfolio entry flags
+        self._build_portfolio_flags(signals, current_regime, crypto_regime, current_vix)
+
+        self._logger.info(
+            f"Scan complete: {len(signals)} signals from {len(symbols)} symbols ({errors} errors)"
+        )
+
+        # Save signals
+        self.state_manager.save_signals(
+            signals=signals,
+            scan_count=scan_count,
+            current_regime=current_regime,
+            crypto_regime=crypto_regime,
+            current_vix=current_vix,
+        )
+
+        return signals
+
+    def _build_portfolio_flags(
+        self,
+        signals: list[dict],
+        current_regime: str,
+        crypto_regime: str,
+        current_vix: float,
+    ) -> None:
+        """Build portfolio entry flags for each signal (V3 parity)."""
+        for sig in signals:
+            sym = sig.get("symbol", "")
+            df = sig.pop("_df", None)
+            is_crypto_sym = is_crypto(sym)
+            direction = sig.get("direction", "")
+            is_long = direction in ["LONG", "STRONG_LONG"]
+
+            # Regime check
+            regime = crypto_regime if is_crypto_sym else current_regime
+            if direction == "NEUTRAL":
+                regime_ok = False
+            elif is_crypto_sym:
+                regime_ok = True
+            elif is_long:
+                regime_ok = regime in ["BULL", "SIDEWAYS"]
+            else:
+                regime_ok = regime in ["BEAR", "SIDEWAYS"]
+
+            # Sector regime check
+            sector_regime_ok = True
+            if direction != "NEUTRAL" and self.sector_regime is not None:
+                try:
+                    can_trade, _, _ = self.sector_regime.should_trade_with_sector(
+                        sym, "long" if is_long else "short"
+                    )
+                    sector_regime_ok = can_trade
+                except Exception as e:
+                    self._logger.debug(f"Sector regime check error for {sym}: {e}")
+                    sector_regime_ok = False
+
+            # Momentum and volume
+            momentum_ok = False
+            momentum_bars_count = 0
+            volume_mult = None
+            if df is not None and len(df) >= 5:
+                try:
+                    close_col = "close" if "close" in df.columns else "Close"
+                    closes = df[close_col].values
+                    for i in range(2, min(12, len(closes))):
+                        if is_long:
+                            if closes[-i] > closes[-i - 1]:
+                                momentum_bars_count += 1
+                            else:
+                                break
+                        else:
+                            if closes[-i] < closes[-i - 1]:
+                                momentum_bars_count += 1
+                            else:
+                                break
+                    momentum_ok = momentum_bars_count >= 2
+
+                    vol_col = "volume" if "volume" in df.columns else "Volume"
+                    if vol_col in df.columns:
+                        vol = df[vol_col].values
+                        valid_vol = vol[-21:-1] if len(vol) >= 21 else vol[:-1]
+                        valid_vol = valid_vol[valid_vol > 0]
+                        if len(valid_vol) >= 5:
+                            avg_vol = valid_vol.mean()
+                            last_vol = vol[-1]
+                            if avg_vol > 0 and last_vol > 0:
+                                volume_mult = last_vol / avg_vol
+                except Exception as e:
+                    self._logger.debug(f"Momentum/volume calc error for {sym}: {e}")
+
+            sig["regime_ok"] = regime_ok
+            sig["sector_regime_ok"] = sector_regime_ok
+            sig["momentum_ok"] = momentum_ok
+            sig["momentum_bars_count"] = momentum_bars_count
+            sig["volume_mult"] = volume_mult
+
+            # Check each portfolio
+            flags = []
+            con_ok = hybrid_ok = smart_ok = carver_ok = max_ok = False
+            flag_letters = {
+                "conservative": "c",
+                "hybrid": "h",
+                "smart": "s",
+                "carver": "k",
+                "max": "m",
+            }
+
+            score = sig.get("score", 0)
+            quality = sig.get("entry_quality", "POOR")
+            rr = sig.get("risk_reward", 0)
+
+            # Pre-compute per-portfolio signal criteria
+            _portfolio_criteria: dict[str, bool] = {}
+            _base_ok = (
+                regime_ok and sector_regime_ok and quality in ("EXCELLENT", "GOOD")
+            )
+            for _pn in self.portfolios:
+                if not _base_ok:
+                    _portfolio_criteria[_pn] = False
+                    continue
+                if _pn == "max":
+                    max_cfg = self.config.max_portfolio
+                    entry_cfg = (
+                        max_cfg.entry_crypto if is_crypto_sym else max_cfg.entry_stock
+                    )
+                    if abs(score) < entry_cfg.min_score:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                    if entry_cfg.dynamic_rr:
+                        vix = current_vix or 20.0
+                        if vix > 25:
+                            _min_rr = entry_cfg.rr_high_vol
+                        elif vix < 15:
+                            _min_rr = entry_cfg.rr_low_vol
+                        else:
+                            _min_rr = entry_cfg.rr_normal_vol
+                    else:
+                        _min_rr = entry_cfg.min_rr_ratio
+                    if rr > 0 and rr < _min_rr:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                else:
+                    thresholds = self.config.get_entry_thresholds(_pn)
+                    if abs(score) < thresholds.min_score:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                    if rr > 0 and rr < self.config.risk.min_risk_reward:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                _portfolio_criteria[_pn] = True
+
+            def get_flag_symbol(
+                can: bool, reason: str, letter: str, signal_ok: bool
+            ) -> str:
+                r"""Determine flag symbol based on entry result and reason."""
+                if not signal_ok:
+                    return "-"
+                reason_lower = reason.lower()
+                if "correlation" in reason_lower:
+                    return "!"
+                if reason.startswith("Max ") and "position" in reason_lower:
+                    return "*"
+                if "insufficient cash" in reason_lower:
+                    return "\u20ac"
+                if can:
+                    return letter.upper()
+                return "-"
+
+            for pname, portfolio in self.portfolios.items():
+                letter = flag_letters.get(pname, "-")
+
+                if sym in portfolio.positions:
+                    flags.append(letter)  # lowercase = holding
+                    if pname == "conservative":
+                        con_ok = True
+                    elif pname == "hybrid":
+                        hybrid_ok = True
+                    elif pname == "smart":
+                        smart_ok = True
+                    elif pname == "carver":
+                        carver_ok = True
+                    elif pname == "max":
+                        max_ok = True
+                else:
+                    can = False
+                    reason = ""
+                    snapshot = portfolio.to_snapshot(self.config)
+                    limits = self.config.positions
+
+                    if not _portfolio_criteria.get(pname, False):
+                        reason = "Signal criteria not met"
+                    elif portfolio.positions:
+                        corr_ok, corr_reason = self.check_correlation_cached_only(
+                            sym, portfolio
+                        )
+                        if corr_ok is False:
+                            reason = f"Correlation: {corr_reason}"
+
+                    if not reason:
+                        if snapshot.num_positions >= limits.max_total:
+                            reason = "Max positions reached"
+                        elif is_crypto_sym and snapshot.num_crypto >= limits.max_crypto:
+                            reason = "Max crypto positions"
+
+                    if not reason and portfolio.cash < 100:
+                        reason = "Insufficient cash"
+
+                    if not reason:
+                        can = True
+                        reason = "OK"
+
+                    if pname == "conservative":
+                        con_ok = can
+                    elif pname == "hybrid":
+                        hybrid_ok = can
+                    elif pname == "smart":
+                        smart_ok = can
+                    elif pname == "carver":
+                        carver_ok = can
+                    elif pname == "max":
+                        max_ok = can
+
+                    flags.append(
+                        get_flag_symbol(
+                            can,
+                            reason,
+                            letter,
+                            _portfolio_criteria.get(pname, False),
+                        )
+                    )
+
+            sig["con_ok"] = con_ok
+            sig["hybrid_ok"] = hybrid_ok
+            sig["smart_ok"] = smart_ok
+            sig["carver_ok"] = carver_ok
+            sig["max_ok"] = max_ok
+            sig["portfolio_flags"] = "".join(flags)

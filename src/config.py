@@ -718,6 +718,7 @@ class LoggingConfig:
     level: str = "INFO"
     file: str = "logs/paper_trader_v3.log"
     format: str = "%(asctime)s [%(levelname)s] %(message)s"
+    json_format: bool = False  # Structured JSON logging (machine-parseable)
     max_size_mb: int = 5  # Rotate main log at this size
     backup_count: int = 3  # Number of backup files to keep
     decisions_max_size_mb: int = 10  # Rotate decisions.jsonl at this size

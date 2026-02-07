@@ -274,8 +274,10 @@ class IBLiveTraderV4:
         self._shutdown_requested = False
 
         self.logger.info(
-            f"IBLiveTraderV4 initialized: portfolio={self.portfolio_name}, "
-            f"dry_run={self.dry_run}, equity=${self.initial_capital:,.2f}"
+            "IBLiveTraderV4 initialized: portfolio=%s, dry_run=%s, equity=$%s",
+            self.portfolio_name,
+            self.dry_run,
+            f"{self.initial_capital:,.2f}",
         )
 
     # =========================================================================
@@ -414,7 +416,7 @@ class IBLiveTraderV4:
                 try:
                     self.positions[sym] = IBPositionBridge.from_dict(bridge_data)
                 except Exception as e:
-                    self.logger.error(f"Failed to restore position {sym}: {e}")
+                    self.logger.error("Failed to restore position %s: %s", sym, e)
 
             # Restore trades
             for trade_data in state.get("trades", []):
@@ -430,7 +432,7 @@ class IBLiveTraderV4:
                     trade_data.pop("components", None)
                     self.trades.append(Trade(**trade_data))
                 except Exception as e:
-                    self.logger.error(f"Failed to restore trade: {e}")
+                    self.logger.error("Failed to restore trade: %s", e)
 
             # Restore recently closed
             for sym, ts in state.get("recently_closed", {}).items():
@@ -440,12 +442,14 @@ class IBLiveTraderV4:
                     pass
 
             self.logger.info(
-                f"State loaded: {len(self.positions)} positions, "
-                f"{len(self.trades)} trades, equity=${self.equity:,.2f}"
+                "State loaded: %s positions, %s trades, equity=$%s",
+                len(self.positions),
+                len(self.trades),
+                f"{self.equity:,.2f}",
             )
 
         except Exception as e:
-            self.logger.error(f"Error loading state: {e}", exc_info=True)
+            self.logger.error("Error loading state: %s", e, exc_info=True)
 
     def save_state(self) -> None:
         """Persist state to JSON file."""
@@ -509,7 +513,7 @@ class IBLiveTraderV4:
 
             safe_write_json(str(self.state_file), state)
         except Exception as e:
-            self.logger.error(f"Error saving state: {e}", exc_info=True)
+            self.logger.error("Error saving state: %s", e, exc_info=True)
 
     def _log_decision(
         self,
@@ -541,7 +545,7 @@ class IBLiveTraderV4:
 
             append_jsonl(str(self.decisions_file), record)
         except Exception as e:
-            self.logger.debug(f"Failed to log decision: {e}")
+            self.logger.debug("Failed to log decision: %s", e)
 
     def _write_heartbeat(self, status: str = "running") -> None:
         """Write heartbeat file for watchdog monitoring.
@@ -565,7 +569,7 @@ class IBLiveTraderV4:
                 },
             )
         except Exception as e:
-            self.logger.debug(f"Failed to write heartbeat: {e}")
+            self.logger.debug("Failed to write heartbeat: %s", e)
 
     # =========================================================================
     # CLOSE REQUEST PROCESSING (from Telegram /close SYM IB)
@@ -601,11 +605,15 @@ class IBLiveTraderV4:
                             if fetched and fetched > 0:
                                 current_price = float(fetched)
                         except Exception as e:
-                            self.logger.debug(f"Price fetch failed for {symbol}: {e}")
+                            self.logger.debug(
+                                "Price fetch failed for %s: %s", symbol, e
+                            )
 
                     self.logger.info(
-                        f"[MANUAL CLOSE] {symbol} @ ${current_price:.2f} "
-                        f"(requested via Telegram: {req.get('reason', 'MANUAL')})"
+                        "[MANUAL CLOSE] %s @ $%.2f (requested via Telegram: %s)",
+                        symbol,
+                        current_price,
+                        req.get("reason", "MANUAL"),
                     )
                     self._execute_full_exit(
                         bridge=bridge,
@@ -614,11 +622,12 @@ class IBLiveTraderV4:
                     )
                 else:
                     self.logger.warning(
-                        f"[MANUAL CLOSE] {symbol} not found in positions "
-                        f"(available: {list(self.positions.keys())})"
+                        "[MANUAL CLOSE] %s not found in positions (available: %s)",
+                        symbol,
+                        list(self.positions.keys()),
                     )
         except Exception as e:
-            self.logger.error(f"Error processing close requests: {e}", exc_info=True)
+            self.logger.error("Error processing close requests: %s", e, exc_info=True)
 
     # =========================================================================
     # PORTFOLIO SNAPSHOT (for src/core pure functions)
@@ -693,8 +702,8 @@ class IBLiveTraderV4:
             for sym in data.get("validated_emerging_1h", []):
                 symbols[sym] = "1h"
         except Exception as e:
-            self.logger.error(f"Error loading watchlist: {e}")
-        self.logger.info(f"Loaded {len(symbols)} validated symbols")
+            self.logger.error("Error loading watchlist: %s", e)
+        self.logger.info("Loaded %s validated symbols", len(symbols))
         return symbols
 
     def _get_timeframe(self, symbol: str) -> str:
@@ -734,7 +743,7 @@ class IBLiveTraderV4:
                 atr = (atr * (period - 1) + t) / period
             return float(atr)
         except Exception as e:
-            logging.getLogger(__name__).debug(f"ATR calculation failed: {e}")
+            logging.getLogger(__name__).debug("ATR calculation failed: %s", e)
             return 0.0
 
     @staticmethod
@@ -752,7 +761,7 @@ class IBLiveTraderV4:
                 return 0.5
             return direction / volatility
         except Exception as e:
-            logging.getLogger(__name__).debug(f"Efficiency ratio calc failed: {e}")
+            logging.getLogger(__name__).debug("Efficiency ratio calc failed: %s", e)
             return 0.5
 
     # =========================================================================
@@ -955,7 +964,7 @@ class IBLiveTraderV4:
 
             if sl_order_id is None:
                 self.logger.warning(
-                    f"SL order ID null for {symbol} — placing protective stop"
+                    "SL order ID null for %s — placing protective stop", symbol
                 )
                 sl_order_id = self._place_protective_stop(
                     symbol, direction, shares, stop_loss
@@ -996,8 +1005,13 @@ class IBLiveTraderV4:
         )
 
         self.logger.info(
-            f"ENTRY: {symbol} {direction.upper()} x{shares:.4f} "
-            f"@ ${entry_price:.2f} (SL=${stop_loss:.2f}, TP=${target:.2f})"
+            "ENTRY: %s %s x%.4f @ $%.2f (SL=$%.2f, TP=$%.2f)",
+            symbol,
+            direction.upper(),
+            shares,
+            entry_price,
+            stop_loss,
+            target,
         )
 
         # Telegram notification
@@ -1030,7 +1044,7 @@ class IBLiveTraderV4:
             try:
                 self._update_position(bridge)
             except Exception as e:
-                self.logger.error(f"Error updating {symbol}: {e}", exc_info=True)
+                self.logger.error("Error updating %s: %s", symbol, e, exc_info=True)
 
     def _update_position(self, bridge: IBPositionBridge) -> None:
         """Update a single position: price tracking, exit evaluation, stop sync."""
@@ -1082,7 +1096,7 @@ class IBLiveTraderV4:
 
         if bridge.orders.sl_order_id is None:
             self.logger.warning(
-                f"[SYNC] {bridge.symbol}: No SL order, placing protective"
+                "[SYNC] %s: No SL order, placing protective", bridge.symbol
             )
             new_id = self._place_protective_stop(
                 bridge.symbol,
@@ -1108,13 +1122,16 @@ class IBLiveTraderV4:
         else:
             count = bridge.record_stop_failure()
             self.logger.warning(
-                f"[SYNC] {bridge.symbol}: Stop modify failed "
-                f"({count}/{self.stop_max_failures})"
+                "[SYNC] %s: Stop modify failed (%s/%s)",
+                bridge.symbol,
+                count,
+                self.stop_max_failures,
             )
             if count >= self.stop_max_failures:
                 self.logger.error(
-                    f"[SYNC] {bridge.symbol}: Replacing stop order after "
-                    f"{self.stop_max_failures} failures"
+                    "[SYNC] %s: Replacing stop order after %s failures",
+                    bridge.symbol,
+                    self.stop_max_failures,
                 )
                 # Untrack old, place new
                 if self.order_monitor and bridge.orders.sl_order_id:
@@ -1233,8 +1250,12 @@ class IBLiveTraderV4:
         )
 
         self.logger.info(
-            f"EXIT: {symbol} @ ${exit_price:.2f} ({exit_reason}) "
-            f"P&L: ${net_pnl:+.2f} ({pnl_pct:+.1f}%)"
+            "EXIT: %s @ $%.2f (%s) P&L: $%+.2f (%+.1f%%)",
+            symbol,
+            exit_price,
+            exit_reason,
+            net_pnl,
+            pnl_pct,
         )
 
         # Telegram notification
@@ -1342,8 +1363,12 @@ class IBLiveTraderV4:
         bridge.orders.state = "PARTIAL"
 
         self.logger.info(
-            f"PARTIAL EXIT: {symbol} x{partial_shares:.4f} @ ${exit_price:.2f} "
-            f"P&L: ${net_pnl:+.2f} (remaining: {pos.shares:.4f})"
+            "PARTIAL EXIT: %s x%.4f @ $%.2f P&L: $%+.2f (remaining: %.4f)",
+            symbol,
+            partial_shares,
+            exit_price,
+            net_pnl,
+            pos.shares,
         )
 
         # Telegram notification
@@ -1411,11 +1436,13 @@ class IBLiveTraderV4:
         order_id = self.order_manager.create_order(order_req)
         if order_id:
             self.logger.info(
-                f"[PROTECT] Placed protective stop for {symbol}: "
-                f"ID={order_id} @ ${stop_price:.2f}"
+                "[PROTECT] Placed protective stop for %s: ID=%s @ $%.2f",
+                symbol,
+                order_id,
+                stop_price,
             )
         else:
-            self.logger.error(f"[PROTECT] FAILED to place stop for {symbol}")
+            self.logger.error("[PROTECT] FAILED to place stop for %s", symbol)
         return order_id
 
     def _get_current_price(self, symbol: str) -> float:
@@ -1426,7 +1453,7 @@ class IBLiveTraderV4:
                 if price and price > 0:
                     return float(price)
             except Exception as e:
-                self.logger.debug(f"Price fetch failed for {symbol}: {e}")
+                self.logger.debug("Price fetch failed for %s: %s", symbol, e)
                 pass
         return 0.0
 
@@ -1486,7 +1513,7 @@ class IBLiveTraderV4:
                     )
 
         except Exception as e:
-            self.logger.error(f"[RECONCILE] Error: {e}", exc_info=True)
+            self.logger.error("[RECONCILE] Error: %s", e, exc_info=True)
 
     # =========================================================================
     # ORDER MONITOR CALLBACK (Layer 2+3 stop protection)
@@ -1500,7 +1527,7 @@ class IBLiveTraderV4:
         monitor thread silently.
         """
         try:
-            self.logger.warning(f"[ORPHAN] {symbol}: {reason} — auto-recovering")
+            self.logger.warning("[ORPHAN] %s: %s — auto-recovering", symbol, reason)
 
             bridge = self.positions.get(symbol)
             if not bridge or not bridge.is_open:
@@ -1524,10 +1551,15 @@ class IBLiveTraderV4:
                 bridge.reset_stop_failures()
                 self.save_state()
                 self.logger.info(
-                    f"[ORPHAN] {symbol}: Replaced stop {order_id} → {new_id}"
+                    "[ORPHAN] %s: Replaced stop %s → %s", symbol, order_id, new_id
                 )
         except Exception:
-            self.logger.error(f"[ORPHAN] Recovery failed for {symbol}", exc_info=True)
+            self.logger.error(
+                "[ORPHAN] Recovery failed for %s (order_id=%s)",
+                symbol,
+                order_id,
+                exc_info=True,
+            )
 
     # =========================================================================
     # IB ERROR CALLBACK (Layer 3 stop protection)
@@ -1542,8 +1574,11 @@ class IBLiveTraderV4:
         for sym, bridge in self.positions.items():
             if bridge.orders.sl_order_id == reqId:
                 self.logger.error(
-                    f"[IB_ERROR] Stop order {reqId} for {sym}: "
-                    f"{errorCode} — {errorString}"
+                    "[IB_ERROR] Stop order %s for %s: %s — %s",
+                    reqId,
+                    sym,
+                    errorCode,
+                    errorString,
                 )
                 self._on_orphaned_order(reqId, sym, f"IB error {errorCode}")
                 break
@@ -1572,10 +1607,10 @@ class IBLiveTraderV4:
                 ):
                     return True
             except Exception as e:
-                self.logger.error(f"[CONNECT] Attempt {attempt} error: {e}")
+                self.logger.error("[CONNECT] Attempt %s error: %s", attempt, e)
 
             wait = min(30 * attempt, 300)  # 30s, 60s, 90s, ... cap 5min
-            self.logger.warning(f"[CONNECT] Retry in {wait}s (attempt {attempt})...")
+            self.logger.warning("[CONNECT] Retry in %ss (attempt %s)...", wait, attempt)
             self._write_heartbeat(status="connecting")
             # Sleep in 1s increments for responsive shutdown
             for _ in range(wait):
@@ -1628,8 +1663,10 @@ class IBLiveTraderV4:
         - Windows SIGBREAK support (SIGTERM not available on Windows)
         """
         self.logger.info("=" * 70)
-        self.logger.info(f"IB LIVE V4 TRADER — {self.portfolio_name} portfolio")
-        self.logger.info(f"Equity: ${self.equity:,.2f} | Dry run: {self.dry_run}")
+        self.logger.info("IB LIVE V4 TRADER — %s portfolio", self.portfolio_name)
+        self.logger.info(
+            "Equity: $%s | Dry run: %s", f"{self.equity:,.2f}", self.dry_run
+        )
         self.logger.info("=" * 70)
 
         # Load state
@@ -1654,7 +1691,7 @@ class IBLiveTraderV4:
 
         # Signal handlers for graceful shutdown
         def _handle_signal(signum, frame):
-            self.logger.info(f"Signal {signum} received, shutting down...")
+            self.logger.info("Signal %s received, shutting down...", signum)
             self._shutdown_requested = True
 
         signal.signal(signal.SIGINT, _handle_signal)
@@ -1781,7 +1818,7 @@ class IBLiveTraderV4:
                 try:
                     self._write_heartbeat()
                 except Exception as e:
-                    self.logger.debug(f"Heartbeat write failed: {e}")
+                    self.logger.debug("Heartbeat write failed: %s", e)
 
                 # Sleep (check for shutdown every second)
                 for _ in range(min(30, self.trailing_update_interval)):
@@ -1806,7 +1843,7 @@ class IBLiveTraderV4:
                 if regime_state:
                     self.current_regime = regime_state.trend_regime.value
             except Exception as e:
-                self.logger.debug(f"Regime update error: {e}")
+                self.logger.debug("Regime update error: %s", e)
 
         # VIX update via price fetcher
         if self.price_fetcher:
@@ -1815,7 +1852,7 @@ class IBLiveTraderV4:
                 if vix and vix > 0:
                     self.current_vix = float(vix)
             except Exception as e:
-                self.logger.warning(f"VIX fetch failed (fail-close to 30.0): {e}")
+                self.logger.warning("VIX fetch failed (fail-close to 30.0): %s", e)
                 self.current_vix = 30.0  # Fail-close: assume elevated VIX
 
     def _check_io_entry_criteria(self, signal: dict) -> tuple[bool, str]:
@@ -1851,7 +1888,7 @@ class IBLiveTraderV4:
                         self._last_cb_notify = time.time()
                     return False, f"Circuit breaker: {cb_reason}"
             except Exception as e:
-                self.logger.warning(f"Circuit breaker check error (fail-close): {e}")
+                self.logger.warning("Circuit breaker check error (fail-close): %s", e)
                 return False, "Circuit breaker error (fail-close)"
 
         # Cooling period (smart cooldown: 3 losses > $3 = 30min pause)
@@ -1874,7 +1911,7 @@ class IBLiveTraderV4:
                 if should_close:
                     return False, f"EOD: {eod_reason}"
             except Exception as e:
-                self.logger.debug(f"EOD check error for {symbol}: {e}")
+                self.logger.debug("EOD check error for %s: %s", symbol, e)
 
         # Recently closed cooldown
         if symbol in self.recently_closed:
@@ -1893,7 +1930,7 @@ class IBLiveTraderV4:
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
             except Exception as e:
-                self.logger.warning(f"Sector regime check failed for {symbol}: {e}")
+                self.logger.warning("Sector regime check failed for %s: %s", symbol, e)
 
         # Calendar safety (non-crypto): FOMC, CPI, earnings, etc.
         if not is_crypto(symbol) and self.calendar:
@@ -1902,7 +1939,9 @@ class IBLiveTraderV4:
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
             except Exception as e:
-                self.logger.warning(f"Calendar safety check failed for {symbol}: {e}")
+                self.logger.warning(
+                    "Calendar safety check failed for %s: %s", symbol, e
+                )
 
         return True, "OK"
 
@@ -1958,7 +1997,7 @@ class IBLiveTraderV4:
         fetch_tasks: dict[str, tuple] = {}
         for tf, tf_symbols in by_timeframe.items():
             period = "60d" if tf in ("4h", "1h") else "5d"
-            self.logger.info(f"Batch fetching {len(tf_symbols)} symbols ({tf})")
+            self.logger.info("Batch fetching %s symbols (%s)", len(tf_symbols), tf)
             future = executor.submit(
                 self.data_fetcher.fetch_batch,
                 tf_symbols,
@@ -1971,7 +2010,7 @@ class IBLiveTraderV4:
             try:
                 batch_data = future.result(timeout=BATCH_TIMEOUT)
             except Exception as e:
-                self.logger.error(f"Batch fetch FAILED ({tf}): {e}")
+                self.logger.error("Batch fetch FAILED (%s): %s", tf, e)
                 continue
 
             for symbol in tf_symbols:
@@ -2011,13 +2050,13 @@ class IBLiveTraderV4:
 
                     signals.append(sig)
                 except Exception as e:
-                    self.logger.debug(f"Signal error {symbol}: {e}")
+                    self.logger.debug("Signal error %s: %s", symbol, e)
 
         # ── Sort by absolute score (strongest first) ──────────────────
         signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
 
         self.logger.info(
-            f"Scan complete: {len(signals)} signals from {total_symbols} symbols"
+            "Scan complete: %s signals from %s symbols", len(signals), total_symbols
         )
 
         # ── Attempt entries ───────────────────────────────────────────
@@ -2042,13 +2081,15 @@ class IBLiveTraderV4:
 
             # Stage 3: Execute entry (places IB bracket order)
             self.logger.info(
-                f"[SIGNAL] {symbol}: score={sig['score']}, "
-                f"quality={sig.get('entry_quality')}, "
-                f"R:R={sig.get('risk_reward', 0):.1f}"
+                "[SIGNAL] %s: score=%s, quality=%s, R:R=%.1f",
+                symbol,
+                sig["score"],
+                sig.get("entry_quality"),
+                sig.get("risk_reward", 0),
             )
             success = self._execute_entry(symbol, sig)
             if success:
-                self.logger.info(f"[ENTRY] {symbol} executed successfully")
+                self.logger.info("[ENTRY] %s executed successfully", symbol)
 
     def _shutdown(self) -> None:
         """Graceful shutdown: save state, stop monitors, disconnect."""
@@ -2224,7 +2265,7 @@ def _close_all_positions(
             order_ids.append((order_id, p["symbol"]))
             print(f"  Sent: {action} {qty:.4g} {p['symbol']} (order #{order_id})")
         else:
-            logger.error(f"Failed to place close order for {p['symbol']}")
+            logger.error("Failed to place close order for %s", p["symbol"])
             print(f"  FAILED: {p['symbol']} — could not place order")
 
     if not order_ids:
@@ -2265,7 +2306,7 @@ def _close_all_positions(
         unfilled = [sym for oid, sym in order_ids if oid not in filled]
         print(f"\n  WARNING: {len(unfilled)} orders not filled: {', '.join(unfilled)}")
         print("  State NOT reset (safety). Check IB Gateway manually.")
-        logger.warning(f"Close-all incomplete: unfilled orders for {unfilled}")
+        logger.warning("Close-all incomplete: unfilled orders for %s", unfilled)
 
 
 # =============================================================================
@@ -2411,31 +2452,31 @@ def main():
         try:
             data_fetcher = HybridFetcher()
         except Exception as e:
-            logger.warning(f"Failed to init HybridFetcher: {e}")
+            logger.warning("Failed to init HybridFetcher: %s", e)
 
     if PriceFetcher:
         try:
             price_fetcher = PriceFetcher(data_fetcher=data_fetcher)
         except Exception as e:
-            logger.warning(f"Failed to init PriceFetcher: {e}")
+            logger.warning("Failed to init PriceFetcher: %s", e)
 
     if MarketRegimeDetector:
         try:
             regime_detector = MarketRegimeDetector()
         except Exception as e:
-            logger.warning(f"Failed to init MarketRegimeDetector: {e}")
+            logger.warning("Failed to init MarketRegimeDetector: %s", e)
 
     if SectorRegimeDetector:
         try:
             sector_regime = SectorRegimeDetector()
         except Exception as e:
-            logger.warning(f"Failed to init SectorRegimeDetector: {e}")
+            logger.warning("Failed to init SectorRegimeDetector: %s", e)
 
     if TradingCalendar:
         try:
             calendar = TradingCalendar()
         except Exception as e:
-            logger.warning(f"Failed to init TradingCalendar: {e}")
+            logger.warning("Failed to init TradingCalendar: %s", e)
 
     if CircuitBreakerManager:
         try:
@@ -2447,13 +2488,13 @@ def main():
                 / f"circuit_breaker_ib_{portfolio_name.lower()}.json",
             )
         except Exception as e:
-            logger.warning(f"Failed to init CircuitBreakerManager: {e}")
+            logger.warning("Failed to init CircuitBreakerManager: %s", e)
 
     if UnifiedSignalScorer:
         try:
             scorer = UnifiedSignalScorer()
         except Exception as e:
-            logger.warning(f"Failed to init UnifiedSignalScorer: {e}")
+            logger.warning("Failed to init UnifiedSignalScorer: %s", e)
 
     trader = IBLiveTraderV4(
         portfolio_name=portfolio_name,

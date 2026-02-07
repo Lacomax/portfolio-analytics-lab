@@ -1,7 +1,7 @@
 [project]
 name = "tradebot"
-version = "3.33.0"
-description = "Python trading bot with autonomous capabilities via Claude Code + MCP servers"
+version = "3.34.2"
+description = "Multi-portfolio algorithmic trading bot with paper trading, IB Live execution, and Telegram monitoring"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
@@ -50,7 +50,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["src*", "ibkr*", "cli*", "backtests*", "validation*", "scripts*"]
+include = ["src*", "ibkr*", "cli*"]
 
 # Ruff configuration (replaces black, isort, flake8)
 [tool.ruff]
@@ -89,6 +89,7 @@ ignore = [
 "paper_trader_ib_live.py" = ["E402"]
 "telegram_daemon.py" = ["E402"]
 "src/market_data/hybrid_fetcher.py" = ["E402"]
+"src/telegram/commands_market.py" = ["E402"]
 # SIM102: Allow nested ifs in certain modules
 # Note: src/alerts, builder, drawdown, ensemble, order_flow, orders, patterns,
 # rebalance, strategy directories were removed/archived. Rules cleaned up.

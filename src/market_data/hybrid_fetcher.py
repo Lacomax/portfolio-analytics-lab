@@ -196,9 +196,9 @@ class HybridFetcher:
                         self.cache_store = MarketDataStore(
                             db_path=cache_cfg.get("db_path"), config=cache_cfg
                         )
-                        logger.info("✅ Market data cache enabled")
+                        logger.info("Market data cache enabled")
                     except Exception as cache_err:
-                        logger.warning(f"⚠️ Failed to initialize cache: {cache_err}")
+                        logger.warning(f"Failed to initialize cache: {cache_err}")
                         self.cache_enabled = False
 
                 # Use source from config if not overridden
@@ -314,7 +314,7 @@ class HybridFetcher:
                 return False
 
         except Exception as e:
-            logger.debug(f"IBKR connection check failed: {e}")
+            logger.warning(f"IBKR connection check failed: {e}")
             self._ibkr_connected = False
             return False
 
@@ -355,15 +355,13 @@ class HybridFetcher:
                         symbol, interval, period_days=period_days
                     )
                     if df is not None and not df.empty:
-                        logger.debug(
-                            f"📦 CACHE HIT: {symbol} {interval} (saved API call)"
-                        )
+                        logger.debug(f"CACHE HIT: {symbol} {interval} (saved API call)")
                         return df
-                    logger.debug(f"💾 Cache hit but empty: {symbol} {interval}")
+                    logger.debug(f"Cache hit but empty: {symbol} {interval}")
                 else:
-                    logger.debug(f"⏰ Cache stale: {symbol} {interval}")
+                    logger.debug(f"Cache stale: {symbol} {interval}")
             except Exception as e:
-                logger.warning(f"⚠️ Cache read error for {symbol}: {e}")
+                logger.warning(f"Cache read error for {symbol}: {e}")
 
         # Determine source
         use_source = source or self.source.value
@@ -387,9 +385,9 @@ class HybridFetcher:
         if df is not None and not df.empty and cache_enabled and self.cache_store:
             try:
                 self.cache_store.store_ohlcv(symbol, interval, df)
-                logger.debug(f"💾 Cached: {symbol} {interval} ({len(df)} bars)")
+                logger.debug(f"Cached: {symbol} {interval} ({len(df)} bars)")
             except Exception as e:
-                logger.warning(f"⚠️ Cache write error for {symbol}: {e}")
+                logger.warning(f"Cache write error for {symbol}: {e}")
 
         return df
 
@@ -1040,7 +1038,7 @@ if __name__ == "__main__":
 
     # Show available sources
     for _name, info in fetcher.get_source_info().items():
-        status = "✅" if info.available else "❌"
+        status = "[OK]" if info.available else "[--]"
         print(f"{status} {info.name}: {info.delay} ({info.cost})")
 
     print("\n" + "-" * 70)

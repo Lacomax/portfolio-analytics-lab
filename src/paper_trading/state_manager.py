@@ -1,0 +1,694 @@
+"""
+State Manager - Persistence Layer for Paper Trading
+===================================================
+
+Handles all state save/load/backup operations:
+  - _load_state / save_state / _save_state_internal
+  - _load_positions / _load_trades / _load_recently_closed
+  - _validate_portfolio_integrity
+  - _save_signals / _log_decision / _rotate_decisions_file
+  - _write_heartbeat / _cleanup_old_data
+
+Uses file-locking for safe concurrent access (daemon + telegram).
+
+Extracted from paper_trader_v4.py (Phase 5 of Task #14).
+
+Created: 2026-02-07
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from src.core.types import Position, Trade
+from src.paper_trading.constants import (
+    CURRENT_SCHEMA_VERSION,
+    FILE_LOCK_TIMEOUT,
+)
+from src.paper_trading.portfolio import Portfolio
+from src.utils.file_io import append_jsonl, atomic_write_json, safe_write_json
+
+# File locking for state file (REQUIRED for safe concurrent access)
+try:
+    import filelock
+
+    FILE_LOCK_AVAILABLE = True
+except ImportError:
+    FILE_LOCK_AVAILABLE = False
+
+logger = logging.getLogger(__name__)
+
+
+class StateManager:
+    """Manages persistence for PaperTraderV4 state.
+
+    Handles save/load of portfolio state to JSON files, decision logging
+    to JSONL, signal saving, heartbeat writing, and periodic cleanup.
+
+    Args:
+        state_file: Path to main state JSON file.
+        heartbeat_file: Path to heartbeat JSON file.
+        decisions_file: Path to decisions JSONL file.
+        signals_file: Path to signals JSON file.
+        logger_instance: Logger to use (defaults to module logger).
+    """
+
+    def __init__(
+        self,
+        state_file: Path,
+        heartbeat_file: Path,
+        decisions_file: Path,
+        signals_file: Path,
+        logger_instance: logging.Logger | None = None,
+    ):
+        self.state_file = state_file
+        self.heartbeat_file = heartbeat_file
+        self.decisions_file = decisions_file
+        self.signals_file = signals_file
+        self._logger = logger_instance or logger
+
+    # =========================================================================
+    # PARSING HELPERS
+    # =========================================================================
+
+    @staticmethod
+    def parse_datetime(value) -> datetime | None:
+        """Parse datetime from string or return None."""
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            return value
+        try:
+            return datetime.fromisoformat(str(value))
+        except (ValueError, TypeError):
+            return None
+
+    @staticmethod
+    def safe_float(value, default: float = 0.0) -> float:
+        """Safely convert value to float."""
+        try:
+            return float(value) if value is not None else default
+        except (ValueError, TypeError):
+            return default
+
+    # =========================================================================
+    # LOAD STATE
+    # =========================================================================
+
+    def load_state(
+        self,
+        portfolios: dict[str, Portfolio],
+        initial_capital: float,
+    ) -> dict:
+        """Load state from JSON file into portfolios.
+
+        Args:
+            portfolios: Dict of portfolio_key -> Portfolio to populate.
+            initial_capital: Default initial capital.
+
+        Returns:
+            Metadata dict with scan_count, current_regime, crypto_regime, current_vix.
+        """
+        metadata = {
+            "scan_count": 0,
+            "current_regime": "UNKNOWN",
+            "crypto_regime": "UNKNOWN",
+            "current_vix": 0.0,
+        }
+
+        if not self.state_file.exists():
+            self._logger.info("No existing state file, starting fresh")
+            return metadata
+
+        try:
+            with open(self.state_file, encoding="utf-8") as f:
+                state = json.load(f)
+
+            # P3-6: Check schema version for migration compatibility
+            schema_version = state.get("schema_version", 1)
+            if schema_version < CURRENT_SCHEMA_VERSION:
+                self._logger.warning(
+                    f"Loading old state format v{schema_version}, "
+                    f"current is v{CURRENT_SCHEMA_VERSION}. "
+                    "State will be upgraded on next save."
+                )
+
+            # Load each portfolio
+            for key, portfolio in portfolios.items():
+                pdata = state.get("portfolios", {}).get(key, {})
+                if not pdata:
+                    continue
+
+                portfolio.cash = self.safe_float(pdata.get("cash"), initial_capital)
+                portfolio.initial_capital = self.safe_float(
+                    pdata.get("initial_capital"), initial_capital
+                )
+                portfolio.peak_equity = self.safe_float(
+                    pdata.get("peak_equity"), initial_capital
+                )
+                portfolio.total_commissions = self.safe_float(
+                    pdata.get("total_commissions")
+                )
+                portfolio.consecutive_losses = int(pdata.get("consecutive_losses", 0))
+                portfolio.cooling_until = self.parse_datetime(
+                    pdata.get("cooling_until")
+                )
+                portfolio.day_start_equity = self.safe_float(
+                    pdata.get("day_start_equity"), initial_capital
+                )
+                portfolio.day_start_date = pdata.get(
+                    "day_start_date", datetime.now().strftime("%Y-%m-%d")
+                )
+
+                # Load positions using core Position type
+                self._load_positions(portfolio, pdata.get("position_details", []))
+
+                # Load trades using core Trade type
+                self._load_trades(portfolio, pdata.get("trades_history", []))
+
+                # Load recently closed
+                self._load_recently_closed(portfolio, pdata.get("recently_closed", {}))
+
+            # P1-7 FIX (2026-01-31): Validate portfolio integrity after loading
+            for portfolio in portfolios.values():
+                self._validate_portfolio_integrity(portfolio)
+
+            # Load metadata
+            meta = state.get("metadata", {})
+            metadata["scan_count"] = meta.get("scan_count", 0)
+            metadata["current_regime"] = meta.get("current_regime", "SIDEWAYS")
+            metadata["crypto_regime"] = meta.get("crypto_regime", "UNKNOWN")
+            metadata["current_vix"] = self.safe_float(meta.get("current_vix"))
+
+            self._logger.info(f"State loaded from {self.state_file}")
+
+        except Exception as e:
+            self._logger.error(f"Error loading state: {e}")
+            self._logger.info("Starting with fresh state")
+
+        return metadata
+
+    def _load_positions(self, portfolio: Portfolio, positions_data: list) -> None:
+        """Load positions from list into portfolio using core Position type.
+
+        Matches v3 JSON schema: position_details is a list of dicts.
+        """
+        if not isinstance(positions_data, list):
+            self._logger.warning(
+                f"Invalid positions data for {portfolio.name}: not a list"
+            )
+            return
+
+        for pdata in positions_data:
+            try:
+                if not isinstance(pdata, dict):
+                    self._logger.warning("Skipping invalid position: not a dict")
+                    continue
+
+                # Validate required fields
+                required = [
+                    "symbol",
+                    "direction",
+                    "entry_price",
+                    "shares",
+                    "entry_time",
+                ]
+                missing = [k for k in required if k not in pdata]
+                if missing:
+                    self._logger.warning(f"Skipping position missing fields: {missing}")
+                    continue
+
+                # Validate values
+                if float(pdata["entry_price"]) <= 0 or float(pdata["shares"]) <= 0:
+                    self._logger.warning(
+                        f"Skipping position with invalid price/shares: {pdata['symbol']}"
+                    )
+                    continue
+
+                if pdata["direction"] not in ["long", "short"]:
+                    self._logger.warning(
+                        f"Skipping position with invalid direction: {pdata['direction']}"
+                    )
+                    continue
+
+                entry_time = self.parse_datetime(pdata["entry_time"])
+                if entry_time is None:
+                    self._logger.warning(
+                        f"Skipping position with invalid entry_time: {pdata['symbol']}"
+                    )
+                    continue
+
+                symbol = str(pdata["symbol"])
+                position = Position(
+                    symbol=symbol,
+                    direction=pdata["direction"],
+                    entry_price=float(pdata["entry_price"]),
+                    shares=float(pdata["shares"]),
+                    stop_loss=float(pdata.get("stop_loss", 0)),
+                    target=float(pdata.get("target", 0)),
+                    entry_time=entry_time,
+                    entry_commission=float(pdata.get("entry_commission", 0)),
+                    atr=float(pdata.get("atr", 0)),
+                    current_price=float(
+                        pdata.get("current_price", pdata["entry_price"])
+                    ),
+                    highest_price=float(
+                        pdata.get("highest_price", pdata["entry_price"])
+                    ),
+                    lowest_price=float(pdata.get("lowest_price", pdata["entry_price"])),
+                    signal_quality=str(pdata.get("signal_quality", "")),
+                    signal_score=float(pdata.get("signal_score", 0)),
+                    partial_exit_done=bool(pdata.get("partial_exit_done", False)),
+                    entry_volume_ratio=float(pdata.get("entry_volume_ratio", 1.0)),
+                    original_shares=float(
+                        pdata.get("original_shares", pdata["shares"])
+                    ),
+                    mae=float(pdata.get("mae", 0)),
+                    mfe=float(pdata.get("mfe", 0)),
+                    trailing_resets=int(pdata.get("trailing_resets", 0)),
+                    trailing_holds=int(pdata.get("trailing_holds", 0)),
+                    last_reset_time=self.parse_datetime(pdata.get("last_reset_time")),
+                )
+                # Set trailing_stop and at_breakeven after creation
+                position.trailing_stop = float(
+                    pdata.get("trailing_stop") or position.stop_loss
+                )
+                position.at_breakeven = bool(pdata.get("at_breakeven", False))
+                portfolio.positions[symbol] = position
+
+            except (ValueError, TypeError, KeyError) as e:
+                self._logger.warning(f"Error loading position: {e}")
+
+    def _load_trades(self, portfolio: Portfolio, trades_data: list) -> None:
+        """Load trades from list into portfolio using core Trade type.
+
+        Matches v3 JSON schema: trades_history is a list of dicts.
+        """
+        if not isinstance(trades_data, list):
+            return
+
+        for tdata in trades_data:
+            try:
+                if not isinstance(tdata, dict):
+                    continue
+
+                # Safe datetime parsing
+                entry_time = self.parse_datetime(tdata.get("entry_time", ""))
+                exit_time = self.parse_datetime(tdata.get("exit_time", ""))
+                if entry_time is None or exit_time is None:
+                    self._logger.warning(
+                        f"Skipping trade with invalid datetime: {tdata.get('symbol', 'unknown')}"
+                    )
+                    continue
+
+                trade = Trade(
+                    symbol=tdata["symbol"],
+                    direction=tdata["direction"],
+                    entry_price=float(tdata["entry_price"]),
+                    exit_price=float(tdata["exit_price"]),
+                    shares=float(tdata["shares"]),
+                    entry_time=entry_time,
+                    exit_time=exit_time,
+                    pnl=float(tdata["pnl"]),
+                    pnl_pct=float(tdata.get("pnl_pct", 0)),
+                    exit_reason=str(tdata.get("exit_reason", "")),
+                    entry_commission=float(tdata.get("entry_commission", 0)),
+                    exit_commission=float(tdata.get("exit_commission", 0)),
+                    signal_quality=str(tdata.get("signal_quality", "")),
+                    signal_score=float(tdata.get("signal_score", 0)),
+                    mae=float(tdata.get("mae", 0)),
+                    mfe=float(tdata.get("mfe", 0)),
+                    is_partial=bool(tdata.get("is_partial", False)),
+                    position_id=str(tdata.get("position_id", "")),
+                )
+                portfolio.trades.append(trade)
+            except (ValueError, TypeError, KeyError) as e:
+                self._logger.warning(f"Error loading trade: {e}")
+
+    def _load_recently_closed(
+        self, portfolio: Portfolio, recently_closed_data: dict
+    ) -> None:
+        """Load recently closed symbols."""
+        for symbol, dt_str in recently_closed_data.items():
+            dt = self.parse_datetime(dt_str)
+            if dt:
+                portfolio.recently_closed[symbol] = dt
+
+    def _validate_portfolio_integrity(self, portfolio: Portfolio) -> None:
+        """P1-7 FIX (2026-01-31): Validate portfolio state integrity after loading.
+
+        Checks:
+        1. Cash must be non-negative (negative cash indicates corruption)
+        2. Equity = cash + sum(position values) must be consistent
+        3. Peak equity should be >= current equity
+        """
+        # Check 1: Cash must be non-negative
+        if portfolio.cash < 0:
+            self._logger.error(
+                f"[{portfolio.name}] INTEGRITY ERROR: Negative cash detected: "
+                f"${portfolio.cash:.2f}. Resetting to initial capital "
+                f"${portfolio.initial_capital:.2f}"
+            )
+            portfolio.cash = portfolio.initial_capital
+
+        # Check 2: Validate equity consistency
+        position_value = 0.0
+        for pos in portfolio.positions.values():
+            position_value += pos.entry_price * pos.shares
+
+        calculated_equity = portfolio.cash + position_value
+        reported_equity = portfolio.get_equity()
+
+        tolerance = 0.01 * portfolio.initial_capital
+        equity_diff = abs(calculated_equity - reported_equity)
+
+        if equity_diff > tolerance:
+            self._logger.warning(
+                f"[{portfolio.name}] INTEGRITY WARNING: Equity mismatch. "
+                f"Calculated: ${calculated_equity:.2f}, "
+                f"Reported: ${reported_equity:.2f}, "
+                f"Diff: ${equity_diff:.2f}"
+            )
+
+        # Check 3: Peak equity should be >= current equity
+        if portfolio.peak_equity < reported_equity:
+            self._logger.info(
+                f"[{portfolio.name}] Updating peak_equity from "
+                f"${portfolio.peak_equity:.2f} to ${reported_equity:.2f}"
+            )
+            portfolio.peak_equity = reported_equity
+
+    # =========================================================================
+    # SAVE STATE
+    # =========================================================================
+
+    def save_state(
+        self,
+        portfolios: dict[str, Portfolio],
+        scan_count: int,
+        current_regime: str,
+        crypto_regime: str,
+        current_vix: float,
+        last_scan_time: datetime | None,
+        max_retries: int = 3,
+    ) -> bool:
+        """Save state with retry logic for I/O failures.
+
+        Args:
+            portfolios: All portfolio objects.
+            scan_count: Current scan count.
+            current_regime: Current market regime string.
+            crypto_regime: Current crypto regime string.
+            current_vix: Current VIX level.
+            last_scan_time: Last scan timestamp.
+            max_retries: Maximum number of retry attempts (default: 3).
+
+        Returns:
+            True if state was saved successfully, False otherwise.
+        """
+        for attempt in range(max_retries):
+            try:
+                self._save_state_internal(
+                    portfolios=portfolios,
+                    scan_count=scan_count,
+                    current_regime=current_regime,
+                    crypto_regime=crypto_regime,
+                    current_vix=current_vix,
+                    last_scan_time=last_scan_time,
+                )
+                return True
+            except (OSError, PermissionError) as e:
+                if attempt < max_retries - 1:
+                    wait_time = 2**attempt  # 1, 2, 4 seconds
+                    self._logger.warning(
+                        f"State save failed (attempt {attempt + 1}/{max_retries}), "
+                        f"retrying in {wait_time}s: {e}"
+                    )
+                    time.sleep(wait_time)
+                else:
+                    self._logger.error(
+                        f"State save failed after {max_retries} attempts: {e}"
+                    )
+                    return False
+            except Exception as e:
+                # Handle filelock.Timeout specifically if available
+                if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
+                    if attempt < max_retries - 1:
+                        wait_time = 2**attempt
+                        self._logger.warning(
+                            f"File lock timeout (attempt {attempt + 1}/{max_retries}), "
+                            f"retrying in {wait_time}s"
+                        )
+                        time.sleep(wait_time)
+                    else:
+                        self._logger.error(
+                            f"Could not acquire file lock after {max_retries} attempts"
+                        )
+                        return False
+                else:
+                    self._logger.error(
+                        f"Unexpected error saving state: {type(e).__name__}: {e}"
+                    )
+                    return False
+        return False
+
+    def _save_state_internal(
+        self,
+        portfolios: dict[str, Portfolio],
+        scan_count: int,
+        current_regime: str,
+        crypto_regime: str,
+        current_vix: float,
+        last_scan_time: datetime | None,
+    ) -> None:
+        """Save current state to JSON file with backup and rotation (internal implementation)."""
+        state = {
+            "schema_version": CURRENT_SCHEMA_VERSION,
+            "version": "v4",
+            "timestamp": datetime.now().isoformat(),
+            "portfolios": {
+                key: portfolio.to_dict() for key, portfolio in portfolios.items()
+            },
+            "metadata": {
+                "scan_count": scan_count,
+                "current_regime": current_regime,
+                "crypto_regime": crypto_regime,
+                "current_vix": current_vix,
+                "last_scan_time": last_scan_time.isoformat()
+                if last_scan_time
+                else None,
+            },
+        }
+
+        # Use file lock if available
+        from contextlib import nullcontext
+
+        lock = (
+            filelock.FileLock(str(self.state_file) + ".lock", timeout=FILE_LOCK_TIMEOUT)
+            if FILE_LOCK_AVAILABLE
+            else nullcontext()
+        )
+
+        with lock:
+            # Create timestamped backup of existing state (keep last 5)
+            if self.state_file.exists():
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                backup_file = (
+                    self.state_file.parent / f"paper_trading_v4.{timestamp}.backup"
+                )
+                shutil.copy2(self.state_file, backup_file)
+
+                # Clean old backups (keep last 5)
+                backups = sorted(
+                    self.state_file.parent.glob("paper_trading_v4.*.backup")
+                )
+                for old_backup in backups[:-5]:
+                    try:
+                        old_backup.unlink()
+                    except OSError:
+                        pass
+
+            atomic_write_json(str(self.state_file), state)
+
+    # =========================================================================
+    # SIGNALS & DECISIONS
+    # =========================================================================
+
+    def save_signals(
+        self,
+        signals: list[dict],
+        scan_count: int,
+        current_regime: str,
+        crypto_regime: str,
+        current_vix: float,
+    ) -> None:
+        """Save scanned signals to JSON file (v4 separate file)."""
+        try:
+            data = {
+                "timestamp": datetime.now().isoformat(),
+                "scan_count": scan_count,
+                "regime": current_regime,
+                "crypto_regime": crypto_regime,
+                "vix": current_vix,
+                "signals": signals,
+            }
+            safe_write_json(str(self.signals_file), data)
+        except Exception as e:
+            self._logger.error(f"Error saving signals: {e}")
+
+    def log_decision(
+        self,
+        decision_type: str,
+        portfolio_name: str,
+        symbol: str,
+        reason: str = "",
+        details: dict = None,
+    ) -> None:
+        """Log a trading decision to JSONL file."""
+        try:
+            # P2-12 FIX: Rotate before logging to prevent unbounded growth
+            self._rotate_decisions_file()
+
+            entry = {
+                "timestamp": datetime.now().isoformat(),
+                "type": decision_type,
+                "portfolio": portfolio_name,
+                "symbol": symbol,
+                "reason": reason,
+            }
+            if details:
+                entry.update(details)
+            append_jsonl(str(self.decisions_file), entry)
+        except Exception as e:
+            self._logger.error(f"Error logging decision: {e}")
+
+    def _rotate_decisions_file(self) -> None:
+        """Rotate decisions file if too large (>10MB)."""
+        try:
+            if (
+                self.decisions_file.exists()
+                and self.decisions_file.stat().st_size > 10 * 1024 * 1024
+            ):
+                backup = self.decisions_file.with_suffix(".jsonl.bak")
+                shutil.copy2(str(self.decisions_file), str(backup))
+                self.decisions_file.write_text("")
+                self._logger.info("Rotated decisions file")
+        except Exception as e:
+            self._logger.error(f"Error rotating decisions file: {e}")
+
+    # =========================================================================
+    # HEARTBEAT
+    # =========================================================================
+
+    def write_heartbeat(self, status: str, portfolios: dict[str, Portfolio]) -> None:
+        """Write heartbeat file."""
+        try:
+            data = {
+                "daemon": "paper_trader_v4",
+                "status": status,
+                "timestamp": datetime.now().isoformat(),
+            }
+            for name, portfolio in portfolios.items():
+                data[name] = {
+                    "positions": len(portfolio.positions),
+                    "equity": portfolio.get_equity(),
+                }
+            atomic_write_json(str(self.heartbeat_file), data)
+        except Exception as e:
+            self._logger.error(f"Error writing heartbeat: {type(e).__name__}: {e}")
+
+    # =========================================================================
+    # CLEANUP
+    # =========================================================================
+
+    def cleanup_old_data(
+        self,
+        portfolios: dict[str, Portfolio],
+        cleanup_hours: float,
+        correlation_cache: dict,
+        correlation_cache_lock,
+        correlation_cache_ttl: float,
+        signal_cache: dict,
+        signal_cache_lock,
+    ) -> None:
+        """Clean up old data to prevent memory leaks.
+
+        Args:
+            portfolios: All portfolio objects.
+            cleanup_hours: Hours before recently_closed entries expire.
+            correlation_cache: The correlation cache dict.
+            correlation_cache_lock: Lock for correlation cache.
+            correlation_cache_ttl: TTL for correlation cache entries.
+            signal_cache: The signal cache dict.
+            signal_cache_lock: Lock for signal cache.
+        """
+        now = datetime.now()
+        cleanup_threshold = timedelta(hours=cleanup_hours)
+
+        total_cleaned = 0
+        for portfolio in portfolios.values():
+            old_entries = [
+                symbol
+                for symbol, close_time in portfolio.recently_closed.items()
+                if now - close_time > cleanup_threshold
+            ]
+            for symbol in old_entries:
+                del portfolio.recently_closed[symbol]
+            total_cleaned += len(old_entries)
+
+        if total_cleaned > 0:
+            self._logger.info(f"Cleaned up {total_cleaned} old recently_closed entries")
+
+        # FIX (2026-02-01): H1 - Trim trades_history to prevent unbounded growth
+        MAX_TRADES_HISTORY = 500
+        trades_trimmed = 0
+        for portfolio in portfolios.values():
+            if len(portfolio.trades) > MAX_TRADES_HISTORY:
+                excess = len(portfolio.trades) - MAX_TRADES_HISTORY
+                portfolio.trades = portfolio.trades[-MAX_TRADES_HISTORY:]
+                trades_trimmed += excess
+
+        if trades_trimmed > 0:
+            self._logger.info(
+                f"Trimmed {trades_trimmed} old trades from history "
+                f"(keeping last {MAX_TRADES_HISTORY} per portfolio)"
+            )
+
+        # FIX (2026-02-01): Clean up stale correlation cache entries
+        cache_cleaned = 0
+        current_time = time.time()
+        with correlation_cache_lock:
+            stale_keys = [
+                key
+                for key, (_, cached_time) in correlation_cache.items()
+                if current_time - cached_time > correlation_cache_ttl * 2
+            ]
+            for key in stale_keys:
+                del correlation_cache[key]
+                cache_cleaned += 1
+
+        if cache_cleaned > 0:
+            self._logger.info(
+                f"Cleaned up {cache_cleaned} stale correlation cache entries"
+            )
+
+        # Also clean signal cache (stale signals after 10 minutes)
+        SIGNAL_CACHE_MAX_AGE = 600  # 10 minutes
+        signal_cleaned = 0
+        with signal_cache_lock:
+            stale_signals = [
+                key
+                for key, sig in signal_cache.items()
+                if current_time - sig.get("_cache_time", 0) > SIGNAL_CACHE_MAX_AGE
+            ]
+            for key in stale_signals:
+                del signal_cache[key]
+                signal_cleaned += 1
+
+        if signal_cleaned > 0:
+            self._logger.info(f"Cleaned up {signal_cleaned} stale signal cache entries")

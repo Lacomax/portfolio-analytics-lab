@@ -574,6 +574,7 @@ logging:
   level: "INFO"
   file: "logs/paper_trader_v3.log"
   format: "%(asctime)s [%(levelname)s] %(message)s"
+  json_format: false          # Set true for structured JSON logging (machine-parseable)
   max_size_mb: 5              # Rotate main log when it exceeds this size
   backup_count: 3             # Number of backup files to keep
   decisions_max_size_mb: 10   # Rotate decisions.jsonl when it exceeds this size

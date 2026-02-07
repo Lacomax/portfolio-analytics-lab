@@ -1,0 +1,1052 @@
+"""
+Market command handlers for the Telegram trading bot.
+
+Extracted from telegram_daemon.py (Phase 4 of 7-phase refactor).
+
+Commands:
+- cmd_signals: Real-time scanned signals grouped by market
+- cmd_regime: Market regime (global + sectors) or symbol-specific
+- cmd_calendar: Market calendar with hours and events
+
+All functions are async and receive (update, context, bot) where bot is the
+TradingTelegramBot instance that holds state, config, and helper methods.
+"""
+
+import asyncio
+import logging
+from datetime import datetime, time, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from src.telegram.formatters import (
+    extract_portfolios as _extract_portfolios,
+)
+from src.telegram.formatters import (
+    format_countdown,
+    get_market,
+)
+from telegram import Update
+from telegram.ext import ContextTypes
+
+if TYPE_CHECKING:
+    from telegram_daemon import TradingTelegramBot
+
+logger = logging.getLogger(__name__)
+
+# Config values set by telegram_daemon at import time
+_MIN_RISK_REWARD = 1.2
+_MIN_VOLUME_MULT = 1.3
+_MIN_EFFICIENCY_RATIO = 0.15
+_TG_MAX_SIGNALS_NAV = 10
+_TG_MAX_SECTORS_DISPLAY = 10
+
+
+def _set_config(
+    min_rr: float,
+    min_vol: float,
+    min_er: float,
+    max_signals_nav: int,
+    max_sectors: int,
+) -> None:
+    """Set module-level config values (called once from telegram_daemon.py)."""
+    global _MIN_RISK_REWARD, _MIN_VOLUME_MULT, _MIN_EFFICIENCY_RATIO
+    global _TG_MAX_SIGNALS_NAV, _TG_MAX_SECTORS_DISPLAY
+    _MIN_RISK_REWARD = min_rr
+    _MIN_VOLUME_MULT = min_vol
+    _MIN_EFFICIENCY_RATIO = min_er
+    _TG_MAX_SIGNALS_NAV = max_signals_nav
+    _TG_MAX_SECTORS_DISPLAY = max_sectors
+
+
+# Timezone and calendar imports (optional)
+try:
+    import pytz
+
+    MUNICH_TZ = pytz.timezone("Europe/Berlin")
+    ET_TZ = pytz.timezone("US/Eastern")
+    PYTZ_AVAILABLE = True
+except ImportError:
+    MUNICH_TZ = ET_TZ = None
+    PYTZ_AVAILABLE = False
+
+try:
+    from src.regime.market_regime import (  # noqa: F401
+        MarketRegimeDetector,
+        SectorRegimeDetector,
+    )
+
+    REGIME_AVAILABLE = True
+except ImportError:
+    REGIME_AVAILABLE = False
+
+from src.calendar.trading_calendar import FOMC_DATES, MARKET_HOURS
+
+# =========================================================================
+# Shared helpers
+# =========================================================================
+
+
+def _get_market_hours(market: str, symbol: str = ""):
+    """Get MarketHours object for a market code.
+
+    For emerging markets, we need the symbol to determine the specific
+    exchange (AR for .BA, ZA for .JO, AU for .AX, CL for .SN).
+    For Europe, we map to UK or EU based on suffix.
+    """
+    market_upper = market.upper()
+
+    # Handle emerging markets - map suffix to specific market code
+    if market_upper == "EMERGING" and symbol:
+        if symbol.endswith(".BA"):
+            market_upper = "AR"
+        elif symbol.endswith(".JO"):
+            market_upper = "ZA"
+        elif symbol.endswith(".AX"):
+            market_upper = "AU"
+        elif symbol.endswith(".SN"):
+            market_upper = "CL"
+
+    # Handle "europe" by mapping to UK or EU based on suffix
+    if market_upper == "EUROPE" and symbol:
+        market_upper = "UK" if symbol.endswith(".L") else "EU"
+
+    return MARKET_HOURS.get(market_upper)
+
+
+def _get_market_state_for_signal(symbol: str) -> tuple:
+    """Get market state and next event for symbol used in /signals display.
+
+    Returns: (state, next_event_desc, mins_until_next)
+    States: OPEN, WAIT, CLOSED
+    """
+    market = get_market(symbol)
+    if market == "crypto":
+        return ("OPEN", "24/7", 999999)
+
+    try:
+        mh = _get_market_hours(market, symbol)
+        if not mh:
+            return ("??", "--", 999999)
+
+        market_tz = mh.timezone
+        if not market_tz or not PYTZ_AVAILABLE:
+            return ("??", "--", 999999)
+
+        local_now = datetime.now(market_tz)
+        t = local_now.time()
+        weekday = local_now.weekday()
+
+        # Weekend check
+        if weekday >= 5:
+            days_until_monday = (7 - weekday) % 7
+            if days_until_monday == 0:
+                days_until_monday = 7
+            next_open = datetime.combine(
+                local_now.date() + timedelta(days=days_until_monday),
+                mh.open_time,
+            )
+            next_open = market_tz.localize(next_open)
+            mins = int((next_open - local_now).total_seconds() // 60)
+            return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
+
+        open_t = mh.open_time
+        close_t = mh.close_time
+
+        # Calculate trading window boundaries
+        start_min = open_t.minute + 30
+        start_hour = open_t.hour + (start_min // 60)
+        start_min = start_min % 60
+        start_t = time(start_hour % 24, start_min)
+
+        if close_t.minute >= 30:
+            stop_t = time(close_t.hour, close_t.minute - 30)
+        else:
+            stop_t = time((close_t.hour - 1) % 24, close_t.minute + 30)
+
+        # Before market open
+        if t < open_t:
+            open_dt = datetime.combine(local_now.date(), open_t)
+            open_dt = market_tz.localize(open_dt)
+            mins = int((open_dt - local_now).total_seconds() // 60)
+            return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
+
+        # Opening volatility (open <= t < start)
+        if open_t <= t < start_t:
+            start_dt = datetime.combine(local_now.date(), start_t)
+            start_dt = market_tz.localize(start_dt)
+            mins = int((start_dt - local_now).total_seconds() // 60)
+            return ("WAIT", f"starts trading in {format_countdown(mins)}", mins)
+
+        # Check lunch break if exists
+        lunch_start = mh.lunch_start
+        lunch_end = mh.lunch_end
+        if lunch_start and lunch_end and lunch_start <= t < lunch_end:
+            lunch_end_dt = datetime.combine(local_now.date(), lunch_end)
+            lunch_end_dt = market_tz.localize(lunch_end_dt)
+            mins = int((lunch_end_dt - local_now).total_seconds() // 60)
+            return ("WAIT", f"resumes in {format_countdown(mins)}", mins)
+
+        # Trading window (start <= t < stop)
+        if start_t <= t < stop_t:
+            close_dt = datetime.combine(local_now.date(), close_t)
+            close_dt = market_tz.localize(close_dt)
+            mins = int((close_dt - local_now).total_seconds() // 60)
+            return ("OPEN", f"closes in {format_countdown(mins)}", mins)
+
+        # Closing volatility (stop <= t < close)
+        if stop_t <= t < close_t:
+            close_dt = datetime.combine(local_now.date(), close_t)
+            close_dt = market_tz.localize(close_dt)
+            mins = int((close_dt - local_now).total_seconds() // 60)
+            return ("WAIT", f"closes in {format_countdown(mins)}", mins)
+
+        # After market close - next day
+        next_day = local_now.date() + timedelta(days=1)
+        while next_day.weekday() >= 5:
+            next_day += timedelta(days=1)
+        next_open = datetime.combine(next_day, open_t)
+        next_open = market_tz.localize(next_open)
+        mins = int((next_open - local_now).total_seconds() // 60)
+        return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
+
+    except Exception as e:
+        logger.warning(f"Error calculating market state for {symbol}: {e}")
+        return ("??", "--", 999999)
+
+
+# =========================================================================
+# /signals
+# =========================================================================
+
+
+async def cmd_signals(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Show V4 real-time scanned signals grouped by market (filters closed markets)."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    if not await bot._check_rate_limit(update):
+        return
+    try:
+        from telegram_daemon import async_read_json
+
+        signals_file = Path(__file__).parent.parent.parent / "data" / "v4_signals.json"
+        data = await async_read_json(signals_file)
+
+        if data is None:
+            await update.message.reply_text(
+                "V4 no ha escaneado aun. Espera al proximo ciclo."
+            )
+            return
+
+        signals = data.get("signals", [])
+        scan_time = data.get("timestamp", "")
+        regime = data.get("regime", "N/A")
+        crypto_regime = data.get("crypto_regime", "N/A")
+
+        # Calculate age of scan
+        age_str = ""
+        try:
+            ts = datetime.fromisoformat(scan_time.replace("Z", "+00:00"))
+            if ts.tzinfo is not None:
+                ts = ts.replace(tzinfo=None)
+            age_mins = (datetime.now() - ts).total_seconds() / 60
+            age_str = f" (hace {age_mins:.0f}m)"
+        except (ValueError, AttributeError) as e:
+            logger.debug(f"Could not parse scan time '{scan_time}': {e}")
+
+        cal = bot._get_trading_calendar()
+        # Keep original signals for display, but identify closed markets
+        closed_markets = set()
+        for s in signals:
+            symbol = s["symbol"]
+            market = get_market(symbol)
+            if market != "crypto" and not cal.is_market_open(symbol):
+                closed_markets.add(market.upper())
+
+        # Load actual positions to override flags + direction
+        try:
+            state_file = (
+                Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
+            )
+            state_data = await async_read_json(state_file)
+            actual_positions: dict[str, set] = {}
+            actual_directions: dict[str, str] = {}
+            if state_data:
+                portfolios_data = _extract_portfolios(state_data)
+                for portfolio_name, portfolio_key in [
+                    ("CON", "conservative"),
+                    ("HYB", "hybrid"),
+                    ("SMT", "smart"),
+                    ("CVR", "carver"),
+                    ("MAX", "max"),
+                ]:
+                    if portfolio_key in portfolios_data:
+                        positions = portfolios_data[portfolio_key].get(
+                            "position_details", []
+                        )
+                        for pos in positions:
+                            sym = pos.get("symbol")
+                            if sym:
+                                if sym not in actual_positions:
+                                    actual_positions[sym] = set()
+                                    actual_directions[sym] = pos.get(
+                                        "direction", "long"
+                                    )
+                                actual_positions[sym].add(portfolio_name)
+            logger.debug(
+                f"Loaded {len(actual_positions)} symbols with actual positions"
+            )
+        except Exception as e:
+            logger.warning(f"Could not load actual positions for /signals: {e}")
+            actual_positions = {}
+            actual_directions = {}
+
+        def format_signal_row(s: dict) -> str:
+            """Format a single signal row with full entry criteria."""
+            symbol = s["symbol"]
+            score = s.get("score", 0)
+            direction = s.get("direction", "LONG")
+            rr = s.get("risk_reward", 0)
+
+            # Override direction with actual position direction if exists
+            if symbol in actual_directions:
+                actual_dir = actual_directions[symbol]
+                if actual_dir == "long":
+                    direction = "STRONG_LONG" if abs(score) >= 40 else "LONG"
+                else:
+                    direction = "STRONG_SHORT" if abs(score) >= 40 else "SHORT"
+
+            # Entry criteria fields
+            regime_ok = s.get("regime_ok", False)
+            sector_regime_ok = s.get("sector_regime_ok", True)
+
+            # Override regime flags for symbols with actual positions
+            if symbol in actual_positions:
+                regime_ok = True
+                sector_regime_ok = True
+            volume_mult = s.get("volume_mult")
+            efficiency_ratio = s.get("efficiency_ratio", 0)
+
+            # DIR: Direction (L+, L, N, S, S+)
+            dir_map = {
+                "STRONG_LONG": "L+",
+                "LONG": "L ",
+                "NEUTRAL": "N ",
+                "SHORT": "S ",
+                "STRONG_SHORT": "S+",
+            }
+            dir_str = dir_map.get(direction, "L ")
+
+            # VX: VIX/Global regime
+            vx_str = "OK" if regime_ok else "!!"
+
+            # SC: Sector regime
+            sc_str = "OK" if sector_regime_ok else "!!"
+
+            # MOM: Momentum bars count
+            momentum_bars = s.get("momentum_bars_count", 0)
+            if momentum_bars > 0:
+                mom_str = (
+                    f"{momentum_bars}\u2191"
+                    if direction in ["LONG", "STRONG_LONG"]
+                    else f"{momentum_bars}\u2193"
+                )
+            else:
+                mom_str = "--"
+
+            # VOL: Volume multiplier
+            vol_str = " -- " if volume_mult is None else f"{volume_mult:.2f}"[:4]
+
+            # Q: Entry quality
+            quality = s.get("entry_quality", "")
+            quality_code = {
+                "EXCELLENT": "E",
+                "GOOD": "G",
+                "FAIR": "F",
+                "POOR": "P",
+            }.get(quality, "-")
+
+            # R:R
+            rr_str = f"{rr:.1f}"[:3].rjust(3)
+
+            # ER: Efficiency Ratio
+            if efficiency_ratio != efficiency_ratio:  # NaN check
+                er_str = "nan "
+            elif efficiency_ratio >= _MIN_EFFICIENCY_RATIO or efficiency_ratio > 0:
+                er_str = f"{efficiency_ratio:.2f}"[:4].rjust(4)
+            else:
+                er_str = "!0.0"
+
+            sym = symbol[:7].ljust(7)
+            scr = f"{score:+.0f}"[:4].rjust(4)
+            flags = s.get("portfolio_flags", "-----")
+
+            return f"{sym} {dir_str} {scr} {quality_code} {rr_str} {er_str} {vx_str} {sc_str} {mom_str} {vol_str} {flags}\n"
+
+        # Show total symbols scanned
+        total_scanned = data.get("total_scanned", len(data.get("signals", [])))
+        num_signals = len(data.get("signals", []))
+        msg = "<b>SENALES REAL-TIME</b>\n\n"
+        msg += f"<b>Scan:</b>{age_str} | <b>Escaneados:</b> {total_scanned} | <b>Se\u00f1ales:</b> {num_signals} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
+        msg += f"<code>R:R>={_MIN_RISK_REWARD} ER>={_MIN_EFFICIENCY_RATIO} VOL>={_MIN_VOLUME_MULT}x</code>\n"
+
+        # Check for calendar events affecting trading
+        event_warnings = []
+        if cal.is_fomc_day():
+            event_warnings.append("FOMC (CON bloqueado)")
+        if cal.is_cpi_day():
+            if PYTZ_AVAILABLE and ET_TZ:
+                now_et = datetime.now(ET_TZ)
+                if now_et.hour < 10:
+                    event_warnings.append("CPI (CON espera 10:00 ET)")
+                else:
+                    event_warnings.append("CPI (post-release)")
+            else:
+                event_warnings.append("CPI dia")
+        if cal.is_nfp_day():
+            if PYTZ_AVAILABLE and ET_TZ:
+                now_et = datetime.now(ET_TZ)
+                if now_et.hour < 10:
+                    event_warnings.append("NFP (CON espera 10:00 ET)")
+                else:
+                    event_warnings.append("NFP (post-release)")
+            else:
+                event_warnings.append("NFP dia")
+        if event_warnings:
+            msg += f"<b>EVENTOS:</b> {' | '.join(event_warnings)}\n"
+        msg += "\n"
+
+        # Show ALL scanned signals with full entry details
+        if not data.get("signals", []):
+            msg += "<i>V4 no ha escaneado aun</i>"
+        else:
+            all_signals = data.get("signals", [])
+            markets = {
+                "us": [],
+                "crypto": [],
+                "europe": [],
+                "asia": [],
+                "emerging": [],
+            }
+            for s in all_signals:
+                market = get_market(s["symbol"])
+                if market in markets:
+                    markets[market].append(s)
+                else:
+                    markets["us"].append(s)
+
+            market_headers = {
+                "us": "US/CANADA",
+                "crypto": "CRYPTO",
+                "europe": "EUROPA",
+                "asia": "ASIA",
+                "emerging": "EMERGENTES",
+            }
+
+            header = "SYM     DR  SCR Q R:R ER   VX SC MO VL   CHSKM\n"
+            header += "\u2500" * 48 + "\n"
+
+            for market_key in ["us", "crypto", "europe", "asia", "emerging"]:
+                market_signals = markets[market_key]
+                if market_signals:
+                    sample_symbol = market_signals[0]["symbol"]
+                    state, next_event, mins = _get_market_state_for_signal(
+                        sample_symbol
+                    )
+
+                    # Skip closed markets (except crypto)
+                    if state == "CLOSED" and market_key != "crypto":
+                        continue
+
+                    total_count = len(market_signals)
+                    market_signals = sorted(
+                        market_signals,
+                        key=lambda x: abs(x.get("score", 0)),
+                        reverse=True,
+                    )
+
+                    MAX_SIGNALS_DISPLAY = 10
+                    display_signals = market_signals[:MAX_SIGNALS_DISPLAY]
+
+                    market_label = market_headers[market_key]
+                    market_state_str = ""
+                    if state == "OPEN":
+                        market_state_str = f" \U0001f7e2 {next_event}"
+                    elif state == "WAIT":
+                        market_state_str = f" \U0001f7e1 {next_event}"
+                    elif market_key == "crypto":
+                        market_state_str = " \U0001f7e2 24/7"
+
+                    msg += f"<b>{market_label}{market_state_str} ({total_count})</b>\n<pre>"
+                    msg += header
+                    for s in display_signals:
+                        msg += format_signal_row(s)
+                    msg += "</pre>\n"
+
+        # Legend
+        msg += "\n<code>Q=Quality(E/G/F/P) ER=EfficiencyRatio</code>\n"
+        msg += "<code>VX=VIX/Global SC=Sector regime</code>\n"
+        msg += "<code>MO=momentum VL=volume</code>\n"
+        msg += "<code>CHSKM: C=would enter c=holding -=no</code>\n"
+        msg += "<code>  \u20ac=no cash !=correlation *=max pos</code>"
+
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+    except Exception as e:
+        logger.exception(f"Error in cmd_signals: {e}")
+        await update.message.reply_text(bot._format_error("obtener senales"))
+
+
+# =========================================================================
+# /regime
+# =========================================================================
+
+
+async def cmd_regime(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Get current market regime (global + sectors) or symbol-specific regime."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    if not await bot._check_rate_limit(update):
+        return
+    try:
+        if not REGIME_AVAILABLE:
+            await update.message.reply_text(
+                "Regime detector not available.\n"
+                "Install required dependencies or check logs for import errors."
+            )
+            return
+
+        detector = bot._get_regime_detector()
+        sector_detector = bot._get_sector_detector()
+
+        if detector is None or sector_detector is None:
+            await update.message.reply_text("Regime detector not initialized.")
+            return
+
+        # Check if symbol argument provided
+        symbol = context.args[0].upper() if context.args else None
+
+        if symbol:
+            await _show_symbol_regime(update, symbol, detector, sector_detector, bot)
+            return
+
+        # Extended sector proxies
+        sector_proxies = [
+            ("SOXX", "Semiconductors"),
+            ("XLF", "Financials"),
+            ("GDX", "Gold Miners"),
+            ("XBI", "Biotech"),
+            ("XLE", "Energy"),
+            ("XLK", "Technology"),
+        ]
+
+        def _get_all_regimes():
+            """Fetch all regime data in one blocking call."""
+            global_state = detector.get_full_regime()
+            global_regime = global_state.trend_regime.value
+            vix_level = global_state.vix_level
+
+            # Crypto regime
+            try:
+                crypto_regime, _ = sector_detector.get_sector_regime("BTC-USD")
+                crypto_value = crypto_regime.value
+            except (ValueError, KeyError, AttributeError) as e:
+                logger.warning(f"Failed to get crypto regime: {e}")
+                crypto_value = "N/A"
+
+            # Sector regimes
+            sector_results = []
+            for proxy, name in sector_proxies:
+                try:
+                    regime_obj, _ = sector_detector.get_sector_regime(proxy)
+                    sector_results.append((name, regime_obj.value))
+                except (ValueError, KeyError, AttributeError) as e:
+                    logger.debug(f"Failed to get regime for {proxy}: {e}")
+                    sector_results.append((name, "N/A"))
+
+            return global_regime, vix_level, crypto_value, sector_results
+
+        (
+            global_regime,
+            vix_level,
+            crypto_value,
+            sector_results,
+        ) = await asyncio.to_thread(_get_all_regimes)
+
+        # VIX interpretation
+        if vix_level < 15:
+            vix_status = "COMPLACENT"
+            vix_advice = "Full size"
+        elif vix_level < 20:
+            vix_status = "MILD"
+            vix_advice = "Normal"
+        elif vix_level < 25:
+            vix_status = "ELEVATED"
+            vix_advice = "50% size"
+        elif vix_level < 30:
+            vix_status = "HIGH"
+            vix_advice = "25% size"
+        else:
+            vix_status = "PANIC"
+            vix_advice = "No entry"
+
+        # Regime trading implications
+        regime_implication = {
+            "BULL": ("LONG allowed", "No shorts"),
+            "BEAR": ("SHORT allowed", "No longs"),
+            "SIDEWAYS": ("Both allowed", "50% size"),
+        }
+        regime_base = (
+            global_regime.split("_")[0] if "_" in global_regime else global_regime
+        )
+        impl = regime_implication.get(regime_base, ("Check", "Check"))
+
+        msg = "<b>MARKET REGIME</b>\n\n"
+
+        msg += "<b>GLOBAL (SPY)</b>\n"
+        msg += f"<pre>Regime:   {global_regime}\n"
+        msg += f"VIX:      {vix_level:.1f} ({vix_status})\n"
+        msg += f"Position: {vix_advice}\n"
+        msg += f"Trading:  {impl[0]}</pre>\n\n"
+
+        # Crypto section
+        msg += "<b>CRYPTO (BTC)</b>\n"
+        crypto_base = (
+            crypto_value.split("_")[0] if "_" in crypto_value else crypto_value
+        )
+        crypto_impl = regime_implication.get(crypto_base, ("Check", "Check"))
+        msg += f"<pre>Regime:   {crypto_value}\n"
+        msg += f"Trading:  {crypto_impl[0]}</pre>\n\n"
+
+        # Sectors as compact table
+        msg += "<b>SECTORS REGIME</b>\n<pre>"
+        for name, regime_value in sector_results:
+            regime_short = regime_value[:4].upper() if regime_value != "N/A" else "N/A "
+            indicator = (
+                "+"
+                if "BULL" in regime_value
+                else "-"
+                if "BEAR" in regime_value
+                else "~"
+            )
+            msg += f"{name:<13} {regime_short} {indicator}\n"
+        msg += "</pre>\n"
+
+        # Sector momentum ranking
+        try:
+
+            def _get_sector_ranking():
+                from src.regime.sector_ranking import get_sector_ranker
+
+                ranker = get_sector_ranker()
+                return ranker.get_sector_ranking()
+
+            ranking = await asyncio.to_thread(_get_sector_ranking)
+            msg += "<b>SECTOR MOMENTUM</b>\n<pre>"
+            for i, (sector, score) in enumerate(ranking[:8], 1):
+                trend = (
+                    "\u2191" if score > 1 else ("\u2193" if score < -1 else "\u2192")
+                )
+                msg += f"{i}. {sector:<14}{score:>+5.1f}%{trend}\n"
+            msg += "</pre>\n"
+        except (ImportError, ValueError, KeyError, AttributeError) as e:
+            logger.debug(f"Sector momentum unavailable: {e}")
+
+        msg += "<code>CON/HYB/SMART/CARVER: sector filter</code>"
+
+        await update.message.reply_text(msg, parse_mode="HTML")
+    except Exception as e:
+        logger.exception(f"Error in cmd_regime: {e}")
+        await update.message.reply_text(bot._format_error("obtener regimen"))
+
+
+async def _show_symbol_regime(
+    update: Update, symbol: str, detector, sector_detector, bot: "TradingTelegramBot"
+):
+    """Show regime information for a specific symbol."""
+    try:
+        from src.regime.sector_mapping import (
+            get_global_proxy_for_region,
+            get_region,
+            get_sector_info,
+            get_sector_proxy,
+        )
+
+        def _get_symbol_regime_data():
+            region = get_region(symbol)
+            global_proxy = get_global_proxy_for_region(region)
+            sector_proxy = get_sector_proxy(symbol)
+            sector_info = get_sector_info(symbol)
+
+            global_state = detector.get_full_regime()
+            global_regime = global_state.trend_regime.value
+            vix_level = global_state.vix_level
+
+            try:
+                sector_regime_obj, _ = sector_detector.get_sector_regime(sector_proxy)
+                sector_regime = sector_regime_obj.value
+            except (ValueError, KeyError, AttributeError) as e:
+                logger.debug(f"Failed to get sector regime for {sector_proxy}: {e}")
+                sector_regime = "N/A"
+
+            if global_proxy != sector_proxy:
+                try:
+                    global_proxy_regime_obj, _ = sector_detector.get_sector_regime(
+                        global_proxy
+                    )
+                    global_proxy_regime = global_proxy_regime_obj.value
+                except (ValueError, KeyError, AttributeError) as e:
+                    logger.debug(
+                        f"Failed to get global proxy regime for {global_proxy}: {e}"
+                    )
+                    global_proxy_regime = "N/A"
+            else:
+                global_proxy_regime = sector_regime
+
+            return {
+                "region": region,
+                "global_proxy": global_proxy,
+                "sector_proxy": sector_proxy,
+                "sector_name": sector_info["sector"],
+                "global_regime": global_regime,
+                "global_proxy_regime": global_proxy_regime,
+                "sector_regime": sector_regime,
+                "vix_level": vix_level,
+            }
+
+        data = await asyncio.to_thread(_get_symbol_regime_data)
+
+        # Determine trading decision
+        global_allowed = (
+            "BULL" in data["global_regime"] or "SIDEWAYS" in data["global_regime"]
+        )
+        sector_allowed = (
+            "BULL" in data["sector_regime"] or "SIDEWAYS" in data["sector_regime"]
+        )
+
+        if global_allowed and sector_allowed:
+            decision = "\u2705 ALLOWED"
+            decision_detail = "Both global and sector regimes support entry"
+        elif not sector_allowed:
+            decision = "\u274c BLOCKED"
+            decision_detail = (
+                f"Sector veto ({data['sector_proxy']} {data['sector_regime']})"
+            )
+        elif not global_allowed:
+            decision = "\u274c BLOCKED"
+            decision_detail = (
+                f"Global veto ({data['global_proxy']} {data['global_regime']})"
+            )
+        else:
+            decision = "\u26a0\ufe0f CHECK"
+            decision_detail = "Verify regime conditions"
+
+        msg = f"<b>REGIME INFO: {symbol}</b>\n\n"
+
+        msg += "<b>CLASSIFICATION</b>\n"
+        msg += f"<pre>Region:       {data['region']}\n"
+        msg += f"Sector:       {data['sector_name']}</pre>\n\n"
+
+        msg += "<b>GLOBAL REGIME</b>\n"
+        msg += f"<pre>Proxy:        {data['global_proxy']}\n"
+        msg += f"Regime:       {data['global_proxy_regime']}\n"
+        msg += f"VIX:          {data['vix_level']:.1f}</pre>\n\n"
+
+        msg += "<b>SECTOR REGIME</b>\n"
+        msg += f"<pre>Proxy:        {data['sector_proxy']}\n"
+        msg += f"Regime:       {data['sector_regime']}</pre>\n\n"
+
+        msg += "<b>TRADING DECISION</b>\n"
+        msg += f"<pre>{decision}\n"
+        msg += f"{decision_detail}</pre>\n\n"
+
+        # Show mapping tier
+        from src.config import get_config
+
+        cfg = get_config()
+        overrides = cfg._raw.get("sector_regime", {}).get("overrides", {})
+
+        if symbol in overrides:
+            tier = "Tier 1: Config Override"
+        elif data["sector_name"] != "general":
+            tier = "Tier 2: Built-in Mapping"
+        elif data["sector_proxy"] != data["global_proxy"]:
+            tier = "Tier 3: Auto-mapped (yfinance)"
+        else:
+            tier = "Tier 4: Regional Fallback"
+
+        msg += f"<code>Mapping: {tier}</code>"
+
+        await update.message.reply_text(msg, parse_mode="HTML")
+
+    except Exception as e:
+        logger.exception(f"Error in _show_symbol_regime: {e}")
+        await update.message.reply_text(
+            f"\u274c Error getting regime for {symbol}\n"
+            f"Make sure the symbol is valid."
+        )
+
+
+# =========================================================================
+# /calendar
+# =========================================================================
+
+
+async def cmd_calendar(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Show market calendar with clear table of all markets."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    try:
+        cal = bot._get_trading_calendar()
+
+        if PYTZ_AVAILABLE and MUNICH_TZ and ET_TZ:
+            now_munich = datetime.now(MUNICH_TZ)
+            now_et = datetime.now(ET_TZ)
+        else:
+            now_munich = datetime.now()
+            now_et = datetime.now()
+
+        markets_info = [
+            ("Crypto", "BTC-USD", "CRYPTO"),
+            ("US", "AAPL", "US"),
+            ("Europe", "BNP.PA", "EU"),
+            ("UK", "BA.L", "UK"),
+            ("Japan", "9984.T", "JP"),
+            ("Singapore", "D05.SI", "SG"),
+            ("HongKong", "3690.HK", "HK"),
+            ("India", "TCS.NS", "IN"),
+        ]
+
+        def time_to_munich(market_code: str, t: "time") -> str:
+            if market_code == "CRYPTO":
+                return "24/7"
+            mh = MARKET_HOURS.get(market_code)
+            if not mh or not PYTZ_AVAILABLE or not mh.timezone:
+                return "--:--"
+            market_tz = mh.timezone
+            local_now = datetime.now(market_tz)
+            dt = datetime.combine(local_now.date(), t)
+            dt = market_tz.localize(dt)
+            munich_dt = dt.astimezone(MUNICH_TZ)
+            return munich_dt.strftime("%H:%M")
+
+        def get_market_times(market_code: str) -> dict:
+            if market_code == "CRYPTO":
+                return {
+                    "open": "24/7",
+                    "start": "24/7",
+                    "stop": "24/7",
+                    "close": "24/7",
+                }
+            mh = MARKET_HOURS.get(market_code)
+            if not mh:
+                return {"open": "--", "start": "--", "stop": "--", "close": "--"}
+
+            open_t = mh.open_time
+            close_t = mh.close_time
+
+            start_min = open_t.minute + 30
+            start_hour = open_t.hour + (start_min // 60)
+            start_min = start_min % 60
+            start_t = time(start_hour % 24, start_min)
+
+            if close_t.minute >= 30:
+                stop_t = time(close_t.hour, close_t.minute - 30)
+            else:
+                stop_t = time((close_t.hour - 1) % 24, close_t.minute + 30)
+
+            return {
+                "open": time_to_munich(market_code, open_t),
+                "start": time_to_munich(market_code, start_t),
+                "stop": time_to_munich(market_code, stop_t),
+                "close": time_to_munich(market_code, close_t),
+            }
+
+        def get_market_state_cal(symbol: str, market_code: str) -> tuple:
+            if market_code == "CRYPTO":
+                return ("OPEN", "--", 999999)
+
+            mh = MARKET_HOURS.get(market_code)
+            if not mh or not PYTZ_AVAILABLE or not mh.timezone:
+                return ("??", "--", 999999)
+
+            market_tz = mh.timezone
+            local_now = datetime.now(market_tz)
+            t = local_now.time()
+            weekday = local_now.weekday()
+
+            if weekday >= 5:
+                days_until_monday = (7 - weekday) % 7
+                if days_until_monday == 0:
+                    days_until_monday = 7
+                next_open = datetime.combine(
+                    local_now.date() + timedelta(days=days_until_monday),
+                    mh.open_time,
+                )
+                next_open = market_tz.localize(next_open)
+                mins = int((next_open - local_now).total_seconds() // 60)
+                return ("CLOSED", f"open {format_countdown(mins)}", mins)
+
+            open_t = mh.open_time
+            close_t = mh.close_time
+
+            start_min = open_t.minute + 30
+            start_hour = open_t.hour + (start_min // 60)
+            start_min = start_min % 60
+            start_t = time(start_hour % 24, start_min)
+
+            if close_t.minute >= 30:
+                stop_t = time(close_t.hour, close_t.minute - 30)
+            else:
+                stop_t = time((close_t.hour - 1) % 24, close_t.minute + 30)
+
+            if t < open_t:
+                open_dt = datetime.combine(local_now.date(), open_t)
+                open_dt = market_tz.localize(open_dt)
+                mins = int((open_dt - local_now).total_seconds() // 60)
+                return ("CLOSED", f"open {format_countdown(mins)}", mins)
+
+            if open_t <= t < start_t:
+                start_dt = datetime.combine(local_now.date(), start_t)
+                start_dt = market_tz.localize(start_dt)
+                mins = int((start_dt - local_now).total_seconds() // 60)
+                return ("WAIT", f"start {format_countdown(mins)}", mins)
+
+            if mh.lunch_start and mh.lunch_end and mh.lunch_start <= t < mh.lunch_end:
+                lunch_end_dt = datetime.combine(local_now.date(), mh.lunch_end)
+                lunch_end_dt = market_tz.localize(lunch_end_dt)
+                mins = int((lunch_end_dt - local_now).total_seconds() // 60)
+                return ("WAIT", f"lunch {format_countdown(mins)}", mins)
+
+            if start_t <= t < stop_t:
+                stop_dt = datetime.combine(local_now.date(), stop_t)
+                stop_dt = market_tz.localize(stop_dt)
+                mins = int((stop_dt - local_now).total_seconds() // 60)
+                return ("OPEN", f"stop {format_countdown(mins)}", mins)
+
+            if stop_t <= t < close_t:
+                close_dt = datetime.combine(local_now.date(), close_t)
+                close_dt = market_tz.localize(close_dt)
+                mins = int((close_dt - local_now).total_seconds() // 60)
+                return ("WAIT", f"close {format_countdown(mins)}", mins)
+
+            next_day = local_now.date() + timedelta(days=1)
+            while next_day.weekday() >= 5:
+                next_day += timedelta(days=1)
+            next_open = datetime.combine(next_day, open_t)
+            next_open = market_tz.localize(next_open)
+            mins = int((next_open - local_now).total_seconds() // 60)
+            return ("CLOSED", f"open {format_countdown(mins)}", mins)
+
+        # Build market data
+        market_rows = []
+        for name, symbol, market_code in markets_info:
+            state, next_event, mins = get_market_state_cal(symbol, market_code)
+            times = get_market_times(market_code)
+            market_rows.append(
+                {
+                    "name": name,
+                    "state": state,
+                    "next": next_event,
+                    "mins": mins,
+                    "open": times["open"],
+                    "start": times["start"],
+                    "stop": times["stop"],
+                    "close": times["close"],
+                }
+            )
+
+        # Sort by state priority
+        state_priority = {"OPEN": 0, "WAIT": 1, "CLOSED": 2, "??": 3}
+        market_rows.sort(key=lambda x: (state_priority.get(x["state"], 3), x["mins"]))
+
+        # Header
+        msg = "<b>MARKET CALENDAR</b>\n"
+        msg += f"<code>{now_munich.strftime('%a %b %d, %H:%M')} Munich</code>\n\n"
+
+        msg += "<pre>"
+        msg += "St   Market Next      Start Stop\n"
+        msg += "---- ------ --------- ----- -----\n"
+
+        short_names = {
+            "Crypto": "Crypto",
+            "US": "US",
+            "Europe": "Europe",
+            "UK": "UK",
+            "Japan": "Japan",
+            "Singapore": "Singap",
+            "HongKong": "HK",
+            "India": "India",
+        }
+
+        for row in market_rows:
+            st = row["state"][:4]
+            if st == "CLOS":
+                st = "CLSD"
+            state_str = st.ljust(4)
+            name_str = short_names.get(row["name"], row["name"][:6]).ljust(6)
+            next_str = row["next"][:9].ljust(9)
+            msg += f"{state_str} {name_str} {next_str} {row['start']:>5} {row['stop']:>5}\n"
+
+        msg += "</pre>\n"
+
+        # Events section
+        msg += "<b>EVENTOS</b>\n"
+        events = []
+
+        if cal.is_fomc_day():
+            events.append("[FOMC] NO TRADING")
+
+        if cal.is_cpi_day():
+            if now_et.hour < 10:
+                release_et = now_et.replace(hour=8, minute=30, second=0, microsecond=0)
+                safe_et = now_et.replace(hour=10, minute=0, second=0, microsecond=0)
+                release_munich = release_et.astimezone(MUNICH_TZ).strftime("%H:%M")
+                safe_munich = safe_et.astimezone(MUNICH_TZ).strftime("%H:%M")
+                events.append(f"[CPI] {release_munich} - esperar {safe_munich}")
+            else:
+                events.append("[OK] CPI publicado")
+
+        if cal.is_nfp_day():
+            if now_et.hour < 10:
+                release_et = now_et.replace(hour=8, minute=30, second=0, microsecond=0)
+                safe_et = now_et.replace(hour=10, minute=0, second=0, microsecond=0)
+                release_munich = release_et.astimezone(MUNICH_TZ).strftime("%H:%M")
+                safe_munich = safe_et.astimezone(MUNICH_TZ).strftime("%H:%M")
+                events.append(f"[NFP] {release_munich} - esperar {safe_munich}")
+            else:
+                events.append("[OK] NFP publicado")
+
+        # Upcoming FOMC
+        for fomc in FOMC_DATES:
+            days_until = (fomc.date() - now_munich.date()).days
+            if 0 < days_until <= 7:
+                events.append(f"[FOMC] en {days_until} dias ({fomc.strftime('%b %d')})")
+                break
+
+        if not events:
+            events.append("[OK] Sin restricciones")
+
+        for event in events:
+            msg += f"  {event}\n"
+
+        await update.message.reply_text(msg, parse_mode="HTML")
+    except Exception as e:
+        logger.exception(f"Error in cmd_calendar: {e}")
+        await update.message.reply_text(bot._format_error("obtener calendario"))
