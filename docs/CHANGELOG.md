@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Config API host**: `0.0.0.0` bound all interfaces — changed to `127.0.0.1`.
 - **pyproject.toml**: Version stuck at 2.56.0, stale packages and ruff ignores — cleaned.
 
+**Additional fixes (audit addendum)**:
+
+- **Config loader**: `PositionConfig` missing `min_position_value` from YAML — config changes ignored, always used default 200.0 (`src/config.py`).
+- **Daily summary broken**: `get_daily_summary_data()` didn't extract V4 `"portfolios"` nesting — daily Telegram summary always empty (`src/utils/notification_queue.py`).
+- **Watchdog health check V3**: Validated `paper_trading_v3.json` and `v3_signals.json` instead of V4 production files (`daemon_watchdog.py`).
+- **IB leveraged ETF detection**: `is_leveraged_etf()` called without config's `leveraged_set` in 2 places — used smaller hardcoded default (`ib_live_v4.py`).
+
 ### Changed
 
 - Documentation sync across CLAUDE.md, README.md, docs/portfolios.md, docs/configuration.md

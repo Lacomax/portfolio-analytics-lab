@@ -527,11 +527,14 @@ def get_daily_summary_data(state_file: Path) -> dict | None:
 
         summary = {}
 
+        # V4 nests portfolios under "portfolios" key; V3 had them at top level
+        portfolios = state.get("portfolios", state)
+
         # 5 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22, MAX added 2026-01-27)
         all_portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
 
         for portfolio_key in all_portfolios:
-            portfolio_data = state.get(portfolio_key, {})
+            portfolio_data = portfolios.get(portfolio_key, {})
             if not portfolio_data:
                 continue  # Skip if portfolio doesn't exist in state
 

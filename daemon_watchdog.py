@@ -1078,10 +1078,10 @@ def main():
         print("\n[STATE FILES]")
         data_dir = Path(__file__).resolve().parent / "data"
         for state_file in [
-            "paper_trading_v3.json",
+            "paper_trading_v4.json",
             "paper_trading_ib_live.json",
             "ib_live_v4.json",
-            "v3_signals.json",
+            "v4_signals.json",
         ]:
             path = data_dir / state_file
             if path.exists():

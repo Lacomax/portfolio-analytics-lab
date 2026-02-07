@@ -557,7 +557,7 @@ class IBLiveTraderV4:
                     counts["us_stocks"] += 1
                 if is_european(sym) or is_asian(sym) or is_emerging(sym):
                     counts["international"] += 1
-                if is_leveraged_etf(sym):
+                if is_leveraged_etf(sym, leveraged_set=set(self.config.leveraged_etfs)):
                     counts["leveraged"] += 1
         return counts
 
@@ -661,8 +661,11 @@ class IBLiveTraderV4:
             sector = SECTOR_MAP.get(bridge.symbol, "other")
             sector_counts[sector] = sector_counts.get(sector, 0) + 1
 
+        leveraged_set = set(self.config.leveraged_etfs)
         leveraged_count = sum(
-            1 for b in self.positions.values() if is_leveraged_etf(b.symbol)
+            1
+            for b in self.positions.values()
+            if is_leveraged_etf(b.symbol, leveraged_set=leveraged_set)
         )
 
         common_kw: dict = {

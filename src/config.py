@@ -1137,6 +1137,7 @@ class Config:
             max_us_stocks=p.get("max_us_stocks", 2),
             max_international=p.get("max_international", 7),
             max_crypto_weekend=p.get("max_crypto_weekend", 2),
+            min_position_value=p.get("min_position_value", 200.0),
         )
 
     @property
