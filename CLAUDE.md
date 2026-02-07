@@ -46,10 +46,9 @@ python ib_live_v4.py --capital 20000           # Custom virtual equity
 python ib_live_v4.py --close-all               # Close all IB positions + reset
 python ib_live_v4.py --reset                   # Reset state file only (no IB)
 
-# IB LIVE INDEPENDENT TRADER (LEGACY)
-python paper_trader_ib_live.py                 # Run IB trader
-python paper_trader_ib_live.py --status        # Show status
-python paper_trader_ib_live.py --dry-run       # Log without executing
+# IB LIVE INDEPENDENT TRADER — ARCHIVED (v3.36.0)
+# Moved to archive/ib_live_legacy_2026-02-07/
+# Superseded by ib_live_v4.py (3-layer stop protection)
 
 # TELEGRAM BOT
 python telegram_daemon.py                      # Start Telegram bot
@@ -188,7 +187,7 @@ start_dashboard.bat
 |------|---------|
 | `paper_trader_v4.py` | V4: 5-portfolio trader (PRODUCTION, uses src/core for backtest parity) |
 | `ib_live_v4.py` | **IB Live V4**: src/core integrated, 3-layer stop protection |
-| `paper_trader_ib_live.py` | IB trader legacy (bracket orders) |
+| ~~`paper_trader_ib_live.py`~~ | Archived to `archive/ib_live_legacy_2026-02-07/` |
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
 | `dashboard_app.py` | **NEW**: Real-time web dashboard (Streamlit) |
@@ -247,15 +246,17 @@ start_dashboard.bat
 
 | Command | Description |
 |---------|-------------|
-| `/status` | 5 portfolio comparison |
+| `/status` | 6 portfolio comparison (incl IB Live) |
 | `/positions` | Open positions with P&L at stop |
 | `/trades` | Trade history |
 | `/signals` | Real-time signals (flags: CHSK) |
 | `/regime` | Market regime + VIX + Sector momentum |
-| `/metrics` | Unified metrics table (stats + alpha decay) |
+| `/metrics` | Unified metrics table (stats + alpha decay, incl IB) |
+| `/daily [N]` | Daily P&L breakdown (incl IB) |
 | `/analyze SYM` | Full symbol analysis |
 | `/calendar` | Market hours & events |
 | `/close SYM` | Close position |
+| `/close SYM IB` | Close IB Live position |
 | `/pause` `/resume` | Kill switch |
 | `/help` | Show commands |
 
@@ -367,8 +368,7 @@ tail -50 logs/paper_trader_v4.log
 # Check V4 logs for stop recovery events:
 tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
 
-# For legacy paper_trader_ib_live.py:
-tail -100 logs/paper_trader_ib_live.log | grep "not found"
+# Legacy paper_trader_ib_live.py archived to archive/ib_live_legacy_2026-02-07/
 
 # Manual replacement stops (use ib_async, NOT ib_insync):
 python -c "
@@ -557,6 +557,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-07**: IB Live as 6th portfolio (v3.36.0) — `/status`, `/metrics`, `/daily` show IB as full column. Removed `/ib` command. Deleted `commands_ib.py`.
 **2026-02-06**: Minimum position value floor (v3.32.4) — Positions below $200 are rejected (config: `positions.min_position_value`)
 **2026-02-06**: IB Live V4 close-all + reset (v3.32.3) — `--close-all` (cancel orders, market-close positions, reset state) and `--reset` (local state reset, no IB needed)
 **2026-02-06**: IB Live V4 full signal scanning (v3.31.0) — `_scan_and_enter()` fully implemented: batch fetch by timeframe, UnifiedSignalScorer, I/O checks (circuit breakers, VIX, EOD, sector regime, calendar), core filters, execute entry

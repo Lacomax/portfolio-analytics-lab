@@ -69,7 +69,7 @@ async def cmd_start(
     msg = (
         "<b>Trading Bot V4</b>\n\n"
         "<b>Status:</b>\n"
-        "/status - 5 portfolios comparados\n"
+        "/status - 6 portfolios (incl IB Live)\n"
         "/positions - Posiciones abiertas\n"
         "/trades - Historial de trades\n"
         "/signals - Senales real-time\n"
@@ -79,11 +79,9 @@ async def cmd_start(
         "/analyze SYM - Analizar simbolo\n"
         "/metrics - Metricas unificadas\n"
         "/daily [N] - P&L diario (N dias)\n\n"
-        "<b>IB Live:</b>\n"
-        "/ib - IB Live V4 detalle\n"
-        "/close SYM IB - Cerrar pos IB\n\n"
         "<b>Control:</b>\n"
         "/close SYM [PORT] - Cerrar pos\n"
+        "/close SYM IB - Cerrar pos IB\n"
         "/close ALL PORT - Cerrar portfolio\n"
         "/pause /resume - Pausar/reanudar\n\n"
         "/help full - Ver detalles\n"
@@ -110,16 +108,17 @@ async def cmd_help(
         await cmd_start(update, context, bot)
         return
 
-    # Detailed help message (2026-01-29: updated for 5 portfolios)
+    # Detailed help message (2026-02-07: updated for 6 portfolios incl IB)
     msg = """<b>AYUDA DETALLADA</b>
 
 <b>/status</b>
-Muestra los 5 portfolios comparados:
+Muestra 6 portfolios comparados (incl IB Live):
 \u2022 CON: Conservative (filtros estrictos)
 \u2022 HYB: Hybrid (CARVER stocks, SMART crypto)
 \u2022 SMT: SMART (A1-A5 features activos)
 \u2022 CVR: CARVER (Volatility targeting)
 \u2022 MAX: Maximum (all features enabled)
+\u2022 IB: IB Live V4 (real broker)
 
 <b>/positions</b>
 Posiciones abiertas con:
@@ -157,12 +156,7 @@ Tabla unificada de metricas (columnas=portfolios):
 \u2022 MaxLoss: Racha maxima de perdidas
 \u2022 Alpha Decay: Sharpe/WR 30d vs 6m
 Muestra alerta si hay degradacion
-
-<b>/ib</b>
-IB Live V4 dashboard:
-\u2022 Portfolio, equity, cash, fees
-\u2022 Posiciones con P&L y estado IB
-\u2022 Stats (W/L, WR%) y exits recientes
+Incluye IB Live si tiene trades
 
 <b>/close SYMBOL [PORT]</b>
 <b>/close ALL PORT</b>
@@ -212,7 +206,7 @@ async def cmd_status(
     context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
-    """Show V4 portfolio status with full stats (5 portfolios)."""
+    """Show V4 portfolio status with full stats (6 portfolios incl IB)."""
     if not bot._has_message(update):
         return
     if not bot._is_authorized(update):
@@ -241,7 +235,7 @@ async def cmd_status(
 
 
 async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
-    """Format full status with all stats and open positions table."""
+    """Format full status with all stats and open positions table (6 portfolios incl IB)."""
     import random
 
     portfolios = _extract_portfolios(state)
@@ -251,15 +245,27 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
     carver = portfolios.get("carver", {})
     max_portfolio = portfolios.get("max", {})
 
+    # Load IB Live V4 state (6th portfolio)
+    ib_state = await bot._read_ib_live_v4_state()
+    ib_pdata = bot._build_ib_portfolio_data(ib_state) if ib_state else None
+    has_ib = ib_pdata is not None
+
+    # Column names — IB always shown (dots if offline)
+    col_names = ["CON", "HYB", "SMT", "CVR", "MAX", "IB"]
+
     # Collect all symbols from all portfolios
     all_positions: dict[str, dict] = {}
-    for pname, pdata in [
+    paper_portfolios = [
         ("CON", con),
         ("HYB", hybrid),
         ("SMT", smart),
         ("CVR", carver),
         ("MAX", max_portfolio),
-    ]:
+    ]
+    if has_ib:
+        paper_portfolios.append(("IB", ib_pdata))
+
+    for pname, pdata in paper_portfolios:
         for pos in pdata.get("position_details", []):
             symbol = pos["symbol"]
             if symbol not in all_positions:
@@ -280,77 +286,125 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
         "CVR": bot._calc_portfolio_stats(carver, live_prices),
         "MAX": bot._calc_portfolio_stats(max_portfolio, live_prices),
     }
+    if has_ib:
+        stats["IB"] = bot._calc_portfolio_stats(ib_pdata, live_prices)
 
     # Helper for money formatting with proper spacing
-    def fmt_eq5(val):
+    def fmt_eq(val):
         return f"{val:>7,.0f}"
 
-    def fmt_pnl5(val):
+    def fmt_pnl(val):
         return f"{val:>+7,.0f}"
 
     def fmt_fees(val):
         return f"{-val:>+7,.0f}"  # Show as negative
 
-    # Build message - 5 columns (7 chars each for 5 portfolios, better spacing)
+    _dot = "\u00b7"
+    dot7 = f"{_dot:>7}"  # Dot placeholder for missing IB
+
+    def _col(key, formatter):
+        """Build one row of values across all 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(formatter(stats[name][key]))
+            else:
+                parts.append(dot7)
+        return " ".join(parts)
+
+    def _col_pct(key):
+        """Build one row of percentage values (6.0f%) across 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(f"{stats[name][key]:>6.0f}%")
+            else:
+                parts.append(dot7)
+        return " ".join(parts)
+
+    def _col_pct1(key):
+        """Build one row of percentage values (6.1f%) across 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(f"{stats[name][key]:>6.1f}%")
+            else:
+                parts.append(dot7)
+        return " ".join(parts)
+
+    def _col_int(key):
+        """Build one row of integer values across 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(f"{stats[name][key]:>7}")
+            else:
+                parts.append(dot7)
+        return " ".join(parts)
+
+    def _col_float1(key):
+        """Build one row of float values (7.1f) across 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(f"{stats[name][key]:>7.1f}")
+            else:
+                parts.append(dot7)
+        return " ".join(parts)
+
+    # Build message - 6 columns (7 chars each + spaces)
+    header_cols = " ".join(f"{n:>7}" for n in col_names)
+    sep_width = 8 + len(header_cols)  # label + columns
     msg = "<b>\U0001f4ca PORTFOLIO STATUS</b>\n\n<pre>"
-    msg += f"{'':8}{'CON':>7} {'HYB':>7} {'SMT':>7} {'CVR':>7} {'MAX':>7}\n"
-    msg += "\u2550" * 44 + "\n"
+    msg += f"{'':8}{header_cols}\n"
+    msg += "\u2550" * sep_width + "\n"
 
-    # Main stats - $ in row labels
-    msg += f"{'Equity':<8}{fmt_eq5(stats['CON']['equity'])} {fmt_eq5(stats['HYB']['equity'])} {fmt_eq5(stats['SMT']['equity'])} {fmt_eq5(stats['CVR']['equity'])} {fmt_eq5(stats['MAX']['equity'])}\n"
-    msg += f"{'Cash':<8}{fmt_eq5(stats['CON']['cash'])} {fmt_eq5(stats['HYB']['cash'])} {fmt_eq5(stats['SMT']['cash'])} {fmt_eq5(stats['CVR']['cash'])} {fmt_eq5(stats['MAX']['cash'])}\n"
-    msg += "\u2500" * 44 + "\n"
-    msg += f"{'Real $':<8}{fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['HYB']['realized'])} {fmt_pnl5(stats['SMT']['realized'])} {fmt_pnl5(stats['CVR']['realized'])} {fmt_pnl5(stats['MAX']['realized'])}\n"
-    msg += f"{'Unrl $':<8}{fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['HYB']['unrealized'])} {fmt_pnl5(stats['SMT']['unrealized'])} {fmt_pnl5(stats['CVR']['unrealized'])} {fmt_pnl5(stats['MAX']['unrealized'])}\n"
-
-    # All broker fees (shown as negative)
-    msg += f"{'Fees $':<8}{fmt_fees(stats['CON']['fees'])} {fmt_fees(stats['HYB']['fees'])} {fmt_fees(stats['SMT']['fees'])} {fmt_fees(stats['CVR']['fees'])} {fmt_fees(stats['MAX']['fees'])}\n"
-    msg += f"{'Tot $':<8}{fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['HYB']['total'])} {fmt_pnl5(stats['SMT']['total'])} {fmt_pnl5(stats['CVR']['total'])} {fmt_pnl5(stats['MAX']['total'])}\n"
-    msg += "\u2500" * 44 + "\n"
-
-    # FIX (2026-02-05): Separate Positions and WR rows as requested
-    msg += f"{'Pos':<8}{stats['CON']['positions']:>7} {stats['HYB']['positions']:>7} {stats['SMT']['positions']:>7} {stats['CVR']['positions']:>7} {stats['MAX']['positions']:>7}\n"
-    msg += f"{'Trades':<8}{stats['CON']['trades']:>7} {stats['HYB']['trades']:>7} {stats['SMT']['trades']:>7} {stats['CVR']['trades']:>7} {stats['MAX']['trades']:>7}\n"
-    # WR now on its own line (uses partial exit calculation)
-    msg += f"{'WR%':<8}{stats['CON']['win_rate']:>6.0f}% {stats['HYB']['win_rate']:>6.0f}% {stats['SMT']['win_rate']:>6.0f}% {stats['CVR']['win_rate']:>6.0f}% {stats['MAX']['win_rate']:>6.0f}%\n"
-    # Portfolio Heat row (risk if all stops hit)
-    msg += f"{'Heat':<8}{stats['CON']['heat']:>6.1f}% {stats['HYB']['heat']:>6.1f}% {stats['SMT']['heat']:>6.1f}% {stats['CVR']['heat']:>6.1f}% {stats['MAX']['heat']:>6.1f}%\n"
-    # Sharpe Ratio row (risk-adjusted returns, using % returns)
-    msg += f"{'Sharpe%':<8}{stats['CON']['sharpe']:>7.1f} {stats['HYB']['sharpe']:>7.1f} {stats['SMT']['sharpe']:>7.1f} {stats['CVR']['sharpe']:>7.1f} {stats['MAX']['sharpe']:>7.1f}\n"
+    # Main stats
+    msg += f"{'Equity':<8}{_col('equity', fmt_eq)}\n"
+    msg += f"{'Cash':<8}{_col('cash', fmt_eq)}\n"
+    msg += "\u2500" * sep_width + "\n"
+    msg += f"{'Real $':<8}{_col('realized', fmt_pnl)}\n"
+    msg += f"{'Unrl $':<8}{_col('unrealized', fmt_pnl)}\n"
+    msg += f"{'Fees $':<8}{_col('fees', fmt_fees)}\n"
+    msg += f"{'Tot $':<8}{_col('total', fmt_pnl)}\n"
+    msg += "\u2500" * sep_width + "\n"
+    msg += f"{'Pos':<8}{_col_int('positions')}\n"
+    msg += f"{'Trades':<8}{_col_int('trades')}\n"
+    msg += f"{'WR%':<8}{_col_pct('win_rate')}\n"
+    msg += f"{'Heat':<8}{_col_pct1('heat')}\n"
+    msg += f"{'Sharpe%':<8}{_col_float1('sharpe')}\n"
 
     # Open positions table (if any)
     if all_positions:
         msg += "\n"
-        msg += f"{'':8}{'CON':>7} {'HYB':>7} {'SMT':>7} {'CVR':>7} {'MAX':>7}\n"
-        msg += "\u2550" * 44 + "\n"
+        msg += f"{'':8}{header_cols}\n"
+        msg += "\u2550" * sep_width + "\n"
 
         for symbol in sorted(all_positions.keys(), key=market_sort_key):
             pos_data = all_positions[symbol]
             sym_short = symbol[:7].ljust(8)
             row = f"{sym_short}"
-            for pname in ["CON", "HYB", "SMT", "CVR", "MAX"]:
+            for pname in col_names:
                 if pname in pos_data:
                     pos = pos_data[pname]
                     price = live_prices.get(
                         symbol, pos.get("current_price", pos.get("entry_price", 0))
                     )
-                    pnl = bot._calc_position_pnl(pos, price)
-                    row += f"{pnl:>+7.0f} "
+                    pnl_val = bot._calc_position_pnl(pos, price)
+                    row += f"{pnl_val:>+7.0f} "
                 else:
-                    _dot = "\u00b7"
-                    row += f"{_dot:>7} "  # Use dot for empty positions
+                    row += f"{_dot:>7} "
             msg += row.rstrip() + "\n"
 
     msg += "</pre>\n"
 
-    # Leader and regime with percentage
-    totals = [
-        (name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]
-    ]
+    # Leader and regime with percentage (all 6 portfolios)
+    leader_names = [n for n in col_names if n in stats]
+    totals = [(name, stats[name]["total"]) for name in leader_names]
     totals.sort(key=lambda x: x[1], reverse=True)
     winner = totals[0]
-    initial_capital = 10000  # Base capital for percentage calc
-    if winner[1] > totals[1][1]:
+    initial_capital = 10000
+    if len(totals) > 1 and winner[1] > totals[1][1]:
         pct = (winner[1] / initial_capital) * 100 if initial_capital > 0 else 0
         leader_str = f"\U0001f3c6 {winner[0]}: ${winner[1]:+,.0f} ({pct:+.1f}%)"
     else:
@@ -387,11 +441,9 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
     else:
         status_line += "\u25b6\ufe0f Running"
 
-    if ib_running and ib_hb:
-        ib_portfolio = ib_hb.get("portfolio", "?")
-        ib_eq = ib_hb.get("equity", 0)
-        ib_dry = " DRY" if ib_hb.get("dry_run") else ""
-        status_line += f" | \U0001f7e2 IB {ib_portfolio}{ib_dry} ${ib_eq:,.0f}"
+    if ib_running:
+        ib_dry = " DRY" if (ib_hb and ib_hb.get("dry_run")) else ""
+        status_line += f" | \U0001f7e2 IB{ib_dry}"
     else:
         status_line += " | \u26ab IB off"
 
@@ -452,12 +504,17 @@ async def cmd_positions(
         carver_positions = carver.get("position_details", [])
         max_positions = max_portfolio.get("position_details", [])
 
+        # IB Live V4 positions
+        ib_state = await bot._read_ib_live_v4_state()
+        ib_positions = bot._extract_ib_positions(ib_state) if ib_state else []
+
         if (
             not con_positions
             and not hybrid_positions
             and not smart_positions
             and not carver_positions
             and not max_positions
+            and not ib_positions
         ):
             await update.message.reply_text("No hay posiciones abiertas")
             return
@@ -470,6 +527,7 @@ async def cmd_positions(
             + smart_positions
             + carver_positions
             + max_positions
+            + ib_positions
         ]
         live_prices = await bot._fetch_prices_with_timeout(list(set(all_symbols)))
 
@@ -588,18 +646,10 @@ async def cmd_positions(
         msg += format_positions(carver_positions, "CVR")
         msg += format_positions(max_positions, "MAX")
 
-        # IB Live V4 positions
-        ib_state = await bot._read_ib_live_v4_state()
-        if ib_state:
-            ib_positions = bot._extract_ib_positions(ib_state)
+        # IB Live V4 positions (already loaded above)
+        if ib_positions:
             ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
-            if ib_positions:
-                # Fetch IB live prices (extend existing batch)
-                ib_symbols = [p["symbol"] for p in ib_positions]
-                ib_prices = await bot._fetch_prices_with_timeout(list(set(ib_symbols)))
-                # Temporarily override live_prices for format_positions
-                live_prices.update(ib_prices)
-                msg += format_positions(ib_positions, ib_label)
+            msg += format_positions(ib_positions, ib_label)
 
         await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
     except Exception as e:

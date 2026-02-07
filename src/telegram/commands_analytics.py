@@ -343,6 +343,15 @@ async def cmd_metrics(
         portfolio_keys = ["conservative", "hybrid", "smart", "carver", "max"]
         pf_names = ["CON", "HYB", "SMT", "CVR", "MAX"]
 
+        # Load IB Live V4 as 6th portfolio
+        ib_state = await bot._read_ib_live_v4_state()
+        if ib_state:
+            ib_trades = ib_state.get("trades", [])
+            if ib_trades:
+                portfolio_keys.append("ib_live")
+                pf_names.append("IB")
+                portfolios_data["ib_live"] = bot._build_ib_portfolio_data(ib_state)
+
         # Calculate all metrics for each portfolio
         all_metrics = {}
         for pf_key, pf_short in zip(portfolio_keys, pf_names, strict=False):
@@ -516,9 +525,11 @@ async def cmd_metrics(
             }
 
         # Format unified table
+        header_cols = " ".join(f"{n:>7}" for n in pf_names)
+        sep_width = 8 + len(header_cols)
         msg = "<b>METRICS</b>\n\n<pre>"
-        msg += f"{'':8}{'CON':>7} {'HYB':>7} {'SMT':>7} {'CVR':>7} {'MAX':>7}\n"
-        msg += "\u2550" * 44 + "\n"
+        msg += f"{'':8}{header_cols}\n"
+        msg += "\u2550" * sep_width + "\n"
 
         def fmt_int(v):
             return f"{v:>7}" if v else "      -"
@@ -572,7 +583,7 @@ async def cmd_metrics(
             msg += f"{fmt_pf(all_metrics[pf]['profit_factor'])} "
         msg = msg.rstrip() + "\n"
 
-        msg += "\u2500" * 44 + "\n"
+        msg += "\u2500" * sep_width + "\n"
 
         # === RISK METRICS ===
         msg += f"{'MaxDD$':<8}"
@@ -592,7 +603,7 @@ async def cmd_metrics(
             msg += f"{v:>7.1f} " if v else "      - "
         msg = msg.rstrip() + "\n"
 
-        msg += "\u2500" * 44 + "\n"
+        msg += "\u2500" * sep_width + "\n"
 
         # === TRADE QUALITY ===
         msg += f"{'Expect$':<8}"
@@ -628,7 +639,7 @@ async def cmd_metrics(
             msg += f"{v:>+7,.0f} " if v else "      - "
         msg = msg.rstrip() + "\n"
 
-        msg += "\u2500" * 44 + "\n"
+        msg += "\u2500" * sep_width + "\n"
 
         # === POSITION SIZING ===
         msg += f"{'Kelly%':<8}"
@@ -641,7 +652,7 @@ async def cmd_metrics(
             msg += f"{fmt_r(all_metrics[pf]['avg_r'])} "
         msg = msg.rstrip() + "\n"
 
-        msg += "\u2500" * 44 + "\n"
+        msg += "\u2500" * sep_width + "\n"
 
         # === CONSISTENCY ===
         msg += f"{'Streaks':<8}"
@@ -668,7 +679,7 @@ async def cmd_metrics(
             msg += f"{v:>7.1f} " if v > 0 else "      - "
         msg = msg.rstrip() + "\n"
 
-        msg += "\u2500" * 44 + "\n"
+        msg += "\u2500" * sep_width + "\n"
 
         # === ALPHA DECAY (30d vs 6m) ===
         msg += f"{'Shrp30d':<8}"
@@ -752,13 +763,23 @@ async def cmd_daily(
         portfolios = _extract_portfolios(state)
 
         # Collect trades for all portfolios
-        pf_names = ["conservative", "hybrid", "smart", "carver", "max"]
+        pf_keys = ["conservative", "hybrid", "smart", "carver", "max"]
+        pf_short = ["CON", "HYB", "SMT", "CVR", "MAX"]
+
+        # Load IB Live V4 as 6th portfolio
+        ib_state = await bot._read_ib_live_v4_state()
+        if ib_state:
+            ib_trades_list = ib_state.get("trades", [])
+            if ib_trades_list:
+                pf_keys.append("ib_live")
+                pf_short.append("IB")
+                portfolios["ib_live"] = bot._build_ib_portfolio_data(ib_state)
 
         # Build daily P&L map: {date: {portfolio: (gross_pnl, fees, trades)}}
         daily_data: dict[str, dict[str, tuple[float, float, int]]] = {}
         today = datetime.now().date()
 
-        for pf_name in pf_names:
+        for pf_name in pf_keys:
             pf = portfolios.get(pf_name, {})
             trades = pf.get("trades_history", [])
 
@@ -777,7 +798,7 @@ async def cmd_daily(
 
                     date_key = trade_date.strftime("%d/%m")
                     if date_key not in daily_data:
-                        daily_data[date_key] = dict.fromkeys(pf_names, (0.0, 0.0, 0))
+                        daily_data[date_key] = dict.fromkeys(pf_keys, (0.0, 0.0, 0))
 
                     # Track GROSS P&L and fees separately
                     entry_fee = trade.get("entry_commission", 0)
@@ -803,18 +824,20 @@ async def cmd_daily(
             daily_data.keys(), key=lambda d: datetime.strptime(d, "%d/%m")
         )
 
-        # Build message
+        # Build message — dynamic column width
+        header_cols = " ".join(f"{n:>7}" for n in pf_short)
+        sep_col_width = len(header_cols)
         msg = f"<b>\U0001f4c5 DAILY P&L ({days}d)</b>\n\n<pre>"
-        msg += f"{'DATE':<6}{'CON':>7} {'HYB':>7} {'SMT':>7} {'CVR':>7} {'MAX':>7}\n"
-        _dbl_line = "\u2550" * 39
+        msg += f"{'DATE':<6}{header_cols}\n"
+        _dbl_line = "\u2550" * sep_col_width
         msg += f"{'':6}{_dbl_line}\n"
 
-        totals_gross = dict.fromkeys(pf_names, 0.0)
-        totals_fees = dict.fromkeys(pf_names, 0.0)
+        totals_gross = dict.fromkeys(pf_keys, 0.0)
+        totals_fees = dict.fromkeys(pf_keys, 0.0)
 
         for date_key in sorted_dates:
             row = f"{date_key:<6}"
-            for pf_name in pf_names:
+            for pf_name in pf_keys:
                 gross, fees, trades = daily_data[date_key].get(pf_name, (0.0, 0.0, 0))
                 totals_gross[pf_name] += gross
                 totals_fees[pf_name] += fees
@@ -825,24 +848,24 @@ async def cmd_daily(
                     row += "       \u00b7"
             msg += row + "\n"
 
-        _sgl_line = "\u2500" * 39
+        _sgl_line = "\u2500" * sep_col_width
         msg += f"{'':6}{_sgl_line}\n"
 
         # TOTAL row (GROSS)
         row = f"{'TOTAL':<6}"
-        for pf_name in pf_names:
+        for pf_name in pf_keys:
             row += f"{totals_gross[pf_name]:>+8.0f}"
         msg += row + "\n"
 
         # FEES row (negative)
         row = f"{'FEES':<6}"
-        for pf_name in pf_names:
+        for pf_name in pf_keys:
             row += f"{-totals_fees[pf_name]:>+8.0f}"
         msg += row + "\n"
 
         # NETTO row (GROSS - FEES)
         row = f"{'NETTO':<6}"
-        for pf_name in pf_names:
+        for pf_name in pf_keys:
             netto = totals_gross[pf_name] - totals_fees[pf_name]
             row += f"{netto:>+8.0f}"
         msg += row + "\n"

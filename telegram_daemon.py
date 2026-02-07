@@ -91,7 +91,6 @@ from src.telegram import commands_analytics as _cmd_analytics
 
 # Phase 2-7: Extracted command modules
 from src.telegram import commands_basic as _cmd_basic
-from src.telegram import commands_ib as _cmd_ib
 from src.telegram import commands_market as _cmd_market
 from src.telegram import scheduler as _scheduler
 from src.telegram.formatters import (
@@ -552,6 +551,20 @@ class TradingTelegramBot:
             positions.append(pos)
         return positions
 
+    def _build_ib_portfolio_data(self, ib_state: dict) -> dict:
+        """Convert IB Live V4 state to paper-portfolio-compatible pdata dict.
+
+        This adapter allows reusing _calc_portfolio_stats() for IB data.
+        """
+        positions = self._extract_ib_positions(ib_state)
+        return {
+            "position_details": positions,
+            "trades_history": ib_state.get("trades", []),
+            "cash": ib_state.get("cash", 0),
+            "initial_capital": ib_state.get("initial_capital", 10000),
+            "open_positions": len(positions),
+        }
+
     # =========================================================================
     # D3: External Operations with Timeouts
     # =========================================================================
@@ -878,9 +891,6 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("metrics", self.cmd_metrics))
         # 2026-02-04: Daily performance breakdown
         app.add_handler(CommandHandler("daily", self.cmd_daily))
-
-        # IB Live V4 commands
-        app.add_handler(CommandHandler("ib", self.cmd_ib))
 
         # Trading control commands
         # Use Regex handler for /close because symbols with dots (ENEL.MI) break CommandHandler
@@ -1945,10 +1955,6 @@ class TradingTelegramBot:
     async def cmd_daily(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show daily P&L breakdown. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_daily(update, context, self)
-
-    async def cmd_ib(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show IB Live V4 status. Delegates to commands_ib."""
-        await _cmd_ib.cmd_ib(update, context, self)
 
     async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Close positions. Delegates to commands_actions."""

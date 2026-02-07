@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.37.0] - 2026-02-08
+
+### Added
+
+- **123 new tests** (1,632 total, 0 failures): Dynamic R:R entry filters (41), hybrid fetcher (28), IBKR connector (33), CLI tools (21).
+- **Backtest V2 parity audit**: Full gap analysis in `findings/BACKTEST_V2_PARITY_REPORT.md`. Identified 4 CRITICAL gaps (dynamic R:R, signal-aware trailing, circuit breakers).
+- **`test_entry_filters_dynamic_rr.py`**: Tests `_get_hybrid_dynamic_rr()`, `_get_dynamic_rr()`, `can_enter_hybrid()` and `can_enter_max()` with VIX-level parameter. Covers all VIX boundaries (>25, 15-25, <15) and both crypto/stock paths.
+- **`test_hybrid_fetcher.py`**: Tests RateLimiter, DataSource, _period_to_days, _clean_bad_ticks, and fetch routing logic (Yahoo/IBKR/fallback).
+- **`test_ibkr_connector.py`**: Mock-based tests for IBKRConnector: AccountInfo, ConnectionStatus, event handlers, reconnect guards, contract creation, heartbeat checks.
+- **`test_cli_tools.py`**: Tests classify_symbol, calc_stats, calc_region_stats, and TOOLS dictionary structure.
+
+### Changed
+
+- **Archived legacy IB trader**: `paper_trader_ib_live.py`, `tests/test_paper_trader_ib_live.py`, `config_ib_live_test.yaml` moved to `archive/ib_live_legacy_2026-02-07/`.
+- **Updated `cli/all_tools.py`**: Replaced legacy IB entry with `ib_live_v4.py`.
+- **Updated `TODO.md`**: Reflects all completed work, 3 HIGH + 2 MEDIUM items marked done.
+
+## [3.36.0] - 2026-02-07
+
+### Changed
+
+- **IB Live as 6th portfolio column**: `/status`, `/metrics`, and `/daily` now show IB Live V4 as a full 6th column alongside CON/HYB/SMT/CVR/MAX. IB data appears automatically when the IB state file exists; shows dots when offline.
+- **Removed `/ib` command**: IB-specific standalone command eliminated. All IB data is now integrated into the main commands (`/status`, `/positions`, `/trades`, `/metrics`, `/daily`).
+- **Deleted `src/telegram/commands_ib.py`** (143 LOC): No longer needed.
+- **Dynamic table widths**: `/status`, `/metrics`, and `/daily` tables now compute separator widths dynamically based on column count.
+- **`_build_ib_portfolio_data()` adapter**: New helper in `telegram_daemon.py` converts IB state (IBPositionBridge format) to paper-portfolio-compatible pdata dict, enabling reuse of `_calc_portfolio_stats()`.
+
 ## [3.35.2] - 2026-02-07
 
 ### Changed

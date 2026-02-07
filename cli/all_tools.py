@@ -44,9 +44,9 @@ TOOLS = {
             "python paper_trader_v4.py --status",
         ),
         (
-            "paper_trader_ib_live.py",
-            "IBKR Independent Live Trader",
-            "python paper_trader_ib_live.py --status",
+            "ib_live_v4.py",
+            "IB Live V4 (3-layer stop protection)",
+            "python ib_live_v4.py --status",
         ),
     ],
     "Portfolio & Status": [
