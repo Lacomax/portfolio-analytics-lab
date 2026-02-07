@@ -823,22 +823,25 @@ class Scanner:
                     if rr > 0 and rr < _min_rr:
                         _portfolio_criteria[_pn] = False
                         continue
-                elif _pn == "hybrid" and is_crypto_sym:
-                    # HYBRID crypto: MAX-style dynamic R:R with relaxed thresholds
-                    hc_cfg = self.config.hybrid_crypto
-                    if abs(score) < hc_cfg.min_score:
+                elif _pn == "hybrid":
+                    # HYBRID: dynamic R:R for both crypto and stocks
+                    if is_crypto_sym:
+                        h_cfg = self.config.hybrid_crypto
+                    else:
+                        h_cfg = self.config.hybrid_stock
+                    if abs(score) < h_cfg.min_score:
                         _portfolio_criteria[_pn] = False
                         continue
-                    if hc_cfg.dynamic_rr:
+                    if h_cfg.dynamic_rr:
                         vix = current_vix or 20.0
                         if vix > 25:
-                            _min_rr = hc_cfg.rr_high_vol
+                            _min_rr = h_cfg.rr_high_vol
                         elif vix < 15:
-                            _min_rr = hc_cfg.rr_low_vol
+                            _min_rr = h_cfg.rr_low_vol
                         else:
-                            _min_rr = hc_cfg.rr_normal_vol
+                            _min_rr = h_cfg.rr_normal_vol
                     else:
-                        _min_rr = hc_cfg.rr_normal_vol
+                        _min_rr = h_cfg.rr_normal_vol
                     if rr > 0 and rr < _min_rr:
                         _portfolio_criteria[_pn] = False
                         continue

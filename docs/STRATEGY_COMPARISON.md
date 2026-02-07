@@ -15,8 +15,8 @@ Last updated: 2026-02-07
 | **Min Quality** | GOOD | GOOD | GOOD | GOOD | GOOD |
 | **Min Score (stocks)** | 45 | 40 | 45 | 45 | 50 |
 | **Min Score (crypto)** | 55* | 55* | 55* | 55* | 45 |
-| **R:R (stocks)** | >= 1.2 | >= 1.2 | >= 1.2 | >= 1.2 | Dynamic (1.5-2.5) |
-| **R:R (crypto)** | >= 1.1 | >= 1.1 | >= 1.1 | >= 1.1 | Dynamic (1.2-2.0) |
+| **R:R (stocks)** | >= 1.2 | Dynamic (1.4-2.0) | >= 1.2 | >= 1.2 | Dynamic (1.5-2.5) |
+| **R:R (crypto)** | >= 1.1 | Dynamic (1.2-2.0) | >= 1.1 | >= 1.1 | Dynamic (1.2-2.0) |
 | **ER (stocks)** | >= 0.20 | >= 0.20 | >= 0.20 | >= 0.20 | >= 0.20 |
 | **ER (crypto)** | >= 0.30 | >= 0.30 | >= 0.30 | >= 0.30 | >= 0.30 |
 | **Momentum A2** | No | Crypto: 1 bar | Stocks: 0 / Crypto: 1 bar | No | Stocks: 0 / Crypto: 1 bar |
@@ -29,7 +29,7 @@ Last updated: 2026-02-07
 | **Partial Exit** | No | Crypto only: 50% at +2.5% | 50% at +2.5% | 50% at +2.5% | Crypto: 50% at +2.0% / Stock: 50% at +1.5% |
 | **Time Exit (crypto)** | 24h | 24h | 24h | 24h | 24h |
 | **Time Exit (stocks)** | No | 48h (SMART path) | 48h (A4) | No | 48h |
-| **Dynamic R:R** | No | No | No | No | Yes (VIX-based) |
+| **Dynamic R:R** | No | Yes (VIX-based) | No | No | Yes (VIX-based) |
 | **CPCV Optimized** | No | No | No | No | Yes |
 | **Signal-Aware V2** | No | Yes | Yes | Yes | No |
 | **Regime Transitions** | No | No | No | Yes (sizing) | No |
@@ -79,34 +79,43 @@ Production adds I/O-dependent checks before calling this filter:
 
 ### 2.2 HYBRID
 
-Uses CARVER rules for stocks and SMART rules for crypto.
+Same strategy as MAX for crypto. CARVER filters + dynamic R:R for stocks.
 
 **Common checks (both paths):**
 ```
 1. Quality >= GOOD
-2. |Score| >= 40
-3. Neutral guard
-4. No existing position
-5. Position limits (same as CON)
-6. R:R >= 1.2 (stocks) or >= 1.1 (crypto)
-7. ER >= 0.20 (stocks) or >= 0.30 (crypto)
+2. Neutral guard
+3. No existing position
+4. Position limits (same as CON)
+5. Excluded symbols filter
 ```
 
-**Crypto path (SMART criteria):**
+**Crypto path (same as MAX crypto):**
 ```
-8. A2 Momentum: 1 consecutive bar in direction
-9. A3 Volume: current > 1.3x 21-bar average
+6. |Score| >= 45 (from hybrid_crypto config)
+7. Dynamic R:R based on VIX (same as MAX crypto):
+   - VIX > 25 -> R:R >= 2.0
+   - VIX 15-25 -> R:R >= 1.5
+   - VIX < 15 -> R:R >= 1.2
+8. ER >= 0.30
+9. A2 Momentum: 1 consecutive bar in direction
+10. A3 Volume: current > 1.3x 21-bar average
 ```
 
-**Stock path (CARVER criteria):**
+**Stock path (CARVER filters + dynamic R:R):**
 ```
-8. Leveraged ETF regime check
-9. Excluded symbols filter
+6. |Score| >= 40 (from hybrid_stock config)
+7. Dynamic R:R based on VIX:
+   - VIX > 25 -> R:R >= 2.0
+   - VIX 15-25 -> R:R >= 1.7
+   - VIX < 15 -> R:R >= 1.4
+8. ER >= 0.20
+9. Leveraged ETF regime check
 10. Sector concentration < 2
 11. Leveraged ETF count < 1
 ```
 
-Note: The stock path does NOT include A2/A3. It matches CARVER entry filters exactly.
+Note: The stock path does NOT include A2/A3. Both paths use VIX-based dynamic R:R but with different thresholds.
 
 ### 2.3 SMART
 
@@ -158,7 +167,7 @@ CPCV-optimized with asset-class-specific thresholds and dynamic R:R.
 13. A3 Volume: current > 1.3x 21-bar average
 ```
 
-Key difference: MAX has **stricter stock entry** (score 50) but **more lenient crypto entry** (score 45 vs. the 55 used by all other portfolios). Its R:R requirements are dynamic and can be significantly higher than the static 1.2 used elsewhere.
+Key difference: MAX has **stricter stock entry** (score 50) but **more lenient crypto entry** (score 45 vs. the 55 used by CON/SMART/CARVER). HYBRID crypto shares MAX's dynamic R:R thresholds. MAX stock R:R (1.5-2.5) is stricter than HYBRID stock R:R (1.4-2.0).
 
 ---
 
@@ -401,11 +410,12 @@ US stocks have stricter entry requirements due to poor historical performance (2
 - Designed for: uncertain or volatile markets where capital preservation matters most
 
 ### HYBRID
-- **Dual personality**: Uses CARVER filters for stocks and SMART filters for crypto
-- **Asset-class routing**: Crypto entries go through A2/A3 filters; stock entries do not
+- **Dynamic R:R on both paths**: VIX-based R:R for crypto (2.0/1.5/1.2 = same as MAX) and stocks (2.0/1.7/1.4)
+- **Crypto = MAX strategy**: Same score threshold (45), same dynamic R:R, plus A2/A3 filters
+- **Stocks = CARVER + dynamic R:R**: CARVER defensive filters (regime, sector, leveraged) but with VIX-adapted R:R requirements
 - **Crypto partial exits**: Gets SMART's A1 partial profit taking, but only for crypto positions
 - **Signal-aware V2**: Trailing stops are re-evaluated before execution
-- Designed for: diversified approach that applies the best specialist strategy to each asset class
+- Designed for: aggressive VIX-adapted trading with asset-class-specific R:R requirements
 
 ### SMART
 - **A1 Partial exits**: All symbols get 50% profit taking at +2.5%
@@ -446,13 +456,13 @@ US stocks have stricter entry requirements due to poor historical performance (2
 | Scenario | Recommended | Rationale |
 |----------|-------------|-----------|
 | High VIX (> 25), uncertain market | CON | Maximum filters, no unnecessary trades |
-| Balanced portfolio, stocks + crypto | HYB | Each asset class gets specialist treatment |
+| Balanced portfolio, stocks + crypto | HYB | MAX-style crypto + CARVER stocks, both with dynamic R:R |
 | Want safety + profit optimization | SMART | CON base + volume filter + partial exits + time exits |
 | Systematic, volatility-aware | CARVER | ATR sizing + Kelly + regime awareness |
 | Data-driven, differentiated parameters | MAX | CPCV-optimized, asset-class-specific thresholds |
 | Low conviction, choppy market | CON or CARVER | CON filters everything; CARVER reduces sizing to 70% in SIDEWAYS |
 | Strong trend, clear momentum | SMART or MAX | Volume filter confirms trend; MAX has dynamic R:R |
-| Crypto-focused trading | MAX or HYB | MAX has lower crypto score threshold (45); HYB routes crypto through SMART path |
+| Crypto-focused trading | MAX or HYB | Both use same crypto dynamic R:R (2.0/1.5/1.2) and score 45; HYB adds A2/A3 |
 | Stock-focused trading | CARVER | ATR sizing adjusts for stock volatility; regime transitions protect capital |
 
 ### Risk Spectrum
@@ -462,9 +472,9 @@ Lowest Risk <<<--------------------------------------------->>> Highest Opportun
 
   CON         SMART        CARVER         HYB           MAX
   |             |             |             |             |
-  All filters   CON + A1-A5   CON + sizing  Dual path    CPCV-optimized
-  No extras     Profit mgmt   Vol targeting  Best of both Dynamic R:R
-  Fewest trades Moderate       Data-driven   Flexible     Asset-specific
+  All filters   CON + A1-A5   CON + sizing  Dynamic R:R  CPCV-optimized
+  No extras     Profit mgmt   Vol targeting  Both paths   Dynamic R:R
+  Fewest trades Moderate       Data-driven   VIX-adapted  Asset-specific
 ```
 
 ### Key Trade-Offs

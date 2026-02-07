@@ -485,17 +485,24 @@ class CryptoConfig:
 
 @dataclass
 class HybridCryptoConfig:
-    """HYBRID portfolio crypto path: MAX-style dynamic R:R with relaxed thresholds.
-
-    R:R thresholds are 0.3 lower than MAX crypto to reflect HYBRID's
-    more flexible entry criteria while still using VIX-based adaptation.
-    """
+    """HYBRID portfolio crypto path: same strategy as MAX crypto."""
 
     min_score: int = 45
     dynamic_rr: bool = True
-    rr_high_vol: float = 1.7  # MAX=2.0 minus 0.3
-    rr_normal_vol: float = 1.2  # MAX=1.5 minus 0.3
-    rr_low_vol: float = 0.9  # MAX=1.2 minus 0.3
+    rr_high_vol: float = 2.0  # Same as MAX crypto
+    rr_normal_vol: float = 1.5  # Same as MAX crypto
+    rr_low_vol: float = 1.2  # Same as MAX crypto
+
+
+@dataclass
+class HybridStockConfig:
+    """HYBRID portfolio stock path: CARVER filters + dynamic R:R."""
+
+    min_score: int = 40
+    dynamic_rr: bool = True
+    rr_high_vol: float = 2.0  # VIX > 25
+    rr_normal_vol: float = 1.7  # VIX 15-25
+    rr_low_vol: float = 1.4  # VIX < 15
 
 
 @dataclass
@@ -2100,14 +2107,26 @@ class Config:
 
     @property
     def hybrid_crypto(self) -> HybridCryptoConfig:
-        """HYBRID portfolio crypto path: dynamic R:R settings."""
+        """HYBRID portfolio crypto path: same as MAX crypto."""
         hc = self._raw.get("entry", {}).get("hybrid_crypto", {})
         return HybridCryptoConfig(
             min_score=hc.get("min_score", 45),
             dynamic_rr=hc.get("dynamic_rr", True),
-            rr_high_vol=hc.get("rr_high_vol", 1.7),
-            rr_normal_vol=hc.get("rr_normal_vol", 1.2),
-            rr_low_vol=hc.get("rr_low_vol", 0.9),
+            rr_high_vol=hc.get("rr_high_vol", 2.0),
+            rr_normal_vol=hc.get("rr_normal_vol", 1.5),
+            rr_low_vol=hc.get("rr_low_vol", 1.2),
+        )
+
+    @property
+    def hybrid_stock(self) -> HybridStockConfig:
+        """HYBRID portfolio stock path: CARVER filters + dynamic R:R."""
+        hs = self._raw.get("entry", {}).get("hybrid_stock", {})
+        return HybridStockConfig(
+            min_score=hs.get("min_score", 40),
+            dynamic_rr=hs.get("dynamic_rr", True),
+            rr_high_vol=hs.get("rr_high_vol", 2.0),
+            rr_normal_vol=hs.get("rr_normal_vol", 1.7),
+            rr_low_vol=hs.get("rr_low_vol", 1.4),
         )
 
     @property

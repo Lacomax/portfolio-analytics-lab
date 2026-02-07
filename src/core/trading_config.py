@@ -140,17 +140,31 @@ class CooldownConfig:
 
 @dataclass(frozen=True)
 class HybridCryptoConfig:
-    """HYBRID portfolio crypto path: MAX-style dynamic R:R with relaxed thresholds.
+    """HYBRID portfolio crypto path: same strategy as MAX crypto.
 
-    R:R thresholds are 0.3 lower than MAX crypto to reflect HYBRID's
-    more flexible entry criteria while still using VIX-based adaptation.
+    Uses identical VIX-based dynamic R:R thresholds as MAX crypto.
     """
 
     min_score: int = 45
     dynamic_rr: bool = True
-    rr_high_vol: float = 1.7  # MAX=2.0 minus 0.3
-    rr_normal_vol: float = 1.2  # MAX=1.5 minus 0.3
-    rr_low_vol: float = 0.9  # MAX=1.2 minus 0.3
+    rr_high_vol: float = 2.0  # Same as MAX crypto
+    rr_normal_vol: float = 1.5  # Same as MAX crypto
+    rr_low_vol: float = 1.2  # Same as MAX crypto
+
+
+@dataclass(frozen=True)
+class HybridStockConfig:
+    """HYBRID portfolio stock path: CARVER filters + dynamic R:R.
+
+    Stocks use CARVER entry filters but with VIX-based dynamic R:R
+    instead of the static 1.2 threshold.
+    """
+
+    min_score: int = 40
+    dynamic_rr: bool = True
+    rr_high_vol: float = 2.0  # VIX > 25
+    rr_normal_vol: float = 1.7  # VIX 15-25
+    rr_low_vol: float = 1.4  # VIX < 15
 
 
 @dataclass(frozen=True)
@@ -317,6 +331,9 @@ class TradingConfig:
     hybrid_crypto: HybridCryptoConfig = field(
         default_factory=HybridCryptoConfig
     )  # HYBRID crypto path dynamic R:R
+    hybrid_stock: HybridStockConfig = field(
+        default_factory=HybridStockConfig
+    )  # HYBRID stock path dynamic R:R
     crypto: CryptoConfig = field(default_factory=CryptoConfig)
     cooldown: CooldownConfig = field(default_factory=CooldownConfig)
     signal_aware: SignalAwareConfig = field(default_factory=SignalAwareConfig)
@@ -623,14 +640,24 @@ class TradingConfig:
             excluded_raw.get("quantum", []) + excluded_raw.get("crypto", [])
         )
 
-        # Hybrid crypto path (MAX-style dynamic R:R, 0.3 relaxed)
+        # Hybrid crypto path (same as MAX crypto)
         hc_raw = entry_raw.get("hybrid_crypto", {})
         hybrid_crypto_cfg = HybridCryptoConfig(
             min_score=hc_raw.get("min_score", 45),
             dynamic_rr=hc_raw.get("dynamic_rr", True),
-            rr_high_vol=hc_raw.get("rr_high_vol", 1.7),
-            rr_normal_vol=hc_raw.get("rr_normal_vol", 1.2),
-            rr_low_vol=hc_raw.get("rr_low_vol", 0.9),
+            rr_high_vol=hc_raw.get("rr_high_vol", 2.0),
+            rr_normal_vol=hc_raw.get("rr_normal_vol", 1.5),
+            rr_low_vol=hc_raw.get("rr_low_vol", 1.2),
+        )
+
+        # Hybrid stock path (CARVER filters + dynamic R:R)
+        hs_raw = entry_raw.get("hybrid_stock", {})
+        hybrid_stock_cfg = HybridStockConfig(
+            min_score=hs_raw.get("min_score", 40),
+            dynamic_rr=hs_raw.get("dynamic_rr", True),
+            rr_high_vol=hs_raw.get("rr_high_vol", 2.0),
+            rr_normal_vol=hs_raw.get("rr_normal_vol", 1.7),
+            rr_low_vol=hs_raw.get("rr_low_vol", 1.4),
         )
 
         # Timing and defaults
@@ -643,6 +670,7 @@ class TradingConfig:
             smart=smart_cfg,
             carver=carver_cfg,
             hybrid_crypto=hybrid_crypto_cfg,
+            hybrid_stock=hybrid_stock_cfg,
             crypto=crypto_cfg,
             cooldown=cooldown_cfg,
             signal_aware=signal_aware_cfg,

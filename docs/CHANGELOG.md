@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.35.2] - 2026-02-07
+
+### Changed
+
+- **HYBRID crypto = MAX strategy**: Crypto R:R thresholds raised to match MAX exactly (2.0/1.5/1.2, was 1.7/1.2/0.9).
+- **HYBRID stocks dynamic R:R**: Stock path now uses VIX-based dynamic R:R (2.0/1.7/1.4) instead of static 1.2. New `hybrid_stock` config section + `HybridStockConfig` dataclass.
+- **STRATEGY_COMPARISON.md**: Updated to reflect HYBRID dynamic R:R on both paths.
+
 ## [3.35.1] - 2026-02-07
 
 ### Fixed
