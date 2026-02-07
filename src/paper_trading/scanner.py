@@ -695,6 +695,7 @@ class Scanner:
             current_regime=current_regime,
             crypto_regime=crypto_regime,
             current_vix=current_vix,
+            total_scanned=len(symbols),
         )
 
         return signals

@@ -4,7 +4,7 @@ Real-Time Trading Dashboard (Phase 2)
 Features:
 - Overview: Portfolio comparison, positions, equity curves
 - Trades: Trade history with filters and export
-- Signals: Real-time signal monitoring (CHSK flags)
+- Signals: Real-time signal monitoring (CHSKM flags)
 - Risk: Risk metrics and analytics
 
 Usage:
@@ -543,12 +543,13 @@ with tab_signals:
         # Convert to DataFrame
         signal_rows = []
         for sig in signal_list[:20]:  # Top 20 signals (using fresh data)
-            # Determine flags (CHSK)
+            # Determine flags (CHSKM)
             flags = ""
             flags += "C" if sig.get("con_ok", False) else "-"
             flags += "H" if sig.get("hybrid_ok", False) else "-"
             flags += "S" if sig.get("smart_ok", False) else "-"
             flags += "K" if sig.get("carver_ok", False) else "-"
+            flags += "M" if sig.get("max_ok", False) else "-"
 
             signal_rows.append(
                 {

@@ -526,12 +526,14 @@ class StateManager:
         current_regime: str,
         crypto_regime: str,
         current_vix: float,
+        total_scanned: int = 0,
     ) -> None:
         """Save scanned signals to JSON file (v4 separate file)."""
         try:
             data = {
                 "timestamp": datetime.now().isoformat(),
                 "scan_count": scan_count,
+                "total_scanned": total_scanned,
                 "regime": current_regime,
                 "crypto_regime": crypto_regime,
                 "vix": current_vix,

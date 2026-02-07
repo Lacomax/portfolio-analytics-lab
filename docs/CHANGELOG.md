@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.35.1] - 2026-02-07
+
+### Fixed
+
+- **"Escaneados" count**: `/signals` read `total_scanned` (V3 field) but V4 saved `scan_count` (cycle number), so Escaneados always equaled Senales. Now `save_signals()` stores `total_scanned` = number of watchlist symbols scanned.
+- **Dashboard missing MAX flag**: Dashboard built only CHSK (4 flags), missing `M` for MAX portfolio. Added `max_ok` flag to dashboard signal display (CHSKM).
+
 ## [3.35.0] - 2026-02-07
 
 ### Fixed (CRITICAL)
