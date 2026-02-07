@@ -36,6 +36,7 @@ class PositionLimits:
     max_crypto: int = 2
     max_crypto_weekend: int = 2
     max_position_pct: float = 20.0  # percentage (20 = 20%)
+    min_position_value: float = 200.0  # reject positions below this USD value
 
 
 @dataclass(frozen=True)
@@ -432,6 +433,7 @@ class TradingConfig:
             max_crypto=pos_raw.get("max_crypto", 2),
             max_crypto_weekend=pos_raw.get("max_crypto_weekend", 2),
             max_position_pct=pos_raw.get("max_position_pct", 0.20) * 100,
+            min_position_value=pos_raw.get("min_position_value", 200.0),
         )
 
         # Exit config
