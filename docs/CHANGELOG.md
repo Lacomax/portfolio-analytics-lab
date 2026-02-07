@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.34.0] - 2026-02-07
+
+### Refactored (Deep Audit v2 — Architecture Fixes #14-#24)
+
+**New Modules**:
+
+- **`src/core/constants.py`** (#18): Single source of truth for INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD, `get_price_in_usd()` — eliminated duplication across 5-8 files
+- **`src/paper_trading/portfolio.py`** (#14): Extracted `Portfolio` class + `SignalQuality` enum from paper_trader_v4.py (Phase 1 of god-file decomposition)
+- **`src/telegram/formatters.py`** (#15): Extracted 15+ pure formatting functions from telegram_daemon.py + 76 new tests
+
+**Config System**:
+
+- **TradingConfig bridge** (#17): New `TradingConfig.from_config(Config)` method + `_from_raw_dict()` shared factory — bridges src.config ↔ src.core.trading_config without circular imports
+- **Typed dataclasses** (#24): Added SmartConfig, CarverConfig, MaxConfig (with sub-configs), CooldownConfig, CryptoFiltersConfig to `src/config.py`
+
+**IB Live V4**:
+
+- **Telegram notifications** (#20): Entry/exit/partial/system notifications via file queue — all guarded with try/except + `_NOTIFICATIONS_AVAILABLE` flag
+- **State backup rotation** (#22): Keep last 5 timestamped backups on each state save
+- **Decisions JSONL rotation** (#23): Auto-rotate at 10MB to prevent unbounded growth
+
+**Core Logic**:
+
+- **can_enter_max wired to core** (#19): `_can_enter_max()` in paper_trader_v4.py now delegates pure logic to `src/core/entry_filters.can_enter_max()`, keeping I/O checks in the daemon layer
+
+**Dead Code Archived** (#21):
+
+- Moved to `archive/src_unused_2026-02-06/`: risk_dashboard, drawdown_protector, position_validator, position_manager, exceptions, 9 strategies (adx_trend, gap_trading, ichimoku, etc.)
+- Moved 4 test files (280 tests) to `archive/tests_unused_2026-02-06/`
+
+**Stats**: +1,008 lines, -10,625 lines (net 9,617 LOC reduction). Tests: 1,299 passing.
+
+## [3.33.1] - 2026-02-07
+
+### Fixed (Deep Audit v2 — Remaining Code Bugs #4-#13)
+
+- **IB short position cash calc** (#4): Direction-aware cash for full/partial exits — shorts now use `shares * (2 * entry - exit)` (`ib_live_v4.py`)
+- **Correlation check fail-open** (#5, #7): Changed `return None, ""` to `return True, "fail-open"` with debug logging (`paper_trader_v4.py`)
+- **12 bare except:pass in IB Live** (#6): All replaced with targeted logging (debug/warning by severity) (`ib_live_v4.py`)
+- **Correlation pre-fetch silent** (#8): `except Exception: pass` → debug logging (`paper_trader_v4.py`)
+- **Signal dict mutation documented** (#9): Intentional `signal["volume_ratio"]` carrier documented at 3 call sites (`entry_filters.py`)
+- **MAX partial exit div-by-zero** (#10): Guards for `original_shares=0` and `commission_per_share` edge cases (`paper_trader_v4.py`)
+- **Win rate excludes partials** (#11): `is_partial` trades filtered from WR calculation (`paper_trader_v4.py`)
+- **bar_size_hours parameter** (#12): Added configurable bar duration to `_check_time_exit()` (default 4.0h) (`exit_engine.py`)
+- **CHF rate corrected** (#13): Fixed from 1.08 (EUR rate) to 1.12 in currency conversion (`paper_trader_v4.py`)
+
 ## [3.33.0] - 2026-02-06
 
 ### Fixed (Deep Audit v2 — 7 parallel agents, 99 findings, 25 fixes applied)
