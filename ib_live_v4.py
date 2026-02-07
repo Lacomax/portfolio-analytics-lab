@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shutil
 import signal
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -49,6 +50,11 @@ from src.config import get_config
 
 # ── Core Trading Logic (shared with backtests) ──────────────────────────────
 from src.core.commission import calculate_commission
+from src.core.constants import (
+    BULL_ETFS,
+    INVERSE_ETFS,
+    SECTOR_MAP,
+)
 from src.core.entry_filters import (
     EntryDecision,
     can_enter_carver,
@@ -75,6 +81,19 @@ from src.core.symbol_classifier import (
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
+
+# ── Telegram Notifications (optional — never crash trader) ───────────────────
+try:
+    from src.utils.notification_queue import (
+        add_entry_notification,
+        add_exit_notification,
+        add_notification,
+        add_partial_exit_notification,
+    )
+
+    _NOTIFICATIONS_AVAILABLE = True
+except ImportError:
+    _NOTIFICATIONS_AVAILABLE = False
 
 try:
     from src.signals.validation import validate_signal
@@ -123,40 +142,9 @@ logger = logging.getLogger("ib_live_v4")
 # Project root for file paths
 PROJECT_ROOT = Path(__file__).parent
 
-# ── Constants (mirrored from paper_trader_v4.py) ─────────────────────────────
-INVERSE_ETFS = {"TZA", "SOXS", "LABD", "SPXS", "SDOW", "TECS", "FAZ", "ERY", "YANG"}
-BULL_ETFS = {"LABU", "SOXL", "TQQQ", "SPXL", "UDOW", "TECL", "FAS", "YINN"}
-
-SECTOR_MAP = {
-    "IONQ": "quantum",
-    "RGTI": "quantum",
-    "QBTS": "quantum",
-    "ARQQ": "quantum",
-    "QUBT": "quantum",
-    "JDST": "gold_miners",
-    "DUST": "gold_miners",
-    "LABD": "biotech",
-    "LABU": "biotech",
-    "SOXS": "semiconductors",
-    "SOXL": "semiconductors",
-}
-
-# Currency conversion rates for international stocks (approximate)
-CURRENCY_TO_USD = {
-    ".T": 0.0067,
-    ".HK": 0.128,
-    ".L": 0.0127,
-    ".PA": 1.08,
-    ".DE": 1.08,
-    ".MI": 1.08,
-    ".MC": 1.08,
-    ".AS": 1.08,
-    ".SW": 1.08,
-    ".SI": 0.74,
-    ".NS": 0.012,
-    ".KS": 0.00077,
-    ".AX": 0.65,
-}
+# ── Constants (from src.core.constants) ───────────────────────────────────────
+# INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD, get_price_in_usd
+# are imported from src.core.constants above.
 
 MAX_PER_SECTOR = 2
 MAX_LEVERAGED_ETFS = 1
@@ -166,14 +154,6 @@ REOPEN_COOLDOWN_MINUTES = 30
 
 # Kill switch file - same as paper_trader_v4.py
 KILL_SWITCH_FILE = Path("STOP_TRADING")
-
-
-def get_price_in_usd(price: float, symbol: str) -> float:
-    """Convert local currency price to USD for position sizing."""
-    for suffix, rate in CURRENCY_TO_USD.items():
-        if symbol.endswith(suffix):
-            return price * rate
-    return price
 
 
 # =============================================================================
@@ -287,6 +267,9 @@ class IBLiveTraderV4:
         # ── Persistent Thread Pool (CLAUDE.md #8: no per-cycle creation) ─
         self._fetch_executor = ThreadPoolExecutor(max_workers=4)
 
+        # ── Notification rate limiting (avoid spam) ──────────────────────
+        self._last_cb_notify: float = 0  # circuit breaker notify timestamp
+
         # ── Shutdown ────────────────────────────────────────────────────
         self._shutdown_requested = False
 
@@ -294,6 +277,111 @@ class IBLiveTraderV4:
             f"IBLiveTraderV4 initialized: portfolio={self.portfolio_name}, "
             f"dry_run={self.dry_run}, equity=${self.initial_capital:,.2f}"
         )
+
+    # =========================================================================
+    # TELEGRAM NOTIFICATIONS
+    # =========================================================================
+
+    def _notify(self, message: str, notif_type: str = "SYSTEM") -> None:
+        """Send a system-level notification to Telegram via the file queue.
+
+        Wraps in try/except so a notification failure never crashes the trader.
+        For trade entry/exit, use the typed helpers instead (add_entry_notification, etc.).
+        """
+        if not _NOTIFICATIONS_AVAILABLE:
+            return
+        try:
+            add_notification(
+                {
+                    "type": notif_type,
+                    "portfolio": f"IB_{self.portfolio_name}",
+                    "symbol": "",
+                    "message": message,
+                }
+            )
+        except Exception:
+            pass  # Never crash trader for a notification
+
+    def _notify_entry(
+        self,
+        symbol: str,
+        price: float,
+        shares: float,
+        direction: str,
+        stop_loss: float,
+        target: float = 0,
+        score: float = 0,
+        risk_reward: float = 0,
+        quality: str = "",
+    ) -> None:
+        """Send trade entry notification to Telegram."""
+        if not _NOTIFICATIONS_AVAILABLE:
+            return
+        try:
+            add_entry_notification(
+                portfolio=f"IB_{self.portfolio_name}",
+                symbol=symbol,
+                price=price,
+                shares=shares,
+                direction=direction,
+                stop_loss=stop_loss,
+                target=target,
+                score=score,
+                risk_reward=risk_reward,
+                quality=quality,
+            )
+        except Exception:
+            pass
+
+    def _notify_exit(
+        self,
+        symbol: str,
+        pnl: float,
+        pnl_pct: float,
+        reason: str,
+        entry_price: float,
+        exit_price: float,
+        direction: str = "long",
+        entry_time: str = "",
+    ) -> None:
+        """Send trade exit notification to Telegram."""
+        if not _NOTIFICATIONS_AVAILABLE:
+            return
+        try:
+            add_exit_notification(
+                portfolio=f"IB_{self.portfolio_name}",
+                symbol=symbol,
+                pnl=pnl,
+                pnl_pct=pnl_pct,
+                reason=reason,
+                entry_price=entry_price,
+                exit_price=exit_price,
+                direction=direction,
+                entry_time=entry_time,
+            )
+        except Exception:
+            pass
+
+    def _notify_partial_exit(
+        self,
+        symbol: str,
+        pnl_pct: float,
+        shares_closed_pct: float = 50.0,
+        pnl: float = 0,
+    ) -> None:
+        """Send partial exit notification to Telegram."""
+        if not _NOTIFICATIONS_AVAILABLE:
+            return
+        try:
+            add_partial_exit_notification(
+                portfolio=f"IB_{self.portfolio_name}",
+                symbol=symbol,
+                pnl_pct=pnl_pct,
+                shares_closed_pct=shares_closed_pct,
+                pnl=pnl,
+            )
+        except Exception:
+            pass
 
     # =========================================================================
     # STATE MANAGEMENT
@@ -407,6 +495,18 @@ class IBLiveTraderV4:
                     sym: ts.isoformat() for sym, ts in self.recently_closed.items()
                 },
             }
+            # Create timestamped backup (keep last 5)
+            if self.state_file.exists():
+                try:
+                    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                    backup = self.state_file.parent / f"ib_live_v4.{ts}.backup"
+                    shutil.copy2(self.state_file, backup)
+                    backups = sorted(self.state_file.parent.glob("ib_live_v4.*.backup"))
+                    for old in backups[:-5]:
+                        old.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
             safe_write_json(str(self.state_file), state)
         except Exception as e:
             self.logger.error(f"Error saving state: {e}", exc_info=True)
@@ -429,6 +529,16 @@ class IBLiveTraderV4:
         if details:
             record["details"] = details
         try:
+            # Rotate decisions file if > 10MB
+            if (
+                self.decisions_file.exists()
+                and self.decisions_file.stat().st_size > 10 * 1024 * 1024
+            ):
+                backup = self.decisions_file.with_suffix(".jsonl.bak")
+                shutil.copy2(str(self.decisions_file), str(backup))
+                self.decisions_file.write_text("")
+                self.logger.info("Rotated IB decisions file (>10MB)")
+
             append_jsonl(str(self.decisions_file), record)
         except Exception as e:
             self.logger.debug(f"Failed to log decision: {e}")
@@ -890,6 +1000,19 @@ class IBLiveTraderV4:
             f"@ ${entry_price:.2f} (SL=${stop_loss:.2f}, TP=${target:.2f})"
         )
 
+        # Telegram notification
+        self._notify_entry(
+            symbol=symbol,
+            price=entry_price,
+            shares=shares,
+            direction=direction,
+            stop_loss=stop_loss,
+            target=target,
+            score=signal.get("score", 0),
+            risk_reward=signal.get("risk_reward", 0),
+            quality=signal.get("entry_quality", ""),
+        )
+
         self.save_state()
         return True
 
@@ -1114,6 +1237,18 @@ class IBLiveTraderV4:
             f"P&L: ${net_pnl:+.2f} ({pnl_pct:+.1f}%)"
         )
 
+        # Telegram notification
+        self._notify_exit(
+            symbol=symbol,
+            pnl=net_pnl,
+            pnl_pct=pnl_pct,
+            reason=exit_reason,
+            entry_price=pos.entry_price,
+            exit_price=exit_price,
+            direction=pos.direction,
+            entry_time=(pos.entry_time.isoformat() if pos.entry_time else ""),
+        )
+
         self.save_state()
 
     def _execute_partial_exit(
@@ -1209,6 +1344,19 @@ class IBLiveTraderV4:
         self.logger.info(
             f"PARTIAL EXIT: {symbol} x{partial_shares:.4f} @ ${exit_price:.2f} "
             f"P&L: ${net_pnl:+.2f} (remaining: {pos.shares:.4f})"
+        )
+
+        # Telegram notification
+        # pos.shares was already reduced above, so reconstruct original
+        original_shares = pos.shares + partial_shares
+        shares_closed_pct = (
+            (partial_shares / original_shares) * 100 if original_shares > 0 else 50.0
+        )
+        self._notify_partial_exit(
+            symbol=symbol,
+            pnl_pct=pnl_pct,
+            shares_closed_pct=shares_closed_pct,
+            pnl=net_pnl,
         )
 
         self.save_state()
@@ -1497,6 +1645,13 @@ class IBLiveTraderV4:
         # Start order monitor (Layer 2)
         self._start_order_monitor()
 
+        # Notify startup
+        mode = "DRY RUN" if self.dry_run else "LIVE"
+        self._notify(
+            f"STARTED ({mode}) | Equity: ${self.equity:,.2f} | "
+            f"Positions: {len(self.positions)}"
+        )
+
         # Signal handlers for graceful shutdown
         def _handle_signal(signum, frame):
             self.logger.info(f"Signal {signum} received, shutting down...")
@@ -1523,6 +1678,7 @@ class IBLiveTraderV4:
         last_reconcile = 0
         last_regime = 0
         cycle_count = 0
+        kill_switch_notified = False
 
         try:
             while not self._shutdown_requested:
@@ -1535,9 +1691,16 @@ class IBLiveTraderV4:
                         "[KILL SWITCH] STOP_TRADING file detected — "
                         "pausing entries (positions still monitored)"
                     )
+                    if not kill_switch_notified:
+                        self._notify("KILL SWITCH — trading paused")
+                        kill_switch_notified = True
                     self._write_heartbeat("paused_kill_switch")
                     time.sleep(30)
                     continue
+                else:
+                    if kill_switch_notified:
+                        self._notify("Kill switch cleared — trading resumed")
+                        kill_switch_notified = False
 
                 # ── Day reset ────────────────────────────────────────
                 today = datetime.now().strftime("%Y-%m-%d")
@@ -1561,11 +1724,13 @@ class IBLiveTraderV4:
                     and not self.connector.is_connection_alive()
                 ):
                     self.logger.warning("[HEALTH] IB connection lost, reconnecting...")
+                    self._notify("IB CONNECTION LOST — reconnecting...")
                     if self.order_monitor:
                         self.order_monitor.stop()
                     if self._connect_with_retry():
                         self._setup_order_manager()
                         self._start_order_monitor()
+                        self._notify("IB CONNECTION RESTORED")
                     else:
                         break  # Shutdown requested during reconnect
 
@@ -1680,6 +1845,10 @@ class IBLiveTraderV4:
                     positions=positions_dict,
                 )
                 if not can_trade:
+                    # Rate-limit notification: once per 5 minutes
+                    if time.time() - self._last_cb_notify > 300:
+                        self._notify(f"CIRCUIT BREAKER — {cb_reason}")
+                        self._last_cb_notify = time.time()
                     return False, f"Circuit breaker: {cb_reason}"
             except Exception as e:
                 self.logger.warning(f"Circuit breaker check error (fail-close): {e}")
@@ -1884,6 +2053,10 @@ class IBLiveTraderV4:
     def _shutdown(self) -> None:
         """Graceful shutdown: save state, stop monitors, disconnect."""
         self.logger.info("Shutting down...")
+        self._notify(
+            f"SHUTDOWN | Equity: ${self.equity:,.2f} | "
+            f"Positions: {len(self.positions)}"
+        )
 
         if self.order_monitor:
             self.order_monitor.stop()

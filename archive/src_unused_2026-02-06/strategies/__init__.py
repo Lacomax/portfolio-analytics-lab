@@ -10,10 +10,10 @@ from .macd_triple import MACDTripleStrategy
 from .supertrend import SuperTrendStrategy
 
 __all__ = [
-    'MACDTripleStrategy',
-    'IchimokuStrategy',
-    'ADXTrendStrategy',
-    'SuperTrendStrategy'
+    "MACDTripleStrategy",
+    "IchimokuStrategy",
+    "ADXTrendStrategy",
+    "SuperTrendStrategy",
 ]
 
-__version__ = '2.0.0'
+__version__ = "2.0.0"

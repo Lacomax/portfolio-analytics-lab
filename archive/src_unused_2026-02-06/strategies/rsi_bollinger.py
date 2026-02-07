@@ -42,8 +42,6 @@ Fuente: 2025 study - "RSI + Bollinger Bands most reliable over 100 years data"
 €35k+ ganancia real en DAX 2024
 """
 
-from typing import Dict, Tuple
-
 import numpy as np
 import pandas as pd
 
@@ -108,7 +106,7 @@ class RSIBollingerStrategy:
 
     def calculate_bollinger_bands(
         self, prices: pd.Series
-    ) -> Tuple[pd.Series, pd.Series, pd.Series]:
+    ) -> tuple[pd.Series, pd.Series, pd.Series]:
         """
         Calcula Bollinger Bands
 
@@ -257,7 +255,7 @@ class RSIBollingerStrategy:
 
         return df
 
-    def get_current_signal(self, df: pd.DataFrame) -> Dict:
+    def get_current_signal(self, df: pd.DataFrame) -> dict:
         """
         Obtiene la señal actual (última barra)
 

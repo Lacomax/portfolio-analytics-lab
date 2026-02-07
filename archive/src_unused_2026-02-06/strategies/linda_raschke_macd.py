@@ -57,8 +57,6 @@ Fuente: Linda Raschke - Industry standard for intraday MACD
 Research 2024: "3-10-16 outperforms 12-26-9 for intraday"
 """
 
-from typing import Dict, Tuple
-
 import numpy as np
 import pandas as pd
 
@@ -74,14 +72,16 @@ class LindaRaschkeMACDStrategy:
     - DAX futures
     """
 
-    def __init__(self,
-                 macd_fast: int = 3,
-                 macd_slow: int = 10,
-                 macd_signal: int = 16,
-                 use_sma: bool = True,
-                 use_trend_filter: bool = True,
-                 trend_filter_period: int = 50,
-                 histogram_acceleration: bool = True):
+    def __init__(
+        self,
+        macd_fast: int = 3,
+        macd_slow: int = 10,
+        macd_signal: int = 16,
+        use_sma: bool = True,
+        use_trend_filter: bool = True,
+        trend_filter_period: int = 50,
+        histogram_acceleration: bool = True,
+    ):
         """
         Inicializa estrategia MACD Linda Raschke
 
@@ -106,7 +106,9 @@ class LindaRaschkeMACDStrategy:
 
         self.name = "Linda_Raschke_MACD"
 
-    def calculate_macd(self, prices: pd.Series) -> Tuple[pd.Series, pd.Series, pd.Series]:
+    def calculate_macd(
+        self, prices: pd.Series
+    ) -> tuple[pd.Series, pd.Series, pd.Series]:
         """
         Calcula MACD usando SMA o EMA según configuración
 
@@ -161,54 +163,64 @@ class LindaRaschkeMACDStrategy:
         df = df.copy()
 
         # Inicializar columnas
-        df['signal_lr_macd'] = 0
-        df['confidence_lr_macd'] = 0.0
+        df["signal_lr_macd"] = 0
+        df["confidence_lr_macd"] = 0.0
 
         # Calcular MACD
-        df['macd'], df['macd_signal'], df['macd_hist'] = self.calculate_macd(df['close'])
+        df["macd"], df["macd_signal"], df["macd_hist"] = self.calculate_macd(
+            df["close"]
+        )
 
         # Filtro de tendencia (opcional)
         if self.use_trend_filter:
-            df['trend_filter'] = df['close'].rolling(window=self.trend_filter_period).mean()
+            df["trend_filter"] = (
+                df["close"].rolling(window=self.trend_filter_period).mean()
+            )
 
         # Aceleración del histograma (opcional)
         if self.histogram_acceleration:
-            df['hist_acceleration'] = self.calculate_histogram_acceleration(df['macd_hist'])
+            df["hist_acceleration"] = self.calculate_histogram_acceleration(
+                df["macd_hist"]
+            )
 
         # Detectar cruces
-        df['macd_cross_up'] = ((df['macd'] > df['macd_signal']) &
-                                (df['macd'].shift(1) <= df['macd_signal'].shift(1)))
-        df['macd_cross_down'] = ((df['macd'] < df['macd_signal']) &
-                                  (df['macd'].shift(1) >= df['macd_signal'].shift(1)))
+        df["macd_cross_up"] = (df["macd"] > df["macd_signal"]) & (
+            df["macd"].shift(1) <= df["macd_signal"].shift(1)
+        )
+        df["macd_cross_down"] = (df["macd"] < df["macd_signal"]) & (
+            df["macd"].shift(1) >= df["macd_signal"].shift(1)
+        )
 
         # Generar señales
         start_idx = max(self.macd_slow, self.macd_signal, self.trend_filter_period) + 1
 
         for i in range(start_idx, len(df)):
             # Saltar si faltan datos
-            if pd.isna(df.loc[i, 'macd']) or pd.isna(df.loc[i, 'macd_signal']):
+            if pd.isna(df.loc[i, "macd"]) or pd.isna(df.loc[i, "macd_signal"]):
                 continue
 
-            price = df.loc[i, 'close']
-            macd = df.loc[i, 'macd']
-            macd_sig = df.loc[i, 'macd_signal']
-            hist = df.loc[i, 'macd_hist']
-            macd_cross_up = df.loc[i, 'macd_cross_up']
-            macd_cross_down = df.loc[i, 'macd_cross_down']
+            price = df.loc[i, "close"]
+            macd = df.loc[i, "macd"]
+            macd_sig = df.loc[i, "macd_signal"]
+            hist = df.loc[i, "macd_hist"]
+            macd_cross_up = df.loc[i, "macd_cross_up"]
+            macd_cross_down = df.loc[i, "macd_cross_down"]
 
             # Verificar filtro de tendencia
             trend_filter_long = True
             trend_filter_short = True
-            if self.use_trend_filter and not pd.isna(df.loc[i, 'trend_filter']):
-                trend_sma = df.loc[i, 'trend_filter']
+            if self.use_trend_filter and not pd.isna(df.loc[i, "trend_filter"]):
+                trend_sma = df.loc[i, "trend_filter"]
                 trend_filter_long = price > trend_sma
                 trend_filter_short = price < trend_sma
 
             # Verificar aceleración
             acceleration_ok_long = True
             acceleration_ok_short = True
-            if self.histogram_acceleration and not pd.isna(df.loc[i, 'hist_acceleration']):
-                accel = df.loc[i, 'hist_acceleration']
+            if self.histogram_acceleration and not pd.isna(
+                df.loc[i, "hist_acceleration"]
+            ):
+                accel = df.loc[i, "hist_acceleration"]
                 acceleration_ok_long = accel > 0  # Histograma acelerando hacia arriba
                 acceleration_ok_short = accel < 0  # Histograma acelerando hacia abajo
 
@@ -224,7 +236,7 @@ class LindaRaschkeMACDStrategy:
                 histogram_ok = hist >= -abs(macd * 0.1)  # Histograma casi positivo
 
                 if histogram_ok and acceleration_ok_long:
-                    df.loc[i, 'signal_lr_macd'] = 1
+                    df.loc[i, "signal_lr_macd"] = 1
 
                     # Calcular confianza basada en:
                     # - Fuerza del cruce (separación MACD vs Signal)
@@ -232,21 +244,27 @@ class LindaRaschkeMACDStrategy:
                     # - Aceleración
 
                     # Fuerza del cruce
-                    cross_strength = min(abs(macd - macd_sig) / (abs(macd) + 0.0001), 0.4)
+                    cross_strength = min(
+                        abs(macd - macd_sig) / (abs(macd) + 0.0001), 0.4
+                    )
 
                     # Histograma strength
                     hist_strength = min(abs(hist) / (abs(macd) + 0.0001), 0.3)
 
                     # Aceleración bonus
                     accel_bonus = 0
-                    if self.histogram_acceleration and not pd.isna(df.loc[i, 'hist_acceleration']):
-                        accel = df.loc[i, 'hist_acceleration']
+                    if self.histogram_acceleration and not pd.isna(
+                        df.loc[i, "hist_acceleration"]
+                    ):
+                        accel = df.loc[i, "hist_acceleration"]
                         if accel > 0:
                             accel_bonus = min(abs(accel) / 10, 0.2)
 
                     base_confidence = 0.4
-                    confidence = base_confidence + cross_strength + hist_strength + accel_bonus
-                    df.loc[i, 'confidence_lr_macd'] = min(max(confidence, 0.3), 0.95)
+                    confidence = (
+                        base_confidence + cross_strength + hist_strength + accel_bonus
+                    )
+                    df.loc[i, "confidence_lr_macd"] = min(max(confidence, 0.3), 0.95)
 
             # === SEÑAL SHORT ===
             # Condiciones:
@@ -260,25 +278,31 @@ class LindaRaschkeMACDStrategy:
                 histogram_ok = hist <= abs(macd * 0.1)  # Histograma casi negativo
 
                 if histogram_ok and acceleration_ok_short:
-                    df.loc[i, 'signal_lr_macd'] = -1
+                    df.loc[i, "signal_lr_macd"] = -1
 
                     # Calcular confianza
-                    cross_strength = min(abs(macd - macd_sig) / (abs(macd) + 0.0001), 0.4)
+                    cross_strength = min(
+                        abs(macd - macd_sig) / (abs(macd) + 0.0001), 0.4
+                    )
                     hist_strength = min(abs(hist) / (abs(macd) + 0.0001), 0.3)
 
                     accel_bonus = 0
-                    if self.histogram_acceleration and not pd.isna(df.loc[i, 'hist_acceleration']):
-                        accel = df.loc[i, 'hist_acceleration']
+                    if self.histogram_acceleration and not pd.isna(
+                        df.loc[i, "hist_acceleration"]
+                    ):
+                        accel = df.loc[i, "hist_acceleration"]
                         if accel < 0:
                             accel_bonus = min(abs(accel) / 10, 0.2)
 
                     base_confidence = 0.4
-                    confidence = base_confidence + cross_strength + hist_strength + accel_bonus
-                    df.loc[i, 'confidence_lr_macd'] = min(max(confidence, 0.3), 0.95)
+                    confidence = (
+                        base_confidence + cross_strength + hist_strength + accel_bonus
+                    )
+                    df.loc[i, "confidence_lr_macd"] = min(max(confidence, 0.3), 0.95)
 
         return df
 
-    def get_current_signal(self, df: pd.DataFrame) -> Dict:
+    def get_current_signal(self, df: pd.DataFrame) -> dict:
         """
         Obtiene la señal actual de MACD Linda Raschke
 
@@ -286,17 +310,17 @@ class LindaRaschkeMACDStrategy:
             Dict con información de la señal
         """
         if len(df) == 0:
-            return {'signal': 0, 'confidence': 0.0, 'reason': 'No data'}
+            return {"signal": 0, "confidence": 0.0, "reason": "No data"}
 
         df_with_signals = self.generate_signals(df)
         last_idx = len(df_with_signals) - 1
 
-        signal = df_with_signals.loc[last_idx, 'signal_lr_macd']
-        confidence = df_with_signals.loc[last_idx, 'confidence_lr_macd']
+        signal = df_with_signals.loc[last_idx, "signal_lr_macd"]
+        confidence = df_with_signals.loc[last_idx, "confidence_lr_macd"]
 
-        macd = df_with_signals.loc[last_idx, 'macd']
-        macd_sig = df_with_signals.loc[last_idx, 'macd_signal']
-        hist = df_with_signals.loc[last_idx, 'macd_hist']
+        macd = df_with_signals.loc[last_idx, "macd"]
+        macd_sig = df_with_signals.loc[last_idx, "macd_signal"]
+        hist = df_with_signals.loc[last_idx, "macd_hist"]
 
         # Interpretar estado del MACD
         if macd > macd_sig:
@@ -320,27 +344,30 @@ class LindaRaschkeMACDStrategy:
             reason = f"No signal - {macd_state}, {hist_state}"
 
         result = {
-            'signal': signal,
-            'confidence': confidence,
-            'reason': reason,
-            'macd': macd,
-            'macd_signal': macd_sig,
-            'histogram': hist,
-            'macd_state': macd_state,
-            'histogram_state': hist_state
+            "signal": signal,
+            "confidence": confidence,
+            "reason": reason,
+            "macd": macd,
+            "macd_signal": macd_sig,
+            "histogram": hist,
+            "macd_state": macd_state,
+            "histogram_state": hist_state,
         }
 
         # Agregar aceleración si está habilitada
-        if self.histogram_acceleration and 'hist_acceleration' in df_with_signals.columns:
-            accel = df_with_signals.loc[last_idx, 'hist_acceleration']
+        if (
+            self.histogram_acceleration
+            and "hist_acceleration" in df_with_signals.columns
+        ):
+            accel = df_with_signals.loc[last_idx, "hist_acceleration"]
             if not pd.isna(accel):
-                result['histogram_acceleration'] = accel
+                result["histogram_acceleration"] = accel
                 if accel > 0:
-                    result['acceleration_state'] = "ACCELERATING UP"
+                    result["acceleration_state"] = "ACCELERATING UP"
                 elif accel < 0:
-                    result['acceleration_state'] = "ACCELERATING DOWN"
+                    result["acceleration_state"] = "ACCELERATING DOWN"
                 else:
-                    result['acceleration_state'] = "STABLE"
+                    result["acceleration_state"] = "STABLE"
 
         return result
 
@@ -354,9 +381,9 @@ class LindaRaschkeMACDStrategy:
 # ==============================================================================
 
 if __name__ == "__main__":
-    print("="*70)
+    print("=" * 70)
     print("LINDA RASCHKE MACD STRATEGY - Test")
-    print("="*70)
+    print("=" * 70)
     print("\n⭐ INDUSTRY STANDARD for intraday MACD")
     print("   Parameters: 3-10-16 with SMA")
     print("   Better than standard 12-26-9 for intraday")
@@ -374,27 +401,24 @@ if __name__ == "__main__":
     prices = [18000]
 
     for i in range(1, n):
-        # Micro-tendencias
-        if i % 50 < 25:
-            # Pequeña tendencia alcista
-            drift = np.random.normal(0.5, 5)
-        else:
-            # Pequeña tendencia bajista
-            drift = np.random.normal(-0.5, 5)
+        # Micro-tendencias (alcista < 25, bajista >= 25)
+        drift = np.random.normal(0.5, 5) if i % 50 < 25 else np.random.normal(-0.5, 5)
 
         new_price = prices[-1] + drift
         prices.append(new_price)
 
     prices = np.array(prices)
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='1min'),
-        'open': prices,
-        'high': prices + np.abs(np.random.normal(0, 10, n)),
-        'low': prices - np.abs(np.random.normal(0, 10, n)),
-        'close': prices + np.random.normal(0, 5, n),
-        'volume': np.random.randint(100, 1000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="1min"),
+            "open": prices,
+            "high": prices + np.abs(np.random.normal(0, 10, n)),
+            "low": prices - np.abs(np.random.normal(0, 10, n)),
+            "close": prices + np.random.normal(0, 5, n),
+            "volume": np.random.randint(100, 1000, n),
+        }
+    )
 
     # Crear estrategia
     strategy = LindaRaschkeMACDStrategy()
@@ -403,8 +427,8 @@ if __name__ == "__main__":
     df_with_signals = strategy.generate_signals(df)
 
     # Contar señales
-    long_signals = (df_with_signals['signal_lr_macd'] == 1).sum()
-    short_signals = (df_with_signals['signal_lr_macd'] == -1).sum()
+    long_signals = (df_with_signals["signal_lr_macd"] == 1).sum()
+    short_signals = (df_with_signals["signal_lr_macd"] == -1).sum()
 
     print("📊 Señales generadas:")
     print(f"   LONG:  {long_signals}")
@@ -413,8 +437,10 @@ if __name__ == "__main__":
     print(f"   (En {n} barras de 1min = {n/60:.1f} horas)")
 
     # Estadísticas de MACD
-    avg_hist = df_with_signals['macd_hist'].mean()
-    crossovers = (df_with_signals['macd_cross_up'] | df_with_signals['macd_cross_down']).sum()
+    avg_hist = df_with_signals["macd_hist"].mean()
+    crossovers = (
+        df_with_signals["macd_cross_up"] | df_with_signals["macd_cross_down"]
+    ).sum()
 
     print("\n📈 Estadísticas MACD:")
     print(f"   Average histogram: {avg_hist:.2f}")
@@ -432,9 +458,9 @@ if __name__ == "__main__":
     print(f"   MACD State: {current_signal['macd_state']}")
     print(f"   Histogram State: {current_signal['histogram_state']}")
 
-    if 'acceleration_state' in current_signal:
+    if "acceleration_state" in current_signal:
         print(f"   Acceleration: {current_signal['histogram_acceleration']:.6f}")
         print(f"   Acceleration State: {current_signal['acceleration_state']}")
 
     print("\n✅ Test completado")
-    print("="*70)
+    print("=" * 70)

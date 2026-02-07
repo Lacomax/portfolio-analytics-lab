@@ -33,8 +33,6 @@ Fuentes:
 - 2024-2025 DAX trading research
 """
 
-from typing import Dict, Tuple
-
 import numpy as np
 import pandas as pd
 
@@ -100,7 +98,7 @@ class MACDTripleStrategy:
 
     def calculate_macd(
         self, prices: pd.Series
-    ) -> Tuple[pd.Series, pd.Series, pd.Series]:
+    ) -> tuple[pd.Series, pd.Series, pd.Series]:
         """Calcula MACD, señal e histograma"""
         ema_fast = prices.ewm(span=self.macd_fast, adjust=False).mean()
         ema_slow = prices.ewm(span=self.macd_slow, adjust=False).mean()
@@ -121,7 +119,7 @@ class MACDTripleStrategy:
         rsi = 100 - (100 / (1 + rs))
         return rsi.fillna(50)
 
-    def calculate_stochastic(self, df: pd.DataFrame) -> Tuple[pd.Series, pd.Series]:
+    def calculate_stochastic(self, df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
         """
         Calcula Stochastic Oscillator
 
@@ -265,7 +263,7 @@ class MACDTripleStrategy:
 
         return df
 
-    def get_current_signal(self, df: pd.DataFrame) -> Dict:
+    def get_current_signal(self, df: pd.DataFrame) -> dict:
         """
         Obtiene la señal actual (última barra)
 

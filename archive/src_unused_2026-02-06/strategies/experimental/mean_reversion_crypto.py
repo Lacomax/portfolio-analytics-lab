@@ -12,7 +12,6 @@ Key differences from trend-following:
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Tuple
 
 import pandas as pd
 
@@ -81,7 +80,9 @@ class MeanReversionStrategy:
         rs = gain / loss
         return 100 - (100 / (1 + rs))
 
-    def calculate_bollinger(self, prices: pd.Series) -> Tuple[pd.Series, pd.Series, pd.Series]:
+    def calculate_bollinger(
+        self, prices: pd.Series
+    ) -> tuple[pd.Series, pd.Series, pd.Series]:
         """Calculate Bollinger Bands."""
         ma = prices.rolling(window=self.bb_period).mean()
         std = prices.rolling(window=self.bb_period).std()
@@ -89,7 +90,9 @@ class MeanReversionStrategy:
         lower = ma - (std * self.bb_std)
         return ma, upper, lower
 
-    def calculate_atr(self, high: pd.Series, low: pd.Series, close: pd.Series) -> pd.Series:
+    def calculate_atr(
+        self, high: pd.Series, low: pd.Series, close: pd.Series
+    ) -> pd.Series:
         """Calculate ATR."""
         tr1 = high - low
         tr2 = abs(high - close.shift())
@@ -97,7 +100,7 @@ class MeanReversionStrategy:
         tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
         return tr.rolling(window=self.atr_period).mean()
 
-    def generate_signal(self, df: pd.DataFrame) -> Optional[MeanReversionSignal]:
+    def generate_signal(self, df: pd.DataFrame) -> MeanReversionSignal | None:
         """
         Generate mean reversion signal from OHLCV data.
 
@@ -110,10 +113,10 @@ class MeanReversionStrategy:
         if len(df) < max(self.rsi_period, self.bb_period, self.atr_period) + 5:
             return None
 
-        close = df['close']
-        high = df['high']
-        low = df['low']
-        volume = df['volume']
+        close = df["close"]
+        high = df["high"]
+        low = df["low"]
+        volume = df["volume"]
 
         # Calculate indicators
         rsi = self.calculate_rsi(close)
@@ -135,7 +138,9 @@ class MeanReversionStrategy:
 
         # BB position (0 = at lower band, 1 = at upper band)
         bb_range = current_bb_upper - current_bb_lower
-        bb_position = (current_price - current_bb_lower) / bb_range if bb_range > 0 else 0.5
+        bb_position = (
+            (current_price - current_bb_lower) / bb_range if bb_range > 0 else 0.5
+        )
 
         # Distance from MA
         distance_from_ma = ((current_price - current_ma) / current_ma) * 100
@@ -145,7 +150,7 @@ class MeanReversionStrategy:
             rsi=current_rsi,
             bb_position=bb_position,
             distance_from_ma=distance_from_ma,
-            vol_ratio=vol_ratio
+            vol_ratio=vol_ratio,
         )
 
         # Determine signal type
@@ -179,15 +184,11 @@ class MeanReversionStrategy:
             confidence=confidence,
             rsi=current_rsi,
             bb_position=bb_position,
-            distance_from_ma=distance_from_ma
+            distance_from_ma=distance_from_ma,
         )
 
     def _calculate_score(
-        self,
-        rsi: float,
-        bb_position: float,
-        distance_from_ma: float,
-        vol_ratio: float
+        self, rsi: float, bb_position: float, distance_from_ma: float, vol_ratio: float
     ) -> float:
         """
         Calculate mean reversion score (-100 to +100).
@@ -269,43 +270,53 @@ def backtest_mean_reversion(
     trades = []
 
     for i in range(50, len(df)):
-        current_data = df.iloc[:i+1]
-        current_price = df['close'].iloc[i]
+        current_data = df.iloc[: i + 1]
+        current_price = df["close"].iloc[i]
 
         # Check existing position
         if position is not None:
             pnl_pct = 0
             exit_reason = None
 
-            if position['type'] == 'long':
-                if current_price <= position['stop']:
-                    exit_reason = 'STOP'
-                    pnl_pct = ((current_price - position['entry']) / position['entry']) * 100
-                elif current_price >= position['target']:
-                    exit_reason = 'TARGET'
-                    pnl_pct = ((current_price - position['entry']) / position['entry']) * 100
+            if position["type"] == "long":
+                if current_price <= position["stop"]:
+                    exit_reason = "STOP"
+                    pnl_pct = (
+                        (current_price - position["entry"]) / position["entry"]
+                    ) * 100
+                elif current_price >= position["target"]:
+                    exit_reason = "TARGET"
+                    pnl_pct = (
+                        (current_price - position["entry"]) / position["entry"]
+                    ) * 100
             else:  # short
-                if current_price >= position['stop']:
-                    exit_reason = 'STOP'
-                    pnl_pct = ((position['entry'] - current_price) / position['entry']) * 100
-                elif current_price <= position['target']:
-                    exit_reason = 'TARGET'
-                    pnl_pct = ((position['entry'] - current_price) / position['entry']) * 100
+                if current_price >= position["stop"]:
+                    exit_reason = "STOP"
+                    pnl_pct = (
+                        (position["entry"] - current_price) / position["entry"]
+                    ) * 100
+                elif current_price <= position["target"]:
+                    exit_reason = "TARGET"
+                    pnl_pct = (
+                        (position["entry"] - current_price) / position["entry"]
+                    ) * 100
 
             if exit_reason:
                 # Apply transaction costs
                 pnl_pct -= transaction_cost_pct
-                pnl_dollar = position['value'] * (pnl_pct / 100)
-                capital += position['value'] + pnl_dollar
+                pnl_dollar = position["value"] * (pnl_pct / 100)
+                capital += position["value"] + pnl_dollar
 
-                trades.append({
-                    'type': position['type'],
-                    'entry': position['entry'],
-                    'exit': current_price,
-                    'pnl_pct': pnl_pct,
-                    'pnl_dollar': pnl_dollar,
-                    'reason': exit_reason
-                })
+                trades.append(
+                    {
+                        "type": position["type"],
+                        "entry": position["entry"],
+                        "exit": current_price,
+                        "pnl_pct": pnl_pct,
+                        "pnl_dollar": pnl_dollar,
+                        "reason": exit_reason,
+                    }
+                )
                 position = None
 
         # Generate new signal if no position
@@ -317,45 +328,45 @@ def backtest_mean_reversion(
 
                 if signal.score > 0:  # Long
                     position = {
-                        'type': 'long',
-                        'entry': current_price,
-                        'stop': signal.stop_loss,
-                        'target': signal.target,
-                        'value': position_value
+                        "type": "long",
+                        "entry": current_price,
+                        "stop": signal.stop_loss,
+                        "target": signal.target,
+                        "value": position_value,
                     }
                 else:  # Short
                     position = {
-                        'type': 'short',
-                        'entry': current_price,
-                        'stop': signal.stop_loss,
-                        'target': signal.target,
-                        'value': position_value
+                        "type": "short",
+                        "entry": current_price,
+                        "stop": signal.stop_loss,
+                        "target": signal.target,
+                        "value": position_value,
                     }
 
     # Calculate metrics
     if not trades:
-        return {'total_trades': 0, 'win_rate': 0, 'profit_factor': 0, 'total_return': 0}
+        return {"total_trades": 0, "win_rate": 0, "profit_factor": 0, "total_return": 0}
 
-    wins = [t for t in trades if t['pnl_pct'] > 0]
-    losses = [t for t in trades if t['pnl_pct'] <= 0]
+    wins = [t for t in trades if t["pnl_pct"] > 0]
+    losses = [t for t in trades if t["pnl_pct"] <= 0]
 
     win_rate = len(wins) / len(trades) * 100 if trades else 0
 
-    total_profit = sum(t['pnl_dollar'] for t in wins)
-    total_loss = abs(sum(t['pnl_dollar'] for t in losses))
+    total_profit = sum(t["pnl_dollar"] for t in wins)
+    total_loss = abs(sum(t["pnl_dollar"] for t in losses))
     profit_factor = total_profit / total_loss if total_loss > 0 else 0
 
     total_return = ((capital - initial_capital) / initial_capital) * 100
 
     return {
-        'total_trades': len(trades),
-        'wins': len(wins),
-        'losses': len(losses),
-        'win_rate': win_rate,
-        'profit_factor': profit_factor,
-        'total_return': total_return,
-        'final_capital': capital,
-        'trades': trades
+        "total_trades": len(trades),
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate": win_rate,
+        "profit_factor": profit_factor,
+        "total_return": total_return,
+        "final_capital": capital,
+        "trades": trades,
     }
 
 

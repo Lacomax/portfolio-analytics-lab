@@ -90,6 +90,7 @@ from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector
 from ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
 from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
+from src.core.constants import BULL_ETFS, INVERSE_ETFS, SECTOR_MAP
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -190,10 +191,8 @@ SIGNAL_AWARE_V2_MIN_OPPOSING = _sa_v2_cfg.get("min_opposing_score", 25)
 _oh_cfg = _cfg._raw.get("overnight_holding", {})
 PROTECTIVE_CLOSE_ENABLED = _oh_cfg.get("protective_close", {}).get("enabled", True)
 
-# Leveraged ETFs and inverse ETFs (for regime filters)
+# Leveraged ETFs (from config), INVERSE_ETFS/BULL_ETFS from src.core.constants
 LEVERAGED_ETFS = set(_cfg.leveraged_etfs)
-INVERSE_ETFS = {"SOXS", "LABD", "TZA", "SQQQ", "JDST", "DUST"}
-BULL_ETFS = {"SOXL", "LABU", "TQQQ", "BOIL"}
 
 # IB-supported cryptos (only these can be executed via IB Gateway)
 # PAXOS: BTC, ETH, LTC, BCH, ATOM, DOT, UNI
@@ -220,20 +219,7 @@ IB_SUPPORTED_CRYPTOS = {
 # Quantum symbols (excluded from CARVER)
 QUANTUM_SYMBOLS = set(_cfg._raw.get("excluded_symbols", {}).get("quantum", []))
 
-# Sector mapping for concentration limits
-SECTOR_MAP = {
-    "IONQ": "quantum",
-    "RGTI": "quantum",
-    "QBTS": "quantum",
-    "ARQQ": "quantum",
-    "QUBT": "quantum",
-    "JDST": "gold_miners",
-    "DUST": "gold_miners",
-    "LABD": "biotech",
-    "LABU": "biotech",
-    "SOXS": "semiconductors",
-    "SOXL": "semiconductors",
-}
+# SECTOR_MAP imported from src.core.constants
 
 # European symbols (high win rate, prioritized)
 EUROPEAN_SYMBOLS = {

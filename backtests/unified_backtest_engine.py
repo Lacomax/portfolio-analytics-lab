@@ -49,6 +49,7 @@ import yfinance as yf
 # src/core/ imports (SAME AS paper_trader_v4.py)
 # ============================================================================
 from src.core.commission import CommissionSchedule, calculate_commission
+from src.core.constants import BULL_ETFS, INVERSE_ETFS, SECTOR_MAP
 from src.core.entry_filters import (
     can_enter_carver,
     can_enter_conservative,
@@ -85,25 +86,10 @@ logging.basicConfig(
 log = logging.getLogger("unified_backtest")
 
 # ============================================================================
-# CONSTANTS
+# CONSTANTS (INVERSE_ETFS, BULL_ETFS, SECTOR_MAP from src.core.constants)
 # ============================================================================
 ROOT = Path(__file__).resolve().parent.parent
 
-SECTOR_MAP = {
-    "NVDA": "semiconductor",
-    "AMD": "semiconductor",
-    "INTC": "semiconductor",
-    "AAPL": "tech",
-    "MSFT": "tech",
-    "GOOGL": "tech",
-    "META": "tech",
-    "AMZN": "retail",
-    "TSLA": "auto",
-    "COIN": "crypto_stock",
-}
-
-INVERSE_ETFS = frozenset({"TZA", "SOXS", "LABD"})
-BULL_ETFS = frozenset({"TQQQ", "SOXL", "LABU"})
 LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS
 
 # Default symbols (from validated_watchlist.json)

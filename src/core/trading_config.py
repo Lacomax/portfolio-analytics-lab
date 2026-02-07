@@ -14,9 +14,15 @@ Design:
     - Backtests can override any subset of parameters
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from src.core.commission import CommissionSchedule
+
+if TYPE_CHECKING:
+    from src.config import Config
 
 
 @dataclass(frozen=True)
@@ -404,20 +410,18 @@ class TradingConfig:
         return 1.0
 
     @classmethod
-    def from_config_yaml(cls, config_path: str | None = None) -> "TradingConfig":
-        """Load TradingConfig from config.yaml via src.config.
+    def _from_raw_dict(cls, raw: dict) -> TradingConfig:
+        """Build a TradingConfig from a raw YAML dict.
 
-        This is the production factory method. It reads the existing
-        Config class and maps values to the frozen TradingConfig.
+        This is the shared mapping logic used by all factory methods
+        that read from config.yaml (directly or via Config instance).
 
         Args:
-            config_path: Optional path to config.yaml. Uses default if None.
+            raw: The raw YAML dictionary (Config._raw or loaded directly).
+
+        Returns:
+            Frozen TradingConfig with all values resolved.
         """
-        from src.config import get_config
-
-        cfg = get_config()
-        raw = cfg._raw
-
         # Position limits
         pos_raw = raw.get("positions", {})
         positions = PositionLimits(
@@ -626,7 +630,50 @@ class TradingConfig:
         )
 
     @classmethod
-    def from_overrides(cls, **kwargs) -> "TradingConfig":
+    def from_config_yaml(cls, config_path: str | None = None) -> TradingConfig:
+        """Load TradingConfig from config.yaml via src.config.
+
+        This is the production factory method. It reads the existing
+        Config class and maps values to the frozen TradingConfig.
+
+        Args:
+            config_path: Optional path to config.yaml. Uses default if None.
+        """
+        from src.config import get_config
+
+        cfg = get_config()
+        return cls._from_raw_dict(cfg._raw)
+
+    @classmethod
+    def from_config(cls, config: Config) -> TradingConfig:
+        """Build a TradingConfig from an existing Config instance.
+
+        Bridge method that allows code using the Config class (src.config)
+        to obtain a TradingConfig without re-reading config.yaml from disk.
+        This ensures both config systems stay in sync when the same Config
+        instance is shared across production code.
+
+        Args:
+            config: A loaded Config instance (from src.config).
+
+        Returns:
+            Frozen TradingConfig built from the Config's raw YAML data.
+
+        Usage:
+            from src.config import get_config
+            from src.core.trading_config import TradingConfig
+
+            app_cfg = get_config()
+            trading_cfg = TradingConfig.from_config(app_cfg)
+
+        Note:
+            The Config type is quoted to avoid a circular import.
+            At runtime, any object with a ``_raw`` dict attribute works.
+        """
+        return cls._from_raw_dict(config._raw)
+
+    @classmethod
+    def from_overrides(cls, **kwargs) -> TradingConfig:
         """Create TradingConfig with default values, overriding specific fields.
 
         Convenient for backtests and optimizer parameter sweeps.

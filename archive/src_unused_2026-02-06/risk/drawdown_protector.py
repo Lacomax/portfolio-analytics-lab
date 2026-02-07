@@ -6,10 +6,11 @@ Protects portfolio from excessive drawdowns with circuit breakers.
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +97,7 @@ class DrawdownProtector:
     def __init__(
         self,
         initial_capital: float = 100000.0,
-        levels: Optional[List[DrawdownLevel]] = None,
+        levels: list[DrawdownLevel] | None = None,
         cooldown_period: timedelta = timedelta(hours=24),
         recovery_threshold: float = 0.5,
     ):
@@ -118,23 +119,23 @@ class DrawdownProtector:
         self.high_water_mark = initial_capital
         self.current_value = initial_capital
         self.current_state = TradingState.NORMAL
-        self.last_halt_time: Optional[datetime] = None
+        self.last_halt_time: datetime | None = None
         self.drawdown_at_halt: float = 0.0
 
         # History
-        self.alerts: List[DrawdownAlert] = []
-        self.state_changes: List[Tuple[datetime, TradingState, float]] = []
+        self.alerts: list[DrawdownAlert] = []
+        self.state_changes: list[tuple[datetime, TradingState, float]] = []
 
         # Callbacks
-        self._on_alert: Optional[Callable[[DrawdownAlert], None]] = None
-        self._on_state_change: Optional[
-            Callable[[TradingState, TradingState], None]
-        ] = None
+        self._on_alert: Callable[[DrawdownAlert], None] | None = None
+        self._on_state_change: Callable[[TradingState, TradingState], None] | None = (
+            None
+        )
 
     def set_callbacks(
         self,
-        on_alert: Optional[Callable[[DrawdownAlert], None]] = None,
-        on_state_change: Optional[Callable[[TradingState, TradingState], None]] = None,
+        on_alert: Callable[[DrawdownAlert], None] | None = None,
+        on_state_change: Callable[[TradingState, TradingState], None] | None = None,
     ) -> None:
         """Set callback functions for alerts and state changes."""
         self._on_alert = on_alert
@@ -156,7 +157,7 @@ class DrawdownProtector:
             return self.current_drawdown
         return max(dd for _, _, dd in self.state_changes)
 
-    def update(self, portfolio_value: float) -> Optional[DrawdownAlert]:
+    def update(self, portfolio_value: float) -> DrawdownAlert | None:
         """
         Update portfolio value and check drawdown levels.
 
@@ -251,7 +252,7 @@ class DrawdownProtector:
 
         return alert
 
-    def can_trade(self) -> Tuple[bool, str, float]:
+    def can_trade(self) -> tuple[bool, str, float]:
         """
         Check if trading is allowed.
 
@@ -284,7 +285,7 @@ class DrawdownProtector:
                 return level.size_multiplier
         return 1.0
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Get current protection status."""
         can_trade, reason, multiplier = self.can_trade()
 
@@ -301,7 +302,7 @@ class DrawdownProtector:
             "last_alert": self.alerts[-1].message if self.alerts else None,
         }
 
-    def get_recovery_info(self) -> Dict[str, Any]:
+    def get_recovery_info(self) -> dict[str, Any]:
         """Get recovery information if in drawdown."""
         if self.current_drawdown == 0:
             return {"in_drawdown": False, "message": "At high water mark"}
@@ -320,7 +321,7 @@ class DrawdownProtector:
             "message": f"Need {pct_needed:.2f}% gain (${amount_down:.2f}) to reach new highs",
         }
 
-    def reset(self, new_capital: Optional[float] = None) -> None:
+    def reset(self, new_capital: float | None = None) -> None:
         """Reset the protector state."""
         if new_capital:
             self.initial_capital = new_capital
@@ -365,10 +366,10 @@ class ConsecutiveLossProtector:
 
         self.consecutive_losses = 0
         self.consecutive_wins = 0
-        self.last_pause_time: Optional[datetime] = None
+        self.last_pause_time: datetime | None = None
         self.total_pauses = 0
 
-    def record_trade(self, is_winner: bool) -> Tuple[bool, str, float]:
+    def record_trade(self, is_winner: bool) -> tuple[bool, str, float]:
         """
         Record a trade result.
 
@@ -403,7 +404,7 @@ class ConsecutiveLossProtector:
                 max(0.25, multiplier),
             )
 
-    def can_trade(self) -> Tuple[bool, str]:
+    def can_trade(self) -> tuple[bool, str]:
         """Check if trading is allowed."""
         if self.consecutive_losses >= self.max_consecutive_losses:
             if self.last_pause_time:

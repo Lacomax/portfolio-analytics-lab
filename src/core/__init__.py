@@ -7,6 +7,7 @@ All state is passed in via parameters; all config via TradingConfig.
 
 Modules:
     types           - Position, Trade, PortfolioSnapshot dataclasses
+    constants       - INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD, get_price_in_usd
     symbol_classifier - Asset type classification (crypto, leveraged, regional)
     commission      - Commission + spread + slippage calculation
     trading_config  - TradingConfig frozen dataclass with factory methods
@@ -20,6 +21,14 @@ Purpose: Eliminate divergence between production and backtest trading logic.
 """
 
 from src.core.commission import CommissionSchedule, calculate_commission
+from src.core.constants import (
+    BULL_ETFS,
+    CURRENCY_TO_USD,
+    INVERSE_ETFS,
+    SECTOR_CORRELATIONS,
+    SECTOR_MAP,
+    get_price_in_usd,
+)
 from src.core.entry_filters import (
     EntryDecision,
     can_enter_carver,
@@ -87,4 +96,11 @@ __all__ = [
     "calculate_smart_size",
     "calculate_carver_size",
     "get_transition_multiplier",
+    # Constants
+    "INVERSE_ETFS",
+    "BULL_ETFS",
+    "SECTOR_MAP",
+    "SECTOR_CORRELATIONS",
+    "CURRENCY_TO_USD",
+    "get_price_in_usd",
 ]

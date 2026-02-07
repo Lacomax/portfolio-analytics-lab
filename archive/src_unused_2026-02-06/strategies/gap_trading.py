@@ -53,8 +53,6 @@ RESULTADOS ESPERADOS:
 Fuente: 2024 DAX research - "Gap trading works better on DAX than S&P 500"
 """
 
-from typing import Dict, Tuple
-
 import numpy as np
 import pandas as pd
 
@@ -70,13 +68,15 @@ class GapTradingStrategy:
     - Alta win rate y buen risk/reward
     """
 
-    def __init__(self,
-                 min_gap_points: int = 50,
-                 max_gap_points: int = 200,
-                 confirmation_bars: int = 1,
-                 stop_offset_points: int = 30,
-                 point_value: float = 25.0,
-                 confirmation_timeframe_minutes: int = 5):
+    def __init__(
+        self,
+        min_gap_points: int = 50,
+        max_gap_points: int = 200,
+        confirmation_bars: int = 1,
+        stop_offset_points: int = 30,
+        point_value: float = 25.0,
+        confirmation_timeframe_minutes: int = 5,
+    ):
         """
         Inicializa estrategia Gap Trading
 
@@ -99,7 +99,9 @@ class GapTradingStrategy:
 
         self.name = "Gap_Trading"
 
-    def detect_gap(self, current_open: float, previous_close: float) -> Tuple[str, float]:
+    def detect_gap(
+        self, current_open: float, previous_close: float
+    ) -> tuple[str, float]:
         """
         Detecta si hay gap y su tipo
 
@@ -117,12 +119,14 @@ class GapTradingStrategy:
         else:
             return "NO_GAP", 0
 
-    def check_gap_confirmation(self,
-                               gap_type: str,
-                               open_price: float,
-                               close_price: float,
-                               high_price: float,
-                               low_price: float) -> bool:
+    def check_gap_confirmation(
+        self,
+        gap_type: str,
+        open_price: float,
+        close_price: float,
+        high_price: float,
+        low_price: float,
+    ) -> bool:
         """
         Verifica si la primera barra confirma el fade del gap
 
@@ -154,23 +158,23 @@ class GapTradingStrategy:
         df = df.copy()
 
         # Inicializar columnas
-        df['signal_gap'] = 0
-        df['confidence_gap'] = 0.0
-        df['gap_type'] = "NO_GAP"
-        df['gap_size_points'] = 0.0
-        df['gap_size_eur'] = 0.0
-        df['gap_target'] = 0.0
+        df["signal_gap"] = 0
+        df["confidence_gap"] = 0.0
+        df["gap_type"] = "NO_GAP"
+        df["gap_size_points"] = 0.0
+        df["gap_size_eur"] = 0.0
+        df["gap_target"] = 0.0
 
         # Necesitamos identificar el inicio de cada sesión
         # Asumimos que tenemos una columna 'time' tipo datetime
-        if 'time' not in df.columns:
+        if "time" not in df.columns:
             return df
 
-        df['date'] = pd.to_datetime(df['time']).dt.date
-        df['time_only'] = pd.to_datetime(df['time']).dt.time
+        df["date"] = pd.to_datetime(df["time"]).dt.date
+        df["time_only"] = pd.to_datetime(df["time"]).dt.time
 
         # Agrupar por día
-        dates = df['date'].unique()
+        dates = df["date"].unique()
 
         for i, current_date in enumerate(dates):
             if i == 0:
@@ -179,17 +183,17 @@ class GapTradingStrategy:
             previous_date = dates[i - 1]
 
             # Obtener datos
-            prev_day_data = df[df['date'] == previous_date]
-            curr_day_data = df[df['date'] == current_date]
+            prev_day_data = df[df["date"] == previous_date]
+            curr_day_data = df[df["date"] == current_date]
 
             if len(prev_day_data) == 0 or len(curr_day_data) == 0:
                 continue
 
             # Cierre del día anterior
-            previous_close = prev_day_data.iloc[-1]['close']
+            previous_close = prev_day_data.iloc[-1]["close"]
 
             # Apertura del día actual
-            current_open = curr_day_data.iloc[0]['open']
+            current_open = curr_day_data.iloc[0]["open"]
 
             # Detectar gap
             gap_type, gap_size = self.detect_gap(current_open, previous_close)
@@ -198,29 +202,29 @@ class GapTradingStrategy:
                 continue
 
             # Guardar información del gap en todas las barras del día
-            day_indices = df[df['date'] == current_date].index
-            df.loc[day_indices, 'gap_type'] = gap_type
-            df.loc[day_indices, 'gap_size_points'] = gap_size
-            df.loc[day_indices, 'gap_size_eur'] = gap_size * self.point_value
-            df.loc[day_indices, 'gap_target'] = previous_close
+            day_indices = df[df["date"] == current_date].index
+            df.loc[day_indices, "gap_type"] = gap_type
+            df.loc[day_indices, "gap_size_points"] = gap_size
+            df.loc[day_indices, "gap_size_eur"] = gap_size * self.point_value
+            df.loc[day_indices, "gap_target"] = previous_close
 
             # Buscar barras de confirmación (primeras X barras del día)
-            confirmation_bars = curr_day_data.iloc[:self.confirmation_bars]
+            confirmation_bars = curr_day_data.iloc[: self.confirmation_bars]
 
             for conf_idx, conf_bar in confirmation_bars.iterrows():
                 # Verificar confirmación
                 confirmed = self.check_gap_confirmation(
                     gap_type,
-                    conf_bar['open'],
-                    conf_bar['close'],
-                    conf_bar['high'],
-                    conf_bar['low']
+                    conf_bar["open"],
+                    conf_bar["close"],
+                    conf_bar["high"],
+                    conf_bar["low"],
                 )
 
                 if confirmed:
                     # === SEÑAL LONG (Gap Down confirmado) ===
                     if gap_type == "GAP_DOWN":
-                        df.loc[conf_idx, 'signal_gap'] = 1
+                        df.loc[conf_idx, "signal_gap"] = 1
 
                         # Calcular confianza basada en:
                         # - Tamaño del gap (sweet spot: 75-150 puntos)
@@ -232,39 +236,49 @@ class GapTradingStrategy:
                         gap_confidence = max(0.3, min(gap_confidence, 1.0))
 
                         # Confirmation strength
-                        close_above_open = (conf_bar['close'] - conf_bar['open']) / conf_bar['open']
+                        close_above_open = (
+                            conf_bar["close"] - conf_bar["open"]
+                        ) / conf_bar["open"]
                         confirmation_strength = min(abs(close_above_open) * 100, 0.4)
 
-                        confidence = (0.6 * gap_confidence + confirmation_strength)
-                        df.loc[conf_idx, 'confidence_gap'] = min(max(confidence, 0.4), 0.95)
+                        confidence = 0.6 * gap_confidence + confirmation_strength
+                        df.loc[conf_idx, "confidence_gap"] = min(
+                            max(confidence, 0.4), 0.95
+                        )
 
                         break  # Solo una señal por día
 
                     # === SEÑAL SHORT (Gap Up confirmado) ===
                     elif gap_type == "GAP_UP":
-                        df.loc[conf_idx, 'signal_gap'] = -1
+                        df.loc[conf_idx, "signal_gap"] = -1
 
                         # Calcular confianza
                         optimal_gap = (self.min_gap_points + self.max_gap_points) / 2
                         gap_confidence = 1 - abs(gap_size - optimal_gap) / optimal_gap
                         gap_confidence = max(0.3, min(gap_confidence, 1.0))
 
-                        close_below_open = (conf_bar['open'] - conf_bar['close']) / conf_bar['open']
+                        close_below_open = (
+                            conf_bar["open"] - conf_bar["close"]
+                        ) / conf_bar["open"]
                         confirmation_strength = min(abs(close_below_open) * 100, 0.4)
 
-                        confidence = (0.6 * gap_confidence + confirmation_strength)
-                        df.loc[conf_idx, 'confidence_gap'] = min(max(confidence, 0.4), 0.95)
+                        confidence = 0.6 * gap_confidence + confirmation_strength
+                        df.loc[conf_idx, "confidence_gap"] = min(
+                            max(confidence, 0.4), 0.95
+                        )
 
                         break  # Solo una señal por día
 
         return df
 
-    def calculate_targets_and_stops(self,
-                                     signal_type: int,
-                                     entry_price: float,
-                                     gap_target: float,
-                                     bar_high: float,
-                                     bar_low: float) -> Dict:
+    def calculate_targets_and_stops(
+        self,
+        signal_type: int,
+        entry_price: float,
+        gap_target: float,
+        bar_high: float,
+        bar_low: float,
+    ) -> dict:
         """
         Calcula targets y stops para una señal de gap
 
@@ -298,17 +312,17 @@ class GapTradingStrategy:
         risk_reward_ratio = reward / risk if risk > 0 else 0
 
         return {
-            'entry': entry_price,
-            'target': target,
-            'stop_loss': stop_loss,
-            'risk_points': abs(risk),
-            'risk_eur': abs(risk) * self.point_value,
-            'reward_points': abs(reward),
-            'reward_eur': abs(reward) * self.point_value,
-            'risk_reward_ratio': risk_reward_ratio
+            "entry": entry_price,
+            "target": target,
+            "stop_loss": stop_loss,
+            "risk_points": abs(risk),
+            "risk_eur": abs(risk) * self.point_value,
+            "reward_points": abs(reward),
+            "reward_eur": abs(reward) * self.point_value,
+            "risk_reward_ratio": risk_reward_ratio,
         }
 
-    def get_current_signal(self, df: pd.DataFrame) -> Dict:
+    def get_current_signal(self, df: pd.DataFrame) -> dict:
         """
         Obtiene la señal actual de gap trading
 
@@ -316,18 +330,18 @@ class GapTradingStrategy:
             Dict con información de la señal
         """
         if len(df) == 0:
-            return {'signal': 0, 'confidence': 0.0, 'reason': 'No data'}
+            return {"signal": 0, "confidence": 0.0, "reason": "No data"}
 
         df_with_signals = self.generate_signals(df)
         last_idx = len(df_with_signals) - 1
 
-        signal = df_with_signals.loc[last_idx, 'signal_gap']
-        confidence = df_with_signals.loc[last_idx, 'confidence_gap']
+        signal = df_with_signals.loc[last_idx, "signal_gap"]
+        confidence = df_with_signals.loc[last_idx, "confidence_gap"]
 
-        gap_type = df_with_signals.loc[last_idx, 'gap_type']
-        gap_size_points = df_with_signals.loc[last_idx, 'gap_size_points']
-        gap_size_eur = df_with_signals.loc[last_idx, 'gap_size_eur']
-        gap_target = df_with_signals.loc[last_idx, 'gap_target']
+        gap_type = df_with_signals.loc[last_idx, "gap_type"]
+        gap_size_points = df_with_signals.loc[last_idx, "gap_size_points"]
+        gap_size_eur = df_with_signals.loc[last_idx, "gap_size_eur"]
+        gap_target = df_with_signals.loc[last_idx, "gap_target"]
 
         # Generar razón
         if signal == 1:
@@ -341,23 +355,23 @@ class GapTradingStrategy:
                 reason = f"{gap_type} detected ({gap_size_points:.0f} pts) but not confirmed yet"
 
         result = {
-            'signal': signal,
-            'confidence': confidence,
-            'reason': reason,
-            'gap_type': gap_type,
-            'gap_size_points': gap_size_points,
-            'gap_size_eur': gap_size_eur,
-            'gap_target': gap_target
+            "signal": signal,
+            "confidence": confidence,
+            "reason": reason,
+            "gap_type": gap_type,
+            "gap_size_points": gap_size_points,
+            "gap_size_eur": gap_size_eur,
+            "gap_target": gap_target,
         }
 
         # Si hay señal, calcular targets y stops
         if signal != 0:
             trade_params = self.calculate_targets_and_stops(
                 signal,
-                df_with_signals.loc[last_idx, 'close'],
+                df_with_signals.loc[last_idx, "close"],
                 gap_target,
-                df_with_signals.loc[last_idx, 'high'],
-                df_with_signals.loc[last_idx, 'low']
+                df_with_signals.loc[last_idx, "high"],
+                df_with_signals.loc[last_idx, "low"],
             )
             result.update(trade_params)
 
@@ -372,9 +386,9 @@ class GapTradingStrategy:
 # ==============================================================================
 
 if __name__ == "__main__":
-    print("="*70)
+    print("=" * 70)
     print("GAP TRADING STRATEGY - Test")
-    print("="*70)
+    print("=" * 70)
     print("\n📊 DAX-SPECIFIC STRATEGY")
     print("   Works BETTER on DAX than S&P 500")
     print("   Expected Win Rate: 65-70%")
@@ -402,18 +416,20 @@ if __name__ == "__main__":
 
         # Generar barras intraday (78 barras de 5min por día)
         for bar in range(78):
-            timestamp = date + timedelta(hours=8, minutes=bar*5)
+            timestamp = date + timedelta(hours=8, minutes=bar * 5)
 
             price = base_price + np.random.normal(0, 15)
 
-            all_data.append({
-                'time': timestamp,
-                'open': price,
-                'high': price + abs(np.random.normal(0, 10)),
-                'low': price - abs(np.random.normal(0, 10)),
-                'close': price + np.random.normal(0, 5),
-                'volume': np.random.randint(100, 1000)
-            })
+            all_data.append(
+                {
+                    "time": timestamp,
+                    "open": price,
+                    "high": price + abs(np.random.normal(0, 10)),
+                    "low": price - abs(np.random.normal(0, 10)),
+                    "close": price + np.random.normal(0, 5),
+                    "volume": np.random.randint(100, 1000),
+                }
+            )
 
             base_price = price  # Drift for next bar
 
@@ -426,9 +442,9 @@ if __name__ == "__main__":
     df_with_signals = strategy.generate_signals(df)
 
     # Contar señales
-    long_signals = (df_with_signals['signal_gap'] == 1).sum()
-    short_signals = (df_with_signals['signal_gap'] == -1).sum()
-    gaps_detected = (df_with_signals['gap_type'] != "NO_GAP").any()
+    long_signals = (df_with_signals["signal_gap"] == 1).sum()
+    short_signals = (df_with_signals["signal_gap"] == -1).sum()
+    gaps_detected = (df_with_signals["gap_type"] != "NO_GAP").any()
 
     print("📊 Resultados:")
     print(f"   LONG signals:  {long_signals}")
@@ -437,11 +453,15 @@ if __name__ == "__main__":
     print(f"   Gaps detected: {gaps_detected}")
 
     # Mostrar gaps detectados
-    gap_days = df_with_signals[df_with_signals['gap_type'] != "NO_GAP"].groupby('date').first()
+    gap_days = (
+        df_with_signals[df_with_signals["gap_type"] != "NO_GAP"].groupby("date").first()
+    )
     if len(gap_days) > 0:
         print("\n📈 Gaps detectados por día:")
         for date, row in gap_days.iterrows():
-            print(f"   {date}: {row['gap_type']} - {row['gap_size_points']:.0f} pts (€{row['gap_size_eur']:,.0f})")
+            print(
+                f"   {date}: {row['gap_type']} - {row['gap_size_points']:.0f} pts (€{row['gap_size_eur']:,.0f})"
+            )
 
     # Obtener señal actual
     current_signal = strategy.get_current_signal(df)
@@ -450,14 +470,18 @@ if __name__ == "__main__":
     print(f"   Confidence: {current_signal['confidence']:.2%}")
     print(f"   Reason: {current_signal['reason']}")
 
-    if current_signal['signal'] != 0:
+    if current_signal["signal"] != 0:
         print("\n   Trade Parameters:")
         print(f"   - Entry: €{current_signal['entry']:.2f}")
         print(f"   - Target: €{current_signal['target']:.2f}")
         print(f"   - Stop Loss: €{current_signal['stop_loss']:.2f}")
-        print(f"   - Risk: {current_signal['risk_points']:.0f} pts (€{current_signal['risk_eur']:,.0f})")
-        print(f"   - Reward: {current_signal['reward_points']:.0f} pts (€{current_signal['reward_eur']:,.0f})")
+        print(
+            f"   - Risk: {current_signal['risk_points']:.0f} pts (€{current_signal['risk_eur']:,.0f})"
+        )
+        print(
+            f"   - Reward: {current_signal['reward_points']:.0f} pts (€{current_signal['reward_eur']:,.0f})"
+        )
         print(f"   - R:R Ratio: 1:{current_signal['risk_reward_ratio']:.2f}")
 
     print("\n✅ Test completado")
-    print("="*70)
+    print("=" * 70)

@@ -97,6 +97,7 @@ except ImportError:
     GPU_AVAILABLE = False
 
 from src.core.commission import CommissionSchedule, calculate_commission
+from src.core.constants import SECTOR_MAP
 from src.core.symbol_classifier import (
     is_asian,
     is_crypto,
@@ -192,28 +193,7 @@ CRYPTO_HOURS_PER_BAR = 4  # 4H bars for crypto
 BREAKEVEN_BUFFER_MULTIPLIER = _CONFIG.exit.breakeven_buffer_multiplier  # 1.2
 BREAKEVEN_CEILING_PCT = _CONFIG.exit.breakeven_ceiling_pct  # 2.0
 
-# Sector mapping for concentration limit (simplified - map symbols to sectors)
-# In production this comes from external data; here we use a basic mapping
-SECTOR_MAP = {
-    # Tech
-    "NVDA": "Technology",
-    "AAPL": "Technology",
-    "QBTS": "Technology",
-    # Healthcare
-    "MRNA": "Healthcare",
-    # Financials
-    "UPST": "Financials",
-    "GE": "Industrials",
-    # European
-    "BA.L": "Aerospace",
-    "TEF.MC": "Telecom",
-    "RIO.L": "Mining",
-    "RR.L": "Aerospace",
-    "HSBA.L": "Financials",
-    "SAN.MC": "Financials",
-    "AZN.L": "Healthcare",
-    "INGA.AS": "Financials",
-}
+# SECTOR_MAP imported from src.core.constants (merged superset of all files)
 
 # Symbols for optimization (expanded for robustness)
 # Crypto: 8 symbols (Layer1 + DeFi + Legacy)

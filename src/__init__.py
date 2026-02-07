@@ -13,6 +13,7 @@ Active Modules:
 - regime: Market and sector regime detection
 - risk: Risk management and circuit breakers
 - signals: Unified signal scoring system
+- telegram: Telegram bot formatters and utilities
 - utils: File I/O, notifications, price fetcher
 """
 

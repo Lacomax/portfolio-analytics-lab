@@ -507,6 +507,10 @@ def format_notification_message(notif: dict) -> str:
             f"<b>[{market}] {symbol}</b> ${pnl:+.2f}"
         )
 
+    elif notif_type == "SYSTEM":
+        message = notif.get("message", "")
+        return f"<b>{portfolio}</b>\n{message}"
+
     else:
         return f"[{notif_type}] {portfolio}: {symbol}"
 

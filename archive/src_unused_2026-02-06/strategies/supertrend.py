@@ -31,8 +31,6 @@ Ideal para:
 - Trading de breakouts
 """
 
-from typing import Dict, Tuple
-
 import numpy as np
 import pandas as pd
 
@@ -80,7 +78,7 @@ class SuperTrendStrategy:
         atr = tr.rolling(window=self.atr_period).mean()
         return atr
 
-    def calculate_supertrend(self, df: pd.DataFrame) -> Tuple[pd.Series, pd.Series]:
+    def calculate_supertrend(self, df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
         """
         Calcula SuperTrend
 
@@ -250,7 +248,7 @@ class SuperTrendStrategy:
 
         return df
 
-    def get_current_signal(self, df: pd.DataFrame) -> Dict:
+    def get_current_signal(self, df: pd.DataFrame) -> dict:
         """
         Obtiene la señal actual de SuperTrend
 

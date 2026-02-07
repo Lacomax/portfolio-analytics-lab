@@ -240,6 +240,301 @@ class MarketHoursConfig:
 
 
 @dataclass
+class SmartConfig:
+    """SMART portfolio settings (A1-A5 advanced trading features)."""
+
+    partial_exit_pct: float = 2.5  # A1: Take 50% profit at +2.5%
+    momentum_bars: int = 0  # A2: DISABLED (late entries miss moves)
+    volume_multiplier: float = 1.3  # A3: Volume > N x average
+    max_hold_hours: int = 48  # A4: Exit after N hours
+    min_partial_exit_shares: float = 0.01  # Minimum shares for partial exits
+    time_exit_min_profit_pct: float = 1.0  # Min profit % to hold past max_hold_hours
+    dynamic_sizing_enabled: bool = (
+        False  # A5: DISABLED (score-size correlation non-linear)
+    )
+    score_size_excellent: int = 80  # Score >= 80: 100% of base size
+    score_size_good: int = 60  # Score >= 60: 75% of base size
+    score_size_fair: int = 40  # Score >= 40: 50% of base size
+
+
+@dataclass
+class CarverConfig:
+    """CARVER portfolio settings (Volatility Targeting + Kelly + Transitions)."""
+
+    # ATR-based position sizing
+    atr_risk_pct: float = 1.0  # Risk 1% of equity per trade
+    atr_multiplier: float = 1.5  # Stop at 1.5x ATR distance
+    max_position_pct: float = 0.2  # Max 20% of equity per position
+    # Half-Kelly criterion
+    kelly_min_trades: int = 20  # Minimum trades before using Kelly
+    kelly_default_fraction: float = 0.02  # Default 2% if not enough trades
+    kelly_max_fraction: float = 0.10  # Cap Kelly at 10% max
+    # Transition state multipliers
+    bull_early_multiplier: float = 1.0
+    bull_established_multiplier: float = 1.0
+    bull_late_multiplier: float = 0.5
+    bear_early_multiplier: float = 1.0
+    bear_established_multiplier: float = 1.0
+    bear_late_multiplier: float = 0.5
+    sideways_multiplier: float = 0.7
+    # Transition detection thresholds
+    early_transition_days: int = 5
+    late_bull_rsi: int = 70
+    late_bear_rsi: int = 30
+    late_bull_sma_extension: float = 1.05
+    late_bear_sma_extension: float = 0.95
+
+
+@dataclass
+class MaxEntryAssetConfig:
+    """MAX portfolio entry thresholds for a single asset class."""
+
+    min_quality: str = "GOOD"
+    min_score: int = 45
+    dynamic_rr: bool = True
+    rr_high_vol: float = 2.0
+    rr_normal_vol: float = 1.5
+    rr_low_vol: float = 1.2
+    min_rr_ratio: float = 1.2
+
+
+@dataclass
+class MaxTrailingConfig:
+    """MAX portfolio trailing stop ATR multipliers."""
+
+    crypto: float = 1.5
+    stock: float = 2.5
+    leveraged: float = 3.0
+
+
+@dataclass
+class MaxBreakevenConfig:
+    """MAX portfolio breakeven thresholds by asset class."""
+
+    crypto_pct: float = 1.25
+    stock_pct: float = 1.25
+
+
+@dataclass
+class MaxPartialExitConfig:
+    """MAX portfolio partial exit settings."""
+
+    crypto_pct: float = 2.0
+    stock_pct: float = 1.5
+    exit_fraction: float = 0.5
+
+
+@dataclass
+class MaxTieredAssetConfig:
+    """MAX portfolio tiered trailing for a single asset class."""
+
+    tier1_profit_pct: float = 1.5
+    tier1_multiplier: float = 1.0
+    tier2_profit_pct: float = 3.0
+    tier2_multiplier: float = 0.75
+
+
+@dataclass
+class MaxTieredConfig:
+    """MAX portfolio tiered trailing settings."""
+
+    enabled: bool = True
+    crypto: MaxTieredAssetConfig = None
+    stock: MaxTieredAssetConfig = None
+
+    def __post_init__(self):
+        if self.crypto is None:
+            self.crypto = MaxTieredAssetConfig(
+                tier1_profit_pct=2.0, tier2_profit_pct=4.0
+            )
+        if self.stock is None:
+            self.stock = MaxTieredAssetConfig()
+
+
+@dataclass
+class MaxSizingConfig:
+    """MAX portfolio position sizing settings."""
+
+    use_carver: bool = True
+    atr_risk_pct: float = 1.0
+    kelly_enabled: bool = True
+    kelly_min_trades: int = 20
+    kelly_default: float = 0.02
+    kelly_max: float = 0.10
+
+
+@dataclass
+class MaxTimeExitsConfig:
+    """MAX portfolio time exit settings."""
+
+    crypto_max_hold_hours: int = 24
+    stock_max_hold_hours: int = 48
+
+
+@dataclass
+class MaxConfig:
+    """MAX portfolio settings (CPCV-optimized parameters)."""
+
+    enabled: bool = True
+    entry_crypto: MaxEntryAssetConfig = None
+    entry_stock: MaxEntryAssetConfig = None
+    trailing: MaxTrailingConfig = None
+    breakeven: MaxBreakevenConfig = None
+    partial_exit: MaxPartialExitConfig = None
+    tiered: MaxTieredConfig = None
+    sizing: MaxSizingConfig = None
+    time_exits: MaxTimeExitsConfig = None
+
+    def __post_init__(self):
+        if self.entry_crypto is None:
+            self.entry_crypto = MaxEntryAssetConfig(
+                min_score=45,
+                rr_high_vol=2.0,
+                rr_normal_vol=1.5,
+                rr_low_vol=1.2,
+                min_rr_ratio=1.2,
+            )
+        if self.entry_stock is None:
+            self.entry_stock = MaxEntryAssetConfig(
+                min_score=50,
+                rr_high_vol=2.5,
+                rr_normal_vol=2.0,
+                rr_low_vol=1.5,
+                min_rr_ratio=1.5,
+            )
+        if self.trailing is None:
+            self.trailing = MaxTrailingConfig()
+        if self.breakeven is None:
+            self.breakeven = MaxBreakevenConfig()
+        if self.partial_exit is None:
+            self.partial_exit = MaxPartialExitConfig()
+        if self.tiered is None:
+            self.tiered = MaxTieredConfig()
+        if self.sizing is None:
+            self.sizing = MaxSizingConfig()
+        if self.time_exits is None:
+            self.time_exits = MaxTimeExitsConfig()
+
+
+@dataclass
+class CooldownConfig:
+    """Smart cooldown system settings (Enhanced B2)."""
+
+    enabled: bool = True
+    consecutive_losses_threshold: int = 3
+    min_loss_dollars: float = -3.0
+    cooldown_duration_minutes: int = 30
+    exclude_breakeven: bool = True
+    breakeven_range: list[float] = None
+
+    def __post_init__(self):
+        if self.breakeven_range is None:
+            self.breakeven_range = [-0.50, 0.50]
+
+
+@dataclass
+class CryptoFiltersConfig:
+    """Crypto-specific filter overrides."""
+
+    min_score: int = 55
+    min_rr_ratio: float = 1.1
+    momentum_bars: int = 1
+    volume_multiplier: float = 1.3
+    use_regime_filter: bool = False
+    min_efficiency_ratio: float = 0.30
+
+
+@dataclass
+class CryptoConfig:
+    """Crypto evaluation settings."""
+
+    correlation_threshold: float = 0.90
+    max_hold_hours: int = 24
+    priority: list[str] = None
+    filters: CryptoFiltersConfig = None
+
+    def __post_init__(self):
+        if self.priority is None:
+            self.priority = [
+                "BTC-USD",
+                "ETH-USD",
+                "SOL-USD",
+                "AVAX-USD",
+                "DOT-USD",
+                "NEAR-USD",
+                "ATOM-USD",
+                "LINK-USD",
+                "UNI-USD",
+                "AAVE-USD",
+                "LTC-USD",
+                "BCH-USD",
+                "XRP-USD",
+                "ADA-USD",
+                "MATIC-USD",
+                "FET-USD",
+                "RENDER-USD",
+                "AXS-USD",
+                "SAND-USD",
+                "MANA-USD",
+                "BNB-USD",
+                "SHIB-USD",
+            ]
+        if self.filters is None:
+            self.filters = CryptoFiltersConfig()
+
+
+@dataclass
+class ScoreThresholdsConfig:
+    """Entry score thresholds per portfolio."""
+
+    conservative_quality: str = "GOOD"
+    conservative_score: int = 45
+    hybrid_quality: str = "GOOD"
+    hybrid_score: int = 40
+    smart_quality: str = "GOOD"
+    smart_score: int = 45
+    carver_quality: str = "GOOD"
+    carver_score: int = 45
+    min_risk_reward: float = 1.2
+    min_efficiency_ratio: float = 0.2
+
+
+@dataclass
+class USStocksEntryConfig:
+    """US stocks stricter entry filters."""
+
+    min_score: int = 50
+    min_efficiency_ratio: float = 0.20
+    require_sector_regime: bool = True
+
+
+@dataclass
+class SignalThresholdsConfig:
+    """Signal scoring thresholds (score range -100 to +100)."""
+
+    strong_long: int = 40
+    long: int = 15
+    neutral_low: int = -14
+    short: int = -39
+    strong_short: int = -40
+
+
+@dataclass
+class ApiConfig:
+    """REST API server settings."""
+
+    port: int = 8080
+    host: str = "127.0.0.1"
+    rate_limit_requests: int = 100
+    rate_limit_window_seconds: int = 60
+    max_request_size_mb: int = 10
+    request_timeout_seconds: int = 30
+    simulation_initial_capital: float = 10000.0
+    simulation_commission_pct: float = 0.0014
+    simulation_slippage_pct: float = 0.0002
+
+
+@dataclass
 class CommissionRates:
     rate_pct: float | None = None
     per_share: float | None = None
@@ -1448,6 +1743,34 @@ class Config:
             max_signals_display=t.get("max_signals_display", 10),
             trend_indicator_threshold=t.get("trend_indicator_threshold", 1),
             rate_limit_seconds=t.get("rate_limit_seconds", 2),
+            drawdown_alert_thresholds=t.get("drawdown_alert_thresholds", [2, 5, 10]),
+            drawdown_check_interval_seconds=t.get(
+                "drawdown_check_interval_seconds", 900
+            ),
+            notification_check_interval_seconds=t.get(
+                "notification_check_interval_seconds", 30
+            ),
+            startup_delay_seconds=t.get("startup_delay_seconds", 3),
+            daily_summary_hour=t.get("daily_summary_hour", 18),
+            max_positions_per_portfolio=t.get("max_positions_per_portfolio", 5),
+            max_positions_summary=t.get("max_positions_summary", 3),
+            max_trades_display=t.get("max_trades_display", 8),
+            max_signals_per_market=t.get("max_signals_per_market", 6),
+            send_timeout_seconds=t.get("send_timeout_seconds", 10),
+            max_signals_nav=t.get("max_signals_nav", 10),
+            max_sectors_display=t.get("max_sectors_display", 10),
+            file_timeout_seconds=t.get("file_timeout_seconds", 10),
+            drawdown_first_check_seconds=t.get("drawdown_first_check_seconds", 60),
+            notification_first_check_seconds=t.get(
+                "notification_first_check_seconds", 10
+            ),
+            analysis_days=t.get("analysis_days", 45),
+            min_bars_analysis=t.get("min_bars_analysis", 100),
+            state_cache_ttl_seconds=t.get("state_cache_ttl_seconds", 5),
+            rate_limit_cleanup_seconds=t.get("rate_limit_cleanup_seconds", 3600),
+            button_callback_timeout_seconds=t.get(
+                "button_callback_timeout_seconds", 30
+            ),
         )
 
     @property
@@ -1581,6 +1904,220 @@ class Config:
                     min_hold_hours=flat_cfg.get("min_hold_hours", 4),
                 ),
             ),
+        )
+
+    @property
+    def smart(self) -> SmartConfig:
+        """SMART portfolio settings (A1-A5 advanced trading features)."""
+        s = self._raw.get("smart", {})
+        return SmartConfig(
+            partial_exit_pct=s.get("partial_exit_pct", 2.5),
+            momentum_bars=s.get("momentum_bars", 0),
+            volume_multiplier=s.get("volume_multiplier", 1.3),
+            max_hold_hours=s.get("max_hold_hours", 48),
+            min_partial_exit_shares=s.get("min_partial_exit_shares", 0.01),
+            time_exit_min_profit_pct=s.get("time_exit_min_profit_pct", 1.0),
+            dynamic_sizing_enabled=s.get("dynamic_sizing_enabled", False),
+            score_size_excellent=s.get("score_size_excellent", 80),
+            score_size_good=s.get("score_size_good", 60),
+            score_size_fair=s.get("score_size_fair", 40),
+        )
+
+    @property
+    def carver(self) -> CarverConfig:
+        """CARVER portfolio settings (Volatility Targeting + Kelly + Transitions)."""
+        c = self._raw.get("carver", {})
+        return CarverConfig(
+            atr_risk_pct=c.get("atr_risk_pct", 1.0),
+            atr_multiplier=c.get("atr_multiplier", 1.5),
+            max_position_pct=c.get("max_position_pct", 0.2),
+            kelly_min_trades=c.get("kelly_min_trades", 20),
+            kelly_default_fraction=c.get("kelly_default_fraction", 0.02),
+            kelly_max_fraction=c.get("kelly_max_fraction", 0.10),
+            bull_early_multiplier=c.get("bull_early_multiplier", 1.0),
+            bull_established_multiplier=c.get("bull_established_multiplier", 1.0),
+            bull_late_multiplier=c.get("bull_late_multiplier", 0.5),
+            bear_early_multiplier=c.get("bear_early_multiplier", 1.0),
+            bear_established_multiplier=c.get("bear_established_multiplier", 1.0),
+            bear_late_multiplier=c.get("bear_late_multiplier", 0.5),
+            sideways_multiplier=c.get("sideways_multiplier", 0.7),
+            early_transition_days=c.get("early_transition_days", 5),
+            late_bull_rsi=c.get("late_bull_rsi", 70),
+            late_bear_rsi=c.get("late_bear_rsi", 30),
+            late_bull_sma_extension=c.get("late_bull_sma_extension", 1.05),
+            late_bear_sma_extension=c.get("late_bear_sma_extension", 0.95),
+        )
+
+    @property
+    def max_portfolio(self) -> MaxConfig:
+        """MAX portfolio settings (CPCV-optimized parameters).
+
+        Named max_portfolio to avoid shadowing built-in max().
+        """
+        m = self._raw.get("max", {})
+        entry_crypto = m.get("entry", {}).get("crypto", {})
+        entry_stock = m.get("entry", {}).get("stock", {})
+        trailing = m.get("trailing", {})
+        breakeven = m.get("breakeven", {})
+        partial_exit = m.get("partial_exit", {})
+        tiered = m.get("tiered", {})
+        tiered_crypto = tiered.get("crypto", {})
+        tiered_stock = tiered.get("stock", {})
+        sizing = m.get("sizing", {})
+        time_exits = m.get("time_exits", {})
+
+        return MaxConfig(
+            enabled=m.get("enabled", True),
+            entry_crypto=MaxEntryAssetConfig(
+                min_quality=entry_crypto.get("min_quality", "GOOD"),
+                min_score=entry_crypto.get("min_score", 45),
+                dynamic_rr=entry_crypto.get("dynamic_rr", True),
+                rr_high_vol=entry_crypto.get("rr_high_vol", 2.0),
+                rr_normal_vol=entry_crypto.get("rr_normal_vol", 1.5),
+                rr_low_vol=entry_crypto.get("rr_low_vol", 1.2),
+                min_rr_ratio=entry_crypto.get("min_rr_ratio", 1.2),
+            ),
+            entry_stock=MaxEntryAssetConfig(
+                min_quality=entry_stock.get("min_quality", "GOOD"),
+                min_score=entry_stock.get("min_score", 50),
+                dynamic_rr=entry_stock.get("dynamic_rr", True),
+                rr_high_vol=entry_stock.get("rr_high_vol", 2.5),
+                rr_normal_vol=entry_stock.get("rr_normal_vol", 2.0),
+                rr_low_vol=entry_stock.get("rr_low_vol", 1.5),
+                min_rr_ratio=entry_stock.get("min_rr_ratio", 1.5),
+            ),
+            trailing=MaxTrailingConfig(
+                crypto=trailing.get("crypto", 1.5),
+                stock=trailing.get("stock", 2.5),
+                leveraged=trailing.get("leveraged", 3.0),
+            ),
+            breakeven=MaxBreakevenConfig(
+                crypto_pct=breakeven.get("crypto_pct", 1.25),
+                stock_pct=breakeven.get("stock_pct", 1.25),
+            ),
+            partial_exit=MaxPartialExitConfig(
+                crypto_pct=partial_exit.get("crypto_pct", 2.0),
+                stock_pct=partial_exit.get("stock_pct", 1.5),
+                exit_fraction=partial_exit.get("exit_fraction", 0.5),
+            ),
+            tiered=MaxTieredConfig(
+                enabled=tiered.get("enabled", True),
+                crypto=MaxTieredAssetConfig(
+                    tier1_profit_pct=tiered_crypto.get("tier1_profit_pct", 2.0),
+                    tier1_multiplier=tiered_crypto.get("tier1_multiplier", 1.0),
+                    tier2_profit_pct=tiered_crypto.get("tier2_profit_pct", 4.0),
+                    tier2_multiplier=tiered_crypto.get("tier2_multiplier", 0.75),
+                ),
+                stock=MaxTieredAssetConfig(
+                    tier1_profit_pct=tiered_stock.get("tier1_profit_pct", 1.5),
+                    tier1_multiplier=tiered_stock.get("tier1_multiplier", 1.0),
+                    tier2_profit_pct=tiered_stock.get("tier2_profit_pct", 3.0),
+                    tier2_multiplier=tiered_stock.get("tier2_multiplier", 0.75),
+                ),
+            ),
+            sizing=MaxSizingConfig(
+                use_carver=sizing.get("use_carver", True),
+                atr_risk_pct=sizing.get("atr_risk_pct", 1.0),
+                kelly_enabled=sizing.get("kelly_enabled", True),
+                kelly_min_trades=sizing.get("kelly_min_trades", 20),
+                kelly_default=sizing.get("kelly_default", 0.02),
+                kelly_max=sizing.get("kelly_max", 0.10),
+            ),
+            time_exits=MaxTimeExitsConfig(
+                crypto_max_hold_hours=time_exits.get("crypto_max_hold_hours", 24),
+                stock_max_hold_hours=time_exits.get("stock_max_hold_hours", 48),
+            ),
+        )
+
+    @property
+    def cooldown(self) -> CooldownConfig:
+        """Smart cooldown system settings (Enhanced B2)."""
+        c = self._raw.get("cooldown", {})
+        return CooldownConfig(
+            enabled=c.get("enabled", True),
+            consecutive_losses_threshold=c.get("consecutive_losses_threshold", 3),
+            min_loss_dollars=c.get("min_loss_dollars", -3.0),
+            cooldown_duration_minutes=c.get("cooldown_duration_minutes", 30),
+            exclude_breakeven=c.get("exclude_breakeven", True),
+            breakeven_range=c.get("breakeven_range", [-0.50, 0.50]),
+        )
+
+    @property
+    def crypto(self) -> CryptoConfig:
+        """Crypto evaluation settings."""
+        cr = self._raw.get("crypto", {})
+        f = cr.get("filters", {})
+        return CryptoConfig(
+            correlation_threshold=cr.get("correlation_threshold", 0.90),
+            max_hold_hours=cr.get("max_hold_hours", 24),
+            priority=cr.get("priority", None),  # Uses default list in __post_init__
+            filters=CryptoFiltersConfig(
+                min_score=f.get("min_score", 55),
+                min_rr_ratio=f.get("min_rr_ratio", 1.1),
+                momentum_bars=f.get("momentum_bars", 1),
+                volume_multiplier=f.get("volume_multiplier", 1.3),
+                use_regime_filter=f.get("use_regime_filter", False),
+                min_efficiency_ratio=f.get("min_efficiency_ratio", 0.30),
+            ),
+        )
+
+    @property
+    def score_thresholds(self) -> ScoreThresholdsConfig:
+        """Entry score thresholds per portfolio (from entry section)."""
+        e = self._raw.get("entry", {})
+        con = e.get("conservative", {})
+        hyb = e.get("hybrid", {})
+        smt = e.get("smart", {})
+        crv = e.get("carver", {})
+        return ScoreThresholdsConfig(
+            conservative_quality=con.get("min_quality", "GOOD"),
+            conservative_score=con.get("min_score", 45),
+            hybrid_quality=hyb.get("min_quality", "GOOD"),
+            hybrid_score=hyb.get("min_score", 40),
+            smart_quality=smt.get("min_quality", "GOOD"),
+            smart_score=smt.get("min_score", 45),
+            carver_quality=crv.get("min_quality", "GOOD"),
+            carver_score=crv.get("min_score", 45),
+            min_risk_reward=e.get("min_risk_reward", 1.2),
+            min_efficiency_ratio=e.get("min_efficiency_ratio", 0.2),
+        )
+
+    @property
+    def us_stocks_entry(self) -> USStocksEntryConfig:
+        """US stocks stricter entry filters."""
+        us = self._raw.get("entry", {}).get("us_stocks", {})
+        return USStocksEntryConfig(
+            min_score=us.get("min_score", 50),
+            min_efficiency_ratio=us.get("min_efficiency_ratio", 0.20),
+            require_sector_regime=us.get("require_sector_regime", True),
+        )
+
+    @property
+    def signal_thresholds(self) -> SignalThresholdsConfig:
+        """Signal scoring thresholds (score range -100 to +100)."""
+        st = self._raw.get("signal_thresholds", {})
+        return SignalThresholdsConfig(
+            strong_long=st.get("strong_long", 40),
+            long=st.get("long", 15),
+            neutral_low=st.get("neutral_low", -14),
+            short=st.get("short", -39),
+            strong_short=st.get("strong_short", -40),
+        )
+
+    @property
+    def api(self) -> ApiConfig:
+        """REST API server settings."""
+        a = self._raw.get("api", {})
+        return ApiConfig(
+            port=a.get("port", 8080),
+            host=a.get("host", "127.0.0.1"),
+            rate_limit_requests=a.get("rate_limit_requests", 100),
+            rate_limit_window_seconds=a.get("rate_limit_window_seconds", 60),
+            max_request_size_mb=a.get("max_request_size_mb", 10),
+            request_timeout_seconds=a.get("request_timeout_seconds", 30),
+            simulation_initial_capital=a.get("simulation_initial_capital", 10000.0),
+            simulation_commission_pct=a.get("simulation_commission_pct", 0.0014),
+            simulation_slippage_pct=a.get("simulation_slippage_pct", 0.0002),
         )
 
 

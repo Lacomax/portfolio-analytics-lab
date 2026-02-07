@@ -86,6 +86,21 @@ except ImportError:
 
 # Load configuration from config.yaml
 from src.config import get_config
+from src.telegram.formatters import (
+    calc_position_pnl,
+    format_countdown,
+    format_duration,
+    format_entry_time,
+    format_shares,
+    get_market,
+    get_market_prefix,
+    market_sort_key,
+    short_exit_reason,
+    truncate_message,
+)
+from src.telegram.formatters import (
+    extract_portfolios as _extract_portfolios,
+)
 from src.utils.file_io import safe_read_json
 from src.utils.trade_stats import calc_closed_trades_stats
 
@@ -240,17 +255,7 @@ def _save_alert_state(state: dict):
         logger.warning(f"Could not save alert state: {e}")
 
 
-def _extract_portfolios(state: dict) -> dict:
-    """
-    Extract portfolios dict from V4 state (V4 has nested 'portfolios' key).
-
-    V4 structure: {"portfolios": {"conservative": {...}, ...}, "metadata": {...}}
-    V3 structure: {"con": {...}, "hybrid": {...}, ...}
-
-    Returns the portfolios dict directly accessible by portfolio name.
-    """
-    return state.get("portfolios", state)
-
+# _extract_portfolios imported from src.telegram.formatters
 
 # Paper trading ports constant (IB Gateway: 4002 paper, 4001 live)
 PAPER_TRADING_PORTS = [7497, 4002]
@@ -569,22 +574,8 @@ class TradingTelegramBot:
     # =========================================================================
 
     def _calc_position_pnl(self, pos: dict[str, Any], live_price: float) -> float:
-        """Calculate P&L for a single position (E1).
-
-        Args:
-            pos: Position dict with entry_price, shares, direction
-            live_price: Current market price
-
-        Returns: Gross P&L (price difference only, no fees)
-        """
-        entry = pos.get("entry_price", 0)
-        shares = pos.get("shares", 0)
-        direction = pos.get("direction", "long").lower()
-
-        if direction == "long":
-            return (live_price - entry) * shares
-        else:
-            return (entry - live_price) * shares
+        """Calculate P&L for a single position (E1). Delegates to formatters."""
+        return calc_position_pnl(pos, live_price)
 
     def _calc_portfolio_stats(
         self, pdata: dict[str, Any], live_prices: dict[str, float]
@@ -726,15 +717,7 @@ class TradingTelegramBot:
 
     def _truncate_message(self, msg: str) -> str:
         """Truncate message to Telegram's 4096 char limit."""
-        if len(msg) <= self.MAX_MESSAGE_LENGTH:
-            return msg
-        # Leave room for truncation notice
-        truncated = msg[: self.MAX_MESSAGE_LENGTH - 30]
-        # Try to break at last newline for clean cut
-        last_nl = truncated.rfind("\n")
-        if last_nl > self.MAX_MESSAGE_LENGTH - 200:
-            truncated = truncated[:last_nl]
-        return truncated + "\n\n<i>... (truncated)</i>"
+        return truncate_message(msg, self.MAX_MESSAGE_LENGTH)
 
     async def _is_rate_limited(self, user_id: int) -> bool:
         """Check if user is rate limited. Returns True if command should be blocked.
@@ -776,24 +759,8 @@ class TradingTelegramBot:
 
     @staticmethod
     def _format_shares(shares: float) -> str:
-        """Format shares/coins in compact format.
-
-        Examples:
-            0.02 → x0.02
-            0.945 → x0.95
-            215 → x215
-            1500 → x1.5K
-            25900 → x26K
-            1500000 → x1.5M
-        """
-        if shares < 1:
-            return f"x{shares:.2f}"
-        elif shares < 1000:
-            return f"x{shares:.0f}"
-        elif shares < 1000000:
-            return f"x{shares/1000:.1f}K"
-        else:
-            return f"x{shares/1000000:.1f}M"
+        """Format shares/coins in compact format. Delegates to formatters."""
+        return format_shares(shares)
 
     def _has_message(self, update: Update) -> bool:
         """Check if update has a valid message object.
@@ -1676,16 +1643,7 @@ Kill switch - para trading
             msg += f"{'':8}{'CON':>7} {'HYB':>7} {'SMT':>7} {'CVR':>7} {'MAX':>7}\n"
             msg += "═" * 44 + "\n"
 
-            # Sort by market: Europe, US, Crypto, Asia
-            def market_sort_key(sym):
-                if any(sym.endswith(s) for s in [".L", ".MC", ".PA", ".MI", ".DE"]):
-                    return (0, sym)  # Europe first
-                elif "-USD" in sym:
-                    return (2, sym)  # Crypto
-                elif any(sym.endswith(s) for s in [".T", ".SI", ".HK", ".NS"]):
-                    return (3, sym)  # Asia
-                else:
-                    return (1, sym)  # US stocks
+            # market_sort_key imported from src.telegram.formatters
 
             for symbol in sorted(all_positions.keys(), key=market_sort_key):
                 pos_data = all_positions[symbol]
@@ -2376,22 +2334,7 @@ Kill switch - para trading
             ]
             live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
-            def get_market_prefix(sym: str) -> str:
-                """Get 2-char market prefix for symbol display."""
-                if sym.endswith("-USD"):
-                    return "CR"
-                if any(
-                    sym.endswith(s)
-                    for s in [".L", ".PA", ".DE", ".MI", ".MC", ".AS", ".SW"]
-                ):
-                    return "EU"
-                if any(sym.endswith(s) for s in [".T", ".HK", ".SI"]):
-                    return "AS"
-                if any(
-                    sym.endswith(s) for s in [".NS", ".KS", ".AX", ".JO", ".SN", ".BA"]
-                ):
-                    return "EM"
-                return "US"
+            # get_market_prefix imported from src.telegram.formatters
 
             def format_positions(positions: list, portfolio_name: str) -> str:
                 if not positions:
@@ -2451,28 +2394,8 @@ Kill switch - para trading
                         else:
                             pnl_tp = (entry_price - target) * shares
 
-                    # Entry datetime and duration
-                    entry_display = "--/-- --:--"
-                    dur_str = "--"
-                    if entry_time_str:
-                        try:
-                            entry_dt = datetime.fromisoformat(
-                                entry_time_str.replace("Z", "+00:00")
-                            )
-                            if entry_dt.tzinfo is not None:
-                                entry_dt = entry_dt.replace(tzinfo=None)
-                            entry_display = entry_dt.strftime("%d/%m %H:%M")
-                            dur_mins = int(
-                                (datetime.now() - entry_dt).total_seconds() // 60
-                            )
-                            if dur_mins >= 1440:
-                                dur_str = f"{dur_mins // 1440}d"
-                            elif dur_mins >= 60:
-                                dur_str = f"{dur_mins // 60}h"
-                            else:
-                                dur_str = f"{dur_mins}m"
-                        except (ValueError, TypeError):
-                            pass
+                    # Entry datetime and duration (uses extracted formatter)
+                    entry_display, dur_str = format_entry_time(entry_time_str)
 
                     # Indicator: 🛡=protected/secured, ½=partial done
                     indicator = ""
@@ -2582,22 +2505,7 @@ Kill switch - para trading
                 await update.message.reply_text("No hay trades en historial")
                 return
 
-            def get_market_prefix(sym: str) -> str:
-                """Get 2-char market prefix for symbol display."""
-                if sym.endswith("-USD"):
-                    return "CR"
-                if any(
-                    sym.endswith(s)
-                    for s in [".L", ".PA", ".DE", ".MI", ".MC", ".AS", ".SW"]
-                ):
-                    return "EU"
-                if any(sym.endswith(s) for s in [".T", ".HK", ".SI"]):
-                    return "AS"
-                if any(
-                    sym.endswith(s) for s in [".NS", ".KS", ".AX", ".JO", ".SN", ".BA"]
-                ):
-                    return "EM"
-                return "US"
+            # get_market_prefix imported from src.telegram.formatters
 
             def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
                 total = portfolio_data.get("total_trades", 0)
@@ -2617,39 +2525,14 @@ Kill switch - para trading
                 if not trades:
                     return "<pre>  Sin trades\n</pre>"
 
-                def short_exit(reason: str) -> str:
-                    reason_upper = reason.upper()
-                    if "TRAILING" in reason_upper:
-                        return "TRL"
-                    elif "STOP_LOSS" in reason_upper:
-                        return "STP"
-                    elif "BREAKEVEN" in reason_upper:
-                        return "BEV"
-                    elif "TARGET" in reason_upper:
-                        return "TGT"
-                    elif "TIME_EXIT" in reason_upper or "24H" in reason_upper:
-                        return "TIM"
-                    elif "MANUAL" in reason_upper:
-                        return "MAN"
-                    elif (
-                        "EOD" in reason_upper
-                        or "MARKET_CLOSE" in reason_upper
-                        or "US_MARKET" in reason_upper
-                    ):
-                        return "EOD"
-                    elif "PARTIAL" in reason_upper:
-                        return "50%"
-                    elif "PROTECTIVE" in reason_upper:
-                        return "PRO"
-                    else:
-                        return reason_upper[:3]
+                # short_exit_reason imported from src.telegram.formatters
 
                 msg = "<pre>"
                 for trade in trades[-max_trades:]:
                     symbol = trade["symbol"]
                     pnl = trade.get("pnl", 0)
                     direction = "L" if trade["direction"].lower() == "long" else "S"
-                    exit_reason = short_exit(trade.get("exit_reason", ""))
+                    exit_reason = short_exit_reason(trade.get("exit_reason", ""))
                     shares = trade.get("shares", 0)
                     entry_price = trade.get("entry_price", 0)
                     mae_pct = trade.get("mae", 0)  # Max Adverse Excursion (%)
@@ -2680,12 +2563,7 @@ Kill switch - para trading
                                     entry_time_str.replace("Z", "+00:00")
                                 )
                                 dur_mins = int((et - entry_dt).total_seconds() // 60)
-                                if dur_mins >= 1440:
-                                    dur_str = f"{dur_mins // 1440}d"
-                                elif dur_mins >= 60:
-                                    dur_str = f"{dur_mins // 60}h"
-                                else:
-                                    dur_str = f"{dur_mins}m"
+                                dur_str = format_duration(dur_mins)
                         except (ValueError, TypeError):
                             pass
 
@@ -2778,25 +2656,7 @@ Kill switch - para trading
                 # F3 FIX: Log error instead of silently passing
                 logger.debug(f"Could not parse scan time '{scan_time}': {e}")
 
-            def get_market(symbol: str) -> str:
-                """Classify symbol by market for display grouping."""
-                if symbol.endswith("-USD"):
-                    return "crypto"
-                elif any(
-                    symbol.endswith(ext)
-                    for ext in [".L", ".MC", ".PA", ".DE", ".MI", ".AS", ".SW"]
-                ):
-                    return "europe"
-                elif any(
-                    symbol.endswith(ext) for ext in [".T", ".HK", ".SI", ".NS", ".KS"]
-                ):
-                    return "asia"
-                elif any(symbol.endswith(ext) for ext in [".JO", ".BA", ".AX", ".SN"]):
-                    return "emerging"  # South Africa, Argentina, Australia, Chile
-                elif symbol.endswith(".CA"):
-                    return "us"  # Canada uses same hours as US
-                else:
-                    return "us"
+            # get_market imported from src.telegram.formatters
 
             # B3 FIX: Use singleton instead of creating new instance
             cal = self._get_trading_calendar()
@@ -2849,19 +2709,7 @@ Kill switch - para trading
                 actual_positions = {}
                 actual_directions = {}
 
-            def format_countdown(total_mins: int) -> str:
-                """Format minutes as countdown string (e.g., '1h 23m', '45m', '2d 5h')."""
-                if total_mins <= 0:
-                    return "now"
-                if total_mins < 60:
-                    return f"{total_mins}m"
-                hours = total_mins // 60
-                mins = total_mins % 60
-                if hours >= 24:
-                    days = hours // 24
-                    hours = hours % 24
-                    return f"{days}d{hours}h"
-                return f"{hours}h{mins:02d}m"
+            # format_countdown imported from src.telegram.formatters
 
             def get_market_state(symbol: str) -> tuple:
                 """
@@ -3115,23 +2963,7 @@ Kill switch - para trading
                 # 2026-02-04: Added Q column, split RG into VX+SC, correlation shown in FLAGS
                 return f"{sym} {dir_str} {scr} {quality_code} {rr_str} {er_str} {vx_str} {sc_str} {mom_str} {vol_str} {flags}\n"
 
-            def format_signal_detail(s: dict) -> str:
-                """Format detailed signal info for expanded view."""
-                symbol = s["symbol"]
-                entry = s.get("entry_price", 0)
-                stop = s.get("stop_loss", 0)
-                target = s.get("target", 0)
-                rr = s.get("risk_reward", 0)
-
-                # Format prices based on magnitude
-                if entry > 100:
-                    prices = f"E:{entry:.0f} S:{stop:.0f} T:{target:.0f}"
-                elif entry > 1:
-                    prices = f"E:{entry:.2f} S:{stop:.2f} T:{target:.2f}"
-                else:
-                    prices = f"E:{entry:.4f} S:{stop:.4f} T:{target:.4f}"
-
-                return f"  {symbol}: {prices} R:R={rr:.2f}\n"
+            # format_signal_detail imported from src.telegram.formatters
 
             # FIX (2026-01-23): Show total symbols scanned (filtered by market hours), not just signals generated
             total_scanned = data.get("total_scanned", len(data.get("signals", [])))
@@ -3590,19 +3422,7 @@ Kill switch - para trading
                 ("India", "TCS.NS", "IN"),
             ]
 
-            def format_countdown(total_mins: int) -> str:
-                """Format minutes as countdown string."""
-                if total_mins <= 0:
-                    return "now"
-                if total_mins < 60:
-                    return f"{total_mins}m"
-                hours = total_mins // 60
-                mins = total_mins % 60
-                if hours >= 24:
-                    days = hours // 24
-                    hours = hours % 24
-                    return f"{days}d{hours}h"
-                return f"{hours}h{mins:02d}m"
+            # format_countdown imported from src.telegram.formatters
 
             def time_to_munich(market_code: str, t: "time") -> str:
                 """Convert market local time to Munich time string."""
@@ -4346,7 +4166,9 @@ Kill switch - para trading
 
                         date_key = trade_date.strftime("%d/%m")
                         if date_key not in daily_data:
-                            daily_data[date_key] = {p: (0.0, 0.0, 0) for p in pf_names}
+                            daily_data[date_key] = dict.fromkeys(
+                                pf_names, (0.0, 0.0, 0)
+                            )
 
                         # Track GROSS P&L and fees separately
                         entry_fee = trade.get("entry_commission", 0)
@@ -4381,8 +4203,8 @@ Kill switch - para trading
             )
             msg += f"{'':6}{'═' * 39}\n"
 
-            totals_gross = {p: 0.0 for p in pf_names}
-            totals_fees = {p: 0.0 for p in pf_names}
+            totals_gross = dict.fromkeys(pf_names, 0.0)
+            totals_fees = dict.fromkeys(pf_names, 0.0)
 
             for date_key in sorted_dates:
                 row = f"{date_key:<6}"
@@ -4532,24 +4354,7 @@ Kill switch - para trading
                     msg += "\n<b>Recent exits:</b>\n<pre>"
                     for t in reversed(recent):
                         sym = t.get("symbol", "?")[:8]
-                        reason = t.get("exit_reason", "?")
-                        reason_upper = reason.upper()
-                        if "TRAILING" in reason_upper:
-                            reason_s = "TRL"
-                        elif "STOP_LOSS" in reason_upper:
-                            reason_s = "STP"
-                        elif "TARGET" in reason_upper:
-                            reason_s = "TGT"
-                        elif "TIME" in reason_upper:
-                            reason_s = "TIM"
-                        elif "MANUAL" in reason_upper:
-                            reason_s = "MAN"
-                        elif "EOD" in reason_upper:
-                            reason_s = "EOD"
-                        elif "PARTIAL" in reason_upper:
-                            reason_s = "50%"
-                        else:
-                            reason_s = reason_upper[:3]
+                        reason_s = short_exit_reason(t.get("exit_reason", "?"))
                         pnl = t.get("pnl", 0)
                         msg += f"{sym:<8} {reason_s}  {pnl:>+.2f}\n"
                     msg += "</pre>"

@@ -21,6 +21,7 @@ from src.core.trading_config import (
 # Default construction
 # =============================================================================
 
+
 class TestTradingConfigDefaults:
     def test_default_position_limits(self):
         config = TradingConfig()
@@ -71,11 +72,11 @@ class TestTradingConfigDefaults:
 
     def test_default_entry_thresholds(self):
         config = TradingConfig()
-        con = config.get_entry_thresholds('conservative')
+        con = config.get_entry_thresholds("conservative")
         assert con.min_quality == "GOOD"
         assert con.min_score == 45
 
-        hyb = config.get_entry_thresholds('hybrid')
+        hyb = config.get_entry_thresholds("hybrid")
         assert hyb.min_score == 40
 
     def test_default_excluded_symbols(self):
@@ -98,6 +99,7 @@ class TestTradingConfigDefaults:
 # Frozen immutability
 # =============================================================================
 
+
 class TestTradingConfigFrozen:
     def test_cannot_modify_field(self):
         config = TradingConfig()
@@ -119,6 +121,7 @@ class TestTradingConfigFrozen:
 # =============================================================================
 # from_overrides factory
 # =============================================================================
+
 
 class TestFromOverrides:
     def test_override_exit(self):
@@ -159,10 +162,11 @@ class TestFromOverrides:
 # get_entry_thresholds
 # =============================================================================
 
+
 class TestGetEntryThresholds:
     def test_all_portfolios(self):
         config = TradingConfig()
-        for name in ['conservative', 'hybrid', 'smart', 'carver']:
+        for name in ["conservative", "hybrid", "smart", "carver"]:
             t = config.get_entry_thresholds(name)
             assert isinstance(t, EntryThresholds)
             assert t.min_quality in ("GOOD", "EXCELLENT")
@@ -170,13 +174,13 @@ class TestGetEntryThresholds:
 
     def test_case_insensitive(self):
         config = TradingConfig()
-        t1 = config.get_entry_thresholds('conservative')
-        t2 = config.get_entry_thresholds('CONSERVATIVE')
+        t1 = config.get_entry_thresholds("conservative")
+        t2 = config.get_entry_thresholds("CONSERVATIVE")
         assert t1.min_score == t2.min_score
 
     def test_unknown_portfolio_returns_conservative(self):
         config = TradingConfig()
-        t = config.get_entry_thresholds('unknown_portfolio')
+        t = config.get_entry_thresholds("unknown_portfolio")
         # Should fall back to conservative
         assert isinstance(t, EntryThresholds)
 
@@ -184,7 +188,7 @@ class TestGetEntryThresholds:
         config = TradingConfig.from_overrides(
             entry_smart=EntryThresholds(min_quality="EXCELLENT", min_score=60)
         )
-        t = config.get_entry_thresholds('smart')
+        t = config.get_entry_thresholds("smart")
         assert t.min_quality == "EXCELLENT"
         assert t.min_score == 60
 
@@ -192,6 +196,7 @@ class TestGetEntryThresholds:
 # =============================================================================
 # get_atr_trail_multiplier (BUG FIX VERIFICATION)
 # =============================================================================
+
 
 class TestGetATRTrailMultiplier:
     """Critical: verifies the bug fix for inverted ATR multipliers."""
@@ -225,7 +230,9 @@ class TestGetATRTrailMultiplier:
         config = TradingConfig()
         stock = config.get_atr_trail_multiplier("AAPL")
         crypto = config.get_atr_trail_multiplier("BTC-USD")
-        assert stock > crypto, f"BUG: stock={stock}, crypto={crypto} — should be stock > crypto"
+        assert (
+            stock > crypto
+        ), f"BUG: stock={stock}, crypto={crypto} — should be stock > crypto"
 
     def test_leveraged_wider_than_stock(self):
         """Leveraged (3.0) > Stock (2.0) > Crypto (1.5)."""
@@ -239,6 +246,7 @@ class TestGetATRTrailMultiplier:
 # =============================================================================
 # from_config_yaml (integration)
 # =============================================================================
+
 
 class TestFromConfigYaml:
     def test_loads_successfully(self):
@@ -270,25 +278,141 @@ class TestFromConfigYaml:
 
 
 # =============================================================================
+# from_config (bridge method)
+# =============================================================================
+
+
+class TestFromConfig:
+    """Tests for TradingConfig.from_config() bridge method."""
+
+    def test_bridge_loads_successfully(self):
+        """from_config(Config) should produce a valid TradingConfig."""
+        from src.config import get_config
+
+        app_cfg = get_config()
+        trading_cfg = TradingConfig.from_config(app_cfg)
+        assert isinstance(trading_cfg, TradingConfig)
+        assert trading_cfg.positions.max_total > 0
+        assert trading_cfg.initial_capital > 0
+
+    def test_bridge_matches_from_config_yaml(self):
+        """from_config(Config) must produce identical results to from_config_yaml()."""
+        from src.config import get_config
+
+        app_cfg = get_config()
+        via_bridge = TradingConfig.from_config(app_cfg)
+        via_yaml = TradingConfig.from_config_yaml()
+
+        # Core trading parameters must match exactly
+        assert via_bridge.positions == via_yaml.positions
+        assert via_bridge.exit == via_yaml.exit
+        assert via_bridge.smart == via_yaml.smart
+        assert via_bridge.carver == via_yaml.carver
+        assert via_bridge.crypto == via_yaml.crypto
+        assert via_bridge.cooldown == via_yaml.cooldown
+        assert via_bridge.signal_aware == via_yaml.signal_aware
+        assert via_bridge.risk == via_yaml.risk
+        assert via_bridge.sector_limits == via_yaml.sector_limits
+        assert via_bridge.vix == via_yaml.vix
+        assert via_bridge.leveraged_etfs == via_yaml.leveraged_etfs
+        assert via_bridge.excluded_symbols == via_yaml.excluded_symbols
+        assert via_bridge.initial_capital == via_yaml.initial_capital
+        assert via_bridge.cooldown_minutes == via_yaml.cooldown_minutes
+
+    def test_bridge_entry_thresholds_match(self):
+        """Entry thresholds should match between bridge and yaml factory."""
+        from src.config import get_config
+
+        app_cfg = get_config()
+        via_bridge = TradingConfig.from_config(app_cfg)
+        via_yaml = TradingConfig.from_config_yaml()
+
+        for portfolio in ["conservative", "hybrid", "smart", "carver", "max"]:
+            b = via_bridge.get_entry_thresholds(portfolio)
+            y = via_yaml.get_entry_thresholds(portfolio)
+            assert b.min_quality == y.min_quality, f"{portfolio} quality mismatch"
+            assert b.min_score == y.min_score, f"{portfolio} score mismatch"
+
+    def test_bridge_atr_multipliers_match(self):
+        """ATR trail multipliers should match between bridge and yaml factory."""
+        from src.config import get_config
+
+        app_cfg = get_config()
+        via_bridge = TradingConfig.from_config(app_cfg)
+        via_yaml = TradingConfig.from_config_yaml()
+
+        for symbol in ["AAPL", "BTC-USD", "SOXL", "SAP.DE", "9984.T"]:
+            b = via_bridge.get_atr_trail_multiplier(symbol)
+            y = via_yaml.get_atr_trail_multiplier(symbol)
+            assert b == y, f"{symbol} ATR multiplier mismatch: bridge={b}, yaml={y}"
+
+    def test_bridge_is_frozen(self):
+        """Result of from_config should be frozen (immutable)."""
+        from src.config import get_config
+
+        app_cfg = get_config()
+        trading_cfg = TradingConfig.from_config(app_cfg)
+        with pytest.raises(AttributeError):
+            trading_cfg.initial_capital = 99999.0
+
+
+# =============================================================================
+# _from_raw_dict (shared mapping logic)
+# =============================================================================
+
+
+class TestFromRawDict:
+    """Tests for the shared _from_raw_dict classmethod."""
+
+    def test_empty_dict_uses_defaults(self):
+        """An empty raw dict should produce a TradingConfig with all defaults."""
+        config = TradingConfig._from_raw_dict({})
+        assert isinstance(config, TradingConfig)
+        assert config.positions.max_total == 10
+        assert config.exit.atr_trail_stock == 2.0
+        assert config.initial_capital == 10000.0
+
+    def test_partial_dict_fills_defaults(self):
+        """A partial raw dict should fill missing values with defaults."""
+        raw = {"positions": {"max_total": 5}}
+        config = TradingConfig._from_raw_dict(raw)
+        assert config.positions.max_total == 5
+        assert config.positions.max_stocks == 9  # Default
+        assert config.exit.atr_trail_stock == 2.0  # Default
+
+
+# =============================================================================
 # Property-based: sub-config types
 # =============================================================================
+
 
 class TestSubConfigTypes:
     def test_all_sub_configs_frozen(self):
         """Every sub-config should be a frozen dataclass."""
         config = TradingConfig()
         frozen_configs = [
-            config.positions, config.exit, config.smart, config.carver,
-            config.crypto, config.cooldown, config.signal_aware, config.risk,
-            config.sector_limits, config.vix, config.commissions,
+            config.positions,
+            config.exit,
+            config.smart,
+            config.carver,
+            config.crypto,
+            config.cooldown,
+            config.signal_aware,
+            config.risk,
+            config.sector_limits,
+            config.vix,
+            config.commissions,
         ]
         for cfg in frozen_configs:
-            assert hasattr(cfg, '__dataclass_fields__'), f"{type(cfg)} is not a dataclass"
+            assert hasattr(
+                cfg, "__dataclass_fields__"
+            ), f"{type(cfg)} is not a dataclass"
 
 
 # =============================================================================
 # SectorLimitsConfig (NEW)
 # =============================================================================
+
 
 class TestSectorLimitsConfig:
     """Tests for SectorLimitsConfig dataclass."""
@@ -321,6 +445,7 @@ class TestSectorLimitsConfig:
 # =============================================================================
 # VixThresholdsConfig (NEW)
 # =============================================================================
+
 
 class TestVixThresholdsConfig:
     """Tests for VixThresholdsConfig dataclass."""
@@ -358,6 +483,7 @@ class TestVixThresholdsConfig:
 # =============================================================================
 # get_vix_position_multiplier (NEW)
 # =============================================================================
+
 
 class TestGetVixPositionMultiplier:
     """Tests for VIX-based position multiplier."""

@@ -28,7 +28,6 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from enum import Enum
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -65,7 +64,10 @@ except ImportError:
 from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
 from src.core import (
-    PortfolioSnapshot,
+    BULL_ETFS,
+    INVERSE_ETFS,
+    SECTOR_CORRELATIONS,
+    SECTOR_MAP,
     Position,
     Trade,
     TradingConfig,
@@ -75,9 +77,11 @@ from src.core import (
     can_enter_carver,
     can_enter_conservative,
     can_enter_hybrid,
+    can_enter_max,
     can_enter_smart,
     check_smart_partial_exit,
     evaluate_exit,
+    get_price_in_usd,
     get_transition_multiplier,
     is_asian,
     is_crypto,
@@ -87,6 +91,7 @@ from src.core import (
 )
 from src.core.symbol_classifier import is_emerging
 from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
+from src.paper_trading.portfolio import Portfolio
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -211,11 +216,10 @@ MAX_QUANTUM = _cfg.sector_limits.max_quantum
 MAX_LEVERAGED_ETFS = _cfg.sector_limits.max_leveraged
 
 # =============================================================================
-# SYMBOL CLASSIFICATIONS (shared constants, used by I/O wrappers)
+# SYMBOL CLASSIFICATIONS (shared constants from src.core.constants)
 # =============================================================================
-
-INVERSE_ETFS = {"TZA", "SOXS", "LABD", "SPXS", "SDOW", "TECS", "FAZ", "ERY", "YANG"}
-BULL_ETFS = {"LABU", "SOXL", "TQQQ", "SPXL", "UDOW", "TECL", "FAS", "YINN"}
+# INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, SECTOR_CORRELATIONS, CURRENCY_TO_USD,
+# and get_price_in_usd() are imported from src.core.constants via src.core.
 LEVERAGED_ETFS = set(_cfg.leveraged_etfs)
 
 _excluded_cfg = _cfg._raw.get("excluded_symbols", {})
@@ -225,20 +229,6 @@ EXCLUDED_QUANTUM = set(
 EXCLUDED_CRYPTO = set(_excluded_cfg.get("crypto", ["DOGE-USD", "GALA-USD", "ETC-USD"]))
 EXCLUDED_SYMBOLS = EXCLUDED_QUANTUM | EXCLUDED_CRYPTO
 QUANTUM_SYMBOLS = EXCLUDED_QUANTUM  # Legacy alias
-
-SECTOR_MAP = {
-    "IONQ": "quantum",
-    "RGTI": "quantum",
-    "QBTS": "quantum",
-    "ARQQ": "quantum",
-    "QUBT": "quantum",
-    "JDST": "gold_miners",
-    "DUST": "gold_miners",
-    "LABD": "biotech",
-    "LABU": "biotech",
-    "SOXS": "semiconductors",
-    "SOXL": "semiconductors",
-}
 
 EUROPEAN_SYMBOLS = {
     "HSBA.L",
@@ -275,73 +265,6 @@ EMERGING_SYMBOLS = {
     "NU",
     "VALE",
     "SCCO",
-}
-
-# =============================================================================
-# CURRENCY CONVERSION FOR INTERNATIONAL STOCKS (2026-02-04)
-# =============================================================================
-# Yahoo Finance returns prices in local currency. We need to convert to USD
-# for position sizing. These are approximate rates - updated periodically.
-# Rates represent: 1 local currency unit = X USD
-
-# Last updated: 2026-02-06. Review quarterly or when position sizing seems off.
-CURRENCY_TO_USD = {
-    # Japanese Yen (1 JPY ≈ 0.0067 USD at ~150 JPY/USD)
-    ".T": 0.0067,
-    # Hong Kong Dollar (1 HKD ≈ 0.128 USD at ~7.8 HKD/USD)
-    ".HK": 0.128,
-    # British Pence - .L stocks are in pence! (1 pence = 0.01 GBP ≈ 0.0127 USD)
-    ".L": 0.0127,
-    # Euro (1 EUR ≈ 1.08 USD)
-    ".PA": 1.08,  # Paris
-    ".DE": 1.08,  # Germany (Frankfurt)
-    ".MI": 1.08,  # Milan
-    ".MC": 1.08,  # Madrid
-    ".AS": 1.08,  # Amsterdam
-    # Swiss Franc (1 CHF ≈ 1.12 USD — distinct from EUR)
-    ".SW": 1.12,
-    # Singapore Dollar (1 SGD ≈ 0.74 USD)
-    ".SI": 0.74,
-    # Indian Rupee (1 INR ≈ 0.012 USD at ~83 INR/USD)
-    ".NS": 0.012,
-    # Korean Won (1 KRW ≈ 0.00077 USD at ~1300 KRW/USD)
-    ".KS": 0.00077,
-    # Australian Dollar (1 AUD ≈ 0.65 USD)
-    ".AX": 0.65,
-    # South African Rand (1 ZAR ≈ 0.055 USD at ~18 ZAR/USD)
-    ".JO": 0.055,
-    # Chilean Peso (1 CLP ≈ 0.0011 USD at ~900 CLP/USD)
-    ".SN": 0.0011,
-    # Argentine Peso (volatile - 1 ARS ≈ 0.001 USD)
-    ".BA": 0.001,
-}
-
-
-def get_price_in_usd(price: float, symbol: str) -> float:
-    """Convert local currency price to USD for position sizing.
-
-    Args:
-        price: Price in local currency (from Yahoo Finance)
-        symbol: Stock symbol with exchange suffix (e.g., 8306.T, HSBA.L)
-
-    Returns:
-        Price converted to USD
-    """
-    # Find matching suffix
-    for suffix, rate in CURRENCY_TO_USD.items():
-        if symbol.endswith(suffix):
-            return price * rate
-    # Default: assume USD (US stocks, crypto, ADRs)
-    return price
-
-
-SECTOR_CORRELATIONS = {
-    "JDST": {"underlying": "GLD", "correlation": -1, "sector": "gold_miners"},
-    "DUST": {"underlying": "GLD", "correlation": -1, "sector": "gold_miners"},
-    "LABD": {"underlying": "XBI", "correlation": -1, "sector": "biotech"},
-    "LABU": {"underlying": "XBI", "correlation": 1, "sector": "biotech"},
-    "SOXS": {"underlying": "SMH", "correlation": -1, "sector": "semiconductors"},
-    "SOXL": {"underlying": "SMH", "correlation": 1, "sector": "semiconductors"},
 }
 
 FLOAT_EPSILON = 0.0001
@@ -397,221 +320,10 @@ def _reload_module_config() -> None:
 
 
 # =============================================================================
-# ENUMS
+# PORTFOLIO CLASS + SIGNAL QUALITY ENUM
+# Extracted to src/paper_trading/portfolio.py (Task #14, Phase 1)
+# Import: from src.paper_trading.portfolio import Portfolio, SignalQuality
 # =============================================================================
-
-
-class SignalQuality(Enum):
-    """Signal quality levels for type-safe comparisons."""
-
-    EXCELLENT = "EXCELLENT"
-    GOOD = "GOOD"
-    FAIR = "FAIR"
-    POOR = "POOR"
-    UNKNOWN = ""
-
-    @classmethod
-    def from_string(cls, value: str) -> "SignalQuality":
-        """Convert string to SignalQuality, defaulting to UNKNOWN."""
-        try:
-            return cls(value.upper() if value else "")
-        except ValueError:
-            return cls.UNKNOWN
-
-
-# =============================================================================
-# PORTFOLIO CLASS (uses core Position/Trade types)
-# =============================================================================
-
-
-class Portfolio:
-    """Manages a single portfolio with positions and trades.
-
-    Uses src.core.types.Position and src.core.types.Trade directly.
-    No inline dataclasses - all types come from core.
-    """
-
-    def __init__(self, name: str, initial_capital: float = 10000.0):
-        if initial_capital <= 0:
-            raise ValueError(f"Initial capital must be positive, got {initial_capital}")
-        self.name = name
-        self.initial_capital = initial_capital
-        self.cash = initial_capital
-        self.positions: dict[str, Position] = {}
-        self.trades: list[Trade] = []
-        self.peak_equity = initial_capital
-        self.total_commissions = 0.0
-        self.recently_closed: dict[str, datetime] = {}
-        # Cooling period after consecutive losses (B2 risk management)
-        self.consecutive_losses: int = 0
-        self.cooling_until: datetime | None = None
-        # B4: Daily loss limit tracking
-        self.day_start_equity: float = initial_capital
-        self.day_start_date: str = datetime.now().strftime("%Y-%m-%d")
-
-    def get_equity(self) -> float:
-        """Calculate total equity including position P&L."""
-        positions_value = 0.0
-        for p in self.positions.values():
-            if p.direction == "long":
-                positions_value += p.shares * p.current_price
-            else:
-                positions_value += p.shares * (2 * p.entry_price - p.current_price)
-        return self.cash + positions_value
-
-    def get_drawdown(self) -> float:
-        equity = self.get_equity()
-        if equity > self.peak_equity:
-            self.peak_equity = equity
-        if self.peak_equity > 0:
-            return ((self.peak_equity - equity) / self.peak_equity) * 100
-        return 0.0
-
-    def count_by_type(self) -> dict[str, int]:
-        """Count positions by market type using core classifiers."""
-        counts = {
-            "stock": 0,
-            "crypto": 0,
-            "leveraged": 0,
-            "us_stock": 0,
-            "international": 0,
-        }
-        for symbol in self.positions:
-            if is_crypto(symbol):
-                counts["crypto"] += 1
-            elif is_leveraged_etf(symbol, LEVERAGED_ETFS):
-                counts["leveraged"] += 1
-            elif (
-                symbol in EUROPEAN_SYMBOLS
-                or symbol in ASIAN_SYMBOLS
-                or symbol in EMERGING_SYMBOLS
-                or any(symbol.endswith(ext) for ext in [".BA", ".SN", ".JO", ".AX"])
-            ):
-                counts["international"] += 1
-                counts["stock"] += 1
-            else:
-                counts["us_stock"] += 1
-                counts["stock"] += 1
-        return counts
-
-    def get_sector_counts(self) -> dict[str, int]:
-        counts = {}
-        for symbol in self.positions:
-            sector = SECTOR_MAP.get(symbol, "other")
-            counts[sector] = counts.get(sector, 0) + 1
-        return counts
-
-    def to_dict(self) -> dict:
-        """Convert to dict - IDENTICAL JSON schema as v3 for compatibility."""
-        equity = self.get_equity()
-        total_pnl = equity - self.initial_capital
-        # Exclude partial exits from win/loss count to avoid inflating win rate
-        full_trades = [t for t in self.trades if not getattr(t, "is_partial", False)]
-        wins = sum(1 for t in full_trades if t.pnl >= 0)
-
-        return {
-            "name": self.name,
-            "initial_capital": self.initial_capital,
-            "equity": equity,
-            "cash": self.cash,
-            "total_pnl": total_pnl,
-            "pnl_pct": (total_pnl / self.initial_capital) * 100
-            if self.initial_capital
-            else 0,
-            "total_trades": len(self.trades),
-            "wins": wins,
-            "losses": len(full_trades) - wins,
-            "win_rate": (wins / len(full_trades) * 100) if full_trades else 0,
-            "max_drawdown": self.get_drawdown(),
-            "total_commissions": self.total_commissions,
-            "open_positions": len(self.positions),
-            "consecutive_losses": self.consecutive_losses,
-            "cooling_until": self.cooling_until.isoformat()
-            if self.cooling_until
-            else None,
-            "peak_equity": self.peak_equity,
-            "day_start_equity": self.day_start_equity,
-            "day_start_date": self.day_start_date,
-            "position_details": [
-                {
-                    "symbol": p.symbol,
-                    "direction": p.direction,
-                    "entry_price": p.entry_price,
-                    "current_price": p.current_price,
-                    "shares": p.shares,
-                    "pnl": p.get_pnl(p.current_price) - p.entry_commission,
-                    "pnl_pct": p.get_pnl_pct(p.current_price),
-                    "stop_loss": p.stop_loss,
-                    "trailing_stop": p.trailing_stop,
-                    "target": p.target,
-                    "entry_time": p.entry_time.isoformat() if p.entry_time else None,
-                    "entry_commission": p.entry_commission,
-                    "at_breakeven": p.at_breakeven,
-                    "signal_quality": p.signal_quality,
-                    "signal_score": p.signal_score,
-                    "atr": p.atr,
-                    "highest_price": p.highest_price,
-                    "lowest_price": p.lowest_price,
-                    "partial_exit_done": p.partial_exit_done,
-                    "entry_volume_ratio": p.entry_volume_ratio,
-                    "original_shares": p.original_shares,
-                    "mae": p.mae,
-                    "mfe": p.mfe,
-                    "trailing_resets": p.trailing_resets,
-                    "trailing_holds": p.trailing_holds,
-                    "last_reset_time": p.last_reset_time.isoformat()
-                    if p.last_reset_time
-                    else None,
-                }
-                for p in self.positions.values()
-            ],
-            "trades_history": [
-                {
-                    "symbol": t.symbol,
-                    "direction": t.direction,
-                    "entry_price": t.entry_price,
-                    "exit_price": t.exit_price,
-                    "shares": t.shares,
-                    "pnl": t.pnl,
-                    "pnl_pct": t.pnl_pct,
-                    "exit_reason": t.exit_reason,
-                    "entry_time": t.entry_time.isoformat() if t.entry_time else None,
-                    "exit_time": t.exit_time.isoformat() if t.exit_time else None,
-                    "signal_quality": t.signal_quality,
-                    "signal_score": t.signal_score,
-                    "entry_commission": t.entry_commission,
-                    "exit_commission": t.exit_commission,
-                    "mae": t.mae,
-                    "mfe": t.mfe,
-                    "is_partial": t.is_partial,
-                    "position_id": t.position_id,
-                }
-                for t in self.trades
-            ],
-            "recently_closed": {
-                symbol: dt.isoformat() for symbol, dt in self.recently_closed.items()
-            },
-        }
-
-    def to_snapshot(self, config: TradingConfig) -> PortfolioSnapshot:
-        """Create a PortfolioSnapshot for passing to core entry filter functions."""
-        counts = self.count_by_type()
-        return PortfolioSnapshot(
-            name=self.name,
-            equity=self.get_equity(),
-            cash=self.cash,
-            num_positions=len(self.positions),
-            num_crypto=counts.get("crypto", 0),
-            num_stocks=counts.get("stock", 0),
-            num_us_stocks=counts.get("us_stock", 0),
-            num_international=counts.get("international", 0),
-            num_leveraged=counts.get("leveraged", 0),
-            open_symbols=list(self.positions.keys()),
-            recent_trades=list(self.trades),
-            recently_closed_symbols=dict(self.recently_closed.items()),
-            peak_equity=self.peak_equity,
-            consecutive_losses=self.consecutive_losses,
-        )
 
 
 # =============================================================================
@@ -672,13 +384,20 @@ class PaperTraderV4:
         self.signals_file = SIGNALS_FILE
 
         # 5 portfolios (CON, HYB, SMART, CARVER, MAX)
+        # Pass LEVERAGED_ETFS from config so Portfolio.count_by_type() is accurate
         self.portfolios: dict[str, Portfolio] = {
-            "conservative": Portfolio("CONSERVATIVE", initial_capital),
-            "hybrid": Portfolio("HYBRID", initial_capital),
-            "smart": Portfolio("SMART", initial_capital),
-            "carver": Portfolio("CARVER", initial_capital),
+            "conservative": Portfolio(
+                "CONSERVATIVE", initial_capital, leveraged_etfs=LEVERAGED_ETFS
+            ),
+            "hybrid": Portfolio(
+                "HYBRID", initial_capital, leveraged_etfs=LEVERAGED_ETFS
+            ),
+            "smart": Portfolio("SMART", initial_capital, leveraged_etfs=LEVERAGED_ETFS),
+            "carver": Portfolio(
+                "CARVER", initial_capital, leveraged_etfs=LEVERAGED_ETFS
+            ),
             "max": Portfolio(
-                "MAX", initial_capital
+                "MAX", initial_capital, leveraged_etfs=LEVERAGED_ETFS
             ),  # CPCV-optimized differentiated params
         }
 
@@ -2221,108 +1940,62 @@ class PaperTraderV4:
     def _can_enter_max(
         self, signal: dict, portfolio: Portfolio, df: pd.DataFrame = None
     ) -> tuple[bool, str]:
-        """
-        MAX: CPCV-optimized portfolio with differentiated crypto vs stock parameters.
-
-        Entry criteria:
-        - Crypto: min_score=45, dynamic R:R based on volatility (1.2-2.0)
-        - Stock: min_score=50, dynamic R:R based on VIX/volatility (1.5-2.5)
-
-        Uses CARVER-style ATR sizing with Kelly criterion.
-        Note: MAX has relaxed position limits compared to other portfolios.
-        """
+        """MAX entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
-        is_crypto = self._is_crypto(symbol)
 
-        # Stage 1: Base checks (cooldown, VIX, correlation, etc.)
+        # Stage 1: I/O checks
         ok, reason = self._check_base_entry_criteria(signal, portfolio)
         if not ok:
             return False, reason
 
-        # Quality: EXCELLENT or GOOD (same as other portfolios)
-        if signal.get("entry_quality") not in ["EXCELLENT", "GOOD"]:
-            return False, "Not EXCELLENT/GOOD quality"
-
-        # Guard: NEUTRAL signals (score=0) should not trade
+        # Determine direction from signal score
         score = signal.get("score", 0)
-        if score == 0:
-            return False, "MAX: NEUTRAL signal (score=0)"
         direction = "long" if score > 0 else "short"
 
-        # Get dynamic R:R threshold based on volatility regime
-        min_rr = self._get_dynamic_rr_threshold(signal, is_crypto)
-        vol_regime = signal.get("volatility_regime", "NORMAL")
-
-        # Differentiated score threshold
-        min_score = MAX_CRYPTO_MIN_SCORE if is_crypto else MAX_STOCK_MIN_SCORE
-
-        # Score threshold (differentiated)
-        if abs(score) < min_score:
-            asset_type = "crypto" if is_crypto else "stock"
-            return False, f"MAX {asset_type}: Score {abs(score):.0f} < {min_score}"
-
-        # R:R threshold (dynamic based on volatility)
-        signal_rr = signal.get("risk_reward", 0)
-        if signal_rr > 0 and signal_rr < min_rr:
-            asset_type = "crypto" if is_crypto else "stock"
-            return (
-                False,
-                f"MAX {asset_type}: R:R {signal_rr:.1f} < {min_rr:.1f} (vol={vol_regime})",
-            )
-
-        # CRYPTO-SPECIFIC FILTERS
-        if is_crypto:
-            # Crypto limit check
-            crypto_count = sum(1 for s in portfolio.positions if self._is_crypto(s))
-            max_crypto = self.config.positions.max_crypto
-            if crypto_count >= max_crypto:
-                return False, f"Max crypto positions ({crypto_count}/{max_crypto})"
-
-        # STOCK-SPECIFIC FILTERS
-        if not is_crypto:
-            # Regime filter for leveraged ETFs
-            trend = self.current_regime
-            if symbol in INVERSE_ETFS and trend == "BULL" and direction == "long":
-                return False, "MAX: Inverse ETF blocked in BULL"
-            elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
-                return False, f"MAX: Bull ETF blocked in {trend}"
-
-            # Sector regime filter (required for stocks) - FIX: pass direction
+        # Sector regime (I/O) - stocks only
+        if not self._is_crypto(symbol):
             try:
                 can_trade, _, sector_reason = (
                     self.sector_regime.should_trade_with_sector(symbol, direction)
                 )
                 if not can_trade:
-                    return False, f"MAX Sector: {sector_reason}"
+                    return False, f"Sector: {sector_reason}"
             except Exception as e:
-                self._logger.debug(f"MAX sector regime check error for {symbol}: {e}")
+                self._logger.debug(f"Sector regime check error for {symbol}: {e}")
 
-            # Calendar filter (stocks only)
+        # Calendar (I/O) - stocks only
+        if not self._is_crypto(symbol):
             try:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
-                    return False, f"MAX Calendar: {window.reason}"
+                    return False, f"Calendar: {window.reason}"
             except Exception as e:
-                self._logger.debug(f"MAX calendar check error for {symbol}: {e}")
+                self._logger.debug(f"Calendar check error for {symbol}: {e}")
 
-            # Sector concentration limits
-            sector = SECTOR_MAP.get(symbol)
-            if sector:
-                sector_counts = portfolio.get_sector_counts()
-                if sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
-                    return False, f"Max {sector} positions"
-
-            # Quantum stocks excluded
-            if symbol in QUANTUM_SYMBOLS:
-                return False, "MAX: Quantum stock excluded"
-
-            # Leveraged ETF limit
-            if symbol in LEVERAGED_ETFS:
-                lev_count = sum(1 for s in portfolio.positions if s in LEVERAGED_ETFS)
-                if lev_count >= MAX_LEVERAGED_ETFS:
-                    return False, "Max leveraged ETF positions"
-
-        return True, "OK"
+        # Stage 2: Pure filter (core)
+        snapshot = portfolio.to_snapshot(self.config)
+        vix = self.current_vix if self.current_vix > 0 else 20.0
+        decision = can_enter_max(
+            signal=signal,
+            snapshot=snapshot,
+            config=self.config,
+            df=df,
+            current_regime=self.current_regime,
+            inverse_etfs=INVERSE_ETFS,
+            bull_etfs=BULL_ETFS,
+            sector_map=SECTOR_MAP,
+            sector_counts=portfolio.get_sector_counts(),
+            max_per_sector=MAX_PER_SECTOR,
+            max_leveraged=MAX_LEVERAGED_ETFS,
+            leveraged_count=sum(
+                1
+                for s in portfolio.positions
+                if is_leveraged_etf(s, self.config.leveraged_etfs)
+            ),
+            vix_level=vix,
+            volume_avg_bars=VOLUME_AVG_BARS,
+        )
+        return decision.can_enter, decision.reason
 
     # =========================================================================
     # POSITION MANAGEMENT (Section 11) - delegates sizing/commission to core

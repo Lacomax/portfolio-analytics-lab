@@ -34,8 +34,6 @@ Esta estrategia es excelente para:
 - Filtrar señales de baja calidad
 """
 
-from typing import Dict, Tuple
-
 import numpy as np
 import pandas as pd
 
@@ -50,12 +48,14 @@ class ADXTrendStrategy:
     - Timeframes de 5min a 1hora
     """
 
-    def __init__(self,
-                 adx_period: int = 14,
-                 di_period: int = 14,
-                 adx_threshold: int = 25,
-                 ema_filter_period: int = 50,
-                 use_ema_filter: bool = True):
+    def __init__(
+        self,
+        adx_period: int = 14,
+        di_period: int = 14,
+        adx_threshold: int = 25,
+        ema_filter_period: int = 50,
+        use_ema_filter: bool = True,
+    ):
         """
         Inicializa estrategia ADX Trend
 
@@ -76,15 +76,17 @@ class ADXTrendStrategy:
 
     def calculate_atr(self, df: pd.DataFrame, period: int = 14) -> pd.Series:
         """Calcula Average True Range"""
-        high_low = df['high'] - df['low']
-        high_close = np.abs(df['high'] - df['close'].shift())
-        low_close = np.abs(df['low'] - df['close'].shift())
+        high_low = df["high"] - df["low"]
+        high_close = np.abs(df["high"] - df["close"].shift())
+        low_close = np.abs(df["low"] - df["close"].shift())
 
         tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
         atr = tr.rolling(period).mean()
         return atr
 
-    def calculate_adx_components(self, df: pd.DataFrame) -> Tuple[pd.Series, pd.Series, pd.Series]:
+    def calculate_adx_components(
+        self, df: pd.DataFrame
+    ) -> tuple[pd.Series, pd.Series, pd.Series]:
         """
         Calcula ADX, +DI y -DI
 
@@ -94,8 +96,8 @@ class ADXTrendStrategy:
         df = df.copy()
 
         # Calcular movimientos direccionales
-        high_diff = df['high'].diff()
-        low_diff = -df['low'].diff()
+        high_diff = df["high"].diff()
+        low_diff = -df["low"].diff()
 
         # +DM (Plus Directional Movement)
         plus_dm = pd.Series([0.0] * len(df), index=df.index)
@@ -143,38 +145,46 @@ class ADXTrendStrategy:
         df = df.copy()
 
         # Inicializar columnas de señales
-        df['signal_adx'] = 0
-        df['confidence_adx'] = 0.0
+        df["signal_adx"] = 0
+        df["confidence_adx"] = 0.0
 
         # Calcular ADX y DI
-        df['adx'], df['plus_di'], df['minus_di'] = self.calculate_adx_components(df)
+        df["adx"], df["plus_di"], df["minus_di"] = self.calculate_adx_components(df)
 
         # EMA filter (opcional)
         if self.use_ema_filter:
-            df['ema_filter'] = df['close'].ewm(span=self.ema_filter_period, adjust=False).mean()
+            df["ema_filter"] = (
+                df["close"].ewm(span=self.ema_filter_period, adjust=False).mean()
+            )
 
         # Detectar cruces de +DI y -DI
-        df['di_cross_up'] = ((df['plus_di'] > df['minus_di']) &
-                             (df['plus_di'].shift(1) <= df['minus_di'].shift(1)))
-        df['di_cross_down'] = ((df['plus_di'] < df['minus_di']) &
-                               (df['plus_di'].shift(1) >= df['minus_di'].shift(1)))
+        df["di_cross_up"] = (df["plus_di"] > df["minus_di"]) & (
+            df["plus_di"].shift(1) <= df["minus_di"].shift(1)
+        )
+        df["di_cross_down"] = (df["plus_di"] < df["minus_di"]) & (
+            df["plus_di"].shift(1) >= df["minus_di"].shift(1)
+        )
 
         # Generar señales
         for i in range(max(self.adx_period, self.ema_filter_period) + 1, len(df)):
             # Saltar si faltan datos
-            if pd.isna(df.loc[i, 'adx']) or pd.isna(df.loc[i, 'plus_di']) or pd.isna(df.loc[i, 'minus_di']):
+            if (
+                pd.isna(df.loc[i, "adx"])
+                or pd.isna(df.loc[i, "plus_di"])
+                or pd.isna(df.loc[i, "minus_di"])
+            ):
                 continue
 
-            adx = df.loc[i, 'adx']
-            plus_di = df.loc[i, 'plus_di']
-            minus_di = df.loc[i, 'minus_di']
-            price = df.loc[i, 'close']
+            adx = df.loc[i, "adx"]
+            plus_di = df.loc[i, "plus_di"]
+            minus_di = df.loc[i, "minus_di"]
+            price = df.loc[i, "close"]
 
             # Verificar filtro EMA
             ema_filter_long = True
             ema_filter_short = True
-            if self.use_ema_filter and not pd.isna(df.loc[i, 'ema_filter']):
-                ema = df.loc[i, 'ema_filter']
+            if self.use_ema_filter and not pd.isna(df.loc[i, "ema_filter"]):
+                ema = df.loc[i, "ema_filter"]
                 ema_filter_long = price > ema
                 ema_filter_short = price < ema
 
@@ -187,10 +197,10 @@ class ADXTrendStrategy:
 
             trend_strong = adx > self.adx_threshold
             direction_bullish = plus_di > minus_di
-            di_cross_bullish = df.loc[i, 'di_cross_up']
+            di_cross_bullish = df.loc[i, "di_cross_up"]
 
             if trend_strong and direction_bullish and ema_filter_long:
-                df.loc[i, 'signal_adx'] = 1
+                df.loc[i, "signal_adx"] = 1
 
                 # Calcular confianza basada en:
                 # - Fuerza del ADX
@@ -202,13 +212,15 @@ class ADXTrendStrategy:
 
                 # Separación DI
                 di_separation = abs(plus_di - minus_di)
-                di_strength = min(di_separation / 50, 1.0)  # 50 es separación muy grande
+                di_strength = min(
+                    di_separation / 50, 1.0
+                )  # 50 es separación muy grande
 
                 # Bonus por cruce
                 cross_bonus = 0.2 if di_cross_bullish else 0
 
-                confidence = (0.4 * adx_strength + 0.4 * di_strength + cross_bonus)
-                df.loc[i, 'confidence_adx'] = min(max(confidence, 0.3), 0.95)
+                confidence = 0.4 * adx_strength + 0.4 * di_strength + cross_bonus
+                df.loc[i, "confidence_adx"] = min(max(confidence, 0.3), 0.95)
 
             # === SEÑAL SHORT ===
             # Condiciones:
@@ -218,10 +230,10 @@ class ADXTrendStrategy:
             # 4. Opcionalmente: precio < EMA
 
             direction_bearish = minus_di > plus_di
-            di_cross_bearish = df.loc[i, 'di_cross_down']
+            di_cross_bearish = df.loc[i, "di_cross_down"]
 
             if trend_strong and direction_bearish and ema_filter_short:
-                df.loc[i, 'signal_adx'] = -1
+                df.loc[i, "signal_adx"] = -1
 
                 # Calcular confianza
                 adx_strength = min(adx / 75, 1.0)
@@ -229,12 +241,12 @@ class ADXTrendStrategy:
                 di_strength = min(di_separation / 50, 1.0)
                 cross_bonus = 0.2 if di_cross_bearish else 0
 
-                confidence = (0.4 * adx_strength + 0.4 * di_strength + cross_bonus)
-                df.loc[i, 'confidence_adx'] = min(max(confidence, 0.3), 0.95)
+                confidence = 0.4 * adx_strength + 0.4 * di_strength + cross_bonus
+                df.loc[i, "confidence_adx"] = min(max(confidence, 0.3), 0.95)
 
         return df
 
-    def get_current_signal(self, df: pd.DataFrame) -> Dict:
+    def get_current_signal(self, df: pd.DataFrame) -> dict:
         """
         Obtiene la señal actual de ADX
 
@@ -242,17 +254,17 @@ class ADXTrendStrategy:
             Dict con información de la señal
         """
         if len(df) == 0:
-            return {'signal': 0, 'confidence': 0.0, 'reason': 'No data'}
+            return {"signal": 0, "confidence": 0.0, "reason": "No data"}
 
         df_with_signals = self.generate_signals(df)
         last_idx = len(df_with_signals) - 1
 
-        signal = df_with_signals.loc[last_idx, 'signal_adx']
-        confidence = df_with_signals.loc[last_idx, 'confidence_adx']
+        signal = df_with_signals.loc[last_idx, "signal_adx"]
+        confidence = df_with_signals.loc[last_idx, "confidence_adx"]
 
-        adx = df_with_signals.loc[last_idx, 'adx']
-        plus_di = df_with_signals.loc[last_idx, 'plus_di']
-        minus_di = df_with_signals.loc[last_idx, 'minus_di']
+        adx = df_with_signals.loc[last_idx, "adx"]
+        plus_di = df_with_signals.loc[last_idx, "plus_di"]
+        minus_di = df_with_signals.loc[last_idx, "minus_di"]
 
         # Interpretar fuerza de la tendencia
         if adx < 20:
@@ -268,9 +280,13 @@ class ADXTrendStrategy:
 
         # Generar razón
         if signal == 1:
-            reason = f"ADX LONG - {trend_strength}, +DI={plus_di:.1f} > -DI={minus_di:.1f}"
+            reason = (
+                f"ADX LONG - {trend_strength}, +DI={plus_di:.1f} > -DI={minus_di:.1f}"
+            )
         elif signal == -1:
-            reason = f"ADX SHORT - {trend_strength}, -DI={minus_di:.1f} > +DI={plus_di:.1f}"
+            reason = (
+                f"ADX SHORT - {trend_strength}, -DI={minus_di:.1f} > +DI={plus_di:.1f}"
+            )
         else:
             if adx < self.adx_threshold:
                 reason = f"No signal - ADX too low ({adx:.1f} < {self.adx_threshold}), market is lateral"
@@ -278,13 +294,13 @@ class ADXTrendStrategy:
                 reason = f"No signal - {trend_strength}, waiting for DI cross"
 
         return {
-            'signal': signal,
-            'confidence': confidence,
-            'reason': reason,
-            'adx': adx,
-            'plus_di': plus_di,
-            'minus_di': minus_di,
-            'trend_strength': trend_strength
+            "signal": signal,
+            "confidence": confidence,
+            "reason": reason,
+            "adx": adx,
+            "plus_di": plus_di,
+            "minus_di": minus_di,
+            "trend_strength": trend_strength,
         }
 
     def __repr__(self):
@@ -296,9 +312,9 @@ class ADXTrendStrategy:
 # ==============================================================================
 
 if __name__ == "__main__":
-    print("="*70)
+    print("=" * 70)
     print("ADX TREND STRATEGY - Test")
-    print("="*70)
+    print("=" * 70)
 
     # Generar datos de prueba con tendencia fuerte
     import numpy as np
@@ -312,14 +328,16 @@ if __name__ == "__main__":
     noise = np.random.normal(0, 20, n)
     prices = trend + noise
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='1min'),
-        'open': prices,
-        'high': prices + np.abs(np.random.normal(0, 15, n)),
-        'low': prices - np.abs(np.random.normal(0, 15, n)),
-        'close': prices + np.random.normal(0, 10, n),
-        'volume': np.random.randint(100, 1000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="1min"),
+            "open": prices,
+            "high": prices + np.abs(np.random.normal(0, 15, n)),
+            "low": prices - np.abs(np.random.normal(0, 15, n)),
+            "close": prices + np.random.normal(0, 10, n),
+            "volume": np.random.randint(100, 1000, n),
+        }
+    )
 
     # Crear estrategia
     strategy = ADXTrendStrategy()
@@ -328,8 +346,8 @@ if __name__ == "__main__":
     df_with_signals = strategy.generate_signals(df)
 
     # Contar señales
-    long_signals = (df_with_signals['signal_adx'] == 1).sum()
-    short_signals = (df_with_signals['signal_adx'] == -1).sum()
+    long_signals = (df_with_signals["signal_adx"] == 1).sum()
+    short_signals = (df_with_signals["signal_adx"] == -1).sum()
 
     print("\n📊 Señales generadas:")
     print(f"   LONG:  {long_signals}")
@@ -337,8 +355,8 @@ if __name__ == "__main__":
     print(f"   Total: {long_signals + short_signals}")
 
     # Mostrar estadísticas de ADX
-    avg_adx = df_with_signals['adx'].mean()
-    max_adx = df_with_signals['adx'].max()
+    avg_adx = df_with_signals["adx"].mean()
+    max_adx = df_with_signals["adx"].max()
     print("\n📈 Estadísticas ADX:")
     print(f"   Average: {avg_adx:.1f}")
     print(f"   Maximum: {max_adx:.1f}")
@@ -355,4 +373,4 @@ if __name__ == "__main__":
     print(f"   Trend Strength: {current_signal['trend_strength']}")
 
     print("\n✅ Test completado")
-    print("="*70)
+    print("=" * 70)

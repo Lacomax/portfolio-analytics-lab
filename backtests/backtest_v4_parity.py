@@ -64,6 +64,7 @@ except ImportError:
 # src/core/ imports (SAME AS paper_trader_v4.py)
 # ============================================================================
 from src.core.commission import CommissionSchedule, calculate_commission
+from src.core.constants import BULL_ETFS, INVERSE_ETFS, SECTOR_MAP
 from src.core.entry_filters import (
     can_enter_carver,
     can_enter_conservative,
@@ -98,22 +99,8 @@ logging.basicConfig(
 log = logging.getLogger("v4_parity_bt")
 
 # ============================================================================
-# CONSTANTS
+# CONSTANTS (INVERSE_ETFS, BULL_ETFS, SECTOR_MAP from src.core.constants)
 # ============================================================================
-SECTOR_MAP = {
-    "NVDA": "semiconductor",
-    "AMD": "semiconductor",
-    "INTC": "semiconductor",
-    "AAPL": "tech",
-    "MSFT": "tech",
-    "GOOGL": "tech",
-    "META": "tech",
-    "AMZN": "retail",
-    "TSLA": "auto",
-    "COIN": "crypto_stock",
-}
-INVERSE_ETFS = {"TZA", "SOXS", "LABD"}
-BULL_ETFS = {"TQQQ", "SOXL", "LABU"}
 LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS
 
 

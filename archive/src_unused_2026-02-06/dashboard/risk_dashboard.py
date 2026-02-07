@@ -10,17 +10,18 @@ Features:
 - Historical risk tracking
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from threading import Lock
-from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
 
 class RiskLevel(Enum):
     """Risk level classification."""
+
     LOW = "low"
     MODERATE = "moderate"
     ELEVATED = "elevated"
@@ -30,6 +31,7 @@ class RiskLevel(Enum):
 
 class AlertType(Enum):
     """Types of risk alerts."""
+
     DRAWDOWN = "drawdown"
     VOLATILITY = "volatility"
     CONCENTRATION = "concentration"
@@ -43,15 +45,16 @@ class AlertType(Enum):
 @dataclass
 class RiskAlert:
     """Risk alert notification."""
+
     alert_type: AlertType
     level: RiskLevel
     message: str
     value: float
     threshold: float
-    symbol: Optional[str] = None
+    symbol: str | None = None
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "alert_type": self.alert_type.value,
@@ -67,6 +70,7 @@ class RiskAlert:
 @dataclass
 class RiskMetrics:
     """Aggregated risk metrics."""
+
     # Portfolio-level
     portfolio_value: float
     total_exposure: float
@@ -107,7 +111,7 @@ class RiskMetrics:
     overall_risk_level: RiskLevel
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "portfolio_value": round(self.portfolio_value, 2),
@@ -140,6 +144,7 @@ class RiskMetrics:
 @dataclass
 class DashboardConfig:
     """Dashboard configuration."""
+
     # Thresholds
     drawdown_warning: float = 0.05
     drawdown_critical: float = 0.10
@@ -170,7 +175,7 @@ class RiskDashboard:
 
     def __init__(
         self,
-        config: Optional[DashboardConfig] = None,
+        config: DashboardConfig | None = None,
     ):
         """
         Initialize the dashboard.
@@ -181,26 +186,26 @@ class RiskDashboard:
         self._config = config or DashboardConfig()
 
         # Position data
-        self._positions: Dict[str, float] = {}  # symbol -> shares
-        self._prices: Dict[str, float] = {}
-        self._returns: Dict[str, List[float]] = {}
+        self._positions: dict[str, float] = {}  # symbol -> shares
+        self._prices: dict[str, float] = {}
+        self._returns: dict[str, list[float]] = {}
 
         # Portfolio data
         self._cash: float = 0.0
-        self._portfolio_values: List[float] = []
-        self._portfolio_returns: List[float] = []
+        self._portfolio_values: list[float] = []
+        self._portfolio_returns: list[float] = []
         self._peak_value: float = 0.0
 
         # Benchmark
-        self._benchmark_returns: List[float] = []
+        self._benchmark_returns: list[float] = []
 
         # Alerts
-        self._alerts: List[RiskAlert] = []
-        self._callbacks: List[Callable] = []
+        self._alerts: list[RiskAlert] = []
+        self._callbacks: list[Callable] = []
 
         # History
-        self._metrics_history: List[RiskMetrics] = []
-        self._last_update: Optional[datetime] = None
+        self._metrics_history: list[RiskMetrics] = []
+        self._last_update: datetime | None = None
 
         self._lock = Lock()
 
@@ -225,7 +230,7 @@ class RiskDashboard:
         self,
         symbol: str,
         shares: float,
-        price: Optional[float] = None,
+        price: float | None = None,
     ):
         """
         Update position data.
@@ -266,11 +271,13 @@ class RiskDashboard:
 
                 # Trim history
                 if len(self._returns[symbol]) > self._config.lookback_days:
-                    self._returns[symbol] = self._returns[symbol][-self._config.lookback_days:]
+                    self._returns[symbol] = self._returns[symbol][
+                        -self._config.lookback_days :
+                    ]
 
             self._prices[symbol] = price
 
-    def update_prices(self, prices: Dict[str, float]):
+    def update_prices(self, prices: dict[str, float]):
         """Update multiple prices."""
         for symbol, price in prices.items():
             self.update_price(symbol, price)
@@ -283,7 +290,9 @@ class RiskDashboard:
         """Add benchmark return."""
         self._benchmark_returns.append(ret)
         if len(self._benchmark_returns) > self._config.lookback_days:
-            self._benchmark_returns = self._benchmark_returns[-self._config.lookback_days:]
+            self._benchmark_returns = self._benchmark_returns[
+                -self._config.lookback_days :
+            ]
 
     def _get_portfolio_value(self) -> float:
         """Calculate total portfolio value."""
@@ -293,7 +302,7 @@ class RiskDashboard:
             value += shares * price
         return value
 
-    def _get_position_weights(self) -> Dict[str, float]:
+    def _get_position_weights(self) -> dict[str, float]:
         """Get current position weights."""
         total = self._get_portfolio_value()
         if total == 0:
@@ -337,8 +346,12 @@ class RiskDashboard:
 
             # Trim history
             if len(self._portfolio_values) > self._config.lookback_days:
-                self._portfolio_values = self._portfolio_values[-self._config.lookback_days:]
-                self._portfolio_returns = self._portfolio_returns[-self._config.lookback_days:]
+                self._portfolio_values = self._portfolio_values[
+                    -self._config.lookback_days :
+                ]
+                self._portfolio_returns = self._portfolio_returns[
+                    -self._config.lookback_days :
+                ]
 
     def calculate_metrics(self) -> RiskMetrics:
         """
@@ -380,7 +393,10 @@ class RiskDashboard:
 
         # Overall risk level
         risk_level = self._assess_risk_level(
-            current_dd, portfolio_volatility, largest_weight, var_95 / portfolio_value if portfolio_value > 0 else 0
+            current_dd,
+            portfolio_volatility,
+            largest_weight,
+            var_95 / portfolio_value if portfolio_value > 0 else 0,
         )
 
         metrics = RiskMetrics(
@@ -458,7 +474,7 @@ class RiskDashboard:
         tracking_diff = port_ret - bench_ret
         return float(np.std(tracking_diff) * np.sqrt(252))
 
-    def _calculate_drawdown(self) -> Tuple[float, float, int]:
+    def _calculate_drawdown(self) -> tuple[float, float, int]:
         """Calculate current and max drawdown."""
         if not self._portfolio_values:
             return 0.0, 0.0, 0
@@ -482,7 +498,7 @@ class RiskDashboard:
 
         return abs(current_dd), abs(max_dd), duration
 
-    def _calculate_var(self) -> Tuple[float, float, float]:
+    def _calculate_var(self) -> tuple[float, float, float]:
         """Calculate VaR and Expected Shortfall.
 
         VaR represents potential loss - negative values indicate expected loss.
@@ -512,7 +528,9 @@ class RiskDashboard:
 
         return float(var_95), float(var_99), float(es)
 
-    def _calculate_concentration(self, weights: Dict[str, float]) -> Tuple[float, float, float]:
+    def _calculate_concentration(
+        self, weights: dict[str, float]
+    ) -> tuple[float, float, float]:
         """Calculate concentration metrics."""
         if not weights:
             return 0.0, 0.0, 0.0
@@ -520,14 +538,16 @@ class RiskDashboard:
         sorted_weights = sorted(weights.values(), reverse=True)
 
         largest = sorted_weights[0] if sorted_weights else 0.0
-        top5 = sum(sorted_weights[:5]) if len(sorted_weights) >= 5 else sum(sorted_weights)
+        top5 = (
+            sum(sorted_weights[:5]) if len(sorted_weights) >= 5 else sum(sorted_weights)
+        )
 
         # Herfindahl-Hirschman Index
-        hhi = sum(w ** 2 for w in weights.values())
+        hhi = sum(w**2 for w in weights.values())
 
         return float(largest), float(top5), float(hhi)
 
-    def _calculate_correlation(self) -> Tuple[float, float]:
+    def _calculate_correlation(self) -> tuple[float, float]:
         """Calculate average and max correlation between positions."""
         symbols = list(self._returns.keys())
         if len(symbols) < 2:
@@ -536,7 +556,7 @@ class RiskDashboard:
         correlations = []
 
         for i, s1 in enumerate(symbols):
-            for s2 in symbols[i + 1:]:
+            for s2 in symbols[i + 1 :]:
                 r1 = self._returns.get(s1, [])
                 r2 = self._returns.get(s2, [])
 
@@ -725,7 +745,7 @@ class RiskDashboard:
         message: str,
         value: float,
         threshold: float,
-        symbol: Optional[str] = None,
+        symbol: str | None = None,
     ):
         """Create and store alert."""
         alert = RiskAlert(
@@ -746,9 +766,9 @@ class RiskDashboard:
 
     def get_alerts(
         self,
-        level: Optional[RiskLevel] = None,
+        level: RiskLevel | None = None,
         limit: int = 20,
-    ) -> List[RiskAlert]:
+    ) -> list[RiskAlert]:
         """Get recent alerts."""
         alerts = self._alerts[-limit:]
 
@@ -757,19 +777,20 @@ class RiskDashboard:
 
         return alerts
 
-    def get_active_alerts(self) -> List[RiskAlert]:
+    def get_active_alerts(self) -> list[RiskAlert]:
         """Get currently active (recent high-severity) alerts."""
         recent = datetime.now() - timedelta(hours=24)
         return [
-            a for a in self._alerts
+            a
+            for a in self._alerts
             if a.timestamp > recent and a.level in [RiskLevel.HIGH, RiskLevel.CRITICAL]
         ]
 
-    def get_metrics_history(self, limit: int = 10) -> List[RiskMetrics]:
+    def get_metrics_history(self, limit: int = 10) -> list[RiskMetrics]:
         """Get historical metrics."""
         return self._metrics_history[-limit:]
 
-    def get_position_risk(self, symbol: str) -> Dict:
+    def get_position_risk(self, symbol: str) -> dict:
         """Get risk metrics for a specific position."""
         if symbol not in self._positions:
             return {}
@@ -804,11 +825,11 @@ class RiskDashboard:
             "contribution_to_risk": round(weight * vol, 4),
         }
 
-    def get_all_position_risks(self) -> List[Dict]:
+    def get_all_position_risks(self) -> list[dict]:
         """Get risk metrics for all positions."""
         return [self.get_position_risk(s) for s in self._positions]
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get dashboard summary."""
         metrics = self.calculate_metrics() if self._positions else None
 
@@ -816,15 +837,19 @@ class RiskDashboard:
             "portfolio_value": round(self._get_portfolio_value(), 2),
             "positions": len(self._positions),
             "cash": round(self._cash, 2),
-            "overall_risk_level": metrics.overall_risk_level.value if metrics else "unknown",
+            "overall_risk_level": metrics.overall_risk_level.value
+            if metrics
+            else "unknown",
             "current_drawdown": round(metrics.current_drawdown, 4) if metrics else 0,
-            "portfolio_volatility": round(metrics.portfolio_volatility, 4) if metrics else 0,
+            "portfolio_volatility": round(metrics.portfolio_volatility, 4)
+            if metrics
+            else 0,
             "sharpe_ratio": round(metrics.sharpe_ratio, 4) if metrics else 0,
             "active_alerts": len(self.get_active_alerts()),
             "last_update": self._last_update.isoformat() if self._last_update else None,
         }
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert dashboard state to dictionary."""
         metrics = None
         if self._positions:
