@@ -545,7 +545,7 @@ def can_enter_smart(
             False, f"Low volume ({volume_ratio:.1f}x < {volume_mult}x)"
         )
 
-    # Store volume ratio in signal for position tracking
+    # Note: signal dict mutation is intentional — carries volume_ratio to _enter_position
     signal["volume_ratio"] = volume_ratio
 
     return EntryDecision(True, "OK", direction)
@@ -631,6 +631,7 @@ def can_enter_hybrid(
                 False,
                 f"HYBRID: Low volume ({vol_ratio:.1f}x < {config.crypto.volume_multiplier}x)",
             )
+        # Note: signal dict mutation is intentional — carries volume_ratio to _enter_position
         signal["volume_ratio"] = vol_ratio
 
     else:
@@ -940,7 +941,7 @@ def can_enter_max(
             False, f"MAX: Low volume ({volume_ratio:.1f}x < {volume_mult}x)"
         )
 
-    # Store volume ratio in signal
+    # Note: signal dict mutation is intentional — carries volume_ratio to _enter_position
     signal["volume_ratio"] = volume_ratio
 
     return EntryDecision(True, "OK", direction)

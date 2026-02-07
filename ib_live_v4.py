@@ -430,8 +430,8 @@ class IBLiveTraderV4:
             record["details"] = details
         try:
             append_jsonl(str(self.decisions_file), record)
-        except Exception:
-            pass  # Non-critical
+        except Exception as e:
+            self.logger.debug(f"Failed to log decision: {e}")
 
     def _write_heartbeat(self, status: str = "running") -> None:
         """Write heartbeat file for watchdog monitoring.
@@ -454,8 +454,8 @@ class IBLiveTraderV4:
                     "status": status,
                 },
             )
-        except Exception:
-            pass  # Non-critical
+        except Exception as e:
+            self.logger.debug(f"Failed to write heartbeat: {e}")
 
     # =========================================================================
     # CLOSE REQUEST PROCESSING (from Telegram /close SYM IB)
@@ -490,8 +490,8 @@ class IBLiveTraderV4:
                             fetched = self.price_fetcher.get_price(symbol)
                             if fetched and fetched > 0:
                                 current_price = float(fetched)
-                        except Exception:
-                            pass  # Use last known price
+                        except Exception as e:
+                            self.logger.debug(f"Price fetch failed for {symbol}: {e}")
 
                     self.logger.info(
                         f"[MANUAL CLOSE] {symbol} @ ${current_price:.2f} "
@@ -623,7 +623,8 @@ class IBLiveTraderV4:
             for t in tr_list[period:]:
                 atr = (atr * (period - 1) + t) / period
             return float(atr)
-        except Exception:
+        except Exception as e:
+            logging.getLogger(__name__).debug(f"ATR calculation failed: {e}")
             return 0.0
 
     @staticmethod
@@ -640,7 +641,8 @@ class IBLiveTraderV4:
             if volatility == 0:
                 return 0.5
             return direction / volatility
-        except Exception:
+        except Exception as e:
+            logging.getLogger(__name__).debug(f"Efficiency ratio calc failed: {e}")
             return 0.5
 
     # =========================================================================
@@ -1073,8 +1075,13 @@ class IBLiveTraderV4:
         )
         self.trades.append(trade)
 
-        # Update equity
-        self.cash += pos.shares * exit_price - exit_commission
+        # Update equity (direction-aware cash calculation)
+        if getattr(pos, "direction", "long").lower() == "short":
+            self.cash += (
+                pos.shares * (2 * pos.entry_price - exit_price) - exit_commission
+            )
+        else:
+            self.cash += pos.shares * exit_price - exit_commission
         self.total_commissions += exit_commission
         self._recalculate_equity()
 
@@ -1188,7 +1195,12 @@ class IBLiveTraderV4:
         # Update position
         pos.shares -= partial_shares
         pos.partial_exit_done = True
-        self.cash += partial_shares * exit_price - exit_commission
+        if getattr(pos, "direction", "long").lower() == "short":
+            self.cash += (
+                partial_shares * (2 * pos.entry_price - exit_price) - exit_commission
+            )
+        else:
+            self.cash += partial_shares * exit_price - exit_commission
         self.total_commissions += exit_commission
         self._recalculate_equity()
 
@@ -1265,7 +1277,8 @@ class IBLiveTraderV4:
                 price = self.price_fetcher.get_price(symbol)
                 if price and price > 0:
                     return float(price)
-            except Exception:
+            except Exception as e:
+                self.logger.debug(f"Price fetch failed for {symbol}: {e}")
                 pass
         return 0.0
 
@@ -1602,8 +1615,8 @@ class IBLiveTraderV4:
                 # ── Heartbeat ────────────────────────────────────────
                 try:
                     self._write_heartbeat()
-                except Exception:
-                    pass  # Heartbeat failure is non-critical
+                except Exception as e:
+                    self.logger.debug(f"Heartbeat write failed: {e}")
 
                 # Sleep (check for shutdown every second)
                 for _ in range(min(30, self.trailing_update_interval)):
@@ -1710,8 +1723,8 @@ class IBLiveTraderV4:
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                self.logger.warning(f"Sector regime check failed for {symbol}: {e}")
 
         # Calendar safety (non-crypto): FOMC, CPI, earnings, etc.
         if not is_crypto(symbol) and self.calendar:
@@ -1719,8 +1732,8 @@ class IBLiveTraderV4:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                self.logger.warning(f"Calendar safety check failed for {symbol}: {e}")
 
         return True, "OK"
 

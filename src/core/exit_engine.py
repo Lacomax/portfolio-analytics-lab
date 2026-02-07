@@ -184,17 +184,19 @@ def _check_time_exit(
     max_hold_hours: int,
     now: datetime | None,
     current_bar: int | None,
+    bar_size_hours: float = 4.0,
 ) -> bool:
-    """Check if position has exceeded maximum hold time."""
+    """Check if position has exceeded maximum hold time.
+
+    Args:
+        bar_size_hours: Hours per bar for backtest mode (default 4.0 for crypto 4H).
+    """
     if now is not None and position.entry_time is not None:
         hold_hours = (now - position.entry_time).total_seconds() / 3600
         return hold_hours >= max_hold_hours
     elif current_bar is not None and position.entry_bar is not None:
-        # For backtests: approximate hours from bars
-        # (caller should set appropriate bar-to-hours conversion)
         bars_held = current_bar - position.entry_bar
-        # Heuristic: assume 4h bars for crypto (most common backtest timeframe)
-        approx_hours = bars_held * 4
+        approx_hours = bars_held * bar_size_hours
         return approx_hours >= max_hold_hours
     return False
 

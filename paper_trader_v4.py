@@ -284,6 +284,7 @@ EMERGING_SYMBOLS = {
 # for position sizing. These are approximate rates - updated periodically.
 # Rates represent: 1 local currency unit = X USD
 
+# Last updated: 2026-02-06. Review quarterly or when position sizing seems off.
 CURRENCY_TO_USD = {
     # Japanese Yen (1 JPY ≈ 0.0067 USD at ~150 JPY/USD)
     ".T": 0.0067,
@@ -297,7 +298,8 @@ CURRENCY_TO_USD = {
     ".MI": 1.08,  # Milan
     ".MC": 1.08,  # Madrid
     ".AS": 1.08,  # Amsterdam
-    ".SW": 1.08,  # Switzerland (actually CHF but close to EUR)
+    # Swiss Franc (1 CHF ≈ 1.12 USD — distinct from EUR)
+    ".SW": 1.12,
     # Singapore Dollar (1 SGD ≈ 0.74 USD)
     ".SI": 0.74,
     # Indian Rupee (1 INR ≈ 0.012 USD at ~83 INR/USD)
@@ -503,7 +505,9 @@ class Portfolio:
         """Convert to dict - IDENTICAL JSON schema as v3 for compatibility."""
         equity = self.get_equity()
         total_pnl = equity - self.initial_capital
-        wins = sum(1 for t in self.trades if t.pnl >= 0)
+        # Exclude partial exits from win/loss count to avoid inflating win rate
+        full_trades = [t for t in self.trades if not getattr(t, "is_partial", False)]
+        wins = sum(1 for t in full_trades if t.pnl >= 0)
 
         return {
             "name": self.name,
@@ -516,8 +520,8 @@ class Portfolio:
             else 0,
             "total_trades": len(self.trades),
             "wins": wins,
-            "losses": len(self.trades) - wins,
-            "win_rate": (wins / len(self.trades) * 100) if self.trades else 0,
+            "losses": len(full_trades) - wins,
+            "win_rate": (wins / len(full_trades) * 100) if full_trades else 0,
             "max_drawdown": self.get_drawdown(),
             "total_commissions": self.total_commissions,
             "open_positions": len(self.positions),
@@ -1605,13 +1609,17 @@ class PaperTraderV4:
                     corr = combined["new"].corr(combined["existing"])
                     if abs(corr) >= threshold:
                         return False, f"Correlation with {existing_symbol} ({corr:.2f})"
-                except Exception:
+                except Exception as e:
+                    self._logger.debug(
+                        f"Correlation calc error for {existing_symbol}: {e}"
+                    )
                     continue
 
             return True, "OK"
 
-        except Exception:
-            return None, ""
+        except Exception as e:
+            self._logger.debug(f"Correlation batch check error: {e}", exc_info=True)
+            return True, "Correlation check error (fail-open)"
 
     def _check_correlation(self, symbol: str, portfolio: Portfolio) -> tuple[bool, str]:
         """Check if new position would be too correlated with existing positions."""
@@ -2958,10 +2966,16 @@ class PaperTraderV4:
                     original_shares = (
                         position.original_shares
                         if position.original_shares > 0
-                        else position.shares / MAX_PARTIAL_FRACTION
+                        else (
+                            position.shares / MAX_PARTIAL_FRACTION
+                            if MAX_PARTIAL_FRACTION > 0
+                            else position.shares
+                        )
                     )
                     commission_per_share = (
-                        position.entry_commission / original_shares
+                        (position.entry_commission / original_shares)
+                        if original_shares > 0
+                        else 0
                     ) * 2  # Round-trip
                     if position.direction == "long":
                         true_breakeven = position.entry_price + commission_per_share
@@ -3429,8 +3443,8 @@ class PaperTraderV4:
             for _sym, future in futures:
                 try:
                     future.result(timeout=10)
-                except Exception:
-                    pass  # Will skip correlation for this symbol
+                except Exception as e:
+                    self._logger.debug(f"Correlation pre-fetch failed for {_sym}: {e}")
             self._logger.info(
                 f"Correlation pre-fetch completed in {time.time() - fetch_start:.1f}s"
             )
