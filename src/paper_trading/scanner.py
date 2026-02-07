@@ -597,11 +597,13 @@ class Scanner:
                         if price:
                             signal["price"] = price
 
-                        # Calculate shares
+                        # Calculate shares (max_position_pct is stored as 20.0 = 20%)
                         equity = min(p.get_equity() for p in self.portfolios.values())
                         max_position_pct = self.config.positions.max_position_pct
                         vix_adjustment = get_vix_adjustment()
-                        max_position = equity * max_position_pct * vix_adjustment
+                        max_position = (
+                            equity * (max_position_pct / 100) * vix_adjustment
+                        )
                         signal_price = price if price else signal_obj.price
                         if signal_price > 0:
                             price_usd = get_price_in_usd(signal_price, symbol)
@@ -820,6 +822,25 @@ class Scanner:
                     if rr > 0 and rr < _min_rr:
                         _portfolio_criteria[_pn] = False
                         continue
+                elif _pn == "hybrid" and is_crypto_sym:
+                    # HYBRID crypto: MAX-style dynamic R:R with relaxed thresholds
+                    hc_cfg = self.config.hybrid_crypto
+                    if abs(score) < hc_cfg.min_score:
+                        _portfolio_criteria[_pn] = False
+                        continue
+                    if hc_cfg.dynamic_rr:
+                        vix = current_vix or 20.0
+                        if vix > 25:
+                            _min_rr = hc_cfg.rr_high_vol
+                        elif vix < 15:
+                            _min_rr = hc_cfg.rr_low_vol
+                        else:
+                            _min_rr = hc_cfg.rr_normal_vol
+                    else:
+                        _min_rr = hc_cfg.rr_normal_vol
+                    if rr > 0 and rr < _min_rr:
+                        _portfolio_criteria[_pn] = False
+                        continue
                 else:
                     thresholds = self.config.get_entry_thresholds(_pn)
                     if abs(score) < thresholds.min_score:
@@ -833,7 +854,12 @@ class Scanner:
             def get_flag_symbol(
                 can: bool, reason: str, letter: str, signal_ok: bool
             ) -> str:
-                r"""Determine flag symbol based on entry result and reason."""
+                r"""Determine flag symbol based on entry result and reason.
+
+                Valid flags: '-' (no entry), '!' (correlation), '*' (max positions),
+                '\u20ac' (no cash), lowercase letter (would enter / holding).
+                NEVER uppercase — that was legacy logic replaced by these symbols.
+                """
                 if not signal_ok:
                     return "-"
                 reason_lower = reason.lower()
@@ -844,7 +870,7 @@ class Scanner:
                 if "insufficient cash" in reason_lower:
                     return "\u20ac"
                 if can:
-                    return letter.upper()
+                    return letter  # lowercase = would enter
                 return "-"
 
             for pname, portfolio in self.portfolios.items():

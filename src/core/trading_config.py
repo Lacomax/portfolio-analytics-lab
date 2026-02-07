@@ -139,6 +139,21 @@ class CooldownConfig:
 
 
 @dataclass(frozen=True)
+class HybridCryptoConfig:
+    """HYBRID portfolio crypto path: MAX-style dynamic R:R with relaxed thresholds.
+
+    R:R thresholds are 0.3 lower than MAX crypto to reflect HYBRID's
+    more flexible entry criteria while still using VIX-based adaptation.
+    """
+
+    min_score: int = 45
+    dynamic_rr: bool = True
+    rr_high_vol: float = 1.7  # MAX=2.0 minus 0.3
+    rr_normal_vol: float = 1.2  # MAX=1.5 minus 0.3
+    rr_low_vol: float = 0.9  # MAX=1.2 minus 0.3
+
+
+@dataclass(frozen=True)
 class MaxEntryConfig:
     """MAX portfolio entry thresholds per asset class."""
 
@@ -299,6 +314,9 @@ class TradingConfig:
     max_portfolio: MaxConfig = field(
         default_factory=MaxConfig
     )  # MAX portfolio settings
+    hybrid_crypto: HybridCryptoConfig = field(
+        default_factory=HybridCryptoConfig
+    )  # HYBRID crypto path dynamic R:R
     crypto: CryptoConfig = field(default_factory=CryptoConfig)
     cooldown: CooldownConfig = field(default_factory=CooldownConfig)
     signal_aware: SignalAwareConfig = field(default_factory=SignalAwareConfig)
@@ -605,6 +623,16 @@ class TradingConfig:
             excluded_raw.get("quantum", []) + excluded_raw.get("crypto", [])
         )
 
+        # Hybrid crypto path (MAX-style dynamic R:R, 0.3 relaxed)
+        hc_raw = entry_raw.get("hybrid_crypto", {})
+        hybrid_crypto_cfg = HybridCryptoConfig(
+            min_score=hc_raw.get("min_score", 45),
+            dynamic_rr=hc_raw.get("dynamic_rr", True),
+            rr_high_vol=hc_raw.get("rr_high_vol", 1.7),
+            rr_normal_vol=hc_raw.get("rr_normal_vol", 1.2),
+            rr_low_vol=hc_raw.get("rr_low_vol", 0.9),
+        )
+
         # Timing and defaults
         timing_raw = raw.get("timing", {})
         defaults_raw = raw.get("defaults", {})
@@ -614,6 +642,7 @@ class TradingConfig:
             exit=exit_cfg,
             smart=smart_cfg,
             carver=carver_cfg,
+            hybrid_crypto=hybrid_crypto_cfg,
             crypto=crypto_cfg,
             cooldown=cooldown_cfg,
             signal_aware=signal_aware_cfg,

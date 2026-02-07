@@ -28,7 +28,11 @@ async def cmd_ib(
     context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
-    """Show IB Live V4 status dashboard."""
+    """Show IB Live V4 status dashboard.
+
+    IB data is also integrated into /status, /positions, and /trades.
+    This command provides a detailed IB-specific view.
+    """
     if not bot._has_message(update):
         return
     if not bot._is_authorized(update):
@@ -102,7 +106,8 @@ async def cmd_ib(
                     sym_s = symbol[:8]
                     msg += f"{sym_s:<8} {dir_s:>3} {entry_price:>7.1f} {current:>7.1f} {pnl:>+6.0f} {ib_s:>3}\n"
 
-                msg += f"{'':─<40}\n"
+                dash = "\u2500"
+                msg += f"{dash * 40}\n"
                 msg += f"{'Unrealized':>30} {total_unrl:>+6.0f}\n"
                 msg += "</pre>"
             else:
@@ -128,6 +133,8 @@ async def cmd_ib(
                     pnl = t.get("pnl", 0)
                     msg += f"{sym:<8} {reason_s}  {pnl:>+.2f}\n"
                 msg += "</pre>"
+
+        msg += "\n<i>IB data also in /positions /trades /status</i>"
 
         await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
     except Exception as e:

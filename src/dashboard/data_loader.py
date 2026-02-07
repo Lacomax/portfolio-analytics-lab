@@ -15,6 +15,7 @@ import pandas as pd
 import streamlit as st
 
 from src.utils.file_io import safe_file_lock, safe_read_json
+from src.utils.trade_stats import calc_closed_trades_stats, calc_profit_factor
 
 
 def _calc_trade_duration_hours(trade: dict) -> float:
@@ -641,3 +642,127 @@ def get_pnl_by_symbol(
     top_losers = df_sorted.tail(top_n).sort_values("P&L")
 
     return top_winners, top_losers
+
+
+# =============================================================================
+# TRADE METRICS (shared with Telegram /metrics)
+# =============================================================================
+
+
+def get_portfolio_trade_metrics(
+    state: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """
+    Calculate advanced trade metrics per portfolio using shared trade_stats logic.
+
+    Uses calc_closed_trades_stats() to properly group partial exits by position_id
+    before computing win rate. Also calculates: Profit Factor, Expectancy, Kelly%,
+    Sortino, Best/Worst trade, Win/Loss streaks, Payoff ratio.
+
+    Mirrors the metrics from Telegram /metrics command (commands_analytics.py).
+
+    Args:
+        state: Portfolio state dict from load_portfolio_state()
+
+    Returns:
+        Dict mapping portfolio short name -> metrics dict.
+        Example: {"CON": {"trades": 50, "win_rate": 45.0, ...}, ...}
+    """
+    portfolio_keys = ["conservative", "hybrid", "smart", "carver", "max"]
+    pf_short_names = ["CON", "HYB", "SMA", "CAR", "MAX"]
+    portfolio_data = _extract_portfolios(state)
+    result = {}
+
+    for pf_key, pf_short in zip(portfolio_keys, pf_short_names, strict=False):
+        pdata = portfolio_data.get(pf_key, {})
+        trades = pdata.get("trades_history", [])
+
+        # Use shared function for proper partial-exit grouping
+        trade_stats = calc_closed_trades_stats(trades)
+        wins_count = trade_stats["win_count"]
+        losses_count = trade_stats["loss_count"]
+        decisive = wins_count + losses_count
+
+        # Basic stats from shared function
+        total_pnl = trade_stats["realized_pnl"]
+        win_rate = (wins_count / decisive * 100) if decisive > 0 else 0
+        avg_win = trade_stats["avg_win"]
+        avg_loss = trade_stats["avg_loss"]
+
+        # Profit Factor (shared function)
+        profit_factor = calc_profit_factor(trades)
+        # Cap inf for display
+        if profit_factor == float("inf"):
+            profit_factor = 0.0
+
+        # Expectancy: (WR x avg_win) + ((1-WR) x avg_loss)
+        wr_decimal = win_rate / 100
+        expectancy = (wr_decimal * avg_win) + ((1 - wr_decimal) * avg_loss)
+
+        # Kelly%: (p*b - q) / b where b = payoff ratio (avg_win / |avg_loss|)
+        payoff_ratio = avg_win / abs(avg_loss) if avg_loss < -0.01 else 0
+        if payoff_ratio > 0:
+            kelly_pct = (
+                ((wr_decimal * payoff_ratio) - (1 - wr_decimal)) / payoff_ratio * 100
+            )
+            kelly_pct = max(0, min(kelly_pct, 100))
+        else:
+            kelly_pct = 0
+
+        # Sortino: expectancy / downside_std
+        negative_returns = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) < 0]
+        downside_std = (
+            (sum(r**2 for r in negative_returns) / len(negative_returns)) ** 0.5
+            if negative_returns
+            else 0
+        )
+        sortino = expectancy / downside_std if downside_std > 0.01 else 0
+
+        # Best / Worst single trade
+        pnls = [t.get("pnl", 0) for t in trades]
+        best_trade = max(pnls) if pnls else 0
+        worst_trade = min(pnls) if pnls else 0
+
+        # Payoff ratio (avg_win / |avg_loss|)
+        payoff = avg_win / abs(avg_loss) if avg_loss < -0.01 else 0
+
+        # Max consecutive wins and losses (sorted by exit time)
+        sorted_trades = sorted(trades, key=lambda x: x.get("exit_time", ""))
+
+        max_win_streak = 0
+        current_win = 0
+        max_loss_streak = 0
+        current_loss = 0
+        for t in sorted_trades:
+            pnl = t.get("pnl", 0)
+            if pnl > 1:
+                current_win += 1
+                max_win_streak = max(max_win_streak, current_win)
+            else:
+                current_win = 0
+            if pnl < -1:
+                current_loss += 1
+                max_loss_streak = max(max_loss_streak, current_loss)
+            else:
+                current_loss = 0
+
+        result[pf_short] = {
+            "trades": trade_stats["total_positions"],
+            "wins": wins_count,
+            "losses": losses_count,
+            "win_rate": win_rate,
+            "total_pnl": total_pnl,
+            "avg_win": avg_win,
+            "avg_loss": avg_loss,
+            "profit_factor": profit_factor,
+            "expectancy": expectancy,
+            "kelly": kelly_pct,
+            "sortino": sortino,
+            "best_trade": best_trade,
+            "worst_trade": worst_trade,
+            "payoff": payoff,
+            "max_win_streak": max_win_streak,
+            "max_loss_streak": max_loss_streak,
+        }
+
+    return result

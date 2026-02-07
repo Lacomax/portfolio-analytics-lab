@@ -27,6 +27,7 @@ from src.dashboard.data_loader import (
     get_pnl_by_region,
     get_pnl_by_symbol,
     get_portfolio_summary,
+    get_portfolio_trade_metrics,
     get_win_rate_by_portfolio_region,
     load_portfolio_state,
     load_signals,
@@ -322,13 +323,105 @@ with tab_trades:
                 last_trade_time = trades_df["Exit Time"].max()
                 if pd.notna(last_trade_time):
                     st.caption(
-                        f"📅 Last trade closed: {last_trade_time.strftime('%Y-%m-%d %H:%M:%S')}"
+                        f"Last trade closed: {last_trade_time.strftime('%Y-%m-%d %H:%M:%S')}"
                     )
             except (ValueError, TypeError, KeyError):
                 pass
 
+        # -----------------------------------------------------------------
+        # Advanced Metrics per Portfolio (using shared trade_stats logic)
+        # -----------------------------------------------------------------
+        st.subheader("Portfolio Metrics")
+        st.caption(
+            "Win rate groups partial exits by position_id (same as Telegram /metrics)"
+        )
+
+        metrics = get_portfolio_trade_metrics(state)
+
+        if metrics:
+            # Row 1: Core performance (5 columns, one per portfolio)
+            metric_cols = st.columns(len(metrics))
+            for idx, (pf_name, m) in enumerate(metrics.items()):
+                with metric_cols[idx]:
+                    st.markdown(f"**{pf_name}**")
+
+                    # Win Rate (proper, grouped by position_id)
+                    wr_delta = None
+                    if m["wins"] + m["losses"] > 0:
+                        wr_delta = f"{m['wins']}W / {m['losses']}L"
+                    st.metric(
+                        label="Win Rate",
+                        value=f"{m['win_rate']:.1f}%",
+                        delta=wr_delta,
+                        delta_color="off",
+                    )
+                    st.metric("P&L", f"${m['total_pnl']:,.0f}")
+
+            # Row 2: Advanced metrics in a comparison table
+            st.markdown("---")
+
+            # Build comparison DataFrame
+            metric_rows = []
+
+            def _fmt_dollar(v: float) -> str:
+                return f"${v:+,.0f}" if v else "--"
+
+            def _fmt_ratio(v: float) -> str:
+                return f"{v:.2f}" if v and v > 0 else "--"
+
+            def _fmt_pct(v: float) -> str:
+                return f"{v:.1f}%" if v else "--"
+
+            def _fmt_streak(wins: int, losses: int) -> str:
+                return f"{wins}W / {losses}L"
+
+            for label, key, formatter in [
+                ("Profit Factor", "profit_factor", _fmt_ratio),
+                ("Expectancy", "expectancy", _fmt_dollar),
+                ("Kelly %", "kelly", _fmt_pct),
+                ("Sortino", "sortino", _fmt_ratio),
+                ("Payoff Ratio", "payoff", _fmt_ratio),
+                ("Best Trade", "best_trade", _fmt_dollar),
+                ("Worst Trade", "worst_trade", _fmt_dollar),
+            ]:
+                row = {"Metric": label}
+                for pf_name, m in metrics.items():
+                    row[pf_name] = formatter(m[key])
+                metric_rows.append(row)
+
+            # Streaks row (special formatting)
+            streak_row = {"Metric": "Max Streak"}
+            for pf_name, m in metrics.items():
+                streak_row[pf_name] = _fmt_streak(
+                    m["max_win_streak"], m["max_loss_streak"]
+                )
+            metric_rows.append(streak_row)
+
+            # Avg Win/Loss row
+            avg_wl_row = {"Metric": "Avg Win / Loss"}
+            for pf_name, m in metrics.items():
+                w = m["avg_win"]
+                lo = m["avg_loss"]
+                if w > 0 or lo < 0:
+                    avg_wl_row[pf_name] = f"${w:+,.0f} / ${lo:,.0f}"
+                else:
+                    avg_wl_row[pf_name] = "--"
+            metric_rows.append(avg_wl_row)
+
+            metrics_df = pd.DataFrame(metric_rows)
+            st.dataframe(
+                metrics_df,
+                use_container_width=True,
+                hide_index=True,
+                height=360,
+            )
+
+        st.markdown("---")
+
+        # -----------------------------------------------------------------
         # Filters
-        st.subheader("Filters")
+        # -----------------------------------------------------------------
+        st.subheader("Trade Log")
         col1, col2, col3, col4 = st.columns(4)
 
         with col1:
@@ -364,24 +457,10 @@ with tab_trades:
             & trades_df["Direction"].isin(direction_filter)
         ].tail(limit)
 
-        # Stats summary for filtered trades
-        st.subheader("Filtered Stats")
-        col1, col2, col3, col4, col5 = st.columns(5)
-
+        # Filtered summary (compact)
         total_trades = len(filtered_df)
-        wins = len(filtered_df[filtered_df["P&L"] > 0])
-        losses = len(filtered_df[filtered_df["P&L"] <= 0])
-        win_rate = (wins / total_trades * 100) if total_trades > 0 else 0
         total_pnl = filtered_df["P&L"].sum()
-        avg_pnl = filtered_df["P&L"].mean()
-
-        col1.metric("Total Trades", total_trades)
-        col2.metric("Win Rate", f"{win_rate:.1f}%")
-        col3.metric("Total P&L", f"${total_pnl:,.2f}")
-        col4.metric("Avg P&L", f"${avg_pnl:,.2f}")
-        col5.metric("Wins/Losses", f"{wins}/{losses}")
-
-        st.markdown("---")
+        st.caption(f"Showing {total_trades} trades | Net P&L: ${total_pnl:,.2f}")
 
         # Display trades table
         st.dataframe(
@@ -415,7 +494,7 @@ with tab_trades:
         st.markdown("---")
         csv = filtered_df.to_csv(index=False).encode("utf-8")
         st.download_button(
-            label="📥 Download as CSV",
+            label="Download as CSV",
             data=csv,
             file_name=f"trades_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
             mime="text/csv",

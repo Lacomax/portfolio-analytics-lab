@@ -80,7 +80,7 @@ async def cmd_start(
         "/metrics - Metricas unificadas\n"
         "/daily [N] - P&L diario (N dias)\n\n"
         "<b>IB Live:</b>\n"
-        "/ib - IB Live V4 status\n"
+        "/ib - IB Live V4 detalle\n"
         "/close SYM IB - Cerrar pos IB\n\n"
         "<b>Control:</b>\n"
         "/close SYM [PORT] - Cerrar pos\n"
@@ -130,8 +130,8 @@ Posiciones abiertas con:
 <b>/signals</b>
 Senales por mercado (US, Crypto, Europa...)
 \u2022 Score, R:R, ER (Efficiency Ratio)
-\u2022 Flags: C=CON H=HYB S=SMART K=CARVER
-\u2022 Si >6 senales, muestra solo con flags
+\u2022 Flags: c=CON h=HYB s=SMART k=CARVER m=MAX
+\u2022 letter=would enter/holding -=no !=corr
 
 <b>/regime</b> o <b>/regime SYMBOL</b>
 Sin simbolo: Regimen global (SPY/BTC) + sectores
@@ -541,18 +541,29 @@ async def cmd_positions(
                 if partial_exit_done:
                     indicator = "\u00bd"
 
-                # Format row
+                # Format two-row layout
                 mkt = get_market_prefix(symbol)
                 sym_short = symbol[:6]
                 dir_s = "L" if direction == "LONG" else "S"
                 qty_s = format_shares(shares)
-                bracket = f"[{pnl_sl:+.0f},{pnl_pt:+.0f},{pnl_tp:+.0f}]"
                 pnl_s = f"{pnl:+.0f}"
+
+                # Row 1: time + symbol + qty + P&L
+                row1 = f"{entry_display} {dur_str:>3} {mkt} {sym_short:<6} {dir_s} {qty_s:<5} {pnl_s:>5}{indicator}"
+                # Row 2: entry price + SL/PT/TP bracket
+                entry_s = (
+                    f"@{entry_price:.2f}"
+                    if entry_price < 100
+                    else f"@{entry_price:.0f}"
+                )
+                row2 = (
+                    f"{'':>14}{entry_s:>8} [{pnl_sl:+.0f},{pnl_pt:+.0f},{pnl_tp:+.0f}]"
+                )
 
                 pos_rows.append(
                     {
                         "entry_dt": entry_time_str,
-                        "line": f"{entry_display} {dur_str:>3} {mkt} {sym_short:<6} {dir_s} {qty_s:<5} {bracket} {pnl_s}{indicator}",
+                        "line": f"{row1}\n{row2}",
                     }
                 )
 
@@ -563,8 +574,8 @@ async def cmd_positions(
             pos_rows.sort(key=lambda x: x["entry_dt"])
 
             msg = f"\n<b>{portfolio_name} ({len(pos_rows)})</b> ${total_pnl:+,.0f}\n"
-            msg += "<pre>DATE  TIME  DUR MK SYMBOL D QTY   [SL,PT,TP] PNL\n"
-            msg += "\u2500" * 48 + "\n"
+            msg += "<pre>DATE  TIME  DUR MK SYMBOL D QTY     PNL\n"
+            msg += "\u2500" * 42 + "\n"
             for row in pos_rows:
                 msg += row["line"] + "\n"
             msg += "</pre>"
@@ -708,10 +719,18 @@ async def cmd_trades(
                 mkt = get_market_prefix(symbol)
                 sym_short = symbol[:6]
                 qty_s = format_shares(shares)
-                bracket = f"[{mae_dollars:+.0f},{mfe_dollars:+.0f}]"
                 pnl_s = f"{pnl:+.0f}"
 
-                msg += f"{time_str} {dur_str:>3} {mkt} {sym_short:<6} {direction} {qty_s:<5} {bracket:>9} {pnl_s:>4} {exit_reason}\n"
+                # Row 1: time + symbol + qty + P&L + exit reason
+                row1 = f"{time_str} {dur_str:>3} {mkt} {sym_short:<6} {direction} {qty_s:<5} {pnl_s:>5} {exit_reason}"
+                # Row 2: entry price + MAE/MFE bracket
+                entry_s = (
+                    f"@{entry_price:.2f}"
+                    if entry_price < 100
+                    else f"@{entry_price:.0f}"
+                )
+                row2 = f"{'':>14}{entry_s:>8} [MAE:{mae_dollars:+.0f} MFE:{mfe_dollars:+.0f}]"
+                msg += f"{row1}\n{row2}\n"
             msg += "</pre>"
             return msg
 

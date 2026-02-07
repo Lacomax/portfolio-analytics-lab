@@ -27,7 +27,7 @@ Architecture:
 
     Portfolio decision functions:
         - can_enter_conservative() - composes pure filters
-        - can_enter_hybrid()       - CARVER for stocks, SMART for crypto
+        - can_enter_hybrid()       - CARVER for stocks, MAX-style dynamic R:R + A2/A3 for crypto
         - can_enter_smart()        - CON base + A2 + A3
         - can_enter_carver()       - same as CON
         - can_enter_max()          - CPCV-optimized with dynamic R:R
@@ -52,7 +52,7 @@ from src.core.symbol_classifier import (
     is_european,
     is_leveraged_etf,
 )
-from src.core.trading_config import MaxEntryConfig, TradingConfig
+from src.core.trading_config import HybridCryptoConfig, MaxEntryConfig, TradingConfig
 from src.core.types import PortfolioSnapshot
 
 
@@ -551,6 +551,37 @@ def can_enter_smart(
     return EntryDecision(True, "OK", direction)
 
 
+def _get_hybrid_crypto_rr(
+    hc_config: HybridCryptoConfig,
+    vix_level: float,
+) -> float:
+    """Calculate dynamic R:R threshold for HYBRID crypto path.
+
+    Uses the same VIX regime logic as MAX but with thresholds 0.3 lower.
+
+    VIX Regimes:
+        - HIGH (>25): rr_high_vol (default 1.7)
+        - NORMAL (15-25): rr_normal_vol (default 1.2)
+        - LOW (<15): rr_low_vol (default 0.9)
+
+    Args:
+        hc_config: HybridCryptoConfig with rr_high_vol, rr_normal_vol, rr_low_vol
+        vix_level: Current VIX level
+
+    Returns:
+        Dynamic R:R threshold based on volatility regime
+    """
+    if not hc_config.dynamic_rr:
+        return hc_config.rr_normal_vol
+
+    if vix_level > 25:
+        return hc_config.rr_high_vol
+    elif vix_level < 15:
+        return hc_config.rr_low_vol
+    else:
+        return hc_config.rr_normal_vol
+
+
 def can_enter_hybrid(
     signal: dict[str, Any],
     snapshot: PortfolioSnapshot,
@@ -566,18 +597,22 @@ def can_enter_hybrid(
     max_leveraged: int = 1,
     leveraged_count: int = 0,
     volume_avg_bars: int = 21,
+    vix_level: float = 20.0,
 ) -> EntryDecision:
-    """HYBRID entry decision: CARVER rules for stocks, SMART rules for crypto."""
+    """HYBRID entry decision: CARVER rules for stocks, MAX-style dynamic R:R + A2/A3 for crypto.
+
+    Crypto path uses:
+        - Asset-class-specific score threshold (from hybrid_crypto config)
+        - Dynamic R:R based on VIX (0.3 lower than MAX thresholds)
+        - A2 momentum + A3 volume filters (retained from SMART path)
+
+    Stocks path unchanged: CARVER rules (regime, sector, leveraged filters).
+    """
     symbol = signal.get("symbol", "")
     thresholds = config.get_entry_thresholds("hybrid")
 
     # Quality (both paths)
     ok, reason = check_quality(signal, thresholds.min_quality)
-    if not ok:
-        return EntryDecision(False, f"HYBRID: {reason}")
-
-    # Score
-    ok, reason = check_score(signal, thresholds.min_score)
     if not ok:
         return EntryDecision(False, f"HYBRID: {reason}")
 
@@ -600,29 +635,45 @@ def can_enter_hybrid(
 
     is_c = is_crypto(symbol)
 
-    # R:R and ER
-    ok, reason = check_risk_reward(
-        signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio
-    )
+    # Excluded symbols (applies to both crypto and stocks)
+    ok, reason = check_excluded(symbol, config.excluded_symbols, "HYBRID")
     if not ok:
-        return EntryDecision(False, f"HYBRID: {reason}")
-    ok, reason = check_efficiency_ratio(
-        signal,
-        config.risk.min_efficiency_ratio,
-        is_c,
-        config.crypto.min_efficiency_ratio,
-    )
-    if not ok:
-        return EntryDecision(False, f"HYBRID: {reason}")
+        return EntryDecision(False, reason)
 
     if is_c:
-        # ===== SMART CRITERIA FOR CRYPTO =====
-        # A2: Momentum (crypto-relaxed)
+        # ===== MAX-STYLE CRITERIA FOR CRYPTO =====
+        hc_cfg = config.hybrid_crypto
+
+        # Asset-class-specific score threshold
+        ok, reason = check_score(signal, hc_cfg.min_score)
+        if not ok:
+            return EntryDecision(False, f"HYBRID: {reason}")
+
+        # Dynamic R:R based on VIX (0.3 lower than MAX)
+        min_rr = _get_hybrid_crypto_rr(hc_cfg, vix_level)
+        rr = signal.get("risk_reward", 0)
+        if rr > 0 and rr < min_rr:
+            return EntryDecision(
+                False,
+                f"HYBRID: R:R {rr:.2f} < {min_rr:.2f} (VIX={vix_level:.1f})",
+            )
+
+        # Efficiency ratio
+        ok, reason = check_efficiency_ratio(
+            signal,
+            config.risk.min_efficiency_ratio,
+            is_c,
+            config.crypto.min_efficiency_ratio,
+        )
+        if not ok:
+            return EntryDecision(False, f"HYBRID: {reason}")
+
+        # A2: Momentum (crypto-relaxed, retained from SMART path)
         ok, reason = check_momentum(df, direction, config.crypto.momentum_bars)
         if not ok:
             return EntryDecision(False, f"HYBRID: {reason} (crypto)")
 
-        # A3: Volume (crypto-relaxed)
+        # A3: Volume (crypto-relaxed, retained from SMART path)
         vol_ok, vol_ratio = check_volume(
             df, config.crypto.volume_multiplier, volume_avg_bars
         )
@@ -631,22 +682,37 @@ def can_enter_hybrid(
                 False,
                 f"HYBRID: Low volume ({vol_ratio:.1f}x < {config.crypto.volume_multiplier}x)",
             )
-        # Note: signal dict mutation is intentional — carries volume_ratio to _enter_position
+        # Note: signal dict mutation is intentional -- carries volume_ratio to _enter_position
         signal["volume_ratio"] = vol_ratio
 
     else:
-        # ===== CARVER CRITERIA FOR STOCKS =====
+        # ===== CARVER CRITERIA FOR STOCKS (unchanged) =====
+        # Score (standard hybrid threshold for stocks)
+        ok, reason = check_score(signal, thresholds.min_score)
+        if not ok:
+            return EntryDecision(False, f"HYBRID: {reason}")
+
+        # R:R and ER (standard for stocks)
+        ok, reason = check_risk_reward(
+            signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio
+        )
+        if not ok:
+            return EntryDecision(False, f"HYBRID: {reason}")
+        ok, reason = check_efficiency_ratio(
+            signal,
+            config.risk.min_efficiency_ratio,
+            is_c,
+            config.crypto.min_efficiency_ratio,
+        )
+        if not ok:
+            return EntryDecision(False, f"HYBRID: {reason}")
+
         # Regime filter for leveraged ETFs
         ok, reason = check_regime_etf(
             symbol, direction, current_regime, inverse_etfs, bull_etfs
         )
         if not ok:
             return EntryDecision(False, f"HYBRID: {reason}")
-
-        # Excluded
-        ok, reason = check_excluded(symbol, config.excluded_symbols, "HYBRID")
-        if not ok:
-            return EntryDecision(False, reason)
 
         # Sector concentration
         if sector_map and sector_counts:

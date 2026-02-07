@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.35.0] - 2026-02-07
+
+### Fixed (CRITICAL)
+
+- **Position sizing bug**: `scanner.py:604` — `max_position_pct` (value `20.0`) used as raw multiplier instead of dividing by 100, causing first position to consume ALL cash (20x equity). Added `/100` in scanner and safety cap in entry_pipeline.
+- **Uppercase flag bug**: `scanner.py:847` — `get_flag_symbol()` returned `letter.upper()` when `can=True`. Now returns lowercase only. No uppercase letters ever appear in flags.
+- **HYBRID excluded symbols**: `entry_filters.py` — `check_excluded()` was missing from crypto path after refactor. Excluded crypto (DOGE-USD, GALA-USD, ETC-USD) could bypass filter. Moved check before crypto/stock split.
+
+### Added
+
+- **HYBRID crypto dynamic R:R**: HYBRID crypto path now uses MAX-style VIX-based dynamic R:R with 0.3 relaxation (HIGH=1.7, NORMAL=1.2, LOW=0.9). Config: `entry.hybrid_crypto` in config.yaml + `HybridCryptoConfig` in trading_config.py.
+- **Strategy comparison doc**: `docs/STRATEGY_COMPARISON.md` — Comprehensive side-by-side comparison of all 5 portfolios with exact config values.
+- **Dashboard enhanced trade stats**: Uses shared `calc_closed_trades_stats()` with Profit Factor, Expectancy, Kelly%, Win/Loss Streaks.
+
+### Changed (Telegram)
+
+- **/positions**: Two-row layout — Row 1: time/symbol/qty/P&L, Row 2: @entry price + [SL,PT,TP] bracket
+- **/trades**: Two-row layout — Row 1: time/symbol/qty/P&L/exit reason, Row 2: @entry + [MAE,MFE]
+- **/signals ordering**: Owned positions sorted first, then by score/RR/ER
+- **/signals counts**: "Señales" now counts only signals with non-dash flags (valid entry candidates)
+- **/signals legend**: Updated to `chskm: letter=would enter/holding -=no €=no cash !=corr *=max pos`
+- **/regime**: Fixed sector filter message — was `"CON/HYB/SMART/CARVER: sector filter"`, now `"All portfolios: sector filter active"` (MAX also uses sector filter)
+- **/ib**: Added integration note pointing to /positions /trades /status
+- **/help**: Updated flag legend and /ib description
+
+### Reviewed (No Changes Needed)
+
+- **CPCV**: Manual execution, quarterly re-run schedule. IS/OOS ratio 3.81 for MAX (overfitting risk noted).
+- **Fees**: IBKR Pro rates correct. International stocks use US model (LOW impact for paper trading).
+- **/calendar data source**: Hardcoded FOMC_DATES, is_cpi_day(), is_nfp_day() in trading_calendar.py.
+- **VIX/SPY in /signals**: VX column = regime direction check, SPY header = global regime. NOT redundant.
+
 ## [3.34.2] - 2026-02-07
 
 ### Fixed (12 LOW Audit Items)

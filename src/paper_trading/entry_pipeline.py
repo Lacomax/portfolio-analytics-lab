@@ -414,6 +414,7 @@ class EntryPipeline:
             return False, reason
 
         snapshot = portfolio.to_snapshot(self.config)
+        vix = self._get_current_vix() if self._get_current_vix() > 0 else 20.0
         decision = can_enter_hybrid(
             signal=signal,
             snapshot=snapshot,
@@ -428,6 +429,7 @@ class EntryPipeline:
             max_leveraged=MAX_LEVERAGED_ETFS,
             leveraged_count=self._get_leveraged_count(portfolio),
             volume_avg_bars=VOLUME_AVG_BARS,
+            vix_level=vix,
         )
         return decision.can_enter, decision.reason
 
@@ -614,6 +616,18 @@ class EntryPipeline:
             if shares <= 0:
                 self._logger.warning(f"CARVER sizing returned 0 shares for {symbol}")
                 return False
+
+        # Enforce max position size (20% of equity) as safety cap
+        equity = portfolio.get_equity()
+        max_position_value = equity * (self.config.positions.max_position_pct / 100)
+        position_value = shares * entry_price
+        if position_value > max_position_value and max_position_value > 0:
+            shares = max_position_value / entry_price
+            if not is_crypto(symbol):
+                shares = int(shares)
+            self._logger.info(
+                f"Capped {symbol} to 20%% equity: {shares} shares (${max_position_value:.0f})"
+            )
 
         # Commission calculation
         commission = calculate_commission(

@@ -484,6 +484,21 @@ class CryptoConfig:
 
 
 @dataclass
+class HybridCryptoConfig:
+    """HYBRID portfolio crypto path: MAX-style dynamic R:R with relaxed thresholds.
+
+    R:R thresholds are 0.3 lower than MAX crypto to reflect HYBRID's
+    more flexible entry criteria while still using VIX-based adaptation.
+    """
+
+    min_score: int = 45
+    dynamic_rr: bool = True
+    rr_high_vol: float = 1.7  # MAX=2.0 minus 0.3
+    rr_normal_vol: float = 1.2  # MAX=1.5 minus 0.3
+    rr_low_vol: float = 0.9  # MAX=1.2 minus 0.3
+
+
+@dataclass
 class ScoreThresholdsConfig:
     """Entry score thresholds per portfolio."""
 
@@ -2081,6 +2096,18 @@ class Config:
             carver_score=crv.get("min_score", 45),
             min_risk_reward=e.get("min_risk_reward", 1.2),
             min_efficiency_ratio=e.get("min_efficiency_ratio", 0.2),
+        )
+
+    @property
+    def hybrid_crypto(self) -> HybridCryptoConfig:
+        """HYBRID portfolio crypto path: dynamic R:R settings."""
+        hc = self._raw.get("entry", {}).get("hybrid_crypto", {})
+        return HybridCryptoConfig(
+            min_score=hc.get("min_score", 45),
+            dynamic_rr=hc.get("dynamic_rr", True),
+            rr_high_vol=hc.get("rr_high_vol", 1.7),
+            rr_normal_vol=hc.get("rr_normal_vol", 1.2),
+            rr_low_vol=hc.get("rr_low_vol", 0.9),
         )
 
     @property

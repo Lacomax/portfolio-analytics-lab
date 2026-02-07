@@ -390,7 +390,12 @@ async def cmd_signals(
 
         # Show total symbols scanned
         total_scanned = data.get("total_scanned", len(data.get("signals", [])))
-        num_signals = len(data.get("signals", []))
+        # Señales = only signals with at least one non-dash flag (valid entry candidates)
+        num_signals = sum(
+            1
+            for s in signals
+            if any(c != "-" for c in s.get("portfolio_flags", "-----"))
+        )
         msg = "<b>SENALES REAL-TIME</b>\n\n"
         msg += f"<b>Scan:</b>{age_str} | <b>Escaneados:</b> {total_scanned} | <b>Se\u00f1ales:</b> {num_signals} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
         msg += f"<code>R:R>={_MIN_RISK_REWARD} ER>={_MIN_EFFICIENCY_RATIO} VOL>={_MIN_VOLUME_MULT}x</code>\n"
@@ -464,10 +469,15 @@ async def cmd_signals(
                         continue
 
                     total_count = len(market_signals)
+                    # Sort: owned positions first, then by score/RR/ER
                     market_signals = sorted(
                         market_signals,
-                        key=lambda x: abs(x.get("score", 0)),
-                        reverse=True,
+                        key=lambda x: (
+                            0 if x["symbol"] in actual_positions else 1,
+                            -abs(x.get("score", 0)),
+                            -x.get("risk_reward", 0),
+                            -x.get("efficiency_ratio", 0),
+                        ),
                     )
 
                     MAX_SIGNALS_DISPLAY = 10
@@ -492,8 +502,8 @@ async def cmd_signals(
         msg += "\n<code>Q=Quality(E/G/F/P) ER=EfficiencyRatio</code>\n"
         msg += "<code>VX=VIX/Global SC=Sector regime</code>\n"
         msg += "<code>MO=momentum VL=volume</code>\n"
-        msg += "<code>CHSKM: C=would enter c=holding -=no</code>\n"
-        msg += "<code>  \u20ac=no cash !=correlation *=max pos</code>"
+        msg += "<code>chskm: letter=would enter/holding</code>\n"
+        msg += "<code>  -=no \u20ac=no cash !=corr *=max pos</code>"
 
         await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
     except Exception as e:
@@ -662,7 +672,7 @@ async def cmd_regime(
         except (ImportError, ValueError, KeyError, AttributeError) as e:
             logger.debug(f"Sector momentum unavailable: {e}")
 
-        msg += "<code>CON/HYB/SMART/CARVER: sector filter</code>"
+        msg += "<code>All portfolios: sector filter active</code>"
 
         await update.message.reply_text(msg, parse_mode="HTML")
     except Exception as e:
