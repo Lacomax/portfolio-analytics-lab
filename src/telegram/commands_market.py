@@ -502,8 +502,8 @@ async def cmd_signals(
         msg += "\n<code>Q=Quality(E/G/F/P) ER=EfficiencyRatio</code>\n"
         msg += "<code>VX=VIX/Global SC=Sector regime</code>\n"
         msg += "<code>MO=momentum VL=volume</code>\n"
-        msg += "<code>chskm=holding -=no !=corr *=max pos</code>\n"
-        msg += "<code>\u20ac=no cash #=risk halt ~=cooling/EOD</code>"
+        msg += "<code>chskm=holding .=ready -=no !=corr</code>\n"
+        msg += "<code>*=max \u20ac=cash #=halt ~=cool/EOD</code>"
 
         await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
     except Exception as e:

@@ -262,6 +262,7 @@ start_dashboard.bat
 
 **Signal Flags** (in `/signals` output):
 - **lowercase** (c/h/s/k/m) = Portfolio currently holds a position
+- **.** = Passes scan checks (entry pipeline will attempt on next cycle)
 - **-** = Signal too weak / no entry criteria met
 - **!** = Correlation block
 - **\*** = Max positions reached

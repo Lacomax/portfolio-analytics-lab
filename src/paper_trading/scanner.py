@@ -879,7 +879,8 @@ class Scanner:
                   lowercase (c/h/s/k/m) = currently holding (set before this)
                   '#' = risk halt (circuit breaker, VIX halt)
                   '~' = temporal pause (cooling, EOD near close)
-                  '-' = signal too weak / no entry
+                  '-' = signal too weak / no entry criteria met
+                  '.' = passes scan checks (entry pipeline will attempt)
                   '!' = correlation block
                   '*' = max positions reached
                   '\u20ac' = insufficient cash
@@ -893,7 +894,8 @@ class Scanner:
                     return "*"
                 if "insufficient cash" in reason_lower:
                     return "\u20ac"
-                # can=True means passes basic checks — show '-' (will enter soon)
+                if can:
+                    return "."
                 return "-"
 
             for pname, portfolio in self.portfolios.items():
