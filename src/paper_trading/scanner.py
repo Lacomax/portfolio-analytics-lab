@@ -944,10 +944,8 @@ class Scanner:
                     if not _portfolio_criteria.get(pname, False):
                         reason = "Signal criteria not met"
                     elif portfolio.positions:
-                        corr_ok, corr_reason = self.check_correlation_cached_only(
-                            sym, portfolio
-                        )
-                        if corr_ok is False:
+                        corr_ok, corr_reason = self.check_correlation(sym, portfolio)
+                        if not corr_ok:
                             reason = f"Correlation: {corr_reason}"
 
                     if not reason:
