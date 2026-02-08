@@ -17,6 +17,7 @@ Requires:
 """
 
 import logging
+import time as _time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -205,6 +206,11 @@ class OrderManager:
         self.on_order_cancelled: Callable | None = None
         self.on_order_error: Callable | None = None
 
+        # Error message tracking (reqId → error string)
+        # Populated by IB errorEvent callback so callers can read rejection reasons
+        self._last_error_messages: dict[int, str] = {}
+        self.ib.errorEvent += self._on_order_error
+
         logger.info(f"OrderManager initialized for account {account_id}")
 
     def create_order(self, order_request: OrderRequest) -> int | None:
@@ -322,6 +328,8 @@ class OrderManager:
                     # Last bracket order triggers transmission of all orders
                     is_last = i == len(bracket_orders) - 1
                     bracket_order.transmit = is_last
+                    # TWS API: 50ms delay between bracket submissions prevents Error 10006
+                    _time.sleep(0.05)
                     bracket_trade = self.ib.placeOrder(
                         order_request.contract, bracket_order
                     )
@@ -516,6 +524,17 @@ class OrderManager:
             )
 
         return True
+
+    def _on_order_error(
+        self, reqId: int, errorCode: int, errorString: str, *args
+    ) -> None:
+        """IB errorEvent callback — capture rejection reasons per order."""
+        if reqId > 0:
+            self._last_error_messages[reqId] = f"Error {errorCode}: {errorString}"
+
+    def get_last_error(self, order_id: int) -> str:
+        """Get the last IB error message for an order, or empty string."""
+        return self._last_error_messages.get(order_id, "")
 
     def cancel_order(self, order_id: int) -> bool:
         """

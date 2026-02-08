@@ -113,6 +113,7 @@ class Position:
     # --- Signal info ---
     signal_quality: str = ""
     signal_score: float = 0.0
+    signal_price: float = 0.0  # Price at signal generation (before live update)
 
     # --- SMART portfolio (A1, A3) ---
     partial_exit_done: bool = False
@@ -245,6 +246,7 @@ class Trade:
     # --- Signal info ---
     signal_quality: str = ""
     signal_score: float = 0.0
+    signal_price: float = 0.0  # Price at signal generation (for slippage analysis)
 
     # --- MAE/MFE tracking ---
     mae: float = 0.0

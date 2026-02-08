@@ -711,6 +711,44 @@ async def cmd_metrics(
         else:
             msg += "\n\u2705 No alpha decay detected\n"
 
+        # VaR/CVaR metrics
+        try:
+            from src.risk.var_calculator import calculate_cvar, calculate_historical_var
+
+            var_section = "\n<b>VaR/CVaR (95%)</b>\n<pre>"
+            var_section += f"{'':8}{header_cols}\n"
+
+            var_section += f"{'VaR%':<8}"
+            for pf_key, _pf in zip(portfolio_keys, pf_names, strict=False):
+                pnl_returns = []
+                pdata = portfolios_data.get(pf_key, {})
+                trades = pdata.get("trades_history", [])
+                for t in sorted(trades, key=lambda x: x.get("exit_time", "")):
+                    pnl_pct_val = t.get("pnl_pct", 0)
+                    pnl_returns.append(pnl_pct_val / 100 if pnl_pct_val else 0)
+
+                var_val = calculate_historical_var(pnl_returns) * 100
+                var_section += f"{var_val:>7.2f} " if var_val > 0 else "      - "
+            var_section = var_section.rstrip() + "\n"
+
+            var_section += f"{'CVaR%':<8}"
+            for pf_key, _pf in zip(portfolio_keys, pf_names, strict=False):
+                pnl_returns = []
+                pdata = portfolios_data.get(pf_key, {})
+                trades = pdata.get("trades_history", [])
+                for t in sorted(trades, key=lambda x: x.get("exit_time", "")):
+                    pnl_pct_val = t.get("pnl_pct", 0)
+                    pnl_returns.append(pnl_pct_val / 100 if pnl_pct_val else 0)
+
+                cvar_val = calculate_cvar(pnl_returns) * 100
+                var_section += f"{cvar_val:>7.2f} " if cvar_val > 0 else "      - "
+            var_section = var_section.rstrip() + "\n"
+
+            var_section += "</pre>"
+            msg += var_section
+        except Exception as e:
+            logger.debug("VaR display error: %s", e)
+
         # Legend (expanded)
         msg += "\n<code>MaxDD=Max Drawdown | Sortino=Risk-adj</code>\n"
         msg += "<code>Payoff=AvgWin/AvgLoss | Recovry=PnL/DD</code>\n"
@@ -877,3 +915,99 @@ async def cmd_daily(
     except Exception as e:
         logger.exception(f"Error in cmd_daily: {e}")
         await update.message.reply_text(bot._format_error("obtener daily"))
+
+
+# =========================================================================
+# /slippage
+# =========================================================================
+
+
+async def cmd_slippage(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Show execution quality metrics (TCA): avg slippage by portfolio, worst symbols."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    if not await bot._check_rate_limit(update):
+        return
+
+    try:
+        from src.analytics.tca import (
+            slippage_by_hour,
+            slippage_by_portfolio,
+            slippage_by_symbol,
+        )
+
+        state = await bot._get_cached_state()
+        if state is None:
+            await update.message.reply_text("V4 no ha iniciado aun")
+            return
+
+        portfolios_data = _extract_portfolios(state)
+        all_trades = []
+
+        for pf_key in ["conservative", "hybrid", "smart", "carver", "max"]:
+            pdata = portfolios_data.get(pf_key, {})
+            trades = pdata.get("trades_history", [])
+            for t in trades:
+                t["portfolio"] = pf_key
+            all_trades.extend(trades)
+
+        # Filter to trades with signal_price
+        trades_with_sp = [t for t in all_trades if t.get("signal_price", 0) > 0]
+
+        if not trades_with_sp:
+            await update.message.reply_text(
+                "No trades with signal_price data yet.\n"
+                "TCA tracking starts after v3.42.0 — new trades will have slippage data."
+            )
+            return
+
+        by_pf = slippage_by_portfolio(trades_with_sp)
+        by_sym = slippage_by_symbol(trades_with_sp)
+        by_hr = slippage_by_hour(trades_with_sp)
+
+        msg = "<b>EXECUTION QUALITY (TCA)</b>\n\n"
+
+        # Portfolio slippage
+        msg += "<pre>Portfolio  AvgSlip  Count\n"
+        dbl = "\u2550" * 28
+        msg += f"{dbl}\n"
+        pf_short = {
+            "conservative": "CON",
+            "hybrid": "HYB",
+            "smart": "SMT",
+            "carver": "CVR",
+            "max": "MAX",
+        }
+        for pf, data in by_pf.items():
+            name = pf_short.get(pf, pf[:3].upper())
+            msg += f"{name:<10}{data['avg_slippage_pct']:>+6.2f}%  {data['count']:>5}\n"
+        msg += "</pre>\n"
+
+        # Worst 5 symbols
+        worst = list(by_sym.items())[:5]
+        if worst:
+            msg += "<b>Worst Symbols</b>\n<pre>"
+            for sym, data in worst:
+                msg += f"{sym:<12}{data['avg_slippage_pct']:>+6.2f}%  ({data['count']} trades)\n"
+            msg += "</pre>\n"
+
+        # Best/worst hours
+        if by_hr:
+            best_hr = min(by_hr.items(), key=lambda x: x[1]["avg_slippage_pct"])
+            worst_hr = max(by_hr.items(), key=lambda x: x[1]["avg_slippage_pct"])
+            msg += f"\nBest hour: {best_hr[0]:02d}:00 ({best_hr[1]['avg_slippage_pct']:+.3f}%)\n"
+            msg += f"Worst hour: {worst_hr[0]:02d}:00 ({worst_hr[1]['avg_slippage_pct']:+.3f}%)\n"
+
+        msg += f"\n<code>{len(trades_with_sp)} trades analyzed</code>"
+
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+
+    except Exception as e:
+        logger.exception(f"Error in cmd_slippage: {e}")
+        await update.message.reply_text(bot._format_error("calcular slippage"))

@@ -14,6 +14,12 @@ from .analytics import (
     RiskMetrics,
     TradeRecord,
 )
+from .var_calculator import (
+    calculate_cvar,
+    calculate_dynamic_threshold,
+    calculate_historical_var,
+    calculate_portfolio_var,
+)
 
 __all__ = [
     "RiskLevel",
@@ -21,4 +27,8 @@ __all__ = [
     "RiskMetrics",
     "RiskAnalyzer",
     "PositionSizer",
+    "calculate_historical_var",
+    "calculate_cvar",
+    "calculate_portfolio_var",
+    "calculate_dynamic_threshold",
 ]

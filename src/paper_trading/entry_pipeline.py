@@ -254,9 +254,19 @@ class EntryPipeline:
     # =========================================================================
 
     def check_base_entry_criteria(
-        self, signal: dict, portfolio: Portfolio
+        self,
+        signal: dict,
+        portfolio: Portfolio,
+        cycle_entries: list[str] | None = None,
     ) -> tuple[bool, str]:
-        """Check I/O-dependent base entry criteria (before core filter)."""
+        """Check I/O-dependent base entry criteria (before core filter).
+
+        Args:
+            signal: Signal dict with symbol, entry_price, etc.
+            portfolio: Portfolio to check against.
+            cycle_entries: Symbols already accepted this scan cycle (for
+                intra-cycle correlation filtering).
+        """
         symbol = signal.get("symbol", "")
 
         # Circuit breakers
@@ -304,7 +314,10 @@ class EntryPipeline:
                 return False, f"Cooldown ({remaining:.0f}min)"
 
         # Correlation filter (I/O: fetches price data)
-        ok, reason = self.scanner.check_correlation(symbol, portfolio)
+        # Pass cycle_entries for intra-cycle correlation check
+        ok, reason = self.scanner.check_correlation(
+            symbol, portfolio, additional_symbols=cycle_entries
+        )
         if not ok:
             return False, reason
 
@@ -373,12 +386,15 @@ class EntryPipeline:
     # =========================================================================
 
     def can_enter_conservative(
-        self, signal: dict, portfolio: Portfolio
+        self,
+        signal: dict,
+        portfolio: Portfolio,
+        cycle_entries: list[str] | None = None,
     ) -> tuple[bool, str]:
         """CONSERVATIVE entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
-        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
             return False, reason
 
@@ -403,12 +419,16 @@ class EntryPipeline:
         return decision.can_enter, decision.reason
 
     def can_enter_hybrid(
-        self, signal: dict, portfolio: Portfolio, df=None
+        self,
+        signal: dict,
+        portfolio: Portfolio,
+        df=None,
+        cycle_entries: list[str] | None = None,
     ) -> tuple[bool, str]:
         """HYBRID entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
-        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
             return False, reason
 
@@ -437,12 +457,16 @@ class EntryPipeline:
         return decision.can_enter, decision.reason
 
     def can_enter_smart(
-        self, signal: dict, portfolio: Portfolio, df=None
+        self,
+        signal: dict,
+        portfolio: Portfolio,
+        df=None,
+        cycle_entries: list[str] | None = None,
     ) -> tuple[bool, str]:
         """SMART entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
-        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
             return False, reason
 
@@ -468,11 +492,16 @@ class EntryPipeline:
         )
         return decision.can_enter, decision.reason
 
-    def can_enter_carver(self, signal: dict, portfolio: Portfolio) -> tuple[bool, str]:
+    def can_enter_carver(
+        self,
+        signal: dict,
+        portfolio: Portfolio,
+        cycle_entries: list[str] | None = None,
+    ) -> tuple[bool, str]:
         """CARVER entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
-        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
             return False, reason
 
@@ -497,12 +526,16 @@ class EntryPipeline:
         return decision.can_enter, decision.reason
 
     def can_enter_max(
-        self, signal: dict, portfolio: Portfolio, df: pd.DataFrame = None
+        self,
+        signal: dict,
+        portfolio: Portfolio,
+        df: pd.DataFrame = None,
+        cycle_entries: list[str] | None = None,
     ) -> tuple[bool, str]:
         """MAX entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
-        ok, reason = self.check_base_entry_criteria(signal, portfolio)
+        ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
             return False, reason
 
@@ -685,6 +718,9 @@ class EntryPipeline:
             )
             return False
 
+        # Record signal price for TCA (before any live price update)
+        signal_price = signal.get("signal_price", signal.get("entry_price", 0))
+
         # Create position
         position = Position(
             symbol=symbol,
@@ -701,6 +737,7 @@ class EntryPipeline:
             lowest_price=entry_price,
             signal_quality=signal.get("entry_quality", ""),
             signal_score=signal.get("score", 0),
+            signal_price=signal_price,
             partial_exit_done=False,
             entry_volume_ratio=signal.get("volume_ratio", 1.0),
             original_shares=shares,

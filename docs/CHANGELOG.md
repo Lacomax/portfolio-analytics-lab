@@ -5,6 +5,72 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.42.0] - 2026-02-08
+
+### Added — Sprint 1-3: Safety, TCA, and Dynamic Risk
+
+**Sprint 1: Safety Fixes**
+
+- **Intra-cycle correlation filter** (BUG FIX): `scanner.py:check_correlation()` now accepts `additional_symbols` parameter to check correlations against symbols already entered in the current scan cycle. Prevents correlated entries (e.g. BTC-USD + ETH-USD) within the same cycle. All 5 `can_enter_*` methods in `entry_pipeline.py` accept `cycle_entries` parameter. `paper_trader_v4.py` maintains `cycle_entries` per portfolio per scan cycle. `ib_live_v4.py` has `_check_intra_cycle_correlation()` method.
+- **OHLCV validation activated**: `OHLCVValidator` from `src/utils/validation.py` is now called in production scanner (`scanner.py`) after batch fetch and in `ib_live_v4.py` after fetch. Symbols with invalid data (NaN flood, OHLC violations) are rejected before signal scoring with `[OHLCV_REJECT]` log.
+
+**Sprint 2: Transaction Cost Analysis (TCA)**
+
+- **New module: `src/analytics/tca.py`**: `calculate_slippage()`, `slippage_by_symbol()`, `slippage_by_portfolio()`, `slippage_by_hour()`, `implementation_shortfall()`.
+- **`signal_price` field**: Added to Position and Trade in `src/core/types.py`. Records the close price at signal generation time (before live price update).
+- **Signal price recording**: `entry_pipeline.py` and `ib_live_v4.py` record `signal_price` at entry time.
+- **Telegram `/slippage` command**: Added to `commands_analytics.py`. Shows avg slippage by portfolio, worst/best symbols, best/worst execution hours.
+
+**Sprint 3: VaR/CVaR Dynamic Risk**
+
+- **New module: `src/risk/var_calculator.py`**: `calculate_historical_var()`, `calculate_cvar()`, `calculate_portfolio_var()`, `calculate_dynamic_threshold()`.
+- **Circuit breaker VaR integration**: `circuit_breaker.py` uses dynamic VaR-based thresholds when `circuit_breakers.dynamic_var_mode: true`. Daily halt = `min(static, var_multiplier * daily_VaR)`.
+- **Config**: Added `dynamic_var_mode` (false), `var_confidence` (0.95), `var_multiplier` (2.0) to `config.yaml` + `CircuitBreakerConfig` in `src/config.py`.
+
+### Added — Tests
+
+- `test_intra_cycle_correlation.py` (23 tests): Scanner + EntryPipeline intra-cycle correlation
+- `test_ohlcv_validation_scanner.py` (11 tests): OHLCV validation in scanner
+- `test_tca.py` (31 tests): TCA slippage calculations
+- `test_var_calculator.py` (48 tests): VaR/CVaR, portfolio VaR, dynamic thresholds
+- **Total**: 2,094 tests passing, 0 failures (+102 new)
+
+## [3.41.0] - 2026-02-08
+
+### Added — IB Live V4 Robustness Overhaul
+
+- **Crypto auto-disable**: After an account-level rejection (Error 201: "PRODUCT UNAVAILABLE", "INVALID ACCOUNT"), all crypto symbols are excluded from scanning for the rest of the session. Prevents order spam on EUR-based paper accounts that cannot trade crypto.
+- **Contract pre-qualification at startup**: `_prequalify_contracts()` calls `qualifyContracts()` for all 79 watchlist symbols on startup. Removes symbols IB doesn't recognize (e.g. SHIB, DOT, NEAR, BNB on IB) from `validated_symbols`. Populates contract cache.
+- **whatIf pre-validation**: `_whatif_check()` uses IB's `whatIf=True` order mechanism to detect margin/account issues *before* placing real orders. Catches crypto-on-EUR-account rejections without generating actual order spam.
+- **Import untracked IB positions**: `_import_ib_position()` creates Position + IBPositionBridge for positions found in IB but not in bot state (e.g. manually entered via TWS). Sets conservative stop (2x ATR or 5% fallback). Places protective IB stop for stocks, software stop for crypto.
+- **IB symbol reverse mapping**: `_ib_symbol_to_yahoo()` maps IB symbols (ENEL, LLOY) back to Yahoo format (ENEL.MI, LLOY.L) by scanning validated_symbols.
+- **OrderManager error capture**: `_on_order_error()` hooks IB `errorEvent` and stores rejection messages per `reqId`. New `get_last_error(order_id)` accessor enables callers to read *why* an order was rejected.
+- **50ms bracket order delay**: `time.sleep(0.05)` between bracket child submissions in `create_order()` prevents TWS API Error 10006 (order received before parent processed).
+- **IBC Gateway template**: `ibc/config.ini.template` with paper trading defaults, 2FA handling, session override. `start_gateway_ibc.bat` for Windows automation.
+- **Gateway settings documentation**: CLAUDE.md Quick Diagnostics section now includes required IB Gateway API configuration checklist.
+
+### Notes
+
+- Crypto auto-disable resets on daemon restart (session-level flag).
+- Pre-qualification runs once at startup (~30s for 79 symbols). Symbols removed at startup are NOT persisted — they reload from watchlist on next restart.
+- whatIf check fails open (returns True on error) to avoid blocking entries when IB's whatIf endpoint is flaky.
+
+## [3.40.0] - 2026-02-08
+
+### Added — IB Live V4 Software-Managed Crypto Stops
+
+- **Software-managed crypto stops**: IB does NOT support bracket orders (STP/child orders) for crypto instruments (Error 10292). For crypto entries, `_execute_entry()` now creates market orders WITHOUT `stop_loss`/`take_profit` in OrderRequest — no bracket, no IB stop orders.
+- **Exit engine enforcement**: `src/core/exit_engine.py` evaluates `position.stop_loss` and `position.trailing_stop` vs `current_price` every ~60s cycle. This is the same mechanism `paper_trader_v4.py` uses.
+- **Local trailing stop tracking**: For crypto, `_update_position()` sets `bridge.last_ib_stop_price` locally instead of calling `_sync_stop_to_ib()`. The exit engine enforces the stop in software.
+- **Crypto close order `cash_qty`**: `_execute_full_exit()` and `_execute_partial_exit()` now include `cash_qty` (with 5% slippage buffer) for crypto BUY close orders (closing short positions).
+- **Partial exit skip**: `_execute_partial_exit()` skips SL/TP IB order quantity modification for crypto (no IB stop/TP orders exist to modify).
+
+### Notes
+
+- **Stocks/ETFs unchanged**: Continue to use IB bracket orders with 3-layer hardware stop protection (L1/L2/L3).
+- **Crash risk**: If `ib_live_v4.py` dies, crypto positions are UNPROTECTED (no IB-side stop). Use `daemon_watchdog.py` for auto-restart and monitor `data/heartbeat_ib_live_v4.json`.
+- **EUR paper account**: Still cannot trade crypto (Error 201). Change to USD base currency via IB Client Portal.
+
 ## [3.39.6] - 2026-02-08
 
 ### Fixed — IB Live V4 Phantom Crypto Positions

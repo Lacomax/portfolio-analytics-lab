@@ -100,6 +100,13 @@ try:
 except ImportError:
     validate_signal = None
 
+try:
+    from src.utils.validation import OHLCVValidator
+
+    _ohlcv_validator = OHLCVValidator()
+except ImportError:
+    _ohlcv_validator = None
+
 # ── Optional Dependencies (fail gracefully) ─────────────────────────────────
 try:
     from src.calendar.trading_calendar import TradingCalendar
@@ -276,6 +283,11 @@ class IBLiveTraderV4:
         self._cb_notified: bool = False  # True = already notified about active CB
         self._cb_reason: str = ""  # Current CB reason (for /status heartbeat)
         self._cooling_notified: bool = False  # True = already notified about cooling
+
+        # ── Crypto auto-disable (session-level) ───────────────────────
+        # Set to True after IB account-level rejection (EUR account, etc.)
+        self._crypto_disabled: bool = False
+        self._crypto_disable_reason: str = ""
 
         # ── Shutdown ────────────────────────────────────────────────────
         self._shutdown_requested = False
@@ -494,6 +506,7 @@ class IBLiveTraderV4:
                             "exit_commission": t.exit_commission,
                             "signal_quality": t.signal_quality,
                             "signal_score": t.signal_score,
+                            "signal_price": t.signal_price,
                             "mae": t.mae,
                             "mfe": t.mfe,
                             "is_partial": t.is_partial,
@@ -716,6 +729,68 @@ class IBLiveTraderV4:
             self.logger.error("Error loading watchlist: %s", e)
         self.logger.info("Loaded %s validated symbols", len(symbols))
         return symbols
+
+    def _prequalify_contracts(self) -> None:
+        """Qualify all watchlist contracts once at startup.
+
+        Removes symbols IB doesn't recognize from validated_symbols.
+        Populates contract cache so the scanner never attempts unknown symbols.
+        """
+        if self.dry_run or not self.connector:
+            return
+
+        symbols = list(self.validated_symbols.keys())
+        removed = []
+        for symbol in symbols:
+            contract = self._get_contract(symbol)
+            if contract is None:
+                removed.append(symbol)
+
+        for sym in removed:
+            del self.validated_symbols[sym]
+            self._contract_cache.pop(sym, None)
+
+        if removed:
+            self.logger.warning(
+                "[STARTUP] Removed %d unsupported symbols: %s",
+                len(removed),
+                ", ".join(removed[:15])
+                + (f" (+{len(removed) - 15} more)" if len(removed) > 15 else ""),
+            )
+        self.logger.info(
+            "[STARTUP] %d/%d symbols qualified on IB",
+            len(symbols) - len(removed),
+            len(symbols),
+        )
+
+    def _whatif_check(
+        self, contract, action: str, quantity: float, tif: str
+    ) -> tuple[bool, str]:
+        """Pre-validate order via IB's whatIf mechanism.
+
+        Returns (ok, reason). On failure, reason contains the warning text.
+        Fails open (returns True) if the whatIf check itself errors,
+        so we don't block entries when IB's whatIf endpoint is flaky.
+        """
+        if self.dry_run or not self.connector:
+            return True, ""
+        try:
+            from ib_async import MarketOrder
+
+            test = MarketOrder(action=action, totalQuantity=quantity)
+            test.tif = tif
+            test.whatIf = True
+            trade = self.connector.ib.placeOrder(contract, test)
+            self.connector.ib.sleep(1.5)
+            state = trade.orderState
+            if state and state.warningText:
+                warn = state.warningText
+                if any(k in warn.upper() for k in ("UNAVAILABLE", "MARGIN", "INVALID")):
+                    return False, warn
+            return True, ""
+        except Exception as e:
+            self.logger.debug("whatIf check failed: %s", e)
+            return True, ""  # Fail open — let real order try
 
     def _get_timeframe(self, symbol: str) -> str:
         """Get appropriate timeframe for a symbol."""
@@ -943,6 +1018,7 @@ class IBLiveTraderV4:
             atr=atr,
             signal_quality=signal.get("entry_quality", ""),
             signal_score=signal.get("score", 0),
+            signal_price=signal.get("signal_price", entry_price),
         )
 
         # ── Place IB Bracket Order ──────────────────────────────────────
@@ -959,21 +1035,50 @@ class IBLiveTraderV4:
             action = "BUY" if direction == "long" else "SELL"
             tif = TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
 
+            # Pre-validate via whatIf (catches margin/account issues without order spam)
+            whatif_ok, whatif_reason = self._whatif_check(
+                contract, action, shares, tif.value
+            )
+            if not whatif_ok:
+                self._log_decision("SKIP", symbol, f"whatIf rejected: {whatif_reason}")
+                if is_crypto(symbol) and not self._crypto_disabled:
+                    self._crypto_disabled = True
+                    self._crypto_disable_reason = whatif_reason
+                    self.logger.warning(
+                        "[CRYPTO] DISABLED for session (whatIf): %s",
+                        self._crypto_disable_reason,
+                    )
+                    self._notify(
+                        "CRYPTO DISABLED for session — account cannot trade crypto"
+                    )
+                return False
+
             # IB crypto BUY MKT requires cashQty (USD amount to spend)
             cash_qty = None
             if is_crypto(symbol) and action == "BUY":
                 cash_qty = shares * entry_price
 
-            order_req = OrderRequest(
-                contract=contract,
-                action=action,
-                quantity=shares,
-                order_type=OrderType.MARKET,
-                stop_loss=stop_loss,
-                take_profit=target,
-                time_in_force=tif,
-                cash_qty=cash_qty,
-            )
+            # Crypto: no bracket order (IB Error 10292 — stops not supported)
+            if is_crypto(symbol):
+                order_req = OrderRequest(
+                    contract=contract,
+                    action=action,
+                    quantity=shares,
+                    order_type=OrderType.MARKET,
+                    time_in_force=tif,
+                    cash_qty=cash_qty,
+                )
+            else:
+                order_req = OrderRequest(
+                    contract=contract,
+                    action=action,
+                    quantity=shares,
+                    order_type=OrderType.MARKET,
+                    stop_loss=stop_loss,
+                    take_profit=target,
+                    time_in_force=tif,
+                    cash_qty=cash_qty,
+                )
 
             parent_order_id = self.order_manager.create_order(order_req)
             if not parent_order_id:
@@ -990,43 +1095,76 @@ class IBLiveTraderV4:
             if not fill_ok:
                 status_info = self.order_manager.get_order_status(parent_order_id)
                 status_str = status_info.status if status_info else "Unknown"
+                reject_reason = self.order_manager.get_last_error(parent_order_id)
                 self.logger.error(
-                    "ENTRY REJECTED: %s parent order %s status=%s "
+                    "ENTRY REJECTED: %s parent order %s status=%s reason=%s "
                     "(not filled — aborting entry)",
                     symbol,
                     parent_order_id,
                     status_str,
+                    reject_reason or "unknown",
                 )
                 self._log_decision(
                     "SKIP",
                     symbol,
-                    f"Order not filled: status={status_str}",
+                    f"Order not filled: status={status_str}, reason={reject_reason}",
                 )
                 # Cancel any lingering bracket orders
                 try:
                     self.order_manager.cancel_order(parent_order_id)
                 except Exception:
                     pass
+
+                # Auto-disable crypto if account-level rejection
+                if is_crypto(symbol) and not self._crypto_disabled:
+                    reject_upper = (reject_reason or "").upper()
+                    if any(
+                        k in reject_upper
+                        for k in (
+                            "UNAVAILABLE",
+                            "INVALID ACCOUNT",
+                            "MARGIN CALCULATION",
+                        )
+                    ):
+                        self._crypto_disabled = True
+                        self._crypto_disable_reason = reject_reason or status_str
+                        self.logger.warning(
+                            "[CRYPTO] DISABLED for session: %s",
+                            self._crypto_disable_reason,
+                        )
+                        self._notify(
+                            "CRYPTO DISABLED for session — account cannot trade crypto"
+                        )
+
                 return False
 
-            # Wait for bracket child IDs
-            bracket = self.order_manager.wait_for_bracket_ids(
-                parent_order_id, timeout=self.bracket_order_timeout
-            )
-            sl_order_id = bracket.get("sl_order_id")
-            tp_order_id = bracket.get("tp_order_id")
-
-            if sl_order_id is None:
-                self.logger.warning(
-                    "SL order ID null for %s — placing protective stop", symbol
+            # Bracket child IDs (stocks only — crypto uses software stops)
+            if not is_crypto(symbol):
+                bracket = self.order_manager.wait_for_bracket_ids(
+                    parent_order_id, timeout=self.bracket_order_timeout
                 )
-                sl_order_id = self._place_protective_stop(
-                    symbol, direction, shares, stop_loss
-                )
+                sl_order_id = bracket.get("sl_order_id")
+                tp_order_id = bracket.get("tp_order_id")
 
-            # Track in order monitor
-            if self.order_monitor and sl_order_id:
-                self.order_monitor.track(sl_order_id, symbol)
+                if sl_order_id is None:
+                    self.logger.warning(
+                        "SL order ID null for %s — placing protective stop",
+                        symbol,
+                    )
+                    sl_order_id = self._place_protective_stop(
+                        symbol, direction, shares, stop_loss
+                    )
+
+                # Track in order monitor
+                if self.order_monitor and sl_order_id:
+                    self.order_monitor.track(sl_order_id, symbol)
+            else:
+                self.logger.info(
+                    "[ENTRY] %s: Software-managed stop @ $%.4f "
+                    "(no IB bracket for crypto)",
+                    symbol,
+                    stop_loss,
+                )
 
         # ── Create Bridge ───────────────────────────────────────────────
         bridge = IBPositionBridge(
@@ -1135,7 +1273,11 @@ class IBLiveTraderV4:
 
         # ── Sync trailing stop to IB ────────────────────────────────────
         if bridge.stop_needs_update():
-            self._sync_stop_to_ib(bridge)
+            if is_crypto(symbol):
+                # Software-managed: track locally (exit_engine checks each cycle)
+                bridge.last_ib_stop_price = bridge.effective_stop()
+            else:
+                self._sync_stop_to_ib(bridge)
 
     def _sync_stop_to_ib(self, bridge: IBPositionBridge) -> None:
         """Propagate core trailing stop to IB order."""
@@ -1224,11 +1366,16 @@ class IBLiveTraderV4:
             contract = self._get_contract(symbol)
             if contract:
                 close_action = "SELL" if pos.direction == "long" else "BUY"
+                # IB crypto BUY MKT requires cashQty (closing short)
+                cash_qty = None
+                if is_crypto(symbol) and close_action == "BUY":
+                    cash_qty = pos.shares * exit_price * 1.05  # 5% slippage buffer
                 close_req = OrderRequest(
                     contract=contract,
                     action=close_action,
                     quantity=pos.shares,
                     order_type=OrderType.MARKET,
+                    cash_qty=cash_qty,
                     time_in_force=(
                         TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
                     ),
@@ -1264,6 +1411,7 @@ class IBLiveTraderV4:
             exit_commission=exit_commission,
             signal_quality=pos.signal_quality,
             signal_score=pos.signal_score,
+            signal_price=pos.signal_price,
             mae=pos.mae,
             mfe=pos.mfe,
         )
@@ -1347,27 +1495,34 @@ class IBLiveTraderV4:
             contract = self._get_contract(symbol)
             if contract:
                 close_action = "SELL" if pos.direction == "long" else "BUY"
+                # IB crypto BUY MKT requires cashQty (closing short)
+                cash_qty = None
+                if is_crypto(symbol) and close_action == "BUY":
+                    cash_qty = partial_shares * exit_price * 1.05  # 5% slippage buffer
                 close_req = OrderRequest(
                     contract=contract,
                     action=close_action,
                     quantity=partial_shares,
                     order_type=OrderType.MARKET,
+                    cash_qty=cash_qty,
                     time_in_force=(
                         TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
                     ),
                 )
                 self.order_manager.create_order(close_req)
 
-                # Modify SL/TP quantity for remaining shares
-                remaining = pos.shares - partial_shares
-                if bridge.orders.sl_order_id:
-                    self.order_manager.modify_order(
-                        bridge.orders.sl_order_id, new_quantity=remaining
-                    )
-                if bridge.orders.tp_order_id:
-                    self.order_manager.modify_order(
-                        bridge.orders.tp_order_id, new_quantity=remaining
-                    )
+                # Modify SL/TP quantity for remaining shares (stocks only)
+                # Crypto has no IB stop/TP orders to modify
+                if not is_crypto(symbol):
+                    remaining = pos.shares - partial_shares
+                    if bridge.orders.sl_order_id:
+                        self.order_manager.modify_order(
+                            bridge.orders.sl_order_id, new_quantity=remaining
+                        )
+                    if bridge.orders.tp_order_id:
+                        self.order_manager.modify_order(
+                            bridge.orders.tp_order_id, new_quantity=remaining
+                        )
 
         # Commission
         exit_commission = calculate_commission(
@@ -1398,6 +1553,7 @@ class IBLiveTraderV4:
             exit_commission=exit_commission,
             signal_quality=pos.signal_quality,
             signal_score=pos.signal_score,
+            signal_price=pos.signal_price,
             is_partial=True,
         )
         self.trades.append(trade)
@@ -1526,6 +1682,147 @@ class IBLiveTraderV4:
             self.peak_equity = self.equity
 
     # =========================================================================
+    # POSITION IMPORT (untracked IB positions)
+    # =========================================================================
+
+    def _ib_symbol_to_yahoo(self, ib_sym: str, pos_data: dict) -> str | None:
+        """Map an IB symbol back to its Yahoo-format equivalent.
+
+        Scans validated_symbols to find the one whose parse_symbol()
+        output matches the given IB symbol.
+
+        Args:
+            ib_sym: IB-style symbol (e.g. "ENEL", "LLOY", "BTC")
+            pos_data: Position data from IB (may contain currency, exchange hints)
+
+        Returns:
+            Yahoo-format symbol (e.g. "ENEL.MI") or None if not found.
+        """
+        for yahoo_sym in self.validated_symbols:
+            params = parse_symbol(yahoo_sym)
+            if params["symbol"] == ib_sym:
+                return yahoo_sym
+        # Check crypto: IB uses "BTC" but Yahoo uses "BTC-USD"
+        crypto_candidate = f"{ib_sym}-USD"
+        if crypto_candidate in self.validated_symbols:
+            return crypto_candidate
+        return None
+
+    def _import_ib_position(self, yahoo_sym: str, pos_data: dict) -> None:
+        """Import an untracked IB position into the bot's state.
+
+        Creates Position + IBPositionBridge with a conservative stop loss.
+        For stocks, places a protective IB stop order. For crypto, uses
+        software-managed stops.
+
+        Args:
+            yahoo_sym: Yahoo-format symbol (e.g. "ENEL.MI")
+            pos_data: IB position data dict with 'position', 'avg_cost', etc.
+        """
+        ib_qty = pos_data.get("position", 0)
+        if ib_qty == 0:
+            return
+
+        direction = "long" if ib_qty > 0 else "short"
+        shares = abs(ib_qty)
+        avg_cost = pos_data.get("avg_cost", 0)
+        if avg_cost <= 0:
+            self.logger.warning("[IMPORT] %s: avg_cost=0, cannot import", yahoo_sym)
+            return
+
+        # Calculate a conservative stop loss (5% below entry, or 2x ATR if available)
+        stop_loss = avg_cost * 0.95 if direction == "long" else avg_cost * 1.05
+
+        # Try to get ATR for a better stop
+        try:
+            if self.data_fetcher:
+                tf = self._get_timeframe(yahoo_sym)
+                period = "60d" if tf in ("4h", "1h") else "5d"
+                batch = self.data_fetcher.fetch_batch(
+                    [yahoo_sym], interval=tf, period=period
+                )
+                df = batch.get(yahoo_sym)
+                atr = self._calculate_atr(df)
+                if atr > 0:
+                    if direction == "long":
+                        stop_loss = avg_cost - 2.0 * atr
+                    else:
+                        stop_loss = avg_cost + 2.0 * atr
+        except Exception as e:
+            self.logger.debug("[IMPORT] ATR fetch failed for %s: %s", yahoo_sym, e)
+
+        # Commission estimate
+        commission = calculate_commission(
+            shares=shares,
+            price=avg_cost,
+            symbol=yahoo_sym,
+            schedule=self.config.commissions,
+            leveraged_set=set(self.config.leveraged_etfs),
+        )
+
+        position = Position(
+            symbol=yahoo_sym,
+            direction=direction,
+            entry_price=avg_cost,
+            shares=shares,
+            stop_loss=stop_loss,
+            target=0,
+            entry_time=datetime.now(),
+            entry_commission=commission,
+            atr=0,
+            signal_quality="IMPORTED",
+            signal_score=0,
+        )
+
+        # Place protective stop for stocks; crypto uses software stops
+        sl_order_id = None
+        if not is_crypto(yahoo_sym) and not self.dry_run and self.order_manager:
+            sl_order_id = self._place_protective_stop(
+                yahoo_sym, direction, shares, stop_loss
+            )
+
+        bridge = IBPositionBridge(
+            position=position,
+            orders=IBOrderState(
+                parent_order_id=0,
+                sl_order_id=sl_order_id,
+                tp_order_id=None,
+                state="OPEN",
+            ),
+            last_ib_stop_price=stop_loss,
+        )
+
+        self.positions[yahoo_sym] = bridge
+        cost = shares * avg_cost + commission
+        self.cash -= cost
+        self.total_commissions += commission
+        self._recalculate_equity()
+
+        # Track in order monitor
+        if self.order_monitor and sl_order_id:
+            self.order_monitor.track(sl_order_id, yahoo_sym)
+
+        self.logger.info(
+            "[IMPORT] %s: %s x%.4f @ $%.2f (SL=$%.2f, IB stop=%s)",
+            yahoo_sym,
+            direction.upper(),
+            shares,
+            avg_cost,
+            stop_loss,
+            sl_order_id or "SOFTWARE",
+        )
+        self._notify(
+            f"IMPORTED {yahoo_sym} {direction.upper()} x{shares:.4f} "
+            f"@ ${avg_cost:.2f} (SL=${stop_loss:.2f})"
+        )
+        self._log_decision(
+            "IMPORT",
+            yahoo_sym,
+            f"Untracked IB position imported: {direction} x{shares:.4f} @ ${avg_cost:.2f}",
+        )
+        self.save_state()
+
+    # =========================================================================
     # RECONCILIATION
     # =========================================================================
 
@@ -1610,20 +1907,37 @@ class IBLiveTraderV4:
                 if sym not in self.positions:
                     del self._recon_missing_counts[sym]
 
-            # Positions in IB but NOT in state
-            for ib_sym, _pos_data in ib_symbols.items():
+            # Positions in IB but NOT in state — attempt import
+            for ib_sym, pos_data in ib_symbols.items():
                 found = False
                 for sym in state_symbols:
                     params = parse_symbol(sym)
                     if params["symbol"] == ib_sym:
                         found = True
                         break
-                if not found:
-                    self.logger.warning(
-                        "[RECONCILE] %s in IB but not in state "
-                        "(may have been entered in TWS)",
-                        ib_sym,
-                    )
+                if not found and pos_data.get("position", 0) != 0:
+                    yahoo_sym = self._ib_symbol_to_yahoo(ib_sym, pos_data)
+                    if yahoo_sym and yahoo_sym not in self.positions:
+                        self.logger.info(
+                            "[RECONCILE] %s in IB but not in state — importing as %s",
+                            ib_sym,
+                            yahoo_sym,
+                        )
+                        try:
+                            self._import_ib_position(yahoo_sym, pos_data)
+                        except Exception as e:
+                            self.logger.error(
+                                "[RECONCILE] Import failed for %s: %s",
+                                yahoo_sym,
+                                e,
+                                exc_info=True,
+                            )
+                    elif not yahoo_sym:
+                        self.logger.warning(
+                            "[RECONCILE] %s in IB but not in state "
+                            "(no Yahoo mapping found — may have been entered in TWS)",
+                            ib_sym,
+                        )
 
         except Exception as e:
             self.logger.error("[RECONCILE] Error: %s", e, exc_info=True)
@@ -1819,6 +2133,7 @@ class IBLiveTraderV4:
                 return  # Only reaches here on explicit shutdown signal
 
             self._setup_order_manager()
+            self._prequalify_contracts()
 
         # Start order monitor (Layer 2)
         self._start_order_monitor()
@@ -2098,6 +2413,61 @@ class IBLiveTraderV4:
 
         return True, "OK"
 
+    def _check_intra_cycle_correlation(
+        self, symbol: str, cycle_entries: list[str]
+    ) -> bool:
+        """Check correlation between candidate and symbols entered this cycle.
+
+        Returns True if OK (no correlation conflict), False if blocked.
+        Uses cached price data — lightweight, no I/O.
+        """
+        if not cycle_entries or not self.data_fetcher:
+            return True
+
+        threshold = (
+            self.config.crypto.correlation_threshold
+            if is_crypto(symbol)
+            else self.config.risk.correlation_threshold_stock
+        )
+
+        try:
+            import pandas as pd
+
+            new_data = self.data_fetcher.fetch(symbol, period="30d", interval="1d")
+            if new_data is None or len(new_data) < 20:
+                return True  # Can't check, allow
+
+            for other in cycle_entries:
+                try:
+                    other_data = self.data_fetcher.fetch(
+                        other, period="30d", interval="1d"
+                    )
+                    if other_data is None or len(other_data) < 20:
+                        continue
+                    combined = pd.DataFrame(
+                        {"new": new_data["close"], "other": other_data["close"]}
+                    ).dropna()
+                    if len(combined) < 10:
+                        continue
+                    corr = combined["new"].corr(combined["other"])
+                    if abs(corr) >= threshold:
+                        self.logger.info(
+                            "Intra-cycle correlation: %s vs %s = %.2f (threshold %.2f)",
+                            symbol,
+                            other,
+                            corr,
+                            threshold,
+                        )
+                        return False
+                except Exception as e:
+                    self.logger.debug(
+                        "Intra-cycle corr error %s vs %s: %s", symbol, other, e
+                    )
+        except Exception as e:
+            self.logger.debug("Intra-cycle correlation check error: %s", e)
+
+        return True
+
     # =========================================================================
     # SIGNAL SCANNING
     # =========================================================================
@@ -2127,6 +2497,13 @@ class IBLiveTraderV4:
         for symbol in symbols:
             tf = self._get_timeframe(symbol)
             by_timeframe.setdefault(tf, []).append(symbol)
+
+        # ── Filter crypto if disabled for session ──────────────────────
+        if self._crypto_disabled:
+            for tf in list(by_timeframe.keys()):
+                by_timeframe[tf] = [s for s in by_timeframe[tf] if not is_crypto(s)]
+                if not by_timeframe[tf]:
+                    del by_timeframe[tf]
 
         # ── Filter closed markets (non-crypto) ───────────────────────
         if self.calendar:
@@ -2172,6 +2549,15 @@ class IBLiveTraderV4:
                     if df is None or len(df) < MIN_TREND_BARS:
                         continue
 
+                    # Validate OHLCV data quality before scoring
+                    if _ohlcv_validator is not None:
+                        validation = _ohlcv_validator.validate(df, symbol)
+                        if not validation.is_valid:
+                            self.logger.warning(
+                                "[OHLCV_REJECT] %s: %s", symbol, validation.errors
+                            )
+                            continue
+
                     signal_obj = self.scorer.generate_signal(df, symbol)
                     if signal_obj is None or signal_obj.score == 0:
                         continue
@@ -2196,6 +2582,9 @@ class IBLiveTraderV4:
                     ):
                         continue
 
+                    # Capture signal price for TCA (before live price override)
+                    sig["signal_price"] = sig["entry_price"]
+
                     # Use live price if available
                     price = self._get_current_price(symbol)
                     if price and price > 0:
@@ -2212,7 +2601,9 @@ class IBLiveTraderV4:
             "Scan complete: %s signals from %s symbols", len(signals), total_symbols
         )
 
-        # ── Attempt entries ───────────────────────────────────────────
+        # ── Attempt entries (with intra-cycle correlation tracking) ────
+        cycle_entries: list[str] = []
+
         for sig in signals:
             symbol = sig.get("symbol", "")
 
@@ -2225,6 +2616,13 @@ class IBLiveTraderV4:
             if not ok:
                 self._log_decision("SKIP", symbol, reason)
                 continue
+
+            # Intra-cycle correlation check against entries accepted this cycle
+            if cycle_entries:
+                corr_ok = self._check_intra_cycle_correlation(symbol, cycle_entries)
+                if not corr_ok:
+                    self._log_decision("SKIP", symbol, "Intra-cycle correlation block")
+                    continue
 
             # Stage 2: Pure core filter (position limits, quality, R:R, sector)
             decision = self._can_enter(sig)
@@ -2242,6 +2640,7 @@ class IBLiveTraderV4:
             )
             success = self._execute_entry(symbol, sig)
             if success:
+                cycle_entries.append(symbol)
                 self.logger.info("[ENTRY] %s executed successfully", symbol)
 
     def _shutdown(self) -> None:

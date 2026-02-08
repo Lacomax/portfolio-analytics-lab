@@ -857,6 +857,8 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("metrics", self.cmd_metrics))
         # 2026-02-04: Daily performance breakdown
         app.add_handler(CommandHandler("daily", self.cmd_daily))
+        # 2026-02-08: Transaction Cost Analysis (slippage)
+        app.add_handler(CommandHandler("slippage", self.cmd_slippage))
 
         # Trading control commands
         # Use Regex handler for /close because symbols with dots (ENEL.MI) break CommandHandler
@@ -1922,6 +1924,10 @@ class TradingTelegramBot:
     async def cmd_daily(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show daily P&L breakdown. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_daily(update, context, self)
+
+    async def cmd_slippage(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Show execution quality (TCA). Delegates to commands_analytics."""
+        await _cmd_analytics.cmd_slippage(update, context, self)
 
     async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Close positions. Delegates to commands_actions."""

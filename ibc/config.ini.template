@@ -1,0 +1,26 @@
+; IBC Configuration Template for IB Gateway (Paper Trading)
+; ==========================================================
+;
+; IBC (IB Controller) auto-starts IB Gateway and handles 2FA.
+; Copy this to %USERPROFILE%\Documents\IBC\config.ini and fill in credentials.
+;
+; IBC download: https://github.com/IbcAlpha/IBC
+; Requires: IB Gateway installed (https://www.interactivebrokers.com)
+
+[Logon]
+IbLoginId=YOUR_USERNAME
+IbPassword=YOUR_PASSWORD
+TradingMode=paper
+
+[IBGateway]
+; Auto-override if another session is detected (avoids manual click)
+ExistingSessionDetectedAction=primaryoverride
+; Accept non-brokerage warning popup
+AcceptNonBrokerageAccountWarning=yes
+; Re-login after 2FA timeout (IB requires 2FA on weekends)
+ReloginAfterSecondFactorAuthenticationTimeout=yes
+SecondFactorAuthenticationExitInterval=60
+
+[API]
+; API settings are configured in Gateway UI, not here.
+; See CLAUDE.md "IB Gateway Required Settings" for Gateway UI configuration.

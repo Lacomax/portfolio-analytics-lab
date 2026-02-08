@@ -52,6 +52,7 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 from src.signals.validation import is_valid_signal, validate_signal
 from src.utils.currency import get_price_in_usd
 from src.utils.price_fetcher import PriceFetcher
+from src.utils.validation import OHLCVValidator
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +122,9 @@ class Scanner:
         self._scan_executor = ThreadPoolExecutor(
             max_workers=8, thread_name_prefix="scan"
         )
+
+        # OHLCV data validator (catches bad data before scoring)
+        self._ohlcv_validator = OHLCVValidator()
 
     def shutdown(self) -> None:
         """Shutdown the persistent scan executor."""
@@ -366,9 +370,26 @@ class Scanner:
     # CORRELATION CHECKS
     # =========================================================================
 
-    def check_correlation(self, symbol: str, portfolio: Portfolio) -> tuple[bool, str]:
-        """Check if new position would be too correlated with existing positions."""
-        if not portfolio.positions:
+    def check_correlation(
+        self,
+        symbol: str,
+        portfolio: Portfolio,
+        additional_symbols: list[str] | None = None,
+    ) -> tuple[bool, str]:
+        """Check if new position would be too correlated with existing positions.
+
+        Args:
+            symbol: Candidate symbol to check.
+            portfolio: Portfolio with existing positions.
+            additional_symbols: Extra symbols accepted this scan cycle (not yet
+                in portfolio.positions) to check against. Prevents correlated
+                pairs (e.g. BTC + ETH) from both entering in the same cycle.
+        """
+        symbols_to_check = list(portfolio.positions.keys())
+        if additional_symbols:
+            symbols_to_check.extend(additional_symbols)
+
+        if not symbols_to_check:
             return True, "No existing positions"
 
         try:
@@ -382,7 +403,7 @@ class Scanner:
             if new_data is None or len(new_data) < MIN_CORRELATION_DATA_POINTS:
                 return True, "Not enough data for correlation check"
 
-            for existing_symbol in portfolio.positions:
+            for existing_symbol in symbols_to_check:
                 try:
                     existing_data = self.get_cached_price_data(existing_symbol)
                     if (
@@ -567,6 +588,14 @@ class Scanner:
                     try:
                         df = batch_data.get(symbol)
                         if df is None or len(df) < MIN_TREND_BARS:
+                            continue
+
+                        # Validate OHLCV data quality before scoring
+                        validation = self._ohlcv_validator.validate(df, symbol)
+                        if not validation.is_valid:
+                            self._logger.warning(
+                                "[OHLCV_REJECT] %s: %s", symbol, validation.errors
+                            )
                             continue
 
                         signal_obj = self.strategy.generate_signal(df, symbol)

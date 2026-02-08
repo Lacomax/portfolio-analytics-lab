@@ -22,6 +22,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, TypedDict
 
+from src.risk.var_calculator import (
+    calculate_cvar,
+    calculate_dynamic_threshold,
+    calculate_historical_var,
+)
 from src.utils.file_io import safe_read_json, safe_write_json
 
 # =============================================================================
@@ -227,6 +232,7 @@ class CircuitBreakerManager:
         vix: float,
         positions: dict[str, PositionDict],
         current_time: datetime | None = None,
+        portfolio_returns: list[float] | None = None,
     ) -> tuple[bool, str]:
         """
         Master check - evaluates all circuit breakers.
@@ -236,6 +242,7 @@ class CircuitBreakerManager:
             vix: Current VIX level
             positions: Dict of symbol -> PositionDict with entry_price, stop_loss, shares
             current_time: Optional override for current time (for testing)
+            portfolio_returns: Optional list of recent portfolio returns for dynamic VaR thresholds
 
         Returns:
             Tuple of (can_trade: bool, reason: str)
@@ -272,11 +279,27 @@ class CircuitBreakerManager:
             daily_loss_pct = (
                 (self.state.day_start_equity - equity) / self.state.day_start_equity
             ) * 100
-            if daily_loss_pct >= self.config.daily_loss_pct:
+
+            # Dynamic threshold via VaR
+            threshold = self.config.daily_loss_pct
+            mode = "static"
+            if getattr(self.config, "dynamic_var_mode", False) and portfolio_returns:
+                threshold, mode = calculate_dynamic_threshold(
+                    returns=portfolio_returns,
+                    static_threshold=self.config.daily_loss_pct,
+                    confidence=getattr(self.config, "var_confidence", 0.95),
+                    var_multiplier=getattr(self.config, "var_multiplier", 2.0),
+                )
+                if mode == "dynamic":
+                    logger.info(
+                        f"Dynamic daily threshold: {threshold:.2f}% (VaR-based)"
+                    )
+
+            if daily_loss_pct >= threshold:
                 return self._trip_breaker(
                     BreakerType.DAILY_LOSS,
                     daily_loss_pct,
-                    self.config.daily_loss_pct,
+                    threshold,
                     self._get_next_daily_reset(now),
                 )
 
@@ -572,6 +595,31 @@ class CircuitBreakerManager:
                 "current": equity,
             },
             "trip_count": len(self.state.trip_history),
+        }
+
+    def get_var_metrics(self, portfolio_returns: list[float] | None = None) -> dict:
+        """Get VaR/CVaR metrics for display."""
+        if not portfolio_returns or len(portfolio_returns) < 10:
+            return {"var_95": 0.0, "cvar_95": 0.0, "dynamic_threshold": None}
+
+        confidence = getattr(self.config, "var_confidence", 0.95)
+        var = calculate_historical_var(portfolio_returns, confidence)
+        cvar = calculate_cvar(portfolio_returns, confidence)
+
+        dynamic_threshold = None
+        if getattr(self.config, "dynamic_var_mode", False):
+            threshold, mode = calculate_dynamic_threshold(
+                portfolio_returns,
+                self.config.daily_loss_pct,
+                confidence,
+                getattr(self.config, "var_multiplier", 2.0),
+            )
+            dynamic_threshold = {"threshold": threshold, "mode": mode}
+
+        return {
+            "var_95": var,
+            "cvar_95": cvar,
+            "dynamic_threshold": dynamic_threshold,
         }
 
     def _load_state(self) -> None:

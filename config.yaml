@@ -279,6 +279,12 @@ circuit_breakers:
   daily_reset_hour_utc: 14        # 14:00 UTC = 9:00 AM ET (US market open)
   weekly_reset_day: 0             # 0 = Monday
 
+  # Dynamic VaR-based thresholds (adapts to market volatility)
+  dynamic_var_mode: false          # When true, daily halt = min(static, 2 * daily_VaR)
+  var_confidence: 0.95             # VaR confidence level
+  var_lookback_days: 60            # Rolling window for VaR calculation
+  var_multiplier: 2.0              # Daily halt = VaR * this multiplier
+
   # State persistence (survives restarts)
   persist_state: true             # Save/restore circuit breaker state to JSON
 

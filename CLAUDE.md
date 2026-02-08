@@ -37,7 +37,7 @@ python paper_trader_v4.py --interval 60        # Custom scan interval
 # Note: V4 uses shared src/core modules for backtest/production parity
 # V3 archived to archive/v3_deprecated_2026-02-05/
 
-# IB LIVE V4 TRADER (src/core integrated, 3-layer stop protection)
+# IB LIVE V4 TRADER (src/core integrated, 3-layer stop protection stocks, software stops crypto)
 python ib_live_v4.py                           # Run CARVER (default)
 python ib_live_v4.py --portfolio SMART         # Run specific portfolio
 python ib_live_v4.py --status                  # Show status
@@ -240,6 +240,12 @@ start_dashboard.bat
 | `scripts/profile_performance.py` | Performance profiling |
 | `scripts/analyze_trade_patterns.py` | Pattern analysis |
 
+### Analytics & Risk (v3.42.0)
+| Module | Purpose |
+|--------|---------|
+| `src/analytics/tca.py` | Transaction cost analysis (slippage calculations) |
+| `src/risk/var_calculator.py` | VaR/CVaR calculator (dynamic risk thresholds) |
+
 ---
 
 ## Telegram Commands
@@ -253,6 +259,7 @@ start_dashboard.bat
 | `/regime` | Market regime + VIX + Sector momentum |
 | `/metrics` | Unified metrics table (stats + alpha decay, incl IB) |
 | `/daily [N]` | Daily P&L breakdown (incl IB) |
+| `/slippage` | Transaction cost analysis (slippage by portfolio/symbol/hour) |
 | `/analyze SYM` | Full symbol analysis |
 | `/calendar` | Market hours & events |
 | `/close SYM` | Close position |
@@ -364,12 +371,18 @@ tail -50 logs/paper_trader_v4.log
 
 ### IB Live stop orders missing?
 ```bash
-# IB Live V4 has 3-layer automatic stop protection + phantom defense:
+# IB Live V4 has 3-layer automatic stop protection for STOCKS/ETFs + phantom defense:
 # L1: Immediate recovery on modify failure (60s)
 # L2: OrderMonitor background health checks (120s, max 5 retries)
 # L3: IB error event callbacks (~1s)
 # L4: Reconciliation auto-removes phantom positions after 3 consecutive misses
-# No position is ever unprotected for more than 2 minutes.
+# No stock/ETF position is ever unprotected for more than 2 minutes.
+#
+# CRYPTO uses SOFTWARE-MANAGED stops (v3.40.0):
+# - IB does NOT support bracket orders for crypto (Error 10292)
+# - Exit engine checks position.stop_loss vs current_price every ~60s cycle
+# - If ib_live_v4.py crashes, crypto positions are UNPROTECTED
+# - Use Telegram /close SYM IB or IB Client Portal to manually close crypto
 
 # Check V4 logs for stop recovery events:
 tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
@@ -456,6 +469,20 @@ python ib_live_v4.py --status
 # Note: Only 8 cryptos work on IB: AAVE, ADA, AVAX, BCH, BTC, LINK, LTC, SOL
 # BNB-USD is NOT available. EUR-based paper accounts may not support crypto at all.
 ```
+
+### IB Gateway Required Settings
+
+Configure these in Gateway UI (Edit → Configuration → API → Settings):
+
+1. **Enable "ActiveX and Socket Clients"** — allows API connections
+2. **Disable "Read-Only API"** — allows order placement
+3. **Check ALL "Bypass Order Precautions for API orders"** — prevents precaution popups blocking orders
+4. **Socket port**: 4002 (paper) / 4001 (live)
+5. **Allocate 4000 MB memory** (Edit → Configuration → Lock and Exit → Memory Allocation)
+6. **Disable "Auto-Logoff" timer** (Edit → Configuration → Lock and Exit)
+7. **Optional (TWS 10.28+)**: Enable "Maintain and resubmit orders when connection is restored"
+
+For automated Gateway startup via IBC, see `ibc/config.ini.template` and `start_gateway_ibc.bat`.
 
 ---
 
@@ -582,8 +609,11 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-08**: Safety, TCA, Dynamic Risk (v3.42.0) — Intra-cycle correlation filter (prevents BTC+ETH same-cycle), OHLCV validation in scanner, TCA module + /slippage command, VaR/CVaR dynamic circuit breakers, 2,094 tests (+102)
+**2026-02-08**: IB Live V4 robustness overhaul (v3.41.0) — Crypto auto-disable after account rejection (EUR account), contract pre-qualification at startup, whatIf pre-validation, import untracked IB positions, 50ms bracket delay (Error 10006), IBC Gateway template
+**2026-02-08**: IB Live V4 software-managed crypto stops (v3.40.0) — Crypto uses exit engine polling (~60s) instead of IB bracket orders (Error 10292). Stocks/ETFs retain 3-layer hardware protection. Crypto positions unprotected if daemon crashes.
 **2026-02-08**: IB Live V4 phantom fix (v3.39.6) — Fill confirmation before state write, crypto cashQty/rounding, reconciliation auto-removal (3 misses), orphan retry limit (5), qualifyContracts validation, PAXOS/ZEROHASH split routing
-**2026-02-08**: Deep Audit v3 consolidation (v3.39.0) — 1,990 tests (+358), P&L calculator, currency utility, 16 typed config dataclasses, Position/Trade.from_dict(), backtest V2 parity refactor, dashboard formula unification
+**2026-02-08**: Deep Audit v3 consolidation (v3.39.0) — 2,094 tests (+358), P&L calculator, currency utility, 16 typed config dataclasses, Position/Trade.from_dict(), backtest V2 parity refactor, dashboard formula unification
 **2026-02-08**: Deep Audit v3 safety fixes (v3.38.0) — ~170 findings: kill switch bypass, circuit breaker fail-open, non-atomic writes, ~20 silent exceptions, R:R=0 passthrough
 **2026-02-07**: IB Live as 6th portfolio (v3.36.0) — `/status`, `/metrics`, `/daily` show IB as full column. Removed `/ib` command. Deleted `commands_ib.py`.
 **2026-02-06**: Minimum position value floor (v3.32.4) — Positions below $200 are rejected (config: `positions.min_position_value`)
@@ -615,7 +645,7 @@ python daemon_watchdog.py --restart-all
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 1,990 tests, maintain 100% pass rate
+3. **Test coverage** - 2,094 tests, maintain 100% pass rate
 4. **Parallel agents** - Use multiple agents for independent tasks
 5. **Commit frequently** - Document changes, use co-authored commits
 

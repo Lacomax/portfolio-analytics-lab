@@ -581,20 +581,29 @@ class PaperTraderV4:
             )
 
             # Try to enter positions
+            # Track entries per portfolio this cycle for intra-cycle correlation
+            cycle_entries: dict[str, list[str]] = {
+                pname: [] for pname in self.portfolios
+            }
+
             for signal_item in signals:
                 symbol = signal_item.get("symbol", "")
                 df = signal_item.get("_df")
 
                 for pname, portfolio in self.portfolios.items():
                     try:
+                        pf_cycle = cycle_entries[pname]
+
                         if pname == "conservative":
                             can, reason = self._entry_pipeline.can_enter_conservative(
-                                signal_item, portfolio
+                                signal_item, portfolio, cycle_entries=pf_cycle
                             )
                             if can:
-                                self._entry_pipeline.enter_position(
+                                entered = self._entry_pipeline.enter_position(
                                     portfolio, signal_item
                                 )
+                                if entered:
+                                    pf_cycle.append(symbol)
                                 self.save_state()
                             else:
                                 self._log_decision(
@@ -603,18 +612,20 @@ class PaperTraderV4:
 
                         elif pname == "hybrid":
                             can, reason = self._entry_pipeline.can_enter_hybrid(
-                                signal_item, portfolio, df=df
+                                signal_item, portfolio, df=df, cycle_entries=pf_cycle
                             )
                             if can:
                                 use_smart = is_crypto(symbol)
                                 use_carver = not is_crypto(symbol)
-                                self._entry_pipeline.enter_position(
+                                entered = self._entry_pipeline.enter_position(
                                     portfolio,
                                     signal_item,
                                     use_smart_sizing=use_smart,
                                     use_carver_sizing=use_carver,
                                     df=df,
                                 )
+                                if entered:
+                                    pf_cycle.append(symbol)
                                 self.save_state()
                             else:
                                 self._log_decision(
@@ -623,12 +634,14 @@ class PaperTraderV4:
 
                         elif pname == "smart":
                             can, reason = self._entry_pipeline.can_enter_smart(
-                                signal_item, portfolio, df=df
+                                signal_item, portfolio, df=df, cycle_entries=pf_cycle
                             )
                             if can:
-                                self._entry_pipeline.enter_position(
+                                entered = self._entry_pipeline.enter_position(
                                     portfolio, signal_item, use_smart_sizing=True, df=df
                                 )
+                                if entered:
+                                    pf_cycle.append(symbol)
                                 self.save_state()
                             else:
                                 self._log_decision(
@@ -637,15 +650,17 @@ class PaperTraderV4:
 
                         elif pname == "carver":
                             can, reason = self._entry_pipeline.can_enter_carver(
-                                signal_item, portfolio
+                                signal_item, portfolio, cycle_entries=pf_cycle
                             )
                             if can:
-                                self._entry_pipeline.enter_position(
+                                entered = self._entry_pipeline.enter_position(
                                     portfolio,
                                     signal_item,
                                     use_carver_sizing=True,
                                     df=df,
                                 )
+                                if entered:
+                                    pf_cycle.append(symbol)
                                 self.save_state()
                             else:
                                 self._log_decision(
@@ -654,15 +669,17 @@ class PaperTraderV4:
 
                         elif pname == "max":
                             can, reason = self._entry_pipeline.can_enter_max(
-                                signal_item, portfolio, df=df
+                                signal_item, portfolio, df=df, cycle_entries=pf_cycle
                             )
                             if can:
-                                self._entry_pipeline.enter_position(
+                                entered = self._entry_pipeline.enter_position(
                                     portfolio,
                                     signal_item,
                                     use_carver_sizing=True,
                                     df=df,
                                 )
+                                if entered:
+                                    pf_cycle.append(symbol)
                                 self.save_state()
                             else:
                                 self._log_decision(

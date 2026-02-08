@@ -143,6 +143,11 @@ class CircuitBreakerConfig:
     check_max_drawdown: bool = False  # Disabled - B5 handles per-portfolio
     check_vix: bool = True  # Enabled - global VIX halt useful
     check_heat: bool = True  # Enabled - portfolio heat per-portfolio
+    # Dynamic VaR-based thresholds (adapts to market volatility)
+    dynamic_var_mode: bool = False  # VaR-based dynamic thresholds
+    var_confidence: float = 0.95
+    var_lookback_days: int = 60
+    var_multiplier: float = 2.0
 
 
 # =============================================================================

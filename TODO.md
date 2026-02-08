@@ -1,11 +1,18 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-08 - v3.39.0, Deep Audit v3 complete
-**Last Major Work**: Architecture consolidation (+358 tests, 1,990 total), P&L calculator, currency utility, 16 typed configs, backtest parity refactor
+**Updated**: 2026-02-08 - v3.42.0
+**Last Major Work**: Safety fixes (intra-cycle correlation, OHLCV validation), TCA module, VaR/CVaR dynamic risk, 2,094 tests
 
 ---
 
 ## Completed Since Last Update
+
+### ✅ Safety, TCA, Dynamic Risk (v3.42.0, 2026-02-08)
+- Intra-cycle correlation filter (prevents BTC+ETH same-cycle entries)
+- OHLCV validation activated in production scanner
+- TCA module (`src/analytics/tca.py`) + `/slippage` Telegram command
+- VaR/CVaR calculator (`src/risk/var_calculator.py`) + dynamic circuit breakers
+- 102 new tests (total: 2,094 passing)
 
 ### ✅ IB Live as 6th Portfolio (v3.36.0, 2026-02-07)
 - `/status`, `/metrics`, `/daily` show IB as full 6th column
@@ -76,7 +83,17 @@
 
 ## HIGH Priority (Next Sprint)
 
-### 1. Test Coverage Expansion
+### 1. Async Scanner (Deferred Sprint 4)
+- **Goal**: Reduce scan latency via concurrent symbol fetching
+- **Scope**: Convert `HybridFetcher.fetch_batch` to use `asyncio.gather`, parallel OHLCV fetch with timeout handling
+- **Estimated**: ~200 LOC changes, 30 new tests
+
+### 2. Walk-Forward Validation (Deferred Sprint 5)
+- **Goal**: Reduce overfitting risk (IS/OOS ratio 3.81 for MAX portfolio)
+- **Scope**: Rolling window backtest in `backtests/walk_forward.py`, parameter stability analysis, automated refit alerts
+- **Estimated**: ~400 LOC new module, 40 tests
+
+### 3. Test Coverage Expansion
 - **hybrid_fetcher.py** (32% covered): Needs mock-based tests for fetch_data(), fallback IBKR→Yahoo, parquet cache, batch fetch, rate limiting. Estimated ~300 LOC.
 - **entry_filters.py** (68% covered): Needs tests for check_sector_concentration(), check_market_hours(), check_excluded_symbols(), edge cases of can_enter_hybrid() crypto/stock transitions. Estimated ~200 LOC.
 
