@@ -469,6 +469,7 @@ class PaperTraderV4:
                     halted[pname] = reason
             except Exception as e:
                 self._logger.debug("CB check for %s flag: %s", pname, e)
+                halted[pname] = f"CB check error (fail-close): {e}"
         self._scanner.halted_portfolios = halted
 
         return self._scanner.scan_for_signals(

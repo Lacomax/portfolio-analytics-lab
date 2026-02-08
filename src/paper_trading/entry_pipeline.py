@@ -228,12 +228,12 @@ class EntryPipeline:
         """Check circuit breakers using check_all API."""
         try:
             positions_dict = {
-                p.symbol: {
+                sym: {
                     "entry_price": p.entry_price,
                     "stop_loss": p.stop_loss,
                     "shares": p.shares,
                 }
-                for p in portfolio.positions
+                for sym, p in portfolio.positions.items()
             }
             can_trade, reason = self.circuit_breaker.check_all(
                 equity=portfolio.get_equity(),
