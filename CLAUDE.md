@@ -557,6 +557,8 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-08**: Deep Audit v3 consolidation (v3.39.0) — 1,990 tests (+358), P&L calculator, currency utility, 16 typed config dataclasses, Position/Trade.from_dict(), backtest V2 parity refactor, dashboard formula unification
+**2026-02-08**: Deep Audit v3 safety fixes (v3.38.0) — ~170 findings: kill switch bypass, circuit breaker fail-open, non-atomic writes, ~20 silent exceptions, R:R=0 passthrough
 **2026-02-07**: IB Live as 6th portfolio (v3.36.0) — `/status`, `/metrics`, `/daily` show IB as full column. Removed `/ib` command. Deleted `commands_ib.py`.
 **2026-02-06**: Minimum position value floor (v3.32.4) — Positions below $200 are rejected (config: `positions.min_position_value`)
 **2026-02-06**: IB Live V4 close-all + reset (v3.32.3) — `--close-all` (cancel orders, market-close positions, reset state) and `--reset` (local state reset, no IB needed)
@@ -587,7 +589,7 @@ python daemon_watchdog.py --restart-all
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 1,632 tests, maintain 100% pass rate
+3. **Test coverage** - 1,990 tests, maintain 100% pass rate
 4. **Parallel agents** - Use multiple agents for independent tasks
 5. **Commit frequently** - Document changes, use co-authored commits
 

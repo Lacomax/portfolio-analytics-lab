@@ -45,6 +45,8 @@ def evaluate_exit(
     adaptive_atr_multiplier: float = 1.0,
     # Portfolio name for SMART/HYBRID-specific exits
     portfolio_name: str = "",
+    # Hours per bar for backtest mode (varies by symbol timeframe)
+    bar_size_hours: float = 4.0,
 ) -> ExitDecision:
     """Evaluate whether a position should be exited.
 
@@ -60,6 +62,9 @@ def evaluate_exit(
         current_bar: Current bar index (backtests). None for production.
         adaptive_atr_multiplier: ATR multiplier from automation (F1), default 1.0
         portfolio_name: Portfolio name for SMART/HYBRID-specific exits
+        bar_size_hours: Hours per bar for backtest mode (e.g. 1.0 for 1h, 4.0 for 4h).
+            Used to convert bar count to approximate hours for time-based exits.
+            Only relevant when using current_bar (ignored when using now).
 
     Returns:
         ExitDecision with should_exit, exit_reason, exit_price
@@ -80,7 +85,13 @@ def evaluate_exit(
     if (
         is_crypto(position.symbol)
         and crypto_max_hold > 0
-        and _check_time_exit(position, crypto_max_hold, now, current_bar)
+        and _check_time_exit(
+            position,
+            crypto_max_hold,
+            now,
+            current_bar,
+            bar_size_hours=bar_size_hours,
+        )
     ):
         return ExitDecision(
             should_exit=True,
@@ -91,7 +102,13 @@ def evaluate_exit(
     # --- 2. SMART A4: Time-based exit after max hold hours ---
     if portfolio_name.lower() in ("smart", "hybrid"):
         smart_time_exit = _check_smart_time_exit(
-            position, current_price, config, now, current_bar, portfolio_name
+            position,
+            current_price,
+            config,
+            now,
+            current_bar,
+            portfolio_name,
+            bar_size_hours=bar_size_hours,
         )
         if smart_time_exit:
             return smart_time_exit
@@ -145,26 +162,51 @@ def check_smart_partial_exit(
     position: Position,
     current_price: float,
     config: TradingConfig,
+    *,
+    portfolio_name: str = "SMART",
 ) -> ExitDecision:
-    """Check SMART A1: Partial profit taking at configured threshold.
+    """Check A1: Partial profit taking at configured threshold.
+
+    Supports SMART, MAX, CARVER, and HYBRID-crypto portfolios with
+    portfolio-specific thresholds and exit fractions.
 
     Returns ExitDecision with is_partial=True and partial_shares if
-    the position qualifies for a 50% partial exit.
+    the position qualifies for a partial exit.
 
     The caller is responsible for:
     - Actually executing the partial exit (reducing shares, creating trade)
     - Setting position.partial_exit_done = True
     - Moving stop to breakeven
     - Notifications and logging
+
+    Args:
+        position: Open position
+        current_price: Current market price
+        config: Trading configuration
+        portfolio_name: Portfolio name for threshold selection
     """
     if position.partial_exit_done:
         return ExitDecision(should_exit=False)
 
     pnl_pct = position.get_pnl_pct(current_price)
-    threshold = config.smart.partial_exit_pct
+
+    # Portfolio-aware threshold and fraction
+    pf = portfolio_name.upper()
+    from src.core.symbol_classifier import is_crypto as _is_crypto
+
+    if pf == "MAX":
+        if _is_crypto(position.symbol):
+            threshold = config.max_portfolio.partial_exit_crypto_pct
+        else:
+            threshold = config.max_portfolio.partial_exit_stock_pct
+        exit_fraction = config.max_portfolio.partial_exit_fraction
+    else:
+        # SMART, CARVER, HYBRID-crypto all use SMART threshold
+        threshold = config.smart.partial_exit_pct
+        exit_fraction = 0.5
 
     if pnl_pct >= threshold:
-        shares_to_close = position.shares / 2
+        shares_to_close = position.shares * exit_fraction
         min_shares = config.smart.min_partial_exit_shares
         if shares_to_close > min_shares:
             return ExitDecision(
@@ -212,6 +254,7 @@ def _check_smart_time_exit(
     now: datetime | None,
     current_bar: int | None,
     portfolio_name: str,  # noqa: ARG001 - reserved for future portfolio-specific logic
+    bar_size_hours: float = 4.0,
 ) -> ExitDecision | None:
     """Check SMART A4 time-based exit."""
     max_hold = config.smart.max_hold_hours
@@ -223,7 +266,7 @@ def _check_smart_time_exit(
         exceeded = hold_hours > max_hold
     elif current_bar is not None and position.entry_bar is not None:
         bars_held = current_bar - position.entry_bar
-        approx_hours = bars_held * 4  # Heuristic
+        approx_hours = bars_held * bar_size_hours
         exceeded = approx_hours > max_hold
 
     if exceeded:

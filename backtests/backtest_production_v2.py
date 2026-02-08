@@ -3,8 +3,8 @@
 Production Backtest V2 - Combined Crypto + Stocks + International
 =================================================================
 Runs ALL 79 validated symbols across 5 regions so HYBRID properly delegates:
-- Crypto symbols → SMART logic (including A1-A5)
-- Stock symbols → CARVER logic (including Kelly)
+- Crypto symbols -> SMART logic (including A1-A5)
+- Stock symbols -> CARVER logic (including Kelly)
 
 This is the correct way to test all 5 portfolios (CON/HYBRID/SMART/CARVER/MAX).
 
@@ -15,10 +15,17 @@ REGIONS & TIMEFRAMES:
 - Asia (14): 1h
 - Emerging (6): 1h
 
-LIVE TRADING PARITY (2026-02-04):
+LIVE TRADING PARITY (2026-02-08):
+- Entry filters: Uses src/core/entry_filters (can_enter_*) for all 5 portfolios
+- Exit engine: Uses src/core/exit_engine (evaluate_exit + check_smart_partial_exit)
+- Position sizing: Uses src/core/position_sizer (standard + CARVER ATR/Kelly)
+- Smart cooldown: 3 consecutive losses > $3 -> skip entries for 6 bars
+- Circuit breakers: Daily loss -2%, portfolio heat >6%, drawdown -10%
+- min_position_value: Skip entries where position value < $200
+- Dynamic R:R for HYBRID: VIX-level based R:R from entry_filters
+- Signal-aware trailing: Resets trailing stop if signal still supports (max 2 resets)
 - TIME_EXIT: Crypto 24h (6 bars @ 4h), SMART/MAX 48h
 - EOD_CLOSE: Market-aware exit before close
-- PROTECTIVE_CLOSE: Flat positions after 4h
 - MAX portfolio: CPCV-optimized parameters
 """
 
@@ -38,44 +45,29 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-# NOTE: RedditStrategy removed 2026-01-22 (portfolio eliminated)
-# =============================================================================
-# CONSTANTS (loaded from config.yaml via shared_config)
-# =============================================================================
-# FIX (2026-01-23): Load from config.yaml instead of hardcoding
-from backtests.shared_config import (
-    ATR_TRAIL_CRYPTO,
-    ATR_TRAIL_STOCK,
-    BREAKEVEN_PCT,
-    CARVER_MAX_POSITION_PCT,
-    COMMISSION_CRYPTO,
-    COMMISSION_STOCK,
-    INITIAL_CAPITAL,
-    MAX_BREAKEVEN_CRYPTO_PCT,
-    MAX_BREAKEVEN_STOCK_PCT,
-    MAX_CRYPTO_HOLD_HOURS,
-    MAX_CRYPTO_MIN_SCORE,
-    MAX_KELLY_DEFAULT,
-    MAX_KELLY_MAX,
-    MAX_KELLY_MIN_TRADES,
-    MAX_PARTIAL_EXIT_CRYPTO_PCT,
-    MAX_PARTIAL_EXIT_FRACTION,
-    MAX_PARTIAL_EXIT_STOCK_PCT,
-    MAX_POSITION_PCT,
-    MAX_POSITIONS,
-    MAX_STOCK_HOLD_HOURS,
-    MAX_STOCK_MIN_SCORE,
-    QUANTUM_SYMBOLS,
-    SMART_PARTIAL_EXIT_PCT,
-    SMART_SCORE_EXCELLENT,
-    SMART_SCORE_GOOD,
-    SMART_VOLUME_MULTIPLIER,
+from src.core import (
+    PortfolioSnapshot,
+    TradingConfig,
+    calculate_carver_size,
 )
-from backtests.shared_config import (
-    CARVER_KELLY_DEFAULT as CARVER_KELLY_FRACTION,
+from src.core import (
+    is_crypto as is_crypto_symbol,
 )
-from backtests.shared_config import (
-    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
+from src.core.commission import calculate_commission, calculate_roundtrip_commission
+from src.core.entry_filters import (
+    can_enter_carver,
+    can_enter_conservative,
+    can_enter_hybrid,
+    can_enter_max,
+    can_enter_smart,
+)
+from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
+from src.core.symbol_classifier import (
+    is_asian,
+    is_emerging,
+    is_european,
+    is_leveraged_etf,
+    is_us_stock,
 )
 from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
@@ -202,25 +194,11 @@ STOCK_SYMBOLS = ["NVDA", "AMD", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA",
 # =============================================================================
 
 
-# Helper methods for Position (as functions to avoid modifying the core type)
-def position_unrealized_pct(pos: Position, price: float) -> float:
-    """Calculate unrealized P&L percentage for a position."""
-    mult = 1 if pos.direction == "long" else -1
-    return mult * (price - pos.entry_price) / pos.entry_price * 100
-
-
-def position_hours_held(
-    pos: Position, current_bar: int, interval_hours: float = 1.0
-) -> float:
-    """Calculate hours held based on bars and interval."""
-    return (current_bar - pos.entry_bar) * interval_hours
-
-
 @dataclass
 class PortfolioResult:
     name: str
     trades: list[Trade] = field(default_factory=list)
-    equity: float = INITIAL_CAPITAL
+    equity: float = 10000.0
     partial_exits: int = 0
     trailing_resets: int = 0
 
@@ -282,7 +260,8 @@ class PortfolioResult:
         t = trades or self.trades
         if not t:
             return 0.0
-        curve = [INITIAL_CAPITAL]
+        initial = self.equity - self.total_pnl if not trades else 10000.0
+        curve = [initial]
         for trade in t:
             curve.append(curve[-1] + trade.pnl)
         peak = curve[0]
@@ -315,6 +294,72 @@ def detect_regime(closes: np.ndarray) -> str:
     return "NEUTRAL"
 
 
+def _signal_to_dict(
+    signal, symbol: str, atr_val: float, price: float, direction: str
+) -> dict:
+    """Convert UnifiedSignalScorer signal object to dict for entry_filters.
+
+    The entry_filters module expects a dict with keys:
+        symbol, score, entry_quality, risk_reward, efficiency_ratio
+    """
+    if signal is None:
+        return {}
+
+    # Calculate R:R from ATR (2x stop, 3x target)
+    stop_distance = 2 * atr_val
+    target_distance = 3 * atr_val
+    risk_reward = target_distance / stop_distance if stop_distance > 0 else 0
+
+    # Efficiency ratio from signal if available
+    er = getattr(signal, "efficiency_ratio", 0.5)
+
+    return {
+        "symbol": symbol,
+        "score": signal.score,
+        "entry_quality": signal.entry_quality,
+        "risk_reward": risk_reward,
+        "efficiency_ratio": er,
+        "direction": direction,
+    }
+
+
+def _build_snapshot(
+    pf_name: str,
+    positions: dict[str, Position],
+    equity: float,
+    config: TradingConfig,
+) -> PortfolioSnapshot:
+    """Build a PortfolioSnapshot from current backtest state.
+
+    Counts positions by type for entry_filters.check_position_limits().
+    """
+    open_syms = list(positions.keys())
+    num_crypto = sum(1 for s in open_syms if is_crypto_symbol(s))
+    num_stocks = sum(
+        1
+        for s in open_syms
+        if not is_crypto_symbol(s) and not is_leveraged_etf(s, config.leveraged_etfs)
+    )
+    num_us = sum(1 for s in open_syms if is_us_stock(s))
+    num_intl = sum(
+        1 for s in open_syms if is_european(s) or is_asian(s) or is_emerging(s)
+    )
+    num_lev = sum(1 for s in open_syms if is_leveraged_etf(s, config.leveraged_etfs))
+
+    return PortfolioSnapshot(
+        name=pf_name,
+        equity=equity,
+        cash=equity,  # Simplified: backtest doesn't track cash separately
+        num_positions=len(open_syms),
+        num_crypto=num_crypto,
+        num_stocks=num_stocks,
+        num_us_stocks=num_us,
+        num_international=num_intl,
+        num_leveraged=num_lev,
+        open_symbols=open_syms,
+    )
+
+
 # =============================================================================
 # BACKTEST ENGINE
 # =============================================================================
@@ -324,37 +369,53 @@ class ProductionBacktesterV2:
     # Portfolio names (5 portfolios - MAX added 2026-01-27)
     PORTFOLIOS = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]
 
+    # Portfolios that support A1 partial exit
+    PARTIAL_EXIT_PORTFOLIOS = {"SMART", "MAX", "CARVER", "HYBRID"}
+
+    # Portfolios that support signal-aware trailing stop resets
+    SIGNAL_AWARE_PORTFOLIOS = {"HYBRID", "SMART", "CARVER", "MAX"}
+
+    # Cooldown parameters (bars, not minutes, for backtest)
+    COOLDOWN_CONSECUTIVE_LOSSES = 3
+    COOLDOWN_MIN_LOSS_DOLLARS = -3.0
+    COOLDOWN_BARS = 6  # ~30 min at 5m interval
+
     def __init__(self, months: int = 3):
         self.months = months
+
+        # Load TradingConfig from config.yaml (single source of truth)
+        self.config = TradingConfig.from_config_yaml()
 
         # Load validated symbols from watchlist
         self.symbols = _load_validated_watchlist()
 
-        # All 5 portfolios use unified scorer (AGGRESSIVE/REDDIT eliminated 2026-01-22)
+        # All 5 portfolios use unified scorer
         self.unified = UnifiedSignalScorer()
 
-        self.results = {name: PortfolioResult(name=name) for name in self.PORTFOLIOS}
+        initial_capital = self.config.initial_capital
+        self.results = {
+            name: PortfolioResult(name=name, equity=initial_capital)
+            for name in self.PORTFOLIOS
+        }
 
         self.positions: dict[str, dict[str, Position]] = {
             name: {} for name in self.results
         }
 
-        self.equity = dict.fromkeys(self.results.keys(), INITIAL_CAPITAL)
+        self.equity = dict.fromkeys(self.results.keys(), initial_capital)
+        self.peak_equity = dict.fromkeys(self.results.keys(), initial_capital)
 
-        # CARVER Kelly tracking
-        self.carver_wins = 0
-        self.carver_losses = 0
-        self.carver_avg_win = 0.0
-        self.carver_avg_loss = 0.0
+        # Kelly tracking: store P&L list per portfolio for calculate_carver_size
+        self.portfolio_pnl: dict[str, list[float]] = {
+            name: [] for name in self.PORTFOLIOS
+        }
 
-        # MAX Kelly tracking (similar to CARVER)
-        self.max_wins = 0
-        self.max_losses = 0
-        self.max_avg_win = 0.0
-        self.max_avg_loss = 0.0
-
+        # Smart cooldown state
         self.cooling_until = dict.fromkeys(self.results.keys(), 0)
         self.consecutive_losses = dict.fromkeys(self.results.keys(), 0)
+
+        # Daily P&L tracking for circuit breakers (reset per symbol)
+        self.daily_pnl: dict[str, float] = dict.fromkeys(self.results.keys(), 0.0)
 
         # Track interval per symbol for time calculations
         self.symbol_interval_hours: dict[str, float] = {}
@@ -371,14 +432,8 @@ class ProductionBacktesterV2:
             logger.debug(f"Error fetching data for {symbol}: {e}")
             return None
 
-    def _get_commission(self, symbol: str) -> float:
-        return COMMISSION_CRYPTO if "-USD" in symbol else COMMISSION_STOCK
-
-    def _get_trail_mult(self, symbol: str) -> float:
-        return ATR_TRAIL_CRYPTO if "-USD" in symbol else ATR_TRAIL_STOCK
-
     # =========================================================================
-    # ENTRY CHECKS - Now with proper HYBRID delegation
+    # ENTRY CHECKS - Delegated to src/core/entry_filters
     # =========================================================================
 
     def _check_entry(
@@ -390,244 +445,296 @@ class ProductionBacktesterV2:
         regime: str,
         atr_val: float,
         is_crypto: bool,
-    ) -> tuple[bool, str, float]:
+        bar: int,
+    ) -> tuple[bool, str | None, float]:
         """
-        Unified entry check that properly handles HYBRID delegation.
-        5 portfolios (AGGRESSIVE/REDDIT eliminated 2026-01-22, MAX added 2026-01-27).
+        Unified entry check using src/core/entry_filters.
+
+        Returns (can_enter, direction, size_mult).
         """
-        if pf_name == "CONSERVATIVE":
-            return self._conservative_entry(signal, symbol, regime)
-        elif pf_name == "SMART":
-            return self._smart_entry(signal, df, regime)
-        elif pf_name == "CARVER":
-            return self._carver_entry(signal, regime)
-        elif pf_name == "HYBRID":
-            # KEY: HYBRID delegates based on asset type
-            if is_crypto:
-                return self._smart_entry(signal, df, regime)  # Use SMART for crypto
+        if signal is None:
+            return False, None, 1.0
+
+        direction = "long" if signal.score > 0 else "short"
+        signal_dict = _signal_to_dict(
+            signal=signal,
+            symbol=symbol,
+            atr_val=atr_val,
+            price=df["Close"].iloc[-1],
+            direction=direction,
+        )
+
+        if not signal_dict:
+            return False, None, 1.0
+
+        # Build PortfolioSnapshot for position limit checks
+        snapshot = _build_snapshot(
+            pf_name=pf_name,
+            positions=self.positions[pf_name],
+            equity=self.equity[pf_name],
+            config=self.config,
+        )
+
+        # Smart cooldown check
+        if bar < self.cooling_until[pf_name]:
+            return False, None, 1.0
+
+        # Circuit breaker: daily loss limit (-2%)
+        daily_loss_pct = (
+            self.daily_pnl[pf_name] / self.equity[pf_name]
+            if self.equity[pf_name] > 0
+            else 0
+        )
+        if daily_loss_pct <= -0.02:
+            return False, None, 1.0
+
+        # Circuit breaker: max drawdown (-10%)
+        if self.peak_equity[pf_name] > 0:
+            drawdown_pct = (
+                self.peak_equity[pf_name] - self.equity[pf_name]
+            ) / self.peak_equity[pf_name]
+            if drawdown_pct >= 0.10:
+                return False, None, 1.0
+
+        # Circuit breaker: portfolio heat (>6%)
+        total_risk = 0.0
+        for pos in self.positions[pf_name].values():
+            if pos.direction == "long":
+                risk = (pos.entry_price - pos.stop_loss) * pos.shares
             else:
-                return self._carver_entry(signal, regime)  # Use CARVER for stocks
-        elif pf_name == "MAX":
-            return self._max_entry(signal, df, regime, atr_val, is_crypto)
-        return False, None, 1.0
-
-    def _conservative_entry(
-        self, signal, symbol: str, regime: str
-    ) -> tuple[bool, str, float]:
-        if not signal or symbol in QUANTUM_SYMBOLS:
-            return False, None, 1.0
-        if signal.entry_quality not in ["EXCELLENT", "GOOD"] or abs(signal.score) <= 40:
-            return False, None, 1.0
-        direction = "long" if signal.score > 0 else "short"
-        if (direction == "long" and regime == "BEAR") or (
-            direction == "short" and regime == "BULL"
-        ):
-            return False, None, 1.0
-        return True, direction, 0.7 if regime == "NEUTRAL" else 1.0
-
-    def _smart_entry(
-        self, signal, df: pd.DataFrame, regime: str
-    ) -> tuple[bool, str, float]:
-        if (
-            not signal
-            or signal.entry_quality not in ["EXCELLENT", "GOOD"]
-            or abs(signal.score) <= 40
-        ):
+                risk = (pos.stop_loss - pos.entry_price) * pos.shares
+            total_risk += max(0, risk)
+        heat = total_risk / self.equity[pf_name] if self.equity[pf_name] > 0 else 0
+        if heat > 0.06:
             return False, None, 1.0
 
-        direction = "long" if signal.score > 0 else "short"
+        # Normalize column names for entry_filters (expects lowercase)
+        df_lower = df.copy()
+        col_map = {}
+        for col in df_lower.columns:
+            col_map[col] = col.lower()
+        df_lower = df_lower.rename(columns=col_map)
 
-        # Regime filter
-        if (direction == "long" and regime == "BEAR") or (
-            direction == "short" and regime == "BULL"
-        ):
-            return False, None, 1.0
+        # Map regime: entry_filters expect "BULLISH"/"BEARISH"/"SIDEWAYS"
+        # but our detect_regime returns "BULL"/"BEAR"/"NEUTRAL"
+        regime_map = {"BULL": "BULLISH", "BEAR": "BEARISH", "NEUTRAL": "SIDEWAYS"}
+        mapped_regime = regime_map.get(regime, "SIDEWAYS")
 
-        # A2: Momentum (2 consecutive bars)
-        if len(df) >= 3:
-            closes = df["Close"].values
-            if direction == "long" and not (closes[-1] > closes[-2] > closes[-3]):
-                return False, None, 1.0
-            if direction == "short" and not (closes[-1] < closes[-2] < closes[-3]):
-                return False, None, 1.0
-
-        # A3: Volume filter
-        if "Volume" in df.columns and len(df) >= 21:
-            vol = df["Volume"].values
-            if vol[-1] < np.mean(vol[-21:-1]) * SMART_VOLUME_MULTIPLIER:
-                return False, None, 1.0
-
-        # A5: Dynamic sizing
-        abs_score = abs(signal.score)
-        if abs_score >= SMART_SCORE_EXCELLENT:
-            size_mult = 1.0
-        elif abs_score >= SMART_SCORE_GOOD:
-            size_mult = 0.75
-        else:
-            size_mult = 0.5
-
-        if regime == "NEUTRAL":
-            size_mult *= 0.7
-
-        return True, direction, size_mult
-
-    def _carver_entry(self, signal, regime: str) -> tuple[bool, str, float]:
-        if (
-            not signal
-            or signal.entry_quality not in ["EXCELLENT", "GOOD"]
-            or abs(signal.score) <= 40
-        ):
-            return False, None, 1.0
-
-        direction = "long" if signal.score > 0 else "short"
-
-        if (direction == "long" and regime == "BEAR") or (
-            direction == "short" and regime == "BULL"
-        ):
-            return False, None, 1.0
-
-        # Half-Kelly sizing
-        total = self.carver_wins + self.carver_losses
-        if total >= 20 and self.carver_avg_loss != 0:
-            wr = self.carver_wins / total
-            wlr = (
-                abs(self.carver_avg_win / self.carver_avg_loss)
-                if self.carver_avg_loss != 0
-                else 1
+        # Call portfolio-specific entry filter
+        pf_lower = pf_name.lower()
+        if pf_lower == "conservative":
+            decision = can_enter_conservative(
+                signal=signal_dict,
+                snapshot=snapshot,
+                config=self.config,
+                current_regime=mapped_regime,
             )
-            kelly = max(0, min((wr - (1 - wr) / wlr) * CARVER_KELLY_FRACTION, 0.10))
-            size_mult = kelly / MAX_POSITION_PCT
+        elif pf_lower == "smart":
+            decision = can_enter_smart(
+                signal=signal_dict,
+                snapshot=snapshot,
+                config=self.config,
+                df=df_lower,
+                current_regime=mapped_regime,
+            )
+        elif pf_lower == "carver":
+            decision = can_enter_carver(
+                signal=signal_dict,
+                snapshot=snapshot,
+                config=self.config,
+                current_regime=mapped_regime,
+            )
+        elif pf_lower == "hybrid":
+            decision = can_enter_hybrid(
+                signal=signal_dict,
+                snapshot=snapshot,
+                config=self.config,
+                df=df_lower,
+                current_regime=mapped_regime,
+                vix_level=20.0,  # Default VIX for backtest (no live VIX data)
+            )
+        elif pf_lower == "max":
+            decision = can_enter_max(
+                signal=signal_dict,
+                snapshot=snapshot,
+                config=self.config,
+                df=df_lower,
+                current_regime=mapped_regime,
+                vix_level=20.0,
+            )
         else:
-            size_mult = 0.5
+            return False, None, 1.0
 
-        if regime == "NEUTRAL":
-            size_mult *= 0.7
+        if not decision.can_enter:
+            return False, None, 1.0
 
-        return True, direction, max(0.3, min(size_mult, 1.0))
+        # Calculate position size using src/core/position_sizer
+        size_mult = self._calculate_size_multiplier(
+            pf_name=pf_name,
+            signal=signal,
+            atr_val=atr_val,
+            price=df["Close"].iloc[-1],
+            regime=regime,
+        )
 
-    def _max_entry(
-        self, signal, df: pd.DataFrame, regime: str, atr_val: float, is_crypto: bool
-    ) -> tuple[bool, str, float]:
+        return True, decision.direction, size_mult
+
+    def _calculate_size_multiplier(
+        self,
+        pf_name: str,
+        signal,
+        atr_val: float,
+        price: float,
+        regime: str,
+    ) -> float:
+        """Calculate position size multiplier using src/core/position_sizer.
+
+        Returns multiplier (0.0-1.0) to be applied to max_position_pct.
         """
-        MAX portfolio entry - CPCV optimized parameters.
-        Differentiates between crypto and stocks with specific thresholds.
-        """
-        if not signal or signal.entry_quality not in ["EXCELLENT", "GOOD"]:
-            return False, None, 1.0
+        equity = self.equity[pf_name]
 
-        # Differentiated score thresholds
-        min_score = MAX_CRYPTO_MIN_SCORE if is_crypto else MAX_STOCK_MIN_SCORE
-        if abs(signal.score) < min_score:
-            return False, None, 1.0
+        if pf_name in ("CARVER", "MAX"):
+            # Use CARVER sizing (ATR + Half-Kelly)
+            pnl_list = self.portfolio_pnl.get(pf_name, [])
+            transition_mult = 0.7 if regime == "NEUTRAL" else 1.0
 
-        direction = "long" if signal.score > 0 else "short"
-
-        # Regime filter (same as other portfolios)
-        if (direction == "long" and regime == "BEAR") or (
-            direction == "short" and regime == "BULL"
-        ):
-            return False, None, 1.0
-
-        # A2: Momentum filter (2 consecutive bars)
-        if len(df) >= 3:
-            closes = df["Close"].values
-            if direction == "long" and not (closes[-1] > closes[-2] > closes[-3]):
-                return False, None, 1.0
-            if direction == "short" and not (closes[-1] < closes[-2] < closes[-3]):
-                return False, None, 1.0
-
-        # A3: Volume filter (crypto-focused, slightly relaxed for stocks)
-        if "Volume" in df.columns and len(df) >= 21:
-            vol = df["Volume"].values
-            vol_mult = 1.2 if is_crypto else 1.1  # Slightly easier for stocks
-            if vol[-1] < np.mean(vol[-21:-1]) * vol_mult:
-                return False, None, 1.0
-
-        # Kelly sizing (same structure as CARVER)
-        total = self.max_wins + self.max_losses
-        if total >= MAX_KELLY_MIN_TRADES and self.max_avg_loss != 0:
-            wr = self.max_wins / total
-            wlr = (
-                abs(self.max_avg_win / self.max_avg_loss)
-                if self.max_avg_loss != 0
-                else 1
+            carver_shares = calculate_carver_size(
+                equity=equity,
+                entry_price=price,
+                atr=atr_val,
+                trades_pnl=pnl_list,
+                config=self.config,
+                transition_multiplier=transition_mult,
             )
-            kelly = max(
-                0, min((wr - (1 - wr) / wlr) * MAX_KELLY_DEFAULT, MAX_KELLY_MAX)
-            )
-            size_mult = kelly / MAX_POSITION_PCT
+
+            # Convert to size_mult relative to max position
+            max_pct = self.config.carver.max_position_pct / 100
+            max_shares = (equity * max_pct) / price if price > 0 else 0
+            if max_shares > 0:
+                size_mult = carver_shares / max_shares
+            else:
+                size_mult = 0.5
+
+            return max(0.3, min(size_mult, 1.0))
+
+        elif pf_name in ("SMART", "HYBRID"):
+            # A5: Dynamic sizing based on signal score
+            abs_score = abs(signal.score)
+            excellent = self.config.smart.score_size_excellent
+            good = self.config.smart.score_size_good
+
+            if abs_score >= excellent:
+                size_mult = 1.0
+            elif abs_score >= good:
+                size_mult = 0.75
+            else:
+                size_mult = 0.5
+
+            if regime == "NEUTRAL":
+                size_mult *= 0.7
+
+            return size_mult
+
         else:
-            size_mult = 0.6  # Slightly higher default than CARVER
-
-        # Score-based sizing
-        abs_score = abs(signal.score)
-        if abs_score >= 70:
-            size_mult *= 1.0
-        elif abs_score >= 55:
-            size_mult *= 0.8
-        else:
-            size_mult *= 0.6
-
-        if regime == "NEUTRAL":
-            size_mult *= 0.7
-
-        return True, direction, max(0.3, min(size_mult, 1.0))
+            # CONSERVATIVE: standard sizing with regime adjustment
+            return 0.7 if regime == "NEUTRAL" else 1.0
 
     # =========================================================================
-    # EXIT LOGIC - Proper A1 for SMART/HYBRID-crypto/MAX + Live Trading Exits
+    # EXIT LOGIC - Delegated to src/core/exit_engine + signal-aware wrapper
     # =========================================================================
 
     def _should_do_partial_exit(self, pos: Position) -> bool:
         """Check if position should do A1 partial exit."""
-        # A1 applies to SMART, MAX, CARVER, and HYBRID when trading crypto
-        # 2026-02-04: Added CARVER based on user request
-        if pos.portfolio in ["SMART", "MAX", "CARVER"]:
+        if pos.portfolio in self.PARTIAL_EXIT_PORTFOLIOS:
+            if pos.portfolio == "HYBRID":
+                return pos.is_crypto  # HYBRID only does partial for crypto
             return True
-        return bool(pos.portfolio == "HYBRID" and pos.is_crypto)
+        return False
 
-    def _get_partial_exit_threshold(self, pos: Position) -> float:
-        """Get the profit threshold for partial exit based on portfolio and asset."""
-        if pos.portfolio == "MAX":
-            # MAX has differentiated thresholds
-            return (
-                MAX_PARTIAL_EXIT_CRYPTO_PCT
-                if pos.is_crypto
-                else MAX_PARTIAL_EXIT_STOCK_PCT
-            )
-        # Default for SMART/HYBRID
-        return SMART_PARTIAL_EXIT_PCT
+    def _check_exit_with_signal_aware(
+        self,
+        pos: Position,
+        price: float,
+        bar: int,
+        atr_val: float,
+        signal=None,
+        total_bars: int = 0,
+    ) -> tuple[bool, str, float, float]:
+        """Exit check: uses evaluate_exit() + signal-aware trailing + partial exits.
 
-    def _check_time_exit(self, pos: Position, bar: int) -> tuple[bool, str]:
+        Returns (should_exit, reason, exit_price, partial_shares).
         """
-        Check for TIME_EXIT based on position age.
-
-        Live trading rules:
-        - Crypto: Exit after 24h (6 bars @ 4h interval)
-        - SMART/HYBRID-crypto: Exit after 48h (SMART_MAX_HOLD_BARS)
-        - MAX: Crypto=24h, Stocks=48h
-        """
+        partial_shares = 0.0
         interval_hours = self.symbol_interval_hours.get(pos.symbol, 1.0)
-        hours_held = position_hours_held(pos, bar, interval_hours)
 
-        # Crypto 24h rule (applies to all portfolios)
-        if pos.is_crypto:
-            if pos.portfolio == "MAX":
-                max_hours = MAX_CRYPTO_HOLD_HOURS
-            else:
-                max_hours = 24  # Universal crypto 24h rule
-            if hours_held >= max_hours:
-                return True, f"TIME_EXIT (crypto >{max_hours}h)"
+        # --- A1: Partial exit (SMART, MAX, CARVER, HYBRID-crypto) ---
+        if self._should_do_partial_exit(pos) and not pos.partial_exit_done:
+            partial_decision = check_smart_partial_exit(
+                position=pos,
+                current_price=price,
+                config=self.config,
+                portfolio_name=pos.portfolio,
+            )
+            if partial_decision.should_exit and partial_decision.is_partial:
+                partial_shares = partial_decision.partial_shares
+                pos.shares -= partial_shares
+                pos.partial_exit_done = True
+                self.results[pos.portfolio].partial_exits += 1
 
-        # SMART/HYBRID-crypto/MAX time exits for stocks
-        if pos.portfolio == "SMART" or (pos.portfolio == "HYBRID" and pos.is_crypto):
-            if (bar - pos.entry_bar) >= SMART_MAX_HOLD_BARS:
-                return True, "TIME_EXIT (SMART 48h)"
-        elif pos.portfolio == "MAX" and not pos.is_crypto:
-            max_hours = MAX_STOCK_HOLD_HOURS
-            if hours_held >= max_hours:
-                return True, f"TIME_EXIT (MAX stock >{max_hours}h)"
+        # --- Core exit evaluation (stop, trailing, breakeven, tiered, time, target) ---
+        exit_decision = evaluate_exit(
+            position=pos,
+            current_price=price,
+            config=self.config,
+            current_bar=bar,
+            portfolio_name=pos.portfolio,
+            bar_size_hours=interval_hours,
+        )
 
-        return False, ""
+        if exit_decision.should_exit:
+            reason = exit_decision.exit_reason or "unknown"
+            exit_price = exit_decision.exit_price or price
+
+            # --- Signal-aware trailing stop override ---
+            # If exit is a TRAILING_STOP and signal still supports, reset instead
+            if (
+                reason == "TRAILING_STOP"
+                and pos.portfolio in self.SIGNAL_AWARE_PORTFOLIOS
+                and pos.trailing_resets < self.config.signal_aware.v1_max_resets
+                and bar - pos.last_reset_bar >= 6
+                and signal is not None
+            ):
+                # Check if signal supports keeping the position
+                score = signal.score
+                if (
+                    pos.direction == "long"
+                    and score >= self.config.signal_aware.v1_min_score
+                ) or (
+                    pos.direction == "short"
+                    and score <= -self.config.signal_aware.v1_min_score
+                ):
+                    # Reset trailing stop instead of exiting
+                    trail_mult = self.config.get_atr_trail_multiplier(pos.symbol)
+                    if pos.direction == "long":
+                        pos.trailing_stop = price - (atr_val * trail_mult)
+                    else:
+                        pos.trailing_stop = price + (atr_val * trail_mult)
+                    pos.trailing_resets += 1
+                    pos.last_reset_bar = bar
+                    self.results[pos.portfolio].trailing_resets += 1
+                    return False, "", 0.0, partial_shares
+
+            return True, reason, exit_price, partial_shares
+
+        # --- EOD_CLOSE (not in exit_engine - backtest-specific approximation) ---
+        if total_bars > 0 and not pos.is_crypto:
+            should_eod, eod_reason = self._should_close_for_eod(
+                pos=pos, bar=bar, total_bars=total_bars
+            )
+            if should_eod:
+                return True, eod_reason, price, partial_shares
+
+        return False, "", 0.0, partial_shares
 
     def _should_close_for_eod(
         self, pos: Position, bar: int, total_bars: int
@@ -637,180 +744,24 @@ class ProductionBacktesterV2:
 
         In backtest, we approximate EOD as the last ~2% of bars in a day.
         Since we don't have exact timestamps, this is a simplification.
-
-        In production:
-        - Exit 15 min before market close
-        - Different close times per market
         """
-        # Crypto trades 24/7, no EOD
         if pos.is_crypto:
             return False, ""
 
         market = _get_market_for_symbol(pos.symbol)
-
-        # For backtest approximation: close positions near end of data
-        # This simulates EOD behavior - in production this would be time-based
         bars_from_end = total_bars - bar
         interval_hours = self.symbol_interval_hours.get(pos.symbol, 1.0)
 
-        # For 4h bars, last bar is ~4h before end of day
-        # For 1h bars, last 2 bars are ~2h before end of day
         if interval_hours >= 4:
-            eod_threshold = 1  # Last bar
+            eod_threshold = 1
         else:
-            eod_threshold = 2  # Last 2 bars
+            eod_threshold = 2
 
-        # Only trigger EOD on positions held > 4h to avoid over-trading
-        hours_held = position_hours_held(pos, bar, interval_hours)
+        hours_held = (bar - pos.entry_bar) * interval_hours
         if hours_held >= 4 and bars_from_end <= eod_threshold:
             return True, f"EOD_CLOSE ({market})"
 
         return False, ""
-
-    def _check_protective_close(
-        self, pos: Position, price: float, bar: int
-    ) -> tuple[bool, str]:
-        """
-        Check for PROTECTIVE_CLOSE (flat positions after 4+ hours).
-
-        Live trading rule:
-        - Position flat (abs(pnl) < 0.5%) after 4+ hours → close
-        - Prevents capital lock-up in non-moving positions
-
-        2026-02-04: DISABLED based on backtest analysis showing -$4,607 impact.
-        The 8.2% win rate indicates this exit is cutting winners too early.
-        """
-        # DISABLED: Backtest showed PROTECTIVE_CLOSE hurts performance
-        # With 548 trades at 8.2% WR, it caused -$4,607 in losses
-        # Recommendation: Let positions run or tighten stops instead
-        return False, ""
-
-        # Original logic (disabled):
-        # interval_hours = self.symbol_interval_hours.get(pos.symbol, 1.0)
-        # hours_held = position_hours_held(pos, bar, interval_hours)
-        # if hours_held < 4:
-        #     return False, ""
-        # pnl_pct = position_unrealized_pct(pos, price)
-        # if abs(pnl_pct) < 0.5:
-        #     return True, "PROTECTIVE_CLOSE (flat)"
-        # return False, ""
-
-    def _check_exit(
-        self,
-        pos: Position,
-        price: float,
-        bar: int,
-        atr_val: float,
-        signal=None,
-        total_bars: int = 0,
-    ) -> tuple[bool, str, float, float]:
-        pnl_pct = position_unrealized_pct(pos, price)
-        trail_mult = self._get_trail_mult(pos.symbol)
-        partial_shares = 0.0
-
-        # Determine partial exit threshold based on portfolio/asset
-        partial_threshold = self._get_partial_exit_threshold(pos)
-
-        # A1: Partial exit (SMART, MAX, and HYBRID-crypto)
-        if self._should_do_partial_exit(pos) and not pos.partial_exit_done:
-            if pnl_pct >= partial_threshold * 100:
-                exit_fraction = (
-                    MAX_PARTIAL_EXIT_FRACTION if pos.portfolio == "MAX" else 0.5
-                )
-                partial_shares = pos.shares * exit_fraction
-                pos.shares -= partial_shares
-                pos.partial_exit_done = True
-                self.results[pos.portfolio].partial_exits += 1
-
-        # TIME_EXIT (crypto 24h, SMART/MAX time exits)
-        should_time_exit, time_reason = self._check_time_exit(pos, bar)
-        if should_time_exit:
-            return True, time_reason, price, partial_shares
-
-        # PROTECTIVE_CLOSE (flat positions after 4h)
-        should_protect, protect_reason = self._check_protective_close(pos, price, bar)
-        if should_protect:
-            return True, protect_reason, price, partial_shares
-
-        # EOD_CLOSE (non-crypto, near market close)
-        if total_bars > 0:
-            should_eod, eod_reason = self._should_close_for_eod(pos, bar, total_bars)
-            if should_eod:
-                return True, eod_reason, price, partial_shares
-
-        # Breakeven - differentiated for MAX
-        if pos.portfolio == "MAX":
-            be_threshold = (
-                MAX_BREAKEVEN_CRYPTO_PCT if pos.is_crypto else MAX_BREAKEVEN_STOCK_PCT
-            )
-        else:
-            be_threshold = BREAKEVEN_PCT
-
-        if not pos.at_breakeven and pnl_pct >= be_threshold * 100:
-            pos.at_breakeven = True
-            pos.trailing_stop = pos.entry_price
-
-        # Tiered trailing
-        if pos.at_breakeven:
-            if pnl_pct >= 3.0:
-                mult = 0.75
-            elif pnl_pct >= 1.5:
-                mult = 1.0
-            else:
-                mult = trail_mult
-
-            trail_dist = atr_val * mult
-            if pos.direction == "long":
-                pos.trailing_stop = max(pos.trailing_stop, price - trail_dist)
-            else:
-                pos.trailing_stop = min(pos.trailing_stop, price + trail_dist)
-
-        # Stop checks
-        if pos.direction == "long":
-            if price <= pos.stop_loss:
-                return True, "stop_loss", pos.stop_loss, partial_shares
-            if pos.at_breakeven and price <= pos.trailing_stop:
-                # Signal-aware trailing for HYBRID, SMART, CARVER, MAX
-                if (
-                    (
-                        pos.portfolio in ["HYBRID", "SMART", "CARVER", "MAX"]
-                        and pos.trailing_resets < 2
-                    )
-                    and bar - pos.last_reset_bar >= 6
-                    and signal
-                    and signal.score >= 20
-                ):
-                    pos.trailing_resets += 1
-                    pos.last_reset_bar = bar
-                    pos.trailing_stop = price - (atr_val * trail_mult)
-                    self.results[pos.portfolio].trailing_resets += 1
-                    return False, "", 0.0, partial_shares
-                return True, "trailing", pos.trailing_stop, partial_shares
-            if price >= pos.target:
-                return True, "target", pos.target, partial_shares
-        else:
-            if price >= pos.stop_loss:
-                return True, "stop_loss", pos.stop_loss, partial_shares
-            if pos.at_breakeven and price >= pos.trailing_stop:
-                if (
-                    (
-                        pos.portfolio in ["HYBRID", "SMART", "CARVER", "MAX"]
-                        and pos.trailing_resets < 2
-                    )
-                    and bar - pos.last_reset_bar >= 6
-                    and signal
-                    and signal.score <= -20
-                ):
-                    pos.trailing_resets += 1
-                    pos.last_reset_bar = bar
-                    pos.trailing_stop = price + (atr_val * trail_mult)
-                    self.results[pos.portfolio].trailing_resets += 1
-                    return False, "", 0.0, partial_shares
-                return True, "trailing", pos.trailing_stop, partial_shares
-            if price <= pos.target:
-                return True, "target", pos.target, partial_shares
-
-        return False, "", 0.0, partial_shares
 
     def _close_position(
         self,
@@ -820,15 +771,24 @@ class ProductionBacktesterV2:
         reason: str,
         partial_shares: float = 0.0,
     ):
+        """Close a position and record the trade."""
         shares = partial_shares if partial_shares > 0 else pos.shares
-        commission = self._get_commission(pos.symbol)
+
+        # Use src/core/commission for realistic fee calculation
+        fees = calculate_roundtrip_commission(
+            shares=shares,
+            entry_price=pos.entry_price,
+            exit_price=exit_price,
+            symbol=pos.symbol,
+            schedule=self.config.commissions,
+            leveraged_set=self.config.leveraged_etfs,
+        )
 
         if pos.direction == "long":
             gross = (exit_price - pos.entry_price) * shares
         else:
             gross = (pos.entry_price - exit_price) * shares
 
-        fees = (pos.entry_price + exit_price) * shares * commission
         net_pnl = gross - fees
 
         trade = Trade(
@@ -838,7 +798,9 @@ class ProductionBacktesterV2:
             exit_price=exit_price,
             shares=shares,
             pnl=net_pnl,
-            pnl_pct=net_pnl / (pos.entry_price * shares) * 100,
+            pnl_pct=net_pnl / (pos.entry_price * shares) * 100
+            if pos.entry_price * shares > 0
+            else 0,
             bars_held=bar - pos.entry_bar,
             exit_reason=reason,
             portfolio=pos.portfolio,
@@ -847,35 +809,26 @@ class ProductionBacktesterV2:
         )
 
         self.equity[pos.portfolio] += net_pnl
+        self.peak_equity[pos.portfolio] = max(
+            self.peak_equity[pos.portfolio], self.equity[pos.portfolio]
+        )
+        self.daily_pnl[pos.portfolio] += net_pnl
         self.results[pos.portfolio].trades.append(trade)
 
-        # CARVER Kelly update
-        if pos.portfolio == "CARVER":
-            if net_pnl > 0:
-                self.carver_wins += 1
-                self.carver_avg_win = (
-                    self.carver_avg_win * (self.carver_wins - 1) + net_pnl
-                ) / self.carver_wins
-            else:
-                self.carver_losses += 1
-                if self.carver_losses > 0:
-                    self.carver_avg_loss = (
-                        self.carver_avg_loss * (self.carver_losses - 1) + net_pnl
-                    ) / self.carver_losses
+        # Track P&L for Kelly calculation
+        self.portfolio_pnl[pos.portfolio].append(net_pnl)
 
-        # MAX Kelly update (same structure as CARVER)
-        elif pos.portfolio == "MAX":
-            if net_pnl > 0:
-                self.max_wins += 1
-                self.max_avg_win = (
-                    self.max_avg_win * (self.max_wins - 1) + net_pnl
-                ) / self.max_wins
-            else:
-                self.max_losses += 1
-                if self.max_losses > 0:
-                    self.max_avg_loss = (
-                        self.max_avg_loss * (self.max_losses - 1) + net_pnl
-                    ) / self.max_losses
+        # Smart cooldown: track consecutive losses
+        if net_pnl < self.COOLDOWN_MIN_LOSS_DOLLARS:
+            self.consecutive_losses[pos.portfolio] += 1
+            if (
+                self.consecutive_losses[pos.portfolio]
+                >= self.COOLDOWN_CONSECUTIVE_LOSSES
+            ):
+                self.cooling_until[pos.portfolio] = bar + self.COOLDOWN_BARS
+                self.consecutive_losses[pos.portfolio] = 0
+        elif net_pnl > 0:
+            self.consecutive_losses[pos.portfolio] = 0
 
     def _run_symbol(self, symbol: str, interval: str):
         df = self._fetch_data(symbol, interval)
@@ -898,6 +851,10 @@ class ProductionBacktesterV2:
 
         total_bars = len(df)
 
+        # Reset daily P&L per symbol (approximation since we lack date boundaries)
+        for pf in self.PORTFOLIOS:
+            self.daily_pnl[pf] = 0.0
+
         for i in range(50, len(df)):
             price = df["Close"].iloc[i]
             atr_val = (
@@ -919,12 +876,19 @@ class ProductionBacktesterV2:
             for _pf_name, pf_positions in self.positions.items():
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
-                    should_exit, reason, exit_price, partial = self._check_exit(
-                        pos, price, i, atr_val, unified_signal, total_bars
+                    should_exit, reason, exit_price, partial = (
+                        self._check_exit_with_signal_aware(
+                            pos=pos,
+                            price=price,
+                            bar=i,
+                            atr_val=atr_val,
+                            signal=unified_signal,
+                            total_bars=total_bars,
+                        )
                     )
 
                     if partial > 0:
-                        self._close_position(pos, price, i, "partial_a1", partial)
+                        self._close_position(pos, price, i, "PARTIAL_PROFIT", partial)
 
                     if should_exit:
                         self._close_position(pos, exit_price, i, reason)
@@ -934,28 +898,29 @@ class ProductionBacktesterV2:
             for pf_name in self.results:
                 if symbol in self.positions[pf_name]:
                     continue
-                if len(self.positions[pf_name]) >= MAX_POSITIONS:
-                    continue
-                if i < self.cooling_until[pf_name]:
-                    continue
 
                 can_enter, direction, size_mult = self._check_entry(
-                    pf_name,
-                    unified_signal,
-                    symbol,
-                    df_slice,
-                    regime,
-                    atr_val,
-                    is_crypto,
+                    pf_name=pf_name,
+                    signal=unified_signal,
+                    symbol=symbol,
+                    df=df_slice,
+                    regime=regime,
+                    atr_val=atr_val,
+                    is_crypto=is_crypto,
+                    bar=i,
                 )
 
                 if can_enter and direction:
-                    base_pct = (
-                        CARVER_MAX_POSITION_PCT
-                        if pf_name in ["CARVER", "MAX"]
-                        else MAX_POSITION_PCT
-                    )
-                    shares = (self.equity[pf_name] * base_pct * size_mult) / price
+                    # Calculate position size
+                    max_pct = (
+                        self.config.positions.max_position_pct / 100
+                    )  # Convert 20.0 -> 0.20
+                    position_value = self.equity[pf_name] * max_pct * size_mult
+                    shares = position_value / price if price > 0 else 0
+
+                    # min_position_value check
+                    if position_value < self.config.positions.min_position_value:
+                        continue
 
                     # ATR-based stop and target for all portfolios
                     stop = (
@@ -967,6 +932,15 @@ class ProductionBacktesterV2:
                         price + (3 * atr_val)
                         if direction == "long"
                         else price - (3 * atr_val)
+                    )
+
+                    # Calculate entry commission
+                    entry_comm = calculate_commission(
+                        shares=shares,
+                        price=price,
+                        symbol=symbol,
+                        schedule=self.config.commissions,
+                        leveraged_set=self.config.leveraged_etfs,
                     )
 
                     self.positions[pf_name][symbol] = Position(
@@ -983,6 +957,7 @@ class ProductionBacktesterV2:
                         trailing_stop=stop,
                         atr=atr_val,
                         region=region,
+                        entry_commission=entry_comm,
                     )
 
         # Close remaining
@@ -1011,6 +986,11 @@ class ProductionBacktesterV2:
             f"Emerging: {len(self.symbols['emerging'])} (1h)"
         )
         print(f"Period: {self.months} months | 5 portfolios (CON/HYB/SMART/CARVER/MAX)")
+        print(
+            f"Config: {self.config.initial_capital:.0f} capital | "
+            f"min_position: ${self.config.positions.min_position_value:.0f} | "
+            f"cooldown: {self.COOLDOWN_BARS} bars after {self.COOLDOWN_CONSECUTIVE_LOSSES} losses"
+        )
         print(f"{'='*90}\n")
 
         # Run crypto (4h)
@@ -1189,7 +1169,8 @@ class ProductionBacktesterV2:
                 if stats["gross_losses"] > 0
                 else float("inf")
             )
-            pf_str = f"{pf:.2f}" if pf < 100 else "∞"
+            inf_char = "inf"
+            pf_str = f"{pf:.2f}" if pf < 100 else inf_char
             print(
                 f"{symbol:<12} {stats['region']:<8} {stats['trades']:>6} {wr:>5.1f}% {pf_str:>6} ${stats['pnl']:>9,.0f}"
             )
@@ -1207,7 +1188,8 @@ class ProductionBacktesterV2:
                 if stats["gross_losses"] > 0
                 else float("inf")
             )
-            pf_str = f"{pf:.2f}" if pf < 100 else "∞"
+            inf_char = "inf"
+            pf_str = f"{pf:.2f}" if pf < 100 else inf_char
             print(
                 f"{symbol:<12} {stats['region']:<8} {stats['trades']:>6} {wr:>5.1f}% {pf_str:>6} ${stats['pnl']:>9,.0f}"
             )
@@ -1266,7 +1248,8 @@ class ProductionBacktesterV2:
             pf_ratio = gross_wins / gross_losses if gross_losses > 0 else float("inf")
             expectancy = (wr / 100 * avg_win) + ((1 - wr / 100) * avg_loss)
 
-            pf_str = f"{pf_ratio:.2f}" if pf_ratio < 100 else "∞"
+            inf_char = "inf"
+            pf_str = f"{pf_ratio:.2f}" if pf_ratio < 100 else inf_char
             print(
                 f"{pf.name:<12} {len(trades):>7} {wr:>6.1f}% {pf_str:>7} ${avg_win:>8,.0f} ${avg_loss:>8,.0f} ${expectancy:>9,.2f}"
             )
@@ -1330,8 +1313,8 @@ class ProductionBacktesterV2:
 
         # Exit strategy recommendations
         print("\n[*] Exit Strategy Analysis:")
-        target_trades = exit_stats.get("target", {})
-        stop_trades = exit_stats.get("stop_loss", {})
+        target_trades = exit_stats.get("TARGET", {})
+        stop_trades = exit_stats.get("STOP_LOSS", {})
         if target_trades and stop_trades:
             print(
                 f"    Target exits: {target_trades.get('trades', 0)} trades, ${target_trades.get('pnl', 0):,.0f}"
@@ -1343,29 +1326,22 @@ class ProductionBacktesterV2:
             if target_trades.get("pnl", 0) > 0 and stop_trades.get("pnl", 0) < -1000:
                 print("    --> Consider tightening stops or widening targets")
 
-        protective = exit_stats.get("PROTECTIVE_CLOSE (flat)", {})
-        if protective.get("trades", 0) > 100:
-            avg_protective = protective.get("pnl", 0) / protective.get("trades", 1)
-            print(
-                f"\n    PROTECTIVE_CLOSE: {protective.get('trades', 0)} trades, avg ${avg_protective:.2f}"
-            )
-            if avg_protective < -5:
+        time_exit_key = None
+        for key in exit_stats:
+            if "TIME_EXIT" in key and "crypto" in key:
+                time_exit_key = key
+                break
+        if time_exit_key:
+            time_exit = exit_stats[time_exit_key]
+            if time_exit.get("trades", 0) > 50:
+                avg_time = time_exit.get("pnl", 0) / time_exit.get("trades", 1)
                 print(
-                    "    --> PROTECTIVE_CLOSE is HURTING performance, consider DISABLING or raising threshold to 1%"
+                    f"\n    {time_exit_key}: {time_exit.get('trades', 0)} trades, avg ${avg_time:.2f}"
                 )
-            elif avg_protective > 0:
-                print("    --> PROTECTIVE_CLOSE is helping, keep as is")
-
-        time_exit = exit_stats.get("TIME_EXIT (crypto >24h)", {})
-        if time_exit.get("trades", 0) > 50:
-            avg_time = time_exit.get("pnl", 0) / time_exit.get("trades", 1)
-            print(
-                f"\n    TIME_EXIT (crypto 24h): {time_exit.get('trades', 0)} trades, avg ${avg_time:.2f}"
-            )
-            if avg_time < -5:
-                print(
-                    "    --> TIME_EXIT hurting crypto, consider extending to 36h or 48h"
-                )
+                if avg_time < -5:
+                    print(
+                        "    --> TIME_EXIT hurting crypto, consider extending to 36h or 48h"
+                    )
 
         print(f"\n{'='*110}\n")
 

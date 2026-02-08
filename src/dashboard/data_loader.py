@@ -15,7 +15,13 @@ import pandas as pd
 import streamlit as st
 
 from src.utils.file_io import safe_file_lock, safe_read_json
-from src.utils.trade_stats import calc_closed_trades_stats, calc_profit_factor
+from src.utils.pnl_calculator import calc_position_pnl as _calc_pos_pnl
+from src.utils.trade_stats import (
+    calc_closed_trades_stats,
+    calc_profit_factor,
+    calc_sharpe_ratio,
+    calc_win_rate,
+)
 
 # Canonical short names matching Telegram display
 PORTFOLIO_SHORT_NAMES = {
@@ -184,29 +190,37 @@ def get_portfolio_summary(state: dict[str, Any]) -> pd.DataFrame:
             continue
 
         p = portfolio_data[name]
+        trades = p.get("trades_history", [])
 
-        # Calculate Sharpe ratio from trade history
-        sharpe = calculate_sharpe(p.get("trades_history", []))
+        # Calculate Sharpe ratio from trade history (shared formula with Telegram)
+        sharpe = calculate_sharpe(trades)
+
+        # Calculate win rate from trades (shared formula with Telegram)
+        # Excludes breakevens, properly combines partial exits by position_id
+        win_rate = calc_win_rate(trades)
 
         # Recalculate equity (same logic as Telegram /status)
         initial_capital = p.get("initial_capital", 10000)
 
         # Realized P&L from closed trades (NET, already includes fees)
-        realized_pnl = sum(t.get("pnl", 0) for t in p.get("trades_history", []))
+        realized_pnl = sum(t.get("pnl", 0) for t in trades)
 
-        # Unrealized P&L from open positions (GROSS)
+        # Unrealized P&L from open positions (GROSS) — unified calculator
         unrealized_gross = 0.0
         open_entry_fees = 0.0
         for pos in p.get("position_details", []):
             current = pos.get("current_price", pos["entry_price"])
             entry = pos["entry_price"]
             shares = pos["shares"]
+            direction = pos.get("direction", "long")
             open_entry_fees += pos.get("entry_commission", 0)
 
-            if pos["direction"] == "long":
-                unrealized_gross += (current - entry) * shares
-            else:  # short
-                unrealized_gross += (entry - current) * shares
+            unrealized_gross += _calc_pos_pnl(
+                entry_price=entry,
+                current_price=current,
+                shares=shares,
+                direction=direction,
+            )
 
         # Estimate exit fees (assume same as entry fees)
         open_exit_fees = open_entry_fees
@@ -231,7 +245,7 @@ def get_portfolio_summary(state: dict[str, Any]) -> pd.DataFrame:
                 - open_exit_fees,  # NET unrealized
                 "Open Positions": p.get("open_positions", 0),
                 "Total Trades": p.get("total_trades", 0),
-                "Win Rate": p.get("win_rate", 0),
+                "Win Rate": win_rate,
                 "Max DD": p.get("max_drawdown", 0),  # Already stored as percentage
                 "Sharpe": sharpe,
             }
@@ -439,38 +453,26 @@ def get_equity_curves(state: dict[str, Any]) -> pd.DataFrame:
 
 
 def calculate_sharpe(
-    trades: list[dict[str, Any]], risk_free_rate: float = 0.0
+    trades: list[dict[str, Any]], risk_free_rate: float = 0.05
 ) -> float:
     """
-    Calculate Sharpe ratio from trade history.
+    Calculate annualized Sharpe ratio from trade history.
 
-    Formula: Sharpe = (mean_pnl / std_pnl) * sqrt(N)
-    This is per-trade Sharpe, scaled by sqrt of trade count.
+    Delegates to calc_sharpe_ratio() in src/utils/trade_stats.py which is the
+    canonical formula shared with Telegram. Uses percentage returns (pnl_pct),
+    sample variance (ddof=1), risk-free rate subtraction, and annualization.
+
+    FIX (2026-02-08): Unified with Telegram formula. Previously used dollar P&L,
+    population variance (ddof=0), no risk-free rate, and sqrt(N) scaling.
 
     Args:
-        trades: List of trade dicts with 'pnl' field
-        risk_free_rate: Annual risk-free rate (default 0, not used in per-trade Sharpe)
+        trades: List of trade dicts with 'pnl_pct' field (percentage return)
+        risk_free_rate: Annual risk-free rate (default 0.05 = 5%)
 
     Returns:
-        Sharpe ratio (per-trade, scaled by sqrt(N))
+        Annualized Sharpe ratio
     """
-    if len(trades) < 2:
-        return 0.0
-
-    # Use P&L in dollars, not percentages
-    pnls = [t.get("pnl", 0) for t in trades]
-
-    mean_pnl = sum(pnls) / len(pnls)
-    variance = sum((p - mean_pnl) ** 2 for p in pnls) / len(pnls)
-    std_pnl = variance**0.5
-
-    if std_pnl < 0.001:  # Avoid division by zero
-        return 0.0
-
-    # Per-trade Sharpe scaled by sqrt(N)
-    sharpe = (mean_pnl / std_pnl) * (len(pnls) ** 0.5)
-
-    return round(sharpe, 1)
+    return calc_sharpe_ratio(trades, risk_free_rate=risk_free_rate)
 
 
 def classify_symbol(symbol: str) -> str:

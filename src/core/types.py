@@ -14,9 +14,30 @@ Design decisions:
       which optional fields are populated.
 """
 
+import dataclasses
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+
+
+def _parse_datetime(value: object) -> datetime | None:
+    """Parse datetime from string or return as-is if already datetime.
+
+    Pure function (no I/O, no logging). Returns None on failure.
+    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value))
+    except (ValueError, TypeError):
+        return None
+
+
+# Fields that should be parsed as datetime in from_dict()
+_POSITION_DATETIME_FIELDS = {"entry_time", "last_reset_time"}
+_TRADE_DATETIME_FIELDS = {"entry_time", "exit_time"}
 
 
 class ExitReason(str, Enum):
@@ -116,6 +137,26 @@ class Position:
 
     # --- Signal component analysis (for score optimizer backtest) ---
     components: dict[str, float] | None = None  # Individual component scores
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Position":
+        """Create Position from dict, filtering unknown fields and parsing datetimes.
+
+        Handles JSON deserialization gracefully:
+        - Unknown keys are silently dropped (forward compatibility)
+        - Datetime strings are parsed via fromisoformat()
+        - Missing optional fields use dataclass defaults
+        """
+        valid_fields = {f.name for f in dataclasses.fields(cls)}
+        filtered = {}
+        for k, v in data.items():
+            if k not in valid_fields:
+                continue
+            if k in _POSITION_DATETIME_FIELDS:
+                filtered[k] = _parse_datetime(v)
+            else:
+                filtered[k] = v
+        return cls(**filtered)
 
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
@@ -220,6 +261,26 @@ class Trade:
 
     # --- Signal component analysis (for score optimizer backtest) ---
     components: dict[str, float] | None = None  # Individual component scores
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Trade":
+        """Create Trade from dict, filtering unknown fields and parsing datetimes.
+
+        Handles JSON deserialization gracefully:
+        - Unknown keys are silently dropped (forward compatibility)
+        - Datetime strings are parsed via fromisoformat()
+        - Missing optional fields use dataclass defaults
+        """
+        valid_fields = {f.name for f in dataclasses.fields(cls)}
+        filtered = {}
+        for k, v in data.items():
+            if k not in valid_fields:
+                continue
+            if k in _TRADE_DATETIME_FIELDS:
+                filtered[k] = _parse_datetime(v)
+            else:
+                filtered[k] = v
+        return cls(**filtered)
 
 
 @dataclass

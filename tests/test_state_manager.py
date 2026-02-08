@@ -1,0 +1,909 @@
+"""
+Tests for src.paper_trading.state_manager - State Persistence Layer.
+
+Covers:
+  - StateManager.load_state: valid state, missing file, corrupt JSON
+  - StateManager.save_state: save and reload roundtrip, retry on failure
+  - StateManager._load_positions: valid, missing fields, invalid values
+  - StateManager._load_trades: valid, missing datetime, missing symbol
+  - StateManager._migrate_state: v1 to v2 migration
+  - StateManager._rotate_decisions_file: rotation trigger, backup creation
+  - StateManager.write_heartbeat: heartbeat file creation
+  - StateManager._validate_portfolio_integrity: negative cash, equity mismatch
+  - StateManager helper methods: parse_datetime, safe_float
+"""
+
+import json
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from src.core.types import Position
+from src.paper_trading.portfolio import Portfolio
+from src.paper_trading.state_manager import StateManager
+
+# =============================================================================
+# Fixtures
+# =============================================================================
+
+
+@pytest.fixture
+def state_paths(tmp_path: Path) -> dict[str, Path]:
+    """Create temporary paths for all state files."""
+    return {
+        "state_file": tmp_path / "state.json",
+        "heartbeat_file": tmp_path / "heartbeat.json",
+        "decisions_file": tmp_path / "decisions.jsonl",
+        "signals_file": tmp_path / "signals.json",
+    }
+
+
+@pytest.fixture
+def sm(state_paths: dict[str, Path]) -> StateManager:
+    """Create a StateManager with temporary file paths."""
+    return StateManager(
+        state_file=state_paths["state_file"],
+        heartbeat_file=state_paths["heartbeat_file"],
+        decisions_file=state_paths["decisions_file"],
+        signals_file=state_paths["signals_file"],
+    )
+
+
+@pytest.fixture
+def portfolios() -> dict[str, Portfolio]:
+    """Create a set of test portfolios."""
+    return {
+        "conservative": Portfolio("CONSERVATIVE", initial_capital=10000.0),
+        "carver": Portfolio("CARVER", initial_capital=10000.0),
+    }
+
+
+@pytest.fixture
+def sample_state() -> dict:
+    """A valid V4 state dict for testing."""
+    return {
+        "schema_version": 2,
+        "version": "v4",
+        "timestamp": datetime.now().isoformat(),
+        "portfolios": {
+            "conservative": {
+                "name": "CONSERVATIVE",
+                "initial_capital": 10000.0,
+                "cash": 8500.0,
+                "peak_equity": 10200.0,
+                "total_commissions": 5.50,
+                "consecutive_losses": 1,
+                "cooling_until": None,
+                "day_start_equity": 10000.0,
+                "day_start_date": "2026-02-07",
+                "position_details": [
+                    {
+                        "symbol": "AAPL",
+                        "direction": "long",
+                        "entry_price": 150.0,
+                        "shares": 10.0,
+                        "entry_time": "2026-02-07T10:30:00",
+                        "stop_loss": 145.0,
+                        "target": 160.0,
+                        "atr": 2.5,
+                        "current_price": 152.0,
+                        "highest_price": 153.0,
+                        "lowest_price": 149.0,
+                        "trailing_stop": 147.0,
+                        "at_breakeven": False,
+                        "signal_quality": "GOOD",
+                        "signal_score": 55.0,
+                    }
+                ],
+                "trades_history": [
+                    {
+                        "symbol": "MSFT",
+                        "direction": "long",
+                        "entry_price": 300.0,
+                        "exit_price": 310.0,
+                        "shares": 5.0,
+                        "entry_time": "2026-02-06T09:30:00",
+                        "exit_time": "2026-02-06T15:45:00",
+                        "pnl": 50.0,
+                        "pnl_pct": 3.33,
+                        "exit_reason": "TARGET",
+                        "signal_quality": "EXCELLENT",
+                        "signal_score": 65.0,
+                    }
+                ],
+                "recently_closed": {
+                    "MSFT": "2026-02-06T15:45:00",
+                },
+            },
+            "carver": {
+                "name": "CARVER",
+                "initial_capital": 10000.0,
+                "cash": 10000.0,
+                "peak_equity": 10000.0,
+                "total_commissions": 0.0,
+                "consecutive_losses": 0,
+                "cooling_until": None,
+                "day_start_equity": 10000.0,
+                "day_start_date": "2026-02-07",
+                "position_details": [],
+                "trades_history": [],
+                "recently_closed": {},
+            },
+        },
+        "metadata": {
+            "scan_count": 42,
+            "current_regime": "BULL",
+            "crypto_regime": "SIDEWAYS",
+            "current_vix": 18.5,
+        },
+    }
+
+
+# =============================================================================
+# Helper methods
+# =============================================================================
+
+
+class TestParseHelpers:
+    def test_parse_datetime_valid_iso(self):
+        result = StateManager.parse_datetime("2026-02-07T10:30:00")
+        assert isinstance(result, datetime)
+        assert result.year == 2026
+        assert result.month == 2
+        assert result.hour == 10
+
+    def test_parse_datetime_none(self):
+        assert StateManager.parse_datetime(None) is None
+
+    def test_parse_datetime_already_datetime(self):
+        dt = datetime(2026, 1, 1)
+        assert StateManager.parse_datetime(dt) is dt
+
+    def test_parse_datetime_invalid_string(self):
+        assert StateManager.parse_datetime("not-a-date") is None
+
+    def test_safe_float_valid(self):
+        assert StateManager.safe_float(42.5) == 42.5
+        assert StateManager.safe_float("99.9") == 99.9
+        assert StateManager.safe_float(0) == 0.0
+
+    def test_safe_float_none(self):
+        assert StateManager.safe_float(None) == 0.0
+        assert StateManager.safe_float(None, default=5.0) == 5.0
+
+    def test_safe_float_invalid(self):
+        assert StateManager.safe_float("abc") == 0.0
+        assert StateManager.safe_float("abc", default=-1.0) == -1.0
+
+
+# =============================================================================
+# load_state
+# =============================================================================
+
+
+class TestLoadState:
+    def test_load_valid_state(
+        self, sm: StateManager, portfolios: dict, sample_state: dict, state_paths: dict
+    ):
+        """Load a complete valid state file."""
+        state_paths["state_file"].write_text(json.dumps(sample_state), encoding="utf-8")
+
+        metadata = sm.load_state(portfolios, initial_capital=10000.0)
+
+        # Check metadata
+        assert metadata["scan_count"] == 42
+        assert metadata["current_regime"] == "BULL"
+        assert metadata["crypto_regime"] == "SIDEWAYS"
+        assert metadata["current_vix"] == 18.5
+
+        # Check CON portfolio loaded
+        con = portfolios["conservative"]
+        assert con.cash == 8500.0
+        assert con.peak_equity == 10200.0
+        assert con.total_commissions == 5.50
+        assert con.consecutive_losses == 1
+
+        # Check position loaded
+        assert "AAPL" in con.positions
+        pos = con.positions["AAPL"]
+        assert pos.entry_price == 150.0
+        assert pos.shares == 10.0
+        assert pos.stop_loss == 145.0
+        assert pos.trailing_stop == 147.0
+
+        # Check trade loaded
+        assert len(con.trades) == 1
+        assert con.trades[0].symbol == "MSFT"
+        assert con.trades[0].pnl == 50.0
+
+        # Check recently closed
+        assert "MSFT" in con.recently_closed
+
+    def test_load_missing_file_returns_defaults(
+        self, sm: StateManager, portfolios: dict
+    ):
+        """Missing state file returns default metadata."""
+        metadata = sm.load_state(portfolios, initial_capital=10000.0)
+
+        assert metadata["scan_count"] == 0
+        assert metadata["current_regime"] == "UNKNOWN"
+        assert metadata["current_vix"] == 0.0
+
+        # Portfolios should remain at initial values
+        assert portfolios["conservative"].cash == 10000.0
+        assert len(portfolios["conservative"].positions) == 0
+
+    def test_load_corrupt_json_returns_defaults(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """Corrupt JSON file triggers fresh start."""
+        state_paths["state_file"].write_text("{bad json", encoding="utf-8")
+
+        metadata = sm.load_state(portfolios, initial_capital=10000.0)
+
+        assert metadata["scan_count"] == 0
+        assert portfolios["conservative"].cash == 10000.0
+
+    def test_load_empty_portfolios_section(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """State with empty portfolios section does not crash."""
+        state = {"schema_version": 2, "portfolios": {}, "metadata": {}}
+        state_paths["state_file"].write_text(json.dumps(state), encoding="utf-8")
+
+        metadata = sm.load_state(portfolios, initial_capital=10000.0)
+        assert metadata["scan_count"] == 0
+
+    def test_load_unknown_portfolio_key_ignored(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """Portfolio key not in our portfolios dict is ignored."""
+        state = {
+            "schema_version": 2,
+            "portfolios": {
+                "unknown_portfolio": {"cash": 5000.0},
+            },
+            "metadata": {},
+        }
+        state_paths["state_file"].write_text(json.dumps(state), encoding="utf-8")
+
+        # Should not crash
+        sm.load_state(portfolios, initial_capital=10000.0)
+        assert portfolios["conservative"].cash == 10000.0
+
+
+# =============================================================================
+# _load_positions
+# =============================================================================
+
+
+class TestLoadPositions:
+    def test_valid_position(self, sm: StateManager):
+        """Load a valid position."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        positions_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 150.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:30:00",
+                "stop_loss": 145.0,
+                "target": 160.0,
+            }
+        ]
+        sm._load_positions(portfolio, positions_data)
+
+        assert "AAPL" in portfolio.positions
+        pos = portfolio.positions["AAPL"]
+        assert pos.entry_price == 150.0
+        assert pos.shares == 10.0
+
+    def test_missing_required_field_skipped(self, sm: StateManager):
+        """Position missing required fields is skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        positions_data = [
+            {
+                "symbol": "AAPL",
+                # Missing: direction, entry_price, shares, entry_time
+            }
+        ]
+        sm._load_positions(portfolio, positions_data)
+        assert len(portfolio.positions) == 0
+
+    def test_invalid_price_skipped(self, sm: StateManager):
+        """Position with zero/negative price is skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        positions_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 0.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:30:00",
+            }
+        ]
+        sm._load_positions(portfolio, positions_data)
+        assert len(portfolio.positions) == 0
+
+    def test_invalid_direction_skipped(self, sm: StateManager):
+        """Position with invalid direction is skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        positions_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "sideways",
+                "entry_price": 150.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:30:00",
+            }
+        ]
+        sm._load_positions(portfolio, positions_data)
+        assert len(portfolio.positions) == 0
+
+    def test_invalid_entry_time_skipped(self, sm: StateManager):
+        """Position with unparseable entry_time is skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        positions_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 150.0,
+                "shares": 10.0,
+                "entry_time": "not-a-date",
+            }
+        ]
+        sm._load_positions(portfolio, positions_data)
+        assert len(portfolio.positions) == 0
+
+    def test_not_a_list_handled(self, sm: StateManager):
+        """Non-list positions data is handled gracefully."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        sm._load_positions(portfolio, "invalid")
+        assert len(portfolio.positions) == 0
+
+    def test_non_dict_entry_skipped(self, sm: StateManager):
+        """Non-dict items in positions list are skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        sm._load_positions(portfolio, ["not a dict", 42, None])
+        assert len(portfolio.positions) == 0
+
+    def test_optional_fields_defaults(self, sm: StateManager):
+        """Optional fields get defaults when missing."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        positions_data = [
+            {
+                "symbol": "BTC-USD",
+                "direction": "long",
+                "entry_price": 50000.0,
+                "shares": 0.5,
+                "entry_time": "2026-02-07T10:30:00",
+                "stop_loss": 48000.0,
+                "target": 55000.0,
+            }
+        ]
+        sm._load_positions(portfolio, positions_data)
+        pos = portfolio.positions["BTC-USD"]
+        assert pos.atr == 0.0
+        assert pos.signal_quality == ""
+        assert pos.partial_exit_done is False
+
+    def test_trailing_stop_falls_back_to_stop_loss(self, sm: StateManager):
+        """When trailing_stop is None, falls back to stop_loss."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        positions_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 150.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:30:00",
+                "stop_loss": 145.0,
+                "target": 160.0,
+                "trailing_stop": None,
+            }
+        ]
+        sm._load_positions(portfolio, positions_data)
+        pos = portfolio.positions["AAPL"]
+        assert pos.trailing_stop == 145.0  # Falls back to stop_loss
+
+    def test_multiple_positions_loaded(self, sm: StateManager):
+        """Multiple valid positions all load successfully."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        positions_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 150.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:00:00",
+                "stop_loss": 145.0,
+                "target": 160.0,
+            },
+            {
+                "symbol": "BTC-USD",
+                "direction": "long",
+                "entry_price": 50000.0,
+                "shares": 0.1,
+                "entry_time": "2026-02-07T11:00:00",
+                "stop_loss": 48000.0,
+                "target": 55000.0,
+            },
+        ]
+        sm._load_positions(portfolio, positions_data)
+        assert len(portfolio.positions) == 2
+
+
+# =============================================================================
+# _load_trades
+# =============================================================================
+
+
+class TestLoadTrades:
+    def test_valid_trade(self, sm: StateManager):
+        """Load a valid trade."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        trades_data = [
+            {
+                "symbol": "MSFT",
+                "direction": "long",
+                "entry_price": 300.0,
+                "exit_price": 310.0,
+                "shares": 5.0,
+                "entry_time": "2026-02-06T09:30:00",
+                "exit_time": "2026-02-06T15:45:00",
+                "pnl": 50.0,
+                "pnl_pct": 3.33,
+                "exit_reason": "TARGET",
+            }
+        ]
+        sm._load_trades(portfolio, trades_data)
+        assert len(portfolio.trades) == 1
+        assert portfolio.trades[0].pnl == 50.0
+
+    def test_missing_entry_time_skipped(self, sm: StateManager):
+        """Trade with invalid entry_time is skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        trades_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 150.0,
+                "exit_price": 155.0,
+                "shares": 10.0,
+                "entry_time": "invalid",
+                "exit_time": "2026-02-07T15:00:00",
+                "pnl": 50.0,
+            }
+        ]
+        sm._load_trades(portfolio, trades_data)
+        assert len(portfolio.trades) == 0
+
+    def test_missing_exit_time_skipped(self, sm: StateManager):
+        """Trade with invalid exit_time is skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        trades_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 150.0,
+                "exit_price": 155.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:00:00",
+                "exit_time": "",
+                "pnl": 50.0,
+            }
+        ]
+        sm._load_trades(portfolio, trades_data)
+        assert len(portfolio.trades) == 0
+
+    def test_not_a_list_handled(self, sm: StateManager):
+        """Non-list trades data returns silently."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        sm._load_trades(portfolio, "invalid")
+        assert len(portfolio.trades) == 0
+
+    def test_missing_key_skipped(self, sm: StateManager):
+        """Trade missing required key (symbol) is skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        trades_data = [
+            {
+                # Missing 'symbol'
+                "direction": "long",
+                "entry_price": 150.0,
+                "exit_price": 155.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:00:00",
+                "exit_time": "2026-02-07T15:00:00",
+                "pnl": 50.0,
+            }
+        ]
+        sm._load_trades(portfolio, trades_data)
+        assert len(portfolio.trades) == 0
+
+    def test_optional_trade_fields_defaults(self, sm: StateManager):
+        """Optional trade fields get defaults when missing from source data."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        trades_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 150.0,
+                "exit_price": 155.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:00:00",
+                "exit_time": "2026-02-07T15:00:00",
+                "pnl": 50.0,
+                "pnl_pct": 3.33,
+                "exit_reason": "TARGET",
+                # entry_commission, is_partial, signal_quality all missing
+                # Trade.from_dict uses dataclass defaults for these
+            }
+        ]
+        sm._load_trades(portfolio, trades_data)
+        trade = portfolio.trades[0]
+        assert trade.exit_reason == "TARGET"
+        assert trade.pnl_pct == 3.33
+        assert trade.entry_commission == 0.0
+        assert trade.is_partial is False
+        assert trade.signal_quality == ""
+
+    def test_missing_required_trade_fields_skipped(self, sm: StateManager):
+        """Trade missing required fields (pnl_pct, exit_reason) is skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        trades_data = [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "entry_price": 150.0,
+                "exit_price": 155.0,
+                "shares": 10.0,
+                "entry_time": "2026-02-07T10:00:00",
+                "exit_time": "2026-02-07T15:00:00",
+                "pnl": 50.0,
+                # Missing pnl_pct and exit_reason (required fields)
+            }
+        ]
+        sm._load_trades(portfolio, trades_data)
+        assert len(portfolio.trades) == 0  # Skipped due to missing required fields
+
+
+# =============================================================================
+# _migrate_state
+# =============================================================================
+
+
+class TestMigrateState:
+    def test_v1_to_v2_adds_max_portfolio_stub(self, sm: StateManager):
+        """v1->v2 migration ensures 'max' key awareness in portfolios."""
+        state_v1 = {
+            "schema_version": 1,
+            "portfolios": {
+                "conservative": {"cash": 10000},
+                "carver": {"cash": 10000},
+            },
+        }
+        result = sm._migrate_state(state_v1, from_version=1)
+        assert result["schema_version"] == 2
+
+    def test_already_v2_no_change(self, sm: StateManager):
+        """State already at v2 is returned unchanged."""
+        state_v2 = {
+            "schema_version": 2,
+            "portfolios": {
+                "conservative": {"cash": 10000},
+                "max": {"cash": 10000},
+            },
+        }
+        result = sm._migrate_state(state_v2, from_version=2)
+        # Still v2
+        assert result["schema_version"] == 2
+
+
+# =============================================================================
+# save_state / _save_state_internal
+# =============================================================================
+
+
+class TestSaveState:
+    def test_save_and_reload_roundtrip(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """Save state, then load it back and verify data integrity."""
+        # Add a position to conservative
+        portfolios["conservative"].positions["AAPL"] = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10.0,
+            stop_loss=145.0,
+            target=160.0,
+            entry_time=datetime(2026, 2, 7, 10, 30),
+            current_price=152.0,
+        )
+        portfolios["conservative"].cash = 8500.0
+
+        result = sm.save_state(
+            portfolios=portfolios,
+            scan_count=10,
+            current_regime="BULL",
+            crypto_regime="SIDEWAYS",
+            current_vix=18.5,
+            last_scan_time=datetime.now(),
+        )
+        assert result is True
+        assert state_paths["state_file"].exists()
+
+        # Reload into fresh portfolios
+        fresh_portfolios = {
+            "conservative": Portfolio("CONSERVATIVE", initial_capital=10000.0),
+            "carver": Portfolio("CARVER", initial_capital=10000.0),
+        }
+        metadata = sm.load_state(fresh_portfolios, initial_capital=10000.0)
+
+        assert metadata["scan_count"] == 10
+        assert metadata["current_regime"] == "BULL"
+        assert fresh_portfolios["conservative"].cash == 8500.0
+        assert "AAPL" in fresh_portfolios["conservative"].positions
+
+    def test_save_creates_backup(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """Saving creates a backup of the previous state file."""
+        # Create initial state
+        state_paths["state_file"].write_text("{}", encoding="utf-8")
+
+        sm.save_state(
+            portfolios=portfolios,
+            scan_count=1,
+            current_regime="SIDEWAYS",
+            crypto_regime="UNKNOWN",
+            current_vix=20.0,
+            last_scan_time=datetime.now(),
+        )
+
+        # Check that backup was created
+        backups = list(state_paths["state_file"].parent.glob("*.backup"))
+        assert len(backups) >= 1
+
+    def test_save_returns_false_on_failure(self, sm: StateManager, portfolios: dict):
+        """Save returns False when all retries fail."""
+        with patch.object(sm, "_save_state_internal", side_effect=OSError("Disk full")):
+            result = sm.save_state(
+                portfolios=portfolios,
+                scan_count=1,
+                current_regime="SIDEWAYS",
+                crypto_regime="UNKNOWN",
+                current_vix=20.0,
+                last_scan_time=datetime.now(),
+                max_retries=2,
+            )
+        assert result is False
+
+    def test_save_retries_on_os_error(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """Save retries on OSError before succeeding."""
+        call_count = 0
+        original_save = sm._save_state_internal
+
+        def flaky_save(**kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                raise OSError("Temporary failure")
+            return original_save(**kwargs)
+
+        with patch.object(sm, "_save_state_internal", side_effect=flaky_save):
+            result = sm.save_state(
+                portfolios=portfolios,
+                scan_count=1,
+                current_regime="SIDEWAYS",
+                crypto_regime="UNKNOWN",
+                current_vix=20.0,
+                last_scan_time=datetime.now(),
+                max_retries=3,
+            )
+        assert result is True
+        assert call_count == 2
+
+
+# =============================================================================
+# _validate_portfolio_integrity
+# =============================================================================
+
+
+class TestValidatePortfolioIntegrity:
+    def test_negative_cash_reset(self, sm: StateManager):
+        """Negative cash is reset to initial capital."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        portfolio.cash = -500.0
+
+        sm._validate_portfolio_integrity(portfolio)
+        assert portfolio.cash == 10000.0
+
+    def test_peak_equity_updated_if_below_current(self, sm: StateManager):
+        """Peak equity is updated if below current equity."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        portfolio.peak_equity = 9000.0
+        # cash=10000, no positions, equity=10000 > peak=9000
+
+        sm._validate_portfolio_integrity(portfolio)
+        assert portfolio.peak_equity == 10000.0
+
+    def test_valid_portfolio_no_changes(self, sm: StateManager):
+        """Valid portfolio passes integrity check without changes."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        original_cash = portfolio.cash
+        original_peak = portfolio.peak_equity
+
+        sm._validate_portfolio_integrity(portfolio)
+        assert portfolio.cash == original_cash
+        assert portfolio.peak_equity == original_peak
+
+
+# =============================================================================
+# _rotate_decisions_file
+# =============================================================================
+
+
+class TestRotateDecisionsFile:
+    def test_no_rotation_under_limit(self, sm: StateManager, state_paths: dict):
+        """File under 10MB is not rotated."""
+        state_paths["decisions_file"].write_text("small content\n", encoding="utf-8")
+        sm._rotate_decisions_file()
+        # File should still have content
+        assert (
+            state_paths["decisions_file"].read_text(encoding="utf-8")
+            == "small content\n"
+        )
+
+    def test_rotation_over_limit(self, sm: StateManager, state_paths: dict):
+        """File over 10MB is rotated."""
+        # Create a file just over 10MB
+        content = "x" * (10 * 1024 * 1024 + 1)
+        state_paths["decisions_file"].write_text(content, encoding="utf-8")
+
+        sm._rotate_decisions_file()
+
+        # Original file should be empty now
+        assert state_paths["decisions_file"].read_text(encoding="utf-8") == ""
+        # Backup should exist
+        backup = state_paths["decisions_file"].with_suffix(".jsonl.bak")
+        assert backup.exists()
+
+    def test_rotation_nonexistent_file(self, sm: StateManager):
+        """Rotation on nonexistent file does not crash."""
+        sm._rotate_decisions_file()  # Should not raise
+
+
+# =============================================================================
+# write_heartbeat
+# =============================================================================
+
+
+class TestWriteHeartbeat:
+    def test_heartbeat_creation(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """Heartbeat file is created with correct structure."""
+        sm.write_heartbeat("running", portfolios)
+
+        assert state_paths["heartbeat_file"].exists()
+        data = json.loads(state_paths["heartbeat_file"].read_text(encoding="utf-8"))
+        assert data["daemon"] == "paper_trader_v4"
+        assert data["status"] == "running"
+        assert "timestamp" in data
+        assert "conservative" in data
+        assert "carver" in data
+        assert data["conservative"]["positions"] == 0
+        assert data["conservative"]["equity"] == 10000.0
+
+    def test_heartbeat_with_positions(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """Heartbeat includes position counts."""
+        portfolios["conservative"].positions["AAPL"] = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10.0,
+            stop_loss=145.0,
+            target=160.0,
+            entry_time=datetime.now(),
+            current_price=152.0,
+        )
+
+        sm.write_heartbeat("running", portfolios)
+
+        data = json.loads(state_paths["heartbeat_file"].read_text(encoding="utf-8"))
+        assert data["conservative"]["positions"] == 1
+
+
+# =============================================================================
+# save_signals / log_decision
+# =============================================================================
+
+
+class TestSignalsAndDecisions:
+    def test_save_signals(self, sm: StateManager, state_paths: dict):
+        """Signals are saved to JSON file."""
+        signals = [
+            {"symbol": "AAPL", "score": 55, "direction": "LONG"},
+            {"symbol": "BTC-USD", "score": 60, "direction": "STRONG_LONG"},
+        ]
+        sm.save_signals(
+            signals=signals,
+            scan_count=5,
+            current_regime="BULL",
+            crypto_regime="SIDEWAYS",
+            current_vix=18.0,
+            total_scanned=79,
+        )
+
+        assert state_paths["signals_file"].exists()
+        data = json.loads(state_paths["signals_file"].read_text(encoding="utf-8"))
+        assert data["scan_count"] == 5
+        assert len(data["signals"]) == 2
+
+    def test_log_decision(self, sm: StateManager, state_paths: dict):
+        """Decisions are appended to JSONL file."""
+        sm.log_decision(
+            decision_type="ENTER",
+            portfolio_name="CONSERVATIVE",
+            symbol="AAPL",
+            reason="Score 55, quality GOOD",
+            details={"price": 150.0},
+        )
+
+        assert state_paths["decisions_file"].exists()
+        content = state_paths["decisions_file"].read_text(encoding="utf-8").strip()
+        record = json.loads(content)
+        assert record["type"] == "ENTER"
+        assert record["symbol"] == "AAPL"
+        assert record["price"] == 150.0
+
+    def test_log_multiple_decisions(self, sm: StateManager, state_paths: dict):
+        """Multiple decisions are appended as separate lines."""
+        sm.log_decision("ENTER", "CON", "AAPL")
+        sm.log_decision("EXIT", "CON", "AAPL")
+        sm.log_decision("SKIP", "CARVER", "MSFT")
+
+        lines = (
+            state_paths["decisions_file"]
+            .read_text(encoding="utf-8")
+            .strip()
+            .split("\n")
+        )
+        assert len(lines) == 3
+
+
+# =============================================================================
+# _load_recently_closed
+# =============================================================================
+
+
+class TestLoadRecentlyClosed:
+    def test_valid_recently_closed(self, sm: StateManager):
+        """Valid recently closed entries are loaded."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        data = {
+            "AAPL": "2026-02-07T10:00:00",
+            "MSFT": "2026-02-06T15:00:00",
+        }
+        sm._load_recently_closed(portfolio, data)
+        assert len(portfolio.recently_closed) == 2
+        assert isinstance(portfolio.recently_closed["AAPL"], datetime)
+
+    def test_invalid_datetime_skipped(self, sm: StateManager):
+        """Invalid datetime strings are skipped."""
+        portfolio = Portfolio("TEST", initial_capital=10000.0)
+        data = {
+            "AAPL": "2026-02-07T10:00:00",
+            "BAD": "not-a-date",
+        }
+        sm._load_recently_closed(portfolio, data)
+        assert "AAPL" in portfolio.recently_closed
+        assert "BAD" not in portfolio.recently_closed

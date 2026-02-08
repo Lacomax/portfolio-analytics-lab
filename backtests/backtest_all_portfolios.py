@@ -88,6 +88,7 @@ from backtests.shared_config import (
     TIERED_TIER2_MULTIPLIER,
     TIERED_TIER2_PROFIT_PCT,
 )
+from src.core.symbol_classifier import is_crypto
 from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
@@ -213,10 +214,6 @@ class PortfolioResult:
 # =============================================================================
 # HELPER FUNCTIONS
 # =============================================================================
-
-
-def is_crypto(symbol: str) -> bool:
-    return symbol.endswith("-USD") and not symbol.startswith("USD")
 
 
 def is_leveraged_etf(symbol: str) -> bool:

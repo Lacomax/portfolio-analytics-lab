@@ -1,0 +1,171 @@
+"""
+Currency Conversion for International Stock Symbols
+====================================================
+Config-driven currency conversion utility.
+
+Primary rates come from config.yaml (currency.rates section).
+Hardcoded FALLBACK_RATES are used if config is unavailable.
+
+Usage:
+    from src.utils.currency import get_price_in_usd, get_fx_rate, get_currency_for_symbol
+
+    price_usd = get_price_in_usd(15000.0, "9984.T")  # JPY -> USD
+    rate = get_fx_rate("HSBA.L")                       # GBP pence -> USD
+    currency = get_currency_for_symbol("TEF.MC")       # "EUR"
+
+Created: 2026-02-08
+Purpose: Centralize FX conversion, replace hardcoded rates scattered across codebase.
+"""
+
+from __future__ import annotations
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+# =============================================================================
+# FALLBACK RATES (used when config.yaml is unavailable)
+# =============================================================================
+# These MUST stay in sync with config.yaml currency.rates section.
+# They exist as a safety net for when config loading fails.
+
+FALLBACK_RATES: dict[str, float] = {
+    ".T": 0.0067,  # Japanese Yen
+    ".HK": 0.128,  # Hong Kong Dollar
+    ".L": 0.0127,  # British Pence (NOT pounds -- .L stocks quote in pence)
+    ".PA": 1.08,  # Euro - Paris
+    ".DE": 1.08,  # Euro - Germany (Frankfurt)
+    ".MI": 1.08,  # Euro - Milan
+    ".MC": 1.08,  # Euro - Madrid
+    ".AS": 1.08,  # Euro - Amsterdam
+    ".SW": 1.12,  # Swiss Franc
+    ".SI": 0.74,  # Singapore Dollar
+    ".NS": 0.012,  # Indian Rupee
+    ".KS": 0.00077,  # Korean Won
+    ".AX": 0.65,  # Australian Dollar
+    ".JO": 0.055,  # South African Rand
+    ".SN": 0.0011,  # Chilean Peso
+    ".BA": 0.001,  # Argentine Peso
+}
+
+# =============================================================================
+# CURRENCY NAME MAPPING (suffix -> ISO currency code)
+# =============================================================================
+# Used by get_currency_for_symbol() for informational purposes.
+
+SUFFIX_TO_CURRENCY: dict[str, str] = {
+    ".T": "JPY",
+    ".HK": "HKD",
+    ".L": "GBP_PENCE",  # Special: .L stocks quote in pence, not pounds
+    ".PA": "EUR",
+    ".DE": "EUR",
+    ".MI": "EUR",
+    ".MC": "EUR",
+    ".AS": "EUR",
+    ".SW": "CHF",
+    ".SI": "SGD",
+    ".NS": "INR",
+    ".KS": "KRW",
+    ".AX": "AUD",
+    ".JO": "ZAR",
+    ".SN": "CLP",
+    ".BA": "ARS",
+    ".SA": "BRL",
+    ".MX": "MXN",
+}
+
+
+def _get_rates() -> dict[str, float]:
+    """Load currency rates from config.yaml, falling back to hardcoded rates.
+
+    Returns:
+        Dictionary mapping exchange suffix to USD conversion rate.
+    """
+    try:
+        from src.config import get_config
+
+        cfg = get_config()
+        config_rates = cfg.currency.rates
+        if config_rates and isinstance(config_rates, dict) and len(config_rates) > 0:
+            return config_rates
+    except Exception as e:
+        logger.debug("Config load failed for currency rates, using fallback: %s", e)
+    return FALLBACK_RATES
+
+
+def get_currency_for_symbol(symbol: str) -> str:
+    """Get ISO currency code for a symbol based on its exchange suffix.
+
+    Args:
+        symbol: Trading symbol (e.g., '9984.T', 'HSBA.L', 'AAPL', 'BTC-USD')
+
+    Returns:
+        ISO currency code string (e.g., 'JPY', 'GBP_PENCE', 'USD').
+        Returns 'USD' for US stocks, crypto, and ADRs.
+
+    Examples:
+        >>> get_currency_for_symbol('9984.T')
+        'JPY'
+        >>> get_currency_for_symbol('HSBA.L')
+        'GBP_PENCE'
+        >>> get_currency_for_symbol('AAPL')
+        'USD'
+        >>> get_currency_for_symbol('BTC-USD')
+        'USD'
+    """
+    for suffix, currency in SUFFIX_TO_CURRENCY.items():
+        if symbol.endswith(suffix):
+            return currency
+    return "USD"
+
+
+def get_fx_rate(symbol: str) -> float:
+    """Get the USD conversion rate for a symbol based on its exchange suffix.
+
+    The rate represents: 1 local currency unit = X USD.
+    Returns 1.0 for USD-denominated symbols (US stocks, crypto).
+
+    Args:
+        symbol: Trading symbol (e.g., '9984.T', 'HSBA.L', 'AAPL')
+
+    Returns:
+        Conversion rate to multiply local price by to get USD.
+
+    Examples:
+        >>> get_fx_rate('9984.T')    # JPY
+        0.0067
+        >>> get_fx_rate('HSBA.L')    # GBP pence
+        0.0127
+        >>> get_fx_rate('AAPL')      # USD
+        1.0
+    """
+    rates = _get_rates()
+    for suffix, rate in rates.items():
+        if symbol.endswith(suffix):
+            return rate
+    return 1.0
+
+
+def get_price_in_usd(price: float, symbol: str) -> float:
+    """Convert a local currency price to USD based on the symbol's exchange suffix.
+
+    This is the main function callers should use for position sizing and
+    cash-availability checks on international stocks.
+
+    Args:
+        price: Price in local currency (as returned by Yahoo Finance)
+        symbol: Stock symbol with exchange suffix (e.g., '8306.T', 'HSBA.L')
+
+    Returns:
+        Price converted to USD. Returns unchanged price for US stocks/crypto/ADRs.
+
+    Examples:
+        >>> get_price_in_usd(15000.0, '9984.T')   # 15000 JPY -> ~100.50 USD
+        100.5
+        >>> get_price_in_usd(1500.0, 'HSBA.L')    # 1500 pence -> ~19.05 USD
+        19.05
+        >>> get_price_in_usd(150.0, 'AAPL')       # Already USD
+        150.0
+    """
+    rate = get_fx_rate(symbol)
+    return price * rate

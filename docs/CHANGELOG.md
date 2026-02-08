@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.39.0] - 2026-02-08
+
+### Added — Architecture Consolidation (Deep Audit v3 Phase 2)
+
+- **`src/utils/currency.py`** (173 LOC): Config-driven currency conversion utility. Reads FX rates from `config.yaml` (currency.rates) with hardcoded fallbacks. Replaces scattered `CURRENCY_TO_USD` dicts across codebase. Functions: `get_price_in_usd()`, `get_fx_rate()`, `get_currency_for_symbol()`.
+- **`src/utils/pnl_calculator.py`** (206 LOC): Unified P&L calculator — single source of truth. Consolidates 4 previously duplicated implementations. Pure functions: `calc_position_pnl()`, `calc_position_pnl_from_dict()`, `calc_position_pnl_net()`, `calc_trade_pnl()`, `calc_portfolio_pnl()`.
+- **`Position.from_dict()` / `Trade.from_dict()`**: Factory classmethods on `src/core/types.py` — filter unknown fields + parse datetimes. Forward-compatible deserialization (unknown keys silently dropped).
+- **16 typed config dataclasses** in `src/config.py`: `CurrencyConfig`, `EntryConfig`, `EntryPortfolioConfig`, `MarketPriorityConfig`, `ExcludedSymbolsConfig`, `SignalAwareTrailingConfig`, `ParquetCacheConfig`, `BacktestConfig`, `DefaultsConfig`, etc. — Previously accessed via `_raw` dict, now fully typed with validation.
+- **config.yaml `currency:` section**: FX rates for 16 exchange suffixes (.T, .HK, .L, .PA, .DE, .MI, .MC, .AS, .SW, .SI, .NS, .KS, .AX, .JO, .SN, .BA).
+- **FileLock on `load_state()` + `_rotate_decisions_file()`**: `state_manager.py` — Prevents concurrent reads during writes.
+- **Schema migration framework**: `state_manager._migrate_state()` — Sequential v1→v2→...→current transformations.
+- **Telegram daemon heartbeat**: 60-second periodic heartbeat job for watchdog monitoring.
+
+### Added — Tests (+358 new, 1,990 total)
+
+- **`tests/test_currency.py`**: 46 tests for currency conversion (all suffixes, edge cases, config loading).
+- **`tests/test_pnl_calculator.py`**: 35 tests for P&L calculations (long/short, fees, portfolios).
+- **`tests/test_scanner.py`**: 50 tests for market scanning logic.
+- **`tests/test_state_manager.py`**: 44 tests for state persistence, locking, migration.
+- **`tests/test_file_io.py`**: 40 tests for safe file I/O operations.
+- **`tests/test_market_regime.py`**: 42 tests for market regime detection.
+- **`tests/test_core_types.py`**: +352 lines — Factory function tests, field filtering, datetime parsing.
+- **`tests/test_config_parity.py`**: +326 lines — Typed config validation tests.
+
+### Changed — Consolidation
+
+- **Symbol classification consolidated**: `is_crypto()`, `is_leveraged_etf()`, `is_us_stock()` etc. now centralized. Scanner, entry pipeline, sector mapping all import from canonical source.
+- **Dashboard formulas unified with Telegram**: Win rate uses `calc_win_rate()` (excludes breakevens, combines partials). Sharpe uses `calc_sharpe_ratio()` with annualized risk-free rate (5%). Both dashboard and Telegram now share identical calculations.
+- **Backtest V2 parity refactor**: `backtest_production_v2.py` now imports `src/core/entry_filters`, `src/core/exit_engine`, `src/core/position_sizer` instead of reimplementing ~400 LOC locally. Constants loaded from shared config.
+- **SECTOR_MAP**: Fixed `"semiconductors"` → `"semiconductor"` (singular) for consistent sector key across SOXL/SOXS/NVDA/AMD/INTC.
+- **IBPositionBridge.from_dict()**: Filters unknown fields for both Position and IBOrderState (forward-compatible).
+
 ## [3.38.0] - 2026-02-08
 
 ### Fixed (CRITICAL — Safety)

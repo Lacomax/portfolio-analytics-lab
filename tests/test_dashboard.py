@@ -72,7 +72,7 @@ def mock_portfolio_state():
                     "exit_price": 395.0,
                     "shares": 5,
                     "pnl": 75.0,
-                    "return_pct": 3.95,
+                    "pnl_pct": 3.95,
                     "exit_reason": "target",
                     "entry_time": "2026-01-10T09:30:00",
                     "exit_time": "2026-01-12T15:00:00",
@@ -85,7 +85,7 @@ def mock_portfolio_state():
                     "exit_price": 135.0,
                     "shares": 10,
                     "pnl": -50.0,
-                    "return_pct": -3.57,
+                    "pnl_pct": -3.57,
                     "exit_reason": "stop_loss",
                     "entry_time": "2026-01-08T10:00:00",
                     "exit_time": "2026-01-09T11:30:00",
@@ -98,7 +98,7 @@ def mock_portfolio_state():
                     "exit_price": 510.0,
                     "shares": 3,
                     "pnl": 90.0,
-                    "return_pct": 6.25,
+                    "pnl_pct": 6.25,
                     "exit_reason": "target",
                     "entry_time": "2026-01-05T11:00:00",
                     "exit_time": "2026-01-07T14:00:00",
@@ -111,7 +111,7 @@ def mock_portfolio_state():
                     "exit_price": 260.0,
                     "shares": 4,
                     "pnl": 40.0,
-                    "return_pct": 4.0,
+                    "pnl_pct": 4.0,
                     "exit_reason": "target",
                     "entry_time": "2026-01-03T09:45:00",
                     "exit_time": "2026-01-04T16:00:00",
@@ -124,7 +124,7 @@ def mock_portfolio_state():
                     "exit_price": 115.0,
                     "shares": 8,
                     "pnl": -40.0,
-                    "return_pct": -4.17,
+                    "pnl_pct": -4.17,
                     "exit_reason": "stop_loss",
                     "entry_time": "2026-01-02T10:00:00",
                     "exit_time": "2026-01-02T15:00:00",
@@ -165,7 +165,7 @@ def mock_portfolio_state():
                     "exit_price": 2280.0,
                     "shares": 0.5,
                     "pnl": 40.0,
-                    "return_pct": 3.64,
+                    "pnl_pct": 3.64,
                     "exit_reason": "target",
                     "entry_time": "2026-01-11T12:00:00",
                     "exit_time": "2026-01-13T08:00:00",
@@ -178,7 +178,7 @@ def mock_portfolio_state():
                     "exit_price": 23.5,
                     "shares": 100,
                     "pnl": 150.0,
-                    "return_pct": 6.82,
+                    "pnl_pct": 6.82,
                     "exit_reason": "target",
                     "entry_time": "2026-01-06T10:30:00",
                     "exit_time": "2026-01-08T11:00:00",
@@ -191,7 +191,7 @@ def mock_portfolio_state():
                     "exit_price": 9.5,
                     "shares": 50,
                     "pnl": -25.0,
-                    "return_pct": -5.0,
+                    "pnl_pct": -5.0,
                     "exit_reason": "stop_loss",
                     "entry_time": "2026-01-04T09:30:00",
                     "exit_time": "2026-01-04T14:30:00",
@@ -232,7 +232,7 @@ def mock_portfolio_state():
                     "exit_price": 3650.0,
                     "shares": 2,
                     "pnl": 300.0,
-                    "return_pct": 4.29,
+                    "pnl_pct": 4.29,
                     "exit_reason": "target",
                     "entry_time": "2026-01-09T01:00:00",
                     "exit_time": "2026-01-11T03:00:00",
@@ -245,7 +245,7 @@ def mock_portfolio_state():
                     "exit_price": 5.4,
                     "shares": 200,
                     "pnl": 80.0,
-                    "return_pct": 8.0,
+                    "pnl_pct": 8.0,
                     "exit_reason": "target",
                     "entry_time": "2026-01-07T09:30:00",
                     "exit_time": "2026-01-08T10:00:00",
@@ -258,7 +258,7 @@ def mock_portfolio_state():
                     "exit_price": 15.6,
                     "shares": 50,
                     "pnl": 30.0,
-                    "return_pct": 4.0,
+                    "pnl_pct": 4.0,
                     "exit_reason": "target",
                     "entry_time": "2026-01-05T10:00:00",
                     "exit_time": "2026-01-06T11:00:00",
@@ -271,7 +271,7 @@ def mock_portfolio_state():
                     "exit_price": 2.8,
                     "shares": 100,
                     "pnl": -20.0,
-                    "return_pct": -6.67,
+                    "pnl_pct": -6.67,
                     "exit_reason": "stop_loss",
                     "entry_time": "2026-01-03T09:30:00",
                     "exit_time": "2026-01-03T12:00:00",
@@ -296,7 +296,7 @@ def mock_portfolio_state():
                     "exit_price": 4.2,
                     "shares": 500,
                     "pnl": 100.0,
-                    "return_pct": 5.0,
+                    "pnl_pct": 5.0,
                     "exit_reason": "target",
                     "entry_time": "2026-01-12T09:00:00",
                     "exit_time": "2026-01-14T10:00:00",
@@ -309,7 +309,7 @@ def mock_portfolio_state():
                     "exit_price": 188.0,
                     "shares": 10,
                     "pnl": 80.0,
-                    "return_pct": 4.44,
+                    "pnl_pct": 4.44,
                     "exit_reason": "target",
                     "entry_time": "2026-01-08T08:30:00",
                     "exit_time": "2026-01-10T09:30:00",
@@ -322,7 +322,7 @@ def mock_portfolio_state():
                     "exit_price": 34.0,
                     "shares": 50,
                     "pnl": -50.0,
-                    "return_pct": -2.86,
+                    "pnl_pct": -2.86,
                     "exit_reason": "stop_loss",
                     "entry_time": "2026-01-05T01:00:00",
                     "exit_time": "2026-01-05T05:00:00",
@@ -479,14 +479,14 @@ def test_get_equity_curves(mock_portfolio_state):
 
 
 def test_calculate_sharpe():
-    """Test Sharpe ratio calculation."""
-    # Test with sample trades (using pnl, not return_pct)
+    """Test Sharpe ratio calculation (uses pnl_pct, annualized, 5% risk-free)."""
+    # Test with sample trades using pnl_pct (percentage returns)
     trades = [
-        {"pnl": 25.0},
-        {"pnl": -12.0},
-        {"pnl": 31.0},
-        {"pnl": -5.0},
-        {"pnl": 18.0},
+        {"pnl_pct": 2.5},
+        {"pnl_pct": -1.2},
+        {"pnl_pct": 3.1},
+        {"pnl_pct": -0.5},
+        {"pnl_pct": 1.8},
     ]
 
     sharpe = calculate_sharpe(trades)
@@ -497,12 +497,17 @@ def test_calculate_sharpe():
     assert calculate_sharpe([]) == 0.0
 
     # Test with single trade
-    assert calculate_sharpe([{"pnl": 10.0}]) == 0.0
+    assert calculate_sharpe([{"pnl_pct": 1.0}]) == 0.0
 
     # Test with all positive trades (should be high Sharpe)
-    positive_trades = [{"pnl": 10.0}, {"pnl": 15.0}, {"pnl": 12.0}]
+    positive_trades = [{"pnl_pct": 1.0}, {"pnl_pct": 1.5}, {"pnl_pct": 1.2}]
     sharpe_positive = calculate_sharpe(positive_trades)
     assert sharpe_positive > 0
+
+    # Test that trades without pnl_pct fall back to 0 (low/zero Sharpe)
+    no_pct_trades = [{"pnl": 25.0}, {"pnl": -12.0}, {"pnl": 31.0}]
+    sharpe_no_pct = calculate_sharpe(no_pct_trades)
+    assert sharpe_no_pct == 0.0  # All pnl_pct default to 0, so std=0 -> Sharpe=0
 
 
 def test_classify_symbol():

@@ -9,6 +9,13 @@ Solution: Map each symbol to its sector proxy and check BOTH global (SPY)
 and sector regime before entering trades.
 """
 
+# Canonical symbol classification functions from the single source of truth.
+# sector_mapping enhances these with sector-config lookups (SECTOR_CONFIG)
+# before falling back to the canonical suffix/set-based checks.
+from src.utils.symbol_utils import is_asian as _base_is_asian
+from src.utils.symbol_utils import is_crypto as _base_is_crypto
+from src.utils.symbol_utils import is_european as _base_is_european
+
 # Sector definitions with proxy ETFs/indices
 SECTOR_CONFIG = {
     # US STOCKS
@@ -290,30 +297,45 @@ def get_sector_info(symbol: str) -> dict:
 
 
 def is_crypto(symbol: str) -> bool:
-    """Check if symbol is a cryptocurrency."""
+    """Check if symbol is a cryptocurrency.
+
+    Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
+    to a crypto sector, returns True immediately. Otherwise delegates to the
+    canonical is_crypto() from src.utils.symbol_utils.
+    """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("crypto")
-    # Fallback: check suffix for unmapped crypto symbols
-    return symbol.endswith("-USD") or symbol.endswith("-USDT")
+    # Fallback: canonical suffix/set check from symbol_utils
+    return _base_is_crypto(symbol)
 
 
 def is_european(symbol: str) -> bool:
-    """Check if symbol is a European stock."""
+    """Check if symbol is a European stock.
+
+    Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
+    to a eu_ sector, returns True immediately. Otherwise delegates to the
+    canonical is_european() from src.utils.symbol_utils.
+    """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("eu_")
-    # Fallback: check suffix for unmapped European symbols
-    return any(symbol.endswith(suffix) for suffix in [".L", ".MC", ".PA", ".MI", ".DE"])
+    # Fallback: canonical set/suffix check from symbol_utils
+    return _base_is_european(symbol)
 
 
 def is_asian(symbol: str) -> bool:
-    """Check if symbol is an Asian stock."""
+    """Check if symbol is an Asian stock.
+
+    Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
+    to an asia_ sector, returns True immediately. Otherwise delegates to the
+    canonical is_asian() from src.utils.symbol_utils.
+    """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("asia_")
-    # Fallback: check suffix for unmapped Asian symbols
-    return any(symbol.endswith(suffix) for suffix in [".T", ".HK", ".SI", ".NS"])
+    # Fallback: canonical set/suffix check from symbol_utils
+    return _base_is_asian(symbol)
 
 
 def get_region(symbol: str) -> str:

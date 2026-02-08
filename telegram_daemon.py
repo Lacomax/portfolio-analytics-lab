@@ -103,7 +103,7 @@ from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
 from src.utils.file_io import safe_read_json, safe_write_json
-from src.utils.trade_stats import calc_closed_trades_stats
+from src.utils.trade_stats import calc_closed_trades_stats, calc_sharpe_ratio
 
 _cfg = get_config()
 
@@ -649,20 +649,9 @@ class TradingTelegramBot:
             total_risk += risk_per_share * shares
         heat_pct = (total_risk / equity * 100) if equity > 0 else 0
 
-        # Sharpe Ratio - FIX (2026-02-02): Use pnl_pct (%) not absolute dollars
-        # Formula: (mean_return - risk_free) / std_return * sqrt(250)
-        # This makes Sharpe comparable across different position sizes
-        sharpe = 0.0
-        if len(trades) >= 2:
-            # Use percentage returns, not absolute dollars
-            returns = [t.get("pnl_pct", 0) / 100 for t in trades]
-            mean_return = sum(returns) / len(returns)
-            variance = sum((r - mean_return) ** 2 for r in returns) / (len(returns) - 1)
-            std_return = variance**0.5
-            if std_return > 0.0001:
-                # Annualize: assume ~250 trading days, subtract risk-free rate (5% annual)
-                risk_free_daily = 0.05 / 250
-                sharpe = (mean_return - risk_free_daily) / std_return * (250**0.5)
+        # Sharpe Ratio - FIX (2026-02-08): Delegated to shared calc_sharpe_ratio()
+        # Uses pnl_pct (%), sample variance (ddof=1), 5% risk-free, annualized sqrt(250)
+        sharpe = calc_sharpe_ratio(trades)
 
         return {
             "equity": equity,
@@ -687,6 +676,13 @@ class TradingTelegramBot:
     # =========================================================================
     # F1: Rate Limit Cache Cleanup
     # =========================================================================
+
+    async def _heartbeat_job(
+        self,
+        context: ContextTypes.DEFAULT_TYPE,  # noqa: ARG002
+    ) -> None:
+        """Periodic heartbeat so watchdog can monitor telegram daemon."""
+        self._update_heartbeat("running")
 
     async def _cleanup_rate_limit_cache(
         self, context: ContextTypes.DEFAULT_TYPE
@@ -930,6 +926,15 @@ class TradingTelegramBot:
             logger.info(
                 f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time"
             )
+
+        # Heartbeat (every 60 seconds so watchdog can monitor)
+        job_queue.run_repeating(
+            self._heartbeat_job,
+            interval=60,
+            first=10,
+            name="heartbeat",
+        )
+        logger.info("Heartbeat scheduled (every 60s)")
 
         # F1: Rate limit cache cleanup (hourly to prevent memory leak)
         job_queue.run_repeating(

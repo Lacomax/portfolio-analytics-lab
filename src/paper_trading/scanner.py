@@ -30,7 +30,6 @@ import pandas as pd
 
 from src.core import (
     TradingConfig,
-    get_price_in_usd,
     is_asian,
     is_crypto,
     is_european,
@@ -50,6 +49,7 @@ from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.state_manager import StateManager
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.signals.validation import is_valid_signal, validate_signal
+from src.utils.currency import get_price_in_usd
 from src.utils.price_fetcher import PriceFetcher
 
 logger = logging.getLogger(__name__)

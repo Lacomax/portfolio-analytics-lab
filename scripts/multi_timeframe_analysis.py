@@ -16,7 +16,8 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List
+
+from src.utils.symbol_utils import is_crypto
 
 # Configuration
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -35,7 +36,7 @@ DEFAULT_STOCKS = ["AAPL", "TSLA", "NVDA", "AMD", "META", "GOOGL", "MSFT", "AMZN"
 DEFAULT_CRYPTO = ["BTC-USD", "ETH-USD", "SOL-USD"]
 
 
-def load_watchlist() -> List[str]:
+def load_watchlist() -> list[str]:
     """Load validated watchlist."""
     watchlist_file = DATA_DIR / "validated_watchlist.json"
     if not watchlist_file.exists():
@@ -56,11 +57,6 @@ def load_watchlist() -> List[str]:
         return symbols if symbols else DEFAULT_STOCKS + DEFAULT_CRYPTO
 
 
-def is_crypto(symbol: str) -> bool:
-    """Check if symbol is cryptocurrency."""
-    return symbol.endswith("-USD")
-
-
 def fetch_data(symbol: str, interval: str, period: str = "5d"):
     """Fetch OHLCV data for a symbol. Returns DataFrame or None."""
     try:
@@ -76,7 +72,7 @@ def fetch_data(symbol: str, interval: str, period: str = "5d"):
         return None
 
 
-def calculate_signal(df) -> Dict:
+def calculate_signal(df) -> dict:
     """Calculate simplified signal from OHLCV DataFrame."""
     if df is None or len(df) < 20:
         return {"direction": "NEUTRAL", "score": 0, "reason": "Insufficient data"}
@@ -157,7 +153,7 @@ def calculate_signal(df) -> Dict:
         return {"direction": "NEUTRAL", "score": 0, "reason": str(e)}
 
 
-def analyze_symbol(symbol: str, timeframes: List[str] = None) -> Dict:
+def analyze_symbol(symbol: str, timeframes: list[str] = None) -> dict:
     """Analyze a symbol across multiple timeframes."""
     if timeframes is None:
         timeframes = TIMEFRAMES
@@ -210,7 +206,7 @@ def analyze_symbol(symbol: str, timeframes: List[str] = None) -> Dict:
     return results
 
 
-def generate_report(analyses: List[Dict]) -> str:
+def generate_report(analyses: list[dict]) -> str:
     """Generate markdown report."""
     now = datetime.now()
 

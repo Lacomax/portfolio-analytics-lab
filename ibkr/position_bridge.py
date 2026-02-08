@@ -183,6 +183,13 @@ class IBPositionBridge:
         if pos_data.get("components") is None:
             pos_data.pop("components", None)
 
+        # Filter out unknown fields that don't exist in Position dataclass
+        # This prevents crashes when fields are removed in newer versions
+        import dataclasses
+
+        valid_fields = {f.name for f in dataclasses.fields(Position)}
+        pos_data = {k: v for k, v in pos_data.items() if k in valid_fields}
+
         position = Position(**pos_data)
 
         # Parse order state
@@ -193,6 +200,10 @@ class IBPositionBridge:
                 orders_data["last_stop_check"] = datetime.fromisoformat(last_check)
             except (ValueError, TypeError):
                 orders_data["last_stop_check"] = None
+
+        # Filter unknown fields for IBOrderState too
+        valid_order_fields = {f.name for f in dataclasses.fields(IBOrderState)}
+        orders_data = {k: v for k, v in orders_data.items() if k in valid_order_fields}
 
         orders = IBOrderState(**orders_data)
 

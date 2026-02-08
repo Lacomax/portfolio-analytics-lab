@@ -556,11 +556,15 @@ async def cmd_positions(
                 if entry_price <= 0:
                     continue
 
-                # Calculate P&L
-                if direction == "LONG":
-                    pnl = (current - entry_price) * shares
-                else:
-                    pnl = (entry_price - current) * shares
+                # Calculate P&L (unified calculator)
+                from src.utils.pnl_calculator import calc_position_pnl as _calc_pnl
+
+                pnl = _calc_pnl(
+                    entry_price=entry_price,
+                    current_price=current,
+                    shares=shares,
+                    direction=direction,
+                )
                 total_pnl += pnl
 
                 # Effective stop (trailing or fixed)

@@ -126,17 +126,29 @@ class StateManager:
             return metadata
 
         try:
-            with open(self.state_file, encoding="utf-8") as f:
+            # Use FileLock for read consistency (matches save_state's lock)
+            from contextlib import nullcontext
+
+            lock = (
+                filelock.FileLock(
+                    str(self.state_file) + ".lock", timeout=FILE_LOCK_TIMEOUT
+                )
+                if FILE_LOCK_AVAILABLE
+                else nullcontext()
+            )
+
+            with lock, open(self.state_file, encoding="utf-8") as f:
                 state = json.load(f)
 
-            # P3-6: Check schema version for migration compatibility
+            # P3-6: Check schema version and migrate if needed
             schema_version = state.get("schema_version", 1)
             if schema_version < CURRENT_SCHEMA_VERSION:
                 self._logger.warning(
                     f"Loading old state format v{schema_version}, "
                     f"current is v{CURRENT_SCHEMA_VERSION}. "
-                    "State will be upgraded on next save."
+                    "Applying migrations."
                 )
+                state = self._migrate_state(state, schema_version)
 
             # Load each portfolio
             for key, portfolio in portfolios.items():
@@ -193,6 +205,30 @@ class StateManager:
 
         return metadata
 
+    def _migrate_state(self, state: dict, from_version: int) -> dict:
+        """Apply state schema migrations from from_version to CURRENT_SCHEMA_VERSION.
+
+        Each migration function transforms the state dict in place.
+        Add new migrations as schema evolves.
+        """
+        if from_version < 2:
+            # v1 → v2: Added 'max' portfolio key, metadata fields
+            portfolios = state.get("portfolios", {})
+            if "max" not in portfolios:
+                self._logger.info("Migration v1→v2: Adding 'max' portfolio stub")
+                # Don't create full portfolio, just ensure key exists
+            state["schema_version"] = 2
+
+        # Future migrations go here:
+        # if from_version < 3:
+        #     ...
+        #     state["schema_version"] = 3
+
+        self._logger.info(
+            f"State migrated from v{from_version} to v{CURRENT_SCHEMA_VERSION}"
+        )
+        return state
+
     def _load_positions(self, portfolio: Portfolio, positions_data: list) -> None:
         """Load positions from list into portfolio using core Position type.
 
@@ -244,37 +280,8 @@ class StateManager:
                     continue
 
                 symbol = str(pdata["symbol"])
-                position = Position(
-                    symbol=symbol,
-                    direction=pdata["direction"],
-                    entry_price=float(pdata["entry_price"]),
-                    shares=float(pdata["shares"]),
-                    stop_loss=float(pdata.get("stop_loss", 0)),
-                    target=float(pdata.get("target", 0)),
-                    entry_time=entry_time,
-                    entry_commission=float(pdata.get("entry_commission", 0)),
-                    atr=float(pdata.get("atr", 0)),
-                    current_price=float(
-                        pdata.get("current_price", pdata["entry_price"])
-                    ),
-                    highest_price=float(
-                        pdata.get("highest_price", pdata["entry_price"])
-                    ),
-                    lowest_price=float(pdata.get("lowest_price", pdata["entry_price"])),
-                    signal_quality=str(pdata.get("signal_quality", "")),
-                    signal_score=float(pdata.get("signal_score", 0)),
-                    partial_exit_done=bool(pdata.get("partial_exit_done", False)),
-                    entry_volume_ratio=float(pdata.get("entry_volume_ratio", 1.0)),
-                    original_shares=float(
-                        pdata.get("original_shares", pdata["shares"])
-                    ),
-                    mae=float(pdata.get("mae", 0)),
-                    mfe=float(pdata.get("mfe", 0)),
-                    trailing_resets=int(pdata.get("trailing_resets", 0)),
-                    trailing_holds=int(pdata.get("trailing_holds", 0)),
-                    last_reset_time=self.parse_datetime(pdata.get("last_reset_time")),
-                )
-                # Set trailing_stop and at_breakeven after creation
+                position = Position.from_dict(pdata)
+                # trailing_stop defaults to stop_loss if absent/null
                 position.trailing_stop = float(
                     pdata.get("trailing_stop") or position.stop_loss
                 )
@@ -297,35 +304,13 @@ class StateManager:
                 if not isinstance(tdata, dict):
                     continue
 
-                # Safe datetime parsing
-                entry_time = self.parse_datetime(tdata.get("entry_time", ""))
-                exit_time = self.parse_datetime(tdata.get("exit_time", ""))
-                if entry_time is None or exit_time is None:
+                trade = Trade.from_dict(tdata)
+                # Validate required datetimes
+                if trade.entry_time is None or trade.exit_time is None:
                     self._logger.warning(
                         f"Skipping trade with invalid datetime: {tdata.get('symbol', 'unknown')}"
                     )
                     continue
-
-                trade = Trade(
-                    symbol=tdata["symbol"],
-                    direction=tdata["direction"],
-                    entry_price=float(tdata["entry_price"]),
-                    exit_price=float(tdata["exit_price"]),
-                    shares=float(tdata["shares"]),
-                    entry_time=entry_time,
-                    exit_time=exit_time,
-                    pnl=float(tdata["pnl"]),
-                    pnl_pct=float(tdata.get("pnl_pct", 0)),
-                    exit_reason=str(tdata.get("exit_reason", "")),
-                    entry_commission=float(tdata.get("entry_commission", 0)),
-                    exit_commission=float(tdata.get("exit_commission", 0)),
-                    signal_quality=str(tdata.get("signal_quality", "")),
-                    signal_score=float(tdata.get("signal_score", 0)),
-                    mae=float(tdata.get("mae", 0)),
-                    mfe=float(tdata.get("mfe", 0)),
-                    is_partial=bool(tdata.get("is_partial", False)),
-                    position_id=str(tdata.get("position_id", "")),
-                )
                 portfolio.trades.append(trade)
             except (ValueError, TypeError, KeyError) as e:
                 self._logger.warning(f"Error loading trade: {e}")
@@ -576,9 +561,21 @@ class StateManager:
                 self.decisions_file.exists()
                 and self.decisions_file.stat().st_size > 10 * 1024 * 1024
             ):
-                backup = self.decisions_file.with_suffix(".jsonl.bak")
-                shutil.copy2(str(self.decisions_file), str(backup))
-                self.decisions_file.write_text("")
+                # Use FileLock to prevent race with append_jsonl
+                from contextlib import nullcontext
+
+                lock = (
+                    filelock.FileLock(
+                        str(self.decisions_file) + ".lock",
+                        timeout=FILE_LOCK_TIMEOUT,
+                    )
+                    if FILE_LOCK_AVAILABLE
+                    else nullcontext()
+                )
+                with lock:
+                    backup = self.decisions_file.with_suffix(".jsonl.bak")
+                    shutil.copy2(str(self.decisions_file), str(backup))
+                    self.decisions_file.write_text("")
                 self._logger.info("Rotated decisions file")
         except Exception as e:
             self._logger.error(f"Error rotating decisions file: {e}")

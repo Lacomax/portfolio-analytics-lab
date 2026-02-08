@@ -55,20 +55,17 @@ def format_shares(shares: float) -> str:
 def calc_position_pnl(pos: dict[str, Any], live_price: float) -> float:
     """Calculate P&L for a single position.
 
+    Delegates to the unified pnl_calculator module (single source of truth).
+
     Args:
         pos: Position dict with entry_price, shares, direction
         live_price: Current market price
 
     Returns: Gross P&L (price difference only, no fees)
     """
-    entry = pos.get("entry_price", 0)
-    shares = pos.get("shares", 0)
-    direction = pos.get("direction", "long").lower()
+    from src.utils.pnl_calculator import calc_position_pnl_from_dict
 
-    if direction == "long":
-        return (live_price - entry) * shares
-    else:
-        return (entry - live_price) * shares
+    return calc_position_pnl_from_dict(pos, live_price)
 
 
 # =========================================================================

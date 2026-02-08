@@ -1182,6 +1182,33 @@ max:
     stock_max_hold_hours: 48          # Auto-exit stocks after 48h
 
 # =============================================================================
+# CURRENCY CONVERSION FOR INTERNATIONAL STOCKS
+# =============================================================================
+# Yahoo Finance returns prices in local currency. We need to convert to USD
+# for position sizing. These are approximate rates — updated periodically.
+# Rates represent: 1 local currency unit = X USD
+# Last updated: 2026-02-08. Review quarterly or when position sizing seems off.
+currency:
+  rates:
+    # Exchange suffix -> USD conversion rate
+    ".T": 0.0067       # Japanese Yen (1 JPY ~ 0.0067 USD at ~150 JPY/USD)
+    ".HK": 0.128       # Hong Kong Dollar (1 HKD ~ 0.128 USD at ~7.8 HKD/USD)
+    ".L": 0.0127       # British Pence (.L stocks quote in pence, NOT pounds!)
+    ".PA": 1.08         # Euro - Paris
+    ".DE": 1.08         # Euro - Germany (Frankfurt)
+    ".MI": 1.08         # Euro - Milan
+    ".MC": 1.08         # Euro - Madrid
+    ".AS": 1.08         # Euro - Amsterdam
+    ".SW": 1.12         # Swiss Franc (1 CHF ~ 1.12 USD)
+    ".SI": 0.74         # Singapore Dollar (1 SGD ~ 0.74 USD)
+    ".NS": 0.012        # Indian Rupee (1 INR ~ 0.012 USD at ~83 INR/USD)
+    ".KS": 0.00077      # Korean Won (1 KRW ~ 0.00077 USD at ~1300 KRW/USD)
+    ".AX": 0.65         # Australian Dollar (1 AUD ~ 0.65 USD)
+    ".JO": 0.055        # South African Rand (1 ZAR ~ 0.055 USD at ~18 ZAR/USD)
+    ".SN": 0.0011       # Chilean Peso (1 CLP ~ 0.0011 USD at ~900 CLP/USD)
+    ".BA": 0.001        # Argentine Peso (volatile — 1 ARS ~ 0.001 USD)
+
+# =============================================================================
 # UNIFIED CORE MODULES (src/core/) - Feature Flag
 # =============================================================================
 # When true, paper_trader_v4.py delegates exit/entry/sizing logic to

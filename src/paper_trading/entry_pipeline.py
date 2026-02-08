@@ -41,7 +41,6 @@ from src.core import (
     can_enter_hybrid,
     can_enter_max,
     can_enter_smart,
-    get_price_in_usd,
     get_transition_multiplier,
     is_crypto,
     is_leveraged_etf,
@@ -64,6 +63,7 @@ from src.paper_trading.constants import (
 )
 from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.state_manager import StateManager
+from src.utils.currency import get_price_in_usd
 from src.utils.notification_queue import (
     add_cooling_expired_notification,
     add_cooling_notification,

@@ -133,6 +133,59 @@ def calc_win_rate(trades: list[dict]) -> float:
     return (stats["win_count"] / total) * 100
 
 
+def calc_sharpe_ratio(
+    trades: list[dict],
+    risk_free_rate: float = 0.05,
+    trading_days: int = 250,
+) -> float:
+    """
+    Calculate annualized Sharpe ratio from trade history using percentage returns.
+
+    Uses the standard formula:
+        excess_returns = pnl_pct - (risk_free_rate / trading_days)
+        sharpe = mean(excess_returns) / std(excess_returns, ddof=1) * sqrt(trading_days)
+
+    This is the canonical formula used by both Telegram and Dashboard.
+
+    Args:
+        trades: List of trade dicts. Each must have 'pnl_pct' field (percentage return,
+                e.g. 3.5 for +3.5%). Falls back to 0 if missing.
+        risk_free_rate: Annual risk-free rate (default 0.05 = 5%).
+        trading_days: Trading days per year for annualization (default 250).
+
+    Returns:
+        Annualized Sharpe ratio. Returns 0.0 if fewer than 2 trades or zero std.
+
+    Examples:
+        >>> trades = [{"pnl_pct": 3.5}, {"pnl_pct": -2.0}, {"pnl_pct": 5.0}]
+        >>> sharpe = calc_sharpe_ratio(trades)
+        >>> isinstance(sharpe, float)
+        True
+    """
+    if len(trades) < 2:
+        return 0.0
+
+    # Use percentage returns (pnl_pct is stored as e.g. 3.5 for +3.5%)
+    returns = [t.get("pnl_pct", 0) / 100 for t in trades]
+
+    mean_return = sum(returns) / len(returns)
+
+    # Sample variance (ddof=1)
+    variance = sum((r - mean_return) ** 2 for r in returns) / (len(returns) - 1)
+    std_return = variance**0.5
+
+    if std_return < 0.0001:
+        return 0.0
+
+    # Daily risk-free rate
+    risk_free_daily = risk_free_rate / trading_days
+
+    # Annualized Sharpe
+    sharpe = (mean_return - risk_free_daily) / std_return * (trading_days**0.5)
+
+    return round(sharpe, 2)
+
+
 def calc_profit_factor(trades: list[dict]) -> float:
     """
     Calculate profit factor (gross profits / gross losses).

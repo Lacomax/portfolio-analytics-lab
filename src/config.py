@@ -801,6 +801,303 @@ class IBLiveV4Config:
     heartbeat_file: str = "data/heartbeat_ib_live_v4.json"
 
 
+@dataclass
+class CurrencyConfig:
+    """Currency conversion rates for international stocks.
+
+    Maps exchange suffix (e.g. '.T', '.L') to USD conversion rate.
+    Rates represent: 1 local currency unit = X USD.
+    """
+
+    rates: dict[str, float] = None
+
+    def __post_init__(self):
+        if self.rates is None:
+            # Fallback defaults matching config.yaml
+            self.rates = {
+                ".T": 0.0067,
+                ".HK": 0.128,
+                ".L": 0.0127,
+                ".PA": 1.08,
+                ".DE": 1.08,
+                ".MI": 1.08,
+                ".MC": 1.08,
+                ".AS": 1.08,
+                ".SW": 1.12,
+                ".SI": 0.74,
+                ".NS": 0.012,
+                ".KS": 0.00077,
+                ".AX": 0.65,
+                ".JO": 0.055,
+                ".SN": 0.0011,
+                ".BA": 0.001,
+            }
+
+
+# =============================================================================
+# ENTRY CONFIG (Consolidated entry thresholds + sub-configs)
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class EntryPortfolioConfig:
+    """Entry thresholds for a single portfolio."""
+
+    min_quality: str = "GOOD"
+    min_score: int = 45
+
+
+@dataclass(frozen=True)
+class EntryConfig:
+    """Consolidated entry configuration for all portfolios.
+
+    Groups per-portfolio thresholds, hybrid crypto/stock dynamic R:R,
+    US stocks stricter filters, and common filters.
+    """
+
+    conservative: EntryPortfolioConfig = None
+    hybrid: EntryPortfolioConfig = None
+    smart: EntryPortfolioConfig = None
+    carver: EntryPortfolioConfig = None
+    hybrid_crypto: HybridCryptoConfig = None
+    hybrid_stock: HybridStockConfig = None
+    us_stocks: USStocksEntryConfig = None
+    min_risk_reward: float = 1.2
+    min_efficiency_ratio: float = 0.2
+
+    def __post_init__(self):
+        if self.conservative is None:
+            object.__setattr__(self, "conservative", EntryPortfolioConfig(min_score=45))
+        if self.hybrid is None:
+            object.__setattr__(self, "hybrid", EntryPortfolioConfig(min_score=40))
+        if self.smart is None:
+            object.__setattr__(self, "smart", EntryPortfolioConfig(min_score=45))
+        if self.carver is None:
+            object.__setattr__(self, "carver", EntryPortfolioConfig(min_score=45))
+        if self.hybrid_crypto is None:
+            object.__setattr__(self, "hybrid_crypto", HybridCryptoConfig())
+        if self.hybrid_stock is None:
+            object.__setattr__(self, "hybrid_stock", HybridStockConfig())
+        if self.us_stocks is None:
+            object.__setattr__(self, "us_stocks", USStocksEntryConfig())
+
+
+# =============================================================================
+# MARKET PRIORITY CONFIG
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class MarketPriorityConfig:
+    """Market scanning priority order based on performance analysis."""
+
+    order: list[str] = None
+
+    def __post_init__(self):
+        if self.order is None:
+            object.__setattr__(
+                self,
+                "order",
+                ["international", "leveraged", "crypto", "us_stocks"],
+            )
+
+
+# =============================================================================
+# EXCLUDED SYMBOLS CONFIG
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class ExcludedSymbolsConfig:
+    """Symbols excluded from trading based on backtest results."""
+
+    quantum: list[str] = None
+    crypto: list[str] = None
+
+    def __post_init__(self):
+        if self.quantum is None:
+            object.__setattr__(
+                self, "quantum", ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]
+            )
+        if self.crypto is None:
+            object.__setattr__(self, "crypto", ["DOGE-USD", "GALA-USD", "ETC-USD"])
+
+    @property
+    def all_excluded(self) -> list[str]:
+        """Return all excluded symbols as a flat list."""
+        return list(self.quantum) + list(self.crypto)
+
+
+# =============================================================================
+# SIGNAL-AWARE TRAILING CONFIG (V1 + V2)
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class SignalAwareTrailingConfig:
+    """Signal-aware trailing stop settings (V1 - disabled by default)."""
+
+    enabled: bool = False
+    portfolios: list[str] = None
+    max_resets_per_position: int = 2
+    cooldown_minutes: int = 30
+    min_score_for_reset: int = 20
+
+    def __post_init__(self):
+        if self.portfolios is None:
+            object.__setattr__(self, "portfolios", ["hybrid", "smart", "carver"])
+
+
+@dataclass(frozen=True)
+class SignalAwareTrailingV2Config:
+    """Signal-aware trailing V2: exit only if opposing signal exists."""
+
+    enabled: bool = True
+    portfolios: list[str] = None
+    max_holds_per_position: int = 3
+    cooldown_minutes: int = 30
+    min_opposing_score: int = 25
+
+    def __post_init__(self):
+        if self.portfolios is None:
+            object.__setattr__(self, "portfolios", ["hybrid", "smart", "carver"])
+
+
+# =============================================================================
+# PARQUET CACHE CONFIG
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class ParquetStalenessConfig:
+    """Staleness thresholds for parquet cache (seconds before re-fetch)."""
+
+    intraday: int = 300
+    daily: int = 3600
+
+
+@dataclass(frozen=True)
+class ParquetRetentionConfig:
+    """Data retention for parquet cache (days to keep)."""
+
+    intraday: int = 60
+    daily: int = 730
+
+
+@dataclass(frozen=True)
+class ParquetCacheConfig:
+    """Parquet-based historical data cache settings."""
+
+    enabled: bool = True
+    cache_dir: str = "data/cache"
+    staleness: ParquetStalenessConfig = None
+    retention_days: ParquetRetentionConfig = None
+    compression: str = "snappy"
+    row_group_size: int = 50000
+
+    def __post_init__(self):
+        if self.staleness is None:
+            object.__setattr__(self, "staleness", ParquetStalenessConfig())
+        if self.retention_days is None:
+            object.__setattr__(self, "retention_days", ParquetRetentionConfig())
+
+
+# =============================================================================
+# BACKTEST CONFIG
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class BacktestDecisionLoggingConfig:
+    """Backtest decision logging settings."""
+
+    enabled: bool = True
+    output_dir: str = "backtests/logs"
+    max_size_mb: int = 100
+
+
+@dataclass(frozen=True)
+class BacktestSlippageConfig:
+    """Non-linear slippage model for backtests."""
+
+    model: str = "non_linear"
+    base_pct: float = 0.0002
+    impact_multiplier: float = 0.1
+    size_threshold: float = 0.01
+    crypto_penalty: float = 0.0002
+    leveraged_penalty: float = 0.0001
+    max_slippage_pct: float = 0.01
+
+
+@dataclass(frozen=True)
+class BacktestMonteCarloConfig:
+    """Monte Carlo risk analysis settings for backtests."""
+
+    enabled: bool = True
+    num_simulations: int = 5000
+    confidence_level: float = 0.95
+    min_trades_required: int = 10
+
+
+@dataclass(frozen=True)
+class BacktestWalkForwardConfig:
+    """Walk-forward validation settings for backtests."""
+
+    enabled: bool = False
+    train_months: int = 3
+    test_months: int = 1
+    step_months: int = 1
+    min_train_trades: int = 20
+    min_test_trades: int = 10
+    max_overfitting_pct: int = 20
+
+
+@dataclass(frozen=True)
+class BacktestConfig:
+    """Backtest engine settings."""
+
+    initial_capital: float = 10000.0
+    position_size_pct: float = 0.20
+    max_positions: int = 5
+    stop_loss_pct: float = 0.08
+    take_profit_pct: float = 0.15
+    max_bars_held: int = 50
+    use_percentage_commission: bool = True
+    commission_pct: float = 0.0014
+    slippage_pct: float = 0.0002
+    pyramiding: int = 1
+    decision_logging: BacktestDecisionLoggingConfig = None
+    slippage: BacktestSlippageConfig = None
+    monte_carlo: BacktestMonteCarloConfig = None
+    walk_forward: BacktestWalkForwardConfig = None
+
+    def __post_init__(self):
+        if self.decision_logging is None:
+            object.__setattr__(
+                self, "decision_logging", BacktestDecisionLoggingConfig()
+            )
+        if self.slippage is None:
+            object.__setattr__(self, "slippage", BacktestSlippageConfig())
+        if self.monte_carlo is None:
+            object.__setattr__(self, "monte_carlo", BacktestMonteCarloConfig())
+        if self.walk_forward is None:
+            object.__setattr__(self, "walk_forward", BacktestWalkForwardConfig())
+
+
+# =============================================================================
+# DEFAULTS CONFIG
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class DefaultsConfig:
+    """Default values for the trading bot."""
+
+    initial_capital: float = 10000.0
+    sector_move_threshold: float = 1.5
+    sector_exit_min_profit_pct: float = 2.0
+
+
 class ConfigValidationError(Exception):
     """Raised when configuration validation fails."""
 
@@ -1390,11 +1687,13 @@ class Config:
             "alerts",
             "signal_caching",
             "market_data_cache",
+            "parquet_cache",  # 2026-02-08: Parquet-based historical data cache
             "market_priority",  # 2026-01-22: Market scanning order by performance
             "max",  # 2026-01-27: MAX portfolio with CPCV-optimized params
             "core_modules",  # 2026-01-27: Feature flag for src/core/ module integration
             "overnight_holding",  # 2026-01-31: Overnight holding strategy
             "ib_live_v4",  # 2026-02-06: IB Live V4 src/core-integrated trader
+            "currency",  # 2026-02-08: Currency conversion rates for international stocks
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -2152,6 +2451,17 @@ class Config:
         )
 
     @property
+    def currency(self) -> CurrencyConfig:
+        """Currency conversion rates for international stocks."""
+        c = self._raw.get("currency", {})
+        raw_rates = c.get("rates", None)
+        if raw_rates and isinstance(raw_rates, dict):
+            # Ensure all keys are strings and values are floats
+            rates = {str(k): float(v) for k, v in raw_rates.items()}
+            return CurrencyConfig(rates=rates)
+        return CurrencyConfig()  # Uses defaults from __post_init__
+
+    @property
     def api(self) -> ApiConfig:
         """REST API server settings."""
         a = self._raw.get("api", {})
@@ -2165,6 +2475,181 @@ class Config:
             simulation_initial_capital=a.get("simulation_initial_capital", 10000.0),
             simulation_commission_pct=a.get("simulation_commission_pct", 0.0014),
             simulation_slippage_pct=a.get("simulation_slippage_pct", 0.0002),
+        )
+
+    @property
+    def entry(self) -> EntryConfig:
+        """Consolidated entry configuration for all portfolios."""
+        e = self._raw.get("entry", {})
+        con = e.get("conservative", {})
+        hyb = e.get("hybrid", {})
+        smt = e.get("smart", {})
+        crv = e.get("carver", {})
+        hc = e.get("hybrid_crypto", {})
+        hs = e.get("hybrid_stock", {})
+        us = e.get("us_stocks", {})
+        return EntryConfig(
+            conservative=EntryPortfolioConfig(
+                min_quality=con.get("min_quality", "GOOD"),
+                min_score=con.get("min_score", 45),
+            ),
+            hybrid=EntryPortfolioConfig(
+                min_quality=hyb.get("min_quality", "GOOD"),
+                min_score=hyb.get("min_score", 40),
+            ),
+            smart=EntryPortfolioConfig(
+                min_quality=smt.get("min_quality", "GOOD"),
+                min_score=smt.get("min_score", 45),
+            ),
+            carver=EntryPortfolioConfig(
+                min_quality=crv.get("min_quality", "GOOD"),
+                min_score=crv.get("min_score", 45),
+            ),
+            hybrid_crypto=HybridCryptoConfig(
+                min_score=hc.get("min_score", 45),
+                dynamic_rr=hc.get("dynamic_rr", True),
+                rr_high_vol=hc.get("rr_high_vol", 2.0),
+                rr_normal_vol=hc.get("rr_normal_vol", 1.5),
+                rr_low_vol=hc.get("rr_low_vol", 1.2),
+            ),
+            hybrid_stock=HybridStockConfig(
+                min_score=hs.get("min_score", 40),
+                dynamic_rr=hs.get("dynamic_rr", True),
+                rr_high_vol=hs.get("rr_high_vol", 2.0),
+                rr_normal_vol=hs.get("rr_normal_vol", 1.7),
+                rr_low_vol=hs.get("rr_low_vol", 1.4),
+            ),
+            us_stocks=USStocksEntryConfig(
+                min_score=us.get("min_score", 50),
+                min_efficiency_ratio=us.get("min_efficiency_ratio", 0.20),
+                require_sector_regime=us.get("require_sector_regime", True),
+            ),
+            min_risk_reward=e.get("min_risk_reward", 1.2),
+            min_efficiency_ratio=e.get("min_efficiency_ratio", 0.2),
+        )
+
+    @property
+    def market_priority(self) -> MarketPriorityConfig:
+        """Market scanning priority order."""
+        mp = self._raw.get("market_priority", {})
+        return MarketPriorityConfig(
+            order=mp.get(
+                "order", ["international", "leveraged", "crypto", "us_stocks"]
+            ),
+        )
+
+    @property
+    def excluded_symbols(self) -> ExcludedSymbolsConfig:
+        """Symbols excluded from trading."""
+        es = self._raw.get("excluded_symbols", {})
+        return ExcludedSymbolsConfig(
+            quantum=es.get("quantum", ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]),
+            crypto=es.get("crypto", ["DOGE-USD", "GALA-USD", "ETC-USD"]),
+        )
+
+    @property
+    def signal_aware_trailing(self) -> SignalAwareTrailingConfig:
+        """Signal-aware trailing stop settings (V1 - disabled by default)."""
+        sa = self._raw.get("signal_aware_trailing", {})
+        return SignalAwareTrailingConfig(
+            enabled=sa.get("enabled", False),
+            portfolios=sa.get("portfolios", ["hybrid", "smart", "carver"]),
+            max_resets_per_position=sa.get("max_resets_per_position", 2),
+            cooldown_minutes=sa.get("cooldown_minutes", 30),
+            min_score_for_reset=sa.get("min_score_for_reset", 20),
+        )
+
+    @property
+    def signal_aware_trailing_v2(self) -> SignalAwareTrailingV2Config:
+        """Signal-aware trailing V2: exit only if opposing signal exists."""
+        sa2 = self._raw.get("signal_aware_trailing_v2", {})
+        return SignalAwareTrailingV2Config(
+            enabled=sa2.get("enabled", True),
+            portfolios=sa2.get("portfolios", ["hybrid", "smart", "carver"]),
+            max_holds_per_position=sa2.get("max_holds_per_position", 3),
+            cooldown_minutes=sa2.get("cooldown_minutes", 30),
+            min_opposing_score=sa2.get("min_opposing_score", 25),
+        )
+
+    @property
+    def parquet_cache(self) -> ParquetCacheConfig:
+        """Parquet-based historical data cache settings."""
+        pc = self._raw.get("parquet_cache", {})
+        stale = pc.get("staleness", {})
+        ret = pc.get("retention_days", {})
+        return ParquetCacheConfig(
+            enabled=pc.get("enabled", True),
+            cache_dir=pc.get("cache_dir", "data/cache"),
+            staleness=ParquetStalenessConfig(
+                intraday=stale.get("intraday", 300),
+                daily=stale.get("daily", 3600),
+            ),
+            retention_days=ParquetRetentionConfig(
+                intraday=ret.get("intraday", 60),
+                daily=ret.get("daily", 730),
+            ),
+            compression=pc.get("compression", "snappy"),
+            row_group_size=pc.get("row_group_size", 50000),
+        )
+
+    @property
+    def backtest(self) -> BacktestConfig:
+        """Backtest engine settings."""
+        bt = self._raw.get("backtest", {})
+        dl = bt.get("decision_logging", {})
+        slip = bt.get("slippage", {})
+        mc = bt.get("monte_carlo", {})
+        wf = bt.get("walk_forward", {})
+        return BacktestConfig(
+            initial_capital=bt.get("initial_capital", 10000.0),
+            position_size_pct=bt.get("position_size_pct", 0.20),
+            max_positions=bt.get("max_positions", 5),
+            stop_loss_pct=bt.get("stop_loss_pct", 0.08),
+            take_profit_pct=bt.get("take_profit_pct", 0.15),
+            max_bars_held=bt.get("max_bars_held", 50),
+            use_percentage_commission=bt.get("use_percentage_commission", True),
+            commission_pct=bt.get("commission_pct", 0.0014),
+            slippage_pct=bt.get("slippage_pct", 0.0002),
+            pyramiding=bt.get("pyramiding", 1),
+            decision_logging=BacktestDecisionLoggingConfig(
+                enabled=dl.get("enabled", True),
+                output_dir=dl.get("output_dir", "backtests/logs"),
+                max_size_mb=dl.get("max_size_mb", 100),
+            ),
+            slippage=BacktestSlippageConfig(
+                model=slip.get("model", "non_linear"),
+                base_pct=slip.get("base_pct", 0.0002),
+                impact_multiplier=slip.get("impact_multiplier", 0.1),
+                size_threshold=slip.get("size_threshold", 0.01),
+                crypto_penalty=slip.get("crypto_penalty", 0.0002),
+                leveraged_penalty=slip.get("leveraged_penalty", 0.0001),
+                max_slippage_pct=slip.get("max_slippage_pct", 0.01),
+            ),
+            monte_carlo=BacktestMonteCarloConfig(
+                enabled=mc.get("enabled", True),
+                num_simulations=mc.get("num_simulations", 5000),
+                confidence_level=mc.get("confidence_level", 0.95),
+                min_trades_required=mc.get("min_trades_required", 10),
+            ),
+            walk_forward=BacktestWalkForwardConfig(
+                enabled=wf.get("enabled", False),
+                train_months=wf.get("train_months", 3),
+                test_months=wf.get("test_months", 1),
+                step_months=wf.get("step_months", 1),
+                min_train_trades=wf.get("min_train_trades", 20),
+                min_test_trades=wf.get("min_test_trades", 10),
+                max_overfitting_pct=wf.get("max_overfitting_pct", 20),
+            ),
+        )
+
+    @property
+    def defaults(self) -> DefaultsConfig:
+        """Default values for the trading bot."""
+        d = self._raw.get("defaults", {})
+        return DefaultsConfig(
+            initial_capital=d.get("initial_capital", 10000.0),
+            sector_move_threshold=d.get("sector_move_threshold", 1.5),
+            sector_exit_min_profit_pct=d.get("sector_exit_min_profit_pct", 2.0),
         )
 
 

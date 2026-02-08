@@ -79,8 +79,8 @@ SECTOR_MAP: dict[str, str] = {
     "LABD": "biotech",
     "LABU": "biotech",
     # Semiconductors (leveraged)
-    "SOXS": "semiconductors",
-    "SOXL": "semiconductors",
+    "SOXS": "semiconductor",
+    "SOXL": "semiconductor",
     # Big-cap tech (from backtest engines)
     "NVDA": "semiconductor",
     "AMD": "semiconductor",
@@ -118,8 +118,8 @@ SECTOR_CORRELATIONS: dict[str, dict] = {
     "DUST": {"underlying": "GLD", "correlation": -1, "sector": "gold_miners"},
     "LABD": {"underlying": "XBI", "correlation": -1, "sector": "biotech"},
     "LABU": {"underlying": "XBI", "correlation": 1, "sector": "biotech"},
-    "SOXS": {"underlying": "SMH", "correlation": -1, "sector": "semiconductors"},
-    "SOXL": {"underlying": "SMH", "correlation": 1, "sector": "semiconductors"},
+    "SOXS": {"underlying": "SMH", "correlation": -1, "sector": "semiconductor"},
+    "SOXL": {"underlying": "SMH", "correlation": 1, "sector": "semiconductor"},
 }
 
 
