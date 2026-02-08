@@ -267,8 +267,10 @@ class IBLiveTraderV4:
         # ── Persistent Thread Pool (CLAUDE.md #8: no per-cycle creation) ─
         self._fetch_executor = ThreadPoolExecutor(max_workers=4)
 
-        # ── Notification rate limiting (avoid spam) ──────────────────────
-        self._last_cb_notify: float = 0  # circuit breaker notify timestamp
+        # ── Notification dedup (notify once per state change) ────────────
+        self._cb_notified: bool = False  # True = already notified about active CB
+        self._cb_reason: str = ""  # Current CB reason (for /status heartbeat)
+        self._cooling_notified: bool = False  # True = already notified about cooling
 
         # ── Shutdown ────────────────────────────────────────────────────
         self._shutdown_requested = False
@@ -557,17 +559,21 @@ class IBLiveTraderV4:
                     stuck reconnecting.
         """
         try:
-            safe_write_json(
-                str(self.heartbeat_file),
-                {
-                    "timestamp": datetime.now().isoformat(),
-                    "portfolio": self.portfolio_name,
-                    "positions": len(self.positions),
-                    "equity": round(self.equity, 2),
-                    "dry_run": self.dry_run,
-                    "status": status,
-                },
-            )
+            hb_data = {
+                "timestamp": datetime.now().isoformat(),
+                "portfolio": self.portfolio_name,
+                "positions": len(self.positions),
+                "equity": round(self.equity, 2),
+                "dry_run": self.dry_run,
+                "status": status,
+            }
+            # Add active alerts for /status display
+            if self._cb_notified:
+                hb_data["circuit_breaker"] = self._cb_reason
+            if self._cooling_notified and self.cooling_until:
+                remaining = (self.cooling_until - datetime.now()).total_seconds() / 60
+                hb_data["cooling_minutes"] = max(0, round(remaining))
+            safe_write_json(str(self.heartbeat_file), hb_data)
         except Exception as e:
             self.logger.debug("Failed to write heartbeat: %s", e)
 
@@ -1886,11 +1892,17 @@ class IBLiveTraderV4:
                     positions=positions_dict,
                 )
                 if not can_trade:
-                    # Rate-limit notification: once per 5 minutes
-                    if time.time() - self._last_cb_notify > 300:
+                    self._cb_reason = cb_reason
+                    if not self._cb_notified:
                         self._notify(f"CIRCUIT BREAKER — {cb_reason}")
-                        self._last_cb_notify = time.time()
+                        self._cb_notified = True
                     return False, f"Circuit breaker: {cb_reason}"
+                else:
+                    # CB cleared — notify once on recovery
+                    if self._cb_notified:
+                        self._notify("CIRCUIT BREAKER cleared — trading resumed")
+                        self._cb_notified = False
+                        self._cb_reason = ""
             except Exception as e:
                 self.logger.warning("Circuit breaker check error (fail-close): %s", e)
                 return False, "Circuit breaker error (fail-close)"
@@ -1898,7 +1910,13 @@ class IBLiveTraderV4:
         # Cooling period (smart cooldown: 3 losses > $3 = 30min pause)
         if self.cooling_until and datetime.now() < self.cooling_until:
             remaining = (self.cooling_until - datetime.now()).total_seconds() / 60
+            if not self._cooling_notified:
+                self._notify(f"COOLING — {remaining:.0f}min pause (consecutive losses)")
+                self._cooling_notified = True
             return False, f"Cooling ({remaining:.0f}min)"
+        elif self._cooling_notified:
+            self._notify("COOLING cleared — trading resumed")
+            self._cooling_notified = False
 
         # VIX halt
         vix_threshold = self._app_cfg.circuit_breakers.vix_halt_level

@@ -1,7 +1,7 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-08 - v3.37.0, test expansion + backtest audit
-**Last Major Work**: 123 new tests (1,632 total), backtest V2 parity audit, legacy IB archived
+**Updated**: 2026-02-08 - v3.39.0, Deep Audit v3 complete
+**Last Major Work**: Architecture consolidation (+358 tests, 1,990 total), P&L calculator, currency utility, 16 typed configs, backtest parity refactor
 
 ---
 
@@ -76,15 +76,9 @@
 
 ## HIGH Priority (Next Sprint)
 
-### 1. Backtest V2 - Implement Parity Fixes
-- **File**: `backtests/backtest_production_v2.py`
-- **Status**: Parity audit completed (see `findings/BACKTEST_V2_PARITY_REPORT.md`)
-- **4 CRITICAL gaps**:
-  - Add dynamic R:R for HYBRID (VIX-based 2.0/1.5/1.2 crypto, 2.0/1.7/1.4 stocks)
-  - Add dynamic R:R for MAX (VIX-based per asset class)
-  - Fix signal-aware trailing (bar-based → time-based, add V2 hold logic)
-  - Add circuit breakers (VIX halt, portfolio heat, daily loss)
-- **4 DIFFERENT items**: Tiered trailing (hardcoded), EOD close (approximate), breakeven (static), MAX time exit (missing profit condition)
+### 1. Test Coverage Expansion
+- **hybrid_fetcher.py** (32% covered): Needs mock-based tests for fetch_data(), fallback IBKR→Yahoo, parquet cache, batch fetch, rate limiting. Estimated ~300 LOC.
+- **entry_filters.py** (68% covered): Needs tests for check_sector_concentration(), check_market_hours(), check_excluded_symbols(), edge cases of can_enter_hybrid() crypto/stock transitions. Estimated ~200 LOC.
 
 ---
 
@@ -123,7 +117,7 @@
 - **5 Paper Portfolios**: CON, HYB, SMART, CARVER, MAX
 - **IB Live V4**: Visible as 6th portfolio in Telegram commands
 - **79 Symbols**: US, EU, Asia, Emerging, Crypto
-- **1,632 Tests**: 0 failures, 0 skipped
+- **1,990 Tests**: 0 failures, 0 skipped
 - **Single Source of Truth**: `src/core/types.py` for Position/Trade
 - **No sys.path.insert**: Use `pip install -e .`
 - **Legacy IB Archived**: `paper_trader_ib_live.py` in `archive/ib_live_legacy_2026-02-07/`

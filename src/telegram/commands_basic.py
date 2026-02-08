@@ -443,7 +443,13 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
 
     if ib_running:
         ib_dry = " DRY" if (ib_hb and ib_hb.get("dry_run")) else ""
-        status_line += f" | \U0001f7e2 IB{ib_dry}"
+        ib_alert = ""
+        if ib_hb:
+            if ib_hb.get("circuit_breaker"):
+                ib_alert = " CB"
+            elif ib_hb.get("cooling_minutes"):
+                ib_alert = f" COOL {ib_hb['cooling_minutes']}m"
+        status_line += f" | \U0001f7e2 IB{ib_dry}{ib_alert}"
     else:
         status_line += " | \u26ab IB off"
 

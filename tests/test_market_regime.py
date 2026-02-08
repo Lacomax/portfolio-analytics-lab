@@ -108,8 +108,8 @@ class TestGetTrendRegime:
             regime, details = detector.get_trend_regime(df)
 
         assert regime == TrendRegime.BULL
-        assert details["spy_above_sma200"] is True
-        assert details["sma50_above_sma200"] is True
+        assert details["spy_above_sma200"]
+        assert details["sma50_above_sma200"]
         assert "BULL" in details["reason"]
 
     def test_bear_regime(self):
@@ -121,7 +121,7 @@ class TestGetTrendRegime:
             regime, details = detector.get_trend_regime(df)
 
         assert regime == TrendRegime.BEAR
-        assert details["spy_above_sma200"] is False
+        assert not details["spy_above_sma200"]
         assert "BEAR" in details["reason"]
 
     def test_sideways_regime_mixed_signals(self):

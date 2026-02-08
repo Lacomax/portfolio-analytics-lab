@@ -862,9 +862,13 @@ class Scanner:
             ) -> str:
                 r"""Determine flag symbol based on entry result and reason.
 
-                Valid flags: '-' (no entry), '!' (correlation), '*' (max positions),
-                '\u20ac' (no cash), lowercase letter (would enter / holding).
-                NEVER uppercase — that was legacy logic replaced by these symbols.
+                Flag meanings:
+                  UPPERCASE (C/H/S/K/M) = would enter (passes all filters)
+                  lowercase (c/h/s/k/m) = currently holding position
+                  '-' = no entry / signal too weak
+                  '!' = correlation block
+                  '*' = max positions reached
+                  '\u20ac' = insufficient cash
                 """
                 if not signal_ok:
                     return "-"
@@ -876,7 +880,7 @@ class Scanner:
                 if "insufficient cash" in reason_lower:
                     return "\u20ac"
                 if can:
-                    return letter  # lowercase = would enter
+                    return letter.upper()  # UPPERCASE = would enter
                 return "-"
 
             for pname, portfolio in self.portfolios.items():
