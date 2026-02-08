@@ -5,16 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.39.2] - 2026-02-08
+## [3.39.5] - 2026-02-08
 
-### Fixed — Signal Flags Semantics (v3.39.2)
+### Fixed — Signal Flags Overhaul + Critical Entry Bug (v3.39.1–v3.39.5)
 
-- **Signal flags: NEVER uppercase**: Uppercase letters are logically impossible (if signal passes all filters, it enters and becomes lowercase). Removed uppercase flag logic entirely.
-- **New flag `#` (risk halt)**: Shows when circuit breaker tripped or VIX > halt level. `paper_trader_v4.py` now populates `scanner.halted_portfolios` before each scan.
-- **New flag `~` (temporal pause)**: Shows when portfolio is in cooling period (consecutive losses) or market is near EOD close.
-- **Legend updated**: `/signals` legend now shows all 7 flag types: `chskm` `-` `!` `*` `€` `#` `~`.
-- **CB notification dedup (IB Live V4)**: Circuit breaker and cooling notifications now use notify-once pattern instead of 5-minute rate limit. Notifies on state change (tripped/cleared) only.
+- **CRITICAL: Circuit breaker dict iteration bug (v3.39.5)**: `entry_pipeline._check_circuit_breakers()` iterated `for p in portfolio.positions` (dict keys = strings) instead of `.items()`. `p.symbol` threw `AttributeError` caught by generic `except` → **fail-close blocked ALL entries** for every portfolio with open positions. Silent for weeks because the error was logged but masked by the fail-close pattern.
+- **Full correlation check in flags (v3.39.4)**: Replaced `check_correlation_cached_only` (empty cache) with `check_correlation` (full I/O) in `_build_portfolio_flags`. Flags now correctly show `!` for correlated symbols (e.g., AAVE-USD ↔ AVAX-USD at 0.98).
+- **New `.` flag for scan-ready signals (v3.39.3)**: Distinguishes "passes scan checks, entry pipeline will attempt" (`.`) from "criteria not met" (`-`). Previously both showed `-`, making diagnosis impossible.
+- **Signal flags: NEVER uppercase (v3.39.2)**: Uppercase is logically impossible (if all filters pass → enters → becomes lowercase). Removed uppercase logic entirely.
+- **New flag `#` (risk halt)**: Circuit breaker tripped or VIX > halt level. `paper_trader_v4.py` populates `scanner.halted_portfolios` per-portfolio before each scan.
+- **New flag `~` (temporal pause)**: Cooling period (consecutive losses) or EOD near close.
+- **CB notification dedup (v3.39.1, IB Live V4)**: Notify-once pattern instead of 5-minute rate limit. Notifies on state change only (tripped/cleared).
 - **`/status` IB indicator**: Shows `CB` or `COOL Xm` when IB Live V4 has active circuit breaker or cooling.
+- **Flag legend**: `chskm`=holding `.`=ready `-`=no `!`=corr `*`=max `€`=cash `#`=halt `~`=cool/EOD
 
 ## [3.39.0] - 2026-02-08
 
