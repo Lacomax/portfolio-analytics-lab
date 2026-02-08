@@ -33,9 +33,10 @@ class TestParseSymbolCrypto:
         result = parse_symbol("ETH-USD")
         assert result["exchange"] == "PAXOS"
 
-    def test_zerohash_sol(self):
+    def test_paxos_sol(self):
+        # SOL is on both PAXOS and ZEROHASH; PAXOS preferred
         result = parse_symbol("SOL-USD")
-        assert result["exchange"] == "ZEROHASH"
+        assert result["exchange"] == "PAXOS"
 
     def test_zerohash_doge(self):
         result = parse_symbol("DOGE-USD")
@@ -46,8 +47,19 @@ class TestParseSymbolCrypto:
         assert result["exchange"] == "ZEROHASH"
 
     def test_paxos_atom(self):
+        # ATOM not in either set — falls through to PAXOS default
         result = parse_symbol("ATOM-USD")
         assert result["exchange"] == "PAXOS"
+
+    def test_zerohash_ada(self):
+        result = parse_symbol("ADA-USD")
+        assert result["exchange"] == "ZEROHASH"
+
+    def test_unsupported_bnb_falls_to_paxos(self):
+        # BNB not available on IB — defaults to PAXOS (will fail qualification)
+        result = parse_symbol("BNB-USD")
+        assert result["exchange"] == "PAXOS"
+        assert result["symbol"] == "BNB"
 
 
 class TestParseSymbolLSE:

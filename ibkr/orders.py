@@ -125,6 +125,7 @@ class OrderRequest:
     outside_rth: bool = False  # Permitir fuera de horario regular
     transmit: bool = True  # Transmitir inmediatamente
     parent_id: int | None = None  # Para órdenes bracket
+    cash_qty: float | None = None  # For crypto BUY MKT: spend this USD amount
 
 
 @dataclass
@@ -222,11 +223,30 @@ class OrderManager:
                 logger.error("Order request validation failed")
                 return None
 
+            # Detect crypto contracts
+            is_crypto_contract = (
+                hasattr(order_request.contract, "secType")
+                and order_request.contract.secType == "CRYPTO"
+            )
+
             # Crear orden según tipo
             if order_request.order_type == OrderType.MARKET:
-                order = MarketOrder(
-                    action=order_request.action, totalQuantity=order_request.quantity
-                )
+                if is_crypto_contract and order_request.action == "BUY":
+                    # IB crypto BUY MKT requires cashQty (USD amount), not totalQuantity
+                    cash_amount = order_request.cash_qty or (
+                        order_request.quantity * 100  # fallback: estimate from qty
+                    )
+                    order = MarketOrder(action="BUY", totalQuantity=0)
+                    order.cashQty = cash_amount
+                    logger.info(
+                        f"Crypto BUY MKT: cashQty=${cash_amount:.2f} "
+                        f"(instead of qty={order_request.quantity})"
+                    )
+                else:
+                    order = MarketOrder(
+                        action=order_request.action,
+                        totalQuantity=order_request.quantity,
+                    )
 
             elif order_request.order_type == OrderType.LIMIT:
                 if order_request.limit_price is None:
@@ -268,7 +288,11 @@ class OrderManager:
                 return None
 
             # Configurar opciones comunes
-            order.tif = order_request.time_in_force.value
+            # IB crypto MKT orders MUST use IOC (Immediate or Cancel)
+            if is_crypto_contract and order_request.order_type == OrderType.MARKET:
+                order.tif = "IOC"
+            else:
+                order.tif = order_request.time_in_force.value
             order.outsideRth = order_request.outside_rth
 
             # IBKR Bracket Order Flow:
@@ -637,6 +661,62 @@ class OrderManager:
             f"after {timeout}s timeout"
         )
         return self.get_bracket_order_ids(parent_order_id)
+
+    def wait_for_fill(
+        self,
+        order_id: int,
+        timeout: float = 10.0,
+        poll_interval: float = 0.2,
+    ) -> bool:
+        """Wait for a parent order to be filled or detect rejection.
+
+        IB validates orders asynchronously — placeOrder() returns an ID
+        immediately, but the order may be rejected 50-200ms later.
+        This polls the order status until it reaches a terminal state.
+
+        Args:
+            order_id: Parent order ID from create_order().
+            timeout: Maximum seconds to wait.
+            poll_interval: Seconds between polls.
+
+        Returns:
+            True if the order was filled, False if rejected/cancelled/timeout.
+        """
+        import time
+
+        start = time.time()
+        trade = self.active_orders.get(order_id)
+        if not trade:
+            logger.error(f"wait_for_fill: order {order_id} not found")
+            return False
+
+        while time.time() - start < timeout:
+            # Process IB events to receive status updates
+            try:
+                self.ib.sleep(poll_interval)
+            except Exception:
+                time.sleep(poll_interval)
+
+            status = trade.orderStatus.status
+            if status == "Filled":
+                logger.info(f"Order {order_id} filled in {time.time() - start:.1f}s")
+                return True
+
+            # Terminal failure states
+            if status in ("Cancelled", "Inactive", "ApiCancelled"):
+                logger.warning(
+                    f"Order {order_id} rejected: status={status} "
+                    f"after {time.time() - start:.1f}s"
+                )
+                return False
+
+        # Timeout — check one more time
+        status = trade.orderStatus.status
+        if status == "Filled":
+            return True
+
+        logger.warning(f"Order {order_id} fill timeout ({timeout}s): status={status}")
+        return False
 
     def get_order_status(self, order_id: int) -> OrderInfo | None:
         """

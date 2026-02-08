@@ -246,6 +246,11 @@ class IBLiveTraderV4:
         # ── Contract Cache ──────────────────────────────────────────────
         self._contract_cache: dict[str, object] = {}
 
+        # ── Reconciliation: track consecutive mismatch counts ──────────
+        self._recon_missing_counts: dict[str, int] = {}
+        _RECON_AUTO_REMOVE_THRESHOLD = 3  # auto-remove after N consecutive misses
+        self._recon_auto_remove_threshold = _RECON_AUTO_REMOVE_THRESHOLD
+
         # ── App Config (for I/O-dependent values not in TradingConfig) ──
         app_cfg = get_config()
         self._app_cfg = app_cfg  # For circuit_breakers, market_hours, etc.
@@ -889,6 +894,10 @@ class IBLiveTraderV4:
             self._log_decision("SKIP", symbol, "Shares = 0")
             return False
 
+        # IB crypto: max 8 decimal places (Error 10286 prevention)
+        if is_crypto(symbol):
+            shares = round(shares, 8)
+
         stop_loss = signal.get("stop_loss", 0)
         target = signal.get("target", 0)
         atr = signal.get("atr", 0)
@@ -950,6 +959,11 @@ class IBLiveTraderV4:
             action = "BUY" if direction == "long" else "SELL"
             tif = TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
 
+            # IB crypto BUY MKT requires cashQty (USD amount to spend)
+            cash_qty = None
+            if is_crypto(symbol) and action == "BUY":
+                cash_qty = shares * entry_price
+
             order_req = OrderRequest(
                 contract=contract,
                 action=action,
@@ -958,11 +972,41 @@ class IBLiveTraderV4:
                 stop_loss=stop_loss,
                 take_profit=target,
                 time_in_force=tif,
+                cash_qty=cash_qty,
             )
 
             parent_order_id = self.order_manager.create_order(order_req)
             if not parent_order_id:
                 self._log_decision("SKIP", symbol, "Order placement failed")
+                return False
+
+            # ── Wait for fill confirmation ─────────────────────────────
+            # IB validates orders asynchronously (50-140ms). placeOrder()
+            # returns an ID immediately but the order may be rejected.
+            # We MUST confirm the parent is Filled before recording state.
+            fill_ok = self.order_manager.wait_for_fill(
+                parent_order_id, timeout=self.bracket_order_timeout
+            )
+            if not fill_ok:
+                status_info = self.order_manager.get_order_status(parent_order_id)
+                status_str = status_info.status if status_info else "Unknown"
+                self.logger.error(
+                    "ENTRY REJECTED: %s parent order %s status=%s "
+                    "(not filled — aborting entry)",
+                    symbol,
+                    parent_order_id,
+                    status_str,
+                )
+                self._log_decision(
+                    "SKIP",
+                    symbol,
+                    f"Order not filled: status={status_str}",
+                )
+                # Cancel any lingering bracket orders
+                try:
+                    self.order_manager.cancel_order(parent_order_id)
+                except Exception:
+                    pass
                 return False
 
             # Wait for bracket child IDs
@@ -1434,10 +1478,13 @@ class IBLiveTraderV4:
         action = "SELL" if direction == "long" else "BUY"
         tif = TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
 
+        # IB crypto: max 8 decimal places (Error 10286 prevention)
+        qty = round(shares, 8) if is_crypto(symbol) else shares
+
         order_req = OrderRequest(
             contract=contract,
             action=action,
-            quantity=shares,
+            quantity=qty,
             order_type=OrderType.STOP,
             stop_price=stop_price,
             time_in_force=tif,
@@ -1483,7 +1530,11 @@ class IBLiveTraderV4:
     # =========================================================================
 
     def _periodic_reconciliation(self) -> None:
-        """Compare state positions vs actual IB positions."""
+        """Compare state positions vs actual IB positions.
+
+        Auto-removes phantom positions (in state but not in IB) after
+        _recon_auto_remove_threshold consecutive detections.
+        """
         if not self.connector or self.dry_run:
             return
 
@@ -1494,6 +1545,7 @@ class IBLiveTraderV4:
             }
 
             state_symbols = set(self.positions.keys())
+            phantoms_to_remove = []
 
             # Positions in state but NOT in IB
             for sym in state_symbols - set(ib_symbols.keys()):
@@ -1501,12 +1553,62 @@ class IBLiveTraderV4:
                 params = parse_symbol(sym)
                 ib_sym = params["symbol"]
                 if ib_sym in ib_symbols:
+                    # Clear any prior mismatch count — symbol is fine
+                    self._recon_missing_counts.pop(sym, None)
                     continue  # Symbol just has different format
 
-                self.logger.warning(
-                    f"[RECONCILE] {sym} in state but not in IB "
-                    "(may have been closed in TWS)"
+                # Increment consecutive mismatch counter
+                count = self._recon_missing_counts.get(sym, 0) + 1
+                self._recon_missing_counts[sym] = count
+
+                if count >= self._recon_auto_remove_threshold:
+                    self.logger.error(
+                        "[RECONCILE] %s in state but NOT in IB for %d "
+                        "consecutive checks — AUTO-REMOVING phantom position",
+                        sym,
+                        count,
+                    )
+                    phantoms_to_remove.append(sym)
+                else:
+                    self.logger.warning(
+                        "[RECONCILE] %s in state but not in IB (%d/%d) "
+                        "(may have been closed in TWS)",
+                        sym,
+                        count,
+                        self._recon_auto_remove_threshold,
+                    )
+
+            # Auto-remove confirmed phantoms
+            for sym in phantoms_to_remove:
+                bridge = self.positions.pop(sym, None)
+                self._recon_missing_counts.pop(sym, None)
+                if bridge:
+                    # Untrack from order monitor
+                    if self.order_monitor and bridge.orders.sl_order_id:
+                        self.order_monitor.untrack(bridge.orders.sl_order_id)
+                    # Restore cash (position was never real)
+                    cost = bridge.position.shares * bridge.position.entry_price
+                    self.cash += cost + bridge.position.entry_commission
+                    self.total_commissions -= bridge.position.entry_commission
+                    self.logger.info(
+                        "[RECONCILE] Removed phantom %s, restored $%.2f cash",
+                        sym,
+                        cost,
+                    )
+                self._notify_exit(
+                    symbol=sym,
+                    reason="RECONCILE_PHANTOM",
+                    pnl=0.0,
+                    hold_time="0m",
                 )
+
+            if phantoms_to_remove:
+                self.save_state()
+
+            # Clear counters for symbols no longer in state
+            for sym in list(self._recon_missing_counts.keys()):
+                if sym not in self.positions:
+                    del self._recon_missing_counts[sym]
 
             # Positions in IB but NOT in state
             for ib_sym, _pos_data in ib_symbols.items():
@@ -1518,8 +1620,9 @@ class IBLiveTraderV4:
                         break
                 if not found:
                     self.logger.warning(
-                        f"[RECONCILE] {ib_sym} in IB but not in state "
-                        "(may have been entered in TWS)"
+                        "[RECONCILE] %s in IB but not in state "
+                        "(may have been entered in TWS)",
+                        ib_sym,
                     )
 
         except Exception as e:
@@ -1529,19 +1632,47 @@ class IBLiveTraderV4:
     # ORDER MONITOR CALLBACK (Layer 2+3 stop protection)
     # =========================================================================
 
+    _MAX_ORPHAN_RETRIES = 5  # Stop trying after this many consecutive failures
+
     def _on_orphaned_order(self, order_id: int, symbol: str, reason: str) -> None:
         """Callback from OrderMonitor when a stop order becomes unhealthy.
 
         Wrapped in try/except because this runs from the OrderMonitor
         background thread — an unhandled exception here would kill the
         monitor thread silently.
+
+        Limits recovery attempts to _MAX_ORPHAN_RETRIES to prevent
+        infinite loops for positions that don't exist in IB.
         """
         try:
-            self.logger.warning("[ORPHAN] %s: %s — auto-recovering", symbol, reason)
-
             bridge = self.positions.get(symbol)
             if not bridge or not bridge.is_open:
+                # Untrack — position gone
+                if self.order_monitor:
+                    self.order_monitor.untrack(order_id)
                 return
+
+            # Check retry limit
+            failures = bridge.record_stop_failure()
+            if failures > self._MAX_ORPHAN_RETRIES:
+                self.logger.error(
+                    "[ORPHAN] %s: %d consecutive failures — "
+                    "STOPPING recovery (likely phantom position). "
+                    "Reconciliation will auto-remove if confirmed.",
+                    symbol,
+                    failures,
+                )
+                if self.order_monitor:
+                    self.order_monitor.untrack(order_id)
+                return
+
+            self.logger.warning(
+                "[ORPHAN] %s: %s — auto-recovering (attempt %d/%d)",
+                symbol,
+                reason,
+                failures,
+                self._MAX_ORPHAN_RETRIES,
+            )
 
             # Place replacement stop
             new_id = self._place_protective_stop(

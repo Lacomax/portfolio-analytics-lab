@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.39.6] - 2026-02-08
+
+### Fixed — IB Live V4 Phantom Crypto Positions
+
+- **CRITICAL: Fill confirmation before state write**: `_execute_entry()` now calls `wait_for_fill()` after `create_order()`. If the parent order is not filled (rejected/cancelled/timeout), the order is cancelled and entry returns False. Prevents phantom positions where state recorded a position that IB never filled.
+- **Crypto quantity rounding**: Added `round(shares, 8)` for crypto symbols in `_execute_entry()` and `_place_protective_stop()` to prevent IB Error 10286 (>8 decimal places).
+- **Crypto BUY MKT cashQty**: For crypto BUY MARKET orders, `create_order()` uses `cashQty` (USD amount) instead of `totalQuantity` and forces TIF=IOC (IB requirement).
+- **Reconciliation auto-removal**: `_periodic_reconciliation()` tracks consecutive mismatch counts per symbol. After 3 consecutive detections of a position in state but not in IB, the phantom is auto-removed, cash is restored, and the portfolio is unblocked.
+- **Orphan recovery max retries**: `_on_orphaned_order()` limits recovery attempts to 5 per position. Prevents infinite loop (211 attempts observed) for phantom positions where stop replacement always fails.
+- **qualifyContracts validation**: `connector.create_contract()` checks `conId > 0` after qualification and returns `None` if IB does not recognize the contract.
+- **Crypto exchange routing**: `symbol_router.py` now uses verified split exchange sets: `_PAXOS_CRYPTOS` and `_ZEROHASH_CRYPTOS`. PAXOS preferred for dual-listed. Unsupported cryptos log a warning.
+
+### Added
+
+- **`OrderManager.wait_for_fill()`**: Polls order status until Filled/Cancelled/Inactive with configurable timeout. Returns True only on confirmed fill.
+- **`OrderRequest.cash_qty` field**: Optional field for crypto BUY MKT orders (USD amount to spend).
+- **Tests**: ADA (ZEROHASH), BNB (unsupported), SOL (PAXOS preferred) in `test_ib_symbol_router.py`.
+
+### Discovered
+
+- **Only 8 cryptos tradeable on IB**: AAVE, ADA, AVAX, BCH, BTC, LINK, LTC, SOL. BNB/NEAR/ATOM/DOT/SHIB and 8 others are NOT available.
+- **EUR-based paper account DUO318336**: Cannot trade crypto (Error 201: PRODUCT CURRENTLY UNAVAILABLE).
+
 ## [3.39.5] - 2026-02-08
 
 ### Fixed — Signal Flags Overhaul + Critical Entry Bug (v3.39.1–v3.39.5)

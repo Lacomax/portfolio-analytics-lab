@@ -659,9 +659,20 @@ class IBKRConnector:
             contract.exchange = exchange
             contract.currency = currency
 
-        # Cualificar contrato
+        # Cualificar contrato — verify IB recognizes it
         if self.is_connected():
-            self.ib.qualifyContracts(contract)
+            qualified = self.ib.qualifyContracts(contract)
+            if (
+                not qualified
+                or not hasattr(qualified[0], "conId")
+                or qualified[0].conId == 0
+            ):
+                logger.error(
+                    f"Contract qualification failed for {symbol} "
+                    f"({security_type}/{exchange}/{currency}) — "
+                    "not available on IB"
+                )
+                return None
 
         return contract
 

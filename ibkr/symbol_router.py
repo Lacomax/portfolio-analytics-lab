@@ -68,8 +68,22 @@ _CURRENCY_MAP = {
     "KS": "KRW",
 }
 
-# Cryptos routed to ZEROHASH exchange (rest go to PAXOS)
-_ZEROHASH_CRYPTOS = {"DOGE", "SOL", "ADA", "XRP", "AVAX", "LINK", "SUI"}
+# Cryptos available on IB by exchange (verified 2026-02-08)
+# Verified tradeable: AAVE, ADA, AVAX, BCH, BTC, DOGE, LINK, LTC, SOL, SUI, XRP
+# BCH/BTC/LINK/LTC/SOL exist on both PAXOS and ZEROHASH
+_PAXOS_CRYPTOS = {"AAVE", "BCH", "BTC", "LINK", "LTC", "SOL"}
+_ZEROHASH_CRYPTOS = {
+    "ADA",
+    "AVAX",
+    "BCH",
+    "BTC",
+    "DOGE",
+    "LINK",
+    "LTC",
+    "SOL",
+    "SUI",
+    "XRP",
+}
 
 
 def parse_symbol(symbol: str) -> dict[str, str]:
@@ -100,9 +114,20 @@ def parse_symbol(symbol: str) -> dict[str, str]:
         }
 
     elif symbol.endswith("-USD"):
-        # Crypto
+        # Crypto — route to correct exchange
         base = symbol.replace("-USD", "")
-        exchange = "ZEROHASH" if base in _ZEROHASH_CRYPTOS else "PAXOS"
+        if base in _PAXOS_CRYPTOS:
+            exchange = "PAXOS"
+        elif base in _ZEROHASH_CRYPTOS:
+            exchange = "ZEROHASH"
+        else:
+            # Not available on IB — still return params so caller can try
+            # (qualifyContracts will fail and block the entry)
+            logger.warning(
+                "%s not in known IB crypto exchanges — may fail qualification",
+                symbol,
+            )
+            exchange = "PAXOS"  # default attempt
         return {
             "symbol": base,
             "sec_type": "CRYPTO",

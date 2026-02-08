@@ -364,10 +364,11 @@ tail -50 logs/paper_trader_v4.log
 
 ### IB Live stop orders missing?
 ```bash
-# IB Live V4 has 3-layer automatic stop protection:
+# IB Live V4 has 3-layer automatic stop protection + phantom defense:
 # L1: Immediate recovery on modify failure (60s)
-# L2: OrderMonitor background health checks (120s)
+# L2: OrderMonitor background health checks (120s, max 5 retries)
 # L3: IB error event callbacks (~1s)
+# L4: Reconciliation auto-removes phantom positions after 3 consecutive misses
 # No position is ever unprotected for more than 2 minutes.
 
 # Check V4 logs for stop recovery events:
@@ -435,6 +436,25 @@ python ib_live_v4.py --reset
 
 # Option 3: IB Client Portal reset (nuclear - resets entire paper account)
 # Login → Settings → Paper Trading → Reset Account
+```
+
+### IB Live phantom positions (in state but not in IB)?
+```bash
+# v3.39.6: Phantom positions are now auto-detected and auto-removed.
+# A phantom occurs when an order is rejected by IB but the bot recorded
+# state before confirming the fill (fixed: wait_for_fill now required).
+
+# Reconciliation checks every cycle and auto-removes after 3 consecutive misses:
+tail -100 logs/ib_live_v4.log | grep "RECONCILE\|phantom"
+
+# Orphan recovery stops after 5 failures per position:
+tail -100 logs/ib_live_v4.log | grep "ORPHAN.*STOPPING"
+
+# Manual check: compare state vs IB positions
+python ib_live_v4.py --status
+
+# Note: Only 8 cryptos work on IB: AAVE, ADA, AVAX, BCH, BTC, LINK, LTC, SOL
+# BNB-USD is NOT available. EUR-based paper accounts may not support crypto at all.
 ```
 
 ---
@@ -562,6 +582,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-08**: IB Live V4 phantom fix (v3.39.6) — Fill confirmation before state write, crypto cashQty/rounding, reconciliation auto-removal (3 misses), orphan retry limit (5), qualifyContracts validation, PAXOS/ZEROHASH split routing
 **2026-02-08**: Deep Audit v3 consolidation (v3.39.0) — 1,990 tests (+358), P&L calculator, currency utility, 16 typed config dataclasses, Position/Trade.from_dict(), backtest V2 parity refactor, dashboard formula unification
 **2026-02-08**: Deep Audit v3 safety fixes (v3.38.0) — ~170 findings: kill switch bypass, circuit breaker fail-open, non-atomic writes, ~20 silent exceptions, R:R=0 passthrough
 **2026-02-07**: IB Live as 6th portfolio (v3.36.0) — `/status`, `/metrics`, `/daily` show IB as full column. Removed `/ib` command. Deleted `commands_ib.py`.
@@ -804,6 +825,12 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: Magic numbers instead of config.yaml
 - **Examples**: v3.25.0 - 12 CRITICAL hardcoded value fixes
 - **Prevention**: NEVER hardcode. Always: `cfg.risk.min_rr_ratio`
+
+### 13. IB Async Order Rejection (Phantom Positions)
+- **Pattern**: `placeOrder()` returns an ID immediately, but IB rejects the order 50-200ms later
+- **Example**: v3.39.6 — 4 phantom crypto SHORT positions, 211 orphan recovery loops
+- **Prevention**: ALWAYS call `wait_for_fill()` after `create_order()` before writing state
+- **Also**: Use `qualifyContracts()` validation (conId > 0) to catch unsupported instruments early
 
 ### Quick Checklist Before PR
 - [ ] Function calls with 4+ args use keyword arguments?
