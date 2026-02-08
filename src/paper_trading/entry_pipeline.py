@@ -243,7 +243,10 @@ class EntryPipeline:
             if not can_trade:
                 return False, f"Circuit breaker: {reason}"
         except Exception as e:
-            self._logger.warning(f"Circuit breaker check error: {e}")
+            self._logger.warning(
+                f"Circuit breaker check error (fail-close): {e}", exc_info=True
+            )
+            return False, "Circuit breaker error (fail-close)"
         return True, "OK"
 
     # =========================================================================

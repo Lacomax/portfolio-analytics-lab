@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytz
 
+from src.utils.file_io import atomic_write_json
+
 # File locking for safe concurrent access
 try:
     import filelock
@@ -85,10 +87,9 @@ def add_notification(notification: dict) -> bool:
             if "sent" in data:
                 data["sent"] = data["sent"][-100:]
 
-            # Write back
+            # Write back (atomic via temp-file + rename)
             NOTIFICATION_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with open(NOTIFICATION_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, default=str)
+            atomic_write_json(str(NOTIFICATION_FILE), data)
 
         return True
 
@@ -128,8 +129,7 @@ def get_pending_notifications() -> list[dict]:
             # Keep only last 100 sent
             data["sent"] = data["sent"][-100:]
 
-            with open(NOTIFICATION_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, default=str)
+            atomic_write_json(str(NOTIFICATION_FILE), data)
 
             return pending
 

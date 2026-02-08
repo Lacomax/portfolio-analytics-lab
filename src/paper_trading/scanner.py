@@ -289,6 +289,7 @@ class Scanner:
 
             return float(atr)
         except Exception:
+            logger.debug("ATR calculation error", exc_info=True)
             return 0.0
 
     @staticmethod
@@ -310,6 +311,7 @@ class Scanner:
 
             return direction / volatility
         except Exception:
+            logger.debug("Efficiency ratio error", exc_info=True)
             return 0.5
 
     # =========================================================================

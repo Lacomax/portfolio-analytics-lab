@@ -102,7 +102,7 @@ from src.telegram.formatters import (
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
-from src.utils.file_io import safe_read_json
+from src.utils.file_io import safe_read_json, safe_write_json
 from src.utils.trade_stats import calc_closed_trades_stats
 
 _cfg = get_config()
@@ -338,38 +338,8 @@ async def async_read_json(file_path: Path) -> dict | None:
 
 
 def atomic_write_json(file_path: Path, data: dict) -> bool:
-    """Write JSON file atomically with file locking (D1).
-
-    Uses write-to-temp + rename pattern to prevent corruption if process
-    dies mid-write. Atomic on POSIX systems (rename is atomic).
-
-    Returns True if successful, False otherwise.
-    """
-    temp_file = file_path.with_suffix(".json.tmp")
-    lock_file = file_path.with_suffix(".json.lock")
-
-    try:
-        if FILE_LOCK_AVAILABLE:
-            lock = filelock.FileLock(lock_file, timeout=5)
-            with lock:
-                # Write to temp file first
-                temp_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
-                # Atomic rename (on POSIX) / replace (on Windows)
-                temp_file.replace(file_path)
-        else:
-            # Fallback without locking
-            temp_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
-            temp_file.replace(file_path)
-        return True
-    except Exception as e:
-        logger.error(f"Error writing {file_path}: {e}")
-        # Clean up temp file if it exists
-        if temp_file.exists():
-            try:
-                temp_file.unlink()
-            except Exception:
-                pass
-        return False
+    """Write JSON file atomically. Delegates to safe_write_json from file_io."""
+    return safe_write_json(str(file_path), data)
 
 
 class TradingTelegramBot:
@@ -1940,17 +1910,9 @@ class TradingTelegramBot:
         """Show market calendar. Delegates to commands_market."""
         await _cmd_market.cmd_calendar(update, context, self)
 
-    async def cmd_analytics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """DEPRECATED: Redirects to /metrics."""
-        await self.cmd_metrics(update, context)
-
     async def cmd_metrics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show unified trading metrics. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_metrics(update, context, self)
-
-    async def cmd_alpha(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """DEPRECATED: Redirects to /metrics."""
-        await self.cmd_metrics(update, context)
 
     async def cmd_daily(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show daily P&L breakdown. Delegates to commands_analytics."""
@@ -2086,6 +2048,9 @@ def main():
     # Windows doesn't have SIGHUP, so only add if available
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, signal_handler)
+    # Windows SIGBREAK for daemon_watchdog.py terminate()
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal_handler)
 
     try:
         bot = TradingTelegramBot()

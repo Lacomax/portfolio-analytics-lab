@@ -17,7 +17,7 @@ positions:
 # =============================================================================
 # ENTRY THRESHOLDS (by portfolio type)
 # =============================================================================
-# 4 portfolios (2026-01-22: AGGRESSIVE and REDDIT eliminated based on performance analysis)
+# 5 portfolios (2026-01-22: AGGRESSIVE and REDDIT eliminated; 2026-01-27: MAX added)
 # See data/archive/agg_reddit_backup_*.json for historical data
 entry:
   # 2026-01-24: Score thresholds optimized based on backtest + live analysis
@@ -586,7 +586,7 @@ paths:
 # =============================================================================
 logging:
   level: "INFO"
-  file: "logs/paper_trader_v3.log"
+  file: "logs/paper_trader_v4.log"
   format: "%(asctime)s [%(levelname)s] %(message)s"
   json_format: false          # Set true for structured JSON logging (machine-parseable)
   max_size_mb: 5              # Rotate main log when it exceeds this size
@@ -854,7 +854,7 @@ api:
   rate_limit_window_seconds: 60   # Rate limit window (1 minute)
   max_request_size_mb: 10         # Max request body size
   request_timeout_seconds: 30     # Request timeout
-  # Simulation defaults (should match paper_trader_v3 for consistency)
+  # Simulation defaults (should match paper_trader_v4 for consistency)
   simulation_initial_capital: 10000
   simulation_commission_pct: 0.0014   # Match crypto commission (0.14%)
   simulation_slippage_pct: 0.0002     # Realistic (spread + slippage combined)
@@ -863,9 +863,9 @@ api:
 # BACKTEST ENGINE SETTINGS
 # =============================================================================
 backtest:
-  initial_capital: 10000          # Match paper_trader_v3 default
-  position_size_pct: 0.20         # Match paper_trader_v3 (20% max per position)
-  max_positions: 5                # Match paper_trader_v3
+  initial_capital: 10000          # Match paper_trader_v4 default
+  position_size_pct: 0.20         # Match paper_trader_v4 (20% max per position)
+  max_positions: 5                # Match paper_trader_v4
   stop_loss_pct: 0.08             # Default stop loss (8%)
   take_profit_pct: 0.15           # Default take profit (15%)
   max_bars_held: 50               # Time-based exit after N bars
@@ -1184,9 +1184,9 @@ max:
 # =============================================================================
 # UNIFIED CORE MODULES (src/core/) - Feature Flag
 # =============================================================================
-# When true, paper_trader_v3.py delegates exit/entry/sizing logic to
+# When true, paper_trader_v4.py delegates exit/entry/sizing logic to
 # src/core/ shared modules (same code used by backtests).
-# Set to false to revert to inline code instantly if any bug found.
-# 2026-01-27: Initial integration - modules created but NOT yet wired to production.
+# V4 always uses core modules; this flag is legacy from V3 migration.
+# 2026-02-05: V3 archived, V4 production. Core modules are always active.
 core_modules:
-  enabled: false                      # DISABLED until shadow mode validates parity
+  enabled: true                       # V4 always uses src/core modules

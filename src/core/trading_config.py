@@ -640,6 +640,60 @@ class TradingConfig:
             excluded_raw.get("quantum", []) + excluded_raw.get("crypto", [])
         )
 
+        # MAX portfolio
+        max_raw = raw.get("max", {})
+        max_entry_raw = max_raw.get("entry", {})
+        max_crypto_raw = max_entry_raw.get("crypto", {})
+        max_stock_raw = max_entry_raw.get("stock", {})
+        max_trailing_raw = max_raw.get("trailing", {})
+        max_be_raw = max_raw.get("breakeven", {})
+        max_pe_raw = max_raw.get("partial_exit", {})
+
+        max_entry_crypto = (
+            MaxEntryConfig(
+                min_quality=max_crypto_raw.get("min_quality", "GOOD"),
+                min_score=max_crypto_raw.get("min_score", 45),
+                dynamic_rr=max_crypto_raw.get("dynamic_rr", True),
+                rr_high_vol=max_crypto_raw.get("rr_high_vol", 2.0),
+                rr_normal_vol=max_crypto_raw.get("rr_normal_vol", 1.5),
+                rr_low_vol=max_crypto_raw.get("rr_low_vol", 1.2),
+                min_rr_ratio=max_crypto_raw.get("min_rr_ratio", 1.2),
+            )
+            if max_crypto_raw
+            else None
+        )
+
+        max_entry_stock = (
+            MaxEntryConfig(
+                min_quality=max_stock_raw.get("min_quality", "GOOD"),
+                min_score=max_stock_raw.get("min_score", 50),
+                dynamic_rr=max_stock_raw.get("dynamic_rr", True),
+                rr_high_vol=max_stock_raw.get("rr_high_vol", 2.5),
+                rr_normal_vol=max_stock_raw.get("rr_normal_vol", 2.0),
+                rr_low_vol=max_stock_raw.get("rr_low_vol", 1.5),
+                min_rr_ratio=max_stock_raw.get("min_rr_ratio", 1.5),
+            )
+            if max_stock_raw
+            else None
+        )
+
+        max_cfg = MaxConfig(
+            enabled=max_raw.get("enabled", True),
+            entry_crypto=max_entry_crypto,
+            entry_stock=max_entry_stock,
+            trailing_crypto=max_trailing_raw.get("crypto", 1.5),
+            trailing_stock=max_trailing_raw.get("stock", 2.5),
+            trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
+            breakeven_crypto_pct=max_be_raw.get("crypto_pct", 1.25),
+            breakeven_stock_pct=max_be_raw.get("stock_pct", 1.25),
+            partial_exit_crypto_pct=max_pe_raw.get("crypto_pct", 2.0),
+            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 1.5),
+            partial_exit_fraction=max_pe_raw.get("exit_fraction", 0.5),
+            crypto_max_hold_hours=max_raw.get("crypto_max_hold_hours", 24),
+            stock_max_hold_hours=max_raw.get("stock_max_hold_hours", 48),
+            use_carver_sizing=max_raw.get("use_carver_sizing", True),
+        )
+
         # Hybrid crypto path (same as MAX crypto)
         hc_raw = entry_raw.get("hybrid_crypto", {})
         hybrid_crypto_cfg = HybridCryptoConfig(
@@ -669,6 +723,7 @@ class TradingConfig:
             exit=exit_cfg,
             smart=smart_cfg,
             carver=carver_cfg,
+            max_portfolio=max_cfg,
             hybrid_crypto=hybrid_crypto_cfg,
             hybrid_stock=hybrid_stock_cfg,
             crypto=crypto_cfg,
@@ -682,6 +737,7 @@ class TradingConfig:
             entry_hybrid=_et("hybrid"),
             entry_smart=_et("smart"),
             entry_carver=_et("carver"),
+            entry_max=_et("max"),
             leveraged_etfs=leveraged,
             excluded_symbols=excluded,
             cooldown_minutes=timing_raw.get("cooldown_minutes", 30),

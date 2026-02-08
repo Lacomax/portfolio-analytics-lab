@@ -674,7 +674,7 @@ async def cmd_regime(
 
         msg += "<code>All portfolios: sector filter active</code>"
 
-        await update.message.reply_text(msg, parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
     except Exception as e:
         logger.exception(f"Error in cmd_regime: {e}")
         await update.message.reply_text(bot._format_error("obtener regimen"))
@@ -797,7 +797,7 @@ async def _show_symbol_regime(
 
         msg += f"<code>Mapping: {tier}</code>"
 
-        await update.message.reply_text(msg, parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
 
     except Exception as e:
         logger.exception(f"Error in _show_symbol_regime: {e}")
@@ -1056,7 +1056,7 @@ async def cmd_calendar(
         for event in events:
             msg += f"  {event}\n"
 
-        await update.message.reply_text(msg, parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
     except Exception as e:
         logger.exception(f"Error in cmd_calendar: {e}")
         await update.message.reply_text(bot._format_error("obtener calendario"))

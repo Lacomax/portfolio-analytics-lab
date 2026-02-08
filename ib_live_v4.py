@@ -302,7 +302,7 @@ class IBLiveTraderV4:
                 }
             )
         except Exception:
-            pass  # Never crash trader for a notification
+            self.logger.debug("Notification error", exc_info=True)
 
     def _notify_entry(
         self,
@@ -333,7 +333,7 @@ class IBLiveTraderV4:
                 quality=quality,
             )
         except Exception:
-            pass
+            self.logger.debug("Notification error", exc_info=True)
 
     def _notify_exit(
         self,
@@ -362,7 +362,7 @@ class IBLiveTraderV4:
                 entry_time=entry_time,
             )
         except Exception:
-            pass
+            self.logger.debug("Notification error", exc_info=True)
 
     def _notify_partial_exit(
         self,
@@ -383,7 +383,7 @@ class IBLiveTraderV4:
                 pnl=pnl,
             )
         except Exception:
-            pass
+            self.logger.debug("Notification error", exc_info=True)
 
     # =========================================================================
     # STATE MANAGEMENT
@@ -743,7 +743,9 @@ class IBLiveTraderV4:
                 atr = (atr * (period - 1) + t) / period
             return float(atr)
         except Exception as e:
-            logging.getLogger(__name__).debug("ATR calculation failed: %s", e)
+            logging.getLogger(__name__).debug(
+                "ATR calculation failed: %s", e, exc_info=True
+            )
             return 0.0
 
     @staticmethod
@@ -761,7 +763,9 @@ class IBLiveTraderV4:
                 return 0.5
             return direction / volatility
         except Exception as e:
-            logging.getLogger(__name__).debug("Efficiency ratio calc failed: %s", e)
+            logging.getLogger(__name__).debug(
+                "Efficiency ratio calc failed: %s", e, exc_info=True
+            )
             return 0.5
 
     # =========================================================================
@@ -1723,7 +1727,8 @@ class IBLiveTraderV4:
                 cycle_count += 1
 
                 # ── Kill switch check ─────────────────────────────────
-                if KILL_SWITCH_FILE.exists():
+                kill_switch_active = KILL_SWITCH_FILE.exists()
+                if kill_switch_active:
                     self.logger.warning(
                         "[KILL SWITCH] STOP_TRADING file detected — "
                         "pausing entries (positions still monitored)"
@@ -1731,9 +1736,6 @@ class IBLiveTraderV4:
                     if not kill_switch_notified:
                         self._notify("KILL SWITCH — trading paused")
                         kill_switch_notified = True
-                    self._write_heartbeat("paused_kill_switch")
-                    time.sleep(30)
-                    continue
                 else:
                     if kill_switch_notified:
                         self._notify("Kill switch cleared — trading resumed")
@@ -1794,8 +1796,10 @@ class IBLiveTraderV4:
                         )
                     last_trailing = now
 
-                # ── Scan for signals ─────────────────────────────────
-                if now - last_scan >= self.scan_interval:
+                # ── Scan for signals (skip if kill switch active) ────
+                if kill_switch_active:
+                    self._write_heartbeat("paused_kill_switch")
+                elif now - last_scan >= self.scan_interval:
                     try:
                         self._scan_and_enter()
                     except Exception:

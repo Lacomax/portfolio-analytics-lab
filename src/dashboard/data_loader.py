@@ -17,6 +17,15 @@ import streamlit as st
 from src.utils.file_io import safe_file_lock, safe_read_json
 from src.utils.trade_stats import calc_closed_trades_stats, calc_profit_factor
 
+# Canonical short names matching Telegram display
+PORTFOLIO_SHORT_NAMES = {
+    "conservative": "CON",
+    "hybrid": "HYB",
+    "smart": "SMT",
+    "carver": "CVR",
+    "max": "MAX",
+}
+
 
 def _calc_trade_duration_hours(trade: dict) -> float:
     """Compute trade duration in hours from entry_time and exit_time strings."""
@@ -254,7 +263,9 @@ def get_all_positions(state: dict[str, Any]) -> pd.DataFrame:
         for pos in p.get("position_details", []):
             rows.append(
                 {
-                    "Portfolio": name.upper()[:3],  # Shorten: CON, HYB, SMA, CAR
+                    "Portfolio": PORTFOLIO_SHORT_NAMES.get(
+                        name, name.upper()[:3]
+                    ),  # Shorten: CON, HYB, SMA, CAR
                     "Symbol": pos["symbol"],
                     "Direction": pos["direction"].upper(),
                     "Entry": pos["entry_price"],
@@ -296,7 +307,7 @@ def get_all_trades(state: dict[str, Any]) -> pd.DataFrame:
         for trade in p.get("trades_history", []):
             rows.append(
                 {
-                    "Portfolio": name.upper()[:3],
+                    "Portfolio": PORTFOLIO_SHORT_NAMES.get(name, name.upper()[:3]),
                     "Symbol": trade["symbol"],
                     "Direction": trade["direction"].upper(),
                     "Entry": trade["entry_price"],
@@ -527,7 +538,9 @@ def get_win_rate_by_portfolio_region(state: dict[str, Any]) -> pd.DataFrame:
 
             rows.append(
                 {
-                    "Portfolio": name.upper()[:3],  # CON, HYB, SMA, CAR
+                    "Portfolio": PORTFOLIO_SHORT_NAMES.get(
+                        name, name.upper()[:3]
+                    ),  # CON, HYB, SMA, CAR
                     "Region": region,
                     "Win Rate": win_rate,
                     "Trades": total,

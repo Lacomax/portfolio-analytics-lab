@@ -66,6 +66,10 @@ def evaluate_exit(
     """
     ec = config.exit
 
+    # --- Guard: reject invalid prices (bad data / API failure) ---
+    if current_price <= 0:
+        return ExitDecision(should_exit=False)
+
     # --- Update price tracking ---
     position.update_price_tracking(current_price)
 
@@ -341,6 +345,10 @@ def _check_target_hit(
     current_price: float,
 ) -> ExitDecision | None:
     """Check if target price has been reached."""
+    # Guard: skip target check if target is 0 or not set
+    if not position.target or position.target <= 0:
+        return None
+
     if position.direction == "long":
         if current_price >= position.target:
             return ExitDecision(

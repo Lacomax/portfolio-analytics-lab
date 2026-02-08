@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.38.0] - 2026-02-08
+
+### Fixed (CRITICAL — Safety)
+
+- **IB Live V4 kill switch bypass**: `ib_live_v4.py` — `continue` on kill switch skipped ALL position management (monitoring, close requests, reconciliation). Replaced with `kill_switch_active` flag that only gates `_scan_and_enter()`. Positions are now always monitored even when kill switch is active.
+- **Circuit breaker fail-open**: `entry_pipeline.py` — Exception in `check_circuit_breakers()` returned `True, "OK"` (fail-open). Changed to `False, "Circuit breaker error (fail-close)"` with `exc_info=True` logging.
+- **Notification queue non-atomic writes**: `notification_queue.py` — Two `open() + json.dump()` calls replaced with `safe_write_json()` (temp-file + rename pattern) to prevent data corruption on crash.
+- **MaxConfig not loaded from config.yaml**: `trading_config.py` — `_from_raw_dict()` was missing the `max:` section mapping, so MAX portfolio always used hardcoded defaults. Added full parsing of `max.entry.crypto`, `max.entry.stock`, `max.trailing`, `max.breakeven`, `max.partial_exit`.
+
+### Fixed (HIGH — Core Logic Guards)
+
+- **Exit engine price=0 catastrophe**: `exit_engine.py` — Added `if current_price <= 0: return ExitDecision(should_exit=False)` guard at top of `evaluate_exit()`.
+- **Exit engine target=0 false exit**: `exit_engine.py` — `_check_target_hit()` with `target=0` caused `current_price >= 0` to be always True for longs. Added `if not position.target or position.target <= 0: return None` guard.
+- **R:R=0 passthrough**: `entry_filters.py` — `check_risk_reward()` only checked `rr < threshold`, so R:R=0 passed. Added `if rr <= 0: return False, "Invalid R:R"`.
+- **NaN volume bypass**: `entry_filters.py` — NaN comparisons return False in Python, causing volume filter to silently pass. Added `if pd.isna(volume_ratio): return False, 0.0`.
+
+### Fixed (MEDIUM — Silent Exception Handlers)
+
+- **~20 silent `except Exception: pass` patterns**: Added `logger.debug(..., exc_info=True)` to exception handlers across: `ib_live_v4.py` (4 notification handlers, 2 decision loggers, ATR/ER calculations), `daemon_watchdog.py`, `event_calendar.py`, `trading_calendar.py`, `symbol_utils.py`, `exit_pipeline.py`, `scanner.py`.
+
+### Fixed (LOW — Telegram/Dashboard)
+
+- **Telegram message truncation**: Added `bot._truncate_message()` to 5 commands missing it: `/analyze`, `/daily`, `/regime`, `/regime SYM`, `/calendar`.
+- **Dashboard portfolio abbreviations**: `SMA`→`SMT`, `CAR`→`CVR` — Added `PORTFOLIO_SHORT_NAMES` canonical dict to `data_loader.py`.
+
+### Changed
+
+- **Dead code removal**: Removed deprecated `cmd_analytics()` and `cmd_alpha()` methods from `telegram_daemon.py` (DEPRECATED redirects, unused since v3.28.0).
+- **Duplicate function elimination**: Replaced 33-line duplicate `atomic_write_json()` in `telegram_daemon.py` with thin wrapper around `safe_write_json()`.
+- **Windows signal handling**: Added `SIGBREAK` handler to `telegram_daemon.py` for clean shutdown on Windows.
+- **Config V3→V4 cleanup**: Updated `config.yaml` logging path, backtest comments, core_modules flag, and portfolio count from V3 references to V4.
+
+### Documentation
+
+- **CLAUDE.md**: Updated test count, V3→V4 references, signal flags documentation, IB Live V4 diagnostics.
+- **README.md**: Updated version, test count, architecture overview.
+- **ROADMAP.md**: Updated milestones, test count.
+
 ## [3.37.0] - 2026-02-08
 
 ### Added

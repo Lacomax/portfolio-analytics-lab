@@ -80,8 +80,8 @@ def _load_watchdog_config():
                 "check_interval": daemon_cfg.get("check_interval_seconds", 30),
                 "heartbeat_timeout": daemon_cfg.get("heartbeat_timeout_seconds", 120),
             }
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("Config load failed, using watchdog defaults: %s", e)
     return {"check_interval": 30, "heartbeat_timeout": 120}
 
 

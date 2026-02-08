@@ -209,10 +209,11 @@ class TestCheckRiskReward:
         assert not ok
         assert "R:R" in reason
 
-    def test_zero_rr_passes(self):
-        """Zero R:R passes (unavailable data)."""
-        ok, _ = check_risk_reward({"risk_reward": 0}, 1.2)
-        assert ok
+    def test_zero_rr_rejected(self):
+        """Zero R:R is rejected (invalid data guard)."""
+        ok, msg = check_risk_reward({"risk_reward": 0}, 1.2)
+        assert not ok
+        assert "Invalid" in msg
 
     def test_crypto_relaxed_threshold(self):
         """Crypto uses crypto_min_rr (lower threshold)."""

@@ -579,6 +579,10 @@ class ExitPipeline:
                     float(vix_data["Close"].iloc[-1]) if not vix_data.empty else 30.0
                 )
             except Exception:
+                self._logger.debug(
+                    "VIX fetch failed for protective close, using fail-close 30.0",
+                    exc_info=True,
+                )
                 current_vix = 30.0
             is_high_vol = current_vix > vix_threshold
 

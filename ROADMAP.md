@@ -138,7 +138,7 @@
   - test_alpha_decay.py (60 tests)
   - test_multi_timeframe.py (49 tests)
   - test_reddit_strategy.py (53 tests)
-  - All passing (3,472 total tests)
+  - All passing (1,632 total tests)
 
 - [x] **Config Migration**
   - 18 hardcoded values → config.yaml
@@ -170,8 +170,8 @@
 
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
-| **Portfolios** | 4 | 4 | ✅ |
-| **Tests Passing** | 100% | 100% (3,472/3,472) | ✅ |
+| **Portfolios** | 5 | 5 | ✅ |
+| **Tests Passing** | 100% | 100% (1,632/1,632) | ✅ |
 | **Known Bugs** | 0 | 0 | ✅ |
 | **Code Coverage** | 95%+ | 100% new modules | ✅ |
 | **Config-Driven** | 95%+ | 98% | ✅ |
@@ -186,7 +186,7 @@
 
 ### 3-Month Goal (March 2026)
 - Identify best-performing portfolio via /alpha monitoring
-- Collect 1,000+ trades across all 4 portfolios (CON/HYBRID/SMART/CARVER)
+- Collect 1,000+ trades across all 5 portfolios (CON/HYBRID/SMART/CARVER/MAX)
 - Achieve consistent 55%+ win rate on winner
 - Validate alpha decay <30%
 
@@ -252,17 +252,17 @@
 
 ### Development Philosophy
 - **Simple > Complex** - Historical REDDIT portfolio validation
-- **Test Everything** - 3,472 tests prevent production bugs
+- **Test Everything** - 1,632 tests prevent production bugs
 - **Monitor Continuously** - /alpha catches degradation early
 - **Research-Driven** - Community wisdom (Reddit) informs decisions
 - **Audit Regularly** - 2 exhaustive audits caught all issues
 
 ### Decision Making
 - **Data-driven**: Use /alpha, /analytics for decisions
-- **A/B testing**: 4 portfolios provide scientific comparison
+- **A/B testing**: 5 portfolios provide scientific comparison
 - **Backtest validation**: Never deploy untested strategies
 - **Risk-first**: Circuit breakers before alpha chasing
 
 ---
 
-**Next Review:** End of Month (Jan 31, 2026)
+**Next Review:** End of Month (Feb 28, 2026)

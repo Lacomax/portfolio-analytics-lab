@@ -1,10 +1,10 @@
-# Trading Bot v3.33.0
+# Trading Bot v3.38.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 1503](https://img.shields.io/badge/tests-1503%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
+[![Tests: 1632](https://img.shields.io/badge/tests-1632%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
 
 ---
 
@@ -16,7 +16,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Telegram Bot** - 12 commands for mobile monitoring (/status, /positions, /alpha, etc.)
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
 - **79 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto
-- **1,503 Tests** - 100% pass rate, comprehensive coverage
+- **1,632 Tests** - 100% pass rate, comprehensive coverage
 
 ---
 
@@ -223,8 +223,8 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Run all tests (28 tests)
-pytest tests/test_paper_trader_v3.py -v
+# Run all tests (1,632 tests)
+pytest tests/ -v
 
 # With coverage
 pytest tests/ --cov=src --cov-report=html
@@ -268,7 +268,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
-- **v3.33.0** (2026-02-07): V4 architecture, 5-portfolio system (CON/HYB/SMART/CARVER/MAX), IB Live V4
+- **v3.38.0** (2026-02-07): V4 architecture, 5-portfolio system (CON/HYB/SMART/CARVER/MAX), IB Live V4
 - **v3.0.0** (2026-01-13): V3 architecture, IBKR HybridFetcher, 4-portfolio system
 - **v2.59.0** (2026-01-08): FASES 1-6 implementation
 - **v2.57.0** (2026-01-07): Major cleanup - removed deprecated files

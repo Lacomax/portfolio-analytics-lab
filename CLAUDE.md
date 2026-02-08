@@ -119,7 +119,7 @@ Based on performance analysis:
 4. **US stocks** - Evaluated last (worst performer)
 
 ### Exit Rules
-- **Stop Loss**: 2x ATR
+- **Stop Loss**: 1.5-2.5x ATR (volatility-adaptive)
 - **Breakeven**: +0.75% profit → stop moves to entry
 - **Trailing Stop**: 2.0x ATR (stocks), 1.5x ATR (crypto - tighter), 3.0x ATR (leveraged ETFs) (per config.yaml)
 - **Tiered Trailing**: Tightens at +1.5% (1.0x ATR) and +3% (0.75x ATR)
@@ -264,7 +264,7 @@ start_dashboard.bat
 - **UPPERCASE** (C/H/S/K) = Portfolio would enter this signal (passes all filters)
 - **lowercase** (c/h/s/k) = Portfolio currently holds a position (shows portfolio ownership)
 - **Hyphen** (-) = Portfolio does not pass entry criteria
-- Legend: C=CON, H=HYB, S=SMART, K=CARVER
+- Legend: C=CON, H=HYB, S=SMART, K=CARVER, M=MAX
 
 ---
 
@@ -587,7 +587,7 @@ python daemon_watchdog.py --restart-all
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 1,503 tests, maintain 100% pass rate
+3. **Test coverage** - 1,632 tests, maintain 100% pass rate
 4. **Parallel agents** - Use multiple agents for independent tasks
 5. **Commit frequently** - Document changes, use co-authored commits
 
@@ -638,7 +638,7 @@ This ensures:
 | Layer | Location | I/O Allowed? | Examples |
 |-------|----------|--------------|----------|
 | **Pure Logic** | `src/core/` | NO | entry_filters, exit_engine, position_sizer |
-| **Daemons** | Root | YES | paper_trader_v3.py, telegram_daemon.py |
+| **Daemons** | Root | YES | paper_trader_v4.py, telegram_daemon.py |
 | **Backtests** | `backtests/` | File only | backtest_production_v2.py |
 
 **`src/core/` is PURE**: No network, no filesystem, no logging side-effects.
@@ -661,7 +661,7 @@ Run `pip install -e .` once after cloning, then imports work everywhere.
 
 ### 4. Modules Used in Production
 
-**Core modules** (used by paper_trader_v3.py, telegram_daemon.py, dashboard_app.py):
+**Core modules** (used by paper_trader_v4.py, telegram_daemon.py, dashboard_app.py):
 - `src/calendar` - Trading calendar, market hours
 - `src/config` - Configuration loader
 - `src/core` - Types, entry filters, exit engine, sizing
@@ -684,7 +684,7 @@ Run `pip install -e .` once after cloning, then imports work everywhere.
 
 | Element | Style | Example |
 |---------|-------|---------|
-| Files | snake_case | `paper_trader_v3.py` |
+| Files | snake_case | `paper_trader_v4.py` |
 | Classes | PascalCase | `PortfolioSnapshot` |
 | Functions | snake_case | `calculate_atr()` |
 | Constants | UPPER_SNAKE | `MAX_POSITIONS` |
@@ -703,7 +703,7 @@ Run `pip install -e .` once after cloning, then imports work everywhere.
 
 ### Prohibited Patterns
 
-1. **God Classes**: Max ~500 LOC per file (except paper_trader_v3.py legacy)
+1. **God Classes**: Max ~500 LOC per file (except paper_trader_v4.py and telegram_daemon.py)
 2. **sys.path.insert**: Use `pip install -e .` instead
 3. **Generic catches**: Use specific exceptions, not `except Exception:`
 4. **Duplicate types**: Only one Position class (in src/core/types.py)

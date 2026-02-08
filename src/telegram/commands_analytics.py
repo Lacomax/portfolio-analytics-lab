@@ -308,7 +308,7 @@ async def cmd_analyze(
         else:
             msg += "</pre>"
 
-        await update.message.reply_text(msg, parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
     except Exception as e:
         logger.exception(f"Error in cmd_analyze: {e}")
         await update.message.reply_text(bot._format_error("analizar simbolo"))
@@ -872,7 +872,7 @@ async def cmd_daily(
 
         msg += "</pre>"
 
-        await update.message.reply_text(msg, parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
 
     except Exception as e:
         logger.exception(f"Error in cmd_daily: {e}")

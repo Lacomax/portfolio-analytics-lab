@@ -30,7 +30,12 @@ try:
     _cfg = get_config()
     OPENING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_opening_minutes
     CLOSING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_closing_minutes
-except Exception:
+except Exception as e:
+    import logging as _log
+
+    _log.getLogger(__name__).warning(
+        "Config load failed for trading_calendar, using defaults: %s", e
+    )
     OPENING_VOLATILITY_MINUTES = 30
     CLOSING_VOLATILITY_MINUTES = 30
 

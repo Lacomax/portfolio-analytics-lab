@@ -205,7 +205,10 @@ def check_risk_reward(
     """
     rr = signal.get("risk_reward", 0)
     threshold = crypto_min_rr if is_crypto_symbol else min_rr
-    if rr > 0 and rr < threshold:
+    # Reject R:R <= 0 (invalid: target at or behind entry)
+    if rr <= 0:
+        return False, f"Invalid R:R ({rr:.2f})"
+    if rr < threshold:
         return False, f"Poor R:R ({rr:.2f} < {threshold})"
     return True, "OK"
 
@@ -324,6 +327,10 @@ def check_volume(
     avg_volume = df["volume"].iloc[-volume_avg_bars:-1].mean()
     current_volume = df["volume"].iloc[-1]
     volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
+
+    # Guard: NaN volume_ratio (from NaN data) should fail filter, not pass
+    if pd.isna(volume_ratio):
+        return False, 0.0
 
     if volume_ratio < volume_multiplier:
         return False, volume_ratio

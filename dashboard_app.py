@@ -95,7 +95,7 @@ col1, col2, col3 = st.columns([2, 2, 1])
 with col1:
     st.markdown("## 📈 Trading Dashboard")
 with col2:
-    st.markdown("**CON | HYB | SMA | CAR | MAX**")
+    st.markdown("**CON | HYB | SMT | CVR | MAX**")
 with col3:
     last_update = datetime.now().strftime("%H:%M:%S")
     st.caption(f"🔄 {last_update}")
