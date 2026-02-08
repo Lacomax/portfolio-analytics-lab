@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.39.2] - 2026-02-08
+
+### Fixed — Signal Flags Semantics (v3.39.2)
+
+- **Signal flags: NEVER uppercase**: Uppercase letters are logically impossible (if signal passes all filters, it enters and becomes lowercase). Removed uppercase flag logic entirely.
+- **New flag `#` (risk halt)**: Shows when circuit breaker tripped or VIX > halt level. `paper_trader_v4.py` now populates `scanner.halted_portfolios` before each scan.
+- **New flag `~` (temporal pause)**: Shows when portfolio is in cooling period (consecutive losses) or market is near EOD close.
+- **Legend updated**: `/signals` legend now shows all 7 flag types: `chskm` `-` `!` `*` `€` `#` `~`.
+- **CB notification dedup (IB Live V4)**: Circuit breaker and cooling notifications now use notify-once pattern instead of 5-minute rate limit. Notifies on state change (tripped/cleared) only.
+- **`/status` IB indicator**: Shows `CB` or `COOL Xm` when IB Live V4 has active circuit breaker or cooling.
+
 ## [3.39.0] - 2026-02-08
 
 ### Added — Architecture Consolidation (Deep Audit v3 Phase 2)

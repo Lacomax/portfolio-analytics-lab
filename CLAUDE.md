@@ -261,10 +261,14 @@ start_dashboard.bat
 | `/help` | Show commands |
 
 **Signal Flags** (in `/signals` output):
-- **UPPERCASE** (C/H/S/K) = Portfolio would enter this signal (passes all filters)
-- **lowercase** (c/h/s/k) = Portfolio currently holds a position (shows portfolio ownership)
-- **Hyphen** (-) = Portfolio does not pass entry criteria
-- Legend: C=CON, H=HYB, S=SMART, K=CARVER, M=MAX
+- **lowercase** (c/h/s/k/m) = Portfolio currently holds a position
+- **-** = Signal too weak / no entry criteria met
+- **!** = Correlation block
+- **\*** = Max positions reached
+- **EUR** = Insufficient cash
+- **#** = Risk halt (circuit breaker or VIX halt)
+- **~** = Temporal pause (cooling period or EOD near close)
+- Legend: c=CON, h=HYB, s=SMART, k=CARVER, m=MAX
 
 ---
 

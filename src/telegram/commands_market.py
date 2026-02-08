@@ -453,7 +453,7 @@ async def cmd_signals(
                 "emerging": "EMERGENTES",
             }
 
-            header = "SYM     DR  SCR Q R:R ER   VX SC MO VL   CHSKM\n"
+            header = "SYM     DR  SCR Q R:R ER   VX SC MO VL   chskm\n"
             header += "\u2500" * 48 + "\n"
 
             for market_key in ["us", "crypto", "europe", "asia", "emerging"]:
@@ -502,8 +502,8 @@ async def cmd_signals(
         msg += "\n<code>Q=Quality(E/G/F/P) ER=EfficiencyRatio</code>\n"
         msg += "<code>VX=VIX/Global SC=Sector regime</code>\n"
         msg += "<code>MO=momentum VL=volume</code>\n"
-        msg += "<code>CHSKM=would enter chskm=holding</code>\n"
-        msg += "<code>-=no \u20ac=no cash !=corr *=max pos</code>"
+        msg += "<code>chskm=holding -=no !=corr *=max pos</code>\n"
+        msg += "<code>\u20ac=no cash #=risk halt ~=cooling/EOD</code>"
 
         await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
     except Exception as e:

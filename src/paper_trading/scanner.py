@@ -24,6 +24,7 @@ import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -97,6 +98,11 @@ class Scanner:
         self.portfolios = portfolios
         self.state_manager = state_manager
         self._logger = logger_instance or logger
+
+        # Portfolio halt state (set by caller before scan)
+        # Keys: portfolio name → reason string (e.g. "Portfolio heat: 6.1%")
+        # Used by _build_portfolio_flags() to show '#' flag
+        self.halted_portfolios: dict[str, str] = {}
 
         # Thread-safe price cache
         self._price_cache: dict[str, tuple[float, float]] = {}
@@ -857,15 +863,23 @@ class Scanner:
                         continue
                 _portfolio_criteria[_pn] = True
 
-            def get_flag_symbol(
-                can: bool, reason: str, letter: str, signal_ok: bool
-            ) -> str:
-                r"""Determine flag symbol based on entry result and reason.
+            # Timestamps and thresholds for halt/cooling flags
+            now = datetime.now()
+            vix_halt_level = 35.0
+            try:
+                vix_halt_level = self.config.circuit_breakers.vix_halt_level
+            except (AttributeError, TypeError):
+                pass
+            vix_halted = current_vix > vix_halt_level
+
+            def get_flag_symbol(can: bool, reason: str, signal_ok: bool) -> str:
+                r"""Determine flag symbol for non-holding positions.
 
                 Flag meanings:
-                  UPPERCASE (C/H/S/K/M) = would enter (passes all filters)
-                  lowercase (c/h/s/k/m) = currently holding position
-                  '-' = no entry / signal too weak
+                  lowercase (c/h/s/k/m) = currently holding (set before this)
+                  '#' = risk halt (circuit breaker, VIX halt)
+                  '~' = temporal pause (cooling, EOD near close)
+                  '-' = signal too weak / no entry
                   '!' = correlation block
                   '*' = max positions reached
                   '\u20ac' = insufficient cash
@@ -879,8 +893,7 @@ class Scanner:
                     return "*"
                 if "insufficient cash" in reason_lower:
                     return "\u20ac"
-                if can:
-                    return letter.upper()  # UPPERCASE = would enter
+                # can=True means passes basic checks — show '-' (will enter soon)
                 return "-"
 
             for pname, portfolio in self.portfolios.items():
@@ -899,6 +912,28 @@ class Scanner:
                     elif pname == "max":
                         max_ok = True
                 else:
+                    # Check infrastructure halts FIRST (before basic checks)
+                    # '#' = risk halt (circuit breaker or VIX halt)
+                    if pname in self.halted_portfolios:
+                        flags.append("#")
+                        continue
+                    if vix_halted:
+                        flags.append("#")
+                        continue
+
+                    # '~' = temporal pause (cooling or EOD near close)
+                    if portfolio.cooling_until and now < portfolio.cooling_until:
+                        flags.append("~")
+                        continue
+                    if not is_crypto_sym and self.calendar:
+                        try:
+                            eod_close, _ = self.calendar.should_close_for_eod(sym)
+                            if eod_close:
+                                flags.append("~")
+                                continue
+                        except Exception:
+                            pass
+
                     can = False
                     reason = ""
                     snapshot = portfolio.to_snapshot(self.config)
@@ -941,7 +976,6 @@ class Scanner:
                         get_flag_symbol(
                             can,
                             reason,
-                            letter,
                             _portfolio_criteria.get(pname, False),
                         )
                     )

@@ -443,7 +443,34 @@ class PaperTraderV4:
         self._state_manager.write_heartbeat(status=status, portfolios=self.portfolios)
 
     def scan_for_signals(self) -> list[dict]:
-        """Scan all symbols - delegates to Scanner."""
+        """Scan all symbols - delegates to Scanner.
+
+        Before scanning, checks circuit breakers per-portfolio to populate
+        halted_portfolios dict for accurate '#' flag display.
+        """
+        # Check circuit breakers per-portfolio for flag display
+        halted: dict[str, str] = {}
+        for pname, portfolio in self.portfolios.items():
+            try:
+                positions_dict = {
+                    sym: {
+                        "entry_price": p.entry_price,
+                        "stop_loss": p.stop_loss,
+                        "shares": p.shares,
+                    }
+                    for sym, p in portfolio.positions.items()
+                }
+                can_trade, reason = self.circuit_breaker.check_all(
+                    equity=portfolio.get_equity(),
+                    vix=self.current_vix,
+                    positions=positions_dict,
+                )
+                if not can_trade:
+                    halted[pname] = reason
+            except Exception as e:
+                self._logger.debug("CB check for %s flag: %s", pname, e)
+        self._scanner.halted_portfolios = halted
+
         return self._scanner.scan_for_signals(
             current_regime=self.current_regime,
             crypto_regime=self.crypto_regime,
