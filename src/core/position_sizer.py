@@ -173,29 +173,17 @@ def calculate_futures_size(
     if equity <= 0 or price <= 0:
         return 0
 
-    # Max dollar value we can allocate
+    # Max dollar value we can allocate to margin
     max_value = equity * (max_position_pct / 100)
 
-    # Notional value per contract
-    notional_per_contract = price * multiplier
-
-    if notional_per_contract <= 0:
+    if margin_per_contract <= 0:
         return 0
 
-    # Size by notional value (not margin) — consistent with equity % logic
-    contracts_by_notional = max_value / notional_per_contract
+    # Futures sizing is margin-based (you deposit margin, not notional).
+    # Notional is the implicit exposure but you don't pay it upfront.
+    contracts = int(max_value / margin_per_contract)
 
-    # Also cap by available margin
-    contracts_by_margin = (
-        max_value / margin_per_contract
-        if margin_per_contract > 0
-        else contracts_by_notional
-    )
-
-    # Use the more conservative limit
-    contracts = min(contracts_by_notional, contracts_by_margin)
-
-    return max(0, int(contracts))
+    return max(0, contracts)
 
 
 def calculate_forex_size(
