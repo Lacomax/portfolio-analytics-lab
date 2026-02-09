@@ -51,7 +51,8 @@ class IBOrderState:
     sl_order_id: int | None = None
     tp_order_id: int | None = None
 
-    # Position lifecycle: PENDING → OPEN → PARTIAL → CLOSED
+    # Position lifecycle: PENDING → OPEN → PARTIAL → CLOSING → CLOSED
+    # CLOSING = close order submitted but not yet filled (market closed)
     state: str = "PENDING"
 
     # Stop order health tracking

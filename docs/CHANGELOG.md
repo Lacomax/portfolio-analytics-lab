@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.44.1] - 2026-02-09
+
+### Fixed — IB Live V4: Exit Fill Confirmation + CLOSING State
+
+- **Exit fill confirmation** (BUG FIX): `_execute_full_exit()` now returns `bool` and calls `wait_for_fill(timeout=15)` after submitting the close order — matching the entry flow pattern established in v3.39.6. Previously, exits assumed immediate fill and removed the position from state, which could leave IB positions orphaned if the order was rejected or market was closed.
+- **Actual fill price for P&L**: When fill is confirmed, the trade record uses IB's `avg_fill_price` instead of stale Yahoo price, improving P&L accuracy.
+- **CLOSING state**: New `IBOrderState.state = "CLOSING"` in lifecycle (`PENDING -> OPEN -> PARTIAL -> CLOSING -> CLOSED`). Set when a close order is submitted but not yet filled (e.g., market closed). Prevents duplicate close orders on subsequent cycles. `is_open` returns `False` for CLOSING positions.
+- **Unfilled close handling**: If `wait_for_fill()` times out, position stays in state with `CLOSING` status, and a "CLOSE PENDING" Telegram notification is sent. Position is not removed until fill is confirmed.
+- **create_order None guard**: If `create_order()` returns `None` (connector error), sets CLOSING state and returns `False` instead of proceeding with a null order ID.
+- **GTC for manual/roll/crypto closes**: Manual (`/close`), roll, and crypto close orders use `TIF=GTC` (survive market close). Automatic exit engine orders retain `TIF=DAY`.
+- **Reconciliation skip for recently closed**: `_reconcile_positions()` skips reimporting symbols closed within the last 300 seconds, preventing race conditions where IB still reports a position that was just closed.
+- **`_process_close_requests()` and `_update_position()`**: Both callers handle the `bool` return from `_execute_full_exit()` — on `False`, position remains in state for retry next cycle.
+
 ## [3.44.0] - 2026-02-09
 
 ### Added — 10 CME Futures + 4 Forex Pairs (Paper-Only)

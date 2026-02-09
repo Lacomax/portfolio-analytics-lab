@@ -642,11 +642,17 @@ class IBLiveTraderV4:
                         current_price,
                         req.get("reason", "MANUAL"),
                     )
-                    self._execute_full_exit(
+                    closed = self._execute_full_exit(
                         bridge=bridge,
                         exit_reason="MANUAL_TELEGRAM",
                         exit_price=current_price,
                     )
+                    if not closed:
+                        self.logger.info(
+                            "[MANUAL CLOSE] %s close order pending "
+                            "(GTC — will fill when market opens)",
+                            symbol,
+                        )
                 else:
                     self.logger.warning(
                         "[MANUAL CLOSE] %s not found in positions (available: %s)",
@@ -1312,7 +1318,12 @@ class IBLiveTraderV4:
 
         if decision.should_exit:
             exit_price = decision.exit_price or current_price
-            self._execute_full_exit(bridge, decision.exit_reason, exit_price)
+            closed = self._execute_full_exit(bridge, decision.exit_reason, exit_price)
+            if not closed:
+                self.logger.info(
+                    "[EXIT] %s deferred — close order pending, will retry next cycle",
+                    symbol,
+                )
             return
 
         # ── Sync trailing stop to IB ────────────────────────────────────
@@ -1394,10 +1405,16 @@ class IBLiveTraderV4:
 
     def _execute_full_exit(
         self, bridge: IBPositionBridge, exit_reason: str, exit_price: float
-    ) -> None:
-        """Execute full position exit: cancel bracket, market close, record trade."""
+    ) -> bool:
+        """Execute full position exit: cancel bracket, market close, record trade.
+
+        Returns:
+            True if position was closed (fill confirmed or dry-run).
+            False if close order is pending (market closed, GTC submitted).
+        """
         pos = bridge.position
         symbol = pos.symbol
+        actual_exit_price = exit_price  # May be overwritten by IB fill price
 
         # Cancel existing bracket orders
         if not self.dry_run and self.order_manager:
@@ -1417,35 +1434,103 @@ class IBLiveTraderV4:
                 cash_qty = None
                 if is_spot and close_action == "BUY":
                     cash_qty = pos.shares * exit_price * 1.05  # 5% slippage buffer
+
+                # Manual/roll/crypto closes use GTC so orders survive
+                # market close; automatic exits use DAY
+                is_manual = exit_reason in (
+                    "MANUAL_TELEGRAM",
+                    "MANUAL",
+                    "ROLL",
+                )
+                tif = TimeInForce.GTC if is_spot or is_manual else TimeInForce.DAY
+
                 close_req = OrderRequest(
                     contract=contract,
                     action=close_action,
                     quantity=pos.shares,
                     order_type=OrderType.MARKET,
                     cash_qty=cash_qty,
-                    time_in_force=(TimeInForce.GTC if is_spot else TimeInForce.DAY),
+                    time_in_force=tif,
                 )
-                self.order_manager.create_order(close_req)
+                close_order_id = self.order_manager.create_order(close_req)
 
-        # Commission
+                if not close_order_id:
+                    # Order placement failed entirely — keep position
+                    self.logger.error(
+                        "[EXIT] %s close order placement failed — "
+                        "position stays in state",
+                        symbol,
+                    )
+                    bridge.orders.state = "CLOSING"
+                    self.save_state()
+                    return False
+
+                # ── Wait for fill confirmation ────────────────────────
+                # Same pattern as entry (v3.39.6): confirm fill before
+                # writing state to prevent phantom/zombie positions.
+                fill_ok = self.order_manager.wait_for_fill(close_order_id, timeout=15.0)
+                if fill_ok:
+                    # Use actual IB fill price for accurate P&L
+                    status_info = self.order_manager.get_order_status(close_order_id)
+                    if (
+                        status_info
+                        and status_info.avg_fill_price
+                        and status_info.avg_fill_price > 0
+                    ):
+                        actual_exit_price = status_info.avg_fill_price
+                else:
+                    # Order not filled — market likely closed
+                    status_info = self.order_manager.get_order_status(close_order_id)
+                    status_str = status_info.status if status_info else "Unknown"
+                    self.logger.warning(
+                        "[EXIT] %s close order %s NOT filled "
+                        "(status=%s) — position stays in state",
+                        symbol,
+                        close_order_id,
+                        status_str,
+                    )
+                    # Mark CLOSING to prevent duplicate orders next cycle
+                    bridge.orders.state = "CLOSING"
+                    self.save_state()
+                    # Notify user that close is pending
+                    self._notify(
+                        f"CLOSE PENDING: {symbol} — MKT {tif.value} "
+                        f"order #{close_order_id} not yet filled "
+                        f"(status: {status_str}). "
+                        f"Will fill when market opens.",
+                        notif_type="WARNING",
+                    )
+                    self._log_decision(
+                        "EXIT_PENDING",
+                        symbol,
+                        exit_reason,
+                        details={
+                            "order_id": close_order_id,
+                            "status": status_str,
+                            "tif": tif.value,
+                        },
+                    )
+                    return False
+
+        # Commission (use actual fill price if available)
         exit_commission = calculate_commission(
             shares=pos.shares,
-            price=exit_price,
+            price=actual_exit_price,
             symbol=symbol,
             schedule=self.config.commissions,
             leveraged_set=set(self.config.leveraged_etfs),
         )
 
-        pnl = pos.get_pnl(exit_price)
+        pnl = pos.get_pnl(actual_exit_price)
         net_pnl = pnl - pos.entry_commission - exit_commission
-        pnl_pct = pos.get_pnl_pct(exit_price)
+        pnl_pct = pos.get_pnl_pct(actual_exit_price)
 
         # Create Trade record
         trade = Trade(
             symbol=symbol,
             direction=pos.direction,
             entry_price=pos.entry_price,
-            exit_price=exit_price,
+            exit_price=actual_exit_price,
             shares=pos.shares,
             pnl=net_pnl,
             pnl_pct=pnl_pct,
@@ -1465,10 +1550,10 @@ class IBLiveTraderV4:
         # Update equity (direction-aware cash calculation)
         if getattr(pos, "direction", "long").lower() == "short":
             self.cash += (
-                pos.shares * (2 * pos.entry_price - exit_price) - exit_commission
+                pos.shares * (2 * pos.entry_price - actual_exit_price) - exit_commission
             )
         else:
-            self.cash += pos.shares * exit_price - exit_commission
+            self.cash += pos.shares * actual_exit_price - exit_commission
         self.total_commissions += exit_commission
         self._recalculate_equity()
 
@@ -1490,7 +1575,7 @@ class IBLiveTraderV4:
             symbol,
             exit_reason,
             details={
-                "exit_price": round(exit_price, 2),
+                "exit_price": round(actual_exit_price, 2),
                 "pnl": round(net_pnl, 2),
                 "pnl_pct": round(pnl_pct, 2),
             },
@@ -1499,7 +1584,7 @@ class IBLiveTraderV4:
         self.logger.info(
             "EXIT: %s @ $%.2f (%s) P&L: $%+.2f (%+.1f%%)",
             symbol,
-            exit_price,
+            actual_exit_price,
             exit_reason,
             net_pnl,
             pnl_pct,
@@ -1512,12 +1597,13 @@ class IBLiveTraderV4:
             pnl_pct=pnl_pct,
             reason=exit_reason,
             entry_price=pos.entry_price,
-            exit_price=exit_price,
+            exit_price=actual_exit_price,
             direction=pos.direction,
             entry_time=(pos.entry_time.isoformat() if pos.entry_time else ""),
         )
 
         self.save_state()
+        return True
 
     def _execute_partial_exit(
         self,
@@ -2067,6 +2153,20 @@ class IBLiveTraderV4:
                 if not found and pos_data.get("position", 0) != 0:
                     yahoo_sym = self._ib_symbol_to_yahoo(ib_sym, pos_data)
                     if yahoo_sym and yahoo_sym not in self.positions:
+                        # Guard: skip import if recently closed (race condition)
+                        if yahoo_sym in self.recently_closed:
+                            closed_ago = (
+                                datetime.now() - self.recently_closed[yahoo_sym]
+                            ).total_seconds()
+                            if closed_ago < 300:  # 5 minutes
+                                self.logger.info(
+                                    "[RECONCILE] Skipping %s — recently closed "
+                                    "%.0fs ago (waiting for IB to clear)",
+                                    yahoo_sym,
+                                    closed_ago,
+                                )
+                                continue
+
                         self.logger.info(
                             "[RECONCILE] %s in IB but not in state — importing as %s",
                             ib_sym,

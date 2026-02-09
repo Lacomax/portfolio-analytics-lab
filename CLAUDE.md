@@ -628,6 +628,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-09**: IB Live V4 exit fill confirmation (v3.44.1) — `_execute_full_exit()` returns bool + `wait_for_fill(15s)`, actual IB fill price for P&L, new CLOSING state prevents duplicate close orders, GTC TIF for manual/roll/crypto closes, reconciliation skips recently closed (300s), unfilled closes kept in state with Telegram notification
 **2026-02-09**: 10 CME Futures + 4 Forex Pairs (v3.44.0) — `futures_registry.py` contract specs, `FuturesContractSpec`/`ForexPairSpec` frozen dataclasses, `AssetType.FUTURES`/`FOREX`, separate position pools (max_futures:4, max_forex:3), generalized roll (4 expiry rules + quarterly HMUZ), overnight market hours fix, pip-based forex sizing, registry-based commissions, correlation clusters (MES↔MNQ↔M2K, MGC↔SIL), TZA→M2K-FUT, 92 symbols, FUTURES_MODE/FOREX_MODE=paper, 2,249 tests (+96)
 **2026-02-09**: CME Micro Ether Futures (v3.43.0) — MET-FUT as new `CRYPTO_FUTURES` asset type, auto-roll 5d before expiry, bracket orders (hardware stops for EU clients), hardcoded MET-FUT↔ETH-USD correlation blocking, `futures_roll.py` pure module, 3-file config sync, Yahoo MET=F translation, IB `Future('MET','CME')` routing, `is_spot_crypto` pattern in IB Live V4, Telegram FU prefix + contract month display, 2,153 tests (+59)
 **2026-02-08**: Safety, TCA, Dynamic Risk (v3.42.0) — Intra-cycle correlation filter (prevents BTC+ETH same-cycle), OHLCV validation in scanner, TCA module + /slippage command, VaR/CVaR dynamic circuit breakers, 2,094 tests (+102)
@@ -882,6 +883,12 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Example**: v3.39.6 — 4 phantom crypto SHORT positions, 211 orphan recovery loops
 - **Prevention**: ALWAYS call `wait_for_fill()` after `create_order()` before writing state
 - **Also**: Use `qualifyContracts()` validation (conId > 0) to catch unsupported instruments early
+
+### 14. IB Exit Flow Needs Same Fill Confirmation as Entry
+- **Pattern**: `_execute_full_exit()` assumes close order fills immediately, removes position from state, but IB may reject or delay the fill (market closed, insufficient margin, etc.)
+- **Example**: v3.44.1 — position removed from state but close order not filled; IB position orphaned with no stop protection and no bot tracking
+- **Prevention**: Exit flow MUST mirror entry flow: call `wait_for_fill()` after `create_order()`. On failure, set `orders.state = "CLOSING"` (prevents duplicate orders) and keep position in state for retry next cycle. Use `TIF=GTC` for manual/roll/crypto closes so orders survive market close.
+- **General rule**: Any time an IB order is placed (entry, exit, modify), confirm the outcome before mutating local state. The async nature of IB applies equally to all order types.
 
 ### Quick Checklist Before PR
 - [ ] Function calls with 4+ args use keyword arguments?
