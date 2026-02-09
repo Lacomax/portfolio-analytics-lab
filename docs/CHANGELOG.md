@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.44.6] - 2026-02-09
+
+### Fixed — Futures Sizing Used Notional Instead of Margin
+
+- **ALL futures showed 0 contracts at $10K equity** (CRITICAL BUG FIX): `calculate_futures_size()` in `position_sizer.py` was comparing notional value (price * multiplier) against the equity cap instead of margin requirement. For MGC-FUT: $2,900 price * 10 multiplier = $29,000 notional vs $2,000 max value (20% of $10K equity) = 0 contracts. But futures don't require the full notional payment — they require a margin deposit. MGC-FUT margin is $1,500, so $2,000 / $1,500 = 1 contract should be allowed.
+- **Root cause**: Stocks and crypto sizing correctly compare `(shares * price)` against equity caps because you pay the full notional value upfront. Futures have implicit leverage — notional is the exposure, margin is the capital requirement. The sizing logic was treating futures like stocks.
+- **Fix**: Changed from `max_value / (price * multiplier)` to `max_value / margin_per_contract`. Now uses margin-based sizing: divide max allowed capital by margin per contract.
+- **New position sizes at $10K equity** (20% cap = $2,000):
+  - MGC-FUT ($1,500 margin): 0 → 1 contract
+  - MES-FUT ($1,320 margin): 0 → 1 contract
+  - MCL-FUT ($990 margin): 0 → 2 contracts
+  - 10Y-FUT ($1,188 margin): 0 → 1 contract
+  - MET-FUT ($500 margin): 0 → 4 contracts
+  - Still 0 contracts (margin > 20% cap): FESX ($2,500), MNQ ($2,200), NG ($2,500), SIL ($12,000), VX ($10,000)
+- **Files changed**: `src/core/position_sizer.py` (`calculate_futures_size()` logic rewritten from notional-based to margin-based).
+- **Tests**: 2,249 passing, 0 failures.
+
+### Added — Telegram Sent Log for Debugging
+
+- **New log file: `data/telegram_sent.log`**: Every outgoing Telegram message is now logged to a separate file with HTML stripped, timestamp, and source tag. Enables debugging what the user sees without requiring Telegram client access or bot token.
+- **RotatingFileHandler**: 512KB max size, 2 backup files (total ~1.5MB). Old logs auto-rotate.
+- **Log format**: `[2026-02-09 14:23:45] [cmd_status] Portfolio Status\n\nCONSERVATIVE: $10,523 ...`
+- **Source tags**: `[cmd_status]`, `[cmd_signals]`, `[notification]`, etc. — identifies which command or notification triggered the message.
+- **Use case**: Read `data/telegram_sent.log` to see exact messages sent to user, including any truncation or formatting issues.
+- **Files changed**: `telegram_daemon.py` (added `_log_sent_message()` helper + RotatingFileHandler setup + calls at every `send_message()`).
+- **Tests**: 2,249 passing, 0 failures.
+
 ## [3.44.5] - 2026-02-09
 
 ### Fixed — Scanner Not Loading Futures/Forex Symbols
@@ -16,6 +43,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **/signals grouped futures/forex under US** (BUG FIX): `get_market()` in formatters.py correctly returned `"futures"`/`"forex"`, but `cmd_signals()` only had 5 market categories (us, crypto, europe, asia, emerging). Futures and forex symbols fell through to the `else` clause and appeared under "US/CANADA".
 - **Fix**: Added `"futures"` and `"forex"` categories to the markets dict, headers (`FUTUROS CME`, `FOREX`), and display loop. Market order now: Europe → US → Crypto → Futures → Forex → Asia → Emerging. Futures/forex not skipped when closed (nearly 24h markets). Added `FUTURES → CME` mapping in `_get_market_hours()` for correct market state display.
+
+### Fixed — /signals Closed Markets Hidden
+
+- **Closed markets showed signals with no market state** (UX IMPROVEMENT): Previously, `/signals` displayed all symbols regardless of market hours, showing closed market signals with no indication the market was closed. Users saw signals that couldn't be acted upon.
+- **Fix**: Changed to skip closed markets entirely in `/signals` display. Only shows signals for currently open markets. Closed markets are omitted from the output.
+
+### Fixed — Overnight Market Hours in /signals
+
+- **CME and Forex overnight sessions showed incorrect state** (BUG FIX): `_get_market_state_for_signal()` in `commands_market.py` used simple `open_time <= t < close_time` comparison, which fails for overnight sessions (e.g., CME 18:00→17:00 ET, Forex 17:00→17:00 ET). Saturday 2:00 ET showed as "open" for CME when it should be closed.
+- **Fix**: Added `mh.overnight` handling with proper weekend rules: Saturday always closed, Sunday open after session start, Friday close before session end. For overnight sessions, check `(t >= open_time) or (t < close_time)` to handle wrap-around.
+- **Asian market mapping**: Added .T→JP, .HK→HK, .SI→SG, .NS→IN, .KS→KR mappings in `_get_market_hours()` so Asian symbols show correct market state.
 
 ### Fixed — SHORT Signals Showing "." Flag (False Positive)
 

@@ -628,7 +628,8 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
-**2026-02-09**: Scanner + IB Live 5-bug fix (v3.44.5) — Scanner now loads `validated_futures_4h` (9 CME) + `validated_forex_4h` (4 forex), `/signals` shows FUTUROS CME + FOREX sections, SHORT signals no longer show misleading "." flag, IB fractional shares Error 10243 fixed (`int(shares)` for all non-crypto), IB international stock prices converted to USD before order placement
+**2026-02-09**: Futures margin-based sizing (v3.44.6) — `calculate_futures_size()` now compares margin (not notional) against equity cap, fixes MGC/MES/MCL/10Y/MET all showing 0 contracts at $10K equity (was comparing $29K notional vs $2K cap = 0, now $2K/$1.5K margin = 1 contract), Telegram sent log at `data/telegram_sent.log` for debugging
+**2026-02-09**: Scanner + IB Live 5-bug fix (v3.44.5) — Scanner now loads `validated_futures_4h` (9 CME) + `validated_forex_4h` (4 forex), `/signals` shows FUTUROS CME + FOREX sections, SHORT signals no longer show misleading "." flag, IB fractional shares Error 10243 fixed (`int(shares)` for all non-crypto), IB international stock prices converted to USD before order placement, closed markets hidden from `/signals`
 **2026-02-09**: M2K-FUT removal + currency conversion fix (v3.44.3) — M2K-FUT removed from watchlist (notional $13,358 > 20% cap at current equity), CORRELATED_PAIRS simplified to 2-way MES↔MNQ, international stock prices now converted from local currency to USD via `get_fx_rate()` in entry/exit pipelines (fixes MTN.JO 18501 ZAR treated as $18501 USD), 91 symbols
 **2026-02-09**: Futures multiplier fix + heat equity sync (v3.44.2) — `multiplier: float = 1.0` field on Position/Trade dataclasses, all `shares * price` calculations now `shares * price * multiplier` (fixes MET-FUT showing $10,208 instead of $1,021), Telegram heat uses stored equity from state file (fixes 5.9% vs 6.0% discrepancy causing false `#` flags), affects entry cost/exit cash/P&L/equity/heat/caps/notifications across 9 files
 **2026-02-09**: IB Live V4 exit fill confirmation (v3.44.1) — `_execute_full_exit()` returns bool + `wait_for_fill(15s)`, actual IB fill price for P&L, new CLOSING state prevents duplicate close orders, GTC TIF for manual/roll/crypto closes, reconciliation skips recently closed (300s), unfilled closes kept in state with Telegram notification
@@ -892,6 +893,31 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Example**: v3.44.1 — position removed from state but close order not filled; IB position orphaned with no stop protection and no bot tracking
 - **Prevention**: Exit flow MUST mirror entry flow: call `wait_for_fill()` after `create_order()`. On failure, set `orders.state = "CLOSING"` (prevents duplicate orders) and keep position in state for retry next cycle. Use `TIF=GTC` for manual/roll/crypto closes so orders survive market close.
 - **General rule**: Any time an IB order is placed (entry, exit, modify), confirm the outcome before mutating local state. The async nature of IB applies equally to all order types.
+
+### 15. Watchlist Keys Must ALL Be Loaded
+- **Pattern**: Scanner `_load_validated_symbols()` only loads some watchlist keys, not all instrument types
+- **Example**: v3.44.5 — `validated_futures_4h` (9 CME) and `validated_forex_4h` (4 pairs) were in the watchlist but never loaded → 13 symbols invisible to scanner for days
+- **Prevention**: When adding new instrument types, update THREE places: watchlist JSON, `_load_validated_symbols()` loader, and `/signals` market grouping (markets dict + headers + loop + market_hours mapping)
+
+### 16. SHORT Signals Must Check Direction
+- **Pattern**: Scanner `_build_portfolio_flags()` checks regime/quality/score but not signal direction
+- **Example**: v3.44.5 — STRONG_SHORT signals showed "." flag (passes scan checks), but entry pipeline silently rejected them because no portfolio trades shorts
+- **Prevention**: Include `is_long` in `_base_ok` computation. Only bullish signals should show "." flag.
+
+### 17. IB Fractional Shares Rejected (Error 10243)
+- **Pattern**: Position sizers return floats, IB requires integers for non-crypto
+- **Example**: v3.44.5 — ALL stock/ETF/futures entries blocked with "Fractional-sized order cannot be placed via API"
+- **Prevention**: ALWAYS `int(shares)` for stocks/ETFs/futures. Only spot crypto keeps decimals. Pattern: `if spot_crypto: round(shares, 8) else: int(shares)`
+
+### 18. Futures Sizing Is Margin-Based, Not Notional
+- **Pattern**: Stocks/crypto sizing compares notional value (shares * price) against equity %. Futures sizing was incorrectly comparing notional instead of margin.
+- **Example**: v3.44.6 — MGC-FUT at $2,900 * 10 multiplier = $29,000 notional vs $2,000 cap (20% of $10K) = 0 contracts. But futures only require $1,500 margin deposit → should allow 1 contract.
+- **Prevention**: `calculate_futures_size()` uses `max_value / margin_per_contract`, NOT `max_value / (price * multiplier)`. Notional is implicit exposure, margin is actual capital requirement. At $10K equity with 20% cap = $2K, most CME micros allow 0-2 contracts based on margin.
+
+### 19. Telegram Sent Log for Debugging
+- **Pattern**: Debugging what the user sees requires Telegram access or log reconstruction
+- **Example**: v3.44.5 — Added `data/telegram_sent.log` with RotatingFileHandler (512KB, 2 backups) logging every outgoing message (HTML stripped, timestamped, source-tagged)
+- **Prevention**: Read `telegram_sent.log` to see exactly what was sent to user. Enables debugging without Telegram client or bot token.
 
 ### Quick Checklist Before PR
 - [ ] Function calls with 4+ args use keyword arguments?
