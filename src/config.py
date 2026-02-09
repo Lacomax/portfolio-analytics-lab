@@ -1749,6 +1749,7 @@ class Config:
             "currency",  # 2026-02-08: Currency conversion rates for international stocks
             "futures",  # 2026-02-08: CME crypto futures (MET), v3.44.0: 11 contracts
             "forex",  # 2026-02-09: Forex spot pairs (EURUSD, GBPUSD, USDJPY, AUDUSD)
+            "cfd",  # 2026-02-09: CFD index trading (10 global indices, v3.45.0)
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections

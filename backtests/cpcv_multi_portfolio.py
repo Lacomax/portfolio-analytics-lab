@@ -68,6 +68,7 @@ from backtests.cpcv_portfolio_grids import (
 
 # Import futures/forex registry for symbol universe
 from src.core.futures_registry import (
+    get_cfd_spec,
     get_contract_spec,
     get_forex_spec,
 )
@@ -98,7 +99,7 @@ RESULTS_DIR = ROOT / "data" / "cpcv_results"
 
 
 def load_symbol_universe() -> dict[str, dict]:
-    """Load full 91-symbol universe from validated watchlist.
+    """Load full 101-symbol universe from validated watchlist.
 
     Returns dict of symbol -> {interval, is_crypto, category}
     """
@@ -135,6 +136,17 @@ def load_symbol_universe() -> dict[str, dict]:
             "interval": "4h",
             "is_crypto": False,
             "category": "forex",
+            "yahoo_ticker": yahoo,
+        }
+
+    # CFD indices (4h) — use yahoo tickers from registry
+    for sym in watchlist.get("validated_cfds_4h", []):
+        spec = get_cfd_spec(sym)
+        yahoo = spec.yahoo_ticker if spec else sym
+        universe[sym] = {
+            "interval": "4h",
+            "is_crypto": False,
+            "category": "cfd_index",
             "yahoo_ticker": yahoo,
         }
 
