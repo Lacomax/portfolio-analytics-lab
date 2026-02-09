@@ -127,6 +127,10 @@ def _get_market_hours(market: str, symbol: str = ""):
     if market_upper == "FUTURES":
         market_upper = "CME"
 
+    # CFD indices: trade similar hours to CME Globex (~23h/day)
+    if market_upper == "CFDS":
+        market_upper = "CME"
+
     return MARKET_HOURS.get(market_upper)
 
 

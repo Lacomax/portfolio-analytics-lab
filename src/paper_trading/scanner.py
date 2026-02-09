@@ -569,8 +569,11 @@ class Scanner:
                 # Filter by market hours
                 symbols_to_fetch = []
                 for symbol in tf_symbols:
-                    if not is_crypto(symbol) and not self.calendar.is_market_open(
-                        symbol
+                    # Crypto is 24/7, CFDs trade ~23h/day — skip market hours check
+                    if (
+                        not is_crypto(symbol)
+                        and not is_cfd_index(symbol)
+                        and not self.calendar.is_market_open(symbol)
                     ):
                         continue
                     symbols_to_fetch.append(symbol)
