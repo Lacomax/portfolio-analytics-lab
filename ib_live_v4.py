@@ -740,6 +740,10 @@ class IBLiveTraderV4:
                 symbols[sym] = "1h"
             for sym in data.get("validated_emerging_1h", []):
                 symbols[sym] = "1h"
+            for sym in data.get("validated_futures_4h", []):
+                symbols[sym] = "4h"
+            for sym in data.get("validated_forex_4h", []):
+                symbols[sym] = "4h"
         except Exception as e:
             self.logger.error("Error loading watchlist: %s", e)
         self.logger.info("Loaded %s validated symbols", len(symbols))
@@ -1146,6 +1150,28 @@ class IBLiveTraderV4:
             fill_ok = self.order_manager.wait_for_fill(
                 parent_order_id, timeout=self.bracket_order_timeout
             )
+
+            # If not filled yet, check if order is still alive (repricing, etc.)
+            # IB Error 399 = exchange repriced the order (still live, may fill).
+            # Give it one more timeout period before giving up.
+            if not fill_ok:
+                status_info = self.order_manager.get_order_status(parent_order_id)
+                status_str = status_info.status if status_info else "Unknown"
+
+                # "Submitted" / "PreSubmitted" = order still live at exchange
+                if status_str in ("Submitted", "PreSubmitted"):
+                    self.logger.warning(
+                        "ENTRY WAIT: %s order %s still %s — "
+                        "waiting %ds more (repricing/slow fill)",
+                        symbol,
+                        parent_order_id,
+                        status_str,
+                        self.bracket_order_timeout,
+                    )
+                    fill_ok = self.order_manager.wait_for_fill(
+                        parent_order_id, timeout=self.bracket_order_timeout
+                    )
+
             if not fill_ok:
                 status_info = self.order_manager.get_order_status(parent_order_id)
                 status_str = status_info.status if status_info else "Unknown"

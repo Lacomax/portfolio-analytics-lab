@@ -628,6 +628,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-09**: IB Live entry retry + futures/forex loading (v3.44.7) — `_execute_entry()` now waits one extra `bracket_order_timeout` for repriced orders (Error 399, status "Submitted"/"PreSubmitted") before cancelling, `_load_validated_symbols()` loads `validated_futures_4h` + `validated_forex_4h` (same fix as paper_trader_v4.py v3.44.5)
 **2026-02-09**: Futures margin-based sizing (v3.44.6) — `calculate_futures_size()` now compares margin (not notional) against equity cap, fixes MGC/MES/MCL/10Y/MET all showing 0 contracts at $10K equity (was comparing $29K notional vs $2K cap = 0, now $2K/$1.5K margin = 1 contract), Telegram sent log at `data/telegram_sent.log` for debugging
 **2026-02-09**: Scanner + IB Live 5-bug fix (v3.44.5) — Scanner now loads `validated_futures_4h` (9 CME) + `validated_forex_4h` (4 forex), `/signals` shows FUTUROS CME + FOREX sections, SHORT signals no longer show misleading "." flag, IB fractional shares Error 10243 fixed (`int(shares)` for all non-crypto), IB international stock prices converted to USD before order placement, closed markets hidden from `/signals`
 **2026-02-09**: M2K-FUT removal + currency conversion fix (v3.44.3) — M2K-FUT removed from watchlist (notional $13,358 > 20% cap at current equity), CORRELATED_PAIRS simplified to 2-way MES↔MNQ, international stock prices now converted from local currency to USD via `get_fx_rate()` in entry/exit pipelines (fixes MTN.JO 18501 ZAR treated as $18501 USD), 91 symbols

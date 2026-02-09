@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.44.7] - 2026-02-09
+
+### Fixed — IB Live Entry Retry for Repriced Orders (Error 399)
+
+- **Repriced orders immediately cancelled** (BUG FIX): In `_execute_entry()`, after `wait_for_fill()` timed out, if the order status was still "Submitted" or "PreSubmitted" (order alive at exchange, e.g. AMEX repricing via Error 399), the code immediately cancelled the order and skipped the entry. But a repriced order is still valid — the exchange accepted it at a different price and it may fill shortly.
+- **Fix**: After `wait_for_fill()` timeout, if order status is "Submitted" or "PreSubmitted", wait one additional `bracket_order_timeout` period before cancelling. This gives repriced orders time to fill at the exchange-adjusted price.
+- **Files changed**: `ib_live_v4.py` (`_execute_entry()` retry logic).
+
+### Fixed — IB Live Not Loading Futures/Forex Symbols
+
+- **IB Live never scanned futures/forex** (BUG FIX): `_load_validated_symbols()` in `ib_live_v4.py` did not load `validated_futures_4h` or `validated_forex_4h` from the watchlist. Same bug as paper_trader_v4.py fixed in v3.44.5 — 13 symbols (9 CME futures + 4 forex pairs) were in the watchlist but never loaded for scanning.
+- **Fix**: Added `validated_futures_4h` and `validated_forex_4h` loading to `_load_validated_symbols()`.
+- **Files changed**: `ib_live_v4.py` (`_load_validated_symbols()`).
+- **Tests**: 2,249 passing, 0 failures.
+
 ## [3.44.6] - 2026-02-09
 
 ### Fixed — Futures Sizing Used Notional Instead of Margin
