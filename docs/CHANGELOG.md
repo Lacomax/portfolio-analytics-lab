@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.44.3] - 2026-02-09
+
+### Fixed — M2K-FUT Removal + Currency Conversion
+
+- **M2K-FUT removed from watchlist**: Russell 2000 Micro futures notional ($13,358 per contract at multiplier 5.0) exceeds 20% equity cap (~$2,550 at $12,750 equity). Cannot size even 1 contract — removed from `validated_watchlist.json` (4 locations), `CORRELATED_PAIRS` (3-way MES↔MNQ↔M2K simplified to 2-way MES↔MNQ), and tests. Contract spec retained in `futures_registry.py` as reference. 92→91 validated symbols.
+- **Currency conversion for international stocks** (BUG FIX): Entry pipeline now converts all prices (entry, stop, target, ATR) from local currency to USD using `get_fx_rate()` before sizing. Previously, MTN.JO at 18,501 ZAR was treated as $18,501 USD — the 20% cap check capped to 0 shares. After fix: 18,501 × 0.055 = ~$1,018 USD → correct sizing. Affects .JO (ZAR), .T (JPY), .L (GBP pence), .MC/.PA/.MI/.DE (EUR), .SI (SGD), .HK (HKD), .NS (INR), .SA (BRL).
+- **Exit pipeline FX conversion**: `update_all_positions()` now converts scanner prices to USD via `get_price_in_usd()` before updating `current_price`, ensuring equity/P&L calculations use USD-denominated values consistently.
+- **Cash check FX conversion**: `_check_base_entry_criteria()` already had `get_price_in_usd()` for minimum cost check (line 336) — now consistent with entry pipeline conversion.
+- **Files changed**: `data/validated_watchlist.json`, `src/utils/symbol_utils.py` (CORRELATED_PAIRS), `src/paper_trading/entry_pipeline.py` (FX conversion block), `src/paper_trading/exit_pipeline.py` (USD price conversion), `tests/test_futures_forex.py` (3 assertions updated).
+- **Tests**: 2,249 passed, 0 failures.
+
 ## [3.44.2] - 2026-02-09
 
 ### Fixed — Futures Multiplier Fix + Heat Equity Sync

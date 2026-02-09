@@ -36,9 +36,8 @@ CORRELATED_PAIRS: dict[str, set[str]] = {
     "MET-FUT": {"ETH-USD"},
     "ETH-USD": {"MET-FUT"},
     # Equity index cluster (highly correlated micro futures)
-    "MES-FUT": {"MNQ-FUT", "M2K-FUT"},
-    "MNQ-FUT": {"MES-FUT", "M2K-FUT"},
-    "M2K-FUT": {"MES-FUT", "MNQ-FUT"},
+    "MES-FUT": {"MNQ-FUT"},
+    "MNQ-FUT": {"MES-FUT"},
     # Precious metals cluster
     "MGC-FUT": {"SIL-FUT"},
     "SIL-FUT": {"MGC-FUT"},

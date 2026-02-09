@@ -65,7 +65,7 @@ from src.paper_trading.constants import (
 )
 from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.state_manager import StateManager
-from src.utils.currency import get_price_in_usd
+from src.utils.currency import get_fx_rate, get_price_in_usd
 from src.utils.notification_queue import (
     add_cooling_expired_notification,
     add_cooling_notification,
@@ -632,6 +632,21 @@ class EntryPipeline:
             self._logger.warning(f"NEUTRAL signal (score=0) for {symbol} - skipping")
             return False
         direction = "long" if score > 0 else "short"
+
+        # Convert international stock prices from local currency to USD
+        # (e.g., MTN.JO 18501 ZAR → ~$1017 USD, 9984.T 8000 JPY → ~$54 USD)
+        fx_rate = get_fx_rate(symbol)
+        if fx_rate != 1.0:
+            entry_price = entry_price * fx_rate
+            # Copy signal to avoid mutating the original, convert all prices
+            signal = dict(signal)
+            signal["entry_price"] = entry_price
+            signal["stop_loss"] = signal["stop_loss"] * fx_rate
+            signal["target"] = signal["target"] * fx_rate
+            if signal.get("atr"):
+                signal["atr"] = signal["atr"] * fx_rate
+            if signal.get("signal_price"):
+                signal["signal_price"] = signal["signal_price"] * fx_rate
 
         # Futures: integer contract sizing (overrides all other sizing)
         is_futures_sym = is_futures(symbol)

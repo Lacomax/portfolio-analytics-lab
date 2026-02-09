@@ -581,7 +581,7 @@ data_source:
 
 ---
 
-## Validated Symbols (92 Total)
+## Validated Symbols (91 Total)
 
 **US Stocks (5m)**: BA, BBAI, CTEV, GE, HUBS, HUT, LC, MRNA, NUAI, OSCR, QBTS, RGTI, UPST, etc.
 
@@ -589,7 +589,7 @@ data_source:
 
 **Crypto Futures (4H)**: MET-FUT (CME Micro Ether, 0.1 ETH/contract)
 
-**CME Futures (4H)**: MES-FUT, MNQ-FUT, MGC-FUT, MCL-FUT, VX-FUT, M2K-FUT, SIL-FUT, NG-FUT, FESX-FUT, 10Y-FUT
+**CME Futures (4H)**: MES-FUT, MNQ-FUT, MGC-FUT, MCL-FUT, VX-FUT, SIL-FUT, NG-FUT, FESX-FUT, 10Y-FUT
 
 **Forex (4H)**: EURUSD-FX, GBPUSD-FX, USDJPY-FX, AUDUSD-FX
 
@@ -628,6 +628,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-09**: M2K-FUT removal + currency conversion fix (v3.44.3) — M2K-FUT removed from watchlist (notional $13,358 > 20% cap at current equity), CORRELATED_PAIRS simplified to 2-way MES↔MNQ, international stock prices now converted from local currency to USD via `get_fx_rate()` in entry/exit pipelines (fixes MTN.JO 18501 ZAR treated as $18501 USD), 91 symbols
 **2026-02-09**: Futures multiplier fix + heat equity sync (v3.44.2) — `multiplier: float = 1.0` field on Position/Trade dataclasses, all `shares * price` calculations now `shares * price * multiplier` (fixes MET-FUT showing $10,208 instead of $1,021), Telegram heat uses stored equity from state file (fixes 5.9% vs 6.0% discrepancy causing false `#` flags), affects entry cost/exit cash/P&L/equity/heat/caps/notifications across 9 files
 **2026-02-09**: IB Live V4 exit fill confirmation (v3.44.1) — `_execute_full_exit()` returns bool + `wait_for_fill(15s)`, actual IB fill price for P&L, new CLOSING state prevents duplicate close orders, GTC TIF for manual/roll/crypto closes, reconciliation skips recently closed (300s), unfilled closes kept in state with Telegram notification
 **2026-02-09**: 10 CME Futures + 4 Forex Pairs (v3.44.0) — `futures_registry.py` contract specs, `FuturesContractSpec`/`ForexPairSpec` frozen dataclasses, `AssetType.FUTURES`/`FOREX`, separate position pools (max_futures:4, max_forex:3), generalized roll (4 expiry rules + quarterly HMUZ), overnight market hours fix, pip-based forex sizing, registry-based commissions, correlation clusters (MES↔MNQ↔M2K, MGC↔SIL), TZA→M2K-FUT, 92 symbols, FUTURES_MODE/FOREX_MODE=paper, 2,249 tests (+96)

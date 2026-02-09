@@ -752,12 +752,14 @@ class TestWatchlist:
     def test_tza_removed(self, watchlist):
         assert "TZA" not in watchlist["validated"]
 
-    def test_m2k_fut_in_validated_4h(self, watchlist):
-        assert "M2K-FUT" in watchlist["validated_4h"]
+    def test_m2k_fut_not_in_watchlist(self, watchlist):
+        """M2K-FUT removed: notional $13.4K > 20% cap at $12.7K equity."""
+        assert "M2K-FUT" not in watchlist["validated_4h"]
+        assert "M2K-FUT" not in watchlist["validated_futures_4h"]
 
     def test_futures_array_exists(self, watchlist):
         assert "validated_futures_4h" in watchlist
-        assert len(watchlist["validated_futures_4h"]) == 10
+        assert len(watchlist["validated_futures_4h"]) == 9
 
     def test_forex_array_exists(self, watchlist):
         assert "validated_forex_4h" in watchlist
@@ -925,9 +927,8 @@ class TestCorrelationPairs:
     def test_equity_index_cluster(self):
         from src.utils.symbol_utils import CORRELATED_PAIRS
 
-        # MES, MNQ, M2K should all be correlated
+        # MES, MNQ should be correlated (M2K removed from watchlist)
         assert "MNQ-FUT" in CORRELATED_PAIRS.get("MES-FUT", set())
-        assert "M2K-FUT" in CORRELATED_PAIRS.get("MES-FUT", set())
         assert "MES-FUT" in CORRELATED_PAIRS.get("MNQ-FUT", set())
 
     def test_precious_metals_cluster(self):

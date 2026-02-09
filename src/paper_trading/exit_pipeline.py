@@ -48,6 +48,7 @@ from src.paper_trading.constants import (
 from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.state_manager import StateManager
 from src.utils.automation import get_adaptive_atr_multiplier
+from src.utils.currency import get_price_in_usd
 from src.utils.notification_queue import (
     add_exit_notification,
     add_manual_close_notification,
@@ -787,6 +788,9 @@ class ExitPipeline:
                     price = self.scanner.get_current_price(symbol)
                     if price is None or price <= 0:
                         continue
+
+                    # Convert international stock prices to USD
+                    price = get_price_in_usd(price, symbol)
 
                     position.current_price = price
                     position.update_mae_mfe(price)
