@@ -224,23 +224,36 @@ def short_exit_reason(reason: str) -> str:
 
 
 def truncate_message(msg: str, max_length: int = 4096) -> str:
-    """Truncate message to Telegram's character limit.
+    """Truncate message to Telegram's character limit, closing open HTML tags.
 
     Args:
-        msg: Message to truncate
+        msg: Message to truncate (may contain HTML tags: pre, b, i, code)
         max_length: Maximum message length (Telegram limit is 4096)
 
-    Returns: Truncated message with notice if shortened
+    Returns: Truncated message with notice if shortened, all HTML tags closed.
     """
     if len(msg) <= max_length:
         return msg
-    # Leave room for truncation notice
-    truncated = msg[: max_length - 30]
+
+    suffix = "\n\n<i>... (truncated)</i>"
+    # Reserve space for suffix + potential closing tags
+    reserve = len(suffix) + 40
+    cut_point = max(0, max_length - reserve)
+    truncated = msg[:cut_point]
+
     # Try to break at last newline for clean cut
     last_nl = truncated.rfind("\n")
-    if last_nl > max_length - 200:
+    if last_nl > cut_point - 200 and last_nl > 0:
         truncated = truncated[:last_nl]
-    return truncated + "\n\n<i>... (truncated)</i>"
+
+    # Close any open HTML tags to prevent Telegram BadRequest
+    for tag in ("pre", "code", "b", "i"):
+        open_count = truncated.lower().count(f"<{tag}")
+        close_count = truncated.lower().count(f"</{tag}")
+        if open_count > close_count:
+            truncated += f"</{tag}>"
+
+    return truncated + suffix
 
 
 def format_signal_detail(signal: dict) -> str:

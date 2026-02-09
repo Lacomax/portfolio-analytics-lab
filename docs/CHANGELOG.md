@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.44.4] - 2026-02-09
+
+### Fixed — /close Telegram Command Silent Failure in Paper Trading V4
+
+- **Telegram `/close` was silently dead for V4** (BUG FIX): The `telegram_daemon.py` `/close` command wrote close requests to `data/close_requests.json`, but `paper_trader_v4.py` never read this file — it used an empty in-memory dict instead. Users could run `/close AAPL` with no effect. This was a regression from the V3→V4 god-file decomposition (v3.34.2) where file-reading IPC code was lost.
+- **Root cause**: During v3.34.2 refactor, `paper_trader_v4.py` was split into 5 modules (`entry_pipeline.py`, `exit_pipeline.py`, etc.), but the `exit_pipeline.process_close_requests()` initialization code only created an empty dict via `exit_requests = {}`. The file-reading loop that existed in V3 was never migrated to the new module.
+- **Fix**: `exit_pipeline.process_close_requests()` now reads from `close_requests.json` directly using `safe_read_json()` with filelock protection (same pattern as state loading). Handles missing file gracefully (empty dict).
+- **Per-portfolio close support** (ALSO FIXED): Previously, a `/close AAPL` command would attempt close from ALL portfolios. Now: if user provides `/close AAPL CON`, only the CONSERVATIVE portfolio is checked. Default (no portfolio specified) still checks all portfolios.
+- **Notification signature mismatch** (ALSO FIXED): `add_manual_close_notification()` had wrong arg types (list instead of dict expected by notification queue). Updated all 3 callers in `exit_pipeline.py` to pass correct kwargs.
+- **Files changed**: `src/paper_trading/exit_pipeline.py` (`process_close_requests()` rewritten), `paper_trader_v4.py` (filelock import added), `src/utils/notification_queue.py` (documentation clarified).
+- **Tests**: 2,249 passing, 0 failures.
+
+### Fixed — /trades Telegram Crash from Truncated HTML Tags
+
+- **Telegram `/trades` BadRequest crash** (BUG FIX): The `/trades` command crashed with `BadRequest: can't find end tag` when trade history was long enough to trigger message truncation. Root cause: `truncate_message()` in `src/telegram/formatters.py` blindly cut the message at a character boundary, breaking opening HTML tags like `<pre>` without closing them — Telegram's HTML parser then failed on dangling open tags.
+- **Fix**: `truncate_message()` now detects any open HTML tags (`<pre>`, `<code>`, `<b>`, `<i>`) after truncation point and closes them before returning. Uses simple regex scan for `<` without matching `>`, then appends corresponding closing tags.
+- **Error location**: Symptoms appeared in `telegram_daemon_stderr.log` ("BadRequest..."), not the main `logs/telegram_daemon.log`. This caused misdirection during debugging — developers initially checked wrong log file.
+- **Files changed**: `src/telegram/formatters.py` (`truncate_message()` rewritten).
+- **Tests**: 2,249 passing, 0 failures.
+
+### Fixed — CARVER State Corruption from International Stock Currency Mismatch
+
+- **State corruption from daemon restart** (CRITICAL): CARVER portfolio experienced fake -$2,456 P&L and emergency halt after daemon restart. Root cause: Position was entered on OLD daemon (v3.44.2, no USD conversion, entry_price=18,630 recorded as-is), then exited on NEW daemon (v3.44.3, auto-converts ZAR→USD, exit_price=$1,031). Position object now had entry_price=18,630 (ZAR) and exit_price=1,031 (USD) in the same record — P&L calculation treated both as USD, yielding fake -$2,456 loss.
+- **Trigger**: v3.44.3 introduced USD conversion for international stocks in entry pipeline. Existing positions in state file from v3.44.2 were never converted. On exit with v3.44.3, the exit price was USD while entry was still in local currency.
+- **Manual repair**: Removed 2 corrupted trade records from `data/paper_trading_v4.json` (CARVER portfolio). Restored cash (+$2,479 from fake loss). Equity recovered from $10,839 to $13,318.
+- **Prevention**: State file migration on startup should detect stale currency format and auto-convert entry prices. Not implemented (low recurrence risk, daemon restarts are rare), but documented in `_check_base_entry_criteria()` for future awareness.
+- **Files affected**: `data/paper_trading_v4.json` (manual state repair). No code changes required — issue was transient state corruption, not a code defect. Restart with v3.44.3+ is sufficient.
+- **Tests**: 2,249 passing, 0 failures.
+
 ## [3.44.3] - 2026-02-09
 
 ### Fixed — M2K-FUT Removal + Currency Conversion

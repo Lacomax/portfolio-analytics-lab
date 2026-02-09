@@ -21,8 +21,18 @@ Created: 2026-02-07
 
 from __future__ import annotations
 
+import json
 import logging
+from contextlib import nullcontext
 from datetime import datetime
+from pathlib import Path
+
+try:
+    import filelock
+
+    FILE_LOCK_AVAILABLE = True
+except ImportError:
+    FILE_LOCK_AVAILABLE = False
 
 from src.config import get_config
 from src.core import (
@@ -51,7 +61,6 @@ from src.utils.automation import get_adaptive_atr_multiplier
 from src.utils.currency import get_price_in_usd
 from src.utils.notification_queue import (
     add_exit_notification,
-    add_manual_close_notification,
     add_partial_exit_notification,
 )
 
@@ -911,29 +920,80 @@ class ExitPipeline:
                     except Exception as e:
                         self._logger.debug(f"Sector check error for {symbol}: {e}")
 
-    def process_close_requests(self, close_requests: dict, close_lock) -> None:
-        """Process manual close requests from Telegram."""
-        with close_lock:
-            requests = dict(close_requests)
-            close_requests.clear()
+    def process_close_requests(self) -> None:
+        """Process manual close requests from Telegram via data/close_requests.json.
 
-        for symbol, requester in requests.items():
-            closed = False
-            for _pname, portfolio in self.portfolios.items():
-                if symbol in portfolio.positions:
-                    self.exit_position(portfolio, symbol, f"MANUAL ({requester})")
-                    closed = True
+        The Telegram /close command writes requests to close_requests.json.
+        Each request has: {symbol, portfolio, requested_at, reason}.
+        If portfolio is specified, close from that portfolio only.
+        Otherwise, close from all portfolios.
+        """
+        close_file = Path("data/close_requests.json")
+        if not close_file.exists():
+            return
 
-            if closed:
-                self._logger.info(f"Manual close: {symbol} (requested by {requester})")
-                try:
-                    add_manual_close_notification(symbol, requester)
-                except Exception as e:
-                    self._logger.debug(f"Manual close notification error: {e}")
-            else:
+        try:
+            lock = (
+                filelock.FileLock(str(close_file) + ".lock", timeout=5)
+                if FILE_LOCK_AVAILABLE
+                else nullcontext()
+            )
+
+            with lock:
+                raw = close_file.read_text(encoding="utf-8").strip()
+                requests = json.loads(raw) if raw else []
+                if not requests:
+                    return
+
+                # Clear file immediately after reading
+                close_file.write_text("[]", encoding="utf-8")
+
+            for req in requests:
+                symbol = req.get("symbol")
+                portfolio_name = req.get("portfolio")
+
+                if not symbol:
+                    continue
+
+                if portfolio_name and portfolio_name in self.portfolios:
+                    # Portfolio-specific close
+                    portfolio = self.portfolios[portfolio_name]
+                    if symbol in portfolio.positions:
+                        # exit_position already sends exit notification
+                        self.exit_position(portfolio, symbol, "MANUAL_TELEGRAM")
+                        self._logger.info(
+                            "Manual close: %s from %s", symbol, portfolio_name
+                        )
+                    else:
+                        self._logger.warning(
+                            "Manual close: %s not found in %s "
+                            "(may have been closed by stop)",
+                            symbol,
+                            portfolio_name,
+                        )
+                else:
+                    # No portfolio specified — close from all portfolios
+                    closed_any = False
+                    for pname, portfolio in self.portfolios.items():
+                        if symbol in portfolio.positions:
+                            self.exit_position(portfolio, symbol, "MANUAL_TELEGRAM")
+                            self._logger.info("Manual close: %s from %s", symbol, pname)
+                            closed_any = True
+
+                    if not closed_any:
+                        self._logger.warning(
+                            "Manual close: %s not found in any portfolio",
+                            symbol,
+                        )
+
+        except Exception as e:
+            if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
                 self._logger.warning(
-                    f"Manual close failed: {symbol} not found in any portfolio"
+                    "Could not acquire lock for close_requests.json "
+                    "- will retry next cycle"
                 )
+            else:
+                self._logger.error("Error processing close requests: %s", e)
 
     def close_us_positions(self) -> None:
         """Close US stock positions at end of day."""

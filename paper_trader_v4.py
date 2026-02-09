@@ -33,7 +33,6 @@ import json
 import logging
 import os
 import signal
-import threading
 import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -235,9 +234,7 @@ class PaperTraderV4:
         self.cycle_errors = 0
         self.max_consecutive_errors = 5
 
-        # Close requests (from Telegram /close command)
-        self.close_requests: dict[str, str] = {}
-        self._close_lock = threading.Lock()
+        # Close requests are read from data/close_requests.json by exit_pipeline
 
         # Use shared thread-safe price fetcher
         self._price_fetcher: PriceFetcher = price_fetcher or get_price_fetcher(
@@ -555,10 +552,8 @@ class PaperTraderV4:
                 except Exception as e:
                     self._logger.debug("Regime check error: %s", e)
 
-            # Process close requests
-            self._exit_pipeline.process_close_requests(
-                self.close_requests, self._close_lock
-            )
+            # Process close requests from Telegram
+            self._exit_pipeline.process_close_requests()
 
             # Update all positions
             self._exit_pipeline.update_all_positions()
