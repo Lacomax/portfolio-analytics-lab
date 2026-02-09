@@ -1,0 +1,127 @@
+# Recurring Bug Prevention (Lessons from CHANGELOG)
+
+Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid them proactively.**
+
+## 1. Function Argument Mismatches (5+ occurrences)
+- **Pattern**: Wrong argument order in notification calls
+- **Examples**: v3.28.18, v3.28.7 - entry/exit notification args wrong order
+- **Prevention**: Use **keyword arguments** for functions with 4+ parameters
+- **Bad**: `add_notification(portfolio, symbol, price, shares, direction, stop)`
+- **Good**: `add_notification(portfolio=p, symbol=s, price=pr, direction=d)`
+
+## 2. V3/V4 Data Structure Differences (4+ occurrences)
+- **Pattern**: V3 `{"con": {...}}` vs V4 `{"portfolios": {"conservative": {...}}}`
+- **Examples**: v3.28.14, v3.28.21 - Telegram reading wrong structure
+- **Prevention**: Always use `_extract_portfolios(state)` helper when reading state
+
+## 3. Case-Sensitivity in DataFrame Columns (3+ occurrences)
+- **Pattern**: `df["Close"]` fails when HybridFetcher returns `df["close"]`
+- **Examples**: v3.29.11, v3.28.22 - MO/VL columns showing "--"
+- **Prevention**: Use case-insensitive access:
+  ```python
+  close_col = "close" if "close" in df.columns else "Close"
+  ```
+
+## 4. Dataclass vs Dict Access Confusion (3+ occurrences)
+- **Pattern**: `obj.get("field")` on dataclass (should be `obj.field`)
+- **Examples**: v3.28.7 - MarketHours treated as dict
+- **Prevention**: Check type annotation before access
+
+## 5. Silent Exception Handlers (34+ occurrences)
+- **Pattern**: `except Exception: pass` hides bugs
+- **Examples**: v3.28.0, v3.28.11 - 34 silent handlers found
+- **Prevention**: Always log at DEBUG level:
+  ```python
+  except Exception:
+      logger.debug("Context: %s", context, exc_info=True)
+  ```
+
+## 6. Missing Currency Conversion (3+ occurrences)
+- **Pattern**: International stocks use local currency (JPY, GBP pence)
+- **Examples**: v3.28.16, v3.28.20 - Cash check failed for .T, .L stocks
+- **Prevention**: Always use `get_price_in_usd(price, symbol)` for comparisons
+
+## 7. Market Hours/Timezone Bugs (5+ occurrences)
+- **Pattern**: EOD close only checked US, missing EU/Asia markets
+- **Examples**: v3.28.6, v3.28.20 - European stocks not closing at EOD
+- **Prevention**: Use `should_close_for_eod(symbol)` which detects market from suffix
+
+## 8. Threading/Cache Issues (4+ occurrences)
+- **Pattern**: Race conditions, cache not working, memory leaks
+- **Examples**: v3.28.0 - correlation cache never used, ThreadPoolExecutor leak
+- **Prevention**:
+  - Use persistent thread pools (create once in `__init__`)
+  - Set cache TTL > max cycle time
+  - Use locks around shared dict access
+
+## 9. Portfolio Letter Collision
+- **Pattern**: `pname[0]` fails when multiple portfolios start with same letter
+- **Example**: v3.28.15 - CONSERVATIVE and CARVER both 'c'
+- **Prevention**: Use explicit mapping: `flag_letters = {"conservative": "C", "carver": "K"}`
+
+## 10. Partial Exit Tracking (3+ occurrences)
+- **Pattern**: Partial exits counted separately inflate win rate
+- **Examples**: v3.29.8, v3.28.1, v3.29.11
+- **Prevention**: Link via `position_id`, combine for WR calculation
+
+## 11. Telegram Message Truncation
+- **Pattern**: Messages >4096 chars cause BadRequest
+- **Example**: v3.28.0
+- **Prevention**: Always truncate before send: `msg[:4000] + "..." if len(msg) > 4000 else msg`
+
+## 12. Hardcoded Values (12+ CRITICAL fixes)
+- **Pattern**: Magic numbers instead of config.yaml
+- **Examples**: v3.25.0 - 12 CRITICAL hardcoded value fixes
+- **Prevention**: NEVER hardcode. Always: `cfg.risk.min_rr_ratio`
+
+## 13. IB Async Order Rejection (Phantom Positions)
+- **Pattern**: `placeOrder()` returns an ID immediately, but IB rejects the order 50-200ms later
+- **Example**: v3.39.6 — 4 phantom crypto SHORT positions, 211 orphan recovery loops
+- **Prevention**: ALWAYS call `wait_for_fill()` after `create_order()` before writing state
+- **Also**: Use `qualifyContracts()` validation (conId > 0) to catch unsupported instruments early
+
+## 14. IB Exit Flow Needs Same Fill Confirmation as Entry
+- **Pattern**: `_execute_full_exit()` assumes close order fills immediately, removes position from state, but IB may reject or delay the fill (market closed, insufficient margin, etc.)
+- **Example**: v3.44.1 — position removed from state but close order not filled; IB position orphaned with no stop protection and no bot tracking
+- **Prevention**: Exit flow MUST mirror entry flow: call `wait_for_fill()` after `create_order()`. On failure, set `orders.state = "CLOSING"` (prevents duplicate orders) and keep position in state for retry next cycle. Use `TIF=GTC` for manual/roll/crypto closes so orders survive market close.
+- **General rule**: Any time an IB order is placed (entry, exit, modify), confirm the outcome before mutating local state. The async nature of IB applies equally to all order types.
+
+## 15. Watchlist Keys Must ALL Be Loaded
+- **Pattern**: Scanner `_load_validated_symbols()` only loads some watchlist keys, not all instrument types
+- **Example**: v3.44.5 — `validated_futures_4h` (9 CME) and `validated_forex_4h` (4 pairs) were in the watchlist but never loaded → 13 symbols invisible to scanner for days
+- **Prevention**: When adding new instrument types, update THREE places: watchlist JSON, `_load_validated_symbols()` loader, and `/signals` market grouping (markets dict + headers + loop + market_hours mapping)
+
+## 16. SHORT Signals Must Check Direction
+- **Pattern**: Scanner `_build_portfolio_flags()` checks regime/quality/score but not signal direction
+- **Example**: v3.44.5 — STRONG_SHORT signals showed "." flag (passes scan checks), but entry pipeline silently rejected them because no portfolio trades shorts
+- **Prevention**: Include `is_long` in `_base_ok` computation. Only bullish signals should show "." flag.
+
+## 17. IB Fractional Shares Rejected (Error 10243)
+- **Pattern**: Position sizers return floats, IB requires integers for non-crypto
+- **Example**: v3.44.5 — ALL stock/ETF/futures entries blocked with "Fractional-sized order cannot be placed via API"
+- **Prevention**: ALWAYS `int(shares)` for stocks/ETFs/futures. Only spot crypto keeps decimals. Pattern: `if spot_crypto: round(shares, 8) else: int(shares)`
+
+## 18. Futures Sizing Is Margin-Based, Not Notional
+- **Pattern**: Stocks/crypto sizing compares notional value (shares * price) against equity %. Futures sizing was incorrectly comparing notional instead of margin.
+- **Example**: v3.44.6 — MGC-FUT at $2,900 * 10 multiplier = $29,000 notional vs $2,000 cap (20% of $10K) = 0 contracts. But futures only require $1,500 margin deposit → should allow 1 contract.
+- **Prevention**: `calculate_futures_size()` uses `max_value / margin_per_contract`, NOT `max_value / (price * multiplier)`. Notional is implicit exposure, margin is actual capital requirement. At $10K equity with 20% cap = $2K, most CME micros allow 0-2 contracts based on margin.
+
+## 19. Telegram Sent Log for Debugging
+- **Pattern**: Debugging what the user sees requires Telegram access or log reconstruction
+- **Example**: v3.44.5 — Added `data/telegram_sent.log` with RotatingFileHandler (512KB, 2 backups) logging every outgoing message (HTML stripped, timestamped, source-tagged)
+- **Prevention**: Read `telegram_sent.log` to see exactly what was sent to user. Enables debugging without Telegram client or bot token.
+
+---
+
+## Quick Checklist Before PR
+
+- [ ] Function calls with 4+ args use keyword arguments?
+- [ ] DataFrame columns accessed case-insensitively?
+- [ ] All exceptions logged (not silently caught)?
+- [ ] Currency conversion for international symbols?
+- [ ] Cache TTL > max cycle time?
+- [ ] Telegram messages truncated?
+- [ ] All constants from config.yaml?
+- [ ] IB orders: `wait_for_fill()` before state mutation?
+- [ ] New instrument type: watchlist + loader + `/signals` updated?
+- [ ] Non-crypto IB orders: `int(shares)`?

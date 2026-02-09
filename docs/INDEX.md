@@ -33,6 +33,7 @@
 
 ### Best Practices
 - **`docs/CLAUDE_BEST_PRACTICES_2026-01-20.md`** - Claude Code collaboration tips (642 lines from Reddit research)
+- **`docs/BUG_PREVENTION.md`** - 19 recurring bug patterns + PR checklist (moved from CLAUDE.md)
 - **`docs/ERROR_HANDLING.md`** - Exception patterns, retry policies, logging conventions
 - **`docs/HOW_TO.md`** - Practical guides (add portfolio, add indicator, etc.)
 
