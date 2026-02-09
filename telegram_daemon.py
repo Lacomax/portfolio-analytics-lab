@@ -171,6 +171,17 @@ LOG_DIR = Path(__file__).parent / "logs"
 LOG_DIR.mkdir(exist_ok=True)
 LOG_FILE = LOG_DIR / "telegram_daemon.log"
 
+# Sent message log — every outgoing Telegram message logged here for debugging
+SENT_LOG_FILE = Path(__file__).parent / "data" / "telegram_sent.log"
+_sent_logger = logging.getLogger("telegram_sent")
+_sent_logger.setLevel(logging.INFO)
+_sent_logger.propagate = False
+_sent_handler = RotatingFileHandler(
+    SENT_LOG_FILE, maxBytes=512_000, backupCount=2, encoding="utf-8"
+)
+_sent_handler.setFormatter(logging.Formatter("%(message)s"))
+_sent_logger.addHandler(_sent_handler)
+
 # Clear default handlers and add both file and console
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -799,6 +810,24 @@ class TradingTelegramBot:
         return True
 
     # =========================================================================
+    # Message Sent Log — every outgoing message written to data/telegram_sent.log
+    # =========================================================================
+
+    @staticmethod
+    def _log_sent_message(text: str, source: str = "reply") -> None:
+        """Log every outgoing Telegram message for debugging.
+
+        Args:
+            text: The raw message text (HTML or plain)
+            source: Origin tag — 'reply' (command response) or 'send' (scheduled/proactive)
+        """
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        separator = f"{'=' * 60}"
+        # Strip HTML for readability in the log
+        plain = _RE_HTML_TAGS.sub("", text)
+        _sent_logger.info(f"{separator}\n[{now}] ({source})\n{plain}\n")
+
+    # =========================================================================
     # C2: Safe Telegram Reply with Error Handling
     # =========================================================================
 
@@ -817,6 +846,7 @@ class TradingTelegramBot:
 
         try:
             await update.message.reply_text(text, parse_mode=parse_mode)
+            self._log_sent_message(text, source="reply")
             return True
         except BadRequest as e:
             # BadRequest often means malformed HTML - try without parse_mode
@@ -825,6 +855,7 @@ class TradingTelegramBot:
                 # Strip HTML tags for fallback (use module-level compiled regex)
                 plain_text = _RE_HTML_TAGS.sub("", text)
                 await update.message.reply_text(plain_text[: self.MAX_MESSAGE_LENGTH])
+                self._log_sent_message(text, source="reply-plain")
                 return True
             except Exception as inner_e:
                 logger.error(f"Failed to send plain text fallback: {inner_e}")
@@ -1997,6 +2028,7 @@ class TradingTelegramBot:
                 await context.bot.send_message(
                     chat_id=self.chat_id, text=text, parse_mode=parse_mode
                 )
+                self._log_sent_message(text, source="send")
                 return True
             except BadRequest as e:
                 # BadRequest often means malformed HTML - try without parse_mode
@@ -2009,6 +2041,7 @@ class TradingTelegramBot:
                     await context.bot.send_message(
                         chat_id=self.chat_id, text=plain_text[: self.MAX_MESSAGE_LENGTH]
                     )
+                    self._log_sent_message(text, source="send-plain")
                     return True
                 except Exception:
                     return False

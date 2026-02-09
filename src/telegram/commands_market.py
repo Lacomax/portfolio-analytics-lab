@@ -492,16 +492,12 @@ async def cmd_signals(
                         ),
                     )
 
-                    # Closed markets: show fewer signals to save space
-                    if state == "CLOSED" and market_key not in (
-                        "crypto",
-                        "futures",
-                        "forex",
-                    ):
-                        MAX_SIGNALS_DISPLAY = 3
-                    else:
-                        MAX_SIGNALS_DISPLAY = 10
-                    display_signals = market_signals[:MAX_SIGNALS_DISPLAY]
+                    # Skip closed markets entirely (except 24/7 markets)
+                    always_show = ("crypto", "futures", "forex")
+                    if state == "CLOSED" and market_key not in always_show:
+                        continue
+
+                    display_signals = market_signals[:10]
 
                     market_label = market_headers[market_key]
                     market_state_str = ""
@@ -511,8 +507,6 @@ async def cmd_signals(
                         market_state_str = f" \U0001f7e1 {next_event}"
                     elif market_key == "crypto":
                         market_state_str = " \U0001f7e2 24/7"
-                    elif state == "CLOSED":
-                        market_state_str = f" \U0001f534 {next_event}"
 
                     msg += f"<b>{market_label}{market_state_str} ({total_count})</b>\n<pre>"
                     msg += header
