@@ -1,0 +1,231 @@
+"""
+Futures Roll Date Logic — Pure, No I/O.
+
+Handles futures contract management for all registered contracts:
+- Expiry date calculation (multiple rules: last_friday, third_friday, third_wednesday, last_business_day)
+- Next contract month determination (monthly or quarterly HMUZ cycle)
+- Roll decision (should we roll N days before expiry?)
+- Front month selection (which month to use for new entries)
+
+Contract month format: "YYYYMM" (e.g., "202603" = March 2026)
+"""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date, timedelta
+
+# Quarterly cycle months: March, June, September, December
+_QUARTERLY_MONTHS = {3, 6, 9, 12}
+
+
+def _validate_contract_month(contract_month: str) -> tuple[int, int]:
+    """Validate and parse contract month string.
+
+    Returns:
+        Tuple of (year, month)
+
+    Raises:
+        ValueError: If format is invalid
+    """
+    if len(contract_month) != 6 or not contract_month.isdigit():
+        raise ValueError(
+            f"Invalid contract_month format: {contract_month!r} (expected YYYYMM)"
+        )
+
+    year = int(contract_month[:4])
+    month = int(contract_month[4:6])
+
+    if month < 1 or month > 12:
+        raise ValueError(f"Invalid month in contract_month: {contract_month!r}")
+
+    return year, month
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    """Get the Nth occurrence of a weekday in a month.
+
+    Args:
+        year: Year
+        month: Month (1-12)
+        weekday: 0=Monday, 4=Friday, etc.
+        n: Which occurrence (1=first, 2=second, 3=third)
+
+    Returns:
+        The date of the Nth weekday in that month.
+    """
+    first_day = date(year, month, 1)
+    # Days until the target weekday from the 1st
+    days_ahead = (weekday - first_day.weekday()) % 7
+    first_occurrence = first_day + timedelta(days=days_ahead)
+    return first_occurrence + timedelta(weeks=n - 1)
+
+
+def get_expiry_date(
+    contract_month: str,
+    expiry_rule: str = "last_friday",
+) -> date:
+    """Get the expiry date for a contract month using the specified rule.
+
+    Supported rules:
+        - "last_friday": Last Friday of month (MET crypto futures)
+        - "third_friday": 3rd Friday of month (equity index: MES, MNQ, M2K, FESX)
+        - "third_wednesday": 3rd Wednesday of month (VIX futures)
+        - "last_business_day": Last weekday of month (commodities: MGC, MCL, SIL, NG, 10Y)
+
+    Args:
+        contract_month: "YYYYMM" format (e.g., "202603")
+        expiry_rule: Expiry rule string
+
+    Returns:
+        The expiry date.
+
+    Raises:
+        ValueError: If contract_month format or expiry_rule is invalid.
+    """
+    year, month = _validate_contract_month(contract_month)
+
+    if expiry_rule == "last_friday":
+        _, last_day = calendar.monthrange(year, month)
+        last_date = date(year, month, last_day)
+        days_since_friday = (last_date.weekday() - 4) % 7
+        return last_date - timedelta(days=days_since_friday)
+
+    elif expiry_rule == "third_friday":
+        return _nth_weekday(year, month, 4, 3)  # weekday 4 = Friday
+
+    elif expiry_rule == "third_wednesday":
+        return _nth_weekday(year, month, 2, 3)  # weekday 2 = Wednesday
+
+    elif expiry_rule == "last_business_day":
+        _, last_day = calendar.monthrange(year, month)
+        last_date = date(year, month, last_day)
+        # Walk backward from last day to find a weekday (Mon-Fri)
+        while last_date.weekday() >= 5:  # 5=Saturday, 6=Sunday
+            last_date -= timedelta(days=1)
+        return last_date
+
+    else:
+        raise ValueError(f"Unknown expiry_rule: {expiry_rule!r}")
+
+
+def get_next_contract_month(
+    current_month: str,
+    cycle: str = "monthly",
+) -> str:
+    """Get the next contract month based on cycle type.
+
+    Args:
+        current_month: "YYYYMM" format
+        cycle: "monthly" (every month) or "quarterly" (HMUZ: Mar/Jun/Sep/Dec)
+
+    Returns:
+        Next contract month in "YYYYMM" format.
+    """
+    year, month = _validate_contract_month(current_month)
+
+    if cycle == "monthly":
+        if month == 12:
+            year += 1
+            month = 1
+        else:
+            month += 1
+    elif cycle == "quarterly":
+        # Jump to next HMUZ month
+        if month >= 12:
+            year += 1
+            month = 3
+        elif month >= 9:
+            month = 12
+        elif month >= 6:
+            month = 9
+        elif month >= 3:
+            month = 6
+        else:
+            month = 3
+    else:
+        raise ValueError(f"Unknown cycle: {cycle!r}")
+
+    return f"{year:04d}{month:02d}"
+
+
+def should_roll(
+    contract_month: str,
+    current_date: date,
+    roll_days: int = 5,
+    expiry_rule: str = "last_friday",
+    cycle: str = "monthly",
+) -> tuple[bool, str]:
+    """Check if a futures position should be rolled to the next contract.
+
+    Roll when current_date >= (expiry - roll_days).
+
+    Args:
+        contract_month: Current position's contract month ("YYYYMM")
+        current_date: Today's date
+        roll_days: Days before expiry to trigger roll
+        expiry_rule: Expiry rule for the contract
+        cycle: Contract cycle ("monthly" or "quarterly")
+
+    Returns:
+        Tuple of (should_roll: bool, next_month: str).
+        next_month is always populated for convenience.
+    """
+    expiry = get_expiry_date(contract_month, expiry_rule)
+    roll_date = expiry - timedelta(days=roll_days)
+    next_month = get_next_contract_month(contract_month, cycle)
+
+    return current_date >= roll_date, next_month
+
+
+def get_front_month(
+    current_date: date,
+    roll_days: int = 5,
+    cycle: str = "monthly",
+    expiry_rule: str = "last_friday",
+) -> str:
+    """Get the appropriate front month contract for new entries.
+
+    If we're within roll_days of the current month's expiry,
+    use the next contract instead.
+
+    For quarterly contracts, finds the nearest HMUZ month first.
+
+    Args:
+        current_date: Today's date
+        roll_days: Days before expiry to prefer next contract
+        cycle: Contract cycle ("monthly" or "quarterly")
+        expiry_rule: Expiry rule for the contract
+
+    Returns:
+        Contract month in "YYYYMM" format.
+    """
+    year = current_date.year
+    month = current_date.month
+
+    if cycle == "quarterly":
+        # Find the nearest quarterly month >= current month
+        quarterly_months = [3, 6, 9, 12]
+        candidate_month = None
+        candidate_year = year
+        for qm in quarterly_months:
+            if qm >= month:
+                candidate_month = qm
+                break
+        if candidate_month is None:
+            # Current month is past December's contract → next year March
+            candidate_month = 3
+            candidate_year = year + 1
+    else:
+        candidate_month = month
+        candidate_year = year
+
+    candidate = f"{candidate_year:04d}{candidate_month:02d}"
+    expiry = get_expiry_date(candidate, expiry_rule)
+
+    # If current date is past or within roll window of this contract's expiry,
+    # use next contract
+    if current_date >= expiry - timedelta(days=roll_days):
+        candidate = get_next_contract_month(candidate, cycle)
+
+    return candidate

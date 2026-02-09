@@ -16,14 +16,19 @@ from enum import Enum
 # noqa: F401 - these are intentional re-exports
 from src.utils.symbol_utils import (  # noqa: F401
     ASIAN_SYMBOLS,
+    CORRELATED_PAIRS,
     CRYPTO_BASE_SYMBOLS,
+    CRYPTO_FUTURES_SYMBOLS,
     EMERGING_SYMBOLS,
     EUROPEAN_SYMBOLS,
     get_region,
     is_asian,
     is_crypto,
+    is_crypto_futures,
     is_emerging,
     is_european,
+    is_forex,
+    is_futures,
     is_us_stock,
 )
 
@@ -31,6 +36,9 @@ from src.utils.symbol_utils import (  # noqa: F401
 class AssetType(str, Enum):
     """Structured asset type classification."""
 
+    CRYPTO_FUTURES = "crypto_futures"
+    FUTURES = "futures"
+    FOREX = "forex"
     CRYPTO = "crypto"
     LEVERAGED_ETF = "leveraged_etf"
     EUROPEAN = "european"
@@ -102,6 +110,12 @@ def classify_asset(
     Returns:
         AssetType enum value
     """
+    if is_crypto_futures(symbol):
+        return AssetType.CRYPTO_FUTURES
+    if is_futures(symbol):
+        return AssetType.FUTURES
+    if is_forex(symbol):
+        return AssetType.FOREX
     if is_crypto(symbol):
         return AssetType.CRYPTO
     if is_leveraged_etf(symbol, leveraged_set):

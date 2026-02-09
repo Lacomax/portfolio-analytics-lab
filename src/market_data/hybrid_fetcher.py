@@ -459,6 +459,9 @@ class HybridFetcher:
         try:
             import yfinance as yf
 
+            # Translate internal symbols to Yahoo tickers (MET-FUT → MET=F)
+            yahoo_symbols = [self._to_yahoo_ticker(s) for s in symbols]
+
             # Apply rate limiting (one call for entire batch)
             self.yahoo_limiter.wait_if_needed()
 
@@ -468,7 +471,7 @@ class HybridFetcher:
             # Sequential requests stay within Yahoo's ~360 requests/hour limit
             def fetch_batch_with_timeout():
                 return yf.download(
-                    tickers=symbols,
+                    tickers=yahoo_symbols,
                     period=period,
                     interval=interval,
                     group_by="ticker",
@@ -518,6 +521,9 @@ class HybridFetcher:
 
             for symbol in symbols:
                 try:
+                    # Use Yahoo ticker for column lookup, internal name for results
+                    yahoo_ticker = self._to_yahoo_ticker(symbol)
+
                     # Handle single vs multiple symbols
                     if len(symbols) == 1:
                         df = df_batch.copy()
@@ -532,21 +538,24 @@ class HybridFetcher:
                                 f"Flattened MultiIndex columns for single symbol {symbol}: {list(df.columns)}"
                             )
                     else:
-                        # Multi-ticker format: df[(symbol, 'Close')]
+                        # Multi-ticker format: df[(ticker, 'Close')]
                         try:
                             if hasattr(df_batch.columns, "get_level_values"):
-                                if symbol not in df_batch.columns.get_level_values(0):
+                                if (
+                                    yahoo_ticker
+                                    not in df_batch.columns.get_level_values(0)
+                                ):
                                     results[symbol] = None
                                     failed += 1
                                     continue
-                                df = df_batch[symbol]
+                                df = df_batch[yahoo_ticker]
                             else:
                                 # Fallback for single-level columns
-                                if symbol not in df_batch.columns:
+                                if yahoo_ticker not in df_batch.columns:
                                     results[symbol] = None
                                     failed += 1
                                     continue
-                                df = df_batch[symbol]
+                                df = df_batch[yahoo_ticker]
                         except Exception as e:
                             logger.debug(f"Column access error for {symbol}: {e}")
                             results[symbol] = None
@@ -643,12 +652,41 @@ class HybridFetcher:
             )
             return dict.fromkeys(symbols)
 
+    @staticmethod
+    def _to_yahoo_ticker(symbol: str) -> str:
+        """Translate internal symbol to Yahoo Finance ticker.
+
+        Futures: uses FUTURES_REGISTRY (e.g., MES-FUT → ES=F, MET-FUT → MET=F)
+        Forex: uses FOREX_REGISTRY (e.g., EURUSD-FX → EURUSD=X)
+        All other symbols pass through unchanged.
+        """
+        if symbol.endswith("-FUT"):
+            from src.core.futures_registry import get_contract_spec
+
+            spec = get_contract_spec(symbol)
+            if spec:
+                return spec.yahoo_ticker
+            return symbol
+
+        if symbol.endswith("-FX"):
+            from src.core.futures_registry import get_forex_spec
+
+            spec = get_forex_spec(symbol)
+            if spec:
+                return spec.yahoo_ticker
+            return symbol
+
+        return symbol
+
     def _fetch_yahoo(
         self, symbol: str, interval: str, period: str
     ) -> pd.DataFrame | None:
         """Fetch from Yahoo Finance with rate limiting and timeout."""
         try:
             import yfinance as yf
+
+            # Translate internal symbol to Yahoo ticker
+            symbol = self._to_yahoo_ticker(symbol)
 
             # Apply rate limiting
             self.yahoo_limiter.wait_if_needed()

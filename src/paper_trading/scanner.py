@@ -36,7 +36,13 @@ from src.core import (
     is_european,
     is_leveraged_etf,
 )
-from src.core.symbol_classifier import is_emerging
+from src.core.symbol_classifier import (
+    CORRELATED_PAIRS,
+    is_crypto_futures,
+    is_emerging,
+    is_forex,
+    is_futures,
+)
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.paper_trading.constants import (
     BATCH_TIMEOUT,
@@ -332,6 +338,10 @@ class Scanner:
         """Get appropriate timeframe for a symbol from validated_symbols dict."""
         if symbol in self.validated_symbols:
             return self.validated_symbols[symbol]
+        if is_futures(symbol):
+            return "4h"
+        if is_forex(symbol):
+            return "4h"
         if is_crypto(symbol):
             return "4h"
         if is_european(symbol):
@@ -392,10 +402,16 @@ class Scanner:
         if not symbols_to_check:
             return True, "No existing positions"
 
+        # Hardcoded correlation pairs — always blocked
+        correlated_peers = CORRELATED_PAIRS.get(symbol, set())
+        for peer in correlated_peers:
+            if peer in symbols_to_check:
+                return False, f"Hardcoded correlation: {symbol} ↔ {peer}"
+
         try:
             threshold = (
                 self.config.crypto.correlation_threshold
-                if is_crypto(symbol)
+                if is_crypto(symbol) or is_crypto_futures(symbol)
                 else self.config.risk.correlation_threshold_stock
             )
 
@@ -752,20 +768,27 @@ class Scanner:
             direction = sig.get("direction", "")
             is_long = direction in ["LONG", "STRONG_LONG"]
 
-            # Regime check
+            # Regime check — futures and forex skip SPY regime (they ARE the market)
+            is_futures_sym = is_futures(sym) and not is_crypto_futures(sym)
+            is_forex_sym = is_forex(sym)
             regime = crypto_regime if is_crypto_sym else current_regime
             if direction == "NEUTRAL":
                 regime_ok = False
-            elif is_crypto_sym:
-                regime_ok = True
+            elif is_crypto_sym or is_futures_sym or is_forex_sym:
+                regime_ok = True  # Crypto/futures/forex: always pass regime
             elif is_long:
                 regime_ok = regime in ["BULL", "SIDEWAYS"]
             else:
                 regime_ok = regime in ["BEAR", "SIDEWAYS"]
 
-            # Sector regime check
+            # Sector regime check — skip for futures/forex
             sector_regime_ok = True
-            if direction != "NEUTRAL" and self.sector_regime is not None:
+            if (
+                direction != "NEUTRAL"
+                and self.sector_regime is not None
+                and not is_futures_sym
+                and not is_forex_sym
+            ):
                 try:
                     can_trade, _, _ = self.sector_regime.should_trade_with_sector(
                         sym, "long" if is_long else "short"

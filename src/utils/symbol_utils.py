@@ -22,6 +22,66 @@ import logging
 logger = logging.getLogger(__name__)
 
 # =============================================================================
+# CRYPTO FUTURES DETECTION
+# =============================================================================
+
+# CME Micro crypto futures — EU-available regulated derivatives
+# Internal symbol format: "MET-FUT" (avoids collision with stock ticker "MET")
+CRYPTO_FUTURES_SYMBOLS: set[str] = {"MET-FUT"}
+
+# Hardcoded correlation pairs: futures <-> spot (always blocked together)
+# Also covers equity index cluster and precious metals cluster
+CORRELATED_PAIRS: dict[str, set[str]] = {
+    # Crypto futures <-> spot
+    "MET-FUT": {"ETH-USD"},
+    "ETH-USD": {"MET-FUT"},
+    # Equity index cluster (highly correlated micro futures)
+    "MES-FUT": {"MNQ-FUT", "M2K-FUT"},
+    "MNQ-FUT": {"MES-FUT", "M2K-FUT"},
+    "M2K-FUT": {"MES-FUT", "MNQ-FUT"},
+    # Precious metals cluster
+    "MGC-FUT": {"SIL-FUT"},
+    "SIL-FUT": {"MGC-FUT"},
+}
+
+
+def is_crypto_futures(symbol: str) -> bool:
+    """Check if symbol is a crypto futures contract.
+
+    Args:
+        symbol: Trading symbol (e.g., 'MET-FUT')
+
+    Returns:
+        True if symbol is a crypto futures contract
+    """
+    return symbol.upper() in CRYPTO_FUTURES_SYMBOLS
+
+
+def is_futures(symbol: str) -> bool:
+    """Check if symbol is ANY futures contract (crypto or non-crypto).
+
+    Args:
+        symbol: Trading symbol (e.g., 'MES-FUT', 'MET-FUT')
+
+    Returns:
+        True if symbol ends with '-FUT'
+    """
+    return symbol.upper().endswith("-FUT")
+
+
+def is_forex(symbol: str) -> bool:
+    """Check if symbol is a forex pair.
+
+    Args:
+        symbol: Trading symbol (e.g., 'EURUSD-FX')
+
+    Returns:
+        True if symbol ends with '-FX'
+    """
+    return symbol.upper().endswith("-FX")
+
+
+# =============================================================================
 # CRYPTO DETECTION
 # =============================================================================
 
@@ -294,7 +354,7 @@ def is_emerging(symbol: str) -> bool:
 
 def is_us_stock(symbol: str) -> bool:
     """
-    Check if symbol is a US stock (not crypto, not European, not Asian, not Emerging).
+    Check if symbol is a US stock (not crypto, not futures, not forex, not European, not Asian, not Emerging).
 
     Args:
         symbol: Trading symbol
@@ -302,6 +362,10 @@ def is_us_stock(symbol: str) -> bool:
     Returns:
         True if symbol is a US stock, False otherwise
     """
+    if is_futures(symbol):
+        return False
+    if is_forex(symbol):
+        return False
     if is_crypto(symbol):
         return False
     if is_european(symbol):
@@ -319,8 +383,15 @@ def get_region(symbol: str) -> str:
         symbol: Trading symbol
 
     Returns:
-        Region string: 'crypto', 'european', 'asian', 'emerging', or 'us'
+        Region string: 'crypto_futures', 'crypto', 'futures', 'forex',
+        'european', 'asian', 'emerging', or 'us'
     """
+    if is_crypto_futures(symbol):
+        return "crypto_futures"
+    if is_futures(symbol):
+        return "futures"
+    if is_forex(symbol):
+        return "forex"
     if is_crypto(symbol):
         return "crypto"
     if is_european(symbol):

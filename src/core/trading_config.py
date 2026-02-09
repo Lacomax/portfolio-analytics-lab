@@ -35,6 +35,8 @@ class PositionLimits:
     max_international: int = 7
     max_crypto: int = 2
     max_crypto_weekend: int = 2
+    max_futures: int = 4
+    max_forex: int = 3
     max_position_pct: float = 20.0  # percentage (20 = 20%)
     min_position_value: float = 200.0  # reject positions below this USD value
 
@@ -244,6 +246,29 @@ class MaxConfig:
 
 
 @dataclass(frozen=True)
+class MetFuturesLimits:
+    """CME Micro Ether Futures limits (frozen for trading engine)."""
+
+    enabled: bool = True
+    multiplier: float = 0.1  # ETH per contract
+    margin_per_contract: float = 500.0  # Approximate initial margin USD
+    commission_per_contract: float = 0.25  # Per side commission
+    commission_min: float = 0.50  # Minimum commission per order
+    roll_days_before_expiry: int = 5  # Auto-roll N days before expiry
+
+
+@dataclass(frozen=True)
+class ForexLimits:
+    """Forex trading limits (frozen for trading engine)."""
+
+    mode: str = "paper"  # "paper" or "live"
+    commission_bps: float = 0.20
+    commission_min: float = 2.00
+    max_hold_hours: int = 48
+    trailing_atr_multiplier: float = 2.0
+
+
+@dataclass(frozen=True)
 class SignalAwareConfig:
     """Signal-aware trailing stop settings (V1 and V2)."""
 
@@ -343,6 +368,9 @@ class TradingConfig:
     commissions: CommissionSchedule = field(
         default_factory=CommissionSchedule.from_production
     )
+    met_futures: MetFuturesLimits = field(default_factory=MetFuturesLimits)
+    forex: ForexLimits = field(default_factory=ForexLimits)
+    futures_mode: str = "paper"  # "paper" or "live"
 
     # Entry thresholds per portfolio
     entry_conservative: EntryThresholds = field(
@@ -418,12 +446,24 @@ class TradingConfig:
 
         BUG FIX: Several backtests had stock=1.5 and crypto=2.0 (INVERTED).
         """
-        from src.core.symbol_classifier import is_crypto, is_leveraged_etf
+        from src.core.symbol_classifier import (
+            is_crypto,
+            is_crypto_futures,
+            is_forex,
+            is_futures,
+            is_leveraged_etf,
+        )
 
         if is_leveraged_etf(symbol, self.leveraged_etfs):
             return self.exit.atr_trail_leveraged
-        if is_crypto(symbol):
+        if is_crypto(symbol) or is_crypto_futures(symbol):
             return self.exit.atr_trail_crypto
+        if is_forex(symbol):
+            return self.forex.trailing_atr_multiplier
+        if is_futures(symbol):
+            return (
+                self.exit.atr_trail_stock
+            )  # Non-crypto futures use stock-like trailing
         return self.exit.atr_trail_stock
 
     def get_vix_position_multiplier(self, vix_level: float) -> float:
@@ -467,6 +507,8 @@ class TradingConfig:
             max_international=pos_raw.get("max_international", 7),
             max_crypto=pos_raw.get("max_crypto", 2),
             max_crypto_weekend=pos_raw.get("max_crypto_weekend", 2),
+            max_futures=pos_raw.get("max_futures", 4),
+            max_forex=pos_raw.get("max_forex", 3),
             max_position_pct=pos_raw.get("max_position_pct", 0.20) * 100,
             min_position_value=pos_raw.get("min_position_value", 200.0),
         )
@@ -714,6 +756,29 @@ class TradingConfig:
             rr_low_vol=hs_raw.get("rr_low_vol", 1.4),
         )
 
+        # Futures (MET + all registered contracts)
+        futures_raw = raw.get("futures", {})
+        met_raw = futures_raw.get("met", {})
+        met_futures_cfg = MetFuturesLimits(
+            enabled=met_raw.get("enabled", True),
+            multiplier=met_raw.get("multiplier", 0.1),
+            margin_per_contract=met_raw.get("margin_per_contract", 500.0),
+            commission_per_contract=met_raw.get("commission_per_contract", 0.25),
+            commission_min=met_raw.get("commission_min", 0.50),
+            roll_days_before_expiry=met_raw.get("roll_days_before_expiry", 5),
+        )
+        futures_mode = futures_raw.get("mode", "paper")
+
+        # Forex
+        forex_raw = raw.get("forex", {})
+        forex_cfg = ForexLimits(
+            mode=forex_raw.get("mode", "paper"),
+            commission_bps=forex_raw.get("commission_bps", 0.20),
+            commission_min=forex_raw.get("commission_min", 2.00),
+            max_hold_hours=forex_raw.get("max_hold_hours", 48),
+            trailing_atr_multiplier=forex_raw.get("trailing_atr_multiplier", 2.0),
+        )
+
         # Timing and defaults
         timing_raw = raw.get("timing", {})
         defaults_raw = raw.get("defaults", {})
@@ -733,6 +798,9 @@ class TradingConfig:
             sector_limits=sector_cfg,
             vix=vix_cfg,
             commissions=commissions,
+            met_futures=met_futures_cfg,
+            forex=forex_cfg,
+            futures_mode=futures_mode,
             entry_conservative=_et("conservative"),
             entry_hybrid=_et("hybrid"),
             entry_smart=_et("smart"),

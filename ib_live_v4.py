@@ -64,8 +64,10 @@ from src.core.entry_filters import (
     can_enter_smart,
 )
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
+from src.core.futures_roll import get_front_month, should_roll
 from src.core.position_sizer import (
     calculate_carver_size,
+    calculate_futures_size,
     calculate_smart_size,
     calculate_standard_size,
     get_transition_multiplier,
@@ -73,6 +75,7 @@ from src.core.position_sizer import (
 from src.core.symbol_classifier import (
     is_asian,
     is_crypto,
+    is_crypto_futures,
     is_emerging,
     is_european,
     is_leveraged_etf,
@@ -692,7 +695,7 @@ class IBLiveTraderV4:
         }
         for bridge in self.positions.values():
             sym = bridge.symbol
-            if is_crypto(sym):
+            if is_crypto(sym) or is_crypto_futures(sym):
                 counts["crypto"] += 1
             else:
                 counts["stocks"] += 1
@@ -796,7 +799,7 @@ class IBLiveTraderV4:
         """Get appropriate timeframe for a symbol."""
         if symbol in self.validated_symbols:
             return self.validated_symbols[symbol]
-        if is_crypto(symbol):
+        if is_crypto(symbol) or is_crypto_futures(symbol):
             return "4h"
         if is_european(symbol):
             return "4h"
@@ -915,6 +918,17 @@ class IBLiveTraderV4:
         """Calculate position size using src/core sizer."""
         entry_price = signal.get("entry_price", signal.get("price", 0))
         atr = signal.get("atr", 0)
+        symbol = signal.get("symbol", "")
+
+        # Crypto futures: integer contract sizing
+        if is_crypto_futures(symbol):
+            return calculate_futures_size(
+                equity=self.equity,
+                eth_price=entry_price,
+                max_position_pct=self.config.positions.max_position_pct,
+                multiplier=self.config.met_futures.multiplier,
+                margin_per_contract=self.config.met_futures.margin_per_contract,
+            )
 
         if self.portfolio_name == "CARVER":
             shares = calculate_carver_size(
@@ -969,9 +983,12 @@ class IBLiveTraderV4:
             self._log_decision("SKIP", symbol, "Shares = 0")
             return False
 
-        # IB crypto: max 8 decimal places (Error 10286 prevention)
-        if is_crypto(symbol):
+        # IB spot crypto: max 8 decimal places (Error 10286 prevention)
+        # Crypto futures: integer contracts (no fractional)
+        if is_crypto(symbol) and not is_crypto_futures(symbol):
             shares = round(shares, 8)
+        elif is_crypto_futures(symbol):
+            shares = int(shares)
 
         stop_loss = signal.get("stop_loss", 0)
         target = signal.get("target", 0)
@@ -1019,6 +1036,11 @@ class IBLiveTraderV4:
             signal_quality=signal.get("entry_quality", ""),
             signal_score=signal.get("score", 0),
             signal_price=signal.get("signal_price", entry_price),
+            contract_month=(
+                get_front_month(datetime.now().date())
+                if is_crypto_futures(symbol)
+                else ""
+            ),
         )
 
         # ── Place IB Bracket Order ──────────────────────────────────────
@@ -1033,7 +1055,9 @@ class IBLiveTraderV4:
                 return False
 
             action = "BUY" if direction == "long" else "SELL"
-            tif = TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
+            # Crypto futures use DAY TIF (like stocks), spot crypto uses GTC
+            is_spot_crypto = is_crypto(symbol) and not is_crypto_futures(symbol)
+            tif = TimeInForce.GTC if is_spot_crypto else TimeInForce.DAY
 
             # Pre-validate via whatIf (catches margin/account issues without order spam)
             whatif_ok, whatif_reason = self._whatif_check(
@@ -1041,7 +1065,7 @@ class IBLiveTraderV4:
             )
             if not whatif_ok:
                 self._log_decision("SKIP", symbol, f"whatIf rejected: {whatif_reason}")
-                if is_crypto(symbol) and not self._crypto_disabled:
+                if is_spot_crypto and not self._crypto_disabled:
                     self._crypto_disabled = True
                     self._crypto_disable_reason = whatif_reason
                     self.logger.warning(
@@ -1053,13 +1077,15 @@ class IBLiveTraderV4:
                     )
                 return False
 
-            # IB crypto BUY MKT requires cashQty (USD amount to spend)
+            # IB spot crypto BUY MKT requires cashQty (USD amount to spend)
+            # Crypto futures use totalQuantity (integer contracts)
             cash_qty = None
-            if is_crypto(symbol) and action == "BUY":
+            if is_spot_crypto and action == "BUY":
                 cash_qty = shares * entry_price
 
-            # Crypto: no bracket order (IB Error 10292 — stops not supported)
-            if is_crypto(symbol):
+            # Spot crypto: no bracket order (IB Error 10292 — stops not supported)
+            # Crypto futures: USE bracket orders (CME regulated, hardware stops)
+            if is_spot_crypto:
                 order_req = OrderRequest(
                     contract=contract,
                     action=action,
@@ -1115,8 +1141,9 @@ class IBLiveTraderV4:
                 except Exception:
                     pass
 
-                # Auto-disable crypto if account-level rejection
-                if is_crypto(symbol) and not self._crypto_disabled:
+                # Auto-disable spot crypto if account-level rejection
+                # (Crypto futures trade on CME — not affected by spot restrictions)
+                if is_spot_crypto and not self._crypto_disabled:
                     reject_upper = (reject_reason or "").upper()
                     if any(
                         k in reject_upper
@@ -1138,8 +1165,8 @@ class IBLiveTraderV4:
 
                 return False
 
-            # Bracket child IDs (stocks only — crypto uses software stops)
-            if not is_crypto(symbol):
+            # Bracket child IDs (stocks + crypto futures — spot crypto uses software stops)
+            if not is_spot_crypto:
                 bracket = self.order_manager.wait_for_bracket_ids(
                     parent_order_id, timeout=self.bracket_order_timeout
                 )
@@ -1161,7 +1188,7 @@ class IBLiveTraderV4:
             else:
                 self.logger.info(
                     "[ENTRY] %s: Software-managed stop @ $%.4f "
-                    "(no IB bracket for crypto)",
+                    "(no IB bracket for spot crypto)",
                     symbol,
                     stop_loss,
                 )
@@ -1243,6 +1270,23 @@ class IBLiveTraderV4:
         pos = bridge.position
         symbol = pos.symbol
 
+        # ── Auto-roll futures before expiry ────────────────────────────
+        if is_crypto_futures(symbol) and pos.contract_month:
+            roll_needed, next_month = should_roll(
+                pos.contract_month,
+                datetime.now().date(),
+                self.config.met_futures.roll_days_before_expiry,
+            )
+            if roll_needed:
+                self.logger.info(
+                    "[ROLL] %s: Rolling %s → %s",
+                    symbol,
+                    pos.contract_month,
+                    next_month,
+                )
+                self._roll_futures_position(bridge, next_month)
+                return  # Skip normal exit eval this cycle
+
         # Fetch current price
         current_price = self._get_current_price(symbol)
         if current_price <= 0:
@@ -1273,10 +1317,12 @@ class IBLiveTraderV4:
 
         # ── Sync trailing stop to IB ────────────────────────────────────
         if bridge.stop_needs_update():
-            if is_crypto(symbol):
+            is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
+            if is_spot:
                 # Software-managed: track locally (exit_engine checks each cycle)
                 bridge.last_ib_stop_price = bridge.effective_stop()
             else:
+                # Stocks + crypto futures: sync hardware stop to IB
                 self._sync_stop_to_ib(bridge)
 
     def _sync_stop_to_ib(self, bridge: IBPositionBridge) -> None:
@@ -1366,9 +1412,10 @@ class IBLiveTraderV4:
             contract = self._get_contract(symbol)
             if contract:
                 close_action = "SELL" if pos.direction == "long" else "BUY"
-                # IB crypto BUY MKT requires cashQty (closing short)
+                # IB spot crypto BUY MKT requires cashQty (closing short)
+                is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
                 cash_qty = None
-                if is_crypto(symbol) and close_action == "BUY":
+                if is_spot and close_action == "BUY":
                     cash_qty = pos.shares * exit_price * 1.05  # 5% slippage buffer
                 close_req = OrderRequest(
                     contract=contract,
@@ -1376,9 +1423,7 @@ class IBLiveTraderV4:
                     quantity=pos.shares,
                     order_type=OrderType.MARKET,
                     cash_qty=cash_qty,
-                    time_in_force=(
-                        TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
-                    ),
+                    time_in_force=(TimeInForce.GTC if is_spot else TimeInForce.DAY),
                 )
                 self.order_manager.create_order(close_req)
 
@@ -1495,9 +1540,10 @@ class IBLiveTraderV4:
             contract = self._get_contract(symbol)
             if contract:
                 close_action = "SELL" if pos.direction == "long" else "BUY"
-                # IB crypto BUY MKT requires cashQty (closing short)
+                # IB spot crypto BUY MKT requires cashQty (closing short)
+                is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
                 cash_qty = None
-                if is_crypto(symbol) and close_action == "BUY":
+                if is_spot and close_action == "BUY":
                     cash_qty = partial_shares * exit_price * 1.05  # 5% slippage buffer
                 close_req = OrderRequest(
                     contract=contract,
@@ -1505,15 +1551,13 @@ class IBLiveTraderV4:
                     quantity=partial_shares,
                     order_type=OrderType.MARKET,
                     cash_qty=cash_qty,
-                    time_in_force=(
-                        TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
-                    ),
+                    time_in_force=(TimeInForce.GTC if is_spot else TimeInForce.DAY),
                 )
                 self.order_manager.create_order(close_req)
 
-                # Modify SL/TP quantity for remaining shares (stocks only)
-                # Crypto has no IB stop/TP orders to modify
-                if not is_crypto(symbol):
+                # Modify SL/TP quantity for remaining shares (stocks + crypto futures)
+                # Spot crypto has no IB stop/TP orders to modify
+                if not is_spot:
                     remaining = pos.shares - partial_shares
                     if bridge.orders.sl_order_id:
                         self.order_manager.modify_order(
@@ -1596,6 +1640,109 @@ class IBLiveTraderV4:
 
         self.save_state()
 
+    def _roll_futures_position(self, bridge: IBPositionBridge, next_month: str) -> None:
+        """Roll a futures position to the next contract month.
+
+        Closes the current contract and reopens in the next month at market price.
+        The position retains its original entry stats (entry_price, stop_loss, etc.)
+        but updates contract_month and gets a new IB order set.
+        """
+        pos = bridge.position
+        symbol = pos.symbol
+        current_price = self._get_current_price(symbol)
+        if current_price <= 0:
+            self.logger.warning("[ROLL] %s: Cannot get price, deferring roll", symbol)
+            return
+
+        # Step 1: Close the old contract
+        if not self.dry_run and self.order_manager:
+            # Cancel existing bracket orders
+            if bridge.orders.sl_order_id:
+                if self.order_monitor:
+                    self.order_monitor.untrack(bridge.orders.sl_order_id)
+                self.order_manager.cancel_order(bridge.orders.sl_order_id)
+            if bridge.orders.tp_order_id:
+                self.order_manager.cancel_order(bridge.orders.tp_order_id)
+
+            # Close position on old contract
+            contract = self._get_contract(symbol)
+            if contract:
+                close_action = "SELL" if pos.direction == "long" else "BUY"
+                close_req = OrderRequest(
+                    contract=contract,
+                    action=close_action,
+                    quantity=pos.shares,
+                    order_type=OrderType.MARKET,
+                    time_in_force=TimeInForce.DAY,
+                )
+                close_id = self.order_manager.create_order(close_req)
+                if close_id:
+                    self.order_manager.wait_for_fill(
+                        close_id, timeout=self.bracket_order_timeout
+                    )
+
+        # Step 2: Invalidate contract cache (new month = new contract)
+        self._contract_cache.pop(symbol, None)
+
+        # Step 3: Update position to new contract month
+        old_month = pos.contract_month
+        pos.contract_month = next_month
+
+        # Step 4: Reopen on the new contract
+        if not self.dry_run and self.order_manager:
+            contract = self._get_contract(symbol)
+            if contract is None:
+                self.logger.error(
+                    "[ROLL] %s: Failed to create contract for %s", symbol, next_month
+                )
+                return
+
+            action = "BUY" if pos.direction == "long" else "SELL"
+            order_req = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=pos.shares,
+                order_type=OrderType.MARKET,
+                stop_loss=pos.stop_loss,
+                take_profit=pos.target,
+                time_in_force=TimeInForce.DAY,
+            )
+            parent_id = self.order_manager.create_order(order_req)
+            if parent_id:
+                fill_ok = self.order_manager.wait_for_fill(
+                    parent_id, timeout=self.bracket_order_timeout
+                )
+                if fill_ok:
+                    bracket = self.order_manager.wait_for_bracket_ids(
+                        parent_id, timeout=self.bracket_order_timeout
+                    )
+                    bridge.orders.parent_order_id = parent_id
+                    bridge.orders.sl_order_id = bracket.get("sl_order_id")
+                    bridge.orders.tp_order_id = bracket.get("tp_order_id")
+                    bridge.orders.state = "OPEN"
+
+                    if bridge.orders.sl_order_id and self.order_monitor:
+                        self.order_monitor.track(bridge.orders.sl_order_id, symbol)
+
+                    self.logger.info(
+                        "[ROLL] %s: Rolled %s → %s (parent=%s, sl=%s)",
+                        symbol,
+                        old_month,
+                        next_month,
+                        parent_id,
+                        bridge.orders.sl_order_id,
+                    )
+                else:
+                    self.logger.error("[ROLL] %s: New contract fill failed", symbol)
+            else:
+                self.logger.error("[ROLL] %s: New order placement failed", symbol)
+
+        self._notify(
+            f"ROLL {symbol}: {old_month} -> {next_month} "
+            f"({pos.shares:.0f} contracts)"
+        )
+        self.save_state()
+
     # =========================================================================
     # IB ORDER HELPERS
     # =========================================================================
@@ -1632,10 +1779,11 @@ class IBLiveTraderV4:
             return None
 
         action = "SELL" if direction == "long" else "BUY"
-        tif = TimeInForce.GTC if is_crypto(symbol) else TimeInForce.DAY
+        is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
+        tif = TimeInForce.GTC if is_spot else TimeInForce.DAY
 
-        # IB crypto: max 8 decimal places (Error 10286 prevention)
-        qty = round(shares, 8) if is_crypto(symbol) else shares
+        # IB spot crypto: max 8 decimal places (Error 10286 prevention)
+        qty = round(shares, 8) if is_spot else shares
 
         order_req = OrderRequest(
             contract=contract,
@@ -1774,9 +1922,10 @@ class IBLiveTraderV4:
             signal_score=0,
         )
 
-        # Place protective stop for stocks; crypto uses software stops
+        # Place protective stop for stocks + crypto futures; spot crypto uses software stops
+        is_spot = is_crypto(yahoo_sym) and not is_crypto_futures(yahoo_sym)
         sl_order_id = None
-        if not is_crypto(yahoo_sym) and not self.dry_run and self.order_manager:
+        if not is_spot and not self.dry_run and self.order_manager:
             sl_order_id = self._place_protective_stop(
                 yahoo_sym, direction, shares, stop_loss
             )
@@ -2369,8 +2518,8 @@ class IBLiveTraderV4:
         if self.current_vix > vix_threshold:
             return False, f"VIX {self.current_vix:.0f} > {vix_threshold}"
 
-        # EOD check (non-crypto): don't enter near market close
-        if not is_crypto(symbol) and self.calendar:
+        # EOD check (non-crypto/futures): don't enter near market close
+        if not is_crypto(symbol) and not is_crypto_futures(symbol) and self.calendar:
             try:
                 eod_minutes = self._app_cfg.market_hours.eod_close_minutes
                 should_close, eod_reason = self.calendar.should_close_for_eod(
@@ -2389,8 +2538,12 @@ class IBLiveTraderV4:
                 remaining = REOPEN_COOLDOWN_MINUTES - elapsed.total_seconds() / 60
                 return False, f"Cooldown ({remaining:.0f}min)"
 
-        # Sector regime (non-crypto): check sector momentum
-        if not is_crypto(symbol) and self.sector_regime:
+        # Sector regime (non-crypto/futures): check sector momentum
+        if (
+            not is_crypto(symbol)
+            and not is_crypto_futures(symbol)
+            and self.sector_regime
+        ):
             try:
                 can_trade, _, sector_reason = (
                     self.sector_regime.should_trade_with_sector(symbol, direction)
@@ -2400,8 +2553,8 @@ class IBLiveTraderV4:
             except Exception as e:
                 self.logger.warning("Sector regime check failed for %s: %s", symbol, e)
 
-        # Calendar safety (non-crypto): FOMC, CPI, earnings, etc.
-        if not is_crypto(symbol) and self.calendar:
+        # Calendar safety (non-crypto/futures): FOMC, CPI, earnings, etc.
+        if not is_crypto(symbol) and not is_crypto_futures(symbol) and self.calendar:
             try:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
@@ -2426,7 +2579,7 @@ class IBLiveTraderV4:
 
         threshold = (
             self.config.crypto.correlation_threshold
-            if is_crypto(symbol)
+            if is_crypto(symbol) or is_crypto_futures(symbol)
             else self.config.risk.correlation_threshold_stock
         )
 
@@ -2498,10 +2651,15 @@ class IBLiveTraderV4:
             tf = self._get_timeframe(symbol)
             by_timeframe.setdefault(tf, []).append(symbol)
 
-        # ── Filter crypto if disabled for session ──────────────────────
+        # ── Filter spot crypto if disabled for session ────────────────
+        # (Crypto futures trade on CME, not affected by spot restrictions)
         if self._crypto_disabled:
             for tf in list(by_timeframe.keys()):
-                by_timeframe[tf] = [s for s in by_timeframe[tf] if not is_crypto(s)]
+                by_timeframe[tf] = [
+                    s
+                    for s in by_timeframe[tf]
+                    if not is_crypto(s) or is_crypto_futures(s)
+                ]
                 if not by_timeframe[tf]:
                     del by_timeframe[tf]
 
@@ -2511,7 +2669,9 @@ class IBLiveTraderV4:
                 by_timeframe[tf] = [
                     s
                     for s in by_timeframe[tf]
-                    if is_crypto(s) or self.calendar.is_market_open(s)
+                    if is_crypto(s)
+                    or is_crypto_futures(s)
+                    or self.calendar.is_market_open(s)
                 ]
                 if not by_timeframe[tf]:
                     del by_timeframe[tf]

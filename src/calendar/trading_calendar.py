@@ -86,6 +86,7 @@ class MarketHours:
     lunch_start: time | None = None
     lunch_end: time | None = None
     name: str = ""
+    overnight: bool = False  # True if session spans midnight (open > close)
 
 
 # Market hours definitions
@@ -195,6 +196,69 @@ MARKET_HOURS: dict[str, MarketHours] = {
         lunch_end=None,
         name="Bolsa de Santiago",
     ),
+    # CME Globex (Sun 5PM - Fri 4PM CT, daily break 4-5PM CT)
+    # Nearly 24/6: open Sun 6PM ET, close Fri 5PM ET, daily break 5-6PM ET
+    "CME": MarketHours(
+        open_time=time(18, 0),  # 6:00 PM ET (reopens after daily break)
+        close_time=time(17, 0),  # 5:00 PM ET (daily maintenance break)
+        timezone=ET,
+        name="CME Globex",
+        overnight=True,
+    ),
+    # COMEX / NYMEX / CBOT share same hours as CME Globex
+    "COMEX": MarketHours(
+        open_time=time(18, 0),
+        close_time=time(17, 0),
+        timezone=ET,
+        name="COMEX",
+        overnight=True,
+    ),
+    "NYMEX": MarketHours(
+        open_time=time(18, 0),
+        close_time=time(17, 0),
+        timezone=ET,
+        name="NYMEX",
+        overnight=True,
+    ),
+    "CBOT": MarketHours(
+        open_time=time(18, 0),
+        close_time=time(17, 0),
+        timezone=ET,
+        name="CBOT",
+        overnight=True,
+    ),
+    # CBOE Futures Exchange (VIX futures: Sun 5PM - Fri 4PM CT)
+    "CFE": MarketHours(
+        open_time=time(17, 0),  # 5:00 PM ET
+        close_time=time(16, 0),  # 4:00 PM ET
+        timezone=ET,
+        name="CBOE Futures",
+        overnight=True,
+    ),
+    # EUREX (European derivatives: 02:00 - 22:00 CET, daytime session)
+    "EUREX": MarketHours(
+        open_time=time(2, 0),
+        close_time=time(22, 0),
+        timezone=CET,
+        name="EUREX",
+        overnight=False,
+    ),
+    # Forex (Sun 5PM ET - Fri 5PM ET, nearly 24/5)
+    "FOREX": MarketHours(
+        open_time=time(17, 0),  # 5:00 PM ET Sunday
+        close_time=time(17, 0),  # 5:00 PM ET Friday
+        timezone=ET,
+        name="Forex",
+        overnight=True,
+    ),
+    # Legacy alias for backward compat
+    "CME_FUT": MarketHours(
+        open_time=time(18, 0),
+        close_time=time(17, 0),
+        timezone=ET,
+        name="CME Globex",
+        overnight=True,
+    ),
 }
 
 # Symbol suffix to market mapping
@@ -255,8 +319,22 @@ def get_market_for_symbol(symbol: str) -> str:
     """
     Determine which market a symbol belongs to.
 
-    Returns: Market code ('US', 'UK', 'EU', 'JP', 'SG', 'HK', 'IN', 'CRYPTO')
+    Returns: Market code ('US', 'UK', 'EU', 'JP', 'SG', 'HK', 'IN', 'CRYPTO',
+             'CME', 'COMEX', 'NYMEX', 'CBOT', 'CFE', 'EUREX', 'FOREX')
     """
+    # Futures: look up exchange from registry
+    if symbol.endswith("-FUT"):
+        from src.core.futures_registry import get_contract_spec
+
+        spec = get_contract_spec(symbol)
+        if spec:
+            return spec.ib_exchange
+        return "CME"  # fallback for unknown futures
+
+    # Forex
+    if symbol.endswith("-FX"):
+        return "FOREX"
+
     # Crypto
     if symbol.endswith("-USD") or symbol.endswith("USDT"):
         return "CRYPTO"
@@ -392,22 +470,40 @@ class TradingCalendar:
         else:
             now = dt or datetime.now()
 
-        # Weekend check
-        if now.weekday() >= 5:
-            return False
-
         t = now.time()
+        weekday = now.weekday()  # 0=Monday ... 6=Sunday
 
-        # Check market hours
-        if not (market_hours.open_time <= t < market_hours.close_time):
-            return False
+        if market_hours.overnight:
+            # Overnight session: open_time > close_time (e.g. 18:00 → 17:00)
+            # Session spans midnight. In session if t >= open OR t < close.
+            in_session = (t >= market_hours.open_time) or (t < market_hours.close_time)
+            if not in_session:
+                return False
+            # Saturday: always closed
+            if weekday == 5:
+                return False
+            # Sunday: only open after open_time (session starts Sunday evening)
+            if weekday == 6:
+                return t >= market_hours.open_time
+            # Friday: only open before close_time (session ends Friday afternoon)
+            if weekday == 4:
+                return t < market_hours.close_time
+            return True
+        else:
+            # Standard daytime session
+            if weekday >= 5:
+                return False
 
-        # Check lunch break (if applicable) - return False if in lunch break
-        return not (
-            market_hours.lunch_start
-            and market_hours.lunch_end
-            and market_hours.lunch_start <= t < market_hours.lunch_end
-        )
+            # Check market hours
+            if not (market_hours.open_time <= t < market_hours.close_time):
+                return False
+
+            # Check lunch break (if applicable) - return False if in lunch break
+            return not (
+                market_hours.lunch_start
+                and market_hours.lunch_end
+                and market_hours.lunch_start <= t < market_hours.lunch_end
+            )
 
     def is_dangerous_hour(
         self, symbol: str = None, dt: datetime = None

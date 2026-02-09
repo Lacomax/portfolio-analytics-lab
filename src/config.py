@@ -27,6 +27,8 @@ class PositionConfig:
     max_us_stocks: int = 2
     max_international: int = 7
     max_crypto_weekend: int = 2
+    max_futures: int = 4
+    max_forex: int = 3
     min_position_value: float = 200.0
 
 
@@ -231,6 +233,41 @@ class OvernightHoldingConfig:
             self.crypto = OvernightCryptoConfig()
         if self.protective_close is None:
             self.protective_close = OvernightProtectiveConfig()
+
+
+@dataclass
+class MetFuturesConfig:
+    """CME Micro Ether Futures (MET) settings."""
+
+    enabled: bool = True
+    multiplier: float = 0.1  # ETH per contract
+    margin_per_contract: float = 500.0  # Approximate initial margin USD
+    commission_per_contract: float = 0.25  # Per side commission
+    commission_min: float = 0.50  # Minimum commission per order
+    roll_days_before_expiry: int = 5  # Auto-roll N days before expiry
+
+
+@dataclass
+class FuturesConfig:
+    """Futures configuration (all contracts)."""
+
+    mode: str = "paper"  # "paper" or "live"
+    met: MetFuturesConfig = None
+
+    def __post_init__(self):
+        if self.met is None:
+            self.met = MetFuturesConfig()
+
+
+@dataclass
+class ForexConfig:
+    """Forex configuration."""
+
+    mode: str = "paper"  # "paper" or "live"
+    commission_bps: float = 0.20  # Basis points on notional
+    commission_min: float = 2.00  # Minimum commission per order ($)
+    max_hold_hours: int = 48  # Time exit for forex positions
+    trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
 
 
 @dataclass
@@ -1699,6 +1736,8 @@ class Config:
             "overnight_holding",  # 2026-01-31: Overnight holding strategy
             "ib_live_v4",  # 2026-02-06: IB Live V4 src/core-integrated trader
             "currency",  # 2026-02-08: Currency conversion rates for international stocks
+            "futures",  # 2026-02-08: CME crypto futures (MET), v3.44.0: 11 contracts
+            "forex",  # 2026-02-09: Forex spot pairs (EURUSD, GBPUSD, USDJPY, AUDUSD)
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -1759,6 +1798,8 @@ class Config:
             max_us_stocks=p.get("max_us_stocks", 2),
             max_international=p.get("max_international", 7),
             max_crypto_weekend=p.get("max_crypto_weekend", 2),
+            max_futures=p.get("max_futures", 4),
+            max_forex=p.get("max_forex", 3),
             min_position_value=p.get("min_position_value", 200.0),
         )
 
@@ -2465,6 +2506,36 @@ class Config:
             rates = {str(k): float(v) for k, v in raw_rates.items()}
             return CurrencyConfig(rates=rates)
         return CurrencyConfig()  # Uses defaults from __post_init__
+
+    @property
+    def futures(self) -> FuturesConfig:
+        """Futures configuration (all contracts)."""
+        f = self._raw.get("futures", {})
+        met_raw = f.get("met", {})
+        met = MetFuturesConfig(
+            enabled=met_raw.get("enabled", True),
+            multiplier=met_raw.get("multiplier", 0.1),
+            margin_per_contract=met_raw.get("margin_per_contract", 500.0),
+            commission_per_contract=met_raw.get("commission_per_contract", 0.25),
+            commission_min=met_raw.get("commission_min", 0.50),
+            roll_days_before_expiry=met_raw.get("roll_days_before_expiry", 5),
+        )
+        return FuturesConfig(
+            mode=f.get("mode", "paper"),
+            met=met,
+        )
+
+    @property
+    def forex(self) -> ForexConfig:
+        """Forex configuration."""
+        f = self._raw.get("forex", {})
+        return ForexConfig(
+            mode=f.get("mode", "paper"),
+            commission_bps=f.get("commission_bps", 0.20),
+            commission_min=f.get("commission_min", 2.00),
+            max_hold_hours=f.get("max_hold_hours", 48),
+            trailing_atr_multiplier=f.get("trailing_atr_multiplier", 2.0),
+        )
 
     @property
     def api(self) -> ApiConfig:

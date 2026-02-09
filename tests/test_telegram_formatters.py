@@ -441,7 +441,7 @@ class TestMarketSortKey:
         assert market_sort_key("BTC-USD")[0] == 2
 
     def test_asia_fourth(self):
-        assert market_sort_key("9984.T")[0] == 3
+        assert market_sort_key("9984.T")[0] == 4
 
     def test_sort_order(self):
         symbols = ["AAPL", "BTC-USD", "BA.L", "9984.T"]

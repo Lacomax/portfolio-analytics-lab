@@ -612,7 +612,32 @@ async def cmd_positions(
 
                 # Format two-row layout
                 mkt = get_market_prefix(symbol)
-                sym_short = symbol[:6]
+                # Show contract month for futures (e.g. MET-FUT → MET Mar26)
+                contract_month = pos.get("contract_month", "")
+                if contract_month and symbol.endswith("-FUT"):
+                    try:
+                        cm_year = contract_month[:4]
+                        cm_month = int(contract_month[4:6])
+                        month_names = [
+                            "",
+                            "Jan",
+                            "Feb",
+                            "Mar",
+                            "Apr",
+                            "May",
+                            "Jun",
+                            "Jul",
+                            "Aug",
+                            "Sep",
+                            "Oct",
+                            "Nov",
+                            "Dec",
+                        ]
+                        sym_short = f"{symbol.replace('-FUT', '')} {month_names[cm_month]}{cm_year[2:]}"
+                    except (ValueError, IndexError):
+                        sym_short = symbol[:6]
+                else:
+                    sym_short = symbol[:6]
                 dir_s = "L" if direction == "LONG" else "S"
                 qty_s = format_shares(shares)
                 pnl_s = f"{pnl:+.0f}"

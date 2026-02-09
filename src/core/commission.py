@@ -14,7 +14,12 @@ Pure function: no I/O, no config access. All parameters passed in.
 
 from dataclasses import dataclass
 
-from src.core.symbol_classifier import is_crypto, is_leveraged_etf
+from src.core.symbol_classifier import (
+    is_crypto,
+    is_forex,
+    is_futures,
+    is_leveraged_etf,
+)
 
 
 @dataclass(frozen=True)
@@ -160,6 +165,29 @@ def calculate_commission(
         size_ratio = 1.0
     else:
         size_ratio = value / schedule.typical_trade_size
+
+    if is_futures(symbol):
+        # All futures: flat per-contract commission from registry
+        from src.core.futures_registry import get_contract_spec
+
+        spec = get_contract_spec(symbol)
+        if spec:
+            return max(spec.commission_per_side, shares * spec.commission_per_side)
+        # Fallback for unknown futures (shouldn't happen with registry)
+        from src.core.trading_config import MetFuturesLimits
+
+        met = MetFuturesLimits()
+        return max(met.commission_min, shares * met.commission_per_contract)
+
+    if is_forex(symbol):
+        # Forex: basis-point commission on notional value
+        from src.core.futures_registry import get_forex_spec
+
+        spec = get_forex_spec(symbol)
+        if spec:
+            comm = value * (spec.commission_bps / 10000)
+            return max(spec.commission_min, comm)
+        return max(2.00, value * 0.00002)  # fallback: 0.20 bps, $2 min
 
     if is_crypto(symbol):
         # Crypto: flat percentage

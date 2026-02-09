@@ -131,10 +131,14 @@ def get_market(symbol: str) -> str:
     """Classify symbol by market for display grouping.
 
     Args:
-        symbol: Trading symbol (e.g., 'AAPL', 'BTC-USD', 'BA.L')
+        symbol: Trading symbol (e.g., 'AAPL', 'BTC-USD', 'BA.L', 'MET-FUT', 'EURUSD-FX')
 
-    Returns: Market category string: 'us', 'crypto', 'europe', 'asia', 'emerging'
+    Returns: Market category string: 'us', 'crypto', 'europe', 'asia', 'emerging', 'futures', 'forex'
     """
+    if symbol.endswith("-FUT"):
+        return "futures"
+    if symbol.endswith("-FX"):
+        return "forex"
     if symbol.endswith("-USD"):
         return "crypto"
     elif any(symbol.endswith(ext) for ext in _EUROPE_SUFFIXES):
@@ -155,8 +159,12 @@ def get_market_prefix(symbol: str) -> str:
     Args:
         symbol: Trading symbol
 
-    Returns: 2-char prefix: 'CR', 'EU', 'AS', 'EM', or 'US'
+    Returns: 2-char prefix: 'FU', 'FX', 'CR', 'EU', 'AS', 'EM', or 'US'
     """
+    if symbol.endswith("-FUT"):
+        return "FU"
+    if symbol.endswith("-FX"):
+        return "FX"
     if symbol.endswith("-USD"):
         return "CR"
     if any(symbol.endswith(s) for s in _EUROPE_SUFFIXES):
@@ -204,6 +212,8 @@ def short_exit_reason(reason: str) -> str:
         return "50%"
     elif "PROTECTIVE" in reason_upper:
         return "PRO"
+    elif "ROLL" in reason_upper:
+        return "ROL"
     else:
         return reason_upper[:3]
 
@@ -319,7 +329,7 @@ PORTFOLIO_NAMES: list[str] = ["CON", "HYB", "SMT", "CVR", "MAX"]
 
 
 def market_sort_key(symbol: str) -> tuple[int, str]:
-    """Sort key for ordering positions by market: Europe, US, Crypto, Asia.
+    """Sort key for ordering positions by market: Europe, US, Crypto/Futures/Forex, Asia.
 
     Args:
         symbol: Trading symbol
@@ -328,9 +338,13 @@ def market_sort_key(symbol: str) -> tuple[int, str]:
     """
     if any(symbol.endswith(s) for s in _EUROPE_SUFFIXES[:5]):
         return (0, symbol)  # Europe first
+    elif "-FUT" in symbol:
+        return (2, symbol)  # Futures (same priority as crypto)
     elif "-USD" in symbol:
         return (2, symbol)  # Crypto
+    elif "-FX" in symbol:
+        return (3, symbol)  # Forex
     elif any(symbol.endswith(s) for s in (".T", ".SI", ".HK", ".NS")):
-        return (3, symbol)  # Asia
+        return (4, symbol)  # Asia
     else:
         return (1, symbol)  # US stocks

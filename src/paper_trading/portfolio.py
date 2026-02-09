@@ -25,6 +25,9 @@ from src.core.symbol_classifier import (
     EMERGING_SYMBOLS,
     EUROPEAN_SYMBOLS,
     is_crypto,
+    is_crypto_futures,
+    is_forex,
+    is_futures,
     is_leveraged_etf,
 )
 from src.core.trading_config import TradingConfig
@@ -123,10 +126,16 @@ class Portfolio:
             "leveraged": 0,
             "us_stock": 0,
             "international": 0,
+            "futures": 0,
+            "forex": 0,
         }
         for symbol in self.positions:
-            if is_crypto(symbol):
+            if is_crypto(symbol) or is_crypto_futures(symbol):
                 counts["crypto"] += 1
+            elif is_futures(symbol):
+                counts["futures"] += 1
+            elif is_forex(symbol):
+                counts["forex"] += 1
             elif is_leveraged_etf(symbol, self._leveraged_etfs):
                 counts["leveraged"] += 1
             elif (
@@ -256,6 +265,8 @@ class Portfolio:
             num_us_stocks=counts.get("us_stock", 0),
             num_international=counts.get("international", 0),
             num_leveraged=counts.get("leveraged", 0),
+            num_futures=counts.get("futures", 0),
+            num_forex=counts.get("forex", 0),
             open_symbols=list(self.positions.keys()),
             recent_trades=list(self.trades),
             recently_closed_symbols=dict(self.recently_closed.items()),

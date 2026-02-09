@@ -11,6 +11,8 @@ positions:
   max_international: 7       # Maximum international stock positions (prioritized: 55.8% WR, +$3934)
   max_crypto: 4              # Maximum crypto positions
   max_crypto_weekend: 2      # Maximum crypto weekend (2026-01-22: reverted, weekend WR=0%)
+  max_futures: 4             # Maximum non-crypto futures positions (separate pool)
+  max_forex: 3               # Maximum forex positions (separate pool)
   max_position_pct: 0.20     # Maximum % of equity per position (20%)
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
 
@@ -1213,6 +1215,36 @@ currency:
     ".JO": 0.055        # South African Rand (1 ZAR ~ 0.055 USD at ~18 ZAR/USD)
     ".SN": 0.0011       # Chilean Peso (1 CLP ~ 0.0011 USD at ~900 CLP/USD)
     ".BA": 0.001        # Argentine Peso (volatile — 1 ARS ~ 0.001 USD)
+
+# =============================================================================
+# CRYPTO FUTURES (CME Micro contracts — EU-available regulated derivatives)
+# =============================================================================
+# =============================================================================
+# CME FUTURES (v3.44.0: 11 contracts — 1 crypto + 10 index/commodity/vol/rates)
+# =============================================================================
+# MET = Micro Ether Futures (0.1 ETH/contract, ~$350 notional, ~$500 margin)
+# Unlike spot crypto, futures support IB bracket orders (hardware stops!)
+# All contract specs (multiplier, margin, commission) are in src/core/futures_registry.py
+# Override MET-specific config here; other contracts use registry defaults.
+futures:
+  mode: "paper"                 # "paper" or "live" — paper does NOT send IB orders
+  met:
+    enabled: true
+    multiplier: 0.1             # ETH per contract
+    margin_per_contract: 500.0  # Approximate initial margin USD
+    commission_per_contract: 0.25  # CME MET commission per side
+    commission_min: 0.50        # Minimum commission per order
+    roll_days_before_expiry: 5  # Auto-roll N days before expiry
+
+# =============================================================================
+# FOREX (v3.44.0: 4 major pairs — EURUSD, GBPUSD, USDJPY, AUDUSD)
+# =============================================================================
+forex:
+  mode: "paper"                 # "paper" or "live" — paper does NOT send IB orders
+  commission_bps: 0.20          # Basis points on notional value
+  commission_min: 2.00          # Minimum commission per order ($2)
+  max_hold_hours: 48            # Time exit for forex positions
+  trailing_atr_multiplier: 2.0  # ATR trailing stop multiplier for forex
 
 # =============================================================================
 # UNIFIED CORE MODULES (src/core/) - Feature Flag

@@ -37,7 +37,7 @@ python paper_trader_v4.py --interval 60        # Custom scan interval
 # Note: V4 uses shared src/core modules for backtest/production parity
 # V3 archived to archive/v3_deprecated_2026-02-05/
 
-# IB LIVE V4 TRADER (src/core integrated, 3-layer stop protection stocks, software stops crypto)
+# IB LIVE V4 TRADER (src/core integrated, 3-layer stop protection stocks+futures, software stops spot crypto)
 python ib_live_v4.py                           # Run CARVER (default)
 python ib_live_v4.py --portfolio SMART         # Run specific portfolio
 python ib_live_v4.py --status                  # Show status
@@ -103,12 +103,14 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 
 ## Trading Rules (Critical)
 
-### Position Limits (Updated 2026-01-22)
+### Position Limits (Updated 2026-02-09)
 - **Max total**: 10 positions per portfolio
 - **Max stocks**: 9 positions total
 - **Max US stocks**: 2 positions (limited due to 23.5% WR)
 - **Max international**: 7 positions (prioritized: 55.8% WR, +$3,934)
-- **Max crypto**: 4 positions (all days - weekend edge disproved)
+- **Max crypto**: 4 positions (spot + crypto futures share same pool, all days)
+- **Max futures**: 4 positions (CME index/commodity/volatility/rates, separate pool)
+- **Max forex**: 3 positions (major pairs, separate pool)
 - **Per position**: Max 20% of equity, min $200 value
 
 ### Market Priority (Scanner Order)
@@ -246,6 +248,12 @@ start_dashboard.bat
 | `src/analytics/tca.py` | Transaction cost analysis (slippage calculations) |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator (dynamic risk thresholds) |
 
+### Futures & Forex Support (v3.44.0)
+| Module | Purpose |
+|--------|---------|
+| `src/core/futures_registry.py` | Contract specs registry (11 futures + 4 forex), single source of truth |
+| `src/core/futures_roll.py` | Pure auto-roll logic (4 expiry rules, monthly + quarterly cycles) |
+
 ---
 
 ## Telegram Commands
@@ -378,11 +386,16 @@ tail -50 logs/paper_trader_v4.log
 # L4: Reconciliation auto-removes phantom positions after 3 consecutive misses
 # No stock/ETF position is ever unprotected for more than 2 minutes.
 #
-# CRYPTO uses SOFTWARE-MANAGED stops (v3.40.0):
-# - IB does NOT support bracket orders for crypto (Error 10292)
+# SPOT CRYPTO uses SOFTWARE-MANAGED stops (v3.40.0):
+# - IB does NOT support bracket orders for spot crypto (Error 10292)
 # - Exit engine checks position.stop_loss vs current_price every ~60s cycle
-# - If ib_live_v4.py crashes, crypto positions are UNPROTECTED
-# - Use Telegram /close SYM IB or IB Client Portal to manually close crypto
+# - If ib_live_v4.py crashes, spot crypto positions are UNPROTECTED
+# - Use Telegram /close SYM IB or IB Client Portal to manually close spot crypto
+#
+# CRYPTO FUTURES (MET-FUT) use HARDWARE STOPS (v3.43.0):
+# - CME regulated futures support IB bracket orders (no Error 10292)
+# - Same 3-layer stop protection as stocks/ETFs (L1/L2/L3)
+# - EU clients can trade ETH exposure via CME Micro Ether with full stop protection
 
 # Check V4 logs for stop recovery events:
 tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
@@ -568,11 +581,17 @@ data_source:
 
 ---
 
-## Validated Symbols (79 Total)
+## Validated Symbols (92 Total)
 
-**US Stocks (5m)**: BA, BBAI, CTEV, GE, HUBS, HUT, LC, MRNA, NUAI, OSCR, QBTS, RGTI, TZA, UPST, etc.
+**US Stocks (5m)**: BA, BBAI, CTEV, GE, HUBS, HUT, LC, MRNA, NUAI, OSCR, QBTS, RGTI, UPST, etc.
 
 **Crypto (4H)**: BTC-USD, ETH-USD, SOL-USD, ATOM-USD, NEAR-USD, DOT-USD, AVAX-USD, LINK-USD, etc.
+
+**Crypto Futures (4H)**: MET-FUT (CME Micro Ether, 0.1 ETH/contract)
+
+**CME Futures (4H)**: MES-FUT, MNQ-FUT, MGC-FUT, MCL-FUT, VX-FUT, M2K-FUT, SIL-FUT, NG-FUT, FESX-FUT, 10Y-FUT
+
+**Forex (4H)**: EURUSD-FX, GBPUSD-FX, USDJPY-FX, AUDUSD-FX
 
 **European (4H)**: BA.L, RIO.L, BARC.L, TEF.MC, SAN.MC, BNP.PA, ENEL.MI, SAP.DE, etc.
 
@@ -609,6 +628,8 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-09**: 10 CME Futures + 4 Forex Pairs (v3.44.0) — `futures_registry.py` contract specs, `FuturesContractSpec`/`ForexPairSpec` frozen dataclasses, `AssetType.FUTURES`/`FOREX`, separate position pools (max_futures:4, max_forex:3), generalized roll (4 expiry rules + quarterly HMUZ), overnight market hours fix, pip-based forex sizing, registry-based commissions, correlation clusters (MES↔MNQ↔M2K, MGC↔SIL), TZA→M2K-FUT, 92 symbols, FUTURES_MODE/FOREX_MODE=paper, 2,249 tests (+96)
+**2026-02-09**: CME Micro Ether Futures (v3.43.0) — MET-FUT as new `CRYPTO_FUTURES` asset type, auto-roll 5d before expiry, bracket orders (hardware stops for EU clients), hardcoded MET-FUT↔ETH-USD correlation blocking, `futures_roll.py` pure module, 3-file config sync, Yahoo MET=F translation, IB `Future('MET','CME')` routing, `is_spot_crypto` pattern in IB Live V4, Telegram FU prefix + contract month display, 2,153 tests (+59)
 **2026-02-08**: Safety, TCA, Dynamic Risk (v3.42.0) — Intra-cycle correlation filter (prevents BTC+ETH same-cycle), OHLCV validation in scanner, TCA module + /slippage command, VaR/CVaR dynamic circuit breakers, 2,094 tests (+102)
 **2026-02-08**: IB Live V4 robustness overhaul (v3.41.0) — Crypto auto-disable after account rejection (EUR account), contract pre-qualification at startup, whatIf pre-validation, import untracked IB positions, 50ms bracket delay (Error 10006), IBC Gateway template
 **2026-02-08**: IB Live V4 software-managed crypto stops (v3.40.0) — Crypto uses exit engine polling (~60s) instead of IB bracket orders (Error 10292). Stocks/ETFs retain 3-layer hardware protection. Crypto positions unprotected if daemon crashes.
@@ -645,7 +666,7 @@ python daemon_watchdog.py --restart-all
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 2,094 tests, maintain 100% pass rate
+3. **Test coverage** - 2,249 tests, maintain 100% pass rate
 4. **Parallel agents** - Use multiple agents for independent tasks
 5. **Commit frequently** - Document changes, use co-authored commits
 

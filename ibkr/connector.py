@@ -629,15 +629,17 @@ class IBKRConnector:
         security_type: str = "STK",
         exchange: str = "SMART",
         currency: str = "USD",
+        last_trade_date: str = "",
     ) -> Contract:
         """
-        Crea un contrato para operar
+        Create a contract for trading.
 
         Args:
-            symbol: Símbolo del instrumento (e.g., 'FDAX', 'AAPL')
-            security_type: Tipo (STK, FUT, OPT, etc.)
-            exchange: Exchange (SMART, DTB, EUREX, etc.)
-            currency: Moneda (USD, EUR, etc.)
+            symbol: Instrument symbol (e.g., 'FDAX', 'AAPL', 'MET')
+            security_type: Type (STK, FUT, OPT, CRYPTO, etc.)
+            exchange: Exchange (SMART, DTB, CME, etc.)
+            currency: Currency (USD, EUR, etc.)
+            last_trade_date: Contract month for futures ("YYYYMM")
 
         Returns:
             Contract object
@@ -645,7 +647,12 @@ class IBKRConnector:
         if security_type == "STK":
             contract = Stock(symbol, exchange, currency)
         elif security_type == "FUT":
-            contract = Future(symbol, exchange=exchange, currency=currency)
+            contract = Future(
+                symbol,
+                exchange=exchange,
+                currency=currency,
+                lastTradeDateOrContractMonth=last_trade_date,
+            )
         elif security_type == "CRYPTO":
             # Crypto contracts require specific exchange (PAXOS or ZEROHASH)
             from ib_async import Crypto

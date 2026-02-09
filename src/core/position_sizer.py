@@ -140,6 +140,111 @@ def calculate_carver_size(
     return min(final_shares, max_shares)
 
 
+def calculate_futures_size(
+    equity: float,
+    price: float = 0.0,
+    max_position_pct: float = 20.0,
+    multiplier: float = 0.1,
+    margin_per_contract: float = 500.0,
+    *,
+    eth_price: float | None = None,
+) -> int:
+    """Calculate futures position size in whole contracts.
+
+    Position sizing uses notional value (not margin) to compare
+    with equity-based limits. Works for all futures contracts via
+    multiplier and margin_per_contract parameters.
+
+    Args:
+        equity: Current portfolio equity
+        price: Current underlying price in USD (or EUR for FESX)
+        max_position_pct: Max position as % of equity (e.g., 20 = 20%)
+        multiplier: Units per contract (0.1 for MET, 5.0 for MES, etc.)
+        margin_per_contract: Approximate initial margin per contract
+        eth_price: Deprecated alias for price (backward compat)
+
+    Returns:
+        Number of contracts (integer, >= 0)
+    """
+    # Backward compat: if eth_price is passed, use it
+    if eth_price is not None and price == 0.0:
+        price = eth_price
+
+    if equity <= 0 or price <= 0:
+        return 0
+
+    # Max dollar value we can allocate
+    max_value = equity * (max_position_pct / 100)
+
+    # Notional value per contract
+    notional_per_contract = price * multiplier
+
+    if notional_per_contract <= 0:
+        return 0
+
+    # Size by notional value (not margin) — consistent with equity % logic
+    contracts_by_notional = max_value / notional_per_contract
+
+    # Also cap by available margin
+    contracts_by_margin = (
+        max_value / margin_per_contract
+        if margin_per_contract > 0
+        else contracts_by_notional
+    )
+
+    # Use the more conservative limit
+    contracts = min(contracts_by_notional, contracts_by_margin)
+
+    return max(0, int(contracts))
+
+
+def calculate_forex_size(
+    equity: float,
+    price: float,
+    atr: float,
+    risk_pct: float = 1.0,
+    pip_size: float = 0.0001,
+    min_lot: int = 1000,
+) -> int:
+    """Calculate forex position size in units (rounded to lot increments).
+
+    Uses ATR-based risk sizing: risk_amount / (pip_value * stop_pips).
+
+    For XXX/USD pairs (EURUSD, GBPUSD, AUDUSD): pip_value = pip_size * lot_size
+    For USD/JPY: pip_value = (pip_size / price) * lot_size (converted to USD)
+
+    Args:
+        equity: Current portfolio equity in USD
+        price: Current exchange rate (e.g., 1.0845 for EURUSD)
+        atr: Average True Range of the pair
+        risk_pct: Risk percentage per trade (1.0 = 1% of equity)
+        pip_size: Pip size (0.0001 for most pairs, 0.01 for JPY)
+        min_lot: Minimum lot size (1000 for micro lots)
+
+    Returns:
+        Position size in units, rounded down to min_lot increments (>= 0)
+    """
+    if equity <= 0 or price <= 0 or atr <= 0:
+        return 0
+
+    risk_amount = equity * (risk_pct / 100)
+    stop_pips = atr / pip_size
+
+    if stop_pips <= 0:
+        return 0
+
+    # Pip value: XXX/USD = pip_size; USD/JPY = pip_size / rate (convert to USD)
+    pip_value_per_unit = pip_size / price if pip_size >= 0.01 else pip_size
+
+    units = risk_amount / (pip_value_per_unit * stop_pips)
+
+    # Round down to lot increments
+    if min_lot > 0:
+        units = int(units / min_lot) * min_lot
+
+    return max(0, int(units))
+
+
 def get_transition_multiplier(
     transition_state: str,
     config: TradingConfig,

@@ -37,6 +37,7 @@ from src.core import (
     is_leveraged_etf,
     is_us_stock,
 )
+from src.core.symbol_classifier import is_forex, is_futures
 from src.paper_trading.constants import (
     MAX_CRYPTO_HOLD_HOURS,
     MAX_PARTIAL_CRYPTO,
@@ -359,8 +360,8 @@ class ExitPipeline:
         if not portfolio:
             return None, None
 
-        # EOD check (I/O: calendar)
-        if not is_crypto(symbol):
+        # EOD check (I/O: calendar) — skip 24h markets
+        if not is_crypto(symbol) and not is_futures(symbol) and not is_forex(symbol):
             try:
                 eod_minutes = self._cfg.market_hours.eod_close_minutes
                 should_close, eod_reason = self.calendar.should_close_for_eod(
@@ -737,6 +738,40 @@ class ExitPipeline:
 
             for symbol, position in list(portfolio.positions.items()):
                 try:
+                    # Auto-roll futures positions before expiry
+                    if is_futures(symbol) and position.contract_month:
+                        from src.core.futures_registry import get_contract_spec
+                        from src.core.futures_roll import should_roll
+
+                        spec = get_contract_spec(symbol)
+                        roll_days = (
+                            spec.roll_days
+                            if spec
+                            else self.config.met_futures.roll_days_before_expiry
+                        )
+                        expiry_rule = spec.expiry_rule if spec else "last_friday"
+                        cycle = spec.cycle if spec else "monthly"
+
+                        needs_roll, next_month = should_roll(
+                            position.contract_month,
+                            datetime.now().date(),
+                            roll_days,
+                            expiry_rule=expiry_rule,
+                            cycle=cycle,
+                        )
+                        if needs_roll:
+                            logger.info(
+                                f"ROLL {symbol} from {position.contract_month} → {next_month}"
+                            )
+                            # Close current position at market, reopen with next month
+                            roll_price = self.scanner.get_current_price(symbol)
+                            if roll_price and roll_price > 0:
+                                self.exit_position(
+                                    portfolio, symbol, "ROLL", roll_price
+                                )
+                                # Re-entry will happen in next scan cycle with new contract_month
+                                continue
+
                     price = self.scanner.get_current_price(symbol)
                     if price is None or price <= 0:
                         continue
@@ -785,9 +820,12 @@ class ExitPipeline:
                     if exit_reason:
                         # Signal-aware trailing check
                         if "TRAILING_STOP" in str(exit_reason):
-                            market_open = is_crypto(
-                                symbol
-                            ) or self.calendar.is_market_open(symbol)
+                            market_open = (
+                                is_crypto(symbol)
+                                or is_futures(symbol)
+                                or is_forex(symbol)
+                                or self.calendar.is_market_open(symbol)
+                            )
                             if market_open:
                                 if self.try_signal_aware_reset(
                                     pname, symbol, position, price

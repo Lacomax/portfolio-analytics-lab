@@ -5,6 +5,66 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.44.0] - 2026-02-09
+
+### Added — 10 CME Futures + 4 Forex Pairs (Paper-Only)
+
+- **New module `src/core/futures_registry.py`**: Frozen `FuturesContractSpec` and `ForexPairSpec` dataclasses with full contract registries. Single source of truth for multipliers, margins, commissions, expiry rules, IB routing, and Yahoo tickers. 11 futures (MET + 10 new) + 4 forex pairs.
+- **10 CME Futures**: MES-FUT (S&P 500 Micro), MNQ-FUT (Nasdaq Micro), MGC-FUT (Gold Micro), MCL-FUT (Crude Oil Micro), VX-FUT (VIX), M2K-FUT (Russell 2000 Micro), SIL-FUT (Silver), NG-FUT (Natural Gas), FESX-FUT (Euro Stoxx 50), 10Y-FUT (10-Year Treasury).
+- **4 Forex Pairs**: EURUSD-FX, GBPUSD-FX, USDJPY-FX, AUDUSD-FX. Pip-based ATR sizing, basis-point commission model ($2 minimum).
+- **New asset types**: `AssetType.FUTURES` and `AssetType.FOREX` in symbol classifier. `is_futures()` and `is_forex()` utility functions.
+- **Separate position pools**: `max_futures: 4`, `max_forex: 3` independent of stock/crypto limits. `PortfolioSnapshot.num_futures` / `num_forex` tracking.
+- **Generalized futures roll**: `futures_roll.py` expanded from MET-only to handle `third_friday` (equity index), `third_wednesday` (VX), `last_business_day` (commodities), quarterly HMUZ cycle. All expiry rules from registry.
+- **Registry-based commission**: `commission.py` uses `FuturesContractSpec` for per-contract fees instead of hardcoded MetFuturesLimits. Forex uses basis-point model.
+- **`calculate_forex_size()`**: New ATR-based pip sizing in `position_sizer.py`. Handles JPY pairs (pip_size=0.01). Rounds to min_lot increments.
+- **Overnight market hours** (BUG FIX): `trading_calendar.py` `is_market_open()` fixed for wrap-around sessions (18:00→17:00). New `overnight` field on `MarketHours`. Saturday closed, Sunday open after session start, Friday close before session end.
+- **Market hours for all exchanges**: CME Globex, COMEX, NYMEX, CBOT (18:00-17:00 ET), CFE (17:00-16:00 ET), EUREX (02:00-22:00 CET), Forex (Sun 17:00 - Fri 17:00 ET).
+- **Futures/forex skip regime filter**: SPY regime check bypassed for futures and forex (they ARE the market).
+- **Correlation clusters**: `CORRELATED_PAIRS` expanded to set-valued: MES↔MNQ↔M2K (equity index), MGC↔SIL (precious metals), MET↔ETH (crypto futures).
+- **Config sync (3 files)**: `FuturesConfig.mode`, `ForexConfig` dataclass, `max_futures`/`max_forex` in PositionConfig/PositionLimits. 20 typed config dataclasses total.
+- **Yahoo data translations**: All 10 futures + 4 forex pairs mapped (ES=F, NQ=F, MGC=F, etc.). Uses registry as single source.
+- **IB symbol router pre-wired**: Registry-based exchange/currency/secType lookup for all futures + forex CASH contracts. Paper-only (no IB orders sent).
+- **Scanner**: Futures/forex symbols in scan groups (4h timeframe). Pool counting for separate limits.
+- **Paper trading**: Entry pipeline uses registry-sourced sizing params. Exit pipeline generalized auto-roll for all futures. Futures/forex skip EOD close.
+- **Watchlist**: TZA removed, M2K-FUT replaces it. 10 futures in `validated_futures_4h`, 4 forex in `validated_forex_4h`. 92 total symbols.
+- **Telegram**: `FX` market prefix for forex, forex priority in sort order, Asia bumped to priority 4.
+- **Flags**: `FUTURES_MODE = "paper"`, `FOREX_MODE = "paper"` — no IB execution until validated.
+
+### Added — Tests
+
+- **96 new tests** in `tests/test_futures_forex.py`: FuturesRegistry (11), ForexRegistry (8), SymbolClassification (10), FuturesRollGeneralized (10), CommissionModels (4), PositionSizing (6), MarketHoursOvernight (8), EntryFiltersPools (5), ConfigSync (6), Watchlist (8), TelegramDisplay (5), IBSymbolRouter (5), DataFetching (5), CorrelationPairs (5).
+- Updated `test_core_symbol_classifier.py`: Added `futures`/`forex` to expected AssetType set.
+- Updated `test_telegram_formatters.py`: Asia sort priority 3 → 4.
+- Updated `test_crypto_futures.py`: CORRELATED_PAIRS set-valued assertions, CME market lookup, registry-based commission.
+- **Total: 2,249 tests** (2,153 + 96 new), 0 failures.
+
+## [3.43.0] - 2026-02-09
+
+### Added — CME Micro Ether Futures (MET-FUT)
+
+- **New asset type `CRYPTO_FUTURES`**: `is_crypto_futures()`, `AssetType.CRYPTO_FUTURES` in symbol classifier. MET-FUT detected before crypto to avoid false classification.
+- **Hardcoded correlation pairs**: `CORRELATED_PAIRS = {MET-FUT: ETH-USD, ETH-USD: MET-FUT}` — instant bidirectional blocking, no data-based calculation needed.
+- **`contract_month` field**: Added to `Position` and `Trade` dataclasses (backward-compatible default `""`).
+- **Configuration (3-file sync)**: `MetFuturesConfig` (src/config.py), `MetFuturesLimits` (frozen, trading_config.py), `futures:` section in config.yaml. Multiplier 0.1, margin $500, commission $0.25/contract.
+- **New module `src/core/futures_roll.py`**: Pure functions for auto-roll: `get_expiry_date()` (last Friday of month), `get_next_contract_month()`, `should_roll()`, `get_front_month()`. Handles Dec→Jan year boundary.
+- **Futures commission**: $0.25/contract, $0.50 minimum. Branch added before crypto in `calculate_commission()`.
+- **`calculate_futures_size()`**: Integer contract sizing in `position_sizer.py`. Constrained by both notional value and margin requirements.
+- **CME_FUT market hours**: Sun 6PM–Fri 5PM ET in `trading_calendar.py`. Nearly 24h coverage.
+- **Entry filters**: Crypto futures share the `max_crypto` position limit with spot crypto.
+- **Exit engine**: Crypto time exit (24h) and MAX partial exit extended to crypto futures.
+- **Yahoo data**: `MET-FUT` → `MET=F` translation in `HybridFetcher._to_yahoo_ticker()`.
+- **IB routing**: `MET-FUT` → `Future('MET', 'CME', lastTradeDateOrContractMonth=...)` via `symbol_router.py`. Added `last_trade_date` parameter to `connector.py`.
+- **Paper Trading V4**: Futures sizing, `contract_month` on Position, auto-roll check before exit evaluation.
+- **IB Live V4**: `is_spot_crypto` routing pattern — futures use bracket orders (hardware stops!), spot crypto uses software stops. Roll logic via `_roll_futures_position()`. Futures sizing, contract_month, TIF=DAY.
+- **Telegram display**: `FU` market prefix, contract month in position view (e.g. `MET Mar26`), `ROL` exit reason code.
+- **Watchlist**: `MET-FUT` added to `validated_4h`.
+
+### Added — Tests
+
+- **59 new tests** in `tests/test_crypto_futures.py`: Symbol classification (10), Position/Trade fields (5), Configuration (4), Auto-roll (12), Commission (3), Sizing (5), Market hours (2), Entry filters (2), Data fetching (2), IB router (2), Scanner correlation (3), Telegram display (6), Integration (3).
+- Updated `test_core_symbol_classifier.py` expected AssetType set.
+- **Total: 2,153 tests** (2,094 + 59 new), 0 failures.
+
 ## [3.42.0] - 2026-02-08
 
 ### Added — Sprint 1-3: Safety, TCA, and Dynamic Risk

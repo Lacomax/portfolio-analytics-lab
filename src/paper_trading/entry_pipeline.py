@@ -45,6 +45,8 @@ from src.core import (
     is_crypto,
     is_leveraged_etf,
 )
+from src.core.position_sizer import calculate_forex_size, calculate_futures_size
+from src.core.symbol_classifier import is_crypto_futures, is_forex, is_futures
 from src.paper_trading.constants import (
     MAX_CRYPTO_DYNAMIC_RR,
     MAX_CRYPTO_MIN_RR,
@@ -630,12 +632,72 @@ class EntryPipeline:
             return False
         direction = "long" if score > 0 else "short"
 
+        # Futures: integer contract sizing (overrides all other sizing)
+        is_futures_sym = is_futures(symbol)
+        is_forex_sym = is_forex(symbol)
+        if is_futures_sym:
+            equity = portfolio.get_equity()
+            if is_crypto_futures(symbol):
+                # MET-FUT: use MET-specific config
+                met_cfg = self.config.met_futures
+                shares = calculate_futures_size(
+                    equity=equity,
+                    price=entry_price / met_cfg.multiplier,
+                    max_position_pct=self.config.positions.max_position_pct,
+                    multiplier=met_cfg.multiplier,
+                    margin_per_contract=met_cfg.margin_per_contract,
+                )
+            else:
+                # All other futures: use registry
+                from src.core.futures_registry import get_contract_spec
+
+                spec = get_contract_spec(symbol)
+                if spec:
+                    shares = calculate_futures_size(
+                        equity=equity,
+                        price=entry_price,
+                        max_position_pct=self.config.positions.max_position_pct,
+                        multiplier=spec.multiplier,
+                        margin_per_contract=spec.margin_per_contract,
+                    )
+                else:
+                    self._logger.warning(f"No registry spec for {symbol}")
+                    return False
+            if shares <= 0:
+                self._logger.warning(
+                    f"Futures sizing returned 0 contracts for {symbol}"
+                )
+                return False
+        elif is_forex_sym:
+            # Forex: pip-based sizing
+            equity = portfolio.get_equity()
+            from src.core.futures_registry import get_forex_spec
+
+            fx_spec = get_forex_spec(symbol)
+            atr = signal.get("atr", 0)
+            if fx_spec and atr > 0:
+                shares = calculate_forex_size(
+                    equity=equity,
+                    price=entry_price,
+                    atr=atr,
+                    pip_size=fx_spec.pip_size,
+                    min_lot=fx_spec.min_lot,
+                )
+            if shares <= 0:
+                self._logger.warning(f"Forex sizing returned 0 units for {symbol}")
+                return False
+
         # A5: Dynamic position sizing for SMART portfolio
-        if use_smart_sizing:
+        if use_smart_sizing and not is_futures_sym and not is_forex_sym:
             shares = calculate_smart_size(shares, score, self.config)
 
         # CARVER: ATR-based volatility targeting + Kelly + Transition states
-        if use_carver_sizing and signal.get("atr", 0) > 0:
+        if (
+            use_carver_sizing
+            and not is_futures_sym
+            and not is_forex_sym
+            and signal.get("atr", 0) > 0
+        ):
             equity = portfolio.get_equity()
             pnl_list = [t.pnl for t in portfolio.trades]
             transition_mult = get_transition_multiplier(
@@ -659,7 +721,7 @@ class EntryPipeline:
         position_value = shares * entry_price
         if position_value > max_position_value and max_position_value > 0:
             shares = max_position_value / entry_price
-            if not is_crypto(symbol):
+            if is_futures or not is_crypto(symbol):
                 shares = int(shares)
             self._logger.info(
                 f"Capped {symbol} to 20%% equity: {shares} shares (${max_position_value:.0f})"
@@ -682,11 +744,14 @@ class EntryPipeline:
             available_for_shares = portfolio.cash * 0.98
             max_affordable_shares = available_for_shares / entry_price
 
-            shares = (
-                max_affordable_shares if is_crypto_sym else int(max_affordable_shares)
-            )
+            if is_futures:
+                shares = int(max_affordable_shares)
+            elif is_crypto_sym:
+                shares = max_affordable_shares
+            else:
+                shares = int(max_affordable_shares)
 
-            if shares < (0.01 if is_crypto_sym else 1):
+            if shares < (0.01 if is_crypto_sym and not is_futures else 1):
                 self._logger.debug(f"Insufficient cash for even 1 share of {symbol}")
                 return False
 
@@ -721,6 +786,23 @@ class EntryPipeline:
         # Record signal price for TCA (before any live price update)
         signal_price = signal.get("signal_price", signal.get("entry_price", 0))
 
+        # Determine contract month for futures
+        contract_month = ""
+        if is_futures_sym:
+            from src.core.futures_registry import get_contract_spec as _get_spec
+            from src.core.futures_roll import get_front_month
+
+            _spec = _get_spec(symbol)
+            if _spec:
+                contract_month = get_front_month(
+                    datetime.now().date(),
+                    roll_days=_spec.roll_days,
+                    cycle=_spec.cycle,
+                    expiry_rule=_spec.expiry_rule,
+                )
+            else:
+                contract_month = get_front_month(datetime.now().date())
+
         # Create position
         position = Position(
             symbol=symbol,
@@ -741,6 +823,7 @@ class EntryPipeline:
             partial_exit_done=False,
             entry_volume_ratio=signal.get("volume_ratio", 1.0),
             original_shares=shares,
+            contract_month=contract_month,
         )
 
         # Atomic entry with rollback

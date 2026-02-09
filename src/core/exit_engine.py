@@ -28,7 +28,12 @@ Design:
 from datetime import datetime
 
 from src.core.commission import calculate_commission
-from src.core.symbol_classifier import is_crypto
+from src.core.symbol_classifier import (
+    is_crypto,
+    is_crypto_futures,
+    is_forex,
+    is_futures,
+)
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, Position
 
@@ -80,10 +85,10 @@ def evaluate_exit(
 
     pnl_pct = position.get_pnl_pct(current_price)
 
-    # --- 1. Time-based exit for crypto (ALL portfolios) ---
+    # --- 1. Time-based exit for crypto + crypto futures (ALL portfolios) ---
     crypto_max_hold = config.crypto.max_hold_hours
     if (
-        is_crypto(position.symbol)
+        (is_crypto(position.symbol) or is_crypto_futures(position.symbol))
         and crypto_max_hold > 0
         and _check_time_exit(
             position,
@@ -98,6 +103,33 @@ def evaluate_exit(
             exit_reason=f"TIME_EXIT (crypto >{crypto_max_hold}h)",
             exit_price=current_price,
         )
+
+    # --- 1b. Time-based exit for forex (ALL portfolios) ---
+    sym = position.symbol
+    if (
+        is_forex(sym)
+        and config.forex.max_hold_hours > 0
+        and _check_time_exit(
+            position, config.forex.max_hold_hours, now, current_bar, bar_size_hours
+        )
+    ):
+        return ExitDecision(
+            should_exit=True,
+            exit_reason=f"TIME_EXIT (forex >{config.forex.max_hold_hours}h)",
+            exit_price=current_price,
+        )
+
+    # --- 1c. Time-based exit for non-crypto futures (48h default) ---
+    if is_futures(sym) and not is_crypto_futures(sym):
+        futures_max_hold = 48  # Default for non-crypto futures
+        if _check_time_exit(
+            position, futures_max_hold, now, current_bar, bar_size_hours
+        ):
+            return ExitDecision(
+                should_exit=True,
+                exit_reason=f"TIME_EXIT (futures >{futures_max_hold}h)",
+                exit_price=current_price,
+            )
 
     # --- 2. SMART A4: Time-based exit after max hold hours ---
     if portfolio_name.lower() in ("smart", "hybrid"):
@@ -193,9 +225,10 @@ def check_smart_partial_exit(
     # Portfolio-aware threshold and fraction
     pf = portfolio_name.upper()
     from src.core.symbol_classifier import is_crypto as _is_crypto
+    from src.core.symbol_classifier import is_crypto_futures as _is_cf
 
     if pf == "MAX":
-        if _is_crypto(position.symbol):
+        if _is_crypto(position.symbol) or _is_cf(position.symbol):
             threshold = config.max_portfolio.partial_exit_crypto_pct
         else:
             threshold = config.max_portfolio.partial_exit_stock_pct
