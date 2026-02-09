@@ -317,6 +317,7 @@ class PortfolioSnapshot:
     num_leveraged: int = 0
     num_futures: int = 0
     num_forex: int = 0
+    num_cfds: int = 0
     open_symbols: list[str] = field(default_factory=list)
     recent_trades: list["Trade"] = field(default_factory=list)  # For Kelly calc
     recently_closed_symbols: dict[str, datetime] = field(

@@ -111,6 +111,11 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Example**: v3.44.5 — Added `data/telegram_sent.log` with RotatingFileHandler (512KB, 2 backups) logging every outgoing message (HTML stripped, timestamped, source-tagged)
 - **Prevention**: Read `telegram_sent.log` to see exactly what was sent to user. Enables debugging without Telegram client or bot token.
 
+## 26. CFD Margin Validation (v3.45.0)
+- **Pattern**: CFD indices use **percentage-based margin** (typically ~5% of notional), unlike futures which have a fixed dollar margin
+- **Example**: At $10K equity with S&P at 6000 and 5% margin: max_value=$2000, margin_per=$300, contracts=6
+- **Prevention**: The sizing formula is `contracts = int((equity * max_pct/100) / (price * margin_pct/100))`. **Always use `get_cfd_spec().margin_pct`** from the registry — never hardcode margin percentages. CFDs share the `max_cfds` position limit (separate pool from futures/forex/stocks).
+
 ---
 
 ## Quick Checklist Before PR

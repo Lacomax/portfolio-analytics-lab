@@ -38,6 +38,7 @@ from src.core import (
 )
 from src.core.symbol_classifier import (
     CORRELATED_PAIRS,
+    is_cfd_index,
     is_crypto_futures,
     is_emerging,
     is_forex,
@@ -341,6 +342,8 @@ class Scanner:
         if is_futures(symbol):
             return "4h"
         if is_forex(symbol):
+            return "4h"
+        if is_cfd_index(symbol):
             return "4h"
         if is_crypto(symbol):
             return "4h"
@@ -768,26 +771,28 @@ class Scanner:
             direction = sig.get("direction", "")
             is_long = direction in ["LONG", "STRONG_LONG"]
 
-            # Regime check — futures and forex skip SPY regime (they ARE the market)
+            # Regime check — futures, forex, CFDs skip SPY regime (they ARE the market)
             is_futures_sym = is_futures(sym) and not is_crypto_futures(sym)
             is_forex_sym = is_forex(sym)
+            is_cfd_sym = is_cfd_index(sym)
             regime = crypto_regime if is_crypto_sym else current_regime
             if direction == "NEUTRAL":
                 regime_ok = False
-            elif is_crypto_sym or is_futures_sym or is_forex_sym:
-                regime_ok = True  # Crypto/futures/forex: always pass regime
+            elif is_crypto_sym or is_futures_sym or is_forex_sym or is_cfd_sym:
+                regime_ok = True  # Crypto/futures/forex/CFDs: always pass regime
             elif is_long:
                 regime_ok = regime in ["BULL", "SIDEWAYS"]
             else:
                 regime_ok = regime in ["BEAR", "SIDEWAYS"]
 
-            # Sector regime check — skip for futures/forex
+            # Sector regime check — skip for futures/forex/CFDs
             sector_regime_ok = True
             if (
                 direction != "NEUTRAL"
                 and self.sector_regime is not None
                 and not is_futures_sym
                 and not is_forex_sym
+                and not is_cfd_sym
             ):
                 try:
                     can_trade, _, _ = self.sector_regime.should_trade_with_sector(
@@ -1008,6 +1013,8 @@ class Scanner:
                             reason = "Max positions reached"
                         elif is_crypto_sym and snapshot.num_crypto >= limits.max_crypto:
                             reason = "Max crypto positions"
+                        elif is_cfd_index(sym) and snapshot.num_cfds >= limits.max_cfds:
+                            reason = "Max CFD positions"
 
                     if not reason and portfolio.cash < 100:
                         reason = "Insufficient cash"

@@ -23,6 +23,7 @@ from src.utils.symbol_utils import (  # noqa: F401
     EUROPEAN_SYMBOLS,
     get_region,
     is_asian,
+    is_cfd_index,
     is_crypto,
     is_crypto_futures,
     is_emerging,
@@ -39,6 +40,7 @@ class AssetType(str, Enum):
     CRYPTO_FUTURES = "crypto_futures"
     FUTURES = "futures"
     FOREX = "forex"
+    CFD_INDEX = "cfd_index"
     CRYPTO = "crypto"
     LEVERAGED_ETF = "leveraged_etf"
     EUROPEAN = "european"
@@ -116,6 +118,8 @@ def classify_asset(
         return AssetType.FUTURES
     if is_forex(symbol):
         return AssetType.FOREX
+    if is_cfd_index(symbol):
+        return AssetType.CFD_INDEX
     if is_crypto(symbol):
         return AssetType.CRYPTO
     if is_leveraged_etf(symbol, leveraged_set):

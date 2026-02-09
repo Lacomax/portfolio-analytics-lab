@@ -13,6 +13,7 @@ positions:
   max_crypto_weekend: 2      # Maximum crypto weekend (2026-01-22: reverted, weekend WR=0%)
   max_futures: 4             # Maximum non-crypto futures positions (separate pool)
   max_forex: 3               # Maximum forex positions (separate pool)
+  max_cfds: 3                # Maximum CFD index positions (separate pool)
   max_position_pct: 0.20     # Maximum % of equity per position (20%)
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
 
@@ -1245,6 +1246,17 @@ forex:
   commission_min: 2.00          # Minimum commission per order ($2)
   max_hold_hours: 48            # Time exit for forex positions
   trailing_atr_multiplier: 2.0  # ATR trailing stop multiplier for forex
+
+# =============================================================================
+# CFD INDICES (v3.45.0: 10 global index CFDs — S&P, DAX, FTSE, Nikkei...)
+# =============================================================================
+# No expiry/roll complexity, tight spreads, ~5% margin.
+# All contract specs (margin, spread, Yahoo ticker) are in src/core/futures_registry.py
+cfd:
+  mode: "paper"                 # "paper" or "live" — paper does NOT send IB orders
+  max_hold_hours: 48            # Time exit for CFD positions
+  margin_buffer: 1.2            # Buffer multiplier for margin calculations
+  trailing_atr_multiplier: 2.0  # ATR trailing stop multiplier for CFDs
 
 # =============================================================================
 # UNIFIED CORE MODULES (src/core/) - Feature Flag

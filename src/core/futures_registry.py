@@ -1,8 +1,9 @@
 """
-Futures & Forex Contract Registry — Pure, No I/O.
+Futures, Forex & CFD Index Contract Registry — Pure, No I/O.
 
-Single source of truth for all futures contract specifications and forex pair
-definitions. Used by commission, sizing, roll, data fetch, and IB routing modules.
+Single source of truth for all futures contract specifications, forex pair
+definitions, and CFD index specifications. Used by commission, sizing, roll,
+data fetch, and IB routing modules.
 
 Contract specs include:
 - Yahoo ticker translation (for HybridFetcher)
@@ -15,6 +16,12 @@ Forex specs include:
 - IB CASH contract parameters
 - Pip size and minimum lot (for position sizing)
 - Commission model parameters
+
+CFD index specs include:
+- Yahoo ticker translation (index tickers like ^GSPC)
+- IB CFD contract parameters (symbol, exchange, currency)
+- Margin percentage (typically ~5% of notional)
+- Spread cost in basis points (for commission model)
 
 All dataclasses are frozen (immutable) to prevent accidental mutation.
 """
@@ -58,6 +65,28 @@ class ForexPairSpec:
     min_lot: int  # 1000 (paper trading minimum)
     commission_bps: float  # 0.20 basis points
     commission_min: float  # $2.00 minimum
+
+
+@dataclass(frozen=True)
+class CfdIndexSpec:
+    """Specification for a single CFD index contract.
+
+    CFD indices provide broad market exposure with:
+    - No expiry/roll complexity (unlike futures)
+    - Tight spreads (~0.5-2 bps)
+    - Low margin (~5% of notional)
+    - Bracket order support (like stocks/futures, unlike spot crypto)
+    """
+
+    symbol: str  # Internal: "IBUS500-CFD"
+    yahoo_ticker: str  # Yahoo: "^GSPC" (index ticker for data)
+    ib_symbol: str  # IB: "IBUS500"
+    ib_exchange: str  # "SMART"
+    currency: str  # "USD", "EUR", "GBP", "AUD", "JPY", "HKD"
+    multiplier: float  # Always 1.0 for CFD indices
+    margin_pct: float  # Margin as % of notional (e.g. 5.0 = 5%)
+    spread_bps: float  # Typical spread in basis points
+    region: str  # "us", "eu", "asia"
 
 
 # =============================================================================
@@ -277,6 +306,127 @@ FOREX_REGISTRY: dict[str, ForexPairSpec] = {
 
 
 # =============================================================================
+# CFD INDEX REGISTRY — 10 global indices
+# =============================================================================
+
+CFD_REGISTRY: dict[str, CfdIndexSpec] = {
+    # --- US indices ---
+    "IBUS500-CFD": CfdIndexSpec(
+        symbol="IBUS500-CFD",
+        yahoo_ticker="^GSPC",
+        ib_symbol="IBUS500",
+        ib_exchange="SMART",
+        currency="USD",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=0.5,
+        region="us",
+    ),
+    "IBUS30-CFD": CfdIndexSpec(
+        symbol="IBUS30-CFD",
+        yahoo_ticker="^DJI",
+        ib_symbol="IBUS30",
+        ib_exchange="SMART",
+        currency="USD",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=1.0,
+        region="us",
+    ),
+    "IBUST100-CFD": CfdIndexSpec(
+        symbol="IBUST100-CFD",
+        yahoo_ticker="^NDX",
+        ib_symbol="IBUST100",
+        ib_exchange="SMART",
+        currency="USD",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=1.0,
+        region="us",
+    ),
+    # --- European indices ---
+    "IBDE40-CFD": CfdIndexSpec(
+        symbol="IBDE40-CFD",
+        yahoo_ticker="^GDAXI",
+        ib_symbol="IBDE40",
+        ib_exchange="SMART",
+        currency="EUR",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=1.0,
+        region="eu",
+    ),
+    "IBGB100-CFD": CfdIndexSpec(
+        symbol="IBGB100-CFD",
+        yahoo_ticker="^FTSE",
+        ib_symbol="IBGB100",
+        ib_exchange="SMART",
+        currency="GBP",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=1.0,
+        region="eu",
+    ),
+    "IBFR40-CFD": CfdIndexSpec(
+        symbol="IBFR40-CFD",
+        yahoo_ticker="^FCHI",
+        ib_symbol="IBFR40",
+        ib_exchange="SMART",
+        currency="EUR",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=1.5,
+        region="eu",
+    ),
+    "IBES35-CFD": CfdIndexSpec(
+        symbol="IBES35-CFD",
+        yahoo_ticker="^IBEX",
+        ib_symbol="IBES35",
+        ib_exchange="SMART",
+        currency="EUR",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=2.0,
+        region="eu",
+    ),
+    # --- Asia-Pacific indices ---
+    "IBAU200-CFD": CfdIndexSpec(
+        symbol="IBAU200-CFD",
+        yahoo_ticker="^AXJO",
+        ib_symbol="IBAU200",
+        ib_exchange="SMART",
+        currency="AUD",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=1.5,
+        region="asia",
+    ),
+    "IBJP225-CFD": CfdIndexSpec(
+        symbol="IBJP225-CFD",
+        yahoo_ticker="^N225",
+        ib_symbol="IBJP225",
+        ib_exchange="SMART",
+        currency="JPY",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=2.0,
+        region="asia",
+    ),
+    "IBHK50-CFD": CfdIndexSpec(
+        symbol="IBHK50-CFD",
+        yahoo_ticker="^HSI",
+        ib_symbol="IBHK50",
+        ib_exchange="SMART",
+        currency="HKD",
+        multiplier=1.0,
+        margin_pct=5.0,
+        spread_bps=2.0,
+        region="asia",
+    ),
+}
+
+
+# =============================================================================
 # LOOKUP FUNCTIONS
 # =============================================================================
 
@@ -321,3 +471,24 @@ def get_all_forex_symbols() -> set[str]:
         Set of all internal forex symbol strings
     """
     return set(FOREX_REGISTRY.keys())
+
+
+def get_cfd_spec(symbol: str) -> CfdIndexSpec | None:
+    """Look up a CFD index spec by internal symbol.
+
+    Args:
+        symbol: Internal symbol (e.g., "IBUS500-CFD", "IBDE40-CFD")
+
+    Returns:
+        CfdIndexSpec or None if not found
+    """
+    return CFD_REGISTRY.get(symbol.upper())
+
+
+def get_all_cfd_symbols() -> set[str]:
+    """Get all registered CFD index symbols.
+
+    Returns:
+        Set of all internal CFD symbol strings
+    """
+    return set(CFD_REGISTRY.keys())

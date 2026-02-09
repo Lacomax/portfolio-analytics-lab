@@ -327,6 +327,7 @@ class TestAssetType:
             "us_stock",
             "futures",
             "forex",
+            "cfd_index",
         }
         actual = {t.value for t in AssetType}
         assert actual == expected

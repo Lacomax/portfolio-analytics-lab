@@ -131,10 +131,12 @@ def get_market(symbol: str) -> str:
     """Classify symbol by market for display grouping.
 
     Args:
-        symbol: Trading symbol (e.g., 'AAPL', 'BTC-USD', 'BA.L', 'MET-FUT', 'EURUSD-FX')
+        symbol: Trading symbol (e.g., 'AAPL', 'BTC-USD', 'BA.L', 'MET-FUT', 'EURUSD-FX', 'IBUS500-CFD')
 
-    Returns: Market category string: 'us', 'crypto', 'europe', 'asia', 'emerging', 'futures', 'forex'
+    Returns: Market category string: 'us', 'crypto', 'europe', 'asia', 'emerging', 'futures', 'forex', 'cfds'
     """
+    if symbol.endswith("-CFD"):
+        return "cfds"
     if symbol.endswith("-FUT"):
         return "futures"
     if symbol.endswith("-FX"):
@@ -159,8 +161,10 @@ def get_market_prefix(symbol: str) -> str:
     Args:
         symbol: Trading symbol
 
-    Returns: 2-char prefix: 'FU', 'FX', 'CR', 'EU', 'AS', 'EM', or 'US'
+    Returns: 2-char prefix: 'CF', 'FU', 'FX', 'CR', 'EU', 'AS', 'EM', or 'US'
     """
+    if symbol.endswith("-CFD"):
+        return "CF"
     if symbol.endswith("-FUT"):
         return "FU"
     if symbol.endswith("-FX"):

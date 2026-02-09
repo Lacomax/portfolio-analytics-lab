@@ -658,6 +658,11 @@ class IBKRConnector:
             from ib_async import Crypto
 
             contract = Crypto(symbol, exchange, currency)
+        elif security_type == "CFD":
+            # CFD index contracts (IBUS500, IBDE40, etc.)
+            from ib_async import CFD as IbCFD
+
+            contract = IbCFD(symbol, exchange, currency)
         else:
             # Contrato genérico
             contract = Contract()

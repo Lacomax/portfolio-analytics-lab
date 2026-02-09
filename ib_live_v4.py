@@ -67,6 +67,7 @@ from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
 from src.core.futures_roll import get_front_month, should_roll
 from src.core.position_sizer import (
     calculate_carver_size,
+    calculate_cfd_size,
     calculate_futures_size,
     calculate_smart_size,
     calculate_standard_size,
@@ -74,6 +75,7 @@ from src.core.position_sizer import (
 )
 from src.core.symbol_classifier import (
     is_asian,
+    is_cfd_index,
     is_crypto,
     is_crypto_futures,
     is_emerging,
@@ -946,6 +948,20 @@ class IBLiveTraderV4:
                 margin_per_contract=self.config.met_futures.margin_per_contract,
             )
 
+        # CFD indices: margin-percentage sizing
+        if is_cfd_index(symbol):
+            from src.core.futures_registry import get_cfd_spec
+
+            cfd_spec = get_cfd_spec(symbol)
+            if cfd_spec:
+                return calculate_cfd_size(
+                    equity=self.equity,
+                    price=entry_price,
+                    max_position_pct=self.config.positions.max_position_pct,
+                    margin_pct=cfd_spec.margin_pct,
+                )
+            return 0
+
         if self.portfolio_name == "CARVER":
             shares = calculate_carver_size(
                 equity=self.equity,
@@ -1019,6 +1035,11 @@ class IBLiveTraderV4:
 
             spec = get_contract_spec(symbol)
             multiplier = spec.multiplier if spec else 1.0
+        elif is_cfd_index(symbol):
+            from src.core.futures_registry import get_cfd_spec
+
+            cfd_spec = get_cfd_spec(symbol)
+            multiplier = cfd_spec.multiplier if cfd_spec else 1.0
         elif is_forex(symbol):
             from src.core.futures_registry import get_forex_spec
 

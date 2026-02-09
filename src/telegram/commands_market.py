@@ -510,6 +510,7 @@ async def cmd_signals(
                 "crypto": [],
                 "futures": [],
                 "forex": [],
+                "cfds": [],
                 "europe": [],
                 "asia": [],
                 "emerging": [],
@@ -526,6 +527,7 @@ async def cmd_signals(
                 "crypto": "CRYPTO",
                 "futures": "FUTUROS CME",
                 "forex": "FOREX",
+                "cfds": "CFD INDICES",
                 "europe": "EUROPA",
                 "asia": "ASIA",
                 "emerging": "EMERGENTES",
@@ -540,6 +542,7 @@ async def cmd_signals(
                 "crypto",
                 "futures",
                 "forex",
+                "cfds",
                 "asia",
                 "emerging",
             ]:
@@ -563,7 +566,7 @@ async def cmd_signals(
                     )
 
                     # Skip closed markets entirely (except 24/7 markets)
-                    always_show = ("crypto", "futures", "forex")
+                    always_show = ("crypto", "futures", "forex", "cfds")
                     if state == "CLOSED" and market_key not in always_show:
                         continue
 

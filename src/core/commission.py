@@ -15,6 +15,7 @@ Pure function: no I/O, no config access. All parameters passed in.
 from dataclasses import dataclass
 
 from src.core.symbol_classifier import (
+    is_cfd_index,
     is_crypto,
     is_forex,
     is_futures,
@@ -188,6 +189,15 @@ def calculate_commission(
             comm = value * (spec.commission_bps / 10000)
             return max(spec.commission_min, comm)
         return max(2.00, value * 0.00002)  # fallback: 0.20 bps, $2 min
+
+    if is_cfd_index(symbol):
+        # CFD indices: spread-based cost (no explicit IBKR commission)
+        from src.core.futures_registry import get_cfd_spec
+
+        spec = get_cfd_spec(symbol)
+        if spec:
+            return value * (spec.spread_bps / 10000)
+        return value * 0.0001  # fallback: 1 bps
 
     if is_crypto(symbol):
         # Crypto: flat percentage

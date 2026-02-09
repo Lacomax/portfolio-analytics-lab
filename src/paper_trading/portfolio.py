@@ -24,6 +24,7 @@ from src.core.symbol_classifier import (
     ASIAN_SYMBOLS,
     EMERGING_SYMBOLS,
     EUROPEAN_SYMBOLS,
+    is_cfd_index,
     is_crypto,
     is_crypto_futures,
     is_forex,
@@ -130,6 +131,7 @@ class Portfolio:
             "international": 0,
             "futures": 0,
             "forex": 0,
+            "cfds": 0,
         }
         for symbol in self.positions:
             if is_crypto(symbol) or is_crypto_futures(symbol):
@@ -138,6 +140,8 @@ class Portfolio:
                 counts["futures"] += 1
             elif is_forex(symbol):
                 counts["forex"] += 1
+            elif is_cfd_index(symbol):
+                counts["cfds"] += 1
             elif is_leveraged_etf(symbol, self._leveraged_etfs):
                 counts["leveraged"] += 1
             elif (
@@ -270,6 +274,7 @@ class Portfolio:
             num_leveraged=counts.get("leveraged", 0),
             num_futures=counts.get("futures", 0),
             num_forex=counts.get("forex", 0),
+            num_cfds=counts.get("cfds", 0),
             open_symbols=list(self.positions.keys()),
             recent_trades=list(self.trades),
             recently_closed_symbols=dict(self.recently_closed.items()),

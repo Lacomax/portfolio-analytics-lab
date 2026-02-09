@@ -36,11 +36,16 @@ CORRELATED_PAIRS: dict[str, set[str]] = {
     "MET-FUT": {"ETH-USD"},
     "ETH-USD": {"MET-FUT"},
     # Equity index cluster (highly correlated micro futures)
-    "MES-FUT": {"MNQ-FUT"},
-    "MNQ-FUT": {"MES-FUT"},
+    "MES-FUT": {"MNQ-FUT", "IBUS500-CFD"},
+    "MNQ-FUT": {"MES-FUT", "IBUST100-CFD"},
     # Precious metals cluster
     "MGC-FUT": {"SIL-FUT"},
     "SIL-FUT": {"MGC-FUT"},
+    # CFD ↔ Futures (same underlying index)
+    "IBUS500-CFD": {"MES-FUT"},
+    "IBUST100-CFD": {"MNQ-FUT"},
+    "IBDE40-CFD": {"FESX-FUT"},
+    "FESX-FUT": {"IBDE40-CFD"},
 }
 
 
@@ -78,6 +83,18 @@ def is_forex(symbol: str) -> bool:
         True if symbol ends with '-FX'
     """
     return symbol.upper().endswith("-FX")
+
+
+def is_cfd_index(symbol: str) -> bool:
+    """Check if symbol is a CFD index contract.
+
+    Args:
+        symbol: Trading symbol (e.g., 'IBUS500-CFD', 'IBDE40-CFD')
+
+    Returns:
+        True if symbol ends with '-CFD'
+    """
+    return symbol.upper().endswith("-CFD")
 
 
 # =============================================================================
@@ -353,7 +370,7 @@ def is_emerging(symbol: str) -> bool:
 
 def is_us_stock(symbol: str) -> bool:
     """
-    Check if symbol is a US stock (not crypto, not futures, not forex, not European, not Asian, not Emerging).
+    Check if symbol is a US stock (not crypto, not futures, not forex, not CFD, not European, not Asian, not Emerging).
 
     Args:
         symbol: Trading symbol
@@ -364,6 +381,8 @@ def is_us_stock(symbol: str) -> bool:
     if is_futures(symbol):
         return False
     if is_forex(symbol):
+        return False
+    if is_cfd_index(symbol):
         return False
     if is_crypto(symbol):
         return False
@@ -383,7 +402,7 @@ def get_region(symbol: str) -> str:
 
     Returns:
         Region string: 'crypto_futures', 'crypto', 'futures', 'forex',
-        'european', 'asian', 'emerging', or 'us'
+        'cfd_index', 'european', 'asian', 'emerging', or 'us'
     """
     if is_crypto_futures(symbol):
         return "crypto_futures"
@@ -391,6 +410,8 @@ def get_region(symbol: str) -> str:
         return "futures"
     if is_forex(symbol):
         return "forex"
+    if is_cfd_index(symbol):
+        return "cfd_index"
     if is_crypto(symbol):
         return "crypto"
     if is_european(symbol):

@@ -29,6 +29,7 @@ class PositionConfig:
     max_crypto_weekend: int = 2
     max_futures: int = 4
     max_forex: int = 3
+    max_cfds: int = 3
     min_position_value: float = 200.0
 
 
@@ -267,6 +268,16 @@ class ForexConfig:
     commission_bps: float = 0.20  # Basis points on notional
     commission_min: float = 2.00  # Minimum commission per order ($)
     max_hold_hours: int = 48  # Time exit for forex positions
+    trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
+
+
+@dataclass
+class CfdConfig:
+    """CFD index configuration."""
+
+    mode: str = "paper"  # "paper" or "live"
+    max_hold_hours: int = 48  # Time exit for CFD positions
+    margin_buffer: float = 1.2  # Buffer multiplier for margin
     trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
 
 
@@ -1800,6 +1811,7 @@ class Config:
             max_crypto_weekend=p.get("max_crypto_weekend", 2),
             max_futures=p.get("max_futures", 4),
             max_forex=p.get("max_forex", 3),
+            max_cfds=p.get("max_cfds", 3),
             min_position_value=p.get("min_position_value", 200.0),
         )
 
@@ -2535,6 +2547,17 @@ class Config:
             commission_min=f.get("commission_min", 2.00),
             max_hold_hours=f.get("max_hold_hours", 48),
             trailing_atr_multiplier=f.get("trailing_atr_multiplier", 2.0),
+        )
+
+    @property
+    def cfd(self) -> CfdConfig:
+        """CFD index configuration."""
+        c = self._raw.get("cfd", {})
+        return CfdConfig(
+            mode=c.get("mode", "paper"),
+            max_hold_hours=c.get("max_hold_hours", 48),
+            margin_buffer=c.get("margin_buffer", 1.2),
+            trailing_atr_multiplier=c.get("trailing_atr_multiplier", 2.0),
         )
 
     @property

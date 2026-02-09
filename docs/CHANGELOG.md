@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.45.0] - 2026-02-09
+
+### New Feature: IBKR CFD Index Trading
+- **10 global index CFDs**: IBUS500 (S&P), IBUS30 (Dow), IBUST100 (Nasdaq), IBDE40 (DAX), IBGB100 (FTSE), IBFR40 (CAC), IBES35 (IBEX), IBAU200 (ASX), IBJP225 (Nikkei), IBHK50 (Hang Seng)
+- **Registry pattern**: `CfdIndexSpec` frozen dataclass in `src/core/futures_registry.py` (follows futures/forex pattern)
+- **Margin-percentage sizing**: `calculate_cfd_size()` — `contracts = int((equity * max_pct/100) / (price * margin_pct/100))`
+- **Spread-based commission**: No explicit IBKR commission for index CFDs; cost modeled as spread (0.5-2 bps)
+- **Config sync**: `max_cfds: 3` in positions + `cfd:` section in config.yaml + `CfdConfig` dataclass + `CfdLimits` frozen config
+- **IB integration**: CFD contract creation via `ib_async.CFD()`, symbol routing, bracket order support
+- **Paper trading**: Scanner, entry pipeline, position counting, watchlist loading
+- **Correlation pairs**: IBUS500↔MES, IBUST100↔MNQ, IBDE40↔FESX (prevents duplicate exposure)
+- **Telegram /signals**: New "CFD INDICES" section with market hours
+- **Test script**: `scripts/test_cfd_order.py` for Phase 0 verification
+
+### Technical Details
+- 64 new tests in `tests/test_cfd.py` (total: 2,313 passing, 0 failures)
+- 18 files modified + 2 new files
+- `AssetType.CFD_INDEX` enum value added
+- `is_cfd_index()` symbol classifier
+- `get_cfd_spec()` / `get_all_cfd_symbols()` lookup functions
+- Validated symbols: 101 total (91 + 10 CFDs)
+
+### Files Modified
+- `src/core/futures_registry.py` — +CfdIndexSpec, CFD_REGISTRY, lookup functions
+- `src/utils/symbol_utils.py` — +is_cfd_index(), correlations, get_region()
+- `src/core/symbol_classifier.py` — +CFD_INDEX enum, classify_asset()
+- `src/core/position_sizer.py` — +calculate_cfd_size()
+- `src/core/commission.py` — +CFD spread commission
+- `config.yaml` — +cfd section, max_cfds
+- `src/config.py` — +CfdConfig, max_cfds
+- `src/core/trading_config.py` — +CfdLimits, max_cfds, factory mapping
+- `ibkr/symbol_router.py` — +CFD parsing
+- `ibkr/connector.py` — +CFD contract creation
+- `src/market_data/hybrid_fetcher.py` — +CFD Yahoo mapping
+- `src/paper_trading/scanner.py` — +CFD regime/sector skip, limit check
+- `src/paper_trading/entry_pipeline.py` — +CFD sizing branch
+- `src/paper_trading/portfolio.py` — +CFD position counting
+- `src/core/types.py` — +num_cfds
+- `paper_trader_v4.py` — +validated_cfds_4h loading
+- `ib_live_v4.py` — +CFD sizing/multiplier
+- `src/telegram/commands_market.py` — +CFD /signals section
+- `src/telegram/formatters.py` — +CFD market grouping/prefix
+- `data/validated_watchlist.json` — +validated_cfds_4h (10 symbols)
+
 ## [3.44.7] - 2026-02-09
 
 ### Fixed — IB Live Entry Retry for Repriced Orders (Error 399)

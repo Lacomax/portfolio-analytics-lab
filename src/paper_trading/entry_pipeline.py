@@ -45,8 +45,17 @@ from src.core import (
     is_crypto,
     is_leveraged_etf,
 )
-from src.core.position_sizer import calculate_forex_size, calculate_futures_size
-from src.core.symbol_classifier import is_crypto_futures, is_forex, is_futures
+from src.core.position_sizer import (
+    calculate_cfd_size,
+    calculate_forex_size,
+    calculate_futures_size,
+)
+from src.core.symbol_classifier import (
+    is_cfd_index,
+    is_crypto_futures,
+    is_forex,
+    is_futures,
+)
 from src.paper_trading.constants import (
     MAX_CRYPTO_DYNAMIC_RR,
     MAX_CRYPTO_MIN_RR,
@@ -648,9 +657,10 @@ class EntryPipeline:
             if signal.get("signal_price"):
                 signal["signal_price"] = signal["signal_price"] * fx_rate
 
-        # Futures: integer contract sizing (overrides all other sizing)
+        # Futures/Forex/CFD: integer contract sizing (overrides all other sizing)
         is_futures_sym = is_futures(symbol)
         is_forex_sym = is_forex(symbol)
+        is_cfd_sym = is_cfd_index(symbol)
 
         # Determine multiplier for notional value calculations
         multiplier = 1.0  # default for stocks/crypto
@@ -709,9 +719,34 @@ class EntryPipeline:
             if shares <= 0:
                 self._logger.warning(f"Forex sizing returned 0 units for {symbol}")
                 return False
+        elif is_cfd_sym:
+            # CFD indices: margin-percentage sizing
+            equity = portfolio.get_equity()
+            from src.core.futures_registry import get_cfd_spec
+
+            cfd_spec = get_cfd_spec(symbol)
+            if cfd_spec:
+                multiplier = cfd_spec.multiplier
+                shares = calculate_cfd_size(
+                    equity=equity,
+                    price=entry_price,
+                    max_position_pct=self.config.positions.max_position_pct,
+                    margin_pct=cfd_spec.margin_pct,
+                )
+            else:
+                self._logger.warning(f"No registry spec for CFD {symbol}")
+                return False
+            if shares <= 0:
+                self._logger.warning(f"CFD sizing returned 0 contracts for {symbol}")
+                return False
 
         # A5: Dynamic position sizing for SMART portfolio
-        if use_smart_sizing and not is_futures_sym and not is_forex_sym:
+        if (
+            use_smart_sizing
+            and not is_futures_sym
+            and not is_forex_sym
+            and not is_cfd_sym
+        ):
             shares = calculate_smart_size(shares, score, self.config)
 
         # CARVER: ATR-based volatility targeting + Kelly + Transition states
@@ -719,6 +754,7 @@ class EntryPipeline:
             use_carver_sizing
             and not is_futures_sym
             and not is_forex_sym
+            and not is_cfd_sym
             and signal.get("atr", 0) > 0
         ):
             equity = portfolio.get_equity()
@@ -744,7 +780,7 @@ class EntryPipeline:
         position_value = shares * entry_price * multiplier
         if position_value > max_position_value and max_position_value > 0:
             shares = max_position_value / (entry_price * multiplier)
-            if is_futures_sym or not is_crypto(symbol):
+            if is_futures_sym or is_cfd_sym or not is_crypto(symbol):
                 shares = int(shares)
             self._logger.info(
                 f"Capped {symbol} to 20%% equity: {shares} shares (${max_position_value:.0f})"
@@ -767,7 +803,7 @@ class EntryPipeline:
             available_for_shares = portfolio.cash * 0.98
             max_affordable_shares = available_for_shares / (entry_price * multiplier)
 
-            if is_futures_sym:
+            if is_futures_sym or is_cfd_sym:
                 shares = int(max_affordable_shares)
             elif is_crypto_sym:
                 shares = max_affordable_shares

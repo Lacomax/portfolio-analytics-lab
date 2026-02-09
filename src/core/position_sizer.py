@@ -186,6 +186,45 @@ def calculate_futures_size(
     return max(0, contracts)
 
 
+def calculate_cfd_size(
+    equity: float,
+    price: float,
+    max_position_pct: float = 20.0,
+    margin_pct: float = 5.0,
+) -> int:
+    """Calculate CFD index position size in whole contracts.
+
+    Margin-percentage model: you deposit margin_pct% of notional per contract.
+    We allocate up to max_position_pct of equity to margin.
+
+    Formula: contracts = int((equity * max_pct/100) / (price * margin_pct/100))
+
+    Example: $10K equity, S&P @ 6000, 20% max, 5% margin
+        → max_value = $2000, margin_per_contract = $300
+        → contracts = int(2000/300) = 6
+
+    Args:
+        equity: Current portfolio equity
+        price: Current index price (e.g. 6000 for S&P)
+        max_position_pct: Max position as % of equity (e.g., 20 = 20%)
+        margin_pct: Margin requirement as % of notional (e.g., 5 = 5%)
+
+    Returns:
+        Number of contracts (integer, >= 0)
+    """
+    if equity <= 0 or price <= 0 or margin_pct <= 0:
+        return 0
+
+    max_value = equity * (max_position_pct / 100)
+    margin_per_contract = price * (margin_pct / 100)
+
+    if margin_per_contract <= 0:
+        return 0
+
+    contracts = int(max_value / margin_per_contract)
+    return max(0, contracts)
+
+
 def calculate_forex_size(
     equity: float,
     price: float,

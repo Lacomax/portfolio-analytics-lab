@@ -37,6 +37,7 @@ class PositionLimits:
     max_crypto_weekend: int = 2
     max_futures: int = 4
     max_forex: int = 3
+    max_cfds: int = 3
     max_position_pct: float = 20.0  # percentage (20 = 20%)
     min_position_value: float = 200.0  # reject positions below this USD value
 
@@ -269,6 +270,16 @@ class ForexLimits:
 
 
 @dataclass(frozen=True)
+class CfdLimits:
+    """CFD index trading limits (frozen for trading engine)."""
+
+    mode: str = "paper"  # "paper" or "live"
+    max_hold_hours: int = 48
+    margin_buffer: float = 1.2
+    trailing_atr_multiplier: float = 2.0
+
+
+@dataclass(frozen=True)
 class SignalAwareConfig:
     """Signal-aware trailing stop settings (V1 and V2)."""
 
@@ -370,6 +381,7 @@ class TradingConfig:
     )
     met_futures: MetFuturesLimits = field(default_factory=MetFuturesLimits)
     forex: ForexLimits = field(default_factory=ForexLimits)
+    cfd: CfdLimits = field(default_factory=CfdLimits)
     futures_mode: str = "paper"  # "paper" or "live"
 
     # Entry thresholds per portfolio
@@ -447,6 +459,7 @@ class TradingConfig:
         BUG FIX: Several backtests had stock=1.5 and crypto=2.0 (INVERTED).
         """
         from src.core.symbol_classifier import (
+            is_cfd_index,
             is_crypto,
             is_crypto_futures,
             is_forex,
@@ -460,6 +473,8 @@ class TradingConfig:
             return self.exit.atr_trail_crypto
         if is_forex(symbol):
             return self.forex.trailing_atr_multiplier
+        if is_cfd_index(symbol):
+            return self.cfd.trailing_atr_multiplier
         if is_futures(symbol):
             return (
                 self.exit.atr_trail_stock
@@ -509,6 +524,7 @@ class TradingConfig:
             max_crypto_weekend=pos_raw.get("max_crypto_weekend", 2),
             max_futures=pos_raw.get("max_futures", 4),
             max_forex=pos_raw.get("max_forex", 3),
+            max_cfds=pos_raw.get("max_cfds", 3),
             max_position_pct=pos_raw.get("max_position_pct", 0.20) * 100,
             min_position_value=pos_raw.get("min_position_value", 200.0),
         )
@@ -779,6 +795,15 @@ class TradingConfig:
             trailing_atr_multiplier=forex_raw.get("trailing_atr_multiplier", 2.0),
         )
 
+        # CFD indices
+        cfd_raw = raw.get("cfd", {})
+        cfd_cfg = CfdLimits(
+            mode=cfd_raw.get("mode", "paper"),
+            max_hold_hours=cfd_raw.get("max_hold_hours", 48),
+            margin_buffer=cfd_raw.get("margin_buffer", 1.2),
+            trailing_atr_multiplier=cfd_raw.get("trailing_atr_multiplier", 2.0),
+        )
+
         # Timing and defaults
         timing_raw = raw.get("timing", {})
         defaults_raw = raw.get("defaults", {})
@@ -800,6 +825,7 @@ class TradingConfig:
             commissions=commissions,
             met_futures=met_futures_cfg,
             forex=forex_cfg,
+            cfd=cfd_cfg,
             futures_mode=futures_mode,
             entry_conservative=_et("conservative"),
             entry_hybrid=_et("hybrid"),

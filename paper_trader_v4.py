@@ -367,6 +367,8 @@ class PaperTraderV4:
                     symbols[sym] = "4h"
                 for sym in data.get("validated_forex_4h", []):
                     symbols[sym] = "4h"
+                for sym in data.get("validated_cfds_4h", []):
+                    symbols[sym] = "4h"
         except Exception as e:
             self._logger.error("Error loading watchlist: %s", e)
         return symbols

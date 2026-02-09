@@ -90,12 +90,33 @@ def parse_symbol(symbol: str) -> dict[str, str]:
     """Parse Yahoo-style symbol to IBKR contract parameters.
 
     Args:
-        symbol: Yahoo Finance symbol (e.g. "AAPL", "BA.L", "BTC-USD", "MET-FUT")
+        symbol: Yahoo Finance symbol (e.g. "AAPL", "BA.L", "BTC-USD", "MET-FUT", "IBUS500-CFD")
 
     Returns:
         Dict with keys: symbol, sec_type, exchange, currency
         For futures, also includes: last_trade_date (from get_front_month)
     """
+    # CFD indices (IBUS500-CFD, IBDE40-CFD, etc. → CFD/exchange from registry)
+    if symbol.endswith("-CFD"):
+        from src.core.futures_registry import get_cfd_spec
+
+        spec = get_cfd_spec(symbol)
+        if spec:
+            return {
+                "symbol": spec.ib_symbol,
+                "sec_type": "CFD",
+                "exchange": spec.ib_exchange,
+                "currency": spec.currency,
+            }
+        # Fallback for unregistered CFDs
+        base = symbol.replace("-CFD", "")
+        return {
+            "symbol": base,
+            "sec_type": "CFD",
+            "exchange": "SMART",
+            "currency": "USD",
+        }
+
     # Futures (all: MET-FUT, MES-FUT, etc. → FUT/exchange from registry)
     if symbol.endswith("-FUT"):
         from datetime import date

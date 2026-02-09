@@ -676,6 +676,14 @@ class HybridFetcher:
                 return spec.yahoo_ticker
             return symbol
 
+        if symbol.endswith("-CFD"):
+            from src.core.futures_registry import get_cfd_spec
+
+            spec = get_cfd_spec(symbol)
+            if spec:
+                return spec.yahoo_ticker
+            return symbol
+
         return symbol
 
     def _fetch_yahoo(

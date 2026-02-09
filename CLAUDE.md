@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **19 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **26 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -79,6 +79,7 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 - **Max crypto**: 4 (spot + crypto futures share same pool)
 - **Max futures**: 4 (CME, separate pool)
 - **Max forex**: 3 (major pairs, separate pool)
+- **Max CFDs**: 3 (index CFDs, separate pool)
 - **Per position**: Max 20% of equity, min $200 value
 
 ### Market Priority (Scanner Order)
@@ -119,9 +120,9 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `data/ib_live_v4.json` | IB Live V4 state |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
-| `data/validated_watchlist.json` | Validated symbols (91 total) |
+| `data/validated_watchlist.json` | Validated symbols (101 total) |
 | `data/telegram_sent.log` | Telegram message debug log |
-| `src/core/futures_registry.py` | Contract specs (11 futures + 4 forex) |
+| `src/core/futures_registry.py` | Contract specs (11 futures + 4 forex + 10 CFDs) |
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/analytics/tca.py` | Transaction cost analysis |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator |
@@ -178,9 +179,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (91 Total)
+## Validated Symbols (101 Total)
 
-US Stocks, Crypto (BTC/ETH/SOL/...), Crypto Futures (MET-FUT), CME Futures (MES/MNQ/MGC/MCL/VX/SIL/NG/FESX/10Y), Forex (EURUSD/GBPUSD/USDJPY/AUDUSD), European (.L/.MC/.PA/.MI/.DE), Asian (.T/.SI/.HK/.NS). **Full list**: `data/validated_watchlist.json`
+US Stocks, Crypto (BTC/ETH/SOL/...), Crypto Futures (MET-FUT), CME Futures (MES/MNQ/MGC/MCL/VX/SIL/NG/FESX/10Y), Forex (EURUSD/GBPUSD/USDJPY/AUDUSD), CFD Indices (IBUS500/IBUS30/IBUST100/IBDE40/IBGB100/IBFR40/IBES35/IBAU200/IBJP225/IBHK50), European (.L/.MC/.PA/.MI/.DE), Asian (.T/.SI/.HK/.NS). **Full list**: `data/validated_watchlist.json`
 
 ---
 
@@ -207,9 +208,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-09**: CFD Index Trading - 10 global indices, margin-% sizing, IB integration (v3.45.0)
 **2026-02-09**: IB repriced orders retry + futures/forex loading (v3.44.7)
 **2026-02-09**: Futures margin-based sizing (v3.44.6), Telegram sent log
-**2026-02-09**: Scanner loads futures/forex, `/signals` CME+FOREX sections (v3.44.5)
 
 **Full history**: `docs/CHANGELOG.md`
 
@@ -289,7 +290,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 19-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 26-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (THREE files!)**: config.yaml + src/config.py + src/core/trading_config.py
@@ -310,7 +311,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 2,249 tests, maintain 100% pass rate
+3. **Test coverage** - 2,313 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)
