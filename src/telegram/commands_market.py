@@ -927,6 +927,9 @@ async def cmd_calendar(
 
         markets_info = [
             ("Crypto", "BTC-USD", "CRYPTO"),
+            ("CME", "MES-FUT", "CME"),
+            ("Forex", "EURUSD-FX", "FOREX"),
+            ("CFDs", "IBUS500-CFD", "CME"),
             ("US", "AAPL", "US"),
             ("Europe", "BNP.PA", "EU"),
             ("UK", "BA.L", "UK"),
@@ -994,20 +997,71 @@ async def cmd_calendar(
             t = local_now.time()
             weekday = local_now.weekday()
 
+            open_t = mh.open_time
+            close_t = mh.close_time
+
+            # --- Overnight sessions (CME 18:00-17:00, Forex 17:00-17:00) ---
+            if mh.overnight:
+                # Daily break: close_t <= t < open_t (e.g. 17:00-18:00 CME)
+                in_daily_break = close_t <= t < open_t if close_t != open_t else False
+
+                # Weekend rules
+                is_weekend = False
+                if (
+                    weekday == 5 or weekday == 6 and t < open_t
+                ):  # Saturday: always closed
+                    is_weekend = True
+                elif weekday == 4 and in_daily_break:
+                    # Friday in daily break = weekend (no reopen until Sunday)
+                    is_weekend = True
+
+                if is_weekend:
+                    # Next open: Sunday evening
+                    if weekday == 5:
+                        days_ahead = 1  # Sat → Sun
+                    elif weekday == 6:
+                        days_ahead = 0  # Sun → tonight
+                    else:
+                        days_ahead = 2  # Fri → Sun
+                    next_open = datetime.combine(
+                        local_now.date() + timedelta(days=days_ahead), open_t
+                    )
+                    next_open = market_tz.localize(next_open)
+                    mins = int((next_open - local_now).total_seconds() // 60)
+                    return ("CLOSED", f"open {format_countdown(mins)}", mins)
+
+                if in_daily_break:
+                    # In daily break (e.g. 17:00-18:00 ET for CME)
+                    next_open = datetime.combine(local_now.date(), open_t)
+                    next_open = market_tz.localize(next_open)
+                    mins = int((next_open - local_now).total_seconds() // 60)
+                    return ("WAIT", f"reopen {format_countdown(mins)}", mins)
+
+                # In session — calculate time until daily break (close_t)
+                if t >= open_t:
+                    # After open: break is tomorrow's close_t
+                    break_dt = datetime.combine(
+                        local_now.date() + timedelta(days=1), close_t
+                    )
+                else:
+                    # Before close: break is today's close_t
+                    break_dt = datetime.combine(local_now.date(), close_t)
+                break_dt = market_tz.localize(break_dt)
+                mins = int((break_dt - local_now).total_seconds() // 60)
+                return ("OPEN", f"break {format_countdown(mins)}", mins)
+
+            # --- Standard daytime sessions ---
             if weekday >= 5:
                 days_until_monday = (7 - weekday) % 7
                 if days_until_monday == 0:
                     days_until_monday = 7
                 next_open = datetime.combine(
                     local_now.date() + timedelta(days=days_until_monday),
-                    mh.open_time,
+                    open_t,
                 )
                 next_open = market_tz.localize(next_open)
                 mins = int((next_open - local_now).total_seconds() // 60)
                 return ("CLOSED", f"open {format_countdown(mins)}", mins)
-
-            open_t = mh.open_time
-            close_t = mh.close_time
 
             start_min = open_t.minute + 30
             start_hour = open_t.hour + (start_min // 60)
@@ -1089,6 +1143,9 @@ async def cmd_calendar(
 
         short_names = {
             "Crypto": "Crypto",
+            "CME": "CME",
+            "Forex": "Forex",
+            "CFDs": "CFDs",
             "US": "US",
             "Europe": "Europe",
             "UK": "UK",
