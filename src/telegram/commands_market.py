@@ -110,6 +110,19 @@ def _get_market_hours(market: str, symbol: str = ""):
     if market_upper == "EUROPE" and symbol:
         market_upper = "UK" if symbol.endswith(".L") else "EU"
 
+    # Handle Asia - map suffix to specific market code
+    if market_upper == "ASIA" and symbol:
+        if symbol.endswith(".T"):
+            market_upper = "JP"
+        elif symbol.endswith(".HK"):
+            market_upper = "HK"
+        elif symbol.endswith(".SI"):
+            market_upper = "SG"
+        elif symbol.endswith(".NS") or symbol.endswith(".BO"):
+            market_upper = "IN"
+        elif symbol.endswith(".KS"):
+            market_upper = "KR"
+
     # Futures: map generic "FUTURES" to "CME" (most common exchange)
     if market_upper == "FUTURES":
         market_upper = "CME"
@@ -122,6 +135,9 @@ def _get_market_state_for_signal(symbol: str) -> tuple:
 
     Returns: (state, next_event_desc, mins_until_next)
     States: OPEN, WAIT, CLOSED
+
+    Handles overnight sessions (open_time > close_time, e.g. CME 18:00-17:00 ET)
+    where the session spans midnight.
     """
     market = get_market(symbol)
     if market == "crypto":
@@ -140,6 +156,63 @@ def _get_market_state_for_signal(symbol: str) -> tuple:
         t = local_now.time()
         weekday = local_now.weekday()
 
+        open_t = mh.open_time
+        close_t = mh.close_time
+
+        # --- Overnight sessions (CME, FOREX) ---
+        if mh.overnight:
+            # Overnight: open_t > close_t (e.g. 18:00 -> 17:00)
+            # In session if t >= open OR t < close
+            in_session = (t >= open_t) or (t < close_t)
+
+            # Weekend rules for overnight:
+            # Saturday (5): always closed
+            # Sunday (6): only open after open_t (session starts Sunday evening)
+            # Friday (4): only open before close_t (session ends Friday afternoon)
+            if weekday == 5:
+                in_session = False
+            elif weekday == 6:
+                in_session = t >= open_t
+            elif weekday == 4 and t >= close_t and t < open_t:
+                in_session = False
+
+            if not in_session:
+                # Calculate next open time
+                if weekday == 5:
+                    # Saturday -> Sunday evening
+                    next_open = datetime.combine(
+                        local_now.date() + timedelta(days=1), open_t
+                    )
+                elif weekday == 6 and t < open_t:
+                    # Sunday before session start -> tonight
+                    next_open = datetime.combine(local_now.date(), open_t)
+                elif weekday == 4:
+                    # Friday after close -> Sunday evening
+                    next_open = datetime.combine(
+                        local_now.date() + timedelta(days=2), open_t
+                    )
+                else:
+                    # Weekday during the daily break (close_t <= t < open_t)
+                    next_open = datetime.combine(local_now.date(), open_t)
+                next_open = market_tz.localize(next_open)
+                mins = int((next_open - local_now).total_seconds() // 60)
+                return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
+
+            # In session — calculate time until close
+            if t >= open_t:
+                # Evening side: close is tomorrow
+                close_dt = datetime.combine(
+                    local_now.date() + timedelta(days=1), close_t
+                )
+            else:
+                # Morning side (after midnight): close is today
+                close_dt = datetime.combine(local_now.date(), close_t)
+            close_dt = market_tz.localize(close_dt)
+            mins = int((close_dt - local_now).total_seconds() // 60)
+            return ("OPEN", f"closes in {format_countdown(mins)}", mins)
+
+        # --- Regular sessions (US, EU, Asia) ---
+
         # Weekend check
         if weekday >= 5:
             days_until_monday = (7 - weekday) % 7
@@ -147,14 +220,11 @@ def _get_market_state_for_signal(symbol: str) -> tuple:
                 days_until_monday = 7
             next_open = datetime.combine(
                 local_now.date() + timedelta(days=days_until_monday),
-                mh.open_time,
+                open_t,
             )
             next_open = market_tz.localize(next_open)
             mins = int((next_open - local_now).total_seconds() // 60)
             return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
-
-        open_t = mh.open_time
-        close_t = mh.close_time
 
         # Calculate trading window boundaries
         start_min = open_t.minute + 30
