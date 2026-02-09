@@ -856,7 +856,10 @@ class Scanner:
             # Pre-compute per-portfolio signal criteria
             _portfolio_criteria: dict[str, bool] = {}
             _base_ok = (
-                regime_ok and sector_regime_ok and quality in ("EXCELLENT", "GOOD")
+                is_long  # No portfolio supports SHORT entries currently
+                and regime_ok
+                and sector_regime_ok
+                and quality in ("EXCELLENT", "GOOD")
             )
             for _pn in self.portfolios:
                 if not _base_ok:

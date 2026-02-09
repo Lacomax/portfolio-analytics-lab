@@ -85,6 +85,7 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
+from src.utils.currency import get_price_in_usd
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
 
 # ── Telegram Notifications (optional — never crash trader) ───────────────────
@@ -154,9 +155,9 @@ logger = logging.getLogger("ib_live_v4")
 # Project root for file paths
 PROJECT_ROOT = Path(__file__).parent
 
-# ── Constants (from src.core.constants) ───────────────────────────────────────
-# INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD, get_price_in_usd
-# are imported from src.core.constants above.
+# ── Constants (from src.core.constants + src.utils.currency) ──────────────────
+# INVERSE_ETFS, BULL_ETFS, SECTOR_MAP imported from src.core.constants.
+# get_price_in_usd imported from src.utils.currency.
 
 MAX_PER_SECTOR = 2
 MAX_LEVERAGED_ETFS = 1
@@ -995,10 +996,10 @@ class IBLiveTraderV4:
             return False
 
         # IB spot crypto: max 8 decimal places (Error 10286 prevention)
-        # Crypto futures: integer contracts (no fractional)
+        # All others (stocks, ETFs, futures): integer (Error 10243 prevention)
         if is_crypto(symbol) and not is_crypto_futures(symbol):
             shares = round(shares, 8)
-        elif is_crypto_futures(symbol):
+        else:
             shares = int(shares)
 
         stop_loss = signal.get("stop_loss", 0)
@@ -2867,6 +2868,13 @@ class IBLiveTraderV4:
                         "atr": self._calculate_atr(df),
                         "df": df,  # For A2/A3 momentum/volume checks
                     }
+
+                    # Convert Yahoo local-currency prices to USD for intl stocks
+                    # (e.g., .JO=ZAR, .L=GBp, .T=JPY). No-op for US/crypto.
+                    sig["entry_price"] = get_price_in_usd(sig["entry_price"], symbol)
+                    sig["stop_loss"] = get_price_in_usd(sig["stop_loss"], symbol)
+                    sig["target"] = get_price_in_usd(sig["target"], symbol)
+                    sig["atr"] = get_price_in_usd(sig["atr"], symbol)
 
                     # Validate signal integrity
                     if validate_signal and not validate_signal(

@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.44.5] - 2026-02-09
+
+### Fixed — Scanner Not Loading Futures/Forex Symbols
+
+- **13 symbols never scanned** (BUG FIX): `paper_trader_v4.py` `_load_validated_symbols()` loaded `validated`, `validated_4h`, `validated_europe_4h`, `validated_asia_1h`, `validated_emerging_1h` — but never loaded `validated_futures_4h` (9 CME futures: MES, MNQ, MGC, MCL, VX, SIL, NG, FESX, 10Y) or `validated_forex_4h` (4 forex: EURUSD, GBPUSD, USDJPY, AUDUSD). These symbols were in the watchlist but never scanned or traded. MET-FUT was unaffected (listed in `validated_4h` as crypto-futures).
+- **Fix**: Added `validated_futures_4h` and `validated_forex_4h` loading to `_load_validated_symbols()`.
+
+### Fixed — /signals Missing Futures/Forex Market Sections
+
+- **/signals grouped futures/forex under US** (BUG FIX): `get_market()` in formatters.py correctly returned `"futures"`/`"forex"`, but `cmd_signals()` only had 5 market categories (us, crypto, europe, asia, emerging). Futures and forex symbols fell through to the `else` clause and appeared under "US/CANADA".
+- **Fix**: Added `"futures"` and `"forex"` categories to the markets dict, headers (`FUTUROS CME`, `FOREX`), and display loop. Market order now: Europe → US → Crypto → Futures → Forex → Asia → Emerging. Futures/forex not skipped when closed (nearly 24h markets). Added `FUTURES → CME` mapping in `_get_market_hours()` for correct market state display.
+
+### Fixed — SHORT Signals Showing "." Flag (False Positive)
+
+- **STRONG_SHORT signals showed "." in /signals** (BUG FIX): SHIB-USD (-78.5) and BNB-USD (-65.9) showed "." flag in MAX portfolio, meaning "passes scan checks, entry pipeline will attempt." But no portfolio supports SHORT entries — the entry pipeline silently rejected them. Root cause: `_build_portfolio_flags()` in scanner.py checked regime/quality/score but never checked signal direction.
+- **Fix**: Added `is_long` as required condition in `_base_ok` computation. SHORT signals now correctly show "-" (no entry criteria met).
+
+### Fixed — IB Live V4 Fractional Shares Rejection (Error 10243)
+
+- **ALL IB stock entries blocked** (CRITICAL BUG FIX): IB rejected every stock/ETF/international order with "Error 10243: Fractional-sized order cannot be placed via API." Root cause: Position sizers return floats (e.g., `225.16`), but IB requires integers for non-crypto. The share rounding code only handled spot crypto (8 decimals) and crypto futures (int) — missing the `else` branch for stocks.
+- **Fix**: Simplified to `if spot_crypto: round(shares, 8) else: int(shares)`. This matches paper_trader_v4's existing logic.
+
+### Fixed — IB Live V4 International Stock Currency Conversion
+
+- **International stocks used local-currency prices for IB orders** (CRITICAL BUG FIX): MTN.JO signal from Yahoo had stop=17,834 ZAR and target=19,686 ZAR. These raw ZAR prices were passed directly to IB bracket orders (which expects USD for NYSE-listed MTN). Also caused wrong position sizing (ATR in ZAR → shares ≈ 0.23 instead of ≈ 2).
+- **Fix**: Added `get_price_in_usd()` conversion for `entry_price`, `stop_loss`, `target`, `atr` in `_scan_and_enter()` right after signal dict construction (before IB live price override). This mirrors the v3.44.3 fix already applied to paper_trader_v4's entry/exit pipelines.
+- **Files changed**: `ib_live_v4.py` (import + signal conversion + share rounding), `paper_trader_v4.py` (symbol loading), `src/paper_trading/scanner.py` (SHORT flag), `src/telegram/commands_market.py` (market sections + hours mapping).
+- **Tests**: 2,249 passing, 0 failures.
+
 ## [3.44.4] - 2026-02-09
 
 ### Fixed — /close Telegram Command Silent Failure in Paper Trading V4

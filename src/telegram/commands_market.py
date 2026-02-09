@@ -110,6 +110,10 @@ def _get_market_hours(market: str, symbol: str = ""):
     if market_upper == "EUROPE" and symbol:
         market_upper = "UK" if symbol.endswith(".L") else "EU"
 
+    # Futures: map generic "FUTURES" to "CME" (most common exchange)
+    if market_upper == "FUTURES":
+        market_upper = "CME"
+
     return MARKET_HOURS.get(market_upper)
 
 
@@ -434,6 +438,8 @@ async def cmd_signals(
             markets = {
                 "us": [],
                 "crypto": [],
+                "futures": [],
+                "forex": [],
                 "europe": [],
                 "asia": [],
                 "emerging": [],
@@ -448,6 +454,8 @@ async def cmd_signals(
             market_headers = {
                 "us": "US/CANADA",
                 "crypto": "CRYPTO",
+                "futures": "FUTUROS CME",
+                "forex": "FOREX",
                 "europe": "EUROPA",
                 "asia": "ASIA",
                 "emerging": "EMERGENTES",
@@ -456,7 +464,15 @@ async def cmd_signals(
             header = "SYM     DR  SCR Q R:R ER   VX SC MO VL   chskm\n"
             header += "\u2500" * 48 + "\n"
 
-            for market_key in ["us", "crypto", "europe", "asia", "emerging"]:
+            for market_key in [
+                "europe",
+                "us",
+                "crypto",
+                "futures",
+                "forex",
+                "asia",
+                "emerging",
+            ]:
                 market_signals = markets[market_key]
                 if market_signals:
                     sample_symbol = market_signals[0]["symbol"]
@@ -464,8 +480,12 @@ async def cmd_signals(
                         sample_symbol
                     )
 
-                    # Skip closed markets (except crypto)
-                    if state == "CLOSED" and market_key != "crypto":
+                    # Skip closed markets (except crypto/futures/forex which are ~24h)
+                    if state == "CLOSED" and market_key not in (
+                        "crypto",
+                        "futures",
+                        "forex",
+                    ):
                         continue
 
                     total_count = len(market_signals)
