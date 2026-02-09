@@ -820,21 +820,21 @@ async def cmd_trades(
             msg += "</pre>"
             return msg
 
-        msg = "<b>\U0001f4dc TRADES RECIENTES</b>\n\n"
-        msg += format_summary(con, "CON", con_trades)
-        msg += format_trades_list(con_trades)
-        msg += "\n"
-        msg += format_summary(hybrid, "HYB", hybrid_trades)
-        msg += format_trades_list(hybrid_trades)
-        msg += "\n"
-        msg += format_summary(smart, "SMT", smart_trades)
-        msg += format_trades_list(smart_trades)
-        msg += "\n"
-        msg += format_summary(carver, "CVR", carver_trades)
-        msg += format_trades_list(carver_trades)
-        msg += "\n"
-        msg += format_summary(max_portfolio, "MAX", max_trades)
-        msg += format_trades_list(max_trades)
+        # Build per-portfolio sections
+        sections: list[str] = []
+
+        # Paper portfolios
+        for name, pdata, trades in [
+            ("CON", con, con_trades),
+            ("HYB", hybrid, hybrid_trades),
+            ("SMT", smart, smart_trades),
+            ("CVR", carver, carver_trades),
+            ("MAX", max_portfolio, max_trades),
+        ]:
+            if trades:
+                s = format_summary(pdata, name, trades)
+                s += format_trades_list(trades)
+                sections.append(s)
 
         # IB Live V4 trades
         ib_state = await bot._read_ib_live_v4_state()
@@ -847,14 +847,37 @@ async def cmd_trades(
                 total = len(ib_trades_list)
                 wr = (wins / total * 100) if total > 0 else 0
                 realized = sum(t.get("pnl", 0) for t in ib_trades_list)
-                msg += "\n"
-                msg += f"<b>{ib_label}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized:+,.0f}\n"
-                msg += format_trades_list(ib_trades_list)
+                s = f"<b>{ib_label}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized:+,.0f}\n"
+                s += format_trades_list(ib_trades_list)
+                sections.append(s)
 
-        # Legend for MAE/MFE bracket (now in dollars)
-        msg += "\n<i>[MAE,MFE] = worst/best $ during trade</i>"
+        # Pack sections into messages that fit Telegram's 4096 char limit
+        legend = "\n<i>[MAE,MFE] = worst/best $ during trade</i>"
+        header = "<b>\U0001f4dc TRADES RECIENTES</b>\n\n"
+        messages: list[str] = []
+        current = header
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        for section in sections:
+            # Check if adding this section would exceed limit
+            if len(current) + len(section) + len(legend) + 2 > 4000:
+                # Send current message, start new one
+                if current.strip() and current != header:
+                    messages.append(current)
+                current = ""
+            current += section + "\n"
+
+        # Add legend to last message
+        if current.strip():
+            current += legend
+            messages.append(current)
+
+        if not messages:
+            messages = [header + "<i>No hay trades</i>"]
+
+        for msg in messages:
+            await update.message.reply_text(
+                bot._truncate_message(msg), parse_mode="HTML"
+            )
     except Exception as e:
         logger.exception(f"Error in cmd_trades: {e}")
         await update.message.reply_text(bot._format_error("obtener trades"))

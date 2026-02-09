@@ -101,8 +101,11 @@ from src.core.constants import SECTOR_MAP
 from src.core.symbol_classifier import (
     is_asian,
     is_crypto,
+    is_crypto_futures,
     is_emerging,
     is_european,
+    is_forex,
+    is_futures,
     is_leveraged_etf,
     is_us_stock,
 )
@@ -332,6 +335,7 @@ class PrecomputedSignal:
     """A signal pre-computed for one bar (parameter-independent).
 
     V4 Parity: Added efficiency_ratio and risk_reward for entry filter checks.
+    Multi-Portfolio: Added portfolio_flags and vix_level for per-portfolio CPCV.
     """
 
     bar_index: int
@@ -343,6 +347,9 @@ class PrecomputedSignal:
     # V4 parity: Entry filter fields
     efficiency_ratio: float = 0.5  # Perry Kaufman ER (0-1, higher = trendier)
     risk_reward: float = 2.0  # R:R ratio from signal
+    # Multi-portfolio CPCV: precomputed per-portfolio entry flags
+    portfolio_flags: dict[str, bool] = field(default_factory=dict)
+    vix_level: float = 20.0  # VIX at signal time (for dynamic R:R)
 
 
 @dataclass
@@ -356,6 +363,7 @@ class PrecomputedFold:
     lows: np.ndarray  # float64
     atr_values: np.ndarray  # float64
     signals: list[PrecomputedSignal]
+    volumes: np.ndarray | None = None  # float64, for A3 volume checks
 
 
 @dataclass
@@ -374,6 +382,8 @@ class PortfolioState:
     num_us_stocks: int = 0
     num_international: int = 0
     num_leveraged: int = 0
+    num_futures: int = 0
+    num_forex: int = 0
     open_symbols: list[str] = field(default_factory=list)
     sector_counts: dict[str, int] = field(default_factory=dict)
 
@@ -395,9 +405,23 @@ class PortfolioState:
         if self.num_positions >= max_pos:
             return False, "Max positions reached"
 
-        # Crypto limit
-        if is_crypto(symbol) and self.num_crypto >= MAX_CRYPTO_POSITIONS:
+        # Crypto limit (spot + crypto futures share same pool)
+        _is_crypto_pool = is_crypto(symbol) or is_crypto_futures(symbol)
+        if _is_crypto_pool and self.num_crypto >= MAX_CRYPTO_POSITIONS:
             return False, f"Max crypto positions ({MAX_CRYPTO_POSITIONS})"
+
+        # Futures limit (separate pool from stocks)
+        _is_futures_non_crypto = is_futures(symbol) and not is_crypto_futures(symbol)
+        if _is_futures_non_crypto:
+            max_futures = getattr(_CONFIG.positions, "max_futures", 4)
+            if self.num_futures >= max_futures:
+                return False, f"Max futures positions ({max_futures})"
+
+        # Forex limit (separate pool)
+        if is_forex(symbol):
+            max_forex = getattr(_CONFIG.positions, "max_forex", 3)
+            if self.num_forex >= max_forex:
+                return False, f"Max forex positions ({max_forex})"
 
         # US stocks limit
         if is_us_stock(symbol) and self.num_us_stocks >= MAX_US_STOCK_POSITIONS:
@@ -411,12 +435,16 @@ class PortfolioState:
                     f"Max international positions ({MAX_INTERNATIONAL_POSITIONS})",
                 )
 
-        # Total stock limit
-        if not is_crypto(symbol) and not is_leveraged_etf(
-            symbol, _CONFIG.leveraged_etfs
-        ):
-            if self.num_stocks >= MAX_STOCKS_TOTAL:
-                return False, "Max total stock positions"
+        # Total stock limit (excludes crypto, futures, forex)
+        _is_stock = (
+            not is_crypto(symbol)
+            and not is_crypto_futures(symbol)
+            and not is_futures(symbol)
+            and not is_forex(symbol)
+            and not is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
+        )
+        if _is_stock and self.num_stocks >= MAX_STOCKS_TOTAL:
+            return False, "Max total stock positions"
 
         # Leveraged ETF limit
         if is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
@@ -435,8 +463,12 @@ class PortfolioState:
         self.open_symbols.append(symbol)
         self.num_positions += 1
 
-        if is_crypto(symbol):
+        if is_crypto(symbol) or is_crypto_futures(symbol):
             self.num_crypto += 1
+        elif is_futures(symbol):
+            self.num_futures += 1
+        elif is_forex(symbol):
+            self.num_forex += 1
         elif is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
             self.num_leveraged += 1
         else:
@@ -457,8 +489,12 @@ class PortfolioState:
             self.open_symbols.remove(symbol)
             self.num_positions -= 1
 
-            if is_crypto(symbol):
+            if is_crypto(symbol) or is_crypto_futures(symbol):
                 self.num_crypto -= 1
+            elif is_futures(symbol):
+                self.num_futures -= 1
+            elif is_forex(symbol):
+                self.num_forex -= 1
             elif is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
                 self.num_leveraged -= 1
             else:
@@ -485,6 +521,8 @@ class PortfolioState:
         self.num_us_stocks = 0
         self.num_international = 0
         self.num_leveraged = 0
+        self.num_futures = 0
+        self.num_forex = 0
         self.open_symbols = []
         self.sector_counts = {}
 
@@ -935,6 +973,8 @@ class ParameterizedSimulator:
         symbol: str,
         is_crypto: bool,
         regime_map: dict[str, str] | None = None,
+        vix_daily: dict[str, float] | None = None,
+        compute_portfolio_flags: bool = False,
     ) -> PrecomputedFold:
         """Pre-compute all signals and ATR for a fold. Called ONCE per (symbol, fold).
 
@@ -944,11 +984,29 @@ class ParameterizedSimulator:
 
         Now includes REGIME FILTERING: signals during EXTREME_BEAR (VIX>35) are marked
         as regime_blocked and skipped during simulation.
+
+        Multi-Portfolio Extension:
+          When compute_portfolio_flags=True and vix_daily is provided, each signal
+          gets portfolio_flags dict computed via cpcv_entry_precompute module.
+
+        Args:
+            df: OHLCV DataFrame
+            symbol: Ticker symbol
+            is_crypto: True if crypto symbol
+            regime_map: Dict[date_str] -> regime string
+            vix_daily: Dict[date_str] -> VIX close value (for dynamic R:R)
+            compute_portfolio_flags: If True, compute per-portfolio entry flags
         """
         closes = df["Close"].values.astype(np.float64)
         highs = df["High"].values.astype(np.float64)
         lows = df["Low"].values.astype(np.float64)
         atr_values = calculate_atr(highs, lows, closes, period=14)
+
+        # Extract volumes for A3 checks (multi-portfolio)
+        vol_col = "Volume" if "Volume" in df.columns else "volume"
+        volumes = None
+        if vol_col in df.columns:
+            volumes = df[vol_col].values.astype(np.float64)
 
         # Get bar dates for regime lookup and weekday for calendar check
         bar_dates = [
@@ -958,6 +1016,13 @@ class ParameterizedSimulator:
         bar_weekdays = [
             idx.weekday() if hasattr(idx, "weekday") else 0 for idx in df.index
         ]  # 0=Monday, 6=Sunday
+
+        # Lazy import to avoid circular dependency (only needed for multi-portfolio)
+        _compute_all_flags = None
+        if compute_portfolio_flags:
+            from backtests.cpcv_entry_precompute import compute_all_portfolio_flags
+
+            _compute_all_flags = compute_all_portfolio_flags
 
         signals = []
         for i in range(MIN_BARS_SIGNAL, len(df) - 1):
@@ -975,10 +1040,11 @@ class ParameterizedSimulator:
 
             # Check regime for this bar
             regime_blocked = False
+            regime_str = "NEUTRAL"
             if regime_map and i < len(bar_dates):
                 bar_date = bar_dates[i]
-                regime = regime_map.get(bar_date, "NEUTRAL")
-                if regime == "EXTREME_BEAR":
+                regime_str = regime_map.get(bar_date, "NEUTRAL")
+                if regime_str == "EXTREME_BEAR":
                     regime_blocked = True
 
             # Check calendar: stocks blocked on weekends (crypto trades 24/7)
@@ -998,6 +1064,29 @@ class ParameterizedSimulator:
             efficiency_ratio = getattr(signal, "efficiency_ratio", 0.5)
             risk_reward = getattr(signal, "risk_reward", 2.0)
 
+            # Multi-Portfolio: Look up VIX level for this bar
+            vix_level = 20.0  # default
+            if vix_daily and i < len(bar_dates):
+                vix_level = vix_daily.get(bar_dates[i], 20.0)
+
+            # Multi-Portfolio: Compute per-portfolio entry flags
+            portfolio_flags = {}
+            if _compute_all_flags is not None:
+                sig_closes = closes[: i + 1] if closes is not None else None
+                sig_volumes = volumes[: i + 1] if volumes is not None else None
+                portfolio_flags = _compute_all_flags(
+                    score=abs(signal.score),
+                    direction=direction,
+                    entry_quality=signal.entry_quality,
+                    efficiency_ratio=efficiency_ratio,
+                    risk_reward=risk_reward,
+                    symbol=symbol,
+                    regime=regime_str,
+                    vix_level=vix_level,
+                    closes=sig_closes,
+                    volumes=sig_volumes,
+                )
+
             signals.append(
                 PrecomputedSignal(
                     bar_index=i,
@@ -1008,6 +1097,8 @@ class ParameterizedSimulator:
                     calendar_blocked=calendar_blocked,
                     efficiency_ratio=efficiency_ratio,
                     risk_reward=risk_reward,
+                    portfolio_flags=portfolio_flags,
+                    vix_level=vix_level,
                 )
             )
 
@@ -1019,6 +1110,7 @@ class ParameterizedSimulator:
             lows=lows,
             atr_values=atr_values,
             signals=signals,
+            volumes=volumes,
         )
 
 
@@ -1549,6 +1641,473 @@ def batch_simulate_entries(
 
 
 # =============================================================================
+# MULTI-PORTFOLIO BATCH SIMULATION
+# =============================================================================
+
+
+def batch_simulate_portfolio(
+    fold: PrecomputedFold,
+    param_grid: list,
+    portfolio_name: str,
+    use_gpu: bool = True,
+) -> list[list[Trade]]:
+    """Simulate ALL parameter combos for one fold with portfolio-specific logic.
+
+    Extends batch_simulate_entries with:
+    - Portfolio flag filtering (only signals where portfolio_flags[name] is True)
+    - Per-portfolio score thresholds (min_score_crypto vs min_score_stock)
+    - Portfolio-specific time exits (SMART/MAX: stocks have max_hold_hours)
+    - Portfolio-specific partial exit thresholds (MAX: per-asset-class)
+    - Futures margin-based sizing
+
+    Args:
+        fold: Pre-computed fold with portfolio_flags populated
+        param_grid: List of MultiPortfolioParamSet
+        portfolio_name: 'conservative', 'smart', 'carver', 'hybrid', 'max'
+        use_gpu: Whether to use CuPy GPU acceleration
+    """
+
+    n_params = len(param_grid)
+    n_bars = len(fold.closes)
+    symbol = fold.symbol
+
+    # Determine asset class for this symbol
+    _is_crypto_pool = is_crypto(symbol) or is_crypto_futures(symbol)
+    _is_futures_non_crypto = is_futures(symbol) and not is_crypto_futures(symbol)
+    _is_forex = is_forex(symbol)
+
+    # Futures margin lookup
+    futures_margin = None
+    if _is_futures_non_crypto:
+        try:
+            from src.core.futures_registry import get_contract_spec
+
+            spec = get_contract_spec(symbol)
+            if spec:
+                futures_margin = spec.margin_per_contract
+        except ImportError:
+            pass
+
+    def calc_comm(shares, price):
+        return _calc_comm(shares, price, symbol)
+
+    # Build parameter vectors
+    # Score threshold: use per-asset-class if available (HYBRID/MAX)
+    if _is_crypto_pool:
+        min_scores = np.array(
+            [
+                p.min_score_crypto
+                if hasattr(p, "min_score_crypto") and p.min_score_crypto > 0
+                else p.min_score
+                for p in param_grid
+            ],
+            dtype=np.float64,
+        )
+    else:
+        min_scores = np.array(
+            [
+                p.min_score_stock
+                if hasattr(p, "min_score_stock") and p.min_score_stock > 0
+                else p.min_score
+                for p in param_grid
+            ],
+            dtype=np.float64,
+        )
+
+    target_mults = np.array([p.target_atr_mult for p in param_grid], dtype=np.float64)
+
+    # Trailing multiplier
+    if is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
+        trail_mults = np.full(n_params, 3.0)  # Leveraged ETFs always 3.0x
+    elif _is_crypto_pool:
+        trail_mults = np.array([p.trail_crypto for p in param_grid], dtype=np.float64)
+    else:
+        trail_mults = np.array([p.trail_stock for p in param_grid], dtype=np.float64)
+
+    # Partial exit threshold: per-asset-class for MAX, shared for others
+    if portfolio_name == "max":
+        if _is_crypto_pool:
+            partial_pcts = np.array(
+                [p.partial_exit_crypto_pct for p in param_grid], dtype=np.float64
+            )
+        else:
+            partial_pcts = np.array(
+                [p.partial_exit_stock_pct for p in param_grid], dtype=np.float64
+            )
+    elif portfolio_name in ("smart",):
+        partial_pcts = np.array(
+            [p.partial_exit_pct for p in param_grid], dtype=np.float64
+        )
+    else:
+        # CON and CARVER don't use partial exits — set to 999% (never triggers)
+        partial_pcts = np.full(n_params, 999.0)
+
+    breakeven_pcts = np.array(
+        [p.breakeven_pct / 100.0 for p in param_grid], dtype=np.float64
+    )
+    tiered_t1_pcts = np.array(
+        [p.tiered_tier1_pct for p in param_grid], dtype=np.float64
+    )
+
+    # Time exit: hours to bars conversion
+    # SMART: stocks have configurable max_hold_hours, crypto always 24h
+    # MAX: stocks 48h, crypto 24h
+    # CON/CARVER: crypto 24h, stocks no time exit
+    if portfolio_name in ("smart", "max"):
+        if _is_crypto_pool:
+            max_hold_bars = np.full(
+                n_params, CRYPTO_MAX_HOLD_HOURS / CRYPTO_HOURS_PER_BAR
+            )
+        else:
+            # Stock time exit in bars (1h bars for most stocks)
+            max_hold_bars = np.array(
+                [p.max_hold_hours for p in param_grid], dtype=np.float64
+            )
+    elif _is_crypto_pool:
+        max_hold_bars = np.full(n_params, CRYPTO_MAX_HOLD_HOURS / CRYPTO_HOURS_PER_BAR)
+    else:
+        max_hold_bars = np.full(
+            n_params, 99999.0
+        )  # No time exit for stocks in CON/CARVER
+
+    available_after_bar = np.zeros(n_params, dtype=np.int64)
+    portfolio_states: list[PortfolioState] = [PortfolioState() for _ in range(n_params)]
+    all_trades: list[list[Trade]] = [[] for _ in range(n_params)]
+
+    for sig in fold.signals:
+        # Skip regime-blocked and calendar-blocked signals
+        if sig.regime_blocked or sig.calendar_blocked:
+            continue
+
+        # Multi-Portfolio: Check portfolio flag (precomputed in Phase 1)
+        if sig.portfolio_flags and portfolio_name in sig.portfolio_flags:
+            if not sig.portfolio_flags[portfolio_name]:
+                continue
+
+        bar_idx = sig.bar_index
+        entry_price = float(fold.closes[bar_idx])
+        atr_val = (
+            float(fold.atr_values[bar_idx]) if bar_idx < len(fold.atr_values) else 0.0
+        )
+
+        if atr_val <= 0 or np.isnan(atr_val) or entry_price <= 0:
+            continue
+
+        # Which combos accept this signal?
+        accepts = (sig.score >= min_scores) & (bar_idx >= available_after_bar)
+
+        # Position limit checks
+        for idx in np.where(accepts)[0]:
+            can_open, _ = portfolio_states[idx].can_open_position(symbol)
+            if not can_open:
+                accepts[idx] = False
+
+        if not np.any(accepts):
+            continue
+
+        active_indices = np.where(accepts)[0]
+        n_active = len(active_indices)
+
+        # Position sizing: equity-based, with futures margin override
+        shares_per_combo = np.zeros(n_active, dtype=np.float64)
+        entry_comms_per_combo = np.zeros(n_active, dtype=np.float64)
+
+        for k, idx in enumerate(active_indices):
+            equity = portfolio_states[idx].equity
+            position_value = equity * POSITION_SIZE_PCT
+
+            if futures_margin is not None and futures_margin > 0:
+                # Futures: margin-based sizing (Bug prevention #23)
+                shares_per_combo[k] = int(position_value / futures_margin)
+            else:
+                shares_per_combo[k] = position_value / entry_price
+
+            entry_comms_per_combo[k] = calc_comm(shares_per_combo[k], entry_price)
+
+        valid_shares_mask = shares_per_combo > 0
+        if not np.any(valid_shares_mask):
+            continue
+
+        shares = float(np.mean(shares_per_combo[valid_shares_mask]))
+        entry_comm_full = float(np.mean(entry_comms_per_combo[valid_shares_mask]))
+
+        # Gather per-active parameters
+        act_target_mults = target_mults[active_indices]
+        act_trail_mults = trail_mults[active_indices]
+        act_partial_pcts = partial_pcts[active_indices]
+        act_breakeven_pcts = breakeven_pcts[active_indices]
+        act_tiered_t1_pcts = tiered_t1_pcts[active_indices]
+        act_max_hold_bars = max_hold_bars[active_indices]
+
+        # Initialize state arrays
+        if sig.direction == "long":
+            stops = np.full(n_active, entry_price - STOP_ATR_MULT * atr_val)
+            targets = entry_price + act_target_mults * atr_val
+        else:
+            stops = np.full(n_active, entry_price + STOP_ATR_MULT * atr_val)
+            targets = entry_price - act_target_mults * atr_val
+
+        trailing_stops = np.zeros(n_active)
+        at_breakeven = np.zeros(n_active, dtype=bool)
+        high_water = np.full(n_active, entry_price)
+        partial_done = np.zeros(n_active, dtype=bool)
+        active_mask = np.ones(n_active, dtype=bool)
+        remaining_shares = np.full(n_active, shares)
+
+        exit_prices = np.full(n_active, np.nan)
+        exit_bars = np.full(n_active, -1, dtype=np.int64)
+        exit_reasons = np.zeros(n_active, dtype=np.int8)
+
+        partial_prices = np.full(n_active, np.nan)
+        partial_bars = np.full(n_active, -1, dtype=np.int64)
+
+        for j in range(bar_idx + 1, n_bars):
+            if not np.any(active_mask):
+                break
+
+            price = float(fold.closes[j])
+            bar_high = float(fold.highs[j])
+            bar_low = float(fold.lows[j])
+            curr_atr = (
+                float(fold.atr_values[j])
+                if (j < len(fold.atr_values) and not np.isnan(fold.atr_values[j]))
+                else atr_val
+            )
+
+            # Time exit check (portfolio-specific)
+            bars_held = j - bar_idx
+            time_exit_mask = active_mask & (bars_held >= act_max_hold_bars)
+            if np.any(time_exit_mask):
+                exit_prices[time_exit_mask] = price
+                exit_bars[time_exit_mask] = j
+                exit_reasons[time_exit_mask] = 6  # time_exit
+                active_mask[time_exit_mask] = False
+                if not np.any(active_mask):
+                    break
+
+            if sig.direction == "long":
+                np.maximum(high_water, bar_high, where=active_mask, out=high_water)
+                pnl_pct = (price - entry_price) / entry_price
+                pnl_pct_100 = pnl_pct * 100.0
+
+                # Partial exit
+                partial_hit = (
+                    active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
+                )
+                if np.any(partial_hit):
+                    partial_done[partial_hit] = True
+                    partial_prices[partial_hit] = price
+                    partial_bars[partial_hit] = j
+                    remaining_shares[partial_hit] *= 0.5
+
+                # Stop loss
+                hit_stop = active_mask & (bar_low <= stops)
+                if np.any(hit_stop):
+                    exit_prices[hit_stop] = stops[hit_stop]
+                    exit_bars[hit_stop] = j
+                    exit_reasons[hit_stop & at_breakeven] = 2
+                    exit_reasons[hit_stop & ~at_breakeven] = 1
+                    active_mask[hit_stop] = False
+
+                # Trailing stop
+                hit_trail = (
+                    active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
+                )
+                if np.any(hit_trail):
+                    exit_prices[hit_trail] = trailing_stops[hit_trail]
+                    exit_bars[hit_trail] = j
+                    exit_reasons[hit_trail] = 3
+                    active_mask[hit_trail] = False
+
+                # Target
+                hit_target = active_mask & (bar_high >= targets)
+                if np.any(hit_target):
+                    exit_prices[hit_target] = targets[hit_target]
+                    exit_bars[hit_target] = j
+                    exit_reasons[hit_target] = 4
+                    active_mask[hit_target] = False
+
+                # Breakeven
+                be_eligible = (
+                    active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
+                )
+                if np.any(be_eligible):
+                    stops[be_eligible] = entry_price
+                    at_breakeven[be_eligible] = True
+
+                # Trailing stop update with tiered tightening
+                trail_eligible = active_mask & at_breakeven
+                if np.any(trail_eligible):
+                    eff_mults = act_trail_mults.copy()
+                    if pnl_pct_100 >= TIERED_TIER2_PCT:
+                        eff_mults[trail_eligible] = TIERED_TIER2_MULT
+                    else:
+                        tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
+                        eff_mults[tier1_hit] = TIERED_TIER1_MULT
+                    new_trail = (
+                        high_water[trail_eligible]
+                        - eff_mults[trail_eligible] * curr_atr
+                    )
+                    trailing_stops[trail_eligible] = np.maximum(
+                        trailing_stops[trail_eligible], new_trail
+                    )
+                    stops[trail_eligible] = np.maximum(
+                        stops[trail_eligible], trailing_stops[trail_eligible]
+                    )
+
+            else:  # short
+                np.minimum(high_water, bar_low, where=active_mask, out=high_water)
+                pnl_pct = (entry_price - price) / entry_price
+                pnl_pct_100 = pnl_pct * 100.0
+
+                partial_hit = (
+                    active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
+                )
+                if np.any(partial_hit):
+                    partial_done[partial_hit] = True
+                    partial_prices[partial_hit] = price
+                    partial_bars[partial_hit] = j
+                    remaining_shares[partial_hit] *= 0.5
+
+                hit_stop = active_mask & (bar_high >= stops)
+                if np.any(hit_stop):
+                    exit_prices[hit_stop] = stops[hit_stop]
+                    exit_bars[hit_stop] = j
+                    exit_reasons[hit_stop & at_breakeven] = 2
+                    exit_reasons[hit_stop & ~at_breakeven] = 1
+                    active_mask[hit_stop] = False
+
+                hit_trail = (
+                    active_mask & (trailing_stops > 0) & (bar_high >= trailing_stops)
+                )
+                if np.any(hit_trail):
+                    exit_prices[hit_trail] = trailing_stops[hit_trail]
+                    exit_bars[hit_trail] = j
+                    exit_reasons[hit_trail] = 3
+                    active_mask[hit_trail] = False
+
+                hit_target = active_mask & (bar_low <= targets)
+                if np.any(hit_target):
+                    exit_prices[hit_target] = targets[hit_target]
+                    exit_bars[hit_target] = j
+                    exit_reasons[hit_target] = 4
+                    active_mask[hit_target] = False
+
+                be_eligible = (
+                    active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
+                )
+                if np.any(be_eligible):
+                    stops[be_eligible] = entry_price
+                    at_breakeven[be_eligible] = True
+
+                trail_eligible = active_mask & at_breakeven
+                if np.any(trail_eligible):
+                    eff_mults = act_trail_mults.copy()
+                    if pnl_pct_100 >= TIERED_TIER2_PCT:
+                        eff_mults[trail_eligible] = TIERED_TIER2_MULT
+                    else:
+                        tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
+                        eff_mults[tier1_hit] = TIERED_TIER1_MULT
+                    new_trail = (
+                        high_water[trail_eligible]
+                        + eff_mults[trail_eligible] * curr_atr
+                    )
+                    has_existing = trailing_stops[trail_eligible] > 0
+                    updated = np.where(
+                        has_existing,
+                        np.minimum(trailing_stops[trail_eligible], new_trail),
+                        new_trail,
+                    )
+                    trailing_stops[trail_eligible] = updated
+                    stops[trail_eligible] = np.minimum(
+                        stops[trail_eligible], trailing_stops[trail_eligible]
+                    )
+
+        # End of fold: close remaining
+        still_active = active_mask
+        if np.any(still_active):
+            exit_prices[still_active] = fold.closes[-1]
+            exit_bars[still_active] = n_bars - 1
+            exit_reasons[still_active] = 5
+
+        # Track position opens
+        for _k, idx in enumerate(active_indices):
+            portfolio_states[idx].open_position(symbol)
+
+        # Build Trade objects
+        for k in range(n_active):
+            param_idx = int(active_indices[k])
+            ex_price = float(exit_prices[k])
+            ex_bar = int(exit_bars[k])
+            rem = float(remaining_shares[k])
+
+            combo_shares = shares_per_combo[k] if k < len(shares_per_combo) else shares
+            combo_entry_comm = (
+                entry_comms_per_combo[k]
+                if k < len(entry_comms_per_combo)
+                else entry_comm_full
+            )
+
+            total_pnl = 0.0
+
+            if partial_bars[k] >= 0:
+                half = combo_shares * 0.5
+                pp = float(partial_prices[k])
+                p_pnl = (
+                    (pp - entry_price) * half
+                    if sig.direction == "long"
+                    else (entry_price - pp) * half
+                )
+                p_comm = calc_comm(half, pp) + calc_comm(half, entry_price)
+                p_net = p_pnl - p_comm
+                p_pct = p_net / (entry_price * half) * 100
+                total_pnl += p_net
+                all_trades[param_idx].append(
+                    Trade(
+                        symbol=symbol,
+                        entry_price=entry_price,
+                        exit_price=pp,
+                        direction=sig.direction,
+                        shares=half,
+                        pnl=p_net,
+                        pnl_pct=p_pct,
+                        bars_held=int(partial_bars[k]) - bar_idx,
+                        exit_reason="partial_a1",
+                    )
+                )
+
+            exit_comm = calc_comm(rem, ex_price)
+            gross = (
+                (ex_price - entry_price) * rem
+                if sig.direction == "long"
+                else (entry_price - ex_price) * rem
+            )
+            net = gross - combo_entry_comm - exit_comm
+            net_pct = net / (entry_price * rem) * 100 if rem > 0 else 0.0
+            total_pnl += net
+            reason_str = EXIT_REASON_MAP.get(int(exit_reasons[k]), "unknown")
+
+            all_trades[param_idx].append(
+                Trade(
+                    symbol=symbol,
+                    entry_price=entry_price,
+                    exit_price=ex_price,
+                    direction=sig.direction,
+                    shares=rem,
+                    pnl=net,
+                    pnl_pct=net_pct,
+                    bars_held=ex_bar - bar_idx,
+                    exit_reason=reason_str,
+                )
+            )
+
+            portfolio_states[param_idx].close_position(symbol, total_pnl)
+            available_after_bar[param_idx] = ex_bar + 1
+
+    return all_trades
+
+
+# =============================================================================
 # CPCV ENGINE
 # =============================================================================
 
@@ -1736,6 +2295,8 @@ class CPCVParameterOptimizer:
         self,
         data: dict[str, tuple[pd.DataFrame, bool]],
         regime_map: dict[str, str] | None = None,
+        vix_daily: dict[str, float] | None = None,
+        compute_portfolio_flags: bool = False,
     ) -> dict[tuple[str, int, str], PrecomputedFold]:
         """Pre-compute signals for ALL (symbol, fold) combinations. Called ONCE.
 
@@ -1746,6 +2307,8 @@ class CPCVParameterOptimizer:
             data: Symbol data (df, is_crypto)
             regime_map: Dict[date_str] -> regime (BULL/BEAR/NEUTRAL/EXTREME_BEAR)
                        Signals during EXTREME_BEAR are marked as regime_blocked
+            vix_daily: Dict[date_str] -> VIX close (for dynamic R:R in multi-portfolio)
+            compute_portfolio_flags: If True, compute per-portfolio entry flags
 
         Returns:
             Dict mapping (symbol, test_fold_id, 'oos'/'is') -> PrecomputedFold
@@ -1771,7 +2334,12 @@ class CPCVParameterOptimizer:
                 if len(test_df) >= MIN_BARS_SIGNAL:
                     key = (symbol, test_fold_id, "oos")
                     fold = self.simulator.precompute_fold_signals(
-                        test_df, symbol, is_crypto_sym, regime_map=regime_map
+                        test_df,
+                        symbol,
+                        is_crypto_sym,
+                        regime_map=regime_map,
+                        vix_daily=vix_daily,
+                        compute_portfolio_flags=compute_portfolio_flags,
                     )
                     precomputed[key] = fold
                     total_signals += len(fold.signals)
@@ -1781,7 +2349,12 @@ class CPCVParameterOptimizer:
                 if len(train_df) >= MIN_BARS_SIGNAL:
                     key = (symbol, test_fold_id, "is")
                     fold = self.simulator.precompute_fold_signals(
-                        train_df, symbol, is_crypto_sym, regime_map=regime_map
+                        train_df,
+                        symbol,
+                        is_crypto_sym,
+                        regime_map=regime_map,
+                        vix_daily=vix_daily,
+                        compute_portfolio_flags=compute_portfolio_flags,
                     )
                     precomputed[key] = fold
                     total_signals += len(fold.signals)
