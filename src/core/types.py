@@ -138,6 +138,9 @@ class Position:
 
     # --- Futures metadata ---
     contract_month: str = ""  # CME contract month (e.g. "202603" for Mar 2026)
+    multiplier: float = (
+        1.0  # Contract multiplier (e.g. 0.1 MET-FUT, 5.0 MES, 1.0 stocks/crypto)
+    )
 
     # --- Signal component analysis (for score optimizer backtest) ---
     components: dict[str, float] | None = None  # Individual component scores
@@ -193,10 +196,10 @@ class Position:
         self.mae = min(self.mae, current_pct)
 
     def get_pnl(self, price: float) -> float:
-        """Calculate P&L for given price."""
+        """Calculate P&L for given price (multiplier-aware for futures)."""
         if self.direction == "long":
-            return (price - self.entry_price) * self.shares
-        return (self.entry_price - price) * self.shares
+            return (price - self.entry_price) * self.shares * self.multiplier
+        return (self.entry_price - price) * self.shares * self.multiplier
 
     def get_pnl_pct(self, price: float) -> float:
         """Calculate P&L percentage for given price."""
@@ -262,6 +265,9 @@ class Trade:
 
     # --- Futures metadata ---
     contract_month: str = ""  # CME contract month (e.g. "202603" for Mar 2026)
+    multiplier: float = (
+        1.0  # Contract multiplier (preserved from Position for P&L verification)
+    )
 
     # --- Partial exit tracking (FIX: combine for accurate WR) ---
     is_partial: bool = False  # True if this is a partial exit (not final)

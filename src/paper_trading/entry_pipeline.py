@@ -234,6 +234,7 @@ class EntryPipeline:
                     "entry_price": p.entry_price,
                     "stop_loss": p.stop_loss,
                     "shares": p.shares,
+                    "multiplier": p.multiplier,
                 }
                 for sym, p in portfolio.positions.items()
             }
@@ -635,14 +636,18 @@ class EntryPipeline:
         # Futures: integer contract sizing (overrides all other sizing)
         is_futures_sym = is_futures(symbol)
         is_forex_sym = is_forex(symbol)
+
+        # Determine multiplier for notional value calculations
+        multiplier = 1.0  # default for stocks/crypto
         if is_futures_sym:
             equity = portfolio.get_equity()
             if is_crypto_futures(symbol):
                 # MET-FUT: use MET-specific config
                 met_cfg = self.config.met_futures
+                multiplier = met_cfg.multiplier
                 shares = calculate_futures_size(
                     equity=equity,
-                    price=entry_price / met_cfg.multiplier,
+                    price=entry_price,
                     max_position_pct=self.config.positions.max_position_pct,
                     multiplier=met_cfg.multiplier,
                     margin_per_contract=met_cfg.margin_per_contract,
@@ -653,6 +658,7 @@ class EntryPipeline:
 
                 spec = get_contract_spec(symbol)
                 if spec:
+                    multiplier = spec.multiplier
                     shares = calculate_futures_size(
                         equity=equity,
                         price=entry_price,
@@ -674,6 +680,8 @@ class EntryPipeline:
             from src.core.futures_registry import get_forex_spec
 
             fx_spec = get_forex_spec(symbol)
+            if fx_spec:
+                multiplier = fx_spec.multiplier
             atr = signal.get("atr", 0)
             if fx_spec and atr > 0:
                 shares = calculate_forex_size(
@@ -718,10 +726,10 @@ class EntryPipeline:
         # Enforce max position size (20% of equity) as safety cap
         equity = portfolio.get_equity()
         max_position_value = equity * (self.config.positions.max_position_pct / 100)
-        position_value = shares * entry_price
+        position_value = shares * entry_price * multiplier
         if position_value > max_position_value and max_position_value > 0:
-            shares = max_position_value / entry_price
-            if is_futures or not is_crypto(symbol):
+            shares = max_position_value / (entry_price * multiplier)
+            if is_futures_sym or not is_crypto(symbol):
                 shares = int(shares)
             self._logger.info(
                 f"Capped {symbol} to 20%% equity: {shares} shares (${max_position_value:.0f})"
@@ -736,22 +744,22 @@ class EntryPipeline:
             self.config.leveraged_etfs,
         )
 
-        total_cost = (shares * entry_price) + commission
+        total_cost = (shares * entry_price * multiplier) + commission
 
         # If not enough cash, reduce shares to fit
         if total_cost > portfolio.cash:
             is_crypto_sym = is_crypto(symbol)
             available_for_shares = portfolio.cash * 0.98
-            max_affordable_shares = available_for_shares / entry_price
+            max_affordable_shares = available_for_shares / (entry_price * multiplier)
 
-            if is_futures:
+            if is_futures_sym:
                 shares = int(max_affordable_shares)
             elif is_crypto_sym:
                 shares = max_affordable_shares
             else:
                 shares = int(max_affordable_shares)
 
-            if shares < (0.01 if is_crypto_sym and not is_futures else 1):
+            if shares < (0.01 if is_crypto_sym and not is_futures_sym else 1):
                 self._logger.debug(f"Insufficient cash for even 1 share of {symbol}")
                 return False
 
@@ -762,7 +770,7 @@ class EntryPipeline:
                 self.config.commissions,
                 self.config.leveraged_etfs,
             )
-            total_cost = (shares * entry_price) + commission
+            total_cost = (shares * entry_price * multiplier) + commission
 
             if total_cost > portfolio.cash:
                 self._logger.debug(
@@ -775,7 +783,7 @@ class EntryPipeline:
             )
 
         # Reject positions too small to overcome fees
-        position_value = shares * entry_price
+        position_value = shares * entry_price * multiplier
         min_val = self.config.positions.min_position_value
         if position_value < min_val:
             self._logger.debug(
@@ -824,6 +832,7 @@ class EntryPipeline:
             entry_volume_ratio=signal.get("volume_ratio", 1.0),
             original_shares=shares,
             contract_month=contract_month,
+            multiplier=multiplier,
         )
 
         # Atomic entry with rollback
@@ -890,6 +899,7 @@ class EntryPipeline:
                 score,
                 rr_ratio,
                 signal.get("entry_quality", ""),
+                multiplier=multiplier,
             )
         except Exception as e:
             self._logger.debug(f"Entry notification error: {e}")

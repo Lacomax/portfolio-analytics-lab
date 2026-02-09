@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.44.2] - 2026-02-09
+
+### Fixed — Futures Multiplier Fix + Heat Equity Sync
+
+- **Telegram heat equity source** (BUG FIX): `/status` heat calculation now uses stored equity from state file (matches circuit breaker's `portfolio.get_equity()`). Previously, Telegram recalculated equity independently, causing discrepancies where heat showed 5.9% in Telegram but 6.0% in the circuit breaker — triggering unexpected `#` (risk halt) flags in `/signals`.
+- **`multiplier` field on Position and Trade** (BUG FIX): Added `multiplier: float = 1.0` to both `Position` and `Trade` dataclasses in `src/core/types.py`. All `shares * price` calculations throughout the codebase now use `shares * price * multiplier` for correct notional value. This fixes futures instruments (e.g., MET-FUT with multiplier 0.1) showing inflated values — MET-FUT position value was $10,208 (5 x $2041.5) instead of correct $1,021 (5 x $2041.5 x 0.1).
+- **Affected calculations**: Entry cost, exit cash return, P&L (realized + unrealized), equity, portfolio heat, position cap checks, and Telegram notification display values.
+- **Files changed**: `src/core/types.py` (`get_pnl()` + new field), `src/paper_trading/entry_pipeline.py` (removed MET-FUT price hack, multiplier-aware sizing/cost/caps), `src/paper_trading/exit_pipeline.py` (multiplier-aware P&L and cash), `src/paper_trading/portfolio.py` (multiplier-aware `get_equity()` + serialization), `ib_live_v4.py` (multiplier-aware entry/exit/equity + state serialization), `src/risk/circuit_breaker.py` (multiplier-aware heat), `telegram_daemon.py` (stored equity source + multiplier-aware heat), `src/utils/notification_queue.py` (multiplier-aware position_value display).
+- **Tests**: `tests/test_v4_parity.py` updated — `multiplier` added to expected Position/Trade fields. **2,249 tests**, 0 failures.
+
 ## [3.44.1] - 2026-02-09
 
 ### Fixed — IB Live V4: Exit Fill Confirmation + CLOSING State

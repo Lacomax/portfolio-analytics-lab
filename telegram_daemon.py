@@ -637,7 +637,8 @@ class TradingTelegramBot:
 
         # Read initial_capital from state
         initial_cap = pdata.get("initial_capital", 10000)
-        equity = initial_cap + total_pnl
+        # Use stored equity (matches portfolio.get_equity() used by circuit breaker)
+        equity = pdata.get("equity", initial_cap + total_pnl)
 
         # Portfolio Heat = Total $ at risk if ALL stops hit / equity * 100
         total_risk = 0.0
@@ -645,8 +646,9 @@ class TradingTelegramBot:
             entry = pos.get("entry_price", 0)
             stop = pos.get("stop_loss", entry)
             shares = pos.get("shares", 0)
+            multiplier = pos.get("multiplier", 1.0)
             risk_per_share = abs(entry - stop)
-            total_risk += risk_per_share * shares
+            total_risk += risk_per_share * shares * multiplier
         heat_pct = (total_risk / equity * 100) if equity > 0 else 0
 
         # Sharpe Ratio - FIX (2026-02-08): Delegated to shared calc_sharpe_ratio()

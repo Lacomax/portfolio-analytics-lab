@@ -101,13 +101,15 @@ class Portfolio:
         self._leveraged_etfs = leveraged_etfs
 
     def get_equity(self) -> float:
-        """Calculate total equity including position P&L."""
+        """Calculate total equity including position P&L (multiplier-aware)."""
         positions_value = 0.0
         for p in self.positions.values():
             if p.direction == "long":
-                positions_value += p.shares * p.current_price
+                positions_value += p.shares * p.current_price * p.multiplier
             else:
-                positions_value += p.shares * (2 * p.entry_price - p.current_price)
+                positions_value += (
+                    p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
+                )
         return self.cash + positions_value
 
     def get_drawdown(self) -> float:
@@ -220,6 +222,7 @@ class Portfolio:
                     "last_reset_time": p.last_reset_time.isoformat()
                     if p.last_reset_time
                     else None,
+                    "multiplier": p.multiplier,
                 }
                 for p in self.positions.values()
             ],

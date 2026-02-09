@@ -120,11 +120,11 @@ class ExitPipeline:
             self.config.leveraged_etfs,
         )
 
-        # P&L
+        # P&L (multiplier-aware for futures/forex)
         if position.direction == "long":
-            pnl = (price - position.entry_price) * position.shares
+            pnl = (price - position.entry_price) * position.shares * position.multiplier
         else:
-            pnl = (position.entry_price - price) * position.shares
+            pnl = (position.entry_price - price) * position.shares * position.multiplier
 
         pnl_pct = position.get_pnl_pct(price)
 
@@ -163,12 +163,15 @@ class ExitPipeline:
 
         portfolio.trades.append(trade)
 
-        # Update cash
+        # Update cash (multiplier-aware for futures/forex)
         if position.direction == "long":
-            portfolio.cash += position.shares * price - commission
+            portfolio.cash += position.shares * price * position.multiplier - commission
         else:
             portfolio.cash += (
-                position.shares * (2 * position.entry_price - price) - commission
+                position.shares
+                * (2 * position.entry_price - price)
+                * position.multiplier
+                - commission
             )
         portfolio.total_commissions += commission
 
@@ -249,11 +252,15 @@ class ExitPipeline:
             self.config.leveraged_etfs,
         )
 
-        # P&L for partial
+        # P&L for partial (multiplier-aware for futures/forex)
         if position.direction == "long":
-            gross_pnl = (price - position.entry_price) * shares_to_close
+            gross_pnl = (
+                (price - position.entry_price) * shares_to_close * position.multiplier
+            )
         else:
-            gross_pnl = (position.entry_price - price) * shares_to_close
+            gross_pnl = (
+                (position.entry_price - price) * shares_to_close * position.multiplier
+            )
 
         # Pro-rate entry commission
         original = (
@@ -300,12 +307,17 @@ class ExitPipeline:
 
         portfolio.trades.append(trade)
 
-        # Update cash
+        # Update cash (multiplier-aware for futures/forex)
         if position.direction == "long":
-            portfolio.cash += shares_to_close * price - exit_commission
+            portfolio.cash += (
+                shares_to_close * price * position.multiplier - exit_commission
+            )
         else:
             portfolio.cash += (
-                shares_to_close * (2 * position.entry_price - price) - exit_commission
+                shares_to_close
+                * (2 * position.entry_price - price)
+                * position.multiplier
+                - exit_commission
             )
         portfolio.total_commissions += exit_commission
 

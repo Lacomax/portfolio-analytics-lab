@@ -263,6 +263,7 @@ class TestPortfolioJsonParity:
             "trailing_resets",
             "trailing_holds",
             "last_reset_time",
+            "multiplier",
         }
         actual_fields = set(pos_dict.keys())
         missing = expected_fields - actual_fields

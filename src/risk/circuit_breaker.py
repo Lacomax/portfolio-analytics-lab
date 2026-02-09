@@ -382,7 +382,8 @@ class CircuitBreakerManager:
 
             if entry_price > 0 and stop_loss > 0 and shares > 0:
                 risk_per_share = abs(entry_price - stop_loss)
-                total_risk += risk_per_share * shares
+                multiplier = pos.get("multiplier", 1.0)
+                total_risk += risk_per_share * shares * multiplier
 
         return (total_risk / equity) * 100
 

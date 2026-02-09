@@ -78,6 +78,8 @@ from src.core.symbol_classifier import (
     is_crypto_futures,
     is_emerging,
     is_european,
+    is_forex,
+    is_futures,
     is_leveraged_etf,
     is_us_stock,
 )
@@ -337,6 +339,7 @@ class IBLiveTraderV4:
         score: float = 0,
         risk_reward: float = 0,
         quality: str = "",
+        multiplier: float = 1.0,
     ) -> None:
         """Send trade entry notification to Telegram."""
         if not _NOTIFICATIONS_AVAILABLE:
@@ -353,6 +356,7 @@ class IBLiveTraderV4:
                 score=score,
                 risk_reward=risk_reward,
                 quality=quality,
+                multiplier=multiplier,
             )
         except Exception:
             self.logger.debug("Notification error", exc_info=True)
@@ -514,6 +518,7 @@ class IBLiveTraderV4:
                             "mfe": t.mfe,
                             "is_partial": t.is_partial,
                             "position_id": t.position_id,
+                            "multiplier": t.multiplier,
                         }.items()
                     }
                     for t in self.trades[-100:]  # Keep last 100 trades
@@ -1000,6 +1005,21 @@ class IBLiveTraderV4:
         target = signal.get("target", 0)
         atr = signal.get("atr", 0)
 
+        # Determine multiplier for notional value calculations
+        multiplier = 1.0
+        if is_crypto_futures(symbol):
+            multiplier = self.config.met_futures.multiplier
+        elif is_futures(symbol):
+            from src.core.futures_registry import get_contract_spec
+
+            spec = get_contract_spec(symbol)
+            multiplier = spec.multiplier if spec else 1.0
+        elif is_forex(symbol):
+            from src.core.futures_registry import get_forex_spec
+
+            fx_spec = get_forex_spec(symbol)
+            multiplier = fx_spec.multiplier if fx_spec else 1.0
+
         # Commission estimate
         commission = calculate_commission(
             shares=shares,
@@ -1009,8 +1029,8 @@ class IBLiveTraderV4:
             leveraged_set=set(self.config.leveraged_etfs),
         )
 
-        # Check cash
-        cost = shares * entry_price + commission
+        # Check cash (multiplier-aware notional)
+        cost = shares * entry_price * multiplier + commission
         if cost > self.cash:
             self._log_decision(
                 "SKIP", symbol, f"Insufficient cash: ${cost:.2f} > ${self.cash:.2f}"
@@ -1018,7 +1038,7 @@ class IBLiveTraderV4:
             return False
 
         # Reject positions too small to overcome fees
-        position_value = shares * entry_price
+        position_value = shares * entry_price * multiplier
         min_val = self.config.positions.min_position_value
         if position_value < min_val:
             self._log_decision(
@@ -1047,6 +1067,7 @@ class IBLiveTraderV4:
                 if is_crypto_futures(symbol)
                 else ""
             ),
+            multiplier=multiplier,
         )
 
         # ── Place IB Bracket Order ──────────────────────────────────────
@@ -1250,6 +1271,7 @@ class IBLiveTraderV4:
             score=signal.get("score", 0),
             risk_reward=signal.get("risk_reward", 0),
             quality=signal.get("entry_quality", ""),
+            multiplier=multiplier,
         )
 
         self.save_state()
@@ -1544,16 +1566,20 @@ class IBLiveTraderV4:
             signal_price=pos.signal_price,
             mae=pos.mae,
             mfe=pos.mfe,
+            multiplier=pos.multiplier,
         )
         self.trades.append(trade)
 
-        # Update equity (direction-aware cash calculation)
+        # Update equity (direction-aware, multiplier-aware cash calculation)
         if getattr(pos, "direction", "long").lower() == "short":
             self.cash += (
-                pos.shares * (2 * pos.entry_price - actual_exit_price) - exit_commission
+                pos.shares * (2 * pos.entry_price - actual_exit_price) * pos.multiplier
+                - exit_commission
             )
         else:
-            self.cash += pos.shares * actual_exit_price - exit_commission
+            self.cash += (
+                pos.shares * actual_exit_price * pos.multiplier - exit_commission
+            )
         self.total_commissions += exit_commission
         self._recalculate_equity()
 
@@ -1905,12 +1931,18 @@ class IBLiveTraderV4:
         return 0.0
 
     def _recalculate_equity(self) -> None:
-        """Recalculate equity from cash + open position values."""
-        positions_value = sum(
-            b.position.current_price * b.position.shares
-            for b in self.positions.values()
-            if b.is_open
-        )
+        """Recalculate equity from cash + open position values (multiplier-aware)."""
+        positions_value = 0.0
+        for b in self.positions.values():
+            if not b.is_open:
+                continue
+            p = b.position
+            if p.direction == "long":
+                positions_value += p.shares * p.current_price * p.multiplier
+            else:
+                positions_value += (
+                    p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
+                )
         self.equity = self.cash + positions_value
         if self.equity > self.peak_equity:
             self.peak_equity = self.equity
