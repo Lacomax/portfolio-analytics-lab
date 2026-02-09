@@ -545,20 +545,28 @@ class TradingTelegramBot:
         """Fetch live prices with explicit timeout (D3).
 
         Prevents hangs when external data sources are slow or unresponsive.
+        International stock prices are converted from local currency to USD
+        (e.g., MTN.JO ZAR→USD, 9984.T JPY→USD) before returning.
 
         Args:
             symbols: List of symbols to fetch
             timeout: Timeout in seconds (default 15)
 
-        Returns dict of symbol -> price, empty dict on timeout/error.
+        Returns dict of symbol -> price in USD, empty dict on timeout/error.
         """
         if not symbols:
             return {}
 
         try:
-            return await asyncio.wait_for(
+            raw_prices = await asyncio.wait_for(
                 asyncio.to_thread(fetch_live_prices, symbols), timeout=timeout
             )
+            # Convert international stock prices to USD
+            from src.utils.currency import get_price_in_usd
+
+            return {
+                sym: get_price_in_usd(price, sym) for sym, price in raw_prices.items()
+            }
         except asyncio.TimeoutError:
             logger.warning(
                 f"Timeout fetching prices for {len(symbols)} symbols after {timeout}s"
