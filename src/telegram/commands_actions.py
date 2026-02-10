@@ -469,6 +469,67 @@ async def cmd_close(
                 f"\U0001f4e4 {c['portfolio']}: {c['symbol']} {c['direction'].upper()}\n"
             )
             msg += f"   {c['shares']:.2f} shares @ ${c['entry_price']:.2f}\n"
+
+        # Also close from IB if no specific portfolio was requested
+        # (previously /close SYMBOL only closed paper, requiring separate
+        # /close SYMBOL IB — now it closes both automatically)
+        if not portfolio_filter:
+            ib_state = await bot._read_ib_live_v4_state()
+            if ib_state:
+                ib_positions = bot._extract_ib_positions(ib_state)
+                ib_found = [p for p in ib_positions if p.get("symbol") == symbol]
+                if ib_found:
+                    ib_close_file = (
+                        Path(__file__).parent.parent.parent
+                        / "data"
+                        / "ib_close_requests.json"
+                    )
+                    ib_req = {
+                        "symbol": symbol,
+                        "requested_at": datetime.now().isoformat(),
+                        "reason": "MANUAL_TELEGRAM",
+                    }
+
+                    def write_ib_close():
+                        existing = []
+                        if FILE_LOCK_AVAILABLE:
+                            lock = filelock.FileLock(
+                                str(ib_close_file) + ".lock", timeout=5
+                            )
+                            with lock:
+                                if ib_close_file.exists():
+                                    try:
+                                        existing = json.loads(
+                                            ib_close_file.read_text(encoding="utf-8")
+                                        )
+                                    except json.JSONDecodeError:
+                                        existing = []
+                                existing.append(ib_req)
+                                ib_close_file.write_text(
+                                    json.dumps(existing, indent=2), encoding="utf-8"
+                                )
+                        else:
+                            if ib_close_file.exists():
+                                try:
+                                    existing = json.loads(
+                                        ib_close_file.read_text(encoding="utf-8")
+                                    )
+                                except json.JSONDecodeError:
+                                    existing = []
+                            existing.append(ib_req)
+                            ib_close_file.write_text(
+                                json.dumps(existing, indent=2), encoding="utf-8"
+                            )
+
+                    await asyncio.to_thread(write_ib_close)
+                    ib_pos = ib_found[0]
+                    msg += (
+                        f"\U0001f4e4 IB: {symbol} "
+                        f"{ib_pos.get('direction', 'long').upper()}\n"
+                        f"   {float(ib_pos.get('shares', 0)):.2f} shares "
+                        f"@ ${float(ib_pos.get('entry_price', 0)):.2f}\n"
+                    )
+
         msg += "\n<i>Will be processed in next scan cycle.</i>"
 
         await update.message.reply_text(msg, parse_mode="HTML")

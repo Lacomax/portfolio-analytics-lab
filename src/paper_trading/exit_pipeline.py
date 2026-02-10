@@ -980,12 +980,32 @@ class ExitPipeline:
                 if not symbol:
                     continue
 
+                # Fetch current price BEFORE exit so P&L uses live price
+                # (position.current_price may be stale if close happens between
+                # update cycles — Bug #2: CFD manual close showed $0 P&L)
+                exit_price = None
+                try:
+                    raw_price = self.scanner.get_current_price(symbol)
+                    if raw_price and raw_price > 0:
+                        from src.utils.currency import get_price_in_usd
+
+                        exit_price = get_price_in_usd(raw_price, symbol)
+                except Exception as e:
+                    self._logger.debug(
+                        "Could not fetch price for manual close %s: %s", symbol, e
+                    )
+
                 if portfolio_name and portfolio_name in self.portfolios:
                     # Portfolio-specific close
                     portfolio = self.portfolios[portfolio_name]
                     if symbol in portfolio.positions:
                         # exit_position already sends exit notification
-                        self.exit_position(portfolio, symbol, "MANUAL_TELEGRAM")
+                        self.exit_position(
+                            portfolio,
+                            symbol,
+                            "MANUAL_TELEGRAM",
+                            exit_price_override=exit_price,
+                        )
                         self._logger.info(
                             "Manual close: %s from %s", symbol, portfolio_name
                         )
@@ -1001,7 +1021,12 @@ class ExitPipeline:
                     closed_any = False
                     for pname, portfolio in self.portfolios.items():
                         if symbol in portfolio.positions:
-                            self.exit_position(portfolio, symbol, "MANUAL_TELEGRAM")
+                            self.exit_position(
+                                portfolio,
+                                symbol,
+                                "MANUAL_TELEGRAM",
+                                exit_price_override=exit_price,
+                            )
                             self._logger.info("Manual close: %s from %s", symbol, pname)
                             closed_any = True
 

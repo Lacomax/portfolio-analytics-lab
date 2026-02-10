@@ -2175,18 +2175,37 @@ class IBLiveTraderV4:
         return 0.0
 
     def _recalculate_equity(self) -> None:
-        """Recalculate equity from cash + open position values (multiplier-aware)."""
+        """Recalculate equity from cash + open position values (multiplier-aware).
+
+        For margin instruments (CFDs, futures, forex): cash was reduced by
+        margin_cost (not notional), so positions_value must be margin + PnL
+        to keep equity = initial_capital + total_PnL.
+
+        For stocks/crypto: cash was reduced by full notional, so
+        positions_value = full current notional is correct.
+        """
         positions_value = 0.0
         for b in self.positions.values():
             if not b.is_open:
                 continue
             p = b.position
-            if p.direction == "long":
-                positions_value += p.shares * p.current_price * p.multiplier
+
+            if p.margin_cost > 0:
+                # Margin instrument (CFD/futures/forex):
+                # value = margin_deposited + unrealized_PnL
+                if p.direction == "long":
+                    pnl = (p.current_price - p.entry_price) * p.shares * p.multiplier
+                else:
+                    pnl = (p.entry_price - p.current_price) * p.shares * p.multiplier
+                positions_value += p.margin_cost * p.shares + pnl
             else:
-                positions_value += (
-                    p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
-                )
+                # Stock/crypto: full notional (cash was reduced by notional)
+                if p.direction == "long":
+                    positions_value += p.shares * p.current_price * p.multiplier
+                else:
+                    positions_value += (
+                        p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
+                    )
         self.equity = self.cash + positions_value
         if self.equity > self.peak_equity:
             self.peak_equity = self.equity

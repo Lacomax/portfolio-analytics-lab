@@ -113,10 +113,60 @@ def get_currency_for_symbol(symbol: str) -> str:
         >>> get_currency_for_symbol('BTC-USD')
         'USD'
     """
+    # CFD indices: look up currency from registry
+    if symbol.upper().endswith("-CFD"):
+        try:
+            from src.core.futures_registry import get_cfd_spec
+
+            spec = get_cfd_spec(symbol)
+            if spec:
+                return spec.currency
+        except ImportError:
+            pass
+        return "USD"
+
     for suffix, currency in SUFFIX_TO_CURRENCY.items():
         if symbol.endswith(suffix):
             return currency
     return "USD"
+
+
+def _get_cfd_fx_rate(symbol: str) -> float:
+    """Get USD conversion rate for a CFD index symbol from the registry.
+
+    CFD symbols like IBJP225-CFD have a currency field (JPY, EUR, etc.)
+    that doesn't match any exchange suffix. We look up the currency from
+    the registry and map to the appropriate FX rate.
+
+    Returns 1.0 for USD-denominated CFDs (IBUS500, IBUS30, IBUST100).
+    """
+    try:
+        from src.core.futures_registry import get_cfd_spec
+
+        spec = get_cfd_spec(symbol)
+        if not spec or spec.currency == "USD":
+            return 1.0
+
+        # Map CFD currency to the closest exchange suffix rate
+        currency_to_suffix = {
+            "JPY": ".T",
+            "EUR": ".DE",  # Any Eurozone suffix works
+            "GBP": ".L",  # Note: .L is pence (0.0127), but CFDs quote in points not pence
+            "AUD": ".AX",
+            "HKD": ".HK",
+        }
+        suffix = currency_to_suffix.get(spec.currency)
+        if suffix:
+            rates = _get_rates()
+            rate = rates.get(suffix, 1.0)
+            # Special case: .L rate is for pence (GBP/100). CFD indices like
+            # IBGB100 quote in GBP points, not pence. Use pound rate instead.
+            if spec.currency == "GBP":
+                rate = rate * 100  # pence->USD to pounds->USD
+            return rate
+    except ImportError:
+        pass
+    return 1.0
 
 
 def get_fx_rate(symbol: str) -> float:
@@ -126,7 +176,7 @@ def get_fx_rate(symbol: str) -> float:
     Returns 1.0 for USD-denominated symbols (US stocks, crypto).
 
     Args:
-        symbol: Trading symbol (e.g., '9984.T', 'HSBA.L', 'AAPL')
+        symbol: Trading symbol (e.g., '9984.T', 'HSBA.L', 'AAPL', 'IBJP225-CFD')
 
     Returns:
         Conversion rate to multiply local price by to get USD.
@@ -138,7 +188,13 @@ def get_fx_rate(symbol: str) -> float:
         0.0127
         >>> get_fx_rate('AAPL')      # USD
         1.0
+        >>> get_fx_rate('IBJP225-CFD')  # JPY CFD
+        0.0067
     """
+    # CFD indices: look up currency from registry
+    if symbol.upper().endswith("-CFD"):
+        return _get_cfd_fx_rate(symbol)
+
     rates = _get_rates()
     for suffix, rate in rates.items():
         if symbol.endswith(suffix):
