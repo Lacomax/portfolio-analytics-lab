@@ -33,7 +33,7 @@ class PositionLimits:
     max_stocks: int = 9
     max_us_stocks: int = 2
     max_international: int = 7
-    max_crypto: int = 2
+    max_crypto: int = 4
     max_crypto_weekend: int = 2
     max_futures: int = 4
     max_forex: int = 3
@@ -125,7 +125,7 @@ class CryptoConfig:
     momentum_bars: int = 1
     volume_multiplier: float = 1.3
     use_regime_filter: bool = False
-    min_efficiency_ratio: float = 0.10
+    min_efficiency_ratio: float = 0.30
 
 
 @dataclass(frozen=True)
@@ -166,7 +166,7 @@ class HybridStockConfig:
     min_score: int = 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = 1.7  # VIX 15-25
+    rr_normal_vol: float = 1.6  # VIX 15-25
     rr_low_vol: float = 1.4  # VIX < 15
 
 
@@ -256,6 +256,7 @@ class MetFuturesLimits:
     commission_per_contract: float = 0.25  # Per side commission
     commission_min: float = 0.50  # Minimum commission per order
     roll_days_before_expiry: int = 5  # Auto-roll N days before expiry
+    max_hold_hours: int = 48  # Time exit for non-crypto futures
 
 
 @dataclass(frozen=True)
@@ -520,7 +521,7 @@ class TradingConfig:
             max_stocks=pos_raw.get("max_stocks", 9),
             max_us_stocks=pos_raw.get("max_us_stocks", 2),
             max_international=pos_raw.get("max_international", 7),
-            max_crypto=pos_raw.get("max_crypto", 2),
+            max_crypto=pos_raw.get("max_crypto", 4),
             max_crypto_weekend=pos_raw.get("max_crypto_weekend", 2),
             max_futures=pos_raw.get("max_futures", 4),
             max_forex=pos_raw.get("max_forex", 3),
@@ -598,7 +599,7 @@ class TradingConfig:
             momentum_bars=crypto_filters.get("momentum_bars", 1),
             volume_multiplier=crypto_filters.get("volume_multiplier", 1.3),
             use_regime_filter=crypto_filters.get("use_regime_filter", False),
-            min_efficiency_ratio=crypto_filters.get("min_efficiency_ratio", 0.10),
+            min_efficiency_ratio=crypto_filters.get("min_efficiency_ratio", 0.30),
         )
 
         # Cooldown
@@ -768,7 +769,7 @@ class TradingConfig:
             min_score=hs_raw.get("min_score", 40),
             dynamic_rr=hs_raw.get("dynamic_rr", True),
             rr_high_vol=hs_raw.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs_raw.get("rr_normal_vol", 1.7),
+            rr_normal_vol=hs_raw.get("rr_normal_vol", 1.6),
             rr_low_vol=hs_raw.get("rr_low_vol", 1.4),
         )
 
@@ -782,6 +783,7 @@ class TradingConfig:
             commission_per_contract=met_raw.get("commission_per_contract", 0.25),
             commission_min=met_raw.get("commission_min", 0.50),
             roll_days_before_expiry=met_raw.get("roll_days_before_expiry", 5),
+            max_hold_hours=futures_raw.get("max_hold_hours", 48),
         )
         futures_mode = futures_raw.get("mode", "paper")
 

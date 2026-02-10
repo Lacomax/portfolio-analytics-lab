@@ -527,7 +527,19 @@ def test_classify_symbol():
     assert classify_symbol("1810.HK") == "ASIA"  # Hong Kong
     assert classify_symbol("D05.SI") == "ASIA"  # Singapore
     assert classify_symbol("TCS.NS") == "ASIA"  # India
-    assert classify_symbol("MTN.JO") == "ASIA"  # South Africa (classified as ASIA)
+    assert classify_symbol("MTN.JO") == "EMERGING"  # South Africa (emerging market)
+
+    # Futures
+    assert classify_symbol("MES-FUT") == "FUTURES"
+    assert classify_symbol("MNQ-FUT") == "FUTURES"
+
+    # Forex
+    assert classify_symbol("EURUSD-FX") == "FOREX"
+    assert classify_symbol("GBPUSD-FX") == "FOREX"
+
+    # CFDs
+    assert classify_symbol("IBUS500-CFD") == "CFD"
+    assert classify_symbol("IBDE40-CFD") == "CFD"
 
     # US
     assert classify_symbol("AAPL") == "US"

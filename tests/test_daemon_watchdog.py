@@ -182,16 +182,22 @@ class TestProcessChecking:
         # Should contain known daemon names (V4 replaced V3 in 2026-02-03)
         assert "paper_trader_v4" in result or "telegram_daemon" in result
 
-    def test_check_existing_processes_some_running(self):
-        """Detects running daemon processes."""
-        mock_proc = MagicMock()
-        mock_proc.info = {
-            "pid": 1234,
-            "name": "python.exe",
-            "cmdline": ["python", "paper_trader_v4.py"],  # V4 replaced V3 in 2026-02-03
-        }
+    def test_check_existing_processes_some_running(self, tmp_path):
+        """Detects running daemon processes via heartbeat files."""
+        import json
+        from datetime import datetime
 
-        with patch("psutil.process_iter", return_value=[mock_proc]):
+        # Create a fresh heartbeat file (< HEARTBEAT_TIMEOUT seconds old)
+        heartbeat_file = tmp_path / "heartbeat_v4.json"
+        heartbeat_file.write_text(
+            json.dumps({"timestamp": datetime.now().isoformat()}),
+            encoding="utf-8",
+        )
+
+        with patch(
+            "daemon_watchdog.HEARTBEAT_FILES",
+            {"paper_trader_v4": heartbeat_file},
+        ):
             from daemon_watchdog import check_existing_processes
 
             result = check_existing_processes()

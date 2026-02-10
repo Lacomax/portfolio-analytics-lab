@@ -1,6 +1,6 @@
 [project]
 name = "tradebot"
-version = "3.34.2"
+version = "3.45.2"
 description = "Multi-portfolio algorithmic trading bot with paper trading, IB Live execution, and Telegram monitoring"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,6 +14,7 @@ dependencies = [
     # Core data processing
     "numpy>=2.0.0",
     "pandas>=2.0.0",
+    "pyarrow>=14.0.0",
     "polars>=1.0.0",
     "scipy>=1.14.0",
     # Visualization
@@ -128,6 +129,7 @@ module = [
     "seaborn.*",
     "yfinance.*",
     "ib_insync.*",
+    "ib_async.*",
     "telegram.*",
 ]
 ignore_missing_imports = true

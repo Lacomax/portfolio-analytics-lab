@@ -1,10 +1,10 @@
-# Trading Bot v3.44.0
+# Trading Bot v3.45.2
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 2249](https://img.shields.io/badge/tests-2249%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
+[![Tests: 2322](https://img.shields.io/badge/tests-2322%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
 
 ---
 
@@ -15,8 +15,8 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Alpha Decay Monitor** - Detect strategy degradation (30d vs 6m comparison)
 - **Telegram Bot** - 12 commands for mobile monitoring (/status, /positions, /alpha, etc.)
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
-- **92 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 11 CME Futures + 4 Forex
-- **2,249 Tests** - 100% pass rate, comprehensive coverage
+- **101 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 11 CME Futures + 4 Forex + 10 CFD Indices
+- **2,322 Tests** - 100% pass rate, comprehensive coverage
 
 ---
 

@@ -173,8 +173,20 @@ class ExitPipeline:
 
         portfolio.trades.append(trade)
 
-        # Update cash (multiplier-aware for futures/forex)
-        if position.direction == "long":
+        # Update cash (margin-aware for CFDs/futures, notional for stocks/crypto)
+        if position.margin_cost > 0:
+            # Margin instrument: release margin + realized P&L
+            d_sign = 1 if position.direction == "long" else -1
+            pnl_cash = (
+                position.shares
+                * (price - position.entry_price)
+                * position.multiplier
+                * d_sign
+            )
+            portfolio.cash += (
+                position.margin_cost * position.shares + pnl_cash - commission
+            )
+        elif position.direction == "long":
             portfolio.cash += position.shares * price * position.multiplier - commission
         else:
             portfolio.cash += (
@@ -317,8 +329,19 @@ class ExitPipeline:
 
         portfolio.trades.append(trade)
 
-        # Update cash (multiplier-aware for futures/forex)
-        if position.direction == "long":
+        # Update cash (margin-aware for CFDs/futures, notional for stocks/crypto)
+        if position.margin_cost > 0:
+            d_sign = 1 if position.direction == "long" else -1
+            pnl_cash = (
+                shares_to_close
+                * (price - position.entry_price)
+                * position.multiplier
+                * d_sign
+            )
+            portfolio.cash += (
+                position.margin_cost * shares_to_close + pnl_cash - exit_commission
+            )
+        elif position.direction == "long":
             portfolio.cash += (
                 shares_to_close * price * position.multiplier - exit_commission
             )
@@ -623,7 +646,7 @@ class ExitPipeline:
 
         # Rule 2: Flat Position
         flat_cfg = prot_cfg.get("flat_position", {})
-        if flat_cfg.get("enabled", True):
+        if flat_cfg.get("enabled", True) and position.entry_time is not None:
             min_hold_hours = flat_cfg.get("min_hold_hours", 4)
             max_movement_pct = flat_cfg.get("max_movement_pct", 0.5)
 
@@ -864,7 +887,9 @@ class ExitPipeline:
                         symbols_to_exit.append((symbol, exit_reason, exit_price))
 
                 except Exception as e:
-                    self._logger.error(f"[{pname}] Error updating {symbol}: {e}")
+                    self._logger.error(
+                        f"[{pname}] Error updating {symbol}: {e}", exc_info=True
+                    )
 
             # Execute exits
             for symbol, reason, exit_price in symbols_to_exit:

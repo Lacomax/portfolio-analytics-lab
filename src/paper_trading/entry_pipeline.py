@@ -338,15 +338,39 @@ class EntryPipeline:
         if vix_mult <= 0:
             return False, "VIX panic: no entries"
 
-        # Cash check
+        # Cash check (margin-based for derivatives, notional for stocks/crypto)
         price = signal.get("entry_price", signal.get("price", 0))
         if price > 0:
             is_crypto_sym = symbol.endswith("-USD")
             price_usd = get_price_in_usd(price, symbol)
-            min_shares = 0.01 if is_crypto_sym else 1
-            min_cost = price_usd * min_shares
+            if is_cfd_index(symbol):
+                # CFDs: only need margin deposit, not full notional
+                from src.core.futures_registry import get_cfd_spec
+
+                _cfd = get_cfd_spec(symbol)
+                margin_pct = _cfd.margin_pct if _cfd else 5.0
+                min_cost = price_usd * (margin_pct / 100)
+            elif is_futures(symbol):
+                # Futures: fixed margin per contract
+                if is_crypto_futures(symbol):
+                    min_cost = self.config.met_futures.margin_per_contract
+                else:
+                    from src.core.futures_registry import get_contract_spec
+
+                    _fspec = get_contract_spec(symbol)
+                    min_cost = _fspec.margin_per_contract if _fspec else price_usd
+            elif is_forex(symbol):
+                # Forex: min lot * price (typically ~$1K for 1000 units)
+                from src.core.futures_registry import get_forex_spec
+
+                _fxs = get_forex_spec(symbol)
+                min_lot = _fxs.min_lot if _fxs else 1000
+                min_cost = price_usd * min_lot
+            else:
+                min_shares = 0.01 if is_crypto_sym else 1
+                min_cost = price_usd * min_shares
             min_commission = calculate_commission(
-                min_shares,
+                0.01 if is_crypto_sym else 1,
                 price_usd,
                 symbol,
                 self.config.commissions,
@@ -449,7 +473,8 @@ class EntryPipeline:
             return False, reason
 
         snapshot = portfolio.to_snapshot(self.config)
-        vix = self._get_current_vix() if self._get_current_vix() > 0 else 20.0
+        vix = self._get_current_vix()
+        vix = vix if vix > 0 else 20.0
         decision = can_enter_hybrid(
             signal=signal,
             snapshot=snapshot,
@@ -556,7 +581,8 @@ class EntryPipeline:
             return False, reason
 
         snapshot = portfolio.to_snapshot(self.config)
-        vix = self._get_current_vix() if self._get_current_vix() > 0 else 20.0
+        vix = self._get_current_vix()
+        vix = vix if vix > 0 else 20.0
         decision = can_enter_max(
             signal=signal,
             snapshot=snapshot,
@@ -600,7 +626,8 @@ class EntryPipeline:
         else:
             if not MAX_STOCK_DYNAMIC_RR:
                 return MAX_STOCK_MIN_RR
-            vix = self._get_current_vix() if self._get_current_vix() > 0 else 20.0
+            vix = self._get_current_vix()
+            vix = vix if vix > 0 else 20.0
             if vix > 25 or vol_regime == "HIGH":
                 return MAX_STOCK_RR_HIGH
             elif vix < 15 or vol_regime == "LOW":
@@ -716,6 +743,11 @@ class EntryPipeline:
                     pip_size=fx_spec.pip_size,
                     min_lot=fx_spec.min_lot,
                 )
+            else:
+                self._logger.warning(
+                    f"Forex sizing failed for {symbol}: spec={fx_spec is not None}, atr={atr}"
+                )
+                return False
             if shares <= 0:
                 self._logger.warning(f"Forex sizing returned 0 units for {symbol}")
                 return False
@@ -774,16 +806,42 @@ class EntryPipeline:
                 self._logger.warning(f"CARVER sizing returned 0 shares for {symbol}")
                 return False
 
+        # Compute per-contract margin cost (0 for stocks/crypto = use notional)
+        margin_cost_unit = 0.0
+        if is_cfd_sym:
+            from src.core.futures_registry import get_cfd_spec as _get_cfd
+
+            _cfd_spec = _get_cfd(symbol)
+            if _cfd_spec:
+                margin_cost_unit = (
+                    entry_price * multiplier * (_cfd_spec.margin_pct / 100)
+                )
+        elif is_futures_sym:
+            if is_crypto_futures(symbol):
+                margin_cost_unit = self.config.met_futures.margin_per_contract
+            else:
+                from src.core.futures_registry import get_contract_spec as _get_fspec
+
+                _fspec = _get_fspec(symbol)
+                if _fspec:
+                    margin_cost_unit = _fspec.margin_per_contract
+
+        # Cash cost per unit: margin for derivatives, notional for stocks/crypto
+        cash_per_unit = (
+            margin_cost_unit if margin_cost_unit > 0 else entry_price * multiplier
+        )
+
         # Enforce max position size (20% of equity) as safety cap
         equity = portfolio.get_equity()
         max_position_value = equity * (self.config.positions.max_position_pct / 100)
-        position_value = shares * entry_price * multiplier
-        if position_value > max_position_value and max_position_value > 0:
-            shares = max_position_value / (entry_price * multiplier)
+        # For margin instruments, cap is on margin cost (sizing already enforced this)
+        position_cost = shares * cash_per_unit
+        if position_cost > max_position_value and max_position_value > 0:
+            shares = max_position_value / cash_per_unit
             if is_futures_sym or is_cfd_sym or not is_crypto(symbol):
                 shares = int(shares)
             self._logger.info(
-                f"Capped {symbol} to 20%% equity: {shares} shares (${max_position_value:.0f})"
+                f"Capped {symbol} to 20%% equity: {shares} units (${max_position_value:.0f})"
             )
 
         # Commission calculation
@@ -795,13 +853,13 @@ class EntryPipeline:
             self.config.leveraged_etfs,
         )
 
-        total_cost = (shares * entry_price * multiplier) + commission
+        total_cost = (shares * cash_per_unit) + commission
 
         # If not enough cash, reduce shares to fit
         if total_cost > portfolio.cash:
             is_crypto_sym = is_crypto(symbol)
             available_for_shares = portfolio.cash * 0.98
-            max_affordable_shares = available_for_shares / (entry_price * multiplier)
+            max_affordable_shares = available_for_shares / cash_per_unit
 
             if is_futures_sym or is_cfd_sym:
                 shares = int(max_affordable_shares)
@@ -821,7 +879,7 @@ class EntryPipeline:
                 self.config.commissions,
                 self.config.leveraged_etfs,
             )
-            total_cost = (shares * entry_price * multiplier) + commission
+            total_cost = (shares * cash_per_unit) + commission
 
             if total_cost > portfolio.cash:
                 self._logger.debug(
@@ -884,6 +942,7 @@ class EntryPipeline:
             original_shares=shares,
             contract_month=contract_month,
             multiplier=multiplier,
+            margin_cost=margin_cost_unit,
         )
 
         # Atomic entry with rollback

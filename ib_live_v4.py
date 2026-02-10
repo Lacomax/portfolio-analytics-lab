@@ -74,6 +74,7 @@ from src.core.position_sizer import (
     get_transition_multiplier,
 )
 from src.core.symbol_classifier import (
+    CORRELATED_PAIRS,
     is_asian,
     is_cfd_index,
     is_crypto,
@@ -83,7 +84,6 @@ from src.core.symbol_classifier import (
     is_forex,
     is_futures,
     is_leveraged_etf,
-    is_us_stock,
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
@@ -447,19 +447,10 @@ class IBLiveTraderV4:
                 except Exception as e:
                     self.logger.error("Failed to restore position %s: %s", sym, e)
 
-            # Restore trades
+            # Restore trades (Trade.from_dict handles unknown fields + datetimes)
             for trade_data in state.get("trades", []):
                 try:
-                    # Parse datetime fields
-                    for key in ("entry_time", "exit_time"):
-                        val = trade_data.get(key)
-                        if val is not None and isinstance(val, str):
-                            try:
-                                trade_data[key] = datetime.fromisoformat(val)
-                            except (ValueError, TypeError):
-                                trade_data[key] = None
-                    trade_data.pop("components", None)
-                    self.trades.append(Trade(**trade_data))
+                    self.trades.append(Trade.from_dict(trade_data))
                 except Exception as e:
                     self.logger.error("Failed to restore trade: %s", e)
 
@@ -468,7 +459,9 @@ class IBLiveTraderV4:
                 try:
                     self.recently_closed[sym] = datetime.fromisoformat(ts)
                 except (ValueError, TypeError):
-                    pass
+                    self.logger.debug(
+                        "Invalid recently_closed timestamp for %s: %s", sym, ts
+                    )
 
             self.logger.info(
                 "State loaded: %s positions, %s trades, equity=$%s",
@@ -539,8 +532,8 @@ class IBLiveTraderV4:
                     backups = sorted(self.state_file.parent.glob("ib_live_v4.*.backup"))
                     for old in backups[:-5]:
                         old.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                except OSError as e:
+                    self.logger.debug("Backup cleanup error: %s", e)
 
             safe_write_json(str(self.state_file), state)
         except Exception as e:
@@ -689,6 +682,9 @@ class IBLiveTraderV4:
             num_us_stocks=counts["us_stocks"],
             num_international=counts["international"],
             num_leveraged=counts["leveraged"],
+            num_futures=counts["futures"],
+            num_forex=counts["forex"],
+            num_cfds=counts["cfds"],
             open_symbols=list(self.positions.keys()),
             recent_trades=self.trades[-20:],
             recently_closed_symbols=self.recently_closed,
@@ -700,25 +696,39 @@ class IBLiveTraderV4:
         )
 
     def _count_positions(self) -> dict[str, int]:
+        """Count positions by market type using core classifiers.
+
+        Matches Portfolio.count_by_type() in src/paper_trading/portfolio.py.
+        """
         counts = {
             "crypto": 0,
             "stocks": 0,
             "us_stocks": 0,
             "international": 0,
             "leveraged": 0,
+            "futures": 0,
+            "forex": 0,
+            "cfds": 0,
         }
         for bridge in self.positions.values():
             sym = bridge.symbol
             if is_crypto(sym) or is_crypto_futures(sym):
                 counts["crypto"] += 1
-            else:
+            elif is_futures(sym):
+                counts["futures"] += 1
+            elif is_forex(sym):
+                counts["forex"] += 1
+            elif is_cfd_index(sym):
+                counts["cfds"] += 1
+            elif is_leveraged_etf(sym, leveraged_set=set(self.config.leveraged_etfs)):
+                counts["leveraged"] += 1
                 counts["stocks"] += 1
-                if is_us_stock(sym):
-                    counts["us_stocks"] += 1
-                if is_european(sym) or is_asian(sym) or is_emerging(sym):
-                    counts["international"] += 1
-                if is_leveraged_etf(sym, leveraged_set=set(self.config.leveraged_etfs)):
-                    counts["leveraged"] += 1
+            elif is_european(sym) or is_asian(sym) or is_emerging(sym):
+                counts["international"] += 1
+                counts["stocks"] += 1
+            else:
+                counts["us_stocks"] += 1
+                counts["stocks"] += 1
         return counts
 
     # =========================================================================
@@ -745,6 +755,8 @@ class IBLiveTraderV4:
             for sym in data.get("validated_futures_4h", []):
                 symbols[sym] = "4h"
             for sym in data.get("validated_forex_4h", []):
+                symbols[sym] = "4h"
+            for sym in data.get("validated_cfds_4h", []):
                 symbols[sym] = "4h"
         except Exception as e:
             self.logger.error("Error loading watchlist: %s", e)
@@ -818,6 +830,12 @@ class IBLiveTraderV4:
         if symbol in self.validated_symbols:
             return self.validated_symbols[symbol]
         if is_crypto(symbol) or is_crypto_futures(symbol):
+            return "4h"
+        if is_futures(symbol):
+            return "4h"
+        if is_forex(symbol):
+            return "4h"
+        if is_cfd_index(symbol):
             return "4h"
         if is_european(symbol):
             return "4h"
@@ -1055,8 +1073,24 @@ class IBLiveTraderV4:
             leveraged_set=set(self.config.leveraged_etfs),
         )
 
-        # Check cash (multiplier-aware notional)
-        cost = shares * entry_price * multiplier + commission
+        # Check cash (margin-based for derivatives, notional for stocks/crypto)
+        if is_cfd_index(symbol):
+            from src.core.futures_registry import get_cfd_spec as _gcfd
+
+            _cfd = _gcfd(symbol)
+            _mpct = _cfd.margin_pct if _cfd else 5.0
+            cost = shares * entry_price * multiplier * (_mpct / 100) + commission
+        elif is_futures(symbol):
+            if is_crypto_futures(symbol):
+                cost = shares * self.config.met_futures.margin_per_contract + commission
+            else:
+                from src.core.futures_registry import get_contract_spec as _gfut
+
+                _fs = _gfut(symbol)
+                _marg = _fs.margin_per_contract if _fs else entry_price * multiplier
+                cost = shares * _marg + commission
+        else:
+            cost = shares * entry_price * multiplier + commission
         if cost > self.cash:
             self._log_decision(
                 "SKIP", symbol, f"Insufficient cash: ${cost:.2f} > ${self.cash:.2f}"
@@ -1214,7 +1248,12 @@ class IBLiveTraderV4:
                 try:
                     self.order_manager.cancel_order(parent_order_id)
                 except Exception:
-                    pass
+                    self.logger.warning(
+                        "Failed to cancel lingering order %s for %s",
+                        parent_order_id,
+                        symbol,
+                        exc_info=True,
+                    )
 
                 # Auto-disable spot crypto if account-level rejection
                 # (Crypto futures trade on CME — not affected by spot restrictions)
@@ -1618,8 +1657,18 @@ class IBLiveTraderV4:
         )
         self.trades.append(trade)
 
-        # Update equity (direction-aware, multiplier-aware cash calculation)
-        if getattr(pos, "direction", "long").lower() == "short":
+        # Update cash (margin-aware for CFDs/futures, notional for stocks/crypto)
+        if pos.margin_cost > 0:
+            # Margin instrument: release margin + realized P&L
+            d_sign = 1 if getattr(pos, "direction", "long").lower() == "long" else -1
+            pnl_cash = (
+                pos.shares
+                * (actual_exit_price - pos.entry_price)
+                * pos.multiplier
+                * d_sign
+            )
+            self.cash += pos.margin_cost * pos.shares + pnl_cash - exit_commission
+        elif getattr(pos, "direction", "long").lower() == "short":
             self.cash += (
                 pos.shares * (2 * pos.entry_price - actual_exit_price) * pos.multiplier
                 - exit_commission
@@ -1713,7 +1762,73 @@ class IBLiveTraderV4:
                     cash_qty=cash_qty,
                     time_in_force=(TimeInForce.GTC if is_spot else TimeInForce.DAY),
                 )
-                self.order_manager.create_order(close_req)
+                close_order_id = self.order_manager.create_order(close_req)
+
+                if not close_order_id:
+                    self.logger.error(
+                        "[PARTIAL] %s close order placement failed — "
+                        "deferring to next cycle",
+                        symbol,
+                    )
+                    return
+
+                # ── Wait for fill confirmation (Bug Prevention #18) ───
+                # Same pattern as _execute_full_exit(): confirm fill before
+                # updating shares/state to prevent phantom partial exits.
+                fill_ok = self.order_manager.wait_for_fill(
+                    close_order_id, timeout=self.bracket_order_timeout
+                )
+
+                # Handle repriced orders (Error 399): order still live
+                if not fill_ok:
+                    status_info = self.order_manager.get_order_status(close_order_id)
+                    status_str = status_info.status if status_info else "Unknown"
+                    if status_str in ("Submitted", "PreSubmitted"):
+                        self.logger.warning(
+                            "PARTIAL WAIT: %s order %s still %s — "
+                            "waiting %ds more (repricing/slow fill)",
+                            symbol,
+                            close_order_id,
+                            status_str,
+                            self.bracket_order_timeout,
+                        )
+                        fill_ok = self.order_manager.wait_for_fill(
+                            close_order_id,
+                            timeout=self.bracket_order_timeout,
+                        )
+
+                if not fill_ok:
+                    status_info = self.order_manager.get_order_status(close_order_id)
+                    status_str = status_info.status if status_info else "Unknown"
+                    self.logger.warning(
+                        "[PARTIAL] %s close order %s NOT filled "
+                        "(status=%s) — skipping state update, "
+                        "deferring to next cycle",
+                        symbol,
+                        close_order_id,
+                        status_str,
+                    )
+                    # Cancel unfilled order to avoid double fills later
+                    try:
+                        self.order_manager.cancel_order(close_order_id)
+                    except Exception:
+                        self.logger.warning(
+                            "Failed to cancel unfilled partial exit order %s",
+                            close_order_id,
+                            exc_info=True,
+                        )
+                    return
+
+                # Fill confirmed — use actual IB fill price for accuracy
+                actual_exit_price = exit_price
+                status_info = self.order_manager.get_order_status(close_order_id)
+                if (
+                    status_info
+                    and status_info.avg_fill_price
+                    and status_info.avg_fill_price > 0
+                ):
+                    actual_exit_price = status_info.avg_fill_price
+                exit_price = actual_exit_price
 
                 # Modify SL/TP quantity for remaining shares (stocks + crypto futures)
                 # Spot crypto has no IB stop/TP orders to modify
@@ -1975,7 +2090,6 @@ class IBLiveTraderV4:
                     return float(price)
             except Exception as e:
                 self.logger.debug("Price fetch failed for %s: %s", symbol, e)
-                pass
         return 0.0
 
     def _recalculate_equity(self) -> None:
@@ -2559,6 +2673,10 @@ class IBLiveTraderV4:
                     self.logger.error(
                         "[HEALTH] OrderMonitor thread died! Restarting..."
                     )
+                    add_notification(
+                        "IB_LIVE",
+                        "WARNING: OrderMonitor thread died — restarting L2 stop protection",
+                    )
                     self._start_order_monitor()
 
                 # ── Process manual close requests (from Telegram) ─────
@@ -2698,8 +2816,16 @@ class IBLiveTraderV4:
         if self.current_vix > vix_threshold:
             return False, f"VIX {self.current_vix:.0f} > {vix_threshold}"
 
-        # EOD check (non-crypto/futures): don't enter near market close
-        if not is_crypto(symbol) and not is_crypto_futures(symbol) and self.calendar:
+        # EOD check: don't enter near market close
+        # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
+        _eod_exempt = (
+            is_crypto(symbol)
+            or is_crypto_futures(symbol)
+            or is_futures(symbol)
+            or is_forex(symbol)
+            or is_cfd_index(symbol)
+        )
+        if not _eod_exempt and self.calendar:
             try:
                 eod_minutes = self._app_cfg.market_hours.eod_close_minutes
                 should_close, eod_reason = self.calendar.should_close_for_eod(
@@ -2718,12 +2844,9 @@ class IBLiveTraderV4:
                 remaining = REOPEN_COOLDOWN_MINUTES - elapsed.total_seconds() / 60
                 return False, f"Cooldown ({remaining:.0f}min)"
 
-        # Sector regime (non-crypto/futures): check sector momentum
-        if (
-            not is_crypto(symbol)
-            and not is_crypto_futures(symbol)
-            and self.sector_regime
-        ):
+        # Sector regime: check sector momentum
+        # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
+        if not _eod_exempt and self.sector_regime:
             try:
                 can_trade, _, sector_reason = (
                     self.sector_regime.should_trade_with_sector(symbol, direction)
@@ -2733,8 +2856,9 @@ class IBLiveTraderV4:
             except Exception as e:
                 self.logger.warning("Sector regime check failed for %s: %s", symbol, e)
 
-        # Calendar safety (non-crypto/futures): FOMC, CPI, earnings, etc.
-        if not is_crypto(symbol) and not is_crypto_futures(symbol) and self.calendar:
+        # Calendar safety: FOMC, CPI, earnings, etc.
+        # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
+        if not _eod_exempt and self.calendar:
             try:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
@@ -2749,11 +2873,28 @@ class IBLiveTraderV4:
     def _check_intra_cycle_correlation(
         self, symbol: str, cycle_entries: list[str]
     ) -> bool:
-        """Check correlation between candidate and symbols entered this cycle.
+        """Check correlation between candidate and existing positions + cycle entries.
 
         Returns True if OK (no correlation conflict), False if blocked.
-        Uses cached price data — lightweight, no I/O.
+
+        1. Hardcoded CORRELATED_PAIRS check (instant, no I/O) against both
+           existing positions and cycle entries.
+        2. Statistical correlation check (data fetch) against cycle entries only
+           (existing positions were already checked at their own entry time).
         """
+        # Build combined list: existing positions + symbols entered this cycle
+        symbols_to_check = list(self.positions.keys()) + list(cycle_entries)
+        if not symbols_to_check:
+            return True
+
+        # --- Stage 1: Hardcoded CORRELATED_PAIRS (no I/O, always checked) ---
+        correlated_peers = CORRELATED_PAIRS.get(symbol, set())
+        for peer in correlated_peers:
+            if peer in symbols_to_check:
+                self.logger.info("Hardcoded correlation block: %s <-> %s", symbol, peer)
+                return False
+
+        # --- Stage 2: Statistical correlation (cycle entries only) ---
         if not cycle_entries or not self.data_fetcher:
             return True
 
@@ -2843,7 +2984,7 @@ class IBLiveTraderV4:
                 if not by_timeframe[tf]:
                     del by_timeframe[tf]
 
-        # ── Filter closed markets (non-crypto) ───────────────────────
+        # ── Filter closed markets (exempt: crypto, futures, forex, CFDs) ──
         if self.calendar:
             for tf in list(by_timeframe.keys()):
                 by_timeframe[tf] = [
@@ -2851,6 +2992,9 @@ class IBLiveTraderV4:
                     for s in by_timeframe[tf]
                     if is_crypto(s)
                     or is_crypto_futures(s)
+                    or is_futures(s)
+                    or is_forex(s)
+                    or is_cfd_index(s)
                     or self.calendar.is_market_open(s)
                 ]
                 if not by_timeframe[tf]:
@@ -2964,12 +3108,11 @@ class IBLiveTraderV4:
                 self._log_decision("SKIP", symbol, reason)
                 continue
 
-            # Intra-cycle correlation check against entries accepted this cycle
-            if cycle_entries:
-                corr_ok = self._check_intra_cycle_correlation(symbol, cycle_entries)
-                if not corr_ok:
-                    self._log_decision("SKIP", symbol, "Intra-cycle correlation block")
-                    continue
+            # Correlation check: hardcoded pairs (vs positions + cycle) + statistical (vs cycle)
+            corr_ok = self._check_intra_cycle_correlation(symbol, cycle_entries)
+            if not corr_ok:
+                self._log_decision("SKIP", symbol, "Correlation block")
+                continue
 
             # Stage 2: Pure core filter (position limits, quality, R:R, sector)
             decision = self._can_enter(sig)
@@ -3182,7 +3325,7 @@ def _close_all_positions(
         try:
             connector.ib.sleep(0.5)
         except Exception:
-            time.sleep(0.5)
+            time.sleep(0.5)  # Fallback when IB event loop unavailable
 
         for oid, sym in order_ids:
             if oid in filled:

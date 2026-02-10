@@ -1007,8 +1007,8 @@ async def cmd_calendar(
 
                 # Weekend rules
                 is_weekend = False
-                if (
-                    weekday == 5 or weekday == 6 and t < open_t
+                if (weekday == 5) or (
+                    weekday == 6 and t < open_t
                 ):  # Saturday: always closed
                     is_weekend = True
                 elif weekday == 4 and in_daily_break:

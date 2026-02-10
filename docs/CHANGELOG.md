@@ -5,6 +5,66 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.45.2] - 2026-02-10
+
+### Deep Audit v4 — 10-Agent Architecture Audit (~40 fixes)
+
+#### CRITICAL Fixes
+- **IB partial exit missing wait_for_fill()** (AGENT-05 C-01): `_execute_partial_exit()` placed market close order but updated position shares WITHOUT confirming fill. Now follows full `_execute_full_exit()` pattern: wait_for_fill + Error 399 repriced order retry + cancel-if-unfilled.
+- **IB futures/forex/CFD position limits bypassed** (AGENT-05 C-02): `_count_positions()` only counted stocks/crypto. Futures, forex, CFDs always showed 0 → unlimited positions. Now counts all 8 instrument types.
+- **Position serialization data loss** (AGENT-08 #18): `Portfolio.to_dict()` missed `contract_month` and `margin_cost` fields. Daemon restart would lose margin cost (wrong exit cash calc) and contract month (no auto-roll).
+- **CryptoConfig min_efficiency_ratio wrong default** (AGENT-06 C01): Dataclass default was 0.10 but YAML says 0.30. Entry criteria 3x looser than intended for crypto.
+
+#### HIGH Fixes
+- **IB intra-cycle correlation missing CORRELATED_PAIRS** (AGENT-05 M-04): IB Live V4 only did statistical correlation checks. Now checks hardcoded CORRELATED_PAIRS first (instant, no I/O) before statistical fallback. MES↔MNQ will now be blocked correctly.
+- **IB market hours/EOD/sector/calendar exempt futures/forex/CFDs** (AGENT-05 M-01/M-02): Futures/forex/CFDs were incorrectly blocked by stock-market-close EOD check, sector regime checks, and market hours filter.
+- **Dead IBKR modules archived** (AGENT-03 DC-03/DC-04): `ibkr/data_feed.py` and `ibkr/positions.py` moved to `archive/ibkr_dead_2026-02-10/`.
+- **Trade serialization missing fields** (AGENT-08 #19): `multiplier` and `contract_month` not serialized in trades_history.
+
+#### MEDIUM Fixes
+- **IB watchlist missing validated_cfds_4h** (AGENT-05 M-03): CFD indices invisible to IB Live scanning.
+- **IB Trade.from_dict() vs manual parsing** (AGENT-05 #20): IB trade restoration used manual datetime parsing; now uses canonical `Trade.from_dict()`.
+- **IB exit cash not margin-aware** (AGENT-05 L-01): Exit returned notional to cash instead of margin+P&L for derivatives.
+- **Config default alignment** (AGENT-06): Fixed V3→V4 path defaults, overnight protective enabled→disabled, rr_normal_vol 1.7→1.6, max_crypto 2→4.
+- **Dashboard V4 nested state** (AGENT-10 DH1): Heat tab used `state.get(name)` instead of V4 `state["portfolios"][name]`.
+- **Dashboard classify_symbol()** (AGENT-10 DC1/DC2): Added futures/forex/CFD/emerging detection.
+- **Dashboard portfolio names** (AGENT-10 DM1): "SMA"/"CAR" → "SMT"/"CVR".
+- **Dashboard heat missing multiplier** (AGENT-10 DH2): Futures positions showed 5x less heat.
+- **IB /trades breakeven counting** (AGENT-10 T1): IB counted `pnl <= 0` as losses; paper used `calc_closed_trades_stats`. Now both use same function.
+- **IB /trades GROSS vs NET P&L** (AGENT-10 T2): IB showed NET, paper showed GROSS. Both now show GROSS consistently.
+- **/analyze wrong timeframe** (AGENT-10 A1): Futures/forex/CFDs analyzed with 5m/5d defaults instead of 4h/45d.
+- **/slippage excludes IB trades** (AGENT-10 SL1): TCA only analyzed paper trades; now includes IB Live trades.
+- **Futures max_hold_hours hardcoded** (AGENT-03 HC-01): Hardcoded 48 in exit_engine.py. Now reads from `config.met_futures.max_hold_hours`.
+- **Dead trade_analytics imports** (AGENT-03 DC-09): Drawdown alerts permanently dead due to missing module. Cleaned up dead import paths.
+- **Scanner shares for margin instruments** (scanner.py): Futures/forex/CFDs now get placeholder `shares=1` instead of notional sizing (proper sizing in entry_pipeline).
+- **State rotation throttle** (AGENT-08 #22): `_rotate_decisions_file()` now throttled to 5-minute intervals (was 500+ stat() calls per scan cycle).
+
+#### LOW Fixes
+- **VIX double-fetch** (AGENT-01 L02): 3 locations called `_get_current_vix()` twice.
+- **FutureWarning** (AGENT-09 L1): `pct_change(fill_method=None)` for pandas 3.x compatibility.
+- **/calendar operator precedence** (AGENT-10 C1): Added parentheses for clarity.
+- **Exit pipeline error logging** (AGENT-01 M06): Added `exc_info=True` to position update loop.
+- **automation.py case-sensitive column** (AGENT-03 MV-01): Used `data['Close']` without normalization.
+- **pyproject.toml**: Version 3.34.2→3.45.2, added pyarrow, ib_async mypy override.
+
+### Tests
+- 2,322 passing, 0 failures
+- 5 test files updated for new defaults (watchdog, config parity, dynamic_rr, overnight, v4_parity)
+- 6 new dashboard test assertions (futures, forex, CFD, emerging)
+
+## [3.45.1] - 2026-02-10
+
+### Fixed — Margin-Based Cash Accounting for CFDs and Futures
+- **CFDs/futures couldn't enter ANY paper positions** (CRITICAL): Cash checks compared full notional ($6K-$57K for CFDs, $30K+ for futures) against portfolio cash ($10-15K). With 5% CFD margin, actual capital need is 5-20x smaller.
+- **Root cause**: Entry pipeline `cash_needed = shares * price * multiplier` used notional for all instruments. The 20% equity cap also compared notional against cap, reducing all derivatives to 0 contracts.
+- **Fix**: Added `margin_cost` field to Position dataclass. Entry pipeline now uses margin-based cash accounting:
+  - Early cash check: `price * margin_pct/100` (CFDs) or `margin_per_contract` (futures)
+  - 20% equity cap: Compares margin cost, not notional
+  - Exit logic: Releases `margin + P&L` for derivatives, `notional + P&L` for stocks/crypto
+- **Example**: IBUS500-CFD at $6,000 with 6 contracts: Before=$36,000 notional rejected. After=$1,800 margin accepted.
+- **Files**: types.py (+margin_cost), entry_pipeline.py, exit_pipeline.py, ib_live_v4.py
+- **Tests**: +9 new (TestMarginCashAccounting), total 2,322 passing
+
 ## [3.45.0] - 2026-02-09
 
 ### New Feature: IBKR CFD Index Trading

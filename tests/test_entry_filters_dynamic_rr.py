@@ -87,9 +87,9 @@ class TestGetHybridDynamicRR:
         assert _get_hybrid_dynamic_rr(cfg, 30.0) == 2.0
 
     def test_stock_normal_vol(self):
-        """Stock path: VIX 15-25 → rr_normal_vol (1.7)."""
+        """Stock path: VIX 15-25 → rr_normal_vol (1.6)."""
         cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.7
+        assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.6
 
     def test_stock_low_vol(self):
         """Stock path: VIX < 15 → rr_low_vol (1.4)."""

@@ -119,6 +119,7 @@ _log_formatter: logging.Formatter
 try:
     _json_enabled = _log_cfg.logging.json_format  # type: ignore[union-attr]
 except Exception:
+    logging.debug("JSON logging config not available, using text format")
     _json_enabled = False
 if _json_enabled:
     from src.utils.json_formatter import JsonFormatter
@@ -689,7 +690,11 @@ class PaperTraderV4:
 
                     except Exception as e:
                         self._logger.error(
-                            "[%s] Entry error for %s: %s", pname, symbol, e
+                            "[%s] Entry error for %s: %s",
+                            pname,
+                            symbol,
+                            e,
+                            exc_info=True,
                         )
 
             # Save state
@@ -708,6 +713,7 @@ class PaperTraderV4:
                 self.cycle_errors,
                 self.max_consecutive_errors,
                 e,
+                exc_info=True,
             )
             if self.cycle_errors >= self.max_consecutive_errors:
                 self._logger.critical(
@@ -799,12 +805,17 @@ class PaperTraderV4:
             while not self._shutdown_requested:
                 cycle_count += 1
 
-                # Kill switch check
+                # Kill switch check (one-time Telegram notification)
                 if KILL_SWITCH_FILE.exists():
-                    self._logger.warning("KILL SWITCH ACTIVE")
+                    if not getattr(self, "_kill_switch_notified", False):
+                        self._logger.warning("KILL SWITCH ACTIVE — notifying Telegram")
+                        self.telegram.send("<b>KILL SWITCH</b> — Paper trading paused")
+                        self._kill_switch_notified = True
                     self._write_heartbeat("paused")
                     time.sleep(KILL_SWITCH_SLEEP_SECONDS)
                     continue
+                elif getattr(self, "_kill_switch_notified", False):
+                    self._kill_switch_notified = False
 
                 # Emergency drawdown halt check
                 if self.scan_count > 0:

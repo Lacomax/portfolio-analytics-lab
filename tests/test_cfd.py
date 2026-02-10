@@ -604,3 +604,174 @@ class TestCfdAtrTrailing:
         config = TradingConfig()
         # Non-crypto futures use stock-like trailing (2.0)
         assert config.get_atr_trail_multiplier("MES-FUT") == 2.0
+
+
+# =============================================================================
+# Margin-Based Cash Accounting (Bug Prevention #26)
+# =============================================================================
+
+
+class TestMarginCashAccounting:
+    """Test that CFDs/futures use margin for cash checks, not notional."""
+
+    def test_position_has_margin_cost_field(self):
+        from src.core import Position
+
+        pos = Position(
+            symbol="IBUS500-CFD",
+            direction="long",
+            entry_price=6000.0,
+            shares=6,
+            stop_loss=5900.0,
+            target=6200.0,
+            multiplier=1.0,
+            margin_cost=300.0,
+        )
+        assert pos.margin_cost == 300.0
+
+    def test_position_margin_cost_defaults_zero(self):
+        from src.core import Position
+
+        pos = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=145.0,
+            target=160.0,
+        )
+        assert pos.margin_cost == 0.0
+
+    def test_position_from_dict_with_margin_cost(self):
+        from src.core import Position
+
+        data = {
+            "symbol": "IBUS500-CFD",
+            "direction": "long",
+            "entry_price": 6000.0,
+            "shares": 6,
+            "stop_loss": 5900.0,
+            "target": 6200.0,
+            "margin_cost": 300.0,
+        }
+        pos = Position.from_dict(data)
+        assert pos.margin_cost == 300.0
+
+    def test_position_from_dict_without_margin_cost(self):
+        """Old positions without margin_cost field should default to 0."""
+        from src.core import Position
+
+        data = {
+            "symbol": "AAPL",
+            "direction": "long",
+            "entry_price": 150.0,
+            "shares": 10,
+            "stop_loss": 145.0,
+            "target": 160.0,
+        }
+        pos = Position.from_dict(data)
+        assert pos.margin_cost == 0.0
+
+    def test_cfd_margin_cost_calculation(self):
+        """CFD margin_cost should be price * multiplier * margin_pct/100."""
+        from src.core.futures_registry import get_cfd_spec
+
+        spec = get_cfd_spec("IBUS500-CFD")
+        assert spec is not None
+        price = 6000.0
+        # margin_cost per contract = price * multiplier * margin_pct/100
+        expected = price * spec.multiplier * (spec.margin_pct / 100)
+        assert expected == pytest.approx(300.0, rel=0.5)  # ~5% of 6000
+
+    def test_cfd_sizing_fits_in_margin_budget(self):
+        """calculate_cfd_size should produce contracts whose margin fits in equity cap."""
+        from src.core.futures_registry import get_cfd_spec
+        from src.core.position_sizer import calculate_cfd_size
+
+        spec = get_cfd_spec("IBUS500-CFD")
+        equity = 10_000
+        contracts = calculate_cfd_size(
+            equity=equity,
+            price=6000.0,
+            max_position_pct=20.0,
+            margin_pct=spec.margin_pct,
+        )
+        margin_per_contract = 6000.0 * (spec.margin_pct / 100)
+        total_margin = contracts * margin_per_contract
+        max_budget = equity * 0.20
+        assert total_margin <= max_budget
+        assert contracts >= 1  # Should get at least 1 contract
+
+    def test_futures_sizing_fits_in_margin_budget(self):
+        """calculate_futures_size should produce contracts whose margin fits in equity cap."""
+        from src.core.futures_registry import get_contract_spec
+        from src.core.position_sizer import calculate_futures_size
+
+        spec = get_contract_spec("MES-FUT")
+        assert spec is not None
+        equity = 10_000
+        contracts = calculate_futures_size(
+            equity=equity,
+            price=6000.0,
+            max_position_pct=20.0,
+            multiplier=spec.multiplier,
+            margin_per_contract=spec.margin_per_contract,
+        )
+        total_margin = contracts * spec.margin_per_contract
+        max_budget = equity * 0.20
+        assert total_margin <= max_budget
+        assert contracts >= 1  # MES margin ~$1900, budget $2000 → 1 contract
+
+    def test_margin_cash_return_matches_pnl(self):
+        """Verify margin-based entry/exit produces correct net P&L."""
+        # Simulate: enter CFD at 6000, exit at 6100 (100 point profit), 6 contracts
+        margin_cost = 300.0  # per contract
+        shares = 6
+        entry_price = 6000.0
+        exit_price = 6100.0
+        multiplier = 1.0
+        entry_commission = 1.0
+        exit_commission = 1.0
+
+        # Entry: deduct margin + commission
+        cash = 10_000.0
+        cash -= shares * margin_cost + entry_commission  # 10000 - 1801 = 8199
+
+        # Exit: release margin + P&L - commission
+        d_sign = 1  # long
+        pnl = shares * (exit_price - entry_price) * multiplier * d_sign
+        cash += margin_cost * shares + pnl - exit_commission
+
+        # Net P&L should be shares * price_change - commissions
+        expected_pnl = (
+            shares * (exit_price - entry_price) * multiplier
+            - entry_commission
+            - exit_commission
+        )
+        actual_pnl = cash - 10_000.0
+        assert actual_pnl == pytest.approx(expected_pnl)
+
+    def test_margin_cash_return_short(self):
+        """Verify margin-based short exit produces correct net P&L."""
+        margin_cost = 300.0
+        shares = 6
+        entry_price = 6000.0
+        exit_price = 5900.0  # 100 point profit on short
+        multiplier = 1.0
+        entry_commission = 1.0
+        exit_commission = 1.0
+
+        cash = 10_000.0
+        cash -= shares * margin_cost + entry_commission
+
+        d_sign = -1  # short
+        pnl = shares * (exit_price - entry_price) * multiplier * d_sign  # 6 * 100 = 600
+        cash += margin_cost * shares + pnl - exit_commission
+
+        expected_pnl = (
+            shares * (entry_price - exit_price) * multiplier
+            - entry_commission
+            - exit_commission
+        )
+        actual_pnl = cash - 10_000.0
+        assert actual_pnl == pytest.approx(expected_pnl)

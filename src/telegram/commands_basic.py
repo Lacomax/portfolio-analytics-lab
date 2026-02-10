@@ -842,12 +842,21 @@ async def cmd_trades(
             ib_trades_list = ib_state.get("trades", [])
             if ib_trades_list:
                 ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
-                wins = sum(1 for t in ib_trades_list if t.get("pnl", 0) > 0)
-                losses = sum(1 for t in ib_trades_list if t.get("pnl", 0) <= 0)
-                total = len(ib_trades_list)
-                wr = (wins / total * 100) if total > 0 else 0
-                realized = sum(t.get("pnl", 0) for t in ib_trades_list)
-                s = f"<b>{ib_label}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized:+,.0f}\n"
+                from src.utils.trade_stats import calc_closed_trades_stats
+
+                ib_stats = calc_closed_trades_stats(ib_trades_list)
+                wins = ib_stats.get("wins", 0)
+                losses = ib_stats.get("losses", 0)
+                total = ib_stats.get("total_trades", len(ib_trades_list))
+                wr = ib_stats.get("win_rate", 0)
+                # Show GROSS P&L (consistent with paper portfolios)
+                realized_gross = sum(
+                    t.get("pnl", 0)
+                    + t.get("entry_commission", 0)
+                    + t.get("exit_commission", 0)
+                    for t in ib_trades_list
+                )
+                s = f"<b>{ib_label}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
                 s += format_trades_list(ib_trades_list)
                 sections.append(s)
 

@@ -152,7 +152,7 @@ class OHLCVValidator:
 
         # Check for extreme values (possible data errors)
         for col in ["open", "high", "low", "close"]:
-            returns = df[col].pct_change().abs()
+            returns = df[col].pct_change(fill_method=None).abs()
             extreme = (returns > 0.5).sum()  # 50% single-bar moves
             if extreme > 0:
                 result.add_warning(

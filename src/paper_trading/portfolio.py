@@ -102,10 +102,23 @@ class Portfolio:
         self._leveraged_etfs = leveraged_etfs
 
     def get_equity(self) -> float:
-        """Calculate total equity including position P&L (multiplier-aware)."""
+        """Calculate total equity including position P&L (margin-aware).
+
+        For margin instruments (futures/CFDs with margin_cost > 0):
+          value = locked_margin + unrealized_P&L
+        For stocks/crypto (margin_cost == 0):
+          value = shares * current_price * multiplier (notional)
+        """
         positions_value = 0.0
         for p in self.positions.values():
-            if p.direction == "long":
+            if p.margin_cost > 0:
+                # Margin instrument: locked margin + P&L
+                d_sign = 1 if p.direction == "long" else -1
+                pnl = (
+                    p.shares * (p.current_price - p.entry_price) * p.multiplier * d_sign
+                )
+                positions_value += p.margin_cost * p.shares + pnl
+            elif p.direction == "long":
                 positions_value += p.shares * p.current_price * p.multiplier
             else:
                 positions_value += (
@@ -227,6 +240,8 @@ class Portfolio:
                     if p.last_reset_time
                     else None,
                     "multiplier": p.multiplier,
+                    "contract_month": p.contract_month,
+                    "margin_cost": p.margin_cost,
                 }
                 for p in self.positions.values()
             ],
@@ -251,6 +266,8 @@ class Portfolio:
                     "mfe": t.mfe,
                     "is_partial": t.is_partial,
                     "position_id": t.position_id,
+                    "multiplier": t.multiplier,
+                    "contract_month": t.contract_month,
                 }
                 for t in self.trades
             ],

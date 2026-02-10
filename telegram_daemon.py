@@ -221,14 +221,8 @@ except ImportError:
     REGIME_AVAILABLE = False
     logger.warning("Regime detector not available")
 
-# Trade analytics
-try:
-    from src.analytics.trade_analytics import TradeAnalytics
-
-    ANALYTICS_AVAILABLE = True
-except ImportError:
-    ANALYTICS_AVAILABLE = False
-    logger.warning("Trade analytics not available")
+# Trade analytics — module removed (drawdown alerts use circuit_breaker instead)
+ANALYTICS_AVAILABLE = False
 
 # Signal scorer for /analyze command (C5)
 try:
@@ -1457,20 +1451,8 @@ class TradingTelegramBot:
 
     async def _format_analytics_nav(self) -> str:
         """Format trade analytics for navigation callback."""
-        if not ANALYTICS_AVAILABLE:
-            return "Trade analytics not available"
-
-        try:
-            # H3 FIX: Use to_thread for blocking TradeAnalytics
-            def _get_analytics():
-                analytics = TradeAnalytics(
-                    state_file=Path(__file__).parent / "data" / "paper_trading_v4.json"
-                )
-                return analytics.format_analytics_report()
-
-            return await asyncio.to_thread(_get_analytics)
-        except Exception as e:
-            return f"Error: {str(e)[:50]}"
+        # TradeAnalytics module removed — use /metrics for analytics
+        return "Trade analytics not available. Use /metrics instead."
 
     async def _format_portfolio_detail(self, portfolio_name: str) -> str:
         """Format detailed view of a single portfolio."""

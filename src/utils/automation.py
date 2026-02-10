@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 # F1: ADAPTIVE ATR MULTIPLIER
 # =============================================================================
 
+
 def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
     """
     Adjust ATR multiplier based on recent volatility (F1 feature).
@@ -37,16 +38,17 @@ def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
     """
     try:
         # Get recent volatility data
-        data = yf.download(symbol, period='1mo', progress=False)
+        data = yf.download(symbol, period="1mo", progress=False)
         if data.empty or len(data) < 20:
             return base_multiplier
 
         # Handle MultiIndex columns if present
-        if hasattr(data.columns, 'nlevels') and data.columns.nlevels > 1:
+        if hasattr(data.columns, "nlevels") and data.columns.nlevels > 1:
             data.columns = data.columns.droplevel(1)
 
         # Calculate recent vs historical volatility
-        pct_change = data['Close'].pct_change().dropna()
+        close_col = "close" if "close" in data.columns else "Close"
+        pct_change = data[close_col].pct_change().dropna()
         if len(pct_change) < 20:
             return base_multiplier
 
@@ -61,11 +63,15 @@ def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
         # If recent volatility is higher, widen the stop
         if vol_ratio > 1.5:
             adjusted = base_multiplier * 1.3
-            logger.info(f"{symbol}: High vol ({vol_ratio:.2f}x) - widening stop to {adjusted:.2f}x ATR")
+            logger.info(
+                f"{symbol}: High vol ({vol_ratio:.2f}x) - widening stop to {adjusted:.2f}x ATR"
+            )
             return adjusted
         elif vol_ratio < 0.7:
             adjusted = base_multiplier * 0.85
-            logger.info(f"{symbol}: Low vol ({vol_ratio:.2f}x) - tightening stop to {adjusted:.2f}x ATR")
+            logger.info(
+                f"{symbol}: Low vol ({vol_ratio:.2f}x) - tightening stop to {adjusted:.2f}x ATR"
+            )
             return adjusted
 
         return base_multiplier
@@ -78,6 +84,7 @@ def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
 # =============================================================================
 # F2: CONFIG HOT-RELOAD
 # =============================================================================
+
 
 class ConfigWatcher:
     """
@@ -92,7 +99,7 @@ class ConfigWatcher:
             pass
     """
 
-    def __init__(self, config_path: str = 'config.yaml'):
+    def __init__(self, config_path: str = "config.yaml"):
         self.config_path = Path(config_path)
         self._last_hash = self._get_hash()
         # MEDIUM-5 FIX (2026-01-20): Add thread lock for multi-threaded environments
@@ -147,6 +154,7 @@ class ConfigWatcher:
 # HELPER FUNCTIONS
 # =============================================================================
 
-def create_config_watcher(config_path: str = 'config.yaml') -> ConfigWatcher:
+
+def create_config_watcher(config_path: str = "config.yaml") -> ConfigWatcher:
     """Factory function to create a ConfigWatcher instance."""
     return ConfigWatcher(config_path)

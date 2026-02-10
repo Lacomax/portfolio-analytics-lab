@@ -264,6 +264,8 @@ class TestPortfolioJsonParity:
             "trailing_holds",
             "last_reset_time",
             "multiplier",
+            "contract_month",
+            "margin_cost",
         }
         actual_fields = set(pos_dict.keys())
         missing = expected_fields - actual_fields
@@ -297,6 +299,8 @@ class TestPortfolioJsonParity:
             "mfe",
             "is_partial",
             "position_id",
+            "multiplier",
+            "contract_month",
         }
         actual_fields = set(trade_dict.keys())
         missing = expected_fields - actual_fields

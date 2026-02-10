@@ -111,10 +111,51 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Example**: v3.44.5 — Added `data/telegram_sent.log` with RotatingFileHandler (512KB, 2 backups) logging every outgoing message (HTML stripped, timestamped, source-tagged)
 - **Prevention**: Read `telegram_sent.log` to see exactly what was sent to user. Enables debugging without Telegram client or bot token.
 
-## 26. CFD Margin Validation (v3.45.0)
-- **Pattern**: CFD indices use **percentage-based margin** (typically ~5% of notional), unlike futures which have a fixed dollar margin
-- **Example**: At $10K equity with S&P at 6000 and 5% margin: max_value=$2000, margin_per=$300, contracts=6
-- **Prevention**: The sizing formula is `contracts = int((equity * max_pct/100) / (price * margin_pct/100))`. **Always use `get_cfd_spec().margin_pct`** from the registry — never hardcode margin percentages. CFDs share the `max_cfds` position limit (separate pool from futures/forex/stocks).
+## 20. Watchlist Keys Must ALL Be Loaded (v3.44.5)
+- **Pattern**: When adding a new instrument type (futures/forex/CFDs), add its `validated_*` key to `_load_validated_symbols()` in paper_trader_v4.py AND ib_live_v4.py.
+- **v3.44.5 bug**: `validated_futures_4h` (9 CME) and `validated_forex_4h` (4 pairs) never loaded → 13 symbols invisible. Also update `/signals` market grouping in commands_market.py.
+- **Prevention**: After adding new watchlist JSON key → grep for `validated_` in paper_trader_v4.py, ib_live_v4.py, and commands_market.py.
+
+## 21. IB Fractional Shares → Error 10243 (v3.44.5)
+- **Pattern**: IB API requires integer `totalQuantity` for all non-crypto instruments. Position sizers return floats.
+- **Prevention**: ALWAYS `int(shares)` for stocks/ETFs/futures/CFDs. Only spot crypto keeps decimals.
+
+## 22. IB + Yahoo Currency Mismatch for International Stocks (v3.44.5)
+- **Pattern**: Yahoo returns local-currency prices (.JO=ZAR, .L=GBp, .T=JPY). IB expects instrument's trading currency (usually USD).
+- **Prevention**: Convert ALL signal prices (entry/stop/target/ATR) via `get_price_in_usd()` BEFORE IB order placement.
+
+## 23. Futures Sizing Is Margin-Based, Not Notional (v3.44.6)
+- **Pattern**: Stocks/crypto sizing compares notional against equity %. Futures sizing must compare **margin** against equity %.
+- **Prevention**: `calculate_futures_size()` uses `max_value / margin_per_contract`, NOT `max_value / (price * multiplier)`.
+
+## 24. IPC Between Daemons Must Use Files, Not Memory (v3.44.4)
+- **Pattern**: Telegram and paper_trader_v4.py are separate processes. Communication MUST go through JSON files (e.g. `close_requests.json`).
+- **v3.44.4 bug**: During god-file decomposition, the file-reading code was lost, making `/close` silently dead for months.
+
+## 25. IB Repriced Orders (Error 399) Need Extra Wait (v3.44.7)
+- **Pattern**: When IB reprices an order, it stays alive with status "Submitted"/"PreSubmitted". Do NOT cancel after initial `wait_for_fill()` timeout.
+- **Prevention**: Check order status — if still Submitted/PreSubmitted, wait one additional timeout period. The repriced order may fill at the exchange-adjusted price.
+
+## 26. CFD/Futures Margin-Based Cash Accounting (v3.45.1)
+- **Pattern**: Leveraged derivatives (CFDs, futures) require **margin deposits** (5-20% of notional), not full notional value. ALL cash checks, position caps, and exit cash returns must use **margin cost**, not notional exposure.
+- **v3.45.0 bug**: IBUS500-CFD at $6,000 with 6 contracts → entry pipeline compared $36,000 notional against $14,000 cash → rejected. Should compare $1,800 margin (5% * $6,000 * 6) → accepted. Same bug blocked ALL futures since v3.44.0.
+- **Prevention**:
+  - **Position dataclass**: Store `margin_cost` per contract (0.0 for stocks/crypto = use notional)
+  - **Entry cash checks**: For CFDs use `price * margin_pct/100`, for futures use `margin_per_contract` from registry
+  - **20% equity cap**: Compare `contracts * margin_cost` against cap, not `contracts * price * multiplier`
+  - **Exit cash return**: Release `margin_cost * shares + P&L` for derivatives (margin_cost > 0)
+  - **Sizing formulas**: CFDs: `int((equity * max_pct/100) / (price * margin_pct/100))`. Futures: `int((equity * max_pct/100) / margin_per_contract)`
+- **Files**: entry_pipeline.py (early check, cap, deduction), exit_pipeline.py (cash return), types.py (margin_cost field)
+
+## 27. IB Partial Exits Need Fill Confirmation Too (v3.45.2)
+- **Pattern**: ANY IB order that modifies state (entry, full exit, OR partial exit) must call `wait_for_fill()` before updating position fields. This was already documented for entry (#13) and full exit (#14), but partial exits were missing the same protection.
+- **v3.45.2 bug**: `_execute_partial_exit()` placed a market close order via `create_order()` then immediately reduced `pos.shares` and modified the bracket stop order quantity — WITHOUT confirming the close order filled. If rejected (market closed, insufficient margin), position shares would be desynchronized from IB.
+- **Prevention**:
+  - After `create_order()` → `wait_for_fill(timeout=bracket_order_timeout)`
+  - Handle Error 399 repricing: if still "Submitted"/"PreSubmitted", wait one more timeout period
+  - If still unfilled: `cancel_order()` + `return` (defer to next cycle, do NOT update state)
+  - Only reduce shares, modify stops, and save state AFTER confirmed fill
+- **General rule**: Search `create_order(` in ib_live_v4.py — every occurrence MUST be followed by `wait_for_fill()` before any state change.
 
 ---
 

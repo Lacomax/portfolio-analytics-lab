@@ -477,21 +477,29 @@ def calculate_sharpe(
 
 def classify_symbol(symbol: str) -> str:
     """
-    Classify symbol into a region (US, EU, ASIA, or CRYPTO).
+    Classify symbol into a region/type.
 
     Args:
-        symbol: Symbol string (e.g., 'AAPL', 'BTC-USD', 'BA.L')
+        symbol: Symbol string (e.g., 'AAPL', 'BTC-USD', 'MES-FUT', 'EURUSD-FX')
 
     Returns:
-        Region string: 'CRYPTO', 'EU', 'ASIA', or 'US'
+        Region string: 'CRYPTO', 'EU', 'ASIA', 'EMERGING', 'FUTURES', 'FOREX', 'CFD', or 'US'
     """
     if symbol.endswith("-USD"):
         return "CRYPTO"
+    elif symbol.endswith("-FUT"):
+        return "FUTURES"
+    elif symbol.endswith("-FX"):
+        return "FOREX"
+    elif symbol.endswith("-CFD"):
+        return "CFD"
     elif any(
         symbol.endswith(s) for s in [".L", ".MC", ".PA", ".MI", ".DE", ".AS", ".SW"]
     ):
         return "EU"
-    elif any(symbol.endswith(s) for s in [".T", ".HK", ".SI", ".NS", ".KS", ".JO"]):
+    elif any(symbol.endswith(s) for s in [".BA", ".SN", ".JO"]):
+        return "EMERGING"
+    elif any(symbol.endswith(s) for s in [".T", ".HK", ".SI", ".NS", ".KS"]):
         return "ASIA"
     else:
         return "US"
@@ -684,7 +692,7 @@ def get_portfolio_trade_metrics(
         Example: {"CON": {"trades": 50, "win_rate": 45.0, ...}, ...}
     """
     portfolio_keys = ["conservative", "hybrid", "smart", "carver", "max"]
-    pf_short_names = ["CON", "HYB", "SMA", "CAR", "MAX"]
+    pf_short_names = ["CON", "HYB", "SMT", "CVR", "MAX"]
     portfolio_data = _extract_portfolios(state)
     result = {}
 

@@ -141,6 +141,7 @@ class Position:
     multiplier: float = (
         1.0  # Contract multiplier (e.g. 0.1 MET-FUT, 5.0 MES, 1.0 stocks/crypto)
     )
+    margin_cost: float = 0.0  # Per-contract margin (CFD/futures; 0 = use notional)
 
     # --- Signal component analysis (for score optimizer backtest) ---
     components: dict[str, float] | None = None  # Individual component scores

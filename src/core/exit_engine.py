@@ -119,9 +119,9 @@ def evaluate_exit(
             exit_price=current_price,
         )
 
-    # --- 1c. Time-based exit for non-crypto futures (48h default) ---
+    # --- 1c. Time-based exit for non-crypto futures (config-driven) ---
     if is_futures(sym) and not is_crypto_futures(sym):
-        futures_max_hold = 48  # Default for non-crypto futures
+        futures_max_hold = config.met_futures.max_hold_hours
         if _check_time_exit(
             position, futures_max_hold, now, current_bar, bar_size_hours
         ):

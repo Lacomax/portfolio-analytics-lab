@@ -6,11 +6,12 @@ Streaming de datos en tiempo real desde IB
 """
 
 import logging
+from collections.abc import Callable
 from datetime import datetime
-from typing import Callable, Dict, List, Optional
 
 try:
     from ib_async import IB, Contract
+
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
@@ -27,17 +28,17 @@ logger = logging.getLogger(__name__)
 class DataFeed:
     """Gestor de streaming de datos en tiempo real"""
 
-    def __init__(self, ib: 'IB'):
+    def __init__(self, ib: "IB"):
         if not IB_ASYNC_AVAILABLE:
             raise ImportError("ib-async required")
 
         self.ib = ib
-        self.active_subscriptions: Dict[str, any] = {}  # symbol -> ticker
-        self.data_callbacks: Dict[str, List[Callable]] = {}  # symbol -> [callbacks]
+        self.active_subscriptions: dict[str, any] = {}  # symbol -> ticker
+        self.data_callbacks: dict[str, list[Callable]] = {}  # symbol -> [callbacks]
 
         logger.info("DataFeed initialized")
 
-    def subscribe(self, contract: Contract, callback: Optional[Callable] = None) -> bool:
+    def subscribe(self, contract: Contract, callback: Callable | None = None) -> bool:
         """
         Subscribe a datos en tiempo real de un contrato
 
@@ -86,7 +87,7 @@ class DataFeed:
 
             logger.info(f"✅ Unsubscribed from {symbol}")
 
-    def get_latest_data(self, symbol: str) -> Optional[Dict]:
+    def get_latest_data(self, symbol: str) -> dict | None:
         """Obtiene últimos datos de un símbolo"""
         if symbol not in self.active_subscriptions:
             logger.warning(f"Not subscribed to {symbol}")
@@ -95,18 +96,18 @@ class DataFeed:
         ticker = self.active_subscriptions[symbol]
 
         return {
-            'symbol': symbol,
-            'bid': ticker.bid,
-            'ask': ticker.ask,
-            'last': ticker.last,
-            'close': ticker.close,
-            'volume': ticker.volume,
-            'high': ticker.high,
-            'low': ticker.low,
-            'timestamp': datetime.now()
+            "symbol": symbol,
+            "bid": ticker.bid,
+            "ask": ticker.ask,
+            "last": ticker.last,
+            "close": ticker.close,
+            "volume": ticker.volume,
+            "high": ticker.high,
+            "low": ticker.low,
+            "timestamp": datetime.now(),
         }
 
-    def get_all_subscriptions(self) -> List[str]:
+    def get_all_subscriptions(self) -> list[str]:
         """Lista de símbolos subscritos"""
         return list(self.active_subscriptions.keys())
 

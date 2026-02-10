@@ -58,95 +58,11 @@ async def check_drawdown_alerts(
 ) -> None:
     """Check for drawdown and alert if exceeded thresholds.
 
-    Runs as a scheduled job every 15 minutes.
-    Alerts at 2%, 5%, and 10% drawdown thresholds.
+    TradeAnalytics module removed — drawdown alerts are now handled by
+    circuit_breaker's on_trip callback which sends Telegram notifications
+    at -2%/-5%/-10% thresholds automatically.
     """
-    import asyncio
-    from datetime import datetime
-
-    try:
-        try:
-            from src.analytics.trade_analytics import TradeAnalytics
-
-            ANALYTICS_AVAILABLE = True
-        except ImportError:
-            ANALYTICS_AVAILABLE = False
-
-        if not ANALYTICS_AVAILABLE:
-            return
-
-        def _get_drawdown():
-            analytics = TradeAnalytics(
-                state_file=Path(__file__).parent.parent.parent
-                / "data"
-                / "paper_trading_v4.json"
-            )
-            return analytics.get_drawdown_status()
-
-        drawdown_status = await asyncio.to_thread(_get_drawdown)
-
-        # Get thresholds from config
-        from src.config import get_config
-
-        _cfg = get_config()
-        thresholds = _cfg.telegram.drawdown_alert_thresholds if _cfg else [2, 5, 10]
-
-        # Load persisted alert state (survives restarts)
-        from telegram_daemon import _load_alert_state, _save_alert_state
-
-        alert_state = _load_alert_state()
-        state_changed = False
-
-        for portfolio_name, status in drawdown_status.items():
-            drawdown_pct = status["drawdown_pct"]
-
-            for threshold in thresholds:
-                if drawdown_pct >= threshold:
-                    alert_key = f"drawdown_{portfolio_name}_{threshold}"
-                    today = datetime.now().strftime("%Y-%m-%d")
-                    last_alert = alert_state.get(alert_key)
-
-                    if last_alert != today:
-                        equity = status["equity"]
-                        emoji = "WARNING" if threshold < 10 else "CRITICAL"
-
-                        if threshold < 5:
-                            status_text = "Informativo - trading continua"
-                            action_text = "Bloqueo diario: -3% | Emergency: 10%"
-                        elif threshold < 10:
-                            status_text = "Atencion - monitoreando"
-                            action_text = "Bloqueo diario: -3% | Emergency: 10%"
-                        else:
-                            status_text = "BLOQUEADO - kill switch activado"
-                            action_text = "Nuevas entradas detenidas"
-
-                        total_dd = status.get("total_drawdown_pct", 0)
-
-                        msg = (
-                            f"<b>{emoji} DRAWDOWN ALERT</b>\n\n"
-                            f"<b>{portfolio_name.upper()}</b>\n"
-                            f"Drawdown HOY: -{drawdown_pct:.1f}%\n"
-                            f"Drawdown Total: -{total_dd:.1f}%\n"
-                            f"Equity: ${equity:,.0f}\n\n"
-                            f"<i>Estado: {status_text}</i>\n"
-                            f"<i>{action_text}</i>"
-                        )
-
-                        await context.bot.send_message(
-                            chat_id=bot.chat_id, text=msg, parse_mode="HTML"
-                        )
-                        alert_state[alert_key] = today
-                        state_changed = True
-                        logger.warning(
-                            f"Drawdown alert sent: {portfolio_name} at {drawdown_pct:.1f}%"
-                        )
-                    break  # Only alert for highest exceeded threshold
-
-        if state_changed:
-            _save_alert_state(alert_state)
-
-    except Exception as e:
-        logger.exception(f"Error in check_drawdown_alerts: {e}")
+    return
 
 
 async def check_notifications(

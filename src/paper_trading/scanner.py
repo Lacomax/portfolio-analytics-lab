@@ -569,10 +569,12 @@ class Scanner:
                 # Filter by market hours
                 symbols_to_fetch = []
                 for symbol in tf_symbols:
-                    # Crypto is 24/7, CFDs trade ~23h/day — skip market hours check
+                    # Crypto 24/7, CME/Forex/CFDs ~23h/day — skip stock hours check
                     if (
                         not is_crypto(symbol)
                         and not is_cfd_index(symbol)
+                        and not is_futures(symbol)
+                        and not is_forex(symbol)
                         and not self.calendar.is_market_open(symbol)
                     ):
                         continue
@@ -657,26 +659,44 @@ class Scanner:
                             signal["price"] = price
 
                         # Calculate shares (max_position_pct is stored as 20.0 = 20%)
-                        equity = min(p.get_equity() for p in self.portfolios.values())
-                        max_position_pct = self.config.positions.max_position_pct
-                        vix_adjustment = get_vix_adjustment()
-                        max_position = (
-                            equity * (max_position_pct / 100) * vix_adjustment
+                        # Futures/forex/CFDs use margin-based sizing in entry_pipeline,
+                        # so scanner provides placeholder shares=1 to pass the early check.
+                        from src.core.symbol_classifier import (
+                            is_cfd_index as _is_cfd,
                         )
-                        signal_price = price if price else signal_obj.price
-                        if signal_price > 0:
-                            price_usd = get_price_in_usd(signal_price, symbol)
-                            shares = max_position / price_usd
-                            is_crypto_sym = is_crypto(symbol)
-                            if not is_crypto_sym:
-                                shares = int(shares)
-                            signal["shares"] = (
-                                shares
-                                if shares >= (0.01 if is_crypto_sym else 1)
-                                else 0
-                            )
+                        from src.core.symbol_classifier import (
+                            is_forex as _is_fx,
+                        )
+                        from src.core.symbol_classifier import (
+                            is_futures as _is_fut,
+                        )
+
+                        if _is_fut(symbol) or _is_fx(symbol) or _is_cfd(symbol):
+                            # Margin instruments: entry_pipeline recalculates proper size
+                            signal["shares"] = 1
                         else:
-                            signal["shares"] = 0
+                            equity = min(
+                                p.get_equity() for p in self.portfolios.values()
+                            )
+                            max_position_pct = self.config.positions.max_position_pct
+                            vix_adjustment = get_vix_adjustment()
+                            max_position = (
+                                equity * (max_position_pct / 100) * vix_adjustment
+                            )
+                            signal_price = price if price else signal_obj.price
+                            if signal_price > 0:
+                                price_usd = get_price_in_usd(signal_price, symbol)
+                                shares = max_position / price_usd
+                                is_crypto_sym = is_crypto(symbol)
+                                if not is_crypto_sym:
+                                    shares = int(shares)
+                                signal["shares"] = (
+                                    shares
+                                    if shares >= (0.01 if is_crypto_sym else 1)
+                                    else 0
+                                )
+                            else:
+                                signal["shares"] = 0
 
                         signal["_df"] = df
                         signals.append(signal)
@@ -997,7 +1017,9 @@ class Scanner:
                                 flags.append("~")
                                 continue
                         except Exception:
-                            pass
+                            self._logger.debug(
+                                "EOD check error for %s", sym, exc_info=True
+                            )
 
                     can = False
                     reason = ""

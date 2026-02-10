@@ -637,13 +637,14 @@ with tab_risk:
         st.subheader("Portfolio Heat")
         st.markdown("**Heat**: Total risk if all stops are hit")
 
+        portfolio_data = state.get("portfolios", state)
         for _idx, row in summary_df.iterrows():
             portfolio_name = row["Portfolio"]
             # Calculate heat from positions
             portfolio_state = None
             for name in ["conservative", "hybrid", "smart", "carver", "max"]:
                 if name.upper() == portfolio_name:
-                    portfolio_state = state.get(name, {})
+                    portfolio_state = portfolio_data.get(name, {})
                     break
 
             if portfolio_state:
@@ -655,13 +656,14 @@ with tab_risk:
                     entry = pos["entry_price"]
                     stop = pos["stop_loss"]
                     shares = pos["shares"]
+                    multiplier = pos.get("multiplier", 1.0)
 
                     if pos["direction"] == "long":
                         risk_per_share = max(0, entry - stop)
                     else:
                         risk_per_share = max(0, stop - entry)
 
-                    total_risk += risk_per_share * shares
+                    total_risk += risk_per_share * shares * multiplier
 
                 heat_pct = (total_risk / equity * 100) if equity > 0 else 0
 

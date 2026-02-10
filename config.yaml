@@ -49,8 +49,8 @@ entry:
     min_score: 40                   # Standard hybrid stock threshold
     dynamic_rr: true                # VIX-based dynamic R:R
     rr_high_vol: 2.0               # VIX > 25
-    rr_normal_vol: 1.7             # VIX 15-25
-    rr_low_vol: 1.4                # VIX < 15
+    rr_normal_vol: 1.6             # VIX 15-25
+    rr_low_vol: 1.2                # VIX < 15
   # Common filter for all portfolios (relaxed from 1.2 based on backtest - was blocking 54% of signals)
   min_risk_reward: 1.2        # Minimum Risk:Reward ratio to enter trade (was 1.1, then 1.0)
   # Efficiency Ratio filter (Perry Kaufman) - filters choppy markets
@@ -1236,6 +1236,7 @@ futures:
     commission_per_contract: 0.25  # CME MET commission per side
     commission_min: 0.50        # Minimum commission per order
     roll_days_before_expiry: 5  # Auto-roll N days before expiry
+  max_hold_hours: 48            # Time exit for non-crypto futures positions
 
 # =============================================================================
 # FOREX (v3.44.0: 4 major pairs — EURUSD, GBPUSD, USDJPY, AUDUSD)

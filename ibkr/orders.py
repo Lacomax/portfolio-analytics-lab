@@ -672,7 +672,7 @@ class OrderManager:
             try:
                 self.ib.sleep(poll_interval)
             except Exception:
-                time.sleep(poll_interval)
+                time.sleep(poll_interval)  # Fallback when IB event loop unavailable
 
         # Timeout
         logger.warning(
@@ -714,7 +714,7 @@ class OrderManager:
             try:
                 self.ib.sleep(poll_interval)
             except Exception:
-                time.sleep(poll_interval)
+                time.sleep(poll_interval)  # Fallback when IB event loop unavailable
 
             status = trade.orderStatus.status
             if status == "Filled":

@@ -128,6 +128,15 @@ async def cmd_analyze(
             elif symbol in wl.get("validated_emerging_1h", []):
                 watchlist_interval = "1h"
                 watchlist_market = "EMERGENTE"
+            elif symbol in wl.get("validated_futures_4h", []):
+                watchlist_interval = "4h"
+                watchlist_market = "FUTURES"
+            elif symbol in wl.get("validated_forex_4h", []):
+                watchlist_interval = "4h"
+                watchlist_market = "FOREX"
+            elif symbol in wl.get("validated_cfds_4h", []):
+                watchlist_interval = "4h"
+                watchlist_market = "CFD"
         except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError) as e:
             logger.debug(
                 f"Watchlist lookup failed for {symbol}, using suffix detection: {e}"
@@ -151,8 +160,24 @@ async def cmd_analyze(
                 symbol.endswith(ext) for ext in [".JO", ".BA", ".AX", ".SN"]
             )
 
+            is_futures = symbol.endswith("-FUT")
+            is_forex = symbol.endswith("-FX")
+            is_cfd = symbol.endswith("-CFD")
+
             if is_crypto:
                 market = "CRYPTO"
+                interval = "4h"
+                days = _TG_ANALYSIS_DAYS
+            elif is_futures:
+                market = "FUTURES"
+                interval = "4h"
+                days = _TG_ANALYSIS_DAYS
+            elif is_forex:
+                market = "FOREX"
+                interval = "4h"
+                days = _TG_ANALYSIS_DAYS
+            elif is_cfd:
+                market = "CFD"
                 interval = "4h"
                 days = _TG_ANALYSIS_DAYS
             elif is_europe:
@@ -956,6 +981,14 @@ async def cmd_slippage(
             for t in trades:
                 t["portfolio"] = pf_key
             all_trades.extend(trades)
+
+        # Include IB Live trades if available
+        ib_state = await bot._read_ib_live_v4_state()
+        if ib_state:
+            ib_trades = ib_state.get("trades", [])
+            for t in ib_trades:
+                t["portfolio"] = f"ib_{ib_state.get('portfolio', 'live')}"
+            all_trades.extend(ib_trades)
 
         # Filter to trades with signal_price
         trades_with_sp = [t for t in all_trades if t.get("signal_price", 0) > 0]

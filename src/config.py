@@ -182,7 +182,7 @@ class OvernightCryptoConfig:
 class OvernightLossVolatilityConfig:
     """Protective close rule: close if losing + high volatility."""
 
-    enabled: bool = True
+    enabled: bool = False
     min_loss_pct: float = 0.0  # Position must be in loss (P&L < 0%)
     vix_threshold: float = 25.0  # VIX > 25 = high volatility
     atr_percentile: int = 80  # Or ATR > 80th percentile
@@ -192,7 +192,7 @@ class OvernightLossVolatilityConfig:
 class OvernightFlatPositionConfig:
     """Protective close rule: close flat positions."""
 
-    enabled: bool = True
+    enabled: bool = False
     max_movement_pct: float = 0.5  # Position moved < ±0.5%
     min_hold_hours: int = 4  # After holding 4+ hours
 
@@ -201,7 +201,7 @@ class OvernightFlatPositionConfig:
 class OvernightProtectiveConfig:
     """Protective close rules for overnight holding."""
 
-    enabled: bool = True
+    enabled: bool = False
     loss_volatility: OvernightLossVolatilityConfig = None
     flat_position: OvernightFlatPositionConfig = None
 
@@ -253,6 +253,7 @@ class FuturesConfig:
     """Futures configuration (all contracts)."""
 
     mode: str = "paper"  # "paper" or "live"
+    max_hold_hours: int = 48  # Time exit for non-crypto futures
     met: MetFuturesConfig = None
 
     def __post_init__(self):
@@ -554,7 +555,7 @@ class HybridStockConfig:
     min_score: int = 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = 1.7  # VIX 15-25
+    rr_normal_vol: float = 1.6  # VIX 15-25
     rr_low_vol: float = 1.4  # VIX < 15
 
 
@@ -791,7 +792,7 @@ class LoggingConfig:
     """Logging settings."""
 
     level: str = "INFO"
-    file: str = "logs/paper_trader_v3.log"
+    file: str = "logs/paper_trader_v4.log"
     format: str = "%(asctime)s [%(levelname)s] %(message)s"
     json_format: bool = False  # Structured JSON logging (machine-parseable)
     max_size_mb: int = 5  # Rotate main log at this size
@@ -1355,7 +1356,7 @@ def validate_config(config: dict[str, Any]) -> None:
     elif max_stocks < 0:
         errors.append(f"positions.max_stocks must be >= 0, got {max_stocks}")
 
-    max_crypto = positions.get("max_crypto", 2)
+    max_crypto = positions.get("max_crypto", 4)
     if not isinstance(max_crypto, int):
         errors.append(
             f"positions.max_crypto must be an int, got {type(max_crypto).__name__}: {max_crypto}"
@@ -1805,7 +1806,7 @@ class Config:
             # 2026-01-31: Fixed defaults to match config.yaml
             max_total=p.get("max_total", 10),  # Was 5, config.yaml says 10
             max_stocks=p.get("max_stocks", 9),  # Was 3, config.yaml says 9
-            max_crypto=p.get("max_crypto", 2),  # Was 3, config.yaml says 2
+            max_crypto=p.get("max_crypto", 4),
             max_position_pct=p.get("max_position_pct", 0.20),
             max_us_stocks=p.get("max_us_stocks", 2),
             max_international=p.get("max_international", 7),
@@ -1904,12 +1905,12 @@ class Config:
         return PathsConfig(
             data_dir=PROJECT_ROOT / p.get("data_dir", "data"),
             logs_dir=PROJECT_ROOT / p.get("logs_dir", "logs"),
-            state_file=PROJECT_ROOT / p.get("state_file", "data/paper_trading_v3.json"),
-            signals_file=PROJECT_ROOT / p.get("signals_file", "data/v3_signals.json"),
+            state_file=PROJECT_ROOT / p.get("state_file", "data/paper_trading_v4.json"),
+            signals_file=PROJECT_ROOT / p.get("signals_file", "data/v4_signals.json"),
             decisions_file=PROJECT_ROOT
-            / p.get("decisions_file", "data/v3_decisions.jsonl"),
+            / p.get("decisions_file", "data/v4_decisions.jsonl"),
             heartbeat_file=PROJECT_ROOT
-            / p.get("heartbeat_file", "data/heartbeat_v3.json"),
+            / p.get("heartbeat_file", "data/heartbeat_v4.json"),
             watchlist_file=PROJECT_ROOT
             / p.get("watchlist_file", "data/validated_watchlist.json"),
             kill_switch_file=PROJECT_ROOT / p.get("kill_switch_file", "STOP_TRADING"),
@@ -2176,7 +2177,7 @@ class Config:
         log = self._raw.get("logging", {})
         return LoggingConfig(
             level=log.get("level", "INFO"),
-            file=log.get("file", "logs/paper_trader_v3.log"),
+            file=log.get("file", "logs/paper_trader_v4.log"),
             format=log.get("format", "%(asctime)s [%(levelname)s] %(message)s"),
             max_size_mb=log.get("max_size_mb", 5),
             backup_count=log.get("backup_count", 3),
@@ -2272,15 +2273,15 @@ class Config:
                 keep_existing_24h_max=crypto_cfg.get("keep_existing_24h_max", True),
             ),
             protective_close=OvernightProtectiveConfig(
-                enabled=prot_cfg.get("enabled", True),
+                enabled=prot_cfg.get("enabled", False),
                 loss_volatility=OvernightLossVolatilityConfig(
-                    enabled=loss_vol_cfg.get("enabled", True),
+                    enabled=loss_vol_cfg.get("enabled", False),
                     min_loss_pct=loss_vol_cfg.get("min_loss_pct", 0.0),
                     vix_threshold=loss_vol_cfg.get("vix_threshold", 25.0),
                     atr_percentile=loss_vol_cfg.get("atr_percentile", 80),
                 ),
                 flat_position=OvernightFlatPositionConfig(
-                    enabled=flat_cfg.get("enabled", True),
+                    enabled=flat_cfg.get("enabled", False),
                     max_movement_pct=flat_cfg.get("max_movement_pct", 0.5),
                     min_hold_hours=flat_cfg.get("min_hold_hours", 4),
                 ),
@@ -2483,7 +2484,7 @@ class Config:
             min_score=hs.get("min_score", 40),
             dynamic_rr=hs.get("dynamic_rr", True),
             rr_high_vol=hs.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs.get("rr_normal_vol", 1.7),
+            rr_normal_vol=hs.get("rr_normal_vol", 1.6),
             rr_low_vol=hs.get("rr_low_vol", 1.4),
         )
 
@@ -2535,6 +2536,7 @@ class Config:
         )
         return FuturesConfig(
             mode=f.get("mode", "paper"),
+            max_hold_hours=f.get("max_hold_hours", 48),
             met=met,
         )
 
@@ -2616,7 +2618,7 @@ class Config:
                 min_score=hs.get("min_score", 40),
                 dynamic_rr=hs.get("dynamic_rr", True),
                 rr_high_vol=hs.get("rr_high_vol", 2.0),
-                rr_normal_vol=hs.get("rr_normal_vol", 1.7),
+                rr_normal_vol=hs.get("rr_normal_vol", 1.6),
                 rr_low_vol=hs.get("rr_low_vol", 1.4),
             ),
             us_stocks=USStocksEntryConfig(

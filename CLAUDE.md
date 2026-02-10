@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **26 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **27 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -208,9 +208,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
-**2026-02-09**: CFD Index Trading - 10 global indices, margin-% sizing, IB integration (v3.45.0)
-**2026-02-09**: IB repriced orders retry + futures/forex loading (v3.44.7)
-**2026-02-09**: Futures margin-based sizing (v3.44.6), Telegram sent log
+**2026-02-10**: Deep Audit v4: ~40 fixes across 10 agents — IB partial exit fill, position counting, config alignment (v3.45.2)
+**2026-02-10**: Margin-based cash accounting for CFDs/futures — entry/exit fixed (v3.45.1)
+**2026-02-09**: CFD Index Trading — 10 global indices, margin-% sizing, IB integration (v3.45.0)
 
 **Full history**: `docs/CHANGELOG.md`
 
@@ -311,7 +311,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 2,313 tests, maintain 100% pass rate
+3. **Test coverage** - 2,322 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)
