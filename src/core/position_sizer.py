@@ -191,23 +191,25 @@ def calculate_cfd_size(
     price: float,
     max_position_pct: float = 20.0,
     margin_pct: float = 5.0,
+    max_notional_pct: float = 100.0,
 ) -> int:
     """Calculate CFD index position size in whole contracts.
 
-    Margin-percentage model: you deposit margin_pct% of notional per contract.
-    We allocate up to max_position_pct of equity to margin.
+    Dual cap: limits BOTH margin deposited AND notional exposure.
+    - Margin cap: max_position_pct of equity allocated to margin deposit
+    - Notional cap: max_notional_pct of equity as total exposure
+    The tighter constraint wins.
 
-    Formula: contracts = int((equity * max_pct/100) / (price * margin_pct/100))
-
-    Example: $10K equity, S&P @ 6000, 20% max, 5% margin
-        → max_value = $2000, margin_per_contract = $300
-        → contracts = int(2000/300) = 6
+    With 5% margin and 20% max_position_pct, margin-only sizing gives 20x
+    leverage (e.g. 103 contracts of Nikkei on $10K). The notional cap at 100%
+    of equity limits exposure to ~1x equity, giving ~25 contracts instead.
 
     Args:
         equity: Current portfolio equity
-        price: Current index price (e.g. 6000 for S&P)
-        max_position_pct: Max position as % of equity (e.g., 20 = 20%)
+        price: Current index price in USD (e.g. 386 for Nikkei in USD)
+        max_position_pct: Max margin as % of equity (e.g., 20 = 20%)
         margin_pct: Margin requirement as % of notional (e.g., 5 = 5%)
+        max_notional_pct: Max notional exposure as % of equity (e.g., 100 = 100%)
 
     Returns:
         Number of contracts (integer, >= 0)
@@ -215,13 +217,18 @@ def calculate_cfd_size(
     if equity <= 0 or price <= 0 or margin_pct <= 0:
         return 0
 
-    max_value = equity * (max_position_pct / 100)
+    # Cap 1: margin deposited
+    max_margin = equity * (max_position_pct / 100)
     margin_per_contract = price * (margin_pct / 100)
+    margin_contracts = (
+        int(max_margin / margin_per_contract) if margin_per_contract > 0 else 0
+    )
 
-    if margin_per_contract <= 0:
-        return 0
+    # Cap 2: notional exposure
+    max_notional = equity * (max_notional_pct / 100)
+    notional_contracts = int(max_notional / price) if price > 0 else 0
 
-    contracts = int(max_value / margin_per_contract)
+    contracts = min(margin_contracts, notional_contracts)
     return max(0, contracts)
 
 

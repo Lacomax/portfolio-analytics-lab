@@ -278,6 +278,7 @@ class CfdLimits:
     max_hold_hours: int = 48
     margin_buffer: float = 1.2
     trailing_atr_multiplier: float = 2.0
+    max_notional_pct: float = 100.0  # Cap notional at 100% of equity
 
 
 @dataclass(frozen=True)
@@ -804,6 +805,7 @@ class TradingConfig:
             max_hold_hours=cfd_raw.get("max_hold_hours", 48),
             margin_buffer=cfd_raw.get("margin_buffer", 1.2),
             trailing_atr_multiplier=cfd_raw.get("trailing_atr_multiplier", 2.0),
+            max_notional_pct=cfd_raw.get("max_notional_pct", 100.0),
         )
 
         # Timing and defaults

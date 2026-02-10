@@ -206,6 +206,43 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 ---
 
+## 32. IB Partial Exit Cash Must Match Full Exit for Margin Instruments (v3.45.6)
+- **Pattern**: `_execute_partial_exit()` in IB Live must use the same margin-aware cash return formula as `_execute_full_exit()` and the paper trader's `exit_pipeline.py`. For margin instruments (`margin_cost > 0`), cash returned = `margin_cost * partial_shares + PnL_cash`. For cash instruments, cash returned = `partial_shares * exit_price`.
+- **v3.45.6 bug**: `_execute_partial_exit()` returned `partial_shares * exit_price` (full notional) for ALL instruments, ignoring `margin_cost`. A single IBUS30-CFD partial exit of 3 contracts at $50K notional returned ~$48K phantom cash instead of ~$2.5K (margin + PnL). Equity inflated from $14K to $62K, which then allowed 4x oversized entries.
+- **Also fixed**: `_import_ib_position()` was not setting `margin_cost` or `multiplier` on imported CFD/futures positions, and used notional-based cash deduction. Imported positions had `margin_cost=0.0` forever, so ALL exit cash paths took the notional branch.
+- **Prevention**:
+  - **Partial exit cash**: Check `pos.margin_cost > 0` before calculating cash return (same pattern as full exit)
+  - **Import positions**: Set `margin_cost` and `multiplier` from registry for CFDs/futures/forex
+  - **Import cash deduction**: Use `shares * margin_cost_unit` for margin instruments, `shares * avg_cost` for cash instruments
+  - **General rule**: ANY code path that returns cash to portfolio (full exit, partial exit, import, manual close) must use the same margin-aware formula. Search `self.cash +=` in ib_live_v4.py -- every occurrence must check `margin_cost > 0`.
+  ```python
+  # CORRECT (margin-aware, matches paper trader exit_pipeline.py:332-343)
+  if pos.margin_cost > 0:
+      pnl_cash = partial_shares * (exit_price - pos.entry_price) * pos.multiplier * d_sign
+      self.cash += pos.margin_cost * partial_shares + pnl_cash - commission
+  else:
+      self.cash += partial_shares * exit_price - commission
+
+  # WRONG (returns full notional for derivatives)
+  self.cash += partial_shares * exit_price - commission
+  ```
+
+## 33. CFD Margin-Only Sizing Allows 20:1 Leverage → Circuit Breaker Saturation (v3.45.6)
+- **Pattern**: CFDs have low margin requirements (e.g. 5%) but multiplier=1.0. Margin-only sizing (`max_margin / margin_per_contract`) produces contracts proportional to 1/margin_pct — effectively allowing 20:1 leverage. A $10K account gets 103 contracts of IBJP225-CFD ($386 USD), creating $39.8K notional exposure with $1,609 risk-at-stop = 16.1% portfolio heat. The 6% circuit breaker triggers instantly, blocking ALL further entries from a single CFD position.
+- **Prevention**: Use **dual-cap sizing** — `min(margin_contracts, notional_contracts)`. The `max_notional_pct` (default 100%) limits total market exposure to 1x equity regardless of margin. This reduces Nikkei from 103 to 25 contracts, S&P from 6 to 1 contract.
+- **Config sync**: `max_notional_pct` synced across `config.yaml` (cfd section), `CfdLimits` dataclass, and `_from_raw_dict()` factory.
+  ```python
+  # CORRECT (dual-cap: margin + notional)
+  margin_contracts = int(max_margin / margin_per_contract)
+  notional_contracts = int(max_notional / price)
+  contracts = min(margin_contracts, notional_contracts)
+
+  # WRONG (margin-only: allows 20:1 leverage for 5% margin)
+  contracts = int(max_margin / margin_per_contract)
+  ```
+
+---
+
 ## Quick Checklist Before PR
 
 - [ ] Function calls with 4+ args use keyword arguments?
@@ -218,3 +255,4 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] IB orders: `wait_for_fill()` before state mutation?
 - [ ] New instrument type: watchlist + loader + `/signals` updated?
 - [ ] Non-crypto IB orders: `int(shares)`?
+- [ ] All `self.cash +=` paths in ib_live_v4.py check `margin_cost > 0`?

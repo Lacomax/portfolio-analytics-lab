@@ -527,7 +527,7 @@ class PortfolioState:
         self.sector_counts = {}
 
 
-@dataclass
+@dataclass(slots=True)
 class FoldResult:
     """Result from a single CPCV fold."""
 

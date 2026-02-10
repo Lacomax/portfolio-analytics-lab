@@ -1258,6 +1258,7 @@ cfd:
   max_hold_hours: 48            # Time exit for CFD positions
   margin_buffer: 1.2            # Buffer multiplier for margin calculations
   trailing_atr_multiplier: 2.0  # ATR trailing stop multiplier for CFDs
+  max_notional_pct: 100.0       # Cap notional exposure at 100% of equity (prevents 20x leverage from 5% margin)
 
 # =============================================================================
 # UNIFIED CORE MODULES (src/core/) - Feature Flag

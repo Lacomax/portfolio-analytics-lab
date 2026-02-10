@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.45.6] - 2026-02-10
+
+### CRITICAL Fix — IB Partial Exit Cash Return for Margin Instruments
+- **IB partial exit returned full notional instead of margin for CFDs/futures** (CRITICAL): `_execute_partial_exit()` calculated cash return as `partial_shares * exit_price` for ALL instruments, ignoring `margin_cost`. A single IBUS30-CFD partial exit of 3 contracts at ~$50K notional returned ~$48K phantom cash instead of ~$2.5K (margin + PnL). Equity inflated from $14K to $62K, allowing 4x oversized entries on subsequent cycles. The paper trader `exit_pipeline.py` (lines 332-343) already had the correct `margin_cost > 0` check since v3.45.2 — the IB Live code was never updated to match.
+- **Imported CFD/futures positions had margin_cost=0 forever**: `_import_ib_position()` did not set `margin_cost` or `multiplier` for CFDs/futures/forex. Imported positions always had `margin_cost=0.0`, so ALL exit cash paths took the notional branch. Now looks up contract specs from `futures_registry.py` and sets both fields. Cash deduction on import also uses margin-based accounting.
+- **Files**: ib_live_v4.py (`_execute_partial_exit`, `_import_ib_position`)
+- **Bug Prevention**: Added #32 to `docs/BUG_PREVENTION.md`
+
+### Fix — CFD Dual-Cap Sizing (Margin + Notional)
+- **CFD margin-only sizing allowed 20:1 leverage, saturating circuit breaker**: With `margin_pct=5.0` and `max_position_pct=20.0`, `calculate_cfd_size()` produced 103 contracts of IBJP225-CFD ($386 USD) on a $10K account — $39.8K notional exposure (4x equity). The resulting $1,609 risk-at-stop = 16.1% portfolio heat, instantly triggering the 6% circuit breaker and blocking ALL further entries.
+- **Fix**: Added `max_notional_pct` (default 100.0%) as second cap in `calculate_cfd_size()`. Result = `min(margin_contracts, notional_contracts)`. Nikkei now sizes to 25 contracts (vs 103), S&P to 1 contract (vs 6). Triple-synced to config.yaml, CfdLimits dataclass, and `_from_raw_dict()` factory.
+- **Files**: `src/core/position_sizer.py`, `config.yaml`, `src/core/trading_config.py`, `ib_live_v4.py`, `src/paper_trading/entry_pipeline.py`, `tests/test_cfd.py`
+
+### Fix — CPCV Multi-Portfolio OOM Crash at Fold ~810
+- **batch_metrics stored 1.73M FoldResult Python objects (~577 MB)**: `run_portfolio_cpcv()` accumulated `dict[key] -> list[FoldResult]` with 1000 keys × 1728 combos. Each `@dataclass` instance without `__slots__` costs ~350 bytes (due to `__dict__`). Process silently killed by Windows at fold ~810/1000 of CONSERVATIVE.
+- **Fix**: Store metrics as `np.ndarray` (shape `(n_params, 6)`, dtype `float64`) per fold key. 6 metrics × 8 bytes = 48 bytes/row → **79 MB total** (7.3x reduction). FoldResult objects only created at end for consistency calculation.
+- **Secondary**: Added `@dataclass(slots=True)` to `FoldResult` (Python 3.10+) — reduces per-object cost from ~350 to ~112 bytes for any remaining uses.
+- **Files**: `backtests/cpcv_multi_portfolio.py`, `backtests/cpcv_parameter_optimizer.py`
+
 ## [3.45.5] - 2026-02-10
 
 ### CFD Currency, Margin Equity, Manual Close P&L, /close IB Routing

@@ -55,6 +55,7 @@ from backtests.cpcv_parameter_optimizer import (
     MIN_BARS_SIGNAL,
     N_FOLDS,
     CPCVParameterOptimizer,
+    FoldResult,
     ParamResult,
     batch_simulate_portfolio,
     calculate_regime_for_dates,
@@ -249,11 +250,13 @@ def run_portfolio_cpcv(
     start_time = time.time()
 
     # Phase 2: Batch simulate with portfolio-specific logic
-    # MEMORY FIX: Compute fold metrics immediately and discard raw Trade lists.
-    # Previously, storing all Trade objects for 1000 folds x 1728 combos caused
-    # ~5-10 GB memory usage and OOM kills. FoldResult is ~56 bytes vs ~200+ bytes
-    # per Trade object, and we discard thousands of trades per fold.
-    batch_metrics = {}
+    # MEMORY FIX v2: Store metrics as numpy arrays instead of FoldResult objects.
+    # With 1000 folds x 1728 combos, FoldResult objects (~350 bytes each without
+    # __slots__) consumed ~600 MB causing OOM at fold ~810. Numpy arrays use
+    # ~56 bytes per row (7 float64) = ~97 MB total. 6x memory reduction.
+    _SHARPE, _PF, _WR, _DD, _PNL, _COUNT = range(6)
+    _N_METRICS = 6
+    batch_metrics: dict[tuple, np.ndarray] = {}
     fold_count = 0
     total_folds = len(precomputed)
 
@@ -261,52 +264,72 @@ def run_portfolio_cpcv(
         trades_per_combo = batch_simulate_portfolio(
             fold_data, grid, portfolio_name, use_gpu=GPU_AVAILABLE
         )
-        # Immediately compute metrics and discard raw trades
+        # Compute metrics and store as compact numpy array (not FoldResult objects)
         fold_id = key[1]  # key = (symbol, fold_id, "oos"/"is")
-        batch_metrics[key] = [
-            compute_fold_metrics(trades, fold_id) for trades in trades_per_combo
-        ]
+        arr = np.empty((n_params, _N_METRICS), dtype=np.float64)
+        for i, trades in enumerate(trades_per_combo):
+            fr = compute_fold_metrics(trades, fold_id)
+            arr[i] = (
+                fr.sharpe,
+                fr.profit_factor,
+                fr.win_rate,
+                fr.max_drawdown,
+                fr.net_pnl,
+                fr.trade_count,
+            )
+        batch_metrics[key] = arr
         del trades_per_combo  # Explicitly free Trade objects
         fold_count += 1
         if fold_count % 10 == 0 or fold_count == total_folds:
             log.info(f"    Fold {fold_count}/{total_folds}")
+        if fold_count % 200 == 0:
+            gc.collect()
 
-    # Phase 3: Aggregate pre-computed metrics
+    # Phase 3: Aggregate pre-computed metrics from numpy arrays
     optimizer = CPCVParameterOptimizer(n_folds=N_FOLDS)
     paths = optimizer.get_cpcv_paths()
     symbols = list(data.keys())
 
     results = []
     for param_idx in range(n_params):
-        all_oos_folds = []
-        all_is_folds = []
+        oos_sharpes = []
+        oos_pfs = []
+        oos_wrs = []
+        oos_dds = []
+        oos_counts = []
+        is_sharpes = []
 
         for symbol in symbols:
             for _, test_fold_id in paths:
                 oos_key = (symbol, test_fold_id, "oos")
                 if oos_key in batch_metrics:
-                    all_oos_folds.append(batch_metrics[oos_key][param_idx])
+                    row = batch_metrics[oos_key][param_idx]
+                    oos_sharpes.append(row[_SHARPE])
+                    oos_pfs.append(row[_PF])
+                    oos_wrs.append(row[_WR])
+                    oos_dds.append(row[_DD])
+                    oos_counts.append(int(row[_COUNT]))
 
                 is_key = (symbol, test_fold_id, "is")
                 if is_key in batch_metrics:
-                    all_is_folds.append(batch_metrics[is_key][param_idx])
+                    is_sharpes.append(batch_metrics[is_key][param_idx, _SHARPE])
 
         result = ParamResult(params=grid[param_idx], asset_class=portfolio_name)
 
-        if all_oos_folds:
-            oos_sharpes = [f.sharpe for f in all_oos_folds]
+        if oos_sharpes:
             result.oos_sharpe = float(np.mean(oos_sharpes))
             result.oos_sharpe_std = (
                 float(np.std(oos_sharpes)) if len(oos_sharpes) > 1 else 0.0
             )
-            result.oos_pf = float(np.mean([f.profit_factor for f in all_oos_folds]))
-            result.oos_wr = float(np.mean([f.win_rate for f in all_oos_folds]))
-            result.oos_max_dd = float(np.mean([f.max_drawdown for f in all_oos_folds]))
-            result.oos_total_trades = sum(f.trade_count for f in all_oos_folds)
-            result.fold_results = all_oos_folds
+            result.oos_pf = float(np.mean(oos_pfs))
+            result.oos_wr = float(np.mean(oos_wrs))
+            result.oos_max_dd = float(np.mean(oos_dds))
+            result.oos_total_trades = sum(oos_counts)
+            # Lightweight FoldResult list only for consistency calculation
+            result.fold_results = [FoldResult(fold_id=0, sharpe=s) for s in oos_sharpes]
 
-        if all_is_folds:
-            result.is_sharpe = float(np.mean([f.sharpe for f in all_is_folds]))
+        if is_sharpes:
+            result.is_sharpe = float(np.mean(is_sharpes))
 
         # Overfitting detection
         if result.oos_sharpe > 0 and result.is_sharpe > 0:
@@ -320,6 +343,9 @@ def run_portfolio_cpcv(
             result.is_overfit = False
 
         results.append(result)
+
+    del batch_metrics
+    gc.collect()
 
     elapsed = time.time() - start_time
     return results, elapsed

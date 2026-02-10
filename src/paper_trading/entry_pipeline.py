@@ -788,6 +788,7 @@ class EntryPipeline:
                     price=entry_price,
                     max_position_pct=self.config.positions.max_position_pct,
                     margin_pct=cfd_spec.margin_pct,
+                    max_notional_pct=self.config.cfd.max_notional_pct,
                 )
             else:
                 self._logger.warning(f"No registry spec for CFD {symbol}")

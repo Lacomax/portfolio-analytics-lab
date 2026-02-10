@@ -187,18 +187,65 @@ class TestCfdClassification:
 
 
 class TestCfdSizing:
-    """Test calculate_cfd_size() margin-percentage model."""
+    """Test calculate_cfd_size() dual-cap model (margin + notional)."""
 
-    def test_basic_sizing(self):
+    def test_margin_only_no_notional_cap(self):
         from src.core.position_sizer import calculate_cfd_size
 
+        # With very high notional cap, behaves like old margin-only sizing
         # $10K equity, S&P at 6000, 20% max, 5% margin
-        # max_value = 2000, margin_per_contract = 300
-        # contracts = int(2000 / 300) = 6
+        # margin: int(2000 / 300) = 6
         result = calculate_cfd_size(
-            equity=10000, price=6000, max_position_pct=20.0, margin_pct=5.0
+            equity=10000,
+            price=6000,
+            max_position_pct=20.0,
+            margin_pct=5.0,
+            max_notional_pct=10000.0,
         )
         assert result == 6
+
+    def test_notional_cap_limits_contracts(self):
+        from src.core.position_sizer import calculate_cfd_size
+
+        # $10K equity, S&P at 6000, 100% notional cap
+        # margin: int(2000 / 300) = 6
+        # notional: int(10000 / 6000) = 1
+        # result = min(6, 1) = 1
+        result = calculate_cfd_size(
+            equity=10000,
+            price=6000,
+            max_position_pct=20.0,
+            margin_pct=5.0,
+            max_notional_pct=100.0,
+        )
+        assert result == 1
+
+    def test_default_notional_cap_100pct(self):
+        from src.core.position_sizer import calculate_cfd_size
+
+        # Default max_notional_pct=100.0 applies
+        result = calculate_cfd_size(
+            equity=10000,
+            price=6000,
+            max_position_pct=20.0,
+            margin_pct=5.0,
+        )
+        assert result == 1  # Notional cap: int(10000/6000) = 1
+
+    def test_cheap_index_notional_caps(self):
+        from src.core.position_sizer import calculate_cfd_size
+
+        # Nikkei in USD (~$386), $10K equity, 100% notional cap
+        # margin: int(2000 / 19.3) = 103
+        # notional: int(10000 / 386) = 25
+        # result = min(103, 25) = 25
+        result = calculate_cfd_size(
+            equity=10000,
+            price=386.0,
+            max_position_pct=20.0,
+            margin_pct=5.0,
+        )
+        assert result == 25
 
     def test_zero_equity(self):
         from src.core.position_sizer import calculate_cfd_size
@@ -226,26 +273,31 @@ class TestCfdSizing:
         result = calculate_cfd_size(equity=10000, price=5000, margin_pct=5.0)
         assert isinstance(result, int)
 
-    def test_small_equity_dax(self):
+    def test_expensive_index_zero_contracts(self):
         from src.core.position_sizer import calculate_cfd_size
 
-        # $10K equity, DAX at 18000, 20% max, 5% margin
-        # max_value = 2000, margin_per = 900
-        # contracts = int(2000 / 900) = 2
+        # Dow at $42K, $10K equity → notional cap: int(10000/42000) = 0
         result = calculate_cfd_size(
-            equity=10000, price=18000, max_position_pct=20.0, margin_pct=5.0
+            equity=10000,
+            price=42000,
+            max_position_pct=20.0,
+            margin_pct=5.0,
         )
-        assert result == 2
+        assert result == 0
 
-    def test_nikkei_jpy_pricing(self):
+    def test_higher_notional_pct_allows_more(self):
         from src.core.position_sizer import calculate_cfd_size
 
-        # Nikkei at 38000 JPY, $10K equity, 20% max, 5% margin
-        # margin_per = 38000 * 0.05 = 1900 JPY (but sizing is in notional currency)
+        # 200% notional cap allows more leverage
+        # S&P at 6000: notional cap = int(20000/6000) = 3
         result = calculate_cfd_size(
-            equity=10000, price=38000, max_position_pct=20.0, margin_pct=5.0
+            equity=10000,
+            price=6000,
+            max_position_pct=20.0,
+            margin_pct=5.0,
+            max_notional_pct=200.0,
         )
-        assert result == 1  # int(2000 / 1900) = 1
+        assert result == 3
 
 
 # =============================================================================

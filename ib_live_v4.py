@@ -968,7 +968,7 @@ class IBLiveTraderV4:
                 margin_per_contract=self.config.met_futures.margin_per_contract,
             )
 
-        # CFD indices: margin-percentage sizing
+        # CFD indices: margin-percentage sizing with notional cap
         if is_cfd_index(symbol):
             from src.core.futures_registry import get_cfd_spec
 
@@ -979,6 +979,7 @@ class IBLiveTraderV4:
                     price=entry_price,
                     max_position_pct=self.config.positions.max_position_pct,
                     margin_pct=cfd_spec.margin_pct,
+                    max_notional_pct=self.config.cfd.max_notional_pct,
                 )
             return 0
 
@@ -1958,7 +1959,17 @@ class IBLiveTraderV4:
         # Update position
         pos.shares -= partial_shares
         pos.partial_exit_done = True
-        if getattr(pos, "direction", "long").lower() == "short":
+        # Margin-aware cash (must match full exit at line ~1715 and paper trader)
+        if pos.margin_cost > 0:
+            d_sign = 1 if getattr(pos, "direction", "long").lower() == "long" else -1
+            pnl_cash = (
+                partial_shares
+                * (exit_price - pos.entry_price)
+                * pos.multiplier
+                * d_sign
+            )
+            self.cash += pos.margin_cost * partial_shares + pnl_cash - exit_commission
+        elif getattr(pos, "direction", "long").lower() == "short":
             self.cash += (
                 partial_shares * (2 * pos.entry_price - exit_price) - exit_commission
             )
@@ -2289,6 +2300,30 @@ class IBLiveTraderV4:
             leveraged_set=set(self.config.leveraged_etfs),
         )
 
+        # Determine margin_cost and multiplier for margin instruments
+        margin_cost_unit = 0.0
+        multiplier = 1.0
+        if is_cfd_index(yahoo_sym):
+            from src.core.futures_registry import get_cfd_spec as _gcfd_imp
+
+            _cfd_imp = _gcfd_imp(yahoo_sym)
+            if _cfd_imp:
+                margin_cost_unit = (
+                    avg_cost * _cfd_imp.multiplier * (_cfd_imp.margin_pct / 100)
+                )
+                multiplier = _cfd_imp.multiplier
+        elif is_futures(yahoo_sym):
+            if is_crypto_futures(yahoo_sym):
+                margin_cost_unit = self.config.met_futures.margin_per_contract
+                multiplier = self.config.met_futures.multiplier
+            else:
+                from src.core.futures_registry import get_contract_spec as _gfut_imp
+
+                _fs_imp = _gfut_imp(yahoo_sym)
+                if _fs_imp:
+                    margin_cost_unit = _fs_imp.margin_per_contract
+                    multiplier = _fs_imp.multiplier
+
         position = Position(
             symbol=yahoo_sym,
             direction=direction,
@@ -2301,6 +2336,8 @@ class IBLiveTraderV4:
             atr=0,
             signal_quality="IMPORTED",
             signal_score=0,
+            multiplier=multiplier,
+            margin_cost=margin_cost_unit,
         )
 
         # Place protective stop for stocks + crypto futures; spot crypto uses software stops
@@ -2323,7 +2360,11 @@ class IBLiveTraderV4:
         )
 
         self.positions[yahoo_sym] = bridge
-        cost = shares * avg_cost + commission
+        # Margin-aware cash deduction (matching entry at line ~1078)
+        if margin_cost_unit > 0:
+            cost = shares * margin_cost_unit + commission
+        else:
+            cost = shares * avg_cost + commission
         self.cash -= cost
         self.total_commissions += commission
         self._recalculate_equity()
