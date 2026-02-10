@@ -28,6 +28,7 @@ Created: 2026-02-09
 """
 
 import argparse
+import gc
 import json
 import logging
 import time
@@ -242,28 +243,38 @@ def run_portfolio_cpcv(
         (results, elapsed_seconds)
     """
     grid = get_grid(portfolio_name, quick=quick)
-    log.info(f"  {portfolio_name.upper()}: {len(grid)} parameter combinations")
+    n_params = len(grid)
+    log.info(f"  {portfolio_name.upper()}: {n_params} parameter combinations")
 
     start_time = time.time()
 
     # Phase 2: Batch simulate with portfolio-specific logic
-    batch_results = {}
+    # MEMORY FIX: Compute fold metrics immediately and discard raw Trade lists.
+    # Previously, storing all Trade objects for 1000 folds x 1728 combos caused
+    # ~5-10 GB memory usage and OOM kills. FoldResult is ~56 bytes vs ~200+ bytes
+    # per Trade object, and we discard thousands of trades per fold.
+    batch_metrics = {}
     fold_count = 0
     total_folds = len(precomputed)
 
     for key, fold_data in precomputed.items():
-        batch_results[key] = batch_simulate_portfolio(
+        trades_per_combo = batch_simulate_portfolio(
             fold_data, grid, portfolio_name, use_gpu=GPU_AVAILABLE
         )
+        # Immediately compute metrics and discard raw trades
+        fold_id = key[1]  # key = (symbol, fold_id, "oos"/"is")
+        batch_metrics[key] = [
+            compute_fold_metrics(trades, fold_id) for trades in trades_per_combo
+        ]
+        del trades_per_combo  # Explicitly free Trade objects
         fold_count += 1
         if fold_count % 10 == 0 or fold_count == total_folds:
             log.info(f"    Fold {fold_count}/{total_folds}")
 
-    # Phase 3: Aggregate results
+    # Phase 3: Aggregate pre-computed metrics
     optimizer = CPCVParameterOptimizer(n_folds=N_FOLDS)
     paths = optimizer.get_cpcv_paths()
     symbols = list(data.keys())
-    n_params = len(grid)
 
     results = []
     for param_idx in range(n_params):
@@ -273,14 +284,12 @@ def run_portfolio_cpcv(
         for symbol in symbols:
             for _, test_fold_id in paths:
                 oos_key = (symbol, test_fold_id, "oos")
-                if oos_key in batch_results:
-                    trades = batch_results[oos_key][param_idx]
-                    all_oos_folds.append(compute_fold_metrics(trades, test_fold_id))
+                if oos_key in batch_metrics:
+                    all_oos_folds.append(batch_metrics[oos_key][param_idx])
 
                 is_key = (symbol, test_fold_id, "is")
-                if is_key in batch_results:
-                    trades = batch_results[is_key][param_idx]
-                    all_is_folds.append(compute_fold_metrics(trades, test_fold_id))
+                if is_key in batch_metrics:
+                    all_is_folds.append(batch_metrics[is_key][param_idx])
 
         result = ParamResult(params=grid[param_idx], asset_class=portfolio_name)
 
@@ -696,6 +705,9 @@ def main():
         # Print and save results
         print_portfolio_results(portfolio_name, results)
         save_portfolio_results(portfolio_name, results, grid_sizes[portfolio_name])
+
+        # Free memory before next portfolio (batch_metrics can be ~100s of MB)
+        gc.collect()
 
     # Phase 3: Comparison report
     print("\n--- Phase 3: Comparison Report ---")

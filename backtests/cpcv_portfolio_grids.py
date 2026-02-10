@@ -114,7 +114,7 @@ PORTFOLIO_NAMES = ["conservative", "smart", "carver", "hybrid", "max"]
 def _build_conservative_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """CONSERVATIVE grid: base filters only, simplest portfolio.
 
-    Full: 4 * 4 * 3 * 3 * 4 * 3 = 5,184 combos
+    Full: 4 * 4 * 3 * 3 * 4 * 3 = 1,728 combos
     Quick: 2 * 2 * 2 * 2 * 1 * 1 = 16 combos
     """
     if quick:
@@ -161,7 +161,7 @@ def _build_conservative_grid(quick: bool = False) -> list[MultiPortfolioParamSet
 def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """SMART grid: CON base + A1 partial exit + A4 time exit.
 
-    Full: 4 * 4 * 3 * 3 * 4 * 3 * 3 = 15,552 → trim to ~10K via coarser breakeven
+    Full: 4 * 4 * 3 * 3 * 4 * 3 * 3 = 5,184 combos
     Quick: 2 * 2 * 2 * 2 * 2 * 1 * 1 = 32 combos
     """
     if quick:
@@ -213,7 +213,7 @@ def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
 def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """CARVER grid: CON base + Kelly sizing. Fix tiered at default.
 
-    Full: 4 * 4 * 3 * 3 * 4 * 3 = 5,184 combos
+    Full: 4 * 4 * 3 * 3 * 4 * 3 = 1,728 combos
     Quick: 2 * 2 * 2 * 2 * 1 * 2 = 32 combos
     """
     if quick:
