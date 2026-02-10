@@ -162,6 +162,10 @@ class EntryPipeline:
         if not cd.enabled:
             return
 
+        # EOD exits are forced closures, not failed trades — skip cooling
+        if hasattr(trade, "exit_reason") and str(trade.exit_reason).startswith("EOD"):
+            return
+
         if (
             cd.exclude_breakeven
             and cd.breakeven_range_low <= trade.pnl <= cd.breakeven_range_high
@@ -235,8 +239,15 @@ class EntryPipeline:
         """Public accessor for emergency halt check (used by run loop)."""
         return self._check_emergency_halt(portfolio)
 
-    def _check_circuit_breakers(self, portfolio: Portfolio) -> tuple[bool, str]:
-        """Check circuit breakers using check_all API."""
+    def _check_circuit_breakers(
+        self, portfolio: Portfolio, signal: dict | None = None
+    ) -> tuple[bool, str]:
+        """Check circuit breakers using check_all API.
+
+        Includes candidate position risk in heat calculation so that
+        a single high-risk entry (e.g. CFD with $1K+ stop distance)
+        can't push heat over the threshold after entry.
+        """
         try:
             positions_dict = {
                 sym: {
@@ -247,6 +258,19 @@ class EntryPipeline:
                 }
                 for sym, p in portfolio.positions.items()
             }
+            # Include candidate position risk in heat check (min 1 share)
+            if signal:
+                cand_sym = signal.get("symbol", "")
+                cand_entry = signal.get("entry_price", 0)
+                cand_stop = signal.get("stop_loss", 0)
+                cand_mult = signal.get("multiplier", 1.0)
+                if cand_entry > 0 and cand_stop > 0 and cand_sym not in positions_dict:
+                    positions_dict[cand_sym] = {
+                        "entry_price": cand_entry,
+                        "stop_loss": cand_stop,
+                        "shares": 1,
+                        "multiplier": cand_mult,
+                    }
             can_trade, reason = self.circuit_breaker.check_all(
                 equity=portfolio.get_equity(),
                 vix=self._get_current_vix(),
@@ -281,8 +305,8 @@ class EntryPipeline:
         """
         symbol = signal.get("symbol", "")
 
-        # Circuit breakers
-        ok, reason = self._check_circuit_breakers(portfolio)
+        # Circuit breakers (includes candidate position in heat check)
+        ok, reason = self._check_circuit_breakers(portfolio, signal=signal)
         if not ok:
             return False, reason
 
@@ -1010,6 +1034,7 @@ class EntryPipeline:
                 rr_ratio,
                 signal.get("entry_quality", ""),
                 multiplier=multiplier,
+                margin_cost=margin_cost_unit,
             )
         except Exception as e:
             self._logger.debug(f"Entry notification error: {e}")

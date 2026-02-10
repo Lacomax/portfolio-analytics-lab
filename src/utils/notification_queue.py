@@ -153,11 +153,16 @@ def add_entry_notification(
     risk_reward: float = 0,
     quality: str = "",  # 2026-02-04: Added quality parameter
     multiplier: float = 1.0,  # Contract multiplier for futures/forex
+    margin_cost: float = 0.0,  # Per-unit margin for CFDs/futures (0 = notional)
 ) -> bool:
     """Helper to add an entry notification with extended info."""
     # Calculate risk amount in dollars (multiplier-aware for futures)
     risk_per_share = abs(price - stop_loss)
     risk_amount = risk_per_share * shares * multiplier
+
+    # Position value: margin cost for derivatives, notional for stocks/crypto
+    notional = price * shares * multiplier
+    position_value = margin_cost * shares if margin_cost > 0 else notional
 
     return add_notification(
         {
@@ -172,7 +177,7 @@ def add_entry_notification(
             "score": score,
             "risk_reward": risk_reward,
             "risk_amount": risk_amount,
-            "position_value": price * shares * multiplier,
+            "position_value": position_value,
             "quality": quality,
         }
     )

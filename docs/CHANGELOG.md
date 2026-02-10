@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.45.4] - 2026-02-10
+
+### IB Live V4 — Missing EOD Exits + Cooling Fixes
+- **CRITICAL: IB Live V4 had NO EOD exit logic**: `_update_position()` only ran stop/target/time exits via core exit engine. Positions in stocks were never closed at market close, causing overnight holding of European positions. Added `should_close_for_eod()` check before exit evaluation (exempt: crypto, futures, forex, CFDs).
+- **EOD exits no longer count toward cooling**: Forced market-close exits are not failed trades. Both paper trader (`entry_pipeline.py`) and IB Live V4 now skip cooling counter updates for `EOD_CLOSE` reasons.
+- **IB Live V4 cooling was dead code**: `consecutive_losses` tracked but `cooling_until` never set → cooling period never triggered. Added full activation logic (matching paper trader): threshold check, notification, Telegram alert.
+- **IB Live V4 cooling now uses min_loss_dollars threshold**: Previously counted ALL losses (even -$0.01). Now matches paper trader behavior: only losses exceeding `min_loss_dollars` (-$3) count. Breakeven range also excluded.
+- **Cooling expiry now properly resets state**: When cooling period ends, `cooling_until`, `consecutive_losses`, and notification flag all reset.
+- **CFD/futures notification showed notional instead of margin**: IBUS30-CFD showed "$50,369" (notional) when actual capital deployed is ~$2,518 (5% margin). Now shows margin cost for margin instruments, notional for stocks/crypto.
+- **Pre-entry heat check now includes candidate position**: CB heat check only included existing positions. A single CFD with $1,185 stop distance could push heat from 2% to 10.5% uncaught. Now includes candidate position's risk (entry→stop × 1 share) before check, blocking entries that would exceed 6% heat.
+- **IB Live V4 Position.margin_cost was never set**: Entry created Position with default `margin_cost=0.0`. Exit cash accounting (`pos.margin_cost > 0`) always took the notional path for derivatives. Now sets `margin_cost=margin_cost_unit` during entry.
+
+## [3.45.3] - 2026-02-10
+
+### CRITICAL Fix — IB Bracket Order Currency Mismatch (Phantom Loop)
+- **IB stop/target prices sent in USD instead of native currency**: Signal prices are stored in USD (scanner converts via `get_price_in_usd()`), but IB API interprets bracket order prices in the contract's trading currency. European stocks (.MC/.MI/.PA/.DE) had stop losses set in USD → interpreted as EUR → stop above market → immediate trigger → reconciliation phantom removal → re-entry → **infinite loop**. IBE.MC had 21 phantom removals on Feb 10.
+- **Fix**: Convert USD back to native currency (`price / get_fx_rate(symbol)`) at all 4 IB price interfaces: `_execute_entry()` brackets, `_sync_stop_to_ib()` trailing stops, `_place_protective_stop()`, and live price override in scanner.
+- **Reconciliation exit notification broken**: `_notify_exit()` called with wrong kwargs (`hold_time` instead of `pnl_pct`, `entry_price`, `exit_price`). TypeError silently caught by generic try/except. Fixed parameter names.
+- **Telegram sent log double-write**: Logger handler added twice due to Python `__main__` vs `telegram_daemon` dual-import. Guarded with `if not logger.handlers`.
+
 ## [3.45.2] - 2026-02-10
 
 ### Deep Audit v4 — 10-Agent Architecture Audit (~40 fixes)

@@ -176,11 +176,14 @@ SENT_LOG_FILE = Path(__file__).parent / "data" / "telegram_sent.log"
 _sent_logger = logging.getLogger("telegram_sent")
 _sent_logger.setLevel(logging.INFO)
 _sent_logger.propagate = False
-_sent_handler = RotatingFileHandler(
-    SENT_LOG_FILE, maxBytes=512_000, backupCount=2, encoding="utf-8"
-)
-_sent_handler.setFormatter(logging.Formatter("%(message)s"))
-_sent_logger.addHandler(_sent_handler)
+# Guard: only add handler once (module may be imported twice — as __main__
+# AND as 'telegram_daemon' from scheduler.py, duplicating handlers)
+if not _sent_logger.handlers:
+    _sent_handler = RotatingFileHandler(
+        SENT_LOG_FILE, maxBytes=512_000, backupCount=2, encoding="utf-8"
+    )
+    _sent_handler.setFormatter(logging.Formatter("%(message)s"))
+    _sent_logger.addHandler(_sent_handler)
 
 # Clear default handlers and add both file and console
 logger = logging.getLogger(__name__)

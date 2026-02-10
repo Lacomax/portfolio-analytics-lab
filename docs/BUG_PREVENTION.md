@@ -157,6 +157,25 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   - Only reduce shares, modify stops, and save state AFTER confirmed fill
 - **General rule**: Search `create_order(` in ib_live_v4.py — every occurrence MUST be followed by `wait_for_fill()` before any state change.
 
+## 28. IB Bracket Orders Must Use Native Currency (v3.45.3)
+- **Pattern**: Signal prices are stored in USD (converted by scanner via `get_price_in_usd()`). IB API interprets bracket order prices (stop_loss, target) in the **contract's trading currency** (EUR for .MC/.MI/.PA, GBX for .L, JPY for .T). Sending USD prices to IB for European stocks creates a stop loss ABOVE market price → immediate trigger → phantom loop.
+- **v3.45.3 bug**: IBE.MC entry at 19.49 EUR. Stop loss 22.31 USD sent to IB, interpreted as 22.31 EUR (above market) → stop triggered instantly → reconciliation removed phantom → next cycle re-entered → **infinite loop**. 21 phantom removals for IBE.MC on Feb 10, plus UCG.MI, BNP.PA, TEF.MC all affected.
+- **Prevention**: Convert USD back to native currency (`price / get_fx_rate(symbol)`) at ALL IB price interfaces:
+  - `_execute_entry()`: bracket order stop_loss and target
+  - `_sync_stop_to_ib()`: trailing stop modifications
+  - `_place_protective_stop()`: emergency protective stops
+  - `_get_current_price()` override: live price → USD conversion before storing
+- **General rule**: Search `OrderRequest(` and `modify_order(` in ib_live_v4.py — every stop/target price MUST pass through `/ get_fx_rate(symbol)` for non-USD instruments.
+
+## 29. Python Logger Handler Duplication (v3.45.3)
+- **Pattern**: `logging.getLogger(name)` returns a singleton. `addHandler()` on module-level code adds handlers cumulatively if the module is imported more than once. Running `python script.py` loads it as `__main__`, but another module importing `from script import func` loads it again as `script` — doubling all handlers.
+- **v3.45.3 bug**: `telegram_daemon.py` (runs as `__main__`) + `scheduler.py` does `from telegram_daemon import async_read_json` → module-level `_sent_logger.addHandler(handler)` runs twice → every log entry appears twice in `telegram_sent.log`.
+- **Prevention**: Always guard handler addition:
+  ```python
+  if not logger.handlers:
+      logger.addHandler(handler)
+  ```
+
 ---
 
 ## Quick Checklist Before PR

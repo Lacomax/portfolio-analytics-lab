@@ -87,7 +87,7 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
-from src.utils.currency import get_price_in_usd
+from src.utils.currency import get_fx_rate, get_price_in_usd
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
 
 # ── Telegram Notifications (optional — never crash trader) ───────────────────
@@ -343,6 +343,7 @@ class IBLiveTraderV4:
         risk_reward: float = 0,
         quality: str = "",
         multiplier: float = 1.0,
+        margin_cost: float = 0.0,
     ) -> None:
         """Send trade entry notification to Telegram."""
         if not _NOTIFICATIONS_AVAILABLE:
@@ -360,6 +361,7 @@ class IBLiveTraderV4:
                 risk_reward=risk_reward,
                 quality=quality,
                 multiplier=multiplier,
+                margin_cost=margin_cost,
             )
         except Exception:
             self.logger.debug("Notification error", exc_info=True)
@@ -1074,21 +1076,25 @@ class IBLiveTraderV4:
         )
 
         # Check cash (margin-based for derivatives, notional for stocks/crypto)
+        margin_cost_unit = 0.0
         if is_cfd_index(symbol):
             from src.core.futures_registry import get_cfd_spec as _gcfd
 
             _cfd = _gcfd(symbol)
             _mpct = _cfd.margin_pct if _cfd else 5.0
-            cost = shares * entry_price * multiplier * (_mpct / 100) + commission
+            margin_cost_unit = entry_price * multiplier * (_mpct / 100)
+            cost = shares * margin_cost_unit + commission
         elif is_futures(symbol):
             if is_crypto_futures(symbol):
-                cost = shares * self.config.met_futures.margin_per_contract + commission
+                margin_cost_unit = self.config.met_futures.margin_per_contract
             else:
                 from src.core.futures_registry import get_contract_spec as _gfut
 
                 _fs = _gfut(symbol)
-                _marg = _fs.margin_per_contract if _fs else entry_price * multiplier
-                cost = shares * _marg + commission
+                margin_cost_unit = (
+                    _fs.margin_per_contract if _fs else entry_price * multiplier
+                )
+            cost = shares * margin_cost_unit + commission
         else:
             cost = shares * entry_price * multiplier + commission
         if cost > self.cash:
@@ -1128,6 +1134,7 @@ class IBLiveTraderV4:
                 else ""
             ),
             multiplier=multiplier,
+            margin_cost=margin_cost_unit,
         )
 
         # ── Place IB Bracket Order ──────────────────────────────────────
@@ -1170,6 +1177,19 @@ class IBLiveTraderV4:
             if is_spot_crypto and action == "BUY":
                 cash_qty = shares * entry_price
 
+            # ── Convert USD prices to contract's native currency ─────
+            # Signal prices are in USD (converted by scanner via
+            # get_price_in_usd). IB API interprets bracket order prices
+            # in the contract's trading currency (EUR for .MC/.MI/.PA,
+            # GBP for .L, JPY for .T, etc.). We must convert back.
+            fx_rate = get_fx_rate(symbol)
+            if fx_rate != 1.0 and fx_rate > 0:
+                ib_stop_loss = stop_loss / fx_rate
+                ib_target = target / fx_rate
+            else:
+                ib_stop_loss = stop_loss
+                ib_target = target
+
             # Spot crypto: no bracket order (IB Error 10292 — stops not supported)
             # Crypto futures: USE bracket orders (CME regulated, hardware stops)
             if is_spot_crypto:
@@ -1187,8 +1207,8 @@ class IBLiveTraderV4:
                     action=action,
                     quantity=shares,
                     order_type=OrderType.MARKET,
-                    stop_loss=stop_loss,
-                    take_profit=target,
+                    stop_loss=ib_stop_loss,
+                    take_profit=ib_target,
                     time_in_force=tif,
                     cash_qty=cash_qty,
                 )
@@ -1359,6 +1379,7 @@ class IBLiveTraderV4:
             risk_reward=signal.get("risk_reward", 0),
             quality=signal.get("entry_quality", ""),
             multiplier=multiplier,
+            margin_cost=margin_cost_unit,
         )
 
         self.save_state()
@@ -1408,6 +1429,35 @@ class IBLiveTraderV4:
             return
 
         pos.update_price_tracking(current_price)
+
+        # ── EOD check: close positions near market close ─────────────────
+        # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
+        _eod_exempt = (
+            is_crypto(symbol)
+            or is_crypto_futures(symbol)
+            or is_futures(symbol)
+            or is_forex(symbol)
+            or is_cfd_index(symbol)
+        )
+        if not _eod_exempt and self.calendar:
+            try:
+                eod_minutes = self._app_cfg.market_hours.eod_close_minutes
+                should_close, eod_reason = self.calendar.should_close_for_eod(
+                    symbol, minutes_before_close=eod_minutes
+                )
+                if should_close:
+                    self.logger.info(
+                        "[EOD] %s: Closing position — %s", symbol, eod_reason
+                    )
+                    reason = f"EOD_CLOSE ({eod_reason})"
+                    closed = self._execute_full_exit(bridge, reason, current_price)
+                    if not closed:
+                        self.logger.info(
+                            "[EOD] %s deferred — close order pending", symbol
+                        )
+                    return
+            except Exception as e:
+                self.logger.debug("EOD check error for %s: %s", symbol, e)
 
         # ── Portfolio-specific partial exits ─────────────────────────────
         if self.portfolio_name in ("SMART", "HYBRID", "CARVER", "MAX"):
@@ -1474,8 +1524,12 @@ class IBLiveTraderV4:
                     self.order_monitor.track(new_id, bridge.symbol)
             return
 
+        # Convert USD stop to native currency for IB
+        fx_rate = get_fx_rate(bridge.symbol)
+        ib_stop = new_stop / fx_rate if fx_rate > 0 and fx_rate != 1.0 else new_stop
+
         success = self.order_manager.modify_order(
-            bridge.orders.sl_order_id, new_stop_price=new_stop
+            bridge.orders.sl_order_id, new_stop_price=ib_stop
         )
 
         if success:
@@ -1680,10 +1734,34 @@ class IBLiveTraderV4:
         self.total_commissions += exit_commission
         self._recalculate_equity()
 
-        # Update consecutive losses
-        if net_pnl < 0:
+        # Update consecutive losses & cooling (matching paper trader logic)
+        cd = self.config.cooldown
+        is_eod = exit_reason.startswith("EOD")
+        if is_eod or not cd.enabled:
+            pass  # EOD exits are forced closures, not failures — skip cooling
+        elif net_pnl < cd.min_loss_dollars:
+            # Loss exceeds threshold (e.g., < -$3)
             self.consecutive_losses += 1
-        else:
+            if self.consecutive_losses >= cd.consecutive_losses_threshold:
+                self.cooling_until = datetime.now() + timedelta(
+                    minutes=cd.cooldown_duration_minutes
+                )
+                self._cooling_notified = False
+                self.logger.warning(
+                    "[COOLING] Activated: %d consecutive losses > $%s → %dmin pause",
+                    self.consecutive_losses,
+                    cd.min_loss_dollars,
+                    cd.cooldown_duration_minutes,
+                )
+                self._notify(
+                    f"COOLING ACTIVATED — {self.consecutive_losses} losses "
+                    f"→ {cd.cooldown_duration_minutes}min pause"
+                )
+        elif not (
+            cd.exclude_breakeven
+            and cd.breakeven_range_low <= net_pnl <= cd.breakeven_range_high
+        ):
+            # Win or small loss outside breakeven range → reset streak
             self.consecutive_losses = 0
 
         # Track recently closed
@@ -2060,12 +2138,16 @@ class IBLiveTraderV4:
         # IB spot crypto: max 8 decimal places (Error 10286 prevention)
         qty = round(shares, 8) if is_spot else shares
 
+        # Convert USD stop to native currency for IB
+        fx_rate = get_fx_rate(symbol)
+        ib_stop = stop_price / fx_rate if fx_rate > 0 and fx_rate != 1.0 else stop_price
+
         order_req = OrderRequest(
             contract=contract,
             action=action,
             quantity=qty,
             order_type=OrderType.STOP,
-            stop_price=stop_price,
+            stop_price=ib_stop,
             time_in_force=tif,
         )
 
@@ -2323,9 +2405,11 @@ class IBLiveTraderV4:
                     )
                 self._notify_exit(
                     symbol=sym,
-                    reason="RECONCILE_PHANTOM",
                     pnl=0.0,
-                    hold_time="0m",
+                    pnl_pct=0.0,
+                    reason="RECONCILE_PHANTOM",
+                    entry_price=bridge.position.entry_price if bridge else 0.0,
+                    exit_price=0.0,
                 )
 
             if phantoms_to_remove:
@@ -2768,7 +2852,7 @@ class IBLiveTraderV4:
         symbol = signal.get("symbol", "")
         direction = "long" if signal.get("score", 0) > 0 else "short"
 
-        # Circuit breakers
+        # Circuit breakers (include candidate position for heat estimate)
         if self.circuit_breaker:
             try:
                 positions_dict = {
@@ -2776,9 +2860,21 @@ class IBLiveTraderV4:
                         "entry_price": b.position.entry_price,
                         "stop_loss": b.position.stop_loss,
                         "shares": b.position.shares,
+                        "multiplier": b.position.multiplier,
                     }
                     for sym, b in self.positions.items()
                 }
+                # Include candidate position risk in heat check (min 1 share)
+                cand_entry = signal.get("entry_price", 0)
+                cand_stop = signal.get("stop_loss", 0)
+                cand_mult = signal.get("multiplier", 1.0)
+                if cand_entry > 0 and cand_stop > 0 and symbol not in positions_dict:
+                    positions_dict[symbol] = {
+                        "entry_price": cand_entry,
+                        "stop_loss": cand_stop,
+                        "shares": 1,
+                        "multiplier": cand_mult,
+                    }
                 can_trade, cb_reason = self.circuit_breaker.check_all(
                     equity=self.equity,
                     vix=self.current_vix,
@@ -2807,9 +2903,12 @@ class IBLiveTraderV4:
                 self._notify(f"COOLING — {remaining:.0f}min pause (consecutive losses)")
                 self._cooling_notified = True
             return False, f"Cooling ({remaining:.0f}min)"
-        elif self._cooling_notified:
-            self._notify("COOLING cleared — trading resumed")
+        elif self.cooling_until:
+            # Cooling period expired — reset state
+            self.cooling_until = None
+            self.consecutive_losses = 0
             self._cooling_notified = False
+            self._notify("COOLING cleared — trading resumed")
 
         # VIX halt
         vix_threshold = self._app_cfg.circuit_breakers.vix_halt_level
@@ -3076,10 +3175,10 @@ class IBLiveTraderV4:
                     # Capture signal price for TCA (before live price override)
                     sig["signal_price"] = sig["entry_price"]
 
-                    # Use live price if available
+                    # Use live price if available (convert to USD like signal prices)
                     price = self._get_current_price(symbol)
                     if price and price > 0:
-                        sig["entry_price"] = price
+                        sig["entry_price"] = get_price_in_usd(price, symbol)
 
                     signals.append(sig)
                 except Exception as e:
