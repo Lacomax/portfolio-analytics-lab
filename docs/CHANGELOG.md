@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.45.5] - 2026-02-10
+
+### CFD Currency, Margin Equity, Manual Close P&L, /close IB Routing
+- **CFD currency conversion used exchange suffix instead of registry** (currency.py): `get_fx_rate()` parsed exchange suffix (e.g. `-CFD`) to guess currency, but CFD symbols don't encode currency in their name. IBJP225-CFD (JPY) was treated as USD → sizing and P&L calculations wrong. Added `_get_cfd_fx_rate()` that looks up `CfdIndexSpec.currency` from the futures registry and maps to the correct FX rate.
+- **Margin-aware equity inflated from $10K to $109K** (ib_live_v4.py): `_recalculate_equity()` used full notional (shares * price * multiplier) for ALL instruments including CFDs/futures/forex. A single IBUS30-CFD position at 6 contracts * $42K notional = $252K added to equity. Now uses `margin_deposited + unrealized_PnL` for margin instruments (margin_cost > 0), keeping equity realistic.
+- **Manual `/close` showed $0 P&L** (exit_pipeline.py): `process_close_requests()` used `position.current_price` as exit price, but `current_price` is only updated during scan cycles and defaults to `entry_price` on startup. Now fetches live price via data fetcher before calculating exit P&L.
+- **/close SYMBOL required separate IB command** (commands_actions.py): `/close SYMBOL` only closed paper positions. IB positions required explicit `/close SYMBOL IB`. Now `/close SYMBOL` auto-closes from both paper AND IB positions in a single command, removing the need for the separate `IB` suffix.
+
 ## [3.45.4] - 2026-02-10
 
 ### IB Live V4 — Missing EOD Exits + Cooling Fixes

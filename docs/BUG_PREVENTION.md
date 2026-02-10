@@ -176,6 +176,34 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
       logger.addHandler(handler)
   ```
 
+## 30. CFD Symbols Need Registry-Based Currency Lookup (v3.45.5)
+- **Pattern**: CFD symbols (IBJP225-CFD, IBUS500-CFD) do NOT encode their trading currency in the exchange suffix. Unlike stocks (.T=JPY, .L=GBX) or forex (EURUSD), CFDs use generic `-CFD` suffix regardless of currency. Using exchange-suffix matching treats all CFDs as USD.
+- **v3.45.5 bug**: `get_fx_rate("IBJP225-CFD")` returned 1.0 (USD) because suffix `-CFD` has no currency mapping. IBJP225 trades in JPY → sizing calculated ~150x too few contracts, P&L conversion wrong.
+- **Prevention**: For CFD symbols, look up `CfdIndexSpec.currency` from `src/core/futures_registry.py` and map to the correct FX rate. The registry is the single source of truth for CFD contract specs including currency.
+  ```python
+  # CORRECT - registry lookup
+  spec = get_cfd_spec(symbol)  # → CfdIndexSpec(currency="JPY", ...)
+  rate = get_fx_rate_for_currency(spec.currency)
+
+  # WRONG - suffix matching
+  rate = get_fx_rate(symbol)  # → 1.0 (no suffix match for -CFD)
+  ```
+
+## 31. Margin Instruments Equity = Margin Deposited + PnL, NOT Full Notional (v3.45.5)
+- **Pattern**: Equity recalculation for portfolio tracking must distinguish between cash instruments (stocks, crypto) and margin instruments (CFDs, futures, forex). Cash instruments contribute `shares * current_price` to equity. Margin instruments contribute `margin_deposited + unrealized_PnL` — the actual capital at risk.
+- **v3.45.5 bug**: `_recalculate_equity()` in ib_live_v4.py used `shares * price * multiplier` for ALL instruments. One IBUS30-CFD position (6 contracts * $42,000 notional = $252K) inflated equity from $10K to $109K. This caused position sizing to allow 10x more entries than intended.
+- **Prevention**:
+  - **Check `margin_cost > 0`** to distinguish margin vs cash instruments
+  - **Margin instruments**: equity contribution = `margin_cost * shares + unrealized_pnl`
+  - **Cash instruments**: equity contribution = `shares * current_price`
+  - **Applies to**: equity calculation, heat/drawdown checks, position sizing caps
+  ```python
+  if pos.margin_cost > 0:
+      value = pos.margin_cost * pos.shares + unrealized_pnl
+  else:
+      value = pos.shares * pos.current_price
+  ```
+
 ---
 
 ## Quick Checklist Before PR

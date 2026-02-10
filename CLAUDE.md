@@ -208,9 +208,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-10**: CFD currency registry lookup, margin-aware equity, manual close live P&L, /close auto-routes to IB (v3.45.5)
 **2026-02-10**: IB Live V4 EOD exits + cooling fixes — missing EOD_CLOSE logic, cooling dead code, EOD excluded from cooling (v3.45.4)
 **2026-02-10**: IB bracket order currency mismatch fix — EUR stops sent as USD caused phantom loop (v3.45.3)
-**2026-02-10**: Deep Audit v4: ~40 fixes across 10 agents — IB partial exit fill, position counting, config alignment (v3.45.2)
 
 **Full history**: `docs/CHANGELOG.md`
 
