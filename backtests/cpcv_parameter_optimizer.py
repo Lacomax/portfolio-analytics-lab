@@ -384,6 +384,10 @@ class PortfolioState:
     num_leveraged: int = 0
     num_futures: int = 0
     num_forex: int = 0
+    wins: int = 0
+    losses: int = 0
+    total_win_pnl: float = 0.0
+    total_loss_pnl: float = 0.0
     open_symbols: list[str] = field(default_factory=list)
     sector_counts: dict[str, int] = field(default_factory=dict)
 
@@ -509,8 +513,14 @@ class PortfolioState:
             if sector and self.sector_counts.get(sector, 0) > 0:
                 self.sector_counts[sector] -= 1
 
-        # Update equity
+        # Update equity and win/loss tracking
         self.equity += pnl
+        if pnl > 0:
+            self.wins += 1
+            self.total_win_pnl += pnl
+        else:
+            self.losses += 1
+            self.total_loss_pnl += pnl
 
     def reset(self) -> None:
         """Reset portfolio state for a new fold."""
@@ -523,6 +533,10 @@ class PortfolioState:
         self.num_leveraged = 0
         self.num_futures = 0
         self.num_forex = 0
+        self.wins = 0
+        self.losses = 0
+        self.total_win_pnl = 0.0
+        self.total_loss_pnl = 0.0
         self.open_symbols = []
         self.sector_counts = {}
 
@@ -1734,12 +1748,22 @@ def batch_simulate_portfolio(
             partial_pcts = np.array(
                 [p.partial_exit_stock_pct for p in param_grid], dtype=np.float64
             )
-    elif portfolio_name in ("smart",):
+    elif portfolio_name in ("smart", "carver"):
+        # SMART and CARVER use partial exits (production: check_smart_partial_exit)
         partial_pcts = np.array(
             [p.partial_exit_pct for p in param_grid], dtype=np.float64
         )
+    elif portfolio_name == "hybrid":
+        if _is_crypto_pool:
+            # HYBRID crypto uses SMART partial exits (production: check_hybrid_exits → check_smart_exits)
+            partial_pcts = np.array(
+                [p.partial_exit_pct for p in param_grid], dtype=np.float64
+            )
+        else:
+            # HYBRID stocks: no partial exits (CARVER path, no portfolio-specific check)
+            partial_pcts = np.full(n_params, 999.0)
     else:
-        # CON and CARVER don't use partial exits — set to 999% (never triggers)
+        # CON: no partial exits (no portfolio-specific exit check in production)
         partial_pcts = np.full(n_params, 999.0)
 
     breakeven_pcts = np.array(
@@ -1771,6 +1795,12 @@ def batch_simulate_portfolio(
         )  # No time exit for stocks in CON/CARVER
 
     available_after_bar = np.zeros(n_params, dtype=np.int64)
+    # Pre-extract kelly fractions for CARVER ATR-risk sizing
+    if portfolio_name == "carver":
+        kelly_fracs = np.array(
+            [p.kelly_max_fraction for p in param_grid], dtype=np.float64
+        )
+
     portfolio_states: list[PortfolioState] = [PortfolioState() for _ in range(n_params)]
     all_trades: list[list[Trade]] = [[] for _ in range(n_params)]
 
@@ -1814,13 +1844,26 @@ def batch_simulate_portfolio(
 
         for k, idx in enumerate(active_indices):
             equity = portfolio_states[idx].equity
-            position_value = equity * POSITION_SIZE_PCT
+            max_position_value = equity * POSITION_SIZE_PCT  # 20% cap
 
-            if futures_margin is not None and futures_margin > 0:
+            if portfolio_name == "carver" and not (
+                futures_margin is not None and futures_margin > 0
+            ):
+                # CARVER ATR-risk sizing: risk kelly_max_fraction of equity per trade
+                # kelly_max_fraction = [0.02, 0.05, 0.10] acts as risk-per-trade fraction
+                stop_distance = STOP_ATR_MULT * atr_val
+                if stop_distance > 0:
+                    risk_frac = kelly_fracs[idx]
+                    atr_shares = (equity * risk_frac) / stop_distance
+                    max_shares = max_position_value / entry_price
+                    shares_per_combo[k] = min(atr_shares, max_shares)
+                else:
+                    shares_per_combo[k] = max_position_value / entry_price
+            elif futures_margin is not None and futures_margin > 0:
                 # Futures: margin-based sizing (Bug prevention #23)
-                shares_per_combo[k] = int(position_value / futures_margin)
+                shares_per_combo[k] = int(max_position_value / futures_margin)
             else:
-                shares_per_combo[k] = position_value / entry_price
+                shares_per_combo[k] = max_position_value / entry_price
 
             entry_comms_per_combo[k] = calc_comm(shares_per_combo[k], entry_price)
 
@@ -1828,6 +1871,7 @@ def batch_simulate_portfolio(
         if not np.any(valid_shares_mask):
             continue
 
+        # Per-combo shares for accurate simulation; average for backward-compat Trade objects
         shares = float(np.mean(shares_per_combo[valid_shares_mask]))
         entry_comm_full = float(np.mean(entry_comms_per_combo[valid_shares_mask]))
 
@@ -1852,7 +1896,9 @@ def batch_simulate_portfolio(
         high_water = np.full(n_active, entry_price)
         partial_done = np.zeros(n_active, dtype=bool)
         active_mask = np.ones(n_active, dtype=bool)
-        remaining_shares = np.full(n_active, shares)
+        # Use per-combo shares (preserves equity-based sizing differences across combos)
+        remaining_shares = shares_per_combo.copy()
+        remaining_shares[~valid_shares_mask] = 0
 
         exit_prices = np.full(n_active, np.nan)
         exit_bars = np.full(n_active, -1, dtype=np.int64)

@@ -211,10 +211,10 @@ def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
 
 
 def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
-    """CARVER grid: CON base + Kelly sizing. Fix tiered at default.
+    """CARVER grid: CON base + Kelly ATR-risk sizing + partial exits.
 
-    Full: 4 * 4 * 3 * 3 * 4 * 3 = 1,728 combos
-    Quick: 2 * 2 * 2 * 2 * 1 * 2 = 32 combos
+    Full: 4 * 4 * 3 * 3 * 3 * 3 * 3 = 3,888 combos
+    Quick: 2 * 2 * 2 * 2 * 1 * 2 * 2 = 64 combos
     """
     if quick:
         values = {
@@ -223,7 +223,8 @@ def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "trail_stock": [1.5, 2.5],
             "trail_crypto": [1.0, 2.0],
             "breakeven_pct": [0.75],
-            "kelly_max_fraction": [0.05, 0.15],
+            "kelly_max_fraction": [0.02, 0.10],
+            "partial_exit_pct": [1.5, 3.0],
         }
     else:
         values = {
@@ -231,18 +232,20 @@ def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "min_score": [40, 45, 50, 55],
             "trail_stock": [1.5, 2.0, 2.5],
             "trail_crypto": [1.0, 1.5, 2.0],
-            "breakeven_pct": [0.5, 0.75, 1.0, 1.25],
-            "kelly_max_fraction": [0.05, 0.10, 0.15],
+            "breakeven_pct": [0.5, 0.75, 1.0],
+            "kelly_max_fraction": [0.02, 0.05, 0.10],
+            "partial_exit_pct": [1.5, 2.5, 3.5],
         }
 
     grid = []
-    for rr, score, ts, tc, be, kf in product(
+    for rr, score, ts, tc, be, kf, pe in product(
         values["rr_ratio"],
         values["min_score"],
         values["trail_stock"],
         values["trail_crypto"],
         values["breakeven_pct"],
         values["kelly_max_fraction"],
+        values["partial_exit_pct"],
     ):
         grid.append(
             MultiPortfolioParamSet(
@@ -253,6 +256,7 @@ def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
                 breakeven_pct=be,
                 tiered_tier1_pct=1.5,  # Fixed for CARVER
                 kelly_max_fraction=kf,
+                partial_exit_pct=pe,
             )
         )
     return grid

@@ -5,6 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.48.5] - 2026-02-11
+
+### Fixed — CPCV Simulation Parity for CARVER and HYBRID Portfolios
+
+CPCV optimizer produced pathological results for CARVER (identical to CON, Sharpe -81) and weak results for HYBRID (Sharpe 0.09, 10% consistency) because the simulation did not match production behavior.
+
+**Root causes**:
+1. **CARVER partial exits disabled**: Set to 999% (never triggers). Production uses `check_smart_partial_exit()`.
+2. **CARVER sizing flat 20%**: Production uses ATR-risk sizing via Half-Kelly (`equity * kelly_fraction / stop_distance`, capped at 20%).
+3. **HYBRID crypto partial exits disabled**: Set to 999%. Production uses `check_smart_exits()` → partial exits.
+4. **Per-combo shares averaged**: All parameter combos shared averaged share count, masking equity-based compounding differences.
+
+**Fix** (`backtests/cpcv_parameter_optimizer.py`):
+- Enable partial exits for CARVER and HYBRID crypto (route `partial_exit_pct` from param grid instead of 999.0 sentinel)
+- CARVER ATR-risk sizing: `min(equity * kelly_frac / stop_distance, equity * 0.20 / price)` — risk-controlled sizing with 20% cap
+- Per-combo `remaining_shares` initialized from `shares_per_combo.copy()` instead of uniform average
+- Added `wins`, `losses`, `total_win_pnl`, `total_loss_pnl` tracking to `PortfolioState` (for future Kelly calculations)
+
+**Fix** (`backtests/cpcv_portfolio_grids.py`):
+- CARVER grid: Added `partial_exit_pct: [1.5, 2.5, 3.5]`, lowered `kelly_max_fraction` from [0.05, 0.10, 0.15] to [0.02, 0.05, 0.10], trimmed `breakeven_pct` to 3 values
+- Grid size: 1,728 → 3,888 combos (full), 32 → 64 (quick)
+
+**Files changed** (2): `backtests/cpcv_parameter_optimizer.py`, `backtests/cpcv_portfolio_grids.py`
+
+**Expected impact**: CARVER should produce meaningfully different results from CON (ATR-risk sizing + partial exits). HYBRID crypto profitability should improve via partial exit profit-taking.
+
+**Verification**: 2,268 tests pass, ruff 0.
+
+---
+
+## [3.48.4] - 2026-02-11
+
+### Fixed — PriceFetcher Missing Yahoo Ticker Translation for Futures/Forex/CFDs (Bug #40)
+
+`PriceFetcher` in `src/utils/price_fetcher.py` sent internal symbols (e.g. `MCL-FUT`, `EURUSD-FX`, `IBUS500-CFD`) directly to yfinance without translating to Yahoo tickers (`MCL=F`, `EURUSD=X`, etc.). Price fetch silently failed, causing P&L to freeze at entry price for all non-stock/crypto positions.
+
+**Root cause**: `HybridFetcher` (OHLCV data) already had `_to_yahoo_ticker()` for symbol translation, but `PriceFetcher` (single-tick price) was a separate code path that lacked the same translation. All futures, forex, and CFD index symbols were passed raw to yfinance, which returned no data.
+
+**Fix**: Added `_to_yahoo_ticker()` function to `PriceFetcher` (same pattern as `HybridFetcher._to_yahoo_ticker()`). Translates internal suffixes via `futures_registry.py` lookups:
+- `-FUT` suffix: looks up `FuturesSpec.yahoo_ticker` (e.g. `MCL-FUT` -> `MCL=F`)
+- `-FX` suffix: converts to Yahoo format (e.g. `EURUSD-FX` -> `EURUSD=X`)
+- `-CFD` suffix: looks up `CfdIndexSpec.yahoo_ticker` (e.g. `IBUS500-CFD` -> `^GSPC`)
+
+**Affected symbols**: All CME futures (MCL, MGC, MES, MNQ, VX, SIL, NG, FESX, 10Y), all forex pairs (EURUSD, GBPUSD, USDJPY, AUDUSD), all CFD indices (IBUS500, IBUS30, IBUST100, IBDE40, IBGB100, IBFR40, IBES35, IBAU200, IBJP225, IBHK50).
+
+**Files changed** (1): `src/utils/price_fetcher.py`
+
+**Impact**: P&L was frozen at entry price for all futures/forex/CFD positions in both paper trader and Telegram display. Trading decisions (stops, trailing stops, breakeven) that depend on current price were also affected.
+
+**Verification**: 2,268 tests pass, ruff 0, pyright 0.
+
+---
+
 ## [3.48.2] - 2026-02-11
 
 ### Fixed — Telegram Notifications and /positions Missing Multiplier in P&L Display (Bug #39)
