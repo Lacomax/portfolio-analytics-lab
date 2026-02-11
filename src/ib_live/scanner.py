@@ -325,13 +325,12 @@ def check_io_entry_criteria(
         return False, f"VIX {current_vix:.0f} > {vix_halt_level}", state_updates
 
     # EOD check: don't enter near market close
-    # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
+    # Exempt: crypto, crypto futures, CME futures, forex
     _eod_exempt = (
         is_crypto(symbol)
         or is_crypto_futures(symbol)
         or is_futures(symbol)
         or is_forex(symbol)
-        or is_cfd_index(symbol)
     )
     if not _eod_exempt and calendar:
         try:
@@ -859,7 +858,6 @@ def scan_and_enter(
                 or is_crypto_futures(s)
                 or is_futures(s)
                 or is_forex(s)
-                or is_cfd_index(s)
                 or calendar.is_market_open(s)
             ]
             if not by_timeframe[tf]:

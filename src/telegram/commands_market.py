@@ -568,7 +568,7 @@ async def cmd_signals(
                     )
 
                     # Skip closed markets entirely (except 24/7 markets)
-                    always_show = ("crypto", "futures", "forex", "cfds")
+                    always_show = ("crypto", "futures", "forex")
                     if state == "CLOSED" and market_key not in always_show:
                         continue
 

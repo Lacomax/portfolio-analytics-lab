@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.48.1] - 2026-02-11
+
+### Fixed — CFD Market Hours Mapped to Underlying Market (Bug #35)
+
+CFDs were blanket-mapped to "CME" (near-24h) in `get_market_for_symbol()`, causing entries when the underlying cash market was closed (e.g. IBJP225-CFD entered at 22:48 CET = 06:48 JST, Nikkei closed). Price froze at entry with 0 P&L.
+
+**Root cause**: `get_market_for_symbol("IBJP225-CFD")` returned `"CME"`, and 8 places exempted `is_cfd_index()` from market hours / EOD logic.
+
+**Fix**: Added `market: str` field to `CfdIndexSpec` (maps to MARKET_HOURS key). Updated `get_market_for_symbol()` to use `spec.market`. Removed `is_cfd_index()` from all 6 exemption sites (scanner, entry pipeline, exit pipeline — both paper and IB Live). Removed CFDs from `/signals` `always_show`.
+
+| CFD | Underlying Market |
+|-----|-------------------|
+| IBUS500/IBUS30/IBUST100 | US (09:30-16:00 ET) |
+| IBDE40/IBFR40/IBES35 | EU (09:00-17:30 CET) |
+| IBGB100 | UK (08:00-16:30 GMT) |
+| IBAU200 | AU (10:00-16:00 AEST) |
+| IBJP225 | JP (09:00-15:00 JST) |
+| IBHK50 | HK (09:30-16:00 HKT) |
+
+**Files changed** (8): `src/core/futures_registry.py`, `src/calendar/trading_calendar.py`, `src/ib_live/scanner.py`, `src/ib_live/exit_executor.py`, `src/paper_trading/scanner.py`, `src/paper_trading/entry_pipeline.py`, `src/paper_trading/exit_pipeline.py`, `src/telegram/commands_market.py`
+
+**Verification**: 2,268 tests pass, ruff 0, pyright 0.
+
+---
+
 ## [3.48.0] - 2026-02-11
 
 ### Refactored — God File Decompositions (CRIT-1 + CRIT-2)

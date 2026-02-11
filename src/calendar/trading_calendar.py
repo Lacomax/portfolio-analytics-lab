@@ -323,9 +323,14 @@ def get_market_for_symbol(symbol: str) -> str:
     Returns: Market code ('US', 'UK', 'EU', 'JP', 'SG', 'HK', 'IN', 'CRYPTO',
              'CME', 'COMEX', 'NYMEX', 'CBOT', 'CFE', 'EUREX', 'FOREX')
     """
-    # CFD indices: trade near-24h like CME Globex
+    # CFD indices: map to underlying market hours
     if symbol.endswith("-CFD"):
-        return "CME"  # CFDs share similar hours to CME (~23h/day)
+        from src.core.futures_registry import get_cfd_spec
+
+        spec = get_cfd_spec(symbol)
+        if spec:
+            return spec.market
+        return "US"  # safe fallback for unknown CFDs
 
     # Futures: look up exchange from registry
     if symbol.endswith("-FUT"):

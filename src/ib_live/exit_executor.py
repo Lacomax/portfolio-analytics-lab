@@ -42,7 +42,6 @@ from src.core.commission import calculate_commission
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
 from src.core.futures_roll import should_roll
 from src.core.symbol_classifier import (
-    is_cfd_index,
     is_crypto,
     is_crypto_futures,
     is_forex,
@@ -434,13 +433,12 @@ def update_position(
     pos.update_price_tracking(current_price)
 
     # ── EOD check: close positions near market close ─────────────────
-    # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
+    # Exempt: crypto, crypto futures, CME futures, forex
     _eod_exempt = (
         is_crypto(symbol)
         or is_crypto_futures(symbol)
         or is_futures(symbol)
         or is_forex(symbol)
-        or is_cfd_index(symbol)
     )
     if not _eod_exempt and calendar:
         try:

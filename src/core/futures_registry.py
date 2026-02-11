@@ -88,6 +88,7 @@ class CfdIndexSpec:
     margin_pct: float  # Margin as % of notional (e.g. 5.0 = 5%)
     spread_bps: float  # Typical spread in basis points
     region: str  # "us", "eu", "asia"
+    market: str  # MARKET_HOURS key: "US", "EU", "UK", "JP", "HK", "AU"
 
 
 # =============================================================================
@@ -322,6 +323,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=0.5,
         region="us",
+        market="US",
     ),
     "IBUS30-CFD": CfdIndexSpec(
         symbol="IBUS30-CFD",
@@ -333,6 +335,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=1.0,
         region="us",
+        market="US",
     ),
     "IBUST100-CFD": CfdIndexSpec(
         symbol="IBUST100-CFD",
@@ -344,6 +347,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=1.0,
         region="us",
+        market="US",
     ),
     # --- European indices ---
     "IBDE40-CFD": CfdIndexSpec(
@@ -356,6 +360,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=1.0,
         region="eu",
+        market="EU",
     ),
     "IBGB100-CFD": CfdIndexSpec(
         symbol="IBGB100-CFD",
@@ -367,6 +372,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=1.0,
         region="eu",
+        market="UK",
     ),
     "IBFR40-CFD": CfdIndexSpec(
         symbol="IBFR40-CFD",
@@ -378,6 +384,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=1.5,
         region="eu",
+        market="EU",
     ),
     "IBES35-CFD": CfdIndexSpec(
         symbol="IBES35-CFD",
@@ -389,6 +396,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=2.0,
         region="eu",
+        market="EU",
     ),
     # --- Asia-Pacific indices ---
     "IBAU200-CFD": CfdIndexSpec(
@@ -401,6 +409,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=1.5,
         region="asia",
+        market="AU",
     ),
     "IBJP225-CFD": CfdIndexSpec(
         symbol="IBJP225-CFD",
@@ -412,6 +421,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=2.0,
         region="asia",
+        market="JP",
     ),
     "IBHK50-CFD": CfdIndexSpec(
         symbol="IBHK50-CFD",
@@ -423,6 +433,7 @@ CFD_REGISTRY: dict[str, CfdIndexSpec] = {
         margin_pct=5.0,
         spread_bps=2.0,
         region="asia",
+        market="HK",
     ),
 }
 

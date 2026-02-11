@@ -295,6 +295,12 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   positions_dict[cand_sym] = {"entry_price": cand_entry, "stop_loss": cand_stop, ...}  # 100-1000x overestimate
   ```
 
+## 38. CFD Market Hours Must Map to Underlying Market (v3.48.1)
+- **Pattern**: CFD indices (IBUS500-CFD, IBJP225-CFD, etc.) were blanket-mapped to "CME" in `get_market_for_symbol()`, treating them as near-24h instruments. In reality, CFD prices only move when the underlying cash market is open. Entering when closed = frozen price = 0 P&L until market reopens.
+- **v3.48.1 bug**: IBJP225-CFD entered at 22:48 CET (06:48 JST) — Nikkei 225 closed (09:00-15:00 JST). Price was frozen at entry_price for hours.
+- **Prevention**: Each `CfdIndexSpec` in `futures_registry.py` has a `market: str` field mapping to the `MARKET_HOURS` key (US/EU/UK/JP/HK/AU). `get_market_for_symbol()` uses `spec.market` for CFDs. Do NOT add `is_cfd_index()` to scan/EOD/entry exemption lists — CFDs must respect their underlying market hours.
+- **Key rule**: Futures (CME Globex near-24h) and Forex (24/5) are genuinely exempt from market hours. CFDs are NOT — they track cash indices with limited hours.
+
 ---
 
 ## Quick Checklist Before PR
