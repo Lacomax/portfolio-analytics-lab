@@ -325,8 +325,17 @@ class EntryPipeline:
         if not ok:
             return False, reason
 
-        # EOD check (I/O: calendar)
-        if not is_crypto(symbol):
+        # EOD check (I/O: calendar) — exempt 24h/near-24h instruments
+        from src.core.symbol_classifier import is_cfd_index, is_forex, is_futures
+
+        _eod_exempt = (
+            is_crypto(symbol)
+            or is_crypto_futures(symbol)
+            or is_futures(symbol)
+            or is_forex(symbol)
+            or is_cfd_index(symbol)
+        )
+        if not _eod_exempt:
             try:
                 eod_minutes = self._cfg.market_hours.eod_close_minutes
                 should_close, eod_reason = self.calendar.should_close_for_eod(

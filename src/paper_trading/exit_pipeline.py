@@ -47,7 +47,7 @@ from src.core import (
     is_leveraged_etf,
     is_us_stock,
 )
-from src.core.symbol_classifier import is_forex, is_futures
+from src.core.symbol_classifier import is_cfd_index, is_forex, is_futures
 from src.paper_trading.constants import (
     MAX_CRYPTO_HOLD_HOURS,
     MAX_PARTIAL_CRYPTO,
@@ -405,8 +405,13 @@ class ExitPipeline:
         if not portfolio:
             return None, None
 
-        # EOD check (I/O: calendar) — skip 24h markets
-        if not is_crypto(symbol) and not is_futures(symbol) and not is_forex(symbol):
+        # EOD check (I/O: calendar) — skip 24h/near-24h markets
+        if (
+            not is_crypto(symbol)
+            and not is_futures(symbol)
+            and not is_forex(symbol)
+            and not is_cfd_index(symbol)
+        ):
             try:
                 eod_minutes = self._cfg.market_hours.eod_close_minutes
                 should_close, eod_reason = self.calendar.should_close_for_eod(

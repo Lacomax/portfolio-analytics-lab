@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **32 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **35 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -208,9 +208,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-11**: Pre-deployment validation — 29 fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM): IB futures/forex sizing, `_get_current_price()` USD conversion, watchdog auto-restart, signal-aware trailing, thread safety (v3.46.0)
 **2026-02-10**: IB partial exit cash returned notional instead of margin for CFDs/futures — $48K phantom cash, 4x oversized entries (v3.45.6)
 **2026-02-10**: CFD currency registry lookup, margin-aware equity, manual close live P&L, /close auto-routes to IB (v3.45.5)
-**2026-02-10**: IB Live V4 EOD exits + cooling fixes — missing EOD_CLOSE logic, cooling dead code, EOD excluded from cooling (v3.45.4)
 
 **Full history**: `docs/CHANGELOG.md`
 
@@ -290,7 +290,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 32-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 35-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (THREE files!)**: config.yaml + src/config.py + src/core/trading_config.py
@@ -311,7 +311,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 2,322 tests, maintain 100% pass rate
+3. **Test coverage** - 2,325 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)

@@ -6,7 +6,7 @@ Loads settings from config.yaml with type hints and validation.
 
 import logging
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -168,6 +168,8 @@ class OvernightStockConfig:
     hold_thursday: bool = True
     hold_friday: bool = False  # Never hold over weekend
     friday_close_time: str = "15:30"  # Close all stocks by 3:30 PM ET
+    friday_close_minutes_before: int = 30  # Close N min before each market's close
+    friday_close_times: dict = field(default_factory=lambda: {"default": "15:30"})
 
 
 @dataclass
@@ -280,6 +282,7 @@ class CfdConfig:
     max_hold_hours: int = 48  # Time exit for CFD positions
     margin_buffer: float = 1.2  # Buffer multiplier for margin
     trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
+    max_notional_pct: float = 100.0  # Cap notional at 100% of equity
 
 
 @dataclass
@@ -291,6 +294,9 @@ class MarketHoursConfig:
     avoid_opening_minutes: int = 30
     avoid_closing_minutes: int = 30
     eod_close_minutes: int = 15  # Close positions N min before market close
+    avoid_lunch_start: str = "12:00"
+    avoid_lunch_end: str = "13:00"
+    friday_early_close: str = "14:00"
 
 
 @dataclass
@@ -1897,6 +1903,9 @@ class Config:
             avoid_opening_minutes=m.get("avoid_opening_minutes", 30),
             avoid_closing_minutes=m.get("avoid_closing_minutes", 30),
             eod_close_minutes=m.get("eod_close_minutes", 15),
+            avoid_lunch_start=m.get("avoid_lunch_start", "12:00"),
+            avoid_lunch_end=m.get("avoid_lunch_end", "13:00"),
+            friday_early_close=m.get("friday_early_close", "14:00"),
         )
 
     @property
@@ -2267,6 +2276,12 @@ class Config:
                 hold_thursday=stocks_cfg.get("hold_thursday", True),
                 hold_friday=stocks_cfg.get("hold_friday", False),
                 friday_close_time=stocks_cfg.get("friday_close_time", "15:30"),
+                friday_close_minutes_before=stocks_cfg.get(
+                    "friday_close_minutes_before", 30
+                ),
+                friday_close_times=stocks_cfg.get(
+                    "friday_close_times", {"default": "15:30"}
+                ),
             ),
             crypto=OvernightCryptoConfig(
                 ignore_day_of_week=crypto_cfg.get("ignore_day_of_week", True),
@@ -2561,6 +2576,7 @@ class Config:
             max_hold_hours=c.get("max_hold_hours", 48),
             margin_buffer=c.get("margin_buffer", 1.2),
             trailing_atr_multiplier=c.get("trailing_atr_multiplier", 2.0),
+            max_notional_pct=c.get("max_notional_pct", 100.0),
         )
 
     @property

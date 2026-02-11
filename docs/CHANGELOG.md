@@ -5,6 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.46.0] - 2026-02-11
+
+### Pre-Deployment Validation — 29 Fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM)
+
+Full audit of IB Live V4 readiness for multi-asset trading (futures, forex, CFDs). 29 findings fixed, 5 deferred to TODO.md.
+
+#### CRITICAL Fixes
+- **IB Live CME futures sizing used stock sizer** (C1): `_calculate_position_size()` in ib_live_v4.py had no `is_futures()` branch — all futures went through stock sizing (notional-based), producing 0 contracts or wrong quantities. Added dedicated branch calling `calculate_futures_size()` with `margin_per_contract` from `FuturesContractSpec` registry.
+- **IB Live forex sizing used stock sizer** (C2): Same issue for forex — no `is_forex()` branch. Added dedicated branch calling `calculate_forex_size()` with `pip_value` and `lot_size` from `ForexPairSpec` registry.
+- **`_get_current_price()` returned local-currency prices for non-USD instruments** (C3): Exit logic (stop/target/breakeven/trailing) used raw Yahoo prices without USD conversion. European stocks, Asian stocks, JPY-denominated CFDs all had wrong exit calculations. Now converts via `get_price_in_usd()` before returning.
+- **Watchdog did not auto-restart IB Live** (C4): `daemon_watchdog.py` had `required: False` for ib_live_v4.py — crashes left positions without stop protection indefinitely. Changed to `required: True` so watchdog auto-restarts IB Live on crash.
+- **MAX portfolio `_from_raw_dict()` read wrong YAML keys** (C5): `MaxConfig` factory read flat keys (`time_exits_enabled`, `use_carver_sizing`) instead of nested keys (`time_exits.enabled`, `sizing.use_carver`). MAX portfolio silently used default values instead of YAML-configured values.
+
+#### HIGH Fixes
+- **`ForexPairSpec.multiplier` was 0** (H1): `ForexPairSpec` in futures_registry.py had no `multiplier` field (defaulted to 0 or missing). Set `multiplier = 1.0` — unblocks forex position sizing and P&L calculation.
+- **IB Live missing signal-aware trailing stops** (H2): Paper trader V1 (hold on strong signal) and V2 (reset trailing on re-entry signal) were never ported to IB Live. Added `_try_signal_aware_reset()` and `_try_signal_aware_hold()` to IB exit evaluation.
+- **Paper entry pipeline EOD blocked futures/forex/CFDs** (H3): `should_close_for_eod()` check in entry_pipeline.py applied to ALL instruments. Futures/forex/CFDs trade outside stock hours and should not be blocked near US market close. Now exempts non-stock instruments.
+- **IB Live orphan recovery thread-unsafe** (H4): `_reconcile_positions()` ran in a background thread but accessed `self.positions` dict without locking. Added `threading.Lock` (`_positions_lock`) around all position dict mutations.
+- **IB stop modify had no verification** (H5): `modify_order()` in ibkr/orders.py fire-and-forgot the modification. Added 0.3s post-modify verification: re-reads order status and logs warning if modification was rejected.
+- **IB partial parent fill not detected** (H6): If a parent (entry) order partially fills, the bracket children are already active for the filled portion. `_check_entry_fill()` now detects partial parent fills and logs before canceling remainder.
+- **Paper exit pipeline EOD did not exempt CFDs** (H7): exit_pipeline.py `should_close_for_eod()` exempted futures and forex but not CFDs. CFD positions were being force-closed at US market close despite trading 23h/day.
+- **CFD position limits not enforced** (H8): `check_position_limits()` in entry_filters.py had no CFD counting. Could exceed `max_cfds: 3` without any check. Added CFD count + limit check.
+- **`pnl_calculator.py` ignored multiplier for derivatives** (H9): `calc_trade_pnl()`, `calc_unrealized_pnl()`, and `calc_portfolio_pnl()` all used `(exit - entry) * shares` without multiplier. Futures (multiplier 5-50) and CFDs reported 1/Nx actual P&L. All functions now accept optional `multiplier` parameter (default 1.0).
+
+#### MEDIUM Fixes
+- **Auto-roll only checked crypto futures** (M1): Roll logic in ib_live_v4.py was gated by `is_crypto_futures()`. CME futures (MES, MNQ, etc.) never auto-rolled. Extended to `is_futures()` check.
+- **Partial exit non-margin cash missing multiplier** (M2): For non-margin stock positions, partial exit cash was `shares * price` without `* multiplier`. Affects leveraged ETFs with multiplier != 1.0.
+- **Protective close (loss+VIX) missing from IB Live** (M3): Paper trader had protective close logic (close losing positions when VIX spikes above threshold). Never ported to IB Live.
+- **Layer 1 stop replace did not cancel old order** (M4): `_sync_stop_to_ib()` placed a new stop order without canceling the existing one. Could result in duplicate stop orders. Now cancels old stop before placing replacement.
+- **Roll bracket prices not converted to native currency** (M5): When rolling a futures position, new bracket order prices were sent in USD. For non-USD futures (e.g. FESX in EUR), IB interprets prices in native currency. Now converts via `/ get_fx_rate(symbol)`.
+- **`USStocksConfig` missing from TradingConfig** (M6): config.yaml had `us_stocks:` section but TradingConfig had no corresponding dataclass. Fields silently ignored. Added `USStocksConfig` to TradingConfig.
+- **Correlation config fields missing from TradingConfig** (M7): `min_correlation_data_points` and `combined` correlation settings in config.yaml not mapped to `RiskConfig`. Added both fields.
+- **Per-market Friday close times missing** (M8): `OvernightStockConfig` in src/config.py only had a single `friday_early_close` time. European/Asian markets close at different times on Friday. Added per-market Friday close times.
+- **Market hours config fields not mapped** (M9): `avoid_lunch_start`, `avoid_lunch_end`, and `friday_early_close` in config.yaml not mapped to `MarketHoursConfig` dataclass. Added all three fields.
+- **VIX fail-close threshold too low** (M10): VIX fail-close (treat as high volatility when VIX fetch fails) used 30, below the 35 halt threshold — meaning VIX fetch failure triggered a halt. Raised to 50 (above halt threshold) so fetch failure does not block entries.
+- **CLOSING state positions never completed** (M11): Positions in `CLOSING` state had no completion tracking. Added `_complete_closing_exit()` to detect when the close order fills and finalize the exit.
+- **`max_notional_pct` missing from CfdConfig** (M12): Dual-cap sizing (v3.45.6) used `max_notional_pct` but it was not in the runtime `CfdConfig` dataclass in src/config.py. Added field with default 100.0.
+- **Breakeven calculation ignored multiplier** (M13): `check_breakeven()` in exit_engine.py calculated profit as `(price - entry) / entry` without accounting for `multiplier`. Derivatives with multiplier > 1 triggered breakeven at the wrong price. Now includes `* multiplier` in the P&L calculation.
+- **`calc_portfolio_pnl()` hardcoded $10K initial capital** (M14): Function always used 10000.0 as baseline. Now accepts `initial_capital` parameter for portfolios with different starting equity.
+
+#### Deferred (LOW — saved to TODO.md)
+- ATR=0 fallback for illiquid instruments
+- `min(equity)` guard in scanner sizing
+- Signal dict mutation during iteration
+- Tiny crypto partial exit below minimum
+- Pip formula threshold for exotic pairs
+
+### Tests
+- 2,325 passing, 0 failures
+- No new test files (fixes validated by existing test suite)
+
 ## [3.45.6] - 2026-02-10
 
 ### CRITICAL Fix — IB Partial Exit Cash Return for Margin Instruments

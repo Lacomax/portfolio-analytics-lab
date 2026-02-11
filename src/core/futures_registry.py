@@ -65,6 +65,7 @@ class ForexPairSpec:
     min_lot: int  # 1000 (paper trading minimum)
     commission_bps: float  # 0.20 basis points
     commission_min: float  # $2.00 minimum
+    multiplier: float = 1.0  # Forex always 1:1 (no leverage multiplier)
 
 
 @dataclass(frozen=True)

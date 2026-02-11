@@ -21,6 +21,7 @@ def calc_position_pnl(
     current_price: float,
     shares: float,
     direction: str = "long",
+    multiplier: float = 1.0,
 ) -> float:
     """Calculate gross unrealized P&L for a single position (no fees).
 
@@ -29,6 +30,7 @@ def calc_position_pnl(
         current_price: Current market price.
         shares: Number of shares/coins held.
         direction: 'long' or 'short' (case-insensitive).
+        multiplier: Contract multiplier (e.g. 5.0 for MES futures, 1.0 for stocks).
 
     Returns:
         Gross P&L in dollars (positive = profit, negative = loss).
@@ -40,9 +42,9 @@ def calc_position_pnl(
         100.0
     """
     if direction.lower() == "long":
-        return (current_price - entry_price) * shares
+        return (current_price - entry_price) * shares * multiplier
     else:
-        return (entry_price - current_price) * shares
+        return (entry_price - current_price) * shares * multiplier
 
 
 def calc_position_pnl_from_dict(pos: dict[str, Any], live_price: float) -> float:
@@ -62,11 +64,13 @@ def calc_position_pnl_from_dict(pos: dict[str, Any], live_price: float) -> float
     entry = pos.get("entry_price", 0)
     shares = pos.get("shares", 0)
     direction = pos.get("direction", "long")
+    multiplier = pos.get("multiplier", 1.0)
     return calc_position_pnl(
         entry_price=entry,
         current_price=live_price,
         shares=shares,
         direction=direction,
+        multiplier=multiplier,
     )
 
 
@@ -77,6 +81,7 @@ def calc_position_pnl_net(
     direction: str = "long",
     entry_commission: float = 0.0,
     exit_commission_estimate: float = 0.0,
+    multiplier: float = 1.0,
 ) -> float:
     """Calculate net unrealized P&L including fees.
 
@@ -100,6 +105,7 @@ def calc_position_pnl_net(
         current_price=current_price,
         shares=shares,
         direction=direction,
+        multiplier=multiplier,
     )
     return gross - entry_commission - exit_commission_estimate
 
@@ -109,6 +115,7 @@ def calc_trade_pnl(
     exit_price: float,
     shares: float,
     direction: str = "long",
+    multiplier: float = 1.0,
 ) -> float:
     """Calculate gross realized P&L for a closed trade.
 
@@ -133,6 +140,7 @@ def calc_trade_pnl(
         current_price=exit_price,
         shares=shares,
         direction=direction,
+        multiplier=multiplier,
     )
 
 
@@ -140,6 +148,7 @@ def calc_portfolio_pnl(
     positions: list[dict[str, Any]],
     trades: list[dict[str, Any]],
     total_commissions: float = 0.0,
+    initial_capital: float = 10000.0,
 ) -> dict[str, float]:
     """Calculate full portfolio P&L breakdown.
 
@@ -180,11 +189,13 @@ def calc_portfolio_pnl(
         current = pos.get("current_price", entry)
         shares = pos.get("shares", 0)
         direction = pos.get("direction", "long")
+        multiplier = pos.get("multiplier", 1.0)
         unrealized += calc_position_pnl(
             entry_price=entry,
             current_price=current,
             shares=shares,
             direction=direction,
+            multiplier=multiplier,
         )
 
     # If no explicit total_commissions, estimate from position entry fees
@@ -194,7 +205,6 @@ def calc_portfolio_pnl(
         total_commissions = open_entry_fees + open_exit_fees
 
     total = realized + unrealized - total_commissions
-    initial_capital = 10000.0
     equity = initial_capital + total
 
     return {

@@ -241,6 +241,34 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   contracts = int(max_margin / margin_per_contract)
   ```
 
+## 34. IB Live Sizing Must Use Instrument-Specific Sizers (v3.46.0)
+- **Pattern**: `_calculate_position_size()` in IB Live must dispatch to the correct sizer based on instrument type. Stock sizers use notional-based sizing (`shares = max_value / price`), but futures need margin-based sizing (`contracts = max_value / margin_per_contract`) and forex needs lot-based sizing (`lots = risk / (pip_value * stop_pips)`). Using the stock sizer for derivatives produces wrong quantities (usually 0 or wildly oversized).
+- **v3.46.0 bug**: IB Live had NO `is_futures()` or `is_forex()` branch in position sizing. All instruments used the stock/crypto sizer. CME futures got 0 contracts (notional too large for equity cap). Forex got fractional shares rejected by IB (Error 10243).
+- **Prevention**: Any new instrument type added to the system needs a corresponding branch in `_calculate_position_size()` in ib_live_v4.py. The dispatch chain should be:
+  ```python
+  if is_cfd(symbol):        calculate_cfd_size(...)
+  elif is_futures(symbol):  calculate_futures_size(...)
+  elif is_forex(symbol):    calculate_forex_size(...)
+  elif is_crypto(symbol):   calculate_crypto_size(...)  # or stock sizer with crypto params
+  else:                     calculate_stock_size(...)
+  ```
+- **General rule**: Search `_calculate_position_size` in ib_live_v4.py after adding any new instrument type. The paper trader's `entry_pipeline.py` already has full dispatch — use it as reference.
+
+## 35. `_get_current_price()` Must Return USD for All Instruments (v3.46.0)
+- **Pattern**: `_get_current_price()` in IB Live fetches live prices via Yahoo/IBKR. Yahoo returns prices in the instrument's local currency (.T=JPY, .L=GBX, .MC=EUR, IBJP225-CFD=JPY). All internal logic (stop comparison, trailing stop calculation, breakeven check, P&L) expects USD. If `_get_current_price()` returns a non-USD price, every exit decision is wrong.
+- **v3.46.0 bug**: `_get_current_price()` returned raw Yahoo prices without conversion. European stocks had stops in USD compared against EUR prices — stops never triggered (USD price > EUR price for same stock). CFDs denominated in JPY had breakeven trigger at 0.75% of JPY price (e.g. 300 JPY = $2 → breakeven at $0.015 instead of $2.25).
+- **Prevention**: `_get_current_price()` must call `get_price_in_usd(raw_price, symbol)` before returning. This is the ONLY place that needs the conversion — all downstream code (exit engine, trailing stop, breakeven) can assume USD.
+  ```python
+  # CORRECT
+  def _get_current_price(self, symbol: str) -> float:
+      raw = self._fetch_price(symbol)  # local currency
+      return get_price_in_usd(raw, symbol)  # USD
+
+  # WRONG
+  def _get_current_price(self, symbol: str) -> float:
+      return self._fetch_price(symbol)  # local currency leaks through
+  ```
+
 ---
 
 ## Quick Checklist Before PR
@@ -256,3 +284,5 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] New instrument type: watchlist + loader + `/signals` updated?
 - [ ] Non-crypto IB orders: `int(shares)`?
 - [ ] All `self.cash +=` paths in ib_live_v4.py check `margin_cost > 0`?
+- [ ] IB Live `_calculate_position_size()` has branch for new instrument type?
+- [ ] `_get_current_price()` returns USD (not local currency)?

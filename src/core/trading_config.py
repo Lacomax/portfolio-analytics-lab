@@ -26,6 +26,15 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
+class USStocksConfig:
+    """US stocks stricter entry filters (due to poor 23.5% WR)."""
+
+    min_score: int = 50
+    min_efficiency_ratio: float = 0.20
+    require_sector_regime: bool = True
+
+
+@dataclass(frozen=True)
 class PositionLimits:
     """Position limits per portfolio."""
 
@@ -308,6 +317,8 @@ class RiskConfig:
     correlation_threshold_stock: float = 0.70
     daily_loss_limit_pct: float = -3.0
     emergency_drawdown_pct: float = 10.0
+    min_correlation_data_points: int = 20
+    min_correlation_combined: int = 10
 
 
 @dataclass(frozen=True)
@@ -384,6 +395,7 @@ class TradingConfig:
     met_futures: MetFuturesLimits = field(default_factory=MetFuturesLimits)
     forex: ForexLimits = field(default_factory=ForexLimits)
     cfd: CfdLimits = field(default_factory=CfdLimits)
+    us_stocks: USStocksConfig = field(default_factory=USStocksConfig)
     futures_mode: str = "paper"  # "paper" or "live"
 
     # Entry thresholds per portfolio
@@ -642,6 +654,8 @@ class TradingConfig:
             ),
             daily_loss_limit_pct=risk_raw.get("daily_loss_limit_pct", -3.0),
             emergency_drawdown_pct=risk_raw.get("emergency_drawdown_pct", 10.0),
+            min_correlation_data_points=risk_raw.get("min_correlation_data_points", 20),
+            min_correlation_combined=risk_raw.get("min_correlation_combined", 10),
         )
 
         # Sector limits
@@ -749,9 +763,13 @@ class TradingConfig:
             partial_exit_crypto_pct=max_pe_raw.get("crypto_pct", 2.0),
             partial_exit_stock_pct=max_pe_raw.get("stock_pct", 1.5),
             partial_exit_fraction=max_pe_raw.get("exit_fraction", 0.5),
-            crypto_max_hold_hours=max_raw.get("crypto_max_hold_hours", 24),
-            stock_max_hold_hours=max_raw.get("stock_max_hold_hours", 48),
-            use_carver_sizing=max_raw.get("use_carver_sizing", True),
+            crypto_max_hold_hours=max_raw.get("time_exits", {}).get(
+                "crypto_max_hold_hours", 24
+            ),
+            stock_max_hold_hours=max_raw.get("time_exits", {}).get(
+                "stock_max_hold_hours", 48
+            ),
+            use_carver_sizing=max_raw.get("sizing", {}).get("use_carver", True),
         )
 
         # Hybrid crypto path (same as MAX crypto)
@@ -808,6 +826,14 @@ class TradingConfig:
             max_notional_pct=cfd_raw.get("max_notional_pct", 100.0),
         )
 
+        # US stocks stricter filters
+        us_stocks_raw = entry_raw.get("us_stocks", {})
+        us_stocks_cfg = USStocksConfig(
+            min_score=us_stocks_raw.get("min_score", 50),
+            min_efficiency_ratio=us_stocks_raw.get("min_efficiency_ratio", 0.20),
+            require_sector_regime=us_stocks_raw.get("require_sector_regime", True),
+        )
+
         # Timing and defaults
         timing_raw = raw.get("timing", {})
         defaults_raw = raw.get("defaults", {})
@@ -830,6 +856,7 @@ class TradingConfig:
             met_futures=met_futures_cfg,
             forex=forex_cfg,
             cfd=cfd_cfg,
+            us_stocks=us_stocks_cfg,
             futures_mode=futures_mode,
             entry_conservative=_et("conservative"),
             entry_hybrid=_et("hybrid"),

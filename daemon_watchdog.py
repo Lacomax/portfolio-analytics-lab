@@ -58,7 +58,7 @@ DAEMONS = {
     "ib_live_v4": {
         "script": "ib_live_v4.py",
         "description": "IB Live V4 Trader (src/core integrated, fixed client ID)",
-        "required": False,  # Optional - only if IB Gateway is running
+        "required": True,  # v3.46.0: auto-restart to maintain stop protection
         "restart_delay": 20,  # longer delay for IBKR reconnection
         "max_restarts": 3,
     },

@@ -322,7 +322,9 @@ def _calculate_dynamic_breakeven_pct(
     if position.entry_price <= 0 or position.shares <= 0:
         return config.exit.breakeven_pct
 
-    value = position.shares * position.entry_price
+    value = (
+        position.shares * position.entry_price * getattr(position, "multiplier", 1.0)
+    )
     if value <= 0:
         return config.exit.breakeven_pct
 

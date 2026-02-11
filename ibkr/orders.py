@@ -601,7 +601,17 @@ class OrderManager:
             # Re-enviar orden modificada
             self.ib.placeOrder(trade.contract, order)
 
-            logger.info(f"✅ Order {order_id} modified")
+            # Brief wait for IB async validation
+            self.ib.sleep(0.3)
+
+            # Verify modification was accepted
+            if trade.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled"):
+                logger.warning(
+                    f"Order {order_id} modify rejected (status={trade.orderStatus.status})"
+                )
+                return False
+
+            logger.info(f"Order {order_id} modified")
             return True
 
         except Exception as e:

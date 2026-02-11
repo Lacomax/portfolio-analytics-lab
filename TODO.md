@@ -1,8 +1,8 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-10 - v3.45.2
-**Last Major Work**: Deep Audit v4 (~40 fixes), CFD index trading, margin-aware cash, partial exit fill confirmation
-**Source**: Deep Audit v4 findings (10 agents: `findings/AGENT_01..10.md`)
+**Updated**: 2026-02-11 - v3.46.0
+**Last Major Work**: Pre-deployment validation (4-agent audit), 29 fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM)
+**Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 findings
 
 ---
 
@@ -243,6 +243,33 @@
 
 ### LOW-13: Commented-Out Migration Template [Agent 03 DC-13]
 - `src/paper_trading/state_manager.py:222-225` — intentional placeholder.
+
+### LOW-14: ATR=0 Trailing Stop Uses 2% Fallback [Pre-Deploy Audit v3.46.0]
+- **File**: `src/core/exit_engine.py:376-377`
+- For a $5000 MES entry with 5x multiplier, 2% fallback = $100 trail → $500 P&L swing.
+- Reasonable but wider than intended for leveraged instruments.
+- **Fix**: Consider multiplier-aware fallback: `entry_price * 0.02 / multiplier`.
+
+### LOW-15: Scanner Uses min(equity) Across All Portfolios [Pre-Deploy Audit v3.46.0]
+- **File**: `src/paper_trading/scanner.py:678-679`
+- `min(p.get_equity() for p in self.portfolios.values())` — if one portfolio is down, ALL portfolios' sizing uses worst equity.
+- Conservative (safer) but may cause missed entries in healthy portfolios.
+- **Fix**: Use per-portfolio equity for sizing decisions.
+
+### LOW-16: Signal Dict Mutation Across Portfolio Filters [Pre-Deploy Audit v3.46.0]
+- **File**: `src/core/entry_filters.py` — `can_enter_smart()`, `can_enter_max()`, `can_enter_hybrid()` mutate signal dict (add `volume_ratio`)
+- Same signal dict processed by multiple portfolios sequentially — mutation from first persists.
+- Cosmetic, noted as "intentional" in comments.
+
+### LOW-17: Partial Exit `partial_shares` Could Round to 0 for Tiny Crypto [Pre-Deploy Audit v3.46.0]
+- **File**: `src/core/exit_engine.py:243`
+- If `min_partial_exit_shares=0`, economically meaningless partial exits attempted.
+- Current config has reasonable threshold, low risk.
+
+### LOW-18: Forex pip_value Formula Threshold Fragile [Pre-Deploy Audit v3.46.0]
+- **File**: `src/core/position_sizer.py:271`
+- `pip_size >= 0.01` threshold identifies JPY pairs but could fail for exotic pairs with non-standard pip sizes.
+- **Fix**: Explicitly check for JPY suffix instead of pip_size heuristic.
 
 ---
 

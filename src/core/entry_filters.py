@@ -47,6 +47,7 @@ import pandas as pd
 
 from src.core.symbol_classifier import (
     is_asian,
+    is_cfd_index,
     is_crypto,
     is_crypto_futures,
     is_emerging,
@@ -175,6 +176,12 @@ def check_position_limits(
         if snapshot.num_forex >= limits.max_forex:
             return False, f"Max forex positions ({limits.max_forex})"
         return True, "OK"  # Forex doesn't count against stock pools
+
+    # CFD index limit (separate pool)
+    if is_cfd_index(symbol):
+        if snapshot.num_cfds >= limits.max_cfds:
+            return False, f"Max CFD positions ({limits.max_cfds})"
+        return True, "OK"  # CFDs don't count against stock pools
 
     # US stocks limit
     from src.core.symbol_classifier import is_us_stock as _is_us

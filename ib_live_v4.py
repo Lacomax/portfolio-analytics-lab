@@ -33,6 +33,7 @@ import json
 import logging
 import shutil
 import signal
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -296,6 +297,9 @@ class IBLiveTraderV4:
         # Set to True after IB account-level rejection (EUR account, etc.)
         self._crypto_disabled: bool = False
         self._crypto_disable_reason: str = ""
+
+        # ── Thread Safety ──────────────────────────────────────────────
+        self._positions_lock = threading.Lock()
 
         # ── Shutdown ────────────────────────────────────────────────────
         self._shutdown_requested = False
@@ -983,6 +987,38 @@ class IBLiveTraderV4:
                 )
             return 0
 
+        # CME futures: margin-based sizing from registry
+        if is_futures(symbol) and not is_crypto_futures(symbol):
+            from src.core.futures_registry import get_contract_spec
+
+            fut_spec = get_contract_spec(symbol)
+            if fut_spec:
+                return calculate_futures_size(
+                    equity=self.equity,
+                    eth_price=entry_price,
+                    max_position_pct=self.config.positions.max_position_pct,
+                    multiplier=fut_spec.multiplier,
+                    margin_per_contract=fut_spec.margin_per_contract,
+                )
+            return 0
+
+        # Forex: ATR-based pip sizing from registry
+        if is_forex(symbol):
+            from src.core.futures_registry import get_forex_spec
+            from src.core.position_sizer import calculate_forex_size
+
+            fx_spec = get_forex_spec(symbol)
+            if fx_spec and atr > 0:
+                return calculate_forex_size(
+                    equity=self.equity,
+                    entry_price=entry_price,
+                    atr=atr,
+                    max_position_pct=self.config.positions.max_position_pct,
+                    pip_size=fx_spec.pip_size,
+                    min_lot=fx_spec.min_lot,
+                )
+            return 0
+
         if self.portfolio_name == "CARVER":
             shares = calculate_carver_size(
                 equity=self.equity,
@@ -1251,6 +1287,20 @@ class IBLiveTraderV4:
             if not fill_ok:
                 status_info = self.order_manager.get_order_status(parent_order_id)
                 status_str = status_info.status if status_info else "Unknown"
+
+                # Check for partial fill before cancelling
+                if status_str == "PartiallyFilled":
+                    filled_qty = (
+                        status_info.filled if hasattr(status_info, "filled") else 0
+                    )
+                    self.logger.warning(
+                        "[ENTRY] %s: Partial fill %s/%s -- cancelling remainder, "
+                        "reconciliation will import partial position",
+                        symbol,
+                        filled_qty,
+                        shares,
+                    )
+
                 reject_reason = self.order_manager.get_last_error(parent_order_id)
                 self.logger.error(
                     "ENTRY REJECTED: %s parent order %s status=%s reason=%s "
@@ -1394,7 +1444,30 @@ class IBLiveTraderV4:
         """Evaluate exits for all open positions using src/core exit engine."""
         for symbol in list(self.positions.keys()):
             bridge = self.positions.get(symbol)
-            if bridge is None or not bridge.is_open:
+            if bridge is None:
+                continue
+
+            # Check CLOSING positions for fill completion
+            if bridge.orders.state == "CLOSING" and bridge.orders.parent_order_id:
+                try:
+                    status = self.order_manager.get_order_status(
+                        bridge.orders.parent_order_id
+                    )
+                    if status and status.status == "Filled":
+                        self.logger.info(
+                            "[CLOSING] %s close order filled -- completing exit", symbol
+                        )
+                        exit_price = (
+                            status.avg_fill_price
+                            if status.avg_fill_price and status.avg_fill_price > 0
+                            else bridge.position.current_price
+                        )
+                        self._complete_closing_exit(bridge, exit_price)
+                except Exception as e:
+                    self.logger.debug("CLOSING check error for %s: %s", symbol, e)
+                continue
+
+            if not bridge.is_open:
                 continue
 
             try:
@@ -1408,11 +1481,18 @@ class IBLiveTraderV4:
         symbol = pos.symbol
 
         # ── Auto-roll futures before expiry ────────────────────────────
-        if is_crypto_futures(symbol) and pos.contract_month:
+        if is_futures(symbol) and pos.contract_month:
+            if is_crypto_futures(symbol):
+                _roll_days = self.config.met_futures.roll_days_before_expiry
+            else:
+                from src.core.futures_registry import get_contract_spec as _gcs
+
+                _fspec = _gcs(symbol)
+                _roll_days = _fspec.roll_days if _fspec else 5
             roll_needed, next_month = should_roll(
                 pos.contract_month,
                 datetime.now().date(),
-                self.config.met_futures.roll_days_before_expiry,
+                _roll_days,
             )
             if roll_needed:
                 self.logger.info(
@@ -1460,6 +1540,43 @@ class IBLiveTraderV4:
             except Exception as e:
                 self.logger.debug("EOD check error for %s: %s", symbol, e)
 
+        # ── Protective close: loss + high VIX for overnight stocks ────────
+        if not is_crypto(symbol) and not is_crypto_futures(symbol):
+            oh_cfg = self._app_cfg._raw.get("overnight_holding", {})
+            if oh_cfg.get("enabled", False):
+                prot_cfg = oh_cfg.get("protective_close", {})
+                if prot_cfg.get("enabled", True):
+                    pnl_pct = (
+                        pos.get_pnl_pct(current_price)
+                        if hasattr(pos, "get_pnl_pct")
+                        else 0
+                    )
+                    # Rule 1: Loss + High VIX
+                    lv_cfg = prot_cfg.get("loss_volatility", {})
+                    if lv_cfg.get("enabled", True):
+                        min_loss = lv_cfg.get("min_loss_pct", 0.0)
+                        vix_thr = lv_cfg.get("vix_threshold", 25.0)
+                        if pnl_pct < min_loss and self.current_vix > vix_thr:
+                            reason = f"PROTECTIVE_CLOSE (loss {pnl_pct:.2f}% + VIX={self.current_vix:.1f})"
+                            self.logger.info("[PROTECT] %s: %s", symbol, reason)
+                            self._execute_full_exit(bridge, reason, current_price)
+                            return
+                    # Rule 2: Flat position (held 4h+, < 0.5% move)
+                    flat_cfg = prot_cfg.get("flat_position", {})
+                    if flat_cfg.get("enabled", True) and pos.entry_time:
+                        hold_h = (
+                            datetime.now() - pos.entry_time
+                        ).total_seconds() / 3600
+                        min_h = flat_cfg.get("min_hold_hours", 4)
+                        max_move = flat_cfg.get("max_movement_pct", 0.5)
+                        if hold_h >= min_h and abs(pnl_pct) < max_move:
+                            reason = (
+                                f"PROTECTIVE_CLOSE (flat {hold_h:.1f}h, {pnl_pct:.2f}%)"
+                            )
+                            self.logger.info("[PROTECT] %s: %s", symbol, reason)
+                            self._execute_full_exit(bridge, reason, current_price)
+                            return
+
         # ── Portfolio-specific partial exits ─────────────────────────────
         if self.portfolio_name in ("SMART", "HYBRID", "CARVER", "MAX"):
             partial = check_smart_partial_exit(pos, current_price, self.config)
@@ -1478,6 +1595,23 @@ class IBLiveTraderV4:
 
         if decision.should_exit:
             exit_price = decision.exit_price or current_price
+            # Signal-aware trailing: try reset/hold before exiting
+            if "trailing" in (decision.exit_reason or "").lower():
+                sa = self.config.signal_aware
+                _pf_lower = self.portfolio_name.lower()
+                _sa_pfs = [p.lower() for p in sa.portfolios]
+                if (
+                    sa.v1_enabled
+                    and _pf_lower in _sa_pfs
+                    and self._try_signal_aware_reset(pos, current_price)
+                ):
+                    return
+                if (
+                    sa.v2_enabled
+                    and _pf_lower in _sa_pfs
+                    and self._try_signal_aware_hold(pos, current_price)
+                ):
+                    return
             closed = self._execute_full_exit(bridge, decision.exit_reason, exit_price)
             if not closed:
                 self.logger.info(
@@ -1550,7 +1684,15 @@ class IBLiveTraderV4:
                     bridge.symbol,
                     self.stop_max_failures,
                 )
-                # Untrack old, place new
+                # Cancel old order, then untrack and place new
+                if bridge.orders.sl_order_id:
+                    try:
+                        self.order_manager.cancel_order(bridge.orders.sl_order_id)
+                    except Exception:
+                        self.logger.debug(
+                            "Old stop %s cancel failed (may already be gone)",
+                            bridge.orders.sl_order_id,
+                        )
                 if self.order_monitor and bridge.orders.sl_order_id:
                     self.order_monitor.untrack(bridge.orders.sl_order_id)
 
@@ -1566,6 +1708,78 @@ class IBLiveTraderV4:
                     bridge.reset_stop_failures()
                     if self.order_monitor:
                         self.order_monitor.track(new_id, bridge.symbol)
+
+    def _try_signal_aware_reset(self, pos: Position, current_price: float) -> bool:
+        """Signal-aware V1: re-evaluate signal, reset trailing if still valid."""
+        sa = self.config.signal_aware
+        if pos.trailing_resets >= sa.v1_max_resets:
+            return False
+        if pos.last_reset_time:
+            elapsed = (datetime.now() - pos.last_reset_time).total_seconds() / 60
+            if elapsed < sa.v1_cooldown_minutes:
+                return False
+        # Re-evaluate signal
+        try:
+            from src.signals.unified_scorer import UnifiedSignalScorer
+
+            scorer = UnifiedSignalScorer()
+            result = scorer.score(pos.symbol)
+            score = result.get("score", 0) if result else 0
+        except Exception:
+            return False
+        still_valid = (pos.direction == "long" and score > 0) or (
+            pos.direction == "short" and score < 0
+        )
+        if still_valid and abs(score) >= sa.v1_min_score:
+            pos.trailing_resets += 1
+            pos.last_reset_time = datetime.now()
+            if pos.atr > 0:
+                atr_mult = self.config.get_atr_trail_multiplier(pos.symbol)
+                trail_distance = pos.atr * atr_mult
+                if pos.direction == "long":
+                    pos.trailing_stop = pos.highest_price - trail_distance
+                else:
+                    pos.trailing_stop = pos.lowest_price + trail_distance
+            self.logger.info(
+                "[SA-V1] %s: Reset trailing (reset #%d, score=%d)",
+                pos.symbol,
+                pos.trailing_resets,
+                score,
+            )
+            return True
+        return False
+
+    def _try_signal_aware_hold(self, pos: Position, current_price: float) -> bool:
+        """Signal-aware V2: hold unless opposing signal exists."""
+        sa = self.config.signal_aware
+        if pos.trailing_holds >= sa.v2_max_holds:
+            return False
+        if pos.last_reset_time:
+            elapsed = (datetime.now() - pos.last_reset_time).total_seconds() / 60
+            if elapsed < sa.v2_cooldown_minutes:
+                return False
+        try:
+            from src.signals.unified_scorer import UnifiedSignalScorer
+
+            scorer = UnifiedSignalScorer()
+            result = scorer.score(pos.symbol)
+            score = result.get("score", 0) if result else 0
+        except Exception:
+            return False
+        is_opposing = (
+            pos.direction == "long" and score < -sa.v2_min_opposing_score
+        ) or (pos.direction == "short" and score > sa.v2_min_opposing_score)
+        if not is_opposing:
+            pos.trailing_holds += 1
+            pos.last_reset_time = datetime.now()
+            self.logger.info(
+                "[SA-V2] %s: Hold position (hold #%d, score=%d)",
+                pos.symbol,
+                pos.trailing_holds,
+                score,
+            )
+            return True
+        return False
 
     def _execute_full_exit(
         self, bridge: IBPositionBridge, exit_reason: str, exit_price: float
@@ -1807,6 +2021,104 @@ class IBLiveTraderV4:
         self.save_state()
         return True
 
+    def _complete_closing_exit(
+        self, bridge: IBPositionBridge, exit_price: float
+    ) -> None:
+        """Complete a CLOSING position exit after fill confirmation.
+
+        This handles the bookkeeping portion of _execute_full_exit() for
+        positions whose close order was submitted in a previous cycle
+        and has now been confirmed as filled.
+        """
+        pos = bridge.position
+        symbol = pos.symbol
+
+        # Convert fill price to USD if needed
+        from src.utils.currency import get_price_in_usd
+
+        actual_exit_price = get_price_in_usd(exit_price, symbol)
+
+        exit_commission = calculate_commission(
+            shares=pos.shares,
+            price=actual_exit_price,
+            symbol=symbol,
+            schedule=self.config.commissions,
+            leveraged_set=set(self.config.leveraged_etfs),
+        )
+
+        pnl = pos.get_pnl(actual_exit_price)
+        net_pnl = pnl - pos.entry_commission - exit_commission
+        pnl_pct = pos.get_pnl_pct(actual_exit_price)
+
+        trade = Trade(
+            symbol=symbol,
+            direction=pos.direction,
+            entry_price=pos.entry_price,
+            exit_price=actual_exit_price,
+            shares=pos.shares,
+            pnl=net_pnl,
+            pnl_pct=pnl_pct,
+            exit_reason="CLOSING_FILLED",
+            entry_time=pos.entry_time,
+            exit_time=datetime.now(),
+            entry_commission=pos.entry_commission,
+            exit_commission=exit_commission,
+            signal_quality=pos.signal_quality,
+            signal_score=pos.signal_score,
+            signal_price=pos.signal_price,
+            mae=pos.mae,
+            mfe=pos.mfe,
+            multiplier=pos.multiplier,
+        )
+        self.trades.append(trade)
+
+        # Update cash (margin-aware)
+        if pos.margin_cost > 0:
+            d_sign = 1 if getattr(pos, "direction", "long").lower() == "long" else -1
+            pnl_cash = (
+                pos.shares
+                * (actual_exit_price - pos.entry_price)
+                * pos.multiplier
+                * d_sign
+            )
+            self.cash += pos.margin_cost * pos.shares + pnl_cash - exit_commission
+        elif getattr(pos, "direction", "long").lower() == "short":
+            self.cash += (
+                pos.shares * (2 * pos.entry_price - actual_exit_price) * pos.multiplier
+                - exit_commission
+            )
+        else:
+            self.cash += (
+                pos.shares * actual_exit_price * pos.multiplier - exit_commission
+            )
+        self.total_commissions += exit_commission
+        self._recalculate_equity()
+
+        self.recently_closed[symbol] = datetime.now()
+        bridge.orders.state = "CLOSED"
+        del self.positions[symbol]
+
+        self.logger.info(
+            "CLOSING FILLED: %s @ $%.2f P&L: $%+.2f (%+.1f%%)",
+            symbol,
+            actual_exit_price,
+            net_pnl,
+            pnl_pct,
+        )
+
+        self._notify_exit(
+            symbol=symbol,
+            pnl=net_pnl,
+            pnl_pct=pnl_pct,
+            reason="CLOSING_FILLED",
+            entry_price=pos.entry_price,
+            exit_price=actual_exit_price,
+            direction=pos.direction,
+            entry_time=(pos.entry_time.isoformat() if pos.entry_time else ""),
+        )
+
+        self.save_state()
+
     def _execute_partial_exit(
         self,
         bridge: IBPositionBridge,
@@ -1971,10 +2283,11 @@ class IBLiveTraderV4:
             self.cash += pos.margin_cost * partial_shares + pnl_cash - exit_commission
         elif getattr(pos, "direction", "long").lower() == "short":
             self.cash += (
-                partial_shares * (2 * pos.entry_price - exit_price) - exit_commission
+                partial_shares * (2 * pos.entry_price - exit_price) * pos.multiplier
+                - exit_commission
             )
         else:
-            self.cash += partial_shares * exit_price - exit_commission
+            self.cash += partial_shares * exit_price * pos.multiplier - exit_commission
         self.total_commissions += exit_commission
         self._recalculate_equity()
 
@@ -2062,13 +2375,23 @@ class IBLiveTraderV4:
                 return
 
             action = "BUY" if pos.direction == "long" else "SELL"
+            # Convert USD prices to native currency for IB bracket
+            fx_rate = get_fx_rate(symbol)
+            ib_stop = (
+                pos.stop_loss / fx_rate
+                if fx_rate > 0 and fx_rate != 1.0
+                else pos.stop_loss
+            )
+            ib_target = (
+                pos.target / fx_rate if fx_rate > 0 and fx_rate != 1.0 else pos.target
+            )
             order_req = OrderRequest(
                 contract=contract,
                 action=action,
                 quantity=pos.shares,
                 order_type=OrderType.MARKET,
-                stop_loss=pos.stop_loss,
-                take_profit=pos.target,
+                stop_loss=ib_stop,
+                take_profit=ib_target,
                 time_in_force=TimeInForce.DAY,
             )
             parent_id = self.order_manager.create_order(order_req)
@@ -2175,12 +2498,14 @@ class IBLiveTraderV4:
         return order_id
 
     def _get_current_price(self, symbol: str) -> float:
-        """Get current price for a symbol."""
+        """Get current price for a symbol, converted to USD."""
         if self.price_fetcher:
             try:
                 price = self.price_fetcher.get_price(symbol)
                 if price and price > 0:
-                    return float(price)
+                    from src.utils.currency import get_price_in_usd
+
+                    return get_price_in_usd(float(price), symbol)
             except Exception as e:
                 self.logger.debug("Price fetch failed for %s: %s", symbol, e)
         return 0.0
@@ -2585,13 +2910,14 @@ class IBLiveTraderV4:
 
             if new_id:
                 # Untrack old, track new
-                if self.order_monitor:
-                    self.order_monitor.untrack(order_id)
-                    self.order_monitor.track(new_id, symbol)
-                bridge.orders.sl_order_id = new_id
-                bridge.last_ib_stop_price = bridge.effective_stop()
-                bridge.reset_stop_failures()
-                self.save_state()
+                with self._positions_lock:
+                    if self.order_monitor:
+                        self.order_monitor.untrack(order_id)
+                        self.order_monitor.track(new_id, symbol)
+                    bridge.orders.sl_order_id = new_id
+                    bridge.last_ib_stop_price = bridge.effective_stop()
+                    bridge.reset_stop_failures()
+                    self.save_state()
                 self.logger.info(
                     "[ORPHAN] %s: Replaced stop %s → %s", symbol, order_id, new_id
                 )
@@ -2899,8 +3225,10 @@ class IBLiveTraderV4:
                 if vix and vix > 0:
                     self.current_vix = float(vix)
             except Exception as e:
-                self.logger.warning("VIX fetch failed (fail-close to 30.0): %s", e)
-                self.current_vix = 30.0  # Fail-close: assume elevated VIX
+                self.logger.warning("VIX fetch failed (fail-close to 50.0): %s", e)
+                self.current_vix = (
+                    50.0  # Fail-close: assume extreme VIX (above 35 halt threshold)
+                )
 
     def _check_io_entry_criteria(self, signal: dict) -> tuple[bool, str]:
         """I/O-dependent entry checks (before pure core filter).
