@@ -244,7 +244,7 @@ class OvernightHoldingConfig:
 class SmartConfig:
     """SMART portfolio settings (A1-A5 advanced trading features)."""
 
-    partial_exit_pct: float = 2.5  # A1: Take 50% profit at +2.5%
+    partial_exit_pct: float = 2.0  # CPCV 2026-02-11: lowered from 2.5
     momentum_bars: int = 0  # A2: DISABLED (late entries miss moves)
     volume_multiplier: float = 1.3  # A3: Volume > N x average
     max_hold_hours: int = 48  # A4: Exit after N hours
@@ -275,7 +275,9 @@ class CarverConfig:
     # Half-Kelly criterion
     kelly_min_trades: int = 20  # Minimum trades before using Kelly
     kelly_default_fraction: float = 0.02  # Default 2% if not enough trades
-    kelly_max_fraction: float = 0.10  # Cap Kelly at 10% max
+    kelly_max_fraction: float = (
+        0.05  # CPCV 2026-02-11: halved from 0.10 (Quarter-Kelly)
+    )
     # Transition state multipliers
     bull_early_multiplier: float = 1.0
     bull_established_multiplier: float = 1.0
@@ -314,7 +316,7 @@ class MaxEntryAssetConfig:
 class MaxTrailingConfig:
     """MAX portfolio trailing stop ATR multipliers."""
 
-    crypto: float = 1.5
+    crypto: float = 2.0  # CPCV 2026-02-11: raised from 1.5
     stock: float = 2.5
     leveraged: float = 3.0
 
@@ -332,7 +334,7 @@ class MaxPartialExitConfig:
     """MAX portfolio partial exit settings."""
 
     crypto_pct: float = 2.0
-    stock_pct: float = 1.5
+    stock_pct: float = 2.0  # CPCV 2026-02-11: raised from 1.5
     exit_fraction: float = 0.5
 
 
@@ -386,7 +388,7 @@ class MaxConfig:
     enabled: bool = True
     entry_crypto: MaxEntryAssetConfig = field(
         default_factory=lambda: MaxEntryAssetConfig(
-            min_score=45,
+            min_score=50,  # CPCV 2026-02-11: raised from 45
             rr_high_vol=2.0,
             rr_normal_vol=1.5,
             rr_low_vol=1.2,
@@ -395,9 +397,9 @@ class MaxConfig:
     )
     entry_stock: MaxEntryAssetConfig = field(
         default_factory=lambda: MaxEntryAssetConfig(
-            min_score=50,
+            min_score=45,  # CPCV 2026-02-11: lowered from 50
             rr_high_vol=2.5,
-            rr_normal_vol=2.0,
+            rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
             rr_low_vol=1.5,
             min_rr_ratio=1.5,
         )
@@ -419,10 +421,10 @@ class MaxConfig:
 class HybridCryptoConfig:
     """HYBRID portfolio crypto path: same strategy as MAX crypto."""
 
-    min_score: int = 45
+    min_score: int = 50  # CPCV 2026-02-11: raised from 45
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
-    rr_normal_vol: float = 1.5  # Same as MAX crypto
+    rr_normal_vol: float = 1.3  # CPCV 2026-02-11: lowered from 1.5
     rr_low_vol: float = 1.2  # Same as MAX crypto
 
 
@@ -430,10 +432,10 @@ class HybridCryptoConfig:
 class HybridStockConfig:
     """HYBRID portfolio stock path: CARVER filters + dynamic R:R."""
 
-    min_score: int = 40
+    min_score: int = 45  # CPCV 2026-02-11: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = 1.6  # VIX 15-25
+    rr_normal_vol: float = 1.5  # CPCV 2026-02-11: lowered from 1.6
     rr_low_vol: float = 1.4  # VIX < 15
 
 
@@ -442,13 +444,13 @@ class ScoreThresholdsConfig:
     """Entry score thresholds per portfolio."""
 
     conservative_quality: str = "GOOD"
-    conservative_score: int = 45
+    conservative_score: int = 40  # CPCV 2026-02-11: lowered from 45
     hybrid_quality: str = "GOOD"
     hybrid_score: int = 40
     smart_quality: str = "GOOD"
-    smart_score: int = 45
+    smart_score: int = 40  # CPCV 2026-02-11: lowered from 45
     carver_quality: str = "GOOD"
-    carver_score: int = 45
+    carver_score: int = 40  # CPCV 2026-02-11: lowered from 45
     min_risk_reward: float = 1.2
     min_efficiency_ratio: float = 0.2
 
@@ -956,16 +958,16 @@ class EntryConfig:
     """
 
     conservative: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=45)
+        default_factory=lambda: EntryPortfolioConfig(min_score=40)  # CPCV 2026-02-11
     )
     hybrid: EntryPortfolioConfig = field(
         default_factory=lambda: EntryPortfolioConfig(min_score=40)
     )
     smart: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=45)
+        default_factory=lambda: EntryPortfolioConfig(min_score=40)  # CPCV 2026-02-11
     )
     carver: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=45)
+        default_factory=lambda: EntryPortfolioConfig(min_score=40)  # CPCV 2026-02-11
     )
     hybrid_crypto: HybridCryptoConfig = field(default_factory=HybridCryptoConfig)
     hybrid_stock: HybridStockConfig = field(default_factory=HybridStockConfig)

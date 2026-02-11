@@ -659,7 +659,7 @@ class TestNewTypedDataclasses:
 
     def test_entry_conservative(self, cfg):
         assert cfg.entry.conservative.min_quality == "GOOD"
-        assert cfg.entry.conservative.min_score == 45
+        assert cfg.entry.conservative.min_score == 40  # CPCV 2026-02-11
 
     def test_entry_hybrid(self, cfg):
         assert cfg.entry.hybrid.min_quality == "GOOD"
@@ -667,22 +667,22 @@ class TestNewTypedDataclasses:
 
     def test_entry_smart(self, cfg):
         assert cfg.entry.smart.min_quality == "GOOD"
-        assert cfg.entry.smart.min_score == 45
+        assert cfg.entry.smart.min_score == 40  # CPCV 2026-02-11
 
     def test_entry_carver(self, cfg):
         assert cfg.entry.carver.min_quality == "GOOD"
-        assert cfg.entry.carver.min_score == 45
+        assert cfg.entry.carver.min_score == 40  # CPCV 2026-02-11
 
     def test_entry_hybrid_crypto(self, cfg):
         hc = cfg.entry.hybrid_crypto
         assert isinstance(hc, cfg_module.HybridCryptoConfig)
-        assert hc.min_score == 45
+        assert hc.min_score == 50  # CPCV 2026-02-11: raised
         assert hc.dynamic_rr is True
 
     def test_entry_hybrid_stock(self, cfg):
         hs = cfg.entry.hybrid_stock
         assert isinstance(hs, cfg_module.HybridStockConfig)
-        assert hs.min_score == 40
+        assert hs.min_score == 45  # CPCV 2026-02-11: raised
         assert hs.dynamic_rr is True
 
     def test_entry_us_stocks(self, cfg):

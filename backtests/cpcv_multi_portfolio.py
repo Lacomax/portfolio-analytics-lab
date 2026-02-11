@@ -310,7 +310,7 @@ def _simulate_fold_worker(args_tuple):
     )
 
     # Compute metrics inline (avoid sending Trade objects back via IPC)
-    _N_METRICS = 6
+    _N_METRICS = 11
     n_params = len(grid)
     arr = np.empty((n_params, _N_METRICS), dtype=np.float64)
     for i, trades in enumerate(trades_per_combo):
@@ -322,6 +322,11 @@ def _simulate_fold_worker(args_tuple):
             fr.max_drawdown,
             fr.net_pnl,
             fr.trade_count,
+            fr.sum_ret,
+            fr.sum_ret_sq,
+            fr.gross_profit,
+            fr.gross_loss,
+            fr.win_count,
         )
     return arr
 
@@ -360,7 +365,7 @@ def run_portfolio_cpcv(
 
     # Phase 2: Batch simulate with portfolio-specific logic (PARALLEL)
     # MEMORY FIX v2: Store metrics as numpy arrays instead of FoldResult objects.
-    _SHARPE, _PF, _WR, _DD, _PNL, _COUNT = range(6)
+    _SHARPE, _PF, _WR, _DD, _PNL, _COUNT = range(6)  # noqa: F841 — _PNL/_DD used in aggregation
     batch_metrics: dict[tuple, np.ndarray] = {}
     total_folds = len(precomputed)
 
@@ -385,61 +390,140 @@ def run_portfolio_cpcv(
             if done % 50 == 0 or done == total_folds:
                 log.info(f"    Fold {done}/{total_folds}")
 
-    # Phase 3: Aggregate pre-computed metrics from numpy arrays
+    # Phase 3: Aggregate by CPCV path (pool across symbols, then average paths)
+    # This gives 5 path-level metrics instead of ~455 per-(symbol, fold) values.
     optimizer = CPCVParameterOptimizer(n_folds=N_FOLDS)
     paths = optimizer.get_cpcv_paths()
     symbols = list(data.keys())
 
+    # Column indices for the expanded 11-column metrics array
+    _SUM_RET = 6
+    _SUM_RET_SQ = 7
+    _GROSS_WIN = 8
+    _GROSS_LOSS = 9
+    _WIN_COUNT = 10
+
     results = []
     for param_idx in range(n_params):
-        oos_sharpes = []
-        oos_pfs = []
-        oos_wrs = []
-        oos_dds = []
-        oos_counts = []
-        is_sharpes = []
+        # Pool sufficient stats per CPCV path (5 paths total)
+        path_oos_sharpes = []
+        path_oos_pfs = []
+        path_oos_wrs = []
+        path_oos_dds = []
+        path_oos_pnls = []
+        path_is_sharpes = []
+        total_oos_trades = 0
 
-        for symbol in symbols:
-            for _, test_fold_id in paths:
+        for _, test_fold_id in paths:
+            # Accumulate across all symbols for this OOS path
+            p_sum_ret = 0.0
+            p_sum_ret_sq = 0.0
+            p_gross_win = 0.0
+            p_gross_loss = 0.0
+            p_win_count = 0
+            p_count = 0
+            p_pnl = 0.0
+            p_dd_sum = 0.0
+            p_dd_n = 0
+
+            for symbol in symbols:
                 oos_key = (symbol, test_fold_id, "oos")
                 if oos_key in batch_metrics:
                     row = batch_metrics[oos_key][param_idx]
-                    oos_sharpes.append(row[_SHARPE])
-                    oos_pfs.append(row[_PF])
-                    oos_wrs.append(row[_WR])
-                    oos_dds.append(row[_DD])
-                    oos_counts.append(int(row[_COUNT]))
+                    n = int(row[_COUNT])
+                    if n > 0:
+                        p_sum_ret += row[_SUM_RET]
+                        p_sum_ret_sq += row[_SUM_RET_SQ]
+                        p_gross_win += row[_GROSS_WIN]
+                        p_gross_loss += row[_GROSS_LOSS]
+                        p_win_count += int(row[_WIN_COUNT])
+                        p_count += n
+                        p_pnl += row[_PNL]
+                        p_dd_sum += row[_DD]
+                        p_dd_n += 1
 
+            if p_count >= 2:
+                mean_r = p_sum_ret / p_count
+                var_r = (p_sum_ret_sq - p_count * mean_r * mean_r) / (p_count - 1)
+                std_r = np.sqrt(max(var_r, 0.0))
+                path_sharpe = mean_r / std_r if std_r > 0 else 0.0
+            elif p_count == 1:
+                path_sharpe = 0.0  # Can't compute std with 1 trade
+            else:
+                continue  # Skip empty paths
+
+            path_oos_sharpes.append(path_sharpe)
+            path_oos_pfs.append(
+                p_gross_win / p_gross_loss
+                if p_gross_loss > 0
+                else (2.0 if p_gross_win > 0 else 0.0)
+            )
+            path_oos_wrs.append(p_win_count / p_count * 100 if p_count > 0 else 0.0)
+            path_oos_dds.append(p_dd_sum / p_dd_n if p_dd_n > 0 else 0.0)
+            path_oos_pnls.append(p_pnl)
+            total_oos_trades += p_count
+
+            # IS path: same pooling
+            is_sum_ret = 0.0
+            is_sum_ret_sq = 0.0
+            is_count = 0
+            for symbol in symbols:
                 is_key = (symbol, test_fold_id, "is")
                 if is_key in batch_metrics:
-                    is_sharpes.append(batch_metrics[is_key][param_idx, _SHARPE])
+                    row = batch_metrics[is_key][param_idx]
+                    n = int(row[_COUNT])
+                    if n > 0:
+                        is_sum_ret += row[_SUM_RET]
+                        is_sum_ret_sq += row[_SUM_RET_SQ]
+                        is_count += n
+
+            if is_count >= 2:
+                is_mean = is_sum_ret / is_count
+                is_var = (is_sum_ret_sq - is_count * is_mean * is_mean) / (is_count - 1)
+                is_std = np.sqrt(max(is_var, 0.0))
+                path_is_sharpes.append(is_mean / is_std if is_std > 0 else 0.0)
 
         result = ParamResult(params=grid[param_idx], asset_class=portfolio_name)
 
-        if oos_sharpes:
-            result.oos_sharpe = float(np.mean(oos_sharpes))
+        if path_oos_sharpes:
+            result.oos_sharpe = float(np.mean(path_oos_sharpes))
             result.oos_sharpe_std = (
-                float(np.std(oos_sharpes)) if len(oos_sharpes) > 1 else 0.0
+                float(np.std(path_oos_sharpes)) if len(path_oos_sharpes) > 1 else 0.0
             )
-            result.oos_pf = float(np.mean(oos_pfs))
-            result.oos_wr = float(np.mean(oos_wrs))
-            result.oos_max_dd = float(np.mean(oos_dds))
-            result.oos_total_trades = sum(oos_counts)
-            # Lightweight FoldResult list only for consistency calculation
-            result.fold_results = [FoldResult(fold_id=0, sharpe=s) for s in oos_sharpes]
+            result.oos_pf = float(np.mean(path_oos_pfs))
+            result.oos_wr = float(np.mean(path_oos_wrs))
+            result.oos_max_dd = float(np.mean(path_oos_dds))
+            result.oos_total_trades = total_oos_trades
+            result.oos_net_pnl = sum(path_oos_pnls)
+            # Store path-level FoldResults for consistency (net_pnl-based)
+            result.fold_results = [
+                FoldResult(fold_id=i, net_pnl=pnl, sharpe=s)
+                for i, (pnl, s) in enumerate(
+                    zip(path_oos_pnls, path_oos_sharpes, strict=False)
+                )
+            ]
 
-        if is_sharpes:
-            result.is_sharpe = float(np.mean(is_sharpes))
+        if path_is_sharpes:
+            result.is_sharpe = float(np.mean(path_is_sharpes))
 
-        # Overfitting detection
+        # Overfitting detection (all 4 quadrants)
         if result.oos_sharpe > 0 and result.is_sharpe > 0:
             result.overfitting_ratio = result.is_sharpe / result.oos_sharpe
             result.is_overfit = result.overfitting_ratio > 2.0
         elif result.is_sharpe > 0 and result.oos_sharpe <= 0:
             result.overfitting_ratio = float("inf")
             result.is_overfit = True
+        elif result.is_sharpe <= 0 and result.oos_sharpe <= 0:
+            # Both negative: if IS less negative, it overfitted to noise
+            if result.oos_sharpe < 0 and result.is_sharpe < 0:
+                result.overfitting_ratio = abs(result.is_sharpe / result.oos_sharpe)
+                result.is_overfit = result.overfitting_ratio < 0.5  # IS much less bad
+            else:
+                result.overfitting_ratio = 1.0
+                result.is_overfit = False
         else:
-            result.overfitting_ratio = 1.0
+            # IS <= 0, OOS > 0: underperformance in-sample (rare, not overfit)
+            result.overfitting_ratio = 0.0
             result.is_overfit = False
 
         results.append(result)
@@ -490,6 +574,7 @@ def save_portfolio_results(
                     "win_rate": round(r.oos_wr, 2),
                     "max_drawdown": round(r.oos_max_dd, 2),
                     "total_trades": r.oos_total_trades,
+                    "net_pnl": round(r.oos_net_pnl, 2),
                     "consistency": round(r.consistency, 2),
                 },
                 "is_sharpe": round(r.is_sharpe, 4),
@@ -530,23 +615,30 @@ def print_portfolio_results(
     print("=" * 120)
     print(
         f"{'Rank':>4} | {'OOS Sharpe':>10} | {'OOS PF':>6} | {'WR%':>5} | {'MaxDD':>6} | "
-        f"{'Trades':>6} | {'IS/OOS':>6} | {'Fit':>4} | Parameters"
+        f"{'Net PnL':>8} | {'Trades':>6} | {'IS/OOS':>6} | {'Fit':>4} | Parameters"
     )
-    print("-" * 120)
+    print("-" * 130)
 
     for i, r in enumerate(sorted_r[:top_n]):
-        fit_flag = "OFIT" if r.is_overfit else "OK"
+        if r.is_overfit:
+            fit_flag = "OFIT"
+        elif r.consistency >= 0.6:
+            fit_flag = "GOOD"
+        elif r.consistency < 0.4:
+            fit_flag = "WEAK"
+        else:
+            fit_flag = "OK"
         params_str = repr(r.params) if hasattr(r.params, "__repr__") else str(r.params)
         # Truncate params string
-        if len(params_str) > 60:
-            params_str = params_str[:57] + "..."
+        if len(params_str) > 50:
+            params_str = params_str[:47] + "..."
         print(
             f"{i+1:>4} | {r.oos_sharpe:>10.3f} | {r.oos_pf:>6.2f} | {r.oos_wr:>4.1f}% | "
-            f"{r.oos_max_dd:>5.1f}% | {r.oos_total_trades:>6} | "
+            f"{r.oos_max_dd:>5.1f}% | {r.oos_net_pnl:>8.0f} | {r.oos_total_trades:>6} | "
             f"{r.overfitting_ratio:>6.2f} | {fit_flag:>4} | {params_str}"
         )
 
-    print("-" * 120)
+    print("-" * 130)
 
     # Best robust result
     best_robust = None
@@ -588,8 +680,8 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
         "",
         "## Portfolio Comparison",
         "",
-        "| Portfolio | Grid | OOS Sharpe | OOS PF | WR% | MaxDD% | Trades | IS/OOS | Consistency | Status |",
-        "|-----------|------|-----------|--------|-----|--------|--------|--------|-------------|--------|",
+        "| Portfolio | Grid | OOS Sharpe | OOS PF | WR% | MaxDD% | Net PnL | Trades | IS/OOS | Consistency | Status |",
+        "|-----------|------|-----------|--------|-----|--------|---------|--------|--------|-------------|--------|",
     ]
 
     best_per_portfolio = {}
@@ -614,11 +706,19 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
 
         if best:
             best_per_portfolio[name] = best
-            status = "OVERFIT" if best.is_overfit else "OK"
+            if best.is_overfit:
+                status = "OVERFIT"
+            elif best.consistency >= 0.6:
+                status = "ROBUST"
+            elif best.consistency < 0.4:
+                status = "WEAK"
+            else:
+                status = "OK"
             lines.append(
                 f"| **{name.upper()}** | {len(results)} | "
                 f"{best.oos_sharpe:.3f} | {best.oos_pf:.2f} | "
                 f"{best.oos_wr:.1f} | {best.oos_max_dd:.1f} | "
+                f"${best.oos_net_pnl:,.0f} | "
                 f"{best.oos_total_trades} | {best.overfitting_ratio:.2f} | "
                 f"{best.consistency:.0%} | {status} |"
             )
@@ -921,10 +1021,18 @@ def main():
         if results:
             sorted_r = sorted(results, key=lambda r: r.oos_sharpe, reverse=True)
             best = sorted_r[0]
-            status = "OVERFIT" if best.is_overfit else "ROBUST"
+            if best.is_overfit:
+                status = "OVERFIT"
+            elif best.consistency >= 0.6:
+                status = "ROBUST"
+            elif best.consistency < 0.4:
+                status = "WEAK"
+            else:
+                status = "OK"
             print(
                 f"  {name.upper():>12}: Sharpe={best.oos_sharpe:.3f} "
-                f"PF={best.oos_pf:.2f} WR={best.oos_wr:.1f}% [{status}]"
+                f"PF={best.oos_pf:.2f} WR={best.oos_wr:.1f}% "
+                f"PnL=${best.oos_net_pnl:,.0f} [{status}]"
             )
     print()
 

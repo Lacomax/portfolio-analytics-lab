@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.48.8] - 2026-02-11
+
+### Fixed — CPCV Bug Fixes + Re-optimized Parameters
+
+**3 CPCV optimizer bugs fixed** (`backtests/cpcv_parameter_optimizer.py`, `backtests/cpcv_multi_portfolio.py`):
+1. **Sharpe annualization** amplified per-fold noise by up to 15.87x (`sqrt(252)`) — removed, now raw mean/std
+2. **IS/OOS ratio** defaulted to 1.0 when OOS Sharpe was negative — now handles all 4 quadrants (both positive, both negative, mixed)
+3. **Consistency** measured per-(symbol,fold) Sharpe signs (455 values, too granular) — now measures per-CPCV-path net PnL (5 values)
+
+**Path-level pooling**: Aggregation restructured from per-(symbol,fold) averaging to sufficient-statistics pooling across CPCV paths. `FoldResult` expanded with `sum_ret`, `sum_ret_sq`, `gross_profit`, `gross_loss`, `win_count`. `net_pnl` added to JSON output.
+
+**Re-optimized parameters applied** (91 symbols, 5 portfolios, CPCV 5-fold):
+- CON/SMART/CARVER `min_score`: 45 → 40 (more entry signals)
+- HYBRID crypto `min_score`: 45 → 50, `rr_normal_vol`: 1.5 → 1.3
+- HYBRID stock `min_score`: 40 → 45, `rr_normal_vol`: 1.6 → 1.5
+- SMART `partial_exit_pct`: 2.5 → 2.0 (reversed earlier buggy CPCV change)
+- CARVER `kelly_max_fraction`: 0.10 → 0.05 (Quarter-Kelly, less variance)
+- Exit `breakeven_pct`: 1.0 → 0.75 (earlier protection)
+- MAX crypto `min_score`: 45 → 50, stock: 50 → 45 (swapped)
+- MAX stock `rr_normal_vol`: 2.0 → 1.7
+- MAX `trailing_crypto`: 1.5 → 2.0, `partial_exit_stock_pct`: 1.5 → 2.0
+
+**Config triple-sync**: All changes synced across `config.yaml`, `src/config/dataclasses.py`, `src/core/trading_config.py` + `_from_raw_dict()` fallback defaults.
+
+**CPCV results** (bug-fixed):
+| Portfolio | OOS Sharpe | OOS PF | Net PnL | Consistency | IS/OOS |
+|-----------|-----------|--------|---------|-------------|--------|
+| CONSERVATIVE | 0.033 | 1.12 | $9,445 | 80% | 1.99 |
+| SMART | 0.336 | 1.52 | $13,084 | 80% | 0.87 |
+| CARVER | 0.228 | 1.04 | $2,281 | 60% | 1.15 |
+| HYBRID | 0.149 | 1.35 | $3,499 | 60% | 0.31 |
+| MAX | 0.311 | 1.40 | $5,962 | 80% | 0.88 |
+
+**Files changed** (7): `config.yaml`, `src/config/dataclasses.py`, `src/core/trading_config.py`, `backtests/cpcv_parameter_optimizer.py`, `backtests/cpcv_multi_portfolio.py`, `tests/test_config_parity.py`, `tests/test_core_trading_config.py`, `tests/test_entry_filters_dynamic_rr.py`
+
+**Verification**: 2,268 tests pass, ruff 0.
+
 ## [3.48.6] - 2026-02-11
 
 ### Changed — CPCV-Optimized Config Params + Daemon PID Tracking + CPCV Parallel Workers

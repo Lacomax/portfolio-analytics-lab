@@ -567,6 +567,12 @@ class FoldResult:
     max_drawdown: float = 0.0
     net_pnl: float = 0.0
     trade_count: int = 0
+    # Sufficient statistics for path-level pooled aggregation
+    sum_ret: float = 0.0  # sum(pnl_pct) across trades
+    sum_ret_sq: float = 0.0  # sum(pnl_pct^2) across trades
+    gross_profit: float = 0.0  # sum of winning trade PnL
+    gross_loss: float = 0.0  # abs(sum of losing trade PnL)
+    win_count: int = 0
 
 
 @dataclass
@@ -581,6 +587,7 @@ class ParamResult:
     oos_wr: float = 0.0
     oos_max_dd: float = 0.0
     oos_total_trades: int = 0
+    oos_net_pnl: float = 0.0  # Total OOS P&L across all paths
     is_sharpe: float = 0.0  # In-sample Sharpe for overfitting detection
     overfitting_ratio: float = 0.0  # IS/OOS Sharpe ratio
     is_overfit: bool = False
@@ -588,11 +595,11 @@ class ParamResult:
 
     @property
     def consistency(self) -> float:
-        """Fraction of folds with positive Sharpe."""
+        """Fraction of folds with positive net P&L (profitability-based)."""
         if not self.fold_results:
             return 0.0
-        positive = sum(1 for f in self.fold_results if f.sharpe > 0)
-        return positive / len(self.fold_results)
+        profitable = sum(1 for f in self.fold_results if f.net_pnl > 0)
+        return profitable / len(self.fold_results)
 
 
 # =============================================================================
@@ -1168,20 +1175,16 @@ def compute_fold_metrics(trades: list[Trade], fold_id: int) -> FoldResult:
 
     net_pnl = sum(t.pnl for t in trades)
 
-    # Sharpe ratio from trade returns
+    # Sufficient statistics for path-level pooled aggregation
     returns = [t.pnl_pct for t in trades]
+    sum_ret = sum(returns)
+    sum_ret_sq = sum(r * r for r in returns)
+
+    # Per-trade Sharpe (NO annualization — CPCV folds are not time periods)
     if len(returns) >= 2:
-        mean_ret = np.mean(returns)
-        std_ret = np.std(returns, ddof=1)
-        if std_ret > 0:
-            sharpe = mean_ret / std_ret
-            # Annualize: scale by sqrt of estimated annual trades
-            # Conservative: assume trades per fold extrapolate to yearly
-            n_trades = len(trades)
-            annualization = np.sqrt(min(n_trades * (252 / 60), 252))
-            sharpe *= annualization
-        else:
-            sharpe = 0.0
+        mean_ret = sum_ret / len(returns)
+        std_ret = float(np.std(returns, ddof=1))
+        sharpe = mean_ret / std_ret if std_ret > 0 else 0.0
     else:
         sharpe = 0.0
 
@@ -1207,6 +1210,11 @@ def compute_fold_metrics(trades: list[Trade], fold_id: int) -> FoldResult:
         max_drawdown=max_dd,
         net_pnl=net_pnl,
         trade_count=len(trades),
+        sum_ret=sum_ret,
+        sum_ret_sq=sum_ret_sq,
+        gross_profit=gross_profit,
+        gross_loss=gross_loss,
+        win_count=len(wins),
     )
 
 
@@ -2430,21 +2438,31 @@ class CPCVParameterOptimizer:
             result.oos_wr = float(np.mean(oos_wrs))
             result.oos_max_dd = float(np.mean(oos_dds))
             result.oos_total_trades = oos_trades
+            result.oos_net_pnl = sum(f.net_pnl for f in all_oos_folds)
             result.fold_results = all_oos_folds
 
         if all_is_folds:
             is_sharpes = [f.sharpe for f in all_is_folds]
             result.is_sharpe = float(np.mean(is_sharpes))
 
-        # Overfitting detection
+        # Overfitting detection (all 4 quadrants)
         if result.oos_sharpe > 0 and result.is_sharpe > 0:
             result.overfitting_ratio = result.is_sharpe / result.oos_sharpe
             result.is_overfit = result.overfitting_ratio > 2.0
         elif result.is_sharpe > 0 and result.oos_sharpe <= 0:
             result.overfitting_ratio = float("inf")
             result.is_overfit = True
+        elif result.is_sharpe <= 0 and result.oos_sharpe <= 0:
+            # Both negative: if IS less negative, it overfitted to noise
+            if result.oos_sharpe < 0 and result.is_sharpe < 0:
+                result.overfitting_ratio = abs(result.is_sharpe / result.oos_sharpe)
+                result.is_overfit = result.overfitting_ratio < 0.5
+            else:
+                result.overfitting_ratio = 1.0
+                result.is_overfit = False
         else:
-            result.overfitting_ratio = 1.0
+            # IS <= 0, OOS > 0: underperformance in-sample (rare, not overfit)
+            result.overfitting_ratio = 0.0
             result.is_overfit = False
 
         return result

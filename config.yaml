@@ -27,29 +27,29 @@ entry:
   # See docs/SCORE_OPTIMIZATION_REPORT.md for details
   conservative:
     min_quality: "GOOD"      # EXCELLENT or GOOD
-    min_score: 45            # Raised from 40 (backtest shows better WR at 45+)
+    min_score: 40            # CPCV 2026-02-11: lowered from 45 (more signals, +$9.7K delta)
   hybrid:
     min_quality: "GOOD"      # EXCELLENT or GOOD (uses CARVER for stocks, SMART for crypto)
     min_score: 40            # Keep at 40 (hybrid needs flexibility)
   smart:
     min_quality: "GOOD"      # EXCELLENT or GOOD (same as conservative)
-    min_score: 45            # Raised from 35 (analysis shows 45+ optimal for stocks)
+    min_score: 40            # CPCV 2026-02-11: lowered from 45 (more signals, +$3.2K delta)
   carver:
     min_quality: "GOOD"      # EXCELLENT or GOOD
-    min_score: 45            # Raised from 40 (volatility targeting benefits from higher quality signals)
+    min_score: 40            # CPCV 2026-02-11: lowered from 45 (more signals, +$4.5K delta)
   # HYBRID: dynamic R:R for both crypto and stocks
   # Crypto = same as MAX. Stocks = CARVER filters + dynamic R:R.
   hybrid_crypto:
-    min_score: 45                   # Same as MAX crypto
+    min_score: 50                   # CPCV 2026-02-11: raised from 45 (quality filter)
     dynamic_rr: true                # VIX-based dynamic R:R
     rr_high_vol: 2.0               # Same as MAX crypto (VIX > 25)
-    rr_normal_vol: 1.5             # Same as MAX crypto (VIX 15-25)
+    rr_normal_vol: 1.3             # CPCV 2026-02-11: lowered from 1.5 (accept more crypto entries)
     rr_low_vol: 1.2                # Same as MAX crypto (VIX < 15)
   hybrid_stock:
-    min_score: 40                   # Standard hybrid stock threshold
+    min_score: 45                   # CPCV 2026-02-11: raised from 40 (quality filter)
     dynamic_rr: true                # VIX-based dynamic R:R
     rr_high_vol: 2.0               # VIX > 25
-    rr_normal_vol: 1.6             # VIX 15-25
+    rr_normal_vol: 1.5             # CPCV 2026-02-11: lowered from 1.6
     rr_low_vol: 1.2                # VIX < 15
   # Common filter for all portfolios (relaxed from 1.2 based on backtest - was blocking 54% of signals)
   min_risk_reward: 1.2        # Minimum Risk:Reward ratio to enter trade (was 1.1, then 1.0)
@@ -81,7 +81,7 @@ market_priority:
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
 # =============================================================================
 smart:
-  partial_exit_pct: 1.5       # A1: Take 50% profit at +1.5% (CPCV optimal: was 2.5, earlier profit-taking)
+  partial_exit_pct: 2.0       # A1: CPCV 2026-02-11: raised from 1.5 (let profits run longer)
   momentum_bars: 0            # A2: DISABLED (was 2) - backtest showed -$426, late entries miss moves
   volume_multiplier: 1.3      # A3: Volume > N x average (KEEP - marginal +$31 but no harm)
   max_hold_hours: 48          # A4: Exit after N hours if no target (KEEP)
@@ -107,7 +107,7 @@ carver:
   # Half-Kelly criterion
   kelly_min_trades: 20        # Minimum trades before using Kelly (use default before)
   kelly_default_fraction: 0.02  # Default 2% if not enough trades
-  kelly_max_fraction: 0.10    # Cap Kelly at 10% max
+  kelly_max_fraction: 0.05    # CPCV 2026-02-11: halved from 0.10 (Quarter-Kelly, less variance)
 
   # Transition state adjustments
   bull_early_multiplier: 1.0  # Full size in early bull
@@ -129,7 +129,7 @@ carver:
 # EXIT SETTINGS
 # =============================================================================
 exit:
-  breakeven_pct: 1.0        # Move stop to breakeven at this profit % (CPCV optimal: was 0.75, less whipsaws)
+  breakeven_pct: 0.75       # CPCV 2026-02-11: lowered from 1.0 (earlier protection, benefits CON+CARVER)
   breakeven_buffer_multiplier: 1.2  # Buffer for dynamic breakeven (roundtrip_cost * 1.2)
   breakeven_ceiling_pct: 2.0        # Max breakeven threshold (cap at 2%)
   trailing_stop:
@@ -1138,7 +1138,7 @@ max:
   entry:
     crypto:
       min_quality: "GOOD"
-      min_score: 45                   # CPCV optimal for crypto
+      min_score: 50                   # CPCV 2026-02-11: raised from 45 (quality filter)
       # Dynamic R:R based on volatility regime (2026-01-30)
       # Static R:R=3.0 filtered 100% of signals - market has lower volatility now
       dynamic_rr: true                # Enable dynamic R:R based on volatility
@@ -1148,16 +1148,16 @@ max:
       min_rr_ratio: 1.2               # Absolute minimum (fallback if dynamic disabled)
     stock:
       min_quality: "GOOD"
-      min_score: 50                   # CPCV optimal for stocks (higher than crypto)
+      min_score: 45                   # CPCV 2026-02-11: lowered from 50 (swapped with crypto)
       dynamic_rr: true                # Enable dynamic R:R based on volatility
       rr_high_vol: 2.5                # R:R when VIX > 25 or volatility HIGH
-      rr_normal_vol: 2.0              # R:R when VIX 15-25
+      rr_normal_vol: 1.7              # CPCV 2026-02-11: lowered from 2.0
       rr_low_vol: 1.5                 # R:R when VIX < 15 (complacent)
       min_rr_ratio: 1.5               # Absolute minimum (fallback if dynamic disabled)
 
   # Trailing stops (ATR multipliers - per asset class)
   trailing:
-    crypto: 1.0                       # CPCV 2026-02-11: was 1.5, tighter trailing takes profit earlier
+    crypto: 2.0                       # CPCV 2026-02-11 (bug-fixed): was 1.0, wider trailing lets crypto run
     stock: 2.5                        # CPCV optimal: wider for stocks (was 2.0)
     leveraged: 3.0                    # Keep same as default
 
@@ -1168,8 +1168,8 @@ max:
 
   # Partial exit settings (per asset class)
   partial_exit:
-    crypto_pct: 1.5                   # CPCV 2026-02-11: was 2.0%, earlier partial exit
-    stock_pct: 2.0                    # CPCV 2026-02-11: was 1.5%, let stocks run longer
+    crypto_pct: 2.0                   # CPCV 2026-02-11 (bug-fixed): was 1.5, let crypto run longer
+    stock_pct: 2.0                    # CPCV 2026-02-11: confirmed optimal
     exit_fraction: 0.5                # Exit 50% of position at target
 
   # Tiered trailing (per asset class)

@@ -44,7 +44,7 @@ class TestTradingConfigDefaults:
 
     def test_default_smart_config(self):
         config = TradingConfig()
-        assert config.smart.partial_exit_pct == 2.5
+        assert config.smart.partial_exit_pct == 2.0  # CPCV 2026-02-11
         assert config.smart.momentum_bars == 0  # A2 disabled
         assert config.smart.max_hold_hours == 48
         assert config.smart.dynamic_sizing_enabled is False
@@ -55,7 +55,7 @@ class TestTradingConfigDefaults:
         assert config.carver.atr_multiplier == 1.5
         assert config.carver.kelly_min_trades == 20
         assert config.carver.kelly_default_fraction == 0.02
-        assert config.carver.kelly_max_fraction == 0.10
+        assert config.carver.kelly_max_fraction == 0.05  # CPCV 2026-02-11
         assert config.carver.sideways_mult == 0.7
 
     def test_default_crypto_config(self):
@@ -74,7 +74,7 @@ class TestTradingConfigDefaults:
         config = TradingConfig()
         con = config.get_entry_thresholds("conservative")
         assert con.min_quality == "GOOD"
-        assert con.min_score == 45
+        assert con.min_score == 40  # CPCV 2026-02-11
 
         hyb = config.get_entry_thresholds("hybrid")
         assert hyb.min_score == 40

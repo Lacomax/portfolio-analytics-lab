@@ -62,9 +62,9 @@ class TestGetHybridDynamicRR:
         assert _get_hybrid_dynamic_rr(cfg, 30.0) == 2.0
 
     def test_crypto_normal_vol(self):
-        """VIX 15-25 → rr_normal_vol (1.5 for crypto)."""
+        """VIX 15-25 → rr_normal_vol (1.3 for crypto, CPCV 2026-02-11)."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.5
+        assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.3
 
     def test_crypto_low_vol(self):
         """VIX < 15 → rr_low_vol (1.2 for crypto)."""
@@ -74,12 +74,12 @@ class TestGetHybridDynamicRR:
     def test_crypto_boundary_25(self):
         """VIX == 25 → normal (boundary: > 25 triggers high)."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 25.0) == 1.5
+        assert _get_hybrid_dynamic_rr(cfg, 25.0) == 1.3  # CPCV 2026-02-11
 
     def test_crypto_boundary_15(self):
         """VIX == 15 → normal (boundary: < 15 triggers low)."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 15.0) == 1.5
+        assert _get_hybrid_dynamic_rr(cfg, 15.0) == 1.3  # CPCV 2026-02-11
 
     def test_stock_high_vol(self):
         """Stock path: VIX > 25 → rr_high_vol (2.0)."""
@@ -87,9 +87,9 @@ class TestGetHybridDynamicRR:
         assert _get_hybrid_dynamic_rr(cfg, 30.0) == 2.0
 
     def test_stock_normal_vol(self):
-        """Stock path: VIX 15-25 → rr_normal_vol (1.6)."""
+        """Stock path: VIX 15-25 → rr_normal_vol (1.5)."""
         cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.6
+        assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.5  # CPCV 2026-02-11
 
     def test_stock_low_vol(self):
         """Stock path: VIX < 15 → rr_low_vol (1.4)."""
@@ -99,8 +99,8 @@ class TestGetHybridDynamicRR:
     def test_dynamic_rr_disabled_returns_normal(self):
         """dynamic_rr=False → always returns rr_normal_vol regardless of VIX."""
         cfg = HybridCryptoConfig(dynamic_rr=False)
-        assert _get_hybrid_dynamic_rr(cfg, 30.0) == 1.5  # Not 2.0
-        assert _get_hybrid_dynamic_rr(cfg, 10.0) == 1.5  # Not 1.2
+        assert _get_hybrid_dynamic_rr(cfg, 30.0) == 1.3  # Not 2.0 (CPCV 2026-02-11)
+        assert _get_hybrid_dynamic_rr(cfg, 10.0) == 1.3  # Not 1.2 (CPCV 2026-02-11)
 
     def test_extreme_vix_high(self):
         """Very high VIX (50+) still returns high_vol threshold."""
@@ -202,8 +202,8 @@ class TestCanEnterHybridDynamicRR:
         assert result.can_enter
 
     def test_crypto_normal_vix_insufficient_rr(self):
-        """Crypto with R:R 1.4 rejected when VIX = 20 (needs 1.5)."""
-        signal = make_signal(symbol="BTC-USD", risk_reward=1.4)
+        """Crypto with R:R 1.2 rejected when VIX = 20 (needs 1.3, CPCV 2026-02-11)."""
+        signal = make_signal(symbol="BTC-USD", risk_reward=1.2)
         snap = make_snapshot()
         config = make_config()
         result = can_enter_hybrid(signal, snap, config, vix_level=20.0)

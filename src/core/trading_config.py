@@ -83,7 +83,9 @@ class ExitConfig:
 class SmartConfig:
     """SMART portfolio specific settings (A1-A5)."""
 
-    partial_exit_pct: float = 2.5  # A1: Take 50% at +2.5%
+    partial_exit_pct: float = (
+        2.0  # CPCV 2026-02-11: lowered from 2.5  # A1: Take 50% at +2.5%
+    )
     momentum_bars: int = 0  # A2: DISABLED
     volume_multiplier: float = 1.3  # A3: Volume filter
     max_hold_hours: int = 48  # A4: Time exit
@@ -107,7 +109,7 @@ class CarverConfig:
     # Kelly
     kelly_min_trades: int = 20
     kelly_default_fraction: float = 0.02
-    kelly_max_fraction: float = 0.10
+    kelly_max_fraction: float = 0.05  # CPCV 2026-02-11: Quarter-Kelly
     # Transition multipliers
     bull_early_mult: float = 1.0
     bull_established_mult: float = 1.0
@@ -158,10 +160,10 @@ class HybridCryptoConfig:
     Uses identical VIX-based dynamic R:R thresholds as MAX crypto.
     """
 
-    min_score: int = 45
+    min_score: int = 50  # CPCV 2026-02-11: raised from 45
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
-    rr_normal_vol: float = 1.5  # Same as MAX crypto
+    rr_normal_vol: float = 1.3  # CPCV 2026-02-11: lowered from 1.5
     rr_low_vol: float = 1.2  # Same as MAX crypto
 
 
@@ -173,10 +175,10 @@ class HybridStockConfig:
     instead of the static 1.2 threshold.
     """
 
-    min_score: int = 40
+    min_score: int = 45  # CPCV 2026-02-11: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = 1.6  # VIX 15-25
+    rr_normal_vol: float = 1.5  # CPCV 2026-02-11: lowered from 1.6
     rr_low_vol: float = 1.4  # VIX < 15
 
 
@@ -210,7 +212,7 @@ class MaxConfig:
     entry_stock: MaxEntryConfig | None = None
 
     # Trailing stops (ATR multipliers)
-    trailing_crypto: float = 1.5
+    trailing_crypto: float = 2.0  # CPCV 2026-02-11: raised from 1.5
     trailing_stock: float = 2.5
     trailing_leveraged: float = 3.0
 
@@ -220,7 +222,7 @@ class MaxConfig:
 
     # Partial exit settings
     partial_exit_crypto_pct: float = 2.0
-    partial_exit_stock_pct: float = 1.5
+    partial_exit_stock_pct: float = 2.0  # CPCV 2026-02-11: raised from 1.5
     partial_exit_fraction: float = 0.5
 
     # Time exits
@@ -237,7 +239,7 @@ class MaxConfig:
             "entry_crypto",
             self.entry_crypto
             or MaxEntryConfig(
-                min_score=45,
+                min_score=50,  # CPCV 2026-02-11: raised from 45
                 rr_high_vol=2.0,
                 rr_normal_vol=1.5,
                 rr_low_vol=1.2,
@@ -248,9 +250,9 @@ class MaxConfig:
             "entry_stock",
             self.entry_stock
             or MaxEntryConfig(
-                min_score=50,  # Higher for stocks
+                min_score=45,  # CPCV 2026-02-11: lowered from 50
                 rr_high_vol=2.5,
-                rr_normal_vol=2.0,
+                rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
                 rr_low_vol=1.5,
             ),
         )
@@ -401,19 +403,27 @@ class TradingConfig:
 
     # Entry thresholds per portfolio
     entry_conservative: EntryThresholds = field(
-        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45)
+        default_factory=lambda: EntryThresholds(
+            min_quality="GOOD", min_score=40
+        )  # CPCV 2026-02-11
     )
     entry_hybrid: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=40)
     )
     entry_smart: EntryThresholds = field(
-        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45)
+        default_factory=lambda: EntryThresholds(
+            min_quality="GOOD", min_score=40
+        )  # CPCV 2026-02-11
     )
     entry_carver: EntryThresholds = field(
-        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45)
+        default_factory=lambda: EntryThresholds(
+            min_quality="GOOD", min_score=40
+        )  # CPCV 2026-02-11
     )
     entry_max: EntryThresholds = field(
-        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45)
+        default_factory=lambda: EntryThresholds(
+            min_quality="GOOD", min_score=45
+        )  # CPCV 2026-02-11: lowered from 45→general, MAX uses per-asset overrides
     )
 
     # Symbol sets
@@ -567,7 +577,7 @@ class TradingConfig:
         # SMART
         smart_raw = raw.get("smart", {})
         smart_cfg = SmartConfig(
-            partial_exit_pct=smart_raw.get("partial_exit_pct", 2.5),
+            partial_exit_pct=smart_raw.get("partial_exit_pct", 2.0),
             momentum_bars=smart_raw.get("momentum_bars", 0),
             volume_multiplier=smart_raw.get("volume_multiplier", 1.3),
             max_hold_hours=smart_raw.get("max_hold_hours", 48),
@@ -588,7 +598,7 @@ class TradingConfig:
             max_position_pct=carver_raw.get("max_position_pct", 0.20) * 100,
             kelly_min_trades=carver_raw.get("kelly_min_trades", 20),
             kelly_default_fraction=carver_raw.get("kelly_default_fraction", 0.02),
-            kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.10),
+            kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.05),
             bull_early_mult=carver_raw.get("bull_early_multiplier", 1.0),
             bull_established_mult=carver_raw.get("bull_established_multiplier", 1.0),
             bull_late_mult=carver_raw.get("bull_late_multiplier", 0.5),
@@ -728,7 +738,7 @@ class TradingConfig:
         max_entry_crypto = (
             MaxEntryConfig(
                 min_quality=max_crypto_raw.get("min_quality", "GOOD"),
-                min_score=max_crypto_raw.get("min_score", 45),
+                min_score=max_crypto_raw.get("min_score", 50),
                 dynamic_rr=max_crypto_raw.get("dynamic_rr", True),
                 rr_high_vol=max_crypto_raw.get("rr_high_vol", 2.0),
                 rr_normal_vol=max_crypto_raw.get("rr_normal_vol", 1.5),
@@ -742,10 +752,10 @@ class TradingConfig:
         max_entry_stock = (
             MaxEntryConfig(
                 min_quality=max_stock_raw.get("min_quality", "GOOD"),
-                min_score=max_stock_raw.get("min_score", 50),
+                min_score=max_stock_raw.get("min_score", 45),
                 dynamic_rr=max_stock_raw.get("dynamic_rr", True),
                 rr_high_vol=max_stock_raw.get("rr_high_vol", 2.5),
-                rr_normal_vol=max_stock_raw.get("rr_normal_vol", 2.0),
+                rr_normal_vol=max_stock_raw.get("rr_normal_vol", 1.7),
                 rr_low_vol=max_stock_raw.get("rr_low_vol", 1.5),
                 min_rr_ratio=max_stock_raw.get("min_rr_ratio", 1.5),
             )
@@ -757,13 +767,13 @@ class TradingConfig:
             enabled=max_raw.get("enabled", True),
             entry_crypto=max_entry_crypto,
             entry_stock=max_entry_stock,
-            trailing_crypto=max_trailing_raw.get("crypto", 1.5),
+            trailing_crypto=max_trailing_raw.get("crypto", 2.0),
             trailing_stock=max_trailing_raw.get("stock", 2.5),
             trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
             breakeven_crypto_pct=max_be_raw.get("crypto_pct", 1.25),
             breakeven_stock_pct=max_be_raw.get("stock_pct", 1.25),
             partial_exit_crypto_pct=max_pe_raw.get("crypto_pct", 2.0),
-            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 1.5),
+            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 2.0),
             partial_exit_fraction=max_pe_raw.get("exit_fraction", 0.5),
             crypto_max_hold_hours=max_raw.get("time_exits", {}).get(
                 "crypto_max_hold_hours", 24
@@ -777,20 +787,20 @@ class TradingConfig:
         # Hybrid crypto path (same as MAX crypto)
         hc_raw = entry_raw.get("hybrid_crypto", {})
         hybrid_crypto_cfg = HybridCryptoConfig(
-            min_score=hc_raw.get("min_score", 45),
+            min_score=hc_raw.get("min_score", 50),
             dynamic_rr=hc_raw.get("dynamic_rr", True),
             rr_high_vol=hc_raw.get("rr_high_vol", 2.0),
-            rr_normal_vol=hc_raw.get("rr_normal_vol", 1.5),
+            rr_normal_vol=hc_raw.get("rr_normal_vol", 1.3),
             rr_low_vol=hc_raw.get("rr_low_vol", 1.2),
         )
 
         # Hybrid stock path (CARVER filters + dynamic R:R)
         hs_raw = entry_raw.get("hybrid_stock", {})
         hybrid_stock_cfg = HybridStockConfig(
-            min_score=hs_raw.get("min_score", 40),
+            min_score=hs_raw.get("min_score", 45),
             dynamic_rr=hs_raw.get("dynamic_rr", True),
             rr_high_vol=hs_raw.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs_raw.get("rr_normal_vol", 1.6),
+            rr_normal_vol=hs_raw.get("rr_normal_vol", 1.5),
             rr_low_vol=hs_raw.get("rr_low_vol", 1.4),
         )
 
