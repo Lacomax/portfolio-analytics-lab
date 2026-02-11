@@ -419,10 +419,10 @@ class TradingCalendar:
             if (
                 cal is not None
                 and hasattr(cal, "empty")
-                and not cal.empty
+                and not cal.empty  # pyright: ignore[reportAttributeAccessIssue]
                 and hasattr(cal, "columns")
-                and "Earnings Date" in cal.columns
-            ):  # pyright: ignore[reportAttributeAccessIssue]
+                and "Earnings Date" in cal.columns  # pyright: ignore[reportAttributeAccessIssue]
+            ):
                 ed = cal["Earnings Date"].iloc[0]
                 if isinstance(ed, str):
                     ed = datetime.fromisoformat(ed)

@@ -1,0 +1,570 @@
+"""
+IB Live V4 State Manager — Standalone Functions
+=================================================
+
+Extracted from IBLiveTraderV4 methods (ib_live_v4.py lines 445-756):
+  - load_state
+  - save_state
+  - log_decision
+  - write_heartbeat
+  - process_close_requests
+  - build_snapshot
+  - count_positions
+
+Each function takes explicit parameters instead of ``self``, making them
+testable without instantiating the full trader class.
+
+Created: 2026-02-11
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from ibkr.position_bridge import IBPositionBridge
+from src.core.symbol_classifier import (
+    is_asian,
+    is_cfd_index,
+    is_crypto,
+    is_crypto_futures,
+    is_emerging,
+    is_european,
+    is_forex,
+    is_futures,
+    is_leveraged_etf,
+)
+from src.core.types import PortfolioSnapshot, Trade
+from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================================
+# LOAD STATE
+# =========================================================================
+
+
+def load_state(
+    state_file: Path,
+    positions: dict[str, IBPositionBridge],
+    trades: list[Trade],
+    recently_closed: dict[str, datetime],
+    initial_capital: float,
+    log: logging.Logger | None = None,
+) -> dict[str, Any]:
+    """Load persisted state from JSON file.
+
+    Modifies ``positions``, ``trades``, and ``recently_closed`` in place
+    by populating them from the state file.
+
+    Args:
+        state_file: Path to the ib_live_v4.json state file.
+        positions: Dict to populate with deserialized IBPositionBridge objects.
+        trades: List to populate with deserialized Trade objects.
+        recently_closed: Dict to populate with symbol -> close_time.
+        initial_capital: Default equity when state file has no value.
+        log: Logger instance (falls back to module logger).
+
+    Returns:
+        Dict with scalar state values::
+
+            {
+                "equity": float,
+                "cash": float,
+                "total_commissions": float,
+                "peak_equity": float,
+                "consecutive_losses": int,
+                "day_start_equity": float,
+                "day_start_date": str,
+            }
+
+        Returns defaults (based on initial_capital) if the file is missing
+        or empty.
+    """
+    _log = log or logger
+
+    defaults = {
+        "equity": initial_capital,
+        "cash": initial_capital,
+        "total_commissions": 0.0,
+        "peak_equity": initial_capital,
+        "consecutive_losses": 0,
+        "day_start_equity": initial_capital,
+        "day_start_date": datetime.now().strftime("%Y-%m-%d"),
+    }
+
+    if not state_file.exists():
+        _log.info("No state file found, starting fresh")
+        return defaults
+
+    try:
+        state = safe_read_json(str(state_file))
+        if not state:
+            return defaults
+
+        # Restore scalar equity fields
+        result = {
+            "equity": state.get("equity", initial_capital),
+            "cash": state.get("cash", state.get("equity", initial_capital)),
+            "total_commissions": state.get("total_commissions", 0.0),
+            "peak_equity": state.get(
+                "peak_equity", state.get("equity", initial_capital)
+            ),
+            "consecutive_losses": state.get("consecutive_losses", 0),
+            "day_start_equity": state.get(
+                "day_start_equity", state.get("equity", initial_capital)
+            ),
+            "day_start_date": state.get(
+                "day_start_date", datetime.now().strftime("%Y-%m-%d")
+            ),
+        }
+
+        # Restore positions
+        for sym, bridge_data in state.get("positions", {}).items():
+            try:
+                positions[sym] = IBPositionBridge.from_dict(bridge_data)
+            except Exception as e:
+                _log.error("Failed to restore position %s: %s", sym, e)
+
+        # Restore trades (Trade.from_dict handles unknown fields + datetimes)
+        for trade_data in state.get("trades", []):
+            try:
+                trades.append(Trade.from_dict(trade_data))
+            except Exception as e:
+                _log.error("Failed to restore trade: %s", e)
+
+        # Restore recently closed
+        for sym, ts in state.get("recently_closed", {}).items():
+            try:
+                recently_closed[sym] = datetime.fromisoformat(ts)
+            except (ValueError, TypeError):
+                _log.debug("Invalid recently_closed timestamp for %s: %s", sym, ts)
+
+        _log.info(
+            "State loaded: %s positions, %s trades, equity=$%s",
+            len(positions),
+            len(trades),
+            f"{result['equity']:,.2f}",
+        )
+
+        return result
+
+    except Exception as e:
+        _log.error("Error loading state: %s", e, exc_info=True)
+        return defaults
+
+
+# =========================================================================
+# SAVE STATE
+# =========================================================================
+
+
+def save_state(
+    state_file: Path,
+    portfolio_name: str,
+    equity: float,
+    cash: float,
+    total_commissions: float,
+    peak_equity: float,
+    consecutive_losses: int,
+    day_start_equity: float,
+    day_start_date: str,
+    positions: dict[str, IBPositionBridge],
+    trades: list[Trade],
+    recently_closed: dict[str, datetime],
+    log: logging.Logger | None = None,
+) -> None:
+    """Persist state to JSON file.
+
+    Creates a timestamped backup (keeps last 5) before overwriting.
+
+    Args:
+        state_file: Path to the ib_live_v4.json state file.
+        portfolio_name: Name of the portfolio (e.g. "CARVER").
+        equity: Current equity value.
+        cash: Current cash value.
+        total_commissions: Cumulative commissions paid.
+        peak_equity: High-water mark for drawdown tracking.
+        consecutive_losses: Number of consecutive losing trades.
+        day_start_equity: Equity at start of current trading day.
+        day_start_date: Date string (YYYY-MM-DD) for day_start_equity.
+        positions: Open positions dict (symbol -> IBPositionBridge).
+        trades: Completed trade history.
+        recently_closed: Recently closed symbols (symbol -> close time).
+        log: Logger instance (falls back to module logger).
+    """
+    _log = log or logger
+
+    try:
+        state = {
+            "schema_version": 1,
+            "version": "ib_live_v4",
+            "portfolio": portfolio_name,
+            "timestamp": datetime.now().isoformat(),
+            "equity": equity,
+            "cash": cash,
+            "total_commissions": total_commissions,
+            "peak_equity": peak_equity,
+            "consecutive_losses": consecutive_losses,
+            "day_start_equity": day_start_equity,
+            "day_start_date": day_start_date,
+            "positions": {sym: bridge.to_dict() for sym, bridge in positions.items()},
+            "trades": [
+                {
+                    k: (v.isoformat() if isinstance(v, datetime) else v)
+                    for k, v in {
+                        "symbol": t.symbol,
+                        "direction": t.direction,
+                        "entry_price": t.entry_price,
+                        "exit_price": t.exit_price,
+                        "shares": t.shares,
+                        "pnl": t.pnl,
+                        "pnl_pct": t.pnl_pct,
+                        "exit_reason": t.exit_reason,
+                        "entry_time": t.entry_time,
+                        "exit_time": t.exit_time,
+                        "entry_commission": t.entry_commission,
+                        "exit_commission": t.exit_commission,
+                        "signal_quality": t.signal_quality,
+                        "signal_score": t.signal_score,
+                        "signal_price": t.signal_price,
+                        "mae": t.mae,
+                        "mfe": t.mfe,
+                        "is_partial": t.is_partial,
+                        "position_id": t.position_id,
+                        "multiplier": t.multiplier,
+                    }.items()
+                }
+                for t in trades[-100:]  # Keep last 100 trades
+            ],
+            "recently_closed": {
+                sym: ts.isoformat() for sym, ts in recently_closed.items()
+            },
+        }
+
+        # Create timestamped backup (keep last 5)
+        if state_file.exists():
+            try:
+                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                backup = state_file.parent / f"ib_live_v4.{ts}.backup"
+                shutil.copy2(state_file, backup)
+                backups = sorted(state_file.parent.glob("ib_live_v4.*.backup"))
+                for old in backups[:-5]:
+                    old.unlink(missing_ok=True)
+            except OSError as e:
+                _log.debug("Backup cleanup error: %s", e)
+
+        safe_write_json(str(state_file), state)
+    except Exception as e:
+        _log.error("Error saving state: %s", e, exc_info=True)
+
+
+# =========================================================================
+# LOG DECISION
+# =========================================================================
+
+
+def log_decision(
+    decisions_file: Path,
+    portfolio_name: str,
+    dtype: str,
+    symbol: str,
+    reason: str,
+    details: dict[str, Any] | None = None,
+    log: logging.Logger | None = None,
+) -> None:
+    """Append entry to decisions JSONL log.
+
+    Rotates the file if it exceeds 10 MB.
+
+    Args:
+        decisions_file: Path to the IB decisions JSONL file.
+        portfolio_name: Name of the portfolio (e.g. "CARVER").
+        dtype: Decision type (e.g. "ENTRY", "EXIT", "SKIP").
+        symbol: Trading symbol.
+        reason: Human-readable reason string.
+        details: Optional dict with additional context.
+        log: Logger instance (falls back to module logger).
+    """
+    _log = log or logger
+
+    record: dict[str, object] = {
+        "timestamp": datetime.now().isoformat(),
+        "type": dtype,
+        "portfolio": portfolio_name,
+        "symbol": symbol,
+        "reason": reason,
+    }
+    if details:
+        record["details"] = details
+
+    try:
+        # Rotate decisions file if > 10MB
+        if decisions_file.exists() and decisions_file.stat().st_size > 10 * 1024 * 1024:
+            backup = decisions_file.with_suffix(".jsonl.bak")
+            shutil.copy2(str(decisions_file), str(backup))
+            decisions_file.write_text("")
+            _log.info("Rotated IB decisions file (>10MB)")
+
+        append_jsonl(str(decisions_file), record)
+    except Exception as e:
+        _log.debug("Failed to log decision: %s", e)
+
+
+# =========================================================================
+# WRITE HEARTBEAT
+# =========================================================================
+
+
+def write_heartbeat(
+    heartbeat_file: Path,
+    portfolio_name: str,
+    equity: float,
+    positions: dict[str, IBPositionBridge],
+    dry_run: bool,
+    status: str = "running",
+    cb_notified: bool = False,
+    cb_reason: str = "",
+    cooling_notified: bool = False,
+    cooling_until: datetime | None = None,
+    log: logging.Logger | None = None,
+) -> None:
+    """Write heartbeat file for watchdog monitoring.
+
+    Args:
+        heartbeat_file: Path to the heartbeat JSON file.
+        portfolio_name: Name of the portfolio (e.g. "CARVER").
+        equity: Current equity value.
+        positions: Open positions dict (for count).
+        dry_run: Whether running in dry-run mode.
+        status: Current daemon state. One of: running, connecting,
+                reconnecting, error.
+        cb_notified: True if circuit breaker is currently active.
+        cb_reason: Current circuit breaker reason text.
+        cooling_notified: True if cooling period is active.
+        cooling_until: Datetime when cooling period ends (if active).
+        log: Logger instance (falls back to module logger).
+    """
+    _log = log or logger
+
+    try:
+        hb_data: dict[str, Any] = {
+            "timestamp": datetime.now().isoformat(),
+            "portfolio": portfolio_name,
+            "positions": len(positions),
+            "equity": round(equity, 2),
+            "dry_run": dry_run,
+            "status": status,
+        }
+        # Add active alerts for /status display
+        if cb_notified:
+            hb_data["circuit_breaker"] = cb_reason
+        if cooling_notified and cooling_until:
+            remaining = (cooling_until - datetime.now()).total_seconds() / 60
+            hb_data["cooling_minutes"] = max(0, round(remaining))
+        safe_write_json(str(heartbeat_file), hb_data)
+    except Exception as e:
+        _log.debug("Failed to write heartbeat: %s", e)
+
+
+# =========================================================================
+# CLOSE REQUEST PROCESSING (from Telegram /close SYM IB)
+# =========================================================================
+
+
+def process_close_requests(
+    state_file: Path,
+    positions: dict[str, IBPositionBridge],
+    price_fetcher: Any | None,
+    execute_full_exit: Callable[[IBPositionBridge, str, float], bool],
+    log: logging.Logger | None = None,
+) -> None:
+    """Process manual close requests from Telegram.
+
+    Reads ``data/ib_close_requests.json``, clears it immediately, then
+    calls ``execute_full_exit`` for each matching position.
+
+    Args:
+        state_file: Path to the ib_live_v4.json state file (used to
+            locate ``ib_close_requests.json`` in the same directory).
+        positions: Open positions dict (symbol -> IBPositionBridge).
+        price_fetcher: Optional PriceFetcher for current price lookup.
+        execute_full_exit: Callback ``(bridge, exit_reason, exit_price) -> bool``.
+            Returns True if position was closed, False if pending.
+        log: Logger instance (falls back to module logger).
+    """
+    _log = log or logger
+
+    close_file = state_file.parent / "ib_close_requests.json"
+    if not close_file.exists():
+        return
+
+    try:
+        requests = safe_read_json(str(close_file))
+        if not requests:
+            return
+
+        # Clear file immediately to prevent re-processing
+        safe_write_json(str(close_file), [])
+
+        for req in requests:
+            symbol = req.get("symbol", "")
+            if symbol in positions:
+                bridge = positions[symbol]
+                # Get current price for P&L calculation
+                current_price = bridge.position.current_price
+                if price_fetcher:
+                    try:
+                        fetched = price_fetcher.get_price(symbol)
+                        if fetched and fetched > 0:
+                            current_price = float(fetched)
+                    except Exception as e:
+                        _log.debug("Price fetch failed for %s: %s", symbol, e)
+
+                _log.info(
+                    "[MANUAL CLOSE] %s @ $%.2f (requested via Telegram: %s)",
+                    symbol,
+                    current_price,
+                    req.get("reason", "MANUAL"),
+                )
+                closed = execute_full_exit(
+                    bridge,
+                    "MANUAL_TELEGRAM",
+                    current_price,
+                )
+                if not closed:
+                    _log.info(
+                        "[MANUAL CLOSE] %s close order pending "
+                        "(GTC — will fill when market opens)",
+                        symbol,
+                    )
+            else:
+                _log.warning(
+                    "[MANUAL CLOSE] %s not found in positions (available: %s)",
+                    symbol,
+                    list(positions.keys()),
+                )
+    except Exception as e:
+        _log.error("Error processing close requests: %s", e, exc_info=True)
+
+
+# =========================================================================
+# COUNT POSITIONS BY TYPE
+# =========================================================================
+
+
+def count_positions(
+    positions: dict[str, IBPositionBridge],
+    leveraged_etfs: set[str] | list[str] | None = None,
+) -> dict[str, int]:
+    """Count positions by market type using core classifiers.
+
+    Matches ``Portfolio.count_by_type()`` in src/paper_trading/portfolio.py
+    and ``_count_positions()`` in ib_live_v4.py.
+
+    Args:
+        positions: Open positions dict (symbol -> IBPositionBridge).
+        leveraged_etfs: Set/list of leveraged ETF symbols for classification.
+
+    Returns:
+        Dict with keys: crypto, stocks, us_stocks, international,
+        leveraged, futures, forex, cfds.
+    """
+    leveraged_set = set(leveraged_etfs) if leveraged_etfs else set()
+    counts = {
+        "crypto": 0,
+        "stocks": 0,
+        "us_stocks": 0,
+        "international": 0,
+        "leveraged": 0,
+        "futures": 0,
+        "forex": 0,
+        "cfds": 0,
+    }
+    for bridge in positions.values():
+        sym = bridge.symbol
+        if is_crypto(sym) or is_crypto_futures(sym):
+            counts["crypto"] += 1
+        elif is_futures(sym):
+            counts["futures"] += 1
+        elif is_forex(sym):
+            counts["forex"] += 1
+        elif is_cfd_index(sym):
+            counts["cfds"] += 1
+        elif is_leveraged_etf(sym, leveraged_set=leveraged_set):
+            counts["leveraged"] += 1
+            counts["stocks"] += 1
+        elif is_european(sym) or is_asian(sym) or is_emerging(sym):
+            counts["international"] += 1
+            counts["stocks"] += 1
+        else:
+            counts["us_stocks"] += 1
+            counts["stocks"] += 1
+    return counts
+
+
+# =========================================================================
+# PORTFOLIO SNAPSHOT (for src/core pure functions)
+# =========================================================================
+
+
+def build_snapshot(
+    portfolio_name: str,
+    equity: float,
+    cash: float,
+    positions: dict[str, IBPositionBridge],
+    trades: list[Trade],
+    recently_closed: dict[str, datetime],
+    peak_equity: float,
+    day_start_equity: float,
+    consecutive_losses: int,
+    leveraged_etfs: set[str] | list[str] | None = None,
+) -> PortfolioSnapshot:
+    """Build a PortfolioSnapshot for src/core entry filter functions.
+
+    Args:
+        portfolio_name: Name of the portfolio (e.g. "CARVER").
+        equity: Current equity value.
+        cash: Current cash value.
+        positions: Open positions dict (symbol -> IBPositionBridge).
+        trades: Completed trade history.
+        recently_closed: Recently closed symbols (symbol -> close time).
+        peak_equity: High-water mark for drawdown tracking.
+        day_start_equity: Equity at start of current trading day.
+        consecutive_losses: Number of consecutive losing trades.
+        leveraged_etfs: Set/list of leveraged ETF symbols for classification.
+
+    Returns:
+        PortfolioSnapshot dataclass suitable for passing to
+        ``can_enter_*()`` and other src/core pure functions.
+    """
+    counts = count_positions(positions, leveraged_etfs=leveraged_etfs)
+    daily_pnl = equity - day_start_equity
+
+    return PortfolioSnapshot(
+        name=portfolio_name,
+        equity=equity,
+        cash=cash,
+        num_positions=len(positions),
+        num_crypto=counts["crypto"],
+        num_stocks=counts["stocks"],
+        num_us_stocks=counts["us_stocks"],
+        num_international=counts["international"],
+        num_leveraged=counts["leveraged"],
+        num_futures=counts["futures"],
+        num_forex=counts["forex"],
+        num_cfds=counts["cfds"],
+        open_symbols=list(positions.keys()),
+        recent_trades=trades[-20:],
+        recently_closed_symbols=recently_closed,
+        peak_equity=peak_equity,
+        daily_pnl=daily_pnl,
+        weekly_pnl=0.0,
+        consecutive_losses=consecutive_losses,
+        last_loss_time=None,
+    )

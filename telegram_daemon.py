@@ -379,7 +379,7 @@ class TradingTelegramBot:
 
     def __init__(self) -> None:
         self.token = os.environ.get("TELEGRAM_BOT_TOKEN")
-        self.chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+        self.chat_id: str = os.environ.get("TELEGRAM_CHAT_ID", "")
         if not self.token or not self.chat_id:
             raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID required")
 

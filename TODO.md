@@ -1,12 +1,17 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-11 - v3.47.1
-**Last Major Work**: Final backlog sweep — 30 of 35 items resolved
+**Updated**: 2026-02-11 - v3.48.0
+**Last Major Work**: CRIT-1 + CRIT-2 god file decompositions completed
 **Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 + Backlog Resolution Sprint
 
 ---
 
 ## Completed Recently
+
+### v3.48.0 — God File Decompositions (2026-02-11)
+- **CRIT-2**: Split `src/config.py` (2,747 LOC, 78 dataclasses) → `src/config/` package (6 files)
+- **CRIT-1**: Decomposed `ib_live_v4.py` (4,003 LOC, 53 methods) → `src/ib_live/` package (11 modules) + thin orchestrator (1,155 LOC)
+- 2,268 tests passing, ruff 0, backward-compatible imports
 
 ### v3.47.0 — Backlog Resolution Sprint (2026-02-11)
 
@@ -63,21 +68,6 @@
 
 ---
 
-## CRITICAL — Architectural Refactors (Deferred)
-
-### CRIT-1: Decompose `ib_live_v4.py` God File
-- **File**: `ib_live_v4.py` — ~4,000 LOC, 1 class, 50+ methods
-- **Problem**: Contains scanning, entry, exit, IB order management, stop protection, state management, and main loop all in one class.
-- **Fix**: Extract into `src/ib_trading/` package (mirrors `src/paper_trading/` structure)
-- **Effort**: Large (2-3 sprints)
-
-### CRIT-2: Split `src/config.py` Monolith
-- **File**: `src/config.py` — ~2,800 LOC, 69 dataclasses
-- **Fix**: Split into `src/config/` package: `position.py`, `risk.py`, `portfolio.py`, `backtest.py`
-- **Effort**: Large (1 sprint)
-
----
-
 ## Remaining Backlog
 
 No MEDIUM or LOW items remain. All 35 original items are resolved or classified.
@@ -127,17 +117,17 @@ No MEDIUM or LOW items remain. All 35 original items are resolved or classified.
 
 | Severity | Original | Resolved | Remaining |
 |----------|----------|----------|-----------|
-| CRITICAL | 3 | 1 | 2 (deferred) |
+| CRITICAL | 3 | 3 | 0 |
 | HIGH | 8 | 8 | 0 |
 | MEDIUM | 11 | 11 | 0 |
 | LOW | 18 | 10 | 8 (won't-fix) |
-| **Total** | **35** | **30** | **10** |
+| **Total** | **35** | **32** | **8** |
 
 ---
 
 ## Architecture Notes (2026-02-11)
 
-- **Version**: v3.47.1 (Final Backlog Sweep)
+- **Version**: v3.48.0 (God File Decompositions)
 - **V4 is Primary**: All trading uses `paper_trader_v4.py`
 - **5 Paper Portfolios**: CON, HYB, SMART, CARVER, MAX
 - **IB Live V4**: Visible as 6th portfolio, full instrument parity
@@ -145,7 +135,7 @@ No MEDIUM or LOW items remain. All 35 original items are resolved or classified.
 - **2,268 Tests**: 0 failures, 0 skipped
 - **Type Checking**: ruff 0, mypy 0, pyright 0
 - **Single Source of Truth**: `src/core/types.py` for Position/Trade
-- **God Files Remaining**: `ib_live_v4.py` (~4,000 LOC), `src/config.py` (~2,800 LOC)
+- **God Files Remaining**: None (CRIT-1 + CRIT-2 completed v3.48.0)
 - **Dead Code**: ~1,800 LOC archived this sprint (incl. validators)
 - **New shared utilities**: `src/utils/timeframe.py`, `src/utils/watchlist.py`
 - **New docs**: `docs/state_schemas.md` (JSON state file schemas)

@@ -115,19 +115,20 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `daemon_watchdog.py` | Daemon manager |
 | `dashboard_app.py` | Real-time web dashboard (Streamlit) |
 | `config.yaml` | **Single source of truth** - all constants |
-| `src/config.py` | Config loader + dataclass definitions |
+| `src/config/` | Config package (78 dataclasses + loader + validation) |
 | `data/paper_trading_v4.json` | V4 portfolio state |
 | `data/ib_live_v4.json` | IB Live V4 state |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
 | `data/validated_watchlist.json` | Validated symbols (101 total) |
 | `data/telegram_sent.log` | Telegram message debug log |
+| `src/ib_live/` | IB Live V4 extracted modules (11 modules) |
 | `src/core/futures_registry.py` | Contract specs (11 futures + 4 forex + 10 CFDs) |
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/analytics/tca.py` | Transaction cost analysis |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator |
 
-**Config sync warning**: When adding fields to `config.yaml`, also update the dataclass in `src/config.py` AND `src/core/trading_config.py` + its `_from_raw_dict()`. See bug prevention #1 in `docs/BUG_PREVENTION.md`.
+**Config sync warning**: When adding fields to `config.yaml`, also update the dataclass in `src/config/dataclasses.py` AND `src/core/trading_config.py` + its `_from_raw_dict()`. See bug prevention #1 in `docs/BUG_PREVENTION.md`.
 
 ---
 
@@ -208,6 +209,7 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-11**: God file decompositions — `src/config.py` (2,747 LOC) → `src/config/` package (6 files), `ib_live_v4.py` (4,003 LOC) → `src/ib_live/` package (11 modules) + 1,155 LOC thin orchestrator (v3.48.0)
 **2026-02-11**: Circuit breaker heat uses local currency for candidate position — inflated risk by 100-1000x, blocked all international stocks (v3.47.1)
 **2026-02-11**: Backlog resolution sprint — 23 of 35 TODO items resolved: ~1,600 LOC dead code archived, shared ATR/ER/timeframe/watchlist utilities, STATE_FILE centralization, forex JPY fix, multiplier-aware trailing (v3.47.0)
 **2026-02-11**: Yahoo stale data on market holidays — PriceFetcher date validation, scanner 10-min max cache staleness, entry pipeline market-open guard (v3.46.1)
@@ -256,7 +258,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ### 4. Core Modules (Production)
 
-`src/calendar`, `src/config`, `src/core`, `src/dashboard`, `src/market_data`, `src/regime`, `src/risk`, `src/signals`, `src/utils`
+`src/calendar`, `src/config`, `src/core`, `src/dashboard`, `src/ib_live`, `src/market_data`, `src/regime`, `src/risk`, `src/signals`, `src/utils`
 
 ---
 
@@ -282,7 +284,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 1. **Read before Edit**: ALWAYS read a file before modifying it
 2. **Test before Deploy**: ALWAYS `pytest tests/ -v` before commit
-3. **Config sync**: Change in config.yaml -> update dataclass in src/config.py AND trading_config.py
+3. **Config sync**: Change in config.yaml -> update dataclass in src/config/dataclasses.py AND trading_config.py
 4. **One Position class**: Only in src/core/types.py, nowhere else
 5. **Pure core**: src/core/ must have NO I/O (network, filesystem, logging)
 6. **Restart after changes**: `daemon_watchdog.py --restart-all`
@@ -294,7 +296,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 **Full 37-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
-1. **Config sync (THREE files!)**: config.yaml + src/config.py + src/core/trading_config.py
+1. **Config sync (THREE files!)**: config.yaml + src/config/dataclasses.py + src/core/trading_config.py
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info
 3. **DataFrame columns**: Case-insensitive access (`"close" if "close" in df else "Close"`)
 4. **Currency conversion**: International stocks (.T/.L/.JO) return local currency prices

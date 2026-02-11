@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.48.0] - 2026-02-11
+
+### Refactored — God File Decompositions (CRIT-1 + CRIT-2)
+
+Both remaining CRITICAL architectural items resolved. Total: ~6,750 LOC monoliths → ~8,400 LOC across 17 well-organized modules + 2 thin orchestrators.
+
+#### CRIT-2: `src/config.py` → `src/config/` Package
+- Decomposed 2,747 LOC monolith (78 dataclasses) into 6 focused modules
+- `__init__.py`: Re-exports all 80+ symbols for backward compatibility
+- `dataclasses.py`: All 78 dataclass definitions organized by domain
+- `validation.py`: `validate_config()` standalone function
+- `loader.py`: `Config` class + `PROJECT_ROOT` + `CONFIG_FILE`
+- `singleton.py`: `get_config()` + threading lock
+- `exceptions.py`: `ConfigValidationError`
+- All 31+ import sites unchanged (backward-compatible re-exports)
+
+#### CRIT-1: `ib_live_v4.py` → `src/ib_live/` Package
+- Reduced 4,003 LOC God class (53 methods) to 1,155 LOC thin orchestrator
+- Extracted 11 modules (6,152 LOC total):
+  - `state_manager.py` (575) — Load/save state, heartbeat, decisions
+  - `scanner.py` (1,080) — Signal scanning + entry orchestration
+  - `entry_executor.py` (676) — IB order placement + sizing + fill confirmation
+  - `exit_executor.py` (1,898) — Trailing stops, exits, partials, rolls
+  - `reconciliation.py` (626) — Position sync with IB broker
+  - `connection_manager.py` (419) — IB connect/reconnect/error handling
+  - `helpers.py` (373) — Price, ATR, contract cache, equity calc
+  - `notifications.py` (247) — Telegram notification wrappers
+  - `status_printer.py` (229) — CLI status output + reset/close-all
+  - `constants.py` (16) — Paths, intervals, limits
+  - `__init__.py` (14) — Package docstring
+- Architecture: Closure factory pattern — class holds state, creates callbacks for cross-module delegation
+- Dependency injection: All module functions take explicit parameters (no `self.*`)
+
+**Verification**: 2,268 tests pass, ruff 0 errors, `--status` and `--dry-run` confirmed working.
+
+---
+
 ## [3.47.1] - 2026-02-11
 
 ### Fixed — Circuit Breaker Heat Uses Local Currency for Candidate Position (Bug #34)
