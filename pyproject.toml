@@ -132,6 +132,28 @@ module = [
 ]
 ignore_missing_imports = true
 
+# Strict type checking for src/core/ (pure business logic)
+# These modules have 0 mypy errors and must stay clean.
+# Catches: wrong kwargs, missing args, type mismatches, None safety.
+[[tool.mypy.overrides]]
+module = [
+    "src.core.symbol_classifier",
+    "src.core.position_sizer",
+    "src.core.kelly",
+    "src.core.constants",
+    "src.core.entry_filters",
+    "src.core.exit_engine",
+    "src.core.commission",
+    "src.core.futures_registry",
+    "src.core.futures_roll",
+    "src.core.trading_config",
+    "src.core.types",
+]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+warn_return_any = true
+warn_unreachable = true
+
 # Pytest configuration
 [tool.pytest.ini_options]
 testpaths = ["tests"]

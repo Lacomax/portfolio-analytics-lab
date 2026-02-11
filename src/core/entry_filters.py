@@ -948,6 +948,9 @@ def can_enter_max(
     else:
         entry_cfg = config.max_portfolio.entry_stock
 
+    if entry_cfg is None:
+        return EntryDecision(False, "MAX: missing entry config for asset class")
+
     # Quality
     ok, reason = check_quality(signal, entry_cfg.min_quality)
     if not ok:

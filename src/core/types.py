@@ -164,7 +164,7 @@ class Position:
                 filtered[k] = _parse_datetime(v)
             else:
                 filtered[k] = v
-        return cls(**filtered)
+        return cls(**filtered)  # type: ignore[arg-type]
 
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
@@ -295,7 +295,7 @@ class Trade:
                 filtered[k] = _parse_datetime(v)
             else:
                 filtered[k] = v
-        return cls(**filtered)
+        return cls(**filtered)  # type: ignore[arg-type]
 
 
 @dataclass

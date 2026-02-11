@@ -17,7 +17,7 @@ Design:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.core.commission import CommissionSchedule
 
@@ -205,8 +205,8 @@ class MaxConfig:
     enabled: bool = True
 
     # Entry thresholds per asset class
-    entry_crypto: MaxEntryConfig = None
-    entry_stock: MaxEntryConfig = None
+    entry_crypto: MaxEntryConfig | None = None
+    entry_stock: MaxEntryConfig | None = None
 
     # Trailing stops (ATR multipliers)
     trailing_crypto: float = 1.5
@@ -229,7 +229,7 @@ class MaxConfig:
     # Sizing (same as CARVER)
     use_carver_sizing: bool = True
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         # Initialize defaults for mutable fields after frozen init
         object.__setattr__(
             self,
@@ -913,7 +913,7 @@ class TradingConfig:
         return cls._from_raw_dict(config._raw)
 
     @classmethod
-    def from_overrides(cls, **kwargs) -> TradingConfig:
+    def from_overrides(cls, **kwargs: Any) -> TradingConfig:
         """Create TradingConfig with default values, overriding specific fields.
 
         Convenient for backtests and optimizer parameter sweeps.

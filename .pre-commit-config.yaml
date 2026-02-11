@@ -27,6 +27,14 @@ repos:
   # Local hooks
   - repo: local
     hooks:
+      # Mypy type check on src/core/ (catches wrong kwargs, type mismatches, None safety)
+      - id: mypy-core
+        name: mypy strict (src/core/)
+        entry: python -m mypy src/core/ --follow-imports=silent --no-error-summary
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-commit]
       # Quick pytest check (fast subset) - V4 is now primary
       - id: pytest-quick
         name: pytest quick check

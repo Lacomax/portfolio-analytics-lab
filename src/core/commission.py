@@ -12,6 +12,7 @@ with a single canonical function.
 Pure function: no I/O, no config access. All parameters passed in.
 """
 
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 from src.core.symbol_classifier import (
@@ -137,7 +138,7 @@ def calculate_commission(
     price: float,
     symbol: str,
     schedule: CommissionSchedule | None = None,
-    leveraged_set: set[str] | None = None,
+    leveraged_set: AbstractSet[str] | None = None,
 ) -> float:
     """Calculate realistic commission including spread and non-linear slippage.
 
@@ -184,19 +185,19 @@ def calculate_commission(
         # Forex: basis-point commission on notional value
         from src.core.futures_registry import get_forex_spec
 
-        spec = get_forex_spec(symbol)
-        if spec:
-            comm = value * (spec.commission_bps / 10000)
-            return max(spec.commission_min, comm)
+        forex_spec = get_forex_spec(symbol)
+        if forex_spec:
+            comm = value * (forex_spec.commission_bps / 10000)
+            return max(forex_spec.commission_min, comm)
         return max(2.00, value * 0.00002)  # fallback: 0.20 bps, $2 min
 
     if is_cfd_index(symbol):
         # CFD indices: spread-based cost (no explicit IBKR commission)
         from src.core.futures_registry import get_cfd_spec
 
-        spec = get_cfd_spec(symbol)
-        if spec:
-            return value * (spec.spread_bps / 10000)
+        cfd_spec = get_cfd_spec(symbol)
+        if cfd_spec:
+            return value * (cfd_spec.spread_bps / 10000)
         return value * 0.0001  # fallback: 1 bps
 
     if is_crypto(symbol):
@@ -238,7 +239,7 @@ def calculate_roundtrip_commission(
     exit_price: float,
     symbol: str,
     schedule: CommissionSchedule | None = None,
-    leveraged_set: set[str] | None = None,
+    leveraged_set: AbstractSet[str] | None = None,
 ) -> float:
     """Calculate total round-trip commission (entry + exit).
 
@@ -269,7 +270,7 @@ def calculate_dynamic_breakeven_pct(
     entry_price: float,
     shares: float,
     schedule: CommissionSchedule | None = None,
-    leveraged_set: set[str] | None = None,
+    leveraged_set: AbstractSet[str] | None = None,
     buffer_multiplier: float = 1.2,
     ceiling_pct: float = 2.0,
 ) -> float:
