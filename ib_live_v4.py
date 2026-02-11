@@ -315,7 +315,9 @@ class IBLiveTraderV4:
     # TELEGRAM NOTIFICATIONS
     # =========================================================================
 
-    def _notify(self, message: str, notif_type: str = "SYSTEM") -> None:
+    def _notify(
+        self, message: str, notif_type: str = "SYSTEM", symbol: str = ""
+    ) -> None:
         """Send a system-level notification to Telegram via the file queue.
 
         Wraps in try/except so a notification failure never crashes the trader.
@@ -328,7 +330,7 @@ class IBLiveTraderV4:
                 {
                     "type": notif_type,
                     "portfolio": f"IB_{self.portfolio_name}",
-                    "symbol": "",
+                    "symbol": symbol,
                     "message": message,
                 }
             )
@@ -1872,11 +1874,12 @@ class IBLiveTraderV4:
                     self.save_state()
                     # Notify user that close is pending
                     self._notify(
-                        f"CLOSE PENDING: {symbol} — MKT {tif.value} "
+                        f"CLOSE PENDING — MKT {tif.value} "
                         f"order #{close_order_id} not yet filled "
                         f"(status: {status_str}). "
                         f"Will fill when market opens.",
                         notif_type="WARNING",
+                        symbol=symbol,
                     )
                     self._log_decision(
                         "EXIT_PENDING",

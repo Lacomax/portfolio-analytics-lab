@@ -513,12 +513,20 @@ def format_notification_message(notif: dict) -> str:
             f"<b>[{market}] {symbol}</b> ${pnl:+.2f}"
         )
 
+    elif notif_type == "WARNING":
+        message = notif.get("message", "")
+        sym_part = f" <b>{symbol}</b>" if symbol else ""
+        return f"⚠️ <b>WARNING</b> | {portfolio}{sym_part}\n{message}"
+
     elif notif_type == "SYSTEM":
         message = notif.get("message", "")
         return f"<b>{portfolio}</b>\n{message}"
 
     else:
-        return f"[{notif_type}] {portfolio}: {symbol}"
+        message = notif.get("message", "")
+        msg_part = f"\n{message}" if message else ""
+        sym_part = f" {symbol}" if symbol else ""
+        return f"[{notif_type}] {portfolio}:{sym_part}{msg_part}"
 
 
 def get_daily_summary_data(state_file: Path) -> dict | None:
