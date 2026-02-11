@@ -99,7 +99,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
     # --- Crypto futures (existing) ---
     "MET-FUT": FuturesContractSpec(
         symbol="MET-FUT",
-        yahoo_ticker="MET=F",
+        yahoo_ticker="ETH=F",  # Proxy: MET=F has no Yahoo data; ETH=F is same underlying
         ib_symbol="MET",
         ib_exchange="CME",
         currency="USD",
@@ -214,7 +214,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
     # --- Volatility futures ---
     "VX-FUT": FuturesContractSpec(
         symbol="VX-FUT",
-        yahoo_ticker="VX=F",
+        yahoo_ticker="^VIX",  # Proxy: VX=F not on Yahoo; ^VIX is the VIX index
         ib_symbol="VIX",
         ib_exchange="CFE",
         currency="USD",

@@ -478,7 +478,9 @@ class TestDataFetching:
     def test_yahoo_ticker_translation(self):
         from src.market_data.hybrid_fetcher import HybridFetcher
 
-        assert HybridFetcher._to_yahoo_ticker("MET-FUT") == "MET=F"
+        assert (
+            HybridFetcher._to_yahoo_ticker("MET-FUT") == "ETH=F"
+        )  # Proxy: MET=F has no Yahoo data
 
     def test_yahoo_ticker_no_change_regular(self):
         from src.market_data.hybrid_fetcher import HybridFetcher

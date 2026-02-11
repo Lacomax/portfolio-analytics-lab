@@ -2316,8 +2316,9 @@ class CPCVParameterOptimizer:
         precomputed = {}
         total_signals = 0
         blocked_signals = 0
+        n_symbols = len(data)
 
-        for symbol, (df, is_crypto_sym) in data.items():
+        for sym_idx, (symbol, (df, is_crypto_sym)) in enumerate(data.items()):
             n_bars = len(df)
             fold_indices = self.create_fold_indices(n_bars)
             paths = self.get_cpcv_paths()
@@ -2359,6 +2360,11 @@ class CPCVParameterOptimizer:
                     precomputed[key] = fold
                     total_signals += len(fold.signals)
                     blocked_signals += sum(1 for s in fold.signals if s.regime_blocked)
+
+            log.info(
+                f"  [{sym_idx + 1}/{n_symbols}] {symbol}: "
+                f"{len(df)} bars, {total_signals} signals so far"
+            )
 
         log.info(
             f"  Pre-computed {len(precomputed)} folds, "
