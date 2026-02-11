@@ -320,6 +320,20 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Files to check**: `src/utils/notification_queue.py`, `src/telegram/commands_*.py`, `dashboard_app.py`, any CLI that shows projected P&L
 
+## 40. PriceFetcher Symbol Translation for Non-Stock Instruments (v3.48.4)
+- **Pattern**: When adding new instrument types (futures, forex, CFDs), ensure ALL price-fetching code paths translate internal symbols to Yahoo tickers. `HybridFetcher` (OHLCV data, `src/market_data/hybrid_fetcher.py`) and `PriceFetcher` (single tick, `src/utils/price_fetcher.py`) are separate code paths with independent symbol translation. Fixing one does NOT fix the other.
+- **v3.48.4 bug**: `HybridFetcher._to_yahoo_ticker()` correctly translated `MCL-FUT` to `MCL=F` for OHLCV data. But `PriceFetcher` lacked any translation -- it sent `MCL-FUT` directly to yfinance, which returned no data. P&L froze at entry price for ALL futures/forex/CFD positions.
+- **Prevention**: When adding a new instrument type or suffix, search for ALL yfinance call sites (`yf.download`, `yf.Ticker`) and ensure each one passes through a `_to_yahoo_ticker()` translation. The registry (`src/core/futures_registry.py`) is the single source of truth for Yahoo ticker mappings.
+  ```python
+  # CORRECT - translate before yfinance call
+  yahoo_sym = _to_yahoo_ticker(symbol)  # MCL-FUT -> MCL=F
+  data = yf.download(yahoo_sym, ...)
+
+  # WRONG - raw internal symbol to yfinance
+  data = yf.download(symbol, ...)  # MCL-FUT -> no data
+  ```
+- **General rule**: Any new price data source (real-time, historical, tick) must handle symbol translation. Grep for `-FUT`, `-FX`, `-CFD` suffix handling in the new code path.
+
 ---
 
 ## Quick Checklist Before PR

@@ -30,6 +30,41 @@ except ImportError:
     logger.warning("yfinance not available")
 
 
+def _to_yahoo_ticker(symbol: str) -> str:
+    """Translate internal symbol to Yahoo Finance ticker.
+
+    Futures: MES-FUT → ES=F, MCL-FUT → MCL=F (via futures_registry)
+    Forex: EURUSD-FX → EURUSD=X (via futures_registry)
+    CFDs: IBUS500-CFD → ^GSPC (via futures_registry)
+    All other symbols pass through unchanged.
+    """
+    if symbol.endswith("-FUT"):
+        from src.core.futures_registry import get_contract_spec
+
+        spec = get_contract_spec(symbol)
+        if spec:
+            return spec.yahoo_ticker
+        return symbol
+
+    if symbol.endswith("-FX"):
+        from src.core.futures_registry import get_forex_spec
+
+        fx_spec = get_forex_spec(symbol)
+        if fx_spec:
+            return fx_spec.yahoo_ticker
+        return symbol
+
+    if symbol.endswith("-CFD"):
+        from src.core.futures_registry import get_cfd_spec
+
+        cfd_spec = get_cfd_spec(symbol)
+        if cfd_spec:
+            return cfd_spec.yahoo_ticker
+        return symbol
+
+    return symbol
+
+
 class PriceFetcher:
     """
     Centralized price fetching with thread-safe caching.
@@ -92,12 +127,15 @@ class PriceFetcher:
                 if (datetime.now() - cached_time).total_seconds() < self.cache_ttl:
                     return cached_price
 
+        # Translate internal symbols to Yahoo tickers (MCL-FUT → MCL=F, etc.)
+        yahoo_symbol = _to_yahoo_ticker(symbol)
+
         # Fetch from yfinance (outside lock to allow concurrent fetches)
         # HIGH-2 FIX (2026-01-20): Add timeout using ThreadPoolExecutor
         try:
 
             def fetch_with_timeout():
-                ticker = yf.Ticker(symbol)
+                ticker = yf.Ticker(yahoo_symbol)
                 return ticker.history(period="1d", interval="1m")
 
             with ThreadPoolExecutor(max_workers=1) as executor:
