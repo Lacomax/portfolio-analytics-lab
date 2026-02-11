@@ -162,10 +162,18 @@ class Scanner:
         except Exception as e:
             self._logger.warning(f"Price fetch failed for {symbol}: {e}")
 
-        # Return cached price if available (stale is better than nothing)
+        # Return cached price if available, but only within max staleness window
+        MAX_STALE_CACHE_SECONDS = 600  # 10 min max for fallback
         with self._price_cache_lock:
             if symbol in self._price_cache:
-                return self._price_cache[symbol][0]
+                cached_price, cached_time = self._price_cache[symbol]
+                if now - cached_time < MAX_STALE_CACHE_SECONDS:
+                    return cached_price
+                self._logger.debug(
+                    "Stale cache for %s (%d min old) - discarding",
+                    symbol,
+                    (now - cached_time) / 60,
+                )
 
         return None
 

@@ -108,6 +108,18 @@ class PriceFetcher:
                     return None
 
             if not hist.empty:
+                # Reject non-current data (holiday/closed market returns previous session)
+                last_data_date = hist.index[-1].date()
+                today = datetime.now().date()
+                if last_data_date < today:
+                    logger.debug(
+                        "Non-current 1m data for %s: from %s (today=%s)",
+                        symbol,
+                        last_data_date,
+                        today,
+                    )
+                    return None
+
                 price = float(hist["Close"].iloc[-1])
                 # Update cache (thread-safe)
                 with self._lock:

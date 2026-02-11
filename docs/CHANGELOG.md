@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.46.1] - 2026-02-11
+
+### Fixed — Yahoo Stale Data on Market Holidays (PnL=$0)
+
+On Japan's National Foundation Day (2026-02-11), TSE was closed but Yahoo Finance returned Feb 10 data for `period='1d'`. The paper trader entered 9984.T and 8306.T across 4 portfolios using stale prices. The exit engine polled the same stale price for 5 hours (MAE=MFE=0.0), then EOD-exited at the identical price, producing PnL=$0.00 on 8 trades.
+
+**Three-layer fix:**
+- **PriceFetcher date validation** (`src/utils/price_fetcher.py`): `get_price()` now checks `hist.index[-1].date() < today` and returns `None` for non-current 1m data (holidays, after-hours).
+- **Scanner max staleness** (`src/paper_trading/scanner.py`): Cache fallback in `get_current_price()` now enforces 10-minute max age. After 10 min without fresh data, returns `None` instead of recycling entry-time price indefinitely.
+- **Entry pipeline market guard** (`src/paper_trading/entry_pipeline.py`): Added `is_market_open()` + `get_current_price() is None` checks before entry for non-exempt instruments (stocks). Catches both weekends/after-hours and holidays where the calendar says open but no live data exists.
+
+Crypto, futures, forex, and CFDs are unaffected (they are `_eod_exempt` and skip the market-open guard).
+
 ## [3.46.0] - 2026-02-11
 
 ### Pre-Deployment Validation — 29 Fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM)

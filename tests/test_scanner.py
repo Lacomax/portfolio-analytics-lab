@@ -382,22 +382,39 @@ class TestGetCurrentPrice:
         assert price == 155.0
         assert price_fetcher.get_price.call_count == 2
 
-    def test_none_price_returns_cached_stale(self):
-        """If fresh fetch returns None, returns stale cached price."""
+    def test_none_price_returns_cached_within_max_staleness(self):
+        """If fresh fetch returns None, returns cached price within 10-min window."""
         price_fetcher = MagicMock()
         price_fetcher.get_price.side_effect = [150.0, None]
         scanner = _make_mock_scanner(price_fetcher=price_fetcher)
 
         # First call caches 150.0
         scanner.get_current_price("AAPL")
-        # Expire cache
+        # Expire TTL but stay within 10-min max staleness
+        with scanner._price_cache_lock:
+            p, _ = scanner._price_cache["AAPL"]
+            scanner._price_cache["AAPL"] = (p, time.time() - 120)
+
+        # Second call fails, returns cached 150.0 (within 10-min window)
+        price = scanner.get_current_price("AAPL")
+        assert price == 150.0
+
+    def test_none_price_discards_very_stale_cache(self):
+        """If fresh fetch returns None and cache >10 min old, returns None."""
+        price_fetcher = MagicMock()
+        price_fetcher.get_price.side_effect = [150.0, None]
+        scanner = _make_mock_scanner(price_fetcher=price_fetcher)
+
+        # First call caches 150.0
+        scanner.get_current_price("AAPL")
+        # Set cache far beyond 10-min max staleness
         with scanner._price_cache_lock:
             p, _ = scanner._price_cache["AAPL"]
             scanner._price_cache["AAPL"] = (p, time.time() - 10000)
 
-        # Second call fails, returns stale 150.0
+        # Second call fails, stale cache discarded
         price = scanner.get_current_price("AAPL")
-        assert price == 150.0
+        assert price is None
 
     def test_no_cache_no_price_returns_none(self):
         """No cache and fetch fails returns None."""
@@ -408,17 +425,17 @@ class TestGetCurrentPrice:
         price = scanner.get_current_price("UNKNOWN")
         assert price is None
 
-    def test_fetch_exception_returns_cached(self):
-        """Exception during fetch returns cached value."""
+    def test_fetch_exception_returns_cached_within_staleness(self):
+        """Exception during fetch returns cached value within 10-min window."""
         price_fetcher = MagicMock()
         price_fetcher.get_price.side_effect = [150.0, Exception("Network error")]
         scanner = _make_mock_scanner(price_fetcher=price_fetcher)
 
         scanner.get_current_price("AAPL")
-        # Expire
+        # Expire TTL but stay within 10-min max staleness
         with scanner._price_cache_lock:
             p, _ = scanner._price_cache["AAPL"]
-            scanner._price_cache["AAPL"] = (p, time.time() - 10000)
+            scanner._price_cache["AAPL"] = (p, time.time() - 120)
 
         price = scanner.get_current_price("AAPL")
         assert price == 150.0

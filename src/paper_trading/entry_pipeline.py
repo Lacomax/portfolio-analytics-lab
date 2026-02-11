@@ -336,6 +336,13 @@ class EntryPipeline:
             or is_cfd_index(symbol)
         )
         if not _eod_exempt:
+            # Market-open guard (catches weekends, after-hours, holidays)
+            if not self.calendar.is_market_open(symbol):
+                return False, "Market closed"
+            # Holiday detection: market hours pass but no fresh real-time data
+            if self.scanner.get_current_price(symbol) is None:
+                return False, "No live price (market may be on holiday)"
+
             try:
                 eod_minutes = self._cfg.market_hours.eod_close_minutes
                 should_close, eod_reason = self.calendar.should_close_for_eod(

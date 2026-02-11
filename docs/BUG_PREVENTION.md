@@ -269,6 +269,15 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
       return self._fetch_price(symbol)  # local currency leaks through
   ```
 
+## 36. Yahoo Stale Data on Market Holidays Causes PnL=$0 (v3.46.1)
+- **Pattern**: Yahoo Finance's `period='1d', interval='1m'` returns the *last trading session's* data on market holidays. The price is valid (non-null, positive) but stale. If the scanner caches this price at entry time, the exit engine reuses it indefinitely (MAE=MFE=0.0, PnL=$0.00 on every trade).
+- **v3.46.1 bug**: Japan's National Foundation Day (2026-02-11): TSE closed, but scanner entered 9984.T and 8306.T across 4 portfolios using Feb 10 prices. Exit engine polled the same stale price for 5 hours, then EOD-exited at identical price. 8 trades with $0.00 P&L.
+- **Three-layer fix**:
+  1. **PriceFetcher** (`src/utils/price_fetcher.py`): Reject 1m data where `hist.index[-1].date() < today` — returns None instead of stale price.
+  2. **Scanner** (`src/paper_trading/scanner.py`): Max 10-minute staleness on cache fallback. After 10 min without fresh data, returns None instead of recycling entry-time price.
+  3. **Entry pipeline** (`src/paper_trading/entry_pipeline.py`): Market-open guard + fresh-price check before entry. `is_market_open()` catches weekends/after-hours; `get_current_price() is None` catches holidays where calendar says open but no data exists.
+- **Prevention**: When adding new data sources, always validate data freshness (date check), not just data existence (non-null check). Stale data that looks valid is worse than missing data.
+
 ---
 
 ## Quick Checklist Before PR
