@@ -165,18 +165,6 @@ CURRENCY_TO_USD: dict[str, float] = {
 }
 
 
-def get_price_in_usd(price: float, symbol: str) -> float:
-    """Convert local currency price to USD for position sizing.
-
-    Args:
-        price: Price in local currency (from Yahoo Finance)
-        symbol: Stock symbol with exchange suffix (e.g., 8306.T, HSBA.L)
-
-    Returns:
-        Price converted to USD. Returns unchanged price for US stocks/crypto/ADRs.
-    """
-    for suffix, rate in CURRENCY_TO_USD.items():
-        if symbol.endswith(suffix):
-            return price * rate
-    # Default: assume USD (US stocks, crypto, ADRs)
-    return price
+# NOTE: get_price_in_usd() was removed from this module (v3.47.0).
+# Use the canonical version from src.utils.currency which supports config-driven
+# rates, CFD registry lookup, and proper fallback. Re-exported via src.core.__init__.

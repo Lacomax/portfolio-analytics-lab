@@ -14,9 +14,9 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 """
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.paper_trading.constants import STATE_FILE
 from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
@@ -34,10 +34,7 @@ async def send_startup_status(
         from src.telegram.commands_basic import format_full_status
         from telegram_daemon import async_read_json
 
-        v3_state_file = (
-            Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
-        )
-        state = await async_read_json(v3_state_file)
+        state = await async_read_json(STATE_FILE)
 
         if not state:
             msg = "Bot started. No trading data available."
@@ -118,10 +115,7 @@ async def send_daily_summary(
             get_daily_summary_data,
         )
 
-        state_file = (
-            Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
-        )
-        summary = await asyncio.to_thread(get_daily_summary_data, state_file)
+        summary = await asyncio.to_thread(get_daily_summary_data, STATE_FILE)
 
         if not summary:
             logger.warning("Could not get daily summary data")

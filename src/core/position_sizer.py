@@ -59,6 +59,9 @@ def calculate_smart_size(
     Returns:
         Adjusted shares (may be smaller than base)
     """
+    if base_shares <= 0:
+        return 0.0
+
     if not config.smart.dynamic_sizing_enabled:
         return base_shares
 
@@ -239,6 +242,7 @@ def calculate_forex_size(
     risk_pct: float = 1.0,
     pip_size: float = 0.0001,
     min_lot: int = 1000,
+    symbol: str = "",
 ) -> int:
     """Calculate forex position size in units (rounded to lot increments).
 
@@ -254,6 +258,7 @@ def calculate_forex_size(
         risk_pct: Risk percentage per trade (1.0 = 1% of equity)
         pip_size: Pip size (0.0001 for most pairs, 0.01 for JPY)
         min_lot: Minimum lot size (1000 for micro lots)
+        symbol: Forex pair symbol for explicit JPY detection (e.g., 'USDJPY')
 
     Returns:
         Position size in units, rounded down to min_lot increments (>= 0)
@@ -268,7 +273,9 @@ def calculate_forex_size(
         return 0
 
     # Pip value: XXX/USD = pip_size; USD/JPY = pip_size / rate (convert to USD)
-    pip_value_per_unit = pip_size / price if pip_size >= 0.01 else pip_size
+    # Explicit JPY check via symbol (preferred) or pip_size heuristic (fallback)
+    is_jpy = symbol.upper().endswith("JPY") if symbol else pip_size >= 0.01
+    pip_value_per_unit = pip_size / price if is_jpy else pip_size
 
     units = risk_amount / (pip_value_per_unit * stop_pips)
 

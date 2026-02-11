@@ -18,6 +18,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
@@ -348,10 +349,7 @@ async def cmd_signals(
 
         # Load actual positions to override flags + direction
         try:
-            state_file = (
-                Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
-            )
-            state_data = await async_read_json(state_file)
+            state_data = await async_read_json(STATE_FILE)
             actual_positions: dict[str, set] = {}
             actual_directions: dict[str, str] = {}
             if state_data:

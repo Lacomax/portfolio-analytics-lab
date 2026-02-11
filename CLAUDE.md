@@ -208,10 +208,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-11**: Backlog resolution sprint — 23 of 35 TODO items resolved: ~1,600 LOC dead code archived, shared ATR/ER/timeframe/watchlist utilities, STATE_FILE centralization, forex JPY fix, multiplier-aware trailing, IB forex sizing bug found (v3.47.0)
 **2026-02-11**: Yahoo stale data on market holidays — PriceFetcher date validation, scanner 10-min max cache staleness, entry pipeline market-open guard (v3.46.1)
 **2026-02-11**: Pre-deployment validation — 29 fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM): IB futures/forex sizing, `_get_current_price()` USD conversion, watchdog auto-restart, signal-aware trailing, thread safety (v3.46.0)
-**2026-02-10**: IB partial exit cash returned notional instead of margin for CFDs/futures — $48K phantom cash, 4x oversized entries (v3.45.6)
-**2026-02-10**: CFD currency registry lookup, margin-aware equity, manual close live P&L, /close auto-routes to IB (v3.45.5)
 
 **Full history**: `docs/CHANGELOG.md`
 

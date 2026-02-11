@@ -314,7 +314,7 @@ class TestConfigIntegration:
 
 
 class TestBackwardCompatibility:
-    """Test that src/core/constants.py still works (for backtests)."""
+    """Test that src/core re-exports still work (for backtests)."""
 
     def test_core_constants_still_has_currency_to_usd(self):
         """src/core/constants.py CURRENCY_TO_USD must still exist."""
@@ -323,9 +323,9 @@ class TestBackwardCompatibility:
         assert isinstance(CURRENCY_TO_USD, dict)
         assert len(CURRENCY_TO_USD) >= 10
 
-    def test_core_get_price_in_usd_still_works(self):
-        """src/core/constants.get_price_in_usd must still work for backtests."""
-        from src.core.constants import get_price_in_usd
+    def test_core_package_reexports_get_price_in_usd(self):
+        """src.core re-exports get_price_in_usd from src.utils.currency."""
+        from src.core import get_price_in_usd
 
         # Japanese stock
         result = get_price_in_usd(15000.0, "9984.T")
@@ -333,24 +333,9 @@ class TestBackwardCompatibility:
         # US stock (unchanged)
         assert get_price_in_usd(150.0, "AAPL") == 150.0
 
-    def test_core_and_utils_produce_same_results(self):
-        """Both modules should produce identical results for all symbols."""
-        from src.core.constants import get_price_in_usd as core_fn
+    def test_core_reexport_is_same_function(self):
+        """src.core.get_price_in_usd IS src.utils.currency.get_price_in_usd."""
+        from src.core import get_price_in_usd as core_fn
         from src.utils.currency import get_price_in_usd as utils_fn
 
-        test_cases = [
-            (15000.0, "9984.T"),
-            (1500.0, "HSBA.L"),
-            (100.0, "SAP.DE"),
-            (50.0, "1810.HK"),
-            (30.0, "D05.SI"),
-            (3000.0, "TCS.NS"),
-            (150.0, "AAPL"),
-            (50000.0, "BTC-USD"),
-        ]
-        for price, symbol in test_cases:
-            core_result = core_fn(price, symbol)
-            utils_result = utils_fn(price, symbol)
-            assert core_result == pytest.approx(
-                utils_result, rel=0.01
-            ), f"Divergence for {symbol}: core={core_result}, utils={utils_result}"
+        assert core_fn is utils_fn

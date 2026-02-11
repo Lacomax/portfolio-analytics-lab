@@ -782,6 +782,7 @@ class EntryPipeline:
                     atr=atr,
                     pip_size=fx_spec.pip_size,
                     min_lot=fx_spec.min_lot,
+                    symbol=symbol,
                 )
             else:
                 self._logger.warning(

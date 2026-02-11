@@ -29,7 +29,6 @@ This file is the thin orchestrator: __init__, run_cycle, run, and main().
 
 import argparse
 import atexit
-import json
 import logging
 import os
 import signal
@@ -84,6 +83,7 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher
 from src.utils.file_io import safe_write_json
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
+from src.utils.watchlist import load_validated_symbols
 
 # =============================================================================
 # LOGGING SETUP (v4 log file)
@@ -349,30 +349,7 @@ class PaperTraderV4:
 
     def _load_validated_symbols(self) -> dict[str, str]:
         """Load validated symbols with their timeframes."""
-        symbols = {}
-        watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
-        try:
-            with open(watchlist_path, encoding="utf-8") as f:
-                data = json.load(f)
-                for sym in data.get("validated", []):
-                    symbols[sym] = "5m"
-                for sym in data.get("validated_4h", []):
-                    symbols[sym] = "4h"
-                for sym in data.get("validated_europe_4h", []):
-                    symbols[sym] = "4h"
-                for sym in data.get("validated_asia_1h", []):
-                    symbols[sym] = "1h"
-                for sym in data.get("validated_emerging_1h", []):
-                    symbols[sym] = "1h"
-                for sym in data.get("validated_futures_4h", []):
-                    symbols[sym] = "4h"
-                for sym in data.get("validated_forex_4h", []):
-                    symbols[sym] = "4h"
-                for sym in data.get("validated_cfds_4h", []):
-                    symbols[sym] = "4h"
-        except Exception as e:
-            self._logger.error("Error loading watchlist: %s", e)
-        return symbols
+        return load_validated_symbols()
 
     def _on_circuit_breaker_trip(self, trip: BreakerTrip) -> None:
         """Callback when a circuit breaker trips. Sends Telegram notification."""

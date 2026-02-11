@@ -375,8 +375,8 @@ def _update_trailing_stop(position: Position, atr_mult: float) -> None:
     if position.atr > 0:
         trail_distance = position.atr * atr_mult
     else:
-        # Fallback to 2% trailing when ATR unavailable
-        trail_distance = position.entry_price * 0.02
+        # Fallback to 2% trailing when ATR unavailable (multiplier-aware for futures/CFDs)
+        trail_distance = position.entry_price * 0.02 / (position.multiplier or 1.0)
 
     if position.direction == "long":
         new_trail = position.highest_price - trail_distance

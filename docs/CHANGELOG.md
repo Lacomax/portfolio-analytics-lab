@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.47.0] - 2026-02-11
+
+### Refactored — Backlog Resolution Sprint (23 of 35 TODO Items)
+
+Full resolution of CRIT-3, all 8 HIGH items, 9 of 11 MEDIUM items, and 5 LOW items. ~1,600 LOC dead code archived, 2 new shared utility modules created.
+
+#### Dead Code Removal & Archival
+- **CRIT-3**: Removed duplicate `get_price_in_usd()` from `src/core/constants.py` — canonical version in `src/utils/currency.py`, re-exported via `src/core/__init__.py`
+- **HIGH-7**: Archived `src/risk/analytics.py` (706 LOC) — dead in production, all callers removed
+- **HIGH-8**: Archived 3 unused indicator modules (886 LOC): `market_structure.py`, `opening_range.py`, `multi_timeframe.py`
+- **MED-05**: Removed dead `check_long_only()` from `entry_filters.py`
+- **MED-06**: Removed dead `create_config_watcher()` factory from `automation.py`
+- **MED-10**: Removed stale pyproject.toml ruff rules for deleted `strategies/` dir and `paper_trader_ib_live.py`
+
+#### Consolidation — Shared Utilities
+- **HIGH-1/2**: Created `atr_scalar()` and `efficiency_ratio_from_df()` DataFrame wrappers in `src/indicators/core.py` — scanner.py and ib_live_v4.py now delegate to these instead of local implementations
+- **HIGH-3**: New `src/utils/timeframe.py` — shared `get_timeframe(symbol, validated_symbols)` used by scanner + IB Live
+- **HIGH-4**: New `src/utils/watchlist.py` — shared `load_validated_symbols()` with 8 watchlist keys, replaces 3 duplicate implementations
+
+#### Naming & Path Centralization
+- **HIGH-5**: Renamed `v3_state_file` → `state_file` across all telegram modules (was misleading: V3 name reading V4 data)
+- **HIGH-6**: Replaced 18+ hardcoded `Path(...) / "paper_trading_v4.json"` constructions with `STATE_FILE` constant from `src/paper_trading/constants.py`
+
+#### Safety & Bug Fixes
+- **MED-03**: VIX thresholds in `_get_hybrid_dynamic_rr()` and `_get_dynamic_rr()` now accept parameters (backward-compatible defaults)
+- **MED-04/LOW-18**: Forex position sizing JPY detection uses explicit `symbol.endswith("JPY")` instead of fragile `pip_size >= 0.01` heuristic
+- **MED-11**: Added `base_shares <= 0` guard in `calculate_smart_size()` — prevents negative position sizes
+- **LOW-08/14**: Trailing stop ATR=0 fallback now multiplier-aware: `entry_price * 0.02 / (multiplier or 1.0)` — fixes $500 P&L swing for MES (5x multiplier)
+- **LOW-12**: Reversed dependency direction: `src/core/symbol_classifier.py` is now self-contained (pure), `src/utils/symbol_utils.py` re-exports from it — eliminates transitive `import logging` in `src/core/`
+- Fixed `efficiency_ratio()` returning 1.0 ("perfect trend") for flat markets — now returns 0.5 (neutral) when both direction=0 and volatility=0
+- Fixed pre-existing bug in IB Live `calculate_forex_size()` call: wrong kwarg `entry_price=` (should be `price=`) and nonexistent `max_position_pct=` parameter
+
+#### Closed as Won't Fix
+- LOW-04 (dual RateLimiter), LOW-05 (IBKR exception hierarchy), LOW-06/07 (defensive fallbacks), LOW-10/11 (theoretical edge cases), LOW-13 (intentional placeholder), LOW-16 (intentional mutation), LOW-17 (config threshold prevents)
+
+### New Files
+- `src/utils/timeframe.py` — Shared timeframe resolution
+- `src/utils/watchlist.py` — Shared watchlist loader
+
+### Archived Files
+- `src/risk/analytics.py` → `archive/src_unused_2026-02-11/risk/`
+- `src/indicators/market_structure.py` → `archive/src_unused_2026-02-11/indicators/`
+- `src/indicators/opening_range.py` → `archive/src_unused_2026-02-11/indicators/`
+- `src/indicators/multi_timeframe.py` → `archive/src_unused_2026-02-11/indicators/`
+- `tests/test_risk_analytics.py` → `archive/tests_unused_2026-02-11/`
+
 ## [3.46.1] - 2026-02-11
 
 ### Fixed — Yahoo Stale Data on Market Holidays (PnL=$0)

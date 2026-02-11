@@ -7,7 +7,7 @@ All state is passed in via parameters; all config via TradingConfig.
 
 Modules:
     types           - Position, Trade, PortfolioSnapshot dataclasses
-    constants       - INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD, get_price_in_usd
+    constants       - INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD
     symbol_classifier - Asset type classification (crypto, leveraged, regional)
     commission      - Commission + spread + slippage calculation
     trading_config  - TradingConfig frozen dataclass with factory methods
@@ -27,7 +27,6 @@ from src.core.constants import (
     INVERSE_ETFS,
     SECTOR_CORRELATIONS,
     SECTOR_MAP,
-    get_price_in_usd,
 )
 from src.core.entry_filters import (
     EntryDecision,
@@ -57,6 +56,7 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
+from src.utils.currency import get_price_in_usd
 
 __all__ = [
     # Types

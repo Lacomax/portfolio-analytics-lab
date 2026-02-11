@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
@@ -489,10 +490,7 @@ async def cmd_positions(
     try:
         from telegram_daemon import async_read_json
 
-        v3_state_file = (
-            Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
-        )
-        state = await async_read_json(v3_state_file)
+        state = await async_read_json(STATE_FILE)
 
         if state is None:
             await update.message.reply_text("V4 no ha iniciado aun")
@@ -713,10 +711,7 @@ async def cmd_trades(
     try:
         from telegram_daemon import async_read_json
 
-        v3_state_file = (
-            Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
-        )
-        state = await async_read_json(v3_state_file)
+        state = await async_read_json(STATE_FILE)
 
         if state is None:
             await update.message.reply_text("V4 no ha iniciado aun")

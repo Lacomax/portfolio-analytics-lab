@@ -26,24 +26,21 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-import numpy as np
 import pandas as pd
 
 from src.core import (
     TradingConfig,
-    is_asian,
     is_crypto,
-    is_european,
     is_leveraged_etf,
 )
 from src.core.symbol_classifier import (
     CORRELATED_PAIRS,
     is_cfd_index,
     is_crypto_futures,
-    is_emerging,
     is_forex,
     is_futures,
 )
+from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.paper_trading.constants import (
     BATCH_TIMEOUT,
@@ -59,6 +56,12 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 from src.signals.validation import is_valid_signal, validate_signal
 from src.utils.currency import get_price_in_usd
 from src.utils.price_fetcher import PriceFetcher
+from src.utils.timeframe import (
+    _is_international as _is_international_shared,
+)
+from src.utils.timeframe import (
+    get_timeframe as _get_timeframe_shared,
+)
 from src.utils.validation import OHLCVValidator
 
 logger = logging.getLogger(__name__)
@@ -294,50 +297,12 @@ class Scanner:
     @staticmethod
     def calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
         """Calculate Average True Range using Wilder smoothing."""
-        if df is None or len(df) < period + 1:
-            return 0.0
-
-        try:
-            high = df["high"].values
-            low = df["low"].values
-            close = df["close"].values
-
-            tr = np.maximum(
-                high[1:] - low[1:],
-                np.maximum(np.abs(high[1:] - close[:-1]), np.abs(low[1:] - close[:-1])),
-            )
-
-            # Wilder smoothing
-            atr = np.mean(tr[:period])
-            for i in range(period, len(tr)):
-                atr = (atr * (period - 1) + tr[i]) / period
-
-            return float(atr)
-        except Exception:
-            logger.debug("ATR calculation error", exc_info=True)
-            return 0.0
+        return atr_scalar(df, period)
 
     @staticmethod
     def calculate_efficiency_ratio(df: pd.DataFrame, period: int = 10) -> float:
         """Calculate Perry Kaufman Efficiency Ratio."""
-        if df is None or len(df) < period + 1:
-            return 0.5
-
-        try:
-            close = df["close"].values
-            if len(close) < period + 1:
-                return 0.5
-
-            direction = abs(close[-1] - close[-period - 1])
-            volatility = sum(abs(close[i] - close[i - 1]) for i in range(-period, 0))
-
-            if volatility == 0:
-                return 0.5
-
-            return direction / volatility
-        except Exception:
-            logger.debug("Efficiency ratio error", exc_info=True)
-            return 0.5
+        return efficiency_ratio_from_df(df, period)
 
     # =========================================================================
     # SYMBOL CLASSIFICATION
@@ -345,32 +310,12 @@ class Scanner:
 
     def get_timeframe(self, symbol: str) -> str:
         """Get appropriate timeframe for a symbol from validated_symbols dict."""
-        if symbol in self.validated_symbols:
-            return self.validated_symbols[symbol]
-        if is_futures(symbol):
-            return "4h"
-        if is_forex(symbol):
-            return "4h"
-        if is_cfd_index(symbol):
-            return "4h"
-        if is_crypto(symbol):
-            return "4h"
-        if is_european(symbol):
-            return "4h"
-        if is_asian(symbol):
-            return "1h"
-        if self._is_international(symbol):
-            return "4h"
-        return "5m"
+        return _get_timeframe_shared(symbol, self.validated_symbols)
 
     @staticmethod
     def _is_international(symbol: str) -> bool:
-        return (
-            is_european(symbol)
-            or is_asian(symbol)
-            or is_emerging(symbol)
-            or any(symbol.endswith(ext) for ext in [".BA", ".SN", ".JO", ".AX"])
-        )
+        """Check if symbol is an international (non-US) stock."""
+        return _is_international_shared(symbol)
 
     def sort_symbols_by_priority(self, symbols: list[str]) -> list[str]:
         """Sort symbols by market priority: international > leveraged > crypto > US."""

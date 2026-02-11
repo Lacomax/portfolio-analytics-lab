@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
@@ -178,10 +179,7 @@ async def cmd_close(
                 return
 
             # Paper trading: close all positions from a portfolio
-            state_file = (
-                Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
-            )
-            state = await async_read_json(state_file)
+            state = await async_read_json(STATE_FILE)
             if state is None:
                 await update.message.reply_text("No state file found.")
                 return
@@ -346,10 +344,7 @@ async def cmd_close(
             return
 
         # Paper trading: single-symbol close
-        state_file = (
-            Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
-        )
-        state = await async_read_json(state_file)
+        state = await async_read_json(STATE_FILE)
         if state is None:
             await update.message.reply_text("No state file found or read error.")
             return

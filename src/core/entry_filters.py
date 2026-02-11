@@ -112,19 +112,6 @@ def check_neutral_guard(signal: dict[str, Any]) -> tuple[bool, str]:
     return True, "OK"
 
 
-def check_long_only(signal: dict[str, Any]) -> tuple[bool, str]:
-    """Ensure signal is LONG (positive score).
-
-    NOTE: This is a utility filter for portfolios that only want LONG entries.
-    Currently NOT used by the standard portfolios (CON/SMART/CARVER/MAX/HYBRID)
-    which all support both LONG and SHORT directions based on signal score.
-    """
-    score = signal.get("score", 0)
-    if score < 0:
-        return False, "SHORT signal blocked (LONG-only portfolio)"
-    return True, "OK"
-
-
 def get_direction(signal: dict[str, Any]) -> str:
     """Get trade direction from signal score."""
     score = signal.get("score", 0)
@@ -590,19 +577,23 @@ def can_enter_smart(
 def _get_hybrid_dynamic_rr(
     cfg: HybridCryptoConfig | HybridStockConfig,
     vix_level: float,
+    vix_high_threshold: float = 25.0,
+    vix_low_threshold: float = 15.0,
 ) -> float:
     """Calculate dynamic R:R threshold for HYBRID based on VIX.
 
     Used for both crypto and stock paths (each with different thresholds).
 
     VIX Regimes:
-        - HIGH (>25): rr_high_vol
-        - NORMAL (15-25): rr_normal_vol
-        - LOW (<15): rr_low_vol
+        - HIGH (>vix_high_threshold): rr_high_vol
+        - NORMAL (vix_low..vix_high): rr_normal_vol
+        - LOW (<vix_low_threshold): rr_low_vol
 
     Args:
         cfg: Config with rr_high_vol, rr_normal_vol, rr_low_vol, dynamic_rr
         vix_level: Current VIX level
+        vix_high_threshold: VIX level above which high-vol R:R applies (default 25)
+        vix_low_threshold: VIX level below which low-vol R:R applies (default 15)
 
     Returns:
         Dynamic R:R threshold based on volatility regime
@@ -610,9 +601,9 @@ def _get_hybrid_dynamic_rr(
     if not cfg.dynamic_rr:
         return cfg.rr_normal_vol
 
-    if vix_level > 25:
+    if vix_level > vix_high_threshold:
         return cfg.rr_high_vol
-    elif vix_level < 15:
+    elif vix_level < vix_low_threshold:
         return cfg.rr_low_vol
     else:
         return cfg.rr_normal_vol
@@ -873,18 +864,22 @@ def can_enter_carver(
 def _get_dynamic_rr(
     entry_config: MaxEntryConfig,
     vix_level: float,
+    vix_high_threshold: float = 25.0,
+    vix_low_threshold: float = 15.0,
 ) -> float:
     """
     Calculate dynamic R:R threshold based on VIX level.
 
     VIX Regimes:
-        - HIGH (>25): Require higher R:R due to volatility
-        - NORMAL (15-25): Standard R:R requirement
-        - LOW (<15): Can accept lower R:R in calm markets
+        - HIGH (>vix_high_threshold): Require higher R:R due to volatility
+        - NORMAL (vix_low..vix_high): Standard R:R requirement
+        - LOW (<vix_low_threshold): Can accept lower R:R in calm markets
 
     Args:
         entry_config: MaxEntryConfig with rr_high_vol, rr_normal_vol, rr_low_vol
         vix_level: Current VIX level
+        vix_high_threshold: VIX level above which high-vol R:R applies (default 25)
+        vix_low_threshold: VIX level below which low-vol R:R applies (default 15)
 
     Returns:
         Dynamic R:R threshold based on volatility regime
@@ -892,9 +887,9 @@ def _get_dynamic_rr(
     if not entry_config.dynamic_rr:
         return entry_config.rr_normal_vol
 
-    if vix_level > 25:
+    if vix_level > vix_high_threshold:
         return entry_config.rr_high_vol
-    elif vix_level < 15:
+    elif vix_level < vix_low_threshold:
         return entry_config.rr_low_vol
     else:
         return entry_config.rr_normal_vol

@@ -86,6 +86,7 @@ except ImportError:
 
 # Load configuration from config.yaml
 from src.config import get_config
+from src.paper_trading.constants import STATE_FILE
 from src.telegram import commands_actions as _cmd_actions
 from src.telegram import commands_analytics as _cmd_analytics
 
@@ -398,7 +399,7 @@ class TradingTelegramBot:
         self._sector_detector: Any | None = None
 
         # State file path (V4 - uses src/core modules)
-        self.v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
+        self.state_file = STATE_FILE
         self.signals_file = Path(__file__).parent / "data" / "v4_signals.json"
 
     # =========================================================================
@@ -418,7 +419,7 @@ class TradingTelegramBot:
                 return self._state_cache
 
             # Cache miss - read from file
-            self._state_cache = await async_read_json(self.v3_state_file)
+            self._state_cache = await async_read_json(self.state_file)
             self._state_cache_time = now
             return self._state_cache
 
@@ -1459,8 +1460,7 @@ class TradingTelegramBot:
 
     async def _format_portfolio_detail(self, portfolio_name: str) -> str:
         """Format detailed view of a single portfolio."""
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
-        state = await async_read_json(v3_state_file)
+        state = await async_read_json(STATE_FILE)
 
         if state is None:
             return "V4 no ha iniciado aun"
@@ -1541,8 +1541,7 @@ class TradingTelegramBot:
 
     async def _format_all_portfolios(self) -> str:
         """Format the full comparison view (original status format)."""
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
-        state = await async_read_json(v3_state_file)
+        state = await async_read_json(STATE_FILE)
 
         if state is None:
             return "V4 no ha iniciado aun"
@@ -1720,8 +1719,7 @@ class TradingTelegramBot:
 
     async def _format_positions_summary(self) -> str:
         """Format positions summary for callback."""
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
-        state = await async_read_json(v3_state_file)
+        state = await async_read_json(STATE_FILE)
 
         if state is None:
             return "V4 no ha iniciado aun"
@@ -1794,8 +1792,7 @@ class TradingTelegramBot:
 
     async def _format_trades_summary(self) -> str:
         """Format trades summary for callback."""
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
-        state = await async_read_json(v3_state_file)
+        state = await async_read_json(STATE_FILE)
 
         if state is None:
             return "V4 no ha iniciado aun"

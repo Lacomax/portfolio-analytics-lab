@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
@@ -815,14 +816,11 @@ async def cmd_daily(
             days = min(30, max(1, int(context.args[0])))
 
         # Load V4 state
-        state_file = (
-            Path(__file__).parent.parent.parent / "data" / "paper_trading_v4.json"
-        )
-        if not state_file.exists():
+        if not STATE_FILE.exists():
             await update.message.reply_text("V4 no ha iniciado aun")
             return
 
-        state = json.loads(state_file.read_text(encoding="utf-8"))
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         portfolios = _extract_portfolios(state)
 
         # Collect trades for all portfolios

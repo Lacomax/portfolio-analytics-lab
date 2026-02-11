@@ -148,13 +148,3 @@ class ConfigWatcher:
 
         except Exception as e:
             logger.error(f"Failed to reload config: {e}")
-
-
-# =============================================================================
-# HELPER FUNCTIONS
-# =============================================================================
-
-
-def create_config_watcher(config_path: str = "config.yaml") -> ConfigWatcher:
-    """Factory function to create a ConfigWatcher instance."""
-    return ConfigWatcher(config_path)

@@ -29,7 +29,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import shutil
 import signal
@@ -88,8 +87,11 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
+from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 from src.utils.currency import get_fx_rate, get_price_in_usd
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
+from src.utils.timeframe import get_timeframe as _get_timeframe_shared
+from src.utils.watchlist import load_validated_symbols
 
 # ── Telegram Notifications (optional — never crash trader) ───────────────────
 try:
@@ -745,29 +747,7 @@ class IBLiveTraderV4:
 
     def _load_validated_symbols(self) -> dict[str, str]:
         """Load validated symbols with their timeframes from watchlist JSON."""
-        symbols: dict[str, str] = {}
-        watchlist_path = PROJECT_ROOT / "data" / "validated_watchlist.json"
-        try:
-            with open(watchlist_path, encoding="utf-8") as f:
-                data = json.load(f)
-            for sym in data.get("validated", []):
-                symbols[sym] = "5m"
-            for sym in data.get("validated_4h", []):
-                symbols[sym] = "4h"
-            for sym in data.get("validated_europe_4h", []):
-                symbols[sym] = "4h"
-            for sym in data.get("validated_asia_1h", []):
-                symbols[sym] = "1h"
-            for sym in data.get("validated_emerging_1h", []):
-                symbols[sym] = "1h"
-            for sym in data.get("validated_futures_4h", []):
-                symbols[sym] = "4h"
-            for sym in data.get("validated_forex_4h", []):
-                symbols[sym] = "4h"
-            for sym in data.get("validated_cfds_4h", []):
-                symbols[sym] = "4h"
-        except Exception as e:
-            self.logger.error("Error loading watchlist: %s", e)
+        symbols = load_validated_symbols()
         self.logger.info("Loaded %s validated symbols", len(symbols))
         return symbols
 
@@ -835,71 +815,17 @@ class IBLiveTraderV4:
 
     def _get_timeframe(self, symbol: str) -> str:
         """Get appropriate timeframe for a symbol."""
-        if symbol in self.validated_symbols:
-            return self.validated_symbols[symbol]
-        if is_crypto(symbol) or is_crypto_futures(symbol):
-            return "4h"
-        if is_futures(symbol):
-            return "4h"
-        if is_forex(symbol):
-            return "4h"
-        if is_cfd_index(symbol):
-            return "4h"
-        if is_european(symbol):
-            return "4h"
-        if is_asian(symbol):
-            return "1h"
-        return "5m"
+        return _get_timeframe_shared(symbol, self.validated_symbols)
 
     @staticmethod
     def _calculate_atr(df, period: int = 14) -> float:
         """Calculate Average True Range using Wilder smoothing."""
-        if df is None or len(df) < period + 1:
-            return 0.0
-        try:
-            high = df["high"].values if "high" in df.columns else df["High"].values
-            low = df["low"].values if "low" in df.columns else df["Low"].values
-            close = df["close"].values if "close" in df.columns else df["Close"].values
-
-            tr_list = []
-            for i in range(1, len(df)):
-                tr_list.append(
-                    max(
-                        high[i] - low[i],
-                        abs(high[i] - close[i - 1]),
-                        abs(low[i] - close[i - 1]),
-                    )
-                )
-
-            atr = sum(tr_list[:period]) / period
-            for t in tr_list[period:]:
-                atr = (atr * (period - 1) + t) / period
-            return float(atr)
-        except Exception as e:
-            logging.getLogger(__name__).debug(
-                "ATR calculation failed: %s", e, exc_info=True
-            )
-            return 0.0
+        return atr_scalar(df, period)
 
     @staticmethod
     def _calculate_efficiency_ratio(df, period: int = 10) -> float:
         """Calculate Perry Kaufman Efficiency Ratio."""
-        if df is None or len(df) < period + 1:
-            return 0.5
-        try:
-            close = df["close"].values if "close" in df.columns else df["Close"].values
-            direction = abs(float(close[-1]) - float(close[-period - 1]))
-            volatility = sum(
-                abs(float(close[i]) - float(close[i - 1])) for i in range(-period, 0)
-            )
-            if volatility == 0:
-                return 0.5
-            return direction / volatility
-        except Exception as e:
-            logging.getLogger(__name__).debug(
-                "Efficiency ratio calc failed: %s", e, exc_info=True
-            )
-            return 0.5
+        return efficiency_ratio_from_df(df, period)
 
     # =========================================================================
     # ENTRY LOGIC (delegates to src/core)
@@ -1013,11 +939,11 @@ class IBLiveTraderV4:
             if fx_spec and atr > 0:
                 return calculate_forex_size(
                     equity=self.equity,
-                    entry_price=entry_price,
+                    price=entry_price,
                     atr=atr,
-                    max_position_pct=self.config.positions.max_position_pct,
                     pip_size=fx_spec.pip_size,
                     min_lot=fx_spec.min_lot,
+                    symbol=symbol,
                 )
             return 0
 

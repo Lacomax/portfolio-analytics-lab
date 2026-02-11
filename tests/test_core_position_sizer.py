@@ -23,17 +23,21 @@ def make_config(**kwargs) -> TradingConfig:
 # Standard Sizing (Golden Values)
 # =============================================================================
 
+
 class TestStandardSize:
-    @pytest.mark.parametrize("equity,price,pct,expected", [
-        # equity * (pct/100) / price
-        (10000, 100.0, 20.0, 20.0),     # 10000*0.20/100 = 20
-        (10000, 50.0, 20.0, 40.0),      # 10000*0.20/50 = 40
-        (10000, 200.0, 20.0, 10.0),     # 10000*0.20/200 = 10
-        (10000, 50000.0, 20.0, 0.04),   # BTC: 10000*0.20/50000 = 0.04
-        (10000, 100.0, 15.0, 15.0),     # 15% position: 10000*0.15/100 = 15
-        (20000, 100.0, 20.0, 40.0),     # 20K equity: 20000*0.20/100 = 40
-        (5000, 25.0, 20.0, 40.0),       # 5K equity: 5000*0.20/25 = 40
-    ])
+    @pytest.mark.parametrize(
+        "equity,price,pct,expected",
+        [
+            # equity * (pct/100) / price
+            (10000, 100.0, 20.0, 20.0),  # 10000*0.20/100 = 20
+            (10000, 50.0, 20.0, 40.0),  # 10000*0.20/50 = 40
+            (10000, 200.0, 20.0, 10.0),  # 10000*0.20/200 = 10
+            (10000, 50000.0, 20.0, 0.04),  # BTC: 10000*0.20/50000 = 0.04
+            (10000, 100.0, 15.0, 15.0),  # 15% position: 10000*0.15/100 = 15
+            (20000, 100.0, 20.0, 40.0),  # 20K equity: 20000*0.20/100 = 40
+            (5000, 25.0, 20.0, 40.0),  # 5K equity: 5000*0.20/25 = 40
+        ],
+    )
     def test_standard_golden(self, equity, price, pct, expected):
         result = calculate_standard_size(equity, price, pct)
         assert result == pytest.approx(expected)
@@ -55,6 +59,7 @@ class TestStandardSize:
 # SMART A5 Sizing
 # =============================================================================
 
+
 class TestSmartSize:
     def test_disabled_returns_base(self):
         """When A5 is disabled (default), returns base_shares unchanged."""
@@ -64,53 +69,84 @@ class TestSmartSize:
 
     def test_enabled_excellent_score(self):
         """Score >= 80 (excellent) → 100% of base."""
-        config = make_config(smart=SmartConfig(
-            dynamic_sizing_enabled=True,
-            score_size_excellent=80, score_size_good=60, score_size_fair=40,
-        ))
+        config = make_config(
+            smart=SmartConfig(
+                dynamic_sizing_enabled=True,
+                score_size_excellent=80,
+                score_size_good=60,
+                score_size_fair=40,
+            )
+        )
         result = calculate_smart_size(100.0, 85.0, config)
         assert result == pytest.approx(100.0)
 
     def test_enabled_good_score(self):
         """Score >= 60 but < 80 → 75% of base."""
-        config = make_config(smart=SmartConfig(
-            dynamic_sizing_enabled=True,
-            score_size_excellent=80, score_size_good=60, score_size_fair=40,
-        ))
+        config = make_config(
+            smart=SmartConfig(
+                dynamic_sizing_enabled=True,
+                score_size_excellent=80,
+                score_size_good=60,
+                score_size_fair=40,
+            )
+        )
         result = calculate_smart_size(100.0, 65.0, config)
         assert result == pytest.approx(75.0)
 
     def test_enabled_fair_score(self):
         """Score >= 40 but < 60 → 50% of base."""
-        config = make_config(smart=SmartConfig(
-            dynamic_sizing_enabled=True,
-            score_size_excellent=80, score_size_good=60, score_size_fair=40,
-        ))
+        config = make_config(
+            smart=SmartConfig(
+                dynamic_sizing_enabled=True,
+                score_size_excellent=80,
+                score_size_good=60,
+                score_size_fair=40,
+            )
+        )
         result = calculate_smart_size(100.0, 45.0, config)
         assert result == pytest.approx(50.0)
 
     def test_enabled_low_score(self):
         """Score < 40 → 25% of base."""
-        config = make_config(smart=SmartConfig(
-            dynamic_sizing_enabled=True,
-            score_size_excellent=80, score_size_good=60, score_size_fair=40,
-        ))
+        config = make_config(
+            smart=SmartConfig(
+                dynamic_sizing_enabled=True,
+                score_size_excellent=80,
+                score_size_good=60,
+                score_size_fair=40,
+            )
+        )
         result = calculate_smart_size(100.0, 30.0, config)
         assert result == pytest.approx(25.0)
 
     def test_negative_score_uses_abs(self):
         """Negative scores are converted to absolute value."""
-        config = make_config(smart=SmartConfig(
-            dynamic_sizing_enabled=True,
-            score_size_excellent=80, score_size_good=60, score_size_fair=40,
-        ))
+        config = make_config(
+            smart=SmartConfig(
+                dynamic_sizing_enabled=True,
+                score_size_excellent=80,
+                score_size_good=60,
+                score_size_fair=40,
+            )
+        )
         result = calculate_smart_size(100.0, -85.0, config)
         assert result == pytest.approx(100.0)  # abs(-85) >= 80
+
+    def test_negative_base_shares_returns_zero(self):
+        """Negative base_shares should return 0.0 (safety guard)."""
+        config = make_config(smart=SmartConfig(dynamic_sizing_enabled=True))
+        assert calculate_smart_size(-10.0, 85.0, config) == 0.0
+
+    def test_zero_base_shares_returns_zero(self):
+        """Zero base_shares should return 0.0."""
+        config = make_config(smart=SmartConfig(dynamic_sizing_enabled=True))
+        assert calculate_smart_size(0.0, 85.0, config) == 0.0
 
 
 # =============================================================================
 # CARVER Sizing (Golden Values)
 # =============================================================================
+
 
 class TestCarverSize:
     def test_default_kelly_no_trades(self):
@@ -128,8 +164,11 @@ class TestCarverSize:
         """
         config = make_config()
         result = calculate_carver_size(
-            equity=10000, entry_price=100.0, atr=5.0,
-            trades_pnl=[], config=config,
+            equity=10000,
+            entry_price=100.0,
+            atr=5.0,
+            trades_pnl=[],
+            config=config,
         )
         assert result == pytest.approx(13.333, abs=0.01)
 
@@ -141,14 +180,20 @@ class TestCarverSize:
             adjusted = base * (0.10/0.02) = base * 5
         """
         config = make_config()
-        pnl = [100]*12 + [-50]*8
+        pnl = [100] * 12 + [-50] * 8
         result_with_kelly = calculate_carver_size(
-            equity=10000, entry_price=100.0, atr=5.0,
-            trades_pnl=pnl, config=config,
+            equity=10000,
+            entry_price=100.0,
+            atr=5.0,
+            trades_pnl=pnl,
+            config=config,
         )
         result_no_kelly = calculate_carver_size(
-            equity=10000, entry_price=100.0, atr=5.0,
-            trades_pnl=[], config=config,
+            equity=10000,
+            entry_price=100.0,
+            atr=5.0,
+            trades_pnl=[],
+            config=config,
         )
         assert result_with_kelly > result_no_kelly
 
@@ -162,22 +207,30 @@ class TestCarverSize:
         """
         config = make_config()
         result = calculate_carver_size(
-            equity=10000, entry_price=100.0, atr=5.0,
-            trades_pnl=[], config=config,
+            equity=10000,
+            entry_price=100.0,
+            atr=5.0,
+            trades_pnl=[],
+            config=config,
             transition_multiplier=0.5,
         )
         assert result == pytest.approx(6.667, abs=0.01)
 
     def test_capped_at_max_position(self):
         """Position size capped at max_position_pct of equity."""
-        config = make_config(carver=CarverConfig(
-            atr_risk_pct=5.0,  # Very aggressive → large position
-            atr_multiplier=0.5,  # Tight stop → more shares
-            max_position_pct=20.0,
-        ))
+        config = make_config(
+            carver=CarverConfig(
+                atr_risk_pct=5.0,  # Very aggressive → large position
+                atr_multiplier=0.5,  # Tight stop → more shares
+                max_position_pct=20.0,
+            )
+        )
         result = calculate_carver_size(
-            equity=10000, entry_price=100.0, atr=5.0,
-            trades_pnl=[], config=config,
+            equity=10000,
+            entry_price=100.0,
+            atr=5.0,
+            trades_pnl=[],
+            config=config,
         )
         max_shares = 10000 * 0.20 / 100.0  # 20 shares
         assert result <= max_shares + 0.01
@@ -206,17 +259,18 @@ class TestCarverSize:
 # Transition Multiplier
 # =============================================================================
 
+
 class TestTransitionMultiplier:
     def test_all_states(self):
         config = make_config()
         expected = {
-            'BULL_EARLY': 1.0,
-            'BULL_ESTABLISHED': 1.0,
-            'BULL_LATE': 0.5,
-            'BEAR_EARLY': 1.0,
-            'BEAR_ESTABLISHED': 1.0,
-            'BEAR_LATE': 0.5,
-            'SIDEWAYS': 0.7,
+            "BULL_EARLY": 1.0,
+            "BULL_ESTABLISHED": 1.0,
+            "BULL_LATE": 0.5,
+            "BEAR_EARLY": 1.0,
+            "BEAR_ESTABLISHED": 1.0,
+            "BEAR_LATE": 0.5,
+            "SIDEWAYS": 0.7,
         }
         for state, expected_mult in expected.items():
             result = get_transition_multiplier(state, config)
@@ -231,10 +285,12 @@ class TestTransitionMultiplier:
         assert get_transition_multiplier("", config) == 1.0
 
     def test_custom_multipliers(self):
-        config = make_config(carver=CarverConfig(
-            bull_early_mult=0.8,
-            sideways_mult=0.5,
-        ))
+        config = make_config(
+            carver=CarverConfig(
+                bull_early_mult=0.8,
+                sideways_mult=0.5,
+            )
+        )
         assert get_transition_multiplier("BULL_EARLY", config) == 0.8
         assert get_transition_multiplier("SIDEWAYS", config) == 0.5
 
@@ -242,6 +298,7 @@ class TestTransitionMultiplier:
 # =============================================================================
 # Property-based tests
 # =============================================================================
+
 
 class TestPositionSizerProperties:
     def test_standard_size_always_non_negative(self):
@@ -274,7 +331,7 @@ class TestPositionSizerProperties:
         """CARVER never exceeds max_position_pct."""
         config = make_config(carver=CarverConfig(max_position_pct=20.0))
         # Even with extreme Kelly, should be capped
-        pnl = [1000]*16 + [-10]*4  # Extreme win rate
+        pnl = [1000] * 16 + [-10] * 4  # Extreme win rate
         result = calculate_carver_size(10000, 100.0, 5.0, pnl, config)
         max_shares = 10000 * 0.20 / 100.0  # 20 shares
         assert result <= max_shares + 0.01
@@ -289,7 +346,14 @@ class TestPositionSizerProperties:
     def test_transition_multipliers_between_0_and_1(self):
         """All transition multipliers are in [0, 1]."""
         config = make_config()
-        for state in ['BULL_EARLY', 'BULL_ESTABLISHED', 'BULL_LATE',
-                       'BEAR_EARLY', 'BEAR_ESTABLISHED', 'BEAR_LATE', 'SIDEWAYS']:
+        for state in [
+            "BULL_EARLY",
+            "BULL_ESTABLISHED",
+            "BULL_LATE",
+            "BEAR_EARLY",
+            "BEAR_ESTABLISHED",
+            "BEAR_LATE",
+            "SIDEWAYS",
+        ]:
             mult = get_transition_multiplier(state, config)
             assert 0.0 <= mult <= 1.0

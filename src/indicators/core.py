@@ -502,7 +502,9 @@ def efficiency_ratio(
     volatility = np.sum(np.abs(np.diff(close)))
 
     if volatility == 0:
-        return 1.0  # Perfect efficiency (no volatility)
+        # direction=0 AND volatility=0 → flat market (0/0 undefined) → neutral
+        # direction>0 AND volatility=0 → impossible (direction ≤ volatility)
+        return 0.5
 
     er = direction / volatility
 
@@ -623,3 +625,55 @@ def roc(data: ArrayLike, period: int = 10) -> np.ndarray:
             result[i] = ((arr[i] - arr[i - period]) / arr[i - period]) * 100
 
     return result
+
+
+# =============================================================================
+# DataFrame-Friendly Wrappers
+# =============================================================================
+
+
+def atr_scalar(df: pd.DataFrame, period: int = 14) -> float:
+    """ATR scalar from a DataFrame with high/low/close columns.
+
+    Case-insensitive column lookup. Returns last non-NaN ATR value
+    or 0.0 if data is insufficient.
+
+    Args:
+        df: OHLCV DataFrame
+        period: ATR period (default 14)
+
+    Returns:
+        Last ATR value as float, or 0.0 on error.
+    """
+    if df is None or len(df) < period + 1:
+        return 0.0
+    try:
+        high = df["high"] if "high" in df.columns else df["High"]
+        low = df["low"] if "low" in df.columns else df["Low"]
+        close = df["close"] if "close" in df.columns else df["Close"]
+        arr = atr(high, low, close, period)
+        last = arr[~np.isnan(arr)]
+        return float(last[-1]) if len(last) > 0 else 0.0
+    except Exception:
+        return 0.0
+
+
+def efficiency_ratio_from_df(df: pd.DataFrame, period: int = 10) -> float:
+    """Efficiency Ratio from a DataFrame with close column.
+
+    Case-insensitive column lookup. Delegates to efficiency_ratio().
+
+    Args:
+        df: OHLCV DataFrame
+        period: ER period (default 10)
+
+    Returns:
+        Efficiency Ratio between 0.05 and 1.0, or 0.5 on error.
+    """
+    if df is None or len(df) < period + 1:
+        return 0.5
+    try:
+        close = df["close"] if "close" in df.columns else df["Close"]
+        return efficiency_ratio(close, period)
+    except Exception:
+        return 0.5

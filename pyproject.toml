@@ -85,9 +85,7 @@ ignore = [
 "scripts/*" = ["E402", "SIM"]
 "validation/*" = ["E402"]
 "docs/archive/*" = ["E402", "F823", "SIM"]
-"strategies/*" = ["SIM"]
 # E402: Files with try/except conditional imports (pytz, filelock, dotenv)
-"paper_trader_ib_live.py" = ["E402"]
 "telegram_daemon.py" = ["E402"]
 "src/market_data/hybrid_fetcher.py" = ["E402"]
 "src/telegram/commands_market.py" = ["E402"]
