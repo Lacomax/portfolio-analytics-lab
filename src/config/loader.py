@@ -339,7 +339,7 @@ class Config:
             # HIGH FIX: Include all fields from config.yaml
             file_lock_timeout=t.get("file_lock_timeout", 10),
             thread_timeout=t.get("thread_timeout", 10),
-            correlation_cache_seconds=t.get("correlation_cache_seconds", 300),
+            correlation_cache_seconds=t.get("correlation_cache_seconds", 600),
         )
 
     @property
@@ -500,6 +500,8 @@ class Config:
             elevated=v.get("elevated", 25.0),
             high=v.get("high", 30.0),
             panic=v.get("panic", 35.0),
+            elevated_position_mult=v.get("elevated_position_mult", 0.50),
+            high_position_mult=v.get("high_position_mult", 0.25),
         )
 
     @property
@@ -669,6 +671,7 @@ class Config:
             level=log.get("level", "INFO"),
             file=log.get("file", "logs/paper_trader_v4.log"),
             format=log.get("format", "%(asctime)s [%(levelname)s] %(message)s"),
+            json_format=log.get("json_format", False),
             max_size_mb=log.get("max_size_mb", 5),
             backup_count=log.get("backup_count", 3),
             decisions_max_size_mb=log.get("decisions_max_size_mb", 10),
@@ -789,7 +792,7 @@ class Config:
         """SMART portfolio settings (A1-A5 advanced trading features)."""
         s = self._raw.get("smart", {})
         return SmartConfig(
-            partial_exit_pct=s.get("partial_exit_pct", 2.5),
+            partial_exit_pct=s.get("partial_exit_pct", 2.0),
             momentum_bars=s.get("momentum_bars", 0),
             volume_multiplier=s.get("volume_multiplier", 1.3),
             max_hold_hours=s.get("max_hold_hours", 48),
@@ -812,7 +815,7 @@ class Config:
             max_position_pct=c.get("max_position_pct", 0.2),
             kelly_min_trades=c.get("kelly_min_trades", 20),
             kelly_default_fraction=c.get("kelly_default_fraction", 0.02),
-            kelly_max_fraction=c.get("kelly_max_fraction", 0.10),
+            kelly_max_fraction=c.get("kelly_max_fraction", 0.05),
             bull_early_multiplier=c.get("bull_early_multiplier", 1.0),
             bull_established_multiplier=c.get("bull_established_multiplier", 1.0),
             bull_late_multiplier=c.get("bull_late_multiplier", 0.5),
@@ -849,7 +852,7 @@ class Config:
             enabled=m.get("enabled", True),
             entry_crypto=MaxEntryAssetConfig(
                 min_quality=entry_crypto.get("min_quality", "GOOD"),
-                min_score=entry_crypto.get("min_score", 45),
+                min_score=entry_crypto.get("min_score", 50),
                 dynamic_rr=entry_crypto.get("dynamic_rr", True),
                 rr_high_vol=entry_crypto.get("rr_high_vol", 2.0),
                 rr_normal_vol=entry_crypto.get("rr_normal_vol", 1.5),
@@ -858,15 +861,15 @@ class Config:
             ),
             entry_stock=MaxEntryAssetConfig(
                 min_quality=entry_stock.get("min_quality", "GOOD"),
-                min_score=entry_stock.get("min_score", 50),
+                min_score=entry_stock.get("min_score", 45),
                 dynamic_rr=entry_stock.get("dynamic_rr", True),
                 rr_high_vol=entry_stock.get("rr_high_vol", 2.5),
-                rr_normal_vol=entry_stock.get("rr_normal_vol", 2.0),
+                rr_normal_vol=entry_stock.get("rr_normal_vol", 1.7),
                 rr_low_vol=entry_stock.get("rr_low_vol", 1.5),
                 min_rr_ratio=entry_stock.get("min_rr_ratio", 1.5),
             ),
             trailing=MaxTrailingConfig(
-                crypto=trailing.get("crypto", 1.5),
+                crypto=trailing.get("crypto", 2.0),
                 stock=trailing.get("stock", 2.5),
                 leveraged=trailing.get("leveraged", 3.0),
             ),
@@ -876,7 +879,7 @@ class Config:
             ),
             partial_exit=MaxPartialExitConfig(
                 crypto_pct=partial_exit.get("crypto_pct", 2.0),
-                stock_pct=partial_exit.get("stock_pct", 1.5),
+                stock_pct=partial_exit.get("stock_pct", 2.0),
                 exit_fraction=partial_exit.get("exit_fraction", 0.5),
             ),
             tiered=MaxTieredConfig(
@@ -950,13 +953,13 @@ class Config:
         crv = e.get("carver", {})
         return ScoreThresholdsConfig(
             conservative_quality=con.get("min_quality", "GOOD"),
-            conservative_score=con.get("min_score", 45),
+            conservative_score=con.get("min_score", 40),
             hybrid_quality=hyb.get("min_quality", "GOOD"),
             hybrid_score=hyb.get("min_score", 40),
             smart_quality=smt.get("min_quality", "GOOD"),
-            smart_score=smt.get("min_score", 45),
+            smart_score=smt.get("min_score", 40),
             carver_quality=crv.get("min_quality", "GOOD"),
-            carver_score=crv.get("min_score", 45),
+            carver_score=crv.get("min_score", 40),
             min_risk_reward=e.get("min_risk_reward", 1.2),
             min_efficiency_ratio=e.get("min_efficiency_ratio", 0.2),
         )
@@ -966,10 +969,10 @@ class Config:
         """HYBRID portfolio crypto path: same as MAX crypto."""
         hc = self._raw.get("entry", {}).get("hybrid_crypto", {})
         return HybridCryptoConfig(
-            min_score=hc.get("min_score", 45),
+            min_score=hc.get("min_score", 50),
             dynamic_rr=hc.get("dynamic_rr", True),
             rr_high_vol=hc.get("rr_high_vol", 2.0),
-            rr_normal_vol=hc.get("rr_normal_vol", 1.5),
+            rr_normal_vol=hc.get("rr_normal_vol", 1.3),
             rr_low_vol=hc.get("rr_low_vol", 1.2),
         )
 
@@ -978,11 +981,11 @@ class Config:
         """HYBRID portfolio stock path: CARVER filters + dynamic R:R."""
         hs = self._raw.get("entry", {}).get("hybrid_stock", {})
         return HybridStockConfig(
-            min_score=hs.get("min_score", 40),
+            min_score=hs.get("min_score", 45),
             dynamic_rr=hs.get("dynamic_rr", True),
             rr_high_vol=hs.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs.get("rr_normal_vol", 1.6),
-            rr_low_vol=hs.get("rr_low_vol", 1.4),
+            rr_normal_vol=hs.get("rr_normal_vol", 1.5),
+            rr_low_vol=hs.get("rr_low_vol", 1.2),
         )
 
     @property
@@ -1091,7 +1094,7 @@ class Config:
         return EntryConfig(
             conservative=EntryPortfolioConfig(
                 min_quality=con.get("min_quality", "GOOD"),
-                min_score=con.get("min_score", 45),
+                min_score=con.get("min_score", 40),
             ),
             hybrid=EntryPortfolioConfig(
                 min_quality=hyb.get("min_quality", "GOOD"),
@@ -1099,24 +1102,24 @@ class Config:
             ),
             smart=EntryPortfolioConfig(
                 min_quality=smt.get("min_quality", "GOOD"),
-                min_score=smt.get("min_score", 45),
+                min_score=smt.get("min_score", 40),
             ),
             carver=EntryPortfolioConfig(
                 min_quality=crv.get("min_quality", "GOOD"),
-                min_score=crv.get("min_score", 45),
+                min_score=crv.get("min_score", 40),
             ),
             hybrid_crypto=HybridCryptoConfig(
-                min_score=hc.get("min_score", 45),
+                min_score=hc.get("min_score", 50),
                 dynamic_rr=hc.get("dynamic_rr", True),
                 rr_high_vol=hc.get("rr_high_vol", 2.0),
-                rr_normal_vol=hc.get("rr_normal_vol", 1.5),
+                rr_normal_vol=hc.get("rr_normal_vol", 1.3),
                 rr_low_vol=hc.get("rr_low_vol", 1.2),
             ),
             hybrid_stock=HybridStockConfig(
-                min_score=hs.get("min_score", 40),
+                min_score=hs.get("min_score", 45),
                 dynamic_rr=hs.get("dynamic_rr", True),
                 rr_high_vol=hs.get("rr_high_vol", 2.0),
-                rr_normal_vol=hs.get("rr_normal_vol", 1.6),
+                rr_normal_vol=hs.get("rr_normal_vol", 1.5),
                 rr_low_vol=hs.get("rr_low_vol", 1.4),
             ),
             us_stocks=USStocksEntryConfig(

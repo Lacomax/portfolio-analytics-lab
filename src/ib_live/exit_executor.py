@@ -1048,7 +1048,28 @@ def execute_full_exit(
             # ── Wait for fill confirmation (Bug Prevention #18) ────
             # Same pattern as entry (v3.39.6): confirm fill before
             # writing state to prevent phantom/zombie positions.
-            fill_ok = order_manager.wait_for_fill(close_order_id, timeout=15.0)
+            fill_ok = order_manager.wait_for_fill(
+                close_order_id, timeout=bracket_order_timeout
+            )
+            if not fill_ok:
+                # Error 399 extra wait (Bug Prevention #25): repriced orders
+                # stay alive at exchange with Submitted/PreSubmitted status.
+                status_info = order_manager.get_order_status(close_order_id)
+                if status_info and status_info.status in (
+                    "Submitted",
+                    "PreSubmitted",
+                ):
+                    _log.info(
+                        "[EXIT] %s close order %s still %s -- "
+                        "waiting extra %ss for repriced fill",
+                        symbol,
+                        close_order_id,
+                        status_info.status,
+                        bracket_order_timeout,
+                    )
+                    fill_ok = order_manager.wait_for_fill(
+                        close_order_id, timeout=bracket_order_timeout
+                    )
             if fill_ok:
                 # Use actual IB fill price for accurate P&L
                 status_info = order_manager.get_order_status(close_order_id)
@@ -1057,7 +1078,11 @@ def execute_full_exit(
                     and status_info.avg_fill_price
                     and status_info.avg_fill_price > 0
                 ):
-                    actual_exit_price = status_info.avg_fill_price
+                    # IB returns fill price in native currency; convert to USD
+                    # for consistent P&L (entry prices stored in USD). Bug fix v3.48.9.
+                    actual_exit_price = get_price_in_usd(
+                        status_info.avg_fill_price, symbol
+                    )
             else:
                 # Order not filled -- market likely closed
                 status_info = order_manager.get_order_status(close_order_id)
@@ -1513,7 +1538,9 @@ def execute_partial_exit(
                 and status_info.avg_fill_price
                 and status_info.avg_fill_price > 0
             ):
-                actual_exit_price = status_info.avg_fill_price
+                # IB returns fill price in native currency; convert to USD
+                # for consistent P&L (entry prices stored in USD). Bug fix v3.48.9.
+                actual_exit_price = get_price_in_usd(status_info.avg_fill_price, symbol)
             exit_price = actual_exit_price
 
             # Modify SL/TP quantity for remaining shares (stocks + crypto futures)
@@ -1701,7 +1728,24 @@ def roll_futures_position(
             )
             close_id = order_manager.create_order(close_req)
             if close_id:
-                order_manager.wait_for_fill(close_id, timeout=bracket_order_timeout)
+                fill_ok = order_manager.wait_for_fill(
+                    close_id, timeout=bracket_order_timeout
+                )
+                if not fill_ok:
+                    _log.error(
+                        "[ROLL] %s: Close order %s NOT filled -- "
+                        "aborting roll to prevent double position",
+                        symbol,
+                        close_id,
+                    )
+                    if notify:
+                        notify(
+                            f"ROLL ABORTED -- close order #{close_id} "
+                            f"not filled. Manual intervention required.",
+                            notif_type="WARNING",
+                            symbol=symbol,
+                        )
+                    return
 
     # Step 2: Invalidate contract cache (new month = new contract)
     if contract_cache is not None:

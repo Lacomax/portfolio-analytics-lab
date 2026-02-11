@@ -406,7 +406,9 @@ def execute_entry(
         signal_score=signal.get("score", 0),
         signal_price=signal.get("signal_price", entry_price),
         contract_month=(
-            get_front_month(datetime.now().date()) if is_crypto_futures(symbol) else ""
+            get_front_month(datetime.now().date())
+            if is_crypto_futures(symbol) or is_futures(symbol)
+            else ""
         ),
         multiplier=multiplier,
         margin_cost=margin_cost_unit,

@@ -450,14 +450,23 @@ class CircuitBreakerManager:
 
     def _check_reset(self, now: datetime, equity: float = 0.0) -> None:
         """Check and perform daily/weekly resets."""
-        # Daily reset
+        # Daily reset: at configured hour OR if stale (multi-day outage).
+        # Bug fix v3.48.9: after multi-day outage, day_start_equity was stale
+        # and daily loss checks compared against old values.
         if self.state.day_start_timestamp:
             reset_hour = self.config.daily_reset_hour_utc
-            if (
-                now.hour == reset_hour
-                and now.date() > self.state.day_start_timestamp.date()
-            ):
-                logger.info(f"Daily reset triggered at {now}, equity=${equity:,.2f}")
+            days_stale = (now.date() - self.state.day_start_timestamp.date()).days
+            if days_stale > 0 and (now.hour == reset_hour or days_stale > 1):
+                if days_stale > 1:
+                    logger.warning(
+                        "Daily reset: stale by %d days (last=%s), forcing reset",
+                        days_stale,
+                        self.state.day_start_timestamp.date(),
+                    )
+                else:
+                    logger.info(
+                        f"Daily reset triggered at {now}, equity=${equity:,.2f}"
+                    )
                 if equity > 0:
                     self.state.day_start_equity = equity
                     self.state.day_start_timestamp = now

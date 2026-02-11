@@ -203,6 +203,17 @@ def start_order_monitor(
             "[MONITOR] Started — re-tracked %d existing stop orders",
             tracked_count,
         )
+        # Immediate verification: pre-set consecutive_missing=1 for re-tracked
+        # orders so the FIRST check_all() miss triggers orphan recovery instead
+        # of requiring 2 misses (~120s unprotected window). Bug fix v3.48.9.
+        with order_monitor._lock:  # noqa: SLF001
+            for tracked in order_monitor._tracked.values():  # noqa: SLF001
+                tracked.consecutive_missing = 1
+        _log.info(
+            "[MONITOR] Pre-set consecutive_missing=1 for %d re-tracked orders "
+            "(immediate orphan detection on first check)",
+            tracked_count,
+        )
     else:
         _log.info("[MONITOR] Started — no existing stop orders to track")
 

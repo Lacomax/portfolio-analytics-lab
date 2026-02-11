@@ -1,8 +1,8 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-11 - v3.48.1
-**Last Major Work**: CRIT-1 + CRIT-2 god file decompositions completed
-**Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 + Backlog Resolution Sprint
+**Updated**: 2026-02-11 - v3.48.9
+**Last Major Work**: Pre-deploy audit v3.48.9 (5 CRIT, 9 HIGH, 7 MEDIUM fixed)
+**Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 + Backlog Resolution Sprint + v3.48.9 Audit
 
 ---
 
@@ -68,9 +68,18 @@
 
 ---
 
-## Remaining Backlog
+## Remaining Backlog (from v3.48.9 Pre-Deploy Audit)
 
-No MEDIUM or LOW items remain. All 35 original items are resolved or classified.
+### LOW Priority (Non-Blocking)
+
+| ID | Area | Issue | Reason Deferred |
+|----|------|-------|-----------------|
+| LOW-A1 | position_sizer | `eth_price` deprecated parameter still in `calculate_futures_size()` | Backward-compat shim works; 3 test files still use old kwarg |
+| LOW-A2 | core types | `get_pnl_pct()` doesn't account for leverage/multiplier | CPCV params calibrated for current behavior; changing requires re-optimization |
+| LOW-A3 | paper_trading/constants | Module-level config reads (VIX_ELEVATED_POSITION_MULT, VIX_HIGH_POSITION_MULT) | Works but brittle — should inject via Config object |
+| LOW-A4 | regime/market_regime | Module-level config reads (VIX_ELEVATED_MULT, VIX_HIGH_MULT) | Same pattern as LOW-A3 |
+| LOW-A5 | ib_live_v4 | Missing `--import-positions` CLI flag for manual position import | Reconciliation auto-imports on startup; manual import is convenience only |
+| LOW-A6 | tests | No integration test for full IB reconnect flow (connect→disconnect→reconnect→verify stops) | Requires IB gateway mock; unit tests cover individual layers |
 
 ### Won't Fix / Acceptable
 
@@ -127,7 +136,7 @@ No MEDIUM or LOW items remain. All 35 original items are resolved or classified.
 
 ## Architecture Notes (2026-02-11)
 
-- **Version**: v3.48.1 (CFD Market Hours Fix)
+- **Version**: v3.48.9 (Pre-Deploy Audit)
 - **V4 is Primary**: All trading uses `paper_trader_v4.py`
 - **5 Paper Portfolios**: CON, HYB, SMART, CARVER, MAX
 - **IB Live V4**: Visible as 6th portfolio, full instrument parity

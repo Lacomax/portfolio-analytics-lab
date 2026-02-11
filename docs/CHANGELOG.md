@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.48.9] - 2026-02-11
+
+### Fixed — Pre-Deployment Audit (5 CRITICAL + 9 HIGH + 7 MEDIUM)
+
+**4-agent parallel audit**: Config triple-sync, Paper vs IB Live parity, Edge case sweep, IB connection resilience.
+
+**CRITICAL fixes**:
+1. **IB exit USD conversion missing**: `execute_full_exit()` and `execute_partial_exit()` now call `get_price_in_usd()` on IB fill prices before P&L calculation — international stocks (.MC/.L/.T) had raw EUR/GBp/JPY fills stored as USD
+2. **Futures roll ignores fill check**: `roll_futures_position()` now checks `wait_for_fill()` result before opening replacement position — prevented double-position risk
+3. **IB reconnect 120s unprotected window**: After reconnect, tracked stops get `consecutive_missing=1` pre-set so OrderMonitor triggers immediate recovery instead of requiring 2 misses (~120s)
+4. **IB Live missing daily loss + emergency halt**: Added `daily_loss_limit_pct` and `emergency_drawdown_pct` checks in IB scanner — paper trader had these via circuit breaker but IB Live scanner lacked direct enforcement
+
+**HIGH fixes**:
+5. **loader.py stale CPCV defaults**: 20+ fallback defaults in `src/config/loader.py` synced to v3.48.8 CPCV-optimized values
+6. **CME futures missing contract_month**: Extended IB contract setup from crypto-futures-only to all futures
+7. **ATR=0 trail fallback**: Removed erroneous `/multiplier` that made MCL (mult=100) get $0.014 trail distance → instant exit
+8. **HYBRID VIX default in IB scanner**: Changed `if portfolio_name == "MAX"` to `in ("HYBRID", "MAX")` for VIX injection
+9. **Paper + IB EOD exemption misses CFDs**: Added `is_cfd_index()` to both paper trader and IB scanner EOD/sector/calendar exempt checks
+10. **IB full exit timeout + Error 399**: Replaced hardcoded 15s with `bracket_order_timeout` parameter; added extra wait period for repriced orders
+11. **CB stale timestamps after outage**: Circuit breaker `_check_reset()` now forces reset when `days_stale > 1` (was skipping weekends/outages)
+
+**MEDIUM fixes**:
+12. **IB scanner `_eod_exempt` missing CFDs**: CFD indices now exempt from EOD, sector regime, and calendar safety checks
+13. **`correlation_cache_seconds`** default: 300 → 600 (matches config.yaml)
+14. **`hybrid_stock.rr_low_vol`** default: 1.4 → 1.2 (matches config.yaml)
+15. **`json_format`** missing from loader logging property: Added
+16. **VixThresholdsConfig** missing `elevated_position_mult` + `high_position_mult`: Added to dataclass + loader
+17. **`eth_price=` deprecated kwarg**: Replaced with `price=` in IB scanner (2 call sites)
+
+**Deferred** (HIGH-9 → LOW-A2): `get_pnl_pct()` leverage accounting — consistent between paper/IB, CPCV params calibrated for current behavior.
+
+**6 LOW items saved to TODO.md** (deprecated params, module-level config reads, missing integration tests).
+
+**Files changed** (10): `src/ib_live/exit_executor.py`, `src/ib_live/connection_manager.py`, `src/ib_live/scanner.py`, `src/ib_live/entry_executor.py`, `src/config/loader.py`, `src/config/dataclasses.py`, `src/core/exit_engine.py`, `src/paper_trading/exit_pipeline.py`, `src/risk/circuit_breaker.py`, `TODO.md`
+
+**Verification**: 2,268 tests pass, ruff 0.
+
 ## [3.48.8] - 2026-02-11
 
 ### Fixed — CPCV Bug Fixes + Re-optimized Parameters

@@ -304,6 +304,29 @@ def check_io_entry_criteria(
             _log.warning("Circuit breaker check error (fail-close): %s", e)
             return False, "Circuit breaker error (fail-close)", state_updates
 
+    # Daily loss limit (B4: parity with paper trader entry_pipeline). Bug fix v3.48.9.
+    if day_start_equity > 0:
+        daily_pnl_pct = ((equity - day_start_equity) / day_start_equity) * 100
+        if daily_pnl_pct <= config.risk.daily_loss_limit_pct:
+            reason = (
+                f"Daily loss limit ({daily_pnl_pct:.1f}% <= "
+                f"{config.risk.daily_loss_limit_pct}%)"
+            )
+            _log.warning("[IB] %s: %s", symbol, reason)
+            return False, reason, state_updates
+
+    # Emergency drawdown halt (B5: parity with paper trader). Bug fix v3.48.9.
+    if equity > 0 and day_start_equity > 0:
+        peak = max(day_start_equity, equity)
+        drawdown = ((peak - equity) / peak) * 100
+        if drawdown >= config.risk.emergency_drawdown_pct:
+            reason = (
+                f"Emergency halt (drawdown {drawdown:.1f}% >= "
+                f"{config.risk.emergency_drawdown_pct}%)"
+            )
+            _log.warning("[IB] %s: %s", symbol, reason)
+            return False, reason, state_updates
+
     # Cooling period (smart cooldown: 3 losses > $3 = 30min pause)
     if cooling_until and datetime.now() < cooling_until:
         remaining = (cooling_until - datetime.now()).total_seconds() / 60
@@ -325,12 +348,13 @@ def check_io_entry_criteria(
         return False, f"VIX {current_vix:.0f} > {vix_halt_level}", state_updates
 
     # EOD check: don't enter near market close
-    # Exempt: crypto, crypto futures, CME futures, forex
+    # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
     _eod_exempt = (
         is_crypto(symbol)
         or is_crypto_futures(symbol)
         or is_futures(symbol)
         or is_forex(symbol)
+        or is_cfd_index(symbol)
     )
     if not _eod_exempt and calendar:
         try:
@@ -567,7 +591,8 @@ def can_enter(
     # SMART/HYBRID/MAX need df for A2/A3 momentum/volume checks
     if portfolio_name in ("SMART", "HYBRID", "MAX"):
         common_kw["df"] = signal.get("df")
-    if portfolio_name == "MAX":
+    # HYBRID and MAX both use VIX-based dynamic R:R thresholds
+    if portfolio_name in ("HYBRID", "MAX"):
         common_kw["vix_level"] = current_vix
 
     return func(signal, snapshot, config, **common_kw)  # type: ignore[no-any-return, operator]
@@ -616,7 +641,7 @@ def calculate_shares(
     if is_crypto_futures(symbol):
         return calculate_futures_size(
             equity=equity,
-            eth_price=entry_price,
+            price=entry_price,
             max_position_pct=config.positions.max_position_pct,
             multiplier=config.met_futures.multiplier,
             margin_per_contract=config.met_futures.margin_per_contract,
@@ -645,7 +670,7 @@ def calculate_shares(
         if fut_spec:
             return calculate_futures_size(
                 equity=equity,
-                eth_price=entry_price,
+                price=entry_price,
                 max_position_pct=config.positions.max_position_pct,
                 multiplier=fut_spec.multiplier,
                 margin_per_contract=fut_spec.margin_per_contract,
