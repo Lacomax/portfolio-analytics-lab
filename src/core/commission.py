@@ -14,6 +14,7 @@ Pure function: no I/O, no config access. All parameters passed in.
 
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from typing import Any
 
 from src.core.symbol_classifier import (
     is_cfd_index,
@@ -86,7 +87,7 @@ class CommissionSchedule:
         )
 
     @classmethod
-    def from_config_dict(cls, raw: dict) -> "CommissionSchedule":
+    def from_config_dict(cls, raw: dict[str, Any]) -> "CommissionSchedule":
         """Build from config.yaml 'commissions' section dict.
 
         Args:

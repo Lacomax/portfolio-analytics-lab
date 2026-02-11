@@ -18,6 +18,7 @@ import dataclasses
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 
 def _parse_datetime(value: object) -> datetime | None:
@@ -147,7 +148,7 @@ class Position:
     components: dict[str, float] | None = None  # Individual component scores
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Position":
+    def from_dict(cls, data: dict[str, Any]) -> "Position":
         """Create Position from dict, filtering unknown fields and parsing datetimes.
 
         Handles JSON deserialization gracefully:
@@ -278,7 +279,7 @@ class Trade:
     components: dict[str, float] | None = None  # Individual component scores
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Trade":
+    def from_dict(cls, data: dict[str, Any]) -> "Trade":
         """Create Trade from dict, filtering unknown fields and parsing datetimes.
 
         Handles JSON deserialization gracefully:

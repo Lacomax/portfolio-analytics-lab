@@ -515,7 +515,7 @@ class TradingConfig:
         return 1.0
 
     @classmethod
-    def _from_raw_dict(cls, raw: dict) -> TradingConfig:
+    def _from_raw_dict(cls, raw: dict[str, Any]) -> TradingConfig:
         """Build a TradingConfig from a raw YAML dict.
 
         This is the shared mapping logic used by all factory methods
@@ -882,7 +882,7 @@ class TradingConfig:
         from src.config import get_config
 
         cfg = get_config()
-        return cls._from_raw_dict(cfg._raw)
+        return cls._from_raw_dict(cfg._raw)  # pyright: ignore[reportPrivateUsage]
 
     @classmethod
     def from_config(cls, config: Config) -> TradingConfig:
@@ -910,7 +910,7 @@ class TradingConfig:
             The Config type is quoted to avoid a circular import.
             At runtime, any object with a ``_raw`` dict attribute works.
         """
-        return cls._from_raw_dict(config._raw)
+        return cls._from_raw_dict(config._raw)  # pyright: ignore[reportPrivateUsage]
 
     @classmethod
     def from_overrides(cls, **kwargs: Any) -> TradingConfig:

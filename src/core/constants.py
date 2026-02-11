@@ -113,7 +113,7 @@ SECTOR_MAP: dict[str, str] = {
 # SECTOR CORRELATIONS (leveraged ETF underlying relationships)
 # =============================================================================
 
-SECTOR_CORRELATIONS: dict[str, dict] = {
+SECTOR_CORRELATIONS: dict[str, dict[str, str | int]] = {
     "JDST": {"underlying": "GLD", "correlation": -1, "sector": "gold_miners"},
     "DUST": {"underlying": "GLD", "correlation": -1, "sector": "gold_miners"},
     "LABD": {"underlying": "XBI", "correlation": -1, "sector": "biotech"},
