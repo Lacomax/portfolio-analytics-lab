@@ -80,6 +80,8 @@
 | LOW-A4 | regime/market_regime | Module-level config reads (VIX_ELEVATED_MULT, VIX_HIGH_MULT) | Same pattern as LOW-A3 |
 | LOW-A5 | ib_live_v4 | Missing `--import-positions` CLI flag for manual position import | Reconciliation auto-imports on startup; manual import is convenience only |
 | LOW-A6 | tests | No integration test for full IB reconnect flow (connect→disconnect→reconnect→verify stops) | Requires IB gateway mock; unit tests cover individual layers |
+| LOW-A7 | ib_live/exit | MAX stock 48h time-exit missing from IB Live (only in paper trader `check_max_exits()`) | IB Live default is CARVER/SMART; trailing stops fire before 48h in practice |
+| LOW-A8 | ib_live/scanner | No explicit `is_market_open()` guard in IB entry criteria (relies on batch filter) | IB itself rejects orders on closed markets; scanner pre-filters closed markets |
 
 ### Won't Fix / Acceptable
 
