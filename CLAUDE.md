@@ -208,7 +208,8 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
-**2026-02-11**: Backlog resolution sprint — 23 of 35 TODO items resolved: ~1,600 LOC dead code archived, shared ATR/ER/timeframe/watchlist utilities, STATE_FILE centralization, forex JPY fix, multiplier-aware trailing, IB forex sizing bug found (v3.47.0)
+**2026-02-11**: Circuit breaker heat uses local currency for candidate position — inflated risk by 100-1000x, blocked all international stocks (v3.47.1)
+**2026-02-11**: Backlog resolution sprint — 23 of 35 TODO items resolved: ~1,600 LOC dead code archived, shared ATR/ER/timeframe/watchlist utilities, STATE_FILE centralization, forex JPY fix, multiplier-aware trailing (v3.47.0)
 **2026-02-11**: Yahoo stale data on market holidays — PriceFetcher date validation, scanner 10-min max cache staleness, entry pipeline market-open guard (v3.46.1)
 **2026-02-11**: Pre-deployment validation — 29 fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM): IB futures/forex sizing, `_get_current_price()` USD conversion, watchdog auto-restart, signal-aware trailing, thread safety (v3.46.0)
 
@@ -290,7 +291,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 35-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 37-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (THREE files!)**: config.yaml + src/config.py + src/core/trading_config.py

@@ -3201,8 +3201,9 @@ class IBLiveTraderV4:
                     for sym, b in self.positions.items()
                 }
                 # Include candidate position risk in heat check (min 1 share)
-                cand_entry = signal.get("entry_price", 0)
-                cand_stop = signal.get("stop_loss", 0)
+                # Convert to USD — signals have local currency (GBp, EUR, etc.)
+                cand_entry = get_price_in_usd(signal.get("entry_price", 0), symbol)
+                cand_stop = get_price_in_usd(signal.get("stop_loss", 0), symbol)
                 cand_mult = signal.get("multiplier", 1.0)
                 if cand_entry > 0 and cand_stop > 0 and symbol not in positions_dict:
                     positions_dict[symbol] = {

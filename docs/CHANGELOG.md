@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.47.1] - 2026-02-11
+
+### Fixed — Circuit Breaker Heat Uses Local Currency for Candidate Position
+
+Heat pre-check in circuit breaker was adding candidate position risk using raw signal prices (local currency: GBp for .L, EUR for .MC, JPY for .T) instead of USD-converted prices. This inflated the candidate's risk by 100-1000x, causing all international stock entries to be blocked by the 6% heat threshold.
+
+**Example**: AZN.L at 14,314 GBp added as `entry_price: 14314` instead of ~$180 USD → 6.6% phantom heat added to $10K portfolio.
+
+**Fix**: Convert candidate `entry_price` and `stop_loss` via `get_price_in_usd(price, symbol)` before adding to positions dict in heat calculation.
+
+**Files**:
+- `src/paper_trading/entry_pipeline.py` (lines 266-279): Added comment + USD conversion for candidate prices
+- `ib_live_v4.py` (lines 3203-3213): Same fix in IB Live heat check
+
+---
+
 ## [3.47.0] - 2026-02-11
 
 ### Refactored — Backlog Resolution Sprint (23 of 35 TODO Items)

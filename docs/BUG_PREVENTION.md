@@ -278,6 +278,23 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   3. **Entry pipeline** (`src/paper_trading/entry_pipeline.py`): Market-open guard + fresh-price check before entry. `is_market_open()` catches weekends/after-hours; `get_current_price() is None` catches holidays where calendar says open but no data exists.
 - **Prevention**: When adding new data sources, always validate data freshness (date check), not just data existence (non-null check). Stale data that looks valid is worse than missing data.
 
+## 37. Circuit Breaker Heat Uses Local Currency for Candidate Position (v3.47.1)
+- **Pattern**: Circuit breaker pre-checks heat including the candidate (about-to-enter) position. Signal prices from the scanner are in the instrument's **local currency** (GBp for .L, EUR for .MC, JPY for .T). When adding candidate risk to the positions dict for heat calculation, these raw prices were used directly alongside existing positions (which are tracked in USD). This inflates the candidate's risk by 100-1000x depending on the currency.
+- **v3.47.1 bug**: AZN.L at 14,314 GBp added as `entry_price: 14314` (raw) instead of ~$180 USD. A single candidate position added +6.6% phantom heat on $10K portfolio, causing ALL international stock entries to be blocked by the 6% heat threshold. Heat checks were too conservative, blocking legitimate trades for days.
+- **Prevention**: Convert ALL signal prices (entry_price, stop_loss) via `get_price_in_usd(price, symbol)` **before** adding candidate to the positions dict. This matches existing position prices (already in USD) and makes heat calculation accurate.
+- **Files affected**: `src/paper_trading/entry_pipeline.py` (lines 266-272) and `ib_live_v4.py` (lines 3203-3206)
+  ```python
+  # CORRECT (after fix)
+  cand_entry = get_price_in_usd(signal.get("entry_price", 0), cand_sym)
+  cand_stop = get_price_in_usd(signal.get("stop_loss", 0), cand_sym)
+  positions_dict[cand_sym] = {"entry_price": cand_entry, "stop_loss": cand_stop, ...}
+
+  # WRONG (before fix)
+  cand_entry = signal.get("entry_price", 0)  # local currency!
+  cand_stop = signal.get("stop_loss", 0)     # local currency!
+  positions_dict[cand_sym] = {"entry_price": cand_entry, "stop_loss": cand_stop, ...}  # 100-1000x overestimate
+  ```
+
 ---
 
 ## Quick Checklist Before PR

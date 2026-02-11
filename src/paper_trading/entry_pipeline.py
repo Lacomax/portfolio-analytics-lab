@@ -263,10 +263,13 @@ class EntryPipeline:
                 for sym, p in portfolio.positions.items()
             }
             # Include candidate position risk in heat check (min 1 share)
+            # Convert candidate prices to USD — signals have local currency
+            # (e.g. GBp for .L, EUR for .MC) but existing positions are in USD.
+            # Bug #34: AZN.L at 14,314 GBp was treated as $14,314 → 6.6% phantom heat
             if signal:
                 cand_sym = signal.get("symbol", "")
-                cand_entry = signal.get("entry_price", 0)
-                cand_stop = signal.get("stop_loss", 0)
+                cand_entry = get_price_in_usd(signal.get("entry_price", 0), cand_sym)
+                cand_stop = get_price_in_usd(signal.get("stop_loss", 0), cand_sym)
                 cand_mult = signal.get("multiplier", 1.0)
                 if cand_entry > 0 and cand_stop > 0 and cand_sym not in positions_dict:
                     positions_dict[cand_sym] = {
