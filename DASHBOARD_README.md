@@ -2,7 +2,7 @@
 
 Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.33.0 (Phase 3 Complete + UI Optimizations)
+**Current Version**: v3.48.1
 
 ## 🚀 Quick Start
 
@@ -69,7 +69,7 @@ start_dashboard.bat
 
 ### Tab 3: 🎯 Signals
 **Real-Time Signal Monitoring**
-- Top 20 signals from `v3_signals.json`
+- Top 20 signals from `v4_signals.json`
 - **Last Scan Timestamp**: Updates correctly every 60s (fixed!)
 - **CHSK Flags**: Shows which portfolios can enter each signal
   - `C` = Conservative, `H` = Hybrid, `S` = Smart, `K` = Carver
@@ -237,11 +237,11 @@ Cache invalidates automatically when files change (mtime check).
 ## 🆘 Support
 
 For issues or feature requests:
-1. Check `logs/paper_trader_v3.log` for trading bot errors
+1. Check `logs/paper_trader_v4.log` for trading bot errors
 2. Check browser console (F12) for JavaScript errors
 3. Restart dashboard: `Ctrl+C` then `streamlit run dashboard_app.py`
 
 ---
 
-**Version**: 1.0.0 (Phase 1 MVP)
-**Last Updated**: 2026-01-27
+**Version**: v3.48.1
+**Last Updated**: 2026-02-11

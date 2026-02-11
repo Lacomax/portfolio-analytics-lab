@@ -1,5 +1,5 @@
 # Trading Bot Roadmap
-**Last Updated:** 2026-02-05
+**Last Updated:** 2026-02-11
 
 ---
 
@@ -9,13 +9,19 @@
 - [x] MAX portfolio added with CPCV-optimized parameters
 - [x] 18-agent architecture audit (Grade B+, A++ bug-free)
 - [x] AGGRESSIVE/REDDIT portfolios eliminated (2026-01-22)
-- [x] Documentation consolidated, recurring bug patterns documented
+- [x] Documentation consolidated, 38 recurring bug patterns documented
+- [x] CFD index trading (10 global indices, margin-aware sizing)
+- [x] IB Live V4: futures, forex, CFDs, 3-layer stop protection
+- [x] God file decompositions: config.py, ib_live_v4.py, paper_trader_v4.py, telegram_daemon.py
+- [x] Pre-deployment audit: 29 fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM)
+- [x] Full type checking: ruff 0, mypy strict 0, pyright 0 (60+ files)
+- [x] Backlog resolution: 32 of 35 items resolved, 0 CRITs remaining
 
 ## 🚀 In Progress
 
 - [ ] Weekly /alpha checks for degradation
 - [ ] Symbol validation automation
-- [ ] Test coverage improvement (50% → 80%)
+- [ ] Test coverage improvement (55% → 80%)
 
 ---
 
@@ -113,10 +119,7 @@
 
 ### January 19-20, 2026 (MASSIVE SPRINT)
 
-- [x] **REDDIT Portfolio** (6th portfolio)
-  - ORB + SMA10+MACD + Market Structure
-  - 53 tests created, all passing
-  - Currently operating with 6-8 positions
+- [x] ~~REDDIT Portfolio~~ (eliminated 2026-01-22, replaced by 5-portfolio architecture)
 
 - [x] **Reddit Research** (3 rounds)
   - 130+ searches across 15 subreddits
@@ -138,7 +141,7 @@
   - test_alpha_decay.py (60 tests)
   - test_multi_timeframe.py (49 tests)
   - test_reddit_strategy.py (53 tests)
-  - All passing (1,632 total tests)
+  - All passing (now 2,268 total tests)
 
 - [x] **Config Migration**
   - 18 hardcoded values → config.yaml
@@ -171,7 +174,7 @@
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 | 5 | ✅ |
-| **Tests Passing** | 100% | 100% (1,632/1,632) | ✅ |
+| **Tests Passing** | 100% | 100% (2,268/2,268) | ✅ |
 | **Known Bugs** | 0 | 0 | ✅ |
 | **Code Coverage** | 95%+ | 100% new modules | ✅ |
 | **Config-Driven** | 95%+ | 98% | ✅ |
@@ -251,8 +254,8 @@
 ## 📝 Notes
 
 ### Development Philosophy
-- **Simple > Complex** - Historical REDDIT portfolio validation
-- **Test Everything** - 1,632 tests prevent production bugs
+- **Simple > Complex** - Validated via 5-portfolio A/B comparison
+- **Test Everything** - 2,268 tests prevent production bugs
 - **Monitor Continuously** - /alpha catches degradation early
 - **Research-Driven** - Community wisdom (Reddit) informs decisions
 - **Audit Regularly** - 2 exhaustive audits caught all issues

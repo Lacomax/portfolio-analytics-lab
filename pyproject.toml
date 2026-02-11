@@ -1,6 +1,6 @@
 [project]
 name = "tradebot"
-version = "3.45.2"
+version = "3.48.1"
 description = "Multi-portfolio algorithmic trading bot with paper trading, IB Live execution, and Telegram monitoring"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,12 +14,6 @@ dependencies = [
     # Core data processing
     "numpy>=2.0.0",
     "pandas>=2.0.0",
-    "pyarrow>=14.0.0",
-    "polars>=1.0.0",
-    "scipy>=1.14.0",
-    # Visualization
-    "matplotlib>=3.9.0",
-    "seaborn>=0.13.0",
     # Data provider
     "yfinance>=0.2.40",
     # Configuration
@@ -37,12 +31,26 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+dashboard = [
+    "streamlit>=1.30.0",
+    "plotly>=5.18.0",
+    "streamlit-autorefresh>=0.0.1",
+]
+visualization = [
+    "matplotlib>=3.9.0",
+    "seaborn>=0.13.0",
+    "scipy>=1.14.0",
+]
+backtesting = [
+    "polars>=1.0.0",
+    "pyarrow>=14.0.0",
+]
 dev = [
-    "pytest>=6.0.0",
-    "pytest-asyncio>=0.21.0",
-    "pytest-cov>=4.0.0",
-    "ruff>=0.1.0",
-    "mypy>=1.0.0",
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "ruff>=0.3.0",
+    "mypy>=1.8.0",
 ]
 
 [build-system]

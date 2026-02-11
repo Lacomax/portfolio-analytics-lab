@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-11 - v3.48.0
+**Updated**: 2026-02-11 - v3.48.1
 **Last Major Work**: CRIT-1 + CRIT-2 god file decompositions completed
 **Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 + Backlog Resolution Sprint
 
@@ -127,7 +127,7 @@ No MEDIUM or LOW items remain. All 35 original items are resolved or classified.
 
 ## Architecture Notes (2026-02-11)
 
-- **Version**: v3.48.0 (God File Decompositions)
+- **Version**: v3.48.1 (CFD Market Hours Fix)
 - **V4 is Primary**: All trading uses `paper_trader_v4.py`
 - **5 Paper Portfolios**: CON, HYB, SMART, CARVER, MAX
 - **IB Live V4**: Visible as 6th portfolio, full instrument parity
