@@ -55,12 +55,12 @@ import pandas as pd
 import yfinance as yf
 
 from backtests.cpcv_parameter_optimizer import (
-    GPU_AVAILABLE,
     MIN_BARS_SIGNAL,
     N_FOLDS,
     CPCVParameterOptimizer,
     FoldResult,
     ParamResult,
+    _init_gpu,
     calculate_regime_for_dates,
     download_vix_data,
 )
@@ -297,13 +297,16 @@ def _simulate_fold_worker(args_tuple):
     fold_data, grid, portfolio_name = args_tuple
 
     from backtests.cpcv_parameter_optimizer import (
-        GPU_AVAILABLE,
+        _init_gpu,
         batch_simulate_portfolio,
         compute_fold_metrics,
     )
 
+    # Each worker lazily initializes GPU if available.
+    # The fused CUDA kernel eliminates the Python bar loop entirely.
+    _init_gpu()
     trades_per_combo = batch_simulate_portfolio(
-        fold_data, grid, portfolio_name, use_gpu=GPU_AVAILABLE
+        fold_data, grid, portfolio_name, use_gpu=True
     )
 
     # Compute metrics inline (avoid sending Trade objects back via IPC)
@@ -744,7 +747,8 @@ def main():
     for p in portfolios:
         print(f"    {p.upper()}: {grid_sizes[p]:,} combos")
     print(f"  Total: {total_combos:,} parameter combinations")
-    gpu_status = "GPU (CuPy)" if GPU_AVAILABLE else "CPU (numpy)"
+    has_gpu = _init_gpu()
+    gpu_status = "GPU (CuPy)" if has_gpu else "CPU (numpy)"
     print(f"  Acceleration: {gpu_status}")
     print(f"  Workers: {n_workers} (of {os.cpu_count()} cores)")
 
@@ -806,11 +810,29 @@ def main():
     phase0_time = time.time() - phase0_start
     log.info(f"Phase 0 complete: {phase0_time:.0f}s")
 
-    # Phase 1: Precompute signals with portfolio flags (PARALLEL)
+    # Phase 1: Precompute signals with portfolio flags (PARALLEL, BATCHED)
+    # Cap Phase 1 workers: signal precomputation is CPU-bound per symbol,
+    # and each worker is a full Python process (~300-400 MB on Windows spawn).
+    # Too many workers caused silent OOM kills at symbol ~81/102.
+    phase1_workers = min(n_workers, 8)
     print(
-        f"\n--- Phase 1: Precomputing Signals + Portfolio Flags ({n_workers} workers) ---"
+        f"\n--- Phase 1: Precomputing Signals + Portfolio Flags ({phase1_workers} workers) ---"
     )
     phase1_start = time.time()
+
+    # Memory monitoring helper
+    def _log_memory(label: str) -> None:
+        try:
+            import psutil
+
+            proc = psutil.Process()
+            rss_mb = proc.memory_info().rss / (1024 * 1024)
+            avail_gb = psutil.virtual_memory().available / (1024**3)
+            log.info(
+                f"  [MEM] {label}: RSS={rss_mb:.0f} MB, Available={avail_gb:.1f} GB"
+            )
+        except ImportError:
+            pass
 
     args_list = [
         (sym, df, is_crypto, N_FOLDS, regime_map, vix_daily, True)
@@ -820,19 +842,33 @@ def main():
     precomputed: dict = {}
     total_signals = 0
     blocked_signals = 0
+    completed = 0
 
-    with ProcessPoolExecutor(max_workers=n_workers) as pool:
-        futures = {pool.submit(_precompute_symbol_worker, a): a[0] for a in args_list}
-        for i, future in enumerate(as_completed(futures)):
-            sym = futures[future]
-            try:
-                result, sigs, blk = future.result()
-                precomputed.update(result)
-                total_signals += sigs
-                blocked_signals += blk
-                log.info(f"  [{i + 1}/{len(data)}] {sym}: {sigs} signals")
-            except Exception as e:
-                log.error(f"  {sym}: precompute failed: {e}")
+    # Process in batches to limit peak memory and allow GC between batches
+    BATCH_SIZE = 30
+    for batch_start in range(0, len(args_list), BATCH_SIZE):
+        batch = args_list[batch_start : batch_start + BATCH_SIZE]
+        batch_label = f"batch {batch_start // BATCH_SIZE + 1}/{(len(args_list) + BATCH_SIZE - 1) // BATCH_SIZE}"
+
+        with ProcessPoolExecutor(max_workers=phase1_workers) as pool:
+            futures = {pool.submit(_precompute_symbol_worker, a): a[0] for a in batch}
+            for future in as_completed(futures):
+                sym = futures[future]
+                try:
+                    result, sigs, blk = future.result()
+                    precomputed.update(result)
+                    total_signals += sigs
+                    blocked_signals += blk
+                    completed += 1
+                    log.info(f"  [{completed}/{len(data)}] {sym}: {sigs} signals")
+                except Exception as e:
+                    completed += 1
+                    log.error(f"  {sym}: precompute failed: {e}")
+                    log.error(f"    Traceback: {traceback.format_exc()}")
+
+        # GC between batches to reclaim worker IPC buffers
+        gc.collect()
+        _log_memory(batch_label)
 
     log.info(
         f"  Pre-computed {len(precomputed)} folds, "
@@ -841,6 +877,7 @@ def main():
 
     phase1_time = time.time() - phase1_start
     log.info(f"Phase 1 complete: {phase1_time:.0f}s ({len(precomputed)} folds)")
+    _log_memory("Phase 1 end")
 
     # Phase 2: Run CPCV for each portfolio
     print("\n--- Phase 2: Per-Portfolio CPCV Optimization ---")

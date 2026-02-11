@@ -87,14 +87,29 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-# GPU acceleration: CuPy is a drop-in numpy replacement that runs on NVIDIA GPU
-try:
-    import cupy as cp
+# GPU acceleration: CuPy is a drop-in numpy replacement that runs on NVIDIA GPU.
+# LAZY INIT: importing cupy creates a CUDA context (~200 MB per process).
+# With 14 ProcessPoolExecutor workers, that's 3 GB of wasted GPU/host memory.
+# Defer import until actually needed — fused CUDA kernel in gpu_kernels.py.
+GPU_AVAILABLE = False
+GPU_MIN_ACTIVE = 64  # Below this, kernel launch overhead > numpy computation
+cp = np  # Fallback: use numpy as "cupy"
 
-    GPU_AVAILABLE = True
-except ImportError:
-    cp = np  # Fallback: use numpy as "cupy"
-    GPU_AVAILABLE = False
+
+def _init_gpu() -> bool:
+    """Lazy GPU initialization. Call before using CuPy operations."""
+    global GPU_AVAILABLE, cp
+    if GPU_AVAILABLE:
+        return True
+    try:
+        import cupy as _cp
+
+        cp = _cp
+        GPU_AVAILABLE = True
+        return True
+    except ImportError:
+        return False
+
 
 from src.core.commission import CommissionSchedule, calculate_commission
 from src.core.constants import SECTOR_MAP
@@ -1286,6 +1301,26 @@ def batch_simulate_entries(
     # Results
     all_trades: list[list[Trade]] = [[] for _ in range(n_params)]
 
+    # GPU context: upload fold price data once, reuse for all signals
+    gpu_ctx = None
+    if use_gpu and GPU_AVAILABLE:
+        try:
+            from backtests.gpu_kernels import GpuFoldContext
+
+            gpu_ctx = GpuFoldContext(
+                fold.closes, fold.highs, fold.lows, fold.atr_values
+            )
+        except Exception:
+            gpu_ctx = None
+
+    # Time exit: crypto 24h = 6 bars (4H bars), non-crypto = no time exit
+    _max_hold_bars_scalar = (
+        CRYPTO_MAX_HOLD_HOURS / CRYPTO_HOURS_PER_BAR if is_crypto else 99999.0
+    )
+
+    _gpu_signals = 0
+    _cpu_signals = 0
+
     for sig in fold.signals:
         # Skip regime-blocked signals (EXTREME_BEAR / VIX > panic)
         if sig.regime_blocked:
@@ -1364,211 +1399,222 @@ def batch_simulate_entries(
             stops = np.full(n_active, entry_price + STOP_ATR_MULT * atr_val)
             targets = entry_price - act_target_mults * atr_val
 
-        trailing_stops = np.zeros(n_active)
-        at_breakeven = np.zeros(n_active, dtype=bool)
-        high_water = np.full(n_active, entry_price)
-        partial_done = np.zeros(n_active, dtype=bool)
-        active_mask = np.ones(n_active, dtype=bool)
         remaining_shares = np.full(n_active, shares)
 
-        exit_prices = np.full(n_active, np.nan)
-        exit_bars = np.full(n_active, -1, dtype=np.int64)
-        exit_reasons = np.zeros(n_active, dtype=np.int8)
-
-        partial_prices = np.full(n_active, np.nan)
-        partial_bars = np.full(n_active, -1, dtype=np.int64)
-
-        # Walk forward through bars — vectorized across all active combos
-        for j in range(bar_idx + 1, n_bars):
-            if not np.any(active_mask):
-                break
-
-            price = float(fold.closes[j])
-            bar_high = float(fold.highs[j])
-            bar_low = float(fold.lows[j])
-            curr_atr = (
-                float(fold.atr_values[j])
-                if (j < len(fold.atr_values) and not np.isnan(fold.atr_values[j]))
-                else atr_val
+        # GPU path: fused CUDA kernel walks all bars in one launch
+        if gpu_ctx is not None and n_active >= GPU_MIN_ACTIVE:
+            _gpu_signals += 1
+            act_max_hold = np.full(n_active, _max_hold_bars_scalar)
+            gpu_result = gpu_ctx.bar_walk(
+                start_bar=bar_idx,
+                entry_price=entry_price,
+                entry_atr=atr_val,
+                is_long=(sig.direction == "long"),
+                stops=stops,
+                targets=targets,
+                trail_mults=act_trail_mults,
+                partial_pcts=act_partial_pcts,
+                breakeven_pcts=act_breakeven_pcts,
+                tiered_t1_pcts=act_tiered_t1_pcts,
+                max_hold_bars=act_max_hold,
+                tiered_t2_pct=TIERED_TIER2_PCT,
+                tiered_t2_mult=TIERED_TIER2_MULT,
+                tiered_t1_mult=TIERED_TIER1_MULT,
             )
+            exit_prices = gpu_result.exit_prices
+            exit_bars = gpu_result.exit_bars
+            exit_reasons = gpu_result.exit_reasons
+            partial_prices = gpu_result.partial_prices
+            partial_bars = gpu_result.partial_bars
+            remaining_shares *= gpu_result.remaining_pct
 
-            # V4 PARITY: Time exit for crypto (24h max hold)
-            # Applied BEFORE other exit checks to match production priority
-            if is_crypto and should_time_exit_crypto(bar_idx, j):
-                time_exit_mask = active_mask.copy()
-                if np.any(time_exit_mask):
-                    exit_prices[time_exit_mask] = price
-                    exit_bars[time_exit_mask] = j
-                    exit_reasons[time_exit_mask] = 6  # time_exit
-                    active_mask[time_exit_mask] = False
-                    continue  # All remaining positions exited due to time
+        else:
+            _cpu_signals += 1
+            # CPU path: existing numpy vectorized bar walk (unchanged)
+            trailing_stops = np.zeros(n_active)
+            at_breakeven = np.zeros(n_active, dtype=bool)
+            high_water = np.full(n_active, entry_price)
+            partial_done = np.zeros(n_active, dtype=bool)
+            active_mask = np.ones(n_active, dtype=bool)
 
-            if sig.direction == "long":
-                # Update high-water mark
-                np.maximum(high_water, bar_high, where=active_mask, out=high_water)
-                pnl_pct = (price - entry_price) / entry_price
-                pnl_pct_100 = pnl_pct * 100.0
+            exit_prices = np.full(n_active, np.nan)
+            exit_bars = np.full(n_active, -1, dtype=np.int64)
+            exit_reasons = np.zeros(n_active, dtype=np.int8)
 
-                # --- Partial exit (A1) ---
-                partial_hit = (
-                    active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
+            partial_prices = np.full(n_active, np.nan)
+            partial_bars = np.full(n_active, -1, dtype=np.int64)
+
+            for j in range(bar_idx + 1, n_bars):
+                if not np.any(active_mask):
+                    break
+
+                price = float(fold.closes[j])
+                bar_high = float(fold.highs[j])
+                bar_low = float(fold.lows[j])
+                curr_atr = (
+                    float(fold.atr_values[j])
+                    if (j < len(fold.atr_values) and not np.isnan(fold.atr_values[j]))
+                    else atr_val
                 )
-                if np.any(partial_hit):
-                    partial_done[partial_hit] = True
-                    partial_prices[partial_hit] = price
-                    partial_bars[partial_hit] = j
-                    remaining_shares[partial_hit] *= 0.5
 
-                # --- Stop loss ---
-                hit_stop = active_mask & (bar_low <= stops)
-                if np.any(hit_stop):
-                    exit_prices[hit_stop] = stops[hit_stop]
-                    exit_bars[hit_stop] = j
-                    be_mask = hit_stop & at_breakeven
-                    raw_mask = hit_stop & ~at_breakeven
-                    exit_reasons[be_mask] = 2  # breakeven_stop
-                    exit_reasons[raw_mask] = 1  # stop
-                    active_mask[hit_stop] = False
+                # V4 PARITY: Time exit for crypto (24h max hold)
+                if is_crypto and should_time_exit_crypto(bar_idx, j):
+                    time_exit_mask = active_mask.copy()
+                    if np.any(time_exit_mask):
+                        exit_prices[time_exit_mask] = price
+                        exit_bars[time_exit_mask] = j
+                        exit_reasons[time_exit_mask] = 6  # time_exit
+                        active_mask[time_exit_mask] = False
+                        continue
 
-                # --- Trailing stop ---
-                hit_trail = (
-                    active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
-                )
-                if np.any(hit_trail):
-                    exit_prices[hit_trail] = trailing_stops[hit_trail]
-                    exit_bars[hit_trail] = j
-                    exit_reasons[hit_trail] = 3
-                    active_mask[hit_trail] = False
+                if sig.direction == "long":
+                    np.maximum(high_water, bar_high, where=active_mask, out=high_water)
+                    pnl_pct = (price - entry_price) / entry_price
+                    pnl_pct_100 = pnl_pct * 100.0
 
-                # --- Target ---
-                hit_target = active_mask & (bar_high >= targets)
-                if np.any(hit_target):
-                    exit_prices[hit_target] = targets[hit_target]
-                    exit_bars[hit_target] = j
-                    exit_reasons[hit_target] = 4
-                    active_mask[hit_target] = False
-
-                # --- Breakeven update (parameterized per combo) ---
-                # V4 PARITY NOTE: Production uses dynamic breakeven based on commission costs
-                # (calculate_dynamic_breakeven_pct). For vectorized batch simulation, we use
-                # the parameterized breakeven threshold which covers a similar range (0.5%-1.25%).
-                # This is a reasonable approximation since dynamic breakeven typically falls
-                # within this range for our position sizes.
-                be_eligible = (
-                    active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
-                )
-                if np.any(be_eligible):
-                    stops[be_eligible] = entry_price
-                    at_breakeven[be_eligible] = True
-
-                # --- Trailing stop update with tiered tightening (parameterized) ---
-                trail_eligible = active_mask & at_breakeven
-                if np.any(trail_eligible):
-                    eff_mults = act_trail_mults.copy()
-                    # Tier2 threshold is fixed (pnl_pct is scalar)
-                    if pnl_pct_100 >= TIERED_TIER2_PCT:
-                        eff_mults[trail_eligible] = TIERED_TIER2_MULT
-                    else:
-                        # Tier1: per-combo threshold (vectorized comparison)
-                        tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
-                        eff_mults[tier1_hit] = TIERED_TIER1_MULT
-                    new_trail = (
-                        high_water[trail_eligible]
-                        - eff_mults[trail_eligible] * curr_atr
+                    partial_hit = (
+                        active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
                     )
-                    trailing_stops[trail_eligible] = np.maximum(
-                        trailing_stops[trail_eligible], new_trail
+                    if np.any(partial_hit):
+                        partial_done[partial_hit] = True
+                        partial_prices[partial_hit] = price
+                        partial_bars[partial_hit] = j
+                        remaining_shares[partial_hit] *= 0.5
+
+                    hit_stop = active_mask & (bar_low <= stops)
+                    if np.any(hit_stop):
+                        exit_prices[hit_stop] = stops[hit_stop]
+                        exit_bars[hit_stop] = j
+                        be_mask = hit_stop & at_breakeven
+                        raw_mask = hit_stop & ~at_breakeven
+                        exit_reasons[be_mask] = 2
+                        exit_reasons[raw_mask] = 1
+                        active_mask[hit_stop] = False
+
+                    hit_trail = (
+                        active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
                     )
-                    stops[trail_eligible] = np.maximum(
-                        stops[trail_eligible], trailing_stops[trail_eligible]
+                    if np.any(hit_trail):
+                        exit_prices[hit_trail] = trailing_stops[hit_trail]
+                        exit_bars[hit_trail] = j
+                        exit_reasons[hit_trail] = 3
+                        active_mask[hit_trail] = False
+
+                    hit_target = active_mask & (bar_high >= targets)
+                    if np.any(hit_target):
+                        exit_prices[hit_target] = targets[hit_target]
+                        exit_bars[hit_target] = j
+                        exit_reasons[hit_target] = 4
+                        active_mask[hit_target] = False
+
+                    be_eligible = (
+                        active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
                     )
+                    if np.any(be_eligible):
+                        stops[be_eligible] = entry_price
+                        at_breakeven[be_eligible] = True
 
-            else:  # short
-                # Update high-water mark (minimum for shorts)
-                np.minimum(high_water, bar_low, where=active_mask, out=high_water)
-                pnl_pct = (entry_price - price) / entry_price
-                pnl_pct_100 = pnl_pct * 100.0
+                    trail_eligible = active_mask & at_breakeven
+                    if np.any(trail_eligible):
+                        eff_mults = act_trail_mults.copy()
+                        if pnl_pct_100 >= TIERED_TIER2_PCT:
+                            eff_mults[trail_eligible] = TIERED_TIER2_MULT
+                        else:
+                            tier1_hit = trail_eligible & (
+                                pnl_pct_100 >= act_tiered_t1_pcts
+                            )
+                            eff_mults[tier1_hit] = TIERED_TIER1_MULT
+                        new_trail = (
+                            high_water[trail_eligible]
+                            - eff_mults[trail_eligible] * curr_atr
+                        )
+                        trailing_stops[trail_eligible] = np.maximum(
+                            trailing_stops[trail_eligible], new_trail
+                        )
+                        stops[trail_eligible] = np.maximum(
+                            stops[trail_eligible], trailing_stops[trail_eligible]
+                        )
 
-                # --- Partial exit (A1) ---
-                partial_hit = (
-                    active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
-                )
-                if np.any(partial_hit):
-                    partial_done[partial_hit] = True
-                    partial_prices[partial_hit] = price
-                    partial_bars[partial_hit] = j
-                    remaining_shares[partial_hit] *= 0.5
+                else:  # short
+                    np.minimum(high_water, bar_low, where=active_mask, out=high_water)
+                    pnl_pct = (entry_price - price) / entry_price
+                    pnl_pct_100 = pnl_pct * 100.0
 
-                # --- Stop loss (shorts: bar_high >= stop) ---
-                hit_stop = active_mask & (bar_high >= stops)
-                if np.any(hit_stop):
-                    exit_prices[hit_stop] = stops[hit_stop]
-                    exit_bars[hit_stop] = j
-                    be_mask = hit_stop & at_breakeven
-                    raw_mask = hit_stop & ~at_breakeven
-                    exit_reasons[be_mask] = 2
-                    exit_reasons[raw_mask] = 1
-                    active_mask[hit_stop] = False
-
-                # --- Trailing stop (shorts: bar_high >= trailing) ---
-                hit_trail = (
-                    active_mask & (trailing_stops > 0) & (bar_high >= trailing_stops)
-                )
-                if np.any(hit_trail):
-                    exit_prices[hit_trail] = trailing_stops[hit_trail]
-                    exit_bars[hit_trail] = j
-                    exit_reasons[hit_trail] = 3
-                    active_mask[hit_trail] = False
-
-                # --- Target (shorts: bar_low <= target) ---
-                hit_target = active_mask & (bar_low <= targets)
-                if np.any(hit_target):
-                    exit_prices[hit_target] = targets[hit_target]
-                    exit_bars[hit_target] = j
-                    exit_reasons[hit_target] = 4
-                    active_mask[hit_target] = False
-
-                # --- Breakeven (parameterized per combo) ---
-                # V4 PARITY NOTE: See comment in long branch above
-                be_eligible = (
-                    active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
-                )
-                if np.any(be_eligible):
-                    stops[be_eligible] = entry_price
-                    at_breakeven[be_eligible] = True
-
-                # --- Trailing stop update (shorts: parameterized tiered) ---
-                trail_eligible = active_mask & at_breakeven
-                if np.any(trail_eligible):
-                    eff_mults = act_trail_mults.copy()
-                    if pnl_pct_100 >= TIERED_TIER2_PCT:
-                        eff_mults[trail_eligible] = TIERED_TIER2_MULT
-                    else:
-                        # Tier1: per-combo threshold (vectorized comparison)
-                        tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
-                        eff_mults[tier1_hit] = TIERED_TIER1_MULT
-                    new_trail = (
-                        high_water[trail_eligible]
-                        + eff_mults[trail_eligible] * curr_atr
+                    partial_hit = (
+                        active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
                     )
-                    # For shorts, first trailing stop set directly; subsequent take min
-                    has_existing = trailing_stops[trail_eligible] > 0
-                    updated = np.where(
-                        has_existing,
-                        np.minimum(trailing_stops[trail_eligible], new_trail),
-                        new_trail,
-                    )
-                    trailing_stops[trail_eligible] = updated
-                    stops[trail_eligible] = np.minimum(
-                        stops[trail_eligible], trailing_stops[trail_eligible]
-                    )
+                    if np.any(partial_hit):
+                        partial_done[partial_hit] = True
+                        partial_prices[partial_hit] = price
+                        partial_bars[partial_hit] = j
+                        remaining_shares[partial_hit] *= 0.5
 
-        # End of fold: close remaining active positions
-        still_active = active_mask
-        if np.any(still_active):
-            exit_prices[still_active] = fold.closes[-1]
-            exit_bars[still_active] = n_bars - 1
-            exit_reasons[still_active] = 5
+                    hit_stop = active_mask & (bar_high >= stops)
+                    if np.any(hit_stop):
+                        exit_prices[hit_stop] = stops[hit_stop]
+                        exit_bars[hit_stop] = j
+                        be_mask = hit_stop & at_breakeven
+                        raw_mask = hit_stop & ~at_breakeven
+                        exit_reasons[be_mask] = 2
+                        exit_reasons[raw_mask] = 1
+                        active_mask[hit_stop] = False
+
+                    hit_trail = (
+                        active_mask
+                        & (trailing_stops > 0)
+                        & (bar_high >= trailing_stops)
+                    )
+                    if np.any(hit_trail):
+                        exit_prices[hit_trail] = trailing_stops[hit_trail]
+                        exit_bars[hit_trail] = j
+                        exit_reasons[hit_trail] = 3
+                        active_mask[hit_trail] = False
+
+                    hit_target = active_mask & (bar_low <= targets)
+                    if np.any(hit_target):
+                        exit_prices[hit_target] = targets[hit_target]
+                        exit_bars[hit_target] = j
+                        exit_reasons[hit_target] = 4
+                        active_mask[hit_target] = False
+
+                    be_eligible = (
+                        active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
+                    )
+                    if np.any(be_eligible):
+                        stops[be_eligible] = entry_price
+                        at_breakeven[be_eligible] = True
+
+                    trail_eligible = active_mask & at_breakeven
+                    if np.any(trail_eligible):
+                        eff_mults = act_trail_mults.copy()
+                        if pnl_pct_100 >= TIERED_TIER2_PCT:
+                            eff_mults[trail_eligible] = TIERED_TIER2_MULT
+                        else:
+                            tier1_hit = trail_eligible & (
+                                pnl_pct_100 >= act_tiered_t1_pcts
+                            )
+                            eff_mults[tier1_hit] = TIERED_TIER1_MULT
+                        new_trail = (
+                            high_water[trail_eligible]
+                            + eff_mults[trail_eligible] * curr_atr
+                        )
+                        has_existing = trailing_stops[trail_eligible] > 0
+                        updated = np.where(
+                            has_existing,
+                            np.minimum(trailing_stops[trail_eligible], new_trail),
+                            new_trail,
+                        )
+                        trailing_stops[trail_eligible] = updated
+                        stops[trail_eligible] = np.minimum(
+                            stops[trail_eligible], trailing_stops[trail_eligible]
+                        )
+
+            # End of fold: close remaining active positions
+            still_active = active_mask
+            if np.any(still_active):
+                exit_prices[still_active] = fold.closes[-1]
+                exit_bars[still_active] = n_bars - 1
+                exit_reasons[still_active] = 5
 
         # V4 PARITY: Track that we opened a position for each active combo
         # This must happen BEFORE we process exits to correctly track position limits
@@ -1650,6 +1696,16 @@ def batch_simulate_entries(
 
             # Update per-combo availability
             available_after_bar[param_idx] = ex_bar + 1
+
+    if _gpu_signals or _cpu_signals:
+        log.info(
+            "  [%s] GPU signals: %d, CPU signals: %d (gpu_ctx=%s, n_combos=%d)",
+            symbol,
+            _gpu_signals,
+            _cpu_signals,
+            "ready" if gpu_ctx is not None else "none",
+            n_params,
+        )
 
     return all_trades
 
@@ -1804,6 +1860,22 @@ def batch_simulate_portfolio(
     portfolio_states: list[PortfolioState] = [PortfolioState() for _ in range(n_params)]
     all_trades: list[list[Trade]] = [[] for _ in range(n_params)]
 
+    # GPU context: upload fold price data once, reuse for all signals
+    gpu_ctx = None
+    if use_gpu and GPU_AVAILABLE:
+        try:
+            from backtests.gpu_kernels import GpuFoldContext
+
+            gpu_ctx = GpuFoldContext(
+                fold.closes, fold.highs, fold.lows, fold.atr_values
+            )
+        except Exception as e:
+            log.debug("GPU context creation failed for %s: %s", symbol, e)
+            gpu_ctx = None
+
+    _gpu_signals = 0
+    _cpu_signals = 0
+
     for sig in fold.signals:
         # Skip regime-blocked and calendar-blocked signals
         if sig.regime_blocked or sig.calendar_blocked:
@@ -1891,190 +1963,220 @@ def batch_simulate_portfolio(
             stops = np.full(n_active, entry_price + STOP_ATR_MULT * atr_val)
             targets = entry_price - act_target_mults * atr_val
 
-        trailing_stops = np.zeros(n_active)
-        at_breakeven = np.zeros(n_active, dtype=bool)
-        high_water = np.full(n_active, entry_price)
-        partial_done = np.zeros(n_active, dtype=bool)
-        active_mask = np.ones(n_active, dtype=bool)
         # Use per-combo shares (preserves equity-based sizing differences across combos)
         remaining_shares = shares_per_combo.copy()
         remaining_shares[~valid_shares_mask] = 0
 
-        exit_prices = np.full(n_active, np.nan)
-        exit_bars = np.full(n_active, -1, dtype=np.int64)
-        exit_reasons = np.zeros(n_active, dtype=np.int8)
-
-        partial_prices = np.full(n_active, np.nan)
-        partial_bars = np.full(n_active, -1, dtype=np.int64)
-
-        for j in range(bar_idx + 1, n_bars):
-            if not np.any(active_mask):
-                break
-
-            price = float(fold.closes[j])
-            bar_high = float(fold.highs[j])
-            bar_low = float(fold.lows[j])
-            curr_atr = (
-                float(fold.atr_values[j])
-                if (j < len(fold.atr_values) and not np.isnan(fold.atr_values[j]))
-                else atr_val
+        # GPU path: fused CUDA kernel walks all bars in one launch
+        if gpu_ctx is not None and n_active >= GPU_MIN_ACTIVE:
+            _gpu_signals += 1
+            gpu_result = gpu_ctx.bar_walk(
+                start_bar=bar_idx,
+                entry_price=entry_price,
+                entry_atr=atr_val,
+                is_long=(sig.direction == "long"),
+                stops=stops,
+                targets=targets,
+                trail_mults=act_trail_mults,
+                partial_pcts=act_partial_pcts,
+                breakeven_pcts=act_breakeven_pcts,
+                tiered_t1_pcts=act_tiered_t1_pcts,
+                max_hold_bars=act_max_hold_bars,
+                tiered_t2_pct=TIERED_TIER2_PCT,
+                tiered_t2_mult=TIERED_TIER2_MULT,
+                tiered_t1_mult=TIERED_TIER1_MULT,
             )
+            exit_prices = gpu_result.exit_prices
+            exit_bars = gpu_result.exit_bars
+            exit_reasons = gpu_result.exit_reasons
+            partial_prices = gpu_result.partial_prices
+            partial_bars = gpu_result.partial_bars
+            remaining_shares *= gpu_result.remaining_pct
 
-            # Time exit check (portfolio-specific)
-            bars_held = j - bar_idx
-            time_exit_mask = active_mask & (bars_held >= act_max_hold_bars)
-            if np.any(time_exit_mask):
-                exit_prices[time_exit_mask] = price
-                exit_bars[time_exit_mask] = j
-                exit_reasons[time_exit_mask] = 6  # time_exit
-                active_mask[time_exit_mask] = False
+        else:
+            _cpu_signals += 1
+            # CPU path: existing numpy vectorized bar walk (unchanged)
+            trailing_stops = np.zeros(n_active)
+            at_breakeven = np.zeros(n_active, dtype=bool)
+            high_water = np.full(n_active, entry_price)
+            partial_done = np.zeros(n_active, dtype=bool)
+            active_mask = np.ones(n_active, dtype=bool)
+
+            exit_prices = np.full(n_active, np.nan)
+            exit_bars = np.full(n_active, -1, dtype=np.int64)
+            exit_reasons = np.zeros(n_active, dtype=np.int8)
+
+            partial_prices = np.full(n_active, np.nan)
+            partial_bars = np.full(n_active, -1, dtype=np.int64)
+
+            for j in range(bar_idx + 1, n_bars):
                 if not np.any(active_mask):
                     break
 
-            if sig.direction == "long":
-                np.maximum(high_water, bar_high, where=active_mask, out=high_water)
-                pnl_pct = (price - entry_price) / entry_price
-                pnl_pct_100 = pnl_pct * 100.0
-
-                # Partial exit
-                partial_hit = (
-                    active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
+                price = float(fold.closes[j])
+                bar_high = float(fold.highs[j])
+                bar_low = float(fold.lows[j])
+                curr_atr = (
+                    float(fold.atr_values[j])
+                    if (j < len(fold.atr_values) and not np.isnan(fold.atr_values[j]))
+                    else atr_val
                 )
-                if np.any(partial_hit):
-                    partial_done[partial_hit] = True
-                    partial_prices[partial_hit] = price
-                    partial_bars[partial_hit] = j
-                    remaining_shares[partial_hit] *= 0.5
 
-                # Stop loss
-                hit_stop = active_mask & (bar_low <= stops)
-                if np.any(hit_stop):
-                    exit_prices[hit_stop] = stops[hit_stop]
-                    exit_bars[hit_stop] = j
-                    exit_reasons[hit_stop & at_breakeven] = 2
-                    exit_reasons[hit_stop & ~at_breakeven] = 1
-                    active_mask[hit_stop] = False
+                # Time exit check (portfolio-specific)
+                bars_held = j - bar_idx
+                time_exit_mask = active_mask & (bars_held >= act_max_hold_bars)
+                if np.any(time_exit_mask):
+                    exit_prices[time_exit_mask] = price
+                    exit_bars[time_exit_mask] = j
+                    exit_reasons[time_exit_mask] = 6  # time_exit
+                    active_mask[time_exit_mask] = False
+                    if not np.any(active_mask):
+                        break
 
-                # Trailing stop
-                hit_trail = (
-                    active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
-                )
-                if np.any(hit_trail):
-                    exit_prices[hit_trail] = trailing_stops[hit_trail]
-                    exit_bars[hit_trail] = j
-                    exit_reasons[hit_trail] = 3
-                    active_mask[hit_trail] = False
+                if sig.direction == "long":
+                    np.maximum(high_water, bar_high, where=active_mask, out=high_water)
+                    pnl_pct = (price - entry_price) / entry_price
+                    pnl_pct_100 = pnl_pct * 100.0
 
-                # Target
-                hit_target = active_mask & (bar_high >= targets)
-                if np.any(hit_target):
-                    exit_prices[hit_target] = targets[hit_target]
-                    exit_bars[hit_target] = j
-                    exit_reasons[hit_target] = 4
-                    active_mask[hit_target] = False
-
-                # Breakeven
-                be_eligible = (
-                    active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
-                )
-                if np.any(be_eligible):
-                    stops[be_eligible] = entry_price
-                    at_breakeven[be_eligible] = True
-
-                # Trailing stop update with tiered tightening
-                trail_eligible = active_mask & at_breakeven
-                if np.any(trail_eligible):
-                    eff_mults = act_trail_mults.copy()
-                    if pnl_pct_100 >= TIERED_TIER2_PCT:
-                        eff_mults[trail_eligible] = TIERED_TIER2_MULT
-                    else:
-                        tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
-                        eff_mults[tier1_hit] = TIERED_TIER1_MULT
-                    new_trail = (
-                        high_water[trail_eligible]
-                        - eff_mults[trail_eligible] * curr_atr
+                    partial_hit = (
+                        active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
                     )
-                    trailing_stops[trail_eligible] = np.maximum(
-                        trailing_stops[trail_eligible], new_trail
+                    if np.any(partial_hit):
+                        partial_done[partial_hit] = True
+                        partial_prices[partial_hit] = price
+                        partial_bars[partial_hit] = j
+                        remaining_shares[partial_hit] *= 0.5
+
+                    hit_stop = active_mask & (bar_low <= stops)
+                    if np.any(hit_stop):
+                        exit_prices[hit_stop] = stops[hit_stop]
+                        exit_bars[hit_stop] = j
+                        exit_reasons[hit_stop & at_breakeven] = 2
+                        exit_reasons[hit_stop & ~at_breakeven] = 1
+                        active_mask[hit_stop] = False
+
+                    hit_trail = (
+                        active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
                     )
-                    stops[trail_eligible] = np.maximum(
-                        stops[trail_eligible], trailing_stops[trail_eligible]
+                    if np.any(hit_trail):
+                        exit_prices[hit_trail] = trailing_stops[hit_trail]
+                        exit_bars[hit_trail] = j
+                        exit_reasons[hit_trail] = 3
+                        active_mask[hit_trail] = False
+
+                    hit_target = active_mask & (bar_high >= targets)
+                    if np.any(hit_target):
+                        exit_prices[hit_target] = targets[hit_target]
+                        exit_bars[hit_target] = j
+                        exit_reasons[hit_target] = 4
+                        active_mask[hit_target] = False
+
+                    be_eligible = (
+                        active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
                     )
+                    if np.any(be_eligible):
+                        stops[be_eligible] = entry_price
+                        at_breakeven[be_eligible] = True
 
-            else:  # short
-                np.minimum(high_water, bar_low, where=active_mask, out=high_water)
-                pnl_pct = (entry_price - price) / entry_price
-                pnl_pct_100 = pnl_pct * 100.0
+                    trail_eligible = active_mask & at_breakeven
+                    if np.any(trail_eligible):
+                        eff_mults = act_trail_mults.copy()
+                        if pnl_pct_100 >= TIERED_TIER2_PCT:
+                            eff_mults[trail_eligible] = TIERED_TIER2_MULT
+                        else:
+                            tier1_hit = trail_eligible & (
+                                pnl_pct_100 >= act_tiered_t1_pcts
+                            )
+                            eff_mults[tier1_hit] = TIERED_TIER1_MULT
+                        new_trail = (
+                            high_water[trail_eligible]
+                            - eff_mults[trail_eligible] * curr_atr
+                        )
+                        trailing_stops[trail_eligible] = np.maximum(
+                            trailing_stops[trail_eligible], new_trail
+                        )
+                        stops[trail_eligible] = np.maximum(
+                            stops[trail_eligible], trailing_stops[trail_eligible]
+                        )
 
-                partial_hit = (
-                    active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
-                )
-                if np.any(partial_hit):
-                    partial_done[partial_hit] = True
-                    partial_prices[partial_hit] = price
-                    partial_bars[partial_hit] = j
-                    remaining_shares[partial_hit] *= 0.5
+                else:  # short
+                    np.minimum(high_water, bar_low, where=active_mask, out=high_water)
+                    pnl_pct = (entry_price - price) / entry_price
+                    pnl_pct_100 = pnl_pct * 100.0
 
-                hit_stop = active_mask & (bar_high >= stops)
-                if np.any(hit_stop):
-                    exit_prices[hit_stop] = stops[hit_stop]
-                    exit_bars[hit_stop] = j
-                    exit_reasons[hit_stop & at_breakeven] = 2
-                    exit_reasons[hit_stop & ~at_breakeven] = 1
-                    active_mask[hit_stop] = False
-
-                hit_trail = (
-                    active_mask & (trailing_stops > 0) & (bar_high >= trailing_stops)
-                )
-                if np.any(hit_trail):
-                    exit_prices[hit_trail] = trailing_stops[hit_trail]
-                    exit_bars[hit_trail] = j
-                    exit_reasons[hit_trail] = 3
-                    active_mask[hit_trail] = False
-
-                hit_target = active_mask & (bar_low <= targets)
-                if np.any(hit_target):
-                    exit_prices[hit_target] = targets[hit_target]
-                    exit_bars[hit_target] = j
-                    exit_reasons[hit_target] = 4
-                    active_mask[hit_target] = False
-
-                be_eligible = (
-                    active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
-                )
-                if np.any(be_eligible):
-                    stops[be_eligible] = entry_price
-                    at_breakeven[be_eligible] = True
-
-                trail_eligible = active_mask & at_breakeven
-                if np.any(trail_eligible):
-                    eff_mults = act_trail_mults.copy()
-                    if pnl_pct_100 >= TIERED_TIER2_PCT:
-                        eff_mults[trail_eligible] = TIERED_TIER2_MULT
-                    else:
-                        tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
-                        eff_mults[tier1_hit] = TIERED_TIER1_MULT
-                    new_trail = (
-                        high_water[trail_eligible]
-                        + eff_mults[trail_eligible] * curr_atr
+                    partial_hit = (
+                        active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
                     )
-                    has_existing = trailing_stops[trail_eligible] > 0
-                    updated = np.where(
-                        has_existing,
-                        np.minimum(trailing_stops[trail_eligible], new_trail),
-                        new_trail,
-                    )
-                    trailing_stops[trail_eligible] = updated
-                    stops[trail_eligible] = np.minimum(
-                        stops[trail_eligible], trailing_stops[trail_eligible]
-                    )
+                    if np.any(partial_hit):
+                        partial_done[partial_hit] = True
+                        partial_prices[partial_hit] = price
+                        partial_bars[partial_hit] = j
+                        remaining_shares[partial_hit] *= 0.5
 
-        # End of fold: close remaining
-        still_active = active_mask
-        if np.any(still_active):
-            exit_prices[still_active] = fold.closes[-1]
-            exit_bars[still_active] = n_bars - 1
-            exit_reasons[still_active] = 5
+                    hit_stop = active_mask & (bar_high >= stops)
+                    if np.any(hit_stop):
+                        exit_prices[hit_stop] = stops[hit_stop]
+                        exit_bars[hit_stop] = j
+                        exit_reasons[hit_stop & at_breakeven] = 2
+                        exit_reasons[hit_stop & ~at_breakeven] = 1
+                        active_mask[hit_stop] = False
+
+                    hit_trail = (
+                        active_mask
+                        & (trailing_stops > 0)
+                        & (bar_high >= trailing_stops)
+                    )
+                    if np.any(hit_trail):
+                        exit_prices[hit_trail] = trailing_stops[hit_trail]
+                        exit_bars[hit_trail] = j
+                        exit_reasons[hit_trail] = 3
+                        active_mask[hit_trail] = False
+
+                    hit_target = active_mask & (bar_low <= targets)
+                    if np.any(hit_target):
+                        exit_prices[hit_target] = targets[hit_target]
+                        exit_bars[hit_target] = j
+                        exit_reasons[hit_target] = 4
+                        active_mask[hit_target] = False
+
+                    be_eligible = (
+                        active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
+                    )
+                    if np.any(be_eligible):
+                        stops[be_eligible] = entry_price
+                        at_breakeven[be_eligible] = True
+
+                    trail_eligible = active_mask & at_breakeven
+                    if np.any(trail_eligible):
+                        eff_mults = act_trail_mults.copy()
+                        if pnl_pct_100 >= TIERED_TIER2_PCT:
+                            eff_mults[trail_eligible] = TIERED_TIER2_MULT
+                        else:
+                            tier1_hit = trail_eligible & (
+                                pnl_pct_100 >= act_tiered_t1_pcts
+                            )
+                            eff_mults[tier1_hit] = TIERED_TIER1_MULT
+                        new_trail = (
+                            high_water[trail_eligible]
+                            + eff_mults[trail_eligible] * curr_atr
+                        )
+                        has_existing = trailing_stops[trail_eligible] > 0
+                        updated = np.where(
+                            has_existing,
+                            np.minimum(trailing_stops[trail_eligible], new_trail),
+                            new_trail,
+                        )
+                        trailing_stops[trail_eligible] = updated
+                        stops[trail_eligible] = np.minimum(
+                            stops[trail_eligible], trailing_stops[trail_eligible]
+                        )
+
+            # End of fold: close remaining
+            still_active = active_mask
+            if np.any(still_active):
+                exit_prices[still_active] = fold.closes[-1]
+                exit_bars[still_active] = n_bars - 1
+                exit_reasons[still_active] = 5
 
         # Track position opens
         for _k, idx in enumerate(active_indices):
@@ -2149,6 +2251,16 @@ def batch_simulate_portfolio(
 
             portfolio_states[param_idx].close_position(symbol, total_pnl)
             available_after_bar[param_idx] = ex_bar + 1
+
+    if _gpu_signals or _cpu_signals:
+        log.info(
+            "  [%s] GPU signals: %d, CPU signals: %d (gpu_ctx=%s, n_combos=%d)",
+            symbol,
+            _gpu_signals,
+            _cpu_signals,
+            "ready" if gpu_ctx is not None else "none",
+            n_params,
+        )
 
     return all_trades
 
@@ -2835,6 +2947,8 @@ def main():
         args.workers = max(1, os.cpu_count() - 1)
     log.info(f"Workers: {args.workers} (CPU cores: {os.cpu_count()})")
     if not args.legacy:
+        if not args.no_gpu:
+            _init_gpu()
         gpu_status = (
             "GPU (CuPy)" if (GPU_AVAILABLE and not args.no_gpu) else "CPU (numpy)"
         )
