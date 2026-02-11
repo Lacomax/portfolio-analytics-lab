@@ -82,6 +82,8 @@
 | LOW-A6 | tests | No integration test for full IB reconnect flow (connect→disconnect→reconnect→verify stops) | Requires IB gateway mock; unit tests cover individual layers |
 | LOW-A7 | ib_live/exit | MAX stock 48h time-exit missing from IB Live (only in paper trader `check_max_exits()`) | IB Live default is CARVER/SMART; trailing stops fire before 48h in practice |
 | LOW-A8 | ib_live/scanner | No explicit `is_market_open()` guard in IB entry criteria (relies on batch filter) | IB itself rejects orders on closed markets; scanner pre-filters closed markets |
+| LOW-A9 | daemon_watchdog | Watchdog doesn't differentiate "connecting" heartbeat from stale — may restart IB trader during legitimate reconnect wait | Restart delay (20s) + rate limit (3/hr) mitigates; could add status-aware staleness threshold |
+| LOW-A10 | ib_live_v4 | `_make_on_ib_error_fn()` creates new closure on every IB error callback | Performance only — correct behavior, wasteful under error storms; cache closure at init |
 
 ### Won't Fix / Acceptable
 
