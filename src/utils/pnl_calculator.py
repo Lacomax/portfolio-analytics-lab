@@ -162,7 +162,7 @@ def calc_portfolio_pnl(
             - shares (float)
             - direction (str): 'long' or 'short'
         trades: List of closed trade dicts. Each must have:
-            - pnl (float): NET P&L (fees already subtracted)
+            - pnl (float): GROSS P&L (price diff * shares * multiplier)
         total_commissions: Total commissions across all trades and positions.
             If 0, fees are estimated from position entry_commission fields.
 
@@ -175,11 +175,11 @@ def calc_portfolio_pnl(
             - equity (float): 10000 + total (default initial capital)
 
     Note:
-        The 'realized' field sums the stored pnl from trades, which is
-        already NET of fees. The 'fees' field tracks commissions separately
-        for display purposes. The 'total' field is the combined NET P&L.
+        The 'realized' field sums GROSS pnl from trades (before fees).
+        The 'fees' field tracks total commissions separately.
+        The 'total' field is: realized + unrealized - fees = combined NET P&L.
     """
-    # Realized from closed trades (pnl is already NET in trade dicts)
+    # Realized from closed trades (pnl is GROSS: price diff * shares * mult)
     realized = sum(t.get("pnl", 0) for t in trades)
 
     # Unrealized from open positions (GROSS - price diff only)
