@@ -479,13 +479,13 @@ class HybridFetcher:
                     progress=False,
                 )
 
+            batch_timeout = min(60 + (len(symbols) * 2), 90)
             with ThreadPoolExecutor(max_workers=1) as executor:
                 future = executor.submit(fetch_batch_with_timeout)
                 try:
                     # FIX (2026-01-23): Timeout scales with number of symbols
                     # For bulk queries: 60s + 2s per symbol (up to 90s total)
                     # This prevents hanging on large batches
-                    batch_timeout = min(60 + (len(symbols) * 2), 90)
                     logger.debug(
                         f"Batch fetch timeout: {batch_timeout}s for {len(symbols)} symbols"
                     )
@@ -612,10 +612,10 @@ class HybridFetcher:
                     # symbols that don't trade at certain times (e.g., UK stocks during
                     # US-only hours, or crypto during weekends for stocks-only index).
                     # Dropping NaN ensures each symbol only has valid trading bars.
-                    df = df.dropna()
+                    df = df.dropna()  # pyright: ignore[reportAttributeAccessIssue]
 
                     # Clean bad ticks
-                    df = self._clean_bad_ticks(df, symbol)
+                    df = self._clean_bad_ticks(df, symbol)  # pyright: ignore[reportArgumentType]
 
                     if df.empty:
                         results[symbol] = None
@@ -671,17 +671,17 @@ class HybridFetcher:
         if symbol.endswith("-FX"):
             from src.core.futures_registry import get_forex_spec
 
-            spec = get_forex_spec(symbol)
-            if spec:
-                return spec.yahoo_ticker
+            fx_spec = get_forex_spec(symbol)
+            if fx_spec:
+                return fx_spec.yahoo_ticker
             return symbol
 
         if symbol.endswith("-CFD"):
             from src.core.futures_registry import get_cfd_spec
 
-            spec = get_cfd_spec(symbol)
-            if spec:
-                return spec.yahoo_ticker
+            cfd_spec = get_cfd_spec(symbol)
+            if cfd_spec:
+                return cfd_spec.yahoo_ticker
             return symbol
 
         return symbol
@@ -734,7 +734,7 @@ class HybridFetcher:
             df = df[available_cols]
 
             # Clean bad ticks before returning
-            df = self._clean_bad_ticks(df, symbol)
+            df = self._clean_bad_ticks(df, symbol)  # pyright: ignore[reportArgumentType]
 
             self.yahoo_limiter.reset_errors()
             logger.debug(f"Yahoo: {len(df)} bars for {symbol} ({interval})")
@@ -881,7 +881,7 @@ class HybridFetcher:
             df = df[["open", "high", "low", "close", "volume"]]
 
             # Clean bad ticks before returning
-            df = self._clean_bad_ticks(df, symbol)
+            df = self._clean_bad_ticks(df, symbol)  # pyright: ignore[reportArgumentType]
 
             logger.debug(f"IBKR: {len(df)} bars for {symbol} ({interval})")
             return df
@@ -934,7 +934,7 @@ class HybridFetcher:
                 )
                 # Only remove if it's a small fraction (after-hours data, gaps)
                 if num_zero_vol / len(df) < 0.30:
-                    df = df[~zero_volume].copy()
+                    df = df[~zero_volume].copy()  # pyright: ignore[reportAssignmentType]
                     logger.debug(
                         f"Removed {num_zero_vol} zero-volume bars from {symbol}"
                     )
@@ -970,7 +970,7 @@ class HybridFetcher:
                 )
                 return df
 
-            return df_clean
+            return df_clean  # pyright: ignore[reportReturnType]
 
         return df
 

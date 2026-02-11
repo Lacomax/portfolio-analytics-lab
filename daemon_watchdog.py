@@ -30,6 +30,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 # Configure logging
 logging.basicConfig(
@@ -40,7 +41,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Daemon configurations
-DAEMONS = {
+DAEMONS: dict[str, dict[str, Any]] = {
     "paper_trader_v4": {
         "script": "paper_trader_v4.py",
         "description": "Paper Trader V4 (CON/HYB/SMART/CARVER/MAX - uses src/core)",
@@ -169,7 +170,7 @@ class DaemonWatchdog:
 
     def __init__(self):
         self.base_path = Path(__file__).parent
-        self.processes: dict[str, subprocess.Popen] = {}
+        self.processes: dict[str, subprocess.Popen[Any] | None] = {}
         self.restart_counts: dict[str, list[datetime]] = {name: [] for name in DAEMONS}
         self.running = True
 
@@ -214,7 +215,7 @@ class DaemonWatchdog:
             t for t in self.restart_counts[name] if (now - t).total_seconds() < 3600
         ]
 
-        return len(self.restart_counts[name]) < max_restarts
+        return len(self.restart_counts[name]) < int(max_restarts)
 
     def _kill_existing_instances(self, script_name: str) -> int:
         """Kill any existing instances of a script to prevent duplicates.
@@ -288,10 +289,10 @@ class DaemonWatchdog:
                 logger.warning(f"Error checking for existing instances: {e}")
         else:
             try:
-                result = subprocess.run(
+                pkill_result = subprocess.run(
                     ["pkill", "-f", script_name], capture_output=True, timeout=5
                 )
-                if result.returncode == 0:
+                if pkill_result.returncode == 0:
                     killed += 1
             except subprocess.TimeoutExpired:
                 logger.warning(f"Timeout killing {script_name}")
@@ -401,10 +402,10 @@ class DaemonWatchdog:
             # Unix: use pkill
             for pattern in script_patterns:
                 try:
-                    result = subprocess.run(
-                        ["pkill", "-f", pattern], capture_output=True, timeout=5
+                    pkill_res = subprocess.run(
+                        ["pkill", "-f", str(pattern)], capture_output=True, timeout=5
                     )
-                    if result.returncode == 0:
+                    if pkill_res.returncode == 0:
                         killed += 1
                 except Exception as e:
                     # P1 FIX: Log pkill failures
@@ -533,8 +534,10 @@ class DaemonWatchdog:
                 return True  # Assume stopped if we can't check
         else:
             for pattern in script_patterns:
-                result = subprocess.run(["pgrep", "-f", pattern], capture_output=True)
-                if result.returncode == 0:
+                pgrep_res = subprocess.run(
+                    ["pgrep", "-f", str(pattern)], capture_output=True
+                )
+                if pgrep_res.returncode == 0:
                     return False
             return True
 
@@ -596,6 +599,7 @@ class DaemonWatchdog:
             return True
 
         proc = self.processes[name]
+        assert proc is not None  # Narrowing for mypy (checked above)
 
         try:
             if proc.poll() is None:  # Still running
@@ -647,7 +651,7 @@ class DaemonWatchdog:
         for name in DAEMONS:
             self.stop_daemon(name)
 
-    def _check_heartbeat(self, name: str) -> dict | None:
+    def _check_heartbeat(self, name: str) -> dict[str, Any] | None:
         """
         Check if daemon's heartbeat is recent.
         Returns heartbeat data if alive, None if stale/missing.
@@ -671,7 +675,7 @@ class DaemonWatchdog:
                 return None
 
             data["age_seconds"] = age_seconds
-            return data
+            return dict(data)
         except Exception as e:
             logger.debug(f"Could not read heartbeat for {name}: {e}")
             return None
@@ -805,13 +809,13 @@ class DaemonWatchdog:
 
         return True
 
-    def get_status(self) -> dict[str, dict]:
+    def get_status(self) -> dict[str, dict[str, Any]]:
         """Get status of all daemons including heartbeat info."""
-        status = {}
+        status: dict[str, dict[str, Any]] = {}
         for name, config in DAEMONS.items():
             running = self._is_process_running(name)
-            pid = self.processes.get(name)
-            pid = pid.pid if pid and running else None
+            proc = self.processes.get(name)
+            pid: int | None = proc.pid if proc and running else None
 
             restarts = len(self.restart_counts[name])
             heartbeat = self._check_heartbeat(name)
@@ -1102,8 +1106,8 @@ def main():
         # 6. Check daemon processes
         print("\n[PROCESSES]")
         for name, running in check_existing_processes().items():
-            status = "Running" if running else "Stopped"
-            print(f"  {name}: {status}")
+            proc_status = "Running" if running else "Stopped"
+            print(f"  {name}: {proc_status}")
             if not running and DAEMONS[name].get("required", True):
                 issues.append(f"{name} not running")
 

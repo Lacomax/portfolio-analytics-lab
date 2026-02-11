@@ -169,7 +169,9 @@ class OvernightStockConfig:
     hold_friday: bool = False  # Never hold over weekend
     friday_close_time: str = "15:30"  # Close all stocks by 3:30 PM ET
     friday_close_minutes_before: int = 30  # Close N min before each market's close
-    friday_close_times: dict = field(default_factory=lambda: {"default": "15:30"})
+    friday_close_times: dict[str, str] = field(
+        default_factory=lambda: {"default": "15:30"}
+    )
 
 
 @dataclass
@@ -204,14 +206,12 @@ class OvernightProtectiveConfig:
     """Protective close rules for overnight holding."""
 
     enabled: bool = False
-    loss_volatility: OvernightLossVolatilityConfig = None
-    flat_position: OvernightFlatPositionConfig = None
-
-    def __post_init__(self):
-        if self.loss_volatility is None:
-            self.loss_volatility = OvernightLossVolatilityConfig()
-        if self.flat_position is None:
-            self.flat_position = OvernightFlatPositionConfig()
+    loss_volatility: OvernightLossVolatilityConfig = field(
+        default_factory=OvernightLossVolatilityConfig
+    )
+    flat_position: OvernightFlatPositionConfig = field(
+        default_factory=OvernightFlatPositionConfig
+    )
 
 
 @dataclass
@@ -225,17 +225,11 @@ class OvernightHoldingConfig:
     """
 
     enabled: bool = True
-    stocks: OvernightStockConfig = None
-    crypto: OvernightCryptoConfig = None
-    protective_close: OvernightProtectiveConfig = None
-
-    def __post_init__(self):
-        if self.stocks is None:
-            self.stocks = OvernightStockConfig()
-        if self.crypto is None:
-            self.crypto = OvernightCryptoConfig()
-        if self.protective_close is None:
-            self.protective_close = OvernightProtectiveConfig()
+    stocks: OvernightStockConfig = field(default_factory=OvernightStockConfig)
+    crypto: OvernightCryptoConfig = field(default_factory=OvernightCryptoConfig)
+    protective_close: OvernightProtectiveConfig = field(
+        default_factory=OvernightProtectiveConfig
+    )
 
 
 @dataclass
@@ -256,11 +250,7 @@ class FuturesConfig:
 
     mode: str = "paper"  # "paper" or "live"
     max_hold_hours: int = 48  # Time exit for non-crypto futures
-    met: MetFuturesConfig = None
-
-    def __post_init__(self):
-        if self.met is None:
-            self.met = MetFuturesConfig()
+    met: MetFuturesConfig = field(default_factory=MetFuturesConfig)
 
 
 @dataclass
@@ -399,16 +389,12 @@ class MaxTieredConfig:
     """MAX portfolio tiered trailing settings."""
 
     enabled: bool = True
-    crypto: MaxTieredAssetConfig = None
-    stock: MaxTieredAssetConfig = None
-
-    def __post_init__(self):
-        if self.crypto is None:
-            self.crypto = MaxTieredAssetConfig(
-                tier1_profit_pct=2.0, tier2_profit_pct=4.0
-            )
-        if self.stock is None:
-            self.stock = MaxTieredAssetConfig()
+    crypto: MaxTieredAssetConfig = field(
+        default_factory=lambda: MaxTieredAssetConfig(
+            tier1_profit_pct=2.0, tier2_profit_pct=4.0
+        )
+    )
+    stock: MaxTieredAssetConfig = field(default_factory=MaxTieredAssetConfig)
 
 
 @dataclass
@@ -436,44 +422,30 @@ class MaxConfig:
     """MAX portfolio settings (CPCV-optimized parameters)."""
 
     enabled: bool = True
-    entry_crypto: MaxEntryAssetConfig = None
-    entry_stock: MaxEntryAssetConfig = None
-    trailing: MaxTrailingConfig = None
-    breakeven: MaxBreakevenConfig = None
-    partial_exit: MaxPartialExitConfig = None
-    tiered: MaxTieredConfig = None
-    sizing: MaxSizingConfig = None
-    time_exits: MaxTimeExitsConfig = None
-
-    def __post_init__(self):
-        if self.entry_crypto is None:
-            self.entry_crypto = MaxEntryAssetConfig(
-                min_score=45,
-                rr_high_vol=2.0,
-                rr_normal_vol=1.5,
-                rr_low_vol=1.2,
-                min_rr_ratio=1.2,
-            )
-        if self.entry_stock is None:
-            self.entry_stock = MaxEntryAssetConfig(
-                min_score=50,
-                rr_high_vol=2.5,
-                rr_normal_vol=2.0,
-                rr_low_vol=1.5,
-                min_rr_ratio=1.5,
-            )
-        if self.trailing is None:
-            self.trailing = MaxTrailingConfig()
-        if self.breakeven is None:
-            self.breakeven = MaxBreakevenConfig()
-        if self.partial_exit is None:
-            self.partial_exit = MaxPartialExitConfig()
-        if self.tiered is None:
-            self.tiered = MaxTieredConfig()
-        if self.sizing is None:
-            self.sizing = MaxSizingConfig()
-        if self.time_exits is None:
-            self.time_exits = MaxTimeExitsConfig()
+    entry_crypto: MaxEntryAssetConfig = field(
+        default_factory=lambda: MaxEntryAssetConfig(
+            min_score=45,
+            rr_high_vol=2.0,
+            rr_normal_vol=1.5,
+            rr_low_vol=1.2,
+            min_rr_ratio=1.2,
+        )
+    )
+    entry_stock: MaxEntryAssetConfig = field(
+        default_factory=lambda: MaxEntryAssetConfig(
+            min_score=50,
+            rr_high_vol=2.5,
+            rr_normal_vol=2.0,
+            rr_low_vol=1.5,
+            min_rr_ratio=1.5,
+        )
+    )
+    trailing: MaxTrailingConfig = field(default_factory=MaxTrailingConfig)
+    breakeven: MaxBreakevenConfig = field(default_factory=MaxBreakevenConfig)
+    partial_exit: MaxPartialExitConfig = field(default_factory=MaxPartialExitConfig)
+    tiered: MaxTieredConfig = field(default_factory=MaxTieredConfig)
+    sizing: MaxSizingConfig = field(default_factory=MaxSizingConfig)
+    time_exits: MaxTimeExitsConfig = field(default_factory=MaxTimeExitsConfig)
 
 
 @dataclass
@@ -485,11 +457,7 @@ class CooldownConfig:
     min_loss_dollars: float = -3.0
     cooldown_duration_minutes: int = 30
     exclude_breakeven: bool = True
-    breakeven_range: list[float] = None
-
-    def __post_init__(self):
-        if self.breakeven_range is None:
-            self.breakeven_range = [-0.50, 0.50]
+    breakeven_range: list[float] = field(default_factory=lambda: [-0.50, 0.50])
 
 
 @dataclass
@@ -510,37 +478,33 @@ class CryptoConfig:
 
     correlation_threshold: float = 0.90
     max_hold_hours: int = 24
-    priority: list[str] = None
-    filters: CryptoFiltersConfig = None
-
-    def __post_init__(self):
-        if self.priority is None:
-            self.priority = [
-                "BTC-USD",
-                "ETH-USD",
-                "SOL-USD",
-                "AVAX-USD",
-                "DOT-USD",
-                "NEAR-USD",
-                "ATOM-USD",
-                "LINK-USD",
-                "UNI-USD",
-                "AAVE-USD",
-                "LTC-USD",
-                "BCH-USD",
-                "XRP-USD",
-                "ADA-USD",
-                "MATIC-USD",
-                "FET-USD",
-                "RENDER-USD",
-                "AXS-USD",
-                "SAND-USD",
-                "MANA-USD",
-                "BNB-USD",
-                "SHIB-USD",
-            ]
-        if self.filters is None:
-            self.filters = CryptoFiltersConfig()
+    priority: list[str] = field(
+        default_factory=lambda: [
+            "BTC-USD",
+            "ETH-USD",
+            "SOL-USD",
+            "AVAX-USD",
+            "DOT-USD",
+            "NEAR-USD",
+            "ATOM-USD",
+            "LINK-USD",
+            "UNI-USD",
+            "AAVE-USD",
+            "LTC-USD",
+            "BCH-USD",
+            "XRP-USD",
+            "ADA-USD",
+            "MATIC-USD",
+            "FET-USD",
+            "RENDER-USD",
+            "AXS-USD",
+            "SAND-USD",
+            "MANA-USD",
+            "BNB-USD",
+            "SHIB-USD",
+        ]
+    )
+    filters: CryptoFiltersConfig = field(default_factory=CryptoFiltersConfig)
 
 
 @dataclass
@@ -656,11 +620,7 @@ class DataSourceConfig:
     ibkr: IBKRConfig
     fallback_enabled: bool = True
     fallback_log: bool = True
-    rate_limit: RateLimitConfig = None
-
-    def __post_init__(self):
-        if self.rate_limit is None:
-            self.rate_limit = RateLimitConfig()
+    rate_limit: RateLimitConfig = field(default_factory=RateLimitConfig)
 
 
 @dataclass
@@ -716,19 +676,15 @@ class ScoringWeightsConfig:
 class ScoringConfig:
     """Signal scoring configuration."""
 
-    weights_trending: ScoringWeightsConfig = None
-    weights_ranging: ScoringWeightsConfig = None
+    weights_trending: ScoringWeightsConfig = field(default_factory=ScoringWeightsConfig)
+    weights_ranging: ScoringWeightsConfig = field(
+        default_factory=lambda: ScoringWeightsConfig(
+            trend=0.25, momentum=0.25, volatility=0.15, volume=0.15, reversion=0.20
+        )
+    )
     quality_excellent: int = 60
     quality_good: int = 40
     quality_fair: int = 20
-
-    def __post_init__(self):
-        if self.weights_trending is None:
-            self.weights_trending = ScoringWeightsConfig()
-        if self.weights_ranging is None:
-            self.weights_ranging = ScoringWeightsConfig(
-                trend=0.25, momentum=0.25, volatility=0.15, volume=0.15, reversion=0.20
-            )
 
 
 @dataclass
@@ -764,7 +720,7 @@ class TelegramConfig:
     max_signals_display: int = 10
     trend_indicator_threshold: int = 1
     rate_limit_seconds: int = 2
-    drawdown_alert_thresholds: list[int] = None  # [2, 5, 10]
+    drawdown_alert_thresholds: list[int] = field(default_factory=lambda: [2, 5, 10])
     drawdown_check_interval_seconds: int = 900  # 15 minutes
     notification_check_interval_seconds: int = 30
     startup_delay_seconds: int = 3
@@ -787,10 +743,6 @@ class TelegramConfig:
     state_cache_ttl_seconds: int = 5  # State cache freshness
     rate_limit_cleanup_seconds: int = 3600  # Rate limit cache cleanup interval
     button_callback_timeout_seconds: int = 30  # Button callback processing timeout
-
-    def __post_init__(self):
-        if self.drawdown_alert_thresholds is None:
-            self.drawdown_alert_thresholds = [2, 5, 10]
 
 
 @dataclass
@@ -869,29 +821,26 @@ class CurrencyConfig:
     Rates represent: 1 local currency unit = X USD.
     """
 
-    rates: dict[str, float] = None
-
-    def __post_init__(self):
-        if self.rates is None:
-            # Fallback defaults matching config.yaml
-            self.rates = {
-                ".T": 0.0067,
-                ".HK": 0.128,
-                ".L": 0.0127,
-                ".PA": 1.08,
-                ".DE": 1.08,
-                ".MI": 1.08,
-                ".MC": 1.08,
-                ".AS": 1.08,
-                ".SW": 1.12,
-                ".SI": 0.74,
-                ".NS": 0.012,
-                ".KS": 0.00077,
-                ".AX": 0.65,
-                ".JO": 0.055,
-                ".SN": 0.0011,
-                ".BA": 0.001,
-            }
+    rates: dict[str, float] = field(
+        default_factory=lambda: {
+            ".T": 0.0067,
+            ".HK": 0.128,
+            ".L": 0.0127,
+            ".PA": 1.08,
+            ".DE": 1.08,
+            ".MI": 1.08,
+            ".MC": 1.08,
+            ".AS": 1.08,
+            ".SW": 1.12,
+            ".SI": 0.74,
+            ".NS": 0.012,
+            ".KS": 0.00077,
+            ".AX": 0.65,
+            ".JO": 0.055,
+            ".SN": 0.0011,
+            ".BA": 0.001,
+        }
+    )
 
 
 # =============================================================================
@@ -915,31 +864,23 @@ class EntryConfig:
     US stocks stricter filters, and common filters.
     """
 
-    conservative: EntryPortfolioConfig = None
-    hybrid: EntryPortfolioConfig = None
-    smart: EntryPortfolioConfig = None
-    carver: EntryPortfolioConfig = None
-    hybrid_crypto: HybridCryptoConfig = None
-    hybrid_stock: HybridStockConfig = None
-    us_stocks: USStocksEntryConfig = None
+    conservative: EntryPortfolioConfig = field(
+        default_factory=lambda: EntryPortfolioConfig(min_score=45)
+    )
+    hybrid: EntryPortfolioConfig = field(
+        default_factory=lambda: EntryPortfolioConfig(min_score=40)
+    )
+    smart: EntryPortfolioConfig = field(
+        default_factory=lambda: EntryPortfolioConfig(min_score=45)
+    )
+    carver: EntryPortfolioConfig = field(
+        default_factory=lambda: EntryPortfolioConfig(min_score=45)
+    )
+    hybrid_crypto: HybridCryptoConfig = field(default_factory=HybridCryptoConfig)
+    hybrid_stock: HybridStockConfig = field(default_factory=HybridStockConfig)
+    us_stocks: USStocksEntryConfig = field(default_factory=USStocksEntryConfig)
     min_risk_reward: float = 1.2
     min_efficiency_ratio: float = 0.2
-
-    def __post_init__(self):
-        if self.conservative is None:
-            object.__setattr__(self, "conservative", EntryPortfolioConfig(min_score=45))
-        if self.hybrid is None:
-            object.__setattr__(self, "hybrid", EntryPortfolioConfig(min_score=40))
-        if self.smart is None:
-            object.__setattr__(self, "smart", EntryPortfolioConfig(min_score=45))
-        if self.carver is None:
-            object.__setattr__(self, "carver", EntryPortfolioConfig(min_score=45))
-        if self.hybrid_crypto is None:
-            object.__setattr__(self, "hybrid_crypto", HybridCryptoConfig())
-        if self.hybrid_stock is None:
-            object.__setattr__(self, "hybrid_stock", HybridStockConfig())
-        if self.us_stocks is None:
-            object.__setattr__(self, "us_stocks", USStocksEntryConfig())
 
 
 # =============================================================================
@@ -951,15 +892,9 @@ class EntryConfig:
 class MarketPriorityConfig:
     """Market scanning priority order based on performance analysis."""
 
-    order: list[str] = None
-
-    def __post_init__(self):
-        if self.order is None:
-            object.__setattr__(
-                self,
-                "order",
-                ["international", "leveraged", "crypto", "us_stocks"],
-            )
+    order: list[str] = field(
+        default_factory=lambda: ["international", "leveraged", "crypto", "us_stocks"]
+    )
 
 
 # =============================================================================
@@ -971,16 +906,12 @@ class MarketPriorityConfig:
 class ExcludedSymbolsConfig:
     """Symbols excluded from trading based on backtest results."""
 
-    quantum: list[str] = None
-    crypto: list[str] = None
-
-    def __post_init__(self):
-        if self.quantum is None:
-            object.__setattr__(
-                self, "quantum", ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]
-            )
-        if self.crypto is None:
-            object.__setattr__(self, "crypto", ["DOGE-USD", "GALA-USD", "ETC-USD"])
+    quantum: list[str] = field(
+        default_factory=lambda: ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]
+    )
+    crypto: list[str] = field(
+        default_factory=lambda: ["DOGE-USD", "GALA-USD", "ETC-USD"]
+    )
 
     @property
     def all_excluded(self) -> list[str]:
@@ -998,14 +929,10 @@ class SignalAwareTrailingConfig:
     """Signal-aware trailing stop settings (V1 - disabled by default)."""
 
     enabled: bool = False
-    portfolios: list[str] = None
+    portfolios: list[str] = field(default_factory=lambda: ["hybrid", "smart", "carver"])
     max_resets_per_position: int = 2
     cooldown_minutes: int = 30
     min_score_for_reset: int = 20
-
-    def __post_init__(self):
-        if self.portfolios is None:
-            object.__setattr__(self, "portfolios", ["hybrid", "smart", "carver"])
 
 
 @dataclass(frozen=True)
@@ -1013,14 +940,10 @@ class SignalAwareTrailingV2Config:
     """Signal-aware trailing V2: exit only if opposing signal exists."""
 
     enabled: bool = True
-    portfolios: list[str] = None
+    portfolios: list[str] = field(default_factory=lambda: ["hybrid", "smart", "carver"])
     max_holds_per_position: int = 3
     cooldown_minutes: int = 30
     min_opposing_score: int = 25
-
-    def __post_init__(self):
-        if self.portfolios is None:
-            object.__setattr__(self, "portfolios", ["hybrid", "smart", "carver"])
 
 
 # =============================================================================
@@ -1050,16 +973,12 @@ class ParquetCacheConfig:
 
     enabled: bool = True
     cache_dir: str = "data/cache"
-    staleness: ParquetStalenessConfig = None
-    retention_days: ParquetRetentionConfig = None
+    staleness: ParquetStalenessConfig = field(default_factory=ParquetStalenessConfig)
+    retention_days: ParquetRetentionConfig = field(
+        default_factory=ParquetRetentionConfig
+    )
     compression: str = "snappy"
     row_group_size: int = 50000
-
-    def __post_init__(self):
-        if self.staleness is None:
-            object.__setattr__(self, "staleness", ParquetStalenessConfig())
-        if self.retention_days is None:
-            object.__setattr__(self, "retention_days", ParquetRetentionConfig())
 
 
 # =============================================================================
@@ -1126,22 +1045,16 @@ class BacktestConfig:
     commission_pct: float = 0.0014
     slippage_pct: float = 0.0002
     pyramiding: int = 1
-    decision_logging: BacktestDecisionLoggingConfig = None
-    slippage: BacktestSlippageConfig = None
-    monte_carlo: BacktestMonteCarloConfig = None
-    walk_forward: BacktestWalkForwardConfig = None
-
-    def __post_init__(self):
-        if self.decision_logging is None:
-            object.__setattr__(
-                self, "decision_logging", BacktestDecisionLoggingConfig()
-            )
-        if self.slippage is None:
-            object.__setattr__(self, "slippage", BacktestSlippageConfig())
-        if self.monte_carlo is None:
-            object.__setattr__(self, "monte_carlo", BacktestMonteCarloConfig())
-        if self.walk_forward is None:
-            object.__setattr__(self, "walk_forward", BacktestWalkForwardConfig())
+    decision_logging: BacktestDecisionLoggingConfig = field(
+        default_factory=BacktestDecisionLoggingConfig
+    )
+    slippage: BacktestSlippageConfig = field(default_factory=BacktestSlippageConfig)
+    monte_carlo: BacktestMonteCarloConfig = field(
+        default_factory=BacktestMonteCarloConfig
+    )
+    walk_forward: BacktestWalkForwardConfig = field(
+        default_factory=BacktestWalkForwardConfig
+    )
 
 
 # =============================================================================
@@ -1927,7 +1840,7 @@ class Config:
 
     @property
     def leveraged_etfs(self) -> list[str]:
-        return self._raw.get(
+        result: list[str] = self._raw.get(
             "leveraged_etfs",
             [
                 "SOXL",
@@ -1943,8 +1856,9 @@ class Config:
                 "DUST",
             ],
         )
+        return result
 
-    def get_entry_threshold(self, portfolio: str) -> tuple:
+    def get_entry_threshold(self, portfolio: str) -> tuple[str, int]:
         e = self._raw.get("entry", {}).get(portfolio, {})
         return e.get("min_quality", "EXCELLENT"), e.get("min_score", 35)
 
@@ -1952,7 +1866,7 @@ class Config:
     def min_risk_reward(self) -> float:
         """Minimum Risk:Reward ratio for trade entry (>= 1.2)."""
         # 2026-01-31: Fixed default to match config.yaml (was 1.1, now 1.2)
-        return self._raw.get("entry", {}).get("min_risk_reward", 1.2)
+        return float(self._raw.get("entry", {}).get("min_risk_reward", 1.2))
 
     @property
     def min_efficiency_ratio(self) -> float:
@@ -1962,7 +1876,7 @@ class Config:
         ER > 0.30 = strong trend, full size
         """
         # 2026-01-31: Fixed default to match config.yaml (was 0.12, now 0.2)
-        return self._raw.get("entry", {}).get("min_efficiency_ratio", 0.2)
+        return float(self._raw.get("entry", {}).get("min_efficiency_ratio", 0.2))
 
     def get_sector_proxy(self, symbol: str) -> str:
         """Get the sector regime proxy for a symbol.
@@ -1975,12 +1889,15 @@ class Config:
         - Default -> SPY
         """
         proxies = self._raw.get("sector_regime_proxy", {})
-        return proxies.get(symbol, proxies.get("default", "SPY"))
+        return str(proxies.get(symbol, proxies.get("default", "SPY")))
 
     @property
     def sector_regime_proxies(self) -> dict[str, str]:
         """Get the full sector regime proxy mapping."""
-        return self._raw.get("sector_regime_proxy", {"default": "SPY"})
+        result: dict[str, str] = self._raw.get(
+            "sector_regime_proxy", {"default": "SPY"}
+        )
+        return result
 
     def get_commission_config(self, asset_type: str) -> CommissionRates:
         c = self._raw.get("commissions", {}).get(asset_type, {})
@@ -1995,19 +1912,19 @@ class Config:
 
     @property
     def logging_decisions_max_size_mb(self) -> int:
-        return self._raw.get("logging", {}).get("decisions_max_size_mb", 10)
+        return int(self._raw.get("logging", {}).get("decisions_max_size_mb", 10))
 
     @property
     def logging_decisions_backups(self) -> int:
-        return self._raw.get("logging", {}).get("decisions_backups", 3)
+        return int(self._raw.get("logging", {}).get("decisions_backups", 3))
 
     @property
     def default_initial_capital(self) -> float:
-        return self._raw.get("defaults", {}).get("initial_capital", 10000.0)
+        return float(self._raw.get("defaults", {}).get("initial_capital", 10000.0))
 
     @property
     def sector_move_threshold(self) -> float:
-        return self._raw.get("defaults", {}).get("sector_move_threshold", 1.5)
+        return float(self._raw.get("defaults", {}).get("sector_move_threshold", 1.5))
 
     @property
     def vix_thresholds(self) -> VixThresholdsConfig:

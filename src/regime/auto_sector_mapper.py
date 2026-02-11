@@ -10,7 +10,6 @@ Purpose: Extend sector-aware regime detection to all 408 symbols
 
 import logging
 from functools import lru_cache
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -40,28 +39,23 @@ YFINANCE_INDUSTRY_TO_ETF = {
     "Semiconductor Equipment & Materials": "SOXX",
     "Software": "XLK",
     "Hardware": "XLK",
-
     # Healthcare sub-sectors
     "Biotechnology": "XBI",
     "Pharmaceuticals": "XLV",
     "Medical Devices": "XLV",
     "Drug Manufacturers": "XLV",
-
     # Financial sub-sectors
     "Banks": "KBE",
     "Regional Banks": "KBE",
     "Diversified Banks": "KBE",
     "Investment Banking": "XLF",
     "Insurance": "XLF",
-
     # Industrial sub-sectors
     "Aerospace & Defense": "ITA",
     "Airlines": "JETS",
-
     # Energy sub-sectors
     "Oil & Gas": "XLE",
     "Renewable Energy": "ICLN",
-
     # Consumer sub-sectors
     "Retail": "XRT",
     "E-Commerce": "XLY",
@@ -69,7 +63,7 @@ YFINANCE_INDUSTRY_TO_ETF = {
 
 
 @lru_cache(maxsize=500)
-def auto_map_sector(symbol: str) -> Optional[str]:
+def auto_map_sector(symbol: str) -> str | None:
     """
     Auto-map symbol to sector proxy ETF using yfinance metadata.
 
@@ -124,7 +118,9 @@ def auto_map_sector(symbol: str) -> Optional[str]:
             # Try substring match for partial industry names
             for industry_key, etf in YFINANCE_INDUSTRY_TO_ETF.items():
                 if industry_key.lower() in industry.lower():
-                    logger.debug(f"Auto-mapped {symbol} → {etf} (industry match: {industry})")
+                    logger.debug(
+                        f"Auto-mapped {symbol} → {etf} (industry match: {industry})"
+                    )
                     return etf
 
         # Priority 2: Sector (broader)
@@ -136,7 +132,9 @@ def auto_map_sector(symbol: str) -> Optional[str]:
 
         # No mapping found
         if sector or industry:
-            logger.info(f"No ETF mapping for {symbol} (sector: {sector}, industry: {industry})")
+            logger.info(
+                f"No ETF mapping for {symbol} (sector: {sector}, industry: {industry})"
+            )
         else:
             logger.info(f"No sector/industry metadata for {symbol}")
 
@@ -184,12 +182,12 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.DEBUG)
 
     test_symbols = [
-        "NVDA",   # Should map to SOXX (semiconductors)
-        "ABBV",   # Should map to XLV (pharma)
-        "AAPL",   # Should map to XLK (tech)
-        "JPM",    # Should map to KBE (bank) or XLF (finance)
-        "XOM",    # Should map to XLE (energy)
-        "JNJ",    # Should map to XLV (healthcare)
+        "NVDA",  # Should map to SOXX (semiconductors)
+        "ABBV",  # Should map to XLV (pharma)
+        "AAPL",  # Should map to XLK (tech)
+        "JPM",  # Should map to KBE (bank) or XLF (finance)
+        "XOM",  # Should map to XLE (energy)
+        "JNJ",  # Should map to XLV (healthcare)
     ]
 
     print("Auto-Mapper Test")

@@ -57,6 +57,7 @@ include = ["src*", "ibkr*", "cli*"]
 [tool.ruff]
 line-length = 88
 target-version = "py310"
+exclude = ["archive"]
 
 [tool.ruff.lint]
 select = [

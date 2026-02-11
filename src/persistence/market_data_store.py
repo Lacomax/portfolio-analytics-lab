@@ -56,7 +56,7 @@ class DataFreshness:
 class MarketDataStore:
     """SQLite-based market data cache with TTL."""
 
-    def __init__(self, db_path: str | None = None, config: dict | None = None):
+    def __init__(self, db_path: str | Path | None = None, config: dict | None = None):
         """
         Initialize market data store.
 
@@ -65,9 +65,11 @@ class MarketDataStore:
             config: Configuration dict with TTL and retention settings
         """
         if db_path is None:
-            db_path = Path(__file__).parent.parent.parent / "data" / "market_data.db"
-
-        self.db_path = Path(db_path)
+            self.db_path = (
+                Path(__file__).parent.parent.parent / "data" / "market_data.db"
+            )
+        else:
+            self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
         # Load config or use defaults
@@ -188,7 +190,7 @@ class MarketDataStore:
         if "timestamp" not in df.columns:
             if df.index.name in ["Date", "Datetime", "timestamp"]:
                 df = df.reset_index()
-                df.rename(columns={df.columns[0]: "timestamp"}, inplace=True)
+                df.rename(columns={str(df.columns[0]): "timestamp"}, inplace=True)
             else:
                 logger.error(f"❌ No timestamp column in DataFrame for {symbol}")
                 return 0
@@ -276,7 +278,7 @@ class MarketDataStore:
         if rows_inserted > 0:
             logger.debug(f"✅ Stored {rows_inserted} bars for {symbol} {interval}")
 
-        return rows_inserted
+        return rows_inserted  # type: ignore[no-any-return]
 
     def get_ohlcv(
         self,
@@ -304,7 +306,7 @@ class MarketDataStore:
             FROM ohlcv
             WHERE symbol = ? AND interval = ?
         """
-        params = [symbol, interval]
+        params: list[str | int] = [symbol, interval]
 
         if period_days:
             cutoff = int((datetime.now() - timedelta(days=period_days)).timestamp())
@@ -358,7 +360,7 @@ class MarketDataStore:
         else:
             ttl = self.config["ttl_seconds"]["ohlcv_intraday"]
 
-        is_fresh = freshness.age_seconds < ttl
+        is_fresh: bool = freshness.age_seconds < ttl
         logger.debug(
             f"{'✅' if is_fresh else '❌'} {symbol} {interval} - "
             f"Age: {freshness.age_seconds:.0f}s / TTL: {ttl}s"

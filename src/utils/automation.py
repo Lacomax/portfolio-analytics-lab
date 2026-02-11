@@ -39,7 +39,7 @@ def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
     try:
         # Get recent volatility data
         data = yf.download(symbol, period="1mo", progress=False)
-        if data.empty or len(data) < 20:
+        if data is None or data.empty or len(data) < 20:
             return base_multiplier
 
         # Handle MultiIndex columns if present

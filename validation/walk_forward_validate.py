@@ -14,13 +14,13 @@ Usage:
 
 import argparse
 import json
+from collections.abc import Callable
 
 # Walk-Forward Validation Implementation (2026-01-20)
 # Full implementation replacing previous stub
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -50,7 +50,7 @@ class WalkForwardResult:
     oos_total_trades: int = 0
     overfitting_score: float = 0.0  # Mean degradation across windows
     passed: bool = False
-    windows: List[WindowResult] = None
+    windows: list[WindowResult] = None
 
     def __post_init__(self):
         if self.windows is None:
@@ -199,7 +199,7 @@ class WalkForwardValidator:
 
     def _simple_backtest(
         self, df: pd.DataFrame, signal_generator: Callable
-    ) -> List[dict]:
+    ) -> list[dict]:
         """
         Simple backtest for walk-forward windows.
 
@@ -355,7 +355,7 @@ def print_walk_forward_result(result: WalkForwardResult):
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 
-def load_validated_symbols() -> Dict[str, str]:
+def load_validated_symbols() -> dict[str, str]:
     """Load validated symbols from watchlist."""
     watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
     symbols = {}
@@ -376,7 +376,7 @@ def load_validated_symbols() -> Dict[str, str]:
 
 def fetch_historical_data(
     symbol: str, interval: str = "5m", months: int = 12
-) -> Optional[pd.DataFrame]:
+) -> pd.DataFrame | None:
     """
     Fetch historical data for walk-forward validation.
 
@@ -433,7 +433,7 @@ def fetch_historical_data(
 def create_signal_generator(scorer: UnifiedSignalScorer, symbol: str):
     """Create a signal generator function for the backtest engine."""
 
-    def signal_generator(df: pd.DataFrame) -> Optional[Dict]:
+    def signal_generator(df: pd.DataFrame) -> dict | None:
         try:
             signal = scorer.generate_signal(df, symbol)
             if signal is None:
@@ -474,7 +474,7 @@ def validate_symbol(
     train_months: int = 3,
     test_months: int = 1,
     verbose: bool = True,
-) -> Optional[WalkForwardResult]:
+) -> WalkForwardResult | None:
     """
     Run walk-forward validation on a single symbol.
 
@@ -561,8 +561,8 @@ def validate_symbol(
 
 
 def validate_all_symbols(
-    symbols: Dict[str, str], save_results: bool = False
-) -> Dict[str, WalkForwardResult]:
+    symbols: dict[str, str], save_results: bool = False
+) -> dict[str, WalkForwardResult]:
     """Validate all symbols and return results."""
     results = {}
     passed = []

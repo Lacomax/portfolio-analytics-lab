@@ -88,7 +88,7 @@ async def cmd_start(
         "/pause /resume - Pausar/reanudar\n\n"
         "/help full - Ver detalles\n"
     )
-    await update.message.reply_text(msg, parse_mode="HTML")
+    await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
 
 
 async def cmd_help(
@@ -104,7 +104,7 @@ async def cmd_help(
 
     # Check for /help full
     msg_text = update.message.text if update.message else ""
-    show_full = "full" in msg_text.lower()
+    show_full = "full" in (msg_text or "").lower()
 
     if not show_full:
         await cmd_start(update, context, bot)
@@ -173,7 +173,7 @@ Cerrar posiciones manualmente:
 Kill switch - para trading
 """
 
-    await update.message.reply_text(msg, parse_mode="HTML")
+    await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
 
 
 async def handle_unknown(
@@ -193,7 +193,7 @@ async def handle_unknown(
     if msg_text and msg_text.startswith("/"):
         logger.warning(f"Command not matched by handlers: {msg_text}")
         # Don't show help for unmatched commands, show error instead
-        await update.message.reply_text(f"Comando no reconocido: {msg_text.split()[0]}")
+        await update.message.reply_text(f"Comando no reconocido: {msg_text.split()[0]}")  # type: ignore[union-attr]
         return
     await cmd_start(update, context, bot)
 
@@ -220,7 +220,7 @@ async def cmd_status(
         state = await bot._get_cached_state()
 
         if state is None:
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 "V4 no ha iniciado aun. Ejecuta: python paper_trader_v4.py"
             )
             return
@@ -230,10 +230,10 @@ async def cmd_status(
         # FIX (2026-02-01): Truncate to 4096 chars to prevent BadRequest
         msg = bot._truncate_message(msg)
 
-        await update.message.reply_text(msg, parse_mode="HTML")
+        await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
     except Exception as e:
         logger.exception(f"Error in cmd_status: {e}")
-        await update.message.reply_text(bot._format_error("obtener status"))
+        await update.message.reply_text(bot._format_error("obtener status"))  # type: ignore[union-attr]
 
 
 async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
@@ -289,7 +289,7 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
         "MAX": bot._calc_portfolio_stats(max_portfolio, live_prices),
     }
     if has_ib:
-        stats["IB"] = bot._calc_portfolio_stats(ib_pdata, live_prices)
+        stats["IB"] = bot._calc_portfolio_stats(ib_pdata, live_prices)  # type: ignore[arg-type]
 
     # Helper for money formatting with proper spacing
     def fmt_eq(val):
@@ -392,7 +392,7 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
                     price = live_prices.get(
                         symbol, pos.get("current_price", pos.get("entry_price", 0))
                     )
-                    pnl_val = bot._calc_position_pnl(pos, price)
+                    pnl_val = bot._calc_position_pnl(pos, float(price or 0.0))
                     row += f"{pnl_val:>+7.0f} "
                 else:
                     row += f"{_dot:>7} "
@@ -493,7 +493,7 @@ async def cmd_positions(
         state = await async_read_json(STATE_FILE)
 
         if state is None:
-            await update.message.reply_text("V4 no ha iniciado aun")
+            await update.message.reply_text("V4 no ha iniciado aun")  # type: ignore[union-attr]
             return
 
         portfolios = _extract_portfolios(state)
@@ -521,7 +521,7 @@ async def cmd_positions(
             and not max_positions
             and not ib_positions
         ):
-            await update.message.reply_text("No hay posiciones abiertas")
+            await update.message.reply_text("No hay posiciones abiertas")  # type: ignore[union-attr]
             return
 
         # Fetch live prices (run in thread to avoid blocking)
@@ -549,6 +549,7 @@ async def cmd_positions(
                 entry_price = float(pos.get("entry_price", 0))
                 current = float(
                     live_prices.get(symbol, pos.get("current_price", entry_price))
+                    or 0.0
                 )
                 shares = float(pos.get("shares", 0))
                 at_breakeven = pos.get("at_breakeven", False)
@@ -682,13 +683,13 @@ async def cmd_positions(
 
         # IB Live V4 positions (already loaded above)
         if ib_positions:
-            ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
+            ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"  # type: ignore[union-attr]
             msg += format_positions(ib_positions, ib_label)
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
     except Exception as e:
         logger.exception(f"Error in cmd_positions: {e}")
-        await update.message.reply_text(bot._format_error("obtener posiciones"))
+        await update.message.reply_text(bot._format_error("obtener posiciones"))  # type: ignore[union-attr]
 
 
 # =========================================================================
@@ -714,7 +715,7 @@ async def cmd_trades(
         state = await async_read_json(STATE_FILE)
 
         if state is None:
-            await update.message.reply_text("V4 no ha iniciado aun")
+            await update.message.reply_text("V4 no ha iniciado aun")  # type: ignore[union-attr]
             return
 
         portfolios = _extract_portfolios(state)
@@ -737,7 +738,7 @@ async def cmd_trades(
             and not carver_trades
             and not max_trades
         ):
-            await update.message.reply_text("No hay trades en historial")
+            await update.message.reply_text("No hay trades en historial")  # type: ignore[union-attr]
             return
 
         def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
@@ -879,9 +880,9 @@ async def cmd_trades(
             messages = [header + "<i>No hay trades</i>"]
 
         for msg in messages:
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 bot._truncate_message(msg), parse_mode="HTML"
             )
     except Exception as e:
         logger.exception(f"Error in cmd_trades: {e}")
-        await update.message.reply_text(bot._format_error("obtener trades"))
+        await update.message.reply_text(bot._format_error("obtener trades"))  # type: ignore[union-attr]

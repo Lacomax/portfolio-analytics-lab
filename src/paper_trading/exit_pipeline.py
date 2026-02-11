@@ -32,6 +32,9 @@ try:
 
     FILE_LOCK_AVAILABLE = True
 except ImportError:
+    import types as _types
+
+    filelock = _types.ModuleType("filelock")  # stub for type checker
     FILE_LOCK_AVAILABLE = False
 
 from src.config import get_config
@@ -112,7 +115,7 @@ class ExitPipeline:
         portfolio: Portfolio,
         symbol: str,
         reason: str,
-        exit_price_override: float = None,
+        exit_price_override: float | None = None,
     ) -> bool:
         """Exit a full position."""
         if symbol not in portfolio.positions:
@@ -424,7 +427,7 @@ class ExitPipeline:
 
         # Get adaptive ATR multiplier
         try:
-            atr_mult = get_adaptive_atr_multiplier()
+            atr_mult = get_adaptive_atr_multiplier()  # type: ignore[call-arg]
         except Exception as e:
             self._logger.debug(f"ATR multiplier fetch error: {e}")
             atr_mult = 1.0
@@ -464,7 +467,7 @@ class ExitPipeline:
                 portfolio,
                 symbol,
                 partial_decision.partial_shares,
-                partial_decision.exit_reason,
+                partial_decision.exit_reason or "SMART_PARTIAL",
             )
             if symbol in portfolio.positions:
                 pos = portfolio.positions[symbol]
@@ -503,7 +506,7 @@ class ExitPipeline:
                 portfolio,
                 symbol,
                 partial_decision.partial_shares,
-                partial_decision.exit_reason,
+                partial_decision.exit_reason or "CARVER_PARTIAL",
             )
             if symbol in portfolio.positions:
                 pos = portfolio.positions[symbol]
@@ -912,7 +915,7 @@ class ExitPipeline:
                     try:
                         sector_info = SECTOR_CORRELATIONS[symbol]
                         underlying = sector_info["underlying"]
-                        corr = sector_info["correlation"]
+                        corr: float = sector_info["correlation"]  # type: ignore[assignment]
 
                         ul_data = self.scanner.fetch_data(
                             underlying, period="5d", interval="1h"

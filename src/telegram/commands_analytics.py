@@ -73,7 +73,7 @@ async def cmd_analyze(
     if not bot._is_authorized(update):
         return
     if not context.args:
-        await update.message.reply_text("Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL")
+        await update.message.reply_text("Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL")  # type: ignore[union-attr]
         return
 
     try:
@@ -85,7 +85,7 @@ async def cmd_analyze(
         SCORER_AVAILABLE = False
 
     if not SCORER_AVAILABLE:
-        await update.message.reply_text("El analizador de senales no esta disponible.")
+        await update.message.reply_text("El analizador de senales no esta disponible.")  # type: ignore[union-attr]
         return
 
     symbol = context.args[0].upper()
@@ -96,10 +96,10 @@ async def cmd_analyze(
         or len(symbol) > 15
         or not all(c.isalnum() or c in ".-" for c in symbol)
     ):
-        await update.message.reply_text("Invalid symbol format.")
+        await update.message.reply_text("Invalid symbol format.")  # type: ignore[union-attr]
         return
 
-    await update.message.reply_text(f"Analizando {symbol}...")
+    await update.message.reply_text(f"Analizando {symbol}...")  # type: ignore[union-attr]
 
     try:
         from src.utils.file_io import safe_read_json
@@ -114,6 +114,8 @@ async def cmd_analyze(
                 / "validated_watchlist.json"
             )
             wl = safe_read_json(watchlist_path, default={})
+            if wl is None:
+                wl = {}
             if symbol in wl.get("validated", []):
                 watchlist_interval = "5m"
                 watchlist_market = "US"
@@ -200,12 +202,12 @@ async def cmd_analyze(
 
         # Fetch data, signal, and stock info
         def _fetch_and_score():
-            fetcher = LiveMarketFetcher()
+            fetcher = LiveMarketFetcher()  # pyright: ignore[reportPossiblyUnboundVariable]
             df = fetcher.get_intraday_data(symbol, interval=interval, days=days)
             if df.empty or len(df) < _TG_MIN_BARS_ANALYSIS:
                 return None, None, None
 
-            scorer = UnifiedSignalScorer()
+            scorer = UnifiedSignalScorer()  # pyright: ignore[reportPossiblyUnboundVariable]
             signal = scorer.generate_signal(df, symbol)
 
             # Try to get stock name
@@ -226,11 +228,11 @@ async def cmd_analyze(
         df, signal, stock_name = await asyncio.to_thread(_fetch_and_score)
 
         if df is None or signal is None:
-            await update.message.reply_text(f"No hay suficientes datos para {symbol}")
+            await update.message.reply_text(f"No hay suficientes datos para {symbol}")  # type: ignore[union-attr]
             return
 
         if signal.price == 0:
-            await update.message.reply_text(f"No se pudo analizar {symbol}")
+            await update.message.reply_text(f"No se pudo analizar {symbol}")  # type: ignore[union-attr]
             return
 
         # Check if symbol has position in any portfolio
@@ -334,10 +336,10 @@ async def cmd_analyze(
         else:
             msg += "</pre>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
     except Exception as e:
         logger.exception(f"Error in cmd_analyze: {e}")
-        await update.message.reply_text(bot._format_error("analizar simbolo"))
+        await update.message.reply_text(bot._format_error("analizar simbolo"))  # type: ignore[union-attr]
 
 
 # =========================================================================
@@ -362,7 +364,7 @@ async def cmd_metrics(
 
         state = await bot._get_cached_state()
         if state is None:
-            await update.message.reply_text("V4 no ha iniciado aun")
+            await update.message.reply_text("V4 no ha iniciado aun")  # type: ignore[union-attr]
             return
 
         portfolios_data = _extract_portfolios(state)
@@ -486,6 +488,7 @@ async def cmd_metrics(
             avg_hold_hours = sum(hold_times) / len(hold_times) if hold_times else 0
 
             # Trades per week
+            trades_per_week: float = 0
             if len(trades) >= 2:
                 sorted_trades = sorted(trades, key=lambda x: x.get("exit_time", ""))
                 first_exit = sorted_trades[0].get("exit_time", "")
@@ -614,7 +617,7 @@ async def cmd_metrics(
         # === RISK METRICS ===
         msg += f"{'MaxDD$':<8}"
         for pf in pf_names:
-            v = all_metrics[pf]["max_dd"]
+            v = float(all_metrics[pf]["max_dd"])
             msg += f"{-v:>+7,.0f} " if v > 0 else "      - "
         msg = msg.rstrip() + "\n"
 
@@ -625,7 +628,7 @@ async def cmd_metrics(
 
         msg += f"{'Recovry':<8}"
         for pf in pf_names:
-            v = all_metrics[pf]["recovery"]
+            v = float(all_metrics[pf]["recovery"])
             msg += f"{v:>7.1f} " if v else "      - "
         msg = msg.rstrip() + "\n"
 
@@ -639,14 +642,14 @@ async def cmd_metrics(
 
         msg += f"{'Payoff':<8}"
         for pf in pf_names:
-            v = all_metrics[pf]["payoff"]
+            v = float(all_metrics[pf]["payoff"])
             msg += f"{v:>7.2f} " if v > 0 else "      - "
         msg = msg.rstrip() + "\n"
 
         msg += f"{'AvgW/L$':<8}"
         for pf in pf_names:
-            w = all_metrics[pf]["avg_win"]
-            lo = all_metrics[pf]["avg_loss"]
+            w = float(all_metrics[pf]["avg_win"])
+            lo = float(all_metrics[pf]["avg_loss"])
             if w > 0 or lo < 0:
                 msg += f"{w:+.0f}/{lo:.0f} ".rjust(8)
             else:
@@ -655,13 +658,13 @@ async def cmd_metrics(
 
         msg += f"{'Best$':<8}"
         for pf in pf_names:
-            v = all_metrics[pf]["best_trade"]
+            v = float(all_metrics[pf]["best_trade"])
             msg += f"{v:>+7,.0f} " if v else "      - "
         msg = msg.rstrip() + "\n"
 
         msg += f"{'Worst$':<8}"
         for pf in pf_names:
-            v = all_metrics[pf]["worst_trade"]
+            v = float(all_metrics[pf]["worst_trade"])
             msg += f"{v:>+7,.0f} " if v else "      - "
         msg = msg.rstrip() + "\n"
 
@@ -683,14 +686,14 @@ async def cmd_metrics(
         # === CONSISTENCY ===
         msg += f"{'Streaks':<8}"
         for pf in pf_names:
-            w = all_metrics[pf]["max_win_streak"]
-            lo = all_metrics[pf]["max_consec"]
+            w = int(all_metrics[pf]["max_win_streak"])
+            lo = int(all_metrics[pf]["max_consec"])
             msg += f"{w}W/{lo}L".rjust(7) + " "
         msg = msg.rstrip() + "\n"
 
         msg += f"{'AvgHold':<8}"
         for pf in pf_names:
-            h = all_metrics[pf]["avg_hold"]
+            h = float(all_metrics[pf]["avg_hold"])
             if h > 24:
                 msg += f"{h / 24:>5.1f}d ".rjust(8)
             elif h > 0:
@@ -701,7 +704,7 @@ async def cmd_metrics(
 
         msg += f"{'Trd/Wk':<8}"
         for pf in pf_names:
-            v = all_metrics[pf]["trades_week"]
+            v = float(all_metrics[pf]["trades_week"])
             msg += f"{v:>7.1f} " if v > 0 else "      - "
         msg = msg.rstrip() + "\n"
 
@@ -780,10 +783,10 @@ async def cmd_metrics(
         msg += "<code>Payoff=AvgWin/AvgLoss | Recovry=PnL/DD</code>\n"
         msg += "<code>Streaks=MaxWin/MaxLoss consecutive</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
     except Exception as e:
         logger.exception(f"Error in cmd_metrics: {e}")
-        await update.message.reply_text(bot._format_error("calcular metrics"))
+        await update.message.reply_text(bot._format_error("calcular metrics"))  # type: ignore[union-attr]
 
 
 # =========================================================================
@@ -817,7 +820,7 @@ async def cmd_daily(
 
         # Load V4 state
         if not STATE_FILE.exists():
-            await update.message.reply_text("V4 no ha iniciado aun")
+            await update.message.reply_text("V4 no ha iniciado aun")  # type: ignore[union-attr]
             return
 
         state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
@@ -877,7 +880,7 @@ async def cmd_daily(
                     continue
 
         if not daily_data:
-            await update.message.reply_text(f"No hay trades en los ultimos {days} dias")
+            await update.message.reply_text(f"No hay trades en los ultimos {days} dias")  # type: ignore[union-attr]
             return
 
         # Sort dates chronologically
@@ -893,8 +896,8 @@ async def cmd_daily(
         _dbl_line = "\u2550" * sep_col_width
         msg += f"{'':6}{_dbl_line}\n"
 
-        totals_gross = dict.fromkeys(pf_keys, 0.0)
-        totals_fees = dict.fromkeys(pf_keys, 0.0)
+        totals_gross: dict[str, float] = dict.fromkeys(pf_keys, 0.0)
+        totals_fees: dict[str, float] = dict.fromkeys(pf_keys, 0.0)
 
         for date_key in sorted_dates:
             row = f"{date_key:<6}"
@@ -933,11 +936,11 @@ async def cmd_daily(
 
         msg += "</pre>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
 
     except Exception as e:
         logger.exception(f"Error in cmd_daily: {e}")
-        await update.message.reply_text(bot._format_error("obtener daily"))
+        await update.message.reply_text(bot._format_error("obtener daily"))  # type: ignore[union-attr]
 
 
 # =========================================================================
@@ -967,7 +970,7 @@ async def cmd_slippage(
 
         state = await bot._get_cached_state()
         if state is None:
-            await update.message.reply_text("V4 no ha iniciado aun")
+            await update.message.reply_text("V4 no ha iniciado aun")  # type: ignore[union-attr]
             return
 
         portfolios_data = _extract_portfolios(state)
@@ -992,7 +995,7 @@ async def cmd_slippage(
         trades_with_sp = [t for t in all_trades if t.get("signal_price", 0) > 0]
 
         if not trades_with_sp:
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 "No trades with signal_price data yet.\n"
                 "TCA tracking starts after v3.42.0 — new trades will have slippage data."
             )
@@ -1037,8 +1040,8 @@ async def cmd_slippage(
 
         msg += f"\n<code>{len(trades_with_sp)} trades analyzed</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
 
     except Exception as e:
         logger.exception(f"Error in cmd_slippage: {e}")
-        await update.message.reply_text(bot._format_error("calcular slippage"))
+        await update.message.reply_text(bot._format_error("calcular slippage"))  # type: ignore[union-attr]

@@ -110,7 +110,7 @@ def calculate_profit_factor(trades: list[dict]) -> float:
     if gross_loss == 0:
         return float("inf") if gross_profit > 0 else 0.0
 
-    return gross_profit / gross_loss
+    return float(gross_profit / gross_loss)
 
 
 def filter_trades_by_days(trades: list[dict], days: int) -> list[dict]:

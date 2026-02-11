@@ -61,7 +61,7 @@ def _set_config(
 
 # Timezone and calendar imports (optional)
 try:
-    import pytz
+    import pytz  # type: ignore[import-untyped,unused-ignore]
 
     MUNICH_TZ = pytz.timezone("Europe/Berlin")
     ET_TZ = pytz.timezone("US/Eastern")
@@ -317,7 +317,7 @@ async def cmd_signals(
         data = await async_read_json(signals_file)
 
         if data is None:
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 "V4 no ha escaneado aun. Espera al proximo ciclo."
             )
             return
@@ -507,7 +507,7 @@ async def cmd_signals(
             msg += "<i>V4 no ha escaneado aun</i>"
         else:
             all_signals = data.get("signals", [])
-            markets = {
+            markets: dict[str, list[dict]] = {
                 "us": [],
                 "crypto": [],
                 "futures": [],
@@ -596,10 +596,10 @@ async def cmd_signals(
         msg += "<code>chskm=holding .=ready -=no !=corr</code>\n"
         msg += "<code>*=max \u20ac=cash #=halt ~=cool/EOD</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
     except Exception as e:
         logger.exception(f"Error in cmd_signals: {e}")
-        await update.message.reply_text(bot._format_error("obtener senales"))
+        await update.message.reply_text(bot._format_error("obtener senales"))  # type: ignore[union-attr]
 
 
 # =========================================================================
@@ -621,7 +621,7 @@ async def cmd_regime(
         return
     try:
         if not REGIME_AVAILABLE:
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 "Regime detector not available.\n"
                 "Install required dependencies or check logs for import errors."
             )
@@ -631,7 +631,9 @@ async def cmd_regime(
         sector_detector = bot._get_sector_detector()
 
         if detector is None or sector_detector is None:
-            await update.message.reply_text("Regime detector not initialized.")
+            await update.message.reply_text(  # type: ignore[union-attr]
+                "Regime detector not initialized."
+            )
             return
 
         # Check if symbol argument provided
@@ -765,10 +767,10 @@ async def cmd_regime(
 
         msg += "<code>All portfolios: sector filter active</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
     except Exception as e:
         logger.exception(f"Error in cmd_regime: {e}")
-        await update.message.reply_text(bot._format_error("obtener regimen"))
+        await update.message.reply_text(bot._format_error("obtener regimen"))  # type: ignore[union-attr]
 
 
 async def _show_symbol_regime(
@@ -888,11 +890,11 @@ async def _show_symbol_regime(
 
         msg += f"<code>Mapping: {tier}</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
 
     except Exception as e:
         logger.exception(f"Error in _show_symbol_regime: {e}")
-        await update.message.reply_text(
+        await update.message.reply_text(  # type: ignore[union-attr]
             f"\u274c Error getting regime for {symbol}\n"
             f"Make sure the symbol is valid."
         )
@@ -948,7 +950,7 @@ async def cmd_calendar(
             dt = datetime.combine(local_now.date(), t)
             dt = market_tz.localize(dt)
             munich_dt = dt.astimezone(MUNICH_TZ)
-            return munich_dt.strftime("%H:%M")
+            return str(munich_dt.strftime("%H:%M"))
 
         def get_market_times(market_code: str) -> dict:
             if market_code == "CRYPTO":
@@ -1158,7 +1160,9 @@ async def cmd_calendar(
             if st == "CLOS":
                 st = "CLSD"
             state_str = st.ljust(4)
-            name_str = short_names.get(row["name"], row["name"][:6]).ljust(6)
+            name_str = (
+                short_names.get(row["name"], row["name"][:6]) or row["name"][:6]
+            ).ljust(6)
             next_str = row["next"][:9].ljust(9)
             msg += f"{state_str} {name_str} {next_str} {row['start']:>5} {row['stop']:>5}\n"
 
@@ -1204,7 +1208,7 @@ async def cmd_calendar(
         for event in events:
             msg += f"  {event}\n"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")
+        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
     except Exception as e:
         logger.exception(f"Error in cmd_calendar: {e}")
-        await update.message.reply_text(bot._format_error("obtener calendario"))
+        await update.message.reply_text(bot._format_error("obtener calendario"))  # type: ignore[union-attr]

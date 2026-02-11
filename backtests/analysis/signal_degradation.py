@@ -31,7 +31,6 @@ Usage:
 
 import logging
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -50,13 +49,13 @@ class QualityHistory:
     entry_bar: int
     entry_quality: str
     entry_score: float
-    history: List[Tuple[int, str, float]] = field(
+    history: list[tuple[int, str, float]] = field(
         default_factory=list
     )  # (bar, quality, score)
-    exit_bar: Optional[int] = None
-    exit_quality: Optional[str] = None
-    exit_score: Optional[float] = None
-    exit_reason: Optional[str] = None
+    exit_bar: int | None = None
+    exit_quality: str | None = None
+    exit_score: float | None = None
+    exit_reason: str | None = None
 
     @property
     def bars_held(self) -> int:
@@ -105,8 +104,8 @@ class SignalDegradationTracker:
     """Track signal quality degradation across backtests."""
 
     def __init__(self):
-        self.positions: Dict[str, QualityHistory] = {}  # symbol -> history
-        self.completed: List[QualityHistory] = []
+        self.positions: dict[str, QualityHistory] = {}  # symbol -> history
+        self.completed: list[QualityHistory] = []
 
     def track_entry(
         self, symbol: str, entry_bar: int, entry_quality: str, entry_score: float
@@ -140,7 +139,7 @@ class SignalDegradationTracker:
             self.completed.append(pos)
             del self.positions[symbol]
 
-    def analyze(self) -> Dict:
+    def analyze(self) -> dict:
         """
         Analyze signal degradation patterns.
 
@@ -203,7 +202,7 @@ class SignalDegradationTracker:
         }
 
 
-def print_degradation_analysis(analysis: Dict):
+def print_degradation_analysis(analysis: dict):
     """Print signal degradation analysis."""
     print("\n" + "=" * 60)
     print("SIGNAL DEGRADATION ANALYSIS")

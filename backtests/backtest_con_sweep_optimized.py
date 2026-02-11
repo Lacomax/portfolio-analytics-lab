@@ -14,7 +14,6 @@ import time
 import warnings
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -102,11 +101,11 @@ class OptimizedConservativeSweep:
     def __init__(self, months: int = 1):
         self.months = months
         self.unified = UnifiedSignalScorer()
-        self.precomputed: Dict[str, List[PrecomputedBar]] = {}
+        self.precomputed: dict[str, list[PrecomputedBar]] = {}
 
     def fetch_and_precompute(
         self, symbol: str, interval: str
-    ) -> Optional[List[PrecomputedBar]]:
+    ) -> list[PrecomputedBar] | None:
         """Fetch data and pre-compute all signals"""
         try:
             end = datetime.now()
@@ -208,7 +207,7 @@ class OptimizedConservativeSweep:
                 self.trailing_stop = stop_loss
                 self.at_breakeven = False
 
-        positions: Dict[str, Position] = {}
+        positions: dict[str, Position] = {}
         trades = []
         equity = INITIAL_CAPITAL
         equity_curve = [INITIAL_CAPITAL]
@@ -221,7 +220,7 @@ class OptimizedConservativeSweep:
                 return price * shares * COMMISSION_CRYPTO
             return max(1.0, shares * COMMISSION_STOCK)
 
-        def check_entry(bar: PrecomputedBar, symbol: str) -> Tuple[bool, str, float]:
+        def check_entry(bar: PrecomputedBar, symbol: str) -> tuple[bool, str, float]:
             if symbol in QUANTUM_SYMBOLS:
                 return False, None, 1.0
             if bar.signal_quality not in ["EXCELLENT", "GOOD"]:

@@ -31,6 +31,9 @@ try:
 
     FILE_LOCK_AVAILABLE = True
 except ImportError:
+    import types as _types
+
+    filelock = _types.ModuleType("filelock")  # stub for type checker
     FILE_LOCK_AVAILABLE = False
     logger.warning("filelock not available - file operations will not be locked")
 
@@ -174,7 +177,7 @@ def safe_write_json(
                 return True
             except Exception as fallback_error:
                 logger.error(f"Fallback write also failed: {fallback_error}")
-                raise last_error from fallback_error
+                raise last_error from fallback_error  # type: ignore[misc]
 
     except Exception as e:
         if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):

@@ -106,53 +106,67 @@ try:
 except ImportError:
     _NOTIFICATIONS_AVAILABLE = False
 
+    # Fallback stubs so pyright doesn't report possibly unbound
+    def add_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
+        return False
+
+    def add_entry_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
+        return False
+
+    def add_exit_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
+        return False
+
+    def add_partial_exit_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
+        return False
+
+
 try:
     from src.signals.validation import validate_signal
 except ImportError:
-    validate_signal = None
+    validate_signal = None  # type: ignore[assignment]
 
 try:
     from src.utils.validation import OHLCVValidator
 
     _ohlcv_validator = OHLCVValidator()
 except ImportError:
-    _ohlcv_validator = None
+    _ohlcv_validator = None  # type: ignore[assignment]
 
 # ── Optional Dependencies (fail gracefully) ─────────────────────────────────
 try:
     from src.calendar.trading_calendar import TradingCalendar
 except ImportError:
-    TradingCalendar = None
+    TradingCalendar = None  # type: ignore[assignment, misc]
 
 try:
     from src.market_data.hybrid_fetcher import HybridFetcher
 except ImportError:
-    HybridFetcher = None
+    HybridFetcher = None  # type: ignore[assignment, misc]
 
 try:
     from src.regime.market_regime import MarketRegimeDetector
 except ImportError:
-    MarketRegimeDetector = None
+    MarketRegimeDetector = None  # type: ignore[assignment, misc]
 
 try:
     from src.regime.market_regime import SectorRegimeDetector
 except ImportError:
-    SectorRegimeDetector = None
+    SectorRegimeDetector = None  # type: ignore[assignment, misc]
 
 try:
     from src.risk.circuit_breaker import CircuitBreakerManager
 except ImportError:
-    CircuitBreakerManager = None
+    CircuitBreakerManager = None  # type: ignore[assignment, misc]
 
 try:
     from src.signals.unified_scorer import UnifiedSignalScorer
 except ImportError:
-    UnifiedSignalScorer = None
+    UnifiedSignalScorer = None  # type: ignore[assignment, misc]
 
 try:
     from src.utils.price_fetcher import PriceFetcher
 except ImportError:
-    PriceFetcher = None
+    PriceFetcher = None  # type: ignore[assignment, misc]
 
 # ── Logging ─────────────────────────────────────────────────────────────────
 logger = logging.getLogger("ib_live_v4")
@@ -557,7 +571,7 @@ class IBLiveTraderV4:
         details: dict | None = None,
     ) -> None:
         """Append entry to decisions JSONL log."""
-        record = {
+        record: dict[str, object] = {
             "timestamp": datetime.now().isoformat(),
             "type": dtype,
             "portfolio": self.portfolio_name,
@@ -882,7 +896,7 @@ class IBLiveTraderV4:
         if self.portfolio_name == "MAX":
             common_kw["vix_level"] = self.current_vix
 
-        return func(signal, snapshot, self.config, **common_kw)
+        return func(signal, snapshot, self.config, **common_kw)  # type: ignore[no-any-return, operator]
 
     def _calculate_shares(self, signal: dict) -> float:
         """Calculate position size using src/core sizer."""
@@ -1103,9 +1117,9 @@ class IBLiveTraderV4:
         )
 
         # ── Place IB Bracket Order ──────────────────────────────────────
-        parent_order_id = 0
-        sl_order_id = None
-        tp_order_id = None
+        parent_order_id: int | None = 0
+        sl_order_id: int | None = None
+        tp_order_id: int | None = None
 
         if not self.dry_run and self.order_manager:
             contract = self._get_contract(symbol)
@@ -1218,9 +1232,7 @@ class IBLiveTraderV4:
 
                 # Check for partial fill before cancelling
                 if status_str == "PartiallyFilled":
-                    filled_qty = (
-                        status_info.filled if hasattr(status_info, "filled") else 0
-                    )
+                    filled_qty = status_info.filled_quantity if status_info else 0
                     self.logger.warning(
                         "[ENTRY] %s: Partial fill %s/%s -- cancelling remainder, "
                         "reconciliation will import partial position",
@@ -1310,7 +1322,7 @@ class IBLiveTraderV4:
         bridge = IBPositionBridge(
             position=position,
             orders=IBOrderState(
-                parent_order_id=parent_order_id,
+                parent_order_id=parent_order_id,  # type: ignore[arg-type]
                 sl_order_id=sl_order_id,
                 tp_order_id=tp_order_id,
                 state="OPEN",
@@ -1378,7 +1390,7 @@ class IBLiveTraderV4:
             # Check CLOSING positions for fill completion
             if bridge.orders.state == "CLOSING" and bridge.orders.parent_order_id:
                 try:
-                    status = self.order_manager.get_order_status(
+                    status = self.order_manager.get_order_status(  # type: ignore[union-attr]
                         bridge.orders.parent_order_id
                     )
                     if status and status.status == "Filled":
@@ -1540,7 +1552,9 @@ class IBLiveTraderV4:
                     and self._try_signal_aware_hold(pos, current_price)
                 ):
                     return
-            closed = self._execute_full_exit(bridge, decision.exit_reason, exit_price)
+            closed = self._execute_full_exit(
+                bridge, decision.exit_reason or "UNKNOWN", exit_price
+            )
             if not closed:
                 self.logger.info(
                     "[EXIT] %s deferred — close order pending, will retry next cycle",
@@ -1651,7 +1665,7 @@ class IBLiveTraderV4:
             from src.signals.unified_scorer import UnifiedSignalScorer
 
             scorer = UnifiedSignalScorer()
-            result = scorer.score(pos.symbol)
+            result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
             score = result.get("score", 0) if result else 0
         except Exception:
             return False
@@ -1690,7 +1704,7 @@ class IBLiveTraderV4:
             from src.signals.unified_scorer import UnifiedSignalScorer
 
             scorer = UnifiedSignalScorer()
-            result = scorer.score(pos.symbol)
+            result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
             score = result.get("score", 0) if result else 0
         except Exception:
             return False
@@ -2374,7 +2388,7 @@ class IBLiveTraderV4:
         contract = create_ib_contract(symbol, self.connector)
         if contract:
             self._contract_cache[symbol] = contract
-        return contract
+        return contract  # type: ignore[no-any-return]
 
     def _place_protective_stop(
         self,
@@ -2892,6 +2906,7 @@ class IBLiveTraderV4:
         capped at 5 minutes). The watchdog can see the "connecting" status
         in the heartbeat file.
         """
+        assert self.connector is not None  # Caller guards with `if self.connector`
         app_cfg = get_config()
         ib_cfg = app_cfg.ib_live_v4
         attempt = 0
@@ -2920,7 +2935,8 @@ class IBLiveTraderV4:
         """Create OrderManager from connector if not injected."""
         if self.order_manager is None and self.connector and self.connector.ib:
             self.order_manager = OrderManager(
-                self.connector.ib, self.connector.account_id
+                self.connector.ib,
+                self.connector.account_id,  # type: ignore[arg-type]
             )
         # Register IB error callback (Layer 3 stop protection)
         if self.connector and self.connector.ib:
@@ -3008,10 +3024,10 @@ class IBLiveTraderV4:
         ib_cfg = app_cfg.ib_live_v4
         connection_check_cycles = ib_cfg.connection_check_cycles
 
-        last_scan = 0
-        last_trailing = 0
-        last_reconcile = 0
-        last_regime = 0
+        last_scan: float = 0
+        last_trailing: float = 0
+        last_reconcile: float = 0
+        last_regime: float = 0
         cycle_count = 0
         kill_switch_notified = False
 
@@ -3073,8 +3089,11 @@ class IBLiveTraderV4:
                         "[HEALTH] OrderMonitor thread died! Restarting..."
                     )
                     add_notification(
-                        "IB_LIVE",
-                        "WARNING: OrderMonitor thread died — restarting L2 stop protection",
+                        {
+                            "type": "IB_LIVE",
+                            "portfolio": f"IB_{self.portfolio_name}",
+                            "message": "WARNING: OrderMonitor thread died — restarting L2 stop protection",
+                        }
                     )
                     self._start_order_monitor()
 
@@ -3339,7 +3358,7 @@ class IBLiveTraderV4:
                     ).dropna()
                     if len(combined) < 10:
                         continue
-                    corr = combined["new"].corr(combined["other"])
+                    corr = combined["new"].corr(combined["other"])  # pyright: ignore[reportArgumentType]
                     if abs(corr) >= threshold:
                         self.logger.info(
                             "Intra-cycle correlation: %s vs %s = %.2f (threshold %.2f)",
@@ -3484,7 +3503,7 @@ class IBLiveTraderV4:
                     sig["atr"] = get_price_in_usd(sig["atr"], symbol)
 
                     # Validate signal integrity
-                    if validate_signal and not validate_signal(
+                    if validate_signal is not None and not validate_signal(
                         sig, symbol=symbol, strict=True, log_rejections=True
                     ):
                         continue
@@ -3705,7 +3724,7 @@ def _close_all_positions(
 
     # ── Step 3: Place market close orders ──────────────────────────────
     print(f"\n[3/4] Placing {len(positions)} market close orders...")
-    order_mgr = OrderManager(ib=connector.ib, account_id=connector.account_id)
+    order_mgr = OrderManager(ib=connector.ib, account_id=connector.account_id)  # type: ignore[arg-type]
     order_ids = []
 
     for p in positions:
@@ -3734,7 +3753,7 @@ def _close_all_positions(
     print(f"\n[4/4] Waiting for {len(order_ids)} fills (30s timeout)...")
     timeout = 30
     start = time.time()
-    filled = set()
+    filled: set[int] = set()
 
     while time.time() - start < timeout and len(filled) < len(order_ids):
         # Let IB process events
@@ -3887,7 +3906,7 @@ def main():
     trading_config = TradingConfig.from_config_yaml()
 
     # ── Create Trader ───────────────────────────────────────────────────
-    connector = None
+    connector: IBKRConnector | None = None  # type: ignore[no-redef]
     if not args.dry_run and not args.status:
         connector = IBKRConnector(
             host=ib_cfg.host,
@@ -3906,37 +3925,37 @@ def main():
     circuit_breaker = None
     scorer = None
 
-    if HybridFetcher:
+    if HybridFetcher is not None:
         try:
             data_fetcher = HybridFetcher()
         except Exception as e:
             logger.warning("Failed to init HybridFetcher: %s", e)
 
-    if PriceFetcher:
+    if PriceFetcher is not None:
         try:
-            price_fetcher = PriceFetcher(data_fetcher=data_fetcher)
+            price_fetcher = PriceFetcher(data_fetcher=data_fetcher)  # type: ignore[call-arg]
         except Exception as e:
             logger.warning("Failed to init PriceFetcher: %s", e)
 
-    if MarketRegimeDetector:
+    if MarketRegimeDetector is not None:
         try:
             regime_detector = MarketRegimeDetector()
         except Exception as e:
             logger.warning("Failed to init MarketRegimeDetector: %s", e)
 
-    if SectorRegimeDetector:
+    if SectorRegimeDetector is not None:
         try:
             sector_regime = SectorRegimeDetector()
         except Exception as e:
             logger.warning("Failed to init SectorRegimeDetector: %s", e)
 
-    if TradingCalendar:
+    if TradingCalendar is not None:
         try:
             calendar = TradingCalendar()
         except Exception as e:
             logger.warning("Failed to init TradingCalendar: %s", e)
 
-    if CircuitBreakerManager:
+    if CircuitBreakerManager is not None:
         try:
             circuit_breaker = CircuitBreakerManager(
                 config=app_cfg.circuit_breakers,
@@ -3948,7 +3967,7 @@ def main():
         except Exception as e:
             logger.warning("Failed to init CircuitBreakerManager: %s", e)
 
-    if UnifiedSignalScorer:
+    if UnifiedSignalScorer is not None:
         try:
             scorer = UnifiedSignalScorer()
         except Exception as e:

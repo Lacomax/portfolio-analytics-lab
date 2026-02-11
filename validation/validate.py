@@ -18,7 +18,6 @@ import json
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
 
 try:
     import numpy as np
@@ -164,9 +163,7 @@ MIN_ALPHA = 0.0
 # =============================================================================
 
 
-def get_data(
-    symbol: str, interval: str = "15m", days: int = 60
-) -> Optional[pd.DataFrame]:
+def get_data(symbol: str, interval: str = "15m", days: int = 60) -> pd.DataFrame | None:
     """Fetch OHLCV data from Yahoo Finance."""
     if yf is None:
         return None
@@ -189,7 +186,7 @@ def get_data(
         return None
 
 
-def get_vix_data(days: int = 60) -> Optional[pd.DataFrame]:
+def get_vix_data(days: int = 60) -> pd.DataFrame | None:
     """Fetch VIX data."""
     if yf is None:
         return None
@@ -266,7 +263,7 @@ def get_regime(adx_value: float, prices: pd.Series, lookback: int = 20) -> str:
 # =============================================================================
 
 
-def validate_costs(symbols: List[str], days: int = 30, as_json: bool = False) -> Dict:
+def validate_costs(symbols: list[str], days: int = 30, as_json: bool = False) -> dict:
     """Validate symbols with transaction costs."""
     try:
         from backtests.backtest_signals import SignalBacktester
@@ -377,7 +374,7 @@ def validate_costs(symbols: List[str], days: int = 30, as_json: bool = False) ->
 # =============================================================================
 
 
-def run_backtest_subprocess(symbol: str, days: int = 60) -> Dict:
+def run_backtest_subprocess(symbol: str, days: int = 60) -> dict:
     """Run backtest for a single symbol via subprocess."""
     try:
         result = subprocess.run(
@@ -455,8 +452,8 @@ def run_backtest_subprocess(symbol: str, days: int = 60) -> Dict:
 
 
 def validate_revalidate(
-    symbols: List[str], days: int = 60, as_json: bool = False
-) -> Dict:
+    symbols: list[str], days: int = 60, as_json: bool = False
+) -> dict:
     """Full re-validation of symbols."""
     results = {
         "mode": "revalidate",
@@ -569,13 +566,13 @@ def should_trade(regime: str, entry_time, vix_value: float) -> bool:
 
 
 def backtest_oos_period(
-    symbols: List[str],
-    config: Dict,
-    df_dict: Dict,
-    vix_df: Optional[pd.DataFrame],
+    symbols: list[str],
+    config: dict,
+    df_dict: dict,
+    vix_df: pd.DataFrame | None,
     start_idx: int,
     end_idx: int,
-) -> Optional[Dict]:
+) -> dict | None:
     """Backtest on a specific period for OOS validation."""
     try:
         from src.signals.unified_scorer import UnifiedSignalScorer
@@ -698,7 +695,7 @@ def get_oos_status(pf: float) -> str:
         return "OVERFIT"
 
 
-def validate_oos(symbols: List[str], days: int = 60, as_json: bool = False) -> Dict:
+def validate_oos(symbols: list[str], days: int = 60, as_json: bool = False) -> dict:
     """Out-of-sample validation."""
     if pd is None or yf is None:
         return {"error": "pandas/yfinance not available"}
@@ -844,7 +841,7 @@ def validate_oos(symbols: List[str], days: int = 60, as_json: bool = False) -> D
 # =============================================================================
 
 
-def validate_quick(symbols: List[str], as_json: bool = False) -> Dict:
+def validate_quick(symbols: list[str], as_json: bool = False) -> dict:
     """Quick validation using SignalBacktester."""
     return validate_costs(symbols, days=30, as_json=as_json)
 

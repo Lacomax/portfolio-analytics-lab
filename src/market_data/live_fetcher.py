@@ -159,11 +159,11 @@ class LiveMarketFetcher:
             df = df.reset_index(drop=True)
 
             # Cache the result
-            self._data_cache[cache_key] = (datetime.now(), df.copy())
+            self._data_cache[cache_key] = (datetime.now(), df.copy())  # pyright: ignore[reportArgumentType]
             self._enforce_data_cache_limit()
 
             logger.info(f"Fetched {len(df)} bars for {symbol} ({interval})")
-            return df
+            return df  # pyright: ignore[reportReturnType]
 
         except Exception as e:
             logger.error(f"Error fetching data for {symbol}: {e}")
@@ -219,13 +219,13 @@ class LiveMarketFetcher:
 
             quote = MarketQuote(
                 symbol=symbol,
-                price=float(current_price),
+                price=float(current_price),  # pyright: ignore[reportArgumentType]
                 change=float(current_price - prev_close),
                 change_pct=float((current_price - prev_close) / prev_close * 100)
                 if prev_close
                 else 0,
                 volume=int(hist["Volume"].iloc[-1]),
-                avg_volume=int(info.average_volume)
+                avg_volume=int(info.average_volume)  # pyright: ignore[reportAttributeAccessIssue]
                 if hasattr(info, "average_volume")
                 else 0,
                 high=float(hist["High"].iloc[-1]),
@@ -233,11 +233,11 @@ class LiveMarketFetcher:
                 open=float(hist["Open"].iloc[-1]),
                 prev_close=float(prev_close),
                 timestamp=datetime.now(),
-                bid=float(info.bid)
-                if hasattr(info, "bid") and info.bid
+                bid=float(info.bid)  # pyright: ignore[reportAttributeAccessIssue, reportArgumentType]
+                if hasattr(info, "bid") and info.bid  # pyright: ignore[reportAttributeAccessIssue]
                 else current_price,
-                ask=float(info.ask)
-                if hasattr(info, "ask") and info.ask
+                ask=float(info.ask)  # pyright: ignore[reportAttributeAccessIssue, reportArgumentType]
+                if hasattr(info, "ask") and info.ask  # pyright: ignore[reportAttributeAccessIssue]
                 else current_price,
             )
 
@@ -292,8 +292,8 @@ class LiveMarketFetcher:
 
         # Calculate metrics (guard against zero prices)
         close_shifted = close[:-1]
-        close_shifted = np.where(close_shifted == 0, np.nan, close_shifted)
-        returns = np.diff(close) / close_shifted
+        close_shifted = np.where(close_shifted == 0, np.nan, close_shifted)  # pyright: ignore[reportCallIssue, reportArgumentType]
+        returns = np.diff(close) / close_shifted  # pyright: ignore[reportCallIssue, reportArgumentType]
         returns = np.nan_to_num(returns, nan=0.0)  # Replace NaN with 0
         recent_returns = returns[-lookback:]
 
@@ -323,7 +323,7 @@ class LiveMarketFetcher:
 
         # Volume trend
         volume = df["volume"].values[-lookback:]
-        volume_avg = np.mean(volume)
+        volume_avg = np.mean(volume)  # pyright: ignore[reportCallIssue, reportArgumentType]
         volume_latest = volume[-1]
         volume_ratio = volume_latest / volume_avg if volume_avg > 0 else 1.0
 

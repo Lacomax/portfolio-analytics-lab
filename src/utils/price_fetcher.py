@@ -23,6 +23,9 @@ try:
 
     YF_AVAILABLE = True
 except ImportError:
+    import types as _types
+
+    yf = _types.ModuleType("yfinance")  # stub for type checker
     YF_AVAILABLE = False
     logger.warning("yfinance not available")
 
@@ -109,7 +112,7 @@ class PriceFetcher:
 
             if not hist.empty:
                 # Reject non-current data (holiday/closed market returns previous session)
-                last_data_date = hist.index[-1].date()
+                last_data_date = hist.index[-1].date()  # pyright: ignore[reportAttributeAccessIssue]
                 today = datetime.now().date()
                 if last_data_date < today:
                     logger.debug(

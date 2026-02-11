@@ -8,7 +8,6 @@ Checks: existence, data availability, volume, price quality
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Tuple
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
@@ -41,7 +40,7 @@ class SymbolValidator:
 
     def validate_symbol(
         self, symbol: str, timeframe: str, region: str
-    ) -> Tuple[str, str, dict]:
+    ) -> tuple[str, str, dict]:
         """
         Validate a single symbol
         Returns: (status, reason, details)

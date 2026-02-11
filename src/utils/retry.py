@@ -86,7 +86,7 @@ def retry_with_backoff(
                             f"All {config.max_retries} retries exhausted for {func.__name__}: {e}"
                         )
 
-            raise last_exception
+            raise last_exception  # type: ignore[misc]
 
         return wrapper
 
@@ -304,7 +304,7 @@ class APIClient:
                     )
                     time.sleep(delay)
 
-        raise last_exception
+        raise last_exception  # type: ignore[misc]
 
 
 if __name__ == "__main__":

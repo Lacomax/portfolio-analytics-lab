@@ -104,7 +104,7 @@ class OHLCVValidator:
 
         # Validate data types
         for col in required_cols:
-            if col in df.columns and not np.issubdtype(df[col].dtype, np.number):
+            if col in df.columns and not np.issubdtype(df[col].dtype, np.number):  # pyright: ignore[reportArgumentType]
                 result.add_error(f"{symbol}: Column '{col}' is not numeric")
 
         if not result.is_valid:

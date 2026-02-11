@@ -8,7 +8,6 @@ Tests data availability for major Asian market symbols including:
 
 import time
 from datetime import datetime
-from typing import Dict
 
 import yfinance as yf
 
@@ -111,7 +110,7 @@ MARKET_HOURS = {
 INTERVALS = ["5m", "15m", "1h", "4h", "1d"]
 
 
-def fetch_symbol_data(symbol: str, name: str) -> Dict:
+def fetch_symbol_data(symbol: str, name: str) -> dict:
     """Test data availability for a single symbol."""
     result = {
         "symbol": symbol,
@@ -208,8 +207,12 @@ def main():
         # Print market hours
         hours = MARKET_HOURS.get(market, {})
         if hours:
-            print(f"  Market Hours (Local): {hours.get('local_open', 'N/A')} - {hours.get('local_close', 'N/A')} {hours.get('timezone', '')}")
-            print(f"  Market Hours (ET):    {hours.get('et_open', 'N/A')} - {hours.get('et_close', 'N/A')}")
+            print(
+                f"  Market Hours (Local): {hours.get('local_open', 'N/A')} - {hours.get('local_close', 'N/A')} {hours.get('timezone', '')}"
+            )
+            print(
+                f"  Market Hours (ET):    {hours.get('et_open', 'N/A')} - {hours.get('et_close', 'N/A')}"
+            )
             if hours.get("lunch_break"):
                 print(f"  Lunch Break:          {hours['lunch_break']}")
         print()
@@ -221,18 +224,22 @@ def main():
             market_results.append(result)
 
             if result["available"]:
-                print(f"OK - Price: {result['current_price']:.2f} {result.get('currency', '')}")
+                print(
+                    f"OK - Price: {result['current_price']:.2f} {result.get('currency', '')}"
+                )
                 if result["working_intervals"]:
-                    tradeable_symbols.append({
-                        "market": market,
-                        "symbol": symbol,
-                        "name": name,
-                        "price": result["current_price"],
-                        "currency": result.get("currency"),
-                        "volume": result.get("volume"),
-                        "intervals": result["working_intervals"],
-                        "history_days": result["history_days"],
-                    })
+                    tradeable_symbols.append(
+                        {
+                            "market": market,
+                            "symbol": symbol,
+                            "name": name,
+                            "price": result["current_price"],
+                            "currency": result.get("currency"),
+                            "volume": result.get("volume"),
+                            "intervals": result["working_intervals"],
+                            "history_days": result["history_days"],
+                        }
+                    )
             else:
                 print("FAILED")
 
@@ -252,11 +259,21 @@ def main():
 
         for r in results:
             status = "OK" if r["available"] else "FAIL"
-            price_str = f"{r['current_price']:.2f} {r.get('currency', '')}" if r["current_price"] else "N/A"
+            price_str = (
+                f"{r['current_price']:.2f} {r.get('currency', '')}"
+                if r["current_price"]
+                else "N/A"
+            )
             vol_str = format_number(r.get("volume"))
-            intervals_str = ", ".join(r["working_intervals"][:3]) if r["working_intervals"] else "None"
+            intervals_str = (
+                ", ".join(r["working_intervals"][:3])
+                if r["working_intervals"]
+                else "None"
+            )
 
-            print(f"  [{status}] {r['symbol']:15} {r['name']:20} | Price: {price_str:15} | Vol: {vol_str:10} | Intervals: {intervals_str}")
+            print(
+                f"  [{status}] {r['symbol']:15} {r['name']:20} | Price: {price_str:15} | Vol: {vol_str:10} | Intervals: {intervals_str}"
+            )
 
     # Print Tradeable Symbols
     print("\n" + "=" * 80)
@@ -268,7 +285,9 @@ def main():
 
         for s in tradeable_symbols:
             print(f"  {s['symbol']:15} ({s['name']:20}) - {s['market']}")
-            print(f"    Price: {s['price']:.2f} {s.get('currency', '')} | Volume: {format_number(s['volume'])} | History: {s['history_days']} days")
+            print(
+                f"    Price: {s['price']:.2f} {s.get('currency', '')} | Volume: {format_number(s['volume'])} | History: {s['history_days']} days"
+            )
             print(f"    Working Intervals: {', '.join(s['intervals'])}")
             print()
     else:
@@ -285,7 +304,7 @@ def main():
     for market, hours in MARKET_HOURS.items():
         local = f"{hours.get('local_open', 'N/A')} - {hours.get('local_close', 'N/A')} {hours.get('timezone', '')}"
         et = f"{hours.get('et_open', 'N/A')} - {hours.get('et_close', 'N/A')}"
-        notes = hours.get('lunch_break', hours.get('note', ''))
+        notes = hours.get("lunch_break", hours.get("note", ""))
         print(f"{market:<20} {local:<20} {et:<25} {notes}")
 
     # Recommendations

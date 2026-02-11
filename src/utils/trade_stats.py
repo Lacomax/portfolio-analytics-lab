@@ -183,7 +183,7 @@ def calc_sharpe_ratio(
     # Annualized Sharpe
     sharpe = (mean_return - risk_free_daily) / std_return * (trading_days**0.5)
 
-    return round(sharpe, 2)
+    return float(round(sharpe, 2))
 
 
 def calc_profit_factor(trades: list[dict]) -> float:

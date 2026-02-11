@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -40,6 +41,7 @@ from src.core.symbol_classifier import (
     is_forex,
     is_futures,
 )
+from src.core.trading_config import HybridCryptoConfig, HybridStockConfig
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.paper_trading.constants import (
@@ -222,7 +224,9 @@ class Scanner:
     # SIGNAL EVALUATION
     # =========================================================================
 
-    def evaluate_signal(self, symbol: str, df: pd.DataFrame = None) -> dict | None:
+    def evaluate_signal(
+        self, symbol: str, df: pd.DataFrame | None = None
+    ) -> dict | None:
         """Evaluate trading signal for a symbol."""
         try:
             if df is None:
@@ -391,7 +395,7 @@ class Scanner:
                     if len(combined) < MIN_CORRELATION_COMBINED:
                         continue
 
-                    corr = combined["new"].corr(combined["existing"])
+                    corr = combined["new"].corr(combined["existing"])  # pyright: ignore[reportArgumentType]
                     if abs(corr) >= threshold:
                         return (
                             False,
@@ -458,7 +462,7 @@ class Scanner:
                     ).dropna()
                     if len(combined) < MIN_CORRELATION_COMBINED:
                         continue
-                    corr = combined["new"].corr(combined["existing"])
+                    corr = combined["new"].corr(combined["existing"])  # pyright: ignore[reportArgumentType]
                     if abs(corr) >= threshold:
                         return False, f"Correlation with {existing_symbol} ({corr:.2f})"
                 except Exception as e:
@@ -483,7 +487,7 @@ class Scanner:
         crypto_regime: str,
         current_vix: float,
         scan_count: int,
-        get_vix_adjustment: callable,
+        get_vix_adjustment: Callable[[], float],
     ) -> list[dict]:
         """Scan all symbols for trading signals using batch fetching.
 
@@ -658,7 +662,7 @@ class Scanner:
                         errors += 1
 
         # Sort by absolute score
-        signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
+        signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)  # type: ignore[arg-type]
 
         # Pre-fetch correlation data
         symbols_to_prefetch: set[str] = set()
@@ -666,12 +670,14 @@ class Scanner:
             symbols_to_prefetch.update(portfolio.positions.keys())
 
         for sig in signals:
-            sym = sig.get("symbol", "")
+            sym = str(sig.get("symbol", ""))
             is_crypto_sym = is_crypto(sym)
             direction = sig.get("direction", "")
             quality = sig.get("entry_quality", "POOR")
-            score = abs(sig.get("score", 0))
-            rr = sig.get("risk_reward", 0)
+            _raw_score = sig.get("score", 0)
+            score: float = abs(float(_raw_score))  # type: ignore[arg-type]
+            _raw_rr = sig.get("risk_reward", 0)
+            rr: float = float(_raw_rr)  # type: ignore[arg-type]
 
             if is_crypto_sym:
                 regime_ok = True
@@ -691,7 +697,7 @@ class Scanner:
                 and score >= 40
                 and rr >= 1.1
             ):
-                symbols_to_prefetch.add(sym)
+                symbols_to_prefetch.add(str(sym))
 
         symbols_to_prefetch.discard("")
 
@@ -702,7 +708,7 @@ class Scanner:
             fetch_start = time.time()
             futures = []
             for sym in symbols_to_prefetch:
-                future = self._scan_executor.submit(self.get_cached_price_data, sym)
+                future = self._scan_executor.submit(self.get_cached_price_data, sym)  # type: ignore[arg-type]
                 futures.append((sym, future))
             for _sym, future in futures:
                 try:
@@ -851,6 +857,9 @@ class Scanner:
                     entry_cfg = (
                         max_cfg.entry_crypto if is_crypto_sym else max_cfg.entry_stock
                     )
+                    if entry_cfg is None:
+                        _portfolio_criteria[_pn] = False
+                        continue
                     if abs(score) < entry_cfg.min_score:
                         _portfolio_criteria[_pn] = False
                         continue
@@ -869,6 +878,7 @@ class Scanner:
                         continue
                 elif _pn == "hybrid":
                     # HYBRID: dynamic R:R for both crypto and stocks
+                    h_cfg: HybridCryptoConfig | HybridStockConfig
                     if is_crypto_sym:
                         h_cfg = self.config.hybrid_crypto
                     else:
@@ -903,7 +913,7 @@ class Scanner:
             now = datetime.now()
             vix_halt_level = 35.0
             try:
-                vix_halt_level = self.config.circuit_breakers.vix_halt_level
+                vix_halt_level = self.config.circuit_breakers.vix_halt_level  # type: ignore[attr-defined]
             except (AttributeError, TypeError):
                 pass
             vix_halted = current_vix > vix_halt_level

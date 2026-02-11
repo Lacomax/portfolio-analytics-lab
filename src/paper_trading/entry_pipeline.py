@@ -23,6 +23,7 @@ Created: 2026-02-07
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 import pandas as pd
@@ -111,9 +112,9 @@ class EntryPipeline:
         sector_regime,
         circuit_breaker,
         state_manager: StateManager,
-        get_vix_adjustment: callable,
-        get_transition_state: callable,
-        current_vix_getter: callable,
+        get_vix_adjustment: Callable[[], float],
+        get_transition_state: Callable[[], str],
+        current_vix_getter: Callable[[], float],
         logger_instance: logging.Logger | None = None,
     ):
         self.config = config
@@ -126,6 +127,9 @@ class EntryPipeline:
         self._get_transition_state = get_transition_state
         self._get_current_vix = current_vix_getter
         self._logger = logger_instance or logger
+
+        # Set by parent PaperTraderV4 via monkey-patch
+        self._current_regime_ref: Callable[[], str] = lambda: "SIDEWAYS"
 
         # Reference to infrastructure config for EOD minutes
         from src.config import get_config
@@ -606,7 +610,7 @@ class EntryPipeline:
         self,
         signal: dict,
         portfolio: Portfolio,
-        df: pd.DataFrame = None,
+        df: pd.DataFrame | None = None,
         cycle_entries: list[str] | None = None,
     ) -> tuple[bool, str]:
         """MAX entry: I/O checks + core filter."""
@@ -656,24 +660,24 @@ class EntryPipeline:
 
         if is_crypto_sym:
             if not MAX_CRYPTO_DYNAMIC_RR:
-                return MAX_CRYPTO_MIN_RR
+                return float(MAX_CRYPTO_MIN_RR)
             if vol_regime == "HIGH":
-                return MAX_CRYPTO_RR_HIGH
+                return float(MAX_CRYPTO_RR_HIGH)
             elif vol_regime == "LOW":
-                return MAX_CRYPTO_RR_LOW
+                return float(MAX_CRYPTO_RR_LOW)
             else:
-                return MAX_CRYPTO_RR_NORMAL
+                return float(MAX_CRYPTO_RR_NORMAL)
         else:
             if not MAX_STOCK_DYNAMIC_RR:
-                return MAX_STOCK_MIN_RR
+                return float(MAX_STOCK_MIN_RR)
             vix = self._get_current_vix()
             vix = vix if vix > 0 else 20.0
             if vix > 25 or vol_regime == "HIGH":
-                return MAX_STOCK_RR_HIGH
+                return float(MAX_STOCK_RR_HIGH)
             elif vix < 15 or vol_regime == "LOW":
-                return MAX_STOCK_RR_LOW
+                return float(MAX_STOCK_RR_LOW)
             else:
-                return MAX_STOCK_RR_NORMAL
+                return float(MAX_STOCK_RR_NORMAL)
 
     # =========================================================================
     # ENTER POSITION
@@ -685,7 +689,7 @@ class EntryPipeline:
         signal: dict,
         use_smart_sizing: bool = False,
         use_carver_sizing: bool = False,
-        df: pd.DataFrame = None,
+        df: pd.DataFrame | None = None,
     ) -> bool:
         """Enter a new position."""
         symbol = signal["symbol"]

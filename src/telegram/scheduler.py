@@ -43,7 +43,7 @@ async def send_startup_status(
             msg += await format_full_status(state, bot)
             msg = bot._truncate_message(msg)
 
-        await context.bot.send_message(chat_id=bot.chat_id, text=msg, parse_mode="HTML")
+        await context.bot.send_message(chat_id=bot.chat_id, text=msg, parse_mode="HTML")  # type: ignore[arg-type]
         logger.info("Startup status sent")
     except Exception as e:
         logger.error(f"Error sending startup status: {e}")
@@ -123,7 +123,7 @@ async def send_daily_summary(
 
         msg = format_daily_summary(summary)
         msg = bot._truncate_message(msg)
-        await context.bot.send_message(chat_id=bot.chat_id, text=msg, parse_mode="HTML")
+        await context.bot.send_message(chat_id=bot.chat_id, text=msg, parse_mode="HTML")  # type: ignore[arg-type]
         logger.info("Sent daily summary")
 
     except Exception as e:

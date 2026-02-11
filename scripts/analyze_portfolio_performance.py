@@ -23,10 +23,9 @@ import sys
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Dict
 
 
-def load_portfolio_data() -> Dict:
+def load_portfolio_data() -> dict:
     """Load portfolio state from paper_trading_v3.json."""
     state_path = (
         Path(__file__).resolve().parent.parent / "data" / "paper_trading_v3.json"
@@ -82,7 +81,7 @@ def get_asset_type(symbol: str) -> str:
         return "us_stock"
 
 
-def analyze_portfolio_trades(portfolio_name: str, data: Dict) -> Dict:
+def analyze_portfolio_trades(portfolio_name: str, data: dict) -> dict:
     """Analyze trades for a single portfolio."""
     trades = data.get("trades_history", [])
     positions = data.get("position_details", [])
@@ -200,7 +199,7 @@ def analyze_portfolio_trades(portfolio_name: str, data: Dict) -> Dict:
     }
 
 
-def compare_same_signals(data: Dict) -> Dict:
+def compare_same_signals(data: dict) -> dict:
     """Find trades where multiple portfolios traded the same symbol at similar times."""
     all_trades = []
 
@@ -285,7 +284,7 @@ def compare_same_signals(data: Dict) -> Dict:
     }
 
 
-def analyze_reddit_techniques(data: Dict) -> Dict:
+def analyze_reddit_techniques(data: dict) -> dict:
     """Analyze which Reddit-specific techniques (ORB, SMA+MACD) contributed to trades."""
     reddit_data = data.get("reddit", {})
     trades = reddit_data.get("trades_history", [])
@@ -330,7 +329,7 @@ def analyze_reddit_techniques(data: Dict) -> Dict:
     }
 
 
-def generate_report(analyses: Dict, overlaps: Dict, reddit_tech: Dict) -> str:
+def generate_report(analyses: dict, overlaps: dict, reddit_tech: dict) -> str:
     """Generate markdown report."""
     lines = [
         "# Portfolio Performance Analysis Report",
@@ -475,7 +474,7 @@ def generate_report(analyses: Dict, overlaps: Dict, reddit_tech: Dict) -> str:
     return "\n".join(lines)
 
 
-def archive_portfolios(data: Dict, output_dir: Path) -> str:
+def archive_portfolios(data: dict, output_dir: Path) -> str:
     """Archive AGG and REDDIT portfolio data."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -497,7 +496,7 @@ def archive_portfolios(data: Dict, output_dir: Path) -> str:
     return str(archive_file)
 
 
-def export_to_csv(analyses: Dict, output_dir: Path) -> str:
+def export_to_csv(analyses: dict, output_dir: Path) -> str:
     """Export analysis to CSV for external tools."""
     output_dir.mkdir(parents=True, exist_ok=True)
 

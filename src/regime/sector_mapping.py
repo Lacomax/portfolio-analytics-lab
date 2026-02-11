@@ -238,7 +238,7 @@ def get_sector_proxy(symbol: str) -> str:
         # Check manual overrides
         overrides = sector_regime_cfg.get("overrides", {})
         if symbol in overrides:
-            return overrides[symbol]
+            return overrides[symbol]  # type: ignore[no-any-return]
 
     except Exception as e:
         import logging
@@ -249,7 +249,8 @@ def get_sector_proxy(symbol: str) -> str:
     # Tier 2: Built-in SECTOR_CONFIG mapping (87 symbols)
     sector = get_sector(symbol)
     if sector and sector in SECTOR_CONFIG:
-        return SECTOR_CONFIG[sector]["proxy"]
+        proxy: str = SECTOR_CONFIG[sector]["proxy"]  # type: ignore[assignment]
+        return proxy
 
     # Tier 3: Auto-map via yfinance (NEW - for unmapped symbols)
     try:
@@ -370,11 +371,11 @@ def get_global_proxy_for_region(region: str) -> str:
 
 def get_all_proxies() -> dict[str, str]:
     """Get all unique sector proxies for batch fetching."""
-    proxies = {}
+    proxies: dict[str, str] = {}
     for sector, config in SECTOR_CONFIG.items():
-        proxy = config["proxy"]
-        if proxy not in proxies:
-            proxies[proxy] = sector
+        proxy_val: str = config["proxy"]  # type: ignore[assignment]
+        if proxy_val not in proxies:
+            proxies[proxy_val] = sector
     return proxies
 
 

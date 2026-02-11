@@ -54,7 +54,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
-from filelock import FileLock, Timeout
+from filelock import BaseFileLock, FileLock, Timeout
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ class ParquetCache:
         """Get path to freshness metadata file."""
         return self.metadata_dir / "freshness.json"
 
-    def _get_freshness_lock(self) -> FileLock:
+    def _get_freshness_lock(self) -> BaseFileLock:
         """Get file lock for freshness metadata.
 
         P2-3 FIX: Add FileLock to prevent race conditions when multiple
@@ -151,7 +151,7 @@ class ParquetCache:
         if path.exists():
             try:
                 with self._get_freshness_lock(), open(path) as f:
-                    return json.load(f)
+                    return json.load(f)  # type: ignore[no-any-return]
             except Timeout:
                 logger.warning("Timeout acquiring freshness lock, using empty metadata")
             except (OSError, json.JSONDecodeError) as e:
@@ -199,7 +199,7 @@ class ParquetCache:
         key = self._get_cache_key(symbol, interval)
         return self.ohlcv_dir / f"{key}.parquet.lock"
 
-    def _acquire_lock(self, symbol: str, interval: str) -> FileLock:
+    def _acquire_lock(self, symbol: str, interval: str) -> BaseFileLock:
         """Acquire a file lock for the given symbol/interval.
 
         Returns:
@@ -287,7 +287,7 @@ class ParquetCache:
                 df = df[df.index <= end_dt]
 
             logger.debug(f"Cache hit: {symbol}/{interval} ({len(df)} bars)")
-            return df
+            return pd.DataFrame(df)
 
         except Exception as e:
             logger.error(f"Failed to read cache for {symbol}/{interval}: {e}")
@@ -326,8 +326,8 @@ class ParquetCache:
                 # Rename index column to 'date' if needed
                 if "index" in df.columns:
                     df = df.rename(columns={"index": "date"})
-                elif df.columns[0] != "date":
-                    df = df.rename(columns={df.columns[0]: "date"})
+                elif str(df.columns[0]) != "date":
+                    df = df.rename(columns={str(df.columns[0]): "date"})
             else:
                 logger.error(
                     f"DataFrame has no date column or DatetimeIndex: {symbol}/{interval}"
@@ -378,7 +378,7 @@ class ParquetCache:
                 # Apply retention policy
                 retention = self.get_retention_days(interval)
                 cutoff = datetime.now() - timedelta(days=retention)
-                df = df[df["date"] >= cutoff]
+                df = pd.DataFrame(df[df["date"] >= cutoff])
 
                 # P2-13 FIX: Atomic write pattern
                 # 1. Write parquet to temp file
@@ -556,21 +556,24 @@ class ParquetCache:
         Returns:
             Dict with cache stats (total files, size, symbols, etc.)
         """
-        stats = {
-            "total_files": 0,
-            "total_size_mb": 0.0,
-            "symbols": [],
-            "intervals": set(),
-            "oldest_bar": None,
-            "newest_bar": None,
-        }
+        total_files = 0
+        total_size_mb = 0.0
+        symbols: list[str] = []
+        intervals: set[str] = set()
 
         if not self.ohlcv_dir.exists():
-            return stats
+            return {
+                "total_files": total_files,
+                "total_size_mb": total_size_mb,
+                "symbols": symbols,
+                "intervals": list(intervals),
+                "oldest_bar": None,
+                "newest_bar": None,
+            }
 
         for path in self.ohlcv_dir.glob("*.parquet"):
-            stats["total_files"] += 1
-            stats["total_size_mb"] += path.stat().st_size / (1024 * 1024)
+            total_files += 1
+            total_size_mb += path.stat().st_size / (1024 * 1024)
 
             # Parse filename
             name = path.stem
@@ -579,11 +582,8 @@ class ParquetCache:
                 symbol, interval = parts
                 # Convert back to original format
                 symbol = symbol.replace("_", "-")
-                stats["symbols"].append(symbol)
-                stats["intervals"].add(interval)
-
-        stats["intervals"] = list(stats["intervals"])
-        stats["total_size_mb"] = round(stats["total_size_mb"], 2)
+                symbols.append(symbol)
+                intervals.add(interval)
 
         # Get date range from freshness metadata
         oldest = None
@@ -598,10 +598,14 @@ class ParquetCache:
             except (ValueError, TypeError):
                 pass
 
-        stats["oldest_bar"] = oldest.isoformat() if oldest else None
-        stats["newest_bar"] = newest.isoformat() if newest else None
-
-        return stats
+        return {
+            "total_files": total_files,
+            "total_size_mb": round(total_size_mb, 2),
+            "symbols": symbols,
+            "intervals": list(intervals),
+            "oldest_bar": oldest.isoformat() if oldest else None,
+            "newest_bar": newest.isoformat() if newest else None,
+        }
 
     def clear_symbol(self, symbol: str, interval: str | None = None) -> int:
         """Clear cached data for a symbol.

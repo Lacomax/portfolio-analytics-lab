@@ -11,7 +11,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-import pytz
+import pytz  # type: ignore[import-untyped]
 
 from src.utils.file_io import atomic_write_json
 
@@ -21,6 +21,9 @@ try:
 
     FILE_LOCK_AVAILABLE = True
 except ImportError:
+    import types as _types
+
+    filelock = _types.ModuleType("filelock")  # stub for type checker
     FILE_LOCK_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
@@ -68,7 +71,7 @@ def add_notification(notification: dict) -> bool:
 
         with _get_lock():
             # Read existing notifications
-            data = {"pending": [], "sent": []}
+            data: dict = {"pending": [], "sent": []}
             if NOTIFICATION_FILE.exists():
                 try:
                     with open(NOTIFICATION_FILE, encoding="utf-8") as f:
@@ -114,9 +117,9 @@ def get_pending_notifications() -> list[dict]:
                 return []
 
             with open(NOTIFICATION_FILE, encoding="utf-8") as f:
-                data = json.load(f)
+                data: dict = json.load(f)
 
-            pending = data.get("pending", [])
+            pending: list[dict] = data.get("pending", [])
             if not pending:
                 return []
 

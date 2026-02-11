@@ -7,16 +7,18 @@ All functions accept either pandas Series or numpy arrays.
 Returns are always numpy arrays for consistency and performance.
 """
 
+from typing import TypeAlias
+
 import numpy as np
 import pandas as pd
 
-ArrayLike = np.ndarray | pd.Series
+ArrayLike: TypeAlias = np.ndarray | pd.Series
 
 
 def _to_numpy(data: ArrayLike) -> np.ndarray:
     """Convert to numpy array"""
     if isinstance(data, pd.Series):
-        return data.values
+        return data.values  # type: ignore[no-any-return]
     return np.asarray(data)
 
 
@@ -651,7 +653,7 @@ def atr_scalar(df: pd.DataFrame, period: int = 14) -> float:
         high = df["high"] if "high" in df.columns else df["High"]
         low = df["low"] if "low" in df.columns else df["Low"]
         close = df["close"] if "close" in df.columns else df["Close"]
-        arr = atr(high, low, close, period)
+        arr = atr(high, low, close, period)  # pyright: ignore[reportArgumentType]
         last = arr[~np.isnan(arr)]
         return float(last[-1]) if len(last) > 0 else 0.0
     except Exception:
@@ -674,6 +676,6 @@ def efficiency_ratio_from_df(df: pd.DataFrame, period: int = 10) -> float:
         return 0.5
     try:
         close = df["close"] if "close" in df.columns else df["Close"]
-        return efficiency_ratio(close, period)
+        return efficiency_ratio(close, period)  # pyright: ignore[reportArgumentType]
     except Exception:
         return 0.5

@@ -22,6 +22,7 @@ Key checks:
 import logging
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from typing import Any
 
 # Load config for volatility windows
 try:
@@ -40,7 +41,7 @@ except Exception as e:
     CLOSING_VOLATILITY_MINUTES = 30
 
 try:
-    import pytz
+    import pytz  # type: ignore[import-untyped]
 
     ET = pytz.timezone("US/Eastern")
     CET = pytz.timezone("Europe/Paris")  # Also covers Frankfurt, Milan, Madrid
@@ -82,7 +83,7 @@ class MarketHours:
 
     open_time: time
     close_time: time
-    timezone: any  # pytz timezone
+    timezone: Any  # pytz timezone
     lunch_start: time | None = None
     lunch_end: time | None = None
     name: str = ""
@@ -379,12 +380,12 @@ class TradingCalendar:
             for symbol, _ in sorted_items[:entries_to_remove]:
                 del self.earnings_cache[symbol]
 
-    def is_fomc_day(self, date: datetime = None) -> bool:
+    def is_fomc_day(self, date: datetime | None = None) -> bool:
         """Check if today is FOMC day."""
         date = date or datetime.now()
         return any(f.date() == date.date() for f in FOMC_DATES)
 
-    def is_cpi_day(self, date: datetime = None) -> bool:
+    def is_cpi_day(self, date: datetime | None = None) -> bool:
         """Check if today is CPI release day (2nd Tuesday of month)."""
         date = date or datetime.now()
         # Find 2nd Tuesday of the month
@@ -394,7 +395,7 @@ class TradingCalendar:
         second_tue = first_tue + timedelta(days=7)
         return date.date() == second_tue.date()
 
-    def is_nfp_day(self, date: datetime = None) -> bool:
+    def is_nfp_day(self, date: datetime | None = None) -> bool:
         """Check if today is NFP day (first Friday of month)."""
         date = date or datetime.now()
         first_day = date.replace(day=1)
@@ -408,20 +409,26 @@ class TradingCalendar:
         if symbol in self.earnings_cache:
             cache_time, earnings = self.earnings_cache[symbol]
             if datetime.now() - cache_time < self.cache_duration:
-                return earnings
+                return earnings  # type: ignore[no-any-return]
 
         try:
             import yfinance as yf
 
             ticker = yf.Ticker(symbol)
             cal = ticker.calendar
-            if cal is not None and not cal.empty and "Earnings Date" in cal.columns:
+            if (
+                cal is not None
+                and hasattr(cal, "empty")
+                and not cal.empty
+                and hasattr(cal, "columns")
+                and "Earnings Date" in cal.columns
+            ):  # pyright: ignore[reportAttributeAccessIssue]
                 ed = cal["Earnings Date"].iloc[0]
                 if isinstance(ed, str):
                     ed = datetime.fromisoformat(ed)
                 self.earnings_cache[symbol] = (datetime.now(), ed)
                 self._enforce_cache_limit()
-                return ed
+                return ed  # type: ignore[no-any-return]
         except Exception as e:
             logger.debug(f"Could not get earnings for {symbol}: {e}")
 
@@ -444,7 +451,9 @@ class TradingCalendar:
         days_until = (earnings - datetime.now()).days
         return -1 <= days_until <= days_buffer, earnings
 
-    def is_market_open(self, symbol: str = None, dt: datetime = None) -> bool:
+    def is_market_open(
+        self, symbol: str | None = None, dt: datetime | None = None
+    ) -> bool:
         """
         Check if the market for the given symbol is open.
 
@@ -469,8 +478,8 @@ class TradingCalendar:
             now = datetime.now(tz)
             if dt:
                 if dt.tzinfo is None:
-                    dt = tz.localize(dt)
-                now = dt.astimezone(tz)
+                    dt = tz.localize(dt)  # pyright: ignore[reportOptionalMemberAccess]
+                now = dt.astimezone(tz)  # pyright: ignore[reportOptionalMemberAccess]
         else:
             now = dt or datetime.now()
 
@@ -510,7 +519,7 @@ class TradingCalendar:
             )
 
     def is_dangerous_hour(
-        self, symbol: str = None, dt: datetime = None
+        self, symbol: str | None = None, dt: datetime | None = None
     ) -> tuple[bool, str]:
         """
         Check for dangerous trading hours (opening/closing volatility).
@@ -535,8 +544,8 @@ class TradingCalendar:
             now = datetime.now(tz)
             if dt:
                 if dt.tzinfo is None:
-                    dt = tz.localize(dt)
-                now = dt.astimezone(tz)
+                    dt = tz.localize(dt)  # pyright: ignore[reportOptionalMemberAccess]
+                now = dt.astimezone(tz)  # pyright: ignore[reportOptionalMemberAccess]
         else:
             now = dt or datetime.now()
 
@@ -597,7 +606,7 @@ class TradingCalendar:
         return False, "OK"
 
     def should_close_for_eod(
-        self, symbol: str, minutes_before_close: int = None
+        self, symbol: str, minutes_before_close: int | None = None
     ) -> tuple[bool, str]:
         """
         Check if position should be closed due to end-of-day (EOD).
@@ -712,7 +721,7 @@ class TradingCalendar:
             "local_time": now.strftime("%H:%M %Z"),
             "hours": f"{market_hours.open_time.strftime('%H:%M')}-{market_hours.close_time.strftime('%H:%M')}",
             "lunch": f"{market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')}"
-            if market_hours.lunch_start
+            if market_hours.lunch_start and market_hours.lunch_end
             else None,
             "next_open": next_open.strftime("%Y-%m-%d %H:%M %Z") if next_open else None,
         }
@@ -888,7 +897,7 @@ class TradingCalendar:
         return True, f"{day_names[weekday]} - overnight holding enabled"
 
     def is_friday_close_window(
-        self, symbol: str, close_time: str = None, config: dict = None
+        self, symbol: str, close_time: str | None = None, config: dict | None = None
     ) -> tuple[bool, str]:
         """
         Check if we're in the Friday close window for stocks.
@@ -945,7 +954,7 @@ class TradingCalendar:
 
         # Parse close time
         try:
-            close_hour, close_min = map(int, close_time.split(":"))
+            close_hour, close_min = map(int, str(close_time).split(":"))
         except (ValueError, AttributeError):
             close_hour, close_min = 15, 30  # Default
 
@@ -996,7 +1005,7 @@ class TradingCalendar:
                     {"name": "NFP Release", "date": first_fri, "impact": "HIGH"}
                 )
 
-        events.sort(key=lambda x: x["date"])
+        events.sort(key=lambda x: x["date"])  # type: ignore[arg-type, return-value]
         return events
 
 
@@ -1052,8 +1061,8 @@ def print_calendar_status():
     for symbol, market in test_symbols:
         asset_type = "crypto" if market == "CRYPTO" else "stocks"
         window = cal.is_safe_to_trade(symbol, asset_type)
-        status = "[OK]     " if window.can_trade else "[BLOCKED]"
-        print(f"  {symbol:10} {status:12} {window.reason}")
+        status_str = "[OK]     " if window.can_trade else "[BLOCKED]"
+        print(f"  {symbol:10} {status_str:12} {window.reason}")
 
     print("=" * 70)
 

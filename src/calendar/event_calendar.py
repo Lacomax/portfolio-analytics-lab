@@ -694,8 +694,8 @@ class EventCalendar:
         events = self.get_events(filter)
 
         by_day = defaultdict(list)
-        by_impact = defaultdict(int)
-        by_type = defaultdict(int)
+        by_impact: defaultdict[str, int] = defaultdict(int)
+        by_type: defaultdict[str, int] = defaultdict(int)
 
         for event in events:
             day = event.timestamp.strftime("%Y-%m-%d")

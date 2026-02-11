@@ -16,34 +16,42 @@ Requires:
     pip install ib-async
 """
 
+from __future__ import annotations
+
 import logging
 import time as _time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 try:
     from ib_async import (
-        IB,
+        IB,  # noqa: F401 - Used in OrderManager methods
         Contract,  # noqa: F401 - Used for type hints
         LimitOrder,
         MarketOrder,
         Order,
         OrderStatus,  # noqa: F401 - Used for status checking
         StopOrder,
-        Trade,
+        Trade,  # noqa: F401 - Used in OrderManager return types
     )
 
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
+    # Fallback: use Any so pyright doesn't report possibly unbound
+    MarketOrder: Any = object  # type: ignore[no-redef]
+    LimitOrder: Any = object  # type: ignore[no-redef]
+    StopOrder: Any = object  # type: ignore[no-redef]
+    Order: Any = object  # type: ignore[no-redef]
 
 
 logger = logging.getLogger(__name__)
 
 
-def round_to_tick_size(price: float, tick_size: float = 0.01) -> float:
+def round_to_tick_size(price: float | None, tick_size: float = 0.01) -> float | None:
     """
     Round price to valid tick size for the exchange.
 
@@ -109,7 +117,7 @@ class OrderRequest:
         )
     """
 
-    contract: any  # Contract object
+    contract: Any  # Contract object
     action: str  # 'BUY' o 'SELL'
     quantity: float
     order_type: OrderType = OrderType.MARKET
@@ -134,7 +142,7 @@ class OrderInfo:
     """Información de una orden"""
 
     order_id: int
-    contract: any
+    contract: Any
     action: str
     quantity: float
     order_type: str
@@ -183,7 +191,7 @@ class OrderManager:
     - Cancelación
     """
 
-    def __init__(self, ib: IB, account_id: str):
+    def __init__(self, ib: Any, account_id: str):
         """
         Inicializa Order Manager
 
@@ -198,15 +206,15 @@ class OrderManager:
         self.account_id = account_id
 
         # Tracking de órdenes
-        self.active_orders: dict[int, Trade] = {}  # order_id -> Trade
-        self.completed_orders: list[Trade] = []
+        self.active_orders: dict[int, Any] = {}  # order_id -> Trade
+        self.completed_orders: list[Any] = []
 
         # Callbacks
         self.on_order_filled: Callable | None = None
         self.on_order_cancelled: Callable | None = None
         self.on_order_error: Callable | None = None
 
-        # Error message tracking (reqId → error string)
+        # Error message tracking (reqId -> error string)
         # Populated by IB errorEvent callback so callers can read rejection reasons
         self._last_error_messages: dict[int, str] = {}
         self.ib.errorEvent += self._on_order_error
@@ -235,7 +243,8 @@ class OrderManager:
                 and order_request.contract.secType == "CRYPTO"
             )
 
-            # Crear orden según tipo
+            # Crear orden segun tipo
+            order: Any
             if order_request.order_type == OrderType.MARKET:
                 if is_crypto_contract and order_request.action == "BUY":
                     # IB crypto BUY MKT requires cashQty (USD amount), not totalQuantity
@@ -342,7 +351,7 @@ class OrderManager:
                 f"Order complete: ID={parent_order_id}, {order_request.action} {order_request.quantity} {order_request.contract.symbol}"
             )
 
-            return parent_order_id
+            return int(parent_order_id)
 
         except Exception as e:
             logger.error(f"❌ Error placing order: {e}")
@@ -350,7 +359,7 @@ class OrderManager:
 
     def _create_bracket_orders(
         self, order_request: OrderRequest, parent_order_id: int
-    ) -> list[Order]:
+    ) -> list[Any]:
         """
         Crea órdenes bracket (Stop Loss y Take Profit)
 
@@ -361,9 +370,9 @@ class OrderManager:
         Returns:
             Lista de órdenes bracket
         """
-        bracket_orders = []
+        bracket_orders: list[Any] = []
 
-        # Determinar acción opuesta
+        # Determinar accion opuesta
         opposite_action = "SELL" if order_request.action == "BUY" else "BUY"
 
         # Determine TIF for bracket orders (inherit from parent request)
@@ -372,7 +381,9 @@ class OrderManager:
 
         # Stop Loss (with tick size rounding to avoid Error 110)
         if order_request.stop_loss:
-            sl_price = round_to_tick_size(order_request.stop_loss)
+            sl_price = (
+                round_to_tick_size(order_request.stop_loss) or order_request.stop_loss
+            )
             sl_order = StopOrder(
                 action=opposite_action,
                 totalQuantity=order_request.quantity,
@@ -388,7 +399,10 @@ class OrderManager:
 
         # Take Profit (with tick size rounding to avoid Error 110)
         if order_request.take_profit:
-            tp_price = round_to_tick_size(order_request.take_profit)
+            tp_price = (
+                round_to_tick_size(order_request.take_profit)
+                or order_request.take_profit
+            )
             tp_order = LimitOrder(
                 action=opposite_action,
                 totalQuantity=order_request.quantity,
@@ -628,7 +642,7 @@ class OrderManager:
         Returns:
             Dict with keys 'sl_order_id' and 'tp_order_id', values may be None
         """
-        result = {"sl_order_id": None, "tp_order_id": None}
+        result: dict[str, int | None] = {"sl_order_id": None, "tp_order_id": None}
 
         for order_id, trade in self.active_orders.items():
             order = trade.order
@@ -854,7 +868,7 @@ class OrderManager:
         logger.info(f"✅ Cancelled {count} orders")
         return count
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"OrderManager(account={self.account_id}, active_orders={len(self.active_orders)})"
 
 

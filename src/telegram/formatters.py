@@ -23,7 +23,7 @@ def extract_portfolios(state: dict) -> dict:
 
     Returns the portfolios dict directly accessible by portfolio name.
     """
-    return state.get("portfolios", state)
+    return dict(state.get("portfolios", state))
 
 
 # =========================================================================

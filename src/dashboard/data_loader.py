@@ -532,7 +532,12 @@ def get_win_rate_by_portfolio_region(state: dict[str, Any]) -> pd.DataFrame:
         trades = p.get("trades_history", [])
 
         # Group trades by region
-        region_trades = {"US": [], "EU": [], "ASIA": [], "CRYPTO": []}
+        region_trades: dict[str, list[dict]] = {
+            "US": [],
+            "EU": [],
+            "ASIA": [],
+            "CRYPTO": [],
+        }
         for trade in trades:
             region = classify_symbol(trade["symbol"])
             region_trades[region].append(trade)
@@ -571,7 +576,7 @@ def get_pnl_by_region(state: dict[str, Any]) -> pd.DataFrame:
         DataFrame with columns: Region, P&L, Trades, Win Rate
     """
     portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
-    region_data = {"US": [], "EU": [], "ASIA": [], "CRYPTO": []}
+    region_data: dict[str, list[dict]] = {"US": [], "EU": [], "ASIA": [], "CRYPTO": []}
     portfolio_data = _extract_portfolios(state)
 
     for name in portfolios:

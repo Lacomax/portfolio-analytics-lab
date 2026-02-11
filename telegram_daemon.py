@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    import pytz
+    import pytz  # type: ignore[import-untyped,unused-ignore]
 
     MUNICH_TZ = pytz.timezone("Europe/Berlin")
     ET_TZ = pytz.timezone("US/Eastern")
@@ -247,7 +247,7 @@ def _load_alert_state() -> dict:
     if ALERT_STATE_FILE.exists():
         data = safe_read_json(ALERT_STATE_FILE)
         if data is not None:
-            return data
+            return dict(data)
         logger.warning("Could not load alert state (file lock or parse error)")
     return {}
 
@@ -321,7 +321,7 @@ async def async_read_json(file_path: Path) -> dict | None:
 
         try:
             if FILE_LOCK_AVAILABLE:
-                lock = filelock.FileLock(lock_file, timeout=5)
+                lock = filelock.FileLock(lock_file, timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
                 with lock, open(file_path, encoding="utf-8") as f:
                     return json.load(f)
             else:
@@ -330,7 +330,7 @@ async def async_read_json(file_path: Path) -> dict | None:
                     return json.load(f)
         except Exception as lock_err:
             # A1 FIX: Don't read without lock - could get corrupted data
-            if FILE_LOCK_AVAILABLE and isinstance(lock_err, filelock.Timeout):
+            if FILE_LOCK_AVAILABLE and isinstance(lock_err, filelock.Timeout):  # pyright: ignore[reportPossiblyUnboundVariable]
                 logger.warning(
                     f"Could not acquire lock for {file_path}, returning None"
                 )
@@ -442,13 +442,13 @@ class TradingTelegramBot:
     def _get_regime_detector(self):
         """Get or create MarketRegimeDetector singleton."""
         if self._regime_detector is None and REGIME_AVAILABLE:
-            self._regime_detector = MarketRegimeDetector()
+            self._regime_detector = MarketRegimeDetector()  # pyright: ignore[reportPossiblyUnboundVariable]
         return self._regime_detector
 
     def _get_sector_detector(self):
         """Get or create SectorRegimeDetector singleton."""
         if self._sector_detector is None and REGIME_AVAILABLE:
-            self._sector_detector = SectorRegimeDetector()
+            self._sector_detector = SectorRegimeDetector()  # pyright: ignore[reportPossiblyUnboundVariable]
         return self._sector_detector
 
     async def _get_regime_from_signals(self) -> tuple[str, str]:
@@ -628,7 +628,7 @@ class TradingTelegramBot:
             price = live_prices.get(
                 symbol, pos.get("current_price", pos.get("entry_price", 0))
             )
-            unrealized_gross += self._calc_position_pnl(pos, price)
+            unrealized_gross += self._calc_position_pnl(pos, float(price or 0.0))
             open_entry_fees += pos.get("entry_commission", 0)
 
         # Estimated exit fees (same as entry)
@@ -998,9 +998,9 @@ class TradingTelegramBot:
 
         # Try to notify user if possible
         try:
-            if update and hasattr(update, "effective_chat") and update.effective_chat:
+            if update and hasattr(update, "effective_chat") and update.effective_chat:  # pyright: ignore[reportAttributeAccessIssue]
                 await context.bot.send_message(
-                    chat_id=update.effective_chat.id,
+                    chat_id=update.effective_chat.id,  # pyright: ignore[reportAttributeAccessIssue]
                     text="Error interno. Por favor intenta de nuevo.",
                     parse_mode=None,
                 )
@@ -1028,7 +1028,7 @@ class TradingTelegramBot:
             ValueError: If TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set
             Exception: If run_polling() crashes
         """
-        app = Application.builder().token(self.token).build()
+        app = Application.builder().token(self.token).build()  # type: ignore[arg-type]
 
         # E2 FIX: Extracted into separate methods for clarity
         self._register_handlers(app)
@@ -1212,7 +1212,7 @@ class TradingTelegramBot:
         max_portfolio = portfolios.get("max", {})
 
         # Collect all symbols from all portfolios
-        all_positions = {}  # symbol -> {portfolio: position}
+        all_positions: dict[str, dict[str, Any]] = {}  # symbol -> {portfolio: position}
         for pname, pdata in [
             ("CON", con),
             ("HYB", hybrid),
@@ -1310,7 +1310,7 @@ class TradingTelegramBot:
                             symbol, pos.get("current_price", pos.get("entry_price", 0))
                         )
                         pnl = self._calc_position_pnl(
-                            pos, price
+                            pos, float(price or 0.0)
                         )  # E1: Use extracted method
                         row += f"{pnl:>+7.0f} "
                     else:
@@ -2008,7 +2008,9 @@ class TradingTelegramBot:
         for attempt in range(max_retries):
             try:
                 await context.bot.send_message(
-                    chat_id=self.chat_id, text=text, parse_mode=parse_mode
+                    chat_id=self.chat_id,
+                    text=text,
+                    parse_mode=parse_mode,  # type: ignore[arg-type]
                 )
                 self._log_sent_message(text, source="send")
                 return True
@@ -2021,7 +2023,8 @@ class TradingTelegramBot:
                     # Strip HTML tags for fallback (use module-level compiled regex)
                     plain_text = _RE_HTML_TAGS.sub("", text)
                     await context.bot.send_message(
-                        chat_id=self.chat_id, text=plain_text[: self.MAX_MESSAGE_LENGTH]
+                        chat_id=self.chat_id,
+                        text=plain_text[: self.MAX_MESSAGE_LENGTH],  # type: ignore[arg-type]
                     )
                     self._log_sent_message(text, source="send-plain")
                     return True
@@ -2083,7 +2086,7 @@ def main():
     signal.signal(signal.SIGTERM, signal_handler)
     # Windows doesn't have SIGHUP, so only add if available
     if hasattr(signal, "SIGHUP"):
-        signal.signal(signal.SIGHUP, signal_handler)
+        signal.signal(signal.SIGHUP, signal_handler)  # pyright: ignore[reportAttributeAccessIssue]
     # Windows SIGBREAK for daemon_watchdog.py terminate()
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, signal_handler)

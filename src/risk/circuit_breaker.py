@@ -383,7 +383,7 @@ class CircuitBreakerManager:
             if entry_price > 0 and stop_loss > 0 and shares > 0:
                 risk_per_share = abs(entry_price - stop_loss)
                 multiplier = pos.get("multiplier", 1.0)
-                total_risk += risk_per_share * shares * multiplier
+                total_risk += risk_per_share * shares * float(multiplier)  # type: ignore[arg-type]
 
         return (total_risk / equity) * 100
 
@@ -745,9 +745,9 @@ if __name__ == "__main__":
         "GOOGL": {"entry_price": 150, "stop_loss": 145.5, "shares": 33},
         "MSFT": {"entry_price": 400, "stop_loss": 388, "shares": 13},
     }
-    heat = cb._calculate_portfolio_heat(10000, positions)
+    heat = cb._calculate_portfolio_heat(10000, positions)  # type: ignore[arg-type]
     print(f"4. Portfolio heat: {heat:.2f}%")
 
     # Test 5: Status
-    status = cb.get_status(equity=9800, vix=25.0, positions=positions)
+    status = cb.get_status(equity=9800, vix=25.0, positions=positions)  # type: ignore[arg-type]
     print(f"5. Status: {status['checks']}")

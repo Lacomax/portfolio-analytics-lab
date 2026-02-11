@@ -45,11 +45,11 @@ class StoredSignal:
 class SignalStore:
     """SQLite-based signal storage."""
 
-    def __init__(self, db_path: str = None):
+    def __init__(self, db_path: str | None = None):
         if db_path is None:
-            db_path = Path(__file__).parent.parent.parent / "data" / "signals.db"
-
-        self.db_path = Path(db_path)
+            self.db_path = Path(__file__).parent.parent.parent / "data" / "signals.db"
+        else:
+            self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
@@ -124,7 +124,9 @@ class SignalStore:
 
             conn.commit()
 
-    def save_signal(self, signal: Any, components: dict[str, float] = None) -> int:
+    def save_signal(
+        self, signal: Any, components: dict[str, float] | None = None
+    ) -> int:
         """
         Save a signal from UnifiedSignalScorer.
 
@@ -155,7 +157,7 @@ class SignalStore:
             )
             return -1
 
-        if not -100 <= score <= 100:
+        if not (-100 <= float(score) <= 100):  # type: ignore[arg-type]
             logger.warning(
                 f"[STORE_REJECT] {sym} - Score {score} out of range [-100, 100]"
             )
@@ -170,19 +172,19 @@ class SignalStore:
 
         # 3. Validate price
         price = getattr(signal, "price", None)
-        if _is_nan_or_none(price) or price <= 0:
+        if _is_nan_or_none(price) or float(price) <= 0:  # type: ignore[arg-type]
             logger.warning(f"[STORE_REJECT] {sym} - Invalid price: {price}")
             return -1
 
         # 4. Validate stop_loss
         stop_loss = getattr(signal, "stop_loss", None)
-        if _is_nan_or_none(stop_loss) or stop_loss <= 0:
+        if _is_nan_or_none(stop_loss) or float(stop_loss) <= 0:  # type: ignore[arg-type]
             logger.warning(f"[STORE_REJECT] {sym} - Invalid stop_loss: {stop_loss}")
             return -1
 
         # 5. Validate target
         target = getattr(signal, "target", None)
-        if _is_nan_or_none(target) or target <= 0:
+        if _is_nan_or_none(target) or float(target) <= 0:  # type: ignore[arg-type]
             logger.warning(f"[STORE_REJECT] {sym} - Invalid target: {target}")
             return -1
 
@@ -192,7 +194,7 @@ class SignalStore:
             logger.warning(f"[STORE_REJECT] {sym} - Invalid risk_reward: {risk_reward}")
             return -1
 
-        if risk_reward < 0.5 or risk_reward > 10.0:
+        if risk_reward is not None and (risk_reward < 0.5 or risk_reward > 10.0):
             logger.warning(
                 f"[STORE_WARN] {sym} - Suspicious R:R {risk_reward:.3f} (expected 0.5-10.0)"
             )
@@ -201,33 +203,33 @@ class SignalStore:
         # 7. Cross-validate price/stop/target consistency
         is_long = direction in ("LONG", "STRONG_LONG")
         if is_long:
-            if stop_loss >= price:
+            if float(stop_loss) >= float(price):  # type: ignore[arg-type]
                 logger.warning(
                     f"[STORE_REJECT] {sym} - Long but stop_loss {stop_loss:.2f} >= price {price:.2f}"
                 )
                 return -1
-            if target <= price:
+            if float(target) <= float(price):  # type: ignore[arg-type]
                 logger.warning(
                     f"[STORE_REJECT] {sym} - Long but target {target:.2f} <= price {price:.2f}"
                 )
                 return -1
         elif direction in ("SHORT", "STRONG_SHORT"):
-            if stop_loss <= price:
+            if float(stop_loss) <= float(price):  # type: ignore[arg-type]
                 logger.warning(
                     f"[STORE_REJECT] {sym} - Short but stop_loss {stop_loss:.2f} <= price {price:.2f}"
                 )
                 return -1
-            if target >= price:
+            if float(target) >= float(price):  # type: ignore[arg-type]
                 logger.warning(
                     f"[STORE_REJECT] {sym} - Short but target {target:.2f} >= price {price:.2f}"
                 )
                 return -1
 
         # 8. Validate R:R calculation matches
-        risk = abs(price - stop_loss)
-        reward = abs(target - price)
+        risk = abs(float(price) - float(stop_loss))  # type: ignore[arg-type]
+        reward = abs(float(target) - float(price))  # type: ignore[arg-type]
         calculated_rr = reward / risk if risk > 0 else 0
-        if abs(calculated_rr - risk_reward) > 0.1:
+        if abs(calculated_rr - float(risk_reward)) > 0.1:  # type: ignore[arg-type, operator]
             logger.warning(
                 f"[STORE_WARN] {sym} - R:R mismatch: stored={risk_reward:.3f}, "
                 f"calculated={calculated_rr:.3f}"
@@ -283,20 +285,20 @@ class SignalStore:
             )
 
             conn.commit()
-            return signal_id
+            return signal_id if signal_id is not None else -1
 
     def get_signals(
         self,
-        symbol: str = None,
-        status: str = None,
-        min_score: float = None,
-        direction: str = None,
+        symbol: str | None = None,
+        status: str | None = None,
+        min_score: float | None = None,
+        direction: str | None = None,
         hours: int = 24,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         """Get signals with optional filters."""
         query = "SELECT * FROM signals WHERE 1=1"
-        params = []
+        params: list[str | float | int] = []
 
         if symbol:
             query += " AND symbol = ?"
@@ -332,7 +334,7 @@ class SignalStore:
         signals = self.get_signals(symbol=symbol, limit=1)
         return signals[0] if signals else None
 
-    def update_status(self, signal_id: int, status: str, notes: str = None):
+    def update_status(self, signal_id: int, status: str, notes: str | None = None):
         """Update signal status."""
         with sqlite3.connect(self.db_path) as conn:
             if notes:
@@ -346,7 +348,7 @@ class SignalStore:
                 )
             conn.commit()
 
-    def record_trade_result(self, signal_id: int, pnl: float, notes: str = None):
+    def record_trade_result(self, signal_id: int, pnl: float, notes: str | None = None):
         """Record the result of a trade."""
         with sqlite3.connect(self.db_path) as conn:
             # Get signal info
@@ -383,7 +385,7 @@ class SignalStore:
 
                 conn.commit()
 
-    def get_stats(self, symbol: str = None) -> list[dict[str, Any]]:
+    def get_stats(self, symbol: str | None = None) -> list[dict[str, Any]]:
         """Get signal statistics."""
         query = "SELECT * FROM signal_stats"
         params = []
@@ -441,10 +443,10 @@ class SignalStore:
     def update_daemon_status(
         self,
         is_running: bool,
-        scan_count: int = None,
-        signal_count: int = None,
-        symbols: list[str] = None,
-        config: dict = None,
+        scan_count: int | None = None,
+        signal_count: int | None = None,
+        symbols: list[str] | None = None,
+        config: dict | None = None,
         error: bool = False,
     ):
         """Update daemon status for monitoring."""

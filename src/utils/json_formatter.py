@@ -25,5 +25,5 @@ class JsonFormatter(logging.Formatter):
             "msg": record.getMessage(),
         }
         if record.exc_info and record.exc_info[1]:
-            log_entry["exception"] = traceback.format_exception(*record.exc_info)
+            log_entry["exception"] = traceback.format_exception(*record.exc_info)  # type: ignore[assignment]
         return json.dumps(log_entry, default=str)

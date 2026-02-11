@@ -102,6 +102,7 @@ logger = logging.getLogger(__name__)
 _log_file = "logs/paper_trader_v4.log"
 _log_max_bytes = 5 * 1024 * 1024  # 5MB default
 _log_backup_count = 3
+_log_cfg = None
 try:
     from src.config import get_config as _get_log_config
 
@@ -117,7 +118,7 @@ file_handler = RotatingFileHandler(
 # L-07: Optional structured JSON logging
 _log_formatter: logging.Formatter
 try:
-    _json_enabled = _log_cfg.logging.json_format  # type: ignore[union-attr]
+    _json_enabled = _log_cfg.logging.json_format if _log_cfg is not None else False
 except Exception:
     logging.debug("JSON logging config not available, using text format")
     _json_enabled = False
@@ -225,9 +226,9 @@ class PaperTraderV4:
         self.telegram = notifier or TelegramNotifier()
 
         # State
-        self.last_scan_time = None
+        self.last_scan_time: datetime | None = None
         self.last_scan_total = 0
-        self.last_regime_check = None
+        self.last_regime_check: datetime | None = None
         self.current_regime = "UNKNOWN"
         self.current_vix = 0.0
         self.crypto_regime = "UNKNOWN"
@@ -247,6 +248,7 @@ class PaperTraderV4:
         self._logger.info("Data source: %s", self._data_fetcher)
 
         # Signal store for intelligent signal caching
+        self.signal_store: object | None = None
         try:
             from src.persistence.signal_store import SignalStore
 
@@ -254,7 +256,6 @@ class PaperTraderV4:
             self._logger.info("Signal store initialized for smart caching")
         except Exception as e:
             self._logger.warning("Could not initialize signal store: %s", e)
-            self.signal_store = None
 
         # --- Composed modules ---
 
@@ -408,7 +409,7 @@ class PaperTraderV4:
         portfolio_name: str,
         symbol: str,
         reason: str = "",
-        details: dict = None,
+        details: dict | None = None,
     ) -> None:
         """Log a trading decision - delegates to StateManager."""
         self._state_manager.log_decision(
@@ -444,7 +445,7 @@ class PaperTraderV4:
                 can_trade, reason = self.circuit_breaker.check_all(
                     equity=portfolio.get_equity(),
                     vix=self.current_vix,
-                    positions=positions_dict,
+                    positions=positions_dict,  # type: ignore[arg-type]
                 )
                 if not can_trade:
                     halted[pname] = reason
@@ -925,7 +926,7 @@ class TelegramNotifier:
                 },
                 timeout=10,
             )
-            return resp.ok
+            return bool(resp.ok)
         except Exception as e:
             logger.debug("Telegram send error: %s", e)
             return False

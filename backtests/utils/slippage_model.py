@@ -39,16 +39,16 @@ Usage:
 import logging
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
 
 class SlippageModelType(Enum):
     """Slippage model types."""
-    FIXED = 'fixed'           # Fixed percentage
-    LINEAR = 'linear'         # Linear with volume
-    NON_LINEAR = 'non_linear' # Quadratic with volume (most realistic)
+
+    FIXED = "fixed"  # Fixed percentage
+    LINEAR = "linear"  # Linear with volume
+    NON_LINEAR = "non_linear"  # Quadratic with volume (most realistic)
 
 
 @dataclass
@@ -62,16 +62,16 @@ class SlippageConfig:
     fixed_pct: float = 0.0002  # 0.02%
 
     # Linear model
-    linear_base_pct: float = 0.0001      # 0.01% base
-    linear_impact_factor: float = 0.05   # 5% of size ratio
+    linear_base_pct: float = 0.0001  # 0.01% base
+    linear_impact_factor: float = 0.05  # 5% of size ratio
 
     # Non-linear model (recommended)
-    nonlinear_base_pct: float = 0.0002      # 0.02% base (spread)
+    nonlinear_base_pct: float = 0.0002  # 0.02% base (spread)
     nonlinear_impact_multiplier: float = 0.1  # Impact multiplier
     nonlinear_size_threshold: float = 0.01  # Only apply impact if > 1% of volume
 
     # Asset-specific penalties
-    crypto_penalty: float = 0.0002   # +0.02% for crypto (wider spreads)
+    crypto_penalty: float = 0.0002  # +0.02% for crypto (wider spreads)
     leveraged_penalty: float = 0.0001  # +0.01% for leveraged ETFs
 
     # Caps
@@ -89,7 +89,7 @@ class SlippageModel:
     - Non-linear: Quadratic relationship (most realistic)
     """
 
-    def __init__(self, config: Optional[SlippageConfig] = None):
+    def __init__(self, config: SlippageConfig | None = None):
         """
         Initialize slippage model.
 
@@ -109,21 +109,21 @@ class SlippageModel:
         Returns:
             SlippageModel instance
         """
-        model_str = config_dict.get('model', 'non_linear')
+        model_str = config_dict.get("model", "non_linear")
         model_type = SlippageModelType(model_str)
 
         config = SlippageConfig(
             model=model_type,
-            fixed_pct=config_dict.get('fixed_pct', 0.0002),
-            linear_base_pct=config_dict.get('linear_base_pct', 0.0001),
-            linear_impact_factor=config_dict.get('linear_impact_factor', 0.05),
-            nonlinear_base_pct=config_dict.get('base_pct', 0.0002),
-            nonlinear_impact_multiplier=config_dict.get('impact_multiplier', 0.1),
-            nonlinear_size_threshold=config_dict.get('size_threshold', 0.01),
-            crypto_penalty=config_dict.get('crypto_penalty', 0.0002),
-            leveraged_penalty=config_dict.get('leveraged_penalty', 0.0001),
-            max_slippage_pct=config_dict.get('max_slippage_pct', 0.01),
-            min_slippage_pct=config_dict.get('min_slippage_pct', 0.0001),
+            fixed_pct=config_dict.get("fixed_pct", 0.0002),
+            linear_base_pct=config_dict.get("linear_base_pct", 0.0001),
+            linear_impact_factor=config_dict.get("linear_impact_factor", 0.05),
+            nonlinear_base_pct=config_dict.get("base_pct", 0.0002),
+            nonlinear_impact_multiplier=config_dict.get("impact_multiplier", 0.1),
+            nonlinear_size_threshold=config_dict.get("size_threshold", 0.01),
+            crypto_penalty=config_dict.get("crypto_penalty", 0.0002),
+            leveraged_penalty=config_dict.get("leveraged_penalty", 0.0001),
+            max_slippage_pct=config_dict.get("max_slippage_pct", 0.01),
+            min_slippage_pct=config_dict.get("min_slippage_pct", 0.0001),
         )
 
         return cls(config)
@@ -134,7 +134,7 @@ class SlippageModel:
         avg_daily_volume: float,
         avg_price: float,
         is_crypto: bool = False,
-        is_leveraged: bool = False
+        is_leveraged: bool = False,
     ) -> float:
         """
         Calculate slippage for a trade.
@@ -184,10 +184,7 @@ class SlippageModel:
         return self.config.fixed_pct
 
     def _calculate_linear(
-        self,
-        position_value: float,
-        avg_daily_volume: float,
-        avg_price: float
+        self, position_value: float, avg_daily_volume: float, avg_price: float
     ) -> float:
         """
         Linear slippage model.
@@ -210,10 +207,7 @@ class SlippageModel:
         return self.config.linear_base_pct + impact
 
     def _calculate_nonlinear(
-        self,
-        position_value: float,
-        avg_daily_volume: float,
-        avg_price: float
+        self, position_value: float, avg_daily_volume: float, avg_price: float
     ) -> float:
         """
         Non-linear (quadratic) slippage model.
@@ -248,7 +242,7 @@ class SlippageModel:
         # Only apply impact if above threshold
         if size_ratio > self.config.nonlinear_size_threshold:
             # Quadratic impact
-            impact = (size_ratio ** 2) * self.config.nonlinear_impact_multiplier
+            impact = (size_ratio**2) * self.config.nonlinear_impact_multiplier
         else:
             # Below threshold, no impact (just spread)
             impact = 0
@@ -262,7 +256,7 @@ class SlippageModel:
         avg_price: float,
         commission: float,
         is_crypto: bool = False,
-        is_leveraged: bool = False
+        is_leveraged: bool = False,
     ) -> dict:
         """
         Estimate total trading costs (commission + slippage).
@@ -279,19 +273,20 @@ class SlippageModel:
             Dictionary with cost breakdown
         """
         slippage_pct = self.calculate(
-            position_value, avg_daily_volume, avg_price,
-            is_crypto, is_leveraged
+            position_value, avg_daily_volume, avg_price, is_crypto, is_leveraged
         )
 
         slippage_dollars = position_value * slippage_pct
 
         return {
-            'position_value': position_value,
-            'commission': commission,
-            'slippage_pct': slippage_pct,
-            'slippage_dollars': slippage_dollars,
-            'total_cost': commission + slippage_dollars,
-            'total_cost_pct': (commission + slippage_dollars) / position_value if position_value > 0 else 0
+            "position_value": position_value,
+            "commission": commission,
+            "slippage_pct": slippage_pct,
+            "slippage_dollars": slippage_dollars,
+            "total_cost": commission + slippage_dollars,
+            "total_cost_pct": (commission + slippage_dollars) / position_value
+            if position_value > 0
+            else 0,
         }
 
 
@@ -299,12 +294,13 @@ class SlippageModel:
 # Convenience Functions
 # =============================================================================
 
+
 def calculate_slippage(
     position_value: float,
     avg_daily_volume: float,
     avg_price: float,
     is_crypto: bool = False,
-    model: str = 'non_linear'
+    model: str = "non_linear",
 ) -> float:
     """
     Quick slippage calculation with default settings.
@@ -331,9 +327,9 @@ def calculate_slippage(
     )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     # Example usage and tests
-    print("Non-Linear Slippage Model Examples\n" + "="*50)
+    print("Non-Linear Slippage Model Examples\n" + "=" * 50)
 
     model = SlippageModel()  # Use defaults (non-linear)
 
@@ -348,14 +344,18 @@ if __name__ == '__main__':
     ]
 
     print("\nSlippage Estimates:")
-    print(f"{'Description':<30} {'Position':<12} {'Volume':<12} {'Slippage':<10} {'$Cost'}")
+    print(
+        f"{'Description':<30} {'Position':<12} {'Volume':<12} {'Slippage':<10} {'$Cost'}"
+    )
     print("-" * 80)
 
     for pos_val, vol, price, is_crypto, desc in test_cases:
         slippage = model.calculate(pos_val, vol, price, is_crypto=is_crypto)
         cost = pos_val * slippage
 
-        print(f"{desc:<30} ${pos_val:>10,.0f} ${vol:>10,.0f} {slippage:>8.4%} ${cost:>6.2f}")
+        print(
+            f"{desc:<30} ${pos_val:>10,.0f} ${vol:>10,.0f} {slippage:>8.4%} ${cost:>6.2f}"
+        )
 
     print("\nComparison of Models:")
     print(f"{'Model':<15} {'Slippage':<12} {'$Cost'}")
@@ -365,7 +365,7 @@ if __name__ == '__main__':
     test_volume = 1000000
     test_price = 100.0
 
-    for model_type in ['fixed', 'linear', 'non_linear']:
+    for model_type in ["fixed", "linear", "non_linear"]:
         config = SlippageConfig(model=SlippageModelType(model_type))
         m = SlippageModel(config)
         slippage = m.calculate(test_value, test_volume, test_price)

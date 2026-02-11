@@ -29,6 +29,8 @@ Usage:
         print(f"Net Liquidation: ${account_info['NetLiquidation']}")
 """
 
+from __future__ import annotations
+
 import atexit
 import logging
 import time
@@ -36,6 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 try:
     from ib_async import (
@@ -54,34 +57,16 @@ try:
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
-    # Create dummy classes for type hints
-
-    class IB:
-        pass
-
-    class Contract:
-        pass
-
-    class Stock:
-        pass
-
-    class Future:
-        pass
-
-    class Crypto:
-        pass
-
-    class Order:
-        pass
-
-    class MarketOrder:
-        pass
-
-    class LimitOrder:
-        pass
-
-    class StopOrder:
-        pass
+    # Fallback: use Any so pyright doesn't complain about attribute access
+    IB: Any = object  # type: ignore[no-redef]
+    Contract: Any = object  # type: ignore[no-redef]
+    Stock: Any = object  # type: ignore[no-redef]
+    Future: Any = object  # type: ignore[no-redef]
+    Crypto: Any = object  # type: ignore[no-redef]
+    Order: Any = object  # type: ignore[no-redef]
+    MarketOrder: Any = object  # type: ignore[no-redef]
+    LimitOrder: Any = object  # type: ignore[no-redef]
+    StopOrder: Any = object  # type: ignore[no-redef]
 
     print("WARNING: ib-async not installed. Install with: pip install ib-async")
 
@@ -176,7 +161,7 @@ class IBKRConnector:
         self.account_id = account_id
 
         # IB object
-        self.ib: IB | None = None
+        self.ib: Any = None
         self.status = ConnectionStatus.DISCONNECTED
         self.reconnect_attempts = 0
         self._reconnecting = False  # Prevents recursive reconnect loops
@@ -282,7 +267,7 @@ class IBKRConnector:
     def _register_cleanup(self) -> None:
         """Register atexit handler to ensure IB disconnects on process exit."""
 
-        def _cleanup():
+        def _cleanup() -> None:
             if self.ib and self.ib.isConnected():
                 try:
                     self.ib.disconnect()
@@ -415,7 +400,7 @@ class IBKRConnector:
         self.status = ConnectionStatus.ERROR
         return False
 
-    def disconnect(self):
+    def disconnect(self) -> None:
         """Desconecta de IB"""
         if self.ib and self.ib.isConnected():
             logger.info("Disconnecting from IB...")
@@ -446,7 +431,6 @@ class IBKRConnector:
             # Test connection with lightweight request
             # reqCurrentTime() is fast and doesn't require subscriptions
             current_time = self.ib.reqCurrentTime()
-
             if current_time:
                 logger.debug(
                     f"[OK] Heartbeat check passed (server time: {current_time})"
@@ -551,8 +535,7 @@ class IBKRConnector:
 
         try:
             # Solicitar resumen de cuenta
-            account_values = self.ib.accountSummary(self.account_id)
-
+            account_values = self.ib.accountSummary(self.account_id or "")
             # Parsear valores (skip non-numeric values like 'INDIVIDUAL')
             values = {}
             for av in account_values:
@@ -564,7 +547,7 @@ class IBKRConnector:
 
             # Crear AccountInfo
             account_info = AccountInfo(
-                account_id=self.account_id,
+                account_id=self.account_id or "",
                 net_liquidation=values.get("NetLiquidation", 0.0),
                 total_cash=values.get("TotalCashValue", 0.0),
                 buying_power=values.get("BuyingPower", 0.0),
@@ -592,30 +575,20 @@ class IBKRConnector:
             return []
 
         try:
-            positions = self.ib.positions(self.account_id)
-
+            positions = self.ib.positions(self.account_id or "")
             result = []
             for pos in positions:
-                result.append(
-                    {
-                        "contract": pos.contract,
-                        "symbol": pos.contract.symbol,
-                        "position": pos.position,
-                        "avg_cost": pos.avgCost,
-                        "market_price": pos.marketPrice
-                        if hasattr(pos, "marketPrice")
-                        else None,
-                        "market_value": pos.marketValue
-                        if hasattr(pos, "marketValue")
-                        else None,
-                        "unrealized_pnl": pos.unrealizedPNL
-                        if hasattr(pos, "unrealizedPNL")
-                        else None,
-                        "realized_pnl": pos.realizedPNL
-                        if hasattr(pos, "realizedPNL")
-                        else None,
-                    }
-                )
+                pos_data: dict[str, Any] = {
+                    "contract": pos.contract,
+                    "symbol": pos.contract.symbol,
+                    "position": pos.position,
+                    "avg_cost": pos.avgCost,
+                    "market_price": getattr(pos, "marketPrice", None),
+                    "market_value": getattr(pos, "marketValue", None),
+                    "unrealized_pnl": getattr(pos, "unrealizedPNL", None),
+                    "realized_pnl": getattr(pos, "realizedPNL", None),
+                }
+                result.append(pos_data)
 
             return result
 
@@ -630,7 +603,7 @@ class IBKRConnector:
         exchange: str = "SMART",
         currency: str = "USD",
         last_trade_date: str = "",
-    ) -> Contract:
+    ) -> Any:
         """
         Create a contract for trading.
 
@@ -642,8 +615,9 @@ class IBKRConnector:
             last_trade_date: Contract month for futures ("YYYYMM")
 
         Returns:
-            Contract object
+            Contract object, or None if qualification fails
         """
+        contract: Any
         if security_type == "STK":
             contract = Stock(symbol, exchange, currency)
         elif security_type == "FUT":
@@ -711,10 +685,8 @@ class IBKRConnector:
 
             # Solicitar datos de mercado
             ticker = self.ib.reqMktData(contract, snapshot=False)
-
             # Esperar un poco para recibir datos
             self.ib.sleep(1)
-
             # Extraer datos
             market_data = {
                 "symbol": symbol,
@@ -810,14 +782,14 @@ class IBKRConnector:
             logger.error(f"Error getting historical data: {e}")
             return None
 
-    def check_connection_health(self) -> dict:
+    def check_connection_health(self) -> dict[str, Any]:
         """
         Verifica el estado de la conexión
 
         Returns:
             Dict con información de salud de la conexión
         """
-        health = {
+        health: dict[str, Any] = {
             "connected": self.is_connected(),
             "status": self.status.value,
             "account_id": self.account_id,
@@ -844,13 +816,13 @@ class IBKRConnector:
     # EVENT HANDLERS
     # ===========================================================================
 
-    def _on_connected(self):
+    def _on_connected(self) -> None:
         """Handler cuando se conecta"""
         logger.info("✅ IB Connected event")
         if self.on_connected_callback:
             self.on_connected_callback()
 
-    def _on_disconnected(self):
+    def _on_disconnected(self) -> None:
         """Handler cuando se desconecta"""
         logger.warning("IB Disconnected event")
         self.status = ConnectionStatus.DISCONNECTED
@@ -867,7 +839,9 @@ class IBKRConnector:
             logger.info("Auto-reconnect enabled, attempting to reconnect...")
             self.reconnect()
 
-    def _on_error(self, reqId, errorCode, errorString, contract):
+    def _on_error(
+        self, reqId: int, errorCode: int, errorString: str, contract: Any
+    ) -> None:
         """Handler de errores.
 
         IB sends many informational "error" codes that are really just farm
@@ -913,17 +887,17 @@ class IBKRConnector:
     # CONTEXT MANAGER
     # ===========================================================================
 
-    def __enter__(self):
+    def __enter__(self) -> IBKRConnector:
         """Soporte para 'with' statement"""
         self.connect()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         """Cleanup cuando sale del 'with' statement"""
         self.disconnect()
 
-    def __repr__(self):
-        status_emoji = "✅" if self.is_connected() else "❌"
+    def __repr__(self) -> str:
+        status_emoji = "\u2705" if self.is_connected() else "\u274c"
         return f"IBKRConnector({status_emoji} {self.host}:{self.port}, {self.account_type})"
 
 

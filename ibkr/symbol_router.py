@@ -24,7 +24,7 @@ Usage:
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ibkr.connector import IBKRConnector
@@ -117,26 +117,26 @@ def parse_symbol(symbol: str) -> dict[str, str]:
             "currency": "USD",
         }
 
-    # Futures (all: MET-FUT, MES-FUT, etc. → FUT/exchange from registry)
+    # Futures (all: MET-FUT, MES-FUT, etc. -> FUT/exchange from registry)
     if symbol.endswith("-FUT"):
         from datetime import date
 
         from src.core.futures_registry import get_contract_spec
         from src.core.futures_roll import get_front_month
 
-        spec = get_contract_spec(symbol)
-        if spec:
+        futures_spec = get_contract_spec(symbol)
+        if futures_spec:
             front_month = get_front_month(
                 date.today(),
-                roll_days=spec.roll_days,
-                cycle=spec.cycle,
-                expiry_rule=spec.expiry_rule,
+                roll_days=futures_spec.roll_days,
+                cycle=futures_spec.cycle,
+                expiry_rule=futures_spec.expiry_rule,
             )
             return {
-                "symbol": spec.ib_symbol,
+                "symbol": futures_spec.ib_symbol,
                 "sec_type": "FUT",
-                "exchange": spec.ib_exchange,
-                "currency": spec.currency,
+                "exchange": futures_spec.ib_exchange,
+                "currency": futures_spec.currency,
                 "last_trade_date": front_month,
             }
         # Fallback for unregistered futures
@@ -150,17 +150,17 @@ def parse_symbol(symbol: str) -> dict[str, str]:
             "last_trade_date": front_month,
         }
 
-    # Forex (EURUSD-FX → CASH/IDEALPRO)
+    # Forex (EURUSD-FX -> CASH/IDEALPRO)
     if symbol.endswith("-FX"):
         from src.core.futures_registry import get_forex_spec
 
-        spec = get_forex_spec(symbol)
-        if spec:
+        forex_spec = get_forex_spec(symbol)
+        if forex_spec:
             return {
-                "symbol": spec.ib_base,
+                "symbol": forex_spec.ib_base,
                 "sec_type": "CASH",
                 "exchange": "IDEALPRO",
-                "currency": spec.ib_quote,
+                "currency": forex_spec.ib_quote,
             }
         # Fallback: parse from symbol name
         pair = symbol.replace("-FX", "")
@@ -221,7 +221,7 @@ def parse_symbol(symbol: str) -> dict[str, str]:
         }
 
 
-def create_ib_contract(symbol: str, connector: IBKRConnector) -> object | None:
+def create_ib_contract(symbol: str, connector: IBKRConnector) -> Any:
     """Create and qualify an IB contract from a Yahoo-style symbol.
 
     Args:

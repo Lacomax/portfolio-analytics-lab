@@ -39,6 +39,9 @@ try:
 
     FILE_LOCK_AVAILABLE = True
 except ImportError:
+    import types as _types
+
+    filelock = _types.ModuleType("filelock")  # stub for type checker
     FILE_LOCK_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
@@ -534,7 +537,7 @@ class StateManager:
         portfolio_name: str,
         symbol: str,
         reason: str = "",
-        details: dict = None,
+        details: dict | None = None,
     ) -> None:
         """Log a trading decision to JSONL file."""
         try:
@@ -564,7 +567,7 @@ class StateManager:
             and now - self._last_rotation_check < 300
         ):
             return
-        self._last_rotation_check = now
+        self._last_rotation_check: float = now
 
         try:
             if (
@@ -597,7 +600,7 @@ class StateManager:
     def write_heartbeat(self, status: str, portfolios: dict[str, Portfolio]) -> None:
         """Write heartbeat file."""
         try:
-            data = {
+            data: dict[str, object] = {
                 "daemon": "paper_trader_v4",
                 "status": status,
                 "timestamp": datetime.now().isoformat(),

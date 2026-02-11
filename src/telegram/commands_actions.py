@@ -65,7 +65,7 @@ async def cmd_close(
         args = parts[1:] if len(parts) > 1 else []
         logger.info(f"cmd_close parsed args: {args}")
         if not args:
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 "<b>Usage:</b>\n"
                 "<code>/close SYMBOL [PORTFOLIO]</code>\n"
                 "<code>/close ALL PORTFOLIO</code>\n\n"
@@ -101,7 +101,7 @@ async def cmd_close(
         # Handle /close ALL PORTFOLIO
         if symbol == "ALL":
             if not portfolio_filter:
-                await update.message.reply_text(
+                await update.message.reply_text(  # type: ignore[union-attr]
                     "<b>Error:</b> Portfolio required for /close ALL\n"
                     "<code>/close ALL CON</code> - Close all from CONSERVATIVE",
                     parse_mode="HTML",
@@ -110,7 +110,7 @@ async def cmd_close(
 
             target_portfolio = portfolio_map.get(portfolio_filter)
             if not target_portfolio:
-                await update.message.reply_text(
+                await update.message.reply_text(  # type: ignore[union-attr]
                     f"Unknown portfolio: {portfolio_filter}"
                 )
                 return
@@ -119,11 +119,15 @@ async def cmd_close(
             if target_portfolio == "_ib_live_v4":
                 ib_state = await bot._read_ib_live_v4_state()
                 if not ib_state:
-                    await update.message.reply_text("IB Live V4 state not found.")
+                    await update.message.reply_text(  # type: ignore[union-attr]
+                        "IB Live V4 state not found."
+                    )
                     return
                 ib_positions = bot._extract_ib_positions(ib_state)
                 if not ib_positions:
-                    await update.message.reply_text("No IB positions to close.")
+                    await update.message.reply_text(  # type: ignore[union-attr]
+                        "No IB positions to close."
+                    )
                     return
                 ib_close_file = (
                     Path(__file__).parent.parent.parent
@@ -142,7 +146,7 @@ async def cmd_close(
                 def write_ib_bulk():
                     existing = []
                     if FILE_LOCK_AVAILABLE:
-                        lock = filelock.FileLock(
+                        lock = filelock.FileLock(  # pyright: ignore[reportPossiblyUnboundVariable]
                             str(ib_close_file) + ".lock", timeout=5
                         )
                         with lock:
@@ -175,13 +179,15 @@ async def cmd_close(
                 for r in ib_requests:
                     msg += f"  {r['symbol'][:10]}\n"
                 msg += "</pre>\n<i>Will be processed in next IB scan cycle.</i>"
-                await update.message.reply_text(msg, parse_mode="HTML")
+                await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
                 return
 
             # Paper trading: close all positions from a portfolio
             state = await async_read_json(STATE_FILE)
             if state is None:
-                await update.message.reply_text("No state file found.")
+                await update.message.reply_text(  # type: ignore[union-attr]
+                    "No state file found."
+                )
                 return
 
             portfolios = _extract_portfolios(state)
@@ -189,7 +195,7 @@ async def cmd_close(
             positions = pdata.get("position_details", [])
 
             if not positions:
-                await update.message.reply_text(f"No positions in {portfolio_filter}")
+                await update.message.reply_text(f"No positions in {portfolio_filter}")  # type: ignore[union-attr]
                 return
 
             closed = []
@@ -211,7 +217,7 @@ async def cmd_close(
             def write_bulk_close_requests():
                 requests = []
                 if FILE_LOCK_AVAILABLE:
-                    lock = filelock.FileLock(
+                    lock = filelock.FileLock(  # pyright: ignore[reportPossiblyUnboundVariable]
                         str(close_request_file) + ".lock", timeout=5
                     )
                     with lock:
@@ -267,7 +273,7 @@ async def cmd_close(
                 msg += f"  {c['symbol'][:10]:<10} {c['direction'][:5]}\n"
             msg += "</pre>\n<i>Will be processed in next scan cycle.</i>"
 
-            await update.message.reply_text(msg, parse_mode="HTML")
+            await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
             return
 
         # Original single-symbol close logic
@@ -277,20 +283,24 @@ async def cmd_close(
             or len(symbol) > 15
             or not all(c.isalnum() or c in ".-" for c in symbol)
         ):
-            await update.message.reply_text("Invalid symbol format.")
+            await update.message.reply_text(  # type: ignore[union-attr]
+                "Invalid symbol format."
+            )
             return
 
         # IB Live V4: single-symbol close
         if portfolio_filter and portfolio_map.get(portfolio_filter) == "_ib_live_v4":
             ib_state = await bot._read_ib_live_v4_state()
             if not ib_state:
-                await update.message.reply_text("IB Live V4 state not found.")
+                await update.message.reply_text(  # type: ignore[union-attr]
+                    "IB Live V4 state not found."
+                )
                 return
             ib_positions = bot._extract_ib_positions(ib_state)
             found = [p for p in ib_positions if p.get("symbol") == symbol]
             if not found:
                 all_ib_syms = [p.get("symbol") for p in ib_positions]
-                await update.message.reply_text(
+                await update.message.reply_text(  # type: ignore[union-attr]
                     f"No IB position for {symbol}.\nIB symbols: {all_ib_syms}"
                 )
                 return
@@ -306,7 +316,7 @@ async def cmd_close(
             def write_ib_single():
                 existing = []
                 if FILE_LOCK_AVAILABLE:
-                    lock = filelock.FileLock(str(ib_close_file) + ".lock", timeout=5)
+                    lock = filelock.FileLock(str(ib_close_file) + ".lock", timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
                     with lock:
                         if ib_close_file.exists():
                             try:
@@ -340,13 +350,15 @@ async def cmd_close(
                 f"   {float(pos.get('shares', 0)):.2f} shares @ ${float(pos.get('entry_price', 0)):.2f}\n\n"
                 f"<i>Will be processed in next IB scan cycle.</i>"
             )
-            await update.message.reply_text(msg, parse_mode="HTML")
+            await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
             return
 
         # Paper trading: single-symbol close
         state = await async_read_json(STATE_FILE)
         if state is None:
-            await update.message.reply_text("No state file found or read error.")
+            await update.message.reply_text(  # type: ignore[union-attr]
+                "No state file found or read error."
+            )
             return
 
         portfolios_dict = _extract_portfolios(state)
@@ -357,7 +369,7 @@ async def cmd_close(
         if portfolio_filter:
             target_portfolio = portfolio_map.get(portfolio_filter)
             if not target_portfolio:
-                await update.message.reply_text(
+                await update.message.reply_text(  # type: ignore[union-attr]
                     f"Unknown portfolio: {portfolio_filter}"
                 )
                 return
@@ -394,7 +406,7 @@ async def cmd_close(
             debug_info = (
                 f"\nSearched: {portfolios_to_check}\nFound symbols: {all_symbols}"
             )
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 f"No position found for {symbol}.{debug_info}"
             )
             return
@@ -407,7 +419,7 @@ async def cmd_close(
         def write_close_requests():
             requests = []
             if FILE_LOCK_AVAILABLE:
-                lock = filelock.FileLock(str(close_request_file) + ".lock", timeout=5)
+                lock = filelock.FileLock(str(close_request_file) + ".lock", timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
                 with lock:
                     if close_request_file.exists():
                         try:
@@ -488,7 +500,7 @@ async def cmd_close(
                     def write_ib_close():
                         existing = []
                         if FILE_LOCK_AVAILABLE:
-                            lock = filelock.FileLock(
+                            lock = filelock.FileLock(  # pyright: ignore[reportPossiblyUnboundVariable]
                                 str(ib_close_file) + ".lock", timeout=5
                             )
                             with lock:
@@ -527,11 +539,11 @@ async def cmd_close(
 
         msg += "\n<i>Will be processed in next scan cycle.</i>"
 
-        await update.message.reply_text(msg, parse_mode="HTML")
+        await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
 
     except Exception as e:
         logger.exception(f"Error in cmd_close: {e}")
-        await update.message.reply_text(bot._format_error("cerrar posicion"))
+        await update.message.reply_text(bot._format_error("cerrar posicion"))  # type: ignore[union-attr]
 
 
 # =========================================================================
@@ -556,7 +568,7 @@ async def cmd_pause(
             f"Time: {datetime.now().isoformat()}\n"
             f"User: Manual pause\n"
         )
-        await update.message.reply_text(
+        await update.message.reply_text(  # type: ignore[union-attr]
             "\u23f8\ufe0f <b>Trading PAUSED</b>\n\n"
             "\u2022 No new entries will be taken\n"
             "\u2022 Existing positions still managed\n"
@@ -567,7 +579,7 @@ async def cmd_pause(
         logger.info("Trading paused via Telegram command")
     except Exception as e:
         logger.exception(f"Error in cmd_pause: {e}")
-        await update.message.reply_text(bot._format_error("pausar trading"))
+        await update.message.reply_text(bot._format_error("pausar trading"))  # type: ignore[union-attr]
 
 
 # =========================================================================
@@ -589,7 +601,7 @@ async def cmd_resume(
         stop_file = Path(__file__).parent.parent.parent / "STOP_TRADING"
         if stop_file.exists():
             stop_file.unlink()
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 "\u25b6\ufe0f <b>Trading RESUMED</b>\n\n"
                 "\u2022 New entries are now allowed\n"
                 "\u2022 Normal trading operations restored\n\n"
@@ -598,10 +610,10 @@ async def cmd_resume(
             )
             logger.info("Trading resumed via Telegram command")
         else:
-            await update.message.reply_text(
+            await update.message.reply_text(  # type: ignore[union-attr]
                 "\u2139\ufe0f Trading was not paused.\n" "No STOP_TRADING file found.",
                 parse_mode="HTML",
             )
     except Exception as e:
         logger.exception(f"Error in cmd_resume: {e}")
-        await update.message.reply_text(bot._format_error("reanudar trading"))
+        await update.message.reply_text(bot._format_error("reanudar trading"))  # type: ignore[union-attr]
