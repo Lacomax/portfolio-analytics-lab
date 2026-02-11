@@ -117,7 +117,12 @@ def load_symbol_universe() -> dict[str, dict]:
 
     # Crypto (4h) — spot + crypto futures
     for sym in watchlist.get("validated_4h", []):
-        universe[sym] = {"interval": "4h", "is_crypto": True, "category": "crypto"}
+        info: dict = {"interval": "4h", "is_crypto": True, "category": "crypto"}
+        # Crypto futures (e.g. MET-FUT) need yahoo ticker from registry
+        spec = get_contract_spec(sym)
+        if spec:
+            info["yahoo_ticker"] = spec.yahoo_ticker
+        universe[sym] = info
 
     # CME Futures (4h) — use yahoo tickers from registry
     for sym in watchlist.get("validated_futures_4h", []):
