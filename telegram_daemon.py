@@ -1981,6 +1981,7 @@ class TradingTelegramBot:
                 "timestamp": datetime.now().isoformat(),
                 "status": status,
                 "daemon": "telegram_daemon",
+                "pid": os.getpid(),
             }
             atomic_write_json(heartbeat_file, data)
         except Exception as e:

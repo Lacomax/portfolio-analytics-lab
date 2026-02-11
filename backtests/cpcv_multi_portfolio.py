@@ -13,15 +13,16 @@ with 22 symbols), this:
   4. Generates comparison report across all 5 portfolios
 
 Usage:
-    python backtests/cpcv_multi_portfolio.py                     # Run all 5
+    python backtests/cpcv_multi_portfolio.py                     # Run all 5 (auto workers)
     python backtests/cpcv_multi_portfolio.py --portfolio CARVER   # Run one
     python backtests/cpcv_multi_portfolio.py --quick              # 32-combo smoke test
+    python backtests/cpcv_multi_portfolio.py --workers 8          # Use 8 CPU cores
     python backtests/cpcv_multi_portfolio.py --compare-only       # Just generate report
 
 Data Flow:
     Phase 0: Download 91 symbols (12 months) + VIX  [~5 min]
-    Phase 1: Precompute signals + portfolio flags    [~10 min, shared]
-    Phase 2: Per-portfolio CPCV optimization          [~10-15 min each]
+    Phase 1: Precompute signals + portfolio flags    [~5 min, parallel]
+    Phase 2: Per-portfolio CPCV optimization          [~8 min total, parallel]
     Phase 3: Comparison report generation             [instant]
 
 Created: 2026-02-09
@@ -31,8 +32,11 @@ import argparse
 import gc
 import json
 import logging
+import os
 import time
+import traceback
 import warnings
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -57,9 +61,7 @@ from backtests.cpcv_parameter_optimizer import (
     CPCVParameterOptimizer,
     FoldResult,
     ParamResult,
-    batch_simulate_portfolio,
     calculate_regime_for_dates,
-    compute_fold_metrics,
     download_vix_data,
 )
 from backtests.cpcv_portfolio_grids import (
@@ -195,7 +197,7 @@ def download_universe(
 
     for interval, symbols_info in by_interval.items():
         log.info(f"Downloading {len(symbols_info)} symbols at {interval}...")
-        for sym, info in symbols_info:
+        for i, (sym, info) in enumerate(symbols_info):
             # Use yahoo ticker for futures/forex (e.g., ES=F instead of MES-FUT)
             yahoo_sym = info.get("yahoo_ticker", sym)
             try:
@@ -207,8 +209,15 @@ def download_universe(
                 else:
                     bars = len(df) if df is not None else 0
                     log.warning(f"  {sym}: insufficient data ({bars} bars)")
-            except Exception as e:
-                log.warning(f"  {sym}: download failed: {e}")
+            except KeyboardInterrupt:
+                log.warning(f"  {sym}: interrupted by user")
+                raise
+            except BaseException as e:
+                # Catch SystemExit and other BaseException from yfinance crashes
+                log.error(f"  {sym}: FATAL download error ({type(e).__name__}): {e}")
+            # Rate-limit: brief pause every 20 symbols to avoid Yahoo throttling
+            if (i + 1) % 20 == 0:
+                time.sleep(1.0)
 
     return data
 
@@ -227,6 +236,94 @@ def extract_vix_daily_values(vix_df: pd.DataFrame | None) -> dict[str, float]:
 
 
 # =============================================================================
+# PARALLEL WORKER FUNCTIONS (must be top-level for Windows ProcessPoolExecutor)
+# =============================================================================
+
+
+def _precompute_symbol_worker(args_tuple):
+    """Worker: precompute all CPCV folds for one symbol.
+
+    Top-level function required by Windows multiprocessing (must be picklable).
+    Each worker creates its own CPCVParameterOptimizer to avoid shared state.
+    """
+    symbol, df, is_crypto, n_folds, regime_map, vix_daily, compute_flags = args_tuple
+
+    from backtests.cpcv_parameter_optimizer import (
+        EMBARGO_CRYPTO_BARS,
+        EMBARGO_STOCK_BARS,
+        MIN_BARS_SIGNAL,
+        PURGE_CRYPTO_BARS,
+        PURGE_STOCK_BARS,
+        CPCVParameterOptimizer,
+    )
+
+    opt = CPCVParameterOptimizer(n_folds=n_folds)
+    result = {}
+    total_signals = 0
+    blocked = 0
+
+    fold_indices = opt.create_fold_indices(len(df))
+    paths = opt.get_cpcv_paths()
+    purge = PURGE_CRYPTO_BARS if is_crypto else PURGE_STOCK_BARS
+    embargo = EMBARGO_CRYPTO_BARS if is_crypto else EMBARGO_STOCK_BARS
+
+    for train_ids, test_id in paths:
+        train_df, test_df = opt.apply_purge_embargo(
+            df, fold_indices, train_ids, test_id, purge, embargo
+        )
+        for label, fold_df in [("oos", test_df), ("is", train_df)]:
+            if len(fold_df) >= MIN_BARS_SIGNAL:
+                fold = opt.simulator.precompute_fold_signals(
+                    fold_df,
+                    symbol,
+                    is_crypto,
+                    regime_map=regime_map,
+                    vix_daily=vix_daily,
+                    compute_portfolio_flags=compute_flags,
+                )
+                result[(symbol, test_id, label)] = fold
+                total_signals += len(fold.signals)
+                blocked += sum(1 for s in fold.signals if s.regime_blocked)
+
+    return result, total_signals, blocked
+
+
+def _simulate_fold_worker(args_tuple):
+    """Worker: simulate all param combos for one fold.
+
+    Top-level function required by Windows multiprocessing (must be picklable).
+    Computes metrics inline to avoid sending large Trade objects back to parent.
+    """
+    fold_data, grid, portfolio_name = args_tuple
+
+    from backtests.cpcv_parameter_optimizer import (
+        GPU_AVAILABLE,
+        batch_simulate_portfolio,
+        compute_fold_metrics,
+    )
+
+    trades_per_combo = batch_simulate_portfolio(
+        fold_data, grid, portfolio_name, use_gpu=GPU_AVAILABLE
+    )
+
+    # Compute metrics inline (avoid sending Trade objects back via IPC)
+    _N_METRICS = 6
+    n_params = len(grid)
+    arr = np.empty((n_params, _N_METRICS), dtype=np.float64)
+    for i, trades in enumerate(trades_per_combo):
+        fr = compute_fold_metrics(trades, 0)  # fold_id unused in metric calc
+        arr[i] = (
+            fr.sharpe,
+            fr.profit_factor,
+            fr.win_rate,
+            fr.max_drawdown,
+            fr.net_pnl,
+            fr.trade_count,
+        )
+    return arr
+
+
+# =============================================================================
 # PORTFOLIO CPCV RUNNER
 # =============================================================================
 
@@ -236,6 +333,7 @@ def run_portfolio_cpcv(
     precomputed: dict,
     data: dict[str, tuple[pd.DataFrame, bool]],
     quick: bool = False,
+    n_workers: int = 1,
 ) -> tuple[list[ParamResult], float]:
     """Run CPCV optimization for a single portfolio.
 
@@ -244,51 +342,45 @@ def run_portfolio_cpcv(
         precomputed: Pre-computed fold data (shared across portfolios)
         data: Symbol data for aggregation
         quick: Use reduced parameter grid
+        n_workers: Number of parallel workers for fold simulation
 
     Returns:
         (results, elapsed_seconds)
     """
     grid = get_grid(portfolio_name, quick=quick)
     n_params = len(grid)
-    log.info(f"  {portfolio_name.upper()}: {n_params} parameter combinations")
+    log.info(
+        f"  {portfolio_name.upper()}: {n_params} parameter combinations, {n_workers} workers"
+    )
 
     start_time = time.time()
 
-    # Phase 2: Batch simulate with portfolio-specific logic
+    # Phase 2: Batch simulate with portfolio-specific logic (PARALLEL)
     # MEMORY FIX v2: Store metrics as numpy arrays instead of FoldResult objects.
-    # With 1000 folds x 1728 combos, FoldResult objects (~350 bytes each without
-    # __slots__) consumed ~600 MB causing OOM at fold ~810. Numpy arrays use
-    # ~56 bytes per row (7 float64) = ~97 MB total. 6x memory reduction.
     _SHARPE, _PF, _WR, _DD, _PNL, _COUNT = range(6)
-    _N_METRICS = 6
     batch_metrics: dict[tuple, np.ndarray] = {}
-    fold_count = 0
     total_folds = len(precomputed)
 
-    for key, fold_data in precomputed.items():
-        trades_per_combo = batch_simulate_portfolio(
-            fold_data, grid, portfolio_name, use_gpu=GPU_AVAILABLE
-        )
-        # Compute metrics and store as compact numpy array (not FoldResult objects)
-        fold_id = key[1]  # key = (symbol, fold_id, "oos"/"is")
-        arr = np.empty((n_params, _N_METRICS), dtype=np.float64)
-        for i, trades in enumerate(trades_per_combo):
-            fr = compute_fold_metrics(trades, fold_id)
-            arr[i] = (
-                fr.sharpe,
-                fr.profit_factor,
-                fr.win_rate,
-                fr.max_drawdown,
-                fr.net_pnl,
-                fr.trade_count,
-            )
-        batch_metrics[key] = arr
-        del trades_per_combo  # Explicitly free Trade objects
-        fold_count += 1
-        if fold_count % 10 == 0 or fold_count == total_folds:
-            log.info(f"    Fold {fold_count}/{total_folds}")
-        if fold_count % 200 == 0:
-            gc.collect()
+    fold_args = [
+        (fold_data, grid, portfolio_name) for fold_data in precomputed.values()
+    ]
+    fold_keys = list(precomputed.keys())
+
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        futures = {
+            pool.submit(_simulate_fold_worker, a): k
+            for a, k in zip(fold_args, fold_keys, strict=True)
+        }
+        done = 0
+        for future in as_completed(futures):
+            key = futures[future]
+            try:
+                batch_metrics[key] = future.result()
+            except Exception as e:
+                log.error(f"  Fold {key}: simulation failed: {e}")
+            done += 1
+            if done % 50 == 0 or done == total_folds:
+                log.info(f"    Fold {done}/{total_folds}")
 
     # Phase 3: Aggregate pre-computed metrics from numpy arrays
     optimizer = CPCVParameterOptimizer(n_folds=N_FOLDS)
@@ -609,7 +701,16 @@ def main():
         action="store_true",
         help="Enable debug logging",
     )
+    parser.add_argument(
+        "--workers",
+        "-w",
+        type=int,
+        default=0,
+        help="Number of parallel workers (0=auto: cpu_count - 2)",
+    )
     args = parser.parse_args()
+
+    n_workers = args.workers if args.workers > 0 else max(1, (os.cpu_count() or 4) - 2)
 
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
@@ -645,6 +746,7 @@ def main():
     print(f"  Total: {total_combos:,} parameter combinations")
     gpu_status = "GPU (CuPy)" if GPU_AVAILABLE else "CPU (numpy)"
     print(f"  Acceleration: {gpu_status}")
+    print(f"  Workers: {n_workers} (of {os.cpu_count()} cores)")
 
     if args.compare_only:
         print("\n--- Compare-Only Mode: Loading existing results ---")
@@ -704,16 +806,37 @@ def main():
     phase0_time = time.time() - phase0_start
     log.info(f"Phase 0 complete: {phase0_time:.0f}s")
 
-    # Phase 1: Precompute signals with portfolio flags
-    print("\n--- Phase 1: Precomputing Signals + Portfolio Flags ---")
+    # Phase 1: Precompute signals with portfolio flags (PARALLEL)
+    print(
+        f"\n--- Phase 1: Precomputing Signals + Portfolio Flags ({n_workers} workers) ---"
+    )
     phase1_start = time.time()
 
-    optimizer = CPCVParameterOptimizer(n_folds=N_FOLDS)
-    precomputed = optimizer.precompute_all(
-        data,
-        regime_map=regime_map,
-        vix_daily=vix_daily,
-        compute_portfolio_flags=True,
+    args_list = [
+        (sym, df, is_crypto, N_FOLDS, regime_map, vix_daily, True)
+        for sym, (df, is_crypto) in data.items()
+    ]
+
+    precomputed: dict = {}
+    total_signals = 0
+    blocked_signals = 0
+
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        futures = {pool.submit(_precompute_symbol_worker, a): a[0] for a in args_list}
+        for i, future in enumerate(as_completed(futures)):
+            sym = futures[future]
+            try:
+                result, sigs, blk = future.result()
+                precomputed.update(result)
+                total_signals += sigs
+                blocked_signals += blk
+                log.info(f"  [{i + 1}/{len(data)}] {sym}: {sigs} signals")
+            except Exception as e:
+                log.error(f"  {sym}: precompute failed: {e}")
+
+    log.info(
+        f"  Pre-computed {len(precomputed)} folds, "
+        f"{total_signals} signals ({blocked_signals} regime-blocked)"
     )
 
     phase1_time = time.time() - phase1_start
@@ -726,7 +849,7 @@ def main():
     for portfolio_name in portfolios:
         print(f"\n  === {portfolio_name.upper()} ===")
         results, elapsed = run_portfolio_cpcv(
-            portfolio_name, precomputed, data, quick=args.quick
+            portfolio_name, precomputed, data, quick=args.quick, n_workers=n_workers
         )
         all_results[portfolio_name] = results
         log.info(
@@ -770,4 +893,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as e:
+        print(f"\n[FATAL] SystemExit caught: code={e.code}", flush=True)
+        traceback.print_exc()
+    except BaseException as e:
+        print(f"\n[FATAL] {type(e).__name__}: {e}", flush=True)
+        traceback.print_exc()
+        raise

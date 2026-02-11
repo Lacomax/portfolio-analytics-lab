@@ -81,7 +81,7 @@ market_priority:
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
 # =============================================================================
 smart:
-  partial_exit_pct: 2.5       # A1: Take 50% profit at +2.5% (KEEP - best feature, +$713)
+  partial_exit_pct: 1.5       # A1: Take 50% profit at +1.5% (CPCV optimal: was 2.5, earlier profit-taking)
   momentum_bars: 0            # A2: DISABLED (was 2) - backtest showed -$426, late entries miss moves
   volume_multiplier: 1.3      # A3: Volume > N x average (KEEP - marginal +$31 but no harm)
   max_hold_hours: 48          # A4: Exit after N hours if no target (KEEP)
@@ -129,7 +129,7 @@ carver:
 # EXIT SETTINGS
 # =============================================================================
 exit:
-  breakeven_pct: 0.75       # Move stop to breakeven at this profit %
+  breakeven_pct: 1.0        # Move stop to breakeven at this profit % (CPCV optimal: was 0.75, less whipsaws)
   breakeven_buffer_multiplier: 1.2  # Buffer for dynamic breakeven (roundtrip_cost * 1.2)
   breakeven_ceiling_pct: 2.0        # Max breakeven threshold (cap at 2%)
   trailing_stop:
@@ -1157,7 +1157,7 @@ max:
 
   # Trailing stops (ATR multipliers - per asset class)
   trailing:
-    crypto: 1.5                       # CPCV optimal: tighter for crypto
+    crypto: 1.0                       # CPCV 2026-02-11: was 1.5, tighter trailing takes profit earlier
     stock: 2.5                        # CPCV optimal: wider for stocks (was 2.0)
     leveraged: 3.0                    # Keep same as default
 
@@ -1168,8 +1168,8 @@ max:
 
   # Partial exit settings (per asset class)
   partial_exit:
-    crypto_pct: 2.0                   # CPCV optimal: 2.0% (was 2.5%)
-    stock_pct: 1.5                    # CPCV optimal: 1.5% (was 2.5%)
+    crypto_pct: 1.5                   # CPCV 2026-02-11: was 2.0%, earlier partial exit
+    stock_pct: 2.0                    # CPCV 2026-02-11: was 1.5%, let stocks run longer
     exit_fraction: 0.5                # Exit 50% of position at target
 
   # Tiered trailing (per asset class)

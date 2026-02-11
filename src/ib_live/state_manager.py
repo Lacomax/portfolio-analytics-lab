@@ -20,6 +20,7 @@ Created: 2026-02-11
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 from collections.abc import Callable
 from datetime import datetime
@@ -360,6 +361,7 @@ def write_heartbeat(
             "equity": round(equity, 2),
             "dry_run": dry_run,
             "status": status,
+            "pid": os.getpid(),
         }
         # Add active alerts for /status display
         if cb_notified:

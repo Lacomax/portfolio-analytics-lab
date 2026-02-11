@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.48.6] - 2026-02-11
+
+### Changed — CPCV-Optimized Config Params + Daemon PID Tracking + CPCV Parallel Workers
+
+**Config CPCV parameter updates** (`config.yaml`):
+- `smart.partial_exit_pct`: 2.5% → 1.5% (earlier profit-taking)
+- `exit.breakeven_pct`: 0.75% → 1.0% (fewer whipsaws)
+- `max.trailing.crypto`: 1.5 → 1.0 (tighter trailing)
+- `max.partial_exit.crypto_pct`: 2.0% → 1.5%, `stock_pct`: 1.5% → 2.0% (let stocks run longer)
+
+**Daemon PID tracking** — All three daemons (paper_trader_v4, ib_live_v4, telegram_daemon) now write `pid` to heartbeat files. `daemon_watchdog.py --status` shows PID and heartbeat age per daemon.
+
+**Paper trader state flush** — `save_state()` called after exit pipeline, before scan (1-3 min). Telegram `/status` now sees fresh P&L immediately after exits instead of waiting for scan completion.
+
+**CPCV parallel workers** (`backtests/cpcv_multi_portfolio.py`):
+- Phase 1 (precompute) and Phase 2 (simulation) now use `ProcessPoolExecutor` with `--workers N` flag (default: `cpu_count - 2`)
+- Download loop: `except BaseException` catches `SystemExit` from yfinance crashes, rate-limit pause every 20 symbols
+- Top-level safety net catches and prints any fatal error with traceback
+
+**Files changed** (8): `config.yaml`, `daemon_watchdog.py`, `paper_trader_v4.py`, `src/ib_live/state_manager.py`, `src/paper_trading/state_manager.py`, `telegram_daemon.py`, `backtests/cpcv_multi_portfolio.py`, `tests/test_daemon_watchdog.py`
+
+**Verification**: 2,268 tests pass, ruff 0.
+
+---
+
 ## [3.48.5] - 2026-02-11
 
 ### Fixed — CPCV Simulation Parity for CARVER and HYBRID Portfolios

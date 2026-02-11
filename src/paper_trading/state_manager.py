@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import time
 from datetime import datetime, timedelta
@@ -604,6 +605,7 @@ class StateManager:
                 "daemon": "paper_trader_v4",
                 "status": status,
                 "timestamp": datetime.now().isoformat(),
+                "pid": os.getpid(),
             }
             for name, portfolio in portfolios.items():
                 data[name] = {

@@ -190,7 +190,7 @@ class TestProcessChecking:
         # Create a fresh heartbeat file (< HEARTBEAT_TIMEOUT seconds old)
         heartbeat_file = tmp_path / "heartbeat_v4.json"
         heartbeat_file.write_text(
-            json.dumps({"timestamp": datetime.now().isoformat()}),
+            json.dumps({"timestamp": datetime.now().isoformat(), "pid": 12345}),
             encoding="utf-8",
         )
 
@@ -203,8 +203,12 @@ class TestProcessChecking:
             result = check_existing_processes()
 
             assert isinstance(result, dict)
-            # paper_trader_v4 should be detected as running
-            assert result.get("paper_trader_v4") is True
+            # paper_trader_v4 should be detected as running with PID
+            info = result.get("paper_trader_v4")
+            assert info is not None
+            assert info["running"] is True
+            assert info["pid"] == 12345
+            assert info["age_seconds"] is not None and info["age_seconds"] < 10
 
 
 # =============================================================================

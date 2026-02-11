@@ -546,6 +546,10 @@ class PaperTraderV4:
             # Check sector movements
             self._exit_pipeline.check_sector_movements()
 
+            # Flush state after exits so Telegram /status sees fresh data
+            # (scan_for_signals below takes 1-3 min, delaying the final save_state)
+            self.save_state()
+
             # Scan for new signals
             signals = self.scan_for_signals()
             self.last_scan_time = datetime.now()

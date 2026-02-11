@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 DAEMONS: dict[str, dict[str, Any]] = {
     "paper_trader_v4": {
         "script": "paper_trader_v4.py",
-        "description": "Paper Trader V4 (CON/HYB/SMART/CARVER/MAX - uses src/core)",
+        "description": "Paper Trader V4 (src/core)",
         "required": True,  # PRIMARY 2026-02-03: V4 uses src/core for backtest parity
         "restart_delay": 10,
         "max_restarts": 5,
@@ -58,7 +58,7 @@ DAEMONS: dict[str, dict[str, Any]] = {
     },
     "ib_live_v4": {
         "script": "ib_live_v4.py",
-        "description": "IB Live V4 Trader (src/core integrated, fixed client ID)",
+        "description": "IB Live Trader V4 (src/core)",
         "required": True,  # v3.46.0: auto-restart to maintain stop protection
         "restart_delay": 20,  # longer delay for IBKR reconnection
         "max_restarts": 3,
@@ -912,11 +912,13 @@ class DaemonWatchdog:
         logger.info("Watchdog stopped")
 
 
-def check_existing_processes() -> dict[str, bool]:
+def check_existing_processes() -> dict[str, dict]:
     """Check if daemons are already running (externally).
 
     Uses heartbeat files primarily (fast, no subprocess overhead).
-    Falls back to process check only if needed.
+
+    Returns:
+        Dict of daemon_name -> {running: bool, pid: int|None, age_seconds: float|None}
     """
     status = {}
 
@@ -932,13 +934,17 @@ def check_existing_processes() -> dict[str, bool]:
                 if last_beat.tzinfo is not None:
                     last_beat = last_beat.replace(tzinfo=None)
                 age = (datetime.now() - last_beat).total_seconds()
-                status[name] = age < HEARTBEAT_TIMEOUT
+                status[name] = {
+                    "running": age < HEARTBEAT_TIMEOUT,
+                    "pid": data.get("pid"),
+                    "age_seconds": age,
+                }
             except Exception as e:
                 # P1 FIX: Log heartbeat parsing failures
                 logger.debug(f"Heartbeat parsing failed for {name}: {e}")
-                status[name] = False
+                status[name] = {"running": False, "pid": None, "age_seconds": None}
         else:
-            status[name] = False
+            status[name] = {"running": False, "pid": None, "age_seconds": None}
 
     return status
 
@@ -974,13 +980,18 @@ def main():
         status = check_existing_processes()
 
         print("\n" + "=" * 60)
-        print("DAEMON STATUS (External Check)")
+        print("DAEMON STATUS")
         print("=" * 60)
 
-        for name, running in status.items():
-            emoji = "OK" if running else "STOPPED"
+        for name, info in status.items():
+            running = info["running"]
+            pid = info["pid"]
+            age = info["age_seconds"]
+            tag = "OK" if running else "STOPPED"
             desc = DAEMONS[name]["description"]
-            print(f"[{emoji}] {name}: {desc}")
+            pid_str = f"PID {pid}" if pid else "no PID"
+            age_str = f"{age:.0f}s ago" if age is not None else "no heartbeat"
+            print(f"  [{tag:>7}] {name:<20} {pid_str:<12} {age_str:<14} {desc}")
 
         print("=" * 60)
         return
@@ -1105,8 +1116,16 @@ def main():
 
         # 6. Check daemon processes
         print("\n[PROCESSES]")
-        for name, running in check_existing_processes().items():
-            proc_status = "Running" if running else "Stopped"
+        for name, info in check_existing_processes().items():
+            running = info["running"]
+            pid = info["pid"]
+            proc_status = (
+                f"Running (PID {pid})"
+                if running and pid
+                else "Running"
+                if running
+                else "Stopped"
+            )
             print(f"  {name}: {proc_status}")
             if not running and DAEMONS[name].get("required", True):
                 issues.append(f"{name} not running")
