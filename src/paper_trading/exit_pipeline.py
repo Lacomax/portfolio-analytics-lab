@@ -425,12 +425,32 @@ class ExitPipeline:
             except Exception as e:
                 self._logger.debug(f"EOD check error for {symbol}: {e}")
 
-        # Get adaptive ATR multiplier
-        try:
-            atr_mult = get_adaptive_atr_multiplier()  # type: ignore[call-arg]
-        except Exception as e:
-            self._logger.debug(f"ATR multiplier fetch error: {e}")
-            atr_mult = 1.0
+        # Get adaptive ATR multiplier (MED-02: config-driven)
+        atr_mult = 1.0
+        aa_cfg = self._cfg.exit.adaptive_atr
+        if aa_cfg.enabled:
+            try:
+                base_mult = (
+                    self._cfg.exit.trailing_stop.crypto
+                    if is_crypto(symbol)
+                    else self._cfg.exit.trailing_stop.stock
+                )
+                atr_mult = (
+                    get_adaptive_atr_multiplier(
+                        symbol,
+                        base_mult,
+                        recent_window=aa_cfg.recent_window,
+                        historical_window=aa_cfg.historical_window,
+                        high_vol_ratio=aa_cfg.high_vol_ratio,
+                        high_vol_adjustment=aa_cfg.high_vol_adjustment,
+                        low_vol_ratio=aa_cfg.low_vol_ratio,
+                        low_vol_adjustment=aa_cfg.low_vol_adjustment,
+                    )
+                    / base_mult
+                )  # Normalize: evaluate_exit applies its own base multiplier
+            except Exception as e:
+                self._logger.debug(f"ATR multiplier fetch error: {e}")
+                atr_mult = 1.0
 
         # DELEGATE to core evaluate_exit
         decision = evaluate_exit(

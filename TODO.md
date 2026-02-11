@@ -1,7 +1,7 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-11 - v3.47.0
-**Last Major Work**: Full backlog resolution — 26 items resolved (CRIT-3, HIGH-1→8, MED-01→11, LOW-01/02/08/12/14/18)
+**Updated**: 2026-02-11 - v3.47.1
+**Last Major Work**: Final backlog sweep — 30 of 35 items resolved
 **Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 + Backlog Resolution Sprint
 
 ---
@@ -35,6 +35,16 @@
 
 #### IB Live Bug Found & Fixed During Refactor
 - `calculate_forex_size()` in ib_live_v4.py: wrong kwarg `entry_price=` (should be `price=`) and nonexistent `max_position_pct=` parameter
+
+### v3.47.1 — Final Backlog Sweep (2026-02-11)
+- **Bug #34**: Circuit breaker candidate heat used local-currency prices (GBp/EUR) as USD — AZN.L inflated heat by +6.6%
+- **MED-02**: Adaptive ATR magic numbers → `config.yaml` (`AdaptiveAtrConfig` dataclass), fixed broken caller in exit_pipeline
+- **MED-09**: JSON state file schema documentation in `docs/state_schemas.md`
+- **LOW-03**: Removed unused `PositionValidator`/`ConfigValidator` from validation.py (184 LOC)
+- **LOW-09**: Partial exit fraction configurable for all portfolios (`smart.partial_exit_fraction` in config.yaml)
+- **LOW-15**: Won't-fix — scanner's `min(equity)` is intentionally conservative; futures/forex/CFDs/CARVER already use per-portfolio equity
+- **Type checking**: ruff 0, mypy 0, pyright 0 across all files (60+ files fixed)
+- **2,268 tests passing**, 0 failures
 
 ### v3.46.0-v3.46.1 — Pre-Deployment Validation (2026-02-11)
 - 29 fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM) for IB Live multi-asset readiness
@@ -70,20 +80,7 @@
 
 ## Remaining Backlog
 
-### Medium Priority
-
-| ID | File | Description | Effort |
-|----|------|-------------|--------|
-| MED-02 | `src/utils/automation.py` | 6 magic numbers in adaptive ATR → config.yaml | Small |
-| MED-09 | Multiple JSON files | No schema for shared JSON state files | Medium |
-
-### Low Priority
-
-| ID | File | Description | Effort |
-|----|------|-------------|--------|
-| LOW-03 | `src/utils/validation.py` | `PositionValidator`/`ConfigValidator` unused in production | Tiny |
-| LOW-09 | `src/core/exit_engine.py` | Partial exit fraction hardcoded 0.5 (only MAX configurable) | Small |
-| LOW-15 | `src/paper_trading/scanner.py` | Scanner uses min(equity) across all portfolios for sizing | Small |
+No MEDIUM or LOW items remain. All 35 original items are resolved or classified.
 
 ### Won't Fix / Acceptable
 
@@ -94,6 +91,7 @@
 | LOW-06, LOW-07 | Defensive fallback values in commission.py (low risk) |
 | LOW-10, LOW-11 | Theoretical edge cases, never occur in practice |
 | LOW-13 | Intentional migration placeholder in state_manager.py |
+| LOW-15 | Scanner `min(equity)` is intentionally conservative; margin instruments already per-portfolio |
 | LOW-16 | Signal dict mutation is intentional (noted in comments) |
 | LOW-17 | Config threshold prevents zero partial exit |
 
@@ -131,21 +129,23 @@
 |----------|----------|----------|-----------|
 | CRITICAL | 3 | 1 | 2 (deferred) |
 | HIGH | 8 | 8 | 0 |
-| MEDIUM | 11 | 9 | 2 |
-| LOW | 18 | 5 | 5 (3 open + 7 won't-fix) |
-| **Total** | **35** | **23** | **12** |
+| MEDIUM | 11 | 11 | 0 |
+| LOW | 18 | 10 | 8 (won't-fix) |
+| **Total** | **35** | **30** | **10** |
 
 ---
 
 ## Architecture Notes (2026-02-11)
 
-- **Version**: v3.47.0 (Backlog Resolution)
+- **Version**: v3.47.1 (Final Backlog Sweep)
 - **V4 is Primary**: All trading uses `paper_trader_v4.py`
 - **5 Paper Portfolios**: CON, HYB, SMART, CARVER, MAX
 - **IB Live V4**: Visible as 6th portfolio, full instrument parity
 - **101 Symbols**: US, EU, Asia, Emerging, Crypto, 11 Futures, 4 Forex, 10 CFD Indices
-- **2,290 Tests**: 0 failures, 0 skipped
+- **2,268 Tests**: 0 failures, 0 skipped
+- **Type Checking**: ruff 0, mypy 0, pyright 0
 - **Single Source of Truth**: `src/core/types.py` for Position/Trade
 - **God Files Remaining**: `ib_live_v4.py` (~4,000 LOC), `src/config.py` (~2,800 LOC)
-- **Dead Code**: ~1,600 LOC archived this sprint
+- **Dead Code**: ~1,800 LOC archived this sprint (incl. validators)
 - **New shared utilities**: `src/utils/timeframe.py`, `src/utils/watchlist.py`
+- **New docs**: `docs/state_schemas.md` (JSON state file schemas)

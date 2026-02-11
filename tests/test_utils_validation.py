@@ -6,9 +6,7 @@ Covers:
 - ValidationResult dataclass
 - OHLCVValidator class
 - SignalValidator class
-- PositionValidator class
-- ConfigValidator class
-- Utility functions (validate_ohlcv, validate_signal, validate_position)
+- Utility functions (validate_ohlcv, validate_signal)
 """
 
 import numpy as np
@@ -16,14 +14,11 @@ import pandas as pd
 import pytest
 
 from src.utils.validation import (
-    ConfigValidator,
     OHLCVValidator,
-    PositionValidator,
     SignalValidator,
     ValidationLevel,
     ValidationResult,
     validate_ohlcv,
-    validate_position,
     validate_signal,
 )
 
@@ -540,262 +535,6 @@ class TestSignalValidator:
 
 
 # =============================================================================
-# PositionValidator Tests
-# =============================================================================
-
-
-class TestPositionValidator:
-    """Tests for PositionValidator class."""
-
-    @pytest.fixture
-    def validator(self):
-        """Create default position validator."""
-        return PositionValidator()
-
-    def test_valid_position(self, validator):
-        """Valid position should pass validation."""
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=10,
-            price=150.0,
-            portfolio_value=100000.0,
-        )
-        assert result.is_valid is True
-        assert result.info["trade_value"] == 1500.0
-
-    def test_below_min_trade_value(self, validator):
-        """Trade below minimum value should produce warning."""
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=1,
-            price=50.0,  # $50 trade, below $100 min
-            portfolio_value=100000.0,
-        )
-        assert any("below minimum" in w.lower() for w in result.warnings)
-
-    def test_above_max_trade_value(self, validator):
-        """Trade above maximum value should fail."""
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=1000,
-            price=150.0,  # $150,000 trade, above $100,000 max
-            portfolio_value=1000000.0,
-        )
-        assert result.is_valid is False
-        assert any("exceeds maximum" in e.lower() for e in result.errors)
-
-    def test_exceeds_max_position_pct(self, validator):
-        """Position exceeding max percentage should fail."""
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=200,
-            price=150.0,  # $30,000 = 30% of $100,000 (exceeds 20% max)
-            portfolio_value=100000.0,
-        )
-        assert result.is_valid is False
-        assert any("exceeds max" in e.lower() for e in result.errors)
-
-    def test_at_max_position_pct(self, validator):
-        """Position at exactly max percentage should pass."""
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=100,
-            price=200.0,  # $20,000 = 20% of $100,000 (exactly at max)
-            portfolio_value=100000.0,
-        )
-        assert result.is_valid is True
-
-    def test_exceeds_max_positions(self, validator):
-        """Exceeding max position count should fail."""
-        current_positions = {
-            "MSFT": {"shares": 10, "value": 3000},
-            "GOOGL": {"shares": 5, "value": 5000},
-            "AMZN": {"shares": 8, "value": 4000},
-        }
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=10,
-            price=150.0,
-            portfolio_value=100000.0,
-            current_positions=current_positions,
-        )
-        assert result.is_valid is False
-        assert any("positions" in e.lower() for e in result.errors)
-
-    def test_adding_to_existing_position(self, validator):
-        """Adding to existing position should produce warning."""
-        current_positions = {
-            "AAPL": {"shares": 10, "value": 1500},
-        }
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=10,
-            price=150.0,
-            portfolio_value=100000.0,
-            current_positions=current_positions,
-        )
-        assert any("existing position" in w.lower() for w in result.warnings)
-
-    def test_adding_exceeds_max_pct(self, validator):
-        """Adding to position that would exceed max percentage should fail."""
-        current_positions = {
-            "AAPL": {"shares": 100, "value": 15000},  # 15%
-        }
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=100,
-            price=150.0,  # Would add 15%, total 30%
-            portfolio_value=100000.0,
-            current_positions=current_positions,
-        )
-        assert result.is_valid is False
-        assert any("would create" in e.lower() for e in result.errors)
-
-    def test_sector_concentration_warning(self, validator):
-        """High sector concentration should produce warning."""
-        current_positions = {
-            "MSFT": {"shares": 10, "value": 35000, "sector": "Technology"},
-        }
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=50,
-            price=150.0,  # $7,500 in Tech, total $42,500 = 42.5%
-            portfolio_value=100000.0,
-            current_positions=current_positions,
-            sector="Technology",
-        )
-        assert any("sector" in w.lower() for w in result.warnings)
-
-    def test_custom_limits(self):
-        """Custom limits should be respected."""
-        validator = PositionValidator(
-            max_position_pct=10.0,
-            max_positions=2,
-            max_sector_pct=20.0,
-            min_trade_value=50.0,
-            max_trade_value=50000.0,
-        )
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=100,
-            price=150.0,  # $15,000 = 15% (exceeds 10% custom max)
-            portfolio_value=100000.0,
-        )
-        assert result.is_valid is False
-
-    def test_zero_portfolio_value(self, validator):
-        """Zero portfolio value should handle gracefully."""
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=10,
-            price=150.0,
-            portfolio_value=0.0,  # Edge case
-        )
-        # Should not crash, percentage calc should be 0
-        assert result.info["position_pct"] == 0
-
-    def test_info_contains_trade_details(self, validator):
-        """Validation result should contain trade details in info."""
-        result = validator.validate_new_position(
-            symbol="AAPL",
-            shares=10,
-            price=150.0,
-            portfolio_value=100000.0,
-        )
-        assert result.info["symbol"] == "AAPL"
-        assert result.info["shares"] == 10
-        assert result.info["trade_value"] == 1500.0
-        assert "position_pct" in result.info
-
-
-# =============================================================================
-# ConfigValidator Tests
-# =============================================================================
-
-
-class TestConfigValidator:
-    """Tests for ConfigValidator class."""
-
-    @pytest.fixture
-    def validator(self):
-        """Create default config validator."""
-        return ConfigValidator()
-
-    @pytest.fixture
-    def valid_config(self):
-        """Create valid configuration."""
-        return {
-            "stop_loss_pct": 5.0,
-            "target_gain_pct": 10.0,
-            "max_position_pct": 20.0,
-            "max_daily_loss_pct": 3.0,
-        }
-
-    def test_valid_config(self, validator, valid_config):
-        """Valid configuration should pass validation."""
-        result = validator.validate(valid_config)
-        assert result.is_valid is True
-
-    def test_missing_required_key(self, validator):
-        """Missing required key should fail validation."""
-        config = {
-            "stop_loss_pct": 5.0,
-            "target_gain_pct": 10.0,
-            # Missing 'max_position_pct' and 'max_daily_loss_pct'
-        }
-        result = validator.validate(config)
-        assert result.is_valid is False
-        assert any("max_position_pct" in e for e in result.errors)
-
-    def test_non_numeric_value(self, validator):
-        """Non-numeric config value should fail validation."""
-        config = {
-            "stop_loss_pct": "five",  # String instead of number
-            "target_gain_pct": "ten",  # Also string to avoid comparison error
-            "max_position_pct": 20.0,
-            "max_daily_loss_pct": 3.0,
-        }
-        result = validator.validate(config)
-        assert result.is_valid is False
-        assert any("numeric" in e.lower() for e in result.errors)
-
-    def test_value_outside_range_warning(self, validator):
-        """Value outside typical range should produce warning."""
-        config = {
-            "stop_loss_pct": 50.0,  # Way above typical 0.5-20%
-            "target_gain_pct": 10.0,
-            "max_position_pct": 20.0,
-            "max_daily_loss_pct": 3.0,
-        }
-        result = validator.validate(config)
-        # Should produce warning, not error
-        assert any("stop_loss_pct" in w for w in result.warnings)
-
-    def test_target_less_than_stop_warning(self, validator):
-        """Target gain less than stop loss should produce warning."""
-        config = {
-            "stop_loss_pct": 10.0,
-            "target_gain_pct": 5.0,  # Less than stop loss
-            "max_position_pct": 20.0,
-            "max_daily_loss_pct": 3.0,
-        }
-        result = validator.validate(config)
-        assert any("R:R" in w or "target" in w.lower() for w in result.warnings)
-
-    def test_optional_keys_validated_if_present(self, validator):
-        """Optional keys should be validated if present."""
-        config = {
-            "stop_loss_pct": 5.0,
-            "target_gain_pct": 10.0,
-            "max_position_pct": 20.0,
-            "max_daily_loss_pct": 3.0,
-            "trailing_stop_pct": 50.0,  # Way outside typical range
-        }
-        result = validator.validate(config)
-        assert any("trailing_stop_pct" in w for w in result.warnings)
-
-
-# =============================================================================
 # Utility Function Tests
 # =============================================================================
 
@@ -845,31 +584,6 @@ class TestValidateSignal:
         }
         result = validate_signal(signal)
         assert result.is_valid is False
-
-
-class TestValidatePosition:
-    """Tests for validate_position utility function."""
-
-    def test_validate_position_valid(self):
-        """Utility function should work with valid position."""
-        result = validate_position(
-            symbol="AAPL",
-            shares=10,
-            price=150.0,
-            portfolio_value=100000.0,
-        )
-        assert result.is_valid is True
-
-    def test_validate_position_with_current(self):
-        """Utility function should work with current positions."""
-        result = validate_position(
-            symbol="AAPL",
-            shares=10,
-            price=150.0,
-            portfolio_value=100000.0,
-            current_positions={"MSFT": {"shares": 10, "value": 3000}},
-        )
-        assert result.is_valid is True
 
 
 # =============================================================================
@@ -933,28 +647,6 @@ class TestEdgeCases:
         }
         result = validate_signal(signal)
         assert result.is_valid is True
-
-    def test_position_one_share(self):
-        """Single share position should be valid."""
-        result = validate_position(
-            symbol="AAPL",
-            shares=1,
-            price=150.0,
-            portfolio_value=100000.0,
-        )
-        assert result.is_valid is True
-        assert result.info["shares"] == 1
-
-    def test_position_fractional_shares(self):
-        """Fractional shares (if supported) should work."""
-        result = validate_position(
-            symbol="AAPL",
-            shares=0,  # Edge case: zero shares
-            price=150.0,
-            portfolio_value=100000.0,
-        )
-        # Zero shares = $0 trade value, below minimum
-        assert result.info["trade_value"] == 0
 
     def test_nan_in_signal_score(self):
         """NaN score should fail validation (out of range check)."""

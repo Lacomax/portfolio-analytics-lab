@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.47.1] - 2026-02-11
 
-### Fixed — Circuit Breaker Heat Uses Local Currency for Candidate Position
+### Fixed — Circuit Breaker Heat Uses Local Currency for Candidate Position (Bug #34)
 
 Heat pre-check in circuit breaker was adding candidate position risk using raw signal prices (local currency: GBp for .L, EUR for .MC, JPY for .T) instead of USD-converted prices. This inflated the candidate's risk by 100-1000x, causing all international stock entries to be blocked by the 6% heat threshold.
 
@@ -15,9 +15,17 @@ Heat pre-check in circuit breaker was adding candidate position risk using raw s
 
 **Fix**: Convert candidate `entry_price` and `stop_loss` via `get_price_in_usd(price, symbol)` before adding to positions dict in heat calculation.
 
-**Files**:
-- `src/paper_trading/entry_pipeline.py` (lines 266-279): Added comment + USD conversion for candidate prices
-- `ib_live_v4.py` (lines 3203-3213): Same fix in IB Live heat check
+### Changed — Final Backlog Sweep (MED-02, MED-09, LOW-03, LOW-09)
+
+- **MED-02**: Adaptive ATR 6 magic numbers → `config.yaml` (`AdaptiveAtrConfig` dataclass). Fixed broken caller in exit_pipeline that always fell through to `atr_mult = 1.0`.
+- **MED-09**: JSON state file schema documentation in `docs/state_schemas.md` (6 files: paper_trading_v4, ib_live_v4, v4_signals, validated_watchlist, close_requests, heartbeat_v4).
+- **LOW-03**: Removed unused `PositionValidator`/`ConfigValidator` from `src/utils/validation.py` (184 LOC + 35 tests).
+- **LOW-09**: Partial exit fraction configurable for all portfolios via `smart.partial_exit_fraction` in config.yaml (was hardcoded 0.5 for non-MAX).
+- **LOW-15**: Marked won't-fix — scanner's `min(equity)` is intentionally conservative; futures/forex/CFDs/CARVER already use per-portfolio equity.
+- **Type checking**: ruff 0, mypy 0, pyright 0 across all files (60+ files fixed).
+- **2,268 tests passing**, 0 failures.
+
+**30 of 35 original backlog items resolved.** Remaining: 2 CRIT (deferred architectural refactors) + 8 won't-fix.
 
 ---
 

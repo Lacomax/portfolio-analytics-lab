@@ -86,6 +86,7 @@ smart:
   volume_multiplier: 1.3      # A3: Volume > N x average (KEEP - marginal +$31 but no harm)
   max_hold_hours: 48          # A4: Exit after N hours if no target (KEEP)
   min_partial_exit_shares: 0.01  # Minimum shares threshold for partial exits
+  partial_exit_fraction: 0.5     # Fraction of position to close on partial exit (0.5 = 50%)
   time_exit_min_profit_pct: 1.0  # Minimum profit % to hold past max_hold_hours
   # A5: Dynamic position sizing based on signal score
   dynamic_sizing_enabled: false  # A5: DISABLED (was true) - backtest showed -$388 (score-size correlation is non-linear)
@@ -135,6 +136,15 @@ exit:
     stock: 2.0              # ATR multiplier for stocks (was 1.5 - wider to avoid whipsaws)
     crypto: 1.5             # ATR multiplier for crypto (was 2.5 - TIGHTER based on analysis: avg loss 3x avg win)
     leveraged: 3.0          # ATR multiplier for leveraged ETFs (was 2.5)
+    # Adaptive ATR - adjusts stop based on recent vs historical volatility
+    adaptive:
+      enabled: true
+      recent_window: 5          # Days for recent volatility
+      historical_window: 20     # Days for historical volatility
+      high_vol_ratio: 1.5       # Ratio above which we widen stop
+      high_vol_adjustment: 1.3  # Multiply base ATR by this when high vol
+      low_vol_ratio: 0.7        # Ratio below which we tighten stop
+      low_vol_adjustment: 0.85  # Multiply base ATR by this when low vol
     # Tiered trailing - tightens as profit grows (protects gains)
     tiered:
       enabled: true

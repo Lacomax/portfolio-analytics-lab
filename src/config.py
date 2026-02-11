@@ -47,11 +47,25 @@ class TrailingStopConfig:
 
 
 @dataclass
+class AdaptiveAtrConfig:
+    """Adaptive ATR volatility adjustment settings (MED-02)."""
+
+    enabled: bool = True
+    recent_window: int = 5
+    historical_window: int = 20
+    high_vol_ratio: float = 1.5
+    high_vol_adjustment: float = 1.3
+    low_vol_ratio: float = 0.7
+    low_vol_adjustment: float = 0.85
+
+
+@dataclass
 class ExitConfig:
     breakeven_pct: float
     trailing_stop: TrailingStopConfig
     breakeven_buffer_multiplier: float = 1.2  # Buffer for dynamic breakeven
     breakeven_ceiling_pct: float = 2.0  # Max breakeven threshold
+    adaptive_atr: AdaptiveAtrConfig = field(default_factory=AdaptiveAtrConfig)
 
 
 @dataclass
@@ -298,6 +312,7 @@ class SmartConfig:
     volume_multiplier: float = 1.3  # A3: Volume > N x average
     max_hold_hours: int = 48  # A4: Exit after N hours
     min_partial_exit_shares: float = 0.01  # Minimum shares for partial exits
+    partial_exit_fraction: float = 0.5  # Fraction of position to close on partial exit
     time_exit_min_profit_pct: float = 1.0  # Min profit % to hold past max_hold_hours
     dynamic_sizing_enabled: bool = (
         False  # A5: DISABLED (score-size correlation non-linear)
@@ -1740,6 +1755,7 @@ class Config:
     def exit(self) -> ExitConfig:
         e = self._raw.get("exit", {})
         ts = e.get("trailing_stop", {})
+        aa = ts.get("adaptive", {})
         return ExitConfig(
             breakeven_pct=e.get("breakeven_pct", 0.75),
             # M-CFG FIX: Align defaults with config.yaml
@@ -1750,6 +1766,15 @@ class Config:
             ),
             breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
             breakeven_ceiling_pct=e.get("breakeven_ceiling_pct", 2.0),
+            adaptive_atr=AdaptiveAtrConfig(
+                enabled=aa.get("enabled", True),
+                recent_window=aa.get("recent_window", 5),
+                historical_window=aa.get("historical_window", 20),
+                high_vol_ratio=aa.get("high_vol_ratio", 1.5),
+                high_vol_adjustment=aa.get("high_vol_adjustment", 1.3),
+                low_vol_ratio=aa.get("low_vol_ratio", 0.7),
+                low_vol_adjustment=aa.get("low_vol_adjustment", 0.85),
+            ),
         )
 
     @property
@@ -2230,6 +2255,7 @@ class Config:
             volume_multiplier=s.get("volume_multiplier", 1.3),
             max_hold_hours=s.get("max_hold_hours", 48),
             min_partial_exit_shares=s.get("min_partial_exit_shares", 0.01),
+            partial_exit_fraction=s.get("partial_exit_fraction", 0.5),
             time_exit_min_profit_pct=s.get("time_exit_min_profit_pct", 1.0),
             dynamic_sizing_enabled=s.get("dynamic_sizing_enabled", False),
             score_size_excellent=s.get("score_size_excellent", 80),

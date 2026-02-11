@@ -236,7 +236,7 @@ def check_smart_partial_exit(
     else:
         # SMART, CARVER, HYBRID-crypto all use SMART threshold
         threshold = config.smart.partial_exit_pct
-        exit_fraction = 0.5
+        exit_fraction = config.smart.partial_exit_fraction
 
     if pnl_pct >= threshold:
         shares_to_close = position.shares * exit_fraction

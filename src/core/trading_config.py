@@ -88,6 +88,7 @@ class SmartConfig:
     volume_multiplier: float = 1.3  # A3: Volume filter
     max_hold_hours: int = 48  # A4: Time exit
     min_partial_exit_shares: float = 0.01
+    partial_exit_fraction: float = 0.5
     time_exit_min_profit_pct: float = 1.0
     # A5: Dynamic sizing
     dynamic_sizing_enabled: bool = False
@@ -571,6 +572,7 @@ class TradingConfig:
             volume_multiplier=smart_raw.get("volume_multiplier", 1.3),
             max_hold_hours=smart_raw.get("max_hold_hours", 48),
             min_partial_exit_shares=smart_raw.get("min_partial_exit_shares", 0.01),
+            partial_exit_fraction=smart_raw.get("partial_exit_fraction", 0.5),
             time_exit_min_profit_pct=smart_raw.get("time_exit_min_profit_pct", 1.0),
             dynamic_sizing_enabled=smart_raw.get("dynamic_sizing_enabled", False),
             score_size_excellent=smart_raw.get("score_size_excellent", 80),
