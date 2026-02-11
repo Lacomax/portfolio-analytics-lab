@@ -159,9 +159,10 @@ def add_entry_notification(
     margin_cost: float = 0.0,  # Per-unit margin for CFDs/futures (0 = notional)
 ) -> bool:
     """Helper to add an entry notification with extended info."""
-    # Calculate risk amount in dollars (multiplier-aware for futures)
+    # Calculate risk/target amounts in dollars (multiplier-aware for futures)
     risk_per_share = abs(price - stop_loss)
     risk_amount = risk_per_share * shares * multiplier
+    target_amount = abs(target - price) * shares * multiplier if target > 0 else 0.0
 
     # Position value: margin cost for derivatives, notional for stocks/crypto
     notional = price * shares * multiplier
@@ -180,6 +181,7 @@ def add_entry_notification(
             "score": score,
             "risk_reward": risk_reward,
             "risk_amount": risk_amount,
+            "target_amount": target_amount,
             "position_value": position_value,
             "quality": quality,
         }
@@ -363,7 +365,7 @@ def format_notification_message(notif: dict) -> str:
             target_pct = ((target - price) / price * 100) if price else 0
             if direction == "SHORT":
                 target_pct = -target_pct
-            target_profit = abs(target - price) * shares
+            target_profit = notif.get("target_amount", abs(target - price) * shares)
             msg += f"🎯 Target: {fmt_price(target)} ({target_pct:+.1f}% | +${target_profit:.0f})\n"
 
         # Score, R:R, and Quality info

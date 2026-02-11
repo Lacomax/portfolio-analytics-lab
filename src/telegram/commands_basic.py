@@ -558,11 +558,12 @@ async def cmd_positions(
                 target = pos.get("target", 0)
                 partial_exit_done = pos.get("partial_exit_done", False)
                 entry_time_str = pos.get("entry_time", "")
+                mult = float(pos.get("multiplier", 1.0) or 1.0)
 
                 if entry_price <= 0:
                     continue
 
-                # Calculate P&L (unified calculator)
+                # Calculate P&L (unified calculator, multiplier-aware)
                 from src.utils.pnl_calculator import calc_position_pnl as _calc_pnl
 
                 pnl = _calc_pnl(
@@ -570,34 +571,35 @@ async def cmd_positions(
                     current_price=current,
                     shares=shares,
                     direction=direction,
+                    multiplier=mult,
                 )
                 total_pnl += pnl
 
                 # Effective stop (trailing or fixed)
                 effective_stop = trailing_stop if trailing_stop else stop_loss
 
-                # P&L at Stop Loss
+                # P&L at Stop Loss (multiplier-aware)
                 pnl_sl = 0
                 if effective_stop and effective_stop > 0:
                     if direction == "LONG":
-                        pnl_sl = (effective_stop - entry_price) * shares
+                        pnl_sl = (effective_stop - entry_price) * shares * mult
                     else:
-                        pnl_sl = (entry_price - effective_stop) * shares
+                        pnl_sl = (entry_price - effective_stop) * shares * mult
 
-                # P&L at Partial TP (1.5% gain)
+                # P&L at Partial TP (1.5% gain, multiplier-aware)
                 partial_tp_pct = 0.015
                 if direction == "LONG":
-                    pnl_pt = entry_price * partial_tp_pct * shares
+                    pnl_pt = entry_price * partial_tp_pct * shares * mult
                 else:
-                    pnl_pt = entry_price * partial_tp_pct * shares
+                    pnl_pt = entry_price * partial_tp_pct * shares * mult
 
-                # P&L at Target
+                # P&L at Target (multiplier-aware)
                 pnl_tp = 0
                 if target and target > 0:
                     if direction == "LONG":
-                        pnl_tp = (target - entry_price) * shares
+                        pnl_tp = (target - entry_price) * shares * mult
                     else:
-                        pnl_tp = (entry_price - target) * shares
+                        pnl_tp = (entry_price - target) * shares * mult
 
                 # Entry datetime and duration (uses extracted formatter)
                 entry_display, dur_str = format_entry_time(entry_time_str)

@@ -301,6 +301,25 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Prevention**: Each `CfdIndexSpec` in `futures_registry.py` has a `market: str` field mapping to the `MARKET_HOURS` key (US/EU/UK/JP/HK/AU). `get_market_for_symbol()` uses `spec.market` for CFDs. Do NOT add `is_cfd_index()` to scan/EOD/entry exemption lists — CFDs must respect their underlying market hours.
 - **Key rule**: Futures (CME Globex near-24h) and Forex (24/5) are genuinely exempt from market hours. CFDs are NOT — they track cash indices with limited hours.
 
+## 39. Telegram Display P&L Must Include Multiplier (v3.48.2)
+- **Pattern**: Telegram notifications and `/positions` command calculate expected P&L (stop loss, partial target, full target) to show "what if" scenarios. These calculations must include the contract multiplier for derivatives. The **trading pipeline** P&L was always correct — this was purely a display bug.
+- **v3.48.2 bug**: MCL-FUT (Micro Crude Oil, multiplier=100) entry notification showed target P&L as $3 instead of $253. Stop loss was correct (-$175) because sizing formula's `risk_amount = shares * (entry - stop) * multiplier` was pre-calculated. Target used `shares * (target - entry)` without multiplier.
+- **Prevention**:
+  - **Entry notifications** (`notification_queue.py`): Calculate `target_amount = shares * (target - entry) * multiplier` (same pattern as existing `risk_amount`)
+  - **/positions command** (`commands_basic.py`): Extract `multiplier` from position dict and pass to `calc_position_pnl()` plus all three P&L scenarios (`pnl_sl`, `pnl_pt`, `pnl_tp`)
+  - **General rule**: Any user-facing P&L display (Telegram, CLI, dashboard) for derivatives must check `multiplier` field and apply it. Search for `"entry_price"` and `"stop_loss"` in Telegram/dashboard code — if nearby code calculates P&L, it needs multiplier.
+  ```python
+  # CORRECT (display P&L with multiplier)
+  mult = float(pos.get("multiplier", 1.0) or 1.0)
+  pnl_sl = shares * (stop_loss - entry_price) * mult * direction_sign
+  pnl_pt = shares * (partial_target - entry_price) * mult * direction_sign
+  pnl_tp = shares * (target_price - entry_price) * mult * direction_sign
+
+  # WRONG (missing multiplier for derivatives)
+  pnl_sl = shares * (stop_loss - entry_price) * direction_sign
+  ```
+- **Files to check**: `src/utils/notification_queue.py`, `src/telegram/commands_*.py`, `dashboard_app.py`, any CLI that shows projected P&L
+
 ---
 
 ## Quick Checklist Before PR

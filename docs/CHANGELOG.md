@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.48.2] - 2026-02-11
+
+### Fixed — Telegram Notifications and /positions Missing Multiplier in P&L Display (Bug #39)
+
+Entry notifications and `/positions` command displayed wrong P&L for futures/CFD/forex positions because contract multiplier was not applied to target profit calculations.
+
+**Example**: MCL-FUT (Micro Crude Oil, multiplier=100) entry notification showed target P&L as $3 instead of $253. Stop loss was correct (-$175) because it used pre-calculated `risk_amount` which already included multiplier in the sizing formula.
+
+**Root cause**:
+1. **notification_queue.py**: `target_amount` calculation used `shares * (target_price - entry_price)` without multiplier
+2. **commands_basic.py**: `/positions` P&L calculations (`pnl_sl`, `pnl_pt`, `pnl_tp`) did not multiply by `pos.multiplier`
+
+**Fix**:
+- `add_entry_notification()`: Calculate `target_amount = shares * (target - entry) * multiplier` (same pattern as existing `risk_amount`)
+- `format_notification_message()`: Use pre-calculated `target_amount` from notification dict instead of recalculating
+- `/positions`: Extract `mult = float(pos.get("multiplier", 1.0) or 1.0)` and apply to `calc_position_pnl()` call and all three P&L calculations
+
+**Files changed** (2): `src/utils/notification_queue.py`, `src/telegram/commands_basic.py`
+
+**Impact**: Purely display bug. Trading P&L calculations (entry/exit pipelines, state files, stats) were always correct. Only Telegram output was wrong.
+
+**Verification**: 2,268 tests pass, ruff 0, pyright 0.
+
+---
+
 ## [3.48.1] - 2026-02-11
 
 ### Fixed — CFD Market Hours Mapped to Underlying Market (Bug #35)

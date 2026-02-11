@@ -209,11 +209,11 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-11**: Telegram P&L display missing multiplier — MCL-FUT showed target $3 instead of $253 (v3.48.2)
 **2026-02-11**: CFD market hours mapped to underlying market — IBJP225-CFD entered at 22:48 CET (Nikkei closed), price frozen. Added `market` field to `CfdIndexSpec`, removed 6 blanket exemptions (v3.48.1)
 **2026-02-11**: God file decompositions — `src/config.py` (2,747 LOC) → `src/config/` package (6 files), `ib_live_v4.py` (4,003 LOC) → `src/ib_live/` package (11 modules) + 1,155 LOC thin orchestrator (v3.48.0)
 **2026-02-11**: Circuit breaker heat uses local currency for candidate position — inflated risk by 100-1000x, blocked all international stocks (v3.47.1)
 **2026-02-11**: Yahoo stale data on market holidays — PriceFetcher date validation, scanner 10-min max cache staleness, entry pipeline market-open guard (v3.46.1)
-**2026-02-11**: Pre-deployment validation — 29 fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM): IB futures/forex sizing, `_get_current_price()` USD conversion, watchdog auto-restart, signal-aware trailing, thread safety (v3.46.0)
 
 **Full history**: `docs/CHANGELOG.md`
 
