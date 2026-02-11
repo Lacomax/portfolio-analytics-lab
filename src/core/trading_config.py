@@ -179,7 +179,7 @@ class HybridStockConfig:
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
     rr_normal_vol: float = 1.5  # CPCV 2026-02-11: lowered from 1.6
-    rr_low_vol: float = 1.4  # VIX < 15
+    rr_low_vol: float = 1.2  # CPCV 2026-02-11: lowered from 1.4
 
 
 @dataclass(frozen=True)
@@ -801,7 +801,7 @@ class TradingConfig:
             dynamic_rr=hs_raw.get("dynamic_rr", True),
             rr_high_vol=hs_raw.get("rr_high_vol", 2.0),
             rr_normal_vol=hs_raw.get("rr_normal_vol", 1.5),
-            rr_low_vol=hs_raw.get("rr_low_vol", 1.4),
+            rr_low_vol=hs_raw.get("rr_low_vol", 1.2),
         )
 
         # Futures (MET + all registered contracts)

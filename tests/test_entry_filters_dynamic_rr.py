@@ -92,9 +92,9 @@ class TestGetHybridDynamicRR:
         assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.5  # CPCV 2026-02-11
 
     def test_stock_low_vol(self):
-        """Stock path: VIX < 15 → rr_low_vol (1.4)."""
+        """Stock path: VIX < 15 → rr_low_vol (1.2)."""
         cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 10.0) == 1.4
+        assert _get_hybrid_dynamic_rr(cfg, 10.0) == 1.2
 
     def test_dynamic_rr_disabled_returns_normal(self):
         """dynamic_rr=False → always returns rr_normal_vol regardless of VIX."""
@@ -110,7 +110,7 @@ class TestGetHybridDynamicRR:
     def test_extreme_vix_low(self):
         """Very low VIX (5) still returns low_vol threshold."""
         cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 5.0) == 1.4
+        assert _get_hybrid_dynamic_rr(cfg, 5.0) == 1.2
 
 
 # =============================================================================
@@ -244,8 +244,8 @@ class TestCanEnterHybridDynamicRR:
         assert result.can_enter
 
     def test_stock_low_vix_insufficient_rr(self):
-        """Stock with R:R 1.3 rejected when VIX < 15 (needs 1.4)."""
-        signal = make_signal(symbol="SAP.DE", risk_reward=1.3)
+        """Stock with R:R 1.1 rejected when VIX < 15 (needs 1.2)."""
+        signal = make_signal(symbol="SAP.DE", risk_reward=1.1)
         snap = make_snapshot()
         config = make_config()
         result = can_enter_hybrid(signal, snap, config, vix_level=12.0)

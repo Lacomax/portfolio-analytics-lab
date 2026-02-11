@@ -128,7 +128,7 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `src/analytics/tca.py` | Transaction cost analysis |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator |
 
-**Config sync warning**: When adding fields to `config.yaml`, also update the dataclass in `src/config/dataclasses.py` AND `src/core/trading_config.py` + its `_from_raw_dict()`. See bug prevention #1 in `docs/BUG_PREVENTION.md`.
+**Config sync warning (FOUR files!)**: When adding fields to `config.yaml`, also update: (1) `src/config/dataclasses.py` dataclass defaults, (2) `src/config/loader.py` `.get()` fallback defaults, (3) `src/core/trading_config.py` frozen class defaults + `_from_raw_dict()`. See bug prevention #1 in `docs/BUG_PREVENTION.md`.
 
 ---
 
@@ -296,7 +296,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 **Full 37-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
-1. **Config sync (THREE files!)**: config.yaml + src/config/dataclasses.py + src/core/trading_config.py
+1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info
 3. **DataFrame columns**: Case-insensitive access (`"close" if "close" in df else "Close"`)
 4. **Currency conversion**: International stocks (.T/.L/.JO) return local currency prices

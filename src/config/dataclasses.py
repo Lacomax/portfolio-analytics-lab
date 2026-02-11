@@ -438,7 +438,7 @@ class HybridStockConfig:
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
     rr_normal_vol: float = 1.5  # CPCV 2026-02-11: lowered from 1.6
-    rr_low_vol: float = 1.4  # VIX < 15
+    rr_low_vol: float = 1.2  # CPCV 2026-02-11: lowered from 1.4
 
 
 @dataclass

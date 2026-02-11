@@ -1120,7 +1120,7 @@ class Config:
                 dynamic_rr=hs.get("dynamic_rr", True),
                 rr_high_vol=hs.get("rr_high_vol", 2.0),
                 rr_normal_vol=hs.get("rr_normal_vol", 1.5),
-                rr_low_vol=hs.get("rr_low_vol", 1.4),
+                rr_low_vol=hs.get("rr_low_vol", 1.2),
             ),
             us_stocks=USStocksEntryConfig(
                 min_score=us.get("min_score", 50),
