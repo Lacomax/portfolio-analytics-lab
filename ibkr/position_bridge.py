@@ -50,6 +50,7 @@ class IBOrderState:
     parent_order_id: int = 0
     sl_order_id: int | None = None
     tp_order_id: int | None = None
+    close_order_id: int | None = None  # v3.50.0: Track close order for CLOSING state
 
     # Position lifecycle: PENDING → OPEN → PARTIAL → CLOSING → CLOSED
     # CLOSING = close order submitted but not yet filled (market closed)

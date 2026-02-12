@@ -339,6 +339,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **v3.50.0 bug**: `src/paper_trading/constants.py` used `_max_cfg.get("time_exit", {})` but config.yaml had `time_exits:` (plural). Result: `MAX_CRYPTO_HOLD_HOURS` and `MAX_STOCK_HOLD_HOURS` always got defaults regardless of config.yaml values.
 - **Prevention**: When adding new config sections, verify the exact YAML key matches the Python `.get()` string. Search for the key string in config.yaml to confirm.
 
+## 42. IB CLOSING State Must Store close_order_id (v3.50.1)
+- **Pattern**: When an IB close order is placed but doesn't fill (market closed), the position enters CLOSING state. The next cycle must check the *close* order status, not the *entry* order status. If the close order ID is lost, the position gets stuck in CLOSING forever.
+- **v3.50.1 bug**: `_execute_full_exit()` stored `close_order_id` as a local variable but never saved it to `IBOrderState`. In the next cycle, `run_exit_loop()` checked `bridge.orders.parent_order_id` (the entry order). Since the entry order was long since Filled/expired, `get_order_status()` returned stale data, and the position remained stuck.
+- **Prevention**: Any time an IB order is placed (entry, exit, partial), the order ID must be stored on the bridge. For close orders specifically, save to `bridge.orders.close_order_id`. The CLOSING check must use `close_order_id` (falling back to `parent_order_id` for legacy compatibility).
+
+## 43. Entry Pipeline eod_exempt Must Match Exit Pipeline (v3.50.1)
+- **Pattern**: The entry pipeline and exit pipeline both have an "exempt from EOD logic" list of instrument types (crypto, futures, forex, etc.). These lists must be kept in sync. If a new type is added to one but not the other, instruments can enter during closed markets (with stale prices) or get unexpected EOD closes.
+- **v3.50.1 bug**: Exit pipeline exempted `is_cfd_index()` from EOD close but entry pipeline did not. CFDs could enter during closed markets using stale Yahoo prices, resulting in PnL=0 trades.
+- **Prevention**: When adding a new instrument type to the EOD exempt list, grep for `_eod_exempt` and `is_crypto(symbol) and not is_futures` patterns in BOTH entry_pipeline.py and exit_pipeline.py.
+
+## 44. min_stop_distance Must Use stop_multiplier, Not Hardcoded 2.5 (v3.50.1)
+- **Pattern**: The signal scorer enforces a minimum stop distance to prevent tiny stops on low-volatility assets. This floor must use the same `stop_multiplier` that determines the stop, not a hardcoded value. A hardcoded floor wider than the intended stop creates a mathematical ceiling on R:R.
+- **v3.50.1 bug**: `max(2.5 * atr, price * 0.02)` hardcoded 2.5x ATR floor, but normal-vol uses 2.0x and low-vol uses 1.5x. With target at 3.0x (boosted to 4.2x), the R:R could never exceed 4.2/2.5 = 1.68. MAX portfolio needed >= 1.70 for stocks — mathematically impossible.
+- **Prevention**: `min_stop_distance = max(stop_multiplier * atr, price * 0.02)` — always use the same multiplier that computes the stop.
+
 ---
 
 ## Quick Checklist Before PR
@@ -357,3 +372,6 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] All `self.cash +=` paths in ib_live_v4.py check `margin_cost > 0`?
 - [ ] IB Live `_calculate_position_size()` has branch for new instrument type?
 - [ ] `_get_current_price()` returns USD (not local currency)?
+- [ ] IB close order ID stored on bridge (`bridge.orders.close_order_id`)?
+- [ ] Entry pipeline eod_exempt matches exit pipeline eod_exempt?
+- [ ] `min_stop_distance` uses `stop_multiplier`, not hardcoded value?

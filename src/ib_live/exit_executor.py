@@ -221,37 +221,65 @@ def update_all_positions(
             continue
 
         # Check CLOSING positions for fill completion
-        if bridge.orders.state == "CLOSING" and bridge.orders.parent_order_id:
-            try:
-                status = order_manager.get_order_status(  # type: ignore[union-attr]
-                    bridge.orders.parent_order_id
+        # v3.50.0: Use close_order_id (the actual close order) instead of
+        # parent_order_id (entry order). Fall back to parent_order_id for
+        # positions that entered CLOSING before this fix.
+        if bridge.orders.state == "CLOSING":
+            check_order_id = (
+                bridge.orders.close_order_id or bridge.orders.parent_order_id
+            )
+            if check_order_id:
+                try:
+                    status = order_manager.get_order_status(  # type: ignore[union-attr]
+                        check_order_id
+                    )
+                    if status and status.status == "Filled":
+                        _log.info(
+                            "[CLOSING] %s close order %s filled -- completing exit",
+                            symbol,
+                            check_order_id,
+                        )
+                        exit_price = (
+                            status.avg_fill_price
+                            if status.avg_fill_price and status.avg_fill_price > 0
+                            else bridge.position.current_price
+                        )
+                        complete_closing_exit(
+                            bridge=bridge,
+                            exit_price=exit_price,
+                            positions=positions,
+                            trades=trades,
+                            recently_closed=recently_closed,
+                            cash=cash,
+                            total_commissions=total_commissions,
+                            config=config,
+                            portfolio_name=portfolio_name,
+                            recalculate_equity=recalculate_equity,
+                            save_state=save_state,
+                            notify_exit=notify_exit,
+                            log=_log,
+                        )
+                    elif status is None and not bridge.orders.close_order_id:
+                        # Legacy CLOSING with no close_order_id: re-attempt close
+                        _log.warning(
+                            "[CLOSING] %s has no close_order_id and parent order "
+                            "status unavailable -- will re-attempt close next cycle",
+                            symbol,
+                        )
+                        bridge.orders.state = "OPEN"
+                        if save_state:
+                            save_state()
+                except Exception as e:
+                    _log.debug("CLOSING check error for %s: %s", symbol, e)
+            else:
+                # No order ID at all -- reset to OPEN so exit is re-attempted
+                _log.warning(
+                    "[CLOSING] %s stuck with no order IDs -- resetting to OPEN",
+                    symbol,
                 )
-                if status and status.status == "Filled":
-                    _log.info(
-                        "[CLOSING] %s close order filled -- completing exit", symbol
-                    )
-                    exit_price = (
-                        status.avg_fill_price
-                        if status.avg_fill_price and status.avg_fill_price > 0
-                        else bridge.position.current_price
-                    )
-                    complete_closing_exit(
-                        bridge=bridge,
-                        exit_price=exit_price,
-                        positions=positions,
-                        trades=trades,
-                        recently_closed=recently_closed,
-                        cash=cash,
-                        total_commissions=total_commissions,
-                        config=config,
-                        portfolio_name=portfolio_name,
-                        recalculate_equity=recalculate_equity,
-                        save_state=save_state,
-                        notify_exit=notify_exit,
-                        log=_log,
-                    )
-            except Exception as e:
-                _log.debug("CLOSING check error for %s: %s", symbol, e)
+                bridge.orders.state = "OPEN"
+                if save_state:
+                    save_state()
             continue
 
         if not bridge.is_open:
@@ -1085,6 +1113,7 @@ def execute_full_exit(
                     symbol,
                 )
                 bridge.orders.state = "CLOSING"
+                bridge.orders.close_order_id = None  # No order to track
                 if save_state:
                     save_state()
                 return False
@@ -1139,7 +1168,9 @@ def execute_full_exit(
                     status_str,
                 )
                 # Mark CLOSING to prevent duplicate orders next cycle
+                # Store close order ID so CLOSING check can track the right order
                 bridge.orders.state = "CLOSING"
+                bridge.orders.close_order_id = close_order_id
                 if save_state:
                     save_state()
                 # Notify user that close is pending

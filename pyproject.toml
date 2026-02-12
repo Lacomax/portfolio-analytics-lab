@@ -65,7 +65,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["src*", "ibkr*", "cli*"]
+include = ["src*", "ibkr*", "cli*", "backtests*"]
 
 # Ruff configuration (replaces black, isort, flake8)
 [tool.ruff]

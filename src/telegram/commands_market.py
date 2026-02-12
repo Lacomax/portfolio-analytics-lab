@@ -294,6 +294,78 @@ def _get_market_state_for_signal(symbol: str) -> tuple:
 
 
 # =========================================================================
+# Portfolio status table (live state, for /signals)
+# =========================================================================
+
+
+def _build_portfolio_status_table(state_data: dict | None) -> str:
+    """Build a compact live status table showing positions/equity/cash/heat per portfolio.
+
+    Shows at a glance why entries might be blocked (heat > 6%, max positions, no cash).
+    """
+    if not state_data:
+        return ""
+    try:
+        portfolios_data = _extract_portfolios(state_data)
+        if not portfolios_data:
+            return ""
+
+        rows: list[str] = []
+        portfolio_map = [
+            ("CON", "conservative"),
+            ("HYB", "hybrid"),
+            ("SMT", "smart"),
+            ("CVR", "carver"),
+            ("MAX", "max"),
+        ]
+        for abbr, key in portfolio_map:
+            pdata = portfolios_data.get(key)
+            if not pdata:
+                continue
+
+            equity = pdata.get("equity", 10000)
+            cash = pdata.get("cash", 0)
+            positions = pdata.get("position_details", [])
+            num_pos = len(positions)
+
+            # Calculate portfolio heat (risk-at-stop / equity)
+            total_risk = 0.0
+            for pos in positions:
+                entry = pos.get("entry_price", 0)
+                stop = pos.get("stop_loss", 0)
+                shares = pos.get("shares", 0)
+                mult = pos.get("multiplier", 1.0) or 1.0
+                if entry and stop and shares:
+                    risk = abs(entry - stop) * shares * mult
+                    total_risk += risk
+            heat_pct = (total_risk / equity * 100) if equity > 0 else 0
+
+            # Circuit breaker status
+            cb_str = ""
+            if heat_pct >= 6.0:
+                cb_str = " CB"
+
+            cash_str = f"${cash:,.0f}" if cash < 10000 else f"${cash / 1000:.1f}k"
+            eq_str = f"${equity:,.0f}" if equity < 100000 else f"${equity / 1000:.1f}k"
+
+            rows.append(
+                f"{abbr}  {num_pos:>2}/10  {eq_str:>7}  {heat_pct:>4.1f}%  {cash_str:>6}{cb_str}"
+            )
+
+        header = "PORT POS   EQUITY   HEAT    CASH\n"
+        sep = "\u2500" * 38 + "\n"
+        table = "<b>ESTADO PORTFOLIOS</b>\n<pre>"
+        table += header + sep
+        for r in rows:
+            table += r + "\n"
+        table += "</pre>\n"
+        return table
+    except Exception as e:
+        logger.debug(f"Could not build portfolio status table: {e}")
+        return ""
+
+
+# =========================================================================
 # Portfolio criteria table (dynamic, for /signals)
 # =========================================================================
 
@@ -596,6 +668,9 @@ async def cmd_signals(
                 event_warnings.append("NFP dia")
         if event_warnings:
             msg += f"<b>EVENTOS:</b> {' | '.join(event_warnings)}\n"
+
+        # Portfolio live status table (positions, equity, cash, heat)
+        msg += _build_portfolio_status_table(state_data)
         msg += "\n"
 
         # Show ALL scanned signals with full entry details

@@ -210,6 +210,7 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-12**: User-reported fixes v3.50.1 — R:R ceiling (hardcoded 2.5→stop_multiplier), IB CLOSING stuck (close_order_id), CPCV import, CFD eod_exempt, /signals portfolio status
 **2026-02-12**: Deep audit v3.50.0 — 2 CRIT + 3 HIGH + 6 MED fixes (VIX R:R config-driven, time_exits key fix, centralized R:R, silent except logging, sys.path.insert cleanup)
 **2026-02-12**: All 10 LOW-A issues resolved, ReplyKeyboardMarkup, /signals portfolio table, 4h cooling window, `get_roi_pct()`, IB reconnect test (v3.49.0)
 **2026-02-11**: Pre-deploy audit v3.48.9 — 5 CRIT + 9 HIGH + 7 MEDIUM fixes (IB exit USD, futures roll fill, reconnect window, daily loss limit)

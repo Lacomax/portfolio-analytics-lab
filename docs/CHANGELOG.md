@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.50.1] - 2026-02-12
+
+### Fixed — User-Reported Issues (1 CRITICAL + 3 HIGH + 1 MEDIUM)
+
+**CRITICAL**:
+1. **R:R ceiling from hardcoded min_stop_distance**: `unified_scorer.py` line 1035 used `max(2.5 * atr, price * 0.02)`, overriding the volatility-dependent `stop_multiplier` for normal/low-vol regimes. This capped R:R at 1.68 max (with trend boost), but MAX portfolio requires 1.70 for stocks at VIX 15-25 — making it mathematically impossible to enter any stock. Fixed: `max(stop_multiplier * atr, price * 0.02)`.
+
+**HIGH**:
+2. **IB CLOSING state loses close_order_id**: Exit executor stored the close order ID as a local variable but never saved it to `IBOrderState`. In the next cycle, the CLOSING check queried `parent_order_id` (the entry order) instead, and the position got stuck in CLOSING forever. Fixed: added `close_order_id` field to `IBOrderState`, stored on CLOSING, used in fill check. Legacy CLOSING positions with no close_order_id are auto-reset to OPEN for re-attempt.
+3. **CPCV import error**: `sys.path.insert` was removed from backtests in v3.50.0 (HIGH-5), but `backtests/` is not a pip package. Restored `sys.path.insert` in `cpcv_multi_portfolio.py` and `run_unified_backtest.py`. Also added `backtests*` to `pyproject.toml` package discovery.
+4. **CFD missing from entry pipeline eod_exempt**: Entry pipeline's exempt list didn't include `is_cfd_index()` (exit pipeline did), allowing CFD entries during closed markets with stale prices → PnL=0 trades.
+
+**MEDIUM**:
+5. **Portfolio status table in /signals**: Added `_build_portfolio_status_table()` showing live positions count, equity, cash, and heat per portfolio. Visible at a glance why entries are blocked (heat > 6%, max positions, no cash).
+
+---
+
 ## [3.50.0] - 2026-02-12
 
 ### Fixed — Deep Audit (2 CRITICAL + 3 HIGH + 6 MEDIUM)

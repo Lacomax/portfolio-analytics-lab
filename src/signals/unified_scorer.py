@@ -1030,9 +1030,9 @@ class UnifiedSignalScorer:
 
         # Minimum stop distance: ATR-relative to preserve R:R ratio
         # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
-        # New formula: at least 2.5x ATR or 2% of price (whichever is larger)
-        # 2.5x ATR = standard trailing stop distance; 2% = minimum for low-vol assets
-        min_stop_distance = max(2.5 * atr, price * 0.02)
+        # Use stop_multiplier (not hardcoded 2.5) to preserve intended R:R
+        # v3.50.0 fix: hardcoded 2.5 capped R:R at 1.68 max, blocking MAX portfolio
+        min_stop_distance = max(stop_multiplier * atr, price * 0.02)
 
         if composite_score > 0:  # Long setup
             stop_loss = price - (stop_multiplier * atr)
