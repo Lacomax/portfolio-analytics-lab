@@ -44,12 +44,6 @@ warnings.filterwarnings("ignore")
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Ensure project root is on sys.path for script-mode execution
-import sys
-
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
 import numpy as np
 import pandas as pd
 import yfinance as yf

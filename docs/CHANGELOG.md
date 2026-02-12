@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.50.0] - 2026-02-12
+
+### Fixed — Deep Audit (2 CRITICAL + 3 HIGH + 6 MEDIUM)
+
+**CRITICAL fixes**:
+1. **VIX R:R thresholds config-driven**: Added `vix_thresholds.rr_high: 25` and `rr_low: 15` to config.yaml and all 4 sync points. `_get_dynamic_rr()` and `_get_hybrid_dynamic_rr()` now read from config. Scanner and entry_pipeline pass config values explicitly.
+2. **`time_exit` key typo**: constants.py used `time_exit` (singular) but config.yaml has `time_exits` (plural). MAX hold hours always silently used defaults.
+
+**HIGH fixes**:
+3. **Removed default VIX params**: `_get_dynamic_rr()` and `_get_hybrid_dynamic_rr()` no longer have default VIX thresholds — callers must pass config values explicitly.
+4. **Debug logging for silent except blocks**: Added `logger.debug(..., exc_info=True)` to 3 silent `except Exception: pass` blocks in trading_calendar.py and commands_analytics.py.
+5. **Removed sys.path.insert from backtests**: cpcv_multi_portfolio.py and run_unified_backtest.py.
+
+**MEDIUM fixes**:
+6. **Centralized R:R functions**: scanner.py now imports `_get_dynamic_rr()` and `_get_hybrid_dynamic_rr()` from entry_filters.py instead of duplicating logic.
+7. **safe_write_json in backtests**: backtest_con_parameter_sweep.py and backtest_hybrid_sweep.py.
+8. **Redundant local imports removed**: scanner.py cleaned up function-level re-imports.
+
+**10 LOW issues saved to TODO.md** (LOW-B1 through LOW-B10).
+
+---
+
 ## [3.49.0] - 2026-02-12
 
 ### Added — Feature Enhancements

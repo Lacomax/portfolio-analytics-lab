@@ -221,7 +221,7 @@ async def cmd_analyze(
                 if stock_name and len(stock_name) > 40:
                     stock_name = stock_name[:37] + "..."
             except Exception:
-                pass
+                logger.debug("Stock name lookup failed for %s", symbol, exc_info=True)
 
             return df, signal, stock_name
 
@@ -484,7 +484,7 @@ async def cmd_metrics(
                             except ValueError:
                                 continue
                     except Exception:
-                        pass
+                        logger.debug("Hold time calc error", exc_info=True)
             avg_hold_hours = sum(hold_times) / len(hold_times) if hold_times else 0
 
             # Trades per week

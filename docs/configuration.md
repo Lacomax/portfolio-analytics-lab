@@ -159,6 +159,10 @@ vix_thresholds:
   high: 30                    # 25-30 = high (conservative only)
   panic: 35                   # > 35 = panic (halt entries)
 
+  # Dynamic R:R VIX thresholds (MAX/HYBRID entry R:R decisions)
+  rr_high: 25                 # VIX > 25: use rr_high_vol (tighter R:R)
+  rr_low: 15                  # VIX < 15: use rr_low_vol (relaxed R:R)
+
   # Position size multipliers
   elevated_position_mult: 0.50   # 50% size when VIX > elevated
   high_position_mult: 0.25       # 25% size when VIX > high

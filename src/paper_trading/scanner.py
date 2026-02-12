@@ -34,6 +34,7 @@ from src.core import (
     is_crypto,
     is_leveraged_etf,
 )
+from src.core.entry_filters import _get_dynamic_rr, _get_hybrid_dynamic_rr
 from src.core.symbol_classifier import (
     CORRELATED_PAIRS,
     is_cfd_index,
@@ -617,17 +618,11 @@ class Scanner:
                         # Calculate shares (max_position_pct is stored as 20.0 = 20%)
                         # Futures/forex/CFDs use margin-based sizing in entry_pipeline,
                         # so scanner provides placeholder shares=1 to pass the early check.
-                        from src.core.symbol_classifier import (
-                            is_cfd_index as _is_cfd,
-                        )
-                        from src.core.symbol_classifier import (
-                            is_forex as _is_fx,
-                        )
-                        from src.core.symbol_classifier import (
-                            is_futures as _is_fut,
-                        )
-
-                        if _is_fut(symbol) or _is_fx(symbol) or _is_cfd(symbol):
+                        if (
+                            is_futures(symbol)
+                            or is_forex(symbol)
+                            or is_cfd_index(symbol)
+                        ):
                             # Margin instruments: entry_pipeline recalculates proper size
                             signal["shares"] = 1
                         else:
@@ -862,16 +857,10 @@ class Scanner:
                     if abs(score) < entry_cfg.min_score:
                         _portfolio_criteria[_pn] = False
                         continue
-                    if entry_cfg.dynamic_rr:
-                        vix = current_vix or 20.0
-                        if vix > 25:
-                            _min_rr = entry_cfg.rr_high_vol
-                        elif vix < 15:
-                            _min_rr = entry_cfg.rr_low_vol
-                        else:
-                            _min_rr = entry_cfg.rr_normal_vol
-                    else:
-                        _min_rr = entry_cfg.min_rr_ratio
+                    vix = current_vix or 20.0
+                    _min_rr = _get_dynamic_rr(
+                        entry_cfg, vix, self.config.vix.rr_high, self.config.vix.rr_low
+                    )
                     if rr > 0 and rr < _min_rr:
                         _portfolio_criteria[_pn] = False
                         continue
@@ -885,16 +874,10 @@ class Scanner:
                     if abs(score) < h_cfg.min_score:
                         _portfolio_criteria[_pn] = False
                         continue
-                    if h_cfg.dynamic_rr:
-                        vix = current_vix or 20.0
-                        if vix > 25:
-                            _min_rr = h_cfg.rr_high_vol
-                        elif vix < 15:
-                            _min_rr = h_cfg.rr_low_vol
-                        else:
-                            _min_rr = h_cfg.rr_normal_vol
-                    else:
-                        _min_rr = h_cfg.rr_normal_vol
+                    vix = current_vix or 20.0
+                    _min_rr = _get_hybrid_dynamic_rr(
+                        h_cfg, vix, self.config.vix.rr_high, self.config.vix.rr_low
+                    )
                     if rr > 0 and rr < _min_rr:
                         _portfolio_criteria[_pn] = False
                         continue

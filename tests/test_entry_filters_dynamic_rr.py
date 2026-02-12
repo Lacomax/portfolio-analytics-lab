@@ -25,6 +25,10 @@ from src.core.trading_config import (
 )
 from src.core.types import PortfolioSnapshot
 
+# Default VIX thresholds for dynamic R:R (matches config.yaml vix_thresholds.rr_high/rr_low)
+VIX_RR_HIGH = 25.0
+VIX_RR_LOW = 15.0
+
 
 def make_config(**kwargs) -> TradingConfig:
     return TradingConfig.from_overrides(**kwargs)
@@ -59,58 +63,68 @@ class TestGetHybridDynamicRR:
     def test_crypto_high_vol(self):
         """VIX > 25 → rr_high_vol (2.0 for crypto)."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 30.0) == 2.0
+        assert _get_hybrid_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
 
     def test_crypto_normal_vol(self):
         """VIX 15-25 → rr_normal_vol (1.3 for crypto, CPCV 2026-02-11)."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.3
+        assert _get_hybrid_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.3
 
     def test_crypto_low_vol(self):
         """VIX < 15 → rr_low_vol (1.2 for crypto)."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 12.0) == 1.2
+        assert _get_hybrid_dynamic_rr(cfg, 12.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.2
 
     def test_crypto_boundary_25(self):
         """VIX == 25 → normal (boundary: > 25 triggers high)."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 25.0) == 1.3  # CPCV 2026-02-11
+        assert (
+            _get_hybrid_dynamic_rr(cfg, 25.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.3
+        )  # CPCV 2026-02-11
 
     def test_crypto_boundary_15(self):
         """VIX == 15 → normal (boundary: < 15 triggers low)."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 15.0) == 1.3  # CPCV 2026-02-11
+        assert (
+            _get_hybrid_dynamic_rr(cfg, 15.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.3
+        )  # CPCV 2026-02-11
 
     def test_stock_high_vol(self):
         """Stock path: VIX > 25 → rr_high_vol (2.0)."""
         cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 30.0) == 2.0
+        assert _get_hybrid_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
 
     def test_stock_normal_vol(self):
         """Stock path: VIX 15-25 → rr_normal_vol (1.5)."""
         cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 20.0) == 1.5  # CPCV 2026-02-11
+        assert (
+            _get_hybrid_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.5
+        )  # CPCV 2026-02-11
 
     def test_stock_low_vol(self):
         """Stock path: VIX < 15 → rr_low_vol (1.2)."""
         cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 10.0) == 1.2
+        assert _get_hybrid_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.2
 
     def test_dynamic_rr_disabled_returns_normal(self):
         """dynamic_rr=False → always returns rr_normal_vol regardless of VIX."""
         cfg = HybridCryptoConfig(dynamic_rr=False)
-        assert _get_hybrid_dynamic_rr(cfg, 30.0) == 1.3  # Not 2.0 (CPCV 2026-02-11)
-        assert _get_hybrid_dynamic_rr(cfg, 10.0) == 1.3  # Not 1.2 (CPCV 2026-02-11)
+        assert (
+            _get_hybrid_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.3
+        )  # Not 2.0 (CPCV 2026-02-11)
+        assert (
+            _get_hybrid_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.3
+        )  # Not 1.2 (CPCV 2026-02-11)
 
     def test_extreme_vix_high(self):
         """Very high VIX (50+) still returns high_vol threshold."""
         cfg = HybridCryptoConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 50.0) == 2.0
+        assert _get_hybrid_dynamic_rr(cfg, 50.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
 
     def test_extreme_vix_low(self):
         """Very low VIX (5) still returns low_vol threshold."""
         cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(cfg, 5.0) == 1.2
+        assert _get_hybrid_dynamic_rr(cfg, 5.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.2
 
 
 # =============================================================================
@@ -123,29 +137,29 @@ class TestGetDynamicRR:
 
     def test_max_high_vol(self):
         cfg = MaxEntryConfig()
-        assert _get_dynamic_rr(cfg, 30.0) == 2.0
+        assert _get_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
 
     def test_max_normal_vol(self):
         cfg = MaxEntryConfig()
-        assert _get_dynamic_rr(cfg, 20.0) == 1.5
+        assert _get_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.5
 
     def test_max_low_vol(self):
         cfg = MaxEntryConfig()
-        assert _get_dynamic_rr(cfg, 10.0) == 1.2
+        assert _get_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.2
 
     def test_max_boundary_25(self):
         cfg = MaxEntryConfig()
-        assert _get_dynamic_rr(cfg, 25.0) == 1.5
+        assert _get_dynamic_rr(cfg, 25.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.5
 
     def test_max_boundary_15(self):
         cfg = MaxEntryConfig()
-        assert _get_dynamic_rr(cfg, 15.0) == 1.5
+        assert _get_dynamic_rr(cfg, 15.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.5
 
     def test_max_disabled(self):
         """dynamic_rr=False → always normal_vol."""
         cfg = MaxEntryConfig(dynamic_rr=False)
-        assert _get_dynamic_rr(cfg, 30.0) == 1.5
-        assert _get_dynamic_rr(cfg, 10.0) == 1.5
+        assert _get_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.5
+        assert _get_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.5
 
     def test_custom_thresholds(self):
         """Custom R:R values are respected."""
@@ -154,9 +168,9 @@ class TestGetDynamicRR:
             rr_normal_vol=2.0,
             rr_low_vol=1.0,
         )
-        assert _get_dynamic_rr(cfg, 30.0) == 3.0
-        assert _get_dynamic_rr(cfg, 20.0) == 2.0
-        assert _get_dynamic_rr(cfg, 10.0) == 1.0
+        assert _get_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 3.0
+        assert _get_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
+        assert _get_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.0
 
 
 # =============================================================================
@@ -375,9 +389,9 @@ class TestDynamicRRProperties:
     def test_higher_vix_means_higher_rr_requirement(self):
         """Higher VIX should always require equal or higher R:R."""
         cfg = HybridCryptoConfig()
-        low = _get_hybrid_dynamic_rr(cfg, 10.0)
-        normal = _get_hybrid_dynamic_rr(cfg, 20.0)
-        high = _get_hybrid_dynamic_rr(cfg, 30.0)
+        low = _get_hybrid_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW)
+        normal = _get_hybrid_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW)
+        high = _get_hybrid_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW)
         assert low <= normal <= high
 
     def test_stock_higher_rr_than_crypto_at_same_vix(self):
@@ -385,18 +399,18 @@ class TestDynamicRRProperties:
         crypto_cfg = HybridCryptoConfig()
         stock_cfg = HybridStockConfig()
         # Normal VIX
-        assert _get_hybrid_dynamic_rr(stock_cfg, 20.0) >= _get_hybrid_dynamic_rr(
-            crypto_cfg, 20.0
-        )
+        assert _get_hybrid_dynamic_rr(
+            stock_cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW
+        ) >= _get_hybrid_dynamic_rr(crypto_cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW)
         # Low VIX
-        assert _get_hybrid_dynamic_rr(stock_cfg, 10.0) >= _get_hybrid_dynamic_rr(
-            crypto_cfg, 10.0
-        )
+        assert _get_hybrid_dynamic_rr(
+            stock_cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW
+        ) >= _get_hybrid_dynamic_rr(crypto_cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW)
 
     def test_both_use_same_high_vol_threshold(self):
         """Both crypto and stock paths use 2.0 for high VIX."""
         crypto_cfg = HybridCryptoConfig()
         stock_cfg = HybridStockConfig()
-        assert _get_hybrid_dynamic_rr(crypto_cfg, 30.0) == _get_hybrid_dynamic_rr(
-            stock_cfg, 30.0
-        )
+        assert _get_hybrid_dynamic_rr(
+            crypto_cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW
+        ) == _get_hybrid_dynamic_rr(stock_cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW)

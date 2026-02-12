@@ -670,7 +670,9 @@ class TradingCalendar:
                     close_dt_local = close_dt.astimezone(USER_TZ)
                     close_time_str = close_dt_local.strftime("%H:%M")
                 except Exception:
-                    pass  # Fall back to market local time
+                    logger.debug(
+                        "Timezone conversion fallback for %s", market, exc_info=True
+                    )
             return True, f"EOD close ({market} closes {close_time_str})"
 
         # Also close if market already closed (position somehow still open)

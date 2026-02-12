@@ -500,6 +500,8 @@ class Config:
             elevated=v.get("elevated", 25.0),
             high=v.get("high", 30.0),
             panic=v.get("panic", 35.0),
+            rr_high=v.get("rr_high", 25.0),
+            rr_low=v.get("rr_low", 15.0),
             elevated_position_mult=v.get("elevated_position_mult", 0.50),
             high_position_mult=v.get("high_position_mult", 0.25),
         )

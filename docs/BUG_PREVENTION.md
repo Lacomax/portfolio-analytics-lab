@@ -334,6 +334,11 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **General rule**: Any new price data source (real-time, historical, tick) must handle symbol translation. Grep for `-FUT`, `-FX`, `-CFD` suffix handling in the new code path.
 
+## 41. YAML Key Typo Silently Returns Empty Dict (v3.50.0)
+- **Pattern**: When loading nested config from YAML via `_cfg.get("section", {}).get("key", default)`, a typo in the section key (e.g. `time_exit` instead of `time_exits`) silently returns the empty dict `{}`, and every `.get()` downstream returns its default value. No error, no warning — the config just silently uses defaults.
+- **v3.50.0 bug**: `src/paper_trading/constants.py` used `_max_cfg.get("time_exit", {})` but config.yaml had `time_exits:` (plural). Result: `MAX_CRYPTO_HOLD_HOURS` and `MAX_STOCK_HOLD_HOURS` always got defaults regardless of config.yaml values.
+- **Prevention**: When adding new config sections, verify the exact YAML key matches the Python `.get()` string. Search for the key string in config.yaml to confirm.
+
 ---
 
 ## Quick Checklist Before PR
@@ -344,6 +349,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] Currency conversion for international symbols?
 - [ ] Cache TTL > max cycle time?
 - [ ] Telegram messages truncated?
+- [ ] Config YAML keys match Python `.get()` strings exactly (no singular/plural mismatch)?
 - [ ] All constants from config.yaml?
 - [ ] IB orders: `wait_for_fill()` before state mutation?
 - [ ] New instrument type: watchlist + loader + `/signals` updated?

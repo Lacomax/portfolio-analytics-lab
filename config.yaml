@@ -649,6 +649,9 @@ vix_thresholds:
   elevated: 25      # 20-25: Elevated volatility, reduced sizing
   high: 30          # Above 30: HIGH FEAR - halt new positions
   panic: 35         # Above 35: PANIC - exit mode only
+  # Dynamic R:R VIX thresholds (used by MAX/HYBRID for entry R:R decisions)
+  rr_high: 25         # VIX > this: use rr_high_vol (tighter R:R)
+  rr_low: 15          # VIX < this: use rr_low_vol (relaxed R:R)
   # Position size multipliers when VIX is elevated/high
   elevated_position_mult: 0.50    # Reduce to 50% when VIX > elevated
   high_position_mult: 0.25        # Reduce to 25% when VIX > high

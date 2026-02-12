@@ -110,6 +110,8 @@ class VixThresholdsConfig:
     elevated: float = 25.0  # 20-25: Elevated volatility, reduced sizing
     high: float = 30.0  # Above 30: HIGH FEAR - halt new positions
     panic: float = 35.0  # Above 35: PANIC - exit mode only
+    rr_high: float = 25.0  # VIX > this: use rr_high_vol (tighter R:R)
+    rr_low: float = 15.0  # VIX < this: use rr_low_vol (relaxed R:R)
     elevated_position_mult: float = 0.50  # Reduce to 50% when VIX > elevated
     high_position_mult: float = 0.25  # Reduce to 25% when VIX > high
 

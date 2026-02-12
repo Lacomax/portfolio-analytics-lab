@@ -210,10 +210,10 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-12**: Deep audit v3.50.0 — 2 CRIT + 3 HIGH + 6 MED fixes (VIX R:R config-driven, time_exits key fix, centralized R:R, silent except logging, sys.path.insert cleanup)
 **2026-02-12**: All 10 LOW-A issues resolved, ReplyKeyboardMarkup, /signals portfolio table, 4h cooling window, `get_roi_pct()`, IB reconnect test (v3.49.0)
 **2026-02-11**: Pre-deploy audit v3.48.9 — 5 CRIT + 9 HIGH + 7 MEDIUM fixes (IB exit USD, futures roll fill, reconnect window, daily loss limit)
 **2026-02-11**: God file decompositions — `src/config.py` (2,747 LOC) → `src/config/` package (6 files), `ib_live_v4.py` (4,003 LOC) → `src/ib_live/` package (11 modules) + 1,155 LOC thin orchestrator (v3.48.0)
-**2026-02-11**: Circuit breaker heat uses local currency for candidate position — inflated risk by 100-1000x, blocked all international stocks (v3.47.1)
 **2026-02-11**: Yahoo stale data on market holidays — PriceFetcher date validation, scanner 10-min max cache staleness, entry pipeline market-open guard (v3.46.1)
 
 **Full history**: `docs/CHANGELOG.md`

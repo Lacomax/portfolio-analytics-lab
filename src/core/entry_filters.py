@@ -577,8 +577,8 @@ def can_enter_smart(
 def _get_hybrid_dynamic_rr(
     cfg: HybridCryptoConfig | HybridStockConfig,
     vix_level: float,
-    vix_high_threshold: float = 25.0,
-    vix_low_threshold: float = 15.0,
+    vix_high_threshold: float,
+    vix_low_threshold: float,
 ) -> float:
     """Calculate dynamic R:R threshold for HYBRID based on VIX.
 
@@ -673,7 +673,9 @@ def can_enter_hybrid(
             return EntryDecision(False, f"HYBRID: {reason}")
 
         # Dynamic R:R based on VIX (same as MAX crypto)
-        min_rr = _get_hybrid_dynamic_rr(hc_cfg, vix_level)
+        min_rr = _get_hybrid_dynamic_rr(
+            hc_cfg, vix_level, config.vix.rr_high, config.vix.rr_low
+        )
         rr = signal.get("risk_reward", 0)
         if rr > 0 and rr < min_rr:
             return EntryDecision(
@@ -718,7 +720,9 @@ def can_enter_hybrid(
             return EntryDecision(False, f"HYBRID: {reason}")
 
         # Dynamic R:R based on VIX (2.0/1.7/1.4)
-        min_rr = _get_hybrid_dynamic_rr(hs_cfg, vix_level)
+        min_rr = _get_hybrid_dynamic_rr(
+            hs_cfg, vix_level, config.vix.rr_high, config.vix.rr_low
+        )
         rr = signal.get("risk_reward", 0)
         if rr > 0 and rr < min_rr:
             return EntryDecision(
@@ -864,8 +868,8 @@ def can_enter_carver(
 def _get_dynamic_rr(
     entry_config: MaxEntryConfig,
     vix_level: float,
-    vix_high_threshold: float = 25.0,
-    vix_low_threshold: float = 15.0,
+    vix_high_threshold: float,
+    vix_low_threshold: float,
 ) -> float:
     """
     Calculate dynamic R:R threshold based on VIX level.
@@ -984,7 +988,9 @@ def can_enter_max(
         return EntryDecision(False, reason)
 
     # Dynamic R:R based on VIX
-    min_rr = _get_dynamic_rr(entry_cfg, vix_level)
+    min_rr = _get_dynamic_rr(
+        entry_cfg, vix_level, config.vix.rr_high, config.vix.rr_low
+    )
     rr = signal.get("risk_reward", 0)
     if rr > 0 and rr < min_rr:
         return EntryDecision(

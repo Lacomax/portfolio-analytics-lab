@@ -691,9 +691,11 @@ class EntryPipeline:
                 return float(MAX_STOCK_MIN_RR)
             vix = self._get_current_vix()
             vix = vix if vix > 0 else 20.0
-            if vix > 25 or vol_regime == "HIGH":
+            _vix_rr_high = self.config.vix.rr_high
+            _vix_rr_low = self.config.vix.rr_low
+            if vix > _vix_rr_high or vol_regime == "HIGH":
                 return float(MAX_STOCK_RR_HIGH)
-            elif vix < 15 or vol_regime == "LOW":
+            elif vix < _vix_rr_low or vol_regime == "LOW":
                 return float(MAX_STOCK_RR_LOW)
             else:
                 return float(MAX_STOCK_RR_NORMAL)

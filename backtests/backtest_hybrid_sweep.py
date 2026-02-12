@@ -27,12 +27,13 @@ Created: 2026-01-24
 """
 
 import argparse
-import json
 import warnings
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import product
 from pathlib import Path
+
+from src.utils.file_io import safe_write_json
 
 warnings.filterwarnings("ignore")
 
@@ -920,8 +921,7 @@ def main():
 
         # Save results
         output_file = Path(__file__).parent / "backtest_hybrid_sweep_results.json"
-        with open(output_file, "w") as f:
-            json.dump(results, f, indent=2, default=str)
+        safe_write_json(output_file, results)
         print(f"\nResults saved to: {output_file}")
 
 

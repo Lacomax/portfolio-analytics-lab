@@ -1,8 +1,8 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-12 - v3.49.0
-**Last Major Work**: All LOW-A issues resolved (v3.49.0), 4h cooling window, /signals portfolio table, ReplyKeyboardMarkup
-**Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 + Backlog Resolution Sprint + v3.48.9 Audit
+**Updated**: 2026-02-12 - v3.50.0
+**Last Major Work**: Deep Audit v3.50.0 — 2 CRIT + 3 HIGH + 6 MED fixed, 10 LOW saved
+**Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 + Backlog Resolution Sprint + v3.48.9 Audit + v3.50.0 Audit
 
 ---
 
@@ -102,6 +102,25 @@ All LOW-A issues resolved in v3.49.0:
 
 ---
 
+## Remaining Backlog (from v3.50.0 Deep Audit)
+
+### LOW Priority (Non-Blocking)
+
+| ID | Area | Description |
+|----|------|-------------|
+| LOW-B1 | entry_filters | HYBRID crypto path duplicates MAX logic — extract shared function (`entry_filters.py:666-709`) |
+| LOW-B2 | docs | Breakeven thresholds vary per portfolio without clear documentation (MAX 1.25% vs default 0.75%) |
+| LOW-B3 | backtests | Backtest/live sizing divergence for futures/forex/CFDs — `backtest_production_v2.py` may not use margin-based sizing |
+| LOW-B4 | daemon_watchdog | Uses direct `json.load` in 5+ places (lines 669, 780, 945, 1079, 1123) — migrate to `safe_read_json` |
+| LOW-B5 | tests | Missing test coverage for `entry_pipeline.py` public methods (`check_base_entry_criteria()`, `enter_position()`) |
+| LOW-B6 | tests | Missing test coverage for `exit_pipeline.py` portfolio-specific exits (`check_max_exits()`, `check_hybrid_exits()`) |
+| LOW-B7 | watchlist | `src/utils/watchlist.py:53` uses direct `json.load` — migrate to `safe_read_json` |
+| LOW-B8 | cli | Multiple cli/ files use direct `json.load` for watchlist reading |
+| LOW-B9 | backtests | 11 remaining backtest files still use direct `json.dump` (non-production, low risk) |
+| LOW-B10 | safety | notification_queue.py and state_manager.py (downgraded from HIGH — already use FileLock) |
+
+---
+
 ## Feature Backlog
 
 ### Async Scanner (Deferred)
@@ -132,17 +151,17 @@ All LOW-A issues resolved in v3.49.0:
 
 | Severity | Original | Resolved | Remaining |
 |----------|----------|----------|-----------|
-| CRITICAL | 3 | 3 | 0 |
-| HIGH | 8 | 8 | 0 |
-| MEDIUM | 11 | 11 | 0 |
-| LOW | 28 | 20 | 8 (won't-fix) |
-| **Total** | **50** | **42** | **8** |
+| CRITICAL | 5 | 5 | 0 |
+| HIGH | 11 | 11 | 0 |
+| MEDIUM | 19 | 17 | 2 (by-design) |
+| LOW | 38 | 20 | 18 (8 won't-fix + 10 LOW-B) |
+| **Total** | **73** | **53** | **20** |
 
 ---
 
 ## Architecture Notes (2026-02-12)
 
-- **Version**: v3.49.0 (All LOW issues resolved)
+- **Version**: v3.50.0 (Deep Audit: 2 CRIT + 3 HIGH + 6 MED fixed)
 - **V4 is Primary**: All trading uses `paper_trader_v4.py`
 - **5 Paper Portfolios**: CON, HYB, SMART, CARVER, MAX
 - **IB Live V4**: Visible as 6th portfolio, full instrument parity

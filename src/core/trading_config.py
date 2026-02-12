@@ -344,6 +344,9 @@ class VixThresholdsConfig:
     elevated: float = 25.0  # 20-25: Elevated volatility
     high: float = 30.0  # Above 30: HIGH FEAR
     panic: float = 35.0  # Above 35: PANIC - exit only
+    # Dynamic R:R VIX thresholds (used by MAX/HYBRID for entry R:R decisions)
+    rr_high: float = 25.0  # VIX > this: use rr_high_vol
+    rr_low: float = 15.0  # VIX < this: use rr_low_vol
     # Position size multipliers when VIX is elevated/high
     elevated_position_mult: float = 0.50  # 50% size when VIX > elevated
     high_position_mult: float = 0.25  # 25% size when VIX > high
@@ -688,6 +691,8 @@ class TradingConfig:
             elevated=vix_raw.get("elevated", 25.0),
             high=vix_raw.get("high", 30.0),
             panic=vix_raw.get("panic", 35.0),
+            rr_high=vix_raw.get("rr_high", 25.0),
+            rr_low=vix_raw.get("rr_low", 15.0),
             elevated_position_mult=vix_raw.get("elevated_position_mult", 0.50),
             high_position_mult=vix_raw.get("high_position_mult", 0.25),
         )

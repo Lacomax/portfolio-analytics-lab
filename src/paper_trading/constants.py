@@ -189,7 +189,7 @@ MAX_PARTIAL_CRYPTO = _max_pe.get("crypto_pct", 2.0) / 100.0
 MAX_PARTIAL_STOCK = _max_pe.get("stock_pct", 1.5) / 100.0
 MAX_PARTIAL_FRACTION = _max_pe.get("exit_fraction", 0.5)
 
-_max_time = _max_cfg.get("time_exit", {})
+_max_time = _max_cfg.get("time_exits", {})
 MAX_CRYPTO_HOLD_HOURS = _max_time.get("crypto_max_hold_hours", 24)
 MAX_STOCK_HOLD_HOURS = _max_time.get("stock_max_hold_hours", 48)
 

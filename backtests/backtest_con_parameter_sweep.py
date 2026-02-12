@@ -15,11 +15,12 @@ Created: 2026-01-24
 
 import argparse
 import itertools
-import json
 import warnings
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from src.utils.file_io import safe_write_json
 
 warnings.filterwarnings("ignore")
 
@@ -707,8 +708,7 @@ class ConservativeParameterSweep:
             ],
         }
 
-        with open(filename, "w") as f:
-            json.dump(data, f, indent=2)
+        safe_write_json(filename, data)
 
         print(f"\nResults saved to: {filename}")
 
