@@ -34,6 +34,7 @@ python ib_live_v4.py --status                  # Show status
 python ib_live_v4.py --dry-run                 # Log decisions, no orders
 python ib_live_v4.py --close-all               # Close all IB positions + reset
 python ib_live_v4.py --reset                   # Reset state file only
+python ib_live_v4.py --import-positions        # Import IB positions into state
 
 # TELEGRAM / DAEMON / DASHBOARD
 python telegram_daemon.py                      # Start Telegram bot
@@ -148,7 +149,7 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `/close SYM IB` | Close IB Live position |
 | `/pause` `/resume` | Kill switch |
 
-**Signal Flags**: lowercase (c/h/s/k/m) = holding. `.` = passes checks. `-` = no signal. `!` = correlation. `*` = max positions. `#` = risk halt. `~` = temporal pause.
+**Signal Flags**: lowercase (c/h/s/k/m) = holding. `.` = passes checks. `-` = no signal. `!` = correlation. `€` = no cash. `*` = max positions. `#` = risk halt. `~` = cool/EOD.
 
 ---
 
@@ -209,8 +210,8 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
-**2026-02-11**: Telegram P&L display missing multiplier — MCL-FUT showed target $3 instead of $253 (v3.48.2)
-**2026-02-11**: CFD market hours mapped to underlying market — IBJP225-CFD entered at 22:48 CET (Nikkei closed), price frozen. Added `market` field to `CfdIndexSpec`, removed 6 blanket exemptions (v3.48.1)
+**2026-02-12**: All 10 LOW-A issues resolved, ReplyKeyboardMarkup, /signals portfolio table, 4h cooling window, `get_roi_pct()`, IB reconnect test (v3.49.0)
+**2026-02-11**: Pre-deploy audit v3.48.9 — 5 CRIT + 9 HIGH + 7 MEDIUM fixes (IB exit USD, futures roll fill, reconnect window, daily loss limit)
 **2026-02-11**: God file decompositions — `src/config.py` (2,747 LOC) → `src/config/` package (6 files), `ib_live_v4.py` (4,003 LOC) → `src/ib_live/` package (11 modules) + 1,155 LOC thin orchestrator (v3.48.0)
 **2026-02-11**: Circuit breaker heat uses local currency for candidate position — inflated risk by 100-1000x, blocked all international stocks (v3.47.1)
 **2026-02-11**: Yahoo stale data on market holidays — PriceFetcher date validation, scanner 10-min max cache staleness, entry pipeline market-open guard (v3.46.1)
@@ -314,7 +315,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 2,268 tests, maintain 100% pass rate
+3. **Test coverage** - 2,277 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)

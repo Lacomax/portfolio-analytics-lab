@@ -58,9 +58,28 @@ EMERGENCY_HALT_SLEEP_SECONDS = _cfg.timing.emergency_halt_sleep_seconds
 TRADING_DAYS_PER_YEAR = _cfg.constants.trading_days_per_year
 
 # VIX position multipliers (operational, not entry logic)
-_vix_cfg = _cfg._raw.get("vix_thresholds", {})
-VIX_ELEVATED_POSITION_MULT = _vix_cfg.get("elevated_position_mult", 0.50)
-VIX_HIGH_POSITION_MULT = _vix_cfg.get("high_position_mult", 0.25)
+# Lazy-loaded to avoid module-level config reads (LOW-A3)
+_VIX_ELEVATED_POSITION_MULT: float | None = None
+_VIX_HIGH_POSITION_MULT: float | None = None
+
+
+def get_vix_elevated_position_mult() -> float:
+    """Lazily load VIX elevated position multiplier from config."""
+    global _VIX_ELEVATED_POSITION_MULT
+    if _VIX_ELEVATED_POSITION_MULT is None:
+        vix_cfg = get_config()._raw.get("vix_thresholds", {})
+        _VIX_ELEVATED_POSITION_MULT = vix_cfg.get("elevated_position_mult", 0.50)
+    return _VIX_ELEVATED_POSITION_MULT
+
+
+def get_vix_high_position_mult() -> float:
+    """Lazily load VIX high position multiplier from config."""
+    global _VIX_HIGH_POSITION_MULT
+    if _VIX_HIGH_POSITION_MULT is None:
+        vix_cfg = get_config()._raw.get("vix_thresholds", {})
+        _VIX_HIGH_POSITION_MULT = vix_cfg.get("high_position_mult", 0.25)
+    return _VIX_HIGH_POSITION_MULT
+
 
 # Correlation filter settings (I/O-dependent, not in core)
 _risk_cfg = _cfg._raw.get("risk", {})
@@ -182,5 +201,8 @@ def reload_module_config() -> None:
     statement is valid. Python 3.11+ raises SyntaxError if `global` is used
     inside a class method for a name already referenced at module scope.
     """
-    global _cfg
+    global _cfg, _VIX_ELEVATED_POSITION_MULT, _VIX_HIGH_POSITION_MULT
     _cfg = get_config(reload=True)
+    # Reset lazy-loaded VIX multipliers so they re-read from new config
+    _VIX_ELEVATED_POSITION_MULT = None
+    _VIX_HIGH_POSITION_MULT = None

@@ -160,7 +160,12 @@ class EntryPipeline:
         return True, "OK"
 
     def update_cooling_period(self, portfolio: Portfolio, trade) -> None:
-        """Update cooling period state after a trade closes."""
+        """Update cooling period state after a trade closes.
+
+        Uses a time-windowed approach: only losses within the last
+        `loss_window_hours` (default 4h) count toward the threshold.
+        Winning trades do NOT reset the window — only time expiration does.
+        """
         cd = self.config.cooldown
 
         if not cd.enabled:
@@ -177,14 +182,25 @@ class EntryPipeline:
             return
 
         if trade.pnl < cd.min_loss_dollars:
-            portfolio.consecutive_losses += 1
+            # Record loss timestamp
+            now = datetime.now()
+            portfolio.loss_times.append(now)
+
+            # Filter to losses within the configured time window
+            window_start = now - timedelta(hours=cd.loss_window_hours)
+            portfolio.loss_times = [
+                t for t in portfolio.loss_times if t >= window_start
+            ]
+            portfolio.consecutive_losses = len(portfolio.loss_times)
+
             if portfolio.consecutive_losses >= cd.consecutive_losses_threshold:
                 portfolio.cooling_until = datetime.now() + timedelta(
                     minutes=cd.cooldown_duration_minutes
                 )
                 self._logger.warning(
                     f"[{portfolio.name}] Cooling period activated: "
-                    f"{portfolio.consecutive_losses} consecutive losses > ${cd.min_loss_dollars}"
+                    f"{portfolio.consecutive_losses} losses in {cd.loss_window_hours}h "
+                    f"window (> ${cd.min_loss_dollars})"
                 )
                 try:
                     add_cooling_notification(
@@ -194,8 +210,9 @@ class EntryPipeline:
                     )
                 except Exception as e:
                     self._logger.debug(f"Cooling notification error: {e}")
-        else:
-            portfolio.consecutive_losses = 0
+                # Clear loss_times after triggering cooling to avoid re-trigger
+                portfolio.loss_times = []
+        # Wins don't clear loss_times — time window handles expiration
 
     def _check_daily_loss_limit(self, portfolio: Portfolio) -> tuple[bool, str]:
         """Check B4: Daily loss limit."""

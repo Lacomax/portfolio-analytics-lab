@@ -655,6 +655,10 @@ class DaemonWatchdog:
         """
         Check if daemon's heartbeat is recent.
         Returns heartbeat data if alive, None if stale/missing.
+
+        Status-aware (LOW-A9): heartbeats with status 'connecting' or
+        'reconnecting' get a 3x timeout to avoid false restarts during
+        legitimate IB reconnection waits.
         """
         heartbeat_file = HEARTBEAT_FILES.get(name)
         if not heartbeat_file or not heartbeat_file.exists():
@@ -670,8 +674,18 @@ class DaemonWatchdog:
                 last_beat = last_beat.replace(tzinfo=None)
             age_seconds = (datetime.now() - last_beat).total_seconds()
 
-            if age_seconds > HEARTBEAT_TIMEOUT:
-                logger.warning(f"{name} heartbeat stale ({age_seconds:.0f}s old)")
+            # Status-aware timeout: allow longer for connecting/reconnecting
+            status = data.get("status", "running")
+            if status in ("connecting", "reconnecting", "waiting"):
+                timeout = HEARTBEAT_TIMEOUT * 3  # 6 min for reconnect states
+            else:
+                timeout = HEARTBEAT_TIMEOUT
+
+            if age_seconds > timeout:
+                logger.warning(
+                    f"{name} heartbeat stale ({age_seconds:.0f}s old, "
+                    f"status={status}, timeout={timeout}s)"
+                )
                 return None
 
             data["age_seconds"] = age_seconds

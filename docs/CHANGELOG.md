@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.49.0] - 2026-02-12
+
+### Added — Feature Enhancements
+1. **ReplyKeyboardMarkup**: Persistent keyboard buttons in Telegram (`/start` activates: Status, Signals, Positions, Trades, Daily, Help). Button text routed to handlers via `BUTTON_COMMANDS` map.
+2. **Portfolio criteria table in /signals**: Dynamic table showing per-portfolio entry criteria (Quality, Score, R:R, ER thresholds). HYBRID/MAX show VIX-dependent R:R as `H/N/L` ranges.
+3. **4-hour cooling window**: `loss_window_hours: 4.0` config field. Consecutive losses now tracked as timestamps (`loss_times: list[datetime]`), old losses expire naturally instead of requiring a win to reset. Updated FOUR config sync points + paper trader + IB Live.
+4. **`Position.get_roi_pct()`**: Margin-aware return on invested capital. For futures/CFDs with `margin_cost > 0`, returns P&L as % of margin deposited (actual leverage). `get_pnl_pct()` unchanged for backward compat.
+5. **`--import-positions` CLI flag**: `ib_live_v4.py --import-positions` runs reconciliation position import then exits.
+
+### Fixed — All LOW-A Issues Resolved (10/10)
+6. **LOW-A1**: Removed deprecated `eth_price` parameter from `calculate_futures_size()` + updated 3 test files
+7. **LOW-A3/A4**: Module-level VIX config reads → lazy-loaded getter functions (`get_vix_elevated_position_mult()`, `_get_vix_elevated_mult()`) with `reload_module_config()` reset
+8. **LOW-A7**: MAX stock 48h / crypto 24h time-exit added to IB Live exit executor (parity with paper trader `check_max_exits()`)
+9. **LOW-A8**: Explicit `is_market_open()` guard in IB scanner `check_io_entry_criteria()` (defense-in-depth, exempt: crypto/futures/forex)
+10. **LOW-A9**: Watchdog status-aware heartbeat: 3x timeout (6 min) for `connecting`/`reconnecting`/`waiting` states — prevents false restarts during IB reconnect
+11. **LOW-A10**: Cached 3 IB closures at init (`_place_stop_fn`, `_on_orphaned_order_fn`, `_on_ib_error_fn`) — no longer recreated on every error callback
+
+### Tests
+- New: `test_ib_reconnect_integration.py` (9 tests: connect, retry, shutdown, order manager, stop re-tracking, full reconnect cycle)
+- Updated: `test_v4_parity.py` (added `loss_times` to expected Portfolio keys)
+- **2,277 tests passing**, 0 failures
+
+---
+
 ## [3.48.9] - 2026-02-11
 
 ### Fixed — Pre-Deployment Audit (5 CRITICAL + 9 HIGH + 7 MEDIUM)

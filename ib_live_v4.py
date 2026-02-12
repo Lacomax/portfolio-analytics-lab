@@ -21,6 +21,7 @@ Usage:
     python ib_live_v4.py --capital 20000           # Custom virtual equity
     python ib_live_v4.py --close-all               # Close all IB positions + reset
     python ib_live_v4.py --reset                   # Reset state file only (no IB)
+    python ib_live_v4.py --import-positions         # Import IB positions into state
 """
 
 from __future__ import annotations
@@ -177,6 +178,7 @@ class IBLiveTraderV4:
         self.recently_closed: dict[str, datetime] = {}
         self.consecutive_losses = 0
         self.cooling_until: datetime | None = None
+        self.loss_times: list[datetime] = []
 
         # ── Regime State ────────────────────────────────────────────────
         self.current_regime = "SIDEWAYS"
@@ -228,6 +230,11 @@ class IBLiveTraderV4:
         # ── Shutdown ────────────────────────────────────────────────────
         self._shutdown_requested = False
 
+        # ── Cached Closures (LOW-A10: avoid re-creating on every callback) ──
+        self._place_stop_fn = self._make_place_stop_fn()
+        self._on_orphaned_order_fn = self._make_on_orphaned_order_fn()
+        self._on_ib_error_fn = self._make_on_ib_error_fn()
+
         self.logger.info(
             "IBLiveTraderV4 initialized: portfolio=%s, dry_run=%s, equity=$%s",
             self.portfolio_name,
@@ -274,6 +281,7 @@ class IBLiveTraderV4:
         self.total_commissions = result["total_commissions"]
         self.peak_equity = result["peak_equity"]
         self.consecutive_losses = result["consecutive_losses"]
+        self.loss_times = result.get("loss_times", [])
         self.day_start_equity = result["day_start_equity"]
         self.day_start_date = result["day_start_date"]
 
@@ -293,6 +301,7 @@ class IBLiveTraderV4:
             self.trades,
             self.recently_closed,
             self.logger,
+            loss_times=self.loss_times,
         )
 
     def _log_decision(
@@ -352,7 +361,7 @@ class IBLiveTraderV4:
         self.order_manager = connection_manager.setup_order_manager(
             self.connector,  # type: ignore[arg-type]
             self.order_manager,
-            self._make_on_ib_error_fn(),
+            self._on_ib_error_fn,
             self.logger,
         )
 
@@ -360,7 +369,7 @@ class IBLiveTraderV4:
         self.order_monitor = connection_manager.start_order_monitor(
             self.order_manager,
             self.positions,
-            self._make_on_orphaned_order_fn(),
+            self._on_orphaned_order_fn,
             self.dry_run,
             self.logger,
         )
@@ -472,6 +481,7 @@ class IBLiveTraderV4:
         commissions_w = [self.total_commissions]
         losses_w = [self.consecutive_losses]
         cooling_w: list[datetime | None] = [self.cooling_until]
+        lt_w: list[list[datetime]] = [self.loss_times]
 
         exit_executor.update_all_positions(
             self.positions,
@@ -485,6 +495,7 @@ class IBLiveTraderV4:
             total_commissions=commissions_w,
             consecutive_losses=losses_w,
             cooling_until=cooling_w,
+            loss_times_ref=lt_w,
             current_vix=self.current_vix,
             get_current_price=self._get_current_price,
             get_contract=self._get_contract,
@@ -511,6 +522,7 @@ class IBLiveTraderV4:
         self.total_commissions = commissions_w[0]
         self.consecutive_losses = losses_w[0]
         self.cooling_until = cooling_w[0]
+        self.loss_times = lt_w[0]
 
     # =========================================================================
     # TRADING — RECONCILIATION (src.ib_live.reconciliation)
@@ -642,6 +654,7 @@ class IBLiveTraderV4:
             commissions_w = [self.total_commissions]
             losses_w = [self.consecutive_losses]
             cooling_w: list[datetime | None] = [self.cooling_until]
+            lt_w: list[list[datetime]] = [self.loss_times]
 
             result = exit_executor.execute_full_exit(
                 bridge,
@@ -654,6 +667,7 @@ class IBLiveTraderV4:
                 total_commissions=commissions_w,
                 consecutive_losses=losses_w,
                 cooling_until=cooling_w,
+                loss_times_ref=lt_w,
                 config=self.config,
                 portfolio_name=self.portfolio_name,
                 get_contract=self._get_contract,
@@ -673,12 +687,16 @@ class IBLiveTraderV4:
             self.total_commissions = commissions_w[0]
             self.consecutive_losses = losses_w[0]
             self.cooling_until = cooling_w[0]
+            self.loss_times = lt_w[0]
             return result
 
         return fn
 
     def _make_on_ib_error_fn(self):
-        """Create IB error callback for connector registration."""
+        """Create IB error callback for connector registration.
+
+        Cached as self._on_ib_error_fn at init (LOW-A10).
+        """
 
         def fn(reqId, errorCode, errorString, contract=None):
             connection_manager.on_ib_error(
@@ -686,7 +704,7 @@ class IBLiveTraderV4:
                 errorCode,
                 errorString,
                 self.positions,
-                self._make_on_orphaned_order_fn(),
+                self._on_orphaned_order_fn,
                 self.logger,
                 contract,
             )
@@ -694,7 +712,10 @@ class IBLiveTraderV4:
         return fn
 
     def _make_on_orphaned_order_fn(self):
-        """Create orphaned order callback for OrderMonitor."""
+        """Create orphaned order callback for OrderMonitor.
+
+        Cached as self._on_orphaned_order_fn at init (LOW-A10).
+        """
 
         def fn(order_id: int, symbol: str, reason: str) -> None:
             connection_manager.on_orphaned_order(
@@ -704,7 +725,7 @@ class IBLiveTraderV4:
                 self.order_monitor,
                 self.positions,
                 self._positions_lock,
-                self._make_place_stop_fn(),
+                self._place_stop_fn,
                 self.save_state,
                 self.logger,
             )
@@ -712,7 +733,10 @@ class IBLiveTraderV4:
         return fn
 
     def _make_place_stop_fn(self):
-        """Create place_protective_stop closure for orphan recovery."""
+        """Create place_protective_stop closure for orphan recovery.
+
+        Cached as self._place_stop_fn at init (LOW-A10).
+        """
 
         def fn(
             symbol: str, direction: str, shares: float, stop_price: float
@@ -927,6 +951,59 @@ class IBLiveTraderV4:
             self.total_commissions,
         )
 
+    def import_positions(self) -> None:
+        """Connect to IB, import untracked positions into state, and exit.
+
+        One-shot CLI operation (``--import-positions``).  Connects to IB
+        Gateway, loads persisted state, runs a single reconciliation pass
+        (which imports any IB positions not yet tracked), saves state,
+        prints a summary, and disconnects.
+        """
+        self.load_state()
+
+        pos_before = set(self.positions.keys())
+
+        # Connect to IB
+        if not self.connector:
+            print("ERROR: No IB connector (dry-run mode?)")
+            return
+        if not self.connector.connect():
+            print("ERROR: Failed to connect to IB Gateway")
+            return
+
+        try:
+            # Set up order manager so protective stops can be placed
+            self._setup_order_manager()
+
+            # Run reconciliation (imports untracked IB positions)
+            self._periodic_reconciliation()
+
+            # Recalculate equity after imports
+            self._recalculate_equity()
+
+            # Save final state
+            self.save_state()
+
+            # Report results
+            pos_after = set(self.positions.keys())
+            imported = pos_after - pos_before
+            if imported:
+                print(f"\nImported {len(imported)} position(s):")
+                for sym in sorted(imported):
+                    bridge = self.positions[sym]
+                    p = bridge.position
+                    print(
+                        f"  {sym}: {p.direction.upper()} x{p.shares:.4f} "
+                        f"@ ${p.entry_price:.2f} (SL=${p.stop_loss:.2f})"
+                    )
+            else:
+                print("\nNo new positions to import (state already in sync).")
+
+            print(f"\nEquity: ${self.equity:,.2f} | Cash: ${self.cash:,.2f}")
+            print(f"Total positions: {len(self.positions)}")
+        finally:
+            self.connector.disconnect()
+
 
 # =============================================================================
 # CLI ENTRY POINT
@@ -985,6 +1062,11 @@ def main():
         "--reset",
         action="store_true",
         help="Reset state file and circuit breaker (no IB connection)",
+    )
+    parser.add_argument(
+        "--import-positions",
+        action="store_true",
+        help="Connect to IB, import untracked positions into state, and exit",
     )
     args = parser.parse_args()
 
@@ -1049,7 +1131,7 @@ def main():
 
     # ── Create Trader ───────────────────────────────────────────────────
     connector: IBKRConnector | None = None  # type: ignore[no-redef]
-    if not args.dry_run and not args.status:
+    if (not args.dry_run and not args.status) or args.import_positions:
         connector = IBKRConnector(
             host=ib_cfg.host,
             port=ib_cfg.port,
@@ -1134,7 +1216,9 @@ def main():
         trader.scan_interval = args.interval
 
     # ── Execute ─────────────────────────────────────────────────────────
-    if args.status:
+    if args.import_positions:
+        trader.import_positions()
+    elif args.status:
         trader.print_status()
     else:
         trader.run()

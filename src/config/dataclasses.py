@@ -156,6 +156,7 @@ class CooldownConfig:
     cooldown_duration_minutes: int = 30
     exclude_breakeven: bool = True
     breakeven_range: list[float] = field(default_factory=lambda: [-0.50, 0.50])
+    loss_window_hours: float = 4.0
 
 
 # =============================================================================

@@ -1,7 +1,7 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-11 - v3.48.9
-**Last Major Work**: Pre-deploy audit v3.48.9 (5 CRIT, 9 HIGH, 7 MEDIUM fixed)
+**Updated**: 2026-02-12 - v3.49.0
+**Last Major Work**: All LOW-A issues resolved (v3.49.0), 4h cooling window, /signals portfolio table, ReplyKeyboardMarkup
 **Source**: Pre-deployment audit v3.46.0 + Deep Audit v4 + Backlog Resolution Sprint + v3.48.9 Audit
 
 ---
@@ -72,18 +72,20 @@
 
 ### LOW Priority (Non-Blocking)
 
-| ID | Area | Issue | Reason Deferred |
-|----|------|-------|-----------------|
-| LOW-A1 | position_sizer | `eth_price` deprecated parameter still in `calculate_futures_size()` | Backward-compat shim works; 3 test files still use old kwarg |
-| LOW-A2 | core types | `get_pnl_pct()` doesn't account for leverage/multiplier | CPCV params calibrated for current behavior; changing requires re-optimization |
-| LOW-A3 | paper_trading/constants | Module-level config reads (VIX_ELEVATED_POSITION_MULT, VIX_HIGH_POSITION_MULT) | Works but brittle — should inject via Config object |
-| LOW-A4 | regime/market_regime | Module-level config reads (VIX_ELEVATED_MULT, VIX_HIGH_MULT) | Same pattern as LOW-A3 |
-| LOW-A5 | ib_live_v4 | Missing `--import-positions` CLI flag for manual position import | Reconciliation auto-imports on startup; manual import is convenience only |
-| LOW-A6 | tests | No integration test for full IB reconnect flow (connect→disconnect→reconnect→verify stops) | Requires IB gateway mock; unit tests cover individual layers |
-| LOW-A7 | ib_live/exit | MAX stock 48h time-exit missing from IB Live (only in paper trader `check_max_exits()`) | IB Live default is CARVER/SMART; trailing stops fire before 48h in practice |
-| LOW-A8 | ib_live/scanner | No explicit `is_market_open()` guard in IB entry criteria (relies on batch filter) | IB itself rejects orders on closed markets; scanner pre-filters closed markets |
-| LOW-A9 | daemon_watchdog | Watchdog doesn't differentiate "connecting" heartbeat from stale — may restart IB trader during legitimate reconnect wait | Restart delay (20s) + rate limit (3/hr) mitigates; could add status-aware staleness threshold |
-| LOW-A10 | ib_live_v4 | `_make_on_ib_error_fn()` creates new closure on every IB error callback | Performance only — correct behavior, wasteful under error storms; cache closure at init |
+All LOW-A issues resolved in v3.49.0:
+
+| ID | Area | Resolution |
+|----|------|------------|
+| ~~LOW-A1~~ | position_sizer | Removed deprecated `eth_price` param from `calculate_futures_size()`, updated 3 test files |
+| ~~LOW-A2~~ | core types | Added `get_roi_pct()` method (margin-aware ROI); `get_pnl_pct()` unchanged for CPCV compat |
+| ~~LOW-A3~~ | paper_trading/constants | Lazy-loaded VIX multipliers via getter functions |
+| ~~LOW-A4~~ | regime/market_regime | Lazy-loaded VIX multipliers via getter functions |
+| ~~LOW-A5~~ | ib_live_v4 | Added `--import-positions` CLI flag for manual position import |
+| ~~LOW-A6~~ | tests | Integration test for IB reconnect flow (9 tests in `test_ib_reconnect_integration.py`) |
+| ~~LOW-A7~~ | ib_live/exit | MAX 48h stock / 24h crypto time-exit added to IB Live exit executor |
+| ~~LOW-A8~~ | ib_live/scanner | Explicit `is_market_open()` guard in `check_io_entry_criteria()` |
+| ~~LOW-A9~~ | daemon_watchdog | Status-aware heartbeat: 3x timeout for connecting/reconnecting states |
+| ~~LOW-A10~~ | ib_live_v4 | Cached all 3 closures at init: `_place_stop_fn`, `_on_orphaned_order_fn`, `_on_ib_error_fn` |
 
 ### Won't Fix / Acceptable
 
@@ -133,19 +135,19 @@
 | CRITICAL | 3 | 3 | 0 |
 | HIGH | 8 | 8 | 0 |
 | MEDIUM | 11 | 11 | 0 |
-| LOW | 18 | 10 | 8 (won't-fix) |
-| **Total** | **35** | **32** | **8** |
+| LOW | 28 | 20 | 8 (won't-fix) |
+| **Total** | **50** | **42** | **8** |
 
 ---
 
-## Architecture Notes (2026-02-11)
+## Architecture Notes (2026-02-12)
 
-- **Version**: v3.48.9 (Pre-Deploy Audit)
+- **Version**: v3.49.0 (All LOW issues resolved)
 - **V4 is Primary**: All trading uses `paper_trader_v4.py`
 - **5 Paper Portfolios**: CON, HYB, SMART, CARVER, MAX
 - **IB Live V4**: Visible as 6th portfolio, full instrument parity
 - **101 Symbols**: US, EU, Asia, Emerging, Crypto, 11 Futures, 4 Forex, 10 CFD Indices
-- **2,268 Tests**: 0 failures, 0 skipped
+- **2,277 Tests**: 0 failures, 0 skipped
 - **Type Checking**: ruff 0, mypy 0, pyright 0
 - **Single Source of Truth**: `src/core/types.py` for Position/Trade
 - **God Files Remaining**: None (CRIT-1 + CRIT-2 completed v3.48.0)

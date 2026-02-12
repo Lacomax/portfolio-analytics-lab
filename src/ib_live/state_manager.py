@@ -117,6 +117,11 @@ def load_state(
                 "peak_equity", state.get("equity", initial_capital)
             ),
             "consecutive_losses": state.get("consecutive_losses", 0),
+            "loss_times": [
+                datetime.fromisoformat(ts)
+                for ts in state.get("loss_times", [])
+                if isinstance(ts, str)
+            ],
             "day_start_equity": state.get(
                 "day_start_equity", state.get("equity", initial_capital)
             ),
@@ -179,6 +184,7 @@ def save_state(
     trades: list[Trade],
     recently_closed: dict[str, datetime],
     log: logging.Logger | None = None,
+    loss_times: list[datetime] | None = None,
 ) -> None:
     """Persist state to JSON file.
 
@@ -198,6 +204,7 @@ def save_state(
         trades: Completed trade history.
         recently_closed: Recently closed symbols (symbol -> close time).
         log: Logger instance (falls back to module logger).
+        loss_times: Timestamps of recent losses for windowed cooling.
     """
     _log = log or logger
 
@@ -212,6 +219,7 @@ def save_state(
             "total_commissions": total_commissions,
             "peak_equity": peak_equity,
             "consecutive_losses": consecutive_losses,
+            "loss_times": [dt.isoformat() for dt in (loss_times or [])],
             "day_start_equity": day_start_equity,
             "day_start_date": day_start_date,
             "positions": {sym: bridge.to_dict() for sym, bridge in positions.items()},

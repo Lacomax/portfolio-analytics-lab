@@ -396,6 +396,15 @@ def check_io_entry_criteria(
         except Exception as e:
             _log.warning("Calendar safety check failed for %s: %s", symbol, e)
 
+    # Explicit market-open guard (LOW-A8: defense-in-depth)
+    # Exempt: crypto (24/7), crypto futures, CME futures (~23h), forex (~24h)
+    if not _eod_exempt and calendar:
+        try:
+            if not calendar.is_market_open(symbol):
+                return False, f"Market closed for {symbol}", state_updates
+        except Exception as e:
+            _log.debug("Market open check error for %s: %s", symbol, e)
+
     return True, "OK", state_updates
 
 

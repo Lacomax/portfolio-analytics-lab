@@ -174,6 +174,12 @@ class StateManager:
                 portfolio.cooling_until = self.parse_datetime(
                     pdata.get("cooling_until")
                 )
+                # Restore time-windowed loss timestamps
+                portfolio.loss_times = [
+                    dt
+                    for ts in pdata.get("loss_times", [])
+                    if (dt := self.parse_datetime(ts)) is not None
+                ]
                 portfolio.day_start_equity = self.safe_float(
                     pdata.get("day_start_equity"), initial_capital
                 )

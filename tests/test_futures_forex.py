@@ -495,18 +495,17 @@ class TestPositionSizing:
         assert isinstance(contracts, int)
         assert contracts >= 0
 
-    def test_futures_sizing_backward_compat(self):
-        """eth_price keyword parameter should still work (backward compat)."""
+    def test_futures_sizing_price_param(self):
+        """price parameter works correctly for futures sizing."""
         from src.core.position_sizer import calculate_futures_size
 
-        # eth_price is keyword-only, price defaults to 0.0, backward compat kicks in
         contracts = calculate_futures_size(
             equity=10000,
-            eth_price=3500.0,
+            price=3500.0,
             max_position_pct=20.0,
         )
         assert isinstance(contracts, int)
-        assert contracts > 0  # Should size using eth_price as price
+        assert contracts > 0  # Should size using price
 
     def test_forex_sizing_basic(self):
         from src.core.position_sizer import calculate_forex_size

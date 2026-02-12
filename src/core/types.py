@@ -204,12 +204,31 @@ class Position:
         return (self.entry_price - price) * self.shares * self.multiplier
 
     def get_pnl_pct(self, price: float) -> float:
-        """Calculate P&L percentage for given price."""
+        """Calculate P&L percentage for given price (price-based, not margin-aware).
+
+        For margin-aware ROI on invested capital, use :meth:`get_roi_pct`.
+        """
         if self.entry_price <= 0:
             return 0.0
         if self.direction == "long":
             return ((price - self.entry_price) / self.entry_price) * 100
         return ((self.entry_price - price) / self.entry_price) * 100
+
+    def get_roi_pct(self, price: float) -> float:
+        """Calculate return on invested capital (margin-aware).
+
+        For standard instruments (margin_cost == 0), returns same as
+        :meth:`get_pnl_pct`.  For margin instruments (futures/CFDs),
+        returns P&L as percentage of margin deposited, which reflects
+        actual leverage.  E.g. 1% price move on 5% margin = 20% ROI.
+        """
+        if self.margin_cost > 0 and self.shares > 0:
+            total_margin = self.margin_cost * self.shares
+            if total_margin <= 0:
+                return 0.0
+            pnl = self.get_pnl(price)
+            return (pnl / total_margin) * 100
+        return self.get_pnl_pct(price)
 
     def update_price_tracking(self, price: float) -> None:
         """Update current, highest, lowest prices and MAE/MFE."""

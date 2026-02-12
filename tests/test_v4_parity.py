@@ -200,6 +200,7 @@ class TestPortfolioJsonParity:
             "open_positions",
             "consecutive_losses",
             "cooling_until",
+            "loss_times",
             "peak_equity",
             "day_start_equity",
             "day_start_date",

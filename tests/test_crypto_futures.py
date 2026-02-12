@@ -378,7 +378,7 @@ class TestFuturesSizing:
         # $10K equity, 20% max, ETH=$3500, multiplier=0.1, margin=$500
         contracts = calculate_futures_size(
             equity=10000,
-            eth_price=3500,
+            price=3500,
             max_position_pct=20.0,
             multiplier=0.1,
             margin_per_contract=500.0,
@@ -407,7 +407,7 @@ class TestFuturesSizing:
         # $500 equity, 20% max = $100 max value, not enough for 1 contract
         contracts = calculate_futures_size(
             equity=500,
-            eth_price=3500,
+            price=3500,
             max_position_pct=20.0,
         )
         assert contracts == 0

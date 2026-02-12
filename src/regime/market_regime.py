@@ -47,8 +47,27 @@ VIX_LOW = _vix_cfg.get("low", 15)
 VIX_MODERATE = _vix_cfg.get("moderate", 20)
 VIX_ELEVATED = _vix_cfg.get("elevated", 25)
 VIX_HIGH = _vix_cfg.get("high", 30)
-VIX_ELEVATED_MULT = _vix_cfg.get("elevated_position_mult", 0.50)
-VIX_HIGH_MULT = _vix_cfg.get("high_position_mult", 0.25)
+# VIX position multipliers: lazy-loaded to avoid module-level config reads (LOW-A4)
+_VIX_ELEVATED_MULT: float | None = None
+_VIX_HIGH_MULT: float | None = None
+
+
+def _get_vix_elevated_mult() -> float:
+    """Lazily load VIX elevated position multiplier from config."""
+    global _VIX_ELEVATED_MULT
+    if _VIX_ELEVATED_MULT is None:
+        vix_cfg = get_config()._raw.get("vix_thresholds", {})
+        _VIX_ELEVATED_MULT = vix_cfg.get("elevated_position_mult", 0.50)
+    return _VIX_ELEVATED_MULT
+
+
+def _get_vix_high_mult() -> float:
+    """Lazily load VIX high position multiplier from config."""
+    global _VIX_HIGH_MULT
+    if _VIX_HIGH_MULT is None:
+        vix_cfg = get_config()._raw.get("vix_thresholds", {})
+        _VIX_HIGH_MULT = vix_cfg.get("high_position_mult", 0.25)
+    return _VIX_HIGH_MULT
 
 
 class TrendRegime(Enum):
@@ -368,10 +387,9 @@ class MarketRegimeDetector:
             position_multiplier = 0.0
             reason_parts.append("EXTREME volatility - NO TRADING")
         elif vol_regime == VolatilityRegime.HIGH:
-            position_multiplier = VIX_ELEVATED_MULT
-            reason_parts.append(
-                f"HIGH volatility - {int(VIX_ELEVATED_MULT * 100)}% size"
-            )
+            vix_elev_mult = _get_vix_elevated_mult()
+            position_multiplier = vix_elev_mult
+            reason_parts.append(f"HIGH volatility - {int(vix_elev_mult * 100)}% size")
 
         if should_trade:
             if trend_regime == TrendRegime.BULL:

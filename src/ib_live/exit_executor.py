@@ -154,6 +154,7 @@ def update_all_positions(
     total_commissions: list[float],
     consecutive_losses: list[int],
     cooling_until: list[datetime | None],
+    loss_times_ref: list[list[datetime]] | None = None,
     current_vix: float = 20.0,
     # Callbacks
     get_current_price: _GetCurrentPriceFn | None = None,
@@ -587,6 +588,48 @@ def update_position(
             )
             return  # Don't evaluate full exit this cycle
 
+    # ── MAX portfolio time-exit (parity with paper trader) ───────────
+    if portfolio_name == "MAX" and pos.entry_time:
+        _is_crypto_sym = is_crypto(symbol) or is_crypto_futures(symbol)
+        _max_hold = 24.0 if _is_crypto_sym else 48.0
+        _hold_hours = (datetime.now() - pos.entry_time).total_seconds() / 3600
+        if _hold_hours > _max_hold:
+            _pnl_pct = pos.get_pnl_pct(current_price)
+            if _pnl_pct < 1.0:  # Only exit underperformers
+                _log.info(
+                    "[TIME_EXIT] %s: held %.1fh > %.0fh limit (pnl=%.1f%%)",
+                    symbol,
+                    _hold_hours,
+                    _max_hold,
+                    _pnl_pct,
+                )
+                execute_full_exit(
+                    bridge=bridge,
+                    exit_reason=f"TIME_EXIT ({_hold_hours:.0f}h > {_max_hold:.0f}h)",
+                    exit_price=current_price,
+                    positions=positions,
+                    trades=trades,
+                    recently_closed=recently_closed,
+                    cash=cash,
+                    total_commissions=total_commissions,
+                    consecutive_losses=consecutive_losses,
+                    cooling_until=cooling_until,
+                    config=config,
+                    portfolio_name=portfolio_name,
+                    get_contract=get_contract,
+                    save_state=save_state,
+                    notify=notify,
+                    notify_exit=notify_exit,
+                    log_decision=log_decision,
+                    recalculate_equity=recalculate_equity,
+                    order_manager=order_manager,
+                    order_monitor=order_monitor,
+                    dry_run=dry_run,
+                    bracket_order_timeout=bracket_order_timeout,
+                    log=_log,
+                )
+                return
+
     # ── Main exit evaluation (src/core) ──────────────────────────────
     decision = evaluate_exit(
         position=pos,
@@ -937,6 +980,7 @@ def execute_full_exit(
     total_commissions: list[float],
     consecutive_losses: list[int],
     cooling_until: list[datetime | None],
+    loss_times_ref: list[list[datetime]] | None = None,
     # Config
     config: TradingConfig,
     portfolio_name: str,
@@ -1177,35 +1221,41 @@ def execute_full_exit(
     if recalculate_equity:
         recalculate_equity()
 
-    # Update consecutive losses & cooling (matching paper trader logic)
+    # Update losses & cooling using time-windowed approach
     cd = config.cooldown
     is_eod = exit_reason.startswith("EOD")
+    _lt = loss_times_ref[0] if loss_times_ref else []
     if is_eod or not cd.enabled:
         pass  # EOD exits are forced closures, not failures -- skip cooling
     elif net_pnl < cd.min_loss_dollars:
-        # Loss exceeds threshold (e.g., < -$3)
-        consecutive_losses[0] += 1
+        # Loss exceeds threshold: record timestamp and check window
+        now = datetime.now()
+        _lt.append(now)
+        window_start = now - timedelta(hours=cd.loss_window_hours)
+        _lt[:] = [t for t in _lt if t >= window_start]
+        consecutive_losses[0] = len(_lt)
+        if loss_times_ref:
+            loss_times_ref[0] = _lt
         if consecutive_losses[0] >= cd.consecutive_losses_threshold:
             cooling_until[0] = datetime.now() + timedelta(
                 minutes=cd.cooldown_duration_minutes
             )
             _log.warning(
-                "[COOLING] Activated: %d consecutive losses > $%s -> %dmin pause",
+                "[COOLING] Activated: %d losses in %sh window > $%s -> %dmin pause",
                 consecutive_losses[0],
+                cd.loss_window_hours,
                 cd.min_loss_dollars,
                 cd.cooldown_duration_minutes,
             )
             if notify:
                 notify(
                     f"COOLING ACTIVATED -- {consecutive_losses[0]} losses "
-                    f"-> {cd.cooldown_duration_minutes}min pause"
+                    f"in {cd.loss_window_hours}h -> {cd.cooldown_duration_minutes}min pause"
                 )
-    elif not (
-        cd.exclude_breakeven
-        and cd.breakeven_range_low <= net_pnl <= cd.breakeven_range_high
-    ):
-        # Win or small loss outside breakeven range -> reset streak
-        consecutive_losses[0] = 0
+            # Clear after triggering
+            if loss_times_ref:
+                loss_times_ref[0] = []
+    # Wins don't clear loss_times — time window handles expiration
 
     # Track recently closed
     recently_closed[symbol] = datetime.now()

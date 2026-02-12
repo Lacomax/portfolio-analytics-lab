@@ -259,6 +259,7 @@ cooldown:
   cooldown_duration_minutes: 30       # 30 min cooldown (reduced from 2 hours)
   exclude_breakeven: true             # Breakeven trades don't break win streak
   breakeven_range: [-0.50, 0.50]      # P&L within this range is considered breakeven
+  loss_window_hours: 4.0              # Only count losses within this time window (hours)
 
 # =============================================================================
 # CIRCUIT BREAKERS - Unified Risk Protection System

@@ -294,6 +294,102 @@ def _get_market_state_for_signal(symbol: str) -> tuple:
 
 
 # =========================================================================
+# Portfolio criteria table (dynamic, for /signals)
+# =========================================================================
+
+
+def _build_portfolio_criteria_table() -> str:
+    """Build a compact table of per-portfolio entry criteria.
+
+    Reads TradingConfig to show actual Score/Quality/R:R/ER/VOL thresholds.
+    Dynamic R:R portfolios (HYBRID, MAX) show high/normal/low VIX ranges.
+    """
+    try:
+        from src.core.trading_config import TradingConfig
+
+        cfg = TradingConfig.from_config_yaml()
+
+        rows: list[str] = []
+
+        def _rr_str(dynamic: bool, h: float, n: float, lo: float, static: float) -> str:
+            if dynamic:
+                return f"{h}/{n}/{lo}"
+            return f"{static:.1f}"
+
+        # CON: static R:R from risk config
+        t_con = cfg.get_entry_thresholds("conservative")
+        rows.append(
+            f"CON       {t_con.min_quality[0]} {t_con.min_score:>3}  "
+            f"{cfg.risk.min_risk_reward:.1f}       "
+            f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
+        )
+
+        # HYB stock: dynamic R:R
+        hs = cfg.hybrid_stock
+        t_hyb = cfg.get_entry_thresholds("hybrid")
+        rows.append(
+            f"HYB stk   {t_hyb.min_quality[0]} {hs.min_score:>3}  "
+            f"{_rr_str(hs.dynamic_rr, hs.rr_high_vol, hs.rr_normal_vol, hs.rr_low_vol, cfg.risk.min_risk_reward):<9} "
+            f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
+        )
+
+        # HYB crypto: dynamic R:R
+        hc = cfg.hybrid_crypto
+        rows.append(
+            f"HYB cry   {t_hyb.min_quality[0]} {hc.min_score:>3}  "
+            f"{_rr_str(hc.dynamic_rr, hc.rr_high_vol, hc.rr_normal_vol, hc.rr_low_vol, cfg.risk.min_risk_reward):<9} "
+            f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
+        )
+
+        # SMT: static R:R + volume filter
+        t_smt = cfg.get_entry_thresholds("smart")
+        rows.append(
+            f"SMT       {t_smt.min_quality[0]} {t_smt.min_score:>3}  "
+            f"{cfg.risk.min_risk_reward:.1f}       "
+            f"{_MIN_EFFICIENCY_RATIO:.2f}  {cfg.smart.volume_multiplier:.1f}"
+        )
+
+        # CVR: static R:R + higher ER + volume
+        t_cvr = cfg.get_entry_thresholds("carver")
+        rows.append(
+            f"CVR       {t_cvr.min_quality[0]} {t_cvr.min_score:>3}  "
+            f"{cfg.risk.min_risk_reward:.1f}       "
+            f"{cfg.carver.min_efficiency_ratio:.2f}  {cfg.carver.volume_multiplier:.1f}"
+        )
+
+        # MAX stock: dynamic R:R
+        mx_s = cfg.max_portfolio.entry_stock
+        t_max = cfg.get_entry_thresholds("max")
+        if mx_s:
+            rows.append(
+                f"MAX stk   {t_max.min_quality[0]} {mx_s.min_score:>3}  "
+                f"{_rr_str(mx_s.dynamic_rr, mx_s.rr_high_vol, mx_s.rr_normal_vol, mx_s.rr_low_vol, mx_s.min_rr_ratio):<9} "
+                f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
+            )
+
+        # MAX crypto: dynamic R:R
+        mx_c = cfg.max_portfolio.entry_crypto
+        if mx_c:
+            rows.append(
+                f"MAX cry   {t_max.min_quality[0]} {mx_c.min_score:>3}  "
+                f"{_rr_str(mx_c.dynamic_rr, mx_c.rr_high_vol, mx_c.rr_normal_vol, mx_c.rr_low_vol, mx_c.min_rr_ratio):<9} "
+                f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
+            )
+
+        header = "PORT      Q SCR  R:R(H/N/L) ER    VOL\n"
+        sep = "\u2500" * 40 + "\n"
+        table = "\n<b>CRITERIOS ENTRADA</b>\n<pre>"
+        table += header + sep
+        for r in rows:
+            table += r + "\n"
+        table += "</pre>\n"
+        return table
+    except Exception as e:
+        logger.debug(f"Could not build portfolio criteria table: {e}")
+        return ""
+
+
+# =========================================================================
 # /signals
 # =========================================================================
 
@@ -588,6 +684,9 @@ async def cmd_signals(
                     for s in display_signals:
                         msg += format_signal_row(s)
                     msg += "</pre>\n"
+
+        # Portfolio entry criteria table (dynamic)
+        msg += _build_portfolio_criteria_table()
 
         # Legend
         msg += "\n<code>Q=Quality(E/G/F/P) ER=EfficiencyRatio</code>\n"

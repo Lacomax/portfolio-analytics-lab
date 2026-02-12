@@ -922,6 +922,7 @@ class Config:
             cooldown_duration_minutes=c.get("cooldown_duration_minutes", 30),
             exclude_breakeven=c.get("exclude_breakeven", True),
             breakeven_range=c.get("breakeven_range", [-0.50, 0.50]),
+            loss_window_hours=c.get("loss_window_hours", 4.0),
         )
 
     @property

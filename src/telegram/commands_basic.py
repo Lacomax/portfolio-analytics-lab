@@ -31,7 +31,7 @@ from src.telegram.formatters import (
     market_sort_key,
     short_exit_reason,
 )
-from telegram import Update
+from telegram import ReplyKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
@@ -52,6 +52,27 @@ def _set_config(max_trades: int, max_positions: int) -> None:
     _TG_MAX_POSITIONS_PER_PORTFOLIO = max_positions
 
 
+# Persistent reply keyboard — shown below text input after /start
+MAIN_KEYBOARD = ReplyKeyboardMarkup(
+    [
+        ["Status", "Signals", "Positions"],
+        ["Trades", "Daily", "Help"],
+    ],
+    resize_keyboard=True,
+    is_persistent=True,
+)
+
+# Map button text → command name (used by handle_unknown to route)
+BUTTON_COMMANDS: dict[str, str] = {
+    "Status": "status",
+    "Signals": "signals",
+    "Positions": "positions",
+    "Trades": "trades",
+    "Daily": "daily",
+    "Help": "help",
+}
+
+
 # =========================================================================
 # /start and /help
 # =========================================================================
@@ -62,7 +83,7 @@ async def cmd_start(
     context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
-    """Show compact command list."""
+    """Show compact command list and activate persistent keyboard."""
     if not bot._has_message(update):
         return
     if not bot._is_authorized(update):
@@ -88,7 +109,9 @@ async def cmd_start(
         "/pause /resume - Pausar/reanudar\n\n"
         "/help full - Ver detalles\n"
     )
-    await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
+    await update.message.reply_text(  # type: ignore[union-attr]
+        msg, parse_mode="HTML", reply_markup=MAIN_KEYBOARD
+    )
 
 
 async def cmd_help(
@@ -181,18 +204,26 @@ async def handle_unknown(
     context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
-    """Handle non-command messages by showing help."""
+    """Handle non-command messages: route keyboard buttons or show help."""
     if not bot._has_message(update):
         return
     if not bot._is_authorized(update):
         return
-    # Debug: log what messages are being caught here
-    msg_text = update.message.text if update.message else "N/A"
+    msg_text = (update.message.text or "").strip() if update.message else ""
+
+    # Route persistent keyboard button presses to their handlers
+    if msg_text in BUTTON_COMMANDS:
+        cmd = BUTTON_COMMANDS[msg_text]
+        handler = getattr(bot, f"cmd_{cmd}", None)
+        if handler:
+            logger.debug(f"Keyboard button routed: '{msg_text}' -> cmd_{cmd}")
+            await handler(update, context)
+            return
+
     logger.info(f"handle_unknown caught: '{msg_text}'")
     # If this looks like a command that wasn't matched, log it
     if msg_text and msg_text.startswith("/"):
         logger.warning(f"Command not matched by handlers: {msg_text}")
-        # Don't show help for unmatched commands, show error instead
         await update.message.reply_text(f"Comando no reconocido: {msg_text.split()[0]}")  # type: ignore[union-attr]
         return
     await cmd_start(update, context, bot)

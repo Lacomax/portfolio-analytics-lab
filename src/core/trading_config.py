@@ -151,6 +151,7 @@ class CooldownConfig:
     exclude_breakeven: bool = True
     breakeven_range_low: float = -0.50
     breakeven_range_high: float = 0.50
+    loss_window_hours: float = 4.0  # Only count losses within this window
 
 
 @dataclass(frozen=True)
@@ -638,6 +639,7 @@ class TradingConfig:
             exclude_breakeven=cd_raw.get("exclude_breakeven", True),
             breakeven_range_low=br[0] if len(br) >= 2 else -0.50,
             breakeven_range_high=br[1] if len(br) >= 2 else 0.50,
+            loss_window_hours=cd_raw.get("loss_window_hours", 4.0),
         )
 
         # Signal-aware trailing

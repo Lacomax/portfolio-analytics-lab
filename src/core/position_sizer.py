@@ -149,8 +149,6 @@ def calculate_futures_size(
     max_position_pct: float = 20.0,
     multiplier: float = 0.1,
     margin_per_contract: float = 500.0,
-    *,
-    eth_price: float | None = None,
 ) -> int:
     """Calculate futures position size in whole contracts.
 
@@ -164,15 +162,10 @@ def calculate_futures_size(
         max_position_pct: Max position as % of equity (e.g., 20 = 20%)
         multiplier: Units per contract (0.1 for MET, 5.0 for MES, etc.)
         margin_per_contract: Approximate initial margin per contract
-        eth_price: Deprecated alias for price (backward compat)
 
     Returns:
         Number of contracts (integer, >= 0)
     """
-    # Backward compat: if eth_price is passed, use it
-    if eth_price is not None and price == 0.0:
-        price = eth_price
-
     if equity <= 0 or price <= 0:
         return 0
 

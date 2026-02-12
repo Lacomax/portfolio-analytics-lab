@@ -95,6 +95,8 @@ class Portfolio:
         # Cooling period after consecutive losses (B2 risk management)
         self.consecutive_losses: int = 0
         self.cooling_until: datetime | None = None
+        # Time-windowed loss tracking: only losses within window count
+        self.loss_times: list[datetime] = []
         # B4: Daily loss limit tracking
         self.day_start_equity: float = initial_capital
         self.day_start_date: str = datetime.now().strftime("%Y-%m-%d")
@@ -205,6 +207,7 @@ class Portfolio:
             "cooling_until": self.cooling_until.isoformat()
             if self.cooling_until
             else None,
+            "loss_times": [dt.isoformat() for dt in self.loss_times],
             "peak_equity": self.peak_equity,
             "day_start_equity": self.day_start_equity,
             "day_start_date": self.day_start_date,
