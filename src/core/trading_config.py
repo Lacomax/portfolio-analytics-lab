@@ -68,7 +68,7 @@ class ExitConfig:
     atr_trail_crypto: float = 1.5
     atr_trail_leveraged: float = 3.0
     # Breakeven
-    breakeven_pct: float = 0.75  # profit % to move stop to breakeven
+    breakeven_pct: float = 1.0  # CPCV 2026-02-12: profit % to move stop to breakeven
     breakeven_buffer_multiplier: float = 1.2
     breakeven_ceiling_pct: float = 2.0
     # Tiered trailing
@@ -83,9 +83,7 @@ class ExitConfig:
 class SmartConfig:
     """SMART portfolio specific settings (A1-A5)."""
 
-    partial_exit_pct: float = (
-        2.0  # CPCV 2026-02-11: lowered from 2.5  # A1: Take 50% at +2.5%
-    )
+    partial_exit_pct: float = 2.0  # CPCV 2026-02-12 rerun: reverted to 2.0
     momentum_bars: int = 0  # A2: DISABLED
     volume_multiplier: float = 1.3  # A3: Volume filter
     max_hold_hours: int = 48  # A4: Time exit
@@ -214,7 +212,7 @@ class MaxConfig:
 
     # Trailing stops (ATR multipliers)
     trailing_crypto: float = 2.0  # CPCV 2026-02-11: raised from 1.5
-    trailing_stock: float = 2.5
+    trailing_stock: float = 2.0  # CPCV 2026-02-12: tightened from 2.5
     trailing_leveraged: float = 3.0
 
     # Breakeven thresholds
@@ -240,7 +238,7 @@ class MaxConfig:
             "entry_crypto",
             self.entry_crypto
             or MaxEntryConfig(
-                min_score=50,  # CPCV 2026-02-11: raised from 45
+                min_score=45,  # CPCV 2026-02-12 rerun: converged to 45
                 rr_high_vol=2.0,
                 rr_normal_vol=1.5,
                 rr_low_vol=1.2,
@@ -251,7 +249,7 @@ class MaxConfig:
             "entry_stock",
             self.entry_stock
             or MaxEntryConfig(
-                min_score=45,  # CPCV 2026-02-11: lowered from 50
+                min_score=55,  # CPCV 2026-02-12: raised from 45 (quality filter stocks)
                 rr_high_vol=2.5,
                 rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
                 rr_low_vol=1.5,
@@ -745,7 +743,7 @@ class TradingConfig:
         max_entry_crypto = (
             MaxEntryConfig(
                 min_quality=max_crypto_raw.get("min_quality", "GOOD"),
-                min_score=max_crypto_raw.get("min_score", 50),
+                min_score=max_crypto_raw.get("min_score", 45),  # CPCV 2026-02-12 rerun
                 dynamic_rr=max_crypto_raw.get("dynamic_rr", True),
                 rr_high_vol=max_crypto_raw.get("rr_high_vol", 2.0),
                 rr_normal_vol=max_crypto_raw.get("rr_normal_vol", 1.5),
@@ -759,7 +757,7 @@ class TradingConfig:
         max_entry_stock = (
             MaxEntryConfig(
                 min_quality=max_stock_raw.get("min_quality", "GOOD"),
-                min_score=max_stock_raw.get("min_score", 45),
+                min_score=max_stock_raw.get("min_score", 55),  # CPCV 2026-02-12
                 dynamic_rr=max_stock_raw.get("dynamic_rr", True),
                 rr_high_vol=max_stock_raw.get("rr_high_vol", 2.5),
                 rr_normal_vol=max_stock_raw.get("rr_normal_vol", 1.7),
@@ -775,7 +773,7 @@ class TradingConfig:
             entry_crypto=max_entry_crypto,
             entry_stock=max_entry_stock,
             trailing_crypto=max_trailing_raw.get("crypto", 2.0),
-            trailing_stock=max_trailing_raw.get("stock", 2.5),
+            trailing_stock=max_trailing_raw.get("stock", 2.0),  # CPCV 2026-02-12
             trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
             breakeven_crypto_pct=max_be_raw.get("crypto_pct", 1.25),
             breakeven_stock_pct=max_be_raw.get("stock_pct", 1.25),

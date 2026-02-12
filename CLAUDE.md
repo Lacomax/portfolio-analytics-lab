@@ -49,6 +49,9 @@ python cli/status.py --full                    # Full system status
 python cli/stats.py                            # Full trade statistics
 python cli/stats.py --summary                  # Portfolio comparison
 python backtests/backtest_production_v2.py     # Full 4-portfolio backtest
+python backtests/cpcv_multi_portfolio.py       # CPCV optimization (full run)
+python backtests/cpcv_multi_portfolio.py --skip-download              # Reuse cached OHLCV
+python backtests/cpcv_multi_portfolio.py --skip-download --skip-precompute  # Reuse all caches
 python scripts/weekly_symbol_validator.py      # Validate symbols
 
 # WINDOWS DAEMON MANAGEMENT
@@ -91,7 +94,7 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 
 ### Exit Rules
 - **Stop Loss**: 1.5-2.5x ATR (volatility-adaptive)
-- **Breakeven**: +0.75% profit -> stop moves to entry
+- **Breakeven**: +1.0% profit -> stop moves to entry
 - **Trailing Stop**: 2.0x ATR (stocks), 1.5x ATR (crypto), 3.0x ATR (leveraged ETFs)
 - **Tiered Trailing**: Tightens at +1.5% (1.0x ATR) and +3% (0.75x ATR)
 - **Target**: 3x ATR from entry
@@ -210,12 +213,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-12**: v3.51.0 — +422 tests (2,277→2,699), CPCV caching, 4 config sync fixes (CRIT: `get_entry_threshold` fallbacks), 5 CPCV-optimized params
 **2026-02-12**: User-reported fixes v3.50.1 — R:R ceiling (hardcoded 2.5→stop_multiplier), IB CLOSING stuck (close_order_id), CPCV import, CFD eod_exempt, /signals portfolio status
 **2026-02-12**: Deep audit v3.50.0 — 2 CRIT + 3 HIGH + 6 MED fixes (VIX R:R config-driven, time_exits key fix, centralized R:R, silent except logging, sys.path.insert cleanup)
-**2026-02-12**: All 10 LOW-A issues resolved, ReplyKeyboardMarkup, /signals portfolio table, 4h cooling window, `get_roi_pct()`, IB reconnect test (v3.49.0)
-**2026-02-11**: Pre-deploy audit v3.48.9 — 5 CRIT + 9 HIGH + 7 MEDIUM fixes (IB exit USD, futures roll fill, reconnect window, daily loss limit)
-**2026-02-11**: God file decompositions — `src/config.py` (2,747 LOC) → `src/config/` package (6 files), `ib_live_v4.py` (4,003 LOC) → `src/ib_live/` package (11 modules) + 1,155 LOC thin orchestrator (v3.48.0)
-**2026-02-11**: Yahoo stale data on market holidays — PriceFetcher date validation, scanner 10-min max cache staleness, entry pipeline market-open guard (v3.46.1)
 
 **Full history**: `docs/CHANGELOG.md`
 
@@ -316,7 +316,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 2,277 tests, maintain 100% pass rate
+3. **Test coverage** - 2,699 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)

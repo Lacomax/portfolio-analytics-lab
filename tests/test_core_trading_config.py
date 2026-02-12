@@ -37,14 +37,14 @@ class TestTradingConfigDefaults:
         assert config.exit.atr_trail_stock == 2.0
         assert config.exit.atr_trail_crypto == 1.5
         assert config.exit.atr_trail_leveraged == 3.0
-        assert config.exit.breakeven_pct == 0.75
+        assert config.exit.breakeven_pct == 1.0  # CPCV 2026-02-12
         assert config.exit.tiered_enabled is True
         assert config.exit.tier1_profit_pct == 1.5
         assert config.exit.tier2_profit_pct == 3.0
 
     def test_default_smart_config(self):
         config = TradingConfig()
-        assert config.smart.partial_exit_pct == 2.0  # CPCV 2026-02-11
+        assert config.smart.partial_exit_pct == 2.0  # CPCV 2026-02-12 rerun
         assert config.smart.momentum_bars == 0  # A2 disabled
         assert config.smart.max_hold_hours == 48
         assert config.smart.dynamic_sizing_enabled is False

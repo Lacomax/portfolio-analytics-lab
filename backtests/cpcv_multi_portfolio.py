@@ -18,6 +18,8 @@ Usage:
     python backtests/cpcv_multi_portfolio.py --quick              # 32-combo smoke test
     python backtests/cpcv_multi_portfolio.py --workers 8          # Use 8 CPU cores
     python backtests/cpcv_multi_portfolio.py --compare-only       # Just generate report
+    python backtests/cpcv_multi_portfolio.py --skip-download      # Reuse cached OHLCV data
+    python backtests/cpcv_multi_portfolio.py --skip-download --skip-precompute  # Skip to Phase 2
 
 Data Flow:
     Phase 0: Download 91 symbols (12 months) + VIX  [~5 min]
@@ -33,6 +35,7 @@ import gc
 import json
 import logging
 import os
+import pickle
 import time
 import traceback
 import warnings
@@ -93,6 +96,8 @@ logging.getLogger("peewee").setLevel(logging.CRITICAL)
 # =============================================================================
 DATA_MONTHS = 12
 RESULTS_DIR = ROOT / "data" / "cpcv_results"
+CACHE_PHASE0 = RESULTS_DIR / "cache_phase0.pkl"
+CACHE_PHASE1 = RESULTS_DIR / "cache_phase1.pkl"
 
 
 # =============================================================================
@@ -809,6 +814,16 @@ def main():
         default=0,
         help="Number of parallel workers (0=auto: cpu_count - 2)",
     )
+    parser.add_argument(
+        "--skip-download",
+        action="store_true",
+        help="Skip Phase 0, load cached OHLCV data from previous run",
+    )
+    parser.add_argument(
+        "--skip-precompute",
+        action="store_true",
+        help="Skip Phase 1, load cached precomputed signals from previous run",
+    )
     args = parser.parse_args()
 
     n_workers = args.workers if args.workers > 0 else max(1, (os.cpu_count() or 4) - 2)
@@ -879,31 +894,55 @@ def main():
         print(f"\n  Report would be at: {report_path}")
         return
 
-    # Phase 0: Download data
+    # Phase 0: Download data (or load from cache)
     print("\n--- Phase 0: Downloading Data ---")
     phase0_start = time.time()
 
-    universe = load_symbol_universe()
-    log.info(f"Symbol universe: {len(universe)} symbols")
+    if args.skip_download and CACHE_PHASE0.exists():
+        cache_mtime = datetime.fromtimestamp(CACHE_PHASE0.stat().st_mtime)
+        cache_age = datetime.now() - cache_mtime
+        hours_ago = cache_age.total_seconds() / 3600
+        log.info(
+            f"Loading cached Phase 0 data from {cache_mtime.strftime('%Y-%m-%d %H:%M')} "
+            f"({hours_ago:.1f}h ago)"
+        )
+        with open(CACHE_PHASE0, "rb") as f:
+            data, regime_map, vix_daily = pickle.load(f)
+        log.info(f"Loaded {len(data)} symbols from cache")
+    elif args.skip_download:
+        log.warning(f"Cache not found at {CACHE_PHASE0}, falling back to download")
+        args.skip_download = False  # Fall through to download
 
-    data = download_universe(universe, months=DATA_MONTHS)
-    log.info(f"Downloaded: {len(data)} symbols with sufficient data")
+    if not args.skip_download:
+        universe = load_symbol_universe()
+        log.info(f"Symbol universe: {len(universe)} symbols")
 
-    if not data:
-        log.error("No data downloaded. Aborting.")
-        return
+        data = download_universe(universe, months=DATA_MONTHS)
+        log.info(f"Downloaded: {len(data)} symbols with sufficient data")
 
-    # Download VIX
-    log.info("Downloading VIX data...")
-    vix_df = download_vix_data(months=DATA_MONTHS)
-    regime_map = calculate_regime_for_dates(vix_df)
-    vix_daily = extract_vix_daily_values(vix_df)
+        if not data:
+            log.error("No data downloaded. Aborting.")
+            return
 
-    if regime_map:
-        regime_counts = {}
-        for regime in regime_map.values():
-            regime_counts[regime] = regime_counts.get(regime, 0) + 1
-        log.info(f"Regime map: {len(regime_map)} days - {regime_counts}")
+        # Download VIX
+        log.info("Downloading VIX data...")
+        vix_df = download_vix_data(months=DATA_MONTHS)
+        regime_map = calculate_regime_for_dates(vix_df)
+        vix_daily = extract_vix_daily_values(vix_df)
+
+        if regime_map:
+            regime_counts = {}
+            for regime in regime_map.values():
+                regime_counts[regime] = regime_counts.get(regime, 0) + 1
+            log.info(f"Regime map: {len(regime_map)} days - {regime_counts}")
+
+        # Save cache for future --skip-download runs
+        RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+        with open(CACHE_PHASE0, "wb") as f:
+            pickle.dump(
+                (data, regime_map, vix_daily), f, protocol=pickle.HIGHEST_PROTOCOL
+            )
+        log.info(f"Phase 0 cache saved: {CACHE_PHASE0}")
 
     phase0_time = time.time() - phase0_start
     log.info(f"Phase 0 complete: {phase0_time:.0f}s")
@@ -932,46 +971,70 @@ def main():
         except ImportError:
             pass
 
-    args_list = [
-        (sym, df, is_crypto, N_FOLDS, regime_map, vix_daily, True)
-        for sym, (df, is_crypto) in data.items()
-    ]
+    if args.skip_precompute and CACHE_PHASE1.exists():
+        cache_mtime = datetime.fromtimestamp(CACHE_PHASE1.stat().st_mtime)
+        cache_age = datetime.now() - cache_mtime
+        hours_ago = cache_age.total_seconds() / 3600
+        log.info(
+            f"Loading cached Phase 1 signals from {cache_mtime.strftime('%Y-%m-%d %H:%M')} "
+            f"({hours_ago:.1f}h ago)"
+        )
+        with open(CACHE_PHASE1, "rb") as f:
+            precomputed = pickle.load(f)
+        log.info(f"Loaded {len(precomputed)} precomputed folds from cache")
+    elif args.skip_precompute:
+        log.warning(f"Cache not found at {CACHE_PHASE1}, falling back to precompute")
+        args.skip_precompute = False  # Fall through to precompute
 
-    precomputed: dict = {}
-    total_signals = 0
-    blocked_signals = 0
-    completed = 0
+    if not args.skip_precompute:
+        args_list = [
+            (sym, df, is_crypto, N_FOLDS, regime_map, vix_daily, True)
+            for sym, (df, is_crypto) in data.items()
+        ]
 
-    # Process in batches to limit peak memory and allow GC between batches
-    BATCH_SIZE = 30
-    for batch_start in range(0, len(args_list), BATCH_SIZE):
-        batch = args_list[batch_start : batch_start + BATCH_SIZE]
-        batch_label = f"batch {batch_start // BATCH_SIZE + 1}/{(len(args_list) + BATCH_SIZE - 1) // BATCH_SIZE}"
+        precomputed = {}
+        total_signals = 0
+        blocked_signals = 0
+        completed = 0
 
-        with ProcessPoolExecutor(max_workers=phase1_workers) as pool:
-            futures = {pool.submit(_precompute_symbol_worker, a): a[0] for a in batch}
-            for future in as_completed(futures):
-                sym = futures[future]
-                try:
-                    result, sigs, blk = future.result()
-                    precomputed.update(result)
-                    total_signals += sigs
-                    blocked_signals += blk
-                    completed += 1
-                    log.info(f"  [{completed}/{len(data)}] {sym}: {sigs} signals")
-                except Exception as e:
-                    completed += 1
-                    log.error(f"  {sym}: precompute failed: {e}")
-                    log.error(f"    Traceback: {traceback.format_exc()}")
+        # Process in batches to limit peak memory and allow GC between batches
+        BATCH_SIZE = 30
+        for batch_start in range(0, len(args_list), BATCH_SIZE):
+            batch = args_list[batch_start : batch_start + BATCH_SIZE]
+            batch_label = f"batch {batch_start // BATCH_SIZE + 1}/{(len(args_list) + BATCH_SIZE - 1) // BATCH_SIZE}"
 
-        # GC between batches to reclaim worker IPC buffers
-        gc.collect()
-        _log_memory(batch_label)
+            with ProcessPoolExecutor(max_workers=phase1_workers) as pool:
+                futures = {
+                    pool.submit(_precompute_symbol_worker, a): a[0] for a in batch
+                }
+                for future in as_completed(futures):
+                    sym = futures[future]
+                    try:
+                        result, sigs, blk = future.result()
+                        precomputed.update(result)
+                        total_signals += sigs
+                        blocked_signals += blk
+                        completed += 1
+                        log.info(f"  [{completed}/{len(data)}] {sym}: {sigs} signals")
+                    except Exception as e:
+                        completed += 1
+                        log.error(f"  {sym}: precompute failed: {e}")
+                        log.error(f"    Traceback: {traceback.format_exc()}")
 
-    log.info(
-        f"  Pre-computed {len(precomputed)} folds, "
-        f"{total_signals} signals ({blocked_signals} regime-blocked)"
-    )
+            # GC between batches to reclaim worker IPC buffers
+            gc.collect()
+            _log_memory(batch_label)
+
+        log.info(
+            f"  Pre-computed {len(precomputed)} folds, "
+            f"{total_signals} signals ({blocked_signals} regime-blocked)"
+        )
+
+        # Save cache for future --skip-precompute runs
+        RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+        with open(CACHE_PHASE1, "wb") as f:
+            pickle.dump(precomputed, f, protocol=pickle.HIGHEST_PROTOCOL)
+        log.info(f"Phase 1 cache saved: {CACHE_PHASE1}")
 
     phase1_time = time.time() - phase1_start
     log.info(f"Phase 1 complete: {phase1_time:.0f}s ({len(precomputed)} folds)")

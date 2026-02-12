@@ -247,7 +247,7 @@ class Config:
 
         # Validate exit settings (always validate)
         e = self._raw.get("exit", {})
-        if e.get("breakeven_pct", 0.75) < 0:
+        if e.get("breakeven_pct", 1.0) < 0:
             errors.append("exit.breakeven_pct must be >= 0")
 
         # Validate timing (always validate)
@@ -296,7 +296,7 @@ class Config:
         ts = e.get("trailing_stop", {})
         aa = ts.get("adaptive", {})
         return ExitConfig(
-            breakeven_pct=e.get("breakeven_pct", 0.75),
+            breakeven_pct=e.get("breakeven_pct", 1.0),
             # M-CFG FIX: Align defaults with config.yaml
             trailing_stop=TrailingStopConfig(
                 stock=ts.get("stock", 2.0),  # Was 1.5
@@ -424,7 +424,7 @@ class Config:
 
     def get_entry_threshold(self, portfolio: str) -> tuple[str, int]:
         e = self._raw.get("entry", {}).get(portfolio, {})
-        return e.get("min_quality", "EXCELLENT"), e.get("min_score", 35)
+        return e.get("min_quality", "GOOD"), e.get("min_score", 40)
 
     @property
     def min_risk_reward(self) -> float:
@@ -854,7 +854,7 @@ class Config:
             enabled=m.get("enabled", True),
             entry_crypto=MaxEntryAssetConfig(
                 min_quality=entry_crypto.get("min_quality", "GOOD"),
-                min_score=entry_crypto.get("min_score", 50),
+                min_score=entry_crypto.get("min_score", 45),  # CPCV 2026-02-12 rerun
                 dynamic_rr=entry_crypto.get("dynamic_rr", True),
                 rr_high_vol=entry_crypto.get("rr_high_vol", 2.0),
                 rr_normal_vol=entry_crypto.get("rr_normal_vol", 1.5),
@@ -863,7 +863,7 @@ class Config:
             ),
             entry_stock=MaxEntryAssetConfig(
                 min_quality=entry_stock.get("min_quality", "GOOD"),
-                min_score=entry_stock.get("min_score", 45),
+                min_score=entry_stock.get("min_score", 55),  # CPCV 2026-02-12
                 dynamic_rr=entry_stock.get("dynamic_rr", True),
                 rr_high_vol=entry_stock.get("rr_high_vol", 2.5),
                 rr_normal_vol=entry_stock.get("rr_normal_vol", 1.7),
@@ -872,7 +872,7 @@ class Config:
             ),
             trailing=MaxTrailingConfig(
                 crypto=trailing.get("crypto", 2.0),
-                stock=trailing.get("stock", 2.5),
+                stock=trailing.get("stock", 2.0),  # CPCV 2026-02-12
                 leveraged=trailing.get("leveraged", 3.0),
             ),
             breakeven=MaxBreakevenConfig(

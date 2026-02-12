@@ -249,7 +249,7 @@ class OvernightHoldingConfig:
 class SmartConfig:
     """SMART portfolio settings (A1-A5 advanced trading features)."""
 
-    partial_exit_pct: float = 2.0  # CPCV 2026-02-11: lowered from 2.5
+    partial_exit_pct: float = 2.0  # CPCV 2026-02-12 rerun: reverted to 2.0
     momentum_bars: int = 0  # A2: DISABLED (late entries miss moves)
     volume_multiplier: float = 1.3  # A3: Volume > N x average
     max_hold_hours: int = 48  # A4: Exit after N hours
@@ -322,7 +322,7 @@ class MaxTrailingConfig:
     """MAX portfolio trailing stop ATR multipliers."""
 
     crypto: float = 2.0  # CPCV 2026-02-11: raised from 1.5
-    stock: float = 2.5
+    stock: float = 2.0  # CPCV 2026-02-12: tightened from 2.5
     leveraged: float = 3.0
 
 
@@ -393,7 +393,7 @@ class MaxConfig:
     enabled: bool = True
     entry_crypto: MaxEntryAssetConfig = field(
         default_factory=lambda: MaxEntryAssetConfig(
-            min_score=50,  # CPCV 2026-02-11: raised from 45
+            min_score=45,  # CPCV 2026-02-12 rerun: converged to 45
             rr_high_vol=2.0,
             rr_normal_vol=1.5,
             rr_low_vol=1.2,
@@ -402,7 +402,7 @@ class MaxConfig:
     )
     entry_stock: MaxEntryAssetConfig = field(
         default_factory=lambda: MaxEntryAssetConfig(
-            min_score=45,  # CPCV 2026-02-11: lowered from 50
+            min_score=55,  # CPCV 2026-02-12: raised from 45 (quality filter stocks)
             rr_high_vol=2.5,
             rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
             rr_low_vol=1.5,

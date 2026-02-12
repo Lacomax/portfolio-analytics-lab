@@ -1,0 +1,1271 @@
+"""
+Tests for src.paper_trading.exit_pipeline - Exit Orchestration.
+
+Covers:
+  - exit_position: full exit for long/short, margin instruments, commission, cash
+  - partial_exit_position: fractional exit, margin-aware cash, is_partial=True
+  - process_close_requests: IPC via close_requests.json (Telegram daemon)
+  - check_smart_exits: SMART A1 partial profit + breakeven
+  - check_max_exits: differentiated crypto vs stock partials + time exits
+  - check_hybrid_exits: crypto delegates to smart, stocks do nothing
+  - update_position: EOD check, evaluate_exit delegation, adaptive ATR
+  - update_all_positions: full loop with price fetch + portfolio-specific exits
+  - try_signal_aware_reset: V1 trailing stop reset via signal re-evaluation
+  - try_signal_aware_hold_v2: V2 hold unless opposing signal
+
+Created: 2026-02-12
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timedelta
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from src.core.trading_config import (
+    SignalAwareConfig,
+    SmartConfig,
+    TradingConfig,
+)
+from src.core.types import Position, Trade
+from src.paper_trading.exit_pipeline import ExitPipeline
+from src.paper_trading.portfolio import Portfolio
+
+# =============================================================================
+# Helpers
+# =============================================================================
+
+
+def _make_config(**overrides) -> TradingConfig:
+    """Create a TradingConfig with sensible defaults, applying overrides."""
+    return TradingConfig.from_overrides(**overrides)
+
+
+def _make_position(
+    symbol: str = "AAPL",
+    direction: str = "long",
+    entry_price: float = 150.0,
+    shares: float = 10.0,
+    stop_loss: float = 145.0,
+    target: float = 165.0,
+    current_price: float = 155.0,
+    atr: float = 2.5,
+    entry_time: datetime | None = None,
+    signal_quality: str = "GOOD",
+    signal_score: float = 65.0,
+    entry_commission: float = 1.0,
+    partial_exit_done: bool = False,
+    multiplier: float = 1.0,
+    margin_cost: float = 0.0,
+    trailing_stop: float | None = None,
+    highest_price: float = 0.0,
+    lowest_price: float = 0.0,
+    trailing_resets: int = 0,
+    trailing_holds: int = 0,
+    last_reset_time: datetime | None = None,
+) -> Position:
+    """Create a test position with sensible defaults."""
+    if entry_time is None:
+        entry_time = datetime.now() - timedelta(hours=1)
+    if trailing_stop is None:
+        trailing_stop = stop_loss
+    return Position(
+        symbol=symbol,
+        direction=direction,
+        entry_price=entry_price,
+        shares=shares,
+        stop_loss=stop_loss,
+        target=target,
+        current_price=current_price,
+        atr=atr,
+        entry_time=entry_time,
+        signal_quality=signal_quality,
+        signal_score=signal_score,
+        signal_price=entry_price,
+        entry_commission=entry_commission,
+        partial_exit_done=partial_exit_done,
+        multiplier=multiplier,
+        margin_cost=margin_cost,
+        trailing_stop=trailing_stop,
+        highest_price=highest_price if highest_price > 0 else current_price,
+        lowest_price=lowest_price if lowest_price > 0 else entry_price - 1.0,
+        trailing_resets=trailing_resets,
+        trailing_holds=trailing_holds,
+        last_reset_time=last_reset_time,
+    )
+
+
+def _make_portfolio(name: str = "SMART", capital: float = 10000.0) -> Portfolio:
+    """Create a portfolio with given name and capital."""
+    return Portfolio(name=name, initial_capital=capital)
+
+
+def _make_exit_pipeline(
+    config: TradingConfig | None = None,
+    portfolios: dict[str, Portfolio] | None = None,
+) -> ExitPipeline:
+    """Create an ExitPipeline with mocked dependencies."""
+    if config is None:
+        config = _make_config()
+    if portfolios is None:
+        portfolios = {"smart": _make_portfolio("SMART")}
+
+    scanner = MagicMock()
+    scanner.get_current_price.return_value = 155.0
+    scanner.get_signal_smart.return_value = None
+
+    calendar = MagicMock()
+    calendar.should_close_for_eod.return_value = (False, "")
+    calendar.is_market_open.return_value = True
+    calendar.should_close_positions.return_value = False
+
+    entry_pipeline = MagicMock()
+    state_manager = MagicMock()
+
+    # Mock get_config to avoid reading real config.yaml
+    mock_cfg = MagicMock()
+    mock_cfg.market_hours.eod_close_minutes = 15
+    mock_cfg.exit.adaptive_atr.enabled = False
+    mock_cfg.exit.trailing_stop.crypto = 1.5
+    mock_cfg.exit.trailing_stop.stock = 2.0
+    mock_cfg.sector_move_threshold = 1.5
+    mock_cfg._raw = {}
+
+    with patch("src.paper_trading.exit_pipeline.get_config", return_value=mock_cfg):
+        pipeline = ExitPipeline(
+            config=config,
+            scanner=scanner,
+            calendar=calendar,
+            entry_pipeline=entry_pipeline,
+            state_manager=state_manager,
+            portfolios=portfolios,
+            logger_instance=logging.getLogger("test_exit_pipeline"),
+        )
+
+    return pipeline
+
+
+# =============================================================================
+# TestExitPosition
+# =============================================================================
+
+
+class TestExitPosition:
+    """Tests for ExitPipeline.exit_position (full exit)."""
+
+    def test_normal_stock_exit_long(self):
+        """Normal long stock exit: position removed, trade created, cash updated."""
+        portfolio = _make_portfolio("SMART", 10000.0)
+        pos = _make_position(
+            symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10  # 8500 cash
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        result = pipeline.exit_position(
+            portfolio, "AAPL", "TARGET", exit_price_override=160.0
+        )
+
+        assert result is True
+        assert "AAPL" not in portfolio.positions
+        assert len(portfolio.trades) == 1
+
+        trade = portfolio.trades[0]
+        assert trade.symbol == "AAPL"
+        assert trade.exit_price == 160.0
+        assert trade.exit_reason == "TARGET"
+        assert trade.is_partial is False
+        # P&L = (160 - 150) * 10 = 100
+        assert trade.pnl == pytest.approx(100.0)
+
+        # Cash: was 8500, plus 10 * 160 - commission
+        assert portfolio.cash > 8500.0
+
+    def test_short_position_exit(self):
+        """Short position P&L = (entry - exit) * shares."""
+        portfolio = _make_portfolio("SMART", 10000.0)
+        pos = _make_position(
+            symbol="TSLA",
+            direction="short",
+            entry_price=200.0,
+            shares=5,
+            current_price=180.0,
+        )
+        portfolio.positions["TSLA"] = pos
+        # Short: cash increases by entry notional, then on close returns entry notional minus movement
+        portfolio.cash -= 200.0 * 5  # simplified initial deduction
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        result = pipeline.exit_position(
+            portfolio, "TSLA", "STOP_LOSS", exit_price_override=180.0
+        )
+
+        assert result is True
+        trade = portfolio.trades[0]
+        # Short P&L = (200 - 180) * 5 = 100 (profit since price dropped)
+        assert trade.pnl == pytest.approx(100.0)
+
+    def test_margin_instrument_exit_returns_margin_plus_pnl(self):
+        """Margin instrument: cash += margin_cost * shares + PnL, NOT notional."""
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(
+            symbol="MES-FUT",
+            entry_price=5000.0,
+            shares=2,
+            current_price=5050.0,
+            multiplier=5.0,
+            margin_cost=1500.0,  # $1500 margin per contract
+        )
+        portfolio.positions["MES-FUT"] = pos
+        # On entry, cash was reduced by margin_cost * shares = 3000
+        portfolio.cash = 10000.0 - 1500.0 * 2  # 7000
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+
+        result = pipeline.exit_position(
+            portfolio, "MES-FUT", "TARGET", exit_price_override=5050.0
+        )
+
+        assert result is True
+        trade = portfolio.trades[0]
+        # P&L = (5050 - 5000) * 2 * 5.0 = 500
+        assert trade.pnl == pytest.approx(500.0)
+
+        # Cash should be ~ 7000 + margin_returned(3000) + PnL(500) - commission
+        # margin_cost * shares + pnl_cash - commission
+        commission = trade.exit_commission
+        expected_cash = 7000.0 + (1500.0 * 2) + 500.0 - commission
+        assert portfolio.cash == pytest.approx(expected_cash, abs=0.01)
+
+    def test_commission_deducted(self):
+        """Exit commission is recorded in trade and added to total_commissions."""
+        portfolio = _make_portfolio("SMART", 10000.0)
+        pos = _make_position(symbol="AAPL", shares=10)
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
+
+        trade = portfolio.trades[0]
+        assert trade.exit_commission > 0
+        assert portfolio.total_commissions > 0
+
+    def test_exit_nonexistent_symbol_returns_false(self):
+        """Exiting a symbol not in the portfolio returns False."""
+        portfolio = _make_portfolio("SMART")
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        result = pipeline.exit_position(portfolio, "NONEXIST", "STOP_LOSS")
+        assert result is False
+
+    def test_recently_closed_tracking(self):
+        """Exited symbol is added to recently_closed dict."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="MSFT")
+        portfolio.positions["MSFT"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.exit_position(portfolio, "MSFT", "TARGET")
+
+        assert "MSFT" in portfolio.recently_closed
+
+    def test_cooling_period_updated_on_exit(self):
+        """entry_pipeline.update_cooling_period() is called after exit."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL")
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
+
+        pipeline.entry_pipeline.update_cooling_period.assert_called_once()
+        args = pipeline.entry_pipeline.update_cooling_period.call_args
+        assert args[0][0] is portfolio  # first arg is portfolio
+        assert isinstance(args[0][1], Trade)  # second arg is trade
+
+    def test_exit_with_multiplier_futures(self):
+        """Futures exit: P&L includes multiplier."""
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(
+            symbol="MNQ-FUT",
+            entry_price=18000.0,
+            shares=1,
+            multiplier=2.0,
+            margin_cost=2200.0,
+            current_price=18100.0,
+        )
+        portfolio.positions["MNQ-FUT"] = pos
+        portfolio.cash -= 2200.0
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        pipeline.exit_position(
+            portfolio, "MNQ-FUT", "TARGET", exit_price_override=18100.0
+        )
+
+        trade = portfolio.trades[0]
+        # P&L = (18100 - 18000) * 1 * 2.0 = 200
+        assert trade.pnl == pytest.approx(200.0)
+
+
+# =============================================================================
+# TestPartialExitPosition
+# =============================================================================
+
+
+class TestPartialExitPosition:
+    """Tests for ExitPipeline.partial_exit_position."""
+
+    def test_partial_50pct_stock(self):
+        """50% partial exit: shares reduced, trade is_partial=True."""
+        portfolio = _make_portfolio("SMART", 10000.0)
+        pos = _make_position(
+            symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        result = pipeline.partial_exit_position(
+            portfolio, "AAPL", 5.0, "PARTIAL_PROFIT"
+        )
+
+        assert result is True
+        # Position still exists with reduced shares
+        assert "AAPL" in portfolio.positions
+        assert portfolio.positions["AAPL"].shares == pytest.approx(5.0)
+        assert portfolio.positions["AAPL"].partial_exit_done is True
+
+        # Trade created with is_partial=True
+        assert len(portfolio.trades) == 1
+        trade = portfolio.trades[0]
+        assert trade.is_partial is True
+        assert trade.shares == pytest.approx(5.0)
+        assert trade.exit_reason == "PARTIAL_PROFIT"
+
+    def test_partial_cash_returned_for_long_stock(self):
+        """Partial exit returns correct cash for long stock position."""
+        portfolio = _make_portfolio("SMART", 10000.0)
+        pos = _make_position(
+            symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash = 8500.0  # after buying 10 shares at 150
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.partial_exit_position(portfolio, "AAPL", 5.0, "PARTIAL_PROFIT")
+
+        # Cash returned: 5 * 160 - exit_commission
+        trade = portfolio.trades[0]
+        expected_cash = 8500.0 + (5.0 * 160.0) - trade.exit_commission
+        assert portfolio.cash == pytest.approx(expected_cash, abs=0.01)
+
+    def test_partial_margin_instrument_returns_margin_plus_pnl(self):
+        """Margin instrument partial: returns margin_cost * partial_shares + PnL."""
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(
+            symbol="IBUS500-CFD",
+            entry_price=5000.0,
+            shares=4,
+            multiplier=1.0,
+            margin_cost=500.0,
+            current_price=5050.0,
+        )
+        portfolio.positions["IBUS500-CFD"] = pos
+        portfolio.cash = 10000.0 - 500.0 * 4  # 8000
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        pipeline.partial_exit_position(portfolio, "IBUS500-CFD", 2.0, "PARTIAL_PROFIT")
+
+        trade = portfolio.trades[0]
+        # PnL for partial: (5050 - 5000) * 2 * 1.0 = 100
+        # Cash return: margin_cost(500) * 2 + pnl_cash(100) - commission
+        expected_return = 500.0 * 2 + 100.0 - trade.exit_commission
+        assert portfolio.cash == pytest.approx(8000.0 + expected_return, abs=0.01)
+
+    def test_partial_does_not_remove_position(self):
+        """Partial exit keeps position in portfolio."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL", shares=10, current_price=160.0)
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.partial_exit_position(portfolio, "AAPL", 3.0, "PARTIAL_PROFIT")
+
+        assert "AAPL" in portfolio.positions
+        assert portfolio.positions["AAPL"].shares == pytest.approx(7.0)
+
+    def test_partial_exceeding_shares_triggers_full_exit(self):
+        """If partial shares >= total shares, it delegates to full exit."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL", shares=10, current_price=160.0)
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        result = pipeline.partial_exit_position(portfolio, "AAPL", 10.0, "FULL_EXIT")
+
+        # Should have done a full exit (delegates to exit_position)
+        assert result is True
+        assert "AAPL" not in portfolio.positions
+
+    def test_partial_nonexistent_symbol_returns_false(self):
+        """Partial exit on non-existent symbol returns False."""
+        portfolio = _make_portfolio("SMART")
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        result = pipeline.partial_exit_position(portfolio, "NONEXIST", 5.0, "PARTIAL")
+        assert result is False
+
+
+# =============================================================================
+# TestProcessCloseRequests
+# =============================================================================
+
+
+class TestProcessCloseRequests:
+    """Tests for ExitPipeline.process_close_requests (Telegram IPC)."""
+
+    def test_no_file_no_action(self, tmp_path):
+        """No close_requests.json file -> no action."""
+        portfolio = _make_portfolio("SMART")
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        # Point to a non-existent file
+        with patch("src.paper_trading.exit_pipeline.Path") as mock_path:
+            mock_path.return_value.exists.return_value = False
+            pipeline.process_close_requests()
+
+        # No trades should have happened
+        assert len(portfolio.trades) == 0
+
+    def test_file_with_matching_symbol_triggers_exit(self, tmp_path):
+        """Close request for a held symbol triggers exit."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL", current_price=155.0)
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.scanner.get_current_price.return_value = 155.0
+
+        close_file = tmp_path / "close_requests.json"
+        close_file.write_text(
+            json.dumps(
+                [
+                    {
+                        "symbol": "AAPL",
+                        "portfolio": "smart",
+                        "requested_at": "2026-02-12T10:00:00",
+                    }
+                ]
+            )
+        )
+
+        with patch("src.paper_trading.exit_pipeline.Path", return_value=close_file):
+            with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", False):
+                pipeline.process_close_requests()
+
+        assert "AAPL" not in portfolio.positions
+        assert len(portfolio.trades) == 1
+        assert portfolio.trades[0].exit_reason == "MANUAL_TELEGRAM"
+
+    def test_file_with_nonmatching_symbol_no_exit(self, tmp_path):
+        """Close request for a symbol NOT held triggers no exit."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL")
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        close_file = tmp_path / "close_requests.json"
+        close_file.write_text(
+            json.dumps(
+                [
+                    {
+                        "symbol": "MSFT",
+                        "portfolio": "smart",
+                        "requested_at": "2026-02-12T10:00:00",
+                    }
+                ]
+            )
+        )
+
+        with patch("src.paper_trading.exit_pipeline.Path", return_value=close_file):
+            with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", False):
+                pipeline.process_close_requests()
+
+        # AAPL should still be there, MSFT was never held
+        assert "AAPL" in portfolio.positions
+        assert len(portfolio.trades) == 0
+
+    def test_corrupted_json_handled_gracefully(self, tmp_path):
+        """Corrupted JSON in close_requests.json does not crash."""
+        portfolio = _make_portfolio("SMART")
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        close_file = tmp_path / "close_requests.json"
+        close_file.write_text("{invalid json!!")
+
+        with patch("src.paper_trading.exit_pipeline.Path", return_value=close_file):
+            with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", False):
+                # Should not raise
+                pipeline.process_close_requests()
+
+
+# =============================================================================
+# TestCheckSmartExits
+# =============================================================================
+
+
+class TestCheckSmartExits:
+    """Tests for ExitPipeline.check_smart_exits (SMART A1 partial)."""
+
+    def test_partial_exit_triggered_at_threshold(self):
+        """Partial exit fires when P&L exceeds SMART partial threshold."""
+        config = _make_config(
+            smart=SmartConfig(partial_exit_pct=1.5, partial_exit_fraction=0.5)
+        )
+        portfolio = _make_portfolio("SMART")
+        # Position with +2.0% profit (above 1.5% threshold)
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=102.0,
+            partial_exit_done=False,
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash = 9000.0
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"smart": portfolio})
+
+        pipeline.check_smart_exits(portfolio, "AAPL", pos, 102.0)
+
+        # Partial exit should have been triggered
+        assert len(portfolio.trades) == 1
+        assert portfolio.trades[0].is_partial is True
+        # Position should still exist with reduced shares
+        assert "AAPL" in portfolio.positions
+        assert portfolio.positions["AAPL"].at_breakeven is True
+
+    def test_no_partial_if_already_done(self):
+        """No partial exit if partial_exit_done is already True."""
+        config = _make_config(smart=SmartConfig(partial_exit_pct=1.5))
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=105.0,
+            partial_exit_done=True,
+        )
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"smart": portfolio})
+        pipeline.check_smart_exits(portfolio, "AAPL", pos, 105.0)
+
+        assert len(portfolio.trades) == 0
+
+    def test_no_partial_if_below_threshold(self):
+        """No partial exit if P&L is below the threshold."""
+        config = _make_config(smart=SmartConfig(partial_exit_pct=2.0))
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=101.0,
+            partial_exit_done=False,
+        )
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"smart": portfolio})
+        pipeline.check_smart_exits(portfolio, "AAPL", pos, 101.0)
+
+        assert len(portfolio.trades) == 0
+
+    def test_trailing_stop_moved_to_breakeven_after_partial(self):
+        """After SMART partial exit, trailing stop moves to entry price (long)."""
+        config = _make_config(
+            smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5)
+        )
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=102.0,
+            trailing_stop=97.0,
+            partial_exit_done=False,
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash = 9000.0
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"smart": portfolio})
+        pipeline.check_smart_exits(portfolio, "AAPL", pos, 102.0)
+
+        remaining = portfolio.positions.get("AAPL")
+        assert remaining is not None
+        # Trailing stop should be at least entry price for long
+        assert remaining.trailing_stop >= 100.0
+
+
+# =============================================================================
+# TestCheckMaxExits
+# =============================================================================
+
+
+class TestCheckMaxExits:
+    """Tests for ExitPipeline.check_max_exits (crypto/stock differentiated)."""
+
+    def test_crypto_partial_at_threshold(self):
+        """Crypto partial exit at 2.0% profit (MAX_PARTIAL_CRYPTO)."""
+        portfolio = _make_portfolio("MAX")
+        # BTC-USD with +3% profit
+        pos = _make_position(
+            symbol="BTC-USD",
+            entry_price=60000.0,
+            shares=0.1,
+            current_price=61800.0,
+            partial_exit_done=False,
+        )
+        portfolio.positions["BTC-USD"] = pos
+        portfolio.cash = 4000.0
+
+        pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
+        pipeline.check_max_exits(portfolio, "BTC-USD", pos, 61800.0)
+
+        # Partial should have been triggered (if above MAX_PARTIAL_CRYPTO threshold)
+        # The partial itself happens inside check_max_exits via partial_exit_position
+        assert pos.partial_exit_done is True or len(portfolio.trades) > 0
+
+    def test_stock_partial_at_threshold(self):
+        """Stock partial exit at configured threshold."""
+        portfolio = _make_portfolio("MAX")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=103.0,
+            partial_exit_done=False,
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash = 9000.0
+
+        pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
+        pipeline.check_max_exits(portfolio, "AAPL", pos, 103.0)
+
+        # With MAX_PARTIAL_STOCK at 1.5% (0.015) and 3% profit, partial should trigger
+        assert pos.partial_exit_done is True
+
+    def test_crypto_time_exit_at_24h(self):
+        """Crypto time exit after 24h (low profit)."""
+        portfolio = _make_portfolio("MAX")
+        pos = _make_position(
+            symbol="ETH-USD",
+            entry_price=3000.0,
+            shares=1.0,
+            current_price=3005.0,
+            entry_time=datetime.now() - timedelta(hours=25),
+            partial_exit_done=True,  # skip partial logic
+        )
+        portfolio.positions["ETH-USD"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
+        result = pipeline.check_max_exits(portfolio, "ETH-USD", pos, 3005.0)
+
+        # pnl_pct ~ 0.17% which is below time_exit_min_profit (1.0%)
+        assert result == "TIME_EXIT"
+
+    def test_stock_time_exit_at_48h(self):
+        """Stock time exit after 48h (low profit)."""
+        portfolio = _make_portfolio("MAX")
+        pos = _make_position(
+            symbol="MSFT",
+            entry_price=400.0,
+            shares=5,
+            current_price=401.0,
+            entry_time=datetime.now() - timedelta(hours=49),
+            partial_exit_done=True,
+        )
+        portfolio.positions["MSFT"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
+        result = pipeline.check_max_exits(portfolio, "MSFT", pos, 401.0)
+
+        # pnl_pct ~ 0.25% < 1.0% threshold
+        assert result == "TIME_EXIT"
+
+    def test_no_time_exit_if_profitable(self):
+        """No time exit if position is above min profit threshold."""
+        portfolio = _make_portfolio("MAX")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=102.0,
+            entry_time=datetime.now() - timedelta(hours=49),
+            partial_exit_done=True,
+        )
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
+        result = pipeline.check_max_exits(portfolio, "AAPL", pos, 102.0)
+
+        # pnl_pct = 2.0% which is above time_exit_min_profit (1.0%)
+        assert result is None
+
+    def test_no_partial_if_already_done(self):
+        """No partial exit if partial_exit_done is already True."""
+        portfolio = _make_portfolio("MAX")
+        pos = _make_position(
+            symbol="BTC-USD",
+            entry_price=60000.0,
+            shares=0.1,
+            current_price=62000.0,
+            partial_exit_done=True,
+            entry_time=datetime.now() - timedelta(hours=1),
+        )
+        portfolio.positions["BTC-USD"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
+        pipeline.check_max_exits(portfolio, "BTC-USD", pos, 62000.0)
+
+        # No partial trade should have been created
+        assert len(portfolio.trades) == 0
+
+
+# =============================================================================
+# TestCheckHybridExits
+# =============================================================================
+
+
+class TestCheckHybridExits:
+    """Tests for ExitPipeline.check_hybrid_exits (crypto delegates to smart)."""
+
+    def test_crypto_delegates_to_smart_exits(self):
+        """HYBRID crypto symbols delegate to check_smart_exits."""
+        config = _make_config(
+            smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5)
+        )
+        portfolio = _make_portfolio("HYBRID")
+        pos = _make_position(
+            symbol="BTC-USD",
+            entry_price=60000.0,
+            shares=0.1,
+            current_price=61200.0,
+            partial_exit_done=False,
+        )
+        portfolio.positions["BTC-USD"] = pos
+        portfolio.cash = 4000.0
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"hybrid": portfolio})
+        pipeline.check_hybrid_exits(portfolio, "BTC-USD", pos, 61200.0)
+
+        # Should have triggered partial (2.0% profit > 1.0% threshold)
+        assert len(portfolio.trades) >= 1
+        assert portfolio.trades[0].is_partial is True
+
+    def test_stocks_no_hybrid_specific_exits(self):
+        """HYBRID stock symbols get NO portfolio-specific exits from check_hybrid_exits."""
+        config = _make_config(smart=SmartConfig(partial_exit_pct=1.0))
+        portfolio = _make_portfolio("HYBRID")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=105.0,
+            partial_exit_done=False,
+        )
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"hybrid": portfolio})
+        pipeline.check_hybrid_exits(portfolio, "AAPL", pos, 105.0)
+
+        # No partial exits for stocks in HYBRID (only crypto delegates to smart)
+        assert len(portfolio.trades) == 0
+
+
+# =============================================================================
+# TestCheckCarverExits
+# =============================================================================
+
+
+class TestCheckCarverExits:
+    """Tests for ExitPipeline.check_carver_exits (A1 partial like SMART)."""
+
+    def test_carver_partial_exit_triggered(self):
+        """CARVER partial exit uses SMART threshold."""
+        config = _make_config(
+            smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5)
+        )
+        portfolio = _make_portfolio("CARVER")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=102.0,
+            partial_exit_done=False,
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash = 9000.0
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"carver": portfolio})
+        pipeline.check_carver_exits(portfolio, "AAPL", pos, 102.0)
+
+        assert len(portfolio.trades) == 1
+        assert portfolio.trades[0].is_partial is True
+        assert portfolio.positions["AAPL"].at_breakeven is True
+
+
+# =============================================================================
+# TestUpdatePosition
+# =============================================================================
+
+
+class TestUpdatePosition:
+    """Tests for ExitPipeline.update_position (core exit delegation)."""
+
+    def test_eod_close_for_stocks(self):
+        """EOD close is triggered for regular stocks near market close."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL")
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.calendar.should_close_for_eod.return_value = (
+            True,
+            "US market closing",
+        )
+
+        reason, price = pipeline.update_position("smart", "AAPL", pos, 155.0)
+
+        assert reason is not None
+        assert "EOD_CLOSE" in reason
+
+    def test_no_eod_for_crypto(self):
+        """Crypto symbols skip the EOD check entirely."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(
+            symbol="BTC-USD", entry_price=60000.0, current_price=61000.0
+        )
+        portfolio.positions["BTC-USD"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        # Even if calendar says close, crypto should skip EOD
+        pipeline.calendar.should_close_for_eod.return_value = (True, "EOD!")
+
+        reason, price = pipeline.update_position("smart", "BTC-USD", pos, 61000.0)
+
+        # Should NOT return EOD (crypto skips), reason may be None or from evaluate_exit
+        if reason is not None:
+            assert "EOD" not in reason
+
+    def test_no_eod_for_futures(self):
+        """Futures symbols skip the EOD check (near-24h market)."""
+        portfolio = _make_portfolio("CARVER")
+        pos = _make_position(symbol="MES-FUT", entry_price=5000.0, current_price=5010.0)
+        portfolio.positions["MES-FUT"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        pipeline.calendar.should_close_for_eod.return_value = (True, "closing")
+
+        reason, price = pipeline.update_position("carver", "MES-FUT", pos, 5010.0)
+
+        if reason is not None:
+            assert "EOD" not in reason
+
+    def test_stop_loss_hit_returns_exit(self):
+        """When price drops below stop, evaluate_exit returns STOP_LOSS."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=145.0,
+            trailing_stop=145.0,
+            current_price=144.0,
+        )
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        reason, price = pipeline.update_position("smart", "AAPL", pos, 144.0)
+
+        assert reason is not None
+        assert "STOP" in reason
+
+    def test_target_hit_returns_exit(self):
+        """When price exceeds target, evaluate_exit returns TARGET."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=145.0,
+            trailing_stop=145.0,
+            target=160.0,
+            current_price=161.0,
+        )
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        reason, price = pipeline.update_position("smart", "AAPL", pos, 161.0)
+
+        assert reason is not None
+        assert "TARGET" in reason
+
+    def test_nonexistent_portfolio_returns_none(self):
+        """update_position with a missing portfolio key returns (None, None)."""
+        pipeline = _make_exit_pipeline(portfolios={"smart": _make_portfolio("SMART")})
+        pos = _make_position(symbol="AAPL")
+
+        reason, price = pipeline.update_position("nonexistent", "AAPL", pos, 155.0)
+
+        assert reason is None
+        assert price is None
+
+
+# =============================================================================
+# TestSignalAwareReset
+# =============================================================================
+
+
+class TestSignalAwareReset:
+    """Tests for ExitPipeline.try_signal_aware_reset (V1)."""
+
+    def test_reset_when_signal_supports(self):
+        """V1 reset succeeds when signal still supports the direction."""
+        config = _make_config(
+            signal_aware=SignalAwareConfig(
+                v1_enabled=True,
+                v1_max_resets=2,
+                v1_cooldown_minutes=5,
+                v1_min_score=10,
+                portfolios=frozenset({"smart"}),
+            )
+        )
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(
+            symbol="AAPL",
+            direction="long",
+            atr=2.5,
+            highest_price=158.0,
+            trailing_resets=0,
+        )
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"smart": portfolio})
+        pipeline.scanner.get_signal_smart.return_value = {"score": 30}
+
+        result = pipeline.try_signal_aware_reset("smart", "AAPL", pos, 155.0)
+
+        assert result is True
+        assert pos.trailing_resets == 1
+        assert pos.last_reset_time is not None
+
+    def test_no_reset_when_max_resets_reached(self):
+        """No reset when trailing_resets >= max_resets."""
+        config = _make_config(
+            signal_aware=SignalAwareConfig(
+                v1_enabled=True,
+                v1_max_resets=2,
+                portfolios=frozenset({"smart"}),
+            )
+        )
+        pos = _make_position(symbol="AAPL", trailing_resets=2)
+
+        pipeline = _make_exit_pipeline(
+            config=config, portfolios={"smart": _make_portfolio("SMART")}
+        )
+
+        result = pipeline.try_signal_aware_reset("smart", "AAPL", pos, 155.0)
+        assert result is False
+
+    def test_no_reset_when_v1_disabled(self):
+        """No reset when v1_enabled is False."""
+        config = _make_config(signal_aware=SignalAwareConfig(v1_enabled=False))
+        pos = _make_position(symbol="AAPL")
+
+        pipeline = _make_exit_pipeline(
+            config=config, portfolios={"smart": _make_portfolio("SMART")}
+        )
+
+        result = pipeline.try_signal_aware_reset("smart", "AAPL", pos, 155.0)
+        assert result is False
+
+    def test_no_reset_for_non_signal_aware_portfolio(self):
+        """No reset for portfolios not in signal_aware.portfolios."""
+        config = _make_config(
+            signal_aware=SignalAwareConfig(
+                v1_enabled=True,
+                portfolios=frozenset({"smart"}),
+            )
+        )
+        pos = _make_position(symbol="AAPL")
+
+        pipeline = _make_exit_pipeline(
+            config=config,
+            portfolios={"conservative": _make_portfolio("CONSERVATIVE")},
+        )
+
+        result = pipeline.try_signal_aware_reset("conservative", "AAPL", pos, 155.0)
+        assert result is False
+
+
+# =============================================================================
+# TestSignalAwareHoldV2
+# =============================================================================
+
+
+class TestSignalAwareHoldV2:
+    """Tests for ExitPipeline.try_signal_aware_hold_v2 (V2)."""
+
+    def test_hold_when_no_opposing_signal(self):
+        """V2 hold succeeds when no opposing signal exists."""
+        config = _make_config(
+            signal_aware=SignalAwareConfig(
+                v2_enabled=True,
+                v2_max_holds=3,
+                v2_cooldown_minutes=5,
+                v2_min_opposing_score=25,
+                portfolios=frozenset({"smart"}),
+            )
+        )
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL", direction="long", trailing_holds=0)
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(config=config, portfolios={"smart": portfolio})
+        # Signal score = 10 (positive, same direction as long) -> NOT opposing
+        pipeline.scanner.get_signal_smart.return_value = {"score": 10}
+
+        result = pipeline.try_signal_aware_hold_v2("smart", "AAPL", pos, 155.0)
+
+        assert result is True
+        assert pos.trailing_holds == 1
+
+    def test_no_hold_when_opposing_signal(self):
+        """V2 does NOT hold when a strong opposing signal exists."""
+        config = _make_config(
+            signal_aware=SignalAwareConfig(
+                v2_enabled=True,
+                v2_max_holds=3,
+                v2_min_opposing_score=25,
+                portfolios=frozenset({"smart"}),
+            )
+        )
+        pos = _make_position(symbol="AAPL", direction="long", trailing_holds=0)
+
+        pipeline = _make_exit_pipeline(
+            config=config, portfolios={"smart": _make_portfolio("SMART")}
+        )
+        # Score = -30 (strongly opposing for a long position)
+        pipeline.scanner.get_signal_smart.return_value = {"score": -30}
+
+        result = pipeline.try_signal_aware_hold_v2("smart", "AAPL", pos, 155.0)
+
+        assert result is False
+
+    def test_no_hold_when_max_holds_reached(self):
+        """No hold when trailing_holds >= max_holds."""
+        config = _make_config(
+            signal_aware=SignalAwareConfig(
+                v2_enabled=True,
+                v2_max_holds=3,
+                portfolios=frozenset({"smart"}),
+            )
+        )
+        pos = _make_position(symbol="AAPL", trailing_holds=3)
+
+        pipeline = _make_exit_pipeline(
+            config=config, portfolios={"smart": _make_portfolio("SMART")}
+        )
+
+        result = pipeline.try_signal_aware_hold_v2("smart", "AAPL", pos, 155.0)
+        assert result is False
+
+
+# =============================================================================
+# TestUpdateAllPositions
+# =============================================================================
+
+
+class TestUpdateAllPositions:
+    """Tests for ExitPipeline.update_all_positions (full loop)."""
+
+    def test_price_update_propagates(self):
+        """Current price is updated from scanner for each position."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL", current_price=150.0)
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.scanner.get_current_price.return_value = 157.0
+
+        with patch(
+            "src.paper_trading.exit_pipeline.get_price_in_usd",
+            side_effect=lambda p, s: p,
+        ):
+            pipeline.update_all_positions()
+
+        # If position still exists (no exit triggered), price should be updated
+        if "AAPL" in portfolio.positions:
+            assert portfolio.positions["AAPL"].current_price == pytest.approx(157.0)
+
+    def test_stop_loss_triggers_full_exit(self):
+        """Position hitting stop loss during update loop gets exited."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=145.0,
+            trailing_stop=145.0,
+            current_price=150.0,
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        # Return price below stop
+        pipeline.scanner.get_current_price.return_value = 143.0
+
+        with patch(
+            "src.paper_trading.exit_pipeline.get_price_in_usd",
+            side_effect=lambda p, s: p,
+        ):
+            pipeline.update_all_positions()
+
+        assert "AAPL" not in portfolio.positions
+        assert len(portfolio.trades) >= 1
+
+    def test_none_price_skips_position(self):
+        """If scanner returns None price, position is skipped without error."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL")
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.scanner.get_current_price.return_value = None
+
+        with patch(
+            "src.paper_trading.exit_pipeline.get_price_in_usd",
+            side_effect=lambda p, s: p,
+        ):
+            pipeline.update_all_positions()
+
+        # Position should still be there (skipped)
+        assert "AAPL" in portfolio.positions
+
+    def test_max_portfolio_time_exit_in_loop(self):
+        """MAX portfolio time exit is processed in update_all_positions."""
+        portfolio = _make_portfolio("MAX")
+        pos = _make_position(
+            symbol="AAPL",
+            entry_price=100.0,
+            shares=10,
+            current_price=100.5,
+            entry_time=datetime.now() - timedelta(hours=49),
+            partial_exit_done=True,
+        )
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 100.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
+        pipeline.scanner.get_current_price.return_value = 100.5
+
+        with patch(
+            "src.paper_trading.exit_pipeline.get_price_in_usd",
+            side_effect=lambda p, s: p,
+        ):
+            pipeline.update_all_positions()
+
+        # Position should be exited due to TIME_EXIT
+        assert "AAPL" not in portfolio.positions
+        assert any("TIME_EXIT" in t.exit_reason for t in portfolio.trades)
+
+    def test_error_in_one_position_does_not_crash_loop(self):
+        """An error updating one position does not prevent updating others."""
+        portfolio = _make_portfolio("SMART")
+        pos_a = _make_position(symbol="AAPL", current_price=150.0)
+        pos_b = _make_position(symbol="MSFT", current_price=300.0)
+        portfolio.positions["AAPL"] = pos_a
+        portfolio.positions["MSFT"] = pos_b
+        portfolio.cash -= 150.0 * 10 + 300.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+
+        # First call raises, second succeeds
+        pipeline.scanner.get_current_price.side_effect = [
+            RuntimeError("fetch failed"),
+            305.0,
+        ]
+
+        with patch(
+            "src.paper_trading.exit_pipeline.get_price_in_usd",
+            side_effect=lambda p, s: p,
+        ):
+            # Should not raise
+            pipeline.update_all_positions()
+
+
+# =============================================================================
+# TestCloseUSPositions
+# =============================================================================
+
+
+class TestCloseUSPositions:
+    """Tests for ExitPipeline.close_us_positions."""
+
+    def test_closes_us_stocks_at_eod(self):
+        """US stock positions are closed when calendar says to close."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL")
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.calendar.should_close_positions.return_value = True
+
+        pipeline.close_us_positions()
+
+        assert "AAPL" not in portfolio.positions
+
+    def test_skips_crypto_at_eod(self):
+        """Crypto positions are NOT closed by close_us_positions."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="BTC-USD", entry_price=60000.0)
+        portfolio.positions["BTC-USD"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.calendar.should_close_positions.return_value = True
+
+        pipeline.close_us_positions()
+
+        assert "BTC-USD" in portfolio.positions
+
+    def test_no_close_when_calendar_says_no(self):
+        """No positions closed when calendar says not to close."""
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL")
+        portfolio.positions["AAPL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.calendar.should_close_positions.return_value = False
+
+        pipeline.close_us_positions()
+
+        assert "AAPL" in portfolio.positions

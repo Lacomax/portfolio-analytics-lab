@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.51.0] - 2026-02-12
+
+### Added — CPCV Phase 0/1 Caching
+- **`--skip-download` flag**: Reuse cached OHLCV data from previous run (saves ~5 min)
+- **`--skip-precompute` flag**: Reuse cached precomputed signals (saves ~5 min)
+- Cache files auto-saved after each phase (`data/cpcv_results/cache_phase0.pkl`, `cache_phase1.pkl`)
+- Cache age display on load: "Using cached data from 2026-02-12 14:30 (2.1h ago)"
+- Graceful fallback to download/precompute if cache file missing
+
+### Added — Test Coverage Push (2,277 → 2,699 tests = +422)
+- **`test_entry_pipeline.py`** (84 tests): Cooling, daily loss, emergency halt, circuit breakers, base entry criteria, 5 portfolio entry filters, dynamic R:R, enter_position with FX/futures/sizing
+- **`test_exit_pipeline.py`** (52 tests): Exit/partial exit, close requests IPC, SMART/MAX/HYBRID/CARVER exits, signal-aware reset/hold, update_all_positions, EOD close
+- **`test_config_loader.py`** (157 tests): All Config property defaults, overrides for 20+ config sections, YAML loading/validation, adaptive ATR
+- **`test_ib_live_helpers.py`** (67 tests): Equity recalculation (margin-aware), price fetching, contract cache, symbol mapping, state load/save/heartbeat, close request processing, position counting
+- **`test_entry_filters_extended.py`** (35 tests): MAX/HYBRID dynamic R:R, VIX boundaries, position limits (futures/forex/CFD), risk:reward edge cases
+- **`test_telegram_ipc.py`** (27 tests): Close request file IPC, pause/resume kill switch, portfolio abbreviation map, symbol validation
+
+### Fixed — Config Sync (4-file sync gap from CPCV 2026-02-12)
+- **CRIT**: `get_entry_threshold()` fallback defaults wrong (`"EXCELLENT"/35` → `"GOOD"/40`)
+- **HIGH**: `max.entry.crypto.min_score` stale in `trading_config.py`/`dataclasses.py`/`loader.py` (50 → 45)
+- **HIGH**: `max.entry.stock.min_score` stale in 3 files (45 → 55)
+- **HIGH**: `max.trailing.stock` stale in 3 files (2.5 → 2.0)
+- **LOW**: Flaky benchmark test tolerance relaxed (3s → 5s for slow machines)
+
+### Changed — CPCV 2026-02-12 Optimization (102 symbols, 18,090 combos)
+All 5 portfolios ROBUST, 0% overfitting across 18,090 parameter combinations.
+Two-pass convergence: initial run → apply changes → rerun → converge on stable values.
+
+1. **`exit.breakeven_pct`**: 0.75 → **1.0** (optimal 1.0-1.25 across all portfolios)
+2. **`smart.partial_exit_pct`**: 2.0 → 1.5 → **2.0** (reverted: convergence rerun preferred 2.0)
+3. **`max.entry.crypto.min_score`**: 50 → 40 → **45** (converged: tighter filter more stable)
+4. **`max.entry.stock.min_score`**: 45 → **55** (quality-filter stocks harder for MAX)
+5. **`max.trailing.stock`**: 2.5 → **2.0** (tighter trailing improves MAX Sharpe)
+
+---
+
 ## [3.50.1] - 2026-02-12
 
 ### Fixed — User-Reported Issues (1 CRITICAL + 3 HIGH + 1 MEDIUM)
