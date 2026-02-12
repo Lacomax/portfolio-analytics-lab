@@ -41,7 +41,8 @@ python telegram_daemon.py                      # Start Telegram bot
 python daemon_watchdog.py                      # Auto-restart daemons
 python daemon_watchdog.py --restart-all        # Restart all (after code changes)
 python daemon_watchdog.py --kill-zombies       # Kill zombies (after battery loss)
-streamlit run dashboard_app.py                 # Dashboard (http://localhost:8501)
+python scripts/serve_dashboard.py               # Live HTML dashboard (http://localhost:8050)
+streamlit run dashboard_app.py                 # Streamlit dashboard (http://localhost:8501)
 
 # ANALYSIS & BACKTEST
 python cli/scan.py simple                      # Quick signal scan
@@ -117,6 +118,7 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `ib_live_v4.py` | IB Live V4: 3-layer stop protection |
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
+| `scripts/serve_dashboard.py` | Live HTML dashboard (F5 refresh, port 8050) |
 | `dashboard_app.py` | Real-time web dashboard (Streamlit) |
 | `config.yaml` | **Single source of truth** - all constants |
 | `src/config/` | Config package (78 dataclasses + loader + validation) |
@@ -213,9 +215,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-12**: v3.51.1 — Live HTML dashboard (`serve_dashboard.py`), CRIT IB import currency bug (JPY stored as USD → $22M phantom), Telegram CLOSING filter
 **2026-02-12**: v3.51.0 — +422 tests (2,277→2,699), CPCV caching, 4 config sync fixes (CRIT: `get_entry_threshold` fallbacks), 5 CPCV-optimized params
 **2026-02-12**: User-reported fixes v3.50.1 — R:R ceiling (hardcoded 2.5→stop_multiplier), IB CLOSING stuck (close_order_id), CPCV import, CFD eod_exempt, /signals portfolio status
-**2026-02-12**: Deep audit v3.50.0 — 2 CRIT + 3 HIGH + 6 MED fixes (VIX R:R config-driven, time_exits key fix, centralized R:R, silent except logging, sys.path.insert cleanup)
 
 **Full history**: `docs/CHANGELOG.md`
 

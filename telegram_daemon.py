@@ -516,14 +516,20 @@ class TradingTelegramBot:
 
         Converts the dict-of-bridges format used by ib_live_v4.py into a flat
         list of position dicts compatible with the telegram display functions.
+
+        Skips positions in CLOSING/CLOSED state to avoid phantom P&L display
+        (bug prevention #37: CLOSING positions have stale current_price).
         """
         positions = []
         for sym, bridge in state.get("positions", {}).items():
+            orders = bridge.get("orders", {})
+            order_state = orders.get("state", "UNKNOWN")
+            if order_state in ("CLOSING", "CLOSED", "CANCELLED"):
+                continue
             pos = bridge.get("position", {})
             pos["symbol"] = sym
             # Add IB-specific order info
-            orders = bridge.get("orders", {})
-            pos["ib_state"] = orders.get("state", "UNKNOWN")
+            pos["ib_state"] = order_state
             pos["sl_order_id"] = orders.get("sl_order_id")
             pos["tp_order_id"] = orders.get("tp_order_id")
             pos["last_ib_stop"] = bridge.get("last_ib_stop_price", 0)

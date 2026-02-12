@@ -354,6 +354,13 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **v3.50.1 bug**: `max(2.5 * atr, price * 0.02)` hardcoded 2.5x ATR floor, but normal-vol uses 2.0x and low-vol uses 1.5x. With target at 3.0x (boosted to 4.2x), the R:R could never exceed 4.2/2.5 = 1.68. MAX portfolio needed >= 1.70 for stocks — mathematically impossible.
 - **Prevention**: `min_stop_distance = max(stop_multiplier * atr, price * 0.02)` — always use the same multiplier that computes the stop.
 
+## 37. IB Import Native Currency Not Converted to USD (v3.51.1)
+- **Pattern**: IB API reports `avg_cost` in the contract's trading currency (JPY for .T, ZAR for .JO, GBp for .L, EUR for European). `import_ib_position()` stored this value directly as USD.
+- **Impact**: $22M phantom P&L (57,910 JPY stored as $57,910), $1.1M phantom equity, wrong stop orders sent to IB
+- **Root cause**: The import function was the only entry point that skipped currency conversion — manual entries via scanner already used `get_price_in_usd()`
+- **Prevention**: ANY value from IB API that represents a price or cost must be converted via `get_price_in_usd()` before storage. This applies to: `avg_cost`, `lastPrice`, `unrealizedPnL`.
+- **Test**: After import, verify `entry_price < 1000` for non-crypto positions (sanity bound)
+
 ---
 
 ## Quick Checklist Before PR
@@ -375,3 +382,4 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] IB close order ID stored on bridge (`bridge.orders.close_order_id`)?
 - [ ] Entry pipeline eod_exempt matches exit pipeline eod_exempt?
 - [ ] `min_stop_distance` uses `stop_multiplier`, not hardcoded value?
+- [ ] IB import: `avg_cost` converted via `get_price_in_usd()` before storage?

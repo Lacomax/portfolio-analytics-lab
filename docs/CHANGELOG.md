@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.51.1] - 2026-02-12
+
+### Added — Live HTML Dashboard
+- **`scripts/serve_dashboard.py`**: HTTP server (port 8050) that regenerates dashboard on F5
+- TradingView Lightweight Charts candlestick view for each open position with Entry/SL/TP/Trailing markers
+- 6 individual portfolio cards (CON/HYB/SMT/CVR/MAX/IB) — no aggregate KPI strip (portfolios are independent strategies)
+- Full positions table (19 columns: portfolio, symbol, direction, entry, current, P&L, P&L%, shares, notional, progress, stop, trail, target, BE, quality, score, MAE%, MFE%, duration)
+- Full trade history table (18 columns with gross P&L, exit reason, commissions)
+- Signal scanner table (top 15, with portfolio flags C/H/S/K/M)
+- Risk dashboard per portfolio (heat, drawdown, from-peak, daily P&L, consecutive losses, cooling)
+- Analytics section: Chart.js portfolio P&L, exit reasons doughnut, heat bars, equity distribution
+- Sortable tables, smooth scroll navigation, IntersectionObserver for active nav
+- OHLCV data fetched from Yahoo with 5-min cache (supports crypto, futures, forex, CFDs via registry)
+- IB Live equity recalculated from active positions only (not inflated state file)
+- CLOSING/CLOSED/CANCELLED IB positions filtered from display
+
+### Fixed — IB Import Currency Bug (CRITICAL)
+- **`src/ib_live/reconciliation.py`**: `import_ib_position()` stored `avg_cost` in native currency (e.g. JPY 57,910 for IBJP225-CFD) as if it were USD → $22M phantom P&L, $1.1M phantom equity, wrong IB stop orders
+- Now converts `avg_cost` via `get_price_in_usd()` before all downstream usage (entry_price, margin_cost, stop_loss, cash deduction)
+- Logs FX conversion for traceability: `"IBJP225-CFD: converted 57910.21 native -> $383.42 USD (fx=0.006624)"`
+
+### Fixed — Telegram CLOSING State Display
+- **`telegram_daemon.py`**: `_extract_ib_positions()` now skips positions in CLOSING/CLOSED/CANCELLED state (stale prices inflated P&L display)
+
+---
+
 ## [3.51.0] - 2026-02-12
 
 ### Added — CPCV Phase 0/1 Caching

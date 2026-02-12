@@ -41,7 +41,7 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import Position, Trade
-from src.utils.currency import get_fx_rate
+from src.utils.currency import get_fx_rate, get_price_in_usd
 
 from .helpers import (
     calculate_atr,
@@ -219,10 +219,32 @@ def import_ib_position(
 
     direction = "long" if ib_qty > 0 else "short"
     shares = abs(ib_qty)
-    avg_cost = pos_data.get("avg_cost", 0)
-    if avg_cost <= 0:
+    avg_cost_native = pos_data.get("avg_cost", 0)
+    if avg_cost_native <= 0:
         _log.warning("[IMPORT] %s: avg_cost=0, cannot import", yahoo_sym)
         return equity, cash, total_commissions
+
+    # Convert IB's avg_cost from native currency to USD (bug prevention #37).
+    # IB reports avg_cost in the contract's trading currency (JPY for IBJP225-CFD,
+    # EUR for IBDE40-CFD, etc.). All internal prices must be USD to match
+    # entry_executor.py and equity recalculation.
+    avg_cost = get_price_in_usd(avg_cost_native, yahoo_sym)
+    if avg_cost <= 0:
+        _log.warning(
+            "[IMPORT] %s: FX conversion to USD failed (native=%.2f)",
+            yahoo_sym,
+            avg_cost_native,
+        )
+        return equity, cash, total_commissions
+    fx_rate = get_fx_rate(yahoo_sym)
+    if fx_rate != 1.0:
+        _log.info(
+            "[IMPORT] %s: converted %.2f native -> $%.2f USD (fx=%.6f)",
+            yahoo_sym,
+            avg_cost_native,
+            avg_cost,
+            fx_rate,
+        )
 
     # Calculate a conservative stop loss (5% below entry, or 2x ATR if available)
     stop_loss = avg_cost * 0.95 if direction == "long" else avg_cost * 1.05
