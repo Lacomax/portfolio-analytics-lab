@@ -359,7 +359,13 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Impact**: $22M phantom P&L (57,910 JPY stored as $57,910), $1.1M phantom equity, wrong stop orders sent to IB
 - **Root cause**: The import function was the only entry point that skipped currency conversion — manual entries via scanner already used `get_price_in_usd()`
 - **Prevention**: ANY value from IB API that represents a price or cost must be converted via `get_price_in_usd()` before storage. This applies to: `avg_cost`, `lastPrice`, `unrealizedPnL`.
+- **Corollary**: ATR from Yahoo OHLCV is also in native currency. Must multiply by `fx_rate` before combining with USD prices. Fixed: `atr_usd = atr_native * fx_rate`.
 - **Test**: After import, verify `entry_price < 1000` for non-crypto positions (sanity bound)
+
+## 38. IB CLOSING Handler Missing Inactive/Cancelled Status (v3.51.1)
+- **Pattern**: Exit executor's CLOSING check only handled `Filled` and legacy `None` statuses. When IB rejects a close order (Error 201: negative NLV), the order goes to `Inactive` status — the handler falls through without re-attempting.
+- **Impact**: Position stuck in CLOSING forever; no new close order placed.
+- **Prevention**: CLOSING handler must also handle `Inactive`, `Cancelled`, and `ApiCancelled` by resetting to OPEN with `close_order_id = None`.
 
 ---
 

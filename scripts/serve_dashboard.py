@@ -226,24 +226,29 @@ def hex_rgb(h: str) -> str:
         return "136,136,136"
 
 
+def _n(val, default=0):
+    """Coalesce None to default (dict.get returns None for null JSON values)."""
+    return default if val is None else val
+
+
 def calc_heat(positions: list, equity: float) -> float:
     if equity <= 0:
         return 0.0
     risk = sum(
-        abs(p.get("entry_price", 0) - p.get("stop_loss", 0))
-        * abs(p.get("shares", 0))
-        * p.get("multiplier", 1.0)
+        abs(_n(p.get("entry_price"), 0) - _n(p.get("stop_loss"), 0))
+        * abs(_n(p.get("shares"), 0))
+        * _n(p.get("multiplier"), 1.0)
         for p in positions
     )
     return (risk / equity) * 100
 
 
 def pos_progress(pos: dict) -> float:
-    entry = pos.get("entry_price", 0)
-    stop = pos.get("stop_loss", 0)
-    target = pos.get("target", 0)
-    curr = pos.get("current_price", entry)
-    d = pos.get("direction", "long")
+    entry = _n(pos.get("entry_price"), 0)
+    stop = _n(pos.get("stop_loss"), 0)
+    target = _n(pos.get("target"), 0)
+    curr = _n(pos.get("current_price"), entry)
+    d = _n(pos.get("direction"), "long")
     rng = (target - stop) if d == "long" else (stop - target)
     if rng <= 0:
         return 50.0
@@ -282,12 +287,12 @@ def collect_data() -> dict:
         ib_cash = ib_state.get("cash", 10000)
         ib_pos_value = 0.0
         for pos in ib_positions:
-            mc = pos.get("margin_cost", 0)
-            sh = pos.get("shares", 0)
-            ep = pos.get("entry_price", 0)
-            cp = pos.get("current_price", ep)
-            mult = pos.get("multiplier", 1.0)
-            d = pos.get("direction", "long")
+            mc = _n(pos.get("margin_cost"), 0)
+            sh = _n(pos.get("shares"), 0)
+            ep = _n(pos.get("entry_price"), 0)
+            cp = _n(pos.get("current_price"), ep)
+            mult = _n(pos.get("multiplier"), 1.0)
+            d = _n(pos.get("direction"), "long")
             pnl_pos = ((cp - ep) if d == "long" else (ep - cp)) * sh * mult
             ib_pos_value += (mc * sh + pnl_pos) if mc > 0 else (sh * cp * mult)
         ib_equity = ib_cash + ib_pos_value
@@ -640,27 +645,27 @@ def _positions_table(positions: list) -> str:
 
     rows = []
     for p in positions:
-        sym = esc(p.get("symbol", ""))
-        ps = p.get("_pf_short", "")
-        pc = p.get("_pf_color", "#888")
-        rgn = p.get("_region", "US")
-        d = p.get("direction", "long")
-        entry = p.get("entry_price", 0)
-        cur = p.get("current_price", entry)
-        sh = p.get("shares", 0)
-        pnl = p.get("pnl", 0)
-        pp = p.get("pnl_pct", 0)
-        sl = p.get("stop_loss", 0)
-        tr = p.get("trailing_stop", 0)
-        tgt = p.get("target", 0)
-        be = p.get("at_breakeven", False)
-        q = p.get("signal_quality", "")
-        sc = p.get("signal_score", 0)
-        mae = p.get("mae", 0)
-        mfe = p.get("mfe", 0)
-        et = p.get("entry_time", "")
-        partial = p.get("partial_exit_done", False)
-        mult = p.get("multiplier", 1.0)
+        sym = esc(_n(p.get("symbol"), ""))
+        ps = _n(p.get("_pf_short"), "")
+        pc = _n(p.get("_pf_color"), "#888")
+        rgn = _n(p.get("_region"), "US")
+        d = _n(p.get("direction"), "long")
+        entry = _n(p.get("entry_price"), 0)
+        cur = _n(p.get("current_price"), entry)
+        sh = _n(p.get("shares"), 0)
+        pnl = _n(p.get("pnl"), 0)
+        pp = _n(p.get("pnl_pct"), 0)
+        sl = _n(p.get("stop_loss"), 0)
+        tr = _n(p.get("trailing_stop"), 0)
+        tgt = _n(p.get("target"), 0)
+        be = _n(p.get("at_breakeven"), False)
+        q = _n(p.get("signal_quality"), "")
+        sc = _n(p.get("signal_score"), 0)
+        mae = _n(p.get("mae"), 0)
+        mfe = _n(p.get("mfe"), 0)
+        et = _n(p.get("entry_time"), "")
+        partial = _n(p.get("partial_exit_done"), False)
+        mult = _n(p.get("multiplier"), 1.0)
         prog = pos_progress(p)
         pc2 = "var(--green)" if pnl >= 0 else "var(--red)"
         da = "&#9650;" if d == "long" else "&#9660;"

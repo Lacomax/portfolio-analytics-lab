@@ -8,6 +8,7 @@ Daemons monitored:
 - paper_trader_v4.py: Paper trading (V4 - 5 portfolios: CON/HYB/SMART/CARVER/MAX, uses src/core)
 - telegram_daemon.py: Telegram bot
 - ib_live_v4.py: IB Live V4 Trader (src/core integrated, 3-layer stop protection)
+- scripts/serve_dashboard.py: Live HTML dashboard (port 8050, F5 refresh)
 
 Usage:
     python daemon_watchdog.py              # Run watchdog
@@ -62,6 +63,14 @@ DAEMONS: dict[str, dict[str, Any]] = {
         "required": True,  # v3.46.0: auto-restart to maintain stop protection
         "restart_delay": 20,  # longer delay for IBKR reconnection
         "max_restarts": 3,
+    },
+    "dashboard": {
+        "script": "scripts/serve_dashboard.py",
+        "args": ["--no-browser"],
+        "description": "Live HTML Dashboard (port 8050)",
+        "required": False,  # Non-critical — doesn't affect trading
+        "restart_delay": 5,
+        "max_restarts": 10,  # Lightweight — restart freely
     },
 }
 
@@ -231,8 +240,8 @@ class DaemonWatchdog:
             logger.warning(f"Invalid script name: {script_name}")
             return 0
 
-        # Only allow alphanumeric, underscore, dash, and .py extension
-        safe_name = "".join(c for c in script_name if c.isalnum() or c in "_-.py")
+        # Only allow alphanumeric, underscore, dash, path separators, and .py extension
+        safe_name = "".join(c for c in script_name if c.isalnum() or c in "_-./\\")
         if safe_name != script_name:
             logger.warning(f"Script name contains invalid characters: {script_name}")
             return 0
