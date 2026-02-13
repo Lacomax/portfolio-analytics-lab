@@ -108,6 +108,7 @@ HEARTBEAT_FILES = {
     "paper_trader_v4": Path(__file__).parent / "data" / "heartbeat_v4.json",
     "ib_live_v4": Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json",
     "telegram_daemon": Path(__file__).parent / "data" / "heartbeat_telegram.json",
+    "dashboard": Path(__file__).parent / "data" / "heartbeat_dashboard.json",
 }
 
 # Kill switch file

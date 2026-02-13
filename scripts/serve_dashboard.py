@@ -28,6 +28,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 STATE_FILE = DATA_DIR / "paper_trading_v4.json"
 SIGNALS_FILE = DATA_DIR / "v4_signals.json"
 IB_STATE_FILE = DATA_DIR / "ib_live_v4.json"
+HEARTBEAT_FILE = DATA_DIR / "heartbeat_dashboard.json"
 
 PORTFOLIO_COLORS = {
     "conservative": "#3b82f6",
@@ -1299,6 +1300,25 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def _heartbeat_loop(port: int) -> None:
+    """Write heartbeat file every 30s so daemon_watchdog can detect us."""
+    import os
+
+    while True:
+        try:
+            data = {
+                "daemon": "dashboard",
+                "status": "running",
+                "timestamp": datetime.now().isoformat(),
+                "pid": os.getpid(),
+                "port": port,
+            }
+            HEARTBEAT_FILE.write_text(json.dumps(data), encoding="utf-8")
+        except Exception:
+            pass
+        time.sleep(30)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Live Trading Dashboard Server")
     parser.add_argument("--port", "-p", type=int, default=8050)
@@ -1310,6 +1330,10 @@ def main():
     print(f"Dashboard server running at {url}")
     print("Press Ctrl+C to stop")
 
+    # Heartbeat for daemon_watchdog detection
+    hb = threading.Thread(target=_heartbeat_loop, args=(args.port,), daemon=True)
+    hb.start()
+
     if not args.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
 
@@ -1318,6 +1342,11 @@ def main():
     except KeyboardInterrupt:
         print("\nShutting down...")
         server.server_close()
+        # Clean up heartbeat file
+        try:
+            HEARTBEAT_FILE.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
