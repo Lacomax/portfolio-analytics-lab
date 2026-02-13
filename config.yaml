@@ -40,7 +40,7 @@ entry:
   # HYBRID: dynamic R:R for both crypto and stocks
   # Crypto = same as MAX. Stocks = CARVER filters + dynamic R:R.
   hybrid_crypto:
-    min_score: 40                   # CPCV 2026-02-13: lowered from 50 (accept more crypto entries)
+    min_score: 45                   # CPCV 2026-02-13 rerun: raised from 40 (quality filter crypto)
     dynamic_rr: true                # VIX-based dynamic R:R
     rr_high_vol: 2.0               # Same as MAX crypto (VIX > 25)
     rr_normal_vol: 1.3             # CPCV 2026-02-11: lowered from 1.5 (accept more crypto entries)
@@ -81,7 +81,7 @@ market_priority:
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
 # =============================================================================
 smart:
-  partial_exit_pct: 2.0       # A1: CPCV 2026-02-12 rerun: reverted to 2.0 (optimizer converged)
+  partial_exit_pct: 2.5       # A1: CPCV 2026-02-13 rerun: raised to 2.5 (optimizer converged)
   momentum_bars: 0            # A2: DISABLED (was 2) - backtest showed -$426, late entries miss moves
   volume_multiplier: 1.3      # A3: Volume > N x average (KEEP - marginal +$31 but no harm)
   max_hold_hours: 48          # A4: Exit after N hours if no target (KEEP)
@@ -107,7 +107,7 @@ carver:
   # Half-Kelly criterion
   kelly_min_trades: 20        # Minimum trades before using Kelly (use default before)
   kelly_default_fraction: 0.02  # Default 2% if not enough trades
-  kelly_max_fraction: 0.05    # CPCV 2026-02-11: halved from 0.10 (Quarter-Kelly, less variance)
+  kelly_max_fraction: 0.10    # CPCV 2026-02-13 rerun: doubled back to 0.10 (Half-Kelly optimal)
 
   # Transition state adjustments
   bull_early_multiplier: 1.0  # Full size in early bull
@@ -129,12 +129,12 @@ carver:
 # EXIT SETTINGS
 # =============================================================================
 exit:
-  breakeven_pct: 1.0        # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX). CON=1.25, HYBRID=0.5 override.
+  breakeven_pct: 1.0        # CPCV 2026-02-13 rerun global default. CON=0.75, SMART=0.75, HYBRID=1.25 override.
   breakeven_buffer_multiplier: 1.2  # Buffer for dynamic breakeven (roundtrip_cost * 1.2)
   breakeven_ceiling_pct: 2.0        # Max breakeven threshold (cap at 2%)
   trailing_stop:
-    stock: 2.0              # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX). CON/HYBRID=1.5 override.
-    crypto: 1.5             # CPCV 2026-02-13 converged: unanimous 5/5.
+    stock: 2.0              # CPCV 2026-02-13 rerun global default. SMART=2.5, CARVER=2.5 override.
+    crypto: 2.0             # CPCV 2026-02-13 rerun: 4/5 converge (CON/CARVER/HYBRID/MAX)
     leveraged: 3.0          # ATR multiplier for leveraged ETFs (was 2.5)
     # Adaptive ATR - adjusts stop based on recent vs historical volatility
     adaptive:
@@ -160,12 +160,17 @@ exit:
 # global exit settings above, list the override here. Omitted fields use global.
 portfolio_exit_overrides:
   conservative:
-    trailing_stock: 1.5             # CPCV converged: CON wants 1.5 (global 2.0)
-    breakeven_pct: 1.25             # CPCV converged: CON wants 1.25 (global 1.0)
+    breakeven_pct: 0.75             # CPCV 2026-02-13 rerun: CON optimal
+    tiered_tier1_pct: 2.0           # CPCV 2026-02-13 rerun: CON optimal (global 1.5)
   hybrid:
-    trailing_stock: 1.5             # CPCV converged: HYBRID wants 1.5 (global 2.0)
-    breakeven_pct: 0.5              # CPCV converged: HYBRID wants 0.5 (global 1.0)
-  # SMART, CARVER, MAX: all match globals now (tier1=1.5 unanimous, trailing/BE match)
+    breakeven_pct: 1.25             # CPCV 2026-02-13 rerun: HYBRID optimal
+    tiered_tier1_pct: 2.0           # CPCV 2026-02-13 rerun: HYBRID optimal (global 1.5)
+  smart:
+    trailing_stock: 2.5             # CPCV 2026-02-13 rerun: SMART wants wider stock trail
+    trailing_crypto: 1.0            # CPCV 2026-02-13 rerun: SMART wants tighter crypto trail
+    breakeven_pct: 0.75             # CPCV 2026-02-13 rerun: SMART optimal
+  carver:
+    trailing_stock: 2.5             # CPCV 2026-02-13 rerun: CARVER wants wider stock trail
 
 # =============================================================================
 # SECTOR LIMITS (CONSERVATIVE portfolio only)
@@ -1156,7 +1161,7 @@ max:
   entry:
     crypto:
       min_quality: "GOOD"
-      min_score: 45                   # CPCV 2026-02-12 rerun: raised to 45 (converged between 50 and 40)
+      min_score: 50                   # CPCV 2026-02-13 rerun: raised to 50 (stricter crypto entry)
       # Dynamic R:R based on volatility regime (2026-01-30)
       # Static R:R=3.0 filtered 100% of signals - market has lower volatility now
       dynamic_rr: true                # Enable dynamic R:R based on volatility
@@ -1175,18 +1180,18 @@ max:
 
   # Trailing stops (ATR multipliers - per asset class)
   trailing:
-    crypto: 1.5                       # CPCV 2026-02-13 converged: matches global 1.5
+    crypto: 2.0                       # CPCV 2026-02-13 rerun: matches global 2.0
     stock: 2.0                        # CPCV 2026-02-13 converged: matches global 2.0
     leveraged: 3.0                    # Keep same as default
 
   # Breakeven thresholds (per asset class)
   breakeven:
-    crypto_pct: 1.0                   # CPCV 2026-02-13 converged: matches global 1.0
-    stock_pct: 1.0                    # CPCV 2026-02-13 converged: matches global 1.0
+    crypto_pct: 0.75                  # CPCV 2026-02-13 rerun: lower breakeven for crypto
+    stock_pct: 0.75                   # CPCV 2026-02-13 rerun: lower breakeven for stocks
 
   # Partial exit settings (per asset class)
   partial_exit:
-    crypto_pct: 2.5                   # CPCV 2026-02-13 converged: raised from 2.0
+    crypto_pct: 2.0                   # CPCV 2026-02-13 rerun: lowered from 2.5 (earlier partials)
     stock_pct: 2.0                    # CPCV 2026-02-13 converged: raised from 1.0
     exit_fraction: 0.5                # Exit 50% of position at target
 
@@ -1199,7 +1204,7 @@ max:
       tier2_profit_pct: 4.0
       tier2_multiplier: 0.75
     stock:
-      tier1_profit_pct: 1.5           # CPCV optimal for stocks
+      tier1_profit_pct: 2.0           # CPCV 2026-02-13 rerun: raised from 1.5
       tier1_multiplier: 1.0
       tier2_profit_pct: 3.0
       tier2_multiplier: 0.75

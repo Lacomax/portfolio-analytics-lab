@@ -204,6 +204,10 @@ MIN_RR_RATIO_CRYPTO = _CONFIG.crypto.min_rr_ratio  # 1.1
 MIN_EFFICIENCY_RATIO_STOCK = _CONFIG.risk.min_efficiency_ratio  # 0.2
 MIN_EFFICIENCY_RATIO_CRYPTO = _CONFIG.crypto.min_efficiency_ratio  # 0.10
 
+# VIX thresholds for dynamic R:R (HYBRID/MAX Phase 2 vectorized check)
+VIX_HIGH = _CONFIG.vix.rr_high  # 25.0
+VIX_LOW = _CONFIG.vix.rr_low  # 15.0
+
 # Time exit thresholds (V4 parity)
 CRYPTO_MAX_HOLD_HOURS = _CONFIG.crypto.max_hold_hours  # 24 hours
 CRYPTO_HOURS_PER_BAR = 4  # 4H bars for crypto
@@ -1387,13 +1391,10 @@ def batch_simulate_entries(
         if atr_val <= 0 or np.isnan(atr_val) or entry_price <= 0:
             continue
 
-        # V4 PARITY: Apply entry filters (R:R ratio, efficiency ratio)
-        # These filters are independent of parameter combination
+        # V4 PARITY: Apply entry filters (R:R ratio)
+        # ER is now checked in Phase 1 precompute (relaxed thresholds)
         rr_ok, _ = check_risk_reward(sig, symbol)
         if not rr_ok:
-            continue
-        er_ok, _ = check_efficiency_ratio(sig, symbol)
-        if not er_ok:
             continue
 
         # Which combos accept this signal AND are available for a new trade?
@@ -1855,6 +1856,44 @@ def batch_simulate_portfolio(
     # v3.53.0: rr_ratios instead of target_mults (target = rr * signal's stop_atr_mult)
     rr_ratios = np.array([p.rr_ratio for p in param_grid], dtype=np.float64)
 
+    # Phase 2 vectorized ER thresholds (per-combo, from grid er_level axis)
+    if _is_crypto_pool:
+        er_thresholds = np.array(
+            [p.er_crypto if hasattr(p, "er_crypto") else 0.30 for p in param_grid],
+            dtype=np.float64,
+        )
+    else:
+        er_thresholds = np.array(
+            [p.er_stock if hasattr(p, "er_stock") else 0.20 for p in param_grid],
+            dtype=np.float64,
+        )
+
+    # Phase 2 vectorized dynamic R:R thresholds (HYBRID/MAX only)
+    # Derivation: high = normal + 0.5, low = normal - 0.3 (from grid builder)
+    _has_dynamic_rr = portfolio_name in ("hybrid", "max")
+    if _has_dynamic_rr:
+        if _is_crypto_pool:
+            rr_normal_vols = np.array(
+                [
+                    p.rr_crypto_normal_vol
+                    if hasattr(p, "rr_crypto_normal_vol")
+                    else 1.5
+                    for p in param_grid
+                ],
+                dtype=np.float64,
+            )
+        else:
+            rr_normal_vols = np.array(
+                [
+                    p.rr_stock_normal_vol if hasattr(p, "rr_stock_normal_vol") else 1.7
+                    for p in param_grid
+                ],
+                dtype=np.float64,
+            )
+        # Pre-compute all three VIX bands (n_params,)
+        rr_high_vols = rr_normal_vols + 0.5
+        rr_low_vols = rr_normal_vols - 0.3
+
     # Trailing multiplier
     if is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
         trail_mults = np.full(n_params, 3.0)  # Leveraged ETFs always 3.0x
@@ -1966,6 +2005,20 @@ def batch_simulate_portfolio(
 
         # Which combos accept this signal?
         accepts = (sig.score >= min_scores) & (bar_idx >= available_after_bar)
+
+        # Phase 2: Per-combo ER threshold (vectorized)
+        accepts &= sig.efficiency_ratio >= er_thresholds
+
+        # Phase 2: Per-combo dynamic R:R threshold for HYBRID/MAX (vectorized)
+        if _has_dynamic_rr and sig.risk_reward > 0:
+            vix = sig.vix_level
+            if vix > VIX_HIGH:
+                min_rr_per_combo = rr_high_vols
+            elif vix >= VIX_LOW:
+                min_rr_per_combo = rr_normal_vols
+            else:
+                min_rr_per_combo = rr_low_vols
+            accepts &= sig.risk_reward >= min_rr_per_combo
 
         # Position limit checks
         for idx in np.where(accepts)[0]:

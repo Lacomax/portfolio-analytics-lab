@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.54.0] - 2026-02-13
+
+### Changed — CPCV Config Update + Grid Enhancement (ER + MAX R:R)
+
+**Part 1: Config optimized from CPCV run (22 parameters)**
+- `trailing_stop.crypto`: 1.5 → 2.0 (4/5 portfolios converged)
+- Portfolio exit overrides: CON (BE 0.75, tier1 2.0), HYBRID (BE 1.25, tier1 2.0), SMART (trail_stock 2.5, trail_crypto 1.0, BE 0.75), CARVER (trail_stock 2.5)
+- `hybrid_crypto.min_score`: 40 → 45
+- `smart.partial_exit_pct`: 2.0 → 2.5
+- `carver.kelly_max_fraction`: 0.05 → 0.10
+- MAX: crypto min_score 45→50, trailing crypto 1.5→2.0, breakeven crypto/stock 1.0→0.75, partial_exit crypto 2.5→2.0, tiered stock tier1 1.5→2.0
+- 4-file config sync: config.yaml + dataclasses.py + loader.py + trading_config.py
+
+**Part 2: CPCV grid expansion (~18K → ~80K combos)**
+- Added ER (Efficiency Ratio) as new grid axis: 3 levels (loose/medium/strict) for all 5 portfolios
+- Added dynamic R:R (`rr_crypto_normal_vol`) as new grid axis for MAX: [1.3, 1.5, 1.7]
+- Phase 1 precompute: ER relaxed to 0.10 floor, dynamic R:R relaxed to minimum grid values
+- Phase 2 optimizer: vectorized per-combo ER + R:R filtering in `batch_simulate_portfolio()`
+- Estimated runtime ~90 min (4.4x current), acceptable for overnight runs
+- Report output widened for new parameter display
+
 ## [3.53.3] - 2026-02-13
 
 ### Fixed

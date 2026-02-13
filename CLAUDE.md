@@ -215,9 +215,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-13**: v3.54.0 — CPCV config update (22 params) + grid enhancement: ER threshold + MAX R:R as new axes (~18K→80K combos). Vectorized Phase 2 filtering.
 **2026-02-13**: v3.53.3 — IB crypto cashQty precision fix (Error 10317), removed CB_DEBUG logging.
 **2026-02-13**: v3.53.2 — CPCV commission explosion fix: local-currency prices (₩196K KRW) caused $438M quadratic slippage, corrupting 4/5 portfolios.
-**2026-02-13**: v3.53.0 — CPCV production parity fix: 9 CRIT + 6 HIGH divergences. ER thresholds, per-asset-class R:R, volatility-adaptive stops, breakeven+commission, FX sizing, CORRELATED_PAIRS.
 
 **Full history**: `docs/CHANGELOG.md`
 

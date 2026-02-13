@@ -249,7 +249,7 @@ class OvernightHoldingConfig:
 class SmartConfig:
     """SMART portfolio settings (A1-A5 advanced trading features)."""
 
-    partial_exit_pct: float = 2.0  # CPCV 2026-02-12 rerun: reverted to 2.0
+    partial_exit_pct: float = 2.5  # CPCV 2026-02-13 rerun: raised to 2.5
     momentum_bars: int = 0  # A2: DISABLED (late entries miss moves)
     volume_multiplier: float = 1.3  # A3: Volume > N x average
     max_hold_hours: int = 48  # A4: Exit after N hours
@@ -280,9 +280,7 @@ class CarverConfig:
     # Half-Kelly criterion
     kelly_min_trades: int = 20  # Minimum trades before using Kelly
     kelly_default_fraction: float = 0.02  # Default 2% if not enough trades
-    kelly_max_fraction: float = (
-        0.05  # CPCV 2026-02-11: halved from 0.10 (Quarter-Kelly)
-    )
+    kelly_max_fraction: float = 0.10  # CPCV 2026-02-13 rerun: Half-Kelly optimal
     # Transition state multipliers
     bull_early_multiplier: float = 1.0
     bull_established_multiplier: float = 1.0
@@ -309,7 +307,7 @@ class MaxEntryAssetConfig:
     """MAX portfolio entry thresholds for a single asset class."""
 
     min_quality: str = "GOOD"
-    min_score: int = 45
+    min_score: int = 50  # CPCV 2026-02-13 rerun
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0
     rr_normal_vol: float = 1.5
@@ -321,7 +319,7 @@ class MaxEntryAssetConfig:
 class MaxTrailingConfig:
     """MAX portfolio trailing stop ATR multipliers."""
 
-    crypto: float = 1.5  # CPCV 2026-02-13 converged: unanimous 5/5
+    crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
     stock: float = 2.0  # CPCV 2026-02-12: tightened from 2.5
     leveraged: float = 3.0
 
@@ -330,16 +328,16 @@ class MaxTrailingConfig:
 class MaxBreakevenConfig:
     """MAX portfolio breakeven thresholds by asset class."""
 
-    crypto_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5
-    stock_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5
+    crypto_pct: float = 0.75  # CPCV 2026-02-13 rerun
+    stock_pct: float = 0.75  # CPCV 2026-02-13 rerun
 
 
 @dataclass
 class MaxPartialExitConfig:
     """MAX portfolio partial exit settings."""
 
-    crypto_pct: float = 2.5  # CPCV 2026-02-13 converged: raised from 2.0
-    stock_pct: float = 2.0  # CPCV 2026-02-13 converged: raised from 1.0
+    crypto_pct: float = 2.0  # CPCV 2026-02-13 rerun: lowered from 2.5
+    stock_pct: float = 2.0  # CPCV 2026-02-13 rerun
     exit_fraction: float = 0.5
 
 
@@ -363,7 +361,11 @@ class MaxTieredConfig:
             tier1_profit_pct=2.0, tier2_profit_pct=4.0
         )
     )
-    stock: MaxTieredAssetConfig = field(default_factory=MaxTieredAssetConfig)
+    stock: MaxTieredAssetConfig = field(
+        default_factory=lambda: MaxTieredAssetConfig(
+            tier1_profit_pct=2.0  # CPCV 2026-02-13 rerun: raised from 1.5
+        )
+    )
 
 
 @dataclass
@@ -393,7 +395,7 @@ class MaxConfig:
     enabled: bool = True
     entry_crypto: MaxEntryAssetConfig = field(
         default_factory=lambda: MaxEntryAssetConfig(
-            min_score=45,  # CPCV 2026-02-12 rerun: converged to 45
+            min_score=50,  # CPCV 2026-02-13 rerun: raised to 50
             rr_high_vol=2.0,
             rr_normal_vol=1.5,
             rr_low_vol=1.2,
@@ -446,7 +448,7 @@ class PortfolioExitOverrides:
 class HybridCryptoConfig:
     """HYBRID portfolio crypto path: same strategy as MAX crypto."""
 
-    min_score: int = 40  # CPCV 2026-02-13: lowered from 50 (accept more crypto entries)
+    min_score: int = 45  # CPCV 2026-02-13 rerun: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
     rr_normal_vol: float = 1.3  # CPCV 2026-02-11: lowered from 1.5

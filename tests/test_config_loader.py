@@ -292,8 +292,8 @@ class TestConfigDefaults:
         assert self.cfg.exit.trailing_stop.stock == 2.0
 
     def test_exit_trailing_stop_crypto(self):
-        """CPCV 2026-02-13: converged to 1.5 (unanimous 5/5)."""
-        assert self.cfg.exit.trailing_stop.crypto == 1.5
+        """CPCV 2026-02-13: converged to 2.0 (4/5 portfolios: CON/CARVER/HYBRID/MAX)."""
+        assert self.cfg.exit.trailing_stop.crypto == 2.0
 
     def test_exit_trailing_stop_leveraged(self):
         """Was 2.5 in some versions, config.yaml says 3.0."""

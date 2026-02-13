@@ -302,7 +302,7 @@ class Config:
             # CPCV 2026-02-13 converged: globals updated to majority consensus
             trailing_stop=TrailingStopConfig(
                 stock=ts.get("stock", 2.0),  # CPCV converged: SMART/CARVER/MAX=2.0
-                crypto=ts.get("crypto", 1.5),  # CPCV converged: unanimous 5/5
+                crypto=ts.get("crypto", 2.0),  # CPCV 2026-02-13 rerun: 4/5 converge
                 leveraged=ts.get("leveraged", 3.0),
             ),
             breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
@@ -796,7 +796,7 @@ class Config:
         """SMART portfolio settings (A1-A5 advanced trading features)."""
         s = self._raw.get("smart", {})
         return SmartConfig(
-            partial_exit_pct=s.get("partial_exit_pct", 2.0),
+            partial_exit_pct=s.get("partial_exit_pct", 2.5),
             momentum_bars=s.get("momentum_bars", 0),
             volume_multiplier=s.get("volume_multiplier", 1.3),
             max_hold_hours=s.get("max_hold_hours", 48),
@@ -819,7 +819,7 @@ class Config:
             max_position_pct=c.get("max_position_pct", 0.2),
             kelly_min_trades=c.get("kelly_min_trades", 20),
             kelly_default_fraction=c.get("kelly_default_fraction", 0.02),
-            kelly_max_fraction=c.get("kelly_max_fraction", 0.05),
+            kelly_max_fraction=c.get("kelly_max_fraction", 0.10),
             bull_early_multiplier=c.get("bull_early_multiplier", 1.0),
             bull_established_multiplier=c.get("bull_established_multiplier", 1.0),
             bull_late_multiplier=c.get("bull_late_multiplier", 0.5),
@@ -856,7 +856,7 @@ class Config:
             enabled=m.get("enabled", True),
             entry_crypto=MaxEntryAssetConfig(
                 min_quality=entry_crypto.get("min_quality", "GOOD"),
-                min_score=entry_crypto.get("min_score", 45),  # CPCV 2026-02-12 rerun
+                min_score=entry_crypto.get("min_score", 50),  # CPCV 2026-02-13 rerun
                 dynamic_rr=entry_crypto.get("dynamic_rr", True),
                 rr_high_vol=entry_crypto.get("rr_high_vol", 2.0),
                 rr_normal_vol=entry_crypto.get("rr_normal_vol", 1.5),
@@ -873,23 +873,17 @@ class Config:
                 min_rr_ratio=entry_stock.get("min_rr_ratio", 1.5),
             ),
             trailing=MaxTrailingConfig(
-                crypto=trailing.get("crypto", 1.5),
+                crypto=trailing.get("crypto", 2.0),
                 stock=trailing.get("stock", 2.0),  # CPCV 2026-02-12
                 leveraged=trailing.get("leveraged", 3.0),
             ),
             breakeven=MaxBreakevenConfig(
-                crypto_pct=breakeven.get(
-                    "crypto_pct", 1.0
-                ),  # CPCV 2026-02-13 converged
-                stock_pct=breakeven.get("stock_pct", 1.0),  # CPCV 2026-02-13 converged
+                crypto_pct=breakeven.get("crypto_pct", 0.75),  # CPCV 2026-02-13 rerun
+                stock_pct=breakeven.get("stock_pct", 0.75),  # CPCV 2026-02-13 rerun
             ),
             partial_exit=MaxPartialExitConfig(
-                crypto_pct=partial_exit.get(
-                    "crypto_pct", 2.5
-                ),  # CPCV 2026-02-13 converged
-                stock_pct=partial_exit.get(
-                    "stock_pct", 2.0
-                ),  # CPCV 2026-02-13 converged
+                crypto_pct=partial_exit.get("crypto_pct", 2.0),  # CPCV 2026-02-13 rerun
+                stock_pct=partial_exit.get("stock_pct", 2.0),  # CPCV 2026-02-13 rerun
                 exit_fraction=partial_exit.get("exit_fraction", 0.5),
             ),
             tiered=MaxTieredConfig(
@@ -901,7 +895,7 @@ class Config:
                     tier2_multiplier=tiered_crypto.get("tier2_multiplier", 0.75),
                 ),
                 stock=MaxTieredAssetConfig(
-                    tier1_profit_pct=tiered_stock.get("tier1_profit_pct", 1.5),
+                    tier1_profit_pct=tiered_stock.get("tier1_profit_pct", 2.0),
                     tier1_multiplier=tiered_stock.get("tier1_multiplier", 1.0),
                     tier2_profit_pct=tiered_stock.get("tier2_profit_pct", 3.0),
                     tier2_multiplier=tiered_stock.get("tier2_multiplier", 0.75),
@@ -995,7 +989,7 @@ class Config:
         """HYBRID portfolio crypto path: same as MAX crypto."""
         hc = self._raw.get("entry", {}).get("hybrid_crypto", {})
         return HybridCryptoConfig(
-            min_score=hc.get("min_score", 40),  # CPCV 2026-02-13
+            min_score=hc.get("min_score", 45),  # CPCV 2026-02-13 rerun
             dynamic_rr=hc.get("dynamic_rr", True),
             rr_high_vol=hc.get("rr_high_vol", 2.0),
             rr_normal_vol=hc.get("rr_normal_vol", 1.3),
@@ -1135,7 +1129,7 @@ class Config:
                 min_score=crv.get("min_score", 40),
             ),
             hybrid_crypto=HybridCryptoConfig(
-                min_score=hc.get("min_score", 40),  # CPCV 2026-02-13
+                min_score=hc.get("min_score", 45),  # CPCV 2026-02-13 rerun
                 dynamic_rr=hc.get("dynamic_rr", True),
                 rr_high_vol=hc.get("rr_high_vol", 2.0),
                 rr_normal_vol=hc.get("rr_normal_vol", 1.3),

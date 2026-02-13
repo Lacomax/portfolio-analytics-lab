@@ -20,6 +20,15 @@ Created: 2026-02-09
 from dataclasses import dataclass
 from itertools import product
 
+# ER (Efficiency Ratio) levels — single axis mapping to both crypto and stock thresholds
+# Avoids 3x3=9x explosion by coupling crypto/stock ER into 3 directional levels
+ER_LEVELS: list[tuple[float, float]] = [
+    (0.15, 0.10),  # loose: crypto=0.15, stock=0.10
+    (0.25, 0.20),  # medium: crypto=0.25, stock=0.20
+    (0.35, 0.30),  # strict: crypto=0.35, stock=0.30
+]
+ER_LEVELS_QUICK: list[tuple[float, float]] = [(0.25, 0.20)]  # medium only
+
 
 @dataclass
 class MultiPortfolioParamSet:
@@ -68,6 +77,10 @@ class MultiPortfolioParamSet:
     rr_crypto_normal_vol: float = 1.5  # VIX 15-25 crypto R:R
     rr_stock_normal_vol: float = 1.7  # VIX 15-25 stock R:R
 
+    # --- Efficiency Ratio thresholds (Phase 2 filtering) ---
+    er_crypto: float = 0.30  # ER threshold for crypto signals
+    er_stock: float = 0.20  # ER threshold for stock signals
+
     def to_dict(self) -> dict:
         """Serialize for JSON output."""
         return {
@@ -86,13 +99,16 @@ class MultiPortfolioParamSet:
             "min_score_stock": self.min_score_stock,
             "rr_crypto_normal_vol": self.rr_crypto_normal_vol,
             "rr_stock_normal_vol": self.rr_stock_normal_vol,
+            "er_crypto": self.er_crypto,
+            "er_stock": self.er_stock,
         }
 
     def __repr__(self) -> str:
         return (
             f"RR={self.rr_ratio} Score>={self.min_score} "
             f"Tr_S={self.trail_stock} Tr_C={self.trail_crypto} "
-            f"BE={self.breakeven_pct}% T1={self.tiered_tier1_pct}%"
+            f"BE={self.breakeven_pct}% T1={self.tiered_tier1_pct}% "
+            f"ER_C={self.er_crypto} ER_S={self.er_stock}"
         )
 
 
@@ -107,8 +123,8 @@ PORTFOLIO_NAMES = ["conservative", "smart", "carver", "hybrid", "max"]
 def _build_conservative_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """CONSERVATIVE grid: base filters only, simplest portfolio.
 
-    Full: 4 * 4 * 3 * 3 * 4 * 3 = 1,728 combos
-    Quick: 2 * 2 * 2 * 2 * 1 * 1 = 16 combos
+    Full: 4 * 4 * 3 * 3 * 4 * 3 * 3(ER) = 5,184 combos
+    Quick: 2 * 2 * 2 * 2 * 1 * 1 * 1 = 16 combos
     """
     if quick:
         values = {
@@ -119,6 +135,7 @@ def _build_conservative_grid(quick: bool = False) -> list[MultiPortfolioParamSet
             "breakeven_pct": [0.75],
             "tiered_tier1_pct": [1.5],
         }
+        er_levels = ER_LEVELS_QUICK
     else:
         values = {
             "rr_ratio": [1.5, 2.0, 2.5, 3.0],
@@ -128,15 +145,17 @@ def _build_conservative_grid(quick: bool = False) -> list[MultiPortfolioParamSet
             "breakeven_pct": [0.5, 0.75, 1.0, 1.25],
             "tiered_tier1_pct": [1.0, 1.5, 2.0],
         }
+        er_levels = ER_LEVELS
 
     grid = []
-    for rr, score, ts, tc, be, t1 in product(
+    for rr, score, ts, tc, be, t1, (er_c, er_s) in product(
         values["rr_ratio"],
         values["min_score"],
         values["trail_stock"],
         values["trail_crypto"],
         values["breakeven_pct"],
         values["tiered_tier1_pct"],
+        er_levels,
     ):
         grid.append(
             MultiPortfolioParamSet(
@@ -146,6 +165,8 @@ def _build_conservative_grid(quick: bool = False) -> list[MultiPortfolioParamSet
                 trail_crypto=tc,
                 breakeven_pct=be,
                 tiered_tier1_pct=t1,
+                er_crypto=er_c,
+                er_stock=er_s,
             )
         )
     return grid
@@ -154,8 +175,8 @@ def _build_conservative_grid(quick: bool = False) -> list[MultiPortfolioParamSet
 def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """SMART grid: CON base + A1 partial exit + A4 time exit.
 
-    Full: 4 * 4 * 3 * 3 * 4 * 3 * 3 = 5,184 combos
-    Quick: 2 * 2 * 2 * 2 * 2 * 1 * 1 = 32 combos
+    Full: 4 * 4 * 3 * 3 * 4 * 3 * 3 * 3(ER) = 15,552 combos
+    Quick: 2 * 2 * 2 * 2 * 2 * 1 * 1 * 1 = 32 combos
     """
     if quick:
         values = {
@@ -167,6 +188,7 @@ def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "breakeven_pct": [0.75],
             "max_hold_hours": [48],
         }
+        er_levels = ER_LEVELS_QUICK
     else:
         values = {
             "rr_ratio": [1.5, 2.0, 2.5, 3.0],
@@ -177,9 +199,10 @@ def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "breakeven_pct": [0.5, 0.75, 1.0],
             "max_hold_hours": [24, 36, 48],
         }
+        er_levels = ER_LEVELS
 
     grid = []
-    for rr, score, ts, tc, pe, be, mh in product(
+    for rr, score, ts, tc, pe, be, mh, (er_c, er_s) in product(
         values["rr_ratio"],
         values["min_score"],
         values["trail_stock"],
@@ -187,6 +210,7 @@ def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
         values["partial_exit_pct"],
         values["breakeven_pct"],
         values["max_hold_hours"],
+        er_levels,
     ):
         grid.append(
             MultiPortfolioParamSet(
@@ -198,6 +222,8 @@ def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
                 breakeven_pct=be,
                 tiered_tier1_pct=1.5,  # Fixed for SMART
                 max_hold_hours=mh,
+                er_crypto=er_c,
+                er_stock=er_s,
             )
         )
     return grid
@@ -206,8 +232,8 @@ def _build_smart_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
 def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """CARVER grid: CON base + Kelly ATR-risk sizing + partial exits.
 
-    Full: 4 * 4 * 3 * 3 * 3 * 3 * 3 = 3,888 combos
-    Quick: 2 * 2 * 2 * 2 * 1 * 2 * 2 = 64 combos
+    Full: 4 * 4 * 3 * 3 * 3 * 3 * 3 * 3(ER) = 11,664 combos
+    Quick: 2 * 2 * 2 * 2 * 1 * 2 * 2 * 1 = 64 combos
     """
     if quick:
         values = {
@@ -219,6 +245,7 @@ def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "kelly_max_fraction": [0.02, 0.10],
             "partial_exit_pct": [1.5, 3.0],
         }
+        er_levels = ER_LEVELS_QUICK
     else:
         values = {
             "rr_ratio": [1.5, 2.0, 2.5, 3.0],
@@ -229,9 +256,10 @@ def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "kelly_max_fraction": [0.02, 0.05, 0.10],
             "partial_exit_pct": [1.5, 2.5, 3.5],
         }
+        er_levels = ER_LEVELS
 
     grid = []
-    for rr, score, ts, tc, be, kf, pe in product(
+    for rr, score, ts, tc, be, kf, pe, (er_c, er_s) in product(
         values["rr_ratio"],
         values["min_score"],
         values["trail_stock"],
@@ -239,6 +267,7 @@ def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
         values["breakeven_pct"],
         values["kelly_max_fraction"],
         values["partial_exit_pct"],
+        er_levels,
     ):
         grid.append(
             MultiPortfolioParamSet(
@@ -250,6 +279,8 @@ def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
                 tiered_tier1_pct=1.5,  # Fixed for CARVER
                 kelly_max_fraction=kf,
                 partial_exit_pct=pe,
+                er_crypto=er_c,
+                er_stock=er_s,
             )
         )
     return grid
@@ -258,8 +289,8 @@ def _build_carver_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
 def _build_hybrid_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """HYBRID grid: Dual-path (crypto: dynamic R:R + A2/A3, stocks: CARVER + dynamic R:R).
 
-    Full: 3 * 3 * 3 * 3 * 4 * 3 * 3 = 2,916 combos
-    Quick: 2 * 2 * 2 * 2 * 1 * 1 * 2 = 32 combos
+    Full: 3 * 3 * 3 * 3 * 4 * 3 * 3 * 3(ER) = 8,748 combos
+    Quick: 2 * 2 * 2 * 2 * 1 * 1 * 2 * 1 = 32 combos
     """
     if quick:
         values = {
@@ -271,6 +302,7 @@ def _build_hybrid_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "tiered_tier1_pct": [1.5],
             "rr_crypto_normal_vol": [1.3, 1.7],
         }
+        er_levels = ER_LEVELS_QUICK
     else:
         values = {
             "min_score_crypto": [40, 45, 50],
@@ -281,9 +313,10 @@ def _build_hybrid_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "tiered_tier1_pct": [1.0, 1.5, 2.0],
             "rr_crypto_normal_vol": [1.3, 1.5, 1.7],
         }
+        er_levels = ER_LEVELS
 
     grid = []
-    for sc, ss, ts, tc, be, t1, rr_cn in product(
+    for sc, ss, ts, tc, be, t1, rr_cn, (er_c, er_s) in product(
         values["min_score_crypto"],
         values["min_score_stock"],
         values["trail_stock"],
@@ -291,6 +324,7 @@ def _build_hybrid_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
         values["breakeven_pct"],
         values["tiered_tier1_pct"],
         values["rr_crypto_normal_vol"],
+        er_levels,
     ):
         grid.append(
             MultiPortfolioParamSet(
@@ -305,6 +339,8 @@ def _build_hybrid_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
                 rr_crypto_normal_vol=rr_cn,
                 # Derived: high_vol = normal + 0.5, low_vol = normal - 0.3
                 rr_stock_normal_vol=rr_cn + 0.2,  # Stocks slightly higher
+                er_crypto=er_c,
+                er_stock=er_s,
             )
         )
     return grid
@@ -313,8 +349,8 @@ def _build_hybrid_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
 def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """MAX grid: Per-asset-class params for everything.
 
-    Full: 3 * 3 * 3 * 3 * 3 * 3 * 3 * 2 = 4,374 combos
-    Quick: 2 * 2 * 2 * 2 * 2 * 2 * 1 * 1 = 64 combos → trim to 32
+    Full: 3 * 3 * 3 * 3 * 3 * 3 * 3 * 2 * 3(ER) * 3(R:R) = 39,366 combos
+    Quick: 2 * 2 * 2 * 2 * 2 * 2 * 1 * 1 * 1 * 2 = 128 combos
     """
     if quick:
         values = {
@@ -326,7 +362,9 @@ def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "partial_exit_crypto_pct": [1.5, 2.5],
             "partial_exit_stock_pct": [1.5],
             "tiered_tier1_pct": [1.5],
+            "rr_crypto_normal_vol": [1.3, 1.7],
         }
+        er_levels = ER_LEVELS_QUICK
     else:
         values = {
             "min_score_crypto": [40, 45, 50],
@@ -337,10 +375,12 @@ def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "partial_exit_crypto_pct": [1.5, 2.0, 2.5],
             "partial_exit_stock_pct": [1.0, 1.5, 2.0],
             "tiered_tier1_pct": [1.5, 2.0],
+            "rr_crypto_normal_vol": [1.3, 1.5, 1.7],
         }
+        er_levels = ER_LEVELS
 
     grid = []
-    for sc, ss, ts, tc, be, pec, pes, t1 in product(
+    for sc, ss, ts, tc, be, pec, pes, t1, rr_cn, (er_c, er_s) in product(
         values["min_score_crypto"],
         values["min_score_stock"],
         values["trail_stock"],
@@ -349,6 +389,8 @@ def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
         values["partial_exit_crypto_pct"],
         values["partial_exit_stock_pct"],
         values["tiered_tier1_pct"],
+        values["rr_crypto_normal_vol"],
+        er_levels,
     ):
         grid.append(
             MultiPortfolioParamSet(
@@ -363,6 +405,10 @@ def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
                 partial_exit_crypto_pct=pec,
                 partial_exit_stock_pct=pes,
                 max_hold_hours=48,  # Fixed for MAX stocks
+                rr_crypto_normal_vol=rr_cn,
+                rr_stock_normal_vol=rr_cn + 0.2,  # Stocks slightly higher
+                er_crypto=er_c,
+                er_stock=er_s,
             )
         )
     return grid

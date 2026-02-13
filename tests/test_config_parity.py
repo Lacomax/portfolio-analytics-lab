@@ -676,7 +676,7 @@ class TestNewTypedDataclasses:
     def test_entry_hybrid_crypto(self, cfg):
         hc = cfg.entry.hybrid_crypto
         assert isinstance(hc, cfg_module.HybridCryptoConfig)
-        assert hc.min_score == 40  # CPCV 2026-02-13: lowered from 50
+        assert hc.min_score == 45  # CPCV 2026-02-13: optimal from grid
         assert hc.dynamic_rr is True
 
     def test_entry_hybrid_stock(self, cfg):

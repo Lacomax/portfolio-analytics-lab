@@ -613,14 +613,14 @@ def print_portfolio_results(
     sorted_r = sorted(results, key=lambda r: r.oos_sharpe, reverse=True)
 
     print()
-    print("=" * 120)
+    print("=" * 150)
     print(f"  {portfolio_name.upper()} — CPCV Results ({len(results)} combinations)")
-    print("=" * 120)
+    print("=" * 150)
     print(
         f"{'Rank':>4} | {'OOS Sharpe':>10} | {'OOS PF':>6} | {'WR%':>5} | {'MaxDD':>6} | "
         f"{'Net PnL':>8} | {'Trades':>6} | {'IS/OOS':>6} | {'Fit':>4} | Parameters"
     )
-    print("-" * 130)
+    print("-" * 150)
 
     for i, r in enumerate(sorted_r[:top_n]):
         if r.is_overfit:
@@ -632,16 +632,16 @@ def print_portfolio_results(
         else:
             fit_flag = "OK"
         params_str = repr(r.params) if hasattr(r.params, "__repr__") else str(r.params)
-        # Truncate params string
-        if len(params_str) > 50:
-            params_str = params_str[:47] + "..."
+        # Truncate params string (80 chars to show ER fields)
+        if len(params_str) > 80:
+            params_str = params_str[:77] + "..."
         print(
             f"{i+1:>4} | {r.oos_sharpe:>10.3f} | {r.oos_pf:>6.2f} | {r.oos_wr:>4.1f}% | "
             f"{r.oos_max_dd:>5.1f}% | {r.oos_net_pnl:>8.0f} | {r.oos_total_trades:>6} | "
             f"{r.overfitting_ratio:>6.2f} | {fit_flag:>4} | {params_str}"
         )
 
-    print("-" * 130)
+    print("-" * 150)
 
     # Best robust result
     best_robust = None

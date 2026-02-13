@@ -35,7 +35,9 @@ class TestTradingConfigDefaults:
     def test_default_exit_config(self):
         config = TradingConfig()
         assert config.exit.atr_trail_stock == 2.0  # CPCV 2026-02-13 converged
-        assert config.exit.atr_trail_crypto == 1.5  # CPCV 2026-02-13 converged
+        assert (
+            config.exit.atr_trail_crypto == 2.0
+        )  # CPCV 2026-02-13 (4/5 portfolios converged)
         assert config.exit.atr_trail_leveraged == 3.0
         assert config.exit.breakeven_pct == 1.0  # CPCV 2026-02-13 converged
         assert config.exit.tiered_enabled is True
@@ -44,7 +46,7 @@ class TestTradingConfigDefaults:
 
     def test_default_smart_config(self):
         config = TradingConfig()
-        assert config.smart.partial_exit_pct == 2.0  # CPCV 2026-02-12 rerun
+        assert config.smart.partial_exit_pct == 2.5  # CPCV 2026-02-13 optimal
         assert config.smart.momentum_bars == 0  # A2 disabled
         assert config.smart.max_hold_hours == 48
         assert config.smart.dynamic_sizing_enabled is False
@@ -55,7 +57,7 @@ class TestTradingConfigDefaults:
         assert config.carver.atr_multiplier == 1.5
         assert config.carver.kelly_min_trades == 20
         assert config.carver.kelly_default_fraction == 0.02
-        assert config.carver.kelly_max_fraction == 0.05  # CPCV 2026-02-11
+        assert config.carver.kelly_max_fraction == 0.10  # CPCV 2026-02-13 optimal
         assert config.carver.sideways_mult == 0.7
 
     def test_default_crypto_config(self):
@@ -210,11 +212,11 @@ class TestGetATRTrailMultiplier:
         assert config.get_atr_trail_multiplier("9984.T") == 2.0
 
     def test_crypto_multiplier(self):
-        """Crypto → 1.5x ATR (CPCV 2026-02-13 converged: unanimous 5/5)."""
+        """Crypto → 2.0x ATR (CPCV 2026-02-13: 4/5 portfolios converged)."""
         config = TradingConfig()
-        assert config.get_atr_trail_multiplier("BTC-USD") == 1.5
-        assert config.get_atr_trail_multiplier("ETH-USD") == 1.5
-        assert config.get_atr_trail_multiplier("SOL-USD") == 1.5
+        assert config.get_atr_trail_multiplier("BTC-USD") == 2.0
+        assert config.get_atr_trail_multiplier("ETH-USD") == 2.0
+        assert config.get_atr_trail_multiplier("SOL-USD") == 2.0
 
     def test_leveraged_multiplier(self):
         """Leveraged ETFs → 3.0x ATR (wider for high volatility)."""
@@ -224,23 +226,23 @@ class TestGetATRTrailMultiplier:
         assert config.get_atr_trail_multiplier("LABD") == 3.0
 
     def test_not_inverted(self):
-        """CPCV 2026-02-13 converged: Stock trail (2.0) > Crypto trail (1.5).
-        CPCV optimization converged on wider stocks, tighter crypto.
+        """CPCV 2026-02-13: Stock trail (2.0) == Crypto trail (2.0).
+        Both converged to 2.0x ATR after commission fix.
         """
         config = TradingConfig()
         stock = config.get_atr_trail_multiplier("AAPL")
         crypto = config.get_atr_trail_multiplier("BTC-USD")
         assert (
-            stock > crypto
-        ), f"BUG: stock={stock}, crypto={crypto} — should be stock > crypto"
+            stock >= crypto
+        ), f"BUG: stock={stock}, crypto={crypto} — should be stock >= crypto"
 
     def test_leveraged_wider_than_stock(self):
-        """Leveraged (3.0) > Stock (2.0) > Crypto (1.5)."""
+        """Leveraged (3.0) > Stock (2.0) = Crypto (2.0)."""
         config = TradingConfig()
         lev = config.get_atr_trail_multiplier("SOXL")
         stock = config.get_atr_trail_multiplier("AAPL")
         crypto = config.get_atr_trail_multiplier("BTC-USD")
-        assert lev > stock > crypto
+        assert lev > stock >= crypto
 
 
 # =============================================================================
@@ -260,7 +262,9 @@ class TestFromConfigYaml:
         """Config.yaml should have the correct CPCV 2026-02-13 converged ATR values."""
         config = TradingConfig.from_config_yaml()
         assert config.exit.atr_trail_stock == 2.0  # CPCV 2026-02-13 converged
-        assert config.exit.atr_trail_crypto == 1.5  # CPCV 2026-02-13 converged
+        assert (
+            config.exit.atr_trail_crypto == 2.0
+        )  # CPCV 2026-02-13 (4/5 portfolios converged)
         assert config.exit.atr_trail_leveraged == 3.0
 
     def test_yaml_leveraged_etfs_loaded(self):

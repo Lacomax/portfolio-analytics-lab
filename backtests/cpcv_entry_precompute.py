@@ -40,9 +40,17 @@ _CFG = TradingConfig.from_config_yaml()
 VIX_HIGH = _CFG.vix.rr_high  # 25.0 (VIX above this: use high-vol R:R)
 VIX_LOW = _CFG.vix.rr_low  # 15.0 (VIX below this: use low-vol R:R)
 
-# Efficiency ratio thresholds (were hardcoded 0.10/0.15 — WRONG)
-_ER_CRYPTO = _CFG.crypto.min_efficiency_ratio  # 0.30
-_ER_STOCK = _CFG.risk.min_efficiency_ratio  # 0.20
+# Efficiency ratio thresholds — relaxed to grid minimum so Phase 1 doesn't
+# prematurely filter signals. Per-combo ER is checked in Phase 2 vectorized.
+_ER_CRYPTO = 0.10  # Min of ER_LEVELS grid (was _CFG.crypto.min_efficiency_ratio = 0.30)
+_ER_STOCK = 0.10  # Min of ER_LEVELS grid (was _CFG.risk.min_efficiency_ratio = 0.20)
+
+# Dynamic R:R floors — most permissive possible from grid rr_crypto_normal_vol=[1.3, 1.5, 1.7]
+# Phase 1 uses these to avoid filtering signals that ANY grid combo might accept.
+# Per-combo R:R is checked in Phase 2 vectorized for HYBRID/MAX.
+# Derivation: high = normal + 0.5, low = normal - 0.3 (from grid builder comments)
+_PHASE1_RR_CRYPTO = {"high": 1.8, "normal": 1.3, "low": 1.0}  # min rr_normal=1.3
+_PHASE1_RR_STOCK = {"high": 2.0, "normal": 1.5, "low": 1.2}  # min rr_stock_normal=1.5
 
 # Default leveraged ETF set (from symbol_classifier defaults)
 DEFAULT_LEVERAGED = {
@@ -278,17 +286,18 @@ def compute_hybrid_flag(
     _is_crypto = is_crypto(symbol) or is_crypto_futures(symbol)
 
     if _is_crypto:
-        # Crypto path — MAX-style with dynamic R:R (from config)
+        # Crypto path — Phase 1 uses floor R:R (most permissive grid combo)
+        # Per-combo R:R checked in Phase 2 vectorized
         min_rr = _get_dynamic_rr(
             vix_level,
-            rr_high=_CFG.hybrid_crypto.rr_high_vol,
-            rr_normal=_CFG.hybrid_crypto.rr_normal_vol,
-            rr_low=_CFG.hybrid_crypto.rr_low_vol,
+            rr_high=_PHASE1_RR_CRYPTO["high"],
+            rr_normal=_PHASE1_RR_CRYPTO["normal"],
+            rr_low=_PHASE1_RR_CRYPTO["low"],
         )
         if 0 < risk_reward < min_rr:
             return False
 
-        # ER check (crypto threshold from config)
+        # ER check (relaxed floor — per-combo ER in Phase 2)
         if efficiency_ratio < _ER_CRYPTO:
             return False
 
@@ -307,20 +316,20 @@ def compute_hybrid_flag(
                 return False
 
     else:
-        # Stock path — CARVER filters + dynamic R:R
+        # Stock path — Phase 1 uses floor R:R (most permissive grid combo)
         if direction == "short":
             return False
 
         min_rr = _get_dynamic_rr(
             vix_level,
-            rr_high=_CFG.hybrid_stock.rr_high_vol,
-            rr_normal=_CFG.hybrid_stock.rr_normal_vol,
-            rr_low=_CFG.hybrid_stock.rr_low_vol,
+            rr_high=_PHASE1_RR_STOCK["high"],
+            rr_normal=_PHASE1_RR_STOCK["normal"],
+            rr_low=_PHASE1_RR_STOCK["low"],
         )
         if 0 < risk_reward < min_rr:
             return False
 
-        # ER check (stock threshold from config)
+        # ER check (relaxed floor — per-combo ER in Phase 2)
         if efficiency_ratio < _ER_STOCK:
             return False
 
@@ -361,25 +370,26 @@ def compute_max_flag(
     if not _is_crypto and direction == "short":
         return False
 
-    # Dynamic R:R (VIX-based, per-asset-class from config — v3.53.0)
+    # Dynamic R:R — Phase 1 uses floor values (most permissive grid combo)
+    # Per-combo R:R checked in Phase 2 vectorized
     if _is_crypto:
         min_rr = _get_dynamic_rr(
             vix_level,
-            rr_high=_CFG.max_portfolio.entry_crypto.rr_high_vol,
-            rr_normal=_CFG.max_portfolio.entry_crypto.rr_normal_vol,
-            rr_low=_CFG.max_portfolio.entry_crypto.rr_low_vol,
+            rr_high=_PHASE1_RR_CRYPTO["high"],
+            rr_normal=_PHASE1_RR_CRYPTO["normal"],
+            rr_low=_PHASE1_RR_CRYPTO["low"],
         )
     else:
         min_rr = _get_dynamic_rr(
             vix_level,
-            rr_high=_CFG.max_portfolio.entry_stock.rr_high_vol,
-            rr_normal=_CFG.max_portfolio.entry_stock.rr_normal_vol,
-            rr_low=_CFG.max_portfolio.entry_stock.rr_low_vol,
+            rr_high=_PHASE1_RR_STOCK["high"],
+            rr_normal=_PHASE1_RR_STOCK["normal"],
+            rr_low=_PHASE1_RR_STOCK["low"],
         )
     if 0 < risk_reward < min_rr:
         return False
 
-    # ER check (per-asset-class from config)
+    # ER check (relaxed floor — per-combo ER in Phase 2)
     er_threshold = _ER_CRYPTO if _is_crypto else _ER_STOCK
     if efficiency_ratio < er_threshold:
         return False

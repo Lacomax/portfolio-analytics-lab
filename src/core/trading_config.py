@@ -67,7 +67,7 @@ class ExitConfig:
     atr_trail_stock: float = (
         2.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
     )
-    atr_trail_crypto: float = 1.5  # CPCV 2026-02-13 converged: unanimous 5/5
+    atr_trail_crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
     atr_trail_leveraged: float = 3.0
     # Breakeven
     breakeven_pct: float = (
@@ -100,7 +100,7 @@ class PortfolioExitOverrides:
 class SmartConfig:
     """SMART portfolio specific settings (A1-A5)."""
 
-    partial_exit_pct: float = 2.0  # CPCV 2026-02-12 rerun: reverted to 2.0
+    partial_exit_pct: float = 2.5  # CPCV 2026-02-13 rerun: raised to 2.5
     momentum_bars: int = 0  # A2: DISABLED
     volume_multiplier: float = 1.3  # A3: Volume filter
     max_hold_hours: int = 48  # A4: Time exit
@@ -124,7 +124,7 @@ class CarverConfig:
     # Kelly
     kelly_min_trades: int = 20
     kelly_default_fraction: float = 0.02
-    kelly_max_fraction: float = 0.05  # CPCV 2026-02-11: Quarter-Kelly
+    kelly_max_fraction: float = 0.10  # CPCV 2026-02-13 rerun: Half-Kelly
     # Transition multipliers
     bull_early_mult: float = 1.0
     bull_established_mult: float = 1.0
@@ -176,7 +176,7 @@ class HybridCryptoConfig:
     Uses identical VIX-based dynamic R:R thresholds as MAX crypto.
     """
 
-    min_score: int = 40  # CPCV 2026-02-13: lowered from 50
+    min_score: int = 45  # CPCV 2026-02-13 rerun: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
     rr_normal_vol: float = 1.3  # CPCV 2026-02-11: lowered from 1.5
@@ -203,7 +203,7 @@ class MaxEntryConfig:
     """MAX portfolio entry thresholds per asset class."""
 
     min_quality: str = "GOOD"
-    min_score: int = 45
+    min_score: int = 50  # CPCV 2026-02-13 rerun
     # Dynamic R:R based on volatility
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # R:R when volatility HIGH
@@ -228,16 +228,16 @@ class MaxConfig:
     entry_stock: MaxEntryConfig | None = None
 
     # Trailing stops (ATR multipliers)
-    trailing_crypto: float = 1.5  # CPCV 2026-02-13 converged: unanimous 5/5
+    trailing_crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
     trailing_stock: float = 2.0  # CPCV 2026-02-13 converged: majority 3/5
     trailing_leveraged: float = 3.0
 
     # Breakeven thresholds
-    breakeven_crypto_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5
-    breakeven_stock_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5
+    breakeven_crypto_pct: float = 0.75  # CPCV 2026-02-13 rerun
+    breakeven_stock_pct: float = 0.75  # CPCV 2026-02-13 rerun
 
     # Partial exit settings
-    partial_exit_crypto_pct: float = 2.5  # CPCV 2026-02-13 converged
+    partial_exit_crypto_pct: float = 2.0  # CPCV 2026-02-13 rerun
     partial_exit_stock_pct: float = 2.0  # CPCV 2026-02-13 converged
     partial_exit_fraction: float = 0.5
 
@@ -255,7 +255,7 @@ class MaxConfig:
             "entry_crypto",
             self.entry_crypto
             or MaxEntryConfig(
-                min_score=45,  # CPCV 2026-02-12 rerun: converged to 45
+                min_score=50,  # CPCV 2026-02-13 rerun: raised to 50
                 rr_high_vol=2.0,
                 rr_normal_vol=1.5,
                 rr_low_vol=1.2,
@@ -634,7 +634,7 @@ class TradingConfig:
         tiered_raw = ts_raw.get("tiered", {})
         exit_cfg = ExitConfig(
             atr_trail_stock=ts_raw.get("stock", 2.0),  # CPCV 2026-02-13 converged
-            atr_trail_crypto=ts_raw.get("crypto", 1.5),  # CPCV 2026-02-13 converged
+            atr_trail_crypto=ts_raw.get("crypto", 2.0),  # CPCV 2026-02-13 rerun
             atr_trail_leveraged=ts_raw.get("leveraged", 3.0),
             breakeven_pct=exit_raw.get("breakeven_pct", 1.0),
             breakeven_buffer_multiplier=exit_raw.get(
@@ -651,7 +651,7 @@ class TradingConfig:
         # SMART
         smart_raw = raw.get("smart", {})
         smart_cfg = SmartConfig(
-            partial_exit_pct=smart_raw.get("partial_exit_pct", 2.0),
+            partial_exit_pct=smart_raw.get("partial_exit_pct", 2.5),
             momentum_bars=smart_raw.get("momentum_bars", 0),
             volume_multiplier=smart_raw.get("volume_multiplier", 1.3),
             max_hold_hours=smart_raw.get("max_hold_hours", 48),
@@ -672,7 +672,7 @@ class TradingConfig:
             max_position_pct=carver_raw.get("max_position_pct", 0.20) * 100,
             kelly_min_trades=carver_raw.get("kelly_min_trades", 20),
             kelly_default_fraction=carver_raw.get("kelly_default_fraction", 0.02),
-            kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.05),
+            kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.10),
             bull_early_mult=carver_raw.get("bull_early_multiplier", 1.0),
             bull_established_mult=carver_raw.get("bull_established_multiplier", 1.0),
             bull_late_mult=carver_raw.get("bull_late_multiplier", 0.5),
@@ -815,7 +815,7 @@ class TradingConfig:
         max_entry_crypto = (
             MaxEntryConfig(
                 min_quality=max_crypto_raw.get("min_quality", "GOOD"),
-                min_score=max_crypto_raw.get("min_score", 45),  # CPCV 2026-02-12 rerun
+                min_score=max_crypto_raw.get("min_score", 50),  # CPCV 2026-02-13 rerun
                 dynamic_rr=max_crypto_raw.get("dynamic_rr", True),
                 rr_high_vol=max_crypto_raw.get("rr_high_vol", 2.0),
                 rr_normal_vol=max_crypto_raw.get("rr_normal_vol", 1.5),
@@ -845,16 +845,24 @@ class TradingConfig:
             entry_crypto=max_entry_crypto,
             entry_stock=max_entry_stock,
             trailing_crypto=max_trailing_raw.get(
-                "crypto", 1.5
-            ),  # CPCV 2026-02-13 converged
+                "crypto", 2.0
+            ),  # CPCV 2026-02-13 rerun
             trailing_stock=max_trailing_raw.get(
                 "stock", 2.0
             ),  # CPCV 2026-02-13 converged
             trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
-            breakeven_crypto_pct=max_be_raw.get("crypto_pct", 1.0),  # CPCV converged
-            breakeven_stock_pct=max_be_raw.get("stock_pct", 1.0),  # CPCV converged
-            partial_exit_crypto_pct=max_pe_raw.get("crypto_pct", 2.5),  # CPCV converged
-            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 2.0),  # CPCV converged
+            breakeven_crypto_pct=max_be_raw.get(
+                "crypto_pct", 0.75
+            ),  # CPCV 2026-02-13 rerun
+            breakeven_stock_pct=max_be_raw.get(
+                "stock_pct", 0.75
+            ),  # CPCV 2026-02-13 rerun
+            partial_exit_crypto_pct=max_pe_raw.get(
+                "crypto_pct", 2.0
+            ),  # CPCV 2026-02-13 rerun
+            partial_exit_stock_pct=max_pe_raw.get(
+                "stock_pct", 2.0
+            ),  # CPCV 2026-02-13 rerun
             partial_exit_fraction=max_pe_raw.get("exit_fraction", 0.5),
             crypto_max_hold_hours=max_raw.get("time_exits", {}).get(
                 "crypto_max_hold_hours", 24
@@ -868,7 +876,7 @@ class TradingConfig:
         # Hybrid crypto path (same as MAX crypto)
         hc_raw = entry_raw.get("hybrid_crypto", {})
         hybrid_crypto_cfg = HybridCryptoConfig(
-            min_score=hc_raw.get("min_score", 40),  # CPCV 2026-02-13
+            min_score=hc_raw.get("min_score", 45),  # CPCV 2026-02-13 rerun
             dynamic_rr=hc_raw.get("dynamic_rr", True),
             rr_high_vol=hc_raw.get("rr_high_vol", 2.0),
             rr_normal_vol=hc_raw.get("rr_normal_vol", 1.3),

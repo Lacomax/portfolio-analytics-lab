@@ -204,8 +204,8 @@ class TestCanEnterMax:
         assert result.can_enter
 
     def test_crypto_low_score_rejected(self):
-        """MAX crypto min_score is 45 (CPCV 2026-02-12 rerun)."""
-        signal = make_signal(symbol="BTC-USD", score=40)
+        """MAX crypto min_score is 50 (CPCV 2026-02-13)."""
+        signal = make_signal(symbol="BTC-USD", score=45)
         snap = make_snapshot()
         config = make_config()
         result = can_enter_max(signal, snap, config)
@@ -213,7 +213,7 @@ class TestCanEnterMax:
         assert "Score" in result.reason
 
     def test_crypto_at_min_score_passes(self):
-        signal = make_signal(symbol="BTC-USD", score=45, risk_reward=2.0)
+        signal = make_signal(symbol="BTC-USD", score=50, risk_reward=2.0)
         snap = make_snapshot(open_symbols=[])
         config = make_config()
         result = can_enter_max(signal, snap, config, vix_level=20.0)
