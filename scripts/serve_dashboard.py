@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
@@ -256,6 +256,51 @@ def pos_progress(pos: dict) -> float:
     return max(0, min(100, raw))
 
 
+def _calc_sharpe(trades: list) -> float:
+    """Per-trade Sharpe ratio from trade return percentages."""
+    returns = [_n(t.get("pnl_pct"), 0) for t in trades]
+    if len(returns) < 2:
+        return 0.0
+    mean_r = sum(returns) / len(returns)
+    var_r = sum((r - mean_r) ** 2 for r in returns) / (len(returns) - 1)
+    std_r = var_r**0.5
+    return mean_r / std_r if std_r > 0 else 0.0
+
+
+def _calc_trade_stats(trades: list) -> dict:
+    """Calculate avg win, avg loss, best, worst, avg duration from trades."""
+    pnls = [_n(t.get("pnl"), 0) for t in trades]
+    wins = [p for p in pnls if p > 0]
+    losses = [p for p in pnls if p <= 0]
+    durations = []
+    for t in trades:
+        et, xt = t.get("entry_time", ""), t.get("exit_time", "")
+        if et and xt:
+            try:
+                durations.append(
+                    (
+                        datetime.fromisoformat(xt) - datetime.fromisoformat(et)
+                    ).total_seconds()
+                    / 3600
+                )
+            except (ValueError, TypeError):
+                pass
+    avg_dur = sum(durations) / len(durations) if durations else 0
+    if avg_dur < 1:
+        dur_str = f"{int(avg_dur * 60)}m"
+    elif avg_dur < 24:
+        dur_str = f"{avg_dur:.1f}h"
+    else:
+        dur_str = f"{avg_dur / 24:.1f}d"
+    return {
+        "avg_win": sum(wins) / len(wins) if wins else 0,
+        "avg_loss": sum(losses) / len(losses) if losses else 0,
+        "best": max(pnls) if pnls else 0,
+        "worst": min(pnls) if pnls else 0,
+        "avg_dur": dur_str,
+    }
+
+
 # ── Collect all data ─────────────────────────────────────────────────────
 
 
@@ -378,11 +423,13 @@ def build_html(d: dict) -> str:
         _css(d["now"]),
         _header(d),
         _portfolio_cards(d["portfolios"]),
+        _equity_curve_section(d["portfolios"]),
         _candlestick_section(d),
         _positions_table(d["all_positions"]),
         _trades_table(d["all_trades"]),
         _signals_table(d["signals"]),
         _risk_section(d["portfolios"]),
+        _heatmap_section(d["all_trades"]),
         _analytics_section(d["portfolios"], d["all_trades"]),
         _footer(d["now"]),
         _scripts(d),
@@ -474,6 +521,25 @@ tbody tr{{transition:background .1s}}tbody tr:hover{{background:rgba(88,166,255,
 @media(max-width:1024px){{.ag{{grid-template-columns:1fr}}}}
 @media(max-width:768px){{.container{{padding:8px 12px}}.hdr{{flex-direction:column;gap:10px;padding:10px 14px}}.pf-grid{{grid-template-columns:1fr}}.risk-grid{{grid-template-columns:1fr}}.nav{{padding:0 10px}}.candle-grid{{grid-template-columns:1fr}}}}
 @media print{{body{{background:#fff;color:#000}}.nav{{display:none}}table{{font-size:.7rem}}}}
+.refresh-wrap{{display:flex;align-items:center;gap:6px}}
+.refresh-cd{{font-variant-numeric:tabular-nums;min-width:28px;text-align:center}}
+.refresh-btn{{background:none;border:1px solid var(--bd);color:var(--t2);border-radius:4px;padding:2px 8px;font-size:.72rem;cursor:pointer;transition:.15s}}
+.refresh-btn:hover{{border-color:var(--bd2);color:var(--t1)}}
+.pf-selector{{display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;align-items:center}}
+.pf-btn{{padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;cursor:pointer;border:1px solid;opacity:1;transition:.15s;letter-spacing:.05em;background:none}}
+.pf-btn.off{{opacity:.25}}
+.chart-tooltip{{position:absolute;display:none;background:var(--bg1);border:1px solid var(--bd);border-radius:6px;padding:8px 12px;font-size:.75rem;z-index:10;pointer-events:none;box-shadow:var(--shadow);white-space:nowrap}}
+.chart-tooltip .tt-pf{{font-weight:700;margin-bottom:3px}}.chart-tooltip .tt-row{{display:flex;justify-content:space-between;gap:16px;color:var(--t2)}}.chart-tooltip .tt-val{{font-weight:600;color:var(--t1)}}
+.filter-row{{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center}}
+.filter-sel{{background:var(--bg2);color:var(--t1);border:1px solid var(--bd);border-radius:4px;padding:4px 8px;font-size:.75rem;cursor:pointer}}.filter-sel:focus{{outline:none;border-color:var(--cyan)}}
+.hm-wrap{{display:flex;gap:2px;overflow-x:auto;padding:4px 0}}
+.hm-col{{display:flex;flex-direction:column;gap:2px}}.hm-cell{{width:13px;height:13px;border-radius:2px;background:var(--bg2)}}.hm-cell:hover{{outline:1px solid var(--t2)}}
+.hm-labels{{display:flex;flex-direction:column;gap:2px;padding-right:4px;flex-shrink:0}}.hm-labels span{{height:13px;font-size:.58rem;color:var(--t3);line-height:13px}}
+.hm-months{{display:flex;gap:2px;padding-left:30px;margin-bottom:2px}}.hm-months span{{font-size:.58rem;color:var(--t3);min-width:15px}}
+.hm-legend{{display:flex;align-items:center;gap:4px;margin-top:8px;font-size:.65rem;color:var(--t3)}}.hm-legend .hm-cell{{cursor:default}}
+.hm-stats{{display:flex;gap:16px;margin-top:8px;font-size:.78rem}}
+.eq-chart{{height:350px;position:relative}}
+.pf-card .mets3{{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--bd)}}
 </style></head><body>"""
 
 
@@ -503,10 +569,12 @@ def _header(d: dict) -> str:
 <div class="right"><span class="badge {regime_cls}">Market: {regime.replace('_',' ').title()}</span>
 <span class="badge {crypto_cls}">Crypto: {crypto_r}</span>
 <span class="badge bg-vix {vix_cls}">VIX {vix:.1f}</span>
-<span class="badge bg-active"><span class="pulse">&#9679;</span> Live</span></div></div>
-<nav class="nav"><a href="#overview" class="active">Portfolios</a><a href="#charts">Charts</a>
+<div class="refresh-wrap"><span class="badge bg-active"><span class="pulse">&#9679;</span> Live</span>
+<span class="badge refresh-cd" id="refresh-cd" title="Auto-refresh countdown">60s</span>
+<button class="refresh-btn" id="refresh-btn" onclick="toggleRefresh()" title="Pause/Resume auto-refresh">&#10074;&#10074;</button></div></div></div>
+<nav class="nav"><a href="#overview" class="active">Portfolios</a><a href="#equity">Equity</a><a href="#charts">Charts</a>
 <a href="#positions">Positions</a><a href="#trades">Trades</a><a href="#signals">Signals</a>
-<a href="#risk">Risk</a><a href="#analytics">Analytics</a></nav>"""
+<a href="#risk">Risk</a><a href="#heatmap">Heatmap</a><a href="#analytics">Analytics</a></nav>"""
 
 
 def _portfolio_cards(portfolios: dict) -> str:
@@ -540,6 +608,9 @@ def _portfolio_cards(portfolios: dict) -> str:
         lead = (
             '<span class="leader">LEADER</span>' if pnl == best_pnl and pnl > 0 else ""
         )
+        trades = pd.get("trades_history", [])
+        sharpe = _calc_sharpe(trades)
+        ts = _calc_trade_stats(trades)
         cards.append(f"""<div class="pf-card"><div class="acc" style="background:{c}"></div>{lead}
 <div class="nm" style="color:{c}">{short} — {esc(nm)}</div>
 <div class="eq">{fmt_money(eq)}</div><div class="pl {pnl_cls(pnl)}">{fmt_money(pnl,True)} ({fmt_pct(pnl_p,True)})</div>
@@ -548,9 +619,83 @@ def _portfolio_cards(portfolios: dict) -> str:
 <div class="met"><span>Open</span><span>{nop}</span></div>
 <div class="met"><span>Max DD</span><span class="negative">{dd:.2f}%</span></div>
 <div class="met"><span>Heat</span><span class="{'negative' if heat>4 else 'positive'}">{heat:.1f}%</span></div>
+<div class="met"><span>Sharpe</span><span class="{pnl_cls(sharpe)}">{sharpe:.2f}</span></div></div>
+<div class="mets3"><div class="met"><span>Avg Win</span><span class="positive">{fmt_money(ts['avg_win'])}</span></div>
+<div class="met"><span>Avg Loss</span><span class="negative">{fmt_money(ts['avg_loss'])}</span></div>
+<div class="met"><span>Avg Duration</span><span class="muted">{ts['avg_dur']}</span></div>
+<div class="met"><span>Best Trade</span><span class="positive">{fmt_money(ts['best'],True)}</span></div>
+<div class="met"><span>Worst Trade</span><span class="negative">{fmt_money(ts['worst'],True)}</span></div>
 <div class="met"><span>Commissions</span><span class="muted">{fmt_money(comm)}</span></div></div></div>""")
     return f"""<div class="container"><div class="section" id="overview"><div class="section-hdr">
 <h2>Portfolio Performance</h2></div><div class="pf-grid">{''.join(cards)}</div></div>"""
+
+
+def _equity_curve_section(portfolios: dict) -> str:
+    """Equity curve line chart reconstructed from closed trade history."""
+    order = ["conservative", "hybrid", "smart", "carver", "max", "ib_live"]
+    # Collect all exit dates across portfolios for a common x-axis
+    all_dates: set[str] = set()
+    pf_trades: dict[str, list] = {}
+    for pname in order:
+        pd = portfolios.get(pname)
+        if not isinstance(pd, dict):
+            continue
+        trades = sorted(
+            pd.get("trades_history", []), key=lambda t: t.get("exit_time", "")
+        )
+        if not trades:
+            continue
+        pf_trades[pname] = trades
+        for t in trades:
+            xt = t.get("exit_time", "")[:10]
+            if xt:
+                all_dates.add(xt)
+
+    if not all_dates:
+        return ""
+
+    sorted_dates = sorted(all_dates)
+    datasets = []
+    for pname, trades in pf_trades.items():
+        color = PORTFOLIO_COLORS.get(pname, "#888")
+        short = PORTFOLIO_SHORT.get(pname, pname[:3].upper())
+        eq = 10000.0
+        eq_by_date: dict[str, float] = {}
+        for t in trades:
+            eq += _n(t.get("pnl"), 0)
+            d = t.get("exit_time", "")[:10]
+            if d:
+                eq_by_date[d] = round(eq, 2)
+        data = []
+        last_eq = 10000.0
+        for d in sorted_dates:
+            if d in eq_by_date:
+                last_eq = eq_by_date[d]
+            data.append(last_eq)
+        datasets.append(
+            {
+                "label": short,
+                "data": data,
+                "borderColor": color,
+                "fill": False,
+                "tension": 0.3,
+                "pointRadius": 1,
+                "borderWidth": 2,
+            }
+        )
+
+    return f"""<div class="section" id="equity"><div class="section-hdr">
+<h2>Equity Curves <span class="cnt">{len(datasets)} portfolios</span></h2></div>
+<div class="cc"><div class="eq-chart"><canvas id="ch-equity"></canvas></div></div>
+<script>
+new Chart(document.getElementById('ch-equity'),{{type:'line',
+data:{{labels:{json.dumps(sorted_dates)},datasets:{json.dumps(datasets)}}},
+options:{{responsive:true,maintainAspectRatio:false,
+plugins:{{legend:{{position:'top',labels:{{boxWidth:10,padding:12,font:{{size:11}}}}}}}},
+scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v.toLocaleString()}}}},
+x:{{grid:{{display:false}},ticks:{{maxTicksLimit:12,font:{{size:9}}}}}}}},
+interaction:{{intersect:false,mode:'index'}}}}}});
+</script></div>"""
 
 
 def _candlestick_section(d: dict) -> str:
@@ -573,21 +718,41 @@ def _candlestick_section(d: dict) -> str:
         if not candles:
             continue
 
+        # FX ratio: convert USD position prices → native currency for chart display
+        # OHLCV candles are in native currency, position prices are stored in USD
+        latest_native = candles[-1]["close"] if candles else 0
+        first_current_usd = _n(pos_list[0].get("current_price"), 0)
+        fx_native = (
+            (latest_native / first_current_usd) if first_current_usd > 0 else 1.0
+        )
+
         # Gather entry/stop/target lines from all portfolios holding this symbol
         markers = []
         for p in pos_list:
             pf_short = p.get("_pf_short", "?")
             pf_color = p.get("_pf_color", "#888")
+            # Convert entry timestamp for vertical entry markers
+            entry_ts = 0
+            et = p.get("entry_time", "")
+            if et:
+                try:
+                    entry_ts = int(datetime.fromisoformat(et).timestamp())
+                except (ValueError, TypeError):
+                    pass
             markers.append(
                 {
                     "pf": pf_short,
                     "color": pf_color,
-                    "entry": p.get("entry_price", 0),
-                    "stop": p.get("stop_loss", 0),
-                    "target": p.get("target", 0),
-                    "trailing": p.get("trailing_stop", 0),
-                    "direction": p.get("direction", "long"),
-                    "pnl_pct": p.get("pnl_pct", 0),
+                    "entry": round(_n(p.get("entry_price"), 0) * fx_native, 6),
+                    "stop": round(_n(p.get("stop_loss"), 0) * fx_native, 6),
+                    "target": round(_n(p.get("target"), 0) * fx_native, 6),
+                    "trailing": round(_n(p.get("trailing_stop"), 0) * fx_native, 6),
+                    "direction": _n(p.get("direction"), "long"),
+                    "pnl_pct": _n(p.get("pnl_pct"), 0),
+                    "atr": round(_n(p.get("atr"), 0) * fx_native, 6),
+                    "shares": _n(p.get("shares"), 0),
+                    "entry_ts": entry_ts,
+                    "entry_usd": round(_n(p.get("entry_price"), 0), 4),
                 }
             )
 
@@ -597,15 +762,27 @@ def _candlestick_section(d: dict) -> str:
         dir_arrow = "&#9650;" if direction == "long" else "&#9660;"
         pnl_pct = first.get("pnl_pct", 0)
 
-        chart_id = f"chart-{sym.replace('-','_').replace('.','_')}"
+        # Use _ only (no -) so togglePf_<id> is a valid JS identifier
+        chart_id = f"chart_{sym.replace('-','_').replace('.','_')}"
+        # Build portfolio selector buttons
+        pf_btns = ""
+        for m in markers:
+            pf_btns += (
+                f'<span class="pf-btn" data-pf="{m["pf"]}" '
+                f'style="color:{m["color"]};border-color:{m["color"]}" '
+                f'onclick="togglePf_{chart_id}(this,\'{m["pf"]}\')">{m["pf"]}</span>'
+            )
         cards.append(f"""<div class="candle-card">
 <h3><span><span class="sym">{esc(sym)}</span> <span class="rgn-tag">{region}</span>
 <span class="db {direction}">{dir_arrow}</span></span>
 <span class="info {pnl_cls(pnl_pct)}">{fmt_pct(pnl_pct,True)}</span></h3>
-<div class="candle-chart" id="{chart_id}"></div>
+<div class="pf-selector">{pf_btns}</div>
+<div style="position:relative"><div class="candle-chart" id="{chart_id}"></div>
+<div class="chart-tooltip" id="tt_{chart_id}"></div></div>
 <script>
 (function(){{
 const c=document.getElementById('{chart_id}');
+const tt=document.getElementById('tt_{chart_id}');
 const chart=LightweightCharts.createChart(c,{{
 width:c.offsetWidth,height:300,
 layout:{{background:{{color:'#161b22'}},textColor:'#8b949e'}},
@@ -617,13 +794,45 @@ const cs=chart.addCandlestickSeries({{
 upColor:'#3fb950',downColor:'#f85149',borderUpColor:'#3fb950',borderDownColor:'#f85149',
 wickUpColor:'#3fb950',wickDownColor:'#f85149'}});
 cs.setData({json.dumps(candles)});
-const markers={json.dumps(markers)};
-markers.forEach(m=>{{
-if(m.entry>0)cs.createPriceLine({{price:m.entry,color:m.color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:m.pf+' Entry'}});
-if(m.stop>0)cs.createPriceLine({{price:m.stop,color:'#f85149',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:m.pf+' SL'}});
-if(m.target>0)cs.createPriceLine({{price:m.target,color:'#3fb950',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:m.pf+' TP'}});
-if(m.trailing>0&&m.trailing!==m.stop)cs.createPriceLine({{price:m.trailing,color:'#d29922',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:m.pf+' Trail'}});
-}});
+const allMarkers={json.dumps(markers)};
+const pfState={{}};
+function addLines(m){{
+const lines=[];
+if(m.entry>0)lines.push(cs.createPriceLine({{price:m.entry,color:m.color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:m.pf+' Entry'}}));
+if(m.stop>0)lines.push(cs.createPriceLine({{price:m.stop,color:'#f85149',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:m.pf+' SL'}}));
+if(m.target>0)lines.push(cs.createPriceLine({{price:m.target,color:'#3fb950',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:m.pf+' TP'}}));
+if(m.trailing>0&&m.trailing!==m.stop)lines.push(cs.createPriceLine({{price:m.trailing,color:'#d29922',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:m.pf+' Trail'}}));
+return lines;}}
+allMarkers.forEach(m=>{{pfState[m.pf]={{visible:true,lines:addLines(m),data:m}}}});
+/* Entry arrow markers on chart (vertical entry indicator) */
+const entryArrows=[];
+allMarkers.forEach(m=>{{if(m.entry_ts>0)entryArrows.push({{
+time:m.entry_ts,position:m.direction==='long'?'belowBar':'aboveBar',
+color:m.color,shape:m.direction==='long'?'arrowUp':'arrowDown',text:m.pf}})}});
+entryArrows.sort((a,b)=>a.time-b.time);
+if(entryArrows.length>0)cs.setMarkers(entryArrows);
+window['togglePf_{chart_id}']=function(btn,pf){{
+const s=pfState[pf];if(!s)return;
+if(s.visible){{s.lines.forEach(l=>cs.removePriceLine(l));s.lines=[];s.visible=false;btn.classList.add('off')}}
+else{{s.lines=addLines(s.data);s.visible=true;btn.classList.remove('off')}}}};
+chart.subscribeCrosshairMove(function(param){{
+if(!param.point){{tt.style.display='none';return}}
+const sd=param.seriesData.get(cs);if(!sd){{tt.style.display='none';return}}
+const cp=sd.close||sd.value||0;const thr=cp*0.004;let found=null,ltype='';
+for(const m of allMarkers){{if(pfState[m.pf]&&!pfState[m.pf].visible)continue;
+if(m.entry>0&&Math.abs(cp-m.entry)<thr){{found=m;ltype='Entry';break}}
+if(m.stop>0&&Math.abs(cp-m.stop)<thr){{found=m;ltype='Stop Loss';break}}
+if(m.target>0&&Math.abs(cp-m.target)<thr){{found=m;ltype='Target';break}}
+if(m.trailing>0&&Math.abs(cp-m.trailing)<thr){{found=m;ltype='Trail';break}}}}
+if(found){{const pv=ltype==='Entry'?found.entry:ltype==='Stop Loss'?found.stop:ltype==='Target'?found.target:found.trailing;
+const dp=found.entry<1?4:2;const dist=found.entry>0?((pv-found.entry)/found.entry*100).toFixed(2):'?';
+const atrD=found.atr>0?Math.abs((pv-found.entry)/found.atr).toFixed(1)+'x':'-';
+tt.innerHTML='<div class="tt-pf" style="color:'+found.color+'">'+found.pf+' '+found.direction.toUpperCase()+'</div>'+
+'<div class="tt-row"><span>'+ltype+'</span><span class="tt-val">$'+found.entry_usd.toFixed(dp)+'</span></div>'+
+'<div class="tt-row"><span>From Entry</span><span class="tt-val">'+dist+'%</span></div>'+
+'<div class="tt-row"><span>ATR dist</span><span class="tt-val">'+atrD+'</span></div>';
+tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-160)+'px';tt.style.top=(param.point.y+12)+'px'}}
+else{{tt.style.display='none'}}}});
 chart.timeScale().fitContent();
 new ResizeObserver(()=>chart.applyOptions({{width:c.offsetWidth}})).observe(c);
 }})();
@@ -684,11 +893,20 @@ def _positions_table(positions: list) -> str:
 <td><div class="prog"><div class="prog-fill" style="width:{prog:.0f}%;background:{pc2}"></div></div></td>
 <td>{fmt_price(sl)}</td><td>{fmt_price(tr)}</td><td>{fmt_price(tgt)}</td><td>{beh}</td>
 <td><span class="qb" style="background:rgba({hex_rgb(qc)},.12);color:{qc}">{q}</span></td>
-<td>{abs(sc):.0f}</td><td class="{'negative' if mae<0 else 'muted'}">{mae:.2f}%</td>
-<td class="positive">{mfe:.2f}%</td><td>{dur}</td></tr>""")
+<td>{abs(sc):.0f}</td><td class="{'negative' if mae<0 else 'muted'}">{fmt_money(abs(mae / 100 * entry * sh * mult)) if mae else '$0.00'}</td>
+<td class="positive">{fmt_money(abs(mfe / 100 * entry * sh * mult)) if mfe else '$0.00'}</td><td>{dur}</td></tr>""")
+
+    # Build filter options from the data
+    pf_opts = sorted({p.get("_pf_short", "") for p in positions if p.get("_pf_short")})
+    rgn_opts = sorted({p.get("_region", "") for p in positions if p.get("_region")})
+    pf_sel = "".join(f'<option value="{o}">{o}</option>' for o in pf_opts)
+    rgn_sel = "".join(f'<option value="{o}">{o}</option>' for o in rgn_opts)
 
     return f"""<div class="section" id="positions"><div class="section-hdr">
 <h2>Open Positions <span class="cnt">{len(positions)}</span></h2></div>
+<div class="filter-row"><select class="filter-sel" onchange="filterTbl('pos-tbl',0,this.value)"><option value="">All Portfolios</option>{pf_sel}</select>
+<select class="filter-sel" onchange="filterTbl('pos-tbl',1,this.value)"><option value="">All Regions</option>{rgn_sel}</select>
+<select class="filter-sel" onchange="filterTbl('pos-tbl',2,this.value)"><option value="">All Directions</option><option value="LONG">Long</option><option value="SHORT">Short</option></select></div>
 <div class="tw" style="max-height:500px;overflow-y:auto"><table id="pos-tbl"><thead><tr>
 <th onclick="S('pos-tbl',0)">Portfolio</th><th onclick="S('pos-tbl',1)">Symbol</th>
 <th onclick="S('pos-tbl',2)">Dir</th><th onclick="S('pos-tbl',3)">Entry</th>
@@ -698,7 +916,7 @@ def _positions_table(positions: list) -> str:
 <th onclick="S('pos-tbl',10)">Stop</th><th onclick="S('pos-tbl',11)">Trail</th>
 <th onclick="S('pos-tbl',12)">Target</th><th>BE</th>
 <th onclick="S('pos-tbl',14)">Quality</th><th onclick="S('pos-tbl',15)">Score</th>
-<th onclick="S('pos-tbl',16)">MAE%</th><th onclick="S('pos-tbl',17)">MFE%</th>
+<th onclick="S('pos-tbl',16)">MAE$</th><th onclick="S('pos-tbl',17)">MFE$</th>
 <th onclick="S('pos-tbl',18)">Duration</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></div></div>"""
 
@@ -750,11 +968,28 @@ def _trades_table(trades: list) -> str:
 <td>{fmt_time(et)}</td><td>{fmt_time(xt)}</td><td>{dur}</td>
 <td>{fmt_shares(sh)}</td>
 <td><span class="qb" style="background:rgba({hex_rgb(qc)},.12);color:{qc}">{q}</span></td>
-<td>{abs(sc):.0f}</td><td class="{'negative' if mae<0 else 'muted'}">{mae:.2f}%</td>
-<td class="positive">{mfe:.2f}%</td><td class="muted">{fmt_money(tc)}</td></tr>""")
+<td>{abs(sc):.0f}</td><td class="{'negative' if mae<0 else 'muted'}">{fmt_money(abs(mae / 100 * entry * sh)) if mae else '$0.00'}</td>
+<td class="positive">{fmt_money(abs(mfe / 100 * entry * sh)) if mfe else '$0.00'}</td><td class="muted">{fmt_money(tc)}</td></tr>""")
+
+    # Build filter options
+    pf_opts = sorted({t.get("_pf_short", "") for t in trades if t.get("_pf_short")})
+    rgn_opts = sorted({t.get("_region", "") for t in trades if t.get("_region")})
+    rsn_opts = sorted(
+        {t.get("exit_reason", "") for t in trades if t.get("exit_reason")}
+    )
+    pf_sel = "".join(f'<option value="{o}">{o}</option>' for o in pf_opts)
+    rgn_sel = "".join(f'<option value="{o}">{o}</option>' for o in rgn_opts)
+    rsn_sel = "".join(
+        f'<option value="{esc(r)}">{r.replace("_"," ").title()}</option>'
+        for r in rsn_opts
+    )
 
     return f"""<div class="section" id="trades"><div class="section-hdr">
 <h2>Trade History <span class="cnt">{len(trades)}</span></h2></div>
+<div class="filter-row"><select class="filter-sel" onchange="filterTbl('trd-tbl',0,this.value)"><option value="">All Portfolios</option>{pf_sel}</select>
+<select class="filter-sel" onchange="filterTbl('trd-tbl',1,this.value)"><option value="">All Regions</option>{rgn_sel}</select>
+<select class="filter-sel" onchange="filterTbl('trd-tbl',2,this.value)"><option value="">All Directions</option><option value="LONG">Long</option><option value="SHORT">Short</option></select>
+<select class="filter-sel" onchange="filterTbl('trd-tbl',8,this.value)"><option value="">All Reasons</option>{rsn_sel}</select></div>
 <div class="tw" style="max-height:500px;overflow-y:auto"><table id="trd-tbl"><thead><tr>
 <th onclick="S('trd-tbl',0)">Portfolio</th><th onclick="S('trd-tbl',1)">Symbol</th>
 <th onclick="S('trd-tbl',2)">Dir</th><th onclick="S('trd-tbl',3)">Entry</th>
@@ -763,8 +998,8 @@ def _trades_table(trades: list) -> str:
 <th onclick="S('trd-tbl',8)">Reason</th><th onclick="S('trd-tbl',9)">Entry</th>
 <th onclick="S('trd-tbl',10)">Exit</th><th onclick="S('trd-tbl',11)">Duration</th>
 <th onclick="S('trd-tbl',12)">Shares</th><th onclick="S('trd-tbl',13)">Quality</th>
-<th onclick="S('trd-tbl',14)">Score</th><th onclick="S('trd-tbl',15)">MAE%</th>
-<th onclick="S('trd-tbl',16)">MFE%</th><th onclick="S('trd-tbl',17)">Comms</th>
+<th onclick="S('trd-tbl',14)">Score</th><th onclick="S('trd-tbl',15)">MAE$</th>
+<th onclick="S('trd-tbl',16)">MFE$</th><th onclick="S('trd-tbl',17)">Comms</th>
 </tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>"""
 
 
@@ -817,6 +1052,93 @@ def _signals_table(signals: dict) -> str:
 <div class="tw"><table><thead><tr><th>Symbol</th><th>Dir</th><th>Quality</th><th>Score</th>
 <th>R:R</th><th>Entry</th><th>Stop</th><th>Target</th><th>ER</th><th>Vol</th>
 <th>Regime</th><th>Mom</th><th>C H S K M</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>"""
+
+
+def _heatmap_section(all_trades: list) -> str:
+    """GitHub contributions-style daily P&L heatmap."""
+    daily_pnl: dict[str, float] = {}
+    for t in all_trades:
+        xt = t.get("exit_time", "")
+        if not xt:
+            continue
+        try:
+            d = datetime.fromisoformat(xt).strftime("%Y-%m-%d")
+            daily_pnl[d] = daily_pnl.get(d, 0) + _n(t.get("pnl"), 0)
+        except (ValueError, TypeError):
+            pass
+
+    if not daily_pnl:
+        return ""
+
+    today = datetime.now().date()
+    start = today - timedelta(days=90)
+    start_monday = start - timedelta(days=start.weekday())
+
+    max_abs = max((abs(v) for v in daily_pnl.values()), default=1)
+
+    def cell_color(pnl: float) -> str:
+        if pnl == 0:
+            return "var(--bg2)"
+        intensity = min(abs(pnl) / max_abs, 1.0)
+        alpha = f"{0.15 + 0.85 * intensity:.2f}"
+        return f"rgba(63,185,80,{alpha})" if pnl > 0 else f"rgba(248,81,73,{alpha})"
+
+    cols = []
+    current = start_monday
+    month_labels: dict[int, str] = {}
+    while current <= today:
+        cells = []
+        for dow in range(7):
+            d = current + timedelta(days=dow)
+            ds = d.strftime("%Y-%m-%d")
+            pnl = daily_pnl.get(ds, 0)
+            bg = cell_color(pnl)
+            title = f"{ds}: {fmt_money(pnl, True)}" if pnl != 0 else ds
+            cells.append(
+                f'<div class="hm-cell" style="background:{bg}" title="{esc(title)}"></div>'
+            )
+        cols.append(f'<div class="hm-col">{"".join(cells)}</div>')
+        if current.day <= 7:
+            month_labels[len(cols) - 1] = current.strftime("%b")
+        current += timedelta(days=7)
+
+    day_labels = '<div class="hm-labels">'
+    for dn in ["Mon", "", "Wed", "", "Fri", "", ""]:
+        day_labels += f"<span>{dn}</span>"
+    day_labels += "</div>"
+
+    month_html = '<div class="hm-months">'
+    for i in range(len(cols)):
+        if i in month_labels:
+            month_html += f"<span>{month_labels[i]}</span>"
+        else:
+            month_html += "<span></span>"
+    month_html += "</div>"
+
+    pos_days = sum(1 for v in daily_pnl.values() if v > 0)
+    neg_days = sum(1 for v in daily_pnl.values() if v < 0)
+    total_days = len(daily_pnl)
+    best_day = max(daily_pnl.values()) if daily_pnl else 0
+    worst_day = min(daily_pnl.values()) if daily_pnl else 0
+    best_date = max(daily_pnl, key=daily_pnl.get) if daily_pnl else ""
+    worst_date = min(daily_pnl, key=daily_pnl.get) if daily_pnl else ""
+
+    return f"""<div class="section" id="heatmap"><div class="section-hdr">
+<h2>Daily P&amp;L Heatmap <span class="cnt">{total_days} active days</span></h2></div>
+<div class="cc">{month_html}<div class="hm-wrap">{day_labels}{''.join(cols)}</div>
+<div class="hm-legend"><span>Less</span>
+<div class="hm-cell" style="background:rgba(248,81,73,.8)"></div>
+<div class="hm-cell" style="background:rgba(248,81,73,.4)"></div>
+<div class="hm-cell" style="background:var(--bg2)"></div>
+<div class="hm-cell" style="background:rgba(63,185,80,.4)"></div>
+<div class="hm-cell" style="background:rgba(63,185,80,.8)"></div>
+<span>More</span></div>
+<div class="hm-stats">
+<span class="positive">{pos_days} green days</span>
+<span class="negative">{neg_days} red days</span>
+<span class="positive">Best: {fmt_money(best_day,True)} ({best_date})</span>
+<span class="negative">Worst: {fmt_money(worst_day,True)} ({worst_date})</span>
+</div></div></div>"""
 
 
 def _risk_section(portfolios: dict) -> str:
@@ -909,7 +1231,7 @@ new Chart(document.getElementById('ch-eq'),{{type:'bar',data:{{labels:eqL,datase
 def _footer(now: datetime) -> str:
     return f"""</div>
 <div style="text-align:center;padding:20px;color:var(--t3);font-size:.73rem;border-top:1px solid var(--bd);margin-top:20px">
-Generated {now.strftime('%Y-%m-%d %H:%M:%S')} &middot; Tradebot v3.51.1 &middot; Press F5 to refresh</div>"""
+Generated {now.strftime('%Y-%m-%d %H:%M:%S')} &middot; Tradebot v3.51.2 &middot; Auto-refresh 60s</div>"""
 
 
 def _scripts(d: dict) -> str:
@@ -928,6 +1250,24 @@ const secs=document.querySelectorAll('.section[id]');
 const obs=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting)
 document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+e.target.id))})},{rootMargin:'-80px 0px -60% 0px'});
 secs.forEach(s=>obs.observe(s));
+/* Auto-refresh countdown */
+let refreshSecs=60,refreshPaused=false;
+const cdEl=document.getElementById('refresh-cd'),btnEl=document.getElementById('refresh-btn');
+setInterval(()=>{if(refreshPaused)return;refreshSecs--;if(cdEl)cdEl.textContent=refreshSecs+'s';
+if(refreshSecs<=0)location.reload()},1000);
+function toggleRefresh(){refreshPaused=!refreshPaused;
+if(btnEl)btnEl.innerHTML=refreshPaused?'&#9654;':'&#10074;&#10074;';
+if(cdEl)cdEl.textContent=refreshPaused?'paused':refreshSecs+'s'}
+window.toggleRefresh=toggleRefresh;
+/* Table filter */
+const _tblFilters={};
+function filterTbl(id,col,val){if(!_tblFilters[id])_tblFilters[id]={};_tblFilters[id][col]=val;
+const t=document.getElementById(id);if(!t)return;const rows=t.querySelectorAll('tbody tr');
+rows.forEach(r=>{let show=true;for(const[c,v]of Object.entries(_tblFilters[id])){
+if(!v)continue;const cell=r.cells[parseInt(c)];if(!cell)continue;
+if(!cell.textContent.trim().toUpperCase().includes(v.toUpperCase())){show=false;break}}
+r.style.display=show?'':'none'})}
+window.filterTbl=filterTbl;
 </script>"""
 
 

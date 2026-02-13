@@ -82,6 +82,8 @@ from .dataclasses import (
     # Cache
     ParquetStalenessConfig,
     PathsConfig,
+    # Per-portfolio exit overrides
+    PortfolioExitOverrides,
     # Position & Sizing
     PositionConfig,
     RateLimitConfig,
@@ -159,6 +161,7 @@ __all__ = [
     "MaxSizingConfig",
     "MaxTimeExitsConfig",
     "MaxConfig",
+    "PortfolioExitOverrides",
     "HybridCryptoConfig",
     "HybridStockConfig",
     "ScoreThresholdsConfig",

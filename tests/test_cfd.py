@@ -654,8 +654,8 @@ class TestCfdAtrTrailing:
         from src.core.trading_config import TradingConfig
 
         config = TradingConfig()
-        # Non-crypto futures use stock-like trailing (2.0)
-        assert config.get_atr_trail_multiplier("MES-FUT") == 2.0
+        # Non-crypto futures use stock-like trailing (1.5 after CPCV 2026-02-13)
+        assert config.get_atr_trail_multiplier("MES-FUT") == 1.5
 
 
 # =============================================================================

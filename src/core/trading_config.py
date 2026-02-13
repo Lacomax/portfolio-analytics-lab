@@ -64,11 +64,15 @@ class ExitConfig:
     """ATR trailing stop multipliers and breakeven settings."""
 
     # ATR trailing multipliers
-    atr_trail_stock: float = 2.0
-    atr_trail_crypto: float = 1.5
+    atr_trail_stock: float = (
+        1.5  # CPCV 2026-02-13: majority consensus (CON/SMART/HYBRID)
+    )
+    atr_trail_crypto: float = (
+        2.0  # CPCV 2026-02-13: majority consensus (CON/CARVER/MAX)
+    )
     atr_trail_leveraged: float = 3.0
     # Breakeven
-    breakeven_pct: float = 1.0  # CPCV 2026-02-12: profit % to move stop to breakeven
+    breakeven_pct: float = 0.75  # CPCV 2026-02-13: optimal for 4/5 portfolios
     breakeven_buffer_multiplier: float = 1.2
     breakeven_ceiling_pct: float = 2.0
     # Tiered trailing
@@ -77,6 +81,19 @@ class ExitConfig:
     tier1_multiplier: float = 1.0
     tier2_profit_pct: float = 3.0
     tier2_multiplier: float = 0.75
+
+
+@dataclass(frozen=True)
+class PortfolioExitOverrides:
+    """Per-portfolio exit parameter overrides (CPCV 2026-02-13).
+
+    None = use the global ExitConfig default.
+    """
+
+    trailing_stock: float | None = None
+    trailing_crypto: float | None = None
+    breakeven_pct: float | None = None
+    tier1_profit_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -159,7 +176,7 @@ class HybridCryptoConfig:
     Uses identical VIX-based dynamic R:R thresholds as MAX crypto.
     """
 
-    min_score: int = 50  # CPCV 2026-02-11: raised from 45
+    min_score: int = 40  # CPCV 2026-02-13: lowered from 50
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
     rr_normal_vol: float = 1.3  # CPCV 2026-02-11: lowered from 1.5
@@ -216,12 +233,12 @@ class MaxConfig:
     trailing_leveraged: float = 3.0
 
     # Breakeven thresholds
-    breakeven_crypto_pct: float = 1.25
-    breakeven_stock_pct: float = 1.25
+    breakeven_crypto_pct: float = 0.75  # CPCV 2026-02-13: lowered from 1.25
+    breakeven_stock_pct: float = 0.75  # CPCV 2026-02-13: lowered from 1.25
 
     # Partial exit settings
     partial_exit_crypto_pct: float = 2.0
-    partial_exit_stock_pct: float = 2.0  # CPCV 2026-02-11: raised from 1.5
+    partial_exit_stock_pct: float = 1.0  # CPCV 2026-02-13: tighter from 2.0
     partial_exit_fraction: float = 0.5
 
     # Time exits
@@ -403,6 +420,11 @@ class TradingConfig:
     us_stocks: USStocksConfig = field(default_factory=USStocksConfig)
     futures_mode: str = "paper"  # "paper" or "live"
 
+    # Per-portfolio exit overrides (CPCV 2026-02-13)
+    portfolio_exit_overrides: dict[str, PortfolioExitOverrides] = field(
+        default_factory=dict
+    )
+
     # Entry thresholds per portfolio
     entry_conservative: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
@@ -475,15 +497,15 @@ class TradingConfig:
         }
         return mapping.get(portfolio.lower(), self.entry_conservative)
 
-    def get_atr_trail_multiplier(self, symbol: str) -> float:
+    def get_atr_trail_multiplier(self, symbol: str, portfolio_name: str = "") -> float:
         """Get the base ATR trailing stop multiplier for a symbol.
 
-        This is the CORRECT mapping:
-            stocks     -> 2.0x ATR (wider to avoid whipsaws)
-            crypto     -> 1.5x ATR (tighter: avg loss 3x avg win)
-            leveraged  -> 3.0x ATR (wider for high volatility)
+        Checks per-portfolio overrides (CPCV 2026-02-13), then MAX dedicated
+        config, then falls back to global exit settings.
 
-        BUG FIX: Several backtests had stock=1.5 and crypto=2.0 (INVERTED).
+        Args:
+            symbol: Trading symbol.
+            portfolio_name: Portfolio for per-portfolio overrides. Empty = global.
         """
         from src.core.symbol_classifier import (
             is_cfd_index,
@@ -494,19 +516,69 @@ class TradingConfig:
             is_leveraged_etf,
         )
 
+        # Leveraged / forex / CFD always use their own (no portfolio override)
         if is_leveraged_etf(symbol, self.leveraged_etfs):
             return self.exit.atr_trail_leveraged
-        if is_crypto(symbol) or is_crypto_futures(symbol):
-            return self.exit.atr_trail_crypto
         if is_forex(symbol):
             return self.forex.trailing_atr_multiplier
         if is_cfd_index(symbol):
             return self.cfd.trailing_atr_multiplier
+
+        is_crypto_sym = is_crypto(symbol) or is_crypto_futures(symbol)
+
+        # MAX: use dedicated config (already has per-asset trailing)
+        pf = portfolio_name.lower() if portfolio_name else ""
+        if pf == "max":
+            if is_crypto_sym:
+                return self.max_portfolio.trailing_crypto
+            return self.max_portfolio.trailing_stock
+
+        # Per-portfolio overrides (CPCV 2026-02-13)
+        if pf:
+            overrides = self.portfolio_exit_overrides.get(pf)
+            if overrides:
+                if is_crypto_sym and overrides.trailing_crypto is not None:
+                    return overrides.trailing_crypto
+                if not is_crypto_sym and overrides.trailing_stock is not None:
+                    return overrides.trailing_stock
+
+        # Global defaults
+        if is_crypto_sym:
+            return self.exit.atr_trail_crypto
         if is_futures(symbol):
-            return (
-                self.exit.atr_trail_stock
-            )  # Non-crypto futures use stock-like trailing
+            return self.exit.atr_trail_stock
         return self.exit.atr_trail_stock
+
+    def get_breakeven_pct(self, portfolio_name: str = "") -> float:
+        """Get breakeven profit % for a portfolio.
+
+        Checks per-portfolio overrides, then MAX, then global.
+        """
+        pf = portfolio_name.lower() if portfolio_name else ""
+        if pf == "max":
+            # MAX uses per-asset breakeven, but for the general check
+            # return the crypto value as the lower of the two
+            return min(
+                self.max_portfolio.breakeven_crypto_pct,
+                self.max_portfolio.breakeven_stock_pct,
+            )
+        if pf:
+            overrides = self.portfolio_exit_overrides.get(pf)
+            if overrides and overrides.breakeven_pct is not None:
+                return overrides.breakeven_pct
+        return self.exit.breakeven_pct
+
+    def get_tier1_profit_pct(self, portfolio_name: str = "") -> float:
+        """Get tiered trailing tier1 profit threshold for a portfolio.
+
+        Checks per-portfolio overrides, then global.
+        """
+        pf = portfolio_name.lower() if portfolio_name else ""
+        if pf:
+            overrides = self.portfolio_exit_overrides.get(pf)
+            if overrides and overrides.tier1_profit_pct is not None:
+                return overrides.tier1_profit_pct
+        return self.exit.tier1_profit_pct
 
     def get_vix_position_multiplier(self, vix_level: float) -> float:
         """Get position size multiplier based on current VIX level.
@@ -561,8 +633,8 @@ class TradingConfig:
         ts_raw = exit_raw.get("trailing_stop", {})
         tiered_raw = ts_raw.get("tiered", {})
         exit_cfg = ExitConfig(
-            atr_trail_stock=ts_raw.get("stock", 2.0),
-            atr_trail_crypto=ts_raw.get("crypto", 1.5),
+            atr_trail_stock=ts_raw.get("stock", 1.5),  # CPCV 2026-02-13
+            atr_trail_crypto=ts_raw.get("crypto", 2.0),  # CPCV 2026-02-13
             atr_trail_leveraged=ts_raw.get("leveraged", 3.0),
             breakeven_pct=exit_raw.get("breakeven_pct", 0.75),
             breakeven_buffer_multiplier=exit_raw.get(
@@ -775,10 +847,10 @@ class TradingConfig:
             trailing_crypto=max_trailing_raw.get("crypto", 2.0),
             trailing_stock=max_trailing_raw.get("stock", 2.0),  # CPCV 2026-02-12
             trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
-            breakeven_crypto_pct=max_be_raw.get("crypto_pct", 1.25),
-            breakeven_stock_pct=max_be_raw.get("stock_pct", 1.25),
+            breakeven_crypto_pct=max_be_raw.get("crypto_pct", 0.75),  # CPCV 2026-02-13
+            breakeven_stock_pct=max_be_raw.get("stock_pct", 0.75),  # CPCV 2026-02-13
             partial_exit_crypto_pct=max_pe_raw.get("crypto_pct", 2.0),
-            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 2.0),
+            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 1.0),  # CPCV 2026-02-13
             partial_exit_fraction=max_pe_raw.get("exit_fraction", 0.5),
             crypto_max_hold_hours=max_raw.get("time_exits", {}).get(
                 "crypto_max_hold_hours", 24
@@ -792,7 +864,7 @@ class TradingConfig:
         # Hybrid crypto path (same as MAX crypto)
         hc_raw = entry_raw.get("hybrid_crypto", {})
         hybrid_crypto_cfg = HybridCryptoConfig(
-            min_score=hc_raw.get("min_score", 50),
+            min_score=hc_raw.get("min_score", 40),  # CPCV 2026-02-13
             dynamic_rr=hc_raw.get("dynamic_rr", True),
             rr_high_vol=hc_raw.get("rr_high_vol", 2.0),
             rr_normal_vol=hc_raw.get("rr_normal_vol", 1.3),
@@ -851,6 +923,18 @@ class TradingConfig:
             require_sector_regime=us_stocks_raw.get("require_sector_regime", True),
         )
 
+        # Portfolio exit overrides (CPCV 2026-02-13)
+        peo_raw = raw.get("portfolio_exit_overrides", {})
+        peo: dict[str, PortfolioExitOverrides] = {}
+        for pf_name, pf_vals in peo_raw.items():
+            if isinstance(pf_vals, dict):
+                peo[pf_name] = PortfolioExitOverrides(
+                    trailing_stock=pf_vals.get("trailing_stock"),
+                    trailing_crypto=pf_vals.get("trailing_crypto"),
+                    breakeven_pct=pf_vals.get("breakeven_pct"),
+                    tier1_profit_pct=pf_vals.get("tier1_profit_pct"),
+                )
+
         # Timing and defaults
         timing_raw = raw.get("timing", {})
         defaults_raw = raw.get("defaults", {})
@@ -875,6 +959,7 @@ class TradingConfig:
             cfd=cfd_cfg,
             us_stocks=us_stocks_cfg,
             futures_mode=futures_mode,
+            portfolio_exit_overrides=peo,
             entry_conservative=_et("conservative"),
             entry_hybrid=_et("hybrid"),
             entry_smart=_et("smart"),

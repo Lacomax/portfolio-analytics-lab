@@ -145,19 +145,22 @@ def evaluate_exit(
         if smart_time_exit:
             return smart_time_exit
 
-    # --- 3. Determine ATR multiplier ---
-    base_mult = config.get_atr_trail_multiplier(position.symbol)
+    # --- 3. Determine ATR multiplier (portfolio-aware, CPCV 2026-02-13) ---
+    base_mult = config.get_atr_trail_multiplier(position.symbol, portfolio_name)
     atr_mult = base_mult * adaptive_atr_multiplier
 
     # --- 4. Tiered trailing: tighten multiplier as profit grows ---
     if ec.tiered_enabled:
+        tier1_pct = config.get_tier1_profit_pct(portfolio_name)
         if pnl_pct >= ec.tier2_profit_pct:
             atr_mult = min(atr_mult, ec.tier2_multiplier)
-        elif pnl_pct >= ec.tier1_profit_pct:
+        elif pnl_pct >= tier1_pct:
             atr_mult = min(atr_mult, ec.tier1_multiplier)
 
-    # --- 5. Dynamic breakeven ---
-    dynamic_breakeven_pct = _calculate_dynamic_breakeven_pct(position, config)
+    # --- 5. Dynamic breakeven (portfolio-aware) ---
+    dynamic_breakeven_pct = _calculate_dynamic_breakeven_pct(
+        position, config, portfolio_name
+    )
 
     if (
         pnl_pct >= (dynamic_breakeven_pct - config.float_epsilon)
@@ -317,16 +320,19 @@ def _check_smart_time_exit(
 def _calculate_dynamic_breakeven_pct(
     position: Position,
     config: TradingConfig,
+    portfolio_name: str = "",
 ) -> float:
     """Calculate minimum profit % needed to cover round-trip costs."""
+    base_pct = config.get_breakeven_pct(portfolio_name)
+
     if position.entry_price <= 0 or position.shares <= 0:
-        return config.exit.breakeven_pct
+        return base_pct
 
     value = (
         position.shares * position.entry_price * getattr(position, "multiplier", 1.0)
     )
     if value <= 0:
-        return config.exit.breakeven_pct
+        return base_pct
 
     # Round-trip commission
     entry_cost = calculate_commission(
@@ -344,9 +350,7 @@ def _calculate_dynamic_breakeven_pct(
 
     # Apply buffer and cap
     dynamic = cost_pct * config.exit.breakeven_buffer_multiplier
-    return max(
-        config.exit.breakeven_pct, min(dynamic, config.exit.breakeven_ceiling_pct)
-    )
+    return max(base_pct, min(dynamic, config.exit.breakeven_ceiling_pct))
 
 
 def _move_to_breakeven(position: Position) -> None:

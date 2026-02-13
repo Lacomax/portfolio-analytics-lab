@@ -330,8 +330,8 @@ class MaxTrailingConfig:
 class MaxBreakevenConfig:
     """MAX portfolio breakeven thresholds by asset class."""
 
-    crypto_pct: float = 1.25
-    stock_pct: float = 1.25
+    crypto_pct: float = 0.75  # CPCV 2026-02-13: lowered from 1.25
+    stock_pct: float = 0.75  # CPCV 2026-02-13: lowered from 1.25
 
 
 @dataclass
@@ -339,7 +339,7 @@ class MaxPartialExitConfig:
     """MAX portfolio partial exit settings."""
 
     crypto_pct: float = 2.0
-    stock_pct: float = 2.0  # CPCV 2026-02-11: raised from 1.5
+    stock_pct: float = 1.0  # CPCV 2026-02-13: tighter from 2.0
     exit_fraction: float = 0.5
 
 
@@ -418,6 +418,26 @@ class MaxConfig:
 
 
 # =============================================================================
+# PER-PORTFOLIO EXIT OVERRIDES (CPCV 2026-02-13)
+# =============================================================================
+
+
+@dataclass
+class PortfolioExitOverrides:
+    """Per-portfolio exit parameter overrides. None = use global default.
+
+    CPCV optimization finds different optimal trailing/breakeven/tiered
+    values per portfolio. This dataclass stores the overrides for portfolios
+    that differ from the global ``exit`` settings.
+    """
+
+    trailing_stock: float | None = None
+    trailing_crypto: float | None = None
+    breakeven_pct: float | None = None
+    tier1_profit_pct: float | None = None
+
+
+# =============================================================================
 # PORTFOLIO-SPECIFIC: HYBRID
 # =============================================================================
 
@@ -426,7 +446,7 @@ class MaxConfig:
 class HybridCryptoConfig:
     """HYBRID portfolio crypto path: same strategy as MAX crypto."""
 
-    min_score: int = 50  # CPCV 2026-02-11: raised from 45
+    min_score: int = 40  # CPCV 2026-02-13: lowered from 50 (accept more crypto entries)
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
     rr_normal_vol: float = 1.3  # CPCV 2026-02-11: lowered from 1.5

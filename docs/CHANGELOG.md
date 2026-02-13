@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.52.0] - 2026-02-13
+
+### Added — Per-Portfolio Exit Overrides (CPCV-Driven Architecture)
+- **New `PortfolioExitOverrides` dataclass**: Optional per-portfolio overrides for `trailing_stock`, `trailing_crypto`, `breakeven_pct`, `tier1_profit_pct`
+- **New `portfolio_exit_overrides` section in config.yaml**: CON (tier1=2.0), SMART (crypto=1.0), CARVER (stock=2.5), HYBRID (crypto=1.5, BE=1.25, tier1=1.0)
+- **3 new TradingConfig methods**: `get_breakeven_pct(portfolio)`, `get_tier1_profit_pct(portfolio)` — portfolio-aware lookups with override → global fallback chain
+- **Wired MAX trailing config**: `max.trailing.stock/crypto` settings existed since v3.48.0 but were never consumed by exit engine. Now properly routed via `get_atr_trail_multiplier()`.
+
+### Changed — CPCV 2026-02-13 Optimal Parameters Applied
+5-fold CPCV optimization across 91 symbols, all 5 portfolios ROBUST (IS/OOS 0.37-1.15, 0-1% overfitting).
+
+**Global defaults (majority consensus)**:
+1. **`exit.trailing_stop.stock`**: 2.0 → **1.5** (optimal for 3/5 portfolios)
+2. **`exit.trailing_stop.crypto`**: 1.5 → **2.0** (optimal for 3/5 portfolios)
+3. **`exit.breakeven_pct`**: 1.0 → **0.75** (optimal for 4/5 portfolios)
+4. **`hybrid_crypto.min_score`**: 50 → **40** (CPCV: broader crypto entry improves HYBRID)
+
+**MAX-specific updates**:
+5. **`max.breakeven.crypto_pct`**: 1.25 → **0.75** (aligned with global)
+6. **`max.breakeven.stock_pct`**: 1.25 → **0.75** (aligned with global)
+7. **`max.partial_exit.stock_pct`**: 2.0 → **1.0** (earlier partial exit = more consistent)
+
+### Improved — Dashboard Enhancements
+- **`scripts/serve_dashboard.py`**: 9 improvements — candlestick chart FX conversion fix, entry marker alignment, JS identifier sanitization for symbols with dots/hyphens, improved error handling for Yahoo failures, better chart styling
+
+### Changed — Exit Engine Now Portfolio-Aware
+- `evaluate_exit()` passes `portfolio_name` to all config lookups (trailing, breakeven, tiered)
+- `_calculate_dynamic_breakeven_pct()` uses `config.get_breakeven_pct(portfolio_name)` instead of global
+- Tiered trailing uses `config.get_tier1_profit_pct(portfolio_name)` instead of global `ec.tier1_profit_pct`
+- `exit_pipeline.py` passes `portfolio_name` to `get_atr_trail_multiplier()` in 2 locations
+
+---
+
 ## [3.51.1] - 2026-02-12
 
 ### Added — Live HTML Dashboard

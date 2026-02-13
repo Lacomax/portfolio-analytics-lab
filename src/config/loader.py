@@ -62,6 +62,7 @@ from .dataclasses import (
     ParquetRetentionConfig,
     ParquetStalenessConfig,
     PathsConfig,
+    PortfolioExitOverrides,
     PositionConfig,
     RateLimitConfig,
     RegimeConfig,
@@ -247,7 +248,7 @@ class Config:
 
         # Validate exit settings (always validate)
         e = self._raw.get("exit", {})
-        if e.get("breakeven_pct", 1.0) < 0:
+        if e.get("breakeven_pct", 0.75) < 0:
             errors.append("exit.breakeven_pct must be >= 0")
 
         # Validate timing (always validate)
@@ -296,12 +297,12 @@ class Config:
         ts = e.get("trailing_stop", {})
         aa = ts.get("adaptive", {})
         return ExitConfig(
-            breakeven_pct=e.get("breakeven_pct", 1.0),
-            # M-CFG FIX: Align defaults with config.yaml
+            breakeven_pct=e.get("breakeven_pct", 0.75),
+            # CPCV 2026-02-13: globals updated to majority consensus
             trailing_stop=TrailingStopConfig(
-                stock=ts.get("stock", 2.0),  # Was 1.5
-                crypto=ts.get("crypto", 1.5),  # Was 2.0 (crypto needs tighter stops)
-                leveraged=ts.get("leveraged", 3.0),  # Was 2.5
+                stock=ts.get("stock", 1.5),  # CPCV: CON/SMART/HYBRID=1.5
+                crypto=ts.get("crypto", 2.0),  # CPCV: CON/CARVER/MAX=2.0
+                leveraged=ts.get("leveraged", 3.0),
             ),
             breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
             breakeven_ceiling_pct=e.get("breakeven_ceiling_pct", 2.0),
@@ -876,12 +877,12 @@ class Config:
                 leveraged=trailing.get("leveraged", 3.0),
             ),
             breakeven=MaxBreakevenConfig(
-                crypto_pct=breakeven.get("crypto_pct", 1.25),
-                stock_pct=breakeven.get("stock_pct", 1.25),
+                crypto_pct=breakeven.get("crypto_pct", 0.75),  # CPCV 2026-02-13
+                stock_pct=breakeven.get("stock_pct", 0.75),  # CPCV 2026-02-13
             ),
             partial_exit=MaxPartialExitConfig(
                 crypto_pct=partial_exit.get("crypto_pct", 2.0),
-                stock_pct=partial_exit.get("stock_pct", 2.0),
+                stock_pct=partial_exit.get("stock_pct", 1.0),  # CPCV 2026-02-13
                 exit_fraction=partial_exit.get("exit_fraction", 0.5),
             ),
             tiered=MaxTieredConfig(
@@ -928,6 +929,21 @@ class Config:
         )
 
     @property
+    def portfolio_exit_overrides(self) -> dict[str, PortfolioExitOverrides]:
+        """Per-portfolio exit parameter overrides (CPCV 2026-02-13)."""
+        raw = self._raw.get("portfolio_exit_overrides", {})
+        result: dict[str, PortfolioExitOverrides] = {}
+        for pf_name, pf_raw in raw.items():
+            if isinstance(pf_raw, dict):
+                result[pf_name] = PortfolioExitOverrides(
+                    trailing_stock=pf_raw.get("trailing_stock"),
+                    trailing_crypto=pf_raw.get("trailing_crypto"),
+                    breakeven_pct=pf_raw.get("breakeven_pct"),
+                    tier1_profit_pct=pf_raw.get("tier1_profit_pct"),
+                )
+        return result
+
+    @property
     def crypto(self) -> CryptoConfig:
         """Crypto evaluation settings."""
         cr = self._raw.get("crypto", {})
@@ -972,7 +988,7 @@ class Config:
         """HYBRID portfolio crypto path: same as MAX crypto."""
         hc = self._raw.get("entry", {}).get("hybrid_crypto", {})
         return HybridCryptoConfig(
-            min_score=hc.get("min_score", 50),
+            min_score=hc.get("min_score", 40),  # CPCV 2026-02-13
             dynamic_rr=hc.get("dynamic_rr", True),
             rr_high_vol=hc.get("rr_high_vol", 2.0),
             rr_normal_vol=hc.get("rr_normal_vol", 1.3),
@@ -1112,7 +1128,7 @@ class Config:
                 min_score=crv.get("min_score", 40),
             ),
             hybrid_crypto=HybridCryptoConfig(
-                min_score=hc.get("min_score", 50),
+                min_score=hc.get("min_score", 40),  # CPCV 2026-02-13
                 dynamic_rr=hc.get("dynamic_rr", True),
                 rr_high_vol=hc.get("rr_high_vol", 2.0),
                 rr_normal_vol=hc.get("rr_normal_vol", 1.3),

@@ -425,16 +425,13 @@ class ExitPipeline:
             except Exception as e:
                 self._logger.debug(f"EOD check error for {symbol}: {e}")
 
-        # Get adaptive ATR multiplier (MED-02: config-driven)
+        # Get adaptive ATR multiplier (MED-02: config-driven, portfolio-aware)
         atr_mult = 1.0
         aa_cfg = self._cfg.exit.adaptive_atr
         if aa_cfg.enabled:
             try:
-                base_mult = (
-                    self._cfg.exit.trailing_stop.crypto
-                    if is_crypto(symbol)
-                    else self._cfg.exit.trailing_stop.stock
-                )
+                # Use TradingConfig for portfolio-aware base multiplier
+                base_mult = self.config.get_atr_trail_multiplier(symbol, portfolio_name)
                 atr_mult = (
                     get_adaptive_atr_multiplier(
                         symbol,
@@ -743,7 +740,7 @@ class ExitPipeline:
             position.last_reset_time = datetime.now()
 
             if position.atr > 0:
-                atr_mult = self.config.get_atr_trail_multiplier(symbol)
+                atr_mult = self.config.get_atr_trail_multiplier(symbol, portfolio_name)
                 trail_distance = position.atr * atr_mult
                 if position.direction == "long":
                     position.trailing_stop = position.highest_price - trail_distance
