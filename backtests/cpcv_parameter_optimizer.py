@@ -114,6 +114,7 @@ def _init_gpu() -> bool:
 from src.core.commission import CommissionSchedule, calculate_commission
 from src.core.constants import SECTOR_MAP
 from src.core.symbol_classifier import (
+    CORRELATED_PAIRS,
     is_asian,
     is_crypto,
     is_crypto_futures,
@@ -210,6 +211,9 @@ CRYPTO_HOURS_PER_BAR = 4  # 4H bars for crypto
 # Dynamic breakeven (V4 parity)
 BREAKEVEN_BUFFER_MULTIPLIER = _CONFIG.exit.breakeven_buffer_multiplier  # 1.2
 BREAKEVEN_CEILING_PCT = _CONFIG.exit.breakeven_ceiling_pct  # 2.0
+
+# SMART/HYBRID time exit: only exit if profit below this % (v3.53.0 parity)
+_SMART_TIME_EXIT_MIN_PROFIT = _CONFIG.smart.time_exit_min_profit_pct  # 1.0
 
 # SECTOR_MAP imported from src.core.constants (merged superset of all files)
 
@@ -365,6 +369,8 @@ class PrecomputedSignal:
     # Multi-portfolio CPCV: precomputed per-portfolio entry flags
     portfolio_flags: dict[str, bool] = field(default_factory=dict)
     vix_level: float = 20.0  # VIX at signal time (for dynamic R:R)
+    # Volatility-adaptive stop multiplier (v3.53.0 production parity)
+    stop_atr_mult: float = 2.0  # HIGH=2.5, NORMAL=2.0, LOW=1.5
 
 
 @dataclass
@@ -379,6 +385,9 @@ class PrecomputedFold:
     atr_values: np.ndarray  # float64
     signals: list[PrecomputedSignal]
     volumes: np.ndarray | None = None  # float64, for A3 volume checks
+    fx_rate: float = (
+        1.0  # Local currency → USD (v3.53.0: fixes ~100x sizing for GBp stocks)
+    )
 
 
 @dataclass
@@ -474,6 +483,12 @@ class PortfolioState:
         sector = SECTOR_MAP.get(symbol)
         if sector and self.sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
             return False, f"Max {sector} positions ({MAX_PER_SECTOR})"
+
+        # Correlation blocking (v3.53.0): block CORRELATED_PAIRS (BTC+ETH, MES+MNQ, etc.)
+        correlated = CORRELATED_PAIRS.get(symbol, set())
+        for open_sym in self.open_symbols:
+            if open_sym in correlated:
+                return False, f"Correlated with {open_sym}"
 
         return True, "OK"
 
@@ -1044,6 +1059,16 @@ class ParameterizedSimulator:
         if vol_col in df.columns:
             volumes = df[vol_col].values.astype(np.float64)
 
+        # v3.53.0: Compute FX rate once per symbol for correct international sizing
+        fx_rate = 1.0
+        if not is_crypto:
+            try:
+                from src.utils.currency import get_fx_rate
+
+                fx_rate = get_fx_rate(symbol)
+            except Exception:
+                fx_rate = 1.0
+
         # Get bar dates for regime lookup and weekday for calendar check
         bar_dates = [
             idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
@@ -1100,6 +1125,17 @@ class ParameterizedSimulator:
             efficiency_ratio = getattr(signal, "efficiency_ratio", 0.5)
             risk_reward = getattr(signal, "risk_reward", 2.0)
 
+            # v3.53.0: Extract volatility-adaptive stop multiplier from signal
+            entry_p = closes[i]
+            stop_l = getattr(signal, "stop_loss", entry_p - 2.0 * atr_values[i])
+            atr_v = (
+                atr_values[i]
+                if (i < len(atr_values) and atr_values[i] > 0)
+                else entry_p * 0.02
+            )
+            sig_stop_mult = abs(entry_p - stop_l) / atr_v if atr_v > 0 else 2.0
+            sig_stop_mult = max(1.5, min(sig_stop_mult, 2.5))  # Clamp to valid range
+
             # Multi-Portfolio: Look up VIX level for this bar
             vix_level = 20.0  # default
             if vix_daily and i < len(bar_dates):
@@ -1135,6 +1171,7 @@ class ParameterizedSimulator:
                     risk_reward=risk_reward,
                     portfolio_flags=portfolio_flags,
                     vix_level=vix_level,
+                    stop_atr_mult=sig_stop_mult,
                 )
             )
 
@@ -1147,6 +1184,7 @@ class ParameterizedSimulator:
             atr_values=atr_values,
             signals=signals,
             volumes=volumes,
+            fx_rate=fx_rate,
         )
 
 
@@ -1737,6 +1775,19 @@ def batch_simulate_portfolio(
     - Portfolio-specific time exits (SMART/MAX: stocks have max_hold_hours)
     - Portfolio-specific partial exit thresholds (MAX: per-asset-class)
     - Futures margin-based sizing
+    - v3.53.0: Volatility-adaptive stop multiplier per signal (not fixed 2.0x)
+    - v3.53.0: Breakeven includes commission per share (matches exit_engine.py)
+    - v3.53.0: SMART/HYBRID time exit only if profit < min_profit (keep winners)
+    - v3.53.0: FX conversion for international stock sizing (GBp, EUR, JPY)
+    - v3.53.0: CORRELATED_PAIRS blocking (BTC+ETH, MES+MNQ, etc.)
+
+    Known structural limitations (cannot be fixed without architectural change):
+    1. Circuit breakers: Require cross-symbol portfolio equity tracking (per-fold arch)
+    2. Full correlation filter: Only works for predefined CORRELATED_PAIRS, not
+       dynamic correlation computed across all open positions
+    3. Cooling period: Requires time-aware cross-trade tracking (3 losses > $3 = pause)
+    4. Signal-aware trailing: Production re-evaluates signal before exit
+    5. Market hours (intraday): Weekend blocking done, but session times not tracked
 
     Args:
         fold: Pre-computed fold with portfolio_flags populated
@@ -1792,7 +1843,8 @@ def batch_simulate_portfolio(
             dtype=np.float64,
         )
 
-    target_mults = np.array([p.target_atr_mult for p in param_grid], dtype=np.float64)
+    # v3.53.0: rr_ratios instead of target_mults (target = rr * signal's stop_atr_mult)
+    rr_ratios = np.array([p.rr_ratio for p in param_grid], dtype=np.float64)
 
     # Trailing multiplier
     if is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
@@ -1918,7 +1970,12 @@ def batch_simulate_portfolio(
         active_indices = np.where(accepts)[0]
         n_active = len(active_indices)
 
+        # v3.53.0: Per-signal volatility-adaptive stop multiplier
+        sig_stop_mult = sig.stop_atr_mult
+
         # Position sizing: equity-based, with futures margin override
+        # v3.53.0: FX conversion for international stocks (Bug prevention #22)
+        usd_price = entry_price * fold.fx_rate
         shares_per_combo = np.zeros(n_active, dtype=np.float64)
         entry_comms_per_combo = np.zeros(n_active, dtype=np.float64)
 
@@ -1930,20 +1987,20 @@ def batch_simulate_portfolio(
                 futures_margin is not None and futures_margin > 0
             ):
                 # CARVER ATR-risk sizing: risk kelly_max_fraction of equity per trade
-                # kelly_max_fraction = [0.02, 0.05, 0.10] acts as risk-per-trade fraction
-                stop_distance = STOP_ATR_MULT * atr_val
+                # v3.53.0: use per-signal stop mult instead of fixed STOP_ATR_MULT
+                stop_distance = sig_stop_mult * atr_val
                 if stop_distance > 0:
                     risk_frac = kelly_fracs[idx]
                     atr_shares = (equity * risk_frac) / stop_distance
-                    max_shares = max_position_value / entry_price
+                    max_shares = max_position_value / usd_price
                     shares_per_combo[k] = min(atr_shares, max_shares)
                 else:
-                    shares_per_combo[k] = max_position_value / entry_price
+                    shares_per_combo[k] = max_position_value / usd_price
             elif futures_margin is not None and futures_margin > 0:
                 # Futures: margin-based sizing (Bug prevention #23)
                 shares_per_combo[k] = int(max_position_value / futures_margin)
             else:
-                shares_per_combo[k] = max_position_value / entry_price
+                shares_per_combo[k] = max_position_value / usd_price
 
             entry_comms_per_combo[k] = calc_comm(shares_per_combo[k], entry_price)
 
@@ -1955,21 +2012,33 @@ def batch_simulate_portfolio(
         shares = float(np.mean(shares_per_combo[valid_shares_mask]))
         entry_comm_full = float(np.mean(entry_comms_per_combo[valid_shares_mask]))
 
+        # v3.53.0: Avg commission per share for breakeven (matches exit_engine.py)
+        avg_comm_per_share = (
+            float(
+                np.mean(
+                    entry_comms_per_combo[valid_shares_mask]
+                    / shares_per_combo[valid_shares_mask]
+                )
+            )
+            if np.any(valid_shares_mask)
+            else 0.0
+        )
+
         # Gather per-active parameters
-        act_target_mults = target_mults[active_indices]
+        act_rr_ratios = rr_ratios[active_indices]
         act_trail_mults = trail_mults[active_indices]
         act_partial_pcts = partial_pcts[active_indices]
         act_breakeven_pcts = breakeven_pcts[active_indices]
         act_tiered_t1_pcts = tiered_t1_pcts[active_indices]
         act_max_hold_bars = max_hold_bars[active_indices]
 
-        # Initialize state arrays
+        # Initialize state arrays (v3.53.0: per-signal stop mult + per-combo R:R targets)
         if sig.direction == "long":
-            stops = np.full(n_active, entry_price - STOP_ATR_MULT * atr_val)
-            targets = entry_price + act_target_mults * atr_val
+            stops = np.full(n_active, entry_price - sig_stop_mult * atr_val)
+            targets = entry_price + act_rr_ratios * sig_stop_mult * atr_val
         else:
-            stops = np.full(n_active, entry_price + STOP_ATR_MULT * atr_val)
-            targets = entry_price - act_target_mults * atr_val
+            stops = np.full(n_active, entry_price + sig_stop_mult * atr_val)
+            targets = entry_price - act_rr_ratios * sig_stop_mult * atr_val
 
         # Use per-combo shares (preserves equity-based sizing differences across combos)
         remaining_shares = shares_per_combo.copy()
@@ -2031,8 +2100,21 @@ def batch_simulate_portfolio(
                 )
 
                 # Time exit check (portfolio-specific)
+                # v3.53.0: SMART/HYBRID only exit if profit < min_profit (keep winners)
                 bars_held = j - bar_idx
-                time_exit_mask = active_mask & (bars_held >= act_max_hold_bars)
+                if portfolio_name in ("smart", "hybrid"):
+                    pnl_for_time = (
+                        (price - entry_price) / entry_price * 100
+                        if sig.direction == "long"
+                        else (entry_price - price) / entry_price * 100
+                    )
+                    time_exit_mask = (
+                        active_mask
+                        & (bars_held >= act_max_hold_bars)
+                        & (pnl_for_time < _SMART_TIME_EXIT_MIN_PROFIT)
+                    )
+                else:
+                    time_exit_mask = active_mask & (bars_held >= act_max_hold_bars)
                 if np.any(time_exit_mask):
                     exit_prices[time_exit_mask] = price
                     exit_bars[time_exit_mask] = j
@@ -2083,7 +2165,8 @@ def batch_simulate_portfolio(
                         active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
                     )
                     if np.any(be_eligible):
-                        stops[be_eligible] = entry_price
+                        # v3.53.0: breakeven includes commission (matches exit_engine.py)
+                        stops[be_eligible] = entry_price + avg_comm_per_share
                         at_breakeven[be_eligible] = True
 
                     trail_eligible = active_mask & at_breakeven
@@ -2151,7 +2234,8 @@ def batch_simulate_portfolio(
                         active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
                     )
                     if np.any(be_eligible):
-                        stops[be_eligible] = entry_price
+                        # v3.53.0: breakeven includes commission (matches exit_engine.py)
+                        stops[be_eligible] = entry_price - avg_comm_per_share
                         at_breakeven[be_eligible] = True
 
                     trail_eligible = active_mask & at_breakeven
@@ -2257,7 +2341,8 @@ def batch_simulate_portfolio(
                 )
             )
 
-            portfolio_states[param_idx].close_position(symbol, total_pnl)
+            # v3.53.0: Convert PnL to USD for equity tracking (sizing accuracy)
+            portfolio_states[param_idx].close_position(symbol, total_pnl * fold.fx_rate)
             available_after_bar[param_idx] = ex_bar + 1
 
     if _gpu_signals or _cpu_signals:

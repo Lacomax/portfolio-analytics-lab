@@ -68,13 +68,6 @@ class MultiPortfolioParamSet:
     rr_crypto_normal_vol: float = 1.5  # VIX 15-25 crypto R:R
     rr_stock_normal_vol: float = 1.7  # VIX 15-25 stock R:R
 
-    # Fixed stop at 2x ATR (not optimized — structural parameter)
-    STOP_ATR_MULT: float = 2.0
-
-    @property
-    def target_atr_mult(self) -> float:
-        return self.rr_ratio * self.STOP_ATR_MULT
-
     def to_dict(self) -> dict:
         """Serialize for JSON output."""
         return {

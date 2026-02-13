@@ -215,9 +215,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
-**2026-02-13**: v3.52.0 — Per-portfolio exit overrides (CPCV-driven). New `PortfolioExitOverrides` dataclass + 3 portfolio-aware TradingConfig methods. Globals: stock trail 2.0→1.5, crypto trail 1.5→2.0, breakeven 1.0→0.75. Per-portfolio: CON/SMART/CARVER/HYBRID override where they differ.
+**2026-02-13**: v3.53.0 — CPCV production parity fix: 9 CRIT + 6 HIGH divergences. ER thresholds (crypto 0.10→0.30), per-asset-class MAX R:R, volatility-adaptive stops, breakeven+commission, time exit min_profit check, FX sizing, CORRELATED_PAIRS blocking. Previous CPCV results invalid — re-run required.
+**2026-02-13**: v3.52.0 — Per-portfolio exit overrides (CPCV-driven). New `PortfolioExitOverrides` dataclass + 3 portfolio-aware TradingConfig methods.
 **2026-02-12**: v3.51.1 — Live HTML dashboard (`serve_dashboard.py`), CRIT IB import currency bug (JPY stored as USD → $22M phantom), Telegram CLOSING filter
-**2026-02-12**: v3.51.0 — +422 tests (2,277→2,699), CPCV caching, 4 config sync fixes (CRIT: `get_entry_threshold` fallbacks), 5 CPCV-optimized params
 
 **Full history**: `docs/CHANGELOG.md`
 

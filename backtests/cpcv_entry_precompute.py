@@ -29,12 +29,20 @@ from src.core.symbol_classifier import (
     is_crypto,
     is_crypto_futures,
 )
+from src.core.trading_config import TradingConfig
+
+# Load config once at module level for production parity (v3.53.0)
+_CFG = TradingConfig.from_config_yaml()
 
 # =============================================================================
-# VIX THRESHOLDS (from src/core/entry_filters.py)
+# THRESHOLDS FROM CONFIG (production parity — v3.53.0)
 # =============================================================================
-VIX_HIGH = 25.0
-VIX_LOW = 15.0
+VIX_HIGH = _CFG.vix.rr_high  # 25.0 (VIX above this: use high-vol R:R)
+VIX_LOW = _CFG.vix.rr_low  # 15.0 (VIX below this: use low-vol R:R)
+
+# Efficiency ratio thresholds (were hardcoded 0.10/0.15 — WRONG)
+_ER_CRYPTO = _CFG.crypto.min_efficiency_ratio  # 0.30
+_ER_STOCK = _CFG.risk.min_efficiency_ratio  # 0.20
 
 # Default leveraged ETF set (from symbol_classifier defaults)
 DEFAULT_LEVERAGED = {
@@ -168,8 +176,8 @@ def compute_conservative_flag(
     if 0 < risk_reward < rr_threshold:
         return False
 
-    # Efficiency ratio (relaxed for crypto)
-    er_threshold = 0.10 if _is_crypto else 0.15
+    # Efficiency ratio (from config — was 0.10/0.15, production is 0.30/0.20)
+    er_threshold = _ER_CRYPTO if _is_crypto else _ER_STOCK
     if efficiency_ratio < er_threshold:
         return False
 
@@ -270,13 +278,18 @@ def compute_hybrid_flag(
     _is_crypto = is_crypto(symbol) or is_crypto_futures(symbol)
 
     if _is_crypto:
-        # Crypto path — MAX-style with dynamic R:R
-        min_rr = _get_dynamic_rr(vix_level, rr_high=2.0, rr_normal=1.5, rr_low=1.2)
+        # Crypto path — MAX-style with dynamic R:R (from config)
+        min_rr = _get_dynamic_rr(
+            vix_level,
+            rr_high=_CFG.hybrid_crypto.rr_high_vol,
+            rr_normal=_CFG.hybrid_crypto.rr_normal_vol,
+            rr_low=_CFG.hybrid_crypto.rr_low_vol,
+        )
         if 0 < risk_reward < min_rr:
             return False
 
-        # ER check (crypto-relaxed)
-        if efficiency_ratio < 0.10:
+        # ER check (crypto threshold from config)
+        if efficiency_ratio < _ER_CRYPTO:
             return False
 
         # Regime filter
@@ -298,12 +311,17 @@ def compute_hybrid_flag(
         if direction == "short":
             return False
 
-        min_rr = _get_dynamic_rr(vix_level, rr_high=2.0, rr_normal=1.7, rr_low=1.4)
+        min_rr = _get_dynamic_rr(
+            vix_level,
+            rr_high=_CFG.hybrid_stock.rr_high_vol,
+            rr_normal=_CFG.hybrid_stock.rr_normal_vol,
+            rr_low=_CFG.hybrid_stock.rr_low_vol,
+        )
         if 0 < risk_reward < min_rr:
             return False
 
-        # ER check (stock threshold)
-        if efficiency_ratio < 0.15:
+        # ER check (stock threshold from config)
+        if efficiency_ratio < _ER_STOCK:
             return False
 
         # Regime filter
@@ -343,13 +361,26 @@ def compute_max_flag(
     if not _is_crypto and direction == "short":
         return False
 
-    # Dynamic R:R (VIX-based, same thresholds as HYBRID crypto for both asset classes)
-    min_rr = _get_dynamic_rr(vix_level, rr_high=2.0, rr_normal=1.5, rr_low=1.2)
+    # Dynamic R:R (VIX-based, per-asset-class from config — v3.53.0)
+    if _is_crypto:
+        min_rr = _get_dynamic_rr(
+            vix_level,
+            rr_high=_CFG.max_portfolio.entry_crypto.rr_high_vol,
+            rr_normal=_CFG.max_portfolio.entry_crypto.rr_normal_vol,
+            rr_low=_CFG.max_portfolio.entry_crypto.rr_low_vol,
+        )
+    else:
+        min_rr = _get_dynamic_rr(
+            vix_level,
+            rr_high=_CFG.max_portfolio.entry_stock.rr_high_vol,
+            rr_normal=_CFG.max_portfolio.entry_stock.rr_normal_vol,
+            rr_low=_CFG.max_portfolio.entry_stock.rr_low_vol,
+        )
     if 0 < risk_reward < min_rr:
         return False
 
-    # ER check
-    er_threshold = 0.10 if _is_crypto else 0.15
+    # ER check (per-asset-class from config)
+    er_threshold = _ER_CRYPTO if _is_crypto else _ER_STOCK
     if efficiency_ratio < er_threshold:
         return False
 

@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.53.0] - 2026-02-13
+
+### Fixed — CPCV Production Parity (9 Critical + 6 High Divergences)
+Exhaustive audit found CPCV backtest reimplemented entry/exit logic with hardcoded values
+instead of reading from TradingConfig. Optimized parameters were potentially invalid for
+production. This release makes CPCV match production behavior so optimizations are trustworthy.
+
+**Entry filter fixes (C1, C2, C4, H8)**:
+1. **ER threshold**: crypto 0.10 -> **0.30** (3x more selective), stock 0.15 -> **0.20** (from config)
+2. **HYBRID R:R**: crypto 2.0/1.5/1.2 -> **2.0/1.3/1.2**, stock 2.0/1.7/1.4 -> **2.0/1.5/1.2** (from config)
+3. **MAX R:R**: same for both -> **per-asset-class** (stock: 2.5/1.7/1.5, crypto: 2.0/1.5/1.2)
+4. **VIX thresholds**: hardcoded 25/15 -> read from `_CFG.vix.rr_high/rr_low`
+5. All thresholds now imported from `TradingConfig.from_config_yaml()` in `cpcv_entry_precompute.py`
+
+**Exit simulation fixes (C3, H5, H6)**:
+6. **Stop multiplier** (C3): fixed 2.0x -> **volatility-adaptive per signal** (1.5x LOW / 2.0x NORMAL / 2.5x HIGH), extracted from signal's stop_loss attribute, clamped [1.5, 2.5]
+7. **Breakeven** (H6): flat `entry_price` -> **`entry_price +/- commission_per_share`** (matches `exit_engine.py:_move_to_breakeven`)
+8. **Time exit** (H5): unconditional -> **only if `pnl_pct < min_profit`** for SMART/HYBRID (keeps winners running, matches `exit_engine.py:_check_smart_time_exit`)
+
+**Sizing & correlation fixes (C6, C8)**:
+9. **FX conversion** (C8): international stocks (.L=GBp, .MC=EUR) sized correctly with `get_fx_rate()` — fixes ~100x sizing error for GBp stocks
+10. **Correlation blocking** (C6): `CORRELATED_PAIRS` check in `PortfolioState.can_open_position()` (BTC+ETH, MES+MNQ+M2K, MGC+SIL, CFD/futures)
+11. **PnL -> USD**: equity tracking converts PnL via `fx_rate` for accurate subsequent sizing
+
+**Grid cleanup**:
+12. Removed `STOP_ATR_MULT` field and `target_atr_mult` property from `MultiPortfolioParamSet` (target now computed inline as `rr_ratio * signal.stop_atr_mult`)
+
+**Impact**: Previous CPCV results are **invalid** for entry-related parameters. Full re-run required.
+ER 0.10->0.30 will reject ~3x more crypto signals. MAX stock R:R differentiation will reject
+more stock entries. Results will be more conservative but match what production actually trades.
+
+---
+
 ## [3.52.1] - 2026-02-13
 
 ### Changed — CPCV Convergence Run (Second Pass)
