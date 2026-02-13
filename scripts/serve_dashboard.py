@@ -330,7 +330,7 @@ def collect_data() -> dict:
 
         # Recalculate equity from active positions only (CLOSING positions
         # have stale prices that inflate equity — bug prevention #37)
-        ib_cash = ib_state.get("cash", 10000)
+        ib_cash = ib_state.get("cash", 0)
         ib_pos_value = 0.0
         for pos in ib_positions:
             mc = _n(pos.get("margin_cost"), 0)
@@ -428,7 +428,7 @@ def build_html(d: dict) -> str:
         _candlestick_section(d),
         _positions_table(d["all_positions"]),
         _trades_table(d["all_trades"]),
-        _signals_table(d["signals"]),
+        _signals_table(d),
         _risk_section(d["portfolios"]),
         _heatmap_section(d["all_trades"]),
         _analytics_section(d["portfolios"], d["all_trades"]),
@@ -799,10 +799,10 @@ const allMarkers={json.dumps(markers)};
 const pfState={{}};
 function addLines(m){{
 const lines=[];
-if(m.entry>0)lines.push(cs.createPriceLine({{price:m.entry,color:m.color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:m.pf+' Entry'}}));
-if(m.stop>0)lines.push(cs.createPriceLine({{price:m.stop,color:'#f85149',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:m.pf+' SL'}}));
-if(m.target>0)lines.push(cs.createPriceLine({{price:m.target,color:'#3fb950',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:m.pf+' TP'}}));
-if(m.trailing>0&&m.trailing!==m.stop)lines.push(cs.createPriceLine({{price:m.trailing,color:'#d29922',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:m.pf+' Trail'}}));
+if(m.entry>0)lines.push(cs.createPriceLine({{price:m.entry,color:m.color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:''}}));
+if(m.stop>0)lines.push(cs.createPriceLine({{price:m.stop,color:'#f85149',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
+if(m.target>0)lines.push(cs.createPriceLine({{price:m.target,color:'#3fb950',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
+if(m.trailing>0&&m.trailing!==m.stop)lines.push(cs.createPriceLine({{price:m.trailing,color:'#d29922',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}}));
 return lines;}}
 allMarkers.forEach(m=>{{pfState[m.pf]={{visible:true,lines:addLines(m),data:m}}}});
 /* Entry arrow markers on chart (vertical entry indicator) */
@@ -835,6 +835,16 @@ tt.innerHTML='<div class="tt-pf" style="color:'+found.color+'">'+found.pf+' '+fo
 tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-160)+'px';tt.style.top=(param.point.y+12)+'px'}}
 else{{tt.style.display='none'}}}});
 chart.timeScale().fitContent();
+/* 1.1: Compute Y-axis range including TP/SL/Entry levels */
+const candles_={json.dumps(candles)};
+let minP=Infinity,maxP=-Infinity;
+candles_.forEach(c_=>{{if(c_.low<minP)minP=c_.low;if(c_.high>maxP)maxP=c_.high}});
+allMarkers.forEach(m=>{{
+[m.stop,m.target,m.entry,m.trailing].forEach(v=>{{if(v>0){{if(v<minP)minP=v;if(v>maxP)maxP=v}}}})
+}});
+const pad_=(maxP-minP)*0.03;
+cs.applyOptions({{autoscaleInfoProvider:()=>({{priceRange:{{minValue:minP-pad_,maxValue:maxP+pad_}}}})
+}});
 new ResizeObserver(()=>chart.applyOptions({{width:c.offsetWidth}})).observe(c);
 }})();
 </script></div>""")
@@ -884,9 +894,18 @@ def _positions_table(positions: list) -> str:
         parh = '<span class="part-tag">PARTIAL</span>' if partial else ""
         notional = abs(sh * cur * mult)
         dur = fmt_duration(et)
+        et_fmt = fmt_time(et)
+        # Compute R:R from entry/stop/target
+        if d == "long" and entry > sl > 0:
+            rr = (tgt - entry) / (entry - sl)
+        elif d == "short" and sl > entry > 0:
+            rr = (entry - tgt) / (sl - entry)
+        else:
+            rr = 0
         rows.append(f"""<tr><td><span class="ptag" style="background:rgba({hex_rgb(pc)},.12);color:{pc}">{ps}</span></td>
 <td><strong>{sym}</strong> <span class="rgn-tag">{rgn}</span></td>
 <td><span class="db {d}">{da} {d.upper()}</span></td>
+<td class="muted">{et_fmt}</td>
 <td>{fmt_price(entry)}</td><td><strong>{fmt_price(cur)}</strong></td>
 <td class="{pnl_cls(pnl)}"><strong>{fmt_money(pnl,True)}</strong></td>
 <td class="{pnl_cls(pp)}">{fmt_pct(pp,True)}</td><td>{fmt_shares(sh)} {parh}</td>
@@ -894,7 +913,8 @@ def _positions_table(positions: list) -> str:
 <td><div class="prog"><div class="prog-fill" style="width:{prog:.0f}%;background:{pc2}"></div></div></td>
 <td>{fmt_price(sl)}</td><td>{fmt_price(tr)}</td><td>{fmt_price(tgt)}</td><td>{beh}</td>
 <td><span class="qb" style="background:rgba({hex_rgb(qc)},.12);color:{qc}">{q}</span></td>
-<td>{abs(sc):.0f}</td><td class="{'negative' if mae<0 else 'muted'}">{fmt_money(abs(mae / 100 * entry * sh * mult)) if mae else '$0.00'}</td>
+<td>{abs(sc):.0f}</td><td>{rr:.2f}</td>
+<td class="{'negative' if mae<0 else 'muted'}">{fmt_money(abs(mae / 100 * entry * sh * mult)) if mae else '$0.00'}</td>
 <td class="positive">{fmt_money(abs(mfe / 100 * entry * sh * mult)) if mfe else '$0.00'}</td><td>{dur}</td></tr>""")
 
     # Build filter options from the data
@@ -910,15 +930,17 @@ def _positions_table(positions: list) -> str:
 <select class="filter-sel" onchange="filterTbl('pos-tbl',2,this.value)"><option value="">All Directions</option><option value="LONG">Long</option><option value="SHORT">Short</option></select></div>
 <div class="tw" style="max-height:500px;overflow-y:auto"><table id="pos-tbl"><thead><tr>
 <th onclick="S('pos-tbl',0)">Portfolio</th><th onclick="S('pos-tbl',1)">Symbol</th>
-<th onclick="S('pos-tbl',2)">Dir</th><th onclick="S('pos-tbl',3)">Entry</th>
-<th onclick="S('pos-tbl',4)">Current</th><th onclick="S('pos-tbl',5)">P&amp;L</th>
-<th onclick="S('pos-tbl',6)">P&amp;L%</th><th onclick="S('pos-tbl',7)">Shares</th>
-<th onclick="S('pos-tbl',8)">Notional</th><th>Prog</th>
-<th onclick="S('pos-tbl',10)">Stop</th><th onclick="S('pos-tbl',11)">Trail</th>
-<th onclick="S('pos-tbl',12)">Target</th><th>BE</th>
-<th onclick="S('pos-tbl',14)">Quality</th><th onclick="S('pos-tbl',15)">Score</th>
-<th onclick="S('pos-tbl',16)">MAE$</th><th onclick="S('pos-tbl',17)">MFE$</th>
-<th onclick="S('pos-tbl',18)">Duration</th></tr></thead>
+<th onclick="S('pos-tbl',2)">Dir</th><th onclick="S('pos-tbl',3)">Entry Date</th>
+<th onclick="S('pos-tbl',4)">Entry</th>
+<th onclick="S('pos-tbl',5)">Current</th><th onclick="S('pos-tbl',6)">P&amp;L</th>
+<th onclick="S('pos-tbl',7)">P&amp;L%</th><th onclick="S('pos-tbl',8)">Shares</th>
+<th onclick="S('pos-tbl',9)">Notional</th><th>Prog</th>
+<th onclick="S('pos-tbl',11)">Stop</th><th onclick="S('pos-tbl',12)">Trail</th>
+<th onclick="S('pos-tbl',13)">Target</th><th>BE</th>
+<th onclick="S('pos-tbl',15)">Quality (entry)</th><th onclick="S('pos-tbl',16)">Score (entry)</th>
+<th onclick="S('pos-tbl',17)">R:R</th>
+<th onclick="S('pos-tbl',18)">MAE$</th><th onclick="S('pos-tbl',19)">MFE$</th>
+<th onclick="S('pos-tbl',20)">Duration</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></div></div>"""
 
 
@@ -1004,7 +1026,8 @@ def _trades_table(trades: list) -> str:
 </tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>"""
 
 
-def _signals_table(signals: dict) -> str:
+def _signals_table(d: dict) -> str:
+    signals = d.get("signals", {})
     sigs = signals.get("signals", [])[:15]
     ts = signals.get("timestamp", "")
     scanned = signals.get("total_scanned", 0)
@@ -1013,46 +1036,69 @@ def _signals_table(signals: dict) -> str:
 <h2>Signal Scanner <span class="cnt">0</span></h2></div>
 <div class="tw"><p style="padding:20px;text-align:center;color:var(--t3)">No signals</p></div></div>"""
 
+    # 1.5: Cross-reference with open positions — held symbols first
+    open_syms = {p.get("symbol", "") for p in d.get("all_positions", [])}
+    held_sigs = [s for s in sigs if s.get("symbol", "") in open_syms]
+    other_sigs = [s for s in sigs if s.get("symbol", "") not in open_syms]
+    ordered_sigs = held_sigs + other_sigs
+
     rows = []
-    for s in sigs:
-        sym = esc(s.get("symbol", ""))
+    separator_added = False
+    for s in ordered_sigs:
+        sym_raw = s.get("symbol", "")
+        sym = esc(sym_raw)
+        is_held = sym_raw in open_syms
         sc = s.get("score", 0)
-        d = s.get("direction", "NEUTRAL")
+        d_dir = s.get("direction", "NEUTRAL")
         q = s.get("entry_quality", "")
         rr = s.get("risk_reward", 0)
         ep = s.get("entry_price", 0)
-        sl = s.get("stop_loss", 0)
-        tgt = s.get("target", 0)
         er = s.get("efficiency_ratio", 0)
         fl = s.get("portfolio_flags", "-----")
         rok = s.get("regime_ok", False)
+        srok = s.get("sector_regime_ok", False)
         mok = s.get("momentum_ok", False)
+        mbc = s.get("momentum_bars_count", 0)
         vm = s.get("volume_mult")
-        rgn = classify_symbol(sym)
+        rgn = classify_symbol(sym_raw)
         qc = QUALITY_COLORS.get(q, "#888")
-        ds = d.replace("STRONG_", "S.")
-        dc = "long" if "LONG" in d else ("short" if "SHORT" in d else "neutral")
+        ds = d_dir.replace("STRONG_", "S.")
+        dc = "long" if "LONG" in d_dir else ("short" if "SHORT" in d_dir else "neutral")
         fh = ""
         for ch in fl[:5]:
             cls = "h" if ch in "chskm" else ("p" if ch == "." else "b")
             fh += f'<span class="fl {cls}">{ch}</span>'
         vs = f"{vm:.1f}x" if vm is not None else "-"
-        rows.append(f"""<tr><td><strong>{sym}</strong> <span class="rgn-tag">{rgn}</span></td>
+        # 1.6: Momentum as arrow + bar count
+        if mok and mbc > 0:
+            up_arrow = "&#9650;"
+            mom_html = f'<span class="positive">{up_arrow}{mbc}</span>'
+        elif mbc > 0:
+            mom_html = f'<span class="muted">{mbc}</span>'
+        else:
+            mom_html = '<span class="negative">-</span>'
+        # 1.5: Visual separator between held and non-held signals
+        sep = ""
+        if held_sigs and not separator_added and not is_held:
+            sep = '<tr><td colspan="11" style="border-bottom:2px solid var(--cyan);padding:0"></td></tr>'
+            separator_added = True
+        held_tag = ' <span class="be-tag">OPEN</span>' if is_held else ""
+        rows.append(f"""{sep}<tr><td><strong>{sym}</strong> <span class="rgn-tag">{rgn}</span>{held_tag}</td>
 <td><span class="db {dc}">{ds}</span></td>
 <td><span class="qb" style="background:rgba({hex_rgb(qc)},.12);color:{qc}">{q}</span></td>
 <td class="{pnl_cls(sc)}">{abs(sc):.0f}</td><td>{rr:.2f}</td>
-<td>{fmt_price(ep)}</td><td>{fmt_price(sl)}</td><td>{fmt_price(tgt)}</td>
-<td>{er:.3f}</td><td>{vs}</td>
+<td>{fmt_price(ep)}</td><td>{er:.3f}</td><td>{vs}</td>
 <td>{'<span class="positive">Yes</span>' if rok else '<span class="negative">No</span>'}</td>
-<td>{'<span class="positive">Yes</span>' if mok else '<span class="negative">No</span>'}</td>
+<td>{'<span class="positive">Yes</span>' if srok else '<span class="negative">No</span>'}</td>
+<td>{mom_html}</td>
 <td>{fh}</td></tr>""")
 
     return f"""<div class="section" id="signals"><div class="section-hdr">
 <h2>Signal Scanner <span class="cnt">{len(sigs)} / {scanned}</span></h2>
 <span style="color:var(--t3);font-size:.78rem">{fmt_time(ts)}</span></div>
 <div class="tw"><table><thead><tr><th>Symbol</th><th>Dir</th><th>Quality</th><th>Score</th>
-<th>R:R</th><th>Entry</th><th>Stop</th><th>Target</th><th>ER</th><th>Vol</th>
-<th>Regime</th><th>Mom</th><th>C H S K M</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>"""
+<th>R:R</th><th>Entry</th><th>ER</th><th>Vol</th>
+<th>Regime</th><th>Sector</th><th>Mom</th><th>C H S K M</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>"""
 
 
 def _heatmap_section(all_trades: list) -> str:
