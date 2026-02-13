@@ -182,6 +182,7 @@ class DaemonWatchdog:
         self.processes: dict[str, subprocess.Popen[Any] | None] = {}
         self.restart_counts: dict[str, list[datetime]] = {name: [] for name in DAEMONS}
         self.running = True
+        self._shutdown_started = False  # Re-entrancy guard for signal handler
 
         # H1 FIX: Platform-specific signal handlers for graceful shutdown
         signal.signal(signal.SIGINT, self._signal_handler)
@@ -196,7 +197,10 @@ class DaemonWatchdog:
             signal.signal(signal.SIGTERM, self._signal_handler)
 
     def _signal_handler(self, signum, frame):
-        """Handle shutdown signals."""
+        """Handle shutdown signals (once only — re-entrant safe)."""
+        if self._shutdown_started:
+            return  # Already shutting down, ignore repeated signals
+        self._shutdown_started = True
         logger.info("Shutdown signal received, stopping all daemons...")
         self.running = False
         self.stop_all()
@@ -721,7 +725,10 @@ class DaemonWatchdog:
             # Case 1: Process not running
             if not process_running:
                 if config["required"]:
-                    logger.warning(f"{name} is not running!")
+                    # Log exit code for post-mortem debugging
+                    proc = self.processes.get(name)
+                    exit_code = proc.returncode if proc is not None else "unknown"
+                    logger.warning(f"{name} is not running! (exit code: {exit_code})")
                     self.restart_daemon(name)
 
             # Case 2: Process running but heartbeat stale (hung process)

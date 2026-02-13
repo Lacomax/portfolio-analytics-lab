@@ -1045,7 +1045,10 @@ class TradingTelegramBot:
 
         print("Telegram bot polling...")
         try:
-            app.run_polling(drop_pending_updates=True)
+            # bootstrap_retries=5: retry initial bot.get_me() on network timeout.
+            # Default is 0 (no retries), which causes instant crash if Telegram API
+            # is slow or the previous instance's long-poll is still active server-side.
+            app.run_polling(drop_pending_updates=True, bootstrap_retries=5)
         except Exception as e:
             logger.exception(f"FATAL: run_polling() crashed: {e}")
             raise

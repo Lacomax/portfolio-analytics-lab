@@ -28,7 +28,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from ibkr.orders import OrderRequest, OrderType, TimeInForce
+from ibkr.orders import OrderRequest, OrderType, TimeInForce, round_to_tick_size
 from ibkr.position_bridge import IBOrderState, IBPositionBridge
 from src.core.commission import calculate_commission
 from src.core.futures_registry import (
@@ -461,6 +461,9 @@ def execute_entry(
         else:
             ib_stop_loss = stop_loss
             ib_target = target
+        # Round to tick size to avoid Error 110 (min price variation)
+        ib_stop_loss = round_to_tick_size(ib_stop_loss) or ib_stop_loss
+        ib_target = round_to_tick_size(ib_target) or ib_target
 
         # Spot crypto: no bracket order (IB Error 10292)
         # Crypto futures: USE bracket orders (CME regulated, hardware stops)

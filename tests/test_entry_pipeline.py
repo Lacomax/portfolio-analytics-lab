@@ -580,9 +580,14 @@ class TestCheckCircuitBreakers:
         assert ok is False
         assert "fail-close" in reason
 
-    @patch("src.paper_trading.entry_pipeline.get_price_in_usd", return_value=150.0)
-    def test_candidate_signal_included_in_heat(self, mock_fx):
-        """Candidate signal should be included in positions dict for heat check."""
+    def test_candidate_signal_excluded_from_heat(self):
+        """Candidate signal should NOT be in positions dict for heat check.
+
+        Adding a candidate with shares=1 distorts heat for high-priced instruments
+        (e.g. BTC at $97K shows 29.7% heat for an unsized 1-share candidate, when
+        actual sized position would add <1%). Position sizer constrains entries;
+        next cycle's CB catches real overexposure.
+        """
         cb = MagicMock()
         cb.check_all = MagicMock(return_value=(True, "OK"))
         pipeline = _make_pipeline(circuit_breaker=cb)
@@ -591,12 +596,12 @@ class TestCheckCircuitBreakers:
         signal = _make_signal(symbol="MSFT", entry_price=350.0, stop_loss=340.0)
         pipeline._check_circuit_breakers(portfolio, signal=signal)
 
-        # Verify check_all was called with positions dict containing candidate
+        # Verify check_all was called with ONLY existing positions (no candidate)
         call_kwargs = cb.check_all.call_args
         positions_arg = call_kwargs.kwargs.get("positions") or call_kwargs[1].get(
             "positions"
         )
-        assert "MSFT" in positions_arg
+        assert "MSFT" not in positions_arg
 
 
 # =============================================================================

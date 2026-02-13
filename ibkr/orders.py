@@ -610,7 +610,7 @@ class OrderManager:
                 order.lmtPrice = new_limit_price
 
             if new_stop_price is not None:
-                order.auxPrice = new_stop_price
+                order.auxPrice = round_to_tick_size(new_stop_price) or new_stop_price
 
             # Re-enviar orden modificada
             self.ib.placeOrder(trade.contract, order)

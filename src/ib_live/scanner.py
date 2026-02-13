@@ -257,7 +257,11 @@ def check_io_entry_criteria(
     direction = "long" if signal.get("score", 0) > 0 else "short"
     state_updates: dict[str, Any] = {}
 
-    # Circuit breakers (include candidate position for heat estimate)
+    # Circuit breakers (check EXISTING positions only — no candidate).
+    # Adding a candidate with shares=1 distorts heat for high-priced instruments:
+    # e.g., BTC ($97K, risk=$2,930/share) shows 29.7% heat when actual sized
+    # position (0.02 BTC) would add only 0.6%. The position sizer constrains
+    # actual entries; the NEXT cycle's CB check catches real overexposure.
     if circuit_breaker:
         try:
             positions_dict = {
@@ -269,18 +273,6 @@ def check_io_entry_criteria(
                 }
                 for sym, b in positions.items()
             }
-            # Include candidate position risk in heat check (min 1 share)
-            # Convert to USD -- signals have local currency (GBp, EUR, etc.)
-            cand_entry = get_price_in_usd(signal.get("entry_price", 0), symbol)
-            cand_stop = get_price_in_usd(signal.get("stop_loss", 0), symbol)
-            cand_mult = signal.get("multiplier", 1.0)
-            if cand_entry > 0 and cand_stop > 0 and symbol not in positions_dict:
-                positions_dict[symbol] = {
-                    "entry_price": cand_entry,
-                    "stop_loss": cand_stop,
-                    "shares": 1,
-                    "multiplier": cand_mult,
-                }
             can_trade, cb_reason = circuit_breaker.check_all(
                 equity=equity,
                 vix=current_vix,

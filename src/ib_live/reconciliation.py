@@ -29,7 +29,13 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
+from ibkr.orders import (
+    OrderManager,
+    OrderRequest,
+    OrderType,
+    TimeInForce,
+    round_to_tick_size,
+)
 from ibkr.position_bridge import IBOrderState, IBPositionBridge
 from ibkr.symbol_router import parse_symbol
 from src.core.commission import calculate_commission
@@ -112,8 +118,10 @@ def _place_protective_stop(
     qty = round(shares, 8) if is_spot else shares
 
     # Convert USD stop to native currency for IB (bug prevention #28)
+    # Round to tick size to avoid Error 110 (min price variation)
     fx_rate = get_fx_rate(symbol)
     ib_stop = stop_price / fx_rate if fx_rate > 0 and fx_rate != 1.0 else stop_price
+    ib_stop = round_to_tick_size(ib_stop) or ib_stop
 
     order_req = OrderRequest(
         contract=contract,

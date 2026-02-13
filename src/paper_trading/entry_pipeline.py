@@ -279,22 +279,11 @@ class EntryPipeline:
                 }
                 for sym, p in portfolio.positions.items()
             }
-            # Include candidate position risk in heat check (min 1 share)
-            # Convert candidate prices to USD — signals have local currency
-            # (e.g. GBp for .L, EUR for .MC) but existing positions are in USD.
-            # Bug #34: AZN.L at 14,314 GBp was treated as $14,314 → 6.6% phantom heat
-            if signal:
-                cand_sym = signal.get("symbol", "")
-                cand_entry = get_price_in_usd(signal.get("entry_price", 0), cand_sym)
-                cand_stop = get_price_in_usd(signal.get("stop_loss", 0), cand_sym)
-                cand_mult = signal.get("multiplier", 1.0)
-                if cand_entry > 0 and cand_stop > 0 and cand_sym not in positions_dict:
-                    positions_dict[cand_sym] = {
-                        "entry_price": cand_entry,
-                        "stop_loss": cand_stop,
-                        "shares": 1,
-                        "multiplier": cand_mult,
-                    }
+            # Check EXISTING positions only (no candidate). Adding a candidate
+            # with shares=1 distorts heat for high-priced instruments: BTC ($97K,
+            # risk=$2,930/share) shows 29.7% heat when actual sized position
+            # (0.02 BTC) adds only 0.6%. Position sizer constrains actual entries;
+            # next cycle's CB check catches real overexposure.
             can_trade, reason = self.circuit_breaker.check_all(
                 equity=portfolio.get_equity(),
                 vix=self._get_current_vix(),

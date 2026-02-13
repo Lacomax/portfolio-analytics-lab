@@ -35,7 +35,13 @@ from typing import Any, Protocol
 
 from ibkr.connector import IBKRConnector
 from ibkr.order_monitor import OrderMonitor
-from ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
+from ibkr.orders import (
+    OrderManager,
+    OrderRequest,
+    OrderType,
+    TimeInForce,
+    round_to_tick_size,
+)
 from ibkr.position_bridge import IBPositionBridge
 from ibkr.symbol_router import create_ib_contract
 from src.core.commission import calculate_commission
@@ -827,8 +833,10 @@ def sync_stop_to_ib(
         return
 
     # Convert USD stop to native currency for IB (Bug Prevention #28)
+    # Round to tick size to avoid Error 110 (min price variation)
     fx_rate = get_fx_rate(bridge.symbol)
     ib_stop = new_stop / fx_rate if fx_rate > 0 and fx_rate != 1.0 else new_stop
+    ib_stop = round_to_tick_size(ib_stop) or ib_stop
 
     success = order_manager.modify_order(
         bridge.orders.sl_order_id, new_stop_price=ib_stop
@@ -1867,13 +1875,16 @@ def roll_futures_position(
 
         action = "BUY" if pos.direction == "long" else "SELL"
         # Convert USD prices to native currency for IB bracket (Bug Prevention #28)
+        # Round to tick size to avoid Error 110 (min price variation)
         fx_rate = get_fx_rate(symbol)
         ib_stop = (
             pos.stop_loss / fx_rate if fx_rate > 0 and fx_rate != 1.0 else pos.stop_loss
         )
+        ib_stop = round_to_tick_size(ib_stop) or ib_stop
         ib_target = (
             pos.target / fx_rate if fx_rate > 0 and fx_rate != 1.0 else pos.target
         )
+        ib_target = round_to_tick_size(ib_target) or ib_target
         order_req = OrderRequest(
             contract=contract,
             action=action,
@@ -1988,8 +1999,10 @@ def place_protective_stop(
     qty = round(shares, 8) if is_spot else shares
 
     # Convert USD stop to native currency for IB (Bug Prevention #28)
+    # Round to tick size to avoid Error 110 (min price variation)
     fx_rate = get_fx_rate(symbol)
     ib_stop = stop_price / fx_rate if fx_rate > 0 and fx_rate != 1.0 else stop_price
+    ib_stop = round_to_tick_size(ib_stop) or ib_stop
 
     order_req = OrderRequest(
         contract=contract,
