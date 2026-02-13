@@ -447,7 +447,8 @@ def execute_entry(
         # Crypto futures use totalQuantity (integer contracts)
         cash_qty = None
         if is_spot_crypto and action == "BUY":
-            cash_qty = shares * entry_price
+            # Round to 2 decimals — IB Error 10317: cashQty 0.01 min variation
+            cash_qty = round(shares * entry_price, 2)
 
         # ── Convert USD prices to contract's native currency ──────────
         # Signal prices are in USD (converted by scanner via

@@ -1317,9 +1317,12 @@ def batch_simulate_entries(
     n_bars = len(fold.closes)
     symbol = fold.symbol
 
-    # Use src/core commission for V4 parity
+    # v3.53.2: FX-safe commission — convert to USD for commission model, back to local
+    # Bug prevention #38: local-currency prices explode quadratic slippage model
+    _fx = fold.fx_rate if fold.fx_rate > 0 else 1.0
+
     def calc_comm(shares, price):
-        return _calc_comm(shares, price, symbol)
+        return _calc_comm(shares, price * _fx, symbol) / _fx
 
     # Pre-build parameter vectors (n_params,)
     min_scores = np.array([p.min_score for p in param_grid], dtype=np.float64)
@@ -1414,10 +1417,12 @@ def batch_simulate_entries(
         shares_per_combo = np.zeros(n_active, dtype=np.float64)
         entry_comms_per_combo = np.zeros(n_active, dtype=np.float64)
 
+        # v3.53.2: Use USD price for sizing (Bug prevention #38)
+        usd_price = entry_price * _fx
         for k, idx in enumerate(active_indices):
             equity = portfolio_states[idx].equity
             position_value = equity * POSITION_SIZE_PCT
-            shares_per_combo[k] = position_value / entry_price
+            shares_per_combo[k] = position_value / usd_price
             entry_comms_per_combo[k] = calc_comm(shares_per_combo[k], entry_price)
 
         # Skip combos where position size would be zero or negative
@@ -1704,7 +1709,7 @@ def batch_simulate_entries(
                         exit_price=pp,
                         direction=sig.direction,
                         shares=half,
-                        pnl=p_net,
+                        pnl=p_net * _fx,  # v3.53.2: USD for cross-symbol aggregation
                         pnl_pct=p_pct,
                         bars_held=int(partial_bars[k]) - bar_idx,
                         exit_reason="partial_a1",
@@ -1729,7 +1734,7 @@ def batch_simulate_entries(
                     exit_price=ex_price,
                     direction=sig.direction,
                     shares=rem,
-                    pnl=net,
+                    pnl=net * _fx,  # v3.53.2: USD for cross-symbol aggregation
                     pnl_pct=net_pct,
                     bars_held=ex_bar - bar_idx,
                     exit_reason=reason_str,
@@ -1737,8 +1742,8 @@ def batch_simulate_entries(
             )
 
             # V4 PARITY: Update portfolio state after closing position
-            # This updates equity and position counts for correct sizing on next trade
-            portfolio_states[param_idx].close_position(symbol, total_pnl)
+            # v3.53.2: Convert to USD for equity tracking (Bug prevention #38)
+            portfolio_states[param_idx].close_position(symbol, total_pnl * _fx)
 
             # Update per-combo availability
             available_after_bar[param_idx] = ex_bar + 1
@@ -1817,8 +1822,12 @@ def batch_simulate_portfolio(
         except ImportError:
             pass
 
+    # v3.53.2: FX-safe commission — convert to USD for commission model, back to local
+    # Bug prevention #38: local-currency prices explode quadratic slippage model
+    _fx = fold.fx_rate if fold.fx_rate > 0 else 1.0
+
     def calc_comm(shares, price):
-        return _calc_comm(shares, price, symbol)
+        return _calc_comm(shares, price * _fx, symbol) / _fx
 
     # Build parameter vectors
     # Score threshold: use per-asset-class if available (HYBRID/MAX)
@@ -2309,7 +2318,7 @@ def batch_simulate_portfolio(
                         exit_price=pp,
                         direction=sig.direction,
                         shares=half,
-                        pnl=p_net,
+                        pnl=p_net * _fx,  # v3.53.2: USD for cross-symbol aggregation
                         pnl_pct=p_pct,
                         bars_held=int(partial_bars[k]) - bar_idx,
                         exit_reason="partial_a1",
@@ -2334,7 +2343,7 @@ def batch_simulate_portfolio(
                     exit_price=ex_price,
                     direction=sig.direction,
                     shares=rem,
-                    pnl=net,
+                    pnl=net * _fx,  # v3.53.2: USD for cross-symbol aggregation
                     pnl_pct=net_pct,
                     bars_held=ex_bar - bar_idx,
                     exit_reason=reason_str,
@@ -2342,7 +2351,7 @@ def batch_simulate_portfolio(
             )
 
             # v3.53.0: Convert PnL to USD for equity tracking (sizing accuracy)
-            portfolio_states[param_idx].close_position(symbol, total_pnl * fold.fx_rate)
+            portfolio_states[param_idx].close_position(symbol, total_pnl * _fx)
             available_after_bar[param_idx] = ex_bar + 1
 
     if _gpu_signals or _cpu_signals:

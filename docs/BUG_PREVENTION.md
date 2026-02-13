@@ -367,6 +367,19 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Impact**: Position stuck in CLOSING forever; no new close order placed.
 - **Prevention**: CLOSING handler must also handle `Inactive`, `Cancelled`, and `ApiCancelled` by resetting to OPEN with `close_order_id = None`.
 
+## 45. CPCV Commission Must Use USD Prices, Not Local Currency (v3.53.2)
+- **Pattern**: `calc_comm(shares, local_price)` passes local-currency prices to `calculate_commission()`. The non-linear slippage model uses `value = shares * price` → `size_ratio = value / typical_trade_size` → `size_ratio²`. For 000660.KS at ₩196,400: `size_ratio = 2,596,408 / 2000 = 1,298` → `size_ratio² = 1,686,625` → **$438M commission per trade**.
+- **Impact**: 4/5 CPCV portfolios showed OVERFIT with billions in negative PnL. Breakeven stop set to ₩33M on a ₩196K stock → instant exit. Only CARVER survived (Kelly sizing = tiny shares).
+- **Prevention**: Commission lambda must convert local price to USD: `_calc_comm(shares, price * fx_rate, symbol) / fx_rate`. This returns commission in local currency for consistent P&L math, while the slippage model sees realistic USD values.
+- **Corollary**: `Trade.pnl` must be in USD for `compute_fold_metrics()` cross-symbol aggregation. Multiply local P&L by `fx_rate` before storing in Trade objects.
+- **General rule**: Any function with non-linear price sensitivity (quadratic, exponential) MUST receive prices in a consistent base currency.
+
+## 46. IB Spot Crypto cashQty Must Be Rounded to 2 Decimal Places (v3.53.3)
+- **Pattern**: `cashQty = shares * entry_price` produces floating-point noise (e.g., `2000.00000069`). IB Error 10317 requires `cashQty` to have 0.01 minimum price variation.
+- **Impact**: Crypto entries silently rejected — `order(id) cannot be placed. cashQty value 2000.00000069 does not conform to minimum increment 0.01`.
+- **Prevention**: `cash_qty = round(shares * entry_price, 2)` before passing to `OrderRequest`.
+- **General rule**: All IB monetary values (price, stop, cashQty) should be rounded to tick/increment precision before submission.
+
 ---
 
 ## Quick Checklist Before PR
@@ -389,3 +402,5 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] Entry pipeline eod_exempt matches exit pipeline eod_exempt?
 - [ ] `min_stop_distance` uses `stop_multiplier`, not hardcoded value?
 - [ ] IB import: `avg_cost` converted via `get_price_in_usd()` before storage?
+- [ ] Commission/slippage models receive USD prices (not local currency)?
+- [ ] IB `cashQty` rounded to 2 decimal places?

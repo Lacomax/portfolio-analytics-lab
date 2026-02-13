@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.53.3] - 2026-02-13
+
+### Fixed
+- **IB crypto cashQty precision (Error 10317)**: `cashQty` for spot crypto BUY orders now rounded to 2 decimal places. Floating-point noise (e.g., `2000.00000069`) violated IB's 0.01 minimum increment, silently rejecting crypto entries.
+- **Removed temporary CB_DEBUG logging** from `src/ib_live/scanner.py` (added during v3.53.1 investigation)
+
+Bug prevention #46.
+
+## [3.53.2] - 2026-02-13
+
+### Fixed — CPCV Commission Explosion for International Stocks
+
+**Root cause**: `calc_comm(shares, local_price)` passed local-currency prices (e.g., ₩196,400 KRW) to `calculate_commission()`. The non-linear slippage model treats the value as USD, computing `size_ratio = shares * price / typical_trade_size`. For 000660.KS: `size_ratio = 1,298` → `size_ratio² = 1,686,625` → **$438M commission per trade**. This corrupted breakeven stops (₩33M on a ₩196K stock) causing instant exits with catastrophic losses.
+
+**Impact**: 4/5 CPCV portfolios showed OVERFIT with billions in negative PnL. Only CARVER survived (Kelly sizing produces tiny shares, keeping value in normal range).
+
+**Fixes**:
+1. **Commission lambda**: `_calc_comm(shares, price * fx_rate, symbol) / fx_rate` — converts to USD for slippage model, back to local for P&L math
+2. **Trade.pnl → USD**: Multiply local-currency P&L by `fx_rate` before storing in Trade objects for correct cross-symbol aggregation in `compute_fold_metrics()`
+3. **batch_simulate_entries sizing**: Added FX conversion (`position_value / usd_price`) matching batch_simulate_portfolio
+4. **batch_simulate_entries equity**: Added `close_position(symbol, total_pnl * _fx)` for USD equity tracking
+
+Bug prevention #45.
+
+## [3.53.1] - 2026-02-13
+
+### Fixed
+- **IB Error 110 tick rounding**: Stop/target prices now rounded to tick size to prevent IB rejections
+- **Circuit breaker phantom heat**: Candidate position with hardcoded shares=1 removed from heat calculation
+- **Telegram bootstrap crash loop**: `bootstrap_retries=0` caused infinite retry; now defaults to 3
+- **Watchdog shutdown signal spam**: Added re-entrancy guard to prevent repeated SIGINT handler calls
+
 ## [3.53.0] - 2026-02-13
 
 ### Fixed — CPCV Production Parity (9 Critical + 6 High Divergences)
