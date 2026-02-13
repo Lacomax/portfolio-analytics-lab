@@ -248,7 +248,7 @@ class Config:
 
         # Validate exit settings (always validate)
         e = self._raw.get("exit", {})
-        if e.get("breakeven_pct", 0.75) < 0:
+        if e.get("breakeven_pct", 1.0) < 0:
             errors.append("exit.breakeven_pct must be >= 0")
 
         # Validate timing (always validate)
@@ -297,11 +297,11 @@ class Config:
         ts = e.get("trailing_stop", {})
         aa = ts.get("adaptive", {})
         return ExitConfig(
-            breakeven_pct=e.get("breakeven_pct", 0.75),
-            # CPCV 2026-02-13: globals updated to majority consensus
+            breakeven_pct=e.get("breakeven_pct", 1.0),
+            # CPCV 2026-02-13 converged: globals updated to majority consensus
             trailing_stop=TrailingStopConfig(
-                stock=ts.get("stock", 1.5),  # CPCV: CON/SMART/HYBRID=1.5
-                crypto=ts.get("crypto", 2.0),  # CPCV: CON/CARVER/MAX=2.0
+                stock=ts.get("stock", 2.0),  # CPCV converged: SMART/CARVER/MAX=2.0
+                crypto=ts.get("crypto", 1.5),  # CPCV converged: unanimous 5/5
                 leveraged=ts.get("leveraged", 3.0),
             ),
             breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
@@ -872,17 +872,23 @@ class Config:
                 min_rr_ratio=entry_stock.get("min_rr_ratio", 1.5),
             ),
             trailing=MaxTrailingConfig(
-                crypto=trailing.get("crypto", 2.0),
+                crypto=trailing.get("crypto", 1.5),
                 stock=trailing.get("stock", 2.0),  # CPCV 2026-02-12
                 leveraged=trailing.get("leveraged", 3.0),
             ),
             breakeven=MaxBreakevenConfig(
-                crypto_pct=breakeven.get("crypto_pct", 0.75),  # CPCV 2026-02-13
-                stock_pct=breakeven.get("stock_pct", 0.75),  # CPCV 2026-02-13
+                crypto_pct=breakeven.get(
+                    "crypto_pct", 1.0
+                ),  # CPCV 2026-02-13 converged
+                stock_pct=breakeven.get("stock_pct", 1.0),  # CPCV 2026-02-13 converged
             ),
             partial_exit=MaxPartialExitConfig(
-                crypto_pct=partial_exit.get("crypto_pct", 2.0),
-                stock_pct=partial_exit.get("stock_pct", 1.0),  # CPCV 2026-02-13
+                crypto_pct=partial_exit.get(
+                    "crypto_pct", 2.5
+                ),  # CPCV 2026-02-13 converged
+                stock_pct=partial_exit.get(
+                    "stock_pct", 2.0
+                ),  # CPCV 2026-02-13 converged
                 exit_fraction=partial_exit.get("exit_fraction", 0.5),
             ),
             tiered=MaxTieredConfig(

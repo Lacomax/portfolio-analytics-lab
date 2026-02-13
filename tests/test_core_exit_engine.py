@@ -531,25 +531,25 @@ class TestSmartPartialExit:
 class TestATRMultiplierBugFix:
     """Verify the correct ATR multipliers are used (CPCV 2026-02-13 defaults)."""
 
-    def test_stock_gets_1_5x_atr(self):
+    def test_stock_gets_2x_atr(self):
         config = make_config()
         mult = config.get_atr_trail_multiplier("AAPL")
-        assert mult == 1.5
+        assert mult == 2.0
 
-    def test_crypto_gets_2x_atr(self):
+    def test_crypto_gets_1_5x_atr(self):
         config = make_config()
         mult = config.get_atr_trail_multiplier("BTC-USD")
-        assert mult == 2.0
+        assert mult == 1.5
 
     def test_leveraged_gets_3x_atr(self):
         config = make_config()
         mult = config.get_atr_trail_multiplier("SOXL")
         assert mult == 3.0
 
-    def test_european_stock_gets_1_5x_atr(self):
+    def test_european_stock_gets_2x_atr(self):
         config = make_config()
         mult = config.get_atr_trail_multiplier("SAP.DE")
-        assert mult == 1.5
+        assert mult == 2.0
 
 
 # =============================================================================

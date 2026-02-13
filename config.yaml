@@ -129,12 +129,12 @@ carver:
 # EXIT SETTINGS
 # =============================================================================
 exit:
-  breakeven_pct: 0.75       # CPCV 2026-02-13: optimal for 4/5 portfolios (CON/SMART/CARVER/MAX)
+  breakeven_pct: 1.0        # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX). CON=1.25, HYBRID=0.5 override.
   breakeven_buffer_multiplier: 1.2  # Buffer for dynamic breakeven (roundtrip_cost * 1.2)
   breakeven_ceiling_pct: 2.0        # Max breakeven threshold (cap at 2%)
   trailing_stop:
-    stock: 1.5              # CPCV 2026-02-13: optimal for 3/4 portfolios (CON/SMART/HYBRID). CARVER uses 2.5 override.
-    crypto: 2.0             # CPCV 2026-02-13: optimal for 3/4 portfolios (CON/CARVER/MAX). SMART uses 1.0 override.
+    stock: 2.0              # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX). CON/HYBRID=1.5 override.
+    crypto: 1.5             # CPCV 2026-02-13 converged: unanimous 5/5.
     leveraged: 3.0          # ATR multiplier for leveraged ETFs (was 2.5)
     # Adaptive ATR - adjusts stop based on recent vs historical volatility
     adaptive:
@@ -160,16 +160,12 @@ exit:
 # global exit settings above, list the override here. Omitted fields use global.
 portfolio_exit_overrides:
   conservative:
-    tier1_profit_pct: 2.0           # CPCV: wider tier1 (global 1.5, CON wants 2.0)
-  smart:
-    trailing_crypto: 1.0            # CPCV: tighter crypto trailing (global 2.0)
-  carver:
-    trailing_stock: 2.5             # CPCV: wider stock trailing (global 1.5)
+    trailing_stock: 1.5             # CPCV converged: CON wants 1.5 (global 2.0)
+    breakeven_pct: 1.25             # CPCV converged: CON wants 1.25 (global 1.0)
   hybrid:
-    trailing_crypto: 1.5            # CPCV: moderate crypto trailing (global 2.0)
-    breakeven_pct: 1.25             # CPCV: later breakeven (global 0.75)
-    tier1_profit_pct: 1.0           # CPCV: tighter tier1 (global 1.5)
-  # MAX: uses its own dedicated section below (max.trailing, max.breakeven)
+    trailing_stock: 1.5             # CPCV converged: HYBRID wants 1.5 (global 2.0)
+    breakeven_pct: 0.5              # CPCV converged: HYBRID wants 0.5 (global 1.0)
+  # SMART, CARVER, MAX: all match globals now (tier1=1.5 unanimous, trailing/BE match)
 
 # =============================================================================
 # SECTOR LIMITS (CONSERVATIVE portfolio only)
@@ -1179,19 +1175,19 @@ max:
 
   # Trailing stops (ATR multipliers - per asset class)
   trailing:
-    crypto: 2.0                       # CPCV 2026-02-11 (bug-fixed): was 1.0, wider trailing lets crypto run
-    stock: 2.0                        # CPCV 2026-02-12: tightened from 2.5 (improves MAX Sharpe)
+    crypto: 1.5                       # CPCV 2026-02-13 converged: matches global 1.5
+    stock: 2.0                        # CPCV 2026-02-13 converged: matches global 2.0
     leveraged: 3.0                    # Keep same as default
 
   # Breakeven thresholds (per asset class)
   breakeven:
-    crypto_pct: 0.75                  # CPCV 2026-02-13: lowered from 1.25% (earlier breakeven)
-    stock_pct: 0.75                   # CPCV 2026-02-13: lowered from 1.25% (earlier breakeven)
+    crypto_pct: 1.0                   # CPCV 2026-02-13 converged: matches global 1.0
+    stock_pct: 1.0                    # CPCV 2026-02-13 converged: matches global 1.0
 
   # Partial exit settings (per asset class)
   partial_exit:
-    crypto_pct: 2.0                   # CPCV 2026-02-11 (bug-fixed): was 1.5, let crypto run longer
-    stock_pct: 1.0                    # CPCV 2026-02-13: tighter from 2.0 (earlier partial exits for stocks)
+    crypto_pct: 2.5                   # CPCV 2026-02-13 converged: raised from 2.0
+    stock_pct: 2.0                    # CPCV 2026-02-13 converged: raised from 1.0
     exit_fraction: 0.5                # Exit 50% of position at target
 
   # Tiered trailing (per asset class)

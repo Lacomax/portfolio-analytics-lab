@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.52.1] - 2026-02-13
+
+### Changed — CPCV Convergence Run (Second Pass)
+Reran 5-fold CPCV after v3.52.0 parameter application. All 5 portfolios ROBUST, IS/OOS improved.
+Second-pass convergence narrowed optimal parameters — overrides simplified from 4 portfolios to 2.
+
+**Global defaults updated (majority consensus shifted)**:
+1. **`exit.trailing_stop.stock`**: 1.5 → **2.0** (majority flipped: 3/5 SMART/CARVER/MAX)
+2. **`exit.trailing_stop.crypto`**: 2.0 → **1.5** (unanimous 5/5)
+3. **`exit.breakeven_pct`**: 0.75 → **1.0** (majority 3/5: SMART/CARVER/MAX)
+
+**Per-portfolio overrides simplified**:
+- Removed SMART, CARVER overrides (now match globals)
+- CON: `trailing_stock=1.5`, `breakeven_pct=1.25`
+- HYBRID: `trailing_stock=1.5`, `breakeven_pct=0.5`
+- tier1_profit_pct: all overrides removed (unanimous 1.5)
+
+**MAX-specific updates**:
+4. **`max.trailing.crypto`**: 2.0 → **1.5** (matches global)
+5. **`max.breakeven`**: 0.75 → **1.0** (matches global)
+6. **`max.partial_exit.crypto_pct`**: 2.0 → **2.5** (let crypto run longer)
+7. **`max.partial_exit.stock_pct`**: 1.0 → **2.0** (wider partial threshold)
+
+---
+
 ## [3.52.0] - 2026-02-13
 
 ### Added — Per-Portfolio Exit Overrides (CPCV-Driven Architecture)

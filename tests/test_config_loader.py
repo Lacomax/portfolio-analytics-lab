@@ -284,16 +284,16 @@ class TestConfigDefaults:
 
     # -- Exit ----------------------------------------------------------------
     def test_exit_breakeven_pct(self):
-        """CPCV 2026-02-13: optimal for 4/5 portfolios is 0.75."""
-        assert self.cfg.exit.breakeven_pct == 0.75
+        """CPCV 2026-02-13: converged to 1.0 (majority consensus)."""
+        assert self.cfg.exit.breakeven_pct == 1.0
 
     def test_exit_trailing_stop_stock(self):
-        """CPCV 2026-02-13: global default is 1.5 (majority consensus CON/SMART/HYBRID)."""
-        assert self.cfg.exit.trailing_stop.stock == 1.5
+        """CPCV 2026-02-13: converged to 2.0 (SMART/CARVER/MAX consensus)."""
+        assert self.cfg.exit.trailing_stop.stock == 2.0
 
     def test_exit_trailing_stop_crypto(self):
-        """CPCV 2026-02-13: global default is 2.0 (majority consensus CON/CARVER/MAX)."""
-        assert self.cfg.exit.trailing_stop.crypto == 2.0
+        """CPCV 2026-02-13: converged to 1.5 (unanimous 5/5)."""
+        assert self.cfg.exit.trailing_stop.crypto == 1.5
 
     def test_exit_trailing_stop_leveraged(self):
         """Was 2.5 in some versions, config.yaml says 3.0."""

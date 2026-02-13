@@ -34,10 +34,10 @@ class TestTradingConfigDefaults:
 
     def test_default_exit_config(self):
         config = TradingConfig()
-        assert config.exit.atr_trail_stock == 1.5  # CPCV 2026-02-13
-        assert config.exit.atr_trail_crypto == 2.0  # CPCV 2026-02-13
+        assert config.exit.atr_trail_stock == 2.0  # CPCV 2026-02-13 converged
+        assert config.exit.atr_trail_crypto == 1.5  # CPCV 2026-02-13 converged
         assert config.exit.atr_trail_leveraged == 3.0
-        assert config.exit.breakeven_pct == 0.75  # CPCV 2026-02-13
+        assert config.exit.breakeven_pct == 1.0  # CPCV 2026-02-13 converged
         assert config.exit.tiered_enabled is True
         assert config.exit.tier1_profit_pct == 1.5
         assert config.exit.tier2_profit_pct == 3.0
@@ -126,10 +126,10 @@ class TestTradingConfigFrozen:
 class TestFromOverrides:
     def test_override_exit(self):
         config = TradingConfig.from_overrides(
-            exit=ExitConfig(atr_trail_stock=1.5, atr_trail_crypto=2.0)
+            exit=ExitConfig(atr_trail_stock=2.0, atr_trail_crypto=1.5)
         )
-        assert config.exit.atr_trail_stock == 1.5
-        assert config.exit.atr_trail_crypto == 2.0
+        assert config.exit.atr_trail_stock == 2.0
+        assert config.exit.atr_trail_crypto == 1.5
         # Non-overridden fields keep defaults
         assert config.positions.max_total == 10
 
@@ -202,19 +202,19 @@ class TestGetATRTrailMultiplier:
     """Critical: verifies the bug fix for inverted ATR multipliers."""
 
     def test_stock_multiplier(self):
-        """Stocks → 1.5x ATR (CPCV 2026-02-13: tighter consensus)."""
+        """Stocks → 2.0x ATR (CPCV 2026-02-13 converged: majority 3/5)."""
         config = TradingConfig()
-        assert config.get_atr_trail_multiplier("AAPL") == 1.5
-        assert config.get_atr_trail_multiplier("MSFT") == 1.5
-        assert config.get_atr_trail_multiplier("SAP.DE") == 1.5
-        assert config.get_atr_trail_multiplier("9984.T") == 1.5
+        assert config.get_atr_trail_multiplier("AAPL") == 2.0
+        assert config.get_atr_trail_multiplier("MSFT") == 2.0
+        assert config.get_atr_trail_multiplier("SAP.DE") == 2.0
+        assert config.get_atr_trail_multiplier("9984.T") == 2.0
 
     def test_crypto_multiplier(self):
-        """Crypto → 2.0x ATR (CPCV 2026-02-13: wider consensus)."""
+        """Crypto → 1.5x ATR (CPCV 2026-02-13 converged: unanimous 5/5)."""
         config = TradingConfig()
-        assert config.get_atr_trail_multiplier("BTC-USD") == 2.0
-        assert config.get_atr_trail_multiplier("ETH-USD") == 2.0
-        assert config.get_atr_trail_multiplier("SOL-USD") == 2.0
+        assert config.get_atr_trail_multiplier("BTC-USD") == 1.5
+        assert config.get_atr_trail_multiplier("ETH-USD") == 1.5
+        assert config.get_atr_trail_multiplier("SOL-USD") == 1.5
 
     def test_leveraged_multiplier(self):
         """Leveraged ETFs → 3.0x ATR (wider for high volatility)."""
@@ -224,23 +224,23 @@ class TestGetATRTrailMultiplier:
         assert config.get_atr_trail_multiplier("LABD") == 3.0
 
     def test_not_inverted(self):
-        """CPCV 2026-02-13: Crypto trail (2.0) > Stock trail (1.5).
-        CPCV optimization converged on wider crypto, tighter stocks.
+        """CPCV 2026-02-13 converged: Stock trail (2.0) > Crypto trail (1.5).
+        CPCV optimization converged on wider stocks, tighter crypto.
         """
         config = TradingConfig()
         stock = config.get_atr_trail_multiplier("AAPL")
         crypto = config.get_atr_trail_multiplier("BTC-USD")
         assert (
-            crypto > stock
-        ), f"BUG: stock={stock}, crypto={crypto} — should be crypto > stock"
+            stock > crypto
+        ), f"BUG: stock={stock}, crypto={crypto} — should be stock > crypto"
 
-    def test_leveraged_wider_than_crypto(self):
-        """Leveraged (3.0) > Crypto (2.0) > Stock (1.5)."""
+    def test_leveraged_wider_than_stock(self):
+        """Leveraged (3.0) > Stock (2.0) > Crypto (1.5)."""
         config = TradingConfig()
         lev = config.get_atr_trail_multiplier("SOXL")
         stock = config.get_atr_trail_multiplier("AAPL")
         crypto = config.get_atr_trail_multiplier("BTC-USD")
-        assert lev > crypto > stock
+        assert lev > stock > crypto
 
 
 # =============================================================================
@@ -257,10 +257,10 @@ class TestFromConfigYaml:
         assert config.initial_capital > 0
 
     def test_yaml_has_correct_atr_values(self):
-        """Config.yaml should have the correct CPCV 2026-02-13 ATR values."""
+        """Config.yaml should have the correct CPCV 2026-02-13 converged ATR values."""
         config = TradingConfig.from_config_yaml()
-        assert config.exit.atr_trail_stock == 1.5  # CPCV 2026-02-13
-        assert config.exit.atr_trail_crypto == 2.0  # CPCV 2026-02-13
+        assert config.exit.atr_trail_stock == 2.0  # CPCV 2026-02-13 converged
+        assert config.exit.atr_trail_crypto == 1.5  # CPCV 2026-02-13 converged
         assert config.exit.atr_trail_leveraged == 3.0
 
     def test_yaml_leveraged_etfs_loaded(self):
@@ -369,7 +369,7 @@ class TestFromRawDict:
         config = TradingConfig._from_raw_dict({})
         assert isinstance(config, TradingConfig)
         assert config.positions.max_total == 10
-        assert config.exit.atr_trail_stock == 1.5  # CPCV 2026-02-13
+        assert config.exit.atr_trail_stock == 2.0  # CPCV 2026-02-13 converged
         assert config.initial_capital == 10000.0
 
     def test_partial_dict_fills_defaults(self):
@@ -378,7 +378,7 @@ class TestFromRawDict:
         config = TradingConfig._from_raw_dict(raw)
         assert config.positions.max_total == 5
         assert config.positions.max_stocks == 9  # Default
-        assert config.exit.atr_trail_stock == 1.5  # Default (CPCV 2026-02-13)
+        assert config.exit.atr_trail_stock == 2.0  # Default (CPCV 2026-02-13 converged)
 
 
 # =============================================================================

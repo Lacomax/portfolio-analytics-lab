@@ -65,14 +65,14 @@ class ExitConfig:
 
     # ATR trailing multipliers
     atr_trail_stock: float = (
-        1.5  # CPCV 2026-02-13: majority consensus (CON/SMART/HYBRID)
+        2.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
     )
-    atr_trail_crypto: float = (
-        2.0  # CPCV 2026-02-13: majority consensus (CON/CARVER/MAX)
-    )
+    atr_trail_crypto: float = 1.5  # CPCV 2026-02-13 converged: unanimous 5/5
     atr_trail_leveraged: float = 3.0
     # Breakeven
-    breakeven_pct: float = 0.75  # CPCV 2026-02-13: optimal for 4/5 portfolios
+    breakeven_pct: float = (
+        1.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
+    )
     breakeven_buffer_multiplier: float = 1.2
     breakeven_ceiling_pct: float = 2.0
     # Tiered trailing
@@ -228,17 +228,17 @@ class MaxConfig:
     entry_stock: MaxEntryConfig | None = None
 
     # Trailing stops (ATR multipliers)
-    trailing_crypto: float = 2.0  # CPCV 2026-02-11: raised from 1.5
-    trailing_stock: float = 2.0  # CPCV 2026-02-12: tightened from 2.5
+    trailing_crypto: float = 1.5  # CPCV 2026-02-13 converged: unanimous 5/5
+    trailing_stock: float = 2.0  # CPCV 2026-02-13 converged: majority 3/5
     trailing_leveraged: float = 3.0
 
     # Breakeven thresholds
-    breakeven_crypto_pct: float = 0.75  # CPCV 2026-02-13: lowered from 1.25
-    breakeven_stock_pct: float = 0.75  # CPCV 2026-02-13: lowered from 1.25
+    breakeven_crypto_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5
+    breakeven_stock_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5
 
     # Partial exit settings
-    partial_exit_crypto_pct: float = 2.0
-    partial_exit_stock_pct: float = 1.0  # CPCV 2026-02-13: tighter from 2.0
+    partial_exit_crypto_pct: float = 2.5  # CPCV 2026-02-13 converged
+    partial_exit_stock_pct: float = 2.0  # CPCV 2026-02-13 converged
     partial_exit_fraction: float = 0.5
 
     # Time exits
@@ -381,7 +381,7 @@ class TradingConfig:
 
         # Backtest with custom ATR trail
         config = TradingConfig.from_overrides(
-            exit=ExitConfig(atr_trail_stock=1.5, atr_trail_crypto=2.0)
+            exit=ExitConfig(atr_trail_stock=2.0, atr_trail_crypto=1.5)
         )
 
         # Optimizer sweep
@@ -633,10 +633,10 @@ class TradingConfig:
         ts_raw = exit_raw.get("trailing_stop", {})
         tiered_raw = ts_raw.get("tiered", {})
         exit_cfg = ExitConfig(
-            atr_trail_stock=ts_raw.get("stock", 1.5),  # CPCV 2026-02-13
-            atr_trail_crypto=ts_raw.get("crypto", 2.0),  # CPCV 2026-02-13
+            atr_trail_stock=ts_raw.get("stock", 2.0),  # CPCV 2026-02-13 converged
+            atr_trail_crypto=ts_raw.get("crypto", 1.5),  # CPCV 2026-02-13 converged
             atr_trail_leveraged=ts_raw.get("leveraged", 3.0),
-            breakeven_pct=exit_raw.get("breakeven_pct", 0.75),
+            breakeven_pct=exit_raw.get("breakeven_pct", 1.0),
             breakeven_buffer_multiplier=exit_raw.get(
                 "breakeven_buffer_multiplier", 1.2
             ),
@@ -844,13 +844,17 @@ class TradingConfig:
             enabled=max_raw.get("enabled", True),
             entry_crypto=max_entry_crypto,
             entry_stock=max_entry_stock,
-            trailing_crypto=max_trailing_raw.get("crypto", 2.0),
-            trailing_stock=max_trailing_raw.get("stock", 2.0),  # CPCV 2026-02-12
+            trailing_crypto=max_trailing_raw.get(
+                "crypto", 1.5
+            ),  # CPCV 2026-02-13 converged
+            trailing_stock=max_trailing_raw.get(
+                "stock", 2.0
+            ),  # CPCV 2026-02-13 converged
             trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
-            breakeven_crypto_pct=max_be_raw.get("crypto_pct", 0.75),  # CPCV 2026-02-13
-            breakeven_stock_pct=max_be_raw.get("stock_pct", 0.75),  # CPCV 2026-02-13
-            partial_exit_crypto_pct=max_pe_raw.get("crypto_pct", 2.0),
-            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 1.0),  # CPCV 2026-02-13
+            breakeven_crypto_pct=max_be_raw.get("crypto_pct", 1.0),  # CPCV converged
+            breakeven_stock_pct=max_be_raw.get("stock_pct", 1.0),  # CPCV converged
+            partial_exit_crypto_pct=max_pe_raw.get("crypto_pct", 2.5),  # CPCV converged
+            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 2.0),  # CPCV converged
             partial_exit_fraction=max_pe_raw.get("exit_fraction", 0.5),
             crypto_max_hold_hours=max_raw.get("time_exits", {}).get(
                 "crypto_max_hold_hours", 24
@@ -1023,7 +1027,7 @@ class TradingConfig:
         Usage:
             # Override just ATR trail values
             config = TradingConfig.from_overrides(
-                exit=ExitConfig(atr_trail_stock=1.5, atr_trail_crypto=2.0)
+                exit=ExitConfig(atr_trail_stock=2.0, atr_trail_crypto=1.5)
             )
 
             # Override position limits

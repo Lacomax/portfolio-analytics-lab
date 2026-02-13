@@ -321,7 +321,7 @@ class MaxEntryAssetConfig:
 class MaxTrailingConfig:
     """MAX portfolio trailing stop ATR multipliers."""
 
-    crypto: float = 2.0  # CPCV 2026-02-11: raised from 1.5
+    crypto: float = 1.5  # CPCV 2026-02-13 converged: unanimous 5/5
     stock: float = 2.0  # CPCV 2026-02-12: tightened from 2.5
     leveraged: float = 3.0
 
@@ -330,16 +330,16 @@ class MaxTrailingConfig:
 class MaxBreakevenConfig:
     """MAX portfolio breakeven thresholds by asset class."""
 
-    crypto_pct: float = 0.75  # CPCV 2026-02-13: lowered from 1.25
-    stock_pct: float = 0.75  # CPCV 2026-02-13: lowered from 1.25
+    crypto_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5
+    stock_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5
 
 
 @dataclass
 class MaxPartialExitConfig:
     """MAX portfolio partial exit settings."""
 
-    crypto_pct: float = 2.0
-    stock_pct: float = 1.0  # CPCV 2026-02-13: tighter from 2.0
+    crypto_pct: float = 2.5  # CPCV 2026-02-13 converged: raised from 2.0
+    stock_pct: float = 2.0  # CPCV 2026-02-13 converged: raised from 1.0
     exit_fraction: float = 0.5
 
 
