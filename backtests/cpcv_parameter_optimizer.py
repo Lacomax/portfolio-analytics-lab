@@ -92,7 +92,7 @@ import yfinance as yf
 # With 14 ProcessPoolExecutor workers, that's 3 GB of wasted GPU/host memory.
 # Defer import until actually needed — fused CUDA kernel in gpu_kernels.py.
 GPU_AVAILABLE = False
-GPU_MIN_ACTIVE = 64  # Below this, kernel launch overhead > numpy computation
+GPU_MIN_ACTIVE = 48  # Below this, kernel launch overhead > numpy computation
 cp = np  # Fallback: use numpy as "cupy"
 
 
@@ -116,6 +116,7 @@ from src.core.constants import SECTOR_MAP
 from src.core.symbol_classifier import (
     CORRELATED_PAIRS,
     is_asian,
+    is_cfd_index,
     is_crypto,
     is_crypto_futures,
     is_emerging,
@@ -1276,6 +1277,80 @@ def _calc_comm(shares: float, price: float, symbol: str) -> float:
     )
 
 
+def _vectorized_comm(
+    shares_arr: np.ndarray, local_price: float, symbol: str, fx: float
+) -> np.ndarray:
+    """Vectorized commission for array of share counts.
+
+    Mirrors calc_comm(shares, price) = _calc_comm(shares, price*fx, symbol) / fx.
+    O(1) classifier calls + vectorized numpy math over all combos.
+    """
+    usd_price = local_price * fx
+    value = shares_arr * usd_price
+
+    if is_futures(symbol):
+        from src.core.futures_registry import get_contract_spec
+
+        spec = get_contract_spec(symbol)
+        if spec:
+            return (
+                np.maximum(
+                    spec.commission_per_side, shares_arr * spec.commission_per_side
+                )
+                / fx
+            )
+        return (shares_arr * 1.25) / fx
+
+    if is_forex(symbol):
+        from src.core.futures_registry import get_forex_spec
+
+        forex_spec = get_forex_spec(symbol)
+        if forex_spec:
+            return (
+                np.maximum(
+                    forex_spec.commission_min,
+                    value * (forex_spec.commission_bps / 10000),
+                )
+                / fx
+            )
+        return np.maximum(2.0, value * 0.00002) / fx
+
+    if is_cfd_index(symbol):
+        from src.core.futures_registry import get_cfd_spec
+
+        cfd_spec = get_cfd_spec(symbol)
+        if cfd_spec:
+            return (value * (cfd_spec.spread_bps / 10000)) / fx
+        return (value * 0.0001) / fx
+
+    if is_crypto(symbol) or is_crypto_futures(symbol):
+        cfg = _COMMISSION_SCHEDULE.crypto
+        return np.maximum(cfg.min_usd, value * cfg.rate_pct) / fx
+
+    # Stocks / Leveraged ETFs
+    cfg = (
+        _COMMISSION_SCHEDULE.leveraged_etfs
+        if is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
+        else _COMMISSION_SCHEDULE.stocks
+    )
+    if cfg.per_share > 0:
+        base = np.maximum(
+            cfg.min_usd, np.minimum(shares_arr * cfg.per_share, value * cfg.max_pct)
+        )
+    elif cfg.rate_pct > 0:
+        base = np.maximum(cfg.min_usd, value * cfg.rate_pct)
+    else:
+        base = np.full_like(shares_arr, cfg.min_usd)
+    spread = value * cfg.spread_pct
+    typ = _COMMISSION_SCHEDULE.typical_trade_size
+    size_ratio = value / typ if typ > 0 else np.ones_like(value)
+    slippage = value * (
+        cfg.slippage_pct
+        + (size_ratio**2) * _COMMISSION_SCHEDULE.quadratic_impact_factor
+    )
+    return (base + spread + slippage) / fx
+
+
 EXIT_REASON_MAP = {
     0: "none",
     1: "stop",
@@ -1317,9 +1392,28 @@ def batch_simulate_entries(
         List of length n_params, each element is a List[Trade] for that combo.
     """
     n_params = len(param_grid)
-    is_crypto = fold.is_crypto
     n_bars = len(fold.closes)
     symbol = fold.symbol
+
+    # Step 4: Pre-classify symbol ONCE (avoids repeated classifier calls per combo)
+    # NOTE: must happen before `is_crypto = fold.is_crypto` shadows the imported fn
+    _sym_is_crypto_pool = is_crypto(symbol) or is_crypto_futures(symbol)
+    _sym_is_futures = is_futures(symbol) and not is_crypto_futures(symbol)
+    _sym_is_forex = is_forex(symbol)
+    _sym_is_us = is_us_stock(symbol)
+    _sym_is_intl = is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
+    _sym_is_european = is_european(symbol)
+    _sym_is_lev = is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
+    _sym_is_stock = not (
+        _sym_is_crypto_pool or _sym_is_futures or _sym_is_forex or _sym_is_lev
+    )
+    _sym_sector = SECTOR_MAP.get(symbol)
+    _sym_correlated = CORRELATED_PAIRS.get(symbol, set())
+    _sym_max_pos = MAX_TOTAL_POSITIONS + 1 if _sym_is_european else MAX_TOTAL_POSITIONS
+    _max_futures = getattr(_CONFIG.positions, "max_futures", 4)
+    _max_forex = getattr(_CONFIG.positions, "max_forex", 3)
+
+    _fold_is_crypto = fold.is_crypto
 
     # v3.53.2: FX-safe commission — convert to USD for commission model, back to local
     # Bug prevention #38: local-currency prices explode quadratic slippage model
@@ -1332,7 +1426,7 @@ def batch_simulate_entries(
     min_scores = np.array([p.min_score for p in param_grid], dtype=np.float64)
     target_mults = np.array([p.target_atr_mult for p in param_grid], dtype=np.float64)
     trail_mults = np.array(
-        [p.trail_crypto if is_crypto else p.trail_stock for p in param_grid],
+        [p.trail_crypto if _fold_is_crypto else p.trail_stock for p in param_grid],
         dtype=np.float64,
     )
     partial_pcts = np.array([p.partial_exit_pct for p in param_grid], dtype=np.float64)
@@ -1351,6 +1445,18 @@ def batch_simulate_entries(
     # Each parameter combination maintains its own independent portfolio state
     portfolio_states: list[PortfolioState] = [PortfolioState() for _ in range(n_params)]
 
+    # Step 1+5: Parallel numpy counter arrays (mirrors PortfolioState, updated incrementally)
+    _pos_counts = np.zeros(n_params, dtype=np.int32)
+    _crypto_counts = np.zeros(n_params, dtype=np.int32)
+    _stock_counts = np.zeros(n_params, dtype=np.int32)
+    _us_counts = np.zeros(n_params, dtype=np.int32)
+    _intl_counts = np.zeros(n_params, dtype=np.int32)
+    _lev_counts = np.zeros(n_params, dtype=np.int32)
+    _futures_counts = np.zeros(n_params, dtype=np.int32)
+    _forex_counts = np.zeros(n_params, dtype=np.int32)
+    _sector_counts = np.zeros(n_params, dtype=np.int32)
+    _equities = np.full(n_params, INITIAL_CAPITAL, dtype=np.float64)
+
     # Results
     all_trades: list[list[Trade]] = [[] for _ in range(n_params)]
 
@@ -1368,7 +1474,7 @@ def batch_simulate_entries(
 
     # Time exit: crypto 24h = 6 bars (4H bars), non-crypto = no time exit
     _max_hold_bars_scalar = (
-        CRYPTO_MAX_HOLD_HOURS / CRYPTO_HOURS_PER_BAR if is_crypto else 99999.0
+        CRYPTO_MAX_HOLD_HOURS / CRYPTO_HOURS_PER_BAR if _fold_is_crypto else 99999.0
     )
 
     _gpu_signals = 0
@@ -1401,11 +1507,35 @@ def batch_simulate_entries(
         # AND pass position limit checks (V4 parity)
         accepts = (sig.score >= min_scores) & (bar_idx >= available_after_bar)
 
-        # V4 PARITY: Additional per-combo position limit checks
+        # V4 PARITY: Vectorized position limit checks (Step 1)
+        accepts &= _pos_counts < _sym_max_pos
+        if _sym_is_crypto_pool:
+            accepts &= _crypto_counts < MAX_CRYPTO_POSITIONS
+        elif _sym_is_futures:
+            accepts &= _futures_counts < _max_futures
+        elif _sym_is_forex:
+            accepts &= _forex_counts < _max_forex
+        elif _sym_is_lev:
+            accepts &= _lev_counts < MAX_LEVERAGED
+        elif _sym_is_us:
+            accepts &= _us_counts < MAX_US_STOCK_POSITIONS
+            accepts &= _stock_counts < MAX_STOCKS_TOTAL
+        elif _sym_is_intl:
+            accepts &= _intl_counts < MAX_INTERNATIONAL_POSITIONS
+            accepts &= _stock_counts < MAX_STOCKS_TOTAL
+        elif _sym_is_stock:
+            accepts &= _stock_counts < MAX_STOCKS_TOTAL
+        if _sym_sector:
+            accepts &= _sector_counts < MAX_PER_SECTOR
+        # Duplicate + correlation (serial on reduced set after vectorized filter)
         for idx in np.where(accepts)[0]:
-            can_open, _ = portfolio_states[idx].can_open_position(symbol)
-            if not can_open:
+            if symbol in portfolio_states[idx].open_symbols:
                 accepts[idx] = False
+            elif _sym_correlated:
+                for s in portfolio_states[idx].open_symbols:
+                    if s in _sym_correlated:
+                        accepts[idx] = False
+                        break
 
         if not np.any(accepts):
             continue
@@ -1413,18 +1543,14 @@ def batch_simulate_entries(
         active_indices = np.where(accepts)[0]
         n_active = len(active_indices)
 
-        # V4 PARITY: Per-combo equity-based position sizing (20% of CURRENT equity)
-        # Each combo may have different equity due to different trade outcomes
-        shares_per_combo = np.zeros(n_active, dtype=np.float64)
-        entry_comms_per_combo = np.zeros(n_active, dtype=np.float64)
-
+        # V4 PARITY: Vectorized equity-based position sizing (Step 2)
         # v3.53.2: Use USD price for sizing (Bug prevention #38)
         usd_price = entry_price * _fx
-        for k, idx in enumerate(active_indices):
-            equity = portfolio_states[idx].equity
-            position_value = equity * POSITION_SIZE_PCT
-            shares_per_combo[k] = position_value / usd_price
-            entry_comms_per_combo[k] = calc_comm(shares_per_combo[k], entry_price)
+        act_equities = _equities[active_indices]
+        shares_per_combo = (act_equities * POSITION_SIZE_PCT) / usd_price
+        entry_comms_per_combo = _vectorized_comm(
+            shares_per_combo, entry_price, symbol, _fx
+        )
 
         # Skip combos where position size would be zero or negative
         valid_shares_mask = shares_per_combo > 0
@@ -1510,7 +1636,7 @@ def batch_simulate_entries(
                 )
 
                 # V4 PARITY: Time exit for crypto (24h max hold)
-                if is_crypto and should_time_exit_crypto(bar_idx, j):
+                if _fold_is_crypto and should_time_exit_crypto(bar_idx, j):
                     time_exit_mask = active_mask.copy()
                     if np.any(time_exit_mask):
                         exit_prices[time_exit_mask] = price
@@ -1670,6 +1796,25 @@ def batch_simulate_entries(
 
         # V4 PARITY: Track that we opened a position for each active combo
         # This must happen BEFORE we process exits to correctly track position limits
+        # Step 5: Vectorized counter increments
+        _pos_counts[active_indices] += 1
+        if _sym_is_crypto_pool:
+            _crypto_counts[active_indices] += 1
+        elif _sym_is_futures:
+            _futures_counts[active_indices] += 1
+        elif _sym_is_forex:
+            _forex_counts[active_indices] += 1
+        elif _sym_is_lev:
+            _lev_counts[active_indices] += 1
+        else:
+            _stock_counts[active_indices] += 1
+            if _sym_is_us:
+                _us_counts[active_indices] += 1
+            elif _sym_is_intl:
+                _intl_counts[active_indices] += 1
+        if _sym_sector:
+            _sector_counts[active_indices] += 1
+        # Keep PortfolioState.open_symbols in sync (for duplicate/correlation checks)
         for _k, idx in enumerate(active_indices):
             portfolio_states[idx].open_position(symbol)
 
@@ -1744,6 +1889,25 @@ def batch_simulate_entries(
 
             # V4 PARITY: Update portfolio state after closing position
             # v3.53.2: Convert to USD for equity tracking (Bug prevention #38)
+            # Step 5: Incremental counter decrements + equity update
+            _pos_counts[param_idx] -= 1
+            if _sym_is_crypto_pool:
+                _crypto_counts[param_idx] -= 1
+            elif _sym_is_futures:
+                _futures_counts[param_idx] -= 1
+            elif _sym_is_forex:
+                _forex_counts[param_idx] -= 1
+            elif _sym_is_lev:
+                _lev_counts[param_idx] -= 1
+            else:
+                _stock_counts[param_idx] -= 1
+                if _sym_is_us:
+                    _us_counts[param_idx] -= 1
+                elif _sym_is_intl:
+                    _intl_counts[param_idx] -= 1
+            if _sym_sector:
+                _sector_counts[param_idx] -= 1
+            _equities[param_idx] += total_pnl * _fx
             portfolio_states[param_idx].close_position(symbol, total_pnl * _fx)
 
             # Update per-combo availability
@@ -1806,10 +1970,22 @@ def batch_simulate_portfolio(
     n_bars = len(fold.closes)
     symbol = fold.symbol
 
-    # Determine asset class for this symbol
+    # Step 4: Pre-classify symbol ONCE (avoids repeated classifier calls per combo)
     _is_crypto_pool = is_crypto(symbol) or is_crypto_futures(symbol)
     _is_futures_non_crypto = is_futures(symbol) and not is_crypto_futures(symbol)
     _is_forex = is_forex(symbol)
+    _sym_is_us = is_us_stock(symbol)
+    _sym_is_intl = is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
+    _sym_is_european = is_european(symbol)
+    _sym_is_lev = is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
+    _sym_is_stock = not (
+        _is_crypto_pool or _is_futures_non_crypto or _is_forex or _sym_is_lev
+    )
+    _sym_sector = SECTOR_MAP.get(symbol)
+    _sym_correlated = CORRELATED_PAIRS.get(symbol, set())
+    _sym_max_pos = MAX_TOTAL_POSITIONS + 1 if _sym_is_european else MAX_TOTAL_POSITIONS
+    _max_futures = getattr(_CONFIG.positions, "max_futures", 4)
+    _max_forex = getattr(_CONFIG.positions, "max_forex", 3)
 
     # Futures margin lookup
     futures_margin = None
@@ -1966,6 +2142,19 @@ def batch_simulate_portfolio(
         )
 
     portfolio_states: list[PortfolioState] = [PortfolioState() for _ in range(n_params)]
+
+    # Step 1+5: Parallel numpy counter arrays (mirrors PortfolioState, updated incrementally)
+    _pos_counts = np.zeros(n_params, dtype=np.int32)
+    _crypto_counts = np.zeros(n_params, dtype=np.int32)
+    _stock_counts = np.zeros(n_params, dtype=np.int32)
+    _us_counts = np.zeros(n_params, dtype=np.int32)
+    _intl_counts = np.zeros(n_params, dtype=np.int32)
+    _lev_counts = np.zeros(n_params, dtype=np.int32)
+    _futures_counts = np.zeros(n_params, dtype=np.int32)
+    _forex_counts = np.zeros(n_params, dtype=np.int32)
+    _sector_counts = np.zeros(n_params, dtype=np.int32)
+    _equities = np.full(n_params, INITIAL_CAPITAL, dtype=np.float64)
+
     all_trades: list[list[Trade]] = [[] for _ in range(n_params)]
 
     # GPU context: upload fold price data once, reuse for all signals
@@ -2020,11 +2209,35 @@ def batch_simulate_portfolio(
                 min_rr_per_combo = rr_low_vols
             accepts &= sig.risk_reward >= min_rr_per_combo
 
-        # Position limit checks
+        # V4 PARITY: Vectorized position limit checks (Step 1)
+        accepts &= _pos_counts < _sym_max_pos
+        if _is_crypto_pool:
+            accepts &= _crypto_counts < MAX_CRYPTO_POSITIONS
+        elif _is_futures_non_crypto:
+            accepts &= _futures_counts < _max_futures
+        elif _is_forex:
+            accepts &= _forex_counts < _max_forex
+        elif _sym_is_lev:
+            accepts &= _lev_counts < MAX_LEVERAGED
+        elif _sym_is_us:
+            accepts &= _us_counts < MAX_US_STOCK_POSITIONS
+            accepts &= _stock_counts < MAX_STOCKS_TOTAL
+        elif _sym_is_intl:
+            accepts &= _intl_counts < MAX_INTERNATIONAL_POSITIONS
+            accepts &= _stock_counts < MAX_STOCKS_TOTAL
+        elif _sym_is_stock:
+            accepts &= _stock_counts < MAX_STOCKS_TOTAL
+        if _sym_sector:
+            accepts &= _sector_counts < MAX_PER_SECTOR
+        # Duplicate + correlation (serial on reduced set after vectorized filter)
         for idx in np.where(accepts)[0]:
-            can_open, _ = portfolio_states[idx].can_open_position(symbol)
-            if not can_open:
+            if symbol in portfolio_states[idx].open_symbols:
                 accepts[idx] = False
+            elif _sym_correlated:
+                for s in portfolio_states[idx].open_symbols:
+                    if s in _sym_correlated:
+                        accepts[idx] = False
+                        break
 
         if not np.any(accepts):
             continue
@@ -2035,36 +2248,34 @@ def batch_simulate_portfolio(
         # v3.53.0: Per-signal volatility-adaptive stop multiplier
         sig_stop_mult = sig.stop_atr_mult
 
-        # Position sizing: equity-based, with futures margin override
+        # V4 PARITY: Vectorized position sizing (Step 2)
         # v3.53.0: FX conversion for international stocks (Bug prevention #22)
         usd_price = entry_price * fold.fx_rate
-        shares_per_combo = np.zeros(n_active, dtype=np.float64)
-        entry_comms_per_combo = np.zeros(n_active, dtype=np.float64)
+        act_equities = _equities[active_indices]
+        max_position_values = act_equities * POSITION_SIZE_PCT  # 20% cap
 
-        for k, idx in enumerate(active_indices):
-            equity = portfolio_states[idx].equity
-            max_position_value = equity * POSITION_SIZE_PCT  # 20% cap
-
-            if portfolio_name == "carver" and not (
-                futures_margin is not None and futures_margin > 0
-            ):
-                # CARVER ATR-risk sizing: risk kelly_max_fraction of equity per trade
-                # v3.53.0: use per-signal stop mult instead of fixed STOP_ATR_MULT
-                stop_distance = sig_stop_mult * atr_val
-                if stop_distance > 0:
-                    risk_frac = kelly_fracs[idx]
-                    atr_shares = (equity * risk_frac) / stop_distance
-                    max_shares = max_position_value / usd_price
-                    shares_per_combo[k] = min(atr_shares, max_shares)
-                else:
-                    shares_per_combo[k] = max_position_value / usd_price
-            elif futures_margin is not None and futures_margin > 0:
-                # Futures: margin-based sizing (Bug prevention #23)
-                shares_per_combo[k] = int(max_position_value / futures_margin)
+        if portfolio_name == "carver" and not (
+            futures_margin is not None and futures_margin > 0
+        ):
+            # CARVER ATR-risk sizing: risk kelly_max_fraction of equity per trade
+            # v3.53.0: use per-signal stop mult instead of fixed STOP_ATR_MULT
+            stop_distance = sig_stop_mult * atr_val
+            if stop_distance > 0:
+                act_kelly = kelly_fracs[active_indices]
+                atr_shares = (act_equities * act_kelly) / stop_distance
+                max_shares = max_position_values / usd_price
+                shares_per_combo = np.minimum(atr_shares, max_shares)
             else:
-                shares_per_combo[k] = max_position_value / usd_price
+                shares_per_combo = max_position_values / usd_price
+        elif futures_margin is not None and futures_margin > 0:
+            # Futures: margin-based sizing (Bug prevention #23)
+            shares_per_combo = np.floor(max_position_values / futures_margin)
+        else:
+            shares_per_combo = max_position_values / usd_price
 
-            entry_comms_per_combo[k] = calc_comm(shares_per_combo[k], entry_price)
+        entry_comms_per_combo = _vectorized_comm(
+            shares_per_combo, entry_price, symbol, _fx
+        )
 
         valid_shares_mask = shares_per_combo > 0
         if not np.any(valid_shares_mask):
@@ -2332,7 +2543,25 @@ def batch_simulate_portfolio(
                 exit_bars[still_active] = n_bars - 1
                 exit_reasons[still_active] = 5
 
-        # Track position opens
+        # Track position opens — Step 5: vectorized counter increments
+        _pos_counts[active_indices] += 1
+        if _is_crypto_pool:
+            _crypto_counts[active_indices] += 1
+        elif _is_futures_non_crypto:
+            _futures_counts[active_indices] += 1
+        elif _is_forex:
+            _forex_counts[active_indices] += 1
+        elif _sym_is_lev:
+            _lev_counts[active_indices] += 1
+        else:
+            _stock_counts[active_indices] += 1
+            if _sym_is_us:
+                _us_counts[active_indices] += 1
+            elif _sym_is_intl:
+                _intl_counts[active_indices] += 1
+        if _sym_sector:
+            _sector_counts[active_indices] += 1
+        # Keep PortfolioState.open_symbols in sync (for duplicate/correlation checks)
         for _k, idx in enumerate(active_indices):
             portfolio_states[idx].open_position(symbol)
 
@@ -2404,6 +2633,25 @@ def batch_simulate_portfolio(
             )
 
             # v3.53.0: Convert PnL to USD for equity tracking (sizing accuracy)
+            # Step 5: Incremental counter decrements + equity update
+            _pos_counts[param_idx] -= 1
+            if _is_crypto_pool:
+                _crypto_counts[param_idx] -= 1
+            elif _is_futures_non_crypto:
+                _futures_counts[param_idx] -= 1
+            elif _is_forex:
+                _forex_counts[param_idx] -= 1
+            elif _sym_is_lev:
+                _lev_counts[param_idx] -= 1
+            else:
+                _stock_counts[param_idx] -= 1
+                if _sym_is_us:
+                    _us_counts[param_idx] -= 1
+                elif _sym_is_intl:
+                    _intl_counts[param_idx] -= 1
+            if _sym_sector:
+                _sector_counts[param_idx] -= 1
+            _equities[param_idx] += total_pnl * _fx
             portfolio_states[param_idx].close_position(symbol, total_pnl * _fx)
             available_after_bar[param_idx] = ex_bar + 1
 
