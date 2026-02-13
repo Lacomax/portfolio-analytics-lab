@@ -259,6 +259,26 @@ def update_all_positions(
                             notify_exit=notify_exit,
                             log=_log,
                         )
+                    elif status and status.status in (
+                        "Inactive",
+                        "Cancelled",
+                        "ApiCancelled",
+                    ):
+                        # Close order was rejected or cancelled -- reset to OPEN
+                        # so the exit engine can re-attempt on the next cycle.
+                        # v3.51.1: IB Error 201 (negative NLV) leaves order
+                        # Inactive, causing CLOSING to stick forever.
+                        _log.warning(
+                            "[CLOSING] %s close order %s is %s -- resetting to "
+                            "OPEN for re-attempt",
+                            symbol,
+                            check_order_id,
+                            status.status,
+                        )
+                        bridge.orders.state = "OPEN"
+                        bridge.orders.close_order_id = None
+                        if save_state:
+                            save_state()
                     elif status is None and not bridge.orders.close_order_id:
                         # Legacy CLOSING with no close_order_id: re-attempt close
                         _log.warning(

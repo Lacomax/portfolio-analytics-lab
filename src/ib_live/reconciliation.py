@@ -249,15 +249,17 @@ def import_ib_position(
     # Calculate a conservative stop loss (5% below entry, or 2x ATR if available)
     stop_loss = avg_cost * 0.95 if direction == "long" else avg_cost * 1.05
 
-    # Try to get ATR for a better stop
+    # Try to get ATR for a better stop.
+    # ATR comes from Yahoo OHLCV (native currency), so convert to USD.
     try:
         if data_fetcher:
             tf = get_timeframe(yahoo_sym, validated_symbols)
             period = "60d" if tf in ("4h", "1h") else "5d"
             batch = data_fetcher.fetch_batch([yahoo_sym], interval=tf, period=period)
             df = batch.get(yahoo_sym)
-            atr = calculate_atr(df)
-            if atr > 0:
+            atr_native = calculate_atr(df)
+            if atr_native > 0:
+                atr = atr_native * fx_rate  # Convert ATR to USD
                 if direction == "long":
                     stop_loss = avg_cost - 2.0 * atr
                 else:
