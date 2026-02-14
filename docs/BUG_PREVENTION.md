@@ -404,3 +404,4 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] IB import: `avg_cost` converted via `get_price_in_usd()` before storage?
 - [ ] Commission/slippage models receive USD prices (not local currency)?
 - [ ] IB `cashQty` rounded to 2 decimal places?
+- [ ] CPCV param names match production config field names? (`tiered_tier1_pct` ≠ `tier1_profit_pct`)

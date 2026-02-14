@@ -161,10 +161,10 @@ exit:
 portfolio_exit_overrides:
   conservative:
     breakeven_pct: 0.75             # CPCV 2026-02-13 rerun: CON optimal
-    tiered_tier1_pct: 2.0           # CPCV 2026-02-13 rerun: CON optimal (global 1.5)
+    tier1_profit_pct: 2.0           # CPCV 2026-02-13 rerun: CON optimal (global 1.5)
   hybrid:
     breakeven_pct: 1.25             # CPCV 2026-02-13 rerun: HYBRID optimal
-    tiered_tier1_pct: 2.0           # CPCV 2026-02-13 rerun: HYBRID optimal (global 1.5)
+    tier1_profit_pct: 2.0           # CPCV 2026-02-13 rerun: HYBRID optimal (global 1.5)
   smart:
     trailing_stock: 2.5             # CPCV 2026-02-13 rerun: SMART wants wider stock trail
     trailing_crypto: 1.0            # CPCV 2026-02-13 rerun: SMART wants tighter crypto trail
