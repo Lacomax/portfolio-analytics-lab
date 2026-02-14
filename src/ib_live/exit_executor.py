@@ -1118,7 +1118,9 @@ def execute_full_exit(
             is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
             cash_qty = None
             if is_spot and close_action == "BUY":
-                cash_qty = pos.shares * exit_price * 1.05  # 5% slippage buffer
+                cash_qty = round(
+                    pos.shares * exit_price * 1.05, 2
+                )  # 5% slippage buffer
 
             # Manual/roll/crypto closes use GTC so orders survive
             # market close; automatic exits use DAY
@@ -1578,7 +1580,9 @@ def execute_partial_exit(
             is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
             cash_qty = None
             if is_spot and close_action == "BUY":
-                cash_qty = partial_shares * exit_price * 1.05  # 5% slippage buffer
+                cash_qty = round(
+                    partial_shares * exit_price * 1.05, 2
+                )  # 5% slippage buffer
             close_req = OrderRequest(
                 contract=contract,
                 action=close_action,

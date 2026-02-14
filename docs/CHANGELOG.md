@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update version strings from v3.51.x to v3.54.0
 
 **Audit Fixes**
+- **CRITICAL**: Fix `portfolio_exit_overrides` field name mismatch — config.yaml had `tiered_tier1_pct` but loader reads `tier1_profit_pct`. CON/HYBRID tier1 overrides (2.0) silently dead since v3.52.0 (Bug #39)
+- Fix IB exit/partial exit cashQty precision: add `round(..., 2)` to exit_executor.py (Bug #38 parity with entry_executor.py)
 - Add debug logging to silent `except Exception: return False` in IB signal-aware exit (exit_executor.py)
 - Normalize CarverConfig.late_bull_rsi/late_bear_rsi type from int to float (match trading_config.py)
 - Update CLAUDE.md max_position_pct documentation from 20% to 15% (matches config.yaml since v3.52.0)
