@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.55.1] - 2026-02-14
+
+### Added — Per-Strategy ER + Partial Exit Overrides
+- `TradingConfig.get_er(portfolio, is_crypto)`: Per-strategy efficiency ratio thresholds — CON/SMART/CARVER use stricter ER (stock=0.30, crypto=0.35), HYBRID/MAX use relaxed ER (stock=0.20, crypto=0.25)
+- `TradingConfig.get_partial_exit_pct(portfolio)`: Per-strategy partial exit threshold — CARVER uses 3.5% (CPCV-optimal), others keep global 2.0%
+- 3 new fields on `PortfolioExitOverrides`: `er_stock`, `er_crypto`, `partial_exit_pct`
+- Synced across all 4 config files (config.yaml, dataclasses.py, loader.py, trading_config.py)
+
+### Changed — CPCV Config Update (102 symbols, 80,514 combos)
+- **HYBRID**: min_score 40→50, crypto min_score 45→50, crypto rr_normal_vol 1.3→1.7, stock rr_normal_vol 1.5→1.7
+- **MAX**: crypto rr_normal_vol 1.5→1.7, trailing_stock 2.0→2.5
+- **CARVER**: removed trailing_stock override (was 2.5, reverts to global 2.0), added breakeven_pct 0.5
+- All 6 `check_efficiency_ratio()` call sites in entry_filters.py now use `config.get_er()`
+- `check_smart_partial_exit()` in exit_engine.py now uses `config.get_partial_exit_pct()`
+- Updated test assertions in test_config_parity, test_core_trading_config, test_entry_filters_dynamic_rr
+
 ## [3.55.0] - 2026-02-14
 
 ### Added — A++ Push: Tests + Docs + Refactor

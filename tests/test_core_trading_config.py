@@ -79,7 +79,7 @@ class TestTradingConfigDefaults:
         assert con.min_score == 40  # CPCV 2026-02-11
 
         hyb = config.get_entry_thresholds("hybrid")
-        assert hyb.min_score == 40
+        assert hyb.min_score == 50  # CPCV 2026-02-14
 
     def test_default_excluded_symbols(self):
         config = TradingConfig()

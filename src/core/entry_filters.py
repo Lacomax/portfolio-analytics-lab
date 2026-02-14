@@ -424,9 +424,9 @@ def can_enter_conservative(
         return EntryDecision(False, reason)
     ok, reason = check_efficiency_ratio(
         signal,
-        config.risk.min_efficiency_ratio,
+        config.get_er("conservative", False),
         is_c,
-        config.crypto.min_efficiency_ratio,
+        config.get_er("conservative", True),
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -520,9 +520,9 @@ def can_enter_smart(
         return EntryDecision(False, reason)
     ok, reason = check_efficiency_ratio(
         signal,
-        config.risk.min_efficiency_ratio,
+        config.get_er("smart", False),
         is_c,
-        config.crypto.min_efficiency_ratio,
+        config.get_er("smart", True),
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -686,9 +686,9 @@ def can_enter_hybrid(
         # Efficiency ratio
         ok, reason = check_efficiency_ratio(
             signal,
-            config.risk.min_efficiency_ratio,
+            config.get_er("hybrid", False),
             is_c,
-            config.crypto.min_efficiency_ratio,
+            config.get_er("hybrid", True),
         )
         if not ok:
             return EntryDecision(False, f"HYBRID: {reason}")
@@ -733,9 +733,9 @@ def can_enter_hybrid(
         # Efficiency ratio
         ok, reason = check_efficiency_ratio(
             signal,
-            config.risk.min_efficiency_ratio,
+            config.get_er("hybrid", False),
             is_c,
-            config.crypto.min_efficiency_ratio,
+            config.get_er("hybrid", True),
         )
         if not ok:
             return EntryDecision(False, f"HYBRID: {reason}")
@@ -828,9 +828,9 @@ def can_enter_carver(
         return EntryDecision(False, reason)
     ok, reason = check_efficiency_ratio(
         signal,
-        config.risk.min_efficiency_ratio,
+        config.get_er("carver", False),
         is_c,
-        config.crypto.min_efficiency_ratio,
+        config.get_er("carver", True),
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -1001,9 +1001,9 @@ def can_enter_max(
     # Efficiency ratio
     ok, reason = check_efficiency_ratio(
         signal,
-        config.risk.min_efficiency_ratio,
+        config.get_er("max", False),
         is_c,
-        config.crypto.min_efficiency_ratio,
+        config.get_er("max", True),
     )
     if not ok:
         return EntryDecision(False, f"MAX: {reason}")

@@ -94,6 +94,9 @@ class PortfolioExitOverrides:
     trailing_crypto: float | None = None
     breakeven_pct: float | None = None
     tier1_profit_pct: float | None = None
+    partial_exit_pct: float | None = None
+    er_stock: float | None = None
+    er_crypto: float | None = None
 
 
 @dataclass(frozen=True)
@@ -176,10 +179,10 @@ class HybridCryptoConfig:
     Uses identical VIX-based dynamic R:R thresholds as MAX crypto.
     """
 
-    min_score: int = 45  # CPCV 2026-02-13 rerun: raised from 40
+    min_score: int = 50  # CPCV 2026-02-14: raised from 45
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
-    rr_normal_vol: float = 1.3  # CPCV 2026-02-11: lowered from 1.5
+    rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.3
     rr_low_vol: float = 1.2  # Same as MAX crypto
 
 
@@ -194,7 +197,9 @@ class HybridStockConfig:
     min_score: int = 45  # CPCV 2026-02-11: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = 1.5  # CPCV 2026-02-11: lowered from 1.6
+    rr_normal_vol: float = (
+        1.7  # CPCV 2026-02-14: raised from 1.5 (user override from CPCV 1.9)
+    )
     rr_low_vol: float = 1.2  # CPCV 2026-02-11: lowered from 1.4
 
 
@@ -207,7 +212,7 @@ class MaxEntryConfig:
     # Dynamic R:R based on volatility
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # R:R when volatility HIGH
-    rr_normal_vol: float = 1.5  # R:R when volatility NORMAL
+    rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.5 (MAX crypto)
     rr_low_vol: float = 1.2  # R:R when volatility LOW
     min_rr_ratio: float = 1.2  # Absolute minimum (fallback)
 
@@ -229,7 +234,7 @@ class MaxConfig:
 
     # Trailing stops (ATR multipliers)
     trailing_crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
-    trailing_stock: float = 2.0  # CPCV 2026-02-13 converged: majority 3/5
+    trailing_stock: float = 2.5  # CPCV 2026-02-14: widened from 2.0
     trailing_leveraged: float = 3.0
 
     # Breakeven thresholds
@@ -432,7 +437,9 @@ class TradingConfig:
         )  # CPCV 2026-02-11
     )
     entry_hybrid: EntryThresholds = field(
-        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=40)
+        default_factory=lambda: EntryThresholds(
+            min_quality="GOOD", min_score=50
+        )  # CPCV 2026-02-14: raised from 40
     )
     entry_smart: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
@@ -579,6 +586,39 @@ class TradingConfig:
             if overrides and overrides.tier1_profit_pct is not None:
                 return overrides.tier1_profit_pct
         return self.exit.tier1_profit_pct
+
+    def get_partial_exit_pct(self, portfolio_name: str = "") -> float:
+        """Get partial exit profit % threshold for a portfolio.
+
+        Checks per-portfolio overrides, then MAX-specific, then SMART global.
+        """
+        pf = portfolio_name.lower() if portfolio_name else ""
+        if pf == "max":
+            # MAX uses per-asset partial exit (handled in exit_engine directly)
+            return self.smart.partial_exit_pct  # fallback
+        if pf:
+            overrides = self.portfolio_exit_overrides.get(pf)
+            if overrides and overrides.partial_exit_pct is not None:
+                return overrides.partial_exit_pct
+        return self.smart.partial_exit_pct
+
+    def get_er(self, portfolio_name: str, is_crypto_symbol: bool) -> float:
+        """Get efficiency ratio threshold per portfolio and asset class.
+
+        Checks per-portfolio overrides (er_crypto/er_stock), then global.
+        """
+        pf = portfolio_name.lower() if portfolio_name else ""
+        if pf:
+            overrides = self.portfolio_exit_overrides.get(pf)
+            if overrides:
+                if is_crypto_symbol and overrides.er_crypto is not None:
+                    return overrides.er_crypto
+                if not is_crypto_symbol and overrides.er_stock is not None:
+                    return overrides.er_stock
+        # Global fallback
+        if is_crypto_symbol:
+            return self.crypto.min_efficiency_ratio
+        return self.risk.min_efficiency_ratio
 
     def get_vix_position_multiplier(self, vix_level: float) -> float:
         """Get position size multiplier based on current VIX level.
@@ -818,7 +858,9 @@ class TradingConfig:
                 min_score=max_crypto_raw.get("min_score", 50),  # CPCV 2026-02-13 rerun
                 dynamic_rr=max_crypto_raw.get("dynamic_rr", True),
                 rr_high_vol=max_crypto_raw.get("rr_high_vol", 2.0),
-                rr_normal_vol=max_crypto_raw.get("rr_normal_vol", 1.5),
+                rr_normal_vol=max_crypto_raw.get(
+                    "rr_normal_vol", 1.7
+                ),  # CPCV 2026-02-14
                 rr_low_vol=max_crypto_raw.get("rr_low_vol", 1.2),
                 min_rr_ratio=max_crypto_raw.get("min_rr_ratio", 1.2),
             )
@@ -848,8 +890,8 @@ class TradingConfig:
                 "crypto", 2.0
             ),  # CPCV 2026-02-13 rerun
             trailing_stock=max_trailing_raw.get(
-                "stock", 2.0
-            ),  # CPCV 2026-02-13 converged
+                "stock", 2.5
+            ),  # CPCV 2026-02-14: widened from 2.0
             trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
             breakeven_crypto_pct=max_be_raw.get(
                 "crypto_pct", 0.75
@@ -876,10 +918,10 @@ class TradingConfig:
         # Hybrid crypto path (same as MAX crypto)
         hc_raw = entry_raw.get("hybrid_crypto", {})
         hybrid_crypto_cfg = HybridCryptoConfig(
-            min_score=hc_raw.get("min_score", 45),  # CPCV 2026-02-13 rerun
+            min_score=hc_raw.get("min_score", 50),  # CPCV 2026-02-14: raised from 45
             dynamic_rr=hc_raw.get("dynamic_rr", True),
             rr_high_vol=hc_raw.get("rr_high_vol", 2.0),
-            rr_normal_vol=hc_raw.get("rr_normal_vol", 1.3),
+            rr_normal_vol=hc_raw.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
             rr_low_vol=hc_raw.get("rr_low_vol", 1.2),
         )
 
@@ -889,7 +931,7 @@ class TradingConfig:
             min_score=hs_raw.get("min_score", 45),
             dynamic_rr=hs_raw.get("dynamic_rr", True),
             rr_high_vol=hs_raw.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs_raw.get("rr_normal_vol", 1.5),
+            rr_normal_vol=hs_raw.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
             rr_low_vol=hs_raw.get("rr_low_vol", 1.2),
         )
 
@@ -945,6 +987,9 @@ class TradingConfig:
                     trailing_crypto=pf_vals.get("trailing_crypto"),
                     breakeven_pct=pf_vals.get("breakeven_pct"),
                     tier1_profit_pct=pf_vals.get("tier1_profit_pct"),
+                    partial_exit_pct=pf_vals.get("partial_exit_pct"),
+                    er_stock=pf_vals.get("er_stock"),
+                    er_crypto=pf_vals.get("er_crypto"),
                 )
 
         # Timing and defaults

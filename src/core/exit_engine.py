@@ -237,8 +237,8 @@ def check_smart_partial_exit(
             threshold = config.max_portfolio.partial_exit_stock_pct
         exit_fraction = config.max_portfolio.partial_exit_fraction
     else:
-        # SMART, CARVER, HYBRID-crypto all use SMART threshold
-        threshold = config.smart.partial_exit_pct
+        # Per-portfolio threshold (overrides fall back to SMART global)
+        threshold = config.get_partial_exit_pct(portfolio_name)
         exit_fraction = config.smart.partial_exit_fraction
 
     if pnl_pct >= threshold:

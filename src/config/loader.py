@@ -859,7 +859,7 @@ class Config:
                 min_score=entry_crypto.get("min_score", 50),  # CPCV 2026-02-13 rerun
                 dynamic_rr=entry_crypto.get("dynamic_rr", True),
                 rr_high_vol=entry_crypto.get("rr_high_vol", 2.0),
-                rr_normal_vol=entry_crypto.get("rr_normal_vol", 1.5),
+                rr_normal_vol=entry_crypto.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
                 rr_low_vol=entry_crypto.get("rr_low_vol", 1.2),
                 min_rr_ratio=entry_crypto.get("min_rr_ratio", 1.2),
             ),
@@ -874,7 +874,7 @@ class Config:
             ),
             trailing=MaxTrailingConfig(
                 crypto=trailing.get("crypto", 2.0),
-                stock=trailing.get("stock", 2.0),  # CPCV 2026-02-12
+                stock=trailing.get("stock", 2.5),  # CPCV 2026-02-14: widened
                 leveraged=trailing.get("leveraged", 3.0),
             ),
             breakeven=MaxBreakevenConfig(
@@ -941,6 +941,9 @@ class Config:
                     trailing_crypto=pf_raw.get("trailing_crypto"),
                     breakeven_pct=pf_raw.get("breakeven_pct"),
                     tier1_profit_pct=pf_raw.get("tier1_profit_pct"),
+                    partial_exit_pct=pf_raw.get("partial_exit_pct"),
+                    er_stock=pf_raw.get("er_stock"),
+                    er_crypto=pf_raw.get("er_crypto"),
                 )
         return result
 
@@ -989,10 +992,10 @@ class Config:
         """HYBRID portfolio crypto path: same as MAX crypto."""
         hc = self._raw.get("entry", {}).get("hybrid_crypto", {})
         return HybridCryptoConfig(
-            min_score=hc.get("min_score", 45),  # CPCV 2026-02-13 rerun
+            min_score=hc.get("min_score", 50),  # CPCV 2026-02-14
             dynamic_rr=hc.get("dynamic_rr", True),
             rr_high_vol=hc.get("rr_high_vol", 2.0),
-            rr_normal_vol=hc.get("rr_normal_vol", 1.3),
+            rr_normal_vol=hc.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
             rr_low_vol=hc.get("rr_low_vol", 1.2),
         )
 
@@ -1004,7 +1007,7 @@ class Config:
             min_score=hs.get("min_score", 45),
             dynamic_rr=hs.get("dynamic_rr", True),
             rr_high_vol=hs.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs.get("rr_normal_vol", 1.5),
+            rr_normal_vol=hs.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
             rr_low_vol=hs.get("rr_low_vol", 1.2),
         )
 
@@ -1118,7 +1121,7 @@ class Config:
             ),
             hybrid=EntryPortfolioConfig(
                 min_quality=hyb.get("min_quality", "GOOD"),
-                min_score=hyb.get("min_score", 40),
+                min_score=hyb.get("min_score", 50),  # CPCV 2026-02-14
             ),
             smart=EntryPortfolioConfig(
                 min_quality=smt.get("min_quality", "GOOD"),
@@ -1129,17 +1132,17 @@ class Config:
                 min_score=crv.get("min_score", 40),
             ),
             hybrid_crypto=HybridCryptoConfig(
-                min_score=hc.get("min_score", 45),  # CPCV 2026-02-13 rerun
+                min_score=hc.get("min_score", 50),  # CPCV 2026-02-14
                 dynamic_rr=hc.get("dynamic_rr", True),
                 rr_high_vol=hc.get("rr_high_vol", 2.0),
-                rr_normal_vol=hc.get("rr_normal_vol", 1.3),
+                rr_normal_vol=hc.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
                 rr_low_vol=hc.get("rr_low_vol", 1.2),
             ),
             hybrid_stock=HybridStockConfig(
                 min_score=hs.get("min_score", 45),
                 dynamic_rr=hs.get("dynamic_rr", True),
                 rr_high_vol=hs.get("rr_high_vol", 2.0),
-                rr_normal_vol=hs.get("rr_normal_vol", 1.5),
+                rr_normal_vol=hs.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
                 rr_low_vol=hs.get("rr_low_vol", 1.2),
             ),
             us_stocks=USStocksEntryConfig(

@@ -310,7 +310,7 @@ class MaxEntryAssetConfig:
     min_score: int = 50  # CPCV 2026-02-13 rerun
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0
-    rr_normal_vol: float = 1.5
+    rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.5
     rr_low_vol: float = 1.2
     min_rr_ratio: float = 1.2
 
@@ -319,8 +319,8 @@ class MaxEntryAssetConfig:
 class MaxTrailingConfig:
     """MAX portfolio trailing stop ATR multipliers."""
 
-    crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
-    stock: float = 2.0  # CPCV 2026-02-12: tightened from 2.5
+    crypto: float = 2.0  # CPCV 2026-02-14: matches global 2.0
+    stock: float = 2.5  # CPCV 2026-02-14: widened from 2.0
     leveraged: float = 3.0
 
 
@@ -397,7 +397,7 @@ class MaxConfig:
         default_factory=lambda: MaxEntryAssetConfig(
             min_score=50,  # CPCV 2026-02-13 rerun: raised to 50
             rr_high_vol=2.0,
-            rr_normal_vol=1.5,
+            rr_normal_vol=1.7,  # CPCV 2026-02-14
             rr_low_vol=1.2,
             min_rr_ratio=1.2,
         )
@@ -437,6 +437,9 @@ class PortfolioExitOverrides:
     trailing_crypto: float | None = None
     breakeven_pct: float | None = None
     tier1_profit_pct: float | None = None
+    partial_exit_pct: float | None = None
+    er_stock: float | None = None
+    er_crypto: float | None = None
 
 
 # =============================================================================
@@ -448,10 +451,10 @@ class PortfolioExitOverrides:
 class HybridCryptoConfig:
     """HYBRID portfolio crypto path: same strategy as MAX crypto."""
 
-    min_score: int = 45  # CPCV 2026-02-13 rerun: raised from 40
+    min_score: int = 50  # CPCV 2026-02-14: raised from 45
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
-    rr_normal_vol: float = 1.3  # CPCV 2026-02-11: lowered from 1.5
+    rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.3
     rr_low_vol: float = 1.2  # Same as MAX crypto
 
 
@@ -462,7 +465,9 @@ class HybridStockConfig:
     min_score: int = 45  # CPCV 2026-02-11: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = 1.5  # CPCV 2026-02-11: lowered from 1.6
+    rr_normal_vol: float = (
+        1.7  # CPCV 2026-02-14: raised from 1.5 (user override from CPCV 1.9)
+    )
     rr_low_vol: float = 1.2  # CPCV 2026-02-11: lowered from 1.4
 
 
@@ -988,7 +993,7 @@ class EntryConfig:
         default_factory=lambda: EntryPortfolioConfig(min_score=40)  # CPCV 2026-02-11
     )
     hybrid: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=40)
+        default_factory=lambda: EntryPortfolioConfig(min_score=50)  # CPCV 2026-02-14
     )
     smart: EntryPortfolioConfig = field(
         default_factory=lambda: EntryPortfolioConfig(min_score=40)  # CPCV 2026-02-11
