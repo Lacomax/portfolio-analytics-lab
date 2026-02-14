@@ -73,7 +73,7 @@ async def cmd_analyze(
     if not bot._is_authorized(update):
         return
     if not context.args:
-        await update.message.reply_text("Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL")  # type: ignore[union-attr]
+        await bot._safe_reply(update, "Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL")
         return
 
     try:
@@ -85,7 +85,7 @@ async def cmd_analyze(
         SCORER_AVAILABLE = False
 
     if not SCORER_AVAILABLE:
-        await update.message.reply_text("El analizador de senales no esta disponible.")  # type: ignore[union-attr]
+        await bot._safe_reply(update, "El analizador de senales no esta disponible.")
         return
 
     symbol = context.args[0].upper()
@@ -96,10 +96,10 @@ async def cmd_analyze(
         or len(symbol) > 15
         or not all(c.isalnum() or c in ".-" for c in symbol)
     ):
-        await update.message.reply_text("Invalid symbol format.")  # type: ignore[union-attr]
+        await bot._safe_reply(update, "Invalid symbol format.")
         return
 
-    await update.message.reply_text(f"Analizando {symbol}...")  # type: ignore[union-attr]
+    await bot._safe_reply(update, f"Analizando {symbol}...")
 
     try:
         from src.utils.file_io import safe_read_json
@@ -228,11 +228,11 @@ async def cmd_analyze(
         df, signal, stock_name = await asyncio.to_thread(_fetch_and_score)
 
         if df is None or signal is None:
-            await update.message.reply_text(f"No hay suficientes datos para {symbol}")  # type: ignore[union-attr]
+            await bot._safe_reply(update, f"No hay suficientes datos para {symbol}")
             return
 
         if signal.price == 0:
-            await update.message.reply_text(f"No se pudo analizar {symbol}")  # type: ignore[union-attr]
+            await bot._safe_reply(update, f"No se pudo analizar {symbol}")
             return
 
         # Check if symbol has position in any portfolio
@@ -336,10 +336,10 @@ async def cmd_analyze(
         else:
             msg += "</pre>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
         logger.exception(f"Error in cmd_analyze: {e}")
-        await update.message.reply_text(bot._format_error("analizar simbolo"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("analizar simbolo"))
 
 
 # =========================================================================
@@ -364,7 +364,7 @@ async def cmd_metrics(
 
         state = await bot._get_cached_state()
         if state is None:
-            await update.message.reply_text("V4 no ha iniciado aun")  # type: ignore[union-attr]
+            await bot._safe_reply(update, "V4 no ha iniciado aun")
             return
 
         portfolios_data = _extract_portfolios(state)
@@ -783,10 +783,10 @@ async def cmd_metrics(
         msg += "<code>Payoff=AvgWin/AvgLoss | Recovry=PnL/DD</code>\n"
         msg += "<code>Streaks=MaxWin/MaxLoss consecutive</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
         logger.exception(f"Error in cmd_metrics: {e}")
-        await update.message.reply_text(bot._format_error("calcular metrics"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("calcular metrics"))
 
 
 # =========================================================================
@@ -820,7 +820,7 @@ async def cmd_daily(
 
         # Load V4 state
         if not STATE_FILE.exists():
-            await update.message.reply_text("V4 no ha iniciado aun")  # type: ignore[union-attr]
+            await bot._safe_reply(update, "V4 no ha iniciado aun")
             return
 
         state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
@@ -880,7 +880,7 @@ async def cmd_daily(
                     continue
 
         if not daily_data:
-            await update.message.reply_text(f"No hay trades en los ultimos {days} dias")  # type: ignore[union-attr]
+            await bot._safe_reply(update, f"No hay trades en los ultimos {days} dias")
             return
 
         # Sort dates chronologically
@@ -936,11 +936,11 @@ async def cmd_daily(
 
         msg += "</pre>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._truncate_message(msg))
 
     except Exception as e:
         logger.exception(f"Error in cmd_daily: {e}")
-        await update.message.reply_text(bot._format_error("obtener daily"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("obtener daily"))
 
 
 # =========================================================================
@@ -970,7 +970,7 @@ async def cmd_slippage(
 
         state = await bot._get_cached_state()
         if state is None:
-            await update.message.reply_text("V4 no ha iniciado aun")  # type: ignore[union-attr]
+            await bot._safe_reply(update, "V4 no ha iniciado aun")
             return
 
         portfolios_data = _extract_portfolios(state)
@@ -995,9 +995,10 @@ async def cmd_slippage(
         trades_with_sp = [t for t in all_trades if t.get("signal_price", 0) > 0]
 
         if not trades_with_sp:
-            await update.message.reply_text(  # type: ignore[union-attr]
+            await bot._safe_reply(
+                update,
                 "No trades with signal_price data yet.\n"
-                "TCA tracking starts after v3.42.0 — new trades will have slippage data."
+                "TCA tracking starts after v3.42.0 — new trades will have slippage data.",
             )
             return
 
@@ -1040,8 +1041,8 @@ async def cmd_slippage(
 
         msg += f"\n<code>{len(trades_with_sp)} trades analyzed</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._truncate_message(msg))
 
     except Exception as e:
         logger.exception(f"Error in cmd_slippage: {e}")
-        await update.message.reply_text(bot._format_error("calcular slippage"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("calcular slippage"))

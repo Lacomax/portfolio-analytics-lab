@@ -1,0 +1,995 @@
+"""
+Tests for src.ib_live.entry_executor — IB Live V4 Entry Execution.
+
+Covers:
+  - Shares rounding: spot crypto decimals, stocks/futures int, forex lots (Bug #21)
+  - Margin cost calculation: CFD, futures, stocks, crypto
+  - Cash validation: insufficient cash, min position value, deductions
+  - FX conversion: USD passthrough, EUR/JPY conversion, tick rounding (Bug #28)
+  - Bracket orders: spot crypto no bracket, stock bracket, futures bracket (Bug #12)
+  - Fill confirmation: normal fill, Error 399 repricing wait, reject, timeout (Bug #25)
+  - whatIf pre-validation: pass, fail, error fail-open
+  - State mutation: bridge creation, positions dict, cash/commission, notifications
+
+Created: 2026-02-14
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from ibkr.orders import OrderType, TimeInForce
+from ibkr.position_bridge import IBPositionBridge
+from src.ib_live.entry_executor import (
+    _whatif_check,
+    execute_entry,
+)
+
+# =============================================================================
+# Fixtures — reusable test data
+# =============================================================================
+
+
+def _make_config(**overrides: Any) -> MagicMock:
+    """Create a mock TradingConfig with sensible defaults."""
+    config = MagicMock()
+    config.positions.min_position_value = overrides.get("min_position_value", 200.0)
+    config.met_futures.multiplier = overrides.get("met_multiplier", 0.1)
+    config.met_futures.margin_per_contract = overrides.get("met_margin", 500.0)
+    config.commissions = MagicMock()
+    config.leveraged_etfs = frozenset({"SOXL", "SQQQ", "TQQQ"})
+    return config
+
+
+def _make_signal(
+    symbol: str = "AAPL",
+    price: float = 150.0,
+    score: int = 55,
+    stop_loss: float = 145.0,
+    target: float = 165.0,
+    atr: float = 3.0,
+    quality: str = "GOOD",
+    risk_reward: float = 3.33,
+) -> dict[str, Any]:
+    """Build a signal dict matching entry_executor expectations."""
+    return {
+        "entry_price": price,
+        "price": price,
+        "score": score,
+        "stop_loss": stop_loss,
+        "target": target,
+        "atr": atr,
+        "entry_quality": quality,
+        "signal_price": price,
+        "risk_reward": risk_reward,
+    }
+
+
+def _make_order_manager(
+    fill_ok: bool = True,
+    order_id: int = 42,
+    bracket_ids: dict[str, int | None] | None = None,
+) -> MagicMock:
+    """Create a mock OrderManager with controllable fill behaviour."""
+    om = MagicMock()
+    om.create_order.return_value = order_id
+    om.wait_for_fill.return_value = fill_ok
+    om.wait_for_bracket_ids.return_value = bracket_ids or {
+        "sl_order_id": 43,
+        "tp_order_id": 44,
+    }
+    om.get_order_status.return_value = MagicMock(status="Filled", filled_quantity=10)
+    om.get_last_error.return_value = None
+    return om
+
+
+def _base_entry_kwargs(
+    symbol: str = "AAPL",
+    shares: float = 10.0,
+    signal: dict[str, Any] | None = None,
+    config: MagicMock | None = None,
+    order_manager: MagicMock | None = None,
+    cash: float = 10000.0,
+    equity: float = 10000.0,
+    dry_run: bool = False,
+    bracket_order_timeout: int = 30,
+) -> dict[str, Any]:
+    """Build the full kwargs dict for execute_entry with sensible defaults."""
+    sig = signal or _make_signal(symbol=symbol)
+    cfg = config or _make_config()
+    om = order_manager or _make_order_manager()
+    connector = MagicMock()
+    contract_cache: dict[str, Any] = {"AAPL": MagicMock(), symbol: MagicMock()}
+
+    return {
+        "symbol": symbol,
+        "signal": sig,
+        "shares": shares,
+        "positions": {},
+        "trades": [],
+        "equity": equity,
+        "cash": cash,
+        "total_commissions": 0.0,
+        "config": cfg,
+        "connector": connector,
+        "order_manager": om,
+        "order_monitor": MagicMock(),
+        "contract_cache": contract_cache,
+        "portfolio_name": "CARVER",
+        "dry_run": dry_run,
+        "positions_lock": threading.Lock(),
+        "recently_closed": {},
+        "price_fetcher": None,
+        "bracket_order_timeout": bracket_order_timeout,
+        "crypto_disabled_info": (False, ""),
+        "notify_entry_fn": MagicMock(),
+        "log_decision_fn": MagicMock(),
+        "save_state_fn": MagicMock(),
+        "recalculate_equity_fn": MagicMock(),
+        "logger": logging.getLogger("test_entry_executor"),
+    }
+
+
+# =============================================================================
+# 1. TestSharesRounding — Bug prevention #21
+# =============================================================================
+
+
+class TestSharesRounding:
+    """Verify integer rounding for non-crypto, decimal preservation for spot crypto."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_spot_crypto_keeps_decimals(self, _rts, _fx, _comm):
+        """BTC-USD shares should use round(shares, 8), NOT int() — Bug #21."""
+        kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.01234567899)
+        kwargs["signal"] = _make_signal(
+            symbol="BTC-USD", price=50000.0, stop_loss=49000.0, target=55000.0
+        )
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["BTC-USD"]
+        # Should be rounded to 8 decimal places, not truncated to 0
+        assert bridge.position.shares == pytest.approx(0.01234568, abs=1e-8)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_stocks_use_int(self, _rts, _fx, _comm):
+        """AAPL shares must be int — IB Error 10243 for fractional shares."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.7)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["AAPL"]
+        assert isinstance(bridge.position.shares, int)
+        assert bridge.position.shares == 10
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    @patch("src.ib_live.entry_executor.get_contract_spec")
+    def test_futures_use_int(self, mock_spec, _rts, _fx, _comm):
+        """MES-FUT contracts must be integer — no fractional futures."""
+        spec = MagicMock()
+        spec.multiplier = 5.0
+        spec.margin_per_contract = 1500.0
+        mock_spec.return_value = spec
+        kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=2.9)
+        kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
+        kwargs["contract_cache"]["MES-FUT"] = MagicMock()
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["MES-FUT"]
+        assert isinstance(bridge.position.shares, int)
+        assert bridge.position.shares == 2
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    @patch("src.ib_live.entry_executor.get_forex_spec")
+    def test_forex_use_int(self, mock_fx_spec, _rts, _fx, _comm):
+        """EURUSD-FX lots must be integer — no fractional lots."""
+        spec = MagicMock()
+        spec.multiplier = 1.0
+        mock_fx_spec.return_value = spec
+        kwargs = _base_entry_kwargs(symbol="EURUSD-FX", shares=1000.7)
+        kwargs["signal"] = _make_signal(price=1.08, stop_loss=1.07, target=1.11)
+        kwargs["contract_cache"]["EURUSD-FX"] = MagicMock()
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["EURUSD-FX"]
+        assert isinstance(bridge.position.shares, int)
+        assert bridge.position.shares == 1000
+
+
+# =============================================================================
+# 2. TestMarginCost — Margin accounting correctness
+# =============================================================================
+
+
+class TestMarginCost:
+    """Verify margin_cost is set correctly for different instrument types."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    @patch("src.ib_live.entry_executor.get_cfd_spec")
+    def test_cfd_margin(self, mock_cfd, _rts, _fx, _comm):
+        """CFD margin_cost = entry_price * multiplier * margin_pct / 100."""
+        spec = MagicMock()
+        spec.multiplier = 1.0
+        spec.margin_pct = 5.0
+        mock_cfd.return_value = spec
+        kwargs = _base_entry_kwargs(symbol="IBUS500-CFD", shares=3.0)
+        kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
+        kwargs["contract_cache"]["IBUS500-CFD"] = MagicMock()
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["IBUS500-CFD"]
+        expected_margin = 5000.0 * 1.0 * (5.0 / 100)  # = 250.0 per contract
+        assert bridge.position.margin_cost == pytest.approx(expected_margin)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    @patch("src.ib_live.entry_executor.get_contract_spec")
+    def test_futures_margin(self, mock_spec, _rts, _fx, _comm):
+        """Futures margin_cost = registry margin_per_contract."""
+        spec = MagicMock()
+        spec.multiplier = 5.0
+        spec.margin_per_contract = 1500.0
+        mock_spec.return_value = spec
+        kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=2.0)
+        kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
+        kwargs["contract_cache"]["MES-FUT"] = MagicMock()
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["MES-FUT"]
+        assert bridge.position.margin_cost == pytest.approx(1500.0)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_stocks_zero_margin(self, _rts, _fx, _comm):
+        """Stock positions have margin_cost = 0 (full notional, not margin-based)."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["AAPL"]
+        assert bridge.position.margin_cost == 0.0
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_crypto_zero_margin(self, _rts, _fx, _comm):
+        """Spot crypto positions have margin_cost = 0."""
+        kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.05)
+        kwargs["signal"] = _make_signal(
+            symbol="BTC-USD", price=50000.0, stop_loss=48000.0, target=55000.0
+        )
+        kwargs["contract_cache"]["BTC-USD"] = MagicMock()
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["BTC-USD"]
+        assert bridge.position.margin_cost == 0.0
+
+
+# =============================================================================
+# 3. TestCashValidation — Entry cost vs available cash
+# =============================================================================
+
+
+class TestCashValidation:
+    """Verify cash checks prevent oversized entries and track deductions."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=5.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_cost_exceeds_cash_skip(self, _rts, _fx, _comm):
+        """Entry cost > available cash should skip and log SKIP decision."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=100.0, cash=500.0)
+        kwargs["signal"] = _make_signal(price=150.0)  # 100 * 150 + 5 = 15005 > 500
+        success, _, new_cash, _, _ = execute_entry(**kwargs)
+        assert not success
+        assert new_cash == 500.0  # Cash unchanged
+        kwargs["log_decision_fn"].assert_called()
+        call_args = kwargs["log_decision_fn"].call_args
+        assert call_args[0][0] == "SKIP"
+        assert "Insufficient cash" in call_args[0][2]
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_min_value_skip(self, _rts, _fx, _comm):
+        """Position value < $200 (min_position_value) should be rejected."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=1.0, cash=10000.0)
+        kwargs["signal"] = _make_signal(price=50.0)  # 1 * 50 = $50 < $200
+        success, _, new_cash, _, _ = execute_entry(**kwargs)
+        assert not success
+        assert new_cash == 10000.0  # Cash unchanged
+        kwargs["log_decision_fn"].assert_called()
+        call_args = kwargs["log_decision_fn"].call_args
+        assert call_args[0][0] == "SKIP"
+        assert "too small" in call_args[0][2]
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=5.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_success_deducts_cash(self, _rts, _fx, _comm):
+        """Successful stock entry should deduct shares * price + commission."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, cash=5000.0)
+        kwargs["signal"] = _make_signal(price=150.0)
+        success, _, new_cash, new_comm, _ = execute_entry(**kwargs)
+        assert success
+        # cost = 10 * 150 + 5 = 1505
+        assert new_cash == pytest.approx(5000.0 - 1505.0)
+        assert new_comm == pytest.approx(5.0)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=2.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    @patch("src.ib_live.entry_executor.get_contract_spec")
+    def test_margin_instrument_deducts_margin(self, mock_spec, _rts, _fx, _comm):
+        """Futures deduct margin_cost * shares + commission, not notional."""
+        spec = MagicMock()
+        spec.multiplier = 5.0
+        spec.margin_per_contract = 1500.0
+        mock_spec.return_value = spec
+        kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=2.0, cash=8000.0)
+        kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
+        kwargs["contract_cache"]["MES-FUT"] = MagicMock()
+        success, _, new_cash, _, _ = execute_entry(**kwargs)
+        assert success
+        # cost = 2 * 1500 + 2 = 3002 (margin-based, not 2 * 5000 * 5 = 50000 notional)
+        assert new_cash == pytest.approx(8000.0 - 3002.0)
+
+
+# =============================================================================
+# 4. TestFXConversion — Currency conversion for international stocks (Bug #28)
+# =============================================================================
+
+
+class TestFXConversion:
+    """Verify stop/target prices are converted from USD to native currency for IB."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_usd_stock_no_conversion(self, _rts, _fx, _comm):
+        """AAPL (USD) prices should pass through unchanged — fx_rate = 1.0."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        # Check the OrderRequest passed to create_order
+        order_req = om.create_order.call_args[0][0]
+        # For non-crypto with fx_rate=1.0, stop_loss and target should be unchanged
+        assert order_req.stop_loss == pytest.approx(145.0)
+        assert order_req.take_profit == pytest.approx(165.0)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.08)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_euro_stock_conversion(self, _rts, _fx, _comm):
+        """TEF.MC (EUR) prices should be converted: USD / fx_rate = EUR."""
+        kwargs = _base_entry_kwargs(symbol="TEF.MC", shares=100.0)
+        kwargs["signal"] = _make_signal(price=4.50, stop_loss=4.30, target=5.00)
+        kwargs["contract_cache"]["TEF.MC"] = MagicMock()
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        order_req = om.create_order.call_args[0][0]
+        # stop_loss = 4.30 / 1.08 = ~3.98, target = 5.00 / 1.08 = ~4.63
+        assert order_req.stop_loss == pytest.approx(4.30 / 1.08, rel=0.01)
+        assert order_req.take_profit == pytest.approx(5.00 / 1.08, rel=0.01)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=0.0067)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_jpy_stock_conversion(self, _rts, _fx, _comm):
+        """9984.T (JPY) prices should be converted: USD / fx_rate = JPY."""
+        kwargs = _base_entry_kwargs(symbol="9984.T", shares=100.0)
+        kwargs["signal"] = _make_signal(price=55.0, stop_loss=50.0, target=65.0)
+        kwargs["contract_cache"]["9984.T"] = MagicMock()
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        order_req = om.create_order.call_args[0][0]
+        # stop_loss = 50.0 / 0.0067 = ~7462.69, target = 65.0 / 0.0067 = ~9701.49
+        assert order_req.stop_loss == pytest.approx(50.0 / 0.0067, rel=0.01)
+        assert order_req.take_profit == pytest.approx(65.0 / 0.0067, rel=0.01)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    def test_tick_rounding_applied(self, _fx, _comm):
+        """Prices must be rounded to tick size after FX conversion (Error 110)."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        om = kwargs["order_manager"]
+
+        with patch(
+            "src.ib_live.entry_executor.round_to_tick_size",
+            side_effect=lambda p, **kw: round(p, 2) if p is not None else None,
+        ):
+            success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        # round_to_tick_size was called on stop and target prices
+        order_req = om.create_order.call_args[0][0]
+        # Verify prices are clean floats (no numpy precision noise)
+        assert order_req.stop_loss == round(order_req.stop_loss, 2)
+
+
+# =============================================================================
+# 5. TestBracketOrders — IB order routing by instrument type
+# =============================================================================
+
+
+class TestBracketOrders:
+    """Verify correct order structure for each instrument type."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_spot_crypto_no_bracket(self, _rts, _fx, _comm):
+        """BTC-USD must use MKT+GTC, no bracket STP child — IB Error 10292."""
+        kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.05)
+        kwargs["signal"] = _make_signal(
+            symbol="BTC-USD", price=50000.0, stop_loss=48000.0, target=55000.0
+        )
+        kwargs["contract_cache"]["BTC-USD"] = MagicMock()
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        order_req = om.create_order.call_args[0][0]
+        # Spot crypto: NO stop_loss or take_profit on OrderRequest
+        assert order_req.stop_loss is None
+        assert order_req.take_profit is None
+        assert order_req.order_type == OrderType.MARKET
+        assert order_req.time_in_force == TimeInForce.GTC
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_stock_bracket_day(self, _rts, _fx, _comm):
+        """AAPL uses bracket order with DAY TIF."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        order_req = om.create_order.call_args[0][0]
+        # Stocks: bracket order WITH stop_loss and take_profit
+        assert order_req.stop_loss is not None
+        assert order_req.take_profit is not None
+        assert order_req.time_in_force == TimeInForce.DAY
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    @patch("src.ib_live.entry_executor.get_contract_spec")
+    def test_futures_bracket(self, mock_spec, _rts, _fx, _comm):
+        """MES-FUT uses bracket order with correct multiplier."""
+        spec = MagicMock()
+        spec.multiplier = 5.0
+        spec.margin_per_contract = 1500.0
+        mock_spec.return_value = spec
+        kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=1.0)
+        kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
+        kwargs["contract_cache"]["MES-FUT"] = MagicMock()
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        order_req = om.create_order.call_args[0][0]
+        assert order_req.stop_loss is not None
+        assert order_req.take_profit is not None
+        # Multiplier should be set on the Position
+        bridge = kwargs["positions"]["MES-FUT"]
+        assert bridge.position.multiplier == 5.0
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.08)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_fx_prices_in_native_currency(self, _rts, _fx, _comm):
+        """Stop/target sent to IB must be in native currency, not USD — Bug #28."""
+        kwargs = _base_entry_kwargs(symbol="TEF.MC", shares=100.0)
+        kwargs["signal"] = _make_signal(price=4.50, stop_loss=4.30, target=5.00)
+        kwargs["contract_cache"]["TEF.MC"] = MagicMock()
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        order_req = om.create_order.call_args[0][0]
+        # IB prices should be in EUR (divided by fx_rate=1.08)
+        assert order_req.stop_loss != 4.30  # Not raw USD
+        assert order_req.stop_loss == pytest.approx(4.30 / 1.08, rel=0.01)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_cashqty_rounded(self, _rts, _fx, _comm):
+        """Crypto cashQty must be rounded to 2dp — IB Error 10317 (Bug #38)."""
+        kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.012345678)
+        kwargs["signal"] = _make_signal(
+            symbol="BTC-USD", price=50000.0, stop_loss=48000.0, target=55000.0
+        )
+        kwargs["contract_cache"]["BTC-USD"] = MagicMock()
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        order_req = om.create_order.call_args[0][0]
+        # cashQty = round(shares * price, 2)
+        assert order_req.cash_qty is not None
+        # Verify it is rounded to exactly 2 decimal places
+        assert order_req.cash_qty == round(order_req.cash_qty, 2)
+
+
+# =============================================================================
+# 6. TestFillConfirmation — IB async fill + Error 399 handling (Bug #10, #25)
+# =============================================================================
+
+
+class TestFillConfirmation:
+    """Verify fill waiting, repricing extra wait, and rejection handling."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_normal_fill(self, _rts, _fx, _comm):
+        """Order fills on first wait_for_fill — state updated, bridge created."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        success, _, new_cash, new_comm, _ = execute_entry(**kwargs)
+        assert success
+        assert "AAPL" in kwargs["positions"]
+        assert new_cash < kwargs["cash"]
+        kwargs["save_state_fn"].assert_called_once()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_error_399_repricing_wait(self, _rts, _fx, _comm):
+        """Repriced order (Error 399): first wait fails, status=Submitted, second wait succeeds."""
+        om = _make_order_manager()
+        # First wait_for_fill = False, second = True (repricing delay)
+        om.wait_for_fill.side_effect = [False, True]
+        status_mock = MagicMock()
+        status_mock.status = "Submitted"
+        om.get_order_status.return_value = status_mock
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        # wait_for_fill should have been called twice
+        assert om.wait_for_fill.call_count == 2
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_partial_fill(self, _rts, _fx, _comm):
+        """Partial fill after timeout — logs error, attempts cancel, aborts entry."""
+        om = _make_order_manager(fill_ok=False)
+        om.wait_for_fill.return_value = False
+        status_mock = MagicMock()
+        status_mock.status = "PartiallyFilled"
+        status_mock.filled_quantity = 5
+        om.get_order_status.return_value = status_mock
+        om.get_last_error.return_value = "Partial fill"
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        success, _, new_cash, _, _ = execute_entry(**kwargs)
+        assert not success
+        assert "AAPL" not in kwargs["positions"]
+        assert new_cash == kwargs["cash"]  # Cash unchanged
+        om.cancel_order.assert_called()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_rejected_order(self, _rts, _fx, _comm):
+        """Rejected order: fill fails, status=Cancelled — skip entry, no state change."""
+        om = _make_order_manager(fill_ok=False)
+        status_mock = MagicMock()
+        status_mock.status = "Cancelled"
+        om.get_order_status.return_value = status_mock
+        om.get_last_error.return_value = "Order rejected by exchange"
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        success, _, new_cash, _, _ = execute_entry(**kwargs)
+        assert not success
+        assert "AAPL" not in kwargs["positions"]
+        assert new_cash == kwargs["cash"]
+        kwargs["save_state_fn"].assert_not_called()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_timeout_with_active_order(self, _rts, _fx, _comm):
+        """Timeout but order still Submitted — waits one more period (Bug #25)."""
+        om = _make_order_manager()
+        # Both waits fail
+        om.wait_for_fill.return_value = False
+        status_mock = MagicMock()
+        status_mock.status = "Submitted"
+        om.get_order_status.return_value = status_mock
+        om.get_last_error.return_value = "Error 399: repriced"
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        # Should have tried two waits for the active Submitted order
+        assert om.wait_for_fill.call_count == 2
+        # Both failed -> entry aborted
+        assert not success
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_cancelled_order(self, _rts, _fx, _comm):
+        """Cancelled order: no second wait attempt for cancelled status."""
+        om = _make_order_manager(fill_ok=False)
+        status_mock = MagicMock()
+        status_mock.status = "Cancelled"
+        om.get_order_status.return_value = status_mock
+        om.get_last_error.return_value = "User cancelled"
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert not success
+        # Cancelled status should NOT trigger second wait
+        assert om.wait_for_fill.call_count == 1
+
+
+# =============================================================================
+# 7. TestWhatIfCheck — Pre-validation via IB whatIf mechanism
+# =============================================================================
+
+
+class TestWhatIfCheck:
+    """Verify whatIf pre-validation behaviour."""
+
+    def test_whatif_pass(self):
+        """whatIf with no warning text should return (True, '')."""
+        connector = MagicMock()
+        trade_mock = MagicMock()
+        trade_mock.orderState.warningText = None
+        connector.ib.placeOrder.return_value = trade_mock
+        ok, reason = _whatif_check(
+            contract=MagicMock(),
+            action="BUY",
+            quantity=10,
+            tif="DAY",
+            dry_run=False,
+            connector=connector,
+            logger=logging.getLogger("test"),
+        )
+        assert ok is True
+        assert reason == ""
+
+    def test_whatif_fail_skip(self):
+        """whatIf with MARGIN warning should return (False, warning_text)."""
+        connector = MagicMock()
+        trade_mock = MagicMock()
+        trade_mock.orderState.warningText = "MARGIN CALCULATION ERROR: cannot trade"
+        connector.ib.placeOrder.return_value = trade_mock
+        ok, reason = _whatif_check(
+            contract=MagicMock(),
+            action="BUY",
+            quantity=10,
+            tif="DAY",
+            dry_run=False,
+            connector=connector,
+            logger=logging.getLogger("test"),
+        )
+        assert ok is False
+        assert "MARGIN" in reason.upper()
+
+    def test_whatif_error_fail_open(self):
+        """whatIf that throws an exception should fail open (return True)."""
+        connector = MagicMock()
+        connector.ib.placeOrder.side_effect = RuntimeError("IB connection lost")
+        ok, reason = _whatif_check(
+            contract=MagicMock(),
+            action="BUY",
+            quantity=10,
+            tif="DAY",
+            dry_run=False,
+            connector=connector,
+            logger=logging.getLogger("test"),
+        )
+        assert ok is True
+        assert reason == ""
+
+
+# =============================================================================
+# 8. TestStateMutation — Bridge creation, positions dict, notifications
+# =============================================================================
+
+
+class TestStateMutation:
+    """Verify state is correctly mutated after successful entry."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=2.50)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_bridge_creation(self, _rts, _fx, _comm):
+        """IBPositionBridge must have correct position fields and order IDs."""
+        om = _make_order_manager(
+            order_id=42, bracket_ids={"sl_order_id": 43, "tp_order_id": 44}
+        )
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["signal"] = _make_signal(
+            price=150.0, score=55, stop_loss=145.0, target=165.0, quality="GOOD"
+        )
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["AAPL"]
+        assert isinstance(bridge, IBPositionBridge)
+        assert bridge.position.symbol == "AAPL"
+        assert bridge.position.direction == "long"
+        assert bridge.position.entry_price == 150.0
+        assert bridge.position.shares == 10
+        assert bridge.position.stop_loss == 145.0
+        assert bridge.position.target == 165.0
+        assert bridge.position.signal_quality == "GOOD"
+        assert bridge.position.signal_score == 55
+        assert bridge.orders.parent_order_id == 42
+        assert bridge.orders.sl_order_id == 43
+        assert bridge.orders.tp_order_id == 44
+        assert bridge.orders.state == "OPEN"
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_positions_dict_update(self, _rts, _fx, _comm):
+        """Symbol should be added to positions dict on successful entry."""
+        kwargs = _base_entry_kwargs(symbol="MSFT", shares=5.0)
+        kwargs["signal"] = _make_signal(
+            symbol="MSFT", price=400.0, stop_loss=395.0, target=415.0
+        )
+        kwargs["contract_cache"]["MSFT"] = MagicMock()
+        assert "MSFT" not in kwargs["positions"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        assert "MSFT" in kwargs["positions"]
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=3.50)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_cash_commission_update(self, _rts, _fx, _comm):
+        """Cash should decrease by cost, commissions should increase."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, cash=5000.0)
+        kwargs["total_commissions"] = 10.0
+        kwargs["signal"] = _make_signal(price=150.0)
+        success, _, new_cash, new_comm, _ = execute_entry(**kwargs)
+        assert success
+        # cost = 10 * 150 + 3.50 = 1503.50
+        assert new_cash == pytest.approx(5000.0 - 1503.50)
+        assert new_comm == pytest.approx(10.0 + 3.50)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_decision_logged(self, _rts, _fx, _comm):
+        """Decision log should record ENTER with correct fields."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        kwargs["signal"] = _make_signal(price=150.0, score=55, quality="GOOD")
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        log_fn = kwargs["log_decision_fn"]
+        log_fn.assert_called_once()
+        call_args = log_fn.call_args[0]
+        assert call_args[0] == "ENTER"
+        assert call_args[1] == "AAPL"
+        assert "long" in call_args[2]
+        # Details dict
+        details = call_args[3]
+        assert details["score"] == 55
+        assert details["quality"] == "GOOD"
+        assert "shares" in details
+        assert "stop_loss" in details
+        assert "target" in details
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_notification_sent(self, _rts, _fx, _comm):
+        """Entry notification callback should fire with correct keyword args."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        kwargs["signal"] = _make_signal(
+            price=150.0, score=55, quality="GOOD", risk_reward=3.33
+        )
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        notify_fn = kwargs["notify_entry_fn"]
+        notify_fn.assert_called_once()
+        call_kwargs = notify_fn.call_args[1]
+        assert call_kwargs["symbol"] == "AAPL"
+        assert call_kwargs["price"] == 150.0
+        assert call_kwargs["shares"] == 10
+        assert call_kwargs["direction"] == "long"
+        assert call_kwargs["stop_loss"] == 145.0
+        assert call_kwargs["target"] == 165.0
+        assert call_kwargs["score"] == 55
+        assert call_kwargs["risk_reward"] == 3.33
+        assert call_kwargs["quality"] == "GOOD"
+        assert call_kwargs["multiplier"] == 1.0
+        assert call_kwargs["margin_cost"] == 0.0
+
+
+# =============================================================================
+# Additional edge case tests
+# =============================================================================
+
+
+class TestEdgeCases:
+    """Additional edge cases and boundary conditions."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=0.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_zero_entry_price_rejected(self, _rts, _fx, _comm):
+        """Signal with entry_price <= 0 should immediately fail."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        kwargs["signal"] = _make_signal(price=0.0)
+        success, _, new_cash, _, _ = execute_entry(**kwargs)
+        assert not success
+        assert new_cash == kwargs["cash"]
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=0.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_zero_shares_rejected(self, _rts, _fx, _comm):
+        """Shares = 0 should log SKIP and fail."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=0.0)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert not success
+        kwargs["log_decision_fn"].assert_called()
+        assert kwargs["log_decision_fn"].call_args[0][0] == "SKIP"
+        assert "Shares = 0" in kwargs["log_decision_fn"].call_args[0][2]
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_dry_run_skips_ib_order(self, _rts, _fx, _comm):
+        """Dry run mode should create bridge but never call order_manager."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, dry_run=True)
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        assert "AAPL" in kwargs["positions"]
+        om.create_order.assert_not_called()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_contract_creation_failure(self, _rts, _fx, _comm):
+        """Failed IB contract creation should abort entry."""
+        kwargs = _base_entry_kwargs(symbol="BADSTOCK", shares=10.0)
+        kwargs["signal"] = _make_signal(price=100.0)
+        # Remove from cache so _get_contract is called
+        kwargs["contract_cache"] = {}
+        # Patch _get_contract to return None (contract creation failure)
+        with patch("src.ib_live.entry_executor._get_contract", return_value=None):
+            success, _, _, _, _ = execute_entry(**kwargs)
+        assert not success
+        kwargs["log_decision_fn"].assert_called()
+        assert "contract" in kwargs["log_decision_fn"].call_args[0][2].lower()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_crypto_disabled_on_rejection(self, _rts, _fx, _comm):
+        """Spot crypto rejection with UNAVAILABLE should return crypto_disabled update."""
+        om = _make_order_manager(fill_ok=False)
+        status_mock = MagicMock()
+        status_mock.status = "Cancelled"
+        om.get_order_status.return_value = status_mock
+        om.get_last_error.return_value = "Product is UNAVAILABLE for this account"
+        kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.05, order_manager=om)
+        kwargs["signal"] = _make_signal(
+            symbol="BTC-USD", price=50000.0, stop_loss=48000.0, target=55000.0
+        )
+        kwargs["contract_cache"]["BTC-USD"] = MagicMock()
+        success, _, _, _, crypto_update = execute_entry(**kwargs)
+        assert not success
+        # crypto_update should signal disabling
+        assert crypto_update is not None
+        assert crypto_update[0] is True
+        assert "UNAVAILABLE" in crypto_update[1].upper()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_negative_score_direction_short(self, _rts, _fx, _comm):
+        """Negative score should set direction to 'short'."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        kwargs["signal"] = _make_signal(price=150.0, score=-55)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        bridge = kwargs["positions"]["AAPL"]
+        assert bridge.position.direction == "short"
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_order_placement_returns_none(self, _rts, _fx, _comm):
+        """order_manager.create_order returning None should abort entry."""
+        om = _make_order_manager()
+        om.create_order.return_value = None
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert not success
+        kwargs["log_decision_fn"].assert_called()
+        assert "Order placement failed" in kwargs["log_decision_fn"].call_args[0][2]

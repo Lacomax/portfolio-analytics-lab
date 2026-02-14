@@ -1,24 +1,31 @@
 #!/usr/bin/env python3
 """
-Production Backtest V2 - Combined Crypto + Stocks + International
-=================================================================
-Runs ALL 79 validated symbols across 5 regions so HYBRID properly delegates:
+Production Backtest V2 - Combined Crypto + Stocks + International + Futures/Forex/CFD
+=====================================================================================
+Runs ALL 101+ validated symbols across 8 instrument types so HYBRID properly delegates:
 - Crypto symbols -> SMART logic (including A1-A5)
 - Stock symbols -> CARVER logic (including Kelly)
+- Futures/Forex/CFD -> margin-based sizing with instrument-specific commissions
 
 This is the correct way to test all 5 portfolios (CON/HYBRID/SMART/CARVER/MAX).
 
 REGIONS & TIMEFRAMES:
-- US stocks (16): 1h (yfinance 5m limited to 60 days)
-- Crypto (21): 4h
+- US stocks (15): 1h (yfinance 5m limited to 60 days)
+- Crypto (22): 4h (includes MET-FUT crypto futures)
 - Europe (22): 4h
 - Asia (14): 1h
 - Emerging (6): 1h
+- CME Futures (9): 4h (margin-based sizing)
+- Forex (4): 4h (lot-based sizing)
+- CFD Indices (10): 4h (dual-cap margin+notional sizing)
 
 LIVE TRADING PARITY (2026-02-08):
 - Entry filters: Uses src/core/entry_filters (can_enter_*) for all 5 portfolios
 - Exit engine: Uses src/core/exit_engine (evaluate_exit + check_smart_partial_exit)
 - Position sizing: Uses src/core/position_sizer (standard + CARVER ATR/Kelly)
+  - Futures: margin-based sizing (Bug #23)
+  - Forex: ATR-risk lot sizing
+  - CFDs: dual-cap margin+notional (Bug #33)
 - Smart cooldown: 3 consecutive losses > $3 -> skip entries for 6 bars
 - Circuit breakers: Daily loss -2%, portfolio heat >6%, drawdown -10%
 - min_position_value: Skip entries where position value < $200
@@ -27,6 +34,7 @@ LIVE TRADING PARITY (2026-02-08):
 - TIME_EXIT: Crypto 24h (6 bars @ 4h), SMART/MAX 48h
 - EOD_CLOSE: Market-aware exit before close
 - MAX portfolio: CPCV-optimized parameters
+- Margin-aware exit cash: margin_cost * shares + PnL (Bug #32)
 """
 
 import argparse
@@ -62,10 +70,26 @@ from src.core.entry_filters import (
     can_enter_smart,
 )
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
+from src.core.futures_registry import (
+    CfdIndexSpec,
+    ForexPairSpec,
+    FuturesContractSpec,
+    get_cfd_spec,
+    get_contract_spec,
+    get_forex_spec,
+)
+from src.core.position_sizer import (
+    calculate_cfd_size,
+    calculate_forex_size,
+    calculate_futures_size,
+)
 from src.core.symbol_classifier import (
     is_asian,
+    is_cfd_index,
     is_emerging,
     is_european,
+    is_forex,
+    is_futures,
     is_leveraged_etf,
     is_us_stock,
 )
@@ -81,14 +105,17 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 
 def _load_validated_watchlist() -> dict[str, list[str]]:
     """
-    Load all 79 validated symbols from data/validated_watchlist.json.
+    Load all 101+ validated symbols from data/validated_watchlist.json.
 
     Returns dict with keys:
-        - us_stocks: 16 US stocks (1h interval)
-        - crypto: 21 crypto symbols (4h interval)
+        - us_stocks: 15 US stocks (1h interval)
+        - crypto: 22 crypto symbols incl MET-FUT (4h interval)
         - europe: 22 European stocks (4h interval)
         - asia: 14 Asian stocks (1h interval)
         - emerging: 6 Emerging market stocks (1h interval)
+        - futures: 9 CME futures (4h interval)
+        - forex: 4 forex pairs (4h interval)
+        - cfds: 10 CFD indices (4h interval)
     """
     watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
 
@@ -100,22 +127,34 @@ def _load_validated_watchlist() -> dict[str, list[str]]:
             "europe": [],
             "asia": [],
             "emerging": [],
+            "futures": [],
+            "forex": [],
+            "cfds": [],
         }
 
     with open(watchlist_path) as f:
         data = json.load(f)
 
     return {
-        "us_stocks": data.get("validated", []),  # 16 US stocks
-        "crypto": data.get("validated_4h", []),  # 21 crypto
+        "us_stocks": data.get("validated", []),  # 15 US stocks
+        "crypto": data.get("validated_4h", []),  # 22 crypto (incl MET-FUT)
         "europe": data.get("validated_europe_4h", []),  # 22 European
         "asia": data.get("validated_asia_1h", []),  # 14 Asian
         "emerging": data.get("validated_emerging_1h", []),  # 6 Emerging
+        "futures": data.get("validated_futures_4h", []),  # 9 CME futures
+        "forex": data.get("validated_forex_4h", []),  # 4 forex pairs
+        "cfds": data.get("validated_cfds_4h", []),  # 10 CFD indices
     }
 
 
 def _get_region_for_symbol(symbol: str) -> str:
-    """Determine region based on symbol suffix."""
+    """Determine region based on symbol suffix / instrument type."""
+    if is_futures(symbol):
+        return "futures"
+    if is_forex(symbol):
+        return "forex"
+    if is_cfd_index(symbol):
+        return "cfd_index"
     if "-USD" in symbol:
         return "crypto"
     elif symbol.endswith((".L", ".DE", ".PA", ".AS", ".MC", ".MI", ".SW")):
@@ -141,7 +180,31 @@ def _get_market_for_symbol(symbol: str) -> str:
     - NSE: 15:30 IST (10:00 UTC)
     - NYSE/NASDAQ: 16:00 ET (21:00 UTC winter, 20:00 UTC summer)
     - Crypto: 24/7 (no EOD)
+    - CME Globex: Sun 18:00 - Fri 17:00 ET (overnight)
+    - Forex: Sun 17:00 - Fri 17:00 ET (24/5)
+    - CFD: depends on underlying market
     """
+    if is_futures(symbol):
+        spec = get_contract_spec(symbol)
+        if spec and spec.ib_exchange == "EUREX":
+            return "EUREX"
+        return "CME"  # Nearly 24h, daily break 17:00-18:00 ET
+    if is_forex(symbol):
+        return "FOREX"  # 24/5, Sun 17:00 - Fri 17:00 ET
+    if is_cfd_index(symbol):
+        cfd_spec = get_cfd_spec(symbol)
+        if cfd_spec:
+            # Map CFD market to exchange code
+            market_map = {
+                "US": "NYSE",
+                "EU": "XETRA",
+                "UK": "LSE",
+                "JP": "TSE",
+                "HK": "HKEX",
+                "AU": "ASX",
+            }
+            return market_map.get(cfd_spec.market, "NYSE")
+        return "NYSE"
     if "-USD" in symbol:
         return "CRYPTO"  # No EOD for crypto
     elif symbol.endswith(".L"):
@@ -338,13 +401,20 @@ def _build_snapshot(
     num_stocks = sum(
         1
         for s in open_syms
-        if not is_crypto_symbol(s) and not is_leveraged_etf(s, config.leveraged_etfs)
+        if not is_crypto_symbol(s)
+        and not is_leveraged_etf(s, config.leveraged_etfs)
+        and not is_futures(s)
+        and not is_forex(s)
+        and not is_cfd_index(s)
     )
     num_us = sum(1 for s in open_syms if is_us_stock(s))
     num_intl = sum(
         1 for s in open_syms if is_european(s) or is_asian(s) or is_emerging(s)
     )
     num_lev = sum(1 for s in open_syms if is_leveraged_etf(s, config.leveraged_etfs))
+    num_futures = sum(1 for s in open_syms if is_futures(s))
+    num_forex = sum(1 for s in open_syms if is_forex(s))
+    num_cfds = sum(1 for s in open_syms if is_cfd_index(s))
 
     return PortfolioSnapshot(
         name=pf_name,
@@ -356,6 +426,9 @@ def _build_snapshot(
         num_us_stocks=num_us,
         num_international=num_intl,
         num_leveraged=num_lev,
+        num_futures=num_futures,
+        num_forex=num_forex,
+        num_cfds=num_cfds,
         open_symbols=open_syms,
     )
 
@@ -420,16 +493,38 @@ class ProductionBacktesterV2:
         # Track interval per symbol for time calculations
         self.symbol_interval_hours: dict[str, float] = {}
 
+    @staticmethod
+    def _get_yahoo_ticker(symbol: str) -> str:
+        """Translate internal symbol to Yahoo Finance ticker.
+
+        Futures, forex, and CFD symbols use internal naming (e.g. MES-FUT,
+        EURUSD-FX, IBUS500-CFD) that don't match Yahoo. The registry holds
+        the correct Yahoo ticker for each.
+        """
+        if is_futures(symbol):
+            spec = get_contract_spec(symbol)
+            return spec.yahoo_ticker if spec else symbol
+        if is_forex(symbol):
+            spec = get_forex_spec(symbol)
+            return spec.yahoo_ticker if spec else symbol
+        if is_cfd_index(symbol):
+            spec = get_cfd_spec(symbol)
+            return spec.yahoo_ticker if spec else symbol
+        return symbol
+
     def _fetch_data(self, symbol: str, interval: str) -> pd.DataFrame | None:
+        yahoo_ticker = self._get_yahoo_ticker(symbol)
         try:
             end = datetime.now()
             start = end - timedelta(days=self.months * 30 + 10)
-            df = yf.Ticker(symbol).history(start=start, end=end, interval=interval)
+            df = yf.Ticker(yahoo_ticker).history(
+                start=start, end=end, interval=interval
+            )
             if df.empty or len(df) < 60:
                 return None
             return df
         except Exception as e:
-            logger.debug(f"Error fetching data for {symbol}: {e}")
+            logger.debug(f"Error fetching data for {symbol} ({yahoo_ticker}): {e}")
             return None
 
     # =========================================================================
@@ -496,13 +591,13 @@ class ProductionBacktesterV2:
             if drawdown_pct >= 0.10:
                 return False, None, 1.0
 
-        # Circuit breaker: portfolio heat (>6%)
+        # Circuit breaker: portfolio heat (>6%) — multiplier-aware for futures/CFDs
         total_risk = 0.0
         for pos in self.positions[pf_name].values():
             if pos.direction == "long":
-                risk = (pos.entry_price - pos.stop_loss) * pos.shares
+                risk = (pos.entry_price - pos.stop_loss) * pos.shares * pos.multiplier
             else:
-                risk = (pos.stop_loss - pos.entry_price) * pos.shares
+                risk = (pos.stop_loss - pos.entry_price) * pos.shares * pos.multiplier
             total_risk += max(0, risk)
         heat = total_risk / self.equity[pf_name] if self.equity[pf_name] > 0 else 0
         if heat > 0.06:
@@ -744,11 +839,20 @@ class ProductionBacktesterV2:
 
         In backtest, we approximate EOD as the last ~2% of bars in a day.
         Since we don't have exact timestamps, this is a simplification.
+
+        Futures (CME Globex) and forex trade nearly 24h and do not have
+        a traditional EOD close, so we skip EOD logic for them.
+        CFD indices follow their underlying market hours (handled via market code).
         """
         if pos.is_crypto:
             return False, ""
 
         market = _get_market_for_symbol(pos.symbol)
+
+        # Futures and forex trade nearly 24h — no EOD close
+        if market in ("CME", "EUREX", "FOREX"):
+            return False, ""
+
         bars_from_end = total_bars - bar
         interval_hours = self.symbol_interval_hours.get(pos.symbol, 1.0)
 
@@ -771,7 +875,12 @@ class ProductionBacktesterV2:
         reason: str,
         partial_shares: float = 0.0,
     ):
-        """Close a position and record the trade."""
+        """Close a position and record the trade.
+
+        For margin instruments (futures/forex/CFDs), P&L accounts for the
+        contract multiplier and cash returned is margin_cost * shares + PnL
+        (Bug #32), not shares * exit_price (which would be full notional).
+        """
         shares = partial_shares if partial_shares > 0 else pos.shares
 
         # Use src/core/commission for realistic fee calculation
@@ -784,12 +893,24 @@ class ProductionBacktesterV2:
             leveraged_set=self.config.leveraged_etfs,
         )
 
+        # Multiplier-aware P&L (futures/CFDs have multiplier != 1.0)
         if pos.direction == "long":
-            gross = (exit_price - pos.entry_price) * shares
+            gross = (exit_price - pos.entry_price) * shares * pos.multiplier
         else:
-            gross = (pos.entry_price - exit_price) * shares
+            gross = (pos.entry_price - exit_price) * shares * pos.multiplier
 
         net_pnl = gross - fees
+
+        # P&L percentage: for margin instruments use ROI on margin deposited
+        if pos.margin_cost > 0 and shares > 0:
+            total_margin = pos.margin_cost * shares
+            pnl_pct = (net_pnl / total_margin) * 100 if total_margin > 0 else 0.0
+        else:
+            pnl_pct = (
+                net_pnl / (pos.entry_price * shares) * 100
+                if pos.entry_price * shares > 0
+                else 0.0
+            )
 
         trade = Trade(
             symbol=pos.symbol,
@@ -798,14 +919,13 @@ class ProductionBacktesterV2:
             exit_price=exit_price,
             shares=shares,
             pnl=net_pnl,
-            pnl_pct=net_pnl / (pos.entry_price * shares) * 100
-            if pos.entry_price * shares > 0
-            else 0,
+            pnl_pct=pnl_pct,
             bars_held=bar - pos.entry_bar,
             exit_reason=reason,
             portfolio=pos.portfolio,
             is_crypto=pos.is_crypto,
             region=pos.region,
+            multiplier=pos.multiplier,
         )
 
         self.equity[pos.portfolio] += net_pnl
@@ -835,9 +955,21 @@ class ProductionBacktesterV2:
         if df is None:
             return
 
-        is_crypto = "-USD" in symbol
+        is_crypto = is_crypto_symbol(symbol)
+        sym_is_futures = is_futures(symbol)
+        sym_is_forex = is_forex(symbol)
+        sym_is_cfd = is_cfd_index(symbol)
         region = _get_region_for_symbol(symbol)
         print(f"  {symbol} ({region.upper()}): {len(df)} bars")
+
+        # Look up registry specs for margin instruments (once per symbol)
+        futures_spec: FuturesContractSpec | None = (
+            get_contract_spec(symbol) if sym_is_futures else None
+        )
+        forex_spec: ForexPairSpec | None = (
+            get_forex_spec(symbol) if sym_is_forex else None
+        )
+        cfd_spec: CfdIndexSpec | None = get_cfd_spec(symbol) if sym_is_cfd else None
 
         # Store interval hours for time calculations
         interval_hours = {"1h": 1.0, "4h": 4.0, "1d": 24.0, "5m": 5 / 60}.get(
@@ -911,16 +1043,77 @@ class ProductionBacktesterV2:
                 )
 
                 if can_enter and direction:
-                    # Calculate position size
-                    max_pct = (
-                        self.config.positions.max_position_pct / 100
-                    )  # Convert 20.0 -> 0.20
-                    position_value = self.equity[pf_name] * max_pct * size_mult
-                    shares = position_value / price if price > 0 else 0
+                    # --- Position sizing dispatch by instrument type ---
+                    equity_now = self.equity[pf_name]
+                    max_pct = self.config.positions.max_position_pct  # 20.0
+                    pos_multiplier = 1.0
+                    pos_margin_cost = 0.0
+
+                    if sym_is_futures and futures_spec:
+                        # Futures: margin-based sizing (Bug #23)
+                        contracts = calculate_futures_size(
+                            equity=equity_now,
+                            price=price,
+                            max_position_pct=max_pct * size_mult,
+                            multiplier=futures_spec.multiplier,
+                            margin_per_contract=futures_spec.margin_per_contract,
+                        )
+                        shares = float(contracts)
+                        pos_multiplier = futures_spec.multiplier
+                        pos_margin_cost = futures_spec.margin_per_contract
+                        position_value = contracts * futures_spec.margin_per_contract
+
+                    elif sym_is_forex and forex_spec:
+                        # Forex: ATR-risk lot-based sizing
+                        units = calculate_forex_size(
+                            equity=equity_now,
+                            price=price,
+                            atr=atr_val,
+                            risk_pct=1.0,
+                            pip_size=forex_spec.pip_size,
+                            min_lot=forex_spec.min_lot,
+                            symbol=forex_spec.symbol,
+                        )
+                        shares = float(units)
+                        pos_multiplier = forex_spec.multiplier  # 1.0
+                        # Forex margin is notional-like; approximate as
+                        # 2% margin on full notional (standard retail leverage)
+                        pos_margin_cost = price * 0.02 if price > 0 else 0.0
+                        position_value = units * price * 0.02  # margin allocated
+
+                    elif sym_is_cfd and cfd_spec:
+                        # CFD: dual-cap margin + notional sizing (Bug #33)
+                        contracts = calculate_cfd_size(
+                            equity=equity_now,
+                            price=price,
+                            max_position_pct=max_pct * size_mult,
+                            margin_pct=cfd_spec.margin_pct,
+                            max_notional_pct=100.0,
+                        )
+                        shares = float(contracts)
+                        pos_multiplier = cfd_spec.multiplier  # 1.0
+                        pos_margin_cost = price * (cfd_spec.margin_pct / 100)
+                        position_value = contracts * pos_margin_cost
+
+                    else:
+                        # Standard stocks/crypto/ETFs: equity % sizing
+                        max_pct_frac = max_pct / 100  # Convert 20.0 -> 0.20
+                        position_value = equity_now * max_pct_frac * size_mult
+                        shares = position_value / price if price > 0 else 0
 
                     # min_position_value check
                     if position_value < self.config.positions.min_position_value:
                         continue
+
+                    # Skip if sizing returned zero contracts/shares
+                    if shares <= 0:
+                        continue
+
+                    # Integer shares for non-crypto non-forex instruments
+                    if sym_is_futures or sym_is_cfd:
+                        shares = float(int(shares))
+                        if shares <= 0:
+                            continue
 
                     # ATR-based stop and target for all portfolios
                     stop = (
@@ -958,6 +1151,8 @@ class ProductionBacktesterV2:
                         atr=atr_val,
                         region=region,
                         entry_commission=entry_comm,
+                        multiplier=pos_multiplier,
+                        margin_cost=pos_margin_cost,
                     )
 
         # Close remaining
@@ -973,9 +1168,9 @@ class ProductionBacktesterV2:
         total_symbols = sum(len(v) for v in self.symbols.values())
 
         print(f"\n{'='*90}")
-        print("PRODUCTION BACKTEST V2 - ALL REGIONS (79 SYMBOLS)")
+        print(f"PRODUCTION BACKTEST V2 - ALL REGIONS ({total_symbols} SYMBOLS)")
         print(f"{'='*90}")
-        print(f"Symbols: {total_symbols} total across 5 regions")
+        print(f"Symbols: {total_symbols} total across 8 instrument types")
         print(
             f"  Crypto: {len(self.symbols['crypto'])} (4h) | "
             f"US: {len(self.symbols['us_stocks'])} (1h) | "
@@ -984,6 +1179,11 @@ class ProductionBacktesterV2:
         print(
             f"  Asia: {len(self.symbols['asia'])} (1h) | "
             f"Emerging: {len(self.symbols['emerging'])} (1h)"
+        )
+        print(
+            f"  Futures: {len(self.symbols['futures'])} (4h) | "
+            f"Forex: {len(self.symbols['forex'])} (4h) | "
+            f"CFDs: {len(self.symbols['cfds'])} (4h)"
         )
         print(f"Period: {self.months} months | 5 portfolios (CON/HYB/SMART/CARVER/MAX)")
         print(
@@ -1023,17 +1223,42 @@ class ProductionBacktesterV2:
             for symbol in self.symbols["emerging"]:
                 self._run_symbol(symbol, "1h")
 
+        # Run CME Futures (4h)
+        if self.symbols["futures"]:
+            print("\nCME FUTURES (4h interval):")
+            for symbol in self.symbols["futures"]:
+                self._run_symbol(symbol, "4h")
+
+        # Run Forex (4h)
+        if self.symbols["forex"]:
+            print("\nFOREX (4h interval):")
+            for symbol in self.symbols["forex"]:
+                self._run_symbol(symbol, "4h")
+
+        # Run CFD Indices (4h)
+        if self.symbols["cfds"]:
+            print("\nCFD INDICES (4h interval):")
+            for symbol in self.symbols["cfds"]:
+                self._run_symbol(symbol, "4h")
+
         for name, result in self.results.items():
             result.equity = self.equity[name]
 
     def print_results(self):
-        print(f"\n{'='*110}")
-        print("COMBINED RESULTS - ALL 5 PORTFOLIOS (79 Symbols, 5 Regions)")
-        print(f"{'='*110}\n")
+        total_symbols = sum(len(v) for v in self.symbols.values())
+        print(f"\n{'='*130}")
+        print(
+            f"COMBINED RESULTS - ALL 5 PORTFOLIOS ({total_symbols} Symbols, 8 Instrument Types)"
+        )
+        print(f"{'='*130}\n")
 
-        header = f"{'Portfolio':<12} {'Total':>6} {'Crypt':>5} {'US':>4} {'EU':>4} {'Asia':>4} {'Emrg':>4} {'WR%':>6} {'P&L':>10} {'MaxDD':>6}"
+        header = (
+            f"{'Portfolio':<12} {'Total':>6} {'Crypt':>5} {'US':>4} {'EU':>4} "
+            f"{'Asia':>4} {'Emrg':>4} {'Fut':>4} {'FX':>4} {'CFD':>4} "
+            f"{'WR%':>6} {'P&L':>10} {'MaxDD':>6}"
+        )
         print(header)
-        print("-" * 110)
+        print("-" * 130)
 
         sorted_results = sorted(
             self.results.values(), key=lambda x: x.total_pnl, reverse=True
@@ -1045,23 +1270,31 @@ class ProductionBacktesterV2:
             eu = len(r.europe_trades)
             asia = len(r.asia_trades)
             emrg = len(r.emerging_trades)
+            fut = len(r.trades_by_region("futures"))
+            fx = len(r.trades_by_region("forex"))
+            cfd = len(r.trades_by_region("cfd_index"))
             print(
-                f"{r.name:<12} {len(r.trades):>6} {ct:>5} {us:>4} {eu:>4} {asia:>4} {emrg:>4} "
+                f"{r.name:<12} {len(r.trades):>6} {ct:>5} {us:>4} {eu:>4} "
+                f"{asia:>4} {emrg:>4} {fut:>4} {fx:>4} {cfd:>4} "
                 f"{r.win_rate():>5.1f}% ${r.total_pnl:>9,.0f} {r.max_drawdown():>5.1f}%"
             )
 
         # Regional P&L breakdown
-        print(f"\n{'='*110}")
-        print("P&L BY REGION")
-        print(f"{'='*110}")
-        header = f"{'Portfolio':<12} {'Crypto':>10} {'US':>10} {'Europe':>10} {'Asia':>10} {'Emerging':>10}"
+        print(f"\n{'='*130}")
+        print("P&L BY REGION / INSTRUMENT TYPE")
+        print(f"{'='*130}")
+        header = (
+            f"{'Portfolio':<12} {'Crypto':>10} {'US':>10} {'Europe':>10} "
+            f"{'Asia':>10} {'Emerging':>10} {'Futures':>10} {'Forex':>10} {'CFDs':>10}"
+        )
         print(header)
-        print("-" * 70)
+        print("-" * 105)
         for r in sorted_results:
             print(
                 f"{r.name:<12} ${r.crypto_pnl:>9,.0f} ${r.pnl_by_region('us'):>9,.0f} "
                 f"${r.pnl_by_region('europe'):>9,.0f} ${r.pnl_by_region('asia'):>9,.0f} "
-                f"${r.pnl_by_region('emerging'):>9,.0f}"
+                f"${r.pnl_by_region('emerging'):>9,.0f} ${r.pnl_by_region('futures'):>9,.0f} "
+                f"${r.pnl_by_region('forex'):>9,.0f} ${r.pnl_by_region('cfd_index'):>9,.0f}"
             )
 
         # Exit reason analysis

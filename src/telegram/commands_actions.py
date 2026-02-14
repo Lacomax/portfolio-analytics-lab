@@ -65,7 +65,8 @@ async def cmd_close(
         args = parts[1:] if len(parts) > 1 else []
         logger.info(f"cmd_close parsed args: {args}")
         if not args:
-            await update.message.reply_text(  # type: ignore[union-attr]
+            await bot._safe_reply(
+                update,
                 "<b>Usage:</b>\n"
                 "<code>/close SYMBOL [PORTFOLIO]</code>\n"
                 "<code>/close ALL PORTFOLIO</code>\n\n"
@@ -75,7 +76,6 @@ async def cmd_close(
                 "<code>/close AAPL IB</code> - Close from IB Live\n"
                 "<code>/close ALL CON</code> - Close ALL from CONSERVATIVE\n"
                 "<code>/close ALL IB</code> - Close ALL from IB Live",
-                parse_mode="HTML",
             )
             return
 
@@ -101,33 +101,27 @@ async def cmd_close(
         # Handle /close ALL PORTFOLIO
         if symbol == "ALL":
             if not portfolio_filter:
-                await update.message.reply_text(  # type: ignore[union-attr]
+                await bot._safe_reply(
+                    update,
                     "<b>Error:</b> Portfolio required for /close ALL\n"
                     "<code>/close ALL CON</code> - Close all from CONSERVATIVE",
-                    parse_mode="HTML",
                 )
                 return
 
             target_portfolio = portfolio_map.get(portfolio_filter)
             if not target_portfolio:
-                await update.message.reply_text(  # type: ignore[union-attr]
-                    f"Unknown portfolio: {portfolio_filter}"
-                )
+                await bot._safe_reply(update, f"Unknown portfolio: {portfolio_filter}")
                 return
 
             # IB Live V4: close all positions
             if target_portfolio == "_ib_live_v4":
                 ib_state = await bot._read_ib_live_v4_state()
                 if not ib_state:
-                    await update.message.reply_text(  # type: ignore[union-attr]
-                        "IB Live V4 state not found."
-                    )
+                    await bot._safe_reply(update, "IB Live V4 state not found.")
                     return
                 ib_positions = bot._extract_ib_positions(ib_state)
                 if not ib_positions:
-                    await update.message.reply_text(  # type: ignore[union-attr]
-                        "No IB positions to close."
-                    )
+                    await bot._safe_reply(update, "No IB positions to close.")
                     return
                 ib_close_file = (
                     Path(__file__).parent.parent.parent
@@ -179,15 +173,14 @@ async def cmd_close(
                 for r in ib_requests:
                     msg += f"  {r['symbol'][:10]}\n"
                 msg += "</pre>\n<i>Will be processed in next IB scan cycle.</i>"
-                await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
+                await bot._safe_reply(update, msg)
+                await bot._invalidate_state_cache()
                 return
 
             # Paper trading: close all positions from a portfolio
             state = await async_read_json(STATE_FILE)
             if state is None:
-                await update.message.reply_text(  # type: ignore[union-attr]
-                    "No state file found."
-                )
+                await bot._safe_reply(update, "No state file found.")
                 return
 
             portfolios = _extract_portfolios(state)
@@ -195,7 +188,7 @@ async def cmd_close(
             positions = pdata.get("position_details", [])
 
             if not positions:
-                await update.message.reply_text(f"No positions in {portfolio_filter}")  # type: ignore[union-attr]
+                await bot._safe_reply(update, f"No positions in {portfolio_filter}")
                 return
 
             closed = []
@@ -273,7 +266,7 @@ async def cmd_close(
                 msg += f"  {c['symbol'][:10]:<10} {c['direction'][:5]}\n"
             msg += "</pre>\n<i>Will be processed in next scan cycle.</i>"
 
-            await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
+            await bot._safe_reply(update, msg)
             return
 
         # Original single-symbol close logic
@@ -283,25 +276,21 @@ async def cmd_close(
             or len(symbol) > 15
             or not all(c.isalnum() or c in ".-" for c in symbol)
         ):
-            await update.message.reply_text(  # type: ignore[union-attr]
-                "Invalid symbol format."
-            )
+            await bot._safe_reply(update, "Invalid symbol format.")
             return
 
         # IB Live V4: single-symbol close
         if portfolio_filter and portfolio_map.get(portfolio_filter) == "_ib_live_v4":
             ib_state = await bot._read_ib_live_v4_state()
             if not ib_state:
-                await update.message.reply_text(  # type: ignore[union-attr]
-                    "IB Live V4 state not found."
-                )
+                await bot._safe_reply(update, "IB Live V4 state not found.")
                 return
             ib_positions = bot._extract_ib_positions(ib_state)
             found = [p for p in ib_positions if p.get("symbol") == symbol]
             if not found:
                 all_ib_syms = [p.get("symbol") for p in ib_positions]
-                await update.message.reply_text(  # type: ignore[union-attr]
-                    f"No IB position for {symbol}.\nIB symbols: {all_ib_syms}"
+                await bot._safe_reply(
+                    update, f"No IB position for {symbol}.\nIB symbols: {all_ib_syms}"
                 )
                 return
             ib_close_file = (
@@ -350,15 +339,13 @@ async def cmd_close(
                 f"   {float(pos.get('shares', 0)):.2f} shares @ ${float(pos.get('entry_price', 0)):.2f}\n\n"
                 f"<i>Will be processed in next IB scan cycle.</i>"
             )
-            await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
+            await bot._safe_reply(update, msg)
             return
 
         # Paper trading: single-symbol close
         state = await async_read_json(STATE_FILE)
         if state is None:
-            await update.message.reply_text(  # type: ignore[union-attr]
-                "No state file found or read error."
-            )
+            await bot._safe_reply(update, "No state file found or read error.")
             return
 
         portfolios_dict = _extract_portfolios(state)
@@ -369,9 +356,7 @@ async def cmd_close(
         if portfolio_filter:
             target_portfolio = portfolio_map.get(portfolio_filter)
             if not target_portfolio:
-                await update.message.reply_text(  # type: ignore[union-attr]
-                    f"Unknown portfolio: {portfolio_filter}"
-                )
+                await bot._safe_reply(update, f"Unknown portfolio: {portfolio_filter}")
                 return
             portfolios_to_check = [target_portfolio]
 
@@ -406,8 +391,8 @@ async def cmd_close(
             debug_info = (
                 f"\nSearched: {portfolios_to_check}\nFound symbols: {all_symbols}"
             )
-            await update.message.reply_text(  # type: ignore[union-attr]
-                f"No position found for {symbol}.{debug_info}"
+            await bot._safe_reply(
+                update, f"No position found for {symbol}.{debug_info}"
             )
             return
 
@@ -539,11 +524,11 @@ async def cmd_close(
 
         msg += "\n<i>Will be processed in next scan cycle.</i>"
 
-        await update.message.reply_text(msg, parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, msg)
 
     except Exception as e:
         logger.exception(f"Error in cmd_close: {e}")
-        await update.message.reply_text(bot._format_error("cerrar posicion"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("cerrar posicion"))
 
 
 # =========================================================================
@@ -568,18 +553,18 @@ async def cmd_pause(
             f"Time: {datetime.now().isoformat()}\n"
             f"User: Manual pause\n"
         )
-        await update.message.reply_text(  # type: ignore[union-attr]
+        await bot._safe_reply(
+            update,
             "\u23f8\ufe0f <b>Trading PAUSED</b>\n\n"
             "\u2022 No new entries will be taken\n"
             "\u2022 Existing positions still managed\n"
             "\u2022 Use /resume to restart\n\n"
             "<i>STOP_TRADING file created</i>",
-            parse_mode="HTML",
         )
         logger.info("Trading paused via Telegram command")
     except Exception as e:
         logger.exception(f"Error in cmd_pause: {e}")
-        await update.message.reply_text(bot._format_error("pausar trading"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("pausar trading"))
 
 
 # =========================================================================
@@ -601,19 +586,19 @@ async def cmd_resume(
         stop_file = Path(__file__).parent.parent.parent / "STOP_TRADING"
         if stop_file.exists():
             stop_file.unlink()
-            await update.message.reply_text(  # type: ignore[union-attr]
+            await bot._safe_reply(
+                update,
                 "\u25b6\ufe0f <b>Trading RESUMED</b>\n\n"
                 "\u2022 New entries are now allowed\n"
                 "\u2022 Normal trading operations restored\n\n"
                 "<i>STOP_TRADING file removed</i>",
-                parse_mode="HTML",
             )
             logger.info("Trading resumed via Telegram command")
         else:
-            await update.message.reply_text(  # type: ignore[union-attr]
+            await bot._safe_reply(
+                update,
                 "\u2139\ufe0f Trading was not paused.\n" "No STOP_TRADING file found.",
-                parse_mode="HTML",
             )
     except Exception as e:
         logger.exception(f"Error in cmd_resume: {e}")
-        await update.message.reply_text(bot._format_error("reanudar trading"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("reanudar trading"))

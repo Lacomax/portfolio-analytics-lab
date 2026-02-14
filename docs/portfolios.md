@@ -2,19 +2,18 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-01-22**: AGGRESSIVE and REDDIT portfolios eliminated based on performance analysis.
-**Updated 2026-01-27**: MAX portfolio added with CPCV-optimized parameters.
+**Updated 2026-02-14**: Reflects v3.54.0 CPCV-optimized parameters and multi-asset-class support (101 validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches:
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 45 | + Regime + Calendar + Sector limits + No Quantum |
-| **HYBRID** | EXCELLENT/GOOD | >= 40 | Uses CARVER for stocks, SMART for crypto |
-| **SMART** | EXCELLENT/GOOD | > 45 | All CON filters + A1-A5 enhancements |
-| **CARVER** | EXCELLENT/GOOD | > 45 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
-| **MAX** | EXCELLENT/GOOD | >= 40 | CPCV-optimized, 22 symbols, crypto-focused |
+| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
+| **HYBRID** | EXCELLENT/GOOD | >= 40 | Uses CARVER for stocks, SMART/MAX for crypto |
+| **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
+| **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
+| **MAX** | EXCELLENT/GOOD | >= 40 | CPCV-optimized, crypto-focused, per-asset-class parameters |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -26,21 +25,61 @@ All portfolios share:
 - B1b Crypto correlation uses 0.90 threshold
 - B2 Smart Cooldown (3 consecutive losses > $3 = 30min pause)
 - B5 Risk:Reward filter (no entry if R:R < 1.2)
-- Crypto limits: 4 positions (weekend edge disproved)
-- US stocks: 2 positions max (23.5% WR - limited)
-- International: 7 positions max (55.8% WR - prioritized)
 - Crypto time exit: 24h max hold (longer holds = larger losses)
+
+### Position Limits (Per Asset Class)
+
+| Asset Class | Max Positions | Notes |
+|-------------|--------------|-------|
+| **Total** | 10 | Per portfolio |
+| **Stocks (total)** | 9 | US + International combined |
+| **US Stocks** | 2 | 23.5% WR - limited |
+| **International** | 7 | 55.8% WR - prioritized |
+| **Crypto** | 4 | Spot + crypto futures share same pool |
+| **Futures (CME)** | 4 | Separate pool, margin-based sizing |
+| **Forex** | 3 | Major pairs, separate pool |
+| **CFDs** | 3 | Index CFDs, separate pool |
+| **Per position** | Max 15% of equity | Min $200 value |
 
 ### Market Priority (Scanner Order)
 
-Based on 2026-01-22 performance analysis:
+Based on 2026-01-22 performance analysis. Futures, forex, and CFDs are evaluated in the general pool alongside US stocks.
 
 | Priority | Market | Performance | Rationale |
 |----------|--------|-------------|-----------|
 | 1 | International | +$3,934, 55.8% WR | Best performer - evaluated first |
-| 2 | Leveraged | +$78, 100% WR | Profitable (few trades) |
+| 2 | Leveraged ETFs | +$78, 100% WR | Profitable (few trades) |
 | 3 | Crypto | -$58, 74.2% WR | By tier (BTC/ETH first) |
-| 4 | US Stocks | -$358, 23.5% WR | Worst - evaluated last |
+| 4 | Futures / Forex / CFDs / US Stocks | Various | Evaluated last (no priority ordering within this group) |
+
+---
+
+## Exit Rules Summary
+
+All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimization.
+
+### Global Defaults (config.yaml)
+
+| Rule | Default | Description |
+|------|---------|-------------|
+| **Breakeven** | +1.0% profit | Stop moves to entry price |
+| **Trailing Stop** | 2.0x ATR (stock), 2.0x ATR (crypto) | ATR-based trailing |
+| **Tiered Trailing** | Tier 1 at +1.5% (1.0x ATR), Tier 2 at +3% (0.75x ATR) | Tightens as profit grows |
+| **Target** | 3x ATR from entry | Profit target |
+| **Time Exit** | Crypto 24h, SMART stocks 48h | Auto-exit stale positions |
+
+### Per-Portfolio Exit Overrides (CPCV 2026-02-13)
+
+| Parameter | CON | HYBRID | SMART | CARVER | MAX |
+|-----------|-----|--------|-------|--------|-----|
+| **Breakeven** | 0.75% | 1.25% | 0.75% | 1.0% (global) | 0.75% (crypto/stock) |
+| **Trailing stock** | 2.0x (global) | 2.0x (global) | 2.5x | 2.5x | 2.0x |
+| **Trailing crypto** | 2.0x (global) | 2.0x (global) | 1.0x | 2.0x (global) | 2.0x |
+| **Tier1 trigger** | 2.0% | 2.0% | 1.5% (global) | 1.5% (global) | 2.0% (crypto), 2.0% (stock) |
+
+### Signal-Aware Trailing Stop V2
+
+Active for HYBRID, SMART, and CARVER portfolios. When trailing stop is hit, re-evaluates the signal before exiting. Max 3 holds per position, 30min cooldown between holds, max 2 resets (V1). See [Signal-Aware Trailing Stop V2](#signal-aware-trailing-stop-v2-1) section for details.
 
 ---
 
@@ -94,7 +133,7 @@ Named after Rob Carver's systematic trading approach. Uses volatility-adjusted p
 |---------|-------------|--------|
 | **ATR Risk** | Risk 1% of equity per trade | `atr_risk_pct: 1.0` |
 | **ATR Stop** | Stop at 1.5x ATR distance | `atr_multiplier: 1.5` |
-| **Max Position** | Max 20% of equity | `max_position_pct: 0.20` |
+| **Max Position** | Max 15% of equity | `max_position_pct: 0.15` |
 | **Half-Kelly** | Kelly criterion with 0.5x multiplier | `kelly_max_fraction: 0.10` |
 | **Regime Transitions** | Adjust size based on market phase | See multipliers below |
 
@@ -153,17 +192,50 @@ Example: CARVER calculates 10 shares, but regime is "Bull Late":
 
 ---
 
+## HYBRID Portfolio (Best-of-Both)
+
+HYBRID delegates to different strategies based on asset class:
+
+### Stocks: CARVER Filters + Dynamic R:R
+
+Uses CARVER's regime-aware filters with VIX-based dynamic Risk:Reward:
+
+| Parameter | Value |
+|-----------|-------|
+| **Min score** | 45 |
+| **Dynamic R:R** | 2.0 (VIX > 25) / 1.5 (normal) / 1.2 (VIX < 15) |
+| **Trailing stop** | 2.0x ATR (global default) |
+| **Breakeven** | 1.25% (override) |
+| **Tier1 trigger** | 2.0% (override) |
+
+### Crypto: Same as MAX Crypto
+
+Uses MAX-style dynamic R:R and enhanced filters for crypto:
+
+| Parameter | Value |
+|-----------|-------|
+| **Min score** | 45 |
+| **Dynamic R:R** | 2.0 (high vol) / 1.3 (normal) / 1.2 (low vol) |
+| **A2 momentum** | 1 bar confirmation |
+| **A3 volume** | 1.3x multiplier |
+| **Time exit** | 24h max hold |
+
+---
+
 ## MAX Portfolio (CPCV-Optimized)
 
-Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on CPCV optimization with 22 symbols and 10,368 parameter combinations. Full results: `docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md`.
+Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on CPCV optimization across 101 validated symbols. Parameters re-optimized in v3.54.0 (2026-02-13).
 
 | Feature | Crypto | Stocks |
 |---------|--------|--------|
-| **Min Score** | 45 | 50 |
-| **R:R Ratio** | Dynamic (1.2-2.0) | Dynamic (1.5-2.5) |
-| **Trailing Stop** | 1.5x ATR | 2.5x ATR |
-| **Breakeven** | +1.25% | +1.25% |
-| **Partial Exit** | 50% at +2.0% | 50% at +1.5% |
+| **Min Score** | 50 | 55 |
+| **R:R Ratio** | Dynamic 2.0/1.5/1.2 | Dynamic 2.5/1.7/1.5 |
+| **Min R:R** | 1.2 | 1.5 |
+| **Trailing Stop** | 2.0x ATR | 2.0x ATR |
+| **Breakeven** | +0.75% | +0.75% |
+| **Partial Exit** | 50% at +2.0% | 50% at +2.0% |
+| **Tiered Tier1** | +2.0% (1.0x ATR) | +2.0% (1.0x ATR) |
+| **Tiered Tier2** | +4.0% (0.75x ATR) | +3.0% (0.75x ATR) |
 | **Time Exit** | 24h max hold | 48h max hold |
 
 ### Key Differentiators
@@ -176,7 +248,7 @@ Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on C
 
 ## Archived: REDDIT and AGGRESSIVE Portfolios
 
-> **⚠️ ELIMINATED (2026-01-22)**: AGGRESSIVE and REDDIT portfolios were removed based on performance analysis.
+> **ELIMINATED (2026-01-22)**: AGGRESSIVE and REDDIT portfolios were removed based on performance analysis.
 > - **AGGRESSIVE**: High risk, poor performance
 > - **REDDIT**: Based on r/Daytrading strategies (ORB, SMA10+MACD, Market Structure) - underperformed
 >
@@ -202,13 +274,13 @@ All cryptos correlate highly (>0.85), so evaluation order matters.
 Due to B1b correlation filter (0.90 threshold for crypto), only ONE crypto position typically allowed.
 
 Example scan cycle:
-1. BTC-USD scores 45 → Enter LONG BTC
-2. ETH-USD scores 50 → SKIP (correlation with BTC = 0.92 > 0.90)
-3. DOGE scores 40 → SKIP (correlation with BTC = 0.88 > 0.90)
+1. BTC-USD scores 45 -> Enter LONG BTC
+2. ETH-USD scores 50 -> SKIP (correlation with BTC = 0.92 > 0.90)
+3. DOGE scores 40 -> SKIP (correlation with BTC = 0.88 > 0.90)
 
 If order was reversed:
-1. DOGE scores 40 → Enter LONG DOGE
-2. BTC-USD scores 45 → SKIP (blocked by DOGE)
+1. DOGE scores 40 -> Enter LONG DOGE
+2. BTC-USD scores 45 -> SKIP (blocked by DOGE)
 
 This prevents low-quality memecoins from blocking high-quality majors.
 
@@ -220,7 +292,8 @@ This prevents low-quality memecoins from blocking high-quality majors.
 |--------|-----|-----|-----|-----|-----|
 | **Philosophy** | Safety | Best-of | Enhanced CON | Volatility | CPCV-Optimized |
 | **Filters** | Maximum | Hybrid | CON + A1-A5 | Regime + Kelly | Per-asset-class |
-| **Score Threshold** | 45 | 40 | 45 | 45 | 40 |
+| **Score Threshold** | 40 | 40 | 40 | 40 | 50 (crypto) / 55 (stock) |
+| **Breakeven** | 0.75% | 1.25% | 0.75% | 1.0% | 0.75% |
 | **Best For** | Choppy | Diversified | Balanced | Pro | Crypto-focused |
 | **Trade Frequency** | Low | Medium | Low | Medium | Medium |
 | **Risk Level** | Low | Medium | Low-Medium | Medium | Medium |
@@ -228,8 +301,8 @@ This prevents low-quality memecoins from blocking high-quality majors.
 **When to use each:**
 
 - **CONSERVATIVE**: Uncertain markets, safety first, event-driven
-- **HYBRID**: Balanced approach, delegates to specialists
-- **SMART**: Want CON safety + profit optimization
+- **HYBRID**: Balanced approach, delegates to specialists (CARVER for stocks, MAX for crypto)
+- **SMART**: Want CON safety + profit optimization (A1-A5 enhancements)
 - **CARVER**: Professional volatility targeting, systematic
 - **MAX**: CPCV-optimized parameters, differentiated crypto/stock handling
 
@@ -270,6 +343,7 @@ if trailing_stop_hit:
 ### Hold Limits
 
 - **Max holds per position**: 3
+- **Max resets per position**: 2 (V1 trailing stop resets)
 - **Cooldown between holds**: 30 minutes
 - **Exit forced** after 3 holds if trailing hit again
 

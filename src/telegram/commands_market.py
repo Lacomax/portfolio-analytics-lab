@@ -485,8 +485,8 @@ async def cmd_signals(
         data = await async_read_json(signals_file)
 
         if data is None:
-            await update.message.reply_text(  # type: ignore[union-attr]
-                "V4 no ha escaneado aun. Espera al proximo ciclo."
+            await bot._safe_reply(
+                update, "V4 no ha escaneado aun. Espera al proximo ciclo."
             )
             return
 
@@ -770,10 +770,10 @@ async def cmd_signals(
         msg += "<code>chskm=holding .=ready -=no !=corr</code>\n"
         msg += "<code>*=max \u20ac=cash #=halt ~=cool/EOD</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
         logger.exception(f"Error in cmd_signals: {e}")
-        await update.message.reply_text(bot._format_error("obtener senales"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("obtener senales"))
 
 
 # =========================================================================
@@ -795,9 +795,10 @@ async def cmd_regime(
         return
     try:
         if not REGIME_AVAILABLE:
-            await update.message.reply_text(  # type: ignore[union-attr]
+            await bot._safe_reply(
+                update,
                 "Regime detector not available.\n"
-                "Install required dependencies or check logs for import errors."
+                "Install required dependencies or check logs for import errors.",
             )
             return
 
@@ -805,9 +806,7 @@ async def cmd_regime(
         sector_detector = bot._get_sector_detector()
 
         if detector is None or sector_detector is None:
-            await update.message.reply_text(  # type: ignore[union-attr]
-                "Regime detector not initialized."
-            )
+            await bot._safe_reply(update, "Regime detector not initialized.")
             return
 
         # Check if symbol argument provided
@@ -941,10 +940,10 @@ async def cmd_regime(
 
         msg += "<code>All portfolios: sector filter active</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
         logger.exception(f"Error in cmd_regime: {e}")
-        await update.message.reply_text(bot._format_error("obtener regimen"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("obtener regimen"))
 
 
 async def _show_symbol_regime(
@@ -1064,13 +1063,14 @@ async def _show_symbol_regime(
 
         msg += f"<code>Mapping: {tier}</code>"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._truncate_message(msg))
 
     except Exception as e:
         logger.exception(f"Error in _show_symbol_regime: {e}")
-        await update.message.reply_text(  # type: ignore[union-attr]
+        await bot._safe_reply(
+            update,
             f"\u274c Error getting regime for {symbol}\n"
-            f"Make sure the symbol is valid."
+            f"Make sure the symbol is valid.",
         )
 
 
@@ -1382,7 +1382,7 @@ async def cmd_calendar(
         for event in events:
             msg += f"  {event}\n"
 
-        await update.message.reply_text(bot._truncate_message(msg), parse_mode="HTML")  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
         logger.exception(f"Error in cmd_calendar: {e}")
-        await update.message.reply_text(bot._format_error("obtener calendario"))  # type: ignore[union-attr]
+        await bot._safe_reply(update, bot._format_error("obtener calendario"))

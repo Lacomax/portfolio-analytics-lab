@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.55.0] - 2026-02-14
+
+### Added — A++ Push: Tests + Docs + Refactor
+
+**New Test Files (+165 tests, 2,699 → 2,864)**
+- `tests/test_ib_exit_executor.py` (55 tests): Full/partial exit, closing, cooling, sync stop, signal-aware holds, futures roll, protective stop. Covers Bug Prevention #10,18,25,27,28,31,32,38
+- `tests/test_ib_entry_executor.py` (42 tests): Shares rounding, margin cost, cash validation, FX conversion, bracket orders, fill confirmation, whatIf, state mutation, edge cases. Covers #10,11,12,21,22,23,25,26,28,38
+- `tests/test_telegram_commands_basic.py` (16 tests): /status, /positions, /trades, /help, /start, handle_unknown
+- `tests/test_telegram_commands_analytics.py` (12 tests): /metrics, /daily, /analyze, /slippage
+- `tests/test_telegram_commands_market.py` (14 tests): /signals, /regime, /calendar
+- `tests/test_telegram_commands_actions.py` (10 tests): /close (paper+IB), /close ALL, /pause, /resume
+- `tests/test_hybrid_fetcher.py` (+15 tests): Yahoo fetch, IBKR fetch, batch fetch, data cleaning, cache
+- `tests/conftest.py`: Mock isolation fixture for `sys.modules["telegram_daemon"]`
+
+**Documentation Expansion**
+- `docs/portfolios.md`: Updated to v3.54.0 — position limits per asset class, exit rules summary, HYBRID section, MAX CPCV params, market priority with futures/forex/CFDs
+- `docs/configuration.md`: Expanded 592 → 1,303 lines (+711) — 9 new sections: entry thresholds, portfolio exit overrides, dynamic R:R, futures/forex/CFD config, adaptive ATR, CARVER-specific, MAX portfolio
+
+**Backtest Enhancement**
+- `backtests/backtest_production_v2.py`: Added futures (9 CME), forex (4 pairs), CFD (10 indices) support — symbol loading, classification, margin-aware sizing (Bug #23/#33), multiplier-aware P&L, registry integration, Yahoo ticker translation
+
+### Changed
+- **Telegram _safe_reply refactor**: Replaced ~67 direct `reply_text()` calls with `bot._safe_reply()` across 4 command files (commands_basic/analytics/market/actions.py). Adds BadRequest/NetworkError handling, HTML fallback, and `telegram_sent.log` logging to all replies
+- Added `_invalidate_state_cache()` after `/close ALL IB` in commands_actions.py
+- `CLAUDE.md`: Bug count reference updated "37-item" → "46-item"
+
 ## [3.54.1] - 2026-02-14
 
 ### Fixed — Deep Audit + Dashboard Improvements
