@@ -499,7 +499,7 @@ class TestIBSymbolRouter:
     """Test MET-FUT → Future contract routing."""
 
     def test_parse_symbol_met_fut(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         result = parse_symbol("MET-FUT")
         assert result["symbol"] == "MET"
@@ -511,7 +511,7 @@ class TestIBSymbolRouter:
 
     def test_parse_symbol_regular_unchanged(self):
         """Ensure non-futures symbols still parse normally."""
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         result = parse_symbol("AAPL")
         assert result["sec_type"] != "FUT"

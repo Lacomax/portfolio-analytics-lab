@@ -25,11 +25,11 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from ibkr.connector import IBKRConnector
-from ibkr.order_monitor import OrderMonitor
-from ibkr.orders import OrderManager
-from ibkr.position_bridge import IBPositionBridge
 from src.config import get_config
+from src.ibkr.connector import IBKRConnector
+from src.ibkr.order_monitor import OrderMonitor
+from src.ibkr.orders import OrderManager
+from src.ibkr.position_bridge import IBPositionBridge
 
 logger = logging.getLogger(__name__)
 
@@ -410,7 +410,7 @@ def shutdown(
     _log = log or logger
 
     _log.info("Shutting down...")
-    notify_fn(f"SHUTDOWN | Equity: ${equity:,.2f} | " f"Positions: {len(positions)}")
+    notify_fn(f"SHUTDOWN | Equity: ${equity:,.2f} | Positions: {len(positions)}")
 
     if order_monitor:
         order_monitor.stop()

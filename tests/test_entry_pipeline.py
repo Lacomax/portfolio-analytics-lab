@@ -1366,8 +1366,12 @@ class TestEdgeCases:
         assert ok is True
         calendar.is_market_open.assert_not_called()
 
-    def test_cfd_exempt_from_market_hours(self):
-        """CFD index symbols bypass market hours check."""
+    def test_cfd_blocked_when_market_closed(self):
+        """CFD index symbols are subject to market hours check (v3.55.2 fix).
+
+        CFDs follow their underlying exchange hours (e.g., IBUS500-CFD follows
+        NYSE 09:30-16:00 ET). They are NOT 24h instruments.
+        """
         calendar = MagicMock()
         calendar.is_market_open = MagicMock(return_value=False)
         pipeline = _make_pipeline(calendar=calendar)
@@ -1375,8 +1379,9 @@ class TestEdgeCases:
         signal = _make_signal(symbol="IBUS500-CFD", entry_price=5000.0, shares=1)
 
         ok, reason = pipeline.check_base_entry_criteria(signal, portfolio)
-        assert ok is True
-        calendar.is_market_open.assert_not_called()
+        assert ok is False
+        assert "Market closed" in reason
+        calendar.is_market_open.assert_called()
 
     @patch("src.paper_trading.entry_pipeline.get_fx_rate", return_value=1.0)
     def test_max_position_pct_cap(self, mock_fx):

@@ -2,4 +2,4 @@
 Real-time trading dashboard components.
 """
 
-__version__ = "1.0.0"
+__version__ = "3.55.2"

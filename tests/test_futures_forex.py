@@ -835,7 +835,7 @@ class TestIBSymbolRouterExpanded:
     """Test expanded IB symbol routing for all futures and forex."""
 
     def test_parse_symbol_mes_fut(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         result = parse_symbol("MES-FUT")
         assert result["symbol"] == "MES"
@@ -845,7 +845,7 @@ class TestIBSymbolRouterExpanded:
         assert "last_trade_date" in result
 
     def test_parse_symbol_fesx_fut(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         result = parse_symbol("FESX-FUT")
         assert result["symbol"] == "ESTX50"  # IB uses ESTX50 for Euro Stoxx 50
@@ -854,7 +854,7 @@ class TestIBSymbolRouterExpanded:
         assert result["currency"] == "EUR"
 
     def test_parse_symbol_10y_fut(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         result = parse_symbol("10Y-FUT")
         assert result["symbol"] == "ZN"
@@ -862,7 +862,7 @@ class TestIBSymbolRouterExpanded:
         assert result["exchange"] == "CBOT"
 
     def test_parse_symbol_forex(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         result = parse_symbol("EURUSD-FX")
         assert result["symbol"] == "EUR"
@@ -871,7 +871,7 @@ class TestIBSymbolRouterExpanded:
         assert result["currency"] == "USD"
 
     def test_parse_symbol_usdjpy_forex(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         result = parse_symbol("USDJPY-FX")
         assert result["symbol"] == "USD"

@@ -22,9 +22,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ibkr.connector import ConnectionStatus, IBKRConnector
-from ibkr.orders import OrderManager
-from ibkr.position_bridge import IBPositionBridge
 from src.core.types import Position
 from src.ib_live.connection_manager import (
     connect_with_retry,
@@ -32,6 +29,9 @@ from src.ib_live.connection_manager import (
     setup_order_manager,
     start_order_monitor,
 )
+from src.ibkr.connector import ConnectionStatus, IBKRConnector
+from src.ibkr.orders import OrderManager
+from src.ibkr.position_bridge import IBPositionBridge
 
 # =============================================================================
 # Fixtures

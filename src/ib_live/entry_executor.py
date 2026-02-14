@@ -28,8 +28,6 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from ibkr.orders import OrderRequest, OrderType, TimeInForce, round_to_tick_size
-from ibkr.position_bridge import IBOrderState, IBPositionBridge
 from src.core.commission import calculate_commission
 from src.core.futures_registry import (
     get_cfd_spec,
@@ -45,13 +43,15 @@ from src.core.symbol_classifier import (
     is_futures,
 )
 from src.core.types import Position
-from src.utils.currency import get_fx_rate
+from src.ibkr.orders import OrderRequest, OrderType, TimeInForce, round_to_tick_size
+from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
+from src.utils.currency import get_fx_rate, get_usd_to_native
 
 if TYPE_CHECKING:
-    from ibkr.connector import IBKRConnector
-    from ibkr.order_monitor import OrderMonitor
-    from ibkr.orders import OrderManager
     from src.core.trading_config import TradingConfig
+    from src.ibkr.connector import IBKRConnector
+    from src.ibkr.order_monitor import OrderMonitor
+    from src.ibkr.orders import OrderManager
     from src.utils.price_fetcher import PriceFetcher
 
 
@@ -102,7 +102,7 @@ def _get_contract(
     if not connector:
         return None
 
-    from ibkr.symbol_router import create_ib_contract
+    from src.ibkr.symbol_router import create_ib_contract
 
     contract = create_ib_contract(symbol, connector)
     if contract:
@@ -174,9 +174,8 @@ def _place_protective_stop(
     # IB spot crypto: max 8 decimal places (Error 10286 prevention)
     qty = round(shares, 8) if is_spot else shares
 
-    # Convert USD stop to native currency for IB
-    fx_rate = get_fx_rate(symbol)
-    ib_stop = stop_price / fx_rate if fx_rate > 0 and fx_rate != 1.0 else stop_price
+    # Convert USD stop to native currency for IB (Bug Prevention #28)
+    ib_stop = get_usd_to_native(stop_price, symbol)
 
     order_req = OrderRequest(
         contract=contract,
@@ -314,6 +313,20 @@ def execute_entry(
     # ── Validate entry price ──────────────────────────────────────────
     entry_price = signal.get("entry_price", signal.get("price", 0))
     if entry_price <= 0:
+        return False, equity, cash, total_commissions, None
+
+    # Sanity check: detect unconverted local-currency prices
+    # Nikkei ~38000 JPY, KOSPI ~2800 KRW — USD price should be < $150K
+    # Most expensive: BTC ~$100K
+    MAX_SANE_USD_PRICE = 150_000
+    if entry_price > MAX_SANE_USD_PRICE:
+        logger.error(
+            "[ENTRY] %s price $%.2f exceeds sanity limit $%d — "
+            "possible unconverted local currency price. Skipping entry.",
+            symbol,
+            entry_price,
+            MAX_SANE_USD_PRICE,
+        )
         return False, equity, cash, total_commissions, None
 
     direction = "long" if signal.get("score", 0) > 0 else "short"
@@ -455,13 +468,20 @@ def execute_entry(
         # get_price_in_usd). IB API interprets bracket order prices
         # in the contract's trading currency (EUR for .MC/.MI/.PA,
         # GBP for .L, JPY for .T, etc.). We must convert back.
+        ib_stop_loss = get_usd_to_native(stop_loss, symbol)
+        ib_target = get_usd_to_native(target, symbol)
         fx_rate = get_fx_rate(symbol)
-        if fx_rate != 1.0 and fx_rate > 0:
-            ib_stop_loss = stop_loss / fx_rate
-            ib_target = target / fx_rate
-        else:
-            ib_stop_loss = stop_loss
-            ib_target = target
+        if fx_rate != 1.0:
+            logger.debug(
+                "[FX] %s entry: USD stop=%.4f → native=%.4f, "
+                "USD target=%.4f → native=%.4f (fx=%.6f)",
+                symbol,
+                stop_loss,
+                ib_stop_loss,
+                target,
+                ib_target,
+                fx_rate,
+            )
         # Round to tick size to avoid Error 110 (min price variation)
         ib_stop_loss = round_to_tick_size(ib_stop_loss) or ib_stop_loss
         ib_target = round_to_tick_size(ib_target) or ib_target

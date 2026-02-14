@@ -26,7 +26,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ibkr.position_bridge import IBOrderState, IBPositionBridge
 from src.core.types import PortfolioSnapshot, Position, Trade
 from src.ib_live.helpers import (
     get_contract,
@@ -44,6 +43,7 @@ from src.ib_live.state_manager import (
     save_state,
     write_heartbeat,
 )
+from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 
 # =============================================================================
 # Helpers — factory functions for test data

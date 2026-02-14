@@ -1055,6 +1055,7 @@ overnight_holding:
       HK: "15:30"                     # 3:30 PM HKT (HKEX closes 16:00)
       SG: "16:30"                     # 4:30 PM SGT (SGX closes 17:00)
       IN: "15:00"                     # 3:00 PM IST (NSE closes 15:30)
+      AU: "15:30"                     # 3:30 PM AEST (ASX closes 16:00)
       default: "15:30"                # Fallback for unmapped markets
 
   crypto:

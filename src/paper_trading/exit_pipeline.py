@@ -47,10 +47,8 @@ from src.core import (
     check_smart_partial_exit,
     evaluate_exit,
     is_crypto,
-    is_leveraged_etf,
-    is_us_stock,
 )
-from src.core.symbol_classifier import is_cfd_index, is_forex, is_futures
+from src.core.symbol_classifier import is_forex, is_futures
 from src.paper_trading.constants import (
     MAX_CRYPTO_HOLD_HOURS,
     MAX_PARTIAL_CRYPTO,
@@ -409,12 +407,9 @@ class ExitPipeline:
             return None, None
 
         # EOD check (I/O: calendar) — skip 24h/near-24h markets
-        if (
-            not is_crypto(symbol)
-            and not is_futures(symbol)
-            and not is_forex(symbol)
-            and not is_cfd_index(symbol)
-        ):
+        # CFDs are NOT exempt: they follow underlying exchange hours
+        # (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST)
+        if not is_crypto(symbol) and not is_futures(symbol) and not is_forex(symbol):
             try:
                 eod_minutes = self._cfg.market_hours.eod_close_minutes
                 should_close, eod_reason = self.calendar.should_close_for_eod(
@@ -424,6 +419,18 @@ class ExitPipeline:
                     return f"EOD_CLOSE ({eod_reason})", price
             except Exception as e:
                 self._logger.debug(f"EOD check error for {symbol}: {e}")
+
+            # Friday pre-weekend close check
+            try:
+                oh_cfg = self._cfg._raw.get("overnight_holding", {})
+                friday_config = oh_cfg.get("stocks", {})
+                is_friday, friday_reason = self.calendar.is_friday_close_window(
+                    symbol, config=friday_config
+                )
+                if is_friday:
+                    return f"FRIDAY_CLOSE ({friday_reason})", price
+            except Exception as e:
+                self._logger.debug(f"Friday close check error for {symbol}: {e}")
 
         # Get adaptive ATR multiplier (MED-02: config-driven, portfolio-aware)
         atr_mult = 1.0
@@ -897,7 +904,6 @@ class ExitPipeline:
                                 is_crypto(symbol)
                                 or is_futures(symbol)
                                 or is_forex(symbol)
-                                or is_cfd_index(symbol)
                                 or self.calendar.is_market_open(symbol)
                             )
                             if market_open:
@@ -1070,23 +1076,3 @@ class ExitPipeline:
                 )
             else:
                 self._logger.error("Error processing close requests: %s", e)
-
-    def close_us_positions(self) -> None:
-        """Close US stock positions at end of day."""
-        try:
-            should_close = self.calendar.should_close_positions("US")
-        except Exception as e:
-            self._logger.debug(f"US close check error: {e}")
-            should_close = False
-
-        if not should_close:
-            return
-
-        for _pname, portfolio in self.portfolios.items():
-            for symbol in list(portfolio.positions.keys()):
-                if (
-                    not is_crypto(symbol)
-                    and not is_leveraged_etf(symbol, self.config.leveraged_etfs)
-                    and is_us_stock(symbol)
-                ):
-                    self.exit_position(portfolio, symbol, "EOD_CLOSE")

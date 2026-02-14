@@ -4,8 +4,8 @@ from datetime import datetime
 
 import pytest
 
-from ibkr.position_bridge import IBOrderState, IBPositionBridge
 from src.core.types import Position
+from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 
 
 @pytest.fixture

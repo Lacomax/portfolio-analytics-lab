@@ -96,7 +96,9 @@ class TestAutoSectorMapper:
         assert proxy1 == proxy2, "Cached result should match original"
 
         # Cache should be significantly faster (at least 10x)
-        assert time2 < time1 / 10, f"Cache hit ({time2:.4f}s) should be much faster than miss ({time1:.4f}s)"
+        assert (
+            time2 < time1 / 10
+        ), f"Cache hit ({time2:.4f}s) should be much faster than miss ({time1:.4f}s)"
 
     def test_cache_persistence_across_calls(self):
         """Cache should persist across multiple different symbol lookups."""
@@ -114,7 +116,9 @@ class TestAutoSectorMapper:
         info_after = get_cache_info()
 
         assert proxy1 == proxy2
-        assert info_after["hits"] == info_before["hits"] + 1, "Second NVDA lookup should be cache hit"
+        assert (
+            info_after["hits"] == info_before["hits"] + 1
+        ), "Second NVDA lookup should be cache hit"
 
     def test_cache_size_limit(self):
         """Cache should respect maxsize limit of 500."""
@@ -168,9 +172,13 @@ class TestAutoSectorMapper:
         for symbol, expected in test_symbols.items():
             proxy = auto_map_sector(symbol)
             if isinstance(expected, list):
-                assert proxy in expected, f"{symbol} should map to one of {expected}, got {proxy}"
+                assert (
+                    proxy in expected
+                ), f"{symbol} should map to one of {expected}, got {proxy}"
             else:
-                assert proxy == expected, f"{symbol} should map to {expected}, got {proxy}"
+                assert (
+                    proxy == expected
+                ), f"{symbol} should map to {expected}, got {proxy}"
 
 
 class TestAutoSectorMapperEdgeCases:

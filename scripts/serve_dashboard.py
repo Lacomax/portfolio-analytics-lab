@@ -60,14 +60,162 @@ EXIT_REASON_COLORS = {
     "TIME_EXIT": "#9e9e9e",
     "PARTIAL_PROFIT": "#00bcd4",
     "EOD_CLOSE": "#7c4dff",
+    "FRIDAY_CLOSE": "#7c4dff",
     "SIGNAL_EXIT": "#ffd600",
     "MANUAL": "#e0e0e0",
+    "MANUAL_TELEGRAM": "#e0e0e0",
     "PROTECTIVE_CLOSE": "#ff5252",
+    "ROLL": "#9e9e9e",
+    "SMART_PARTIAL": "#00bcd4",
+    "CARVER_PARTIAL": "#00bcd4",
 }
+
+SYMBOL_NAMES: dict[str, str] = {
+    # US
+    "BA": "Boeing",
+    "BBAI": "BigBear.ai",
+    "CTEV": "Centurion",
+    "GE": "GE Aerospace",
+    "HUBS": "HubSpot",
+    "HUHU": "HUHU Media",
+    "HUT": "Hut 8",
+    "IE": "Ivanhoe Electric",
+    "LC": "LendingClub",
+    "MRNA": "Moderna",
+    "NUAI": "Nuvini",
+    "OSCR": "Oscar Health",
+    "QBTS": "D-Wave Quantum",
+    "RGTI": "Rigetti",
+    "UPST": "Upstart",
+    # Crypto
+    "BTC-USD": "Bitcoin",
+    "ETH-USD": "Ethereum",
+    "SOL-USD": "Solana",
+    "ADA-USD": "Cardano",
+    "DOT-USD": "Polkadot",
+    "AVAX-USD": "Avalanche",
+    "LINK-USD": "Chainlink",
+    "ATOM-USD": "Cosmos",
+    "NEAR-USD": "NEAR",
+    "AAVE-USD": "Aave",
+    "SHIB-USD": "Shiba Inu",
+    "BNB-USD": "BNB",
+    "FET-USD": "Fetch.ai",
+    "SAND-USD": "Sandbox",
+    "MANA-USD": "Decentraland",
+    "LTC-USD": "Litecoin",
+    "LEO-USD": "LEO",
+    "CRO-USD": "Cronos",
+    "GT-USD": "Gate",
+    "BCH-USD": "Bitcoin Cash",
+    "TRX-USD": "TRON",
+    "AXS-USD": "Axie Infinity",
+    # Futures
+    "MET-FUT": "Micro Ether",
+    "MES-FUT": "Micro S&P 500",
+    "MNQ-FUT": "Micro Nasdaq 100",
+    "MGC-FUT": "Micro Gold",
+    "MCL-FUT": "Micro Crude Oil",
+    "SIL-FUT": "Micro Silver",
+    "NG-FUT": "Natural Gas",
+    "VX-FUT": "VIX",
+    "FESX-FUT": "Euro Stoxx 50",
+    "10Y-FUT": "10Y Treasury",
+    # Forex
+    "EURUSD-FX": "Euro/Dollar",
+    "GBPUSD-FX": "Pound/Dollar",
+    "USDJPY-FX": "Dollar/Yen",
+    "AUDUSD-FX": "Aussie/Dollar",
+    # CFDs
+    "IBUS500-CFD": "S&P 500",
+    "IBUS30-CFD": "Dow Jones",
+    "IBUST100-CFD": "Nasdaq 100",
+    "IBDE40-CFD": "DAX 40",
+    "IBGB100-CFD": "FTSE 100",
+    "IBFR40-CFD": "CAC 40",
+    "IBES35-CFD": "IBEX 35",
+    "IBAU200-CFD": "ASX 200",
+    "IBJP225-CFD": "Nikkei 225",
+    "IBHK50-CFD": "Hang Seng",
+    # EU
+    "HSBA.L": "HSBC",
+    "RIO.L": "Rio Tinto",
+    "RR.L": "Rolls-Royce",
+    "AZN.L": "AstraZeneca",
+    "BP.L": "BP",
+    "BA.L": "BAE Systems",
+    "BARC.L": "Barclays",
+    "LLOY.L": "Lloyds",
+    "RWE.DE": "RWE",
+    "EXS1.DE": "Euro Stoxx 50 ETF",
+    "OR.PA": "L'Oreal",
+    "AIR.PA": "Airbus",
+    "BNP.PA": "BNP Paribas",
+    "INGA.AS": "ING",
+    "PRX.AS": "Prosus",
+    "UBSG.SW": "UBS",
+    "SAN.MC": "Santander",
+    "TEF.MC": "Telefonica",
+    "BBVA.MC": "BBVA",
+    "IBE.MC": "Iberdrola",
+    "ENEL.MI": "Enel",
+    "UCG.MI": "UniCredit",
+    # Asia
+    "9984.T": "SoftBank",
+    "9432.T": "NTT",
+    "6861.T": "Keyence",
+    "8306.T": "MUFG",
+    "1810.HK": "Xiaomi",
+    "1211.HK": "BYD",
+    "3690.HK": "Meituan",
+    "TCS.NS": "TCS",
+    "FMG.AX": "Fortescue",
+    "000660.KS": "SK Hynix",
+    "005380.KS": "Hyundai",
+    "O39.SI": "OCBC",
+    "U11.SI": "UOB",
+    "D05.SI": "DBS",
+    # Emerging
+    "GGAL.BA": "Grupo Galicia",
+    "BMA.BA": "Banco Macro",
+    "TXAR.BA": "Ternium",
+    "MTN.JO": "MTN Group",
+    "SQM-B.SN": "SQM",
+    "COPEC.SN": "Copec",
+}
+
+
+def _clean_exit_reason(rsn: str) -> str:
+    """Clean legacy double-wrapped EOD reasons.
+
+    Before v3.55.2, should_close_for_eod() returned 'EOD close (US closes 22:00)'
+    and exit_pipeline wrapped it as 'EOD_CLOSE (EOD close (US closes 22:00))'.
+    This strips the inner 'EOD close (...)' wrapper.
+    """
+    import re
+
+    return re.sub(r"EOD_CLOSE \(EOD close \((.+?)\)\)", r"EOD_CLOSE (\1)", rsn)
+
+
+def _exit_reason_color(rsn: str) -> str:
+    """Look up exit reason color, handling composite reasons like 'EOD_CLOSE (UK closes 17:30)'."""
+    rsn = _clean_exit_reason(rsn)
+    if rsn in EXIT_REASON_COLORS:
+        return EXIT_REASON_COLORS[rsn]
+    base = rsn.split("(")[0].strip().rstrip()
+    return EXIT_REASON_COLORS.get(base, "#888")
+
+
+def _sym_display(sym: str) -> str:
+    """Return 'Name (TICKER)' if mapped, else just 'TICKER'."""
+    name = SYMBOL_NAMES.get(sym)
+    return f"{name} ({sym})" if name else sym
+
 
 # ── OHLCV cache ──────────────────────────────────────────────────────────
 _ohlcv_cache: dict[str, tuple[float, list]] = {}
 _OHLCV_TTL = 300  # 5 minutes
+_OHLCV_INTERVAL = "15m"
 
 
 def _fetch_ohlcv(symbol: str) -> list[dict]:
@@ -100,7 +248,7 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
         elif symbol.endswith("-FX"):
             ticker = symbol.replace("-FX", "") + "=X"
 
-        df = yf.download(ticker, period="5d", interval="15m", progress=False)
+        df = yf.download(ticker, period="5d", interval=_OHLCV_INTERVAL, progress=False)
         if df is None or df.empty:
             _ohlcv_cache[symbol] = (now, [])
             return []
@@ -121,6 +269,7 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
                     {"time": ts_val, "open": o, "high": h, "low": lo, "close": c}
                 )
 
+        candles = candles[-200:]
         _ohlcv_cache[symbol] = (now, candles)
         return candles
     except Exception as e:
@@ -208,7 +357,7 @@ def fmt_duration(entry: str, exit_str: str = "") -> str:
         h = (x - e).total_seconds() / 3600
         if h < 1:
             return f"{int((x - e).total_seconds() / 60)}m"
-        return f"{h:.1f}h" if h < 24 else f"{h/24:.1f}d"
+        return f"{h:.1f}h" if h < 24 else f"{h / 24:.1f}d"
     except (ValueError, TypeError):
         return "-"
 
@@ -222,7 +371,7 @@ def hex_rgb(h: str) -> str:
     if len(h) == 3:
         h = "".join(c * 2 for c in h)
     try:
-        return f"{int(h[0:2],16)},{int(h[2:4],16)},{int(h[4:6],16)}"
+        return f"{int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)}"
     except (ValueError, IndexError):
         return "136,136,136"
 
@@ -443,7 +592,7 @@ def _css(now: datetime) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Trading Dashboard — {now.strftime('%Y-%m-%d %H:%M')}</title>
+<title>Trading Dashboard — {now.strftime("%Y-%m-%d %H:%M")}</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <style>
@@ -566,8 +715,8 @@ def _header(d: dict) -> str:
     vix_cls = "low" if vix < 15 else ("high" if vix > 25 else "normal")
 
     return f"""<div class="hdr"><div><h1><span class="logo">TRADEBOT</span> Dashboard</h1>
-<div class="sub">Live — {ts} &middot; v3.54.0 &middot; Press F5 to refresh</div></div>
-<div class="right"><span class="badge {regime_cls}">Market: {regime.replace('_',' ').title()}</span>
+<div class="sub">Live — {ts} &middot; v3.55.2 &middot; Press F5 to refresh</div></div>
+<div class="right"><span class="badge {regime_cls}">Market: {regime.replace("_", " ").title()}</span>
 <span class="badge {crypto_cls}">Crypto: {crypto_r}</span>
 <span class="badge bg-vix {vix_cls}">VIX {vix:.1f}</span>
 <div class="refresh-wrap"><span class="badge bg-active"><span class="pulse">&#9679;</span> Live</span>
@@ -614,21 +763,21 @@ def _portfolio_cards(portfolios: dict) -> str:
         ts = _calc_trade_stats(trades)
         cards.append(f"""<div class="pf-card"><div class="acc" style="background:{c}"></div>{lead}
 <div class="nm" style="color:{c}">{short} — {esc(nm)}</div>
-<div class="eq">{fmt_money(eq)}</div><div class="pl {pnl_cls(pnl)}">{fmt_money(pnl,True)} ({fmt_pct(pnl_p,True)})</div>
+<div class="eq">{fmt_money(eq)}</div><div class="pl {pnl_cls(pnl)}">{fmt_money(pnl, True)} ({fmt_pct(pnl_p, True)})</div>
 <div class="mets"><div class="met"><span>Win/Loss</span><span>{w}W / {lo}L</span></div>
 <div class="met"><span>Win Rate</span><span>{wr:.1f}%</span></div>
 <div class="met"><span>Open</span><span>{nop}</span></div>
 <div class="met"><span>Max DD</span><span class="negative">{dd:.2f}%</span></div>
-<div class="met"><span>Heat</span><span class="{'negative' if heat>4 else 'positive'}">{heat:.1f}%</span></div>
+<div class="met"><span>Heat</span><span class="{"negative" if heat > 4 else "positive"}">{heat:.1f}%</span></div>
 <div class="met"><span>Sharpe</span><span class="{pnl_cls(sharpe)}">{sharpe:.2f}</span></div></div>
-<div class="mets3"><div class="met"><span>Avg Win</span><span class="positive">{fmt_money(ts['avg_win'])}</span></div>
-<div class="met"><span>Avg Loss</span><span class="negative">{fmt_money(ts['avg_loss'])}</span></div>
-<div class="met"><span>Avg Duration</span><span class="muted">{ts['avg_dur']}</span></div>
-<div class="met"><span>Best Trade</span><span class="positive">{fmt_money(ts['best'],True)}</span></div>
-<div class="met"><span>Worst Trade</span><span class="negative">{fmt_money(ts['worst'],True)}</span></div>
+<div class="mets3"><div class="met"><span>Avg Win</span><span class="positive">{fmt_money(ts["avg_win"])}</span></div>
+<div class="met"><span>Avg Loss</span><span class="negative">{fmt_money(ts["avg_loss"])}</span></div>
+<div class="met"><span>Avg Duration</span><span class="muted">{ts["avg_dur"]}</span></div>
+<div class="met"><span>Best Trade</span><span class="positive">{fmt_money(ts["best"], True)}</span></div>
+<div class="met"><span>Worst Trade</span><span class="negative">{fmt_money(ts["worst"], True)}</span></div>
 <div class="met"><span>Commissions</span><span class="muted">{fmt_money(comm)}</span></div></div></div>""")
     return f"""<div class="container"><div class="section" id="overview"><div class="section-hdr">
-<h2>Portfolio Performance</h2></div><div class="pf-grid">{''.join(cards)}</div></div>"""
+<h2>Portfolio Performance</h2></div><div class="pf-grid">{"".join(cards)}</div></div>"""
 
 
 def _equity_curve_section(portfolios: dict) -> str:
@@ -764,19 +913,19 @@ def _candlestick_section(d: dict) -> str:
         pnl_pct = first.get("pnl_pct", 0)
 
         # Use _ only (no -) so togglePf_<id> is a valid JS identifier
-        chart_id = f"chart_{sym.replace('-','_').replace('.','_')}"
+        chart_id = f"chart_{sym.replace('-', '_').replace('.', '_')}"
         # Build portfolio selector buttons
         pf_btns = ""
         for m in markers:
             pf_btns += (
                 f'<span class="pf-btn" data-pf="{m["pf"]}" '
                 f'style="color:{m["color"]};border-color:{m["color"]}" '
-                f'onclick="togglePf_{chart_id}(this,\'{m["pf"]}\')">{m["pf"]}</span>'
+                f"onclick=\"togglePf_{chart_id}(this,'{m['pf']}')\">{m['pf']}</span>"
             )
         cards.append(f"""<div class="candle-card">
-<h3><span><span class="sym">{esc(sym)}</span> <span class="rgn-tag">{region}</span>
+<h3><span><span class="sym">{esc(_sym_display(sym))}</span> <span class="rgn-tag">{region}</span> <span style="color:var(--t3);font-size:.72rem;font-weight:400">{_OHLCV_INTERVAL}</span>
 <span class="db {direction}">{dir_arrow}</span></span>
-<span class="info {pnl_cls(pnl_pct)}">{fmt_pct(pnl_pct,True)}</span></h3>
+<span class="info {pnl_cls(pnl_pct)}">{fmt_pct(pnl_pct, True)}</span></h3>
 <div class="pf-selector">{pf_btns}</div>
 <div style="position:relative"><div class="candle-chart" id="{chart_id}"></div>
 <div class="chart-tooltip" id="tt_{chart_id}"></div></div>
@@ -789,7 +938,7 @@ width:c.offsetWidth,height:300,
 layout:{{background:{{color:'#161b22'}},textColor:'#8b949e'}},
 grid:{{vertLines:{{color:'#21262d'}},horzLines:{{color:'#21262d'}}}},
 crosshair:{{mode:0}},
-timeScale:{{timeVisible:true,secondsVisible:false}},
+timeScale:{{timeVisible:true,secondsVisible:false,rightOffset:2}},
 }});
 const cs=chart.addCandlestickSeries({{
 upColor:'#3fb950',downColor:'#f85149',borderUpColor:'#3fb950',borderDownColor:'#f85149',
@@ -854,7 +1003,7 @@ new ResizeObserver(()=>chart.applyOptions({{width:c.offsetWidth}})).observe(c);
 
     return f"""<div class="section" id="charts"><div class="section-hdr">
 <h2>Position Charts <span class="cnt">{len(cards)} symbols</span></h2></div>
-<div class="candle-grid">{''.join(cards)}</div></div>"""
+<div class="candle-grid">{"".join(cards)}</div></div>"""
 
 
 def _positions_table(positions: list) -> str:
@@ -896,26 +1045,43 @@ def _positions_table(positions: list) -> str:
         dur = fmt_duration(et)
         et_fmt = fmt_time(et)
         # Compute R:R from entry/stop/target
-        if d == "long" and entry > sl > 0:
-            rr = (tgt - entry) / (entry - sl)
+        if q == "IMPORTED" or tgt == 0:
+            rr_display = "&mdash;"
+        elif d == "long" and entry > sl > 0:
+            rr_display = f"{(tgt - entry) / (entry - sl):.2f}"
         elif d == "short" and sl > entry > 0:
-            rr = (entry - tgt) / (sl - entry)
+            rr_display = f"{(entry - tgt) / (sl - entry):.2f}"
         else:
-            rr = 0
+            rr_display = "&mdash;"
+        # Show dashes for zero trail/target (IMPORTED positions)
+        sl_display = fmt_price(sl) if sl > 0 else "&mdash;"
+        tr_display = fmt_price(tr) if tr > 0 else "&mdash;"
+        tgt_display = fmt_price(tgt) if tgt > 0 else "&mdash;"
+        mae_display = (
+            f"{fmt_money(abs(mae / 100 * entry * sh * mult))}"
+            if mae != 0
+            else "&mdash;"
+        )
+        mfe_display = (
+            f"{fmt_money(abs(mfe / 100 * entry * sh * mult))}"
+            if mfe != 0
+            else "&mdash;"
+        )
+        mae_cls = "negative" if mae < 0 else "muted"
         rows.append(f"""<tr><td><span class="ptag" style="background:rgba({hex_rgb(pc)},.12);color:{pc}">{ps}</span></td>
 <td><strong>{sym}</strong> <span class="rgn-tag">{rgn}</span></td>
 <td><span class="db {d}">{da} {d.upper()}</span></td>
 <td class="muted">{et_fmt}</td>
 <td>{fmt_price(entry)}</td><td><strong>{fmt_price(cur)}</strong></td>
-<td class="{pnl_cls(pnl)}"><strong>{fmt_money(pnl,True)}</strong></td>
-<td class="{pnl_cls(pp)}">{fmt_pct(pp,True)}</td><td>{fmt_shares(sh)} {parh}</td>
+<td class="{pnl_cls(pnl)}"><strong>{fmt_money(pnl, True)}</strong></td>
+<td class="{pnl_cls(pp)}">{fmt_pct(pp, True)}</td><td>{fmt_shares(sh)} {parh}</td>
 <td>{fmt_money(notional)}</td>
 <td><div class="prog"><div class="prog-fill" style="width:{prog:.0f}%;background:{pc2}"></div></div></td>
-<td>{fmt_price(sl)}</td><td>{fmt_price(tr)}</td><td>{fmt_price(tgt)}</td><td>{beh}</td>
+<td>{sl_display}</td><td>{tr_display}</td><td>{tgt_display}</td><td>{beh}</td>
 <td><span class="qb" style="background:rgba({hex_rgb(qc)},.12);color:{qc}">{q}</span></td>
-<td>{abs(sc):.0f}</td><td>{rr:.2f}</td>
-<td class="{'negative' if mae<0 else 'muted'}">{fmt_money(abs(mae / 100 * entry * sh * mult)) if mae else '$0.00'}</td>
-<td class="positive">{fmt_money(abs(mfe / 100 * entry * sh * mult)) if mfe else '$0.00'}</td><td>{dur}</td></tr>""")
+<td>{abs(sc):.0f}</td><td>{rr_display}</td>
+<td class="{mae_cls}">{mae_display}</td>
+<td class="positive">{mfe_display}</td><td>{dur}</td></tr>""")
 
     # Build filter options from the data
     pf_opts = sorted({p.get("_pf_short", "") for p in positions if p.get("_pf_short")})
@@ -941,7 +1107,7 @@ def _positions_table(positions: list) -> str:
 <th onclick="S('pos-tbl',17)">R:R</th>
 <th onclick="S('pos-tbl',18)">MAE$</th><th onclick="S('pos-tbl',19)">MFE$</th>
 <th onclick="S('pos-tbl',20)">Duration</th></tr></thead>
-<tbody>{''.join(rows)}</tbody></table></div></div>"""
+<tbody>{"".join(rows)}</tbody></table></div></div>"""
 
 
 def _trades_table(trades: list) -> str:
@@ -976,23 +1142,23 @@ def _trades_table(trades: list) -> str:
         gross = pnl + tc
         da = "&#9650;" if d == "long" else "&#9660;"
         qc = QUALITY_COLORS.get(q, "#888")
-        rc = EXIT_REASON_COLORS.get(rsn, "#888")
-        rd = rsn.replace("_", " ").title()
+        rc = _exit_reason_color(rsn)
+        rd = _clean_exit_reason(rsn).replace("_", " ").title()
         parh = '<span class="part-tag">PARTIAL</span>' if isp else ""
         dur = fmt_duration(et, xt)
         rows.append(f"""<tr><td><span class="ptag" style="background:rgba({hex_rgb(pc)},.12);color:{pc}">{ps}</span></td>
 <td><strong>{sym}</strong> <span class="rgn-tag">{rgn}</span> {parh}</td>
 <td><span class="db {d}">{da} {d.upper()}</span></td>
 <td>{fmt_price(entry)}</td><td>{fmt_price(ex)}</td>
-<td class="{pnl_cls(pnl)}"><strong>{fmt_money(pnl,True)}</strong></td>
-<td class="{pnl_cls(pp)}">{fmt_pct(pp,True)}</td>
-<td>{fmt_money(gross,True)}</td>
+<td class="{pnl_cls(pnl)}"><strong>{fmt_money(pnl, True)}</strong></td>
+<td class="{pnl_cls(pp)}">{fmt_pct(pp, True)}</td>
+<td>{fmt_money(gross, True)}</td>
 <td><span class="exit-tag" style="background:rgba({hex_rgb(rc)},.12);color:{rc}">{rd}</span></td>
 <td>{fmt_time(et)}</td><td>{fmt_time(xt)}</td><td>{dur}</td>
 <td>{fmt_shares(sh)}</td>
 <td><span class="qb" style="background:rgba({hex_rgb(qc)},.12);color:{qc}">{q}</span></td>
-<td>{abs(sc):.0f}</td><td class="{'negative' if mae<0 else 'muted'}">{fmt_money(abs(mae / 100 * entry * sh)) if mae else '$0.00'}</td>
-<td class="positive">{fmt_money(abs(mfe / 100 * entry * sh)) if mfe else '$0.00'}</td><td class="muted">{fmt_money(tc)}</td></tr>""")
+<td>{abs(sc):.0f}</td><td class="{"negative" if mae < 0 else "muted"}">{fmt_money(abs(mae / 100 * entry * sh)) if mae else "$0.00"}</td>
+<td class="positive">{fmt_money(abs(mfe / 100 * entry * sh)) if mfe else "$0.00"}</td><td class="muted">{fmt_money(tc)}</td></tr>""")
 
     # Build filter options
     pf_opts = sorted({t.get("_pf_short", "") for t in trades if t.get("_pf_short")})
@@ -1003,7 +1169,7 @@ def _trades_table(trades: list) -> str:
     pf_sel = "".join(f'<option value="{o}">{o}</option>' for o in pf_opts)
     rgn_sel = "".join(f'<option value="{o}">{o}</option>' for o in rgn_opts)
     rsn_sel = "".join(
-        f'<option value="{esc(r)}">{r.replace("_"," ").title()}</option>'
+        f'<option value="{esc(r)}">{_clean_exit_reason(r).replace("_", " ").title()}</option>'
         for r in rsn_opts
     )
 
@@ -1023,12 +1189,12 @@ def _trades_table(trades: list) -> str:
 <th onclick="S('trd-tbl',12)">Shares</th><th onclick="S('trd-tbl',13)">Quality</th>
 <th onclick="S('trd-tbl',14)">Score</th><th onclick="S('trd-tbl',15)">MAE$</th>
 <th onclick="S('trd-tbl',16)">MFE$</th><th onclick="S('trd-tbl',17)">Comms</th>
-</tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>"""
+</tr></thead><tbody>{"".join(rows)}</tbody></table></div></div>"""
 
 
 def _signals_table(d: dict) -> str:
     signals = d.get("signals", {})
-    sigs = signals.get("signals", [])[:15]
+    sigs = signals.get("signals", [])
     ts = signals.get("timestamp", "")
     scanned = signals.get("total_scanned", 0)
     if not sigs:
@@ -1083,7 +1249,8 @@ def _signals_table(d: dict) -> str:
             sep = '<tr><td colspan="11" style="border-bottom:2px solid var(--cyan);padding:0"></td></tr>'
             separator_added = True
         held_tag = ' <span class="be-tag">OPEN</span>' if is_held else ""
-        rows.append(f"""{sep}<tr><td><strong>{sym}</strong> <span class="rgn-tag">{rgn}</span>{held_tag}</td>
+        rok_str = "Yes" if rok else "No"
+        rows.append(f"""{sep}<tr data-rgn="{rgn}" data-q="{q}" data-rok="{rok_str}"><td><strong>{sym}</strong> <span class="rgn-tag">{rgn}</span>{held_tag}</td>
 <td><span class="db {dc}">{ds}</span></td>
 <td><span class="qb" style="background:rgba({hex_rgb(qc)},.12);color:{qc}">{q}</span></td>
 <td class="{pnl_cls(sc)}">{abs(sc):.0f}</td><td>{rr:.2f}</td>
@@ -1093,12 +1260,23 @@ def _signals_table(d: dict) -> str:
 <td>{mom_html}</td>
 <td>{fh}</td></tr>""")
 
+    # Build filter options from signal data
+    rgn_opts = sorted({classify_symbol(s.get("symbol", "")) for s in sigs})
+    q_opts = sorted(
+        {s.get("entry_quality", "") for s in sigs if s.get("entry_quality")}
+    )
+    rgn_sel = "".join(f'<option value="{o}">{o}</option>' for o in rgn_opts)
+    q_sel = "".join(f'<option value="{o}">{o}</option>' for o in q_opts)
+
     return f"""<div class="section" id="signals"><div class="section-hdr">
 <h2>Signal Scanner <span class="cnt">{len(sigs)} / {scanned}</span></h2>
 <span style="color:var(--t3);font-size:.78rem">{fmt_time(ts)}</span></div>
-<div class="tw"><table><thead><tr><th>Symbol</th><th>Dir</th><th>Quality</th><th>Score</th>
+<div class="filter-row"><select class="filter-sel" onchange="filterSig('sig-tbl','data-rgn',this.value)"><option value="">All Markets</option>{rgn_sel}</select>
+<select class="filter-sel" onchange="filterSig('sig-tbl','data-q',this.value)"><option value="">All Qualities</option>{q_sel}</select>
+<select class="filter-sel" onchange="filterSig('sig-tbl','data-rok',this.value)"><option value="">All Regimes</option><option value="Yes">Regime OK</option><option value="No">Regime Fail</option></select></div>
+<div class="tw" style="max-height:500px;overflow-y:auto"><table id="sig-tbl"><thead><tr><th>Symbol</th><th>Dir</th><th>Quality</th><th>Score</th>
 <th>R:R</th><th>Entry</th><th>ER</th><th>Vol</th>
-<th>Regime</th><th>Sector</th><th>Mom</th><th>C H S K M</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>"""
+<th>Regime</th><th>Sector</th><th>Mom</th><th>C H S K M</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div></div>"""
 
 
 def _heatmap_section(all_trades: list) -> str:
@@ -1172,7 +1350,7 @@ def _heatmap_section(all_trades: list) -> str:
 
     return f"""<div class="section" id="heatmap"><div class="section-hdr">
 <h2>Daily P&amp;L Heatmap <span class="cnt">{total_days} active days</span></h2></div>
-<div class="cc">{month_html}<div class="hm-wrap">{day_labels}{''.join(cols)}</div>
+<div class="cc">{month_html}<div class="hm-wrap">{day_labels}{"".join(cols)}</div>
 <div class="hm-legend"><span>Less</span>
 <div class="hm-cell" style="background:rgba(248,81,73,.8)"></div>
 <div class="hm-cell" style="background:rgba(248,81,73,.4)"></div>
@@ -1183,8 +1361,8 @@ def _heatmap_section(all_trades: list) -> str:
 <div class="hm-stats">
 <span class="positive">{pos_days} green days</span>
 <span class="negative">{neg_days} red days</span>
-<span class="positive">Best: {fmt_money(best_day,True)} ({best_date})</span>
-<span class="negative">Worst: {fmt_money(worst_day,True)} ({worst_date})</span>
+<span class="positive">Best: {fmt_money(best_day, True)} ({best_date})</span>
+<span class="negative">Worst: {fmt_money(worst_day, True)} ({worst_date})</span>
 </div></div></div>"""
 
 
@@ -1219,13 +1397,13 @@ def _risk_section(portfolios: dict) -> str:
 <div class="rm"><span class="l">Portfolio Heat</span><span class="v" style="color:{hc}">{heat:.1f}%</span></div>
 <div class="hb"><div class="hb-fill" style="width:{hp:.0f}%;background:{hc}"></div></div>
 <div class="rm"><span class="l">Max Drawdown</span><span class="v negative">{dd:.2f}%</span></div>
-<div class="rm"><span class="l">From Peak</span><span class="v {pnl_cls(fp)}">{fmt_pct(fp,True)}</span></div>
-<div class="rm"><span class="l">Daily P&amp;L</span><span class="v {pnl_cls(daily)}">{fmt_money(daily,True)} ({fmt_pct(daily_p,True)})</span></div>
+<div class="rm"><span class="l">From Peak</span><span class="v {pnl_cls(fp)}">{fmt_pct(fp, True)}</span></div>
+<div class="rm"><span class="l">Daily P&amp;L</span><span class="v {pnl_cls(daily)}">{fmt_money(daily, True)} ({fmt_pct(daily_p, True)})</span></div>
 <div class="rm"><span class="l">Consec. Losses</span><span class="v">{cl}</span></div>
-<div class="rm"><span class="l">Cooling</span><span class="v {'negative' if cool else 'positive'}">{'Active' if cool else 'Off'}</span></div></div>""")
+<div class="rm"><span class="l">Cooling</span><span class="v {"negative" if cool else "positive"}">{"Active" if cool else "Off"}</span></div></div>""")
 
     return f"""<div class="section" id="risk"><div class="section-hdr"><h2>Risk Dashboard</h2></div>
-<div class="risk-grid">{''.join(cards)}</div></div>"""
+<div class="risk-grid">{"".join(cards)}</div></div>"""
 
 
 def _analytics_section(portfolios: dict, trades: list) -> str:
@@ -1245,8 +1423,8 @@ def _analytics_section(portfolios: dict, trades: list) -> str:
         ec[r] = ec.get(r, 0) + 1
     el = list(ec.keys())
     ev = list(ec.values())
-    ecl = [EXIT_REASON_COLORS.get(r, "#888") for r in el]
-    eld = [r.replace("_", " ").title() for r in el]
+    ecl = [_exit_reason_color(r) for r in el]
+    eld = [_clean_exit_reason(r).replace("_", " ").title() for r in el]
 
     # Heat
     hl, hv, hc = [], [], []
@@ -1278,7 +1456,7 @@ new Chart(document.getElementById('ch-eq'),{{type:'bar',data:{{labels:eqL,datase
 def _footer(now: datetime) -> str:
     return f"""</div>
 <div style="text-align:center;padding:20px;color:var(--t3);font-size:.73rem;border-top:1px solid var(--bd);margin-top:20px">
-Generated {now.strftime('%Y-%m-%d %H:%M:%S')} &middot; Tradebot v3.54.0 &middot; Auto-refresh 60s</div>"""
+Generated {now.strftime("%Y-%m-%d %H:%M:%S")} &middot; Tradebot v3.55.2 &middot; Auto-refresh 60s</div>"""
 
 
 def _scripts(d: dict) -> str:
@@ -1315,6 +1493,14 @@ if(!v)continue;const cell=r.cells[parseInt(c)];if(!cell)continue;
 if(!cell.textContent.trim().toUpperCase().includes(v.toUpperCase())){show=false;break}}
 r.style.display=show?'':'none'})}
 window.filterTbl=filterTbl;
+/* Signal table filter (uses data-attributes) */
+const _sigFilters={};
+function filterSig(id,attr,val){_sigFilters[attr]=val;
+const t=document.getElementById(id);if(!t)return;const rows=t.querySelectorAll('tbody tr');
+rows.forEach(r=>{let show=true;for(const[a,v]of Object.entries(_sigFilters)){
+if(!v)continue;if(r.getAttribute(a)!==v){show=false;break}}
+r.style.display=show?'':'none'})}
+window.filterSig=filterSig;
 </script>"""
 
 

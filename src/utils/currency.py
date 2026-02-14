@@ -122,7 +122,11 @@ def get_currency_for_symbol(symbol: str) -> str:
             if spec:
                 return spec.currency
         except ImportError:
-            pass
+            logger.error(
+                "CRITICAL: Cannot import futures_registry for %s currency lookup. "
+                "Returning 'USD' — currency may be wrong!",
+                symbol,
+            )
         return "USD"
 
     for suffix, currency in SUFFIX_TO_CURRENCY.items():
@@ -165,7 +169,11 @@ def _get_cfd_fx_rate(symbol: str) -> float:
                 rate = rate * 100  # pence->USD to pounds->USD
             return rate
     except ImportError:
-        pass
+        logger.error(
+            "CRITICAL: Cannot import futures_registry for %s FX rate. "
+            "Returning 1.0 — prices may be in wrong currency!",
+            symbol,
+        )
     return 1.0
 
 
@@ -225,3 +233,29 @@ def get_price_in_usd(price: float, symbol: str) -> float:
     """
     rate = get_fx_rate(symbol)
     return price * rate
+
+
+def get_usd_to_native(usd_price: float, symbol: str) -> float:
+    """Convert a USD price to the instrument's native (trading) currency.
+
+    Inverse of get_price_in_usd(). Used when sending prices to IB API
+    which expects native currency (Bug Prevention #28).
+
+    Args:
+        usd_price: Price in USD.
+        symbol: Trading symbol (e.g., 'IBJP225-CFD', 'ENEL.MI', 'AAPL').
+
+    Returns:
+        Price in the instrument's native currency.
+        Returns unchanged price for USD-denominated symbols.
+
+    Examples:
+        >>> get_usd_to_native(385.0, 'IBJP225-CFD')  # USD -> JPY
+        57462.69
+        >>> get_usd_to_native(150.0, 'AAPL')  # USD -> USD
+        150.0
+    """
+    fx_rate = get_fx_rate(symbol)
+    if fx_rate <= 0 or fx_rate == 1.0:
+        return usd_price
+    return usd_price / fx_rate

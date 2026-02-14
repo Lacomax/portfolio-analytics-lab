@@ -380,6 +380,59 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Prevention**: `cash_qty = round(shares * entry_price, 2)` before passing to `OrderRequest`.
 - **General rule**: All IB monetary values (price, stop, cashQty) should be rounded to tick/increment precision before submission.
 
+## 48. Reconciliation Equity Uses Stale self.cash (v3.55.2)
+- **Pattern**: `reconciliation.py` modifies a LOCAL `cash` variable (deducting margin costs for imported positions), then calls `recalculate_equity_fn()` which reads `self.cash` on the class instance — still the OLD value. The wrapper in `ib_live_v4.py` only assigns `self.cash = cash` AFTER reconciliation returns. So equity = old_cash + positions = grossly inflated.
+- **v3.55.2 bug**: After importing IBJP225-CFD (383 contracts, $7,378 margin), equity was calculated as $10,000 (old cash) + $9,378 (positions) = $19,378 instead of $2,593 (current cash) + $9,378 = $11,971. This also caused Telegram to show $9,938 (wrong fallback calculation) while dashboard showed $11,970 (correct recalculation).
+- **Prevention**: Any function that passes `recalculate_equity_fn` as a callback must call `self._recalculate_equity()` AGAIN after assigning the returned cash/commissions to `self.cash`. The internal call uses stale instance state; the post-assignment call uses correct state.
+- **General rule**: Closures/callbacks that read instance state (`self.X`) inside a function that modifies a LOCAL copy of that state will always use the stale instance value. Either pass the local value as a parameter, or re-run after updating the instance.
+
+## 47. CFD Indices Are NOT 24h Markets — Never Blanket-Exempt from EOD (v3.55.2)
+- **Pattern**: CFD indices (IBUS500-CFD, IBJP225-CFD, etc.) track cash indices with limited hours, NOT 24h like CME futures or forex. They must NOT be blanket-exempted from EOD close, Friday close, or market-hours checks.
+- **v3.55.2 bug**: `is_cfd_index()` was added to the `_eod_exempt` list in entry_pipeline.py, exit_pipeline.py, and ib_live/scanner.py. This blanket-exempted ALL CFDs from EOD close logic. Result: 4 IBJP225-CFD positions (across CON/HYBRID/SMART/CARVER) stayed open into the weekend because `should_close_for_eod()` was never called for CFDs. Additionally, `should_close_for_eod()` returned `(False, "Weekend")` on Saturday/Sunday for ALL markets, so even if called, weekend close wouldn't trigger.
+- **Prevention**:
+  - **Never add `is_cfd_index()` to EOD/market-hours exemption lists.** CFDs follow their underlying exchange hours via `CfdIndexSpec.market` → `get_market_for_symbol()` → `should_close_for_eod()`.
+  - **Weekend handling**: `should_close_for_eod()` must return `True` on weekends for non-overnight (daytime) markets. Only overnight markets (CME Globex, forex) skip weekend close.
+  - **Friday close**: Must be wired up in exit_pipeline.py for non-crypto/non-futures/non-forex instruments.
+  - **Grep check**: Search for `is_cfd_index` in entry/exit pipelines — it should NOT appear in any exemption condition.
+  ```python
+  # CORRECT — CFDs go through normal market hours checks
+  _eod_exempt = (is_crypto(symbol) or is_futures(symbol) or is_forex(symbol))
+
+  # WRONG — CFDs blanket-exempted
+  _eod_exempt = (is_crypto(symbol) or is_futures(symbol) or is_forex(symbol) or is_cfd_index(symbol))
+  ```
+
+## 49. CLOSING Exit Fallback Must NOT Double-Convert Currency (v3.55.2)
+
+- **Root cause**: `complete_closing_exit()` used to call `get_price_in_usd(exit_price, symbol)` internally. When the CLOSING fill had an IB fill price (native currency), this was correct. But when falling back to `bridge.position.current_price` (already USD), it was double-converted.
+- **Example**: IBJP225-CFD `current_price = $385.26 USD` → `get_price_in_usd(385.26, 'IBJP225-CFD')` → `385.26 × 0.0067 = $2.58` → P&L catastrophe.
+- **Fix**: Caller converts IB fill prices to USD BEFORE calling `complete_closing_exit()`. The callee receives USD directly. Never let the callee guess which currency the caller passed — **convert at the source**.
+- **Pattern**: When a function processes prices, document whether it expects USD or native. Use explicit function names: `get_price_in_usd()` (native→USD) and `get_usd_to_native()` (USD→native).
+- **Defensive guards**: Entry rejects prices > $150K. Reconciliation import rejects prices > $150K or < $0.001. State loader warns on non-USD instruments with price > $10K.
+- **Related**: Bug Prevention #28 (IB bracket orders must use native currency), #37 (IB import avg_cost conversion).
+
+## 50. Backtest Sequential Processing Leaks State Across Symbols (v3.55.3)
+
+- **Pattern**: Production scans all 102 symbols simultaneously each cycle. Backtest processes all bars of symbol A, then all bars of symbol B, etc. Per-symbol state (cooldown bar numbers, consecutive losses, peak equity, daily P&L) leaks across symbols.
+- **Example**: Crypto symbol sets `cooling_until = bar 1826` (from 2185-bar dataset). Next stock has only 1771 bars, so bar 1770 < 1826 → 100% blocked by leftover cooldown.
+- **Fix**: Reset `cooling_until`, `consecutive_losses`, `peak_equity`, and `daily_pnl` at the start of each symbol in `_run_symbol()`.
+- **Trade-off**: Resetting `peak_equity` per symbol effectively disables the cross-symbol drawdown circuit breaker. The alternative (not resetting) causes 0 non-crypto trades because crypto losses alone trigger the 10% threshold.
+- **Root cause**: Sequential vs parallel architecture difference. True fix would be round-robin bar processing across all symbols.
+
+## 51. Backtest R:R Must Use Signal's Own Value, Not Hardcoded (v3.55.3)
+
+- **Pattern**: `_signal_to_dict()` calculated R:R as `target_distance / stop_distance = 3*ATR / 2*ATR = 1.50` — a constant that ignores the signal scorer's volatility-adaptive multipliers.
+- **Impact**: HYBRID (min R:R 1.70) and MAX (min R:R 1.70) got 0 trades because 1.50 < 1.70.
+- **Fix**: Use `getattr(signal, "risk_reward", 0)` and only fall back to ATR-based calculation if the signal doesn't provide one.
+- **Related**: Backtest position creation also used hardcoded `2*ATR / 3*ATR` for stop/target instead of `signal.stop_loss` and `signal.target`.
+
+## 52. Forex Signal Scorer R:R Too Low for Entry Filters (Known Limitation)
+
+- **Status**: NOT FIXED — documented limitation as of v3.55.3
+- **Pattern**: UnifiedSignalScorer generates R:R of 0.28-0.40 for forex pairs (EURUSD, GBPUSD, USDJPY, AUDUSD), far below the 1.2 minimum required by entry filters.
+- **Root cause**: The signal scorer's ATR-based stop/target multipliers were tuned for stocks/crypto where absolute price movements are larger. Forex 4h ATR is ~50 pips but the scorer produces very wide stops relative to targets.
+- **Secondary issue**: `calculate_forex_size()` JPY detection uses `endswith("JPY")` but forex symbols end with `-FX` (e.g., `USDJPY-FX`), causing wrong pip_value calculation for JPY pairs.
+
 ---
 
 ## Quick Checklist Before PR
@@ -405,3 +458,6 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] Commission/slippage models receive USD prices (not local currency)?
 - [ ] IB `cashQty` rounded to 2 decimal places?
 - [ ] CPCV param names match production config field names? (`tiered_tier1_pct` ≠ `tier1_profit_pct`)
+- [ ] CFD indices NOT in `_eod_exempt` list? (CFDs follow underlying market hours, not 24h)
+- [ ] Functions that receive prices document whether they expect USD or native currency?
+- [ ] USD→native conversion uses `get_usd_to_native()` (not manual `price / fx_rate`)?

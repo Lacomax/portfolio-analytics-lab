@@ -24,7 +24,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
-from ibkr.position_bridge import IBPositionBridge
 from src.core.constants import (
     BULL_ETFS,
     INVERSE_ETFS,
@@ -57,6 +56,7 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import Trade
+from src.ibkr.position_bridge import IBPositionBridge
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 from src.utils.currency import get_price_in_usd
 
@@ -340,13 +340,13 @@ def check_io_entry_criteria(
         return False, f"VIX {current_vix:.0f} > {vix_halt_level}", state_updates
 
     # EOD check: don't enter near market close
-    # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
+    # Exempt: crypto, crypto futures, CME futures, forex (near-24h markets)
+    # CFDs are NOT exempt: they follow underlying exchange hours. Bug fix v3.55.2.
     _eod_exempt = (
         is_crypto(symbol)
         or is_crypto_futures(symbol)
         or is_futures(symbol)
         or is_forex(symbol)
-        or is_cfd_index(symbol)
     )
     if not _eod_exempt and calendar:
         try:

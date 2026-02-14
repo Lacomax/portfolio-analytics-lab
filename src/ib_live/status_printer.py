@@ -10,10 +10,10 @@ import logging
 import time
 from datetime import datetime
 
-from ibkr.connector import IBKRConnector
-from ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
-from ibkr.position_bridge import IBPositionBridge
 from src.core.types import Trade
+from src.ibkr.connector import IBKRConnector
+from src.ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
+from src.ibkr.position_bridge import IBPositionBridge
 from src.utils.file_io import safe_write_json
 
 from .constants import PROJECT_ROOT

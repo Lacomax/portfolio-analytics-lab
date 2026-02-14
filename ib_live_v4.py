@@ -34,12 +34,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-# ── IB Integration ──────────────────────────────────────────────────────────
-from ibkr.connector import IBKRConnector
-from ibkr.order_monitor import OrderMonitor
-from ibkr.orders import OrderManager
-from ibkr.position_bridge import IBPositionBridge
-
 # ── Config ──────────────────────────────────────────────────────────────────
 from src.config import get_config
 from src.core.trading_config import TradingConfig
@@ -58,6 +52,12 @@ from src.ib_live import (
     status_printer,
 )
 from src.ib_live.constants import KILL_SWITCH_FILE, PROJECT_ROOT
+
+# ── IB Integration ──────────────────────────────────────────────────────────
+from src.ibkr.connector import IBKRConnector
+from src.ibkr.order_monitor import OrderMonitor
+from src.ibkr.orders import OrderManager
+from src.ibkr.position_bridge import IBPositionBridge
 
 # ── Optional Dependencies (fail gracefully) ─────────────────────────────────
 try:
@@ -558,6 +558,11 @@ class IBLiveTraderV4:
         )
         self.cash = cash
         self.total_commissions = commissions
+        # Re-calculate equity AFTER updating self.cash (bug fix v3.55.2:
+        # reconciliation.py calls recalculate_equity_fn() internally before
+        # the wrapper assigns self.cash, so self.equity was computed with
+        # stale cash — e.g. $10K instead of $2.6K after import deduction)
+        self._recalculate_equity()
 
     # =========================================================================
     # SHUTDOWN (src.ib_live.connection_manager)

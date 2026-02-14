@@ -31,7 +31,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ibkr.position_bridge import IBOrderState, IBPositionBridge
 from src.core.trading_config import (
     CooldownConfig,
     SignalAwareConfig,
@@ -48,6 +47,7 @@ from src.ib_live.exit_executor import (
     try_signal_aware_hold,
     try_signal_aware_reset,
 )
+from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 
 # =============================================================================
 # Factory helpers for test data
@@ -1000,9 +1000,12 @@ class TestCompleteClosingExit:
     """Tests for complete_closing_exit: fill bookkeeping for CLOSING positions."""
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=1.0)
-    @patch("src.ib_live.exit_executor.get_price_in_usd", return_value=12.50)
-    def test_fx_conversion(self, mock_usd, mock_comm):
-        """Fill price should be converted from native currency to USD."""
+    def test_fx_conversion(self, mock_comm):
+        """exit_price is now passed as USD by the caller (Bug Prevention #40).
+
+        complete_closing_exit() no longer calls get_price_in_usd() itself —
+        the caller converts IB fill prices at the source.
+        """
         bridge = _make_bridge(
             symbol="8306.T",
             entry_price=12.00,
@@ -1017,7 +1020,7 @@ class TestCompleteClosingExit:
 
         complete_closing_exit(
             bridge=bridge,
-            exit_price=1800.0,  # JPY price from IB
+            exit_price=12.50,  # Already USD (caller converted)
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
@@ -1027,12 +1030,10 @@ class TestCompleteClosingExit:
             portfolio_name="CARVER",
         )
 
-        mock_usd.assert_called_with(1800.0, "8306.T")
         assert trades[0].exit_price == 12.50
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=2.0)
-    @patch("src.ib_live.exit_executor.get_price_in_usd", side_effect=lambda p, s: p)
-    def test_margin_cash(self, mock_usd, mock_comm):
+    def test_margin_cash(self, mock_comm):
         """Margin instrument CLOSING exit returns margin + PnL."""
         bridge = _make_bridge(
             symbol="MES-FUT",
@@ -1409,8 +1410,11 @@ class TestSyncStopToIB:
         mock_protect.assert_called_once()
 
     @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.get_usd_to_native", side_effect=lambda p, s: p / 0.85
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=0.85)
-    def test_fx_usd_to_native(self, mock_fx, mock_tick):
+    def test_fx_usd_to_native(self, mock_fx, mock_native, mock_tick):
         """USD stop price should be converted to native currency for IB.
 
         Bug Prevention #28: e.g. 22.31 USD / 0.85 (EUR/USD) = 26.25 EUR for IB.
@@ -1930,8 +1934,11 @@ class TestPlaceProtectiveStop:
         order_mgr.create_order.assert_not_called()
 
     @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.get_usd_to_native", side_effect=lambda p, s: p / 0.85
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=0.85)
-    def test_fx_conversion(self, mock_fx, mock_tick):
+    def test_fx_conversion(self, mock_fx, mock_native, mock_tick):
         """USD stop price should be converted to native currency for IB."""
         order_mgr = _make_order_manager(create_order_id=777)
         mock_contract = MagicMock()

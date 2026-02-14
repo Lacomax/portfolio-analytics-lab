@@ -1222,7 +1222,6 @@ python scripts/profile_performance.py
 
 ## Related Documentation
 
-- `docs/STATE_MANAGEMENT.md` - State file recovery
-- `docs/TESTING_GUIDE.md` - Test debugging
-- `docs/DEPLOYMENT.md` - Production issues
+- `docs/BUG_PREVENTION.md` - Recurring bug patterns
+- `docs/configuration.md` - Config reference
 - `CLAUDE.md` - Quick diagnostics commands

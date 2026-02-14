@@ -5,6 +5,85 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.55.3] - 2026-02-14
+
+### Fixed — Backtest Sequential Symbol Processing Bugs (4 critical)
+
+The production backtest (`backtest_production_v2.py`) processed all 102 symbols sequentially
+(all bars of BTC, then all bars of SOL, then BA, etc.), unlike production `paper_trader_v4.py`
+which scans all symbols simultaneously each 5-minute cycle. This architectural difference caused
+4 bugs that resulted in **0 trades for all non-crypto instruments** (stocks, futures, forex, CFDs):
+
+**Bug 1 — Cross-symbol cooldown bar contamination (CRITICAL)**
+- `cooling_until` stored bar numbers LOCAL to each symbol's processing loop, but persisted
+  GLOBALLY across symbols. Crypto (2,185 bars) set `cooling_until = 1826`, then stock BA
+  (1,771 bars) processed bars 50-1770, ALL below 1826 → 100% blocked
+- **Fix**: Reset `cooling_until` and `consecutive_losses` per symbol in `_run_symbol()`
+
+**Bug 2 — R:R hardcoded at 1.50 (HIGH)**
+- `_signal_to_dict()` calculated R:R as `3*ATR / 2*ATR = 1.50` constant, ignoring the
+  signal's own volatility-adaptive R:R. HYBRID and MAX require R:R ≥ 1.70 at normal VIX
+- **Fix**: Use `signal.risk_reward` when available, fallback to ATR-based calculation
+
+**Bug 3 — Hardcoded stop/target ignores signal (MEDIUM)**
+- Position creation used `price ± 2*ATR` (stop) and `price ± 3*ATR` (target) instead of
+  the signal scorer's volatility-adaptive levels
+- **Fix**: Use `signal.stop_loss` and `signal.target` when available
+
+**Bug 4 — Drawdown circuit breaker saturation (CRITICAL)**
+- After processing 22 crypto symbols, `peak_equity` (~$10,050) vs `equity` (~$9,016) = 10.2%
+  drawdown exceeds the 10% threshold → permanently blocked ALL subsequent entries
+- **Fix**: Reset `peak_equity` and `daily_pnl` per symbol in `_run_symbol()`
+
+**Results after fix** (102 symbols, 3 months):
+- Before: 191-380 trades (ALL crypto), 0 stocks/futures/CFDs
+- After: 1,970-3,024 trades spanning crypto, US, EU, Asia, emerging, futures, CFDs
+- Known limitation: Forex still 0 trades (signal scorer R:R 0.28-0.40, below 1.2 minimum)
+
+## [3.55.2] - 2026-02-14
+
+### Fixed — CFD EOD Close Bug + Dashboard Improvements
+
+**Critical: CFD Positions Staying Open Over Weekend (Bug #47)**
+- Removed `is_cfd_index()` blanket exemption from EOD/market-hours checks in 4 files:
+  - `src/paper_trading/exit_pipeline.py`: EOD check + signal-aware trailing check
+  - `src/paper_trading/entry_pipeline.py`: `_eod_exempt` condition
+  - `src/ib_live/scanner.py`: `_eod_exempt` condition
+- Fixed `should_close_for_eod()` weekend handling: daytime (non-overnight) markets now return `True` on Saturday/Sunday
+- Wired up Friday pre-weekend close in exit_pipeline.py using existing `is_friday_close_window()` infrastructure
+- Added `AU: "15:30"` to friday_close_times in config.yaml
+- Fixed EOD reason text duplication: "EOD close (UK closes 17:30)" → "UK closes 17:30" (avoids "Eod Close (Eod Close ...)" after `.title()`)
+- Deleted dead `close_us_positions()` method from exit_pipeline.py (called non-existent `should_close_positions()`)
+- Cleaned up unused imports: `is_us_stock`, `is_leveraged_etf`, `is_cfd_index` from exit_pipeline.py
+
+**Dashboard (serve_dashboard.py)**
+- Charts: Limited to 200 candles (was unbounded) + right padding (`rightOffset:2`)
+- Charts: Show candle timeframe in title (e.g., "15m")
+- Charts: Show full company name in title (e.g., "Iberdrola (IBE.MC)") — 102 symbol name mappings
+- IMPORTED positions: Show `—` instead of `$0.0000` for trail/target/R:R/MAE/MFE
+- Signal scanner: Removed 15-signal limit, added Market/Quality/Regime filter dropdowns, scrollable container
+- Exit reason colors: Added FRIDAY_CLOSE, MANUAL_TELEGRAM, ROLL, SMART_PARTIAL, CARVER_PARTIAL; fixed composite reason lookup (strips parenthetical suffix)
+- Version strings updated to v3.55.2
+
+**IB Equity Bugs (Bug #48)**
+- Fixed `_periodic_reconciliation()` in ib_live_v4.py: `recalculate_equity_fn()` was called inside reconciliation.py before `self.cash` was updated, computing equity with stale cash ($10K instead of $2.6K after import deduction). Added `self._recalculate_equity()` after `self.cash = cash` assignment
+- Fixed `_build_ib_portfolio_data()` in telegram_daemon.py: missing `"equity"` key caused `_calc_portfolio_stats()` to fall back to `initial_cap + total_pnl` calculation, showing ~$9,938 instead of correct $11,970
+
+**IB Currency Consistency — USD-Only Internal Prices (Bug Prevention #40)**
+- **CRITICAL fix**: CLOSING exit fallback double-conversion — `complete_closing_exit()` now receives exit_price in USD (caller converts at the source). Previously, fallback to `current_price` (already USD) was passed through `get_price_in_usd()` again, producing catastrophically wrong P&L (e.g. $385 → $2.58 for IBJP225-CFD)
+- **Loud failure**: `_get_cfd_fx_rate()` and `get_currency_for_symbol()` now log `logger.error()` on ImportError instead of silently returning 1.0/"USD" — root cause of Feb 10 IBJP225-CFD disaster
+- **New helper**: `get_usd_to_native(usd_price, symbol)` — explicit inverse of `get_price_in_usd()`. Replaced all `price / fx_rate` patterns in exit_executor.py, entry_executor.py, reconciliation.py (7 call sites)
+- **Price sanity guard**: Entry executor rejects prices > $150K (catches unconverted JPY/KRW), reconciliation import rejects prices > $150K or < $0.001
+- **FX observability**: Debug logging at all FX conversion points (entry, exit, partial exit, CLOSING, stop sync, protective stop)
+- **State load validation**: `load_state()` warns when non-USD instrument has entry_price > $10K (detects persisted unconverted prices)
+
+**Tests**
+- Added `tests/test_currency_consistency.py` (15 tests): CLOSING fallback, fill conversion, ImportError logging, entry sanity, reconciliation sanity, `get_usd_to_native()` roundtrips, state load warning
+- Replaced `TestCloseUSPositions` (3 tests for deleted method) with `TestCfdEodClose` (4 new tests): CFD EOD close, Friday close, weekend force-close, signal-aware check
+- Updated `test_cfd_exempt_from_market_hours` → `test_cfd_blocked_when_market_closed` (CFDs are now subject to market hours)
+- Updated `TestCompleteClosingExit.test_fx_conversion` to reflect new caller-converts-to-USD contract
+- Total tests: **2,880** (was 2,864)
+
 ## [3.55.1] - 2026-02-14
 
 ### Added — Per-Strategy ER + Partial Exit Overrides

@@ -27,7 +27,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ibkr.position_bridge import IBPositionBridge
 from src.core.symbol_classifier import (
     is_asian,
     is_cfd_index,
@@ -40,6 +39,8 @@ from src.core.symbol_classifier import (
     is_leveraged_etf,
 )
 from src.core.types import PortfolioSnapshot, Trade
+from src.ibkr.position_bridge import IBPositionBridge
+from src.utils.currency import get_fx_rate
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,22 @@ def load_state(
                 positions[sym] = IBPositionBridge.from_dict(bridge_data)
             except Exception as e:
                 _log.error("Failed to restore position %s: %s", sym, e)
+
+        # Post-load price sanity check (Bug Prevention #40)
+        for sym, bridge in positions.items():
+            ep = bridge.position.entry_price
+            try:
+                fx = get_fx_rate(sym)
+            except Exception:
+                fx = 1.0
+            if fx != 1.0 and ep > 10_000:
+                _log.warning(
+                    "[STATE] %s entry_price $%.2f seems high for non-USD instrument "
+                    "(fx_rate=%.6f). May be unconverted local currency.",
+                    sym,
+                    ep,
+                    fx,
+                )
 
         # Restore trades (Trade.from_dict handles unknown fields + datetimes)
         for trade_data in state.get("trades", []):

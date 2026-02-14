@@ -28,8 +28,8 @@ import logging
 import sys
 import time
 
-from ibkr.connector import IBKRConnector
-from ibkr.exceptions import IBKRConnectionError
+from src.ibkr.connector import IBKRConnector
+from src.ibkr.exceptions import IBKRConnectionError
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -86,7 +86,7 @@ def test_connection_stability():
             time.sleep(5)
             alive = connector.is_connection_alive()
             status = "[OK]" if alive else "[FAIL]"
-            print(f"  Heartbeat {i+1}/12: {status}")
+            print(f"  Heartbeat {i + 1}/12: {status}")
 
             if not alive:
                 print("[FAIL] Connection lost during heartbeat test")
@@ -261,7 +261,7 @@ def test_paper_orders():
                 connector.ib.sleep(0.1)  # Let events process
 
                 status = trade.orderStatus.status
-                print(f"  Status check {i+1}/30: {status}")
+                print(f"  Status check {i + 1}/30: {status}")
 
                 if status in ["Filled", "Cancelled"]:
                     break
@@ -309,8 +309,8 @@ def test_validation_improvements():
     try:
         from ib_async import Stock
 
-        from ibkr.exceptions import IBKROrderValidationError
-        from ibkr.orders import OrderManager, OrderRequest, OrderType
+        from src.ibkr.exceptions import IBKROrderValidationError
+        from src.ibkr.orders import OrderManager, OrderRequest, OrderType
 
         # Connect
         connector = IBKRConnector(

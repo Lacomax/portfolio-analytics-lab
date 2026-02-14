@@ -235,7 +235,10 @@ class HybridFetcher:
 
         # Check IBKR
         try:
-            from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector  # noqa: F401
+            from src.ibkr.connector import (  # noqa: F401
+                IB_ASYNC_AVAILABLE,
+                IBKRConnector,
+            )
 
             self.sources_available["ibkr"] = IB_ASYNC_AVAILABLE
             if not IB_ASYNC_AVAILABLE:
@@ -295,7 +298,7 @@ class HybridFetcher:
 
         # Try to connect
         try:
-            from ibkr.connector import IBKRConnector
+            from src.ibkr.connector import IBKRConnector
 
             self._ibkr_connector = IBKRConnector(
                 host=str(self.ibkr_config.get("host", "127.0.0.1")),
@@ -956,7 +959,7 @@ class HybridFetcher:
         if num_outliers > 0:
             logger.warning(
                 f"Bad tick detection: Removed {num_outliers} outlier(s) from {symbol} "
-                f"({num_outliers/len(df)*100:.1f}% of data)"
+                f"({num_outliers / len(df) * 100:.1f}% of data)"
             )
 
             # Remove outlier rows
@@ -965,7 +968,7 @@ class HybridFetcher:
             # If we removed >20% of data, return original (likely not bad ticks but real volatility)
             if num_outliers / len(df) > 0.20:
                 logger.warning(
-                    f"Too many outliers ({num_outliers/len(df)*100:.1f}%) - "
+                    f"Too many outliers ({num_outliers / len(df) * 100:.1f}%) - "
                     f"likely real volatility, keeping original data"
                 )
                 return df

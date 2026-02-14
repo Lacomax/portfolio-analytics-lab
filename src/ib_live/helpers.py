@@ -32,14 +32,14 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from ibkr.symbol_router import create_ib_contract, parse_symbol
+from src.ibkr.symbol_router import create_ib_contract, parse_symbol
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 from src.utils.currency import get_price_in_usd
 from src.utils.timeframe import get_timeframe as _get_timeframe_shared
 from src.utils.watchlist import load_validated_symbols
 
 if TYPE_CHECKING:
-    from ibkr.connector import IBKRConnector
+    from src.ibkr.connector import IBKRConnector
 
 logger = logging.getLogger(__name__)
 

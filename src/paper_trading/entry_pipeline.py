@@ -339,8 +339,8 @@ class EntryPipeline:
             return False, reason
 
         # EOD check (I/O: calendar) — exempt 24h/near-24h instruments
-        # v3.50.0: Added is_cfd_index to match exit pipeline (was missing → CFD
-        # entries during closed markets with stale prices → PnL=0 trades)
+        # CFDs are NOT exempt: they follow underlying exchange hours
+        # (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST). Bug fix v3.55.2.
         from src.core.symbol_classifier import is_forex, is_futures
 
         _eod_exempt = (
@@ -348,7 +348,6 @@ class EntryPipeline:
             or is_crypto_futures(symbol)
             or is_futures(symbol)
             or is_forex(symbol)
-            or is_cfd_index(symbol)
         )
         if not _eod_exempt:
             # Market-open guard (catches weekends, after-hours, holidays)

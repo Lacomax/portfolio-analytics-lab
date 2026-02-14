@@ -29,15 +29,6 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from ibkr.orders import (
-    OrderManager,
-    OrderRequest,
-    OrderType,
-    TimeInForce,
-    round_to_tick_size,
-)
-from ibkr.position_bridge import IBOrderState, IBPositionBridge
-from ibkr.symbol_router import parse_symbol
 from src.core.commission import calculate_commission
 from src.core.symbol_classifier import (
     is_cfd_index,
@@ -47,7 +38,16 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import Position, Trade
-from src.utils.currency import get_fx_rate, get_price_in_usd
+from src.ibkr.orders import (
+    OrderManager,
+    OrderRequest,
+    OrderType,
+    TimeInForce,
+    round_to_tick_size,
+)
+from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
+from src.ibkr.symbol_router import parse_symbol
+from src.utils.currency import get_fx_rate, get_price_in_usd, get_usd_to_native
 
 from .helpers import (
     calculate_atr,
@@ -57,8 +57,8 @@ from .helpers import (
 )
 
 if TYPE_CHECKING:
-    from ibkr.connector import IBKRConnector
-    from ibkr.order_monitor import OrderMonitor
+    from src.ibkr.connector import IBKRConnector
+    from src.ibkr.order_monitor import OrderMonitor
 
 logger = logging.getLogger(__name__)
 
@@ -119,8 +119,7 @@ def _place_protective_stop(
 
     # Convert USD stop to native currency for IB (bug prevention #28)
     # Round to tick size to avoid Error 110 (min price variation)
-    fx_rate = get_fx_rate(symbol)
-    ib_stop = stop_price / fx_rate if fx_rate > 0 and fx_rate != 1.0 else stop_price
+    ib_stop = get_usd_to_native(stop_price, symbol)
     ib_stop = round_to_tick_size(ib_stop) or ib_stop
 
     order_req = OrderRequest(
@@ -236,6 +235,7 @@ def import_ib_position(
     # IB reports avg_cost in the contract's trading currency (JPY for IBJP225-CFD,
     # EUR for IBDE40-CFD, etc.). All internal prices must be USD to match
     # entry_executor.py and equity recalculation.
+    raw_avg_cost = avg_cost_native  # Save for error message
     avg_cost = get_price_in_usd(avg_cost_native, yahoo_sym)
     if avg_cost <= 0:
         _log.warning(
@@ -253,6 +253,18 @@ def import_ib_position(
             avg_cost,
             fx_rate,
         )
+
+    # Sanity: verify converted price is reasonable (Bug Prevention #40)
+    if avg_cost > 150_000 or avg_cost < 0.001:
+        _log.error(
+            "[IMPORT] %s converted price $%.4f is out of range — "
+            "possible FX rate failure (raw avg_cost=%.4f, fx=%.6f). Skipping import.",
+            yahoo_sym,
+            avg_cost,
+            raw_avg_cost,
+            fx_rate,
+        )
+        return equity, cash, total_commissions
 
     # Calculate a conservative stop loss (5% below entry, or 2x ATR if available)
     stop_loss = avg_cost * 0.95 if direction == "long" else avg_cost * 1.05

@@ -215,9 +215,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-14**: v3.55.3 — Backtest fixes: 4 sequential-processing bugs (cooldown contamination, R:R hardcoded 1.50, stop/target hardcoded, drawdown saturation) → stocks/futures/CFDs now generate trades. 2,880 tests.
+**2026-02-14**: v3.55.2 — CFD EOD close bug fix + IB currency consistency (CLOSING double-conversion fix, `get_usd_to_native()` helper, price sanity guards, FX logging). 2,880 tests.
 **2026-02-13**: v3.54.0 — CPCV config update (22 params) + grid enhancement: ER threshold + MAX R:R as new axes (~18K→80K combos). Vectorized Phase 2 filtering.
-**2026-02-13**: v3.53.3 — IB crypto cashQty precision fix (Error 10317), removed CB_DEBUG logging.
-**2026-02-13**: v3.53.2 — CPCV commission explosion fix: local-currency prices (₩196K KRW) caused $438M quadratic slippage, corrupting 4/5 portfolios.
 
 **Full history**: `docs/CHANGELOG.md`
 
@@ -297,7 +297,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 46-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 48-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

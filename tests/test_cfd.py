@@ -560,7 +560,7 @@ class TestCfdSymbolRouter:
     """Test parse_symbol() for CFD indices."""
 
     def test_parse_ibus500(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         params = parse_symbol("IBUS500-CFD")
         assert params["symbol"] == "IBUS500"
@@ -569,7 +569,7 @@ class TestCfdSymbolRouter:
         assert params["currency"] == "USD"
 
     def test_parse_ibde40(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         params = parse_symbol("IBDE40-CFD")
         assert params["symbol"] == "IBDE40"
@@ -577,7 +577,7 @@ class TestCfdSymbolRouter:
         assert params["currency"] == "EUR"
 
     def test_parse_ibjp225(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         params = parse_symbol("IBJP225-CFD")
         assert params["symbol"] == "IBJP225"
@@ -585,7 +585,7 @@ class TestCfdSymbolRouter:
         assert params["currency"] == "JPY"
 
     def test_parse_unknown_cfd_fallback(self):
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         params = parse_symbol("UNKNOWN-CFD")
         assert params["sec_type"] == "CFD"
@@ -594,7 +594,7 @@ class TestCfdSymbolRouter:
 
     def test_cfd_no_last_trade_date(self):
         """CFDs don't expire, so no last_trade_date key."""
-        from ibkr.symbol_router import parse_symbol
+        from src.ibkr.symbol_router import parse_symbol
 
         params = parse_symbol("IBUS500-CFD")
         assert "last_trade_date" not in params

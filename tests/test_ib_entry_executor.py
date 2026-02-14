@@ -23,12 +23,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ibkr.orders import OrderType, TimeInForce
-from ibkr.position_bridge import IBPositionBridge
 from src.ib_live.entry_executor import (
     _whatif_check,
     execute_entry,
 )
+from src.ibkr.orders import OrderType, TimeInForce
+from src.ibkr.position_bridge import IBPositionBridge
 
 # =============================================================================
 # Fixtures — reusable test data

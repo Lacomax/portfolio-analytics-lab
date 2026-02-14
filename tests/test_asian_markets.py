@@ -179,13 +179,13 @@ def format_number(num) -> str:
     if num is None:
         return "N/A"
     if num >= 1e12:
-        return f"{num/1e12:.2f}T"
+        return f"{num / 1e12:.2f}T"
     if num >= 1e9:
-        return f"{num/1e9:.2f}B"
+        return f"{num / 1e9:.2f}B"
     if num >= 1e6:
-        return f"{num/1e6:.2f}M"
+        return f"{num / 1e6:.2f}M"
     if num >= 1e3:
-        return f"{num/1e3:.2f}K"
+        return f"{num / 1e3:.2f}K"
     return f"{num:.2f}"
 
 
@@ -200,9 +200,9 @@ def main():
     tradeable_symbols = []
 
     for market, symbols in ASIAN_SYMBOLS.items():
-        print(f"\n{'='*60}")
+        print(f"\n{'=' * 60}")
         print(f"TESTING: {market}")
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
 
         # Print market hours
         hours = MARKET_HOURS.get(market, {})

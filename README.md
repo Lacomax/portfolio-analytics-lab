@@ -4,7 +4,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 2322](https://img.shields.io/badge/tests-2322%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
+[![Tests: 2880](https://img.shields.io/badge/tests-2880%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 

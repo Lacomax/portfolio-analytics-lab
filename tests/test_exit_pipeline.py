@@ -1223,49 +1223,98 @@ class TestUpdateAllPositions:
 
 
 # =============================================================================
-# TestCloseUSPositions
+# TestCfdEodClose
 # =============================================================================
 
 
-class TestCloseUSPositions:
-    """Tests for ExitPipeline.close_us_positions."""
+class TestCfdEodClose:
+    """Tests for CFD index positions being subject to EOD close (v3.55.2 bug fix).
 
-    def test_closes_us_stocks_at_eod(self):
-        """US stock positions are closed when calendar says to close."""
+    CFDs follow their underlying exchange hours (e.g., IBJP225-CFD follows
+    TSE 09:00-15:00 JST) and must NOT be blanket-exempted from EOD checks.
+    """
+
+    def test_eod_close_for_cfd_jp_market(self):
+        """CFD index position is closed when should_close_for_eod returns True."""
         portfolio = _make_portfolio("SMART")
-        pos = _make_position(symbol="AAPL")
-        portfolio.positions["AAPL"] = pos
-        portfolio.cash -= 150.0 * 10
+        pos = _make_position(
+            symbol="IBJP225-CFD", entry_price=38000.0, current_price=38100.0
+        )
+        portfolio.positions["IBJP225-CFD"] = pos
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
-        pipeline.calendar.should_close_positions.return_value = True
+        pipeline.calendar.should_close_for_eod.return_value = (
+            True,
+            "JP closes 15:00",
+        )
 
-        pipeline.close_us_positions()
+        reason, price = pipeline.update_position("smart", "IBJP225-CFD", pos, 38100.0)
 
-        assert "AAPL" not in portfolio.positions
+        assert reason is not None
+        assert "EOD_CLOSE" in reason
+        assert "JP closes" in reason
 
-    def test_skips_crypto_at_eod(self):
-        """Crypto positions are NOT closed by close_us_positions."""
+    def test_friday_close_for_cfd(self):
+        """CFD index position triggers Friday close when in window."""
         portfolio = _make_portfolio("SMART")
-        pos = _make_position(symbol="BTC-USD", entry_price=60000.0)
-        portfolio.positions["BTC-USD"] = pos
+        pos = _make_position(
+            symbol="IBJP225-CFD", entry_price=38000.0, current_price=38100.0
+        )
+        portfolio.positions["IBJP225-CFD"] = pos
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
-        pipeline.calendar.should_close_positions.return_value = True
+        # EOD check passes (not in last N minutes), but Friday close triggers
+        pipeline.calendar.should_close_for_eod.return_value = (False, "")
+        pipeline.calendar.is_friday_close_window.return_value = (
+            True,
+            "Friday close window (JP after 14:30 JST)",
+        )
 
-        pipeline.close_us_positions()
+        reason, price = pipeline.update_position("smart", "IBJP225-CFD", pos, 38100.0)
 
-        assert "BTC-USD" in portfolio.positions
+        assert reason is not None
+        assert "FRIDAY_CLOSE" in reason
 
-    def test_no_close_when_calendar_says_no(self):
-        """No positions closed when calendar says not to close."""
-        portfolio = _make_portfolio("SMART")
-        pos = _make_position(symbol="AAPL")
-        portfolio.positions["AAPL"] = pos
+    def test_weekend_forces_close_for_daytime_market(self):
+        """should_close_for_eod returns True on Saturday for daytime markets."""
+        from src.calendar.trading_calendar import TradingCalendar
 
-        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
-        pipeline.calendar.should_close_positions.return_value = False
+        cal = TradingCalendar()
+        # Test with a Saturday datetime
 
-        pipeline.close_us_positions()
+        saturday = datetime(2026, 2, 14, 12, 0, 0)  # A Saturday
 
-        assert "AAPL" in portfolio.positions
+        with patch("src.calendar.trading_calendar.datetime") as mock_dt:
+            mock_dt.now.return_value = saturday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            # Direct call — weekend for JP should return True
+            should_close, reason = cal.should_close_for_eod("IBJP225-CFD")
+            assert should_close is True
+            assert "Weekend" in reason
+
+    def test_cfd_not_exempt_from_signal_aware_check(self):
+        """CFDs use is_market_open for signal-aware trailing instead of blanket True."""
+        portfolio = _make_portfolio("HYBRID")
+        pos = _make_position(
+            symbol="IBUS500-CFD",
+            entry_price=5000.0,
+            current_price=4990.0,
+            stop_loss=4980.0,
+            trailing_stop=4980.0,
+        )
+        portfolio.positions["IBUS500-CFD"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"hybrid": portfolio})
+        # Market is closed — signal-aware reset should NOT run
+        pipeline.calendar.is_market_open.return_value = False
+
+        # If trailing stop is hit, the signal-aware check should see market_open=False
+        # and NOT attempt a reset (the exit should proceed)
+        pipeline.calendar.should_close_for_eod.return_value = (False, "")
+        pipeline.calendar.is_friday_close_window.return_value = (False, "")
+
+        reason, price = pipeline.update_position("hybrid", "IBUS500-CFD", pos, 4975.0)
+
+        # With price below stop, should get TRAILING_STOP exit
+        assert reason is not None
+        assert "STOP" in reason

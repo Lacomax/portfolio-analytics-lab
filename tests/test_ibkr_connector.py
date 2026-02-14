@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 # Use conditional import since ib_async may not be installed
-from ibkr.connector import (
+from src.ibkr.connector import (
     IB_ASYNC_AVAILABLE,
     AccountInfo,
     ConnectionStatus,
@@ -89,7 +89,7 @@ class TestConnectionStatus:
 class TestIBKRConnectorInit:
     def test_default_paper_trading(self):
         """Default port 4002 = PAPER mode."""
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             conn = IBKRConnector(port=4002)
             assert conn.account_type == "PAPER"
             assert conn.host == "127.0.0.1"
@@ -98,29 +98,29 @@ class TestIBKRConnectorInit:
 
     def test_live_port_warning(self):
         """Port 7496 = LIVE mode."""
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             conn = IBKRConnector(port=7496)
             assert conn.account_type == "LIVE"
 
     def test_custom_client_id(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             conn = IBKRConnector(client_id=10)
             assert conn.base_client_id == 10
             assert conn.client_id == 10
 
     def test_readonly_mode(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             conn = IBKRConnector(readonly=True)
             assert conn.readonly is True
 
     def test_auto_reconnect_default_true(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             conn = IBKRConnector()
             assert conn.auto_reconnect is True
 
     def test_initial_state(self):
         """Verify initial state flags."""
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             conn = IBKRConnector()
             assert conn.ib is None
             assert conn._reconnecting is False
@@ -139,7 +139,7 @@ class TestIBKRConnectorInit:
 class TestEventHandlers:
     @pytest.fixture
     def connector(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             return IBKRConnector()
 
     def test_on_error_farm_status_ok(self, connector):
@@ -224,7 +224,7 @@ class TestEventHandlers:
 class TestDisconnectedBehavior:
     @pytest.fixture
     def connector(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             return IBKRConnector()
 
     def test_is_connected_false_when_no_ib(self, connector):
@@ -256,7 +256,7 @@ class TestDisconnectedBehavior:
 class TestConnectionHealth:
     @pytest.fixture
     def connector(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             return IBKRConnector()
 
     def test_health_disconnected(self, connector):
@@ -290,7 +290,7 @@ class TestConnectionHealth:
 class TestReconnect:
     @pytest.fixture
     def connector(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             return IBKRConnector(max_reconnect_attempts=3)
 
     def test_max_attempts_guard(self, connector):
@@ -321,7 +321,7 @@ class TestReconnect:
 class TestCreateContract:
     @pytest.fixture
     def connector(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             return IBKRConnector()
 
     def test_stock_contract(self, connector):
@@ -349,7 +349,7 @@ class TestCreateContract:
 class TestIsConnectionAlive:
     @pytest.fixture
     def connector(self):
-        with patch("ibkr.connector.atexit"):
+        with patch("src.ibkr.connector.atexit"):
             return IBKRConnector()
 
     def test_not_alive_when_disconnected(self, connector):

@@ -92,11 +92,11 @@ class WalkForwardAnalyzer:
 
         # Process each window
         for i, (train_start, train_end, test_start, test_end) in enumerate(windows, 1):
-            print(f"\n{'='*70}")
+            print(f"\n{'=' * 70}")
             print(f"Window {i}/{len(windows)}")
             print(f"Train: {train_start} to {train_end}")
             print(f"Test:  {test_start} to {test_end}")
-            print(f"{'='*70}")
+            print(f"{'=' * 70}")
 
             # Split data
             train_data = self.data[

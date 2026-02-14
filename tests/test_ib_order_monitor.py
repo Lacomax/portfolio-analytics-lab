@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ibkr.order_monitor import OrderMonitor
+from src.ibkr.order_monitor import OrderMonitor
 
 
 @dataclass

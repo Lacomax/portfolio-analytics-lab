@@ -641,8 +641,11 @@ class TradingCalendar:
         # Get current time in market timezone
         now = datetime.now(tz) if PYTZ_AVAILABLE and tz else datetime.now()
 
-        # Weekend - no need to close
+        # Weekend: daytime markets (stocks, CFDs) should close;
+        # overnight markets (CME, FOREX) remain open on Friday evening
         if now.weekday() >= 5:
+            if not market_hours.overnight:
+                return True, f"Weekend - {market} market closed"
             return False, "Weekend"
 
         t = now.time()
@@ -673,7 +676,7 @@ class TradingCalendar:
                     logger.debug(
                         "Timezone conversion fallback for %s", market, exc_info=True
                     )
-            return True, f"EOD close ({market} closes {close_time_str})"
+            return True, f"{market} closes {close_time_str}"
 
         # Also close if market already closed (position somehow still open)
         if t >= close_time:

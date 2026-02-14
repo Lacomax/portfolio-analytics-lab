@@ -546,6 +546,7 @@ class TradingTelegramBot:
             "position_details": positions,
             "trades_history": ib_state.get("trades", []),
             "cash": ib_state.get("cash", 0),
+            "equity": ib_state.get("equity", 10000),
             "initial_capital": ib_state.get("initial_capital", 10000),
             "open_positions": len(positions),
         }

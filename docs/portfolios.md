@@ -252,7 +252,7 @@ Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on C
 > - **AGGRESSIVE**: High risk, poor performance
 > - **REDDIT**: Based on r/Daytrading strategies (ORB, SMA10+MACD, Market Structure) - underperformed
 >
-> Historical data archived in `data/archive/`. See `docs/REDDIT_RESEARCH_2026-01-24.md` for research details.
+> Historical data archived in `data/archive/`.
 
 ---
 

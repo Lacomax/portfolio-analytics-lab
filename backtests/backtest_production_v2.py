@@ -35,11 +35,19 @@ LIVE TRADING PARITY (2026-02-08):
 - EOD_CLOSE: Market-aware exit before close
 - MAX portfolio: CPCV-optimized parameters
 - Margin-aware exit cash: margin_cost * shares + PnL (Bug #32)
+
+FLAGS:
+    --months N          Lookback period (default: 3)
+    --quick             Use 1 month only
+    --analyze           Print detailed analysis
+    --skip-download     Reuse cached OHLCV data (checks production cache first,
+                        then CPCV cache at data/cpcv_results/cache_phase0.pkl)
 """
 
 import argparse
 import json
 import logging
+import pickle
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -97,6 +105,19 @@ from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
+
+# =============================================================================
+# CACHE PATHS
+# =============================================================================
+
+_CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "backtest_cache"
+_CACHE_FILE = _CACHE_DIR / "production_v2_ohlcv.pkl"
+_CPCV_CACHE = (
+    Path(__file__).resolve().parent.parent
+    / "data"
+    / "cpcv_results"
+    / "cache_phase0.pkl"
+)
 
 # =============================================================================
 # SYMBOL LOADING FROM VALIDATED WATCHLIST
@@ -368,10 +389,15 @@ def _signal_to_dict(
     if signal is None:
         return {}
 
-    # Calculate R:R from ATR (2x stop, 3x target)
-    stop_distance = 2 * atr_val
-    target_distance = 3 * atr_val
-    risk_reward = target_distance / stop_distance if stop_distance > 0 else 0
+    # Use signal's own R:R (volatility-adaptive stop/target multipliers)
+    # instead of hardcoded 3/2 = 1.50 which blocks HYBRID (needs 1.70)
+    # and MAX (needs 1.70) at normal VIX.  Bug fix v3.55.3.
+    risk_reward = getattr(signal, "risk_reward", 0)
+    if not risk_reward or risk_reward <= 0:
+        # Fallback to ATR-based calculation
+        stop_distance = 2 * atr_val
+        target_distance = 3 * atr_val
+        risk_reward = target_distance / stop_distance if stop_distance > 0 else 0
 
     # Efficiency ratio from signal if available
     er = getattr(signal, "efficiency_ratio", 0.5)
@@ -453,8 +479,12 @@ class ProductionBacktesterV2:
     COOLDOWN_MIN_LOSS_DOLLARS = -3.0
     COOLDOWN_BARS = 6  # ~30 min at 5m interval
 
-    def __init__(self, months: int = 3):
+    def __init__(self, months: int = 3, skip_download: bool = False):
         self.months = months
+        self.skip_download = skip_download
+
+        # OHLCV data cache: (symbol, interval) -> DataFrame
+        self._data_cache: dict[tuple[str, str], pd.DataFrame] = {}
 
         # Load TradingConfig from config.yaml (single source of truth)
         self.config = TradingConfig.from_config_yaml()
@@ -513,6 +543,14 @@ class ProductionBacktesterV2:
         return symbol
 
     def _fetch_data(self, symbol: str, interval: str) -> pd.DataFrame | None:
+        # Check in-memory cache first (populated by _load_or_download_all)
+        cache_key = (symbol, interval)
+        if cache_key in self._data_cache:
+            df = self._data_cache[cache_key]
+            if df is not None and len(df) >= 60:
+                return df
+            return None
+
         yahoo_ticker = self._get_yahoo_ticker(symbol)
         try:
             end = datetime.now()
@@ -521,11 +559,94 @@ class ProductionBacktesterV2:
                 start=start, end=end, interval=interval
             )
             if df.empty or len(df) < 60:
+                self._data_cache[cache_key] = None
                 return None
+            # Normalize to lowercase (yfinance returns Open/High/Low/Close)
+            df.columns = df.columns.str.lower()
+            self._data_cache[cache_key] = df
             return df
         except Exception as e:
             logger.debug(f"Error fetching data for {symbol} ({yahoo_ticker}): {e}")
+            self._data_cache[cache_key] = None
             return None
+
+    # =========================================================================
+    # DATA DOWNLOAD / CACHE
+    # =========================================================================
+
+    def _load_or_download_all(self) -> None:
+        """Download all OHLCV data and cache, or load from cache if --skip-download.
+
+        Also checks for CPCV cache (``data/cpcv_results/cache_phase0.pkl``) as a
+        fallback data source when the production backtest's own cache is missing.
+        """
+        # Build list of (symbol, interval) pairs
+        interval_map = {
+            "us_stocks": "1h",
+            "crypto": "4h",
+            "europe": "4h",
+            "asia": "1h",
+            "emerging": "1h",
+            "futures": "4h",
+            "forex": "4h",
+            "cfds": "4h",
+        }
+        all_pairs = []
+        for region, interval in interval_map.items():
+            for sym in self.symbols.get(region, []):
+                all_pairs.append((sym, interval))
+
+        if self.skip_download:
+            # Try production cache first
+            if _CACHE_FILE.exists():
+                age_h = (
+                    datetime.now() - datetime.fromtimestamp(_CACHE_FILE.stat().st_mtime)
+                ).total_seconds() / 3600
+                print(f"  Loading production cache ({age_h:.1f}h old)...")
+                with open(_CACHE_FILE, "rb") as f:
+                    self._data_cache = pickle.load(f)
+                print(f"  Loaded {len(self._data_cache)} symbol/interval pairs")
+                return
+            # Try CPCV cache as fallback
+            if _CPCV_CACHE.exists():
+                age_h = (
+                    datetime.now() - datetime.fromtimestamp(_CPCV_CACHE.stat().st_mtime)
+                ).total_seconds() / 3600
+                print(f"  CPCV cache found ({age_h:.1f}h old), converting...")
+                with open(_CPCV_CACHE, "rb") as f:
+                    cpcv_data, _, _ = pickle.load(f)
+                # CPCV stores symbol -> (DataFrame, is_crypto) tuples
+                loaded = 0
+                for sym, interval in all_pairs:
+                    if sym in cpcv_data and cpcv_data[sym] is not None:
+                        val = cpcv_data[sym]
+                        # Extract DataFrame from (df, is_crypto) tuple
+                        df = val[0] if isinstance(val, tuple) else val
+                        # Normalize columns: yfinance returns Open/High/Low/Close
+                        # but UnifiedSignalScorer expects lowercase
+                        df.columns = df.columns.str.lower()
+                        self._data_cache[(sym, interval)] = df
+                        loaded += 1
+                print(f"  Loaded {loaded}/{len(all_pairs)} symbols from CPCV cache")
+                del cpcv_data
+                return
+            print("  No cache found, downloading fresh data...")
+
+        # Download all data
+        total = len(all_pairs)
+        for i, (sym, interval) in enumerate(all_pairs):
+            self._fetch_data(sym, interval)
+            if (i + 1) % 20 == 0:
+                print(f"  Downloaded {i + 1}/{total} symbols...")
+
+        # Save cache for --skip-download
+        cached = {k: v for k, v in self._data_cache.items() if v is not None}
+        if cached:
+            _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            with open(_CACHE_FILE, "wb") as f:
+                pickle.dump(self._data_cache, f, protocol=pickle.HIGHEST_PROTOCOL)
+            size_mb = _CACHE_FILE.stat().st_size / 1024 / 1024
+            print(f"  Cache saved: {len(cached)} symbols ({size_mb:.1f} MB)")
 
     # =========================================================================
     # ENTRY CHECKS - Delegated to src/core/entry_filters
@@ -555,7 +676,7 @@ class ProductionBacktesterV2:
             signal=signal,
             symbol=symbol,
             atr_val=atr_val,
-            price=df["Close"].iloc[-1],
+            price=df["close"].iloc[-1],
             direction=direction,
         )
 
@@ -668,7 +789,7 @@ class ProductionBacktesterV2:
             pf_name=pf_name,
             signal=signal,
             atr_val=atr_val,
-            price=df["Close"].iloc[-1],
+            price=df["close"].iloc[-1],
             regime=regime,
         )
 
@@ -962,6 +1083,21 @@ class ProductionBacktesterV2:
         region = _get_region_for_symbol(symbol)
         print(f"  {symbol} ({region.upper()}): {len(df)} bars")
 
+        # Reset per-symbol state — the backtest processes symbols sequentially
+        # (all bars of BTC, then all bars of SOL, etc.) unlike production
+        # which scans all symbols simultaneously each cycle.  Without reset:
+        # 1. cooling_until bar numbers from crypto (2185 bars) block stocks
+        #    (1771 bars) since stock bar 1770 < crypto cooldown bar 1826.
+        # 2. peak_equity from crypto's high-water mark causes permanent 10%+
+        #    drawdown that blocks ALL subsequent non-crypto entries.
+        # 3. daily_pnl accumulated from crypto prevents entries for stocks.
+        # Bug fix v3.55.3.
+        for pf in self.PORTFOLIOS:
+            self.cooling_until[pf] = 0
+            self.consecutive_losses[pf] = 0
+            self.peak_equity[pf] = self.equity[pf]
+            self.daily_pnl[pf] = 0.0
+
         # Look up registry specs for margin instruments (once per symbol)
         futures_spec: FuturesContractSpec | None = (
             get_contract_spec(symbol) if sym_is_futures else None
@@ -978,7 +1114,7 @@ class ProductionBacktesterV2:
         self.symbol_interval_hours[symbol] = interval_hours
 
         atr_values = calculate_atr(
-            df["High"].values, df["Low"].values, df["Close"].values, 14
+            df["high"].values, df["low"].values, df["close"].values, 14
         )
 
         total_bars = len(df)
@@ -988,14 +1124,14 @@ class ProductionBacktesterV2:
             self.daily_pnl[pf] = 0.0
 
         for i in range(50, len(df)):
-            price = df["Close"].iloc[i]
+            price = df["close"].iloc[i]
             atr_val = (
                 atr_values[i]
                 if i < len(atr_values) and not np.isnan(atr_values[i])
-                else (df["High"].iloc[i] - df["Low"].iloc[i])
+                else (df["high"].iloc[i] - df["low"].iloc[i])
             )
             df_slice = df.iloc[: i + 1].copy()
-            regime = detect_regime(df_slice["Close"].values)
+            regime = detect_regime(df_slice["close"].values)
 
             # Generate signal (all 5 portfolios use unified scorer)
             unified_signal = None
@@ -1115,17 +1251,26 @@ class ProductionBacktesterV2:
                         if shares <= 0:
                             continue
 
-                    # ATR-based stop and target for all portfolios
-                    stop = (
-                        price - (2 * atr_val)
-                        if direction == "long"
-                        else price + (2 * atr_val)
-                    )
-                    target = (
-                        price + (3 * atr_val)
-                        if direction == "long"
-                        else price - (3 * atr_val)
-                    )
+                    # Use signal's volatility-adaptive stop/target when
+                    # available, falling back to simple 2x/3x ATR.
+                    # This matches production (UnifiedSignalScorer calculates
+                    # stop_multiplier based on ATR percentile).  Bug fix v3.55.3.
+                    sig_stop = getattr(unified_signal, "stop_loss", 0)
+                    sig_target = getattr(unified_signal, "target", 0)
+                    if sig_stop and sig_stop > 0 and sig_target and sig_target > 0:
+                        stop = sig_stop
+                        target = sig_target
+                    else:
+                        stop = (
+                            price - (2 * atr_val)
+                            if direction == "long"
+                            else price + (2 * atr_val)
+                        )
+                        target = (
+                            price + (3 * atr_val)
+                            if direction == "long"
+                            else price - (3 * atr_val)
+                        )
 
                     # Calculate entry commission
                     entry_comm = calculate_commission(
@@ -1156,7 +1301,7 @@ class ProductionBacktesterV2:
                     )
 
         # Close remaining
-        last_price = df["Close"].iloc[-1]
+        last_price = df["close"].iloc[-1]
         last_bar = len(df) - 1
         for _pf_name, pf_positions in self.positions.items():
             if symbol in pf_positions:
@@ -1167,9 +1312,9 @@ class ProductionBacktesterV2:
         # Calculate total symbols
         total_symbols = sum(len(v) for v in self.symbols.values())
 
-        print(f"\n{'='*90}")
+        print(f"\n{'=' * 90}")
         print(f"PRODUCTION BACKTEST V2 - ALL REGIONS ({total_symbols} SYMBOLS)")
-        print(f"{'='*90}")
+        print(f"{'=' * 90}")
         print(f"Symbols: {total_symbols} total across 8 instrument types")
         print(
             f"  Crypto: {len(self.symbols['crypto'])} (4h) | "
@@ -1191,7 +1336,13 @@ class ProductionBacktesterV2:
             f"min_position: ${self.config.positions.min_position_value:.0f} | "
             f"cooldown: {self.COOLDOWN_BARS} bars after {self.COOLDOWN_CONSECUTIVE_LOSSES} losses"
         )
-        print(f"{'='*90}\n")
+        skip_tag = " [--skip-download]" if self.skip_download else ""
+        print(f"{'=' * 90}\n")
+
+        # Phase 0: Download/load data
+        print(f"--- Phase 0: Loading OHLCV data{skip_tag} ---")
+        self._load_or_download_all()
+        print()
 
         # Run crypto (4h)
         if self.symbols["crypto"]:
@@ -1246,11 +1397,11 @@ class ProductionBacktesterV2:
 
     def print_results(self):
         total_symbols = sum(len(v) for v in self.symbols.values())
-        print(f"\n{'='*130}")
+        print(f"\n{'=' * 130}")
         print(
             f"COMBINED RESULTS - ALL 5 PORTFOLIOS ({total_symbols} Symbols, 8 Instrument Types)"
         )
-        print(f"{'='*130}\n")
+        print(f"{'=' * 130}\n")
 
         header = (
             f"{'Portfolio':<12} {'Total':>6} {'Crypt':>5} {'US':>4} {'EU':>4} "
@@ -1280,9 +1431,9 @@ class ProductionBacktesterV2:
             )
 
         # Regional P&L breakdown
-        print(f"\n{'='*130}")
+        print(f"\n{'=' * 130}")
         print("P&L BY REGION / INSTRUMENT TYPE")
-        print(f"{'='*130}")
+        print(f"{'=' * 130}")
         header = (
             f"{'Portfolio':<12} {'Crypto':>10} {'US':>10} {'Europe':>10} "
             f"{'Asia':>10} {'Emerging':>10} {'Futures':>10} {'Forex':>10} {'CFDs':>10}"
@@ -1298,9 +1449,9 @@ class ProductionBacktesterV2:
             )
 
         # Exit reason analysis
-        print(f"\n{'='*110}")
+        print(f"\n{'=' * 110}")
         print("EXIT REASONS (Live Trading Parity)")
-        print(f"{'='*110}")
+        print(f"{'=' * 110}")
 
         all_exit_counts: dict[str, int] = {}
         for r in self.results.values():
@@ -1313,9 +1464,9 @@ class ProductionBacktesterV2:
             print(f"  {reason:<25} {count:>6} trades")
 
         # Verification: HYBRID crypto should match SMART crypto
-        print(f"\n{'='*110}")
+        print(f"\n{'=' * 110}")
         print("VERIFICATION: HYBRID Delegation")
-        print(f"{'='*110}")
+        print(f"{'=' * 110}")
 
         hybrid = self.results["HYBRID"]
         smart = self.results["SMART"]
@@ -1344,16 +1495,16 @@ class ProductionBacktesterV2:
             f"  MAX stocks:    {len(max_pf.stock_trades)} trades, ${max_pf.stock_pnl:,.0f} P&L"
         )
 
-        print(f"\n{'='*110}")
+        print(f"\n{'=' * 110}")
         winner = sorted_results[0]
         print(f"WINNER: {winner.name} with ${winner.total_pnl:,.2f} total P&L")
-        print(f"{'='*110}\n")
+        print(f"{'=' * 110}\n")
 
     def print_detailed_analysis(self):
         """Print detailed per-symbol analysis for optimization."""
-        print(f"\n{'='*110}")
+        print(f"\n{'=' * 110}")
         print("DETAILED SYMBOL ANALYSIS (Best Portfolio: SMART)")
-        print(f"{'='*110}\n")
+        print(f"{'=' * 110}\n")
 
         # Focus on best portfolio for optimization
         best_pf = self.results["SMART"]
@@ -1428,9 +1579,9 @@ class ProductionBacktesterV2:
             )
 
         # Exit reason effectiveness
-        print(f"\n{'='*110}")
+        print(f"\n{'=' * 110}")
         print("EXIT REASON EFFECTIVENESS (SMART portfolio)")
-        print(f"{'='*110}\n")
+        print(f"{'=' * 110}\n")
 
         exit_stats: dict[str, dict] = {}
         for trade in best_pf.trades:
@@ -1456,9 +1607,9 @@ class ProductionBacktesterV2:
             )
 
         # Portfolio comparison with more detail
-        print(f"\n{'='*110}")
+        print(f"\n{'=' * 110}")
         print("PORTFOLIO STRATEGY COMPARISON")
-        print(f"{'='*110}\n")
+        print(f"{'=' * 110}\n")
 
         print(
             f"{'Portfolio':<12} {'Trades':>7} {'WR%':>7} {'PF':>7} {'AvgWin':>9} {'AvgLoss':>9} {'Expectancy':>10}"
@@ -1488,9 +1639,9 @@ class ProductionBacktesterV2:
             )
 
         # Regional analysis across all portfolios
-        print(f"\n{'='*110}")
+        print(f"\n{'=' * 110}")
         print("REGIONAL PERFORMANCE (All Portfolios Combined)")
-        print(f"{'='*110}\n")
+        print(f"{'=' * 110}\n")
 
         region_stats: dict[str, dict] = {}
         for pf in self.results.values():
@@ -1515,9 +1666,9 @@ class ProductionBacktesterV2:
             )
 
         # Recommendations
-        print(f"\n{'='*110}")
+        print(f"\n{'=' * 110}")
         print("OPTIMIZATION RECOMMENDATIONS")
-        print(f"{'='*110}\n")
+        print(f"{'=' * 110}\n")
 
         # Find symbols to potentially remove (consistent losers)
         losers = [
@@ -1576,7 +1727,7 @@ class ProductionBacktesterV2:
                         "    --> TIME_EXIT hurting crypto, consider extending to 36h or 48h"
                     )
 
-        print(f"\n{'='*110}\n")
+        print(f"\n{'=' * 110}\n")
 
 
 def main():
@@ -1586,11 +1737,16 @@ def main():
     parser.add_argument(
         "--analyze", action="store_true", help="Include detailed analysis"
     )
+    parser.add_argument(
+        "--skip-download",
+        action="store_true",
+        help="Reuse cached OHLCV data (own cache or CPCV cache)",
+    )
     args = parser.parse_args()
 
     months = 1 if args.quick else args.months
 
-    bt = ProductionBacktesterV2(months=months)
+    bt = ProductionBacktesterV2(months=months, skip_download=args.skip_download)
     bt.run()
     bt.print_results()
 

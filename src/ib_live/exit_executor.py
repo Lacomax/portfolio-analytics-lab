@@ -33,17 +33,6 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
-from ibkr.connector import IBKRConnector
-from ibkr.order_monitor import OrderMonitor
-from ibkr.orders import (
-    OrderManager,
-    OrderRequest,
-    OrderType,
-    TimeInForce,
-    round_to_tick_size,
-)
-from ibkr.position_bridge import IBPositionBridge
-from ibkr.symbol_router import create_ib_contract
 from src.core.commission import calculate_commission
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
 from src.core.futures_roll import should_roll
@@ -55,7 +44,18 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, Position, Trade
-from src.utils.currency import get_fx_rate, get_price_in_usd
+from src.ibkr.connector import IBKRConnector
+from src.ibkr.order_monitor import OrderMonitor
+from src.ibkr.orders import (
+    OrderManager,
+    OrderRequest,
+    OrderType,
+    TimeInForce,
+    round_to_tick_size,
+)
+from src.ibkr.position_bridge import IBPositionBridge
+from src.ibkr.symbol_router import create_ib_contract
+from src.utils.currency import get_fx_rate, get_price_in_usd, get_usd_to_native
 
 logger = logging.getLogger(__name__)
 
@@ -245,11 +245,19 @@ def update_all_positions(
                             symbol,
                             check_order_id,
                         )
-                        exit_price = (
-                            status.avg_fill_price
-                            if status.avg_fill_price and status.avg_fill_price > 0
-                            else bridge.position.current_price
-                        )
+                        if status.avg_fill_price and status.avg_fill_price > 0:
+                            # IB fill price is in native currency — convert to USD
+                            exit_price = get_price_in_usd(status.avg_fill_price, symbol)
+                            _log.debug(
+                                "[FX] %s CLOSING exit: native_fill=%.4f → USD=%.4f (fx=%.6f)",
+                                symbol,
+                                status.avg_fill_price,
+                                exit_price,
+                                get_fx_rate(symbol),
+                            )
+                        else:
+                            # current_price is already USD (set by helpers.get_current_price)
+                            exit_price = bridge.position.current_price
                         complete_closing_exit(
                             bridge=bridge,
                             exit_price=exit_price,
@@ -834,8 +842,7 @@ def sync_stop_to_ib(
 
     # Convert USD stop to native currency for IB (Bug Prevention #28)
     # Round to tick size to avoid Error 110 (min price variation)
-    fx_rate = get_fx_rate(bridge.symbol)
-    ib_stop = new_stop / fx_rate if fx_rate > 0 and fx_rate != 1.0 else new_stop
+    ib_stop = get_usd_to_native(new_stop, bridge.symbol)
     ib_stop = round_to_tick_size(ib_stop) or ib_stop
 
     success = order_manager.modify_order(
@@ -1144,8 +1151,7 @@ def execute_full_exit(
             if not close_order_id:
                 # Order placement failed entirely -- keep position
                 _log.error(
-                    "[EXIT] %s close order placement failed -- "
-                    "position stays in state",
+                    "[EXIT] %s close order placement failed -- position stays in state",
                     symbol,
                 )
                 bridge.orders.state = "CLOSING"
@@ -1191,6 +1197,13 @@ def execute_full_exit(
                     # for consistent P&L (entry prices stored in USD). Bug fix v3.48.9.
                     actual_exit_price = get_price_in_usd(
                         status_info.avg_fill_price, symbol
+                    )
+                    _log.debug(
+                        "[FX] %s exit: native_fill=%.4f → USD=%.4f (fx=%.6f)",
+                        symbol,
+                        status_info.avg_fill_price,
+                        actual_exit_price,
+                        get_fx_rate(symbol),
                     )
             else:
                 # Order not filled -- market likely closed
@@ -1400,12 +1413,12 @@ def complete_closing_exit(
     for positions whose close order was submitted in a previous cycle
     and has now been confirmed as filled.
 
-    Currency conversion: converts IB fill price (native currency) to
-    USD via ``get_price_in_usd()`` before P&L calculation.
+    The caller is responsible for converting IB fill prices to USD
+    before calling this function (Bug Prevention #40).
 
     Args:
         bridge: Position bridge in CLOSING state.
-        exit_price: IB fill price (may be in native currency).
+        exit_price: Exit price in USD (caller handles currency conversion).
         positions: Open positions dict (position removed on success).
         trades: Trade history list (appended).
         recently_closed: Recently closed dict (mutated).
@@ -1422,8 +1435,8 @@ def complete_closing_exit(
     pos = bridge.position
     symbol = pos.symbol
 
-    # Convert fill price to USD if needed
-    actual_exit_price = get_price_in_usd(exit_price, symbol)
+    # exit_price is already in USD (caller converts at the source — Bug Prevention #40)
+    actual_exit_price = exit_price
 
     exit_commission = calculate_commission(
         shares=pos.shares,
@@ -1660,6 +1673,13 @@ def execute_partial_exit(
                 # IB returns fill price in native currency; convert to USD
                 # for consistent P&L (entry prices stored in USD). Bug fix v3.48.9.
                 actual_exit_price = get_price_in_usd(status_info.avg_fill_price, symbol)
+                _log.debug(
+                    "[FX] %s partial exit: native_fill=%.4f → USD=%.4f (fx=%.6f)",
+                    symbol,
+                    status_info.avg_fill_price,
+                    actual_exit_price,
+                    get_fx_rate(symbol),
+                )
             exit_price = actual_exit_price
 
             # Modify SL/TP quantity for remaining shares (stocks + crypto futures)
@@ -1886,14 +1906,9 @@ def roll_futures_position(
         action = "BUY" if pos.direction == "long" else "SELL"
         # Convert USD prices to native currency for IB bracket (Bug Prevention #28)
         # Round to tick size to avoid Error 110 (min price variation)
-        fx_rate = get_fx_rate(symbol)
-        ib_stop = (
-            pos.stop_loss / fx_rate if fx_rate > 0 and fx_rate != 1.0 else pos.stop_loss
-        )
+        ib_stop = get_usd_to_native(pos.stop_loss, symbol)
         ib_stop = round_to_tick_size(ib_stop) or ib_stop
-        ib_target = (
-            pos.target / fx_rate if fx_rate > 0 and fx_rate != 1.0 else pos.target
-        )
+        ib_target = get_usd_to_native(pos.target, symbol)
         ib_target = round_to_tick_size(ib_target) or ib_target
         order_req = OrderRequest(
             contract=contract,
@@ -1936,8 +1951,7 @@ def roll_futures_position(
 
     if notify:
         notify(
-            f"ROLL {symbol}: {old_month} -> {next_month} "
-            f"({pos.shares:.0f} contracts)"
+            f"ROLL {symbol}: {old_month} -> {next_month} ({pos.shares:.0f} contracts)"
         )
     if save_state:
         save_state()
@@ -2010,9 +2024,15 @@ def place_protective_stop(
 
     # Convert USD stop to native currency for IB (Bug Prevention #28)
     # Round to tick size to avoid Error 110 (min price variation)
-    fx_rate = get_fx_rate(symbol)
-    ib_stop = stop_price / fx_rate if fx_rate > 0 and fx_rate != 1.0 else stop_price
+    ib_stop = get_usd_to_native(stop_price, symbol)
     ib_stop = round_to_tick_size(ib_stop) or ib_stop
+    _log.debug(
+        "[FX] %s: USD stop=%.4f → native=%.4f (fx=%.6f)",
+        symbol,
+        stop_price,
+        ib_stop,
+        get_fx_rate(symbol),
+    )
 
     order_req = OrderRequest(
         contract=contract,
