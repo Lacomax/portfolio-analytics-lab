@@ -87,27 +87,42 @@ def prequalify_contracts(
     if dry_run or not connector:
         return
 
+    import time as _time_mod
+
     symbols = list(validated_symbols.keys())
-    removed: list[str] = []
+    failed: list[str] = []
     for symbol in symbols:
         contract = get_contract(symbol, contract_cache, connector, _log)
         if contract is None:
-            removed.append(symbol)
+            failed.append(symbol)
 
-    for sym in removed:
+    # Retry failed symbols once after 2s (handles transient IB timeouts)
+    if failed:
+        _log.info(
+            "[STARTUP] Retrying %d failed qualifications in 2s...",
+            len(failed),
+        )
+        _time_mod.sleep(2)
+        still_failed: list[str] = []
+        for symbol in failed:
+            contract = get_contract(symbol, contract_cache, connector, _log)
+            if contract is None:
+                still_failed.append(symbol)
+        failed = still_failed
+
+    for sym in failed:
         del validated_symbols[sym]
         contract_cache.pop(sym, None)
 
-    if removed:
+    if failed:
         _log.warning(
             "[STARTUP] Removed %d unsupported symbols: %s",
-            len(removed),
-            ", ".join(removed[:15])
-            + (f" (+{len(removed) - 15} more)" if len(removed) > 15 else ""),
+            len(failed),
+            ", ".join(failed),
         )
     _log.info(
         "[STARTUP] %d/%d symbols qualified on IB",
-        len(symbols) - len(removed),
+        len(symbols) - len(failed),
         len(symbols),
     )
 

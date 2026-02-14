@@ -175,7 +175,7 @@ class CircuitBreaker:
         def wrapper(*args, **kwargs):
             if not self.is_allowed():
                 raise CircuitOpenError(
-                    f"Circuit breaker is open. Try again in " f"{self.config.timeout}s"
+                    f"Circuit breaker is open. Try again in {self.config.timeout}s"
                 )
 
             try:

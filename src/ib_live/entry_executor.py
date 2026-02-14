@@ -511,7 +511,16 @@ def execute_entry(
 
         parent_order_id = order_manager.create_order(order_req)
         if not parent_order_id:
-            log_decision_fn("SKIP", symbol, "Order placement failed", None)
+            # Retry once after 3s — handles brief IB disconnections
+            import time as _time_mod
+
+            logger.warning("[ENTRY] %s: Order failed, retrying in 3s...", symbol)
+            _time_mod.sleep(3)
+            parent_order_id = order_manager.create_order(order_req)
+        if not parent_order_id:
+            log_decision_fn(
+                "SKIP", symbol, "Order placement failed (after retry)", None
+            )
             return False, equity, cash, total_commissions, crypto_update
 
         # ── Wait for fill confirmation ────────────────────────────────

@@ -440,8 +440,7 @@ def get_grid(portfolio_name: str, quick: bool = False) -> list[MultiPortfolioPar
 
     if name not in builders:
         raise ValueError(
-            f"Unknown portfolio: {portfolio_name}. "
-            f"Valid: {', '.join(builders.keys())}"
+            f"Unknown portfolio: {portfolio_name}. Valid: {', '.join(builders.keys())}"
         )
 
     return builders[name](quick=quick)

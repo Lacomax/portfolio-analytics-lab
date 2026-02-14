@@ -3142,7 +3142,7 @@ def print_results_table(results: list[ParamResult], title: str, top_n: int = 20)
     for i, r in enumerate(sorted_results[:top_n]):
         overfit_flag = "OFIT" if r.is_overfit else "OK"
         print(
-            f"{i+1:>4} | {r.params.rr_ratio:>4.1f} | {r.params.min_score:>5} | "
+            f"{i + 1:>4} | {r.params.rr_ratio:>4.1f} | {r.params.min_score:>5} | "
             f"{r.params.trail_stock:>4.1f} | {r.params.trail_crypto:>4.1f} | "
             f"{r.params.partial_exit_pct:>4.1f} | "
             f"{r.params.breakeven_pct:>4.2f} | {r.params.tiered_tier1_pct:>4.1f} | "
@@ -3182,7 +3182,7 @@ def print_comparison(current_config: dict, best_result: ParamResult, asset_class
     print(
         f"  {'Parameter':<25} | {'Current':>10} | {'CPCV Optimal':>12} | {'Change':>10}"
     )
-    print(f"  {'-'*25}-+-{'-'*10}-+-{'-'*12}-+-{'-'*10}")
+    print(f"  {'-' * 25}-+-{'-' * 10}-+-{'-' * 12}-+-{'-' * 10}")
 
     params = best_result.params
     comparisons = [
@@ -3502,8 +3502,8 @@ def main():
                         rate = (idx + 1) / elapsed if elapsed > 0 else 0
                         eta = (len(grid) - idx - 1) / rate if rate > 0 else 0
                         log.info(
-                            f"  [{asset_class}] {idx+1}/{len(grid)} "
-                            f"({(idx+1)/len(grid)*100:.0f}%) - "
+                            f"  [{asset_class}] {idx + 1}/{len(grid)} "
+                            f"({(idx + 1) / len(grid) * 100:.0f}%) - "
                             f"ETA: {eta:.0f}s - {param_set}"
                         )
                     result = optimizer.evaluate_param_set(param_set, data, asset_class)
@@ -3535,7 +3535,7 @@ def main():
                             eta = (total - completed) / rate if rate > 0 else 0
                             log.info(
                                 f"  [{asset_class}] {completed}/{total} "
-                                f"({completed/total*100:.0f}%) - "
+                                f"({completed / total * 100:.0f}%) - "
                                 f"ETA: {eta:.0f}s ({rate:.1f} combos/s)"
                             )
 

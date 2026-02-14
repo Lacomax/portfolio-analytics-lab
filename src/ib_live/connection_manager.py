@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 # Max consecutive orphan recovery attempts before giving up
 MAX_ORPHAN_RETRIES = 5
 
+# Rate-limit orphan warnings: symbol → last_warning_time
+_orphan_warn_times: dict[str, float] = {}
+_ORPHAN_WARN_INTERVAL = 3600  # Log WARNING at most once per hour per symbol
+
 if TYPE_CHECKING:
     # Avoid circular imports; these are only needed for type annotations.
     pass
@@ -341,13 +345,27 @@ def on_orphaned_order(
                 order_monitor.untrack(order_id)
             return
 
-        _log.warning(
-            "[ORPHAN] %s: %s — auto-recovering (attempt %d/%d)",
-            symbol,
-            reason,
-            failures,
-            max_retries,
-        )
+        # Rate-limit orphan warnings: WARNING once per hour per symbol,
+        # DEBUG for subsequent attempts (prevents 45K+ warning lines)
+        now = time.time()
+        last_warn = _orphan_warn_times.get(symbol, 0.0)
+        if now - last_warn >= _ORPHAN_WARN_INTERVAL:
+            _orphan_warn_times[symbol] = now
+            _log.warning(
+                "[ORPHAN] %s: %s — auto-recovering (attempt %d/%d)",
+                symbol,
+                reason,
+                failures,
+                max_retries,
+            )
+        else:
+            _log.debug(
+                "[ORPHAN] %s: %s — auto-recovering (attempt %d/%d)",
+                symbol,
+                reason,
+                failures,
+                max_retries,
+            )
 
         # Place replacement stop
         new_id = place_protective_stop_fn(

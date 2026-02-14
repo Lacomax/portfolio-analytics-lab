@@ -121,7 +121,7 @@ class ProgressTracker:
         print(
             f"\r{bar} {pct:5.1f}% | "
             f"OK:{self.completed} Err:{self.failed} Skip:{self.skipped} | "
-            f"Rate:{rate:.1f}/s ETA:{eta/60:.1f}m",
+            f"Rate:{rate:.1f}/s ETA:{eta / 60:.1f}m",
             end="",
             flush=True,
         )
@@ -479,7 +479,7 @@ def main():
     logger.info("\n" + "=" * 60)
     logger.info("📊 POPULATION COMPLETE")
     logger.info("=" * 60)
-    logger.info(f"⏱️  Time: {elapsed/60:.1f} minutes")
+    logger.info(f"⏱️  Time: {elapsed / 60:.1f} minutes")
     logger.info(f"✅ Completed: {stats['completed']}/{stats['total']}")
     logger.info(f"❌ Failed: {stats['failed']}")
     logger.info(f"📦 Already cached: {stats['cached']}")

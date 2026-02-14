@@ -1313,7 +1313,7 @@ def print_portfolio_summary() -> None:
             passed = len(data.get("passed", []))
             failed = len(data.get("failed", []))
             total = passed + failed
-            rate = f"{passed/total*100:.1f}%" if total > 0 else "N/A"
+            rate = f"{passed / total * 100:.1f}%" if total > 0 else "N/A"
             print(f"{portfolio:<14} {passed:>8} {failed:>8} {rate:>10}")
 
     print("=" * 70)

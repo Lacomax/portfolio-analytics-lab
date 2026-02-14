@@ -138,8 +138,8 @@ class SymbolValidator:
             # Max gap threshold from config or default 90%
             max_gap_threshold = _validation_cfg.get("max_gap_pct", 0.90)
             if max_change > max_gap_threshold:  # Single-bar move (likely data error)
-                print(f"[WARN] EXTREME GAP ({max_change*100:.0f}%)")
-                return "WARNING", f"Extreme price gap: {max_change*100:.0f}%", details
+                print(f"[WARN] EXTREME GAP ({max_change * 100:.0f}%)")
+                return "WARNING", f"Extreme price gap: {max_change * 100:.0f}%", details
 
             # All checks passed
             print(f"[PASS] ({len(df)} bars, ${avg_price:.2f} avg)")
@@ -161,10 +161,10 @@ class SymbolValidator:
         symbols_list = watchlist.get("symbols", [])
         total = len(symbols_list)
 
-        print(f"\n{'='*80}")
+        print(f"\n{'=' * 80}")
         print(f"SYMBOL VALIDATION - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"Total symbols to validate: {total}")
-        print(f"{'='*80}\n")
+        print(f"{'=' * 80}\n")
 
         for i, sym_data in enumerate(symbols_list, 1):
             symbol = sym_data["symbol"]
@@ -193,13 +193,13 @@ class SymbolValidator:
             + len(self.results["warnings"])
         )
 
-        print(f"\n{'='*80}")
+        print(f"\n{'=' * 80}")
         print("VALIDATION SUMMARY")
-        print(f"{'='*80}")
+        print(f"{'=' * 80}")
         print(f"[PASSED]   {len(self.results['passed'])} / {total}")
         print(f"[WARNINGS] {len(self.results['warnings'])} / {total}")
         print(f"[FAILED]   {len(self.results['failed'])} / {total}")
-        print(f"{'='*80}\n")
+        print(f"{'=' * 80}\n")
 
         if self.results["failed"]:
             print("\n[FAILED SYMBOLS]:")

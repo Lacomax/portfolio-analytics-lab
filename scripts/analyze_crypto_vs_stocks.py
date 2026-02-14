@@ -504,7 +504,7 @@ def export_to_csv(by_type: dict, output_dir: Path) -> str:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     csv_file = (
-        output_dir / f'crypto_vs_stocks_{datetime.now().strftime("%Y-%m-%d")}.csv'
+        output_dir / f"crypto_vs_stocks_{datetime.now().strftime('%Y-%m-%d')}.csv"
     )
 
     headers = [

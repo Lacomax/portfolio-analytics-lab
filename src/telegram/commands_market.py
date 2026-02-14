@@ -1069,8 +1069,7 @@ async def _show_symbol_regime(
         logger.exception(f"Error in _show_symbol_regime: {e}")
         await bot._safe_reply(
             update,
-            f"\u274c Error getting regime for {symbol}\n"
-            f"Make sure the symbol is valid.",
+            f"\u274c Error getting regime for {symbol}\nMake sure the symbol is valid.",
         )
 
 

@@ -306,9 +306,9 @@ def format_notification_message(notif: dict) -> str:
     # Smart shares formatting (for crypto can be < 1)
     def fmt_shares(s):
         if s >= 1000000:
-            return f"{s/1000000:.1f}M"
+            return f"{s / 1000000:.1f}M"
         elif s >= 1000:
-            return f"{s/1000:.1f}K"
+            return f"{s / 1000:.1f}K"
         elif s >= 1:
             return f"{s:.0f}"
         elif s >= 0.01:
@@ -493,7 +493,7 @@ def format_notification_message(notif: dict) -> str:
         )
 
     elif notif_type == "COOLING_EXPIRED":
-        return f"<b>COOLING EXPIRED</b> | {portfolio}\n" f"Puede operar de nuevo"
+        return f"<b>COOLING EXPIRED</b> | {portfolio}\nPuede operar de nuevo"
 
     elif notif_type == "PARTIAL_EXIT":
         pnl_pct = notif.get("pnl_pct", 0)
@@ -514,8 +514,7 @@ def format_notification_message(notif: dict) -> str:
     elif notif_type == "MANUAL_CLOSE":
         pnl = notif.get("pnl", 0)
         return (
-            f"<b>MANUAL CLOSE</b> | {portfolio}\n"
-            f"<b>[{market}] {symbol}</b> ${pnl:+.2f}"
+            f"<b>MANUAL CLOSE</b> | {portfolio}\n<b>[{market}] {symbol}</b> ${pnl:+.2f}"
         )
 
     elif notif_type == "WARNING":

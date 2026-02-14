@@ -614,7 +614,7 @@ def main():
     if args.json:
         json_file = (
             output_dir
-            / f'portfolio_analysis_{datetime.now().strftime("%Y-%m-%d")}.json'
+            / f"portfolio_analysis_{datetime.now().strftime('%Y-%m-%d')}.json"
         )
         with open(json_file, "w", encoding="utf-8") as f:
             json.dump(

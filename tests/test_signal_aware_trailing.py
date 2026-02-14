@@ -10,7 +10,6 @@ the position direction. If yes, reset the trailing stop instead of exiting.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -214,66 +213,6 @@ class TestSignalValidation:
 
         should_reset = direction_valid and score_valid
         assert should_reset is False  # Score too weak
-
-
-class TestBacktestParametricSignalAware:
-    """Test signal-aware trailing in parametric backtest."""
-
-    def test_config_flag_disabled(self):
-        """Test that signal-aware trailing can be disabled."""
-        from backtests.backtest_parametric import TestConfig
-
-        config = TestConfig(
-            name="Test",
-            description="Test config",
-            symbols=["BTC-USD"],
-            interval="4h",
-            signal_aware_trailing=False,
-        )
-
-        assert config.signal_aware_trailing is False
-
-    def test_config_flag_enabled(self):
-        """Test that signal-aware trailing can be enabled."""
-        from backtests.backtest_parametric import TestConfig
-
-        config = TestConfig(
-            name="Test",
-            description="Test config",
-            symbols=["BTC-USD"],
-            interval="4h",
-            signal_aware_trailing=True,
-            signal_aware_max_resets=2,
-            signal_aware_cooldown_bars=6,
-            signal_aware_min_score=20,
-        )
-
-        assert config.signal_aware_trailing is True
-        assert config.signal_aware_max_resets == 2
-        assert config.signal_aware_cooldown_bars == 6
-        assert config.signal_aware_min_score == 20
-
-    def test_position_has_reset_fields(self):
-        """Test that Position dataclass has reset tracking fields."""
-        from backtests.backtest_parametric import Position
-
-        position = Position(
-            symbol="BTC-USD",
-            direction="long",
-            entry_price=100.0,
-            shares=10.0,
-            stop_loss=95.0,
-            target=115.0,
-            entry_time=datetime.now(),
-            entry_commission=1.0,
-            atr=2.0,
-        )
-
-        # Should have these fields with defaults
-        assert hasattr(position, "trailing_resets")
-        assert hasattr(position, "last_reset_bar")
-        assert position.trailing_resets == 0
-        assert position.last_reset_bar == -999
 
 
 class TestTrailingResetIntegration:

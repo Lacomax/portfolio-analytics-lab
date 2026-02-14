@@ -289,7 +289,7 @@ async def cmd_analyze(
         msg += f"<pre>Direccion: {signal.direction}\n"
         msg += f"Score:     {signal.score:+.0f}/100\n"
         msg += f"Calidad:   {signal.entry_quality}\n"
-        msg += f"Confianza: {signal.confidence*100:.0f}%</pre>\n\n"
+        msg += f"Confianza: {signal.confidence * 100:.0f}%</pre>\n\n"
 
         msg += "<b>NIVELES</b>\n"
         if signal.price > 100:

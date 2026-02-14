@@ -220,7 +220,7 @@ def detect_alpha_decay(
         is_degrading = True
         alert_level = "CRITICAL" if sharpe_ratio < 0.5 else "WARNING"
         messages.append(
-            f"Sharpe degraded {(1-sharpe_ratio)*100:.1f}% (30d={sharpe_30d:.2f} vs 6m={sharpe_6m:.2f})"
+            f"Sharpe degraded {(1 - sharpe_ratio) * 100:.1f}% (30d={sharpe_30d:.2f} vs 6m={sharpe_6m:.2f})"
         )
 
     # Win rate comparison

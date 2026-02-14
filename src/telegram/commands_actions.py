@@ -597,7 +597,7 @@ async def cmd_resume(
         else:
             await bot._safe_reply(
                 update,
-                "\u2139\ufe0f Trading was not paused.\n" "No STOP_TRADING file found.",
+                "\u2139\ufe0f Trading was not paused.\nNo STOP_TRADING file found.",
             )
     except Exception as e:
         logger.exception(f"Error in cmd_resume: {e}")

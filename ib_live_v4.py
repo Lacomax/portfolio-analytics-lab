@@ -1079,11 +1079,18 @@ def main():
     log_file = PROJECT_ROOT / "logs" / "ib_live_v4.log"
     log_file.parent.mkdir(exist_ok=True)
 
+    from logging.handlers import RotatingFileHandler
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         handlers=[
-            logging.FileHandler(str(log_file), encoding="utf-8"),
+            RotatingFileHandler(
+                str(log_file),
+                maxBytes=20_971_520,  # 20 MB
+                backupCount=5,
+                encoding="utf-8",
+            ),
             logging.StreamHandler(),
         ],
     )

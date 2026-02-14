@@ -127,7 +127,7 @@ class MarketRegimeDetector:
 
             spy = yf.Ticker("SPY")
             df = spy.history(period=f"{days}d")
-            if df.empty:
+            if df is None or df.empty:
                 return None
             df.columns = df.columns.str.lower()
             return df
@@ -142,7 +142,7 @@ class MarketRegimeDetector:
 
             vix = yf.Ticker("^VIX")
             data = vix.history(period=VIX_FETCH_PERIOD)
-            if not data.empty and len(data) >= 1:
+            if data is not None and not data.empty and len(data) >= 1:
                 return float(data["Close"].iloc[-1])
             return float(DEFAULT_VIX_LEVEL)
         except Exception as e:
@@ -157,7 +157,7 @@ class MarketRegimeDetector:
             btc = yf.Ticker("BTC-USD")
             df = btc.history(period=BTC_VOLATILITY_PERIOD)
             # Need at least 15 rows for rolling(14) to produce a valid last value
-            if df.empty or len(df) < 15:
+            if df is None or df.empty or len(df) < 15:
                 return float(DEFAULT_BTC_VOLATILITY)
 
             df.columns = df.columns.str.lower()
@@ -474,7 +474,7 @@ class SectorRegimeDetector:
 
             ticker = yf.Ticker(proxy)
             df = ticker.history(period=f"{days}d")
-            if df.empty:
+            if df is None or df.empty:
                 return None
             df.columns = df.columns.str.lower()
             return df

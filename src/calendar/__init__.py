@@ -1,4 +1,5 @@
 """Trading Calendar Module"""
+
 from .event_calendar import (
     CalendarConfig,
     EconomicEvent,

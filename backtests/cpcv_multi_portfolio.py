@@ -636,7 +636,7 @@ def print_portfolio_results(
         if len(params_str) > 80:
             params_str = params_str[:77] + "..."
         print(
-            f"{i+1:>4} | {r.oos_sharpe:>10.3f} | {r.oos_pf:>6.2f} | {r.oos_wr:>4.1f}% | "
+            f"{i + 1:>4} | {r.oos_sharpe:>10.3f} | {r.oos_pf:>6.2f} | {r.oos_wr:>4.1f}% | "
             f"{r.oos_max_dd:>5.1f}% | {r.oos_net_pnl:>8.0f} | {r.oos_total_trades:>6} | "
             f"{r.overfitting_ratio:>6.2f} | {fit_flag:>4} | {params_str}"
         )
@@ -1071,7 +1071,7 @@ def main():
     print("=" * 80)
     print("  OPTIMIZATION COMPLETE")
     print("=" * 80)
-    print(f"  Total time: {total_time:.0f}s ({total_time/60:.1f} min)")
+    print(f"  Total time: {total_time:.0f}s ({total_time / 60:.1f} min)")
     print(f"  Symbols: {len(data)}")
     print(f"  Total combos: {total_combos:,}")
     print(f"  Report: {report_path}")
