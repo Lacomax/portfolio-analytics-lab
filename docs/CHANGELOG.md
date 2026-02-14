@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.54.1] - 2026-02-14
+
+### Fixed — Deep Audit + Dashboard Improvements
+
+**Dashboard (serve_dashboard.py)**
+- 1.1: Chart Y-axis auto-scales to include TP/SL/Entry price levels (autoscaleInfoProvider)
+- 1.2: Remove on-chart label text clutter (keep right-axis colored badges only)
+- 1.3: Add Entry Date column to positions table
+- 1.4: Add R:R column to positions, clarify Quality/Score as "(entry)"
+- 1.5: Signals table shows open-position symbols first with cyan separator
+- 1.6: Signals table: remove Stop/Target, split Regime into Global+Sector, Momentum as arrow+count
+- 1.7: Fix IB cash default from 10000 to 0 (align with telegram_daemon)
+- Security: Bind HTTP server to 127.0.0.1 (was 0.0.0.0 — network-exposed)
+- Update version strings from v3.51.x to v3.54.0
+
+**Audit Fixes**
+- Add debug logging to silent `except Exception: return False` in IB signal-aware exit (exit_executor.py)
+- Normalize CarverConfig.late_bull_rsi/late_bear_rsi type from int to float (match trading_config.py)
+- Update CLAUDE.md max_position_pct documentation from 20% to 15% (matches config.yaml since v3.52.0)
+
+**CPCV Phase 2 Performance**
+- Vectorized `can_open_position()` checks: numpy counter arrays replace serial Python loop (16x faster)
+- Vectorized equity-based sizing: numpy array operations replace per-combo loop (17x faster)
+- Added `_vectorized_comm()` helper for 5 instrument types (stocks, crypto, futures, forex, CFDs)
+- Pre-classify symbols outside signal loop (8-12 classifier calls computed once, not per-combo)
+- Incremental counter array updates at open/close (no array rebuild needed)
+- Lowered GPU_MIN_ACTIVE from 64 to 48 (more signals use GPU path with 80K combos)
+
 ## [3.54.0] - 2026-02-13
 
 ### Changed — CPCV Config Update + Grid Enhancement (ER + MAX R:R)

@@ -566,7 +566,7 @@ def _header(d: dict) -> str:
     vix_cls = "low" if vix < 15 else ("high" if vix > 25 else "normal")
 
     return f"""<div class="hdr"><div><h1><span class="logo">TRADEBOT</span> Dashboard</h1>
-<div class="sub">Live — {ts} &middot; v3.51.1 &middot; Press F5 to refresh</div></div>
+<div class="sub">Live — {ts} &middot; v3.54.0 &middot; Press F5 to refresh</div></div>
 <div class="right"><span class="badge {regime_cls}">Market: {regime.replace('_',' ').title()}</span>
 <span class="badge {crypto_cls}">Crypto: {crypto_r}</span>
 <span class="badge bg-vix {vix_cls}">VIX {vix:.1f}</span>
@@ -1278,7 +1278,7 @@ new Chart(document.getElementById('ch-eq'),{{type:'bar',data:{{labels:eqL,datase
 def _footer(now: datetime) -> str:
     return f"""</div>
 <div style="text-align:center;padding:20px;color:var(--t3);font-size:.73rem;border-top:1px solid var(--bd);margin-top:20px">
-Generated {now.strftime('%Y-%m-%d %H:%M:%S')} &middot; Tradebot v3.51.2 &middot; Auto-refresh 60s</div>"""
+Generated {now.strftime('%Y-%m-%d %H:%M:%S')} &middot; Tradebot v3.54.0 &middot; Auto-refresh 60s</div>"""
 
 
 def _scripts(d: dict) -> str:
@@ -1371,7 +1371,7 @@ def main():
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
 
-    server = HTTPServer(("0.0.0.0", args.port), DashboardHandler)
+    server = HTTPServer(("127.0.0.1", args.port), DashboardHandler)
     url = f"http://localhost:{args.port}"
     print(f"Dashboard server running at {url}")
     print("Press Ctrl+C to stop")

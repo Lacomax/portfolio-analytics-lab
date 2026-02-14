@@ -291,8 +291,8 @@ class CarverConfig:
     sideways_multiplier: float = 0.7
     # Transition detection thresholds
     early_transition_days: int = 5
-    late_bull_rsi: int = 70
-    late_bear_rsi: int = 30
+    late_bull_rsi: float = 70.0
+    late_bear_rsi: float = 30.0
     late_bull_sma_extension: float = 1.05
     late_bear_sma_extension: float = 0.95
 

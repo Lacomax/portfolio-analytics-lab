@@ -934,6 +934,9 @@ def try_signal_aware_reset(
         result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
         score = result.get("score", 0) if result else 0
     except Exception:
+        _log.debug(
+            "Signal re-score failed for %s, skipping reset", pos.symbol, exc_info=True
+        )
         return False
     still_valid = (pos.direction == "long" and score > 0) or (
         pos.direction == "short" and score < 0
@@ -1001,6 +1004,9 @@ def try_signal_aware_hold(
         result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
         score = result.get("score", 0) if result else 0
     except Exception:
+        _log.debug(
+            "Signal re-score failed for %s, skipping hold", pos.symbol, exc_info=True
+        )
         return False
     is_opposing = (pos.direction == "long" and score < -sa.v2_min_opposing_score) or (
         pos.direction == "short" and score > sa.v2_min_opposing_score

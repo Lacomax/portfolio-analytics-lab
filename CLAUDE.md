@@ -78,14 +78,14 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 
 ## Trading Rules (Critical)
 
-### Position Limits (Updated 2026-02-09)
+### Position Limits (Updated 2026-02-14)
 - **Max total**: 10 positions per portfolio
 - **Max stocks**: 9 (US: 2, International: 7)
 - **Max crypto**: 4 (spot + crypto futures share same pool)
 - **Max futures**: 4 (CME, separate pool)
 - **Max forex**: 3 (major pairs, separate pool)
 - **Max CFDs**: 3 (index CFDs, separate pool)
-- **Per position**: Max 20% of equity, min $200 value
+- **Per position**: Max 15% of equity, min $200 value
 
 ### Market Priority (Scanner Order)
 1. **International** (European/Asian) - Best performer
