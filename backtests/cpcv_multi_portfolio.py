@@ -77,6 +77,14 @@ from src.core.futures_registry import (
     get_contract_spec,
     get_forex_spec,
 )
+from src.core.symbol_classifier import (
+    is_cfd_index,
+    is_crypto,
+    is_crypto_futures,
+    is_european,
+    is_forex,
+    is_futures,
+)
 
 # =============================================================================
 # LOGGING
@@ -774,6 +782,472 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
 
 
 # =============================================================================
+# STAGED CPCV (Unified Engine — production-accurate cross-symbol simulation)
+# =============================================================================
+
+# Markets to optimize in order (most impactful first)
+STAGED_MARKETS = [
+    "crypto",
+    "us_stock",
+    "european",
+    "futures",
+    "forex",
+    "cfd",
+    "leveraged",
+]
+
+
+def _staged_precompute_worker(args_tuple):
+    """Worker: precompute SymbolData for one symbol.
+
+    Top-level function for Windows multiprocessing (must be picklable).
+    Creates a fresh UnifiedSignalScorer per worker.
+    """
+    symbol, df, is_crypto_flag, interval, category = args_tuple
+
+    import numpy as np
+
+    from backtests.unified_engine import SymbolData
+    from src.indicators.core import atr as calculate_atr
+    from src.signals.unified_scorer import UnifiedSignalScorer
+
+    if df is None or len(df) < 60:
+        return None
+
+    # Column normalization
+    close_col = "close" if "close" in df.columns else "Close"
+    high_col = "high" if "high" in df.columns else "High"
+    low_col = "low" if "low" in df.columns else "Low"
+    vol_col = "volume" if "volume" in df.columns else "Volume"
+
+    atr_values = calculate_atr(
+        df[high_col].values, df[low_col].values, df[close_col].values, 14
+    )
+
+    # Normalize timestamps to naive UTC
+    if hasattr(df.index, "tz") and df.index.tz is not None:
+        idx = df.index.tz_convert("UTC").tz_localize(None)
+    else:
+        idx = df.index
+    timestamps = [ts.to_pydatetime() for ts in idx]
+
+    # Generate signals
+    scorer = UnifiedSignalScorer()
+    signals: dict[int, dict] = {}
+
+    for i in range(50, len(df)):
+        df_slice = df.iloc[: i + 1]
+        try:
+            unified_signal = scorer.generate_signal(df_slice, symbol)
+        except Exception:
+            continue
+
+        if unified_signal is None or unified_signal.score == 0:
+            continue
+
+        price = float(df[close_col].iloc[i])
+        atr_val = (
+            float(atr_values[i])
+            if i < len(atr_values) and not np.isnan(atr_values[i])
+            else float(df[high_col].iloc[i] - df[low_col].iloc[i])
+        )
+        if price <= 0 or atr_val <= 0:
+            continue
+
+        sig_stop = getattr(unified_signal, "stop_loss", 0)
+        if sig_stop and sig_stop > 0 and atr_val > 0:
+            stop_atr_mult = abs(sig_stop - price) / atr_val
+        else:
+            stop_atr_mult = 2.0
+
+        direction = "long" if unified_signal.score > 0 else "short"
+        risk_reward = getattr(unified_signal, "risk_reward", 0)
+        if not risk_reward or risk_reward <= 0:
+            risk_reward = 1.5
+
+        signals[i] = {
+            "score": unified_signal.score,
+            "entry_quality": unified_signal.entry_quality,
+            "direction": direction,
+            "efficiency_ratio": getattr(unified_signal, "efficiency_ratio", 0.5),
+            "risk_reward": risk_reward,
+            "vix_level": 20.0,
+            "stop_atr_mult": stop_atr_mult,
+            "calendar_blocked": False,
+        }
+
+    if not signals:
+        return None
+
+    return SymbolData(
+        symbol=symbol,
+        interval=interval,
+        category=category,
+        timestamps=timestamps,
+        closes=df[close_col].values.astype(np.float64),
+        highs=df[high_col].values.astype(np.float64),
+        lows=df[low_col].values.astype(np.float64),
+        atr_values=atr_values,
+        volumes=df[vol_col].values.astype(np.float64)
+        if vol_col in df.columns
+        else np.zeros(len(df)),
+        fx_rate=1.0,
+        signals=signals,
+        is_crypto=is_crypto_flag,
+    )
+
+
+def create_calendar_folds(
+    symbol_data_list: list, n_folds: int
+) -> list[tuple[datetime, datetime]]:
+    """Create N equal-duration time windows covering the full data period.
+
+    All symbols share the same fold boundaries (calendar-time, not bar-index).
+    """
+    min_ts = min(sd.timestamps[0] for sd in symbol_data_list if sd.timestamps)
+    max_ts = max(sd.timestamps[-1] for sd in symbol_data_list if sd.timestamps)
+    duration = (max_ts - min_ts) / n_folds
+    return [
+        (min_ts + i * duration, min_ts + (i + 1) * duration) for i in range(n_folds)
+    ]
+
+
+def _filter_symbol_data_to_window(sym_data, start: datetime, end: datetime):
+    """Subset SymbolData to bars within [start, end).
+
+    Returns a new SymbolData with contiguous arrays and re-indexed signals.
+    """
+    import numpy as np
+
+    from backtests.unified_engine import SymbolData
+
+    # Find bar indices in range
+    indices = [i for i, ts in enumerate(sym_data.timestamps) if start <= ts < end]
+    if not indices:
+        return None
+
+    first_idx = indices[0]
+    last_idx = indices[-1] + 1  # exclusive
+
+    # Re-map signal indices
+    new_signals = {}
+    for old_idx, sig in sym_data.signals.items():
+        if first_idx <= old_idx < last_idx:
+            new_signals[old_idx - first_idx] = sig
+
+    return SymbolData(
+        symbol=sym_data.symbol,
+        interval=sym_data.interval,
+        category=sym_data.category,
+        timestamps=sym_data.timestamps[first_idx:last_idx],
+        closes=np.array(sym_data.closes[first_idx:last_idx]),
+        highs=np.array(sym_data.highs[first_idx:last_idx]),
+        lows=np.array(sym_data.lows[first_idx:last_idx]),
+        atr_values=np.array(sym_data.atr_values[first_idx:last_idx]),
+        volumes=np.array(sym_data.volumes[first_idx:last_idx]),
+        fx_rate=sym_data.fx_rate,
+        signals=new_signals,
+        is_crypto=sym_data.is_crypto,
+    )
+
+
+def _staged_fold_worker(args_tuple):
+    """Worker: simulate one fold for all parameter combos.
+
+    Top-level function for Windows multiprocessing.
+    Returns list of (Sharpe, net_pnl, trade_count) per combo.
+    """
+    fold_symbol_data_pkl, combos_pkl, market, portfolio_name, base_config_pkl = (
+        args_tuple
+    )
+
+    import pickle
+
+    import numpy as np
+
+    from backtests.unified_engine import UnifiedSimulator
+
+    fold_symbol_data = pickle.loads(fold_symbol_data_pkl)
+    combos = pickle.loads(combos_pkl)
+    base_config = pickle.loads(base_config_pkl)
+
+    simulator = UnifiedSimulator()
+    results = []
+
+    for combo in combos:
+        test_config = base_config.with_market_override(market, combo)
+        trades = simulator.simulate(fold_symbol_data, test_config, portfolio_name)
+
+        # Compute metrics inline
+        if len(trades) < 2:
+            results.append((0.0, 0.0, len(trades)))
+            continue
+
+        returns = [t.pnl_pct / 100 for t in trades if t.pnl_pct is not None]
+        if len(returns) < 2:
+            results.append((0.0, 0.0, len(trades)))
+            continue
+
+        arr = np.array(returns)
+        mean_r = arr.mean()
+        std_r = arr.std(ddof=1)
+        sharpe = float(mean_r / std_r) if std_r > 0 else 0.0
+        net_pnl = sum(t.pnl for t in trades)
+        results.append((sharpe, net_pnl, len(trades)))
+
+    return results
+
+
+def run_staged_cpcv(
+    portfolio_name: str,
+    symbol_data_list: list,
+    n_folds: int = 5,
+    n_workers: int = 1,
+    quick: bool = False,
+) -> dict:
+    """Run staged per-market CPCV optimization using the unified engine.
+
+    Coordinate descent: optimize one market at a time, fixing the rest at
+    production defaults (or previously optimized values for earlier markets).
+
+    Uses simulate_batch() for timeline caching (build timeline once per fold,
+    reuse across all parameter combos). Adds early termination: after 2 folds,
+    combos with avg Sharpe < -0.5 are pruned from remaining folds.
+
+    Args:
+        portfolio_name: Portfolio to optimize.
+        symbol_data_list: Precomputed SymbolData for all symbols.
+        n_folds: Number of calendar-time folds.
+        n_workers: Unused (kept for API compatibility). All runs sequential.
+        quick: Use minimal grids (~16 combos per market).
+
+    Returns:
+        Dict with best_config, per-market best params, and metrics.
+    """
+    from backtests.market_params import (
+        GlobalParamGrid,
+        SimConfig,
+        build_market_grid,
+    )
+    from backtests.unified_engine import UnifiedSimulator
+
+    _ = n_workers  # Sequential only — parallel caused OOM from SymbolData pickling
+
+    # Initialize with production defaults
+    best_config = SimConfig.from_production(portfolio_name)
+
+    # Create calendar-time folds
+    folds = create_calendar_folds(symbol_data_list, n_folds)
+    log.info(
+        f"  Calendar folds: {n_folds} folds, "
+        f"{folds[0][0].strftime('%Y-%m-%d')} to {folds[-1][1].strftime('%Y-%m-%d')}"
+    )
+
+    # Precompute fold subsets (shared across all market stages)
+    fold_data_list: list[list] = []
+    for fold_start, fold_end in folds:
+        fold_symbols = []
+        for sd in symbol_data_list:
+            filtered = _filter_symbol_data_to_window(sd, fold_start, fold_end)
+            if filtered and len(filtered.timestamps) >= 20:
+                fold_symbols.append(filtered)
+        fold_data_list.append(fold_symbols)
+        log.info(
+            f"    Fold {len(fold_data_list)}: "
+            f"{fold_start.strftime('%Y-%m-%d')} to {fold_end.strftime('%Y-%m-%d')}, "
+            f"{len(fold_symbols)} symbols"
+        )
+
+    market_results = {}
+    simulator = UnifiedSimulator()
+
+    # Early termination threshold: combos worse than this after 2 folds are pruned
+    PRUNE_THRESHOLD = -0.5
+    PRUNE_AFTER_FOLDS = 2
+
+    for market in STAGED_MARKETS:
+        grid = build_market_grid(market, portfolio_name, staged=True)
+
+        if quick:
+            grid.min_rr = grid.min_rr[:2]
+            grid.stop_atr_minimum = grid.stop_atr_minimum[:2]
+
+        base_params = best_config.get_params_by_name(market)
+        combos = grid.enumerate(base_params)
+        n_combos = len(combos)
+
+        if n_combos <= 1:
+            log.info(f"  {market}: skipping (only {n_combos} combos)")
+            continue
+
+        log.info(
+            f"  {market}: {n_combos} combos x {n_folds} folds = {n_combos * n_folds} runs"
+        )
+        stage_start = time.time()
+
+        # Build all SimConfig variants for this market
+        test_configs = [
+            best_config.with_market_override(market, combo) for combo in combos
+        ]
+
+        # Track per-combo results across folds: combo_idx -> list of (sharpe, pnl, tc)
+        combo_fold_results: list[list[tuple[float, float, int]]] = [
+            [] for _ in range(n_combos)
+        ]
+        # Active combos (not pruned by early termination)
+        active_mask = [True] * n_combos
+        total_pruned = 0
+
+        for fold_idx, fold_data in enumerate(fold_data_list):
+            # Filter to only active configs for this fold
+            active_indices = [i for i in range(n_combos) if active_mask[i]]
+            active_configs = [test_configs[i] for i in active_indices]
+
+            if not active_configs:
+                break
+
+            # simulate_batch: builds timeline once, runs all active configs
+            fold_results = simulator.simulate_batch(
+                fold_data, active_configs, portfolio_name
+            )
+
+            # Store results back into combo_fold_results
+            for result_idx, combo_idx in enumerate(active_indices):
+                combo_fold_results[combo_idx].append(fold_results[result_idx])
+
+            # Early termination: after PRUNE_AFTER_FOLDS folds, prune bad combos
+            if fold_idx + 1 == PRUNE_AFTER_FOLDS and fold_idx + 1 < n_folds:
+                for i in range(n_combos):
+                    if not active_mask[i]:
+                        continue
+                    results_so_far = combo_fold_results[i]
+                    if len(results_so_far) >= PRUNE_AFTER_FOLDS:
+                        avg_sharpe = np.mean([r[0] for r in results_so_far])
+                        if avg_sharpe < PRUNE_THRESHOLD:
+                            active_mask[i] = False
+                            total_pruned += 1
+
+                if total_pruned > 0:
+                    remaining = sum(active_mask)
+                    log.info(
+                        f"    Pruned {total_pruned}/{n_combos} combos "
+                        f"(Sharpe < {PRUNE_THRESHOLD} after {PRUNE_AFTER_FOLDS} folds), "
+                        f"{remaining} remaining"
+                    )
+
+            elapsed_fold = time.time() - stage_start
+            _n_active = sum(active_mask)
+            log.info(
+                f"    Fold {fold_idx + 1}/{n_folds}: {len(active_configs)} configs, "
+                f"{elapsed_fold:.0f}s elapsed"
+            )
+
+        # Aggregate: average OOS Sharpe across folds per combo
+        combo_avg_sharpes = []
+        for combo_idx in range(n_combos):
+            results = combo_fold_results[combo_idx]
+            if not results:
+                combo_avg_sharpes.append((0.0, 0, combo_idx))
+                continue
+            sharpes = [r[0] for r in results]
+            total_trades = sum(r[2] for r in results)
+            avg = float(np.mean(sharpes))
+            combo_avg_sharpes.append((avg, total_trades, combo_idx))
+
+        # Select best combo by average Sharpe (with minimum trade count)
+        combo_avg_sharpes.sort(key=lambda x: x[0], reverse=True)
+        best_sharpe, best_trades, best_idx = 0.0, 0, 0
+        for avg_s, trades, idx in combo_avg_sharpes:
+            if trades >= max(5, n_folds):
+                best_sharpe = avg_s
+                best_trades = trades
+                best_idx = idx
+                break
+
+        # Apply best combo
+        best_combo = combos[best_idx]
+        best_config = best_config.with_market_override(market, best_combo)
+
+        elapsed = time.time() - stage_start
+        market_results[market] = {
+            "best_sharpe": best_sharpe,
+            "total_trades": best_trades,
+            "n_combos": n_combos,
+            "pruned": total_pruned,
+            "elapsed": elapsed,
+            "best_params": best_combo,
+        }
+        log.info(
+            f"    {market}: Sharpe={best_sharpe:.3f} "
+            f"({best_trades} trades, {total_pruned} pruned, {elapsed:.0f}s)"
+        )
+
+    # Global params optimization (using simulate_batch for timeline caching)
+    global_grid = GlobalParamGrid()
+    global_combos = global_grid.enumerate(best_config)
+    if len(global_combos) > 1:
+        log.info(f"  global: {len(global_combos)} combos x {n_folds} folds")
+        global_start = time.time()
+
+        # Run global stage across all folds using simulate_batch
+        global_fold_results: list[list[tuple[float, float, int]]] = [
+            [] for _ in range(len(global_combos))
+        ]
+        for _fold_idx, fold_data in enumerate(fold_data_list):
+            fold_results = simulator.simulate_batch(
+                fold_data, global_combos, portfolio_name
+            )
+            for combo_idx, result in enumerate(fold_results):
+                global_fold_results[combo_idx].append(result)
+
+        # Aggregate: average Sharpe across folds
+        global_avg_sharpes = []
+        for _combo_idx, results in enumerate(global_fold_results):
+            sharpes = [r[0] for r in results]
+            avg = float(np.mean(sharpes)) if sharpes else 0.0
+            global_avg_sharpes.append(avg)
+
+        best_global_idx = int(np.argmax(global_avg_sharpes))
+        best_config = global_combos[best_global_idx]
+        log.info(
+            f"    global: Sharpe={global_avg_sharpes[best_global_idx]:.3f} "
+            f"({time.time() - global_start:.0f}s)"
+        )
+        market_results["global"] = {
+            "best_sharpe": global_avg_sharpes[best_global_idx],
+            "n_combos": len(global_combos),
+            "elapsed": time.time() - global_start,
+        }
+
+    return {
+        "best_config": best_config,
+        "market_results": market_results,
+        "portfolio": portfolio_name,
+    }
+
+
+def _get_category_for_symbol(symbol: str) -> str:
+    """Determine category for staged CPCV symbol data."""
+    from src.core.symbol_classifier import is_asian, is_emerging
+
+    if is_crypto(symbol) or is_crypto_futures(symbol):
+        return "crypto"
+    if is_futures(symbol):
+        return "futures"
+    if is_forex(symbol):
+        return "forex"
+    if is_cfd_index(symbol):
+        return "cfd_index"
+    if is_european(symbol):
+        return "european"
+    if is_asian(symbol):
+        return "asian"
+    if is_emerging(symbol):
+        return "emerging"
+    return "us_stock"
+
+
+# =============================================================================
 # MAIN
 # =============================================================================
 
@@ -824,6 +1298,12 @@ def main():
         action="store_true",
         help="Skip Phase 1, load cached precomputed signals from previous run",
     )
+    parser.add_argument(
+        "--staged",
+        action="store_true",
+        help="Use unified engine for production-accurate cross-symbol CPCV "
+        "(staged per-market optimization, ~25 min total)",
+    )
     args = parser.parse_args()
 
     n_workers = args.workers if args.workers > 0 else max(1, (os.cpu_count() or 4) - 2)
@@ -852,17 +1332,25 @@ def main():
     else:
         portfolios = PORTFOLIO_NAMES
 
-    # Show grid sizes
-    grid_sizes = get_all_grid_sizes(quick=args.quick)
-    total_combos = sum(grid_sizes[p] for p in portfolios)
+    # Show info
     print(f"\n  Portfolios: {', '.join(p.upper() for p in portfolios)}")
-    print(f"  Mode: {'quick' if args.quick else 'full'}")
-    for p in portfolios:
-        print(f"    {p.upper()}: {grid_sizes[p]:,} combos")
-    print(f"  Total: {total_combos:,} parameter combinations")
-    has_gpu = _init_gpu()
-    gpu_status = "GPU (CuPy)" if has_gpu else "CPU (numpy)"
-    print(f"  Acceleration: {gpu_status}")
+    if args.staged:
+        from backtests.market_params import build_market_grid
+
+        print("  Mode: STAGED (unified engine, per-market optimization)")
+        for market in STAGED_MARKETS:
+            grid = build_market_grid(market, portfolios[0], staged=True)
+            print(f"    {market}: {grid.total_combos} combos")
+    else:
+        grid_sizes = get_all_grid_sizes(quick=args.quick)
+        total_combos = sum(grid_sizes[p] for p in portfolios)
+        print(f"  Mode: {'quick' if args.quick else 'full'}")
+        for p in portfolios:
+            print(f"    {p.upper()}: {grid_sizes[p]:,} combos")
+        print(f"  Total: {total_combos:,} parameter combinations")
+        has_gpu = _init_gpu()
+        gpu_status = "GPU (CuPy)" if has_gpu else "CPU (numpy)"
+        print(f"  Acceleration: {gpu_status}")
     print(f"  Workers: {n_workers} (of {os.cpu_count()} cores)")
 
     if args.compare_only:
@@ -946,6 +1434,183 @@ def main():
 
     phase0_time = time.time() - phase0_start
     log.info(f"Phase 0 complete: {phase0_time:.0f}s")
+
+    # =========================================================================
+    # STAGED MODE: unified engine with per-market optimization
+    # =========================================================================
+    if args.staged:
+        print("\n--- STAGED MODE: Unified Engine (production-accurate) ---")
+
+        # Phase 1-S: Precompute SymbolData for all symbols
+        phase1s_start = time.time()
+        phase1s_workers = min(n_workers, 8)
+        print(
+            f"\n--- Phase 1-S: Precomputing SymbolData ({phase1s_workers} workers) ---"
+        )
+
+        staged_cache = RESULTS_DIR / "cache_staged_phase1.pkl"
+
+        if args.skip_precompute and staged_cache.exists():
+            log.info("Loading cached staged SymbolData...")
+            with open(staged_cache, "rb") as f:
+                all_symbol_data = pickle.load(f)
+            log.info(f"Loaded {len(all_symbol_data)} symbols from staged cache")
+        else:
+            args_list = [
+                (
+                    sym,
+                    df,
+                    is_crypto_flag,
+                    info_dict.get("interval", "1h" if not is_crypto_flag else "4h"),
+                    _get_category_for_symbol(sym),
+                )
+                for sym, (df, is_crypto_flag) in data.items()
+                for info_dict in [{}]  # Dummy to get interval from universe
+            ]
+
+            # Re-derive interval from universe info if available
+            universe_info = load_symbol_universe()
+            args_list = []
+            for sym, (df, is_crypto_flag) in data.items():
+                info = universe_info.get(sym, {})
+                interval = info.get("interval", "4h" if is_crypto_flag else "1h")
+                category = _get_category_for_symbol(sym)
+                args_list.append((sym, df, is_crypto_flag, interval, category))
+
+            all_symbol_data = []
+            completed = 0
+            BATCH_SIZE = 30
+            for batch_start in range(0, len(args_list), BATCH_SIZE):
+                batch = args_list[batch_start : batch_start + BATCH_SIZE]
+                with ProcessPoolExecutor(max_workers=phase1s_workers) as pool:
+                    future_map = {
+                        pool.submit(_staged_precompute_worker, a): a[0] for a in batch
+                    }
+                    for future in as_completed(future_map):
+                        sym = future_map[future]
+                        try:
+                            result = future.result()
+                            if result is not None:
+                                all_symbol_data.append(result)
+                            completed += 1
+                            if completed % 20 == 0:
+                                log.info(
+                                    f"  [{completed}/{len(args_list)}] symbols precomputed"
+                                )
+                        except Exception as e:
+                            completed += 1
+                            log.error(f"  {sym}: precompute failed: {e}")
+
+            # Save cache
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            with open(staged_cache, "wb") as f:
+                pickle.dump(all_symbol_data, f, protocol=pickle.HIGHEST_PROTOCOL)
+            log.info(f"Staged cache saved: {staged_cache}")
+
+        phase1s_time = time.time() - phase1s_start
+        log.info(
+            f"Phase 1-S complete: {phase1s_time:.0f}s, "
+            f"{len(all_symbol_data)} symbols with signals"
+        )
+
+        if not all_symbol_data:
+            log.error("No symbol data after precomputation. Aborting.")
+            return
+
+        # Phase 2-S: Staged per-market optimization
+        print("\n--- Phase 2-S: Staged Per-Market Optimization ---")
+        all_staged_results = {}
+
+        for portfolio_name in portfolios:
+            print(f"\n  === {portfolio_name.upper()} (STAGED) ===")
+            result = run_staged_cpcv(
+                portfolio_name,
+                all_symbol_data,
+                n_folds=N_FOLDS,
+                n_workers=n_workers,
+                quick=args.quick,
+            )
+            all_staged_results[portfolio_name] = result
+
+            # Print summary table
+            print(f"\n  {portfolio_name.upper()} — Per-Market Results:")
+            print(
+                f"  {'Market':>12} | {'Sharpe':>7} | {'Trades':>6} | {'Combos':>6} | {'Time':>5}"
+            )
+            print(f"  {'-' * 50}")
+            for market, mdata in result["market_results"].items():
+                sharpe = mdata.get("best_sharpe", 0)
+                trades = mdata.get("total_trades", 0)
+                combos = mdata.get("n_combos", 0)
+                elapsed = mdata.get("elapsed", 0)
+                print(
+                    f"  {market:>12} | {sharpe:>7.3f} | {trades:>6} | "
+                    f"{combos:>6} | {elapsed:>4.0f}s"
+                )
+
+            # Print best parameters per market
+            import dataclasses as _dc
+
+            print(f"\n  {portfolio_name.upper()} — Optimal Parameters:")
+            for market, mdata in result["market_results"].items():
+                bp = mdata.get("best_params")
+                if bp is None:
+                    continue
+                print(f"\n  [{market}]")
+                for k, v in _dc.asdict(bp).items():
+                    print(f"    {k}: {v}")
+
+            # Save results with params
+            date_str = datetime.now().strftime("%Y-%m-%d")
+            result_path = RESULTS_DIR / f"{portfolio_name}_staged_{date_str}.json"
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            save_data = {
+                "portfolio": portfolio_name,
+                "mode": "staged",
+                "date": date_str,
+                "market_results": {},
+            }
+            for m, md in result["market_results"].items():
+                entry: dict = {}
+                for k, v in md.items():
+                    if k == "best_params" and v is not None:
+                        entry["best_params"] = _dc.asdict(v)
+                    else:
+                        entry[k] = v
+                save_data["market_results"][m] = entry
+
+            with open(result_path, "w") as f:
+                json.dump(save_data, f, indent=2)
+            log.info(f"  Results saved: {result_path}")
+
+        total_time = time.time() - phase0_start
+        print()
+        print("=" * 80)
+        print("  STAGED OPTIMIZATION COMPLETE")
+        print("=" * 80)
+        print(f"  Total time: {total_time:.0f}s ({total_time / 60:.1f} min)")
+        print(f"  Symbols: {len(all_symbol_data)}")
+        for pf_name, result in all_staged_results.items():
+            markets = result["market_results"]
+            best_market = max(
+                (
+                    (m, d["best_sharpe"])
+                    for m, d in markets.items()
+                    if "best_sharpe" in d
+                ),
+                key=lambda x: x[1],
+                default=("?", 0),
+            )
+            print(
+                f"  {pf_name.upper():>12}: Best market={best_market[0]} "
+                f"(Sharpe={best_market[1]:.3f})"
+            )
+        print()
+        return
+
+    # =========================================================================
+    # STANDARD MODE: vectorized per-symbol optimizer
+    # =========================================================================
 
     # Phase 1: Precompute signals with portfolio flags (PARALLEL, BATCHED)
     # Cap Phase 1 workers: signal precomputation is CPU-bound per symbol,

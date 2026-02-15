@@ -66,6 +66,8 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from backtests.market_params import SimConfig
+from backtests.unified_engine import SymbolData, UnifiedSimulator
 from src.core import (
     PortfolioSnapshot,
     TradingConfig,
@@ -1030,6 +1032,165 @@ def _run_symbol_worker(
 
 
 # =============================================================================
+# UNIFIED ENGINE: SIGNAL PRECOMPUTATION (top-level for Windows spawn pickling)
+# =============================================================================
+
+
+def _precompute_symbol_data(
+    symbol: str,
+    interval: str,
+    df: pd.DataFrame,
+    signal_every_n: int = 6,
+    vix_daily: dict[str, float] | None = None,
+) -> SymbolData | None:
+    """Precompute signals for one symbol, returning a SymbolData object.
+
+    Top-level function (not a method) for Windows ``spawn`` multiprocessing.
+    Creates a fresh UnifiedSignalScorer per worker (indicator cache is
+    NOT process-safe).
+
+    Args:
+        signal_every_n: Only generate signals every Nth bar (default 6,
+            matching CPCV's SIGNAL_EVERY_N). Set to 1 for every bar.
+        vix_daily: Optional VIX lookup dict {date_str -> VIX close}.
+            If None, defaults to 20.0 for all bars.
+
+    Returns None if insufficient data.
+    """
+    if df is None or len(df) < 60:
+        return None
+
+    is_crypto = is_crypto_symbol(symbol)
+    region = _get_region_for_symbol(symbol)
+
+    # Compute ATR for all bars
+    atr_values = calculate_atr(
+        df["high"].values, df["low"].values, df["close"].values, 14
+    )
+
+    # Normalize timestamps to naive UTC for cross-symbol timeline comparison
+    if hasattr(df.index, "tz") and df.index.tz is not None:
+        idx = df.index.tz_convert("UTC").tz_localize(None)
+    else:
+        idx = df.index
+    timestamps = [ts.to_pydatetime() for ts in idx]
+
+    # Generate signals every Nth bar >= 50 (matching CPCV's SIGNAL_EVERY_N)
+    scorer = UnifiedSignalScorer()
+    signals: dict[int, dict] = {}
+
+    for i in range(50, len(df)):
+        # Skip bars that don't align with signal spacing
+        if signal_every_n > 1 and (i - 50) % signal_every_n != 0:
+            continue
+        df_slice = df.iloc[: i + 1]
+        try:
+            unified_signal = scorer.generate_signal(df_slice, symbol)
+        except Exception:
+            continue
+
+        if unified_signal is None or unified_signal.score == 0:
+            continue
+
+        price = float(df["close"].iloc[i])
+        atr_val = (
+            float(atr_values[i])
+            if i < len(atr_values) and not np.isnan(atr_values[i])
+            else float(df["high"].iloc[i] - df["low"].iloc[i])
+        )
+
+        if price <= 0 or atr_val <= 0:
+            continue
+
+        # Compute stop ATR multiplier from signal
+        sig_stop = getattr(unified_signal, "stop_loss", 0)
+        if sig_stop and sig_stop > 0 and atr_val > 0:
+            stop_atr_mult = abs(sig_stop - price) / atr_val
+        else:
+            stop_atr_mult = 2.0
+
+        # Direction
+        direction = "long" if unified_signal.score > 0 else "short"
+
+        # Risk/reward from signal (fallback to ATR-based)
+        risk_reward = getattr(unified_signal, "risk_reward", 0)
+        if not risk_reward or risk_reward <= 0:
+            risk_reward = 3.0 / 2.0  # Default 3*ATR target / 2*ATR stop
+
+        # Get VIX level for this bar's date (default 20.0 if not available)
+        bar_date = timestamps[i].strftime("%Y-%m-%d") if i < len(timestamps) else ""
+        vix_level = vix_daily.get(bar_date, 20.0) if vix_daily else 20.0
+
+        signals[i] = {
+            "score": unified_signal.score,
+            "entry_quality": unified_signal.entry_quality,
+            "direction": direction,
+            "efficiency_ratio": getattr(unified_signal, "efficiency_ratio", 0.5),
+            "risk_reward": risk_reward,
+            "vix_level": vix_level,
+            "stop_atr_mult": stop_atr_mult,
+            "calendar_blocked": False,
+        }
+
+    volumes = df["volume"].values if "volume" in df.columns else np.zeros(len(df))
+
+    # FX rate: international stocks return local currency from Yahoo
+    fx_rate = 1.0
+    if not is_crypto:
+        try:
+            from src.utils.currency import get_fx_rate
+
+            fx_rate = get_fx_rate(symbol)
+        except Exception:
+            fx_rate = 1.0
+
+    return SymbolData(
+        symbol=symbol,
+        interval=interval,
+        category=region,
+        timestamps=timestamps,
+        closes=df["close"].values.copy(),
+        highs=df["high"].values.copy(),
+        lows=df["low"].values.copy(),
+        atr_values=atr_values.copy(),
+        volumes=volumes.copy(),
+        fx_rate=fx_rate,
+        signals=signals,
+        is_crypto=is_crypto,
+    )
+
+
+# =============================================================================
+# VIX DATA (for dynamic R:R in signal precomputation)
+# =============================================================================
+
+
+def _download_vix_daily(months: int = 3) -> dict[str, float]:
+    """Download VIX daily close values for dynamic R:R thresholds.
+
+    Returns dict[date_str -> VIX close]. Falls back to empty dict (VIX=20.0)
+    if download fails.
+    """
+    try:
+        end = datetime.now()
+        start = end - timedelta(days=months * 30 + 10)
+        ticker = yf.Ticker("^VIX")
+        df = ticker.history(start=start, end=end, interval="1d")
+        if df is None or len(df) < 10:
+            return {}
+        vix_daily: dict[str, float] = {}
+        for idx, row in df.iterrows():
+            date_str = (
+                idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
+            )
+            close_col = "Close" if "Close" in df.columns else "close"
+            vix_daily[date_str] = float(row[close_col])
+        return vix_daily
+    except Exception:
+        return {}
+
+
+# =============================================================================
 # BACKTEST ENGINE
 # =============================================================================
 
@@ -1337,6 +1498,148 @@ class ProductionBacktesterV2:
 
         # Aggregate equity from all symbol results
         self._aggregate_equity()
+
+    # =========================================================================
+    # UNIFIED ENGINE MODE (cross-symbol timeline simulation)
+    # =========================================================================
+
+    def run_unified(self):
+        """Run backtest using the unified cross-symbol timeline engine.
+
+        This mode replicates production's paper_trader_v4.py exactly:
+        - All symbols merged into one chronological timeline
+        - Cross-symbol circuit breakers, cooldown, correlation blocking
+        - Per-market entry/exit parameters via SimConfig
+
+        Flow:
+            Phase 0: Download/load OHLCV data (same as legacy)
+            Phase 1: Precompute signals per symbol (parallel)
+            Phase 2: Simulate per portfolio (sequential, cross-symbol)
+        """
+        total_symbols = sum(len(v) for v in self.symbols.values())
+        mode = "SEQUENTIAL" if self.sequential else f"PARALLEL ({self.workers} workers)"
+
+        print(f"\n{'=' * 90}")
+        print(f"UNIFIED BACKTEST - ALL REGIONS ({total_symbols} SYMBOLS)")
+        print(f"{'=' * 90}")
+        print(f"Symbols: {total_symbols} total across 8 instrument types")
+        print(
+            f"  Crypto: {len(self.symbols['crypto'])} (4h) | "
+            f"US: {len(self.symbols['us_stocks'])} (1h) | "
+            f"EU: {len(self.symbols['europe'])} (4h)"
+        )
+        print(
+            f"  Asia: {len(self.symbols['asia'])} (1h) | "
+            f"Emerging: {len(self.symbols['emerging'])} (1h)"
+        )
+        print(
+            f"  Futures: {len(self.symbols['futures'])} (4h) | "
+            f"Forex: {len(self.symbols['forex'])} (4h) | "
+            f"CFDs: {len(self.symbols['cfds'])} (4h)"
+        )
+        print(f"Period: {self.months} months | 5 portfolios (CON/HYB/SMART/CARVER/MAX)")
+        print(f"Signal precompute: {mode} | Simulation: SEQUENTIAL (cross-symbol)")
+        skip_tag = " [--skip-download]" if self.skip_download else ""
+        print(f"{'=' * 90}\n")
+
+        # Phase 0: Download/load data
+        print(f"--- Phase 0: Loading OHLCV data{skip_tag} ---")
+        self._load_or_download_all()
+        print()
+
+        # Build work items from cached data
+        work_items = self._build_work_items()
+
+        # Download VIX data for dynamic R:R thresholds
+        print("  Downloading VIX data for dynamic R:R...", end=" ")
+        vix_daily = _download_vix_daily(self.months)
+        print(f"{len(vix_daily)} daily values" if vix_daily else "FALLBACK (20.0)")
+
+        # Phase 1: Precompute signals for all symbols
+        print(
+            f"--- Phase 1: Precomputing signals for {len(work_items)} symbols ({mode}) ---"
+        )
+        t0 = time.time()
+
+        symbol_data_list: list[SymbolData] = []
+
+        if self.sequential:
+            for sym, interval, df in work_items:
+                sd = _precompute_symbol_data(sym, interval, df, vix_daily=vix_daily)
+                if sd is not None:
+                    symbol_data_list.append(sd)
+                    if len(symbol_data_list) % 10 == 0:
+                        print(
+                            f"  [{len(symbol_data_list)}/{len(work_items)}] precomputed"
+                        )
+        else:
+            completed = 0
+            with ProcessPoolExecutor(max_workers=self.workers) as pool:
+                futures = {
+                    pool.submit(
+                        _precompute_symbol_data,
+                        sym,
+                        interval,
+                        df,
+                        6,
+                        vix_daily,
+                    ): sym
+                    for sym, interval, df in work_items
+                }
+                for future in as_completed(futures):
+                    sym = futures[future]
+                    try:
+                        sd = future.result()
+                        if sd is not None:
+                            symbol_data_list.append(sd)
+                        completed += 1
+                        if completed % 10 == 0 or completed == len(futures):
+                            elapsed = time.time() - t0
+                            print(
+                                f"  [{completed}/{len(futures)}] "
+                                f"{elapsed:.0f}s elapsed"
+                            )
+                    except Exception as e:
+                        print(f"  ERROR precomputing {sym}: {e}")
+
+        elapsed1 = time.time() - t0
+        total_signals = sum(len(sd.signals) for sd in symbol_data_list)
+        print(
+            f"\n--- Phase 1 complete: {len(symbol_data_list)} symbols, "
+            f"{total_signals} signals ({elapsed1:.1f}s) ---\n"
+        )
+
+        # Phase 2: Run unified simulation per portfolio
+        print("--- Phase 2: Running unified simulation (5 portfolios) ---")
+        t1 = time.time()
+        initial = self.config.initial_capital
+
+        simulator = UnifiedSimulator()
+        for pf_name in self.PORTFOLIOS:
+            t_pf = time.time()
+            sim_config = SimConfig.from_production(pf_name, self.config)
+            trades = simulator.simulate(symbol_data_list, sim_config, pf_name)
+
+            # Populate PortfolioResult
+            self.results[pf_name].trades = trades
+            total_pnl = sum(t.pnl for t in trades)
+            self.results[pf_name].equity = initial + total_pnl
+            self.results[pf_name].partial_exits = sum(
+                1 for t in trades if t.exit_reason == "PARTIAL_PROFIT"
+            )
+
+            pf_elapsed = time.time() - t_pf
+            print(
+                f"  {pf_name:<12}: {len(trades):>4} trades, "
+                f"${total_pnl:>+9,.0f} P&L ({pf_elapsed:.1f}s)"
+            )
+
+        elapsed2 = time.time() - t1
+        total_elapsed = time.time() - t0
+        print(
+            f"\n--- Phase 2 complete: {elapsed2:.1f}s ---"
+            f"\n--- Total: {total_elapsed:.1f}s ---\n"
+        )
 
     def print_results(self):
         total_symbols = sum(len(v) for v in self.symbols.values())
@@ -1696,6 +1999,16 @@ def main():
         action="store_true",
         help="Force sequential execution (for debugging/comparison)",
     )
+    parser.add_argument(
+        "--unified",
+        action="store_true",
+        help="Use unified cross-symbol timeline engine (production-accurate)",
+    )
+    parser.add_argument(
+        "--legacy",
+        action="store_true",
+        help="Use legacy per-symbol mode (default if --unified not set)",
+    )
     args = parser.parse_args()
 
     months = 1 if args.quick else args.months
@@ -1706,7 +2019,12 @@ def main():
         workers=args.workers,
         sequential=args.sequential,
     )
-    bt.run()
+
+    if args.legacy:
+        bt.run()
+    else:
+        bt.run_unified()
+
     bt.print_results()
 
     if args.analyze:
