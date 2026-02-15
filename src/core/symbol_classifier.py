@@ -115,29 +115,86 @@ EUROPEAN_SYMBOLS: set[str] = {
     "SHEL.L",
     "GSK.L",
     "AZN.L",
+    "LLOY.L",
+    "RR.L",
+    "VOD.L",
+    "NWG.L",
+    "GLEN.L",
+    "TSCO.L",
+    "IAG.L",
+    "HLN.L",
+    "AV.L",
+    "REL.L",
+    "MRO.L",
+    "PRU.L",
+    "LGEN.L",
+    "SDR.L",
+    "BEZ.L",
+    "MKS.L",
+    "BT-A.L",
+    "NG.L",
     # Spain (Madrid)
     "TEF.MC",
     "SAN.MC",
     "ITX.MC",
     "IBE.MC",
+    "BBVA.MC",
+    "SAB.MC",
+    "CABK.MC",
     # France (Paris)
     "BNP.PA",
     "OR.PA",
     "SAN.PA",
     "TTE.PA",
+    "AIR.PA",
     # Italy (Milan)
     "ENEL.MI",
     "ENI.MI",
     "UCG.MI",
     "ISP.MI",
+    "TIT.MI",
+    "SPM.MI",
+    "STLAM.MI",
+    "BMPS.MI",
+    "BPE.MI",
+    "A2A.MI",
+    "BAMI.MI",
+    "SRG.MI",
+    "NEXI.MI",
+    "INW.MI",
     # Germany (Frankfurt)
     "SAP.DE",
     "SIE.DE",
     "VOW3.DE",
     "BMW.DE",
+    "RWE.DE",
+    "EXS1.DE",
+    "DTE.DE",
+    "CBK.DE",
+    # Netherlands (Amsterdam)
+    "INGA.AS",
+    "PRX.AS",
+    "KPN.AS",
+    "AGN.AS",
+    # Switzerland
+    "UBSG.SW",
+    # Portugal (Lisbon)
+    "BCP.LS",
+    "EDP.LS",
+    # Norway (Oslo)
+    "NHY.OL",
+    "NAS.OL",
+    "ELK.OL",
+    "VAR.OL",
+    "AUTO.OL",
+    # Greece (Athens)
+    "EUROB.AT",
+    "ALPHA.AT",
+    # Finland (Helsinki)
+    "NOKIA.HE",
 }
 
-# Asian symbols (Tokyo, Singapore, Hong Kong, India)
+# Asian symbols (Tokyo, Singapore, Hong Kong, India, Korea, Taiwan, China, Australia)
 ASIAN_SYMBOLS: set[str] = {
     # Japan (Tokyo)
     "9432.T",
@@ -145,6 +202,7 @@ ASIAN_SYMBOLS: set[str] = {
     "6758.T",
     "7203.T",
     "8306.T",
+    "6861.T",
     # Singapore
     "D05.SI",
     "U11.SI",
@@ -155,14 +213,43 @@ ASIAN_SYMBOLS: set[str] = {
     "9988.HK",
     "0700.HK",
     "0005.HK",
+    "1211.HK",
+    "3690.HK",
+    "0020.HK",
+    "2007.HK",
+    "3800.HK",
+    "1060.HK",
     # India
     "TCS.NS",
     "RELIANCE.NS",
     "INFY.NS",
     "HDFCBANK.NS",
+    "IDEA.NS",
+    # Korea
+    "000660.KS",
+    "005380.KS",
+    # Taiwan
+    "2409.TW",
+    "2337.TW",
+    "3481.TW",
+    # Australia
+    "FMG.AX",
+    # China (Shanghai .SS)
+    "601899.SS",
+    "601288.SS",
+    "601398.SS",
+    "601857.SS",
+    "600028.SS",
+    "601668.SS",
+    "601390.SS",
+    "601600.SS",
+    "600010.SS",
+    "603993.SS",
+    # China (Shenzhen .SZ)
+    "000725.SZ",
 }
 
-# Emerging market symbols (Brazil, Mexico, South Africa, Argentina)
+# Emerging market symbols (Brazil, Mexico, South Africa, Argentina, Indonesia, etc.)
 EMERGING_SYMBOLS: set[str] = {
     # Brazil - Local tickers
     "VALE3.SA",
@@ -177,6 +264,7 @@ EMERGING_SYMBOLS: set[str] = {
     "NU",
     "PAGS",
     "STNE",
+    "GGB",
     # Mexico - Local tickers
     "AMXL.MX",
     "WALMEX.MX",
@@ -190,6 +278,7 @@ EMERGING_SYMBOLS: set[str] = {
     "NPN.JO",
     "SOL.JO",
     "BTI.JO",
+    "MTN.JO",
     # South Africa - US-traded ADRs
     "GOLD",
     "GFI",
@@ -197,7 +286,7 @@ EMERGING_SYMBOLS: set[str] = {
     "SBSW",
     "SIBANYE",
     "AU",
-    # Argentina - US-traded ADRs
+    # Argentina - US-traded ADRs / Local
     "GGAL",
     "YPF",
     "BMA",
@@ -205,6 +294,29 @@ EMERGING_SYMBOLS: set[str] = {
     "SUPV",
     "TEO",
     "LOMA",
+    # Argentina - Local (.BA)
+    "GGAL.BA",
+    "BMA.BA",
+    "TXAR.BA",
+    # Chile (.SN)
+    "SQM-B.SN",
+    "COPEC.SN",
+    "LTM.SN",
+    "ENELAM.SN",
+    # Indonesia (.JK)
+    "BBCA.JK",
+    "BRMS.JK",
+    "GOTO.JK",
+    "BUMI.JK",
+    "ENRG.JK",
+    "BUVA.JK",
+    "VKTR.JK",
+    "BKSL.JK",
+    "DEWA.JK",
+    # Thailand (.BK)
+    "TRUE.BK",
+    "WHA.BK",
+    "BTS.BK",
 }
 
 
@@ -223,7 +335,7 @@ def is_emerging(symbol: str) -> bool:
     upper = symbol.upper()
     if upper in EMERGING_SYMBOLS:
         return True
-    emerging_suffixes = (".SA", ".MX", ".JO")
+    emerging_suffixes = (".SA", ".MX", ".JO", ".JK", ".BK", ".SN", ".BA")
     return any(upper.endswith(s) for s in emerging_suffixes)
 
 

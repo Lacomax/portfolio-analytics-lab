@@ -366,7 +366,7 @@ class TestCfdConfigSync:
 
         cfg = CfdLimits()
         assert cfg.mode == "paper"
-        assert cfg.max_hold_hours == 48
+        assert cfg.max_hold_hours == 720
         assert cfg.margin_buffer == 1.2
         assert cfg.trailing_atr_multiplier == 2.0
 
@@ -375,7 +375,7 @@ class TestCfdConfigSync:
 
         config = TradingConfig()
         assert hasattr(config, "cfd")
-        assert config.cfd.max_hold_hours == 48
+        assert config.cfd.max_hold_hours == 720
 
     def test_trading_config_from_raw_dict(self):
         from src.core.trading_config import TradingConfig
@@ -394,7 +394,7 @@ class TestCfdConfigSync:
 
         cfg = CfdConfig()
         assert cfg.mode == "paper"
-        assert cfg.max_hold_hours == 48
+        assert cfg.max_hold_hours == 720
 
     def test_config_yaml_has_max_cfds(self):
         """Verify config.yaml positions section includes max_cfds."""
@@ -414,7 +414,7 @@ class TestCfdConfigSync:
         with open(config_path) as f:
             raw = yaml.safe_load(f)
         assert "cfd" in raw
-        assert raw["cfd"]["max_hold_hours"] == 48
+        assert raw["cfd"]["max_hold_hours"] == 720
 
 
 # =============================================================================

@@ -799,7 +799,7 @@ class Config:
             partial_exit_pct=s.get("partial_exit_pct", 2.5),
             momentum_bars=s.get("momentum_bars", 0),
             volume_multiplier=s.get("volume_multiplier", 1.3),
-            max_hold_hours=s.get("max_hold_hours", 48),
+            max_hold_hours=s.get("max_hold_hours", 720),
             min_partial_exit_shares=s.get("min_partial_exit_shares", 0.01),
             partial_exit_fraction=s.get("partial_exit_fraction", 0.5),
             time_exit_min_profit_pct=s.get("time_exit_min_profit_pct", 1.0),
@@ -944,6 +944,7 @@ class Config:
                     partial_exit_pct=pf_raw.get("partial_exit_pct"),
                     er_stock=pf_raw.get("er_stock"),
                     er_crypto=pf_raw.get("er_crypto"),
+                    stop_atr_minimum=pf_raw.get("stop_atr_minimum"),
                 )
         return result
 
@@ -1059,7 +1060,7 @@ class Config:
         )
         return FuturesConfig(
             mode=f.get("mode", "paper"),
-            max_hold_hours=f.get("max_hold_hours", 48),
+            max_hold_hours=f.get("max_hold_hours", 720),
             met=met,
         )
 
@@ -1071,7 +1072,7 @@ class Config:
             mode=f.get("mode", "paper"),
             commission_bps=f.get("commission_bps", 0.20),
             commission_min=f.get("commission_min", 2.00),
-            max_hold_hours=f.get("max_hold_hours", 48),
+            max_hold_hours=f.get("max_hold_hours", 720),
             trailing_atr_multiplier=f.get("trailing_atr_multiplier", 2.0),
         )
 
@@ -1081,7 +1082,7 @@ class Config:
         c = self._raw.get("cfd", {})
         return CfdConfig(
             mode=c.get("mode", "paper"),
-            max_hold_hours=c.get("max_hold_hours", 48),
+            max_hold_hours=c.get("max_hold_hours", 720),
             margin_buffer=c.get("margin_buffer", 1.2),
             trailing_atr_multiplier=c.get("trailing_atr_multiplier", 2.0),
             max_notional_pct=c.get("max_notional_pct", 100.0),

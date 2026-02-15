@@ -675,7 +675,7 @@ class TestEntryFiltersPools:
         tc = TradingConfig()
         assert tc.forex.commission_bps == 0.20
         assert tc.forex.commission_min == 2.0
-        assert tc.forex.max_hold_hours == 48
+        assert tc.forex.max_hold_hours == 720
         assert tc.forex.trailing_atr_multiplier == 2.0
 
 
