@@ -9,6 +9,9 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 htmlcov/
+.coverage
+.coverage.*
+coverage.xml
 *.py[cod]
 *$py.class
 *.so
