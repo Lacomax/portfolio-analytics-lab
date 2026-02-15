@@ -486,8 +486,8 @@ class TradingConfig:
     )
     entry_hybrid: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
-            min_quality="GOOD", min_score=45
-        )  # Staged CPCV 2026-02-15: lowered from 50
+            min_quality="GOOD", min_score=50
+        )  # CPCV 2026-02-15: raised from 45
     )
     entry_smart: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
