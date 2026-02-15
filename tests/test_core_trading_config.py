@@ -11,10 +11,13 @@ from src.core.trading_config import (
     CarverConfig,
     EntryThresholds,
     ExitConfig,
+    MarketExitOverrides,
+    PortfolioExitOverrides,
     PositionLimits,
     SectorLimitsConfig,
     TradingConfig,
     VixThresholdsConfig,
+    _classify_market,
 )
 
 # =============================================================================
@@ -48,7 +51,7 @@ class TestTradingConfigDefaults:
         config = TradingConfig()
         assert config.smart.partial_exit_pct == 2.5  # CPCV 2026-02-13 optimal
         assert config.smart.momentum_bars == 0  # A2 disabled
-        assert config.smart.max_hold_hours == 48
+        assert config.smart.max_hold_hours == 720
         assert config.smart.dynamic_sizing_enabled is False
 
     def test_default_carver_config(self):
@@ -79,7 +82,7 @@ class TestTradingConfigDefaults:
         assert con.min_score == 40  # CPCV 2026-02-11
 
         hyb = config.get_entry_thresholds("hybrid")
-        assert hyb.min_score == 50  # CPCV 2026-02-14
+        assert hyb.min_score == 45  # Staged CPCV 2026-02-15
 
     def test_default_excluded_symbols(self):
         config = TradingConfig()
@@ -552,3 +555,176 @@ class TestGetVixPositionMultiplier:
         assert config.get_vix_position_multiplier(22) == 0.60
         assert config.get_vix_position_multiplier(27) == 0.30
         assert config.get_vix_position_multiplier(35) == 0.0
+
+
+# =============================================================================
+# Per-market-per-portfolio overrides (v3.56.1)
+# =============================================================================
+
+
+class TestClassifyMarket:
+    """Test _classify_market() symbol classification."""
+
+    def test_crypto(self):
+        assert _classify_market("BTC-USD") == "crypto"
+        assert _classify_market("ETH-USD") == "crypto"
+
+    def test_crypto_futures(self):
+        assert _classify_market("MET-FUT") == "crypto"
+
+    def test_futures(self):
+        assert _classify_market("MES-FUT") == "futures"
+        assert _classify_market("MNQ-FUT") == "futures"
+
+    def test_forex(self):
+        assert _classify_market("EURUSD-FX") == "forex"
+        assert _classify_market("GBPUSD-FX") == "forex"
+
+    def test_cfd(self):
+        assert _classify_market("IBUS500-CFD") == "cfd"
+        assert _classify_market("IBDE40-CFD") == "cfd"
+
+    def test_leveraged(self):
+        assert _classify_market("SOXL") == "leveraged"
+        assert _classify_market("TQQQ") == "leveraged"
+
+    def test_european(self):
+        assert _classify_market("TEF.MC") == "european"
+        assert _classify_market("SAP.DE") == "european"
+        assert _classify_market("INGA.AS") == "european"  # Amsterdam
+
+    def test_us_stock(self):
+        assert _classify_market("AAPL") == "us_stock"
+        assert _classify_market("MSFT") == "us_stock"
+
+    def test_empty(self):
+        assert _classify_market("") == ""
+
+
+class TestMarketExitOverrides:
+    """Test per-market-per-portfolio override system (v3.56.1)."""
+
+    def _make_config(self) -> TradingConfig:
+        """Create config with per-market overrides for HYBRID."""
+        return TradingConfig.from_overrides(
+            exit=ExitConfig(breakeven_pct=1.0),
+            portfolio_exit_overrides={
+                "hybrid": PortfolioExitOverrides(
+                    breakeven_pct=0.7,
+                    partial_exit_pct=2.0,
+                    stop_atr_minimum=4.5,
+                    market_overrides={
+                        "us_stock": MarketExitOverrides(
+                            breakeven_pct=0.5,
+                            stop_atr_minimum=3.0,
+                        ),
+                        "futures": MarketExitOverrides(
+                            breakeven_pct=0.75,
+                            partial_exit_pct=1.5,
+                            stop_atr_minimum=3.0,
+                        ),
+                    },
+                ),
+            },
+        )
+
+    def test_breakeven_market_override_us_stock(self):
+        config = self._make_config()
+        assert config.get_breakeven_pct("HYBRID", "AAPL") == 0.5
+
+    def test_breakeven_market_override_futures(self):
+        config = self._make_config()
+        assert config.get_breakeven_pct("HYBRID", "MES-FUT") == 0.75
+
+    def test_breakeven_falls_back_to_portfolio(self):
+        config = self._make_config()
+        # Crypto has no market override -> falls to portfolio default 0.7
+        assert config.get_breakeven_pct("HYBRID", "BTC-USD") == 0.7
+
+    def test_breakeven_no_symbol_uses_portfolio(self):
+        config = self._make_config()
+        # No symbol -> portfolio-level override
+        assert config.get_breakeven_pct("HYBRID") == 0.7
+
+    def test_partial_exit_market_override(self):
+        config = self._make_config()
+        assert config.get_partial_exit_pct("HYBRID", "MES-FUT") == 1.5
+
+    def test_partial_exit_falls_back_to_portfolio(self):
+        config = self._make_config()
+        # us_stock has no partial_exit override -> falls to portfolio 2.0
+        assert config.get_partial_exit_pct("HYBRID", "AAPL") == 2.0
+
+    def test_stop_atr_min_market_override(self):
+        config = self._make_config()
+        assert config.get_stop_atr_minimum("HYBRID", "AAPL") == 3.0
+        assert config.get_stop_atr_minimum("HYBRID", "MES") == 3.0
+
+    def test_stop_atr_min_falls_back_to_portfolio(self):
+        config = self._make_config()
+        # Crypto has no market override -> falls to portfolio 4.5
+        assert config.get_stop_atr_minimum("HYBRID", "BTC-USD") == 4.5
+
+    def test_stop_atr_min_no_overrides(self):
+        config = TradingConfig()
+        assert config.get_stop_atr_minimum("HYBRID", "AAPL") == 0.0
+
+    def test_backward_compatible_no_symbol(self):
+        """Existing callers without symbol= should work unchanged."""
+        config = self._make_config()
+        assert config.get_breakeven_pct("HYBRID") == 0.7
+        assert config.get_partial_exit_pct("HYBRID") == 2.0
+        assert config.get_stop_atr_minimum("HYBRID") == 4.5
+
+
+class TestMarketOverridesFromYaml:
+    """Test that _from_raw_dict() correctly parses market_overrides."""
+
+    def test_parse_market_overrides(self):
+        raw = {
+            "portfolio_exit_overrides": {
+                "hybrid": {
+                    "breakeven_pct": 0.7,
+                    "market_overrides": {
+                        "us_stock": {
+                            "breakeven_pct": 0.5,
+                            "stop_atr_minimum": 3.0,
+                        },
+                        "futures": {
+                            "partial_exit_pct": 1.5,
+                        },
+                    },
+                },
+            },
+        }
+        config = TradingConfig._from_raw_dict(raw)
+        ov = config.portfolio_exit_overrides["hybrid"]
+        assert ov.breakeven_pct == 0.7
+        assert len(ov.market_overrides) == 2
+        assert ov.market_overrides["us_stock"].breakeven_pct == 0.5
+        assert ov.market_overrides["us_stock"].stop_atr_minimum == 3.0
+        assert ov.market_overrides["futures"].partial_exit_pct == 1.5
+        assert ov.market_overrides["futures"].breakeven_pct is None  # not set
+
+    def test_empty_market_overrides(self):
+        raw = {
+            "portfolio_exit_overrides": {
+                "smart": {
+                    "breakeven_pct": 0.5,
+                },
+            },
+        }
+        config = TradingConfig._from_raw_dict(raw)
+        ov = config.portfolio_exit_overrides["smart"]
+        assert ov.market_overrides == {}
+
+    def test_production_config_loads_market_overrides(self):
+        """Verify config.yaml HYBRID market_overrides are loaded."""
+        config = TradingConfig.from_config_yaml()
+        ov = config.portfolio_exit_overrides.get("hybrid")
+        assert ov is not None
+        assert len(ov.market_overrides) > 0
+        us = ov.market_overrides.get("us_stock")
+        assert us is not None
+        assert us.breakeven_pct == 0.5
+        assert us.stop_atr_minimum == 3.0

@@ -740,6 +740,29 @@ class EntryPipeline:
             if signal.get("signal_price"):
                 signal["signal_price"] = signal["signal_price"] * fx_rate
 
+        # Stop ATR minimum floor (v3.56.0): Widen stop to per-portfolio minimum
+        # if signal's stop distance is too tight. Recalculates target to maintain R:R.
+        # Backtest validated: wider stops reduce premature stop-outs, +$3K-$9K P&L.
+        stop_atr_min = self.config.get_stop_atr_minimum(portfolio.name, symbol)
+        atr_val = signal.get("atr", 0)
+        if stop_atr_min > 0 and atr_val > 0:
+            current_stop_dist = abs(entry_price - signal["stop_loss"])
+            min_stop_dist = stop_atr_min * atr_val
+            if current_stop_dist < min_stop_dist:
+                signal = dict(signal)  # Copy to avoid mutating shared signal
+                rr = signal.get("risk_reward", 1.5)
+                if direction == "long":
+                    signal["stop_loss"] = entry_price - min_stop_dist
+                    signal["target"] = entry_price + rr * min_stop_dist
+                else:
+                    signal["stop_loss"] = entry_price + min_stop_dist
+                    signal["target"] = entry_price - rr * min_stop_dist
+                self._logger.debug(
+                    f"[{portfolio.name}] Stop floor applied for {symbol}: "
+                    f"{current_stop_dist / atr_val:.2f}x -> {stop_atr_min}x ATR "
+                    f"(SL=${signal['stop_loss']:.4f}, TP=${signal['target']:.4f})"
+                )
+
         # Futures/Forex/CFD: integer contract sizing (overrides all other sizing)
         is_futures_sym = is_futures(symbol)
         is_forex_sym = is_forex(symbol)

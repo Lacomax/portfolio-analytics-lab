@@ -238,7 +238,7 @@ def check_smart_partial_exit(
         exit_fraction = config.max_portfolio.partial_exit_fraction
     else:
         # Per-portfolio threshold (overrides fall back to SMART global)
-        threshold = config.get_partial_exit_pct(portfolio_name)
+        threshold = config.get_partial_exit_pct(portfolio_name, position.symbol)
         exit_fraction = config.smart.partial_exit_fraction
 
     if pnl_pct >= threshold:
@@ -323,7 +323,7 @@ def _calculate_dynamic_breakeven_pct(
     portfolio_name: str = "",
 ) -> float:
     """Calculate minimum profit % needed to cover round-trip costs."""
-    base_pct = config.get_breakeven_pct(portfolio_name)
+    base_pct = config.get_breakeven_pct(portfolio_name, position.symbol)
 
     if position.entry_price <= 0 or position.shares <= 0:
         return base_pct

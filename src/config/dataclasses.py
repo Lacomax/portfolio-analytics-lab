@@ -252,7 +252,7 @@ class SmartConfig:
     partial_exit_pct: float = 2.5  # CPCV 2026-02-13 rerun: raised to 2.5
     momentum_bars: int = 0  # A2: DISABLED (late entries miss moves)
     volume_multiplier: float = 1.3  # A3: Volume > N x average
-    max_hold_hours: int = 48  # A4: Exit after N hours
+    max_hold_hours: int = 720  # A4: Exit after N hours (v3.56.0: was 48)
     min_partial_exit_shares: float = 0.01  # Minimum shares for partial exits
     partial_exit_fraction: float = 0.5  # Fraction of position to close on partial exit
     time_exit_min_profit_pct: float = 1.0  # Min profit % to hold past max_hold_hours
@@ -425,6 +425,19 @@ class MaxConfig:
 
 
 @dataclass
+class MarketExitOverrides:
+    """Per-market exit parameter overrides within a portfolio (v3.56.1).
+
+    Used by per-market-per-portfolio config: e.g. HYBRID us_stock breakeven
+    differs from HYBRID crypto breakeven.  None = use portfolio-level default.
+    """
+
+    breakeven_pct: float | None = None
+    stop_atr_minimum: float | None = None
+    partial_exit_pct: float | None = None
+
+
+@dataclass
 class PortfolioExitOverrides:
     """Per-portfolio exit parameter overrides. None = use global default.
 
@@ -440,6 +453,8 @@ class PortfolioExitOverrides:
     partial_exit_pct: float | None = None
     er_stock: float | None = None
     er_crypto: float | None = None
+    stop_atr_minimum: float | None = None  # Floor on stop ATR mult (v3.56.0)
+    market_overrides: dict[str, MarketExitOverrides] = field(default_factory=dict)
 
 
 # =============================================================================
@@ -570,7 +585,7 @@ class FuturesConfig:
     """Futures configuration (all contracts)."""
 
     mode: str = "paper"  # "paper" or "live"
-    max_hold_hours: int = 48  # Time exit for non-crypto futures
+    max_hold_hours: int = 720  # Time exit for non-crypto futures (v3.56.0: was 48)
     met: MetFuturesConfig = field(default_factory=MetFuturesConfig)
 
 
@@ -581,7 +596,7 @@ class ForexConfig:
     mode: str = "paper"  # "paper" or "live"
     commission_bps: float = 0.20  # Basis points on notional
     commission_min: float = 2.00  # Minimum commission per order ($)
-    max_hold_hours: int = 48  # Time exit for forex positions
+    max_hold_hours: int = 720  # Time exit for forex positions (v3.56.0: was 48)
     trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
 
 
@@ -590,7 +605,7 @@ class CfdConfig:
     """CFD index configuration."""
 
     mode: str = "paper"  # "paper" or "live"
-    max_hold_hours: int = 48  # Time exit for CFD positions
+    max_hold_hours: int = 720  # Time exit for CFD positions (v3.56.0: was 48)
     margin_buffer: float = 1.2  # Buffer multiplier for margin
     trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
     max_notional_pct: float = 100.0  # Cap notional at 100% of equity

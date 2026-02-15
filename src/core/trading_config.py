@@ -84,6 +84,19 @@ class ExitConfig:
 
 
 @dataclass(frozen=True)
+class MarketExitOverrides:
+    """Per-market exit parameter overrides within a portfolio (v3.56.1).
+
+    Used by per-market-per-portfolio config: e.g. HYBRID us_stock breakeven
+    differs from HYBRID crypto breakeven.  None = use portfolio-level default.
+    """
+
+    breakeven_pct: float | None = None
+    stop_atr_minimum: float | None = None
+    partial_exit_pct: float | None = None
+
+
+@dataclass(frozen=True)
 class PortfolioExitOverrides:
     """Per-portfolio exit parameter overrides (CPCV 2026-02-13).
 
@@ -97,6 +110,8 @@ class PortfolioExitOverrides:
     partial_exit_pct: float | None = None
     er_stock: float | None = None
     er_crypto: float | None = None
+    stop_atr_minimum: float | None = None  # Floor on stop ATR mult (v3.56.0)
+    market_overrides: dict[str, MarketExitOverrides] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -106,7 +121,7 @@ class SmartConfig:
     partial_exit_pct: float = 2.5  # CPCV 2026-02-13 rerun: raised to 2.5
     momentum_bars: int = 0  # A2: DISABLED
     volume_multiplier: float = 1.3  # A3: Volume filter
-    max_hold_hours: int = 48  # A4: Time exit
+    max_hold_hours: int = 720  # A4: Time exit (v3.56.0: was 48)
     min_partial_exit_shares: float = 0.01
     partial_exit_fraction: float = 0.5
     time_exit_min_profit_pct: float = 1.0
@@ -179,7 +194,7 @@ class HybridCryptoConfig:
     Uses identical VIX-based dynamic R:R thresholds as MAX crypto.
     """
 
-    min_score: int = 50  # CPCV 2026-02-14: raised from 45
+    min_score: int = 45  # Staged CPCV 2026-02-15: lowered from 50
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
     rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.3
@@ -289,7 +304,7 @@ class MetFuturesLimits:
     commission_per_contract: float = 0.25  # Per side commission
     commission_min: float = 0.50  # Minimum commission per order
     roll_days_before_expiry: int = 5  # Auto-roll N days before expiry
-    max_hold_hours: int = 48  # Time exit for non-crypto futures
+    max_hold_hours: int = 720  # Time exit for non-crypto futures (v3.56.0: was 48)
 
 
 @dataclass(frozen=True)
@@ -299,7 +314,7 @@ class ForexLimits:
     mode: str = "paper"  # "paper" or "live"
     commission_bps: float = 0.20
     commission_min: float = 2.00
-    max_hold_hours: int = 48
+    max_hold_hours: int = 720  # v3.56.0: was 48
     trailing_atr_multiplier: float = 2.0
 
 
@@ -308,7 +323,7 @@ class CfdLimits:
     """CFD index trading limits (frozen for trading engine)."""
 
     mode: str = "paper"  # "paper" or "live"
-    max_hold_hours: int = 48
+    max_hold_hours: int = 720  # v3.56.0: was 48
     margin_buffer: float = 1.2
     trailing_atr_multiplier: float = 2.0
     max_notional_pct: float = 100.0  # Cap notional at 100% of equity
@@ -370,6 +385,39 @@ class VixThresholdsConfig:
     # Position size multipliers when VIX is elevated/high
     elevated_position_mult: float = 0.50  # 50% size when VIX > elevated
     high_position_mult: float = 0.25  # 25% size when VIX > high
+
+
+def _classify_market(symbol: str) -> str:
+    """Map symbol to CPCV market category key.
+
+    Used by per-market-per-portfolio overrides (v3.56.1).
+    Categories match SimConfig/MarketParams field names.
+    """
+    if not symbol:
+        return ""
+    from src.core.symbol_classifier import (
+        is_cfd_index,
+        is_crypto,
+        is_crypto_futures,
+        is_european,
+        is_forex,
+        is_futures,
+        is_leveraged_etf,
+    )
+
+    if is_crypto(symbol) or is_crypto_futures(symbol):
+        return "crypto"
+    if is_futures(symbol):
+        return "futures"
+    if is_forex(symbol):
+        return "forex"
+    if is_cfd_index(symbol):
+        return "cfd"
+    if is_leveraged_etf(symbol):
+        return "leveraged"
+    if is_european(symbol):
+        return "european"
+    return "us_stock"
 
 
 @dataclass(frozen=True)
@@ -438,8 +486,8 @@ class TradingConfig:
     )
     entry_hybrid: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
-            min_quality="GOOD", min_score=50
-        )  # CPCV 2026-02-14: raised from 40
+            min_quality="GOOD", min_score=45
+        )  # Staged CPCV 2026-02-15: lowered from 50
     )
     entry_smart: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
@@ -556,10 +604,10 @@ class TradingConfig:
             return self.exit.atr_trail_stock
         return self.exit.atr_trail_stock
 
-    def get_breakeven_pct(self, portfolio_name: str = "") -> float:
+    def get_breakeven_pct(self, portfolio_name: str = "", symbol: str = "") -> float:
         """Get breakeven profit % for a portfolio.
 
-        Checks per-portfolio overrides, then MAX, then global.
+        Checks per-market override, then per-portfolio, then MAX, then global.
         """
         pf = portfolio_name.lower() if portfolio_name else ""
         if pf == "max":
@@ -571,8 +619,17 @@ class TradingConfig:
             )
         if pf:
             overrides = self.portfolio_exit_overrides.get(pf)
-            if overrides and overrides.breakeven_pct is not None:
-                return overrides.breakeven_pct
+            if overrides:
+                # Per-market override (v3.56.1)
+                if symbol and overrides.market_overrides:
+                    market = _classify_market(symbol)
+                    if market:
+                        mkt_ov = overrides.market_overrides.get(market)
+                        if mkt_ov and mkt_ov.breakeven_pct is not None:
+                            return mkt_ov.breakeven_pct
+                # Portfolio-level override
+                if overrides.breakeven_pct is not None:
+                    return overrides.breakeven_pct
         return self.exit.breakeven_pct
 
     def get_tier1_profit_pct(self, portfolio_name: str = "") -> float:
@@ -587,10 +644,10 @@ class TradingConfig:
                 return overrides.tier1_profit_pct
         return self.exit.tier1_profit_pct
 
-    def get_partial_exit_pct(self, portfolio_name: str = "") -> float:
+    def get_partial_exit_pct(self, portfolio_name: str = "", symbol: str = "") -> float:
         """Get partial exit profit % threshold for a portfolio.
 
-        Checks per-portfolio overrides, then MAX-specific, then SMART global.
+        Checks per-market override, then per-portfolio, then MAX-specific, then SMART global.
         """
         pf = portfolio_name.lower() if portfolio_name else ""
         if pf == "max":
@@ -598,8 +655,17 @@ class TradingConfig:
             return self.smart.partial_exit_pct  # fallback
         if pf:
             overrides = self.portfolio_exit_overrides.get(pf)
-            if overrides and overrides.partial_exit_pct is not None:
-                return overrides.partial_exit_pct
+            if overrides:
+                # Per-market override (v3.56.1)
+                if symbol and overrides.market_overrides:
+                    market = _classify_market(symbol)
+                    if market:
+                        mkt_ov = overrides.market_overrides.get(market)
+                        if mkt_ov and mkt_ov.partial_exit_pct is not None:
+                            return mkt_ov.partial_exit_pct
+                # Portfolio-level override
+                if overrides.partial_exit_pct is not None:
+                    return overrides.partial_exit_pct
         return self.smart.partial_exit_pct
 
     def get_er(self, portfolio_name: str, is_crypto_symbol: bool) -> float:
@@ -619,6 +685,27 @@ class TradingConfig:
         if is_crypto_symbol:
             return self.crypto.min_efficiency_ratio
         return self.risk.min_efficiency_ratio
+
+    def get_stop_atr_minimum(self, portfolio_name: str, symbol: str = "") -> float:
+        """Get minimum stop ATR multiplier (floor) for a portfolio.
+
+        Checks per-market override, then per-portfolio, then returns 0.0.
+        """
+        pf = portfolio_name.lower() if portfolio_name else ""
+        if pf:
+            overrides = self.portfolio_exit_overrides.get(pf)
+            if overrides:
+                # Per-market override (v3.56.1)
+                if symbol and overrides.market_overrides:
+                    market = _classify_market(symbol)
+                    if market:
+                        mkt_ov = overrides.market_overrides.get(market)
+                        if mkt_ov and mkt_ov.stop_atr_minimum is not None:
+                            return mkt_ov.stop_atr_minimum
+                # Portfolio-level override
+                if overrides.stop_atr_minimum is not None:
+                    return overrides.stop_atr_minimum
+        return 0.0
 
     def get_vix_position_multiplier(self, vix_level: float) -> float:
         """Get position size multiplier based on current VIX level.
@@ -694,7 +781,7 @@ class TradingConfig:
             partial_exit_pct=smart_raw.get("partial_exit_pct", 2.5),
             momentum_bars=smart_raw.get("momentum_bars", 0),
             volume_multiplier=smart_raw.get("volume_multiplier", 1.3),
-            max_hold_hours=smart_raw.get("max_hold_hours", 48),
+            max_hold_hours=smart_raw.get("max_hold_hours", 720),
             min_partial_exit_shares=smart_raw.get("min_partial_exit_shares", 0.01),
             partial_exit_fraction=smart_raw.get("partial_exit_fraction", 0.5),
             time_exit_min_profit_pct=smart_raw.get("time_exit_min_profit_pct", 1.0),
@@ -918,7 +1005,7 @@ class TradingConfig:
         # Hybrid crypto path (same as MAX crypto)
         hc_raw = entry_raw.get("hybrid_crypto", {})
         hybrid_crypto_cfg = HybridCryptoConfig(
-            min_score=hc_raw.get("min_score", 50),  # CPCV 2026-02-14: raised from 45
+            min_score=hc_raw.get("min_score", 45),  # Staged CPCV 2026-02-15
             dynamic_rr=hc_raw.get("dynamic_rr", True),
             rr_high_vol=hc_raw.get("rr_high_vol", 2.0),
             rr_normal_vol=hc_raw.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
@@ -945,7 +1032,7 @@ class TradingConfig:
             commission_per_contract=met_raw.get("commission_per_contract", 0.25),
             commission_min=met_raw.get("commission_min", 0.50),
             roll_days_before_expiry=met_raw.get("roll_days_before_expiry", 5),
-            max_hold_hours=futures_raw.get("max_hold_hours", 48),
+            max_hold_hours=futures_raw.get("max_hold_hours", 720),
         )
         futures_mode = futures_raw.get("mode", "paper")
 
@@ -955,7 +1042,7 @@ class TradingConfig:
             mode=forex_raw.get("mode", "paper"),
             commission_bps=forex_raw.get("commission_bps", 0.20),
             commission_min=forex_raw.get("commission_min", 2.00),
-            max_hold_hours=forex_raw.get("max_hold_hours", 48),
+            max_hold_hours=forex_raw.get("max_hold_hours", 720),
             trailing_atr_multiplier=forex_raw.get("trailing_atr_multiplier", 2.0),
         )
 
@@ -963,7 +1050,7 @@ class TradingConfig:
         cfd_raw = raw.get("cfd", {})
         cfd_cfg = CfdLimits(
             mode=cfd_raw.get("mode", "paper"),
-            max_hold_hours=cfd_raw.get("max_hold_hours", 48),
+            max_hold_hours=cfd_raw.get("max_hold_hours", 720),
             margin_buffer=cfd_raw.get("margin_buffer", 1.2),
             trailing_atr_multiplier=cfd_raw.get("trailing_atr_multiplier", 2.0),
             max_notional_pct=cfd_raw.get("max_notional_pct", 100.0),
@@ -977,11 +1064,20 @@ class TradingConfig:
             require_sector_regime=us_stocks_raw.get("require_sector_regime", True),
         )
 
-        # Portfolio exit overrides (CPCV 2026-02-13)
+        # Portfolio exit overrides (CPCV 2026-02-13, per-market v3.56.1)
         peo_raw = raw.get("portfolio_exit_overrides", {})
         peo: dict[str, PortfolioExitOverrides] = {}
         for pf_name, pf_vals in peo_raw.items():
             if isinstance(pf_vals, dict):
+                # Parse nested market_overrides
+                market_ov: dict[str, MarketExitOverrides] = {}
+                for mkt_name, mkt_vals in pf_vals.get("market_overrides", {}).items():
+                    if isinstance(mkt_vals, dict):
+                        market_ov[mkt_name] = MarketExitOverrides(
+                            breakeven_pct=mkt_vals.get("breakeven_pct"),
+                            stop_atr_minimum=mkt_vals.get("stop_atr_minimum"),
+                            partial_exit_pct=mkt_vals.get("partial_exit_pct"),
+                        )
                 peo[pf_name] = PortfolioExitOverrides(
                     trailing_stock=pf_vals.get("trailing_stock"),
                     trailing_crypto=pf_vals.get("trailing_crypto"),
@@ -990,6 +1086,8 @@ class TradingConfig:
                     partial_exit_pct=pf_vals.get("partial_exit_pct"),
                     er_stock=pf_vals.get("er_stock"),
                     er_crypto=pf_vals.get("er_crypto"),
+                    stop_atr_minimum=pf_vals.get("stop_atr_minimum"),
+                    market_overrides=market_ov,
                 )
 
         # Timing and defaults
