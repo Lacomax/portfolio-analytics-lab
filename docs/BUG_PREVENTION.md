@@ -461,3 +461,5 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] CFD indices NOT in `_eod_exempt` list? (CFDs follow underlying market hours, not 24h)
 - [ ] Functions that receive prices document whether they expect USD or native currency?
 - [ ] USD→native conversion uses `get_usd_to_native()` (not manual `price / fx_rate`)?
+- [ ] Phantom removal cash restoration matches import deduction (margin vs notional)?
+- [ ] Notification function signatures accept what callers actually send (keyword args)?

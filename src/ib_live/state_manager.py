@@ -441,7 +441,16 @@ def process_close_requests(
 
         for req in requests:
             symbol = req.get("symbol", "")
-            if symbol in positions:
+            if symbol not in positions:
+                _log.warning(
+                    "[MANUAL CLOSE] %s not found in positions (available: %s)",
+                    symbol,
+                    list(positions.keys()),
+                )
+                continue
+
+            # Per-position try/except: one failure must NOT kill remaining closes
+            try:
                 bridge = positions[symbol]
                 # Get current price for P&L calculation
                 current_price = bridge.position.current_price
@@ -470,11 +479,12 @@ def process_close_requests(
                         "(GTC — will fill when market opens)",
                         symbol,
                     )
-            else:
-                _log.warning(
-                    "[MANUAL CLOSE] %s not found in positions (available: %s)",
+            except Exception as e:
+                _log.error(
+                    "[MANUAL CLOSE] %s failed: %s — continuing with next",
                     symbol,
-                    list(positions.keys()),
+                    e,
+                    exc_info=True,
                 )
     except Exception as e:
         _log.error("Error processing close requests: %s", e, exc_info=True)
