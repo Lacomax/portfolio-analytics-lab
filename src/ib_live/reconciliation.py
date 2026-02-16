@@ -555,9 +555,15 @@ def periodic_reconciliation(
                 # Untrack from order monitor
                 if order_monitor and bridge.orders.sl_order_id:
                     order_monitor.untrack(bridge.orders.sl_order_id)
-                # Restore cash (position was never real)
-                cost = bridge.position.shares * bridge.position.entry_price
-                cash += cost + bridge.position.entry_commission
+                # Restore cash (position was never real).
+                # Must match import deduction: margin instruments deducted
+                # margin_cost * shares, NOT full notional (bug prevention #40).
+                pos = bridge.position
+                if pos.margin_cost > 0:
+                    cost = pos.margin_cost * pos.shares
+                else:
+                    cost = pos.shares * pos.entry_price
+                cash += cost + pos.entry_commission
                 total_commissions -= bridge.position.entry_commission
                 _log.info(
                     "[RECONCILE] Removed phantom %s, restored $%.2f cash",
