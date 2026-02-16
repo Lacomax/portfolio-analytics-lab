@@ -572,6 +572,7 @@ def build_html(d: dict) -> str:
     parts = [
         _css(d["now"]),
         _header(d),
+        '<div id="dash-content">',
         _portfolio_cards(d["portfolios"]),
         _equity_curve_section(d["portfolios"]),
         _candlestick_section(d),
@@ -581,6 +582,7 @@ def build_html(d: dict) -> str:
         _risk_section(d["portfolios"]),
         _heatmap_section(d["all_trades"]),
         _analytics_section(d["portfolios"], d["all_trades"]),
+        "</div>",
         _footer(d["now"]),
         _scripts(d),
         "</body></html>",
@@ -675,6 +677,7 @@ tbody tr{{transition:background .1s}}tbody tr:hover{{background:rgba(88,166,255,
 .refresh-cd{{font-variant-numeric:tabular-nums;min-width:28px;text-align:center}}
 .refresh-btn{{background:none;border:1px solid var(--bd);color:var(--t2);border-radius:4px;padding:2px 8px;font-size:.72rem;cursor:pointer;transition:.15s}}
 .refresh-btn:hover{{border-color:var(--bd2);color:var(--t1)}}
+#refresh-manual{{font-size:1.1rem}}
 .pf-selector{{display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;align-items:center}}
 .pf-btn{{padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;cursor:pointer;border:1px solid;opacity:1;transition:.15s;letter-spacing:.05em;background:none}}
 .pf-btn.off{{opacity:.25}}
@@ -715,13 +718,14 @@ def _header(d: dict) -> str:
     vix_cls = "low" if vix < 15 else ("high" if vix > 25 else "normal")
 
     return f"""<div class="hdr"><div><h1><span class="logo">TRADEBOT</span> Dashboard</h1>
-<div class="sub">Live — {ts} &middot; v3.55.2 &middot; Press F5 to refresh</div></div>
+<div class="sub">Live — {ts} &middot; v3.55.2 &middot; Auto-refresh 60s</div></div>
 <div class="right"><span class="badge {regime_cls}">Market: {regime.replace("_", " ").title()}</span>
 <span class="badge {crypto_cls}">Crypto: {crypto_r}</span>
 <span class="badge bg-vix {vix_cls}">VIX {vix:.1f}</span>
 <div class="refresh-wrap"><span class="badge bg-active"><span class="pulse">&#9679;</span> Live</span>
 <span class="badge refresh-cd" id="refresh-cd" title="Auto-refresh countdown">60s</span>
-<button class="refresh-btn" id="refresh-btn" onclick="toggleRefresh()" title="Pause/Resume auto-refresh">&#10074;&#10074;</button></div></div></div>
+<button class="refresh-btn" id="refresh-btn" onclick="toggleRefresh()" title="Pause/Resume auto-refresh">&#10074;&#10074;</button>
+<button class="refresh-btn" id="refresh-manual" onclick="refreshNow()" title="Refresh now">&#8635;</button></div></div></div>
 <nav class="nav"><a href="#overview" class="active">Portfolios</a><a href="#equity">Equity</a><a href="#charts">Charts</a>
 <a href="#positions">Positions</a><a href="#trades">Trades</a><a href="#signals">Signals</a>
 <a href="#risk">Risk</a><a href="#heatmap">Heatmap</a><a href="#analytics">Analytics</a></nav>"""
@@ -1475,15 +1479,40 @@ const secs=document.querySelectorAll('.section[id]');
 const obs=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting)
 document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+e.target.id))})},{rootMargin:'-80px 0px -60% 0px'});
 secs.forEach(s=>obs.observe(s));
-/* Auto-refresh countdown */
-let refreshSecs=60,refreshPaused=false;
+/* AJAX auto-refresh — no page blink */
+let refreshSecs=60,refreshPaused=false,refreshing=false;
 const cdEl=document.getElementById('refresh-cd'),btnEl=document.getElementById('refresh-btn');
+async function refreshNow(){
+if(refreshing)return;refreshing=true;
+try{
+const r=await fetch('/');if(!r.ok)throw new Error(r.statusText);
+const html=await r.text();
+const parser=new DOMParser();
+const doc=parser.parseFromString(html,'text/html');
+const fresh=doc.getElementById('dash-content');
+const current=document.getElementById('dash-content');
+if(fresh&&current){current.innerHTML=fresh.innerHTML}
+/* Update header badges (regime, VIX) */
+const freshHdr=doc.querySelector('.hdr .right');
+const curHdr=document.querySelector('.hdr .right');
+if(freshHdr&&curHdr){
+const badges=curHdr.querySelectorAll('.badge:not(.refresh-cd)');
+const freshBadges=freshHdr.querySelectorAll('.badge:not(.refresh-cd)');
+badges.forEach((b,i)=>{if(freshBadges[i])b.outerHTML=freshBadges[i].outerHTML});
+}
+/* Update footer timestamp */
+const freshFoot=doc.querySelector('.footer');
+const curFoot=document.querySelector('.footer');
+if(freshFoot&&curFoot)curFoot.innerHTML=freshFoot.innerHTML;
+}catch(e){console.error('AJAX refresh failed:',e)}
+finally{refreshing=false;refreshSecs=60}
+}
 setInterval(()=>{if(refreshPaused)return;refreshSecs--;if(cdEl)cdEl.textContent=refreshSecs+'s';
-if(refreshSecs<=0)location.reload()},1000);
+if(refreshSecs<=0)refreshNow()},1000);
 function toggleRefresh(){refreshPaused=!refreshPaused;
 if(btnEl)btnEl.innerHTML=refreshPaused?'&#9654;':'&#10074;&#10074;';
 if(cdEl)cdEl.textContent=refreshPaused?'paused':refreshSecs+'s'}
-window.toggleRefresh=toggleRefresh;
+window.toggleRefresh=toggleRefresh;window.refreshNow=refreshNow;
 /* Table filter */
 const _tblFilters={};
 function filterTbl(id,col,val){if(!_tblFilters[id])_tblFilters[id]={};_tblFilters[id][col]=val;
