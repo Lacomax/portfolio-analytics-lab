@@ -1491,7 +1491,7 @@ const parser=new DOMParser();
 const doc=parser.parseFromString(html,'text/html');
 const fresh=doc.getElementById('dash-content');
 const current=document.getElementById('dash-content');
-if(fresh&&current){current.innerHTML=fresh.innerHTML}
+if(fresh&&current){current.innerHTML=fresh.innerHTML;restoreFilters()}
 /* Update header badges (regime, VIX) */
 const freshHdr=doc.querySelector('.hdr .right');
 const curHdr=document.querySelector('.hdr .right');
@@ -1520,7 +1520,8 @@ const t=document.getElementById(id);if(!t)return;const rows=t.querySelectorAll('
 rows.forEach(r=>{let show=true;for(const[c,v]of Object.entries(_tblFilters[id])){
 if(!v)continue;const cell=r.cells[parseInt(c)];if(!cell)continue;
 if(!cell.textContent.trim().toUpperCase().includes(v.toUpperCase())){show=false;break}}
-r.style.display=show?'':'none'})}
+r.style.display=show?'':'none'});
+try{localStorage.setItem('df_tbl',JSON.stringify(_tblFilters))}catch(e){}}
 window.filterTbl=filterTbl;
 /* Signal table filter (uses data-attributes) */
 const _sigFilters={};
@@ -1528,8 +1529,36 @@ function filterSig(id,attr,val){_sigFilters[attr]=val;
 const t=document.getElementById(id);if(!t)return;const rows=t.querySelectorAll('tbody tr');
 rows.forEach(r=>{let show=true;for(const[a,v]of Object.entries(_sigFilters)){
 if(!v)continue;if(r.getAttribute(a)!==v){show=false;break}}
-r.style.display=show?'':'none'})}
+r.style.display=show?'':'none'});
+try{localStorage.setItem('df_sig',JSON.stringify(_sigFilters))}catch(e){}}
 window.filterSig=filterSig;
+/* Restore filters from localStorage */
+function restoreFilters(){
+try{
+const t=JSON.parse(localStorage.getItem('df_tbl')||'{}');
+Object.assign(_tblFilters,t);
+for(const[id,cols]of Object.entries(t)){
+for(const[col,val]of Object.entries(cols)){
+if(!val)continue;
+filterTbl(id,parseInt(col),val);
+}}
+}catch(e){}
+try{
+const s=JSON.parse(localStorage.getItem('df_sig')||'{}');
+Object.assign(_sigFilters,s);
+for(const[attr,val]of Object.entries(s)){
+if(!val)continue;
+const t=document.getElementById('sig-tbl');
+if(t){
+const rows=t.querySelectorAll('tbody tr');
+rows.forEach(r=>{let show=true;for(const[a,v]of Object.entries(_sigFilters)){
+if(!v)continue;if(r.getAttribute(a)!==v){show=false;break}}
+r.style.display=show?'':'none'});
+}}
+}catch(e){}
+}
+window.restoreFilters=restoreFilters;
+document.addEventListener('DOMContentLoaded',restoreFilters);
 </script>"""
 
 
