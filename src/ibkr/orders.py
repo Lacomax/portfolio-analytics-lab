@@ -51,26 +51,146 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
+# =============================================================================
+# TICK SIZE TABLES — Exchange-specific minimum price increments
+# =============================================================================
+
+# LSE (London Stock Exchange) — SETS tick size bands (prices in GBp / pence)
+_LSE_TICK_BANDS: list[tuple[float, float]] = [
+    (0.50, 0.0001),
+    (1.00, 0.0005),
+    (5.00, 0.001),
+    (10.00, 0.005),
+    (50.00, 0.05),
+    (100.00, 0.05),
+    (500.00, 0.50),
+    (1000.00, 1.00),
+    (float("inf"), 1.00),
+]
+
+# TSE (Tokyo Stock Exchange) — prices in JPY
+_TSE_TICK_BANDS: list[tuple[float, float]] = [
+    (1000.0, 0.1),
+    (3000.0, 0.5),
+    (5000.0, 1.0),
+    (10000.0, 1.0),
+    (30000.0, 5.0),
+    (50000.0, 10.0),
+    (100000.0, 50.0),
+    (float("inf"), 100.0),
+]
+
+# HKEX (Hong Kong Exchange) — prices in HKD
+_HK_TICK_BANDS: list[tuple[float, float]] = [
+    (0.25, 0.001),
+    (0.50, 0.005),
+    (10.0, 0.01),
+    (20.0, 0.02),
+    (100.0, 0.05),
+    (200.0, 0.10),
+    (500.0, 0.20),
+    (1000.0, 0.50),
+    (2000.0, 1.00),
+    (5000.0, 2.00),
+    (float("inf"), 5.00),
+]
+
+# Futures tick sizes — per contract (IB-specific)
+_FUTURES_TICK_SIZES: dict[str, float] = {
+    "MET-FUT": 0.05,
+    "MES-FUT": 0.25,
+    "MNQ-FUT": 0.25,
+    "M2K-FUT": 0.10,
+    "MGC-FUT": 0.10,
+    "MCL-FUT": 0.01,
+    "SIL-FUT": 0.005,
+    "NG-FUT": 0.001,
+    "VX-FUT": 0.05,
+    "FESX-FUT": 1.0,
+    "10Y-FUT": 0.015625,  # 1/64
+}
+
+
+def _tick_decimals(tick_size: float) -> int:
+    """Get number of decimal places needed for a tick size.
+
+    Examples: 0.01 → 2, 0.001 → 3, 0.25 → 2, 0.015625 → 6, 1.0 → 0
+    """
+    if tick_size >= 1.0:
+        return 0
+    s = f"{tick_size:.10f}".rstrip("0")
+    return len(s.split(".")[1]) if "." in s else 2
+
+
+def get_tick_size(symbol: str, price: float = 0.0) -> float:
+    """Determine the minimum tick size for a symbol.
+
+    Uses exchange-specific tick size tables for correct IB order submission.
+    Prevents Error 110 ("Price does not conform to minimum price variation").
+
+    Args:
+        symbol: Internal trading symbol (e.g., "MKS.L", "AAPL", "MES-FUT")
+        price: Current price (needed for banded tick sizes like LSE)
+
+    Returns:
+        Minimum tick size for the exchange/instrument
+    """
+    sym_upper = symbol.upper()
+
+    # Futures — specific tick per contract
+    if sym_upper in _FUTURES_TICK_SIZES:
+        return _FUTURES_TICK_SIZES[sym_upper]
+
+    # LSE — banded tick sizes (prices in GBp)
+    if sym_upper.endswith(".L"):
+        for threshold, tick in _LSE_TICK_BANDS:
+            if price < threshold:
+                return tick
+        return 1.0
+
+    # TSE — banded tick sizes (prices in JPY)
+    if sym_upper.endswith(".T"):
+        for threshold, tick in _TSE_TICK_BANDS:
+            if price < threshold:
+                return tick
+        return 100.0
+
+    # HKEX — banded tick sizes (prices in HKD)
+    if sym_upper.endswith(".HK"):
+        for threshold, tick in _HK_TICK_BANDS:
+            if price < threshold:
+                return tick
+        return 5.0
+
+    # Forex — 4 decimal places for most pairs, 2 for JPY
+    if sym_upper.endswith("-FX"):
+        return 0.01 if "JPY" in sym_upper else 0.0001
+
+    # Default (US stocks, .MI, .MC, .PA, .DE, .SI, .NS, CFDs)
+    return 0.01
+
+
 def round_to_tick_size(price: float | None, tick_size: float = 0.01) -> float | None:
     """
     Round price to valid tick size for the exchange.
 
-    Most exchanges use 0.01 tick size for stocks > $1.
-    This ensures numpy float64 noise doesn't cause Error 110.
+    Ensures prices conform to exchange minimum price variation (Error 110).
+    Decimal places are derived from tick_size (not hardcoded to 2).
 
     Args:
         price: The price to round
         tick_size: Minimum price increment (default 0.01)
 
     Returns:
-        Price rounded to tick size
+        Price rounded to tick size, or None if input is None
     """
     if price is None:
         return None
     # Convert to Python float first to avoid numpy precision issues
     price = float(price)
-    # Round to tick size
-    return round(round(price / tick_size) * tick_size, 2)
+    # Round to tick size, then round to correct decimal places
+    decimals = _tick_decimals(tick_size)
+    return round(round(price / tick_size) * tick_size, decimals)
 
 
 class OrderType(Enum):
@@ -135,6 +255,7 @@ class OrderRequest:
     transmit: bool = True  # Transmitir inmediatamente
     parent_id: int | None = None  # Para órdenes bracket
     cash_qty: float | None = None  # For crypto BUY MKT: spend this USD amount
+    symbol: str = ""  # Internal symbol for tick size lookup (e.g., "MKS.L")
 
 
 @dataclass
@@ -379,10 +500,18 @@ class OrderManager:
         # CRITICAL: Crypto requires GTC, DAY is invalid for crypto exchanges
         bracket_tif = order_request.time_in_force.value
 
+        # Determine tick size from symbol (if provided) for Error 110 prevention
+        tick = (
+            get_tick_size(order_request.symbol, order_request.stop_loss or 0)
+            if order_request.symbol
+            else 0.01
+        )
+
         # Stop Loss (with tick size rounding to avoid Error 110)
         if order_request.stop_loss:
             sl_price = (
-                round_to_tick_size(order_request.stop_loss) or order_request.stop_loss
+                round_to_tick_size(order_request.stop_loss, tick)
+                or order_request.stop_loss
             )
             sl_order = StopOrder(
                 action=opposite_action,
@@ -399,8 +528,13 @@ class OrderManager:
 
         # Take Profit (with tick size rounding to avoid Error 110)
         if order_request.take_profit:
+            tp_tick = (
+                get_tick_size(order_request.symbol, order_request.take_profit)
+                if order_request.symbol
+                else tick
+            )
             tp_price = (
-                round_to_tick_size(order_request.take_profit)
+                round_to_tick_size(order_request.take_profit, tp_tick)
                 or order_request.take_profit
             )
             tp_order = LimitOrder(
@@ -584,6 +718,7 @@ class OrderManager:
         new_quantity: float | None = None,
         new_limit_price: float | None = None,
         new_stop_price: float | None = None,
+        tick_size: float = 0.01,
     ) -> bool:
         """
         Modifica una orden existente
@@ -613,7 +748,9 @@ class OrderManager:
                 order.lmtPrice = new_limit_price
 
             if new_stop_price is not None:
-                order.auxPrice = round_to_tick_size(new_stop_price) or new_stop_price
+                order.auxPrice = (
+                    round_to_tick_size(new_stop_price, tick_size) or new_stop_price
+                )
 
             # Re-enviar orden modificada
             self.ib.placeOrder(trade.contract, order)

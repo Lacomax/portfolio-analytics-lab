@@ -43,6 +43,7 @@ from src.ibkr.orders import (
     OrderRequest,
     OrderType,
     TimeInForce,
+    get_tick_size,
     round_to_tick_size,
 )
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
@@ -120,7 +121,8 @@ def _place_protective_stop(
     # Convert USD stop to native currency for IB (bug prevention #28)
     # Round to tick size to avoid Error 110 (min price variation)
     ib_stop = get_usd_to_native(stop_price, symbol)
-    ib_stop = round_to_tick_size(ib_stop) or ib_stop
+    tick = get_tick_size(symbol, ib_stop)
+    ib_stop = round_to_tick_size(ib_stop, tick_size=tick) or ib_stop
 
     order_req = OrderRequest(
         contract=contract,
@@ -129,6 +131,7 @@ def _place_protective_stop(
         order_type=OrderType.STOP,
         stop_price=ib_stop,
         time_in_force=tif,
+        symbol=symbol,
     )
 
     order_id = order_manager.create_order(order_req)

@@ -1360,7 +1360,9 @@ class TestCoolingSystem:
 class TestSyncStopToIB:
     """Tests for sync_stop_to_ib: modify, replace, FX conversion."""
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     def test_modify_success(self, mock_fx, mock_tick):
         """Successful stop modify should update last_ib_stop_price."""
@@ -1376,11 +1378,15 @@ class TestSyncStopToIB:
             order_manager=order_mgr,
         )
 
-        order_mgr.modify_order.assert_called_once_with(101, new_stop_price=148.0)
+        order_mgr.modify_order.assert_called_once_with(
+            101, new_stop_price=148.0, tick_size=0.01
+        )
         assert bridge.last_ib_stop_price == 148.0
         assert bridge.orders.consecutive_failures == 0
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     @patch("src.ib_live.exit_executor.place_protective_stop", return_value=999)
     def test_modify_failure_replace(self, mock_protect, mock_fx, mock_tick):
@@ -1409,7 +1415,9 @@ class TestSyncStopToIB:
         # New protective stop should be placed
         mock_protect.assert_called_once()
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch(
         "src.ib_live.exit_executor.get_usd_to_native", side_effect=lambda p, s: p / 0.85
     )
@@ -1435,7 +1443,7 @@ class TestSyncStopToIB:
         # Should convert: 22.31 / 0.85 = 26.247...
         expected_ib_stop = 22.31 / 0.85
         order_mgr.modify_order.assert_called_once_with(
-            101, new_stop_price=pytest.approx(expected_ib_stop)
+            101, new_stop_price=pytest.approx(expected_ib_stop), tick_size=0.01
         )
 
     @patch("src.ib_live.exit_executor.round_to_tick_size", return_value=148.05)
@@ -1455,7 +1463,9 @@ class TestSyncStopToIB:
         )
 
         # round_to_tick_size returns 148.05
-        order_mgr.modify_order.assert_called_once_with(101, new_stop_price=148.05)
+        order_mgr.modify_order.assert_called_once_with(
+            101, new_stop_price=148.05, tick_size=0.01
+        )
 
     def test_dry_run_skips_ib(self):
         """dry_run=True should update local tracking without IB calls."""
@@ -1475,7 +1485,9 @@ class TestSyncStopToIB:
         order_mgr.modify_order.assert_not_called()
         assert bridge.last_ib_stop_price == 148.0
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     @patch("src.ib_live.exit_executor.place_protective_stop", return_value=555)
     def test_no_sl_order_places_protective(self, mock_protect, mock_fx, mock_tick):
@@ -1722,7 +1734,9 @@ class TestSignalAwareHold:
 class TestRollFuturesPosition:
     """Tests for roll_futures_position: close old, open new contract."""
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     def test_close_old_contract(self, mock_fx, mock_tick):
         """Old contract should be closed with market order."""
@@ -1759,7 +1773,9 @@ class TestRollFuturesPosition:
         # SL should be cancelled first
         order_mgr.cancel_order.assert_any_call(101)
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     def test_month_update(self, mock_fx, mock_tick):
         """contract_month should be updated to new month after roll."""
@@ -1793,7 +1809,9 @@ class TestRollFuturesPosition:
 
         assert bridge.position.contract_month == "202606"
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     def test_fill_confirmation(self, mock_fx, mock_tick):
         """Both close and reopen orders must confirm fill."""
@@ -1828,7 +1846,9 @@ class TestRollFuturesPosition:
         # wait_for_fill should be called for both close and reopen
         assert order_mgr.wait_for_fill.call_count == 2
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     def test_roll_abort_on_close_failure(self, mock_fx, mock_tick):
         """If close order doesn't fill, roll should abort (no double position)."""
@@ -1875,7 +1895,9 @@ class TestRollFuturesPosition:
 class TestPlaceProtectiveStop:
     """Tests for place_protective_stop: recovery stop placement."""
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     def test_long_stop_action(self, mock_fx, mock_tick):
         """Long position protective stop should use SELL action."""
@@ -1896,7 +1918,9 @@ class TestPlaceProtectiveStop:
         order_req = order_mgr.create_order.call_args[0][0]
         assert order_req.action == "SELL"
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
     def test_short_stop_action(self, mock_fx, mock_tick):
         """Short position protective stop should use BUY action."""
@@ -1933,7 +1957,9 @@ class TestPlaceProtectiveStop:
         assert result is None
         order_mgr.create_order.assert_not_called()
 
-    @patch("src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p: p)
+    @patch(
+        "src.ib_live.exit_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
     @patch(
         "src.ib_live.exit_executor.get_usd_to_native", side_effect=lambda p, s: p / 0.85
     )

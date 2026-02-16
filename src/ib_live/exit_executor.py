@@ -51,6 +51,7 @@ from src.ibkr.orders import (
     OrderRequest,
     OrderType,
     TimeInForce,
+    get_tick_size,
     round_to_tick_size,
 )
 from src.ibkr.position_bridge import IBPositionBridge
@@ -843,10 +844,11 @@ def sync_stop_to_ib(
     # Convert USD stop to native currency for IB (Bug Prevention #28)
     # Round to tick size to avoid Error 110 (min price variation)
     ib_stop = get_usd_to_native(new_stop, bridge.symbol)
-    ib_stop = round_to_tick_size(ib_stop) or ib_stop
+    tick = get_tick_size(bridge.symbol, ib_stop)
+    ib_stop = round_to_tick_size(ib_stop, tick_size=tick) or ib_stop
 
     success = order_manager.modify_order(
-        bridge.orders.sl_order_id, new_stop_price=ib_stop
+        bridge.orders.sl_order_id, new_stop_price=ib_stop, tick_size=tick
     )
 
     if success:
@@ -1907,9 +1909,11 @@ def roll_futures_position(
         # Convert USD prices to native currency for IB bracket (Bug Prevention #28)
         # Round to tick size to avoid Error 110 (min price variation)
         ib_stop = get_usd_to_native(pos.stop_loss, symbol)
-        ib_stop = round_to_tick_size(ib_stop) or ib_stop
+        tick = get_tick_size(symbol, ib_stop)
+        ib_stop = round_to_tick_size(ib_stop, tick_size=tick) or ib_stop
         ib_target = get_usd_to_native(pos.target, symbol)
-        ib_target = round_to_tick_size(ib_target) or ib_target
+        tick_tp = get_tick_size(symbol, ib_target)
+        ib_target = round_to_tick_size(ib_target, tick_size=tick_tp) or ib_target
         order_req = OrderRequest(
             contract=contract,
             action=action,
@@ -1918,6 +1922,7 @@ def roll_futures_position(
             stop_loss=ib_stop,
             take_profit=ib_target,
             time_in_force=TimeInForce.DAY,
+            symbol=symbol,
         )
         parent_id = order_manager.create_order(order_req)
         if parent_id:
@@ -2025,13 +2030,15 @@ def place_protective_stop(
     # Convert USD stop to native currency for IB (Bug Prevention #28)
     # Round to tick size to avoid Error 110 (min price variation)
     ib_stop = get_usd_to_native(stop_price, symbol)
-    ib_stop = round_to_tick_size(ib_stop) or ib_stop
+    tick = get_tick_size(symbol, ib_stop)
+    ib_stop = round_to_tick_size(ib_stop, tick_size=tick) or ib_stop
     _log.debug(
-        "[FX] %s: USD stop=%.4f → native=%.4f (fx=%.6f)",
+        "[FX] %s: USD stop=%.4f → native=%.4f (fx=%.6f, tick=%.6f)",
         symbol,
         stop_price,
         ib_stop,
         get_fx_rate(symbol),
+        tick,
     )
 
     order_req = OrderRequest(
@@ -2041,6 +2048,7 @@ def place_protective_stop(
         order_type=OrderType.STOP,
         stop_price=ib_stop,
         time_in_force=tif,
+        symbol=symbol,
     )
 
     order_id = order_manager.create_order(order_req)

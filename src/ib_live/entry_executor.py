@@ -43,7 +43,13 @@ from src.core.symbol_classifier import (
     is_futures,
 )
 from src.core.types import Position
-from src.ibkr.orders import OrderRequest, OrderType, TimeInForce, round_to_tick_size
+from src.ibkr.orders import (
+    OrderRequest,
+    OrderType,
+    TimeInForce,
+    get_tick_size,
+    round_to_tick_size,
+)
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 from src.utils.currency import get_fx_rate, get_usd_to_native
 
@@ -483,8 +489,10 @@ def execute_entry(
                 fx_rate,
             )
         # Round to tick size to avoid Error 110 (min price variation)
-        ib_stop_loss = round_to_tick_size(ib_stop_loss) or ib_stop_loss
-        ib_target = round_to_tick_size(ib_target) or ib_target
+        tick = get_tick_size(symbol, ib_stop_loss or 0)
+        ib_stop_loss = round_to_tick_size(ib_stop_loss, tick_size=tick) or ib_stop_loss
+        tick_tp = get_tick_size(symbol, ib_target or 0)
+        ib_target = round_to_tick_size(ib_target, tick_size=tick_tp) or ib_target
 
         # Spot crypto: no bracket order (IB Error 10292)
         # Crypto futures: USE bracket orders (CME regulated, hardware stops)
@@ -496,6 +504,7 @@ def execute_entry(
                 order_type=OrderType.MARKET,
                 time_in_force=tif,
                 cash_qty=cash_qty,
+                symbol=symbol,
             )
         else:
             order_req = OrderRequest(
@@ -507,6 +516,7 @@ def execute_entry(
                 take_profit=ib_target,
                 time_in_force=tif,
                 cash_qty=cash_qty,
+                symbol=symbol,
             )
 
         parent_order_id = order_manager.create_order(order_req)
