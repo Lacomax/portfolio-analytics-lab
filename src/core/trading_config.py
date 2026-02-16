@@ -42,7 +42,7 @@ class PositionLimits:
     max_stocks: int = 9
     max_us_stocks: int = 2
     max_international: int = 7
-    max_crypto: int = 4
+    max_crypto: int = 0
     max_crypto_weekend: int = 2
     max_futures: int = 4
     max_forex: int = 3
@@ -746,7 +746,7 @@ class TradingConfig:
             max_stocks=pos_raw.get("max_stocks", 9),
             max_us_stocks=pos_raw.get("max_us_stocks", 2),
             max_international=pos_raw.get("max_international", 7),
-            max_crypto=pos_raw.get("max_crypto", 4),
+            max_crypto=pos_raw.get("max_crypto", 0),
             max_crypto_weekend=pos_raw.get("max_crypto_weekend", 2),
             max_futures=pos_raw.get("max_futures", 4),
             max_forex=pos_raw.get("max_forex", 3),

@@ -281,7 +281,7 @@ class Config:
             # 2026-01-31: Fixed defaults to match config.yaml
             max_total=p.get("max_total", 10),  # Was 5, config.yaml says 10
             max_stocks=p.get("max_stocks", 9),  # Was 3, config.yaml says 9
-            max_crypto=p.get("max_crypto", 4),
+            max_crypto=p.get("max_crypto", 0),
             max_position_pct=p.get("max_position_pct", 0.20),
             max_us_stocks=p.get("max_us_stocks", 2),
             max_international=p.get("max_international", 7),
