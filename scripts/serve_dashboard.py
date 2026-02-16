@@ -1627,7 +1627,10 @@ const parser=new DOMParser();
 const doc=parser.parseFromString(html,'text/html');
 const fresh=doc.getElementById('dash-content');
 const current=document.getElementById('dash-content');
-if(fresh&&current){current.innerHTML=fresh.innerHTML;restoreFilters()}
+if(fresh&&current){current.innerHTML=fresh.innerHTML;
+/* Re-execute inline scripts (innerHTML doesn't run <script> tags) */
+current.querySelectorAll('script').forEach(old=>{const ns=document.createElement('script');ns.textContent=old.textContent;old.parentNode.replaceChild(ns,old)});
+restoreFilters()}
 /* Update header badges (regime, VIX) */
 const freshHdr=doc.querySelector('.hdr .right');
 const curHdr=document.querySelector('.hdr .right');
