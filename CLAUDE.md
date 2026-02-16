@@ -42,7 +42,6 @@ python daemon_watchdog.py                      # Auto-restart daemons
 python daemon_watchdog.py --restart-all        # Restart all (after code changes)
 python daemon_watchdog.py --kill-zombies       # Kill zombies (after battery loss)
 python scripts/serve_dashboard.py               # Live HTML dashboard (http://localhost:8050)
-streamlit run dashboard_app.py                 # Streamlit dashboard (http://localhost:8501)
 
 # ANALYSIS & BACKTEST
 python cli/scan.py simple                      # Quick signal scan
@@ -119,7 +118,6 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Live HTML dashboard (F5 refresh, port 8050) |
-| `dashboard_app.py` | Real-time web dashboard (Streamlit) |
 | `config.yaml` | **Single source of truth** - all constants |
 | `src/config/` | Config package (78 dataclasses + loader + validation) |
 | `data/paper_trading_v4.json` | V4 portfolio state |
