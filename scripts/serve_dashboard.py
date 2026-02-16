@@ -600,20 +600,10 @@ def collect_data() -> dict:
             pos["ib_state"] = order_state
             ib_positions.append(pos)
 
-        # Recalculate equity from active positions only (CLOSING positions
-        # have stale prices that inflate equity — bug prevention #37)
+        # Use daemon's authoritative equity (matches Telegram display).
+        # The IB daemon recalculates equity every cycle via recalculate_equity().
         ib_cash = ib_state.get("cash", 0)
-        ib_pos_value = 0.0
-        for pos in ib_positions:
-            mc = _n(pos.get("margin_cost"), 0)
-            sh = _n(pos.get("shares"), 0)
-            ep = _n(pos.get("entry_price"), 0)
-            cp = _n(pos.get("current_price"), ep)
-            mult = _n(pos.get("multiplier"), 1.0)
-            d = _n(pos.get("direction"), "long")
-            pnl_pos = ((cp - ep) if d == "long" else (ep - cp)) * sh * mult
-            ib_pos_value += (mc * sh + pnl_pos) if mc > 0 else (sh * cp * mult)
-        ib_equity = ib_cash + ib_pos_value
+        ib_equity = ib_state.get("equity", 10000)
         ib_pnl = ib_equity - 10000
         ib_wins = sum(1 for t in ib_trades if t.get("pnl", 0) > 0)
         ib_losses = sum(1 for t in ib_trades if t.get("pnl", 0) <= 0)
