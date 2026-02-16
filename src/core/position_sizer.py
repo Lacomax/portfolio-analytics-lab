@@ -267,7 +267,7 @@ def calculate_forex_size(
 
     # Pip value: XXX/USD = pip_size; USD/JPY = pip_size / rate (convert to USD)
     # Explicit JPY check via symbol (preferred) or pip_size heuristic (fallback)
-    is_jpy = symbol.upper().endswith("JPY") if symbol else pip_size >= 0.01
+    is_jpy = ("JPY" in symbol.upper()) if symbol else pip_size >= 0.01
     pip_value_per_unit = pip_size / price if is_jpy else pip_size
 
     units = risk_amount / (pip_value_per_unit * stop_pips)

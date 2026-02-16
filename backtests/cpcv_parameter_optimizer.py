@@ -161,8 +161,28 @@ POSITION_SIZE_PCT = _CONFIG.positions.max_position_pct / 100.0
 BREAKEVEN_PCT = (
     _CONFIG.exit.breakeven_pct / 100.0
 )  # Config is %, convert to fraction (0.0075)
-SIGNAL_EVERY_N = 6  # Signal every 6 bars for speed
+# NOTE: Standard mode processes symbols independently (per-symbol simulation).
+# This means it CANNOT enforce cross-symbol features:
+#   - Intra-cycle correlation blocking (BTC+ETH entering same bar)
+#   - Cross-symbol position limits (shared portfolio state)
+#   - Cross-symbol circuit breakers (daily loss across all symbols)
+# For production-accurate results, use --staged mode which runs the unified
+# engine with full cross-symbol state tracking.
+SIGNAL_EVERY_N = (
+    6  # Signal every 6 bars for speed (configurable via set_signal_every_n)
+)
 MIN_BARS_SIGNAL = 50  # Minimum bars for indicators
+
+
+def set_signal_every_n(n: int) -> None:
+    """Override SIGNAL_EVERY_N at runtime (e.g., from CLI --signal-every-n).
+
+    Must be called before precompute_fold_signals() to take effect.
+    """
+    global SIGNAL_EVERY_N
+    SIGNAL_EVERY_N = max(1, n)
+
+
 STOP_ATR_MULT = 2.0  # Fixed stop at 2x ATR (standard across all portfolios)
 
 # Commission: using calculate_commission() from src/core for V4 parity

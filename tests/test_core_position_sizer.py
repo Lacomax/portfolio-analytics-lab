@@ -8,6 +8,7 @@ import pytest
 
 from src.core.position_sizer import (
     calculate_carver_size,
+    calculate_forex_size,
     calculate_smart_size,
     calculate_standard_size,
     get_transition_multiplier,
@@ -342,6 +343,69 @@ class TestPositionSizerProperties:
         for score in range(0, 101, 10):
             result = calculate_smart_size(100.0, float(score), config)
             assert result <= 100.0
+
+    def test_forex_size_jpy_detection_with_fx_suffix(self):
+        """USDJPY-FX format (ends with -FX, not JPY) must still detect JPY.
+
+        Bug: endswith("JPY") fails for "USDJPY-FX". Fix: "JPY" in symbol.
+        With JPY pairs, pip_value = pip_size / price (converted to USD).
+
+        equity=10000, price=155.0, atr=1.5, risk_pct=1.0
+            risk_amount = 10000 * 0.01 = 100 USD
+            pip_size = 0.01 (JPY), stop_pips = 1.5 / 0.01 = 150
+            pip_value_per_unit = 0.01 / 155.0 = 0.0000645
+            units = 100 / (0.0000645 * 150) = 10,333
+            Rounded to 1000-lot: 10,000
+        """
+        result = calculate_forex_size(
+            equity=10000,
+            price=155.0,
+            atr=1.5,
+            risk_pct=1.0,
+            pip_size=0.01,
+            min_lot=1000,
+            symbol="USDJPY-FX",
+        )
+        assert result == 10000
+
+    def test_forex_size_jpy_without_suffix(self):
+        """Plain USDJPY (no -FX suffix) also works."""
+        result = calculate_forex_size(
+            equity=10000,
+            price=155.0,
+            atr=1.5,
+            risk_pct=1.0,
+            pip_size=0.01,
+            min_lot=1000,
+            symbol="USDJPY",
+        )
+        assert result == 10000
+
+    def test_forex_size_non_jpy_pair(self):
+        """EURUSD-FX: pip_value = pip_size (no JPY conversion).
+
+        equity=10000, price=1.08, atr=0.0080, risk_pct=1.0
+            risk_amount = 100, stop_pips = 0.0080/0.0001 = 80
+            pip_value_per_unit = 0.0001
+            units = 100 / (0.0001 * 80) = 12,500
+            Rounded to 1000-lot: 12,000
+        """
+        result = calculate_forex_size(
+            equity=10000,
+            price=1.08,
+            atr=0.0080,
+            risk_pct=1.0,
+            pip_size=0.0001,
+            min_lot=1000,
+            symbol="EURUSD-FX",
+        )
+        assert result == 12000
+
+    def test_forex_size_zero_atr(self):
+        assert calculate_forex_size(10000, 1.08, 0.0, symbol="EURUSD-FX") == 0
+
+    def test_forex_size_zero_equity(self):
+        assert calculate_forex_size(0, 1.08, 0.008, symbol="EURUSD-FX") == 0
 
     def test_transition_multipliers_between_0_and_1(self):
         """All transition multipliers are in [0, 1]."""

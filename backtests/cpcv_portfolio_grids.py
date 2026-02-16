@@ -349,9 +349,23 @@ def _build_hybrid_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
 def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
     """MAX grid: Per-asset-class params for everything.
 
-    Full: 3 * 3 * 3 * 3 * 3 * 3 * 3 * 2 * 3(ER) * 3(R:R) = 39,366 combos
-    Quick: 2 * 2 * 2 * 2 * 2 * 2 * 1 * 1 * 1 * 2 = 128 combos
+    Reduced from v1 (39,366 combos) to focus on high-impact params.
+    Low trade counts per fold make large grids counterproductive —
+    most combos are compared on <5 OOS trades (pure noise).
+
+    Reductions from v1:
+      - ER levels: 3 → 2 (remove middle, keep loose/strict contrast)
+      - partial_exit_stock_pct: 3 → 1 (fixed at 1.5, low-impact param)
+
+    Full: 3 * 3 * 3 * 3 * 3 * 3 * 2 * 3(R:R) * 2(ER) = 8,748 combos
+    Quick: 2 * 2 * 2 * 2 * 2 * 2 * 1 * 2 * 1 = 128 combos
     """
+    # ER levels: loose and strict only (skip medium to halve grid)
+    er_levels_max: list[tuple[float, float]] = [
+        (0.15, 0.10),  # loose
+        (0.35, 0.30),  # strict
+    ]
+
     if quick:
         values = {
             "min_score_crypto": [40, 50],
@@ -360,11 +374,10 @@ def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "trail_crypto": [1.0, 2.0],
             "breakeven_pct": [0.75],
             "partial_exit_crypto_pct": [1.5, 2.5],
-            "partial_exit_stock_pct": [1.5],
             "tiered_tier1_pct": [1.5],
             "rr_crypto_normal_vol": [1.3, 1.7],
         }
-        er_levels = ER_LEVELS_QUICK
+        er_levels_used = ER_LEVELS_QUICK
     else:
         values = {
             "min_score_crypto": [40, 45, 50],
@@ -373,24 +386,22 @@ def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
             "trail_crypto": [1.0, 1.5, 2.0],
             "breakeven_pct": [0.75, 1.0, 1.25],
             "partial_exit_crypto_pct": [1.5, 2.0, 2.5],
-            "partial_exit_stock_pct": [1.0, 1.5, 2.0],
             "tiered_tier1_pct": [1.5, 2.0],
             "rr_crypto_normal_vol": [1.3, 1.5, 1.7],
         }
-        er_levels = ER_LEVELS
+        er_levels_used = er_levels_max
 
     grid = []
-    for sc, ss, ts, tc, be, pec, pes, t1, rr_cn, (er_c, er_s) in product(
+    for sc, ss, ts, tc, be, pec, t1, rr_cn, (er_c, er_s) in product(
         values["min_score_crypto"],
         values["min_score_stock"],
         values["trail_stock"],
         values["trail_crypto"],
         values["breakeven_pct"],
         values["partial_exit_crypto_pct"],
-        values["partial_exit_stock_pct"],
         values["tiered_tier1_pct"],
         values["rr_crypto_normal_vol"],
-        er_levels,
+        er_levels_used,
     ):
         grid.append(
             MultiPortfolioParamSet(
@@ -403,7 +414,7 @@ def _build_max_grid(quick: bool = False) -> list[MultiPortfolioParamSet]:
                 breakeven_pct=be,
                 tiered_tier1_pct=t1,
                 partial_exit_crypto_pct=pec,
-                partial_exit_stock_pct=pes,
+                partial_exit_stock_pct=1.5,  # Fixed (low-impact param)
                 max_hold_hours=48,  # Fixed for MAX stocks
                 rr_crypto_normal_vol=rr_cn,
                 rr_stock_normal_vol=rr_cn + 0.2,  # Stocks slightly higher

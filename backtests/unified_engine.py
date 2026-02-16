@@ -109,6 +109,7 @@ class SimPosition:
     entry_commission: float
     margin_cost: float = 0.0  # Per-contract margin for futures/CFD
     multiplier: float = 1.0
+    trailing_resets: int = 0  # Signal-aware: count of trailing stop resets (max 2)
 
 
 @dataclass
@@ -330,7 +331,17 @@ class UnifiedSimulator:
 
         # Walk timeline event by event
         open_symbols = state.open_symbols  # Direct reference for speed
+        # Track symbols entered at the same timestamp to prevent correlated
+        # entries within a single scan cycle (Bug #13: intra-cycle correlation).
+        # Production scans all symbols simultaneously, so BTC entry blocks ETH
+        # in the same cycle. Without this, timeline processing lets both enter.
+        cycle_entries: set[str] = set()
+        prev_timestamp: datetime | None = None
         for event in timeline:
+            # Reset cycle entries when timestamp changes (new scan cycle)
+            if event.timestamp != prev_timestamp:
+                cycle_entries = set()
+                prev_timestamp = event.timestamp
             sym_idx = event.symbol_idx
             bar_idx = event.bar_index
             sym_data = symbol_data_list[sym_idx]
@@ -381,6 +392,7 @@ class UnifiedSimulator:
                     sim_config,
                     portfolio_name,
                     base_config,
+                    cycle_entries,
                 )
 
         # Close remaining positions at end of period
@@ -475,6 +487,44 @@ class UnifiedSimulator:
                 bar_size_hours=bar_hours,
             )
             if exit_decision.should_exit:
+                # Signal-aware trailing: check if signal still supports direction
+                if (
+                    exit_decision.exit_reason
+                    and "TRAILING_STOP" in str(exit_decision.exit_reason)
+                    and portfolio_name.lower() in base_config.signal_aware.portfolios
+                    and sim_pos.trailing_resets < base_config.signal_aware.v1_max_resets
+                ):
+                    sig = self._get_nearest_signal(sym_data, event.bar_index)
+                    if (
+                        sig
+                        and abs(sig.get("score", 0))
+                        >= base_config.signal_aware.v1_min_score
+                    ):
+                        sig_dir = sig.get("direction", "")
+                        pos_dir = sim_pos.position.direction
+                        if (
+                            pos_dir == "long" and sig_dir in ("STRONG_LONG", "LONG")
+                        ) or (
+                            pos_dir == "short" and sig_dir in ("STRONG_SHORT", "SHORT")
+                        ):
+                            # Reset trailing stop instead of exiting
+                            sim_pos.trailing_resets += 1
+                            atr_val = float(sym_data.atr_values[event.bar_index]) * fx
+                            atr_mult = (
+                                market_params.trailing_stock
+                                if not sym_data.is_crypto
+                                else market_params.trailing_crypto
+                            )
+                            if pos_dir == "long":
+                                sim_pos.position.trailing_stop = (
+                                    current_price - atr_val * atr_mult
+                                )
+                            else:
+                                sim_pos.position.trailing_stop = (
+                                    current_price + atr_val * atr_mult
+                                )
+                            continue
+
                 self._close_position(
                     sim_pos,
                     exit_decision,
@@ -663,6 +713,7 @@ class UnifiedSimulator:
         sim_config: SimConfig,
         portfolio_name: str,
         base_config: TradingConfig,
+        cycle_entries: set[str] | None = None,
     ) -> None:
         """Process a potential entry signal."""
         symbol = sym_data.symbol
@@ -711,10 +762,15 @@ class UnifiedSimulator:
             ).total_seconds() < sim_config.reopen_cooldown_minutes * 60:
                 return
 
-        # B4. Correlation check (CORRELATED_PAIRS)
+        # B4. Correlation check (CORRELATED_PAIRS + intra-cycle entries)
         correlated = CORRELATED_PAIRS.get(symbol, set())
-        if correlated and correlated & state.open_symbols:
-            return
+        if correlated:
+            # Check both existing positions AND symbols entered this cycle
+            blocked_by = correlated & state.open_symbols
+            if cycle_entries is not None:
+                blocked_by |= correlated & cycle_entries
+            if blocked_by:
+                return
 
         # B5. Quality filter
         quality = signal.get("entry_quality", "")
@@ -828,6 +884,10 @@ class UnifiedSimulator:
             entry_price,
             atr_val,
         )
+
+        # Track this entry for intra-cycle correlation blocking
+        if cycle_entries is not None:
+            cycle_entries.add(symbol)
 
     # =========================================================================
     # Circuit Breakers & Cooldown
@@ -1167,6 +1227,28 @@ class UnifiedSimulator:
             return TradingConfig.from_config_yaml()
         except Exception:
             return TradingConfig()
+
+    @staticmethod
+    def _get_nearest_signal(
+        sym_data: SymbolData, bar_index: int
+    ) -> dict[str, Any] | None:
+        """Find the nearest precomputed signal at or before bar_index.
+
+        Signals are sparse (every Nth bar). Walk backwards to find
+        the most recent signal that covers this bar.
+        """
+        signals = sym_data.signals
+        if not signals:
+            return None
+        # Direct hit
+        if bar_index in signals:
+            return signals[bar_index]
+        # Walk backwards (max 10 bars — beyond that, signal is stale)
+        for offset in range(1, 11):
+            idx = bar_index - offset
+            if idx in signals:
+                return signals[idx]
+        return None
 
     def _make_config_overlay(
         self,

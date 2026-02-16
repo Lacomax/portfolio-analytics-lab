@@ -64,6 +64,7 @@ from backtests.cpcv_parameter_optimizer import (
     _init_gpu,
     calculate_regime_for_dates,
     download_vix_data,
+    set_signal_every_n,
 )
 from backtests.cpcv_portfolio_grids import (
     PORTFOLIO_NAMES,
@@ -257,7 +258,16 @@ def _precompute_symbol_worker(args_tuple):
     Top-level function required by Windows multiprocessing (must be picklable).
     Each worker creates its own CPCVParameterOptimizer to avoid shared state.
     """
-    symbol, df, is_crypto, n_folds, regime_map, vix_daily, compute_flags = args_tuple
+    # Support 7-tuple (legacy) or 8-tuple (with signal_every_n)
+    if len(args_tuple) == 8:
+        symbol, df, is_crypto, n_folds, regime_map, vix_daily, compute_flags, sig_n = (
+            args_tuple
+        )
+    else:
+        symbol, df, is_crypto, n_folds, regime_map, vix_daily, compute_flags = (
+            args_tuple
+        )
+        sig_n = 6
 
     from backtests.cpcv_parameter_optimizer import (
         EMBARGO_CRYPTO_BARS,
@@ -266,7 +276,11 @@ def _precompute_symbol_worker(args_tuple):
         PURGE_CRYPTO_BARS,
         PURGE_STOCK_BARS,
         CPCVParameterOptimizer,
+        set_signal_every_n,
     )
+
+    # Set signal frequency in this worker process
+    set_signal_every_n(sig_n)
 
     opt = CPCVParameterOptimizer(n_folds=n_folds)
     result = {}
@@ -517,10 +531,14 @@ def run_portfolio_cpcv(
         if path_is_sharpes:
             result.is_sharpe = float(np.mean(path_is_sharpes))
 
-        # Overfitting detection (all 4 quadrants)
+        # Overfitting detection (trade-count-adjusted threshold)
+        # With few OOS trades, Sharpe is noisy — require stronger evidence.
+        # Threshold: 2.0 at N>=50 trades, scales to 3.0 at N=0 trades.
+        adaptive_threshold = 2.0 + max(0, (50 - total_oos_trades) * 0.02)
+
         if result.oos_sharpe > 0 and result.is_sharpe > 0:
             result.overfitting_ratio = result.is_sharpe / result.oos_sharpe
-            result.is_overfit = result.overfitting_ratio > 2.0
+            result.is_overfit = result.overfitting_ratio > adaptive_threshold
         elif result.is_sharpe > 0 and result.oos_sharpe <= 0:
             result.overfitting_ratio = float("inf")
             result.is_overfit = True
@@ -536,6 +554,10 @@ def run_portfolio_cpcv(
             # IS <= 0, OOS > 0: underperformance in-sample (rare, not overfit)
             result.overfitting_ratio = 0.0
             result.is_overfit = False
+
+        # Skip combos with too few OOS trades (unreliable metrics)
+        if total_oos_trades < 10:
+            result.is_overfit = True  # Flag as unreliable
 
         results.append(result)
 
@@ -673,6 +695,45 @@ def print_portfolio_results(
 
 
 # =============================================================================
+# BOOTSTRAP CONFIDENCE INTERVALS
+# =============================================================================
+
+
+def _bootstrap_sharpe_ci(
+    path_sharpes: list[float], n_bootstrap: int = 1000, ci: float = 0.95
+) -> tuple[float, float]:
+    """Compute bootstrap confidence interval for mean of path-level Sharpes.
+
+    Resamples the N path-level Sharpe ratios with replacement to estimate
+    the distribution of the mean Sharpe. Returns (lower, upper) bounds
+    at the specified confidence level.
+
+    Args:
+        path_sharpes: List of per-path OOS Sharpe ratios (typically 5 values).
+        n_bootstrap: Number of bootstrap resamples.
+        ci: Confidence level (default 0.95 = 95% CI).
+
+    Returns:
+        (lower_bound, upper_bound) of the CI. Returns (0.0, 0.0) if <2 paths.
+    """
+    n = len(path_sharpes)
+    if n < 2:
+        return (0.0, 0.0)
+
+    rng = np.random.default_rng(42)  # Fixed seed for reproducibility
+    arr = np.array(path_sharpes)
+    boot_means = np.empty(n_bootstrap)
+    for i in range(n_bootstrap):
+        sample = rng.choice(arr, size=n, replace=True)
+        boot_means[i] = sample.mean()
+
+    alpha = (1 - ci) / 2
+    lower = float(np.percentile(boot_means, alpha * 100))
+    upper = float(np.percentile(boot_means, (1 - alpha) * 100))
+    return (lower, upper)
+
+
+# =============================================================================
 # COMPARISON REPORT
 # =============================================================================
 
@@ -747,8 +808,45 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
         lines.append("```")
         lines.append("")
 
+    # Bootstrap confidence intervals for OOS Sharpe
+    lines.extend(["## OOS Sharpe — Bootstrap 95% Confidence Intervals", ""])
+    lines.append(
+        "| Portfolio | OOS Sharpe | 95% CI Lower | 95% CI Upper | Significant? |"
+    )
+    lines.append("|-----------|-----------|-------------|-------------|--------------|")
+    for name, best in best_per_portfolio.items():
+        # Extract path-level Sharpes from fold_results
+        if hasattr(best, "fold_results") and best.fold_results:
+            path_sharpes = [fr.sharpe for fr in best.fold_results]
+        else:
+            path_sharpes = []
+
+        if len(path_sharpes) >= 2:
+            ci_lo, ci_hi = _bootstrap_sharpe_ci(path_sharpes)
+            sig = "YES" if ci_lo > 0 else "NO"
+            lines.append(
+                f"| **{name.upper()}** | {best.oos_sharpe:.3f} | "
+                f"{ci_lo:.3f} | {ci_hi:.3f} | {sig} |"
+            )
+        else:
+            lines.append(
+                f"| **{name.upper()}** | {best.oos_sharpe:.3f} | N/A | N/A | N/A |"
+            )
+
+    # Per-path trade counts
+    lines.extend(["", "## Per-Path Trade Counts (Best Robust Parameters)", ""])
+    for name, best in best_per_portfolio.items():
+        if hasattr(best, "fold_results") and best.fold_results:
+            counts = [
+                f"Path {fr.fold_id}: {int(fr.net_pnl):+d}$ ({fr.sharpe:.2f} Sharpe)"
+                for fr in best.fold_results
+            ]
+            lines.append(f"- **{name.upper()}**: {', '.join(counts)}")
+        else:
+            lines.append(f"- **{name.upper()}**: No per-path data available")
+
     # Overfitting analysis
-    lines.extend(["## Overfitting Analysis", ""])
+    lines.extend(["", "## Overfitting Analysis", ""])
     for name in PORTFOLIO_NAMES:
         results = all_results.get(name, [])
         if not results:
@@ -803,7 +901,12 @@ def _staged_precompute_worker(args_tuple):
     Top-level function for Windows multiprocessing (must be picklable).
     Creates a fresh UnifiedSignalScorer per worker.
     """
-    symbol, df, is_crypto_flag, interval, category = args_tuple
+    # Support both 5-tuple (legacy) and 6-tuple (with signal_every_n)
+    if len(args_tuple) == 6:
+        symbol, df, is_crypto_flag, interval, category, signal_every_n = args_tuple
+    else:
+        symbol, df, is_crypto_flag, interval, category = args_tuple
+        signal_every_n = 1  # Default: every bar (original behavior)
 
     import numpy as np
 
@@ -831,11 +934,13 @@ def _staged_precompute_worker(args_tuple):
         idx = df.index
     timestamps = [ts.to_pydatetime() for ts in idx]
 
-    # Generate signals
+    # Generate signals (respecting signal_every_n spacing)
     scorer = UnifiedSignalScorer()
     signals: dict[int, dict] = {}
 
     for i in range(50, len(df)):
+        if signal_every_n > 1 and (i - 50) % signal_every_n != 0:
+            continue
         df_slice = df.iloc[: i + 1]
         try:
             unified_signal = scorer.generate_signal(df_slice, symbol)
@@ -1304,9 +1409,21 @@ def main():
         help="Use unified engine for production-accurate cross-symbol CPCV "
         "(staged per-market optimization, ~25 min total)",
     )
+    parser.add_argument(
+        "--signal-every-n",
+        type=int,
+        default=6,
+        help="Generate signals every Nth bar during precompute (default: 6). "
+        "Set to 1 for full production parity (6x slower precompute, more trades).",
+    )
     args = parser.parse_args()
 
     n_workers = args.workers if args.workers > 0 else max(1, (os.cpu_count() or 4) - 2)
+
+    # Configure signal frequency for both standard and staged precomputation
+    if args.signal_every_n != 6:
+        set_signal_every_n(args.signal_every_n)
+        log.info(f"Signal frequency override: every {args.signal_every_n} bars")
 
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
@@ -1471,11 +1588,14 @@ def main():
             # Re-derive interval from universe info if available
             universe_info = load_symbol_universe()
             args_list = []
+            staged_signal_n = args.signal_every_n
             for sym, (df, is_crypto_flag) in data.items():
                 info = universe_info.get(sym, {})
                 interval = info.get("interval", "4h" if is_crypto_flag else "1h")
                 category = _get_category_for_symbol(sym)
-                args_list.append((sym, df, is_crypto_flag, interval, category))
+                args_list.append(
+                    (sym, df, is_crypto_flag, interval, category, staged_signal_n)
+                )
 
             all_symbol_data = []
             completed = 0
@@ -1652,8 +1772,9 @@ def main():
         args.skip_precompute = False  # Fall through to precompute
 
     if not args.skip_precompute:
+        sig_n = args.signal_every_n
         args_list = [
-            (sym, df, is_crypto, N_FOLDS, regime_map, vix_daily, True)
+            (sym, df, is_crypto, N_FOLDS, regime_map, vix_daily, True, sig_n)
             for sym, (df, is_crypto) in data.items()
         ]
 
