@@ -289,6 +289,7 @@ class IBLiveTraderV4:
         self.loss_times = result.get("loss_times", [])
         self.day_start_equity = result["day_start_equity"]
         self.day_start_date = result["day_start_date"]
+        self._state_portfolio = result.get("state_portfolio", "")
 
     def save_state(self) -> None:
         """Persist current state to JSON."""
@@ -781,23 +782,25 @@ class IBLiveTraderV4:
         # Load state
         self.load_state()
 
-        # Check for portfolio mismatch with existing positions
-        if self.positions:
-            existing_portfolios = {
-                bridge.position.portfolio
-                for bridge in self.positions.values()
-                if bridge.position.portfolio
-            }
-            if existing_portfolios and self.portfolio_name not in existing_portfolios:
-                self.logger.warning(
-                    "PORTFOLIO MISMATCH: %d open positions from %s but starting with %s. "
-                    "Exit rules will use %s parameters. Use --portfolio %s to match.",
-                    len(self.positions),
-                    "/".join(sorted(existing_portfolios)),
-                    self.portfolio_name,
-                    self.portfolio_name,
-                    next(iter(sorted(existing_portfolios))),
-                )
+        # Check portfolio mismatch: state file may have positions from a
+        # different portfolio.  Using wrong exit parameters (breakeven,
+        # trailing, partial-exit) can cause unexpected behaviour.
+        state_portfolio = getattr(self, "_state_portfolio", "")
+        if (
+            state_portfolio
+            and state_portfolio != self.portfolio_name
+            and self.positions
+        ):
+            self.logger.warning(
+                "PORTFOLIO MISMATCH: %d open positions from %s but starting "
+                "with %s. Exit rules will use %s parameters. "
+                "Use --portfolio %s to match existing positions.",
+                len(self.positions),
+                state_portfolio,
+                self.portfolio_name,
+                self.portfolio_name,
+                state_portfolio,
+            )
 
         # Connect to IB (infinite retry — only exits on shutdown signal)
         if not self.dry_run and self.connector:

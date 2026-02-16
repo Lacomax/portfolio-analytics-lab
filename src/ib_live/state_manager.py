@@ -129,6 +129,7 @@ def load_state(
             "day_start_date": state.get(
                 "day_start_date", datetime.now().strftime("%Y-%m-%d")
             ),
+            "state_portfolio": state.get("portfolio", ""),
         }
 
         # Restore positions
