@@ -72,14 +72,15 @@ def notify_entry(
     logger: logging.Logger,
     portfolio_name: str,
     symbol: str,
-    side: str,
-    shares: float,
-    entry_price: float,
-    stop_price: float,
-    target_price: float,
-    signal: dict,
-    equity: float,
     *,
+    price: float = 0.0,
+    shares: float = 0.0,
+    direction: str = "long",
+    stop_loss: float = 0.0,
+    target: float = 0.0,
+    score: float = 0,
+    risk_reward: float = 0,
+    quality: str = "",
     multiplier: float = 1.0,
     margin_cost: float = 0.0,
 ) -> None:
@@ -93,20 +94,22 @@ def notify_entry(
         E.g. ``"CARVER"`` — will be prefixed with ``IB_``.
     symbol:
         Instrument symbol.
-    side:
-        ``"long"`` or ``"short"``.
+    price:
+        Fill price (USD).
     shares:
         Number of shares / contracts.
-    entry_price:
-        Fill price (USD).
-    stop_price:
+    direction:
+        ``"long"`` or ``"short"``.
+    stop_loss:
         Initial stop-loss price.
-    target_price:
+    target:
         Target price (0 if none).
-    signal:
-        Signal dict — ``score``, ``risk_reward``, ``entry_quality`` are read.
-    equity:
-        Current portfolio equity (informational, not used by queue).
+    score:
+        Signal score.
+    risk_reward:
+        Signal risk/reward ratio.
+    quality:
+        Signal quality string (e.g. ``"EXCELLENT"``).
     multiplier:
         Contract multiplier for futures/forex (default 1.0).
     margin_cost:
@@ -118,14 +121,14 @@ def notify_entry(
         add_entry_notification(
             portfolio=f"IB_{portfolio_name}",
             symbol=symbol,
-            price=entry_price,
+            price=price,
             shares=shares,
-            direction=side,
-            stop_loss=stop_price,
-            target=target_price,
-            score=signal.get("score", 0),
-            risk_reward=signal.get("risk_reward", 0),
-            quality=signal.get("entry_quality", ""),
+            direction=direction,
+            stop_loss=stop_loss,
+            target=target,
+            score=score,
+            risk_reward=risk_reward,
+            quality=quality,
             multiplier=multiplier,
             margin_cost=margin_cost,
         )
@@ -137,16 +140,16 @@ def notify_exit(
     logger: logging.Logger,
     portfolio_name: str,
     symbol: str,
-    shares: float,
-    exit_price: float,
-    pnl: float,
-    hold_time: str,
-    reason: str,
-    equity: float,
     *,
+    exit_price: float = 0.0,
+    pnl: float = 0.0,
+    entry_time: str = "",
+    reason: str = "",
     pnl_pct: float = 0.0,
     entry_price: float = 0.0,
     direction: str = "long",
+    shares: float = 0.0,
+    equity: float = 0.0,
 ) -> None:
     """Send trade exit notification to Telegram.
 
@@ -158,24 +161,24 @@ def notify_exit(
         E.g. ``"CARVER"`` — will be prefixed with ``IB_``.
     symbol:
         Instrument symbol.
-    shares:
-        Shares closed (informational, not used by queue).
     exit_price:
         Fill price (USD).
     pnl:
         Net P&L in dollars.
-    hold_time:
+    entry_time:
         ISO timestamp string of the entry time (used for duration calc).
     reason:
         Exit reason code (e.g. ``"TRAILING_STOP"``).
-    equity:
-        Current portfolio equity (informational, not used by queue).
     pnl_pct:
         P&L as a percentage of position cost.
     entry_price:
         Original entry price.
     direction:
         ``"long"`` or ``"short"``.
+    shares:
+        Shares closed (informational, not used by queue).
+    equity:
+        Current portfolio equity (informational, not used by queue).
     """
     if not _NOTIFICATIONS_AVAILABLE:
         return
@@ -189,7 +192,7 @@ def notify_exit(
             entry_price=entry_price,
             exit_price=exit_price,
             direction=direction,
-            entry_time=hold_time,
+            entry_time=entry_time,
         )
     except Exception:
         logger.debug("Notification error", exc_info=True)
@@ -199,14 +202,14 @@ def notify_partial_exit(
     logger: logging.Logger,
     portfolio_name: str,
     symbol: str,
-    shares_sold: float,
-    exit_price: float,
-    pnl: float,
-    remaining_shares: float,
-    reason: str,
     *,
+    pnl: float = 0.0,
     pnl_pct: float = 0.0,
     shares_closed_pct: float = 50.0,
+    shares_sold: float = 0.0,
+    exit_price: float = 0.0,
+    remaining_shares: float = 0.0,
+    reason: str = "",
 ) -> None:
     """Send partial exit notification to Telegram.
 
@@ -218,20 +221,20 @@ def notify_partial_exit(
         E.g. ``"CARVER"`` — will be prefixed with ``IB_``.
     symbol:
         Instrument symbol.
-    shares_sold:
-        Number of shares/contracts closed in this partial exit.
-    exit_price:
-        Fill price (informational, not used by queue).
     pnl:
         Net P&L in dollars for the closed portion.
-    remaining_shares:
-        Shares still held after this partial exit (informational).
-    reason:
-        Exit reason code (informational, not used by queue).
     pnl_pct:
         P&L as a percentage for the closed portion.
     shares_closed_pct:
         Percentage of the original position closed (default 50%).
+    shares_sold:
+        Number of shares/contracts closed (informational, not used by queue).
+    exit_price:
+        Fill price (informational, not used by queue).
+    remaining_shares:
+        Shares still held after this partial exit (informational).
+    reason:
+        Exit reason code (informational, not used by queue).
     """
     if not _NOTIFICATIONS_AVAILABLE:
         return
