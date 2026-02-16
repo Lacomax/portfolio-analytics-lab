@@ -71,6 +71,11 @@ except ImportError:
     HybridFetcher = None  # type: ignore[assignment, misc]
 
 try:
+    from src.ib_live.ib_data_fetcher import IBDataFetcher
+except ImportError:
+    IBDataFetcher = None  # type: ignore[assignment, misc]
+
+try:
     from src.regime.market_regime import MarketRegimeDetector
 except ImportError:
     MarketRegimeDetector = None  # type: ignore[assignment, misc]
@@ -1184,6 +1189,31 @@ def main():
             data_fetcher = HybridFetcher()
         except Exception as e:
             logger.warning("Failed to init HybridFetcher: %s", e)
+
+    # Wrap Yahoo fetcher with IB 3-tier data fetcher if configured
+    ib_cfg_raw = app_cfg._raw.get("ib_live_v4", {})
+    ds_cfg = ib_cfg_raw.get("data_source", {})
+    if (
+        ds_cfg.get("prefer_ib", True)
+        and IBDataFetcher is not None
+        and data_fetcher is not None
+    ):
+        try:
+            ib_conn = connector.ib if connector else None
+            data_fetcher = IBDataFetcher(
+                ib_connection=ib_conn,
+                yahoo_fetcher=data_fetcher,
+                log=logger,
+                cache_ttl=ds_cfg.get("cache_ttl_seconds", 300),
+                pacing_limit=ds_cfg.get("pacing_limit", 55),
+                ib_timeout=ds_cfg.get("ib_timeout_seconds", 15),
+                prefer_ib=True,
+            )
+            logger.info(
+                "IB Data Fetcher enabled (3-tier: IB realtime -> delayed -> Yahoo)"
+            )
+        except Exception as e:
+            logger.warning("Failed to init IBDataFetcher, using Yahoo only: %s", e)
 
     if PriceFetcher is not None:
         try:
