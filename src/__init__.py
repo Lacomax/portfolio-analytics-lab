@@ -7,7 +7,6 @@ Active Modules:
 - analytics: Trade analytics and alpha decay detection
 - calendar: Trading calendar with market hours
 - core: Position types, entry filters, exit engine, sizing
-- dashboard: Streamlit data loaders
 - market_data: HybridFetcher (Yahoo/IBKR)
 - persistence: State persistence utilities
 - regime: Market and sector regime detection

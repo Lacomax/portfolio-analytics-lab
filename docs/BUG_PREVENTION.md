@@ -318,7 +318,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   # WRONG (missing multiplier for derivatives)
   pnl_sl = shares * (stop_loss - entry_price) * direction_sign
   ```
-- **Files to check**: `src/utils/notification_queue.py`, `src/telegram/commands_*.py`, `dashboard_app.py`, any CLI that shows projected P&L
+- **Files to check**: `src/utils/notification_queue.py`, `src/telegram/commands_*.py`, any CLI that shows projected P&L
 
 ## 40. PriceFetcher Symbol Translation for Non-Stock Instruments (v3.48.4)
 - **Pattern**: When adding new instrument types (futures, forex, CFDs), ensure ALL price-fetching code paths translate internal symbols to Yahoo tickers. `HybridFetcher` (OHLCV data, `src/market_data/hybrid_fetcher.py`) and `PriceFetcher` (single tick, `src/utils/price_fetcher.py`) are separate code paths with independent symbol translation. Fixing one does NOT fix the other.

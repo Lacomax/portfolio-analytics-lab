@@ -23,7 +23,6 @@ requests>=2.31.0
 # File locking (concurrent state access)
 filelock>=3.13.0
 
-# Note: Dashboard deps in requirements-dashboard.txt
 # Note: Visualization deps (matplotlib, seaborn, scipy) optional: pip install -e .[visualization]
 # Note: Backtesting deps (polars, pyarrow) optional: pip install -e .[backtesting]
 # Note: Development deps (pytest, ruff, mypy) in requirements-dev.txt

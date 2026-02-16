@@ -15,12 +15,12 @@
               +------------------------------+------------------------------+
               |                              |                              |
               v                              v                              v
-    +------------------+          +------------------+          +------------------+
-    | paper_trader_v4  |          | telegram_daemon  |          |  dashboard_app   |
-    |   (5 portfolios) |          |   (monitoring)   |          |   (Streamlit)    |
-    +--------+---------+          +--------+---------+          +--------+---------+
-             |                             |                             |
-             +-----------------------------+-----------------------------+
+    +------------------+          +------------------+
+    | paper_trader_v4  |          | telegram_daemon  |
+    |   (5 portfolios) |          |   (monitoring)   |
+    +--------+---------+          +--------+---------+
+             |                             |
+             +-----------------------------+
                                            |
                          +-----------------+-----------------+
                          |                                   |
@@ -85,7 +85,7 @@
 | `src/calendar/` | Trading hours, market holidays | All traders |
 | `src/config/` | Config loader + dataclass definitions | All modules |
 | `src/utils/` | File I/O, notifications, retry logic | All modules |
-| `src/dashboard/` | Streamlit data loaders | dashboard_app.py |
+| `scripts/serve_dashboard.py` | HTML dashboard (port 8050) | Browser |
 
 ---
 
@@ -214,9 +214,9 @@ Levels     Log Trade
           +-----------------------+-----------------------+
           |                       |                       |
           v                       v                       v
-+------------------+    +------------------+    +------------------+
-| paper_trader_v4  |    | telegram_daemon  |    | dashboard_app    |
-| (5 portfolios)   |    +------------------+    +------------------+
++------------------+    +------------------+
+| paper_trader_v4  |    | telegram_daemon  |
+| (5 portfolios)   |    +------------------+
 +------------------+
           |
           v
@@ -303,11 +303,6 @@ sys.path.insert(0, ...)  # PROHIBITED
 - `python-telegram-bot` - Telegram interface
 - `filelock` - Safe state persistence
 - `pyyaml` - Config parsing
-
-### Required for Dashboard
-
-- `streamlit` - Web UI
-- `plotly` - Interactive charts
 
 ### Required for IBKR (optional)
 

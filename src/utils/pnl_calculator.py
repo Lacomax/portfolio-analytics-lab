@@ -4,7 +4,6 @@ Unified P&L Calculator -- Single source of truth for all P&L calculations.
 This module consolidates P&L calculation logic that was previously duplicated in:
 - src/telegram/formatters.py (calc_position_pnl)
 - src/telegram/commands_basic.py (inline in format_positions)
-- src/dashboard/data_loader.py (inline in get_portfolio_summary)
 - src/utils/trade_stats.py (realized P&L summation)
 
 All functions are PURE: no I/O, no network, no state, no logging.
