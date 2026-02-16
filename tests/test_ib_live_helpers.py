@@ -304,6 +304,42 @@ class TestRecalculateEquity:
         # CFD: margin=500*2=1000, pnl=(5050-5000)*2*1=100 -> 1100
         assert equity == pytest.approx(7000.0 + 1550.0 + 1100.0)
 
+    def test_closing_position_included_in_equity(self):
+        """CLOSING positions must be counted — close order submitted but not filled.
+
+        Bug fix: HUBS short in CLOSING state was excluded, causing equity to
+        drop by full position value ($17,522) since cash wasn't returned yet.
+        """
+        # Short position: cash reduced by entry notional at open.
+        # When CLOSING (unfilled close), cash still reflects the short.
+        short_bridge = _make_bridge(
+            symbol="HUBS",
+            direction="short",
+            entry_price=243.0,
+            shares=72.0,
+            current_price=243.0,
+            state="CLOSING",
+        )
+        # Short value = shares * (2*entry - current) = 72 * 243 = 17496
+        equity, _ = recalculate_equity(
+            positions={"HUBS": short_bridge},
+            cash=-7496.0,  # 10000 - 17496 (short entry cash impact)
+            total_commissions=0.0,
+            initial_capital=10000.0,
+        )
+        assert equity == pytest.approx(10000.0)
+
+    def test_closed_position_excluded(self):
+        """Fully CLOSED positions should not be counted."""
+        closed_bridge = _make_bridge(state="CLOSED")
+        equity, _ = recalculate_equity(
+            positions={"AAPL": closed_bridge},
+            cash=10000.0,
+            total_commissions=0.0,
+            initial_capital=10000.0,
+        )
+        assert equity == 10000.0
+
     def test_return_tuple_matches(self):
         """Both elements of the returned tuple should be identical."""
         equity, eq2 = recalculate_equity(

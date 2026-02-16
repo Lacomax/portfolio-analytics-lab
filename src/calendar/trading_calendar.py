@@ -446,7 +446,18 @@ class TradingCalendar:
     ) -> tuple[bool, datetime | None]:
         """Check if symbol is within days_buffer of earnings."""
         market = get_market_for_symbol(symbol)
-        if market == "CRYPTO":  # Crypto has no earnings
+        # Skip instrument types without Yahoo earnings data
+        _no_earnings_markets = {
+            "CRYPTO",
+            "CME",
+            "COMEX",
+            "NYMEX",
+            "CBOT",
+            "CFE",
+            "EUREX",
+            "FOREX",
+        }
+        if market in _no_earnings_markets or symbol.endswith("-CFD"):
             return False, None
 
         earnings = self.get_earnings_date(symbol)

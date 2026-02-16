@@ -327,7 +327,10 @@ def recalculate_equity(
     """
     positions_value = 0.0
     for b in positions.values():
-        if not b.is_open:
+        # Include CLOSING positions: close order submitted but not filled,
+        # cash hasn't been returned yet so we must count the position value.
+        # Bug fix: CLOSING HUBS short caused equity=-$7,683 (off by $17,522).
+        if not b.is_open and b.orders.state != "CLOSING":
             continue
         p = b.position
 
