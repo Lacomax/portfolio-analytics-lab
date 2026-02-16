@@ -10,7 +10,7 @@ positions:
   max_us_stocks: 2           # Maximum US stock positions (2026-01-22: limited due to 23.5% WR)
   max_international: 7       # Maximum international stock positions (prioritized: 55.8% WR, +$3934)
   max_crypto: 0              # Maximum crypto positions (EU IB: no spot crypto trading)
-  max_crypto_weekend: 4      # Maximum crypto weekend (2026-01-22: reverted, weekend WR=0%)
+  max_crypto_weekend: 0      # Maximum crypto weekend (2026-01-22: reverted, weekend WR=0%)
   max_futures: 4             # Maximum non-crypto futures positions (separate pool)
   max_forex: 3               # Maximum forex positions (separate pool)
   max_cfds: 3                # Maximum CFD index positions (separate pool)
