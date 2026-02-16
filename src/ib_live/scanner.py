@@ -1037,6 +1037,21 @@ def scan_and_enter(
                 log_decision_fn("SKIP", sym, reason)
             continue
 
+        # Holiday detection: market should be open but no live price available
+        # Parity with paper trader entry_pipeline.py:357
+        _is_eod_exempt = (
+            is_crypto(sym) or is_crypto_futures(sym) or is_futures(sym) or is_forex(sym)
+        )
+        if not _is_eod_exempt and get_current_price_fn:
+            _live_price = get_current_price_fn(sym)
+            if _live_price is None or _live_price <= 0:
+                _log.info("[IB] %s: No live price (market may be on holiday)", sym)
+                if log_decision_fn:
+                    log_decision_fn(
+                        "SKIP", sym, "No live price (market may be on holiday)"
+                    )
+                continue
+
         # Correlation check: hardcoded pairs (vs positions + cycle) + statistical (vs cycle)
         corr_ok, corr_reason = check_intra_cycle_correlation(
             symbol=sym,
