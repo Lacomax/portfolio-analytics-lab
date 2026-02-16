@@ -106,6 +106,14 @@ def _get_market_hours(market: str, symbol: str = ""):
             market_upper = "AU"
         elif symbol.endswith(".SN"):
             market_upper = "CL"
+        elif symbol.endswith(".JK"):
+            market_upper = "ID"
+        elif symbol.endswith(".BK"):
+            market_upper = "TH"
+        elif symbol.endswith(".SS") or symbol.endswith(".SZ"):
+            market_upper = "CN"
+        elif symbol.endswith(".TW"):
+            market_upper = "TW"
 
     # Handle "europe" by mapping to UK or EU based on suffix
     if market_upper == "EUROPE" and symbol:
@@ -123,6 +131,14 @@ def _get_market_hours(market: str, symbol: str = ""):
             market_upper = "IN"
         elif symbol.endswith(".KS"):
             market_upper = "KR"
+        elif symbol.endswith(".TW"):
+            market_upper = "TW"
+        elif symbol.endswith(".SS") or symbol.endswith(".SZ"):
+            market_upper = "CN"
+        elif symbol.endswith(".BK"):
+            market_upper = "TH"
+        elif symbol.endswith(".JK"):
+            market_upper = "ID"
 
     # Futures: map generic "FUTURES" to "CME" (most common exchange)
     if market_upper == "FUTURES":

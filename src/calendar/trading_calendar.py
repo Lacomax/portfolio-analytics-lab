@@ -55,13 +55,17 @@ try:
     SAST = pytz.timezone("Africa/Johannesburg")
     ART = pytz.timezone("America/Argentina/Buenos_Aires")
     CLT = pytz.timezone("America/Santiago")  # Chile Standard Time
+    # Southeast Asia / China
+    ICT = pytz.timezone("Asia/Bangkok")  # Thailand (UTC+7)
+    WIB = pytz.timezone("Asia/Jakarta")  # Indonesia (UTC+7)
+    CST_CN = pytz.timezone("Asia/Shanghai")  # China Standard Time (UTC+8)
+    TWN = pytz.timezone("Asia/Taipei")  # Taiwan (UTC+8)
     # User's local timezone (Munich, Germany)
     USER_TZ = pytz.timezone("Europe/Berlin")
     PYTZ_AVAILABLE = True
 except ImportError:
-    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = CLT = USER_TZ = (
-        None
-    )
+    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = CLT = None
+    ICT = WIB = CST_CN = TWN = USER_TZ = None
     PYTZ_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
@@ -197,6 +201,42 @@ MARKET_HOURS: dict[str, MarketHours] = {
         lunch_end=None,
         name="Bolsa de Santiago",
     ),
+    # Taiwan
+    "TW": MarketHours(
+        open_time=time(9, 0),
+        close_time=time(13, 30),
+        timezone=TWN,
+        lunch_start=None,
+        lunch_end=None,
+        name="TWSE Taiwan",
+    ),
+    # Thailand
+    "TH": MarketHours(
+        open_time=time(10, 0),
+        close_time=time(16, 30),
+        timezone=ICT,
+        lunch_start=time(12, 30),
+        lunch_end=time(14, 30),
+        name="SET Thailand",
+    ),
+    # Indonesia
+    "ID": MarketHours(
+        open_time=time(9, 0),
+        close_time=time(15, 0),
+        timezone=WIB,
+        lunch_start=None,
+        lunch_end=None,
+        name="IDX Indonesia",
+    ),
+    # China (Shanghai + Shenzhen)
+    "CN": MarketHours(
+        open_time=time(9, 30),
+        close_time=time(15, 0),
+        timezone=CST_CN,
+        lunch_start=time(11, 30),
+        lunch_end=time(13, 0),
+        name="SSE/SZSE China",
+    ),
     # CME Globex (Sun 5PM - Fri 4PM CT, daily break 4-5PM CT)
     # Nearly 24/6: open Sun 6PM ET, close Fri 5PM ET, daily break 5-6PM ET
     "CME": MarketHours(
@@ -290,6 +330,11 @@ SYMBOL_MARKET_MAP = {
     # Emerging Asia
     ".NS": "IN",  # NSE India
     ".BO": "IN",  # BSE India
+    ".TW": "TW",  # Taiwan (TWSE)
+    ".BK": "TH",  # Thailand (SET)
+    ".JK": "ID",  # Indonesia (IDX)
+    ".SS": "CN",  # Shanghai (SSE)
+    ".SZ": "CN",  # Shenzhen (SZSE)
 }
 
 
