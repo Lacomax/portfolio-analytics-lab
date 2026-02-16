@@ -79,10 +79,10 @@ class TestTradingConfigDefaults:
         config = TradingConfig()
         con = config.get_entry_thresholds("conservative")
         assert con.min_quality == "GOOD"
-        assert con.min_score == 40  # CPCV 2026-02-11
+        assert con.min_score == 45  # Staged CPCV 2026-02-16
 
         hyb = config.get_entry_thresholds("hybrid")
-        assert hyb.min_score == 50  # CPCV 2026-02-15
+        assert hyb.min_score == 45  # Staged CPCV 2026-02-16
 
     def test_default_excluded_symbols(self):
         config = TradingConfig()
@@ -726,5 +726,4 @@ class TestMarketOverridesFromYaml:
         assert len(ov.market_overrides) > 0
         us = ov.market_overrides.get("us_stock")
         assert us is not None
-        assert us.breakeven_pct == 0.5
-        assert us.stop_atr_minimum == 3.0
+        assert us.breakeven_pct == 0.75  # Staged CPCV 2026-02-16

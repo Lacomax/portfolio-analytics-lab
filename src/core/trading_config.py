@@ -481,23 +481,23 @@ class TradingConfig:
     # Entry thresholds per portfolio
     entry_conservative: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
-            min_quality="GOOD", min_score=40
-        )  # CPCV 2026-02-11
+            min_quality="GOOD", min_score=45
+        )  # Staged CPCV 2026-02-16
     )
     entry_hybrid: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
-            min_quality="GOOD", min_score=50
-        )  # CPCV 2026-02-15: raised from 45
+            min_quality="GOOD", min_score=45
+        )  # Staged CPCV 2026-02-16
     )
     entry_smart: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
-            min_quality="GOOD", min_score=40
-        )  # CPCV 2026-02-11
+            min_quality="GOOD", min_score=45
+        )  # Staged CPCV 2026-02-16
     )
     entry_carver: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
-            min_quality="GOOD", min_score=40
-        )  # CPCV 2026-02-11
+            min_quality="GOOD", min_score=45
+        )  # Staged CPCV 2026-02-16
     )
     entry_max: EntryThresholds = field(
         default_factory=lambda: EntryThresholds(
@@ -899,7 +899,7 @@ class TradingConfig:
             d = entry_raw.get(section, {})
             return EntryThresholds(
                 min_quality=d.get("min_quality", "GOOD"),
-                min_score=d.get("min_score", 40),
+                min_score=d.get("min_score", 45),
             )
 
         # Commissions

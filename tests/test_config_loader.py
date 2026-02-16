@@ -639,7 +639,7 @@ class TestConfigMethods:
         cfg = _config_from_dict({})
         quality, score = cfg.get_entry_threshold("conservative")
         assert quality == "GOOD"
-        assert score == 40
+        assert score == 45  # Staged CPCV 2026-02-16
 
     def test_get_entry_threshold_override(self):
         cfg = _config_from_dict(
@@ -653,7 +653,7 @@ class TestConfigMethods:
         cfg = _config_from_dict({})
         quality, score = cfg.get_entry_threshold("nonexistent")
         assert quality == "GOOD"
-        assert score == 40
+        assert score == 45  # Staged CPCV 2026-02-16: default fallback
 
     def test_get_sector_proxy_default(self):
         cfg = _config_from_dict({})

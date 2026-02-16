@@ -307,10 +307,10 @@ class MaxEntryAssetConfig:
     """MAX portfolio entry thresholds for a single asset class."""
 
     min_quality: str = "GOOD"
-    min_score: int = 50  # CPCV 2026-02-13 rerun
+    min_score: int = 45  # Staged CPCV 2026-02-16
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0
-    rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.5
+    rr_normal_vol: float = 1.7  # CPCV 2026-02-14
     rr_low_vol: float = 1.2
     min_rr_ratio: float = 1.2
 
@@ -466,10 +466,10 @@ class PortfolioExitOverrides:
 class HybridCryptoConfig:
     """HYBRID portfolio crypto path: same strategy as MAX crypto."""
 
-    min_score: int = 50  # CPCV 2026-02-14: raised from 45
+    min_score: int = 45  # Staged CPCV 2026-02-16
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # Same as MAX crypto
-    rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.3
+    rr_normal_vol: float = 1.7  # CPCV 2026-02-14
     rr_low_vol: float = 1.2  # Same as MAX crypto
 
 
@@ -480,9 +480,7 @@ class HybridStockConfig:
     min_score: int = 45  # CPCV 2026-02-11: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = (
-        1.7  # CPCV 2026-02-14: raised from 1.5 (user override from CPCV 1.9)
-    )
+    rr_normal_vol: float = 1.9  # Staged CPCV 2026-02-16: raised from 1.7
     rr_low_vol: float = 1.2  # CPCV 2026-02-11: lowered from 1.4
 
 
@@ -491,13 +489,13 @@ class ScoreThresholdsConfig:
     """Entry score thresholds per portfolio."""
 
     conservative_quality: str = "GOOD"
-    conservative_score: int = 40  # CPCV 2026-02-11: lowered from 45
+    conservative_score: int = 45  # Staged CPCV 2026-02-16
     hybrid_quality: str = "GOOD"
-    hybrid_score: int = 40
+    hybrid_score: int = 45  # Staged CPCV 2026-02-16
     smart_quality: str = "GOOD"
-    smart_score: int = 40  # CPCV 2026-02-11: lowered from 45
+    smart_score: int = 45  # Staged CPCV 2026-02-16
     carver_quality: str = "GOOD"
-    carver_score: int = 40  # CPCV 2026-02-11: lowered from 45
+    carver_score: int = 45  # Staged CPCV 2026-02-16
     min_risk_reward: float = 1.2
     min_efficiency_ratio: float = 0.2
 

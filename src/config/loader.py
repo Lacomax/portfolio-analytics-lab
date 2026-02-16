@@ -426,7 +426,7 @@ class Config:
 
     def get_entry_threshold(self, portfolio: str) -> tuple[str, int]:
         e = self._raw.get("entry", {}).get(portfolio, {})
-        return e.get("min_quality", "GOOD"), e.get("min_score", 40)
+        return e.get("min_quality", "GOOD"), e.get("min_score", 45)
 
     @property
     def min_risk_reward(self) -> float:
@@ -856,7 +856,7 @@ class Config:
             enabled=m.get("enabled", True),
             entry_crypto=MaxEntryAssetConfig(
                 min_quality=entry_crypto.get("min_quality", "GOOD"),
-                min_score=entry_crypto.get("min_score", 50),  # CPCV 2026-02-13 rerun
+                min_score=entry_crypto.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=entry_crypto.get("dynamic_rr", True),
                 rr_high_vol=entry_crypto.get("rr_high_vol", 2.0),
                 rr_normal_vol=entry_crypto.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
@@ -865,10 +865,12 @@ class Config:
             ),
             entry_stock=MaxEntryAssetConfig(
                 min_quality=entry_stock.get("min_quality", "GOOD"),
-                min_score=entry_stock.get("min_score", 55),  # CPCV 2026-02-12
+                min_score=entry_stock.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=entry_stock.get("dynamic_rr", True),
                 rr_high_vol=entry_stock.get("rr_high_vol", 2.5),
-                rr_normal_vol=entry_stock.get("rr_normal_vol", 1.7),
+                rr_normal_vol=entry_stock.get(
+                    "rr_normal_vol", 1.9
+                ),  # Staged CPCV 2026-02-16
                 rr_low_vol=entry_stock.get("rr_low_vol", 1.5),
                 min_rr_ratio=entry_stock.get("min_rr_ratio", 1.5),
             ),
@@ -977,13 +979,13 @@ class Config:
         crv = e.get("carver", {})
         return ScoreThresholdsConfig(
             conservative_quality=con.get("min_quality", "GOOD"),
-            conservative_score=con.get("min_score", 40),
+            conservative_score=con.get("min_score", 45),
             hybrid_quality=hyb.get("min_quality", "GOOD"),
-            hybrid_score=hyb.get("min_score", 40),
+            hybrid_score=hyb.get("min_score", 45),
             smart_quality=smt.get("min_quality", "GOOD"),
-            smart_score=smt.get("min_score", 40),
+            smart_score=smt.get("min_score", 45),
             carver_quality=crv.get("min_quality", "GOOD"),
-            carver_score=crv.get("min_score", 40),
+            carver_score=crv.get("min_score", 45),
             min_risk_reward=e.get("min_risk_reward", 1.2),
             min_efficiency_ratio=e.get("min_efficiency_ratio", 0.2),
         )
@@ -993,7 +995,7 @@ class Config:
         """HYBRID portfolio crypto path: same as MAX crypto."""
         hc = self._raw.get("entry", {}).get("hybrid_crypto", {})
         return HybridCryptoConfig(
-            min_score=hc.get("min_score", 50),  # CPCV 2026-02-14
+            min_score=hc.get("min_score", 45),  # Staged CPCV 2026-02-16
             dynamic_rr=hc.get("dynamic_rr", True),
             rr_high_vol=hc.get("rr_high_vol", 2.0),
             rr_normal_vol=hc.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
@@ -1008,7 +1010,7 @@ class Config:
             min_score=hs.get("min_score", 45),
             dynamic_rr=hs.get("dynamic_rr", True),
             rr_high_vol=hs.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
+            rr_normal_vol=hs.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
             rr_low_vol=hs.get("rr_low_vol", 1.2),
         )
 
@@ -1118,22 +1120,22 @@ class Config:
         return EntryConfig(
             conservative=EntryPortfolioConfig(
                 min_quality=con.get("min_quality", "GOOD"),
-                min_score=con.get("min_score", 40),
+                min_score=con.get("min_score", 45),
             ),
             hybrid=EntryPortfolioConfig(
                 min_quality=hyb.get("min_quality", "GOOD"),
-                min_score=hyb.get("min_score", 50),  # CPCV 2026-02-14
+                min_score=hyb.get("min_score", 45),  # Staged CPCV 2026-02-16
             ),
             smart=EntryPortfolioConfig(
                 min_quality=smt.get("min_quality", "GOOD"),
-                min_score=smt.get("min_score", 40),
+                min_score=smt.get("min_score", 45),
             ),
             carver=EntryPortfolioConfig(
                 min_quality=crv.get("min_quality", "GOOD"),
-                min_score=crv.get("min_score", 40),
+                min_score=crv.get("min_score", 45),
             ),
             hybrid_crypto=HybridCryptoConfig(
-                min_score=hc.get("min_score", 50),  # CPCV 2026-02-14
+                min_score=hc.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=hc.get("dynamic_rr", True),
                 rr_high_vol=hc.get("rr_high_vol", 2.0),
                 rr_normal_vol=hc.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
@@ -1143,7 +1145,7 @@ class Config:
                 min_score=hs.get("min_score", 45),
                 dynamic_rr=hs.get("dynamic_rr", True),
                 rr_high_vol=hs.get("rr_high_vol", 2.0),
-                rr_normal_vol=hs.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
+                rr_normal_vol=hs.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
                 rr_low_vol=hs.get("rr_low_vol", 1.2),
             ),
             us_stocks=USStocksEntryConfig(
