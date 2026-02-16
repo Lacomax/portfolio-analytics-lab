@@ -952,10 +952,10 @@ const allMarkers={json.dumps(markers)};
 const pfState={{}};
 function addLines(m){{
 const lines=[];
-if(m.entry>0)lines.push(cs.createPriceLine({{price:m.entry,color:m.color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:''}}));
-if(m.stop>0)lines.push(cs.createPriceLine({{price:m.stop,color:'#f85149',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
-if(m.target>0)lines.push(cs.createPriceLine({{price:m.target,color:'#3fb950',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
-if(m.trailing>0&&m.trailing!==m.stop)lines.push(cs.createPriceLine({{price:m.trailing,color:'#d29922',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}}));
+if(m.entry>0)lines.push(cs.createPriceLine({{price:m.entry,color:m.color,lineWidth:1,lineStyle:0,axisLabelVisible:true,title:''}}));
+if(m.stop>0)lines.push(cs.createPriceLine({{price:m.stop,color:'rgba(248,81,73,0.35)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
+if(m.target>0)lines.push(cs.createPriceLine({{price:m.target,color:'rgba(63,185,80,0.35)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
+if(m.trailing>0&&m.trailing!==m.stop)lines.push(cs.createPriceLine({{price:m.trailing,color:'rgba(210,153,34,0.35)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}}));
 return lines;}}
 allMarkers.forEach(m=>{{pfState[m.pf]={{visible:true,lines:addLines(m),data:m}}}});
 /* Entry arrow markers on chart (vertical entry indicator) */
