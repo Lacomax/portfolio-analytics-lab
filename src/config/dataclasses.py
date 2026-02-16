@@ -329,7 +329,7 @@ class MaxBreakevenConfig:
     """MAX portfolio breakeven thresholds by asset class."""
 
     crypto_pct: float = 0.75  # CPCV 2026-02-13 rerun
-    stock_pct: float = 0.75  # CPCV 2026-02-13 rerun
+    stock_pct: float = 0.5  # CPCV 2026-02-16
 
 
 @dataclass

@@ -881,7 +881,7 @@ class Config:
             ),
             breakeven=MaxBreakevenConfig(
                 crypto_pct=breakeven.get("crypto_pct", 0.75),  # CPCV 2026-02-13 rerun
-                stock_pct=breakeven.get("stock_pct", 0.75),  # CPCV 2026-02-13 rerun
+                stock_pct=breakeven.get("stock_pct", 0.5),  # CPCV 2026-02-16
             ),
             partial_exit=MaxPartialExitConfig(
                 crypto_pct=partial_exit.get("crypto_pct", 2.0),  # CPCV 2026-02-13 rerun

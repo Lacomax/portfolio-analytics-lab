@@ -254,7 +254,7 @@ class MaxConfig:
 
     # Breakeven thresholds
     breakeven_crypto_pct: float = 0.75  # CPCV 2026-02-13 rerun
-    breakeven_stock_pct: float = 0.75  # CPCV 2026-02-13 rerun
+    breakeven_stock_pct: float = 0.5  # CPCV 2026-02-16: lowered (5/7 markets)
 
     # Partial exit settings
     partial_exit_crypto_pct: float = 2.0  # CPCV 2026-02-13 rerun
@@ -983,9 +983,7 @@ class TradingConfig:
             breakeven_crypto_pct=max_be_raw.get(
                 "crypto_pct", 0.75
             ),  # CPCV 2026-02-13 rerun
-            breakeven_stock_pct=max_be_raw.get(
-                "stock_pct", 0.75
-            ),  # CPCV 2026-02-13 rerun
+            breakeven_stock_pct=max_be_raw.get("stock_pct", 0.5),  # CPCV 2026-02-16
             partial_exit_crypto_pct=max_pe_raw.get(
                 "crypto_pct", 2.0
             ),  # CPCV 2026-02-13 rerun
