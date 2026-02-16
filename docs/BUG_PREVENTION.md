@@ -433,6 +433,15 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Root cause**: The signal scorer's ATR-based stop/target multipliers were tuned for stocks/crypto where absolute price movements are larger. Forex 4h ATR is ~50 pips but the scorer produces very wide stops relative to targets.
 - **Secondary issue**: `calculate_forex_size()` JPY detection uses `endswith("JPY")` but forex symbols end with `-FX` (e.g., `USDJPY-FX`), causing wrong pip_value calculation for JPY pairs.
 
+## 53. EOD Close Blocked by Price Fetch Failure (v3.57.0)
+
+- **Pattern**: `update_position()` had the EOD calendar check AFTER the `current_price <= 0` guard. When Yahoo price fetch fails near market close (returns 0), the function returns early, skipping EOD close entirely.
+- **Incident**: 2026-02-16 — 4 `.MI` positions (INW, SPM, SRG, TIT) stayed open overnight because Yahoo prices returned 0 near 17:30 CET market close.
+- **Root cause**: Guard clause ordering — price fetch failure prevented time-critical EOD check from executing.
+- **Fix**: Move EOD calendar check BEFORE the price guard. Use `pos.entry_price` as fallback exit price when current price unavailable. Upgrade EOD exception logging from `_log.debug` to `_log.warning`.
+- **Rule**: **Time-critical or safety-critical checks (EOD close, circuit breakers) must ALWAYS run before optional data fetches.** Data unavailability should degrade gracefully, never silently skip mandatory operations.
+- **Also fixed**: Price fetch failure logging upgraded from `_log.debug` to `_log.warning` in `helpers.py` — failures were invisible at INFO log level.
+
 ---
 
 ## Quick Checklist Before PR
@@ -456,6 +465,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] `min_stop_distance` uses `stop_multiplier`, not hardcoded value?
 - [ ] IB import: `avg_cost` converted via `get_price_in_usd()` before storage?
 - [ ] Commission/slippage models receive USD prices (not local currency)?
+- [ ] Safety-critical checks (EOD close, circuit breakers) run BEFORE data fetch guards?
 - [ ] IB `cashQty` rounded to 2 decimal places?
 - [ ] CPCV param names match production config field names? (`tiered_tier1_pct` ≠ `tier1_profit_pct`)
 - [ ] CFD indices NOT in `_eod_exempt` list? (CFDs follow underlying market hours, not 24h)
