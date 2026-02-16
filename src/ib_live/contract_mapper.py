@@ -31,7 +31,7 @@ def make_historical_contract(symbol: str) -> object | None:
     Returns None if ib_insync is not installed or symbol type unrecognized.
     """
     try:
-        from ib_insync import CFD, Crypto, Forex, Future, Stock
+        from ib_async import CFD, Crypto, Forex, Future, Stock
     except ImportError:
         return None
 
@@ -93,6 +93,15 @@ def make_historical_contract(symbol: str) -> object | None:
             "HE": ("HEX", "EUR"),
             "AT": ("ATH", "EUR"),
             "AX": ("ASX", "AUD"),
+            "KS": ("KSE", "KRW"),
+            "TW": ("SMART", "TWD"),
+            "JO": ("SMART", "ZAR"),
+            "JK": ("SMART", "IDR"),
+            "BK": ("SMART", "THB"),
+            "BA": ("SMART", "ARS"),
+            "SN": ("SMART", "CLP"),
+            "SS": ("SMART", "CNH"),
+            "SZ": ("SMART", "CNH"),
         }
         if suffix in exchange_map:
             exchange, currency = exchange_map[suffix]

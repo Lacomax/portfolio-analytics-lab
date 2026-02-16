@@ -836,7 +836,7 @@ def _header(d: dict) -> str:
     vix_cls = "low" if vix < 15 else ("high" if vix > 25 else "normal")
 
     return f"""<div class="hdr"><div><h1><span class="logo">TRADEBOT</span> Dashboard</h1>
-<div class="sub">Live — {ts} &middot; v3.55.2 &middot; Auto-refresh 60s</div></div>
+<div class="sub">Live — {ts} &middot; v3.55.3 &middot; Auto-refresh 60s</div></div>
 <div class="right"><span class="badge {regime_cls}">Market: {regime.replace("_", " ").title()}</span>
 <span class="badge {crypto_cls}">Crypto: {crypto_r}</span>
 <span class="badge bg-vix {vix_cls}">VIX {vix:.1f}</span>
@@ -1595,7 +1595,7 @@ Generated {now.strftime("%Y-%m-%d %H:%M:%S")} &middot; Tradebot v3.55.2 &middot;
 
 
 def _scripts(d: dict) -> str:
-    return """<script>
+    return r"""<script>
 function S(id,c){const t=document.getElementById(id);if(!t)return;const b=t.querySelector('tbody');
 const r=Array.from(b.querySelectorAll('tr'));const h=t.querySelectorAll('thead th')[c];
 const a=h.dataset.d!=='a';h.dataset.d=a?'a':'d';
@@ -1675,6 +1675,18 @@ for(const[id,cols]of Object.entries(t)){
 for(const[col,val]of Object.entries(cols)){
 if(!val)continue;
 filterTbl(id,parseInt(col),val);
+/* Restore <select> visual state: find the filter-sel for this table+column */
+const tblEl=document.getElementById(id);
+if(tblEl){
+const section=tblEl.closest('.section');
+if(section){
+const sels=section.querySelectorAll('.filter-sel');
+/* Map column index to select index (each select targets a specific column) */
+sels.forEach(sel=>{
+const onc=sel.getAttribute('onchange')||'';
+const m=onc.match(/filterTbl\([^,]+,(\d+)/);
+if(m&&parseInt(m[1])===parseInt(col)){sel.value=val}
+})}}
 }}
 }catch(e){}
 try{
@@ -1682,13 +1694,16 @@ const s=JSON.parse(localStorage.getItem('df_sig')||'{}');
 Object.assign(_sigFilters,s);
 for(const[attr,val]of Object.entries(s)){
 if(!val)continue;
-const t=document.getElementById('sig-tbl');
-if(t){
-const rows=t.querySelectorAll('tbody tr');
-rows.forEach(r=>{let show=true;for(const[a,v]of Object.entries(_sigFilters)){
-if(!v)continue;if(r.getAttribute(a)!==v){show=false;break}}
-r.style.display=show?'':'none'});
-}}
+filterSig('sig-tbl',attr,val);
+/* Restore signal <select> visual state */
+const section=document.getElementById('signals');
+if(section){
+const sels=section.querySelectorAll('.filter-sel');
+sels.forEach(sel=>{
+const onc=sel.getAttribute('onchange')||'';
+if(onc.includes("'"+attr+"'")){sel.value=val}
+})}
+}
 }catch(e){}
 }
 window.restoreFilters=restoreFilters;

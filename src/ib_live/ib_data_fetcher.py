@@ -82,6 +82,16 @@ class IBDataFetcher:
         self._tier_stats: dict[str, TierStats] = {}
         self._cycle_count = 0
 
+    def fetch(
+        self,
+        symbol: str,
+        period: str = "60d",
+        interval: str = "1h",
+    ) -> pd.DataFrame | None:
+        """Fetch OHLCV for a single symbol (delegates to fetch_batch)."""
+        result = self.fetch_batch([symbol], interval=interval, period=period)
+        return result.get(symbol)
+
     def fetch_batch(
         self,
         symbols: list[str],
