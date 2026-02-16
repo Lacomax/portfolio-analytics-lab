@@ -46,6 +46,7 @@ from src.ib_live.exit_executor import (
     sync_stop_to_ib,
     try_signal_aware_hold,
     try_signal_aware_reset,
+    update_position,
 )
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 
@@ -1982,3 +1983,178 @@ class TestPlaceProtectiveStop:
         order_req = order_mgr.create_order.call_args[0][0]
         # stop_price should be converted: 22.0 / 0.85 = 25.88...
         assert order_req.stop_price == pytest.approx(22.0 / 0.85)
+
+
+# =============================================================================
+# EOD close: must trigger even when price fetch fails (bug fix 2026-02-16)
+# =============================================================================
+
+
+class TestUpdatePositionEOD:
+    """Test that EOD close triggers even when get_current_price returns 0.
+
+    Bug fix 2026-02-16: .MI positions stuck open overnight because
+    get_current_price() returned 0 near market close → early return
+    skipped the EOD check entirely.
+    """
+
+    @patch("src.ib_live.exit_executor.execute_full_exit", return_value=True)
+    def test_eod_close_triggers_when_price_fetch_fails(self, mock_exit):
+        """EOD close must execute even if get_current_price returns 0."""
+        bridge = _make_bridge(
+            symbol="INW.MI",
+            entry_price=9.50,
+            current_price=9.50,
+            shares=210,
+        )
+        positions = {"INW.MI": bridge}
+        config = TradingConfig()
+
+        # Calendar says: should close (near EOD)
+        calendar = MagicMock()
+        calendar.should_close_for_eod.return_value = (True, "Market closed (EU)")
+
+        # Price fetch returns 0 (Yahoo failure near close)
+        get_price = MagicMock(return_value=0.0)
+
+        update_position(
+            bridge=bridge,
+            positions=positions,
+            config=config,
+            portfolio_name="CARVER",
+            trades=[],
+            recently_closed={},
+            cash=[5000.0],
+            equity=[10000.0],
+            total_commissions=[0.0],
+            consecutive_losses=[0],
+            cooling_until=[None],
+            get_current_price=get_price,
+            calendar=calendar,
+        )
+
+        # execute_full_exit should have been called with entry_price as fallback
+        mock_exit.assert_called_once()
+        call_kwargs = mock_exit.call_args[1]
+        assert call_kwargs["exit_price"] == 9.50  # entry_price fallback
+        assert "EOD_CLOSE" in call_kwargs["exit_reason"]
+
+    @patch("src.ib_live.exit_executor.execute_full_exit", return_value=True)
+    def test_eod_close_uses_current_price_when_available(self, mock_exit):
+        """EOD close should use current price when fetch succeeds."""
+        bridge = _make_bridge(
+            symbol="SRG.MI",
+            entry_price=6.77,
+            current_price=6.77,
+            shares=295,
+        )
+        positions = {"SRG.MI": bridge}
+        config = TradingConfig()
+
+        calendar = MagicMock()
+        calendar.should_close_for_eod.return_value = (True, "Market closed (EU)")
+
+        # Price fetch succeeds
+        get_price = MagicMock(return_value=6.90)
+
+        update_position(
+            bridge=bridge,
+            positions=positions,
+            config=config,
+            portfolio_name="CARVER",
+            trades=[],
+            recently_closed={},
+            cash=[5000.0],
+            equity=[10000.0],
+            total_commissions=[0.0],
+            consecutive_losses=[0],
+            cooling_until=[None],
+            get_current_price=get_price,
+            calendar=calendar,
+        )
+
+        mock_exit.assert_called_once()
+        call_kwargs = mock_exit.call_args[1]
+        assert call_kwargs["exit_price"] == 6.90  # current price, not entry
+
+    @patch("src.ib_live.exit_executor.execute_full_exit", return_value=True)
+    def test_eod_skipped_for_crypto(self, mock_exit):
+        """Crypto positions should be exempt from EOD close."""
+        bridge = _make_bridge(
+            symbol="BTC-USD",
+            entry_price=50000.0,
+            current_price=50000.0,
+            shares=0.1,
+        )
+        positions = {"BTC-USD": bridge}
+        config = TradingConfig()
+
+        calendar = MagicMock()
+        calendar.should_close_for_eod.return_value = (True, "Market closed")
+
+        # Price returns 0 (fails)
+        get_price = MagicMock(return_value=0.0)
+
+        update_position(
+            bridge=bridge,
+            positions=positions,
+            config=config,
+            portfolio_name="CARVER",
+            trades=[],
+            recently_closed={},
+            cash=[5000.0],
+            equity=[10000.0],
+            total_commissions=[0.0],
+            consecutive_losses=[0],
+            cooling_until=[None],
+            get_current_price=get_price,
+            calendar=calendar,
+        )
+
+        # Crypto is exempt — EOD should NOT trigger, and since price=0
+        # the function should return early (no exit)
+        mock_exit.assert_not_called()
+
+    @patch("src.ib_live.exit_executor.execute_full_exit", return_value=True)
+    def test_eod_not_triggered_outside_window(self, mock_exit):
+        """When calendar says market is open, no EOD close."""
+        bridge = _make_bridge(
+            symbol="INW.MI",
+            entry_price=9.50,
+            current_price=9.50,
+            shares=210,
+        )
+        positions = {"INW.MI": bridge}
+        config = TradingConfig()
+
+        # Calendar says: NOT near close
+        calendar = MagicMock()
+        calendar.should_close_for_eod.return_value = (False, "")
+
+        # Price fetch succeeds
+        get_price = MagicMock(return_value=9.60)
+
+        # Mock evaluate_exit to prevent further processing
+        with patch("src.ib_live.exit_executor.evaluate_exit") as mock_eval:
+            mock_eval.return_value = ExitDecision(
+                should_exit=False,
+                exit_reason="HOLD",
+            )
+            update_position(
+                bridge=bridge,
+                positions=positions,
+                config=config,
+                portfolio_name="CARVER",
+                trades=[],
+                recently_closed={},
+                cash=[5000.0],
+                equity=[10000.0],
+                total_commissions=[0.0],
+                consecutive_losses=[0],
+                cooling_until=[None],
+                get_current_price=get_price,
+                calendar=calendar,
+            )
+
+        # execute_full_exit should NOT have been called (market still open)
+        mock_exit.assert_not_called()

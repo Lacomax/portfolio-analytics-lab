@@ -487,16 +487,11 @@ def update_position(
             )
             return  # Skip normal exit eval this cycle
 
-    # Fetch current price
-    if get_current_price is None:
-        return
-    current_price = get_current_price(symbol)
-    if current_price <= 0:
-        return
-
-    pos.update_price_tracking(current_price)
-
     # ── EOD check: close positions near market close ─────────────────
+    # MUST run BEFORE price guard — Yahoo may fail near market close,
+    # but EOD close must still execute.  Bug fix 2026-02-16: .MI
+    # positions stuck open because get_current_price() returned 0
+    # → early return skipped EOD check entirely.
     # Exempt: crypto, crypto futures, CME futures, forex
     _eod_exempt = (
         is_crypto(symbol)
@@ -511,12 +506,24 @@ def update_position(
                 symbol, minutes_before_close=eod_minutes
             )
             if should_close:
+                # Fetch price; use entry_price as fallback if Yahoo fails
+                eod_price = 0.0
+                if get_current_price is not None:
+                    eod_price = get_current_price(symbol)
+                if eod_price <= 0:
+                    eod_price = pos.entry_price
+                    _log.warning(
+                        "[EOD] %s: Price fetch failed near close, "
+                        "using entry_price %.4f as fallback",
+                        symbol,
+                        eod_price,
+                    )
                 _log.info("[EOD] %s: Closing position -- %s", symbol, eod_reason)
                 reason = f"EOD_CLOSE ({eod_reason})"
                 closed = execute_full_exit(
                     bridge=bridge,
                     exit_reason=reason,
-                    exit_price=current_price,
+                    exit_price=eod_price,
                     positions=positions,
                     trades=trades,
                     recently_closed=recently_closed,
@@ -542,7 +549,16 @@ def update_position(
                     _log.info("[EOD] %s deferred -- close order pending", symbol)
                 return
         except Exception as e:
-            _log.debug("EOD check error for %s: %s", symbol, e)
+            _log.warning("EOD check error for %s: %s", symbol, e)
+
+    # Fetch current price (for normal exit evaluation — trailing, partials, etc.)
+    if get_current_price is None:
+        return
+    current_price = get_current_price(symbol)
+    if current_price <= 0:
+        return
+
+    pos.update_price_tracking(current_price)
 
     # ── Protective close: loss + high VIX for overnight stocks ────────
     if not is_crypto(symbol) and not is_crypto_futures(symbol):

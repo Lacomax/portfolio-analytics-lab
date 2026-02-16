@@ -287,7 +287,7 @@ def get_current_price(
             if price and price > 0:
                 return get_price_in_usd(float(price), symbol)
         except Exception as e:
-            _log.debug("Price fetch failed for %s: %s", symbol, e)
+            _log.warning("Price fetch failed for %s: %s", symbol, e)
     return 0.0
 
 
