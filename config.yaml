@@ -883,6 +883,13 @@ ib_live_v4:
   client_id: 10                     # Fixed client ID (no random — prevents ghost clients)
   timeout: 30                       # Connection timeout seconds
 
+  # Data source configuration
+  data_source:
+    prefer_ib: true                 # Use IB for OHLCV when available (false = Yahoo only)
+    cache_ttl_seconds: 300          # OHLCV cache duration (5 min = 1 scan cycle)
+    ib_timeout_seconds: 15          # Per-request timeout for reqHistoricalData
+    pacing_limit: 55                # Max IB requests per 10 min window (IB limit ~60)
+
   # Equity mode
   use_virtual_equity: true          # Virtual tracking (for V4 paper comparison)
   virtual_initial_capital: 10000    # Virtual starting capital (matches V4 portfolios)
