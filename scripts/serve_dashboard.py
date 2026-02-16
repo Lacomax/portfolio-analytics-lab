@@ -530,10 +530,12 @@ def collect_data() -> dict:
             continue
         color = PORTFOLIO_COLORS.get(pname, "#888")
         short = PORTFOLIO_SHORT.get(pname, pname[:3].upper())
+        pf_pnl = pdata.get("total_pnl", 0)
         for pos in pdata.get("position_details", []):
             pos["_pf"] = pname
             pos["_pf_short"] = short
             pos["_pf_color"] = color
+            pos["_pf_pnl"] = pf_pnl
             pos["_region"] = classify_symbol(pos.get("symbol", ""))
             all_positions.append(pos)
         for trade in pdata.get("trades_history", []):
@@ -679,8 +681,11 @@ tbody tr{{transition:background .1s}}tbody tr:hover{{background:rgba(88,166,255,
 .refresh-btn:hover{{border-color:var(--bd2);color:var(--t1)}}
 #refresh-manual{{font-size:1.1rem}}
 .pf-selector{{display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;align-items:center}}
-.pf-btn{{padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;cursor:pointer;border:1px solid;opacity:1;transition:.15s;letter-spacing:.05em;background:none}}
+.pf-btn{{padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;cursor:pointer;border:1px solid;opacity:1;transition:.15s;letter-spacing:.05em;background:none;display:inline-flex;flex-direction:column;align-items:center;gap:1px}}
 .pf-btn.off{{opacity:.25}}
+.pf-pnl{{font-size:.55rem;font-variant-numeric:tabular-nums;opacity:.85}}
+.pf-pnl.pos{{color:var(--green)}}
+.pf-pnl.neg{{color:var(--red)}}
 .chart-tooltip{{position:absolute;display:none;background:var(--bg1);border:1px solid var(--bd);border-radius:6px;padding:8px 12px;font-size:.75rem;z-index:10;pointer-events:none;box-shadow:var(--shadow);white-space:nowrap}}
 .chart-tooltip .tt-pf{{font-weight:700;margin-bottom:3px}}.chart-tooltip .tt-row{{display:flex;justify-content:space-between;gap:16px;color:var(--t2)}}.chart-tooltip .tt-val{{font-weight:600;color:var(--t1)}}
 .filter-row{{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center}}
@@ -885,6 +890,7 @@ def _candlestick_section(d: dict) -> str:
         for p in pos_list:
             pf_short = p.get("_pf_short", "?")
             pf_color = p.get("_pf_color", "#888")
+            pf_pnl = p.get("_pf_pnl", 0)
             # Convert entry timestamp for vertical entry markers
             entry_ts = 0
             et = p.get("entry_time", "")
@@ -897,6 +903,7 @@ def _candlestick_section(d: dict) -> str:
                 {
                     "pf": pf_short,
                     "color": pf_color,
+                    "pnl": pf_pnl,
                     "entry": round(_n(p.get("entry_price"), 0) * fx_native, 6),
                     "stop": round(_n(p.get("stop_loss"), 0) * fx_native, 6),
                     "target": round(_n(p.get("target"), 0) * fx_native, 6),
@@ -921,10 +928,16 @@ def _candlestick_section(d: dict) -> str:
         # Build portfolio selector buttons
         pf_btns = ""
         for m in markers:
+            pnl = m["pnl"]
+            pnl_cls = "pos" if pnl >= 0 else "neg"
+            pnl_str = f"+${pnl:,.0f}" if pnl >= 0 else f"-${abs(pnl):,.0f}"
             pf_btns += (
                 f'<span class="pf-btn" data-pf="{m["pf"]}" '
                 f'style="color:{m["color"]};border-color:{m["color"]}" '
-                f"onclick=\"togglePf_{chart_id}(this,'{m['pf']}')\">{m['pf']}</span>"
+                f"onclick=\"togglePf_{chart_id}(this,'{m['pf']}')\">"
+                f'<span>{m["pf"]}</span>'
+                f'<span class="pf-pnl {pnl_cls}">{pnl_str}</span>'
+                f"</span>"
             )
         cards.append(f"""<div class="candle-card">
 <h3><span><span class="sym">{esc(_sym_display(sym))}</span> <span class="rgn-tag">{region}</span> <span style="color:var(--t3);font-size:.72rem;font-weight:400">{_OHLCV_INTERVAL}</span>
