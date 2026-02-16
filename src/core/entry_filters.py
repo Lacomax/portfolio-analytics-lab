@@ -147,13 +147,13 @@ def check_position_limits(
     if snapshot.num_positions >= max_pos:
         return False, "Max positions reached"
 
-    # Crypto limit (spot + crypto futures share the same crypto slot pool)
-    is_crypto_like = is_crypto(symbol) or is_crypto_futures(symbol)
-    if is_crypto_like and snapshot.num_crypto >= limits.max_crypto:
+    # Spot crypto limit (crypto futures like MET-FUT use the futures pool)
+    is_spot_crypto = is_crypto(symbol) and not is_crypto_futures(symbol)
+    if is_spot_crypto and snapshot.num_crypto >= limits.max_crypto:
         return False, "Max crypto positions"
 
-    # Non-crypto futures limit (separate pool)
-    if is_futures(symbol) and not is_crypto_futures(symbol):
+    # ALL futures including crypto futures (MET-FUT) share the futures pool
+    if is_futures(symbol) or is_crypto_futures(symbol):
         if snapshot.num_futures >= limits.max_futures:
             return False, f"Max futures positions ({limits.max_futures})"
         return True, "OK"  # Futures don't count against stock pools
@@ -416,7 +416,7 @@ def can_enter_conservative(
         return EntryDecision(False, reason)
 
     # R:R and ER
-    is_c = is_crypto(symbol) or is_crypto_futures(symbol)
+    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
     ok, reason = check_risk_reward(
         signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio
     )
@@ -512,7 +512,7 @@ def can_enter_smart(
         return EntryDecision(False, reason)
 
     # R:R and ER
-    is_c = is_crypto(symbol) or is_crypto_futures(symbol)
+    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
     ok, reason = check_risk_reward(
         signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio
     )
@@ -656,7 +656,7 @@ def can_enter_hybrid(
     if not ok:
         return EntryDecision(False, reason)
 
-    is_c = is_crypto(symbol) or is_crypto_futures(symbol)
+    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
 
     # Excluded symbols (applies to both crypto and stocks)
     ok, reason = check_excluded(symbol, config.excluded_symbols, "HYBRID")
@@ -820,7 +820,7 @@ def can_enter_carver(
         return EntryDecision(False, reason)
 
     # R:R and ER
-    is_c = is_crypto(symbol) or is_crypto_futures(symbol)
+    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
     ok, reason = check_risk_reward(
         signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio
     )
@@ -944,7 +944,7 @@ def can_enter_max(
         EntryDecision with allowed status, reason, and direction
     """
     symbol = signal.get("symbol", "")
-    is_c = is_crypto(symbol) or is_crypto_futures(symbol)
+    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
 
     # Get asset-class-specific config
     if is_c:

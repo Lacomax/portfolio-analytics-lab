@@ -259,7 +259,7 @@ class TestConfigDefaults:
         assert self.cfg.positions.max_stocks == 9
 
     def test_positions_max_crypto(self):
-        assert self.cfg.positions.max_crypto == 4
+        assert self.cfg.positions.max_crypto == 0
 
     def test_positions_max_position_pct(self):
         assert self.cfg.positions.max_position_pct == 0.20

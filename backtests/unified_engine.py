@@ -171,9 +171,9 @@ class SimulationState:
         self.num_positions += 1
         self.open_symbols.add(symbol)
 
-        if is_crypto(symbol) or is_crypto_futures(symbol):
+        if is_crypto(symbol) and not is_crypto_futures(symbol):
             self.num_crypto += 1
-        elif is_futures(symbol) and not is_crypto_futures(symbol):
+        elif is_futures(symbol) or is_crypto_futures(symbol):
             self.num_futures += 1
         elif is_forex(symbol):
             self.num_forex += 1
@@ -195,9 +195,9 @@ class SimulationState:
         self.num_positions = max(0, self.num_positions - 1)
         self.open_symbols.discard(symbol)
 
-        if is_crypto(symbol) or is_crypto_futures(symbol):
+        if is_crypto(symbol) and not is_crypto_futures(symbol):
             self.num_crypto = max(0, self.num_crypto - 1)
-        elif is_futures(symbol) and not is_crypto_futures(symbol):
+        elif is_futures(symbol) or is_crypto_futures(symbol):
             self.num_futures = max(0, self.num_futures - 1)
         elif is_forex(symbol):
             self.num_forex = max(0, self.num_forex - 1)

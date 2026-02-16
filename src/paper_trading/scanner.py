@@ -981,8 +981,17 @@ class Scanner:
                     if not reason:
                         if snapshot.num_positions >= limits.max_total:
                             reason = "Max positions reached"
-                        elif is_crypto_sym and snapshot.num_crypto >= limits.max_crypto:
+                        elif (
+                            is_crypto_sym
+                            and not is_crypto_futures(sym)
+                            and snapshot.num_crypto >= limits.max_crypto
+                        ):
                             reason = "Max crypto positions"
+                        elif (
+                            is_crypto_futures(sym)
+                            and snapshot.num_futures >= limits.max_futures
+                        ):
+                            reason = "Max futures positions"
                         elif is_cfd_index(sym) and snapshot.num_cfds >= limits.max_cfds:
                             reason = "Max CFD positions"
 

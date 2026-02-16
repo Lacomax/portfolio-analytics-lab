@@ -25,6 +25,9 @@ from src.core.types import PortfolioSnapshot
 
 
 def make_config(**kwargs) -> TradingConfig:
+    # Allow crypto entries by default so MAX tests aren't blocked by max_crypto=0
+    if "positions" not in kwargs:
+        kwargs["positions"] = PositionLimits(max_crypto=4)
     return TradingConfig.from_overrides(**kwargs)
 
 
@@ -343,12 +346,20 @@ class TestPositionLimitsExtended:
         assert not ok
         assert "cfd" in reason.lower()
 
-    def test_crypto_futures_counts_as_crypto(self):
-        """MET-FUT should be counted as crypto, not futures."""
-        snap = make_snapshot(num_positions=5, num_crypto=4)
-        config = make_config(positions=PositionLimits(max_crypto=4))
-        ok, _ = check_position_limits("MET-FUT", snap, config)
+    def test_crypto_futures_counts_as_futures(self):
+        """MET-FUT should be counted as futures, not crypto."""
+        # MET-FUT with full futures pool should be blocked
+        snap = make_snapshot(num_positions=5, num_futures=4)
+        config = make_config(positions=PositionLimits(max_futures=4))
+        ok, reason = check_position_limits("MET-FUT", snap, config)
         assert not ok
+        assert "futures" in reason.lower()
+
+        # MET-FUT with full crypto pool should NOT be blocked
+        snap2 = make_snapshot(num_positions=5, num_crypto=4, num_futures=0)
+        config2 = make_config(positions=PositionLimits(max_crypto=4, max_futures=4))
+        ok2, _ = check_position_limits("MET-FUT", snap2, config2)
+        assert ok2, "MET-FUT should not be blocked by full crypto pool"
 
 
 # =============================================================================

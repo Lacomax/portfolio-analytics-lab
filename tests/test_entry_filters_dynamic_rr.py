@@ -21,6 +21,7 @@ from src.core.trading_config import (
     HybridCryptoConfig,
     HybridStockConfig,
     MaxEntryConfig,
+    PositionLimits,
     TradingConfig,
 )
 from src.core.types import PortfolioSnapshot
@@ -31,6 +32,9 @@ VIX_RR_LOW = 15.0
 
 
 def make_config(**kwargs) -> TradingConfig:
+    # Allow crypto entries by default so R:R tests aren't blocked by max_crypto=0
+    if "positions" not in kwargs:
+        kwargs["positions"] = PositionLimits(max_crypto=4)
     return TradingConfig.from_overrides(**kwargs)
 
 
