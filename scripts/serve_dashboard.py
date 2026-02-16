@@ -929,14 +929,14 @@ def _candlestick_section(d: dict) -> str:
         pf_btns = ""
         for m in markers:
             pnl = m["pnl"]
-            pnl_cls = "pos" if pnl >= 0 else "neg"
+            pnl_sign = "pos" if pnl >= 0 else "neg"
             pnl_str = f"+${pnl:,.0f}" if pnl >= 0 else f"-${abs(pnl):,.0f}"
             pf_btns += (
                 f'<span class="pf-btn" data-pf="{m["pf"]}" '
                 f'style="color:{m["color"]};border-color:{m["color"]}" '
                 f"onclick=\"togglePf_{chart_id}(this,'{m['pf']}')\">"
                 f'<span>{m["pf"]}</span>'
-                f'<span class="pf-pnl {pnl_cls}">{pnl_str}</span>'
+                f'<span class="pf-pnl {pnl_sign}">{pnl_str}</span>'
                 f"</span>"
             )
         cards.append(f"""<div class="candle-card">
