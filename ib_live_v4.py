@@ -776,6 +776,24 @@ class IBLiveTraderV4:
         # Load state
         self.load_state()
 
+        # Check for portfolio mismatch with existing positions
+        if self.positions:
+            existing_portfolios = {
+                bridge.position.portfolio
+                for bridge in self.positions.values()
+                if bridge.position.portfolio
+            }
+            if existing_portfolios and self.portfolio_name not in existing_portfolios:
+                self.logger.warning(
+                    "PORTFOLIO MISMATCH: %d open positions from %s but starting with %s. "
+                    "Exit rules will use %s parameters. Use --portfolio %s to match.",
+                    len(self.positions),
+                    "/".join(sorted(existing_portfolios)),
+                    self.portfolio_name,
+                    self.portfolio_name,
+                    next(iter(sorted(existing_portfolios))),
+                )
+
         # Connect to IB (infinite retry — only exits on shutdown signal)
         if not self.dry_run and self.connector:
             if not self._connect_with_retry():
