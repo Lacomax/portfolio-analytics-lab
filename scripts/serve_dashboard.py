@@ -1070,18 +1070,22 @@ grid:{{vertLines:{{color:'#21262d'}},horzLines:{{color:'#21262d'}}}},
 crosshair:{{mode:0}},
 timeScale:{{timeVisible:true,secondsVisible:false,rightOffset:2}},
 }});
+const _cd={json.dumps(candles)};
+/* bg: invisible line series for TP/SL/entry lines (renders BEHIND candles) */
+const bg=chart.addLineSeries({{color:'transparent',lineWidth:0,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false}});
+if(_cd.length>1)bg.setData([{{time:_cd[0].time,value:_cd[0].close}},{{time:_cd[_cd.length-1].time,value:_cd[_cd.length-1].close}}]);
 const cs=chart.addCandlestickSeries({{
 upColor:'#3fb950',downColor:'#f85149',borderUpColor:'#3fb950',borderDownColor:'#f85149',
 wickUpColor:'#3fb950',wickDownColor:'#f85149'}});
-cs.setData({json.dumps(candles)});
+cs.setData(_cd);
 const allMarkers={json.dumps(markers)};
 const pfState={{}};
 function addLines(m){{
 const lines=[];
-if(m.entry>0)lines.push(cs.createPriceLine({{price:m.entry,color:m.color,lineWidth:1,lineStyle:0,axisLabelVisible:true,title:''}}));
-if(m.stop>0)lines.push(cs.createPriceLine({{price:m.stop,color:'rgba(248,81,73,0.35)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
-if(m.target>0)lines.push(cs.createPriceLine({{price:m.target,color:'rgba(63,185,80,0.35)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
-if(m.trailing>0&&m.trailing!==m.stop)lines.push(cs.createPriceLine({{price:m.trailing,color:'rgba(210,153,34,0.35)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}}));
+if(m.entry>0)lines.push(bg.createPriceLine({{price:m.entry,color:m.color,lineWidth:1,lineStyle:0,axisLabelVisible:true,title:''}}));
+if(m.stop>0)lines.push(bg.createPriceLine({{price:m.stop,color:'rgba(248,81,73,0.35)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
+if(m.target>0)lines.push(bg.createPriceLine({{price:m.target,color:'rgba(63,185,80,0.35)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
+if(m.trailing>0&&m.trailing!==m.stop)lines.push(bg.createPriceLine({{price:m.trailing,color:'rgba(210,153,34,0.35)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}}));
 return lines;}}
 allMarkers.forEach(m=>{{pfState[m.pf]={{visible:true,lines:addLines(m),data:m}}}});
 /* Entry arrow markers on chart (vertical entry indicator) */
@@ -1093,7 +1097,7 @@ entryArrows.sort((a,b)=>a.time-b.time);
 if(entryArrows.length>0)cs.setMarkers(entryArrows);
 window['togglePf_{chart_id}']=function(btn,pf){{
 const s=pfState[pf];if(!s)return;
-if(s.visible){{s.lines.forEach(l=>cs.removePriceLine(l));s.lines=[];s.visible=false;btn.classList.add('off')}}
+if(s.visible){{s.lines.forEach(l=>bg.removePriceLine(l));s.lines=[];s.visible=false;btn.classList.add('off')}}
 else{{s.lines=addLines(s.data);s.visible=true;btn.classList.remove('off')}}}};
 chart.subscribeCrosshairMove(function(param){{
 if(!param.point){{tt.style.display='none';return}}
@@ -1114,14 +1118,15 @@ tt.innerHTML='<div class="tt-pf" style="color:'+found.color+'">'+found.pf+' '+fo
 tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-160)+'px';tt.style.top=(param.point.y+12)+'px'}}
 else{{tt.style.display='none'}}}});
 chart.timeScale().fitContent();
-/* 1.1: Compute Y-axis range including TP/SL/Entry levels */
-const candles_={json.dumps(candles)};
+/* Y-axis range: min(SL) to max(TP) of active portfolios */
 let minP=Infinity,maxP=-Infinity;
-candles_.forEach(c_=>{{if(c_.low<minP)minP=c_.low;if(c_.high>maxP)maxP=c_.high}});
 allMarkers.forEach(m=>{{
-[m.stop,m.target,m.entry,m.trailing].forEach(v=>{{if(v>0){{if(v<minP)minP=v;if(v>maxP)maxP=v}}}})
+if(m.stop>0&&m.stop<minP)minP=m.stop;
+if(m.target>0&&m.target>maxP)maxP=m.target;
 }});
-const pad_=(maxP-minP)*0.03;
+/* Fallback to candle range if no TP/SL */
+if(!isFinite(minP)||!isFinite(maxP)){{_cd.forEach(c_=>{{if(c_.low<minP)minP=c_.low;if(c_.high>maxP)maxP=c_.high}})}};
+const pad_=(maxP-minP)*0.05;
 cs.applyOptions({{autoscaleInfoProvider:()=>({{priceRange:{{minValue:minP-pad_,maxValue:maxP+pad_}}}})
 }});
 new ResizeObserver(()=>chart.applyOptions({{width:c.offsetWidth}})).observe(c);

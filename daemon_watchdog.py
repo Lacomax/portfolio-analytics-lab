@@ -943,6 +943,33 @@ class DaemonWatchdog:
         logger.info("Watchdog stopped")
 
 
+def _is_pid_alive(pid: int) -> bool:
+    """Check if a process with the given PID is still running."""
+    try:
+        import psutil
+
+        return psutil.pid_exists(pid)
+    except ImportError:
+        # Fallback: try os-level check
+        if platform.system() == "Windows":
+            try:
+                result = subprocess.run(
+                    ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                return str(pid) in result.stdout
+            except Exception:
+                return True  # Assume alive if we can't check
+        else:
+            try:
+                os.kill(pid, 0)
+                return True
+            except OSError:
+                return False
+
+
 def check_existing_processes() -> dict[str, dict]:
     """Check if daemons are already running (externally).
 
@@ -953,7 +980,7 @@ def check_existing_processes() -> dict[str, dict]:
     """
     status = {}
 
-    # Primary check: use heartbeat files (fast, no subprocess)
+    # Primary check: use heartbeat files + verify PID is alive
     for name, _config in DAEMONS.items():
         heartbeat_file = HEARTBEAT_FILES.get(name)
         if heartbeat_file and heartbeat_file.exists():
@@ -965,9 +992,16 @@ def check_existing_processes() -> dict[str, dict]:
                 if last_beat.tzinfo is not None:
                     last_beat = last_beat.replace(tzinfo=None)
                 age = (datetime.now() - last_beat).total_seconds()
+                pid = data.get("pid")
+
+                # Heartbeat fresh but process might be dead (e.g. after --stop-all)
+                alive = False
+                if age < HEARTBEAT_TIMEOUT and pid:
+                    alive = _is_pid_alive(int(pid))
+
                 status[name] = {
-                    "running": age < HEARTBEAT_TIMEOUT,
-                    "pid": data.get("pid"),
+                    "running": alive,
+                    "pid": pid,
                     "age_seconds": age,
                 }
             except Exception as e:

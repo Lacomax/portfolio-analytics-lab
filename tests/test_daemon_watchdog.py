@@ -183,14 +183,16 @@ class TestProcessChecking:
         assert "paper_trader_v4" in result or "telegram_daemon" in result
 
     def test_check_existing_processes_some_running(self, tmp_path):
-        """Detects running daemon processes via heartbeat files."""
+        """Detects running daemon processes via heartbeat files + live PID."""
         import json
+        import os
         from datetime import datetime
 
-        # Create a fresh heartbeat file (< HEARTBEAT_TIMEOUT seconds old)
+        # Use current process PID so _is_pid_alive returns True
+        my_pid = os.getpid()
         heartbeat_file = tmp_path / "heartbeat_v4.json"
         heartbeat_file.write_text(
-            json.dumps({"timestamp": datetime.now().isoformat(), "pid": 12345}),
+            json.dumps({"timestamp": datetime.now().isoformat(), "pid": my_pid}),
             encoding="utf-8",
         )
 
@@ -203,11 +205,11 @@ class TestProcessChecking:
             result = check_existing_processes()
 
             assert isinstance(result, dict)
-            # paper_trader_v4 should be detected as running with PID
+            # paper_trader_v4 should be detected as running (heartbeat fresh + PID alive)
             info = result.get("paper_trader_v4")
             assert info is not None
             assert info["running"] is True
-            assert info["pid"] == 12345
+            assert info["pid"] == my_pid
             assert info["age_seconds"] is not None and info["age_seconds"] < 10
 
 
