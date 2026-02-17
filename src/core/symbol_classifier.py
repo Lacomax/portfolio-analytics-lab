@@ -225,28 +225,12 @@ ASIAN_SYMBOLS: set[str] = {
     "INFY.NS",
     "HDFCBANK.NS",
     "IDEA.NS",
-    # Korea
-    "000660.KS",
-    "005380.KS",
-    # Taiwan
+    # Taiwan (TWSE available on IB)
     "2409.TW",
     "2337.TW",
     "3481.TW",
     # Australia
     "FMG.AX",
-    # China (Shanghai .SS)
-    "601899.SS",
-    "601288.SS",
-    "601398.SS",
-    "601857.SS",
-    "600028.SS",
-    "601668.SS",
-    "601390.SS",
-    "601600.SS",
-    "600010.SS",
-    "603993.SS",
-    # China (Shenzhen .SZ)
-    "000725.SZ",
 }
 
 # Emerging market symbols (Brazil, Mexico, South Africa, Argentina, Indonesia, etc.)
@@ -294,29 +278,9 @@ EMERGING_SYMBOLS: set[str] = {
     "SUPV",
     "TEO",
     "LOMA",
-    # Argentina - Local (.BA)
+    # Argentina - Local (.BA) — GGAL/BMA have US ADRs above
     "GGAL.BA",
     "BMA.BA",
-    "TXAR.BA",
-    # Chile (.SN)
-    "SQM-B.SN",
-    "COPEC.SN",
-    "LTM.SN",
-    "ENELAM.SN",
-    # Indonesia (.JK)
-    "BBCA.JK",
-    "BRMS.JK",
-    "GOTO.JK",
-    "BUMI.JK",
-    "ENRG.JK",
-    "BUVA.JK",
-    "VKTR.JK",
-    "BKSL.JK",
-    "DEWA.JK",
-    # Thailand (.BK)
-    "TRUE.BK",
-    "WHA.BK",
-    "BTS.BK",
 }
 
 

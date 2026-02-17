@@ -76,7 +76,7 @@ class TestGetMarketForSymbol:
 
     @pytest.mark.parametrize(
         "symbol",
-        ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "DOGE-USD", "SHIB-USD"],
+        ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "DOGE-USD", "SUI-USD"],
     )
     def test_crypto_symbols(self, symbol):
         assert get_market_for_symbol(symbol) == "CRYPTO"

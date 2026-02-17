@@ -41,11 +41,11 @@ Each market gets its own 9 indicator parameters:
 
 | Market | Symbols | Timeframe | Characteristics |
 |--------|---------|-----------|-----------------|
-| `crypto` | BTC, ETH, SOL, ... (22) | 4h | High vol, 24/7, momentum-driven |
+| `crypto` | BTC, ETH, SOL, ... (12) | 4h | High vol, 24/7, momentum-driven |
 | `us_stock` | AAPL, MSFT, ... (15) | 1h | Lower vol, mean-reverting intraday |
 | `european` | AZN.L, IBE.MC, ... (22) | 4h | Mixed vol, FX overlay |
-| `asian` | 9984.T, 005930.KS, ... (14) | 1h | Thin liquidity, gap-prone |
-| `emerging` | BTI.JO, BBCA.JK, ... (6) | 1h | High spread, trend-following |
+| `asian` | 9984.T, D05.SI, ... (14) | 1h | Thin liquidity, gap-prone |
+| `emerging` | MTN.JO, GGAL.BA, ... (3) | 1h | High spread, trend-following |
 | `futures` | MES, MNQ, MGC, ... (9) | 4h | Margin-based, overnight sessions |
 | `forex` | EURUSD-FX, ... (4) | 4h | Mean-reverting, low vol |
 | `cfd` | IBUS500-CFD, ... (10) | 4h | Index-tracking, correlated |

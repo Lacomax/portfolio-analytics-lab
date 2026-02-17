@@ -87,7 +87,7 @@ except (FileNotFoundError, json.JSONDecodeError):
     VALIDATED_WATCHLIST = ["SOXS", "LABD", "TZA", "HOOD", "PLTR"]
     CORE_WATCHLIST = VALIDATED_WATCHLIST + ["SPY", "QQQ"]
     EXTENDED_WATCHLIST = CORE_WATCHLIST + ["TSLA", "NVDA", "AMD", "AAPL", "MSFT"]
-    CRYPTO_WATCHLIST = ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "DOT-USD"]
+    CRYPTO_WATCHLIST = ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "LINK-USD"]
 
 # H9 FIX: Use config-based thresholds for strategies
 STRATEGIES = {

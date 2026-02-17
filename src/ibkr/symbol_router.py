@@ -11,6 +11,8 @@ Handles:
     - International stocks (.L, .MC, .PA, .DE, .T, .HK, .SI, etc.)
     - Crypto (BTC-USD → CRYPTO/PAXOS or ZEROHASH/USD)
     - LSE symbols needing period suffix (BP.L → BP./SMART/GBP)
+    - LSE hyphen-to-dot conversion (BT-A.L → BT.A/SMART/GBP)
+    - Taiwan stocks (2337.TW → STK/TWSE/TWD)
 
 Usage:
     from src.ibkr.symbol_router import parse_symbol, create_ib_contract
@@ -31,8 +33,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# LSE symbols that need a trailing period (IB convention)
-_LSE_PERIOD_SYMBOLS = {"BP", "BA", "RR", "NG", "VOD", "BT"}
+# LSE symbols that need a trailing period (IB convention for SMART routing)
+# These clash with US tickers: BP=BP, BA=Boeing, RR=NYSE, NG=futures
+# VOD does NOT need period (IB finds it via SMART/GBP without dot)
+# AV (Aviva) needs period to distinguish from US "AV"
+_LSE_PERIOD_SYMBOLS = {"BP", "BA", "RR", "NG", "AV"}
 
 # Yahoo suffix → IB exchange
 _EXCHANGE_MAP = {
@@ -49,6 +54,7 @@ _EXCHANGE_MAP = {
     "LS": "SMART",  # Lisbon (EDP.LS)
     "HK": "SEHK",
     "T": "TSEJ",
+    "TW": "TWSE",  # Taiwan (MediaTek, Innolux, etc.)
     "SI": "SGX",
     "NS": "NSE",
     "AX": "ASX",
@@ -70,6 +76,7 @@ _CURRENCY_MAP = {
     "LS": "EUR",  # Lisbon
     "HK": "HKD",
     "T": "JPY",
+    "TW": "TWD",  # Taiwan
     "SI": "SGD",
     "NS": "INR",
     "AX": "AUD",
@@ -186,9 +193,12 @@ def parse_symbol(symbol: str) -> dict[str, str]:
         suffix = symbol.split(".")[-1]
         base_symbol = symbol.split(".")[0]
 
-        # LSE symbols needing period suffix
-        if suffix == "L" and base_symbol in _LSE_PERIOD_SYMBOLS:
-            base_symbol = base_symbol + "."
+        if suffix == "L":
+            # LSE: Yahoo uses hyphens but IB uses periods (BT-A.L → BT.A)
+            base_symbol = base_symbol.replace("-", ".")
+            # Some LSE symbols need trailing period to disambiguate from US tickers
+            if base_symbol in _LSE_PERIOD_SYMBOLS:
+                base_symbol = base_symbol + "."
 
         exchange = _EXCHANGE_MAP.get(suffix, "SMART")
         currency = _CURRENCY_MAP.get(suffix, "USD")

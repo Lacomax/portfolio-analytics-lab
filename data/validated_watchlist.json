@@ -1,0 +1,1134 @@
+{
+  "validated": [
+    "BA",
+    "BBAI",
+    "CTEV",
+    "GE",
+    "HUBS",
+    "HUHU",
+    "HUT",
+    "IE",
+    "LC",
+    "MRNA",
+    "NUAI",
+    "OSCR",
+    "QBTS",
+    "RGTI",
+    "UPST",
+    "NVDA",
+    "AAPL",
+    "AMZN",
+    "TSLA",
+    "INTC",
+    "F",
+    "PLTR",
+    "PINS",
+    "DKNG",
+    "RIVN",
+    "SNAP",
+    "KVUE",
+    "GRAB",
+    "MARA",
+    "PLUG",
+    "RIG",
+    "DNN",
+    "BMNR",
+    "ONDS",
+    "FSLY",
+    "VALE",
+    "BBD",
+    "GGB"
+  ],
+  "validated_4h": [
+    "ADA-USD",
+    "AVAX-USD",
+    "AAVE-USD",
+    "BTC-USD",
+    "LINK-USD",
+    "SOL-USD",
+    "LTC-USD",
+    "BCH-USD",
+    "MET-FUT"
+  ],
+  "validated_futures_4h": [
+    "MES-FUT",
+    "MNQ-FUT",
+    "MGC-FUT",
+    "MCL-FUT",
+    "VX-FUT",
+    "SIL-FUT",
+    "NG-FUT",
+    "FESX-FUT",
+    "10Y-FUT"
+  ],
+  "validated_forex_4h": [
+    "EURUSD-FX",
+    "GBPUSD-FX",
+    "USDJPY-FX",
+    "AUDUSD-FX"
+  ],
+  "validated_cfds_4h": [
+    "IBUS500-CFD",
+    "IBUS30-CFD",
+    "IBUST100-CFD",
+    "IBDE40-CFD",
+    "IBGB100-CFD",
+    "IBFR40-CFD",
+    "IBES35-CFD",
+    "IBAU200-CFD",
+    "IBJP225-CFD",
+    "IBHK50-CFD"
+  ],
+  "validated_europe_4h": [
+    "HSBA.L",
+    "RIO.L",
+    "RR.L",
+    "RWE.DE",
+    "EXS1.DE",
+    "OR.PA",
+    "AIR.PA",
+    "INGA.AS",
+    "PRX.AS",
+    "AZN.L",
+    "BP.L",
+    "UBSG.SW",
+    "BA.L",
+    "BARC.L",
+    "LLOY.L",
+    "SAN.MC",
+    "TEF.MC",
+    "BBVA.MC",
+    "IBE.MC",
+    "BNP.PA",
+    "ENEL.MI",
+    "UCG.MI",
+    "VOD.L",
+    "NWG.L",
+    "GLEN.L",
+    "TSCO.L",
+    "GSK.L",
+    "IAG.L",
+    "HLN.L",
+    "AV.L",
+    "REL.L",
+    "MRO.L",
+    "PRU.L",
+    "LGEN.L",
+    "SDR.L",
+    "BEZ.L",
+    "MKS.L",
+    "BT-A.L",
+    "NG.L",
+    "ISP.MI",
+    "TIT.MI",
+    "ENI.MI",
+    "SPM.MI",
+    "STLAM.MI",
+    "BMPS.MI",
+    "BPE.MI",
+    "A2A.MI",
+    "BAMI.MI",
+    "SRG.MI",
+    "NEXI.MI",
+    "INW.MI",
+    "SAB.MC",
+    "CABK.MC",
+    "DTE.DE",
+    "CBK.DE",
+    "KPN.AS",
+    "AGN.AS",
+    "BCP.LS",
+    "EDP.LS",
+    "NHY.OL",
+    "NAS.OL",
+    "ELK.OL",
+    "VAR.OL",
+    "AUTO.OL",
+    "EUROB.AT",
+    "ALPHA.AT",
+    "NOKIA.HE"
+  ],
+  "validated_asia_1h": [
+    "TCS.NS",
+    "9984.T",
+    "FMG.AX",
+    "O39.SI",
+    "U11.SI",
+    "D05.SI",
+    "9432.T",
+    "6861.T",
+    "8306.T",
+    "1810.HK",
+    "1211.HK",
+    "3690.HK",
+    "0020.HK",
+    "2007.HK",
+    "3800.HK",
+    "1060.HK",
+    "2409.TW",
+    "2337.TW",
+    "3481.TW",
+    "IDEA.NS"
+  ],
+  "validated_emerging_1h": [
+    "GGAL.BA",
+    "BMA.BA",
+    "MTN.JO"
+  ],
+  "excellent": [],
+  "excellent_4h": [],
+  "excellent_europe_4h": [
+    "RIO.L",
+    "RR.L"
+  ],
+  "excellent_asia_1h": [
+    "TCS.NS"
+  ],
+  "good": [
+    "CTEV",
+    "MRNA",
+    "NUAI",
+    "QBTS",
+    "UPST"
+  ],
+  "good_4h": [],
+  "good_europe_4h": [
+    "HSBA.L",
+    "RWE.DE"
+  ],
+  "good_asia_1h": [
+    "9984.T"
+  ],
+  "excellent_emerging_1h": [],
+  "by_sector": {
+    "quantum": [
+      "QBTS",
+      "RGTI"
+    ],
+    "futures_equity_index": [
+      "MES-FUT",
+      "MNQ-FUT",
+      "FESX-FUT"
+    ],
+    "futures_commodity": [
+      "MGC-FUT",
+      "MCL-FUT",
+      "SIL-FUT",
+      "NG-FUT"
+    ],
+    "futures_volatility": [
+      "VX-FUT"
+    ],
+    "futures_rates": [
+      "10Y-FUT"
+    ],
+    "forex_major": [
+      "EURUSD-FX",
+      "GBPUSD-FX",
+      "USDJPY-FX",
+      "AUDUSD-FX"
+    ],
+    "pharma": [
+      "MRNA"
+    ],
+    "fintech": [
+      "UPST",
+      "LC"
+    ],
+    "ai_defense": [
+      "BBAI"
+    ],
+    "aerospace": [
+      "BA",
+      "GE"
+    ],
+    "software": [
+      "HUBS"
+    ],
+    "crypto_mining": [
+      "HUT"
+    ],
+    "insurtech": [
+      "OSCR"
+    ],
+    "mining": [
+      "IE"
+    ],
+    "micro_cap": [
+      "HUHU",
+      "CTEV",
+      "NUAI"
+    ],
+    "crypto_layer1": [
+      "ADA-USD",
+      "AVAX-USD",
+      "SOL-USD"
+    ],
+    "crypto_gaming": [],
+    "crypto_defi": [
+      "AAVE-USD",
+      "LINK-USD"
+    ],
+    "crypto_meme": [],
+    "crypto_legacy": [
+      "BTC-USD",
+      "LTC-USD"
+    ],
+    "crypto_exchange": [],
+    "crypto_ai": [],
+    "eu_banking": [
+      "HSBA.L",
+      "BARC.L",
+      "LLOY.L",
+      "SAN.MC",
+      "BBVA.MC",
+      "BNP.PA",
+      "UCG.MI"
+    ],
+    "eu_defense_aerospace": [
+      "BA.L",
+      "RR.L"
+    ],
+    "eu_mining": [
+      "RIO.L"
+    ],
+    "eu_telecom": [
+      "TEF.MC"
+    ],
+    "eu_energy": [
+      "RWE.DE",
+      "IBE.MC",
+      "ENEL.MI"
+    ],
+    "eu_luxury_pharma": [
+      "OR.PA",
+      "AZN.L",
+      "BP.L"
+    ],
+    "eu_tech_finance": [
+      "INGA.AS",
+      "PRX.AS",
+      "UBSG.SW",
+      "AIR.PA"
+    ],
+    "eu_index_etf": [
+      "EXS1.DE"
+    ],
+    "asia_banking": [
+      "D05.SI",
+      "U11.SI",
+      "O39.SI",
+      "8306.T"
+    ],
+    "asia_tech": [
+      "TCS.NS",
+      "1810.HK"
+    ],
+    "asia_conglomerate": [
+      "9984.T"
+    ],
+    "asia_telecom": [
+      "9432.T"
+    ],
+    "asia_auto_ev": [
+      "1211.HK"
+    ],
+    "asia_industrial": [
+      "6861.T"
+    ],
+    "asia_delivery": [
+      "3690.HK"
+    ]
+  },
+  "performance_summary": {
+    "HUHU": {
+      "win_rate": 65.95,
+      "profit_factor": 34.73,
+      "timeframe": "5m",
+      "cpcv_rank": 1,
+      "composite": 0.876,
+      "note": "Low trade count (27 total)"
+    },
+    "CTEV": {
+      "win_rate": 54.68,
+      "profit_factor": 2.47,
+      "timeframe": "5m",
+      "cpcv_rank": 2,
+      "composite": 0.706
+    },
+    "MRNA": {
+      "win_rate": 54.59,
+      "profit_factor": 1.49,
+      "timeframe": "5m",
+      "cpcv_rank": 3,
+      "composite": 0.696
+    },
+    "NUAI": {
+      "win_rate": 50.68,
+      "profit_factor": 1.57,
+      "timeframe": "5m",
+      "cpcv_rank": 4,
+      "composite": 0.672
+    },
+    "QBTS": {
+      "win_rate": 54.3,
+      "profit_factor": 1.67,
+      "timeframe": "5m",
+      "cpcv_rank": 5,
+      "composite": 0.672
+    },
+    "LC": {
+      "win_rate": 51.96,
+      "profit_factor": 1.07,
+      "timeframe": "5m",
+      "cpcv_rank": 6,
+      "composite": 0.633
+    },
+    "UPST": {
+      "win_rate": 54.02,
+      "profit_factor": 1.33,
+      "timeframe": "5m",
+      "cpcv_rank": 7,
+      "composite": 0.619
+    },
+    "HUBS": {
+      "win_rate": 50.98,
+      "profit_factor": 1.0,
+      "timeframe": "5m",
+      "cpcv_rank": 8,
+      "composite": 0.611
+    },
+    "HUT": {
+      "win_rate": 47.66,
+      "profit_factor": 1.06,
+      "timeframe": "5m",
+      "cpcv_rank": 9,
+      "composite": 0.605
+    },
+    "OSCR": {
+      "win_rate": 52.94,
+      "profit_factor": 1.17,
+      "timeframe": "5m",
+      "cpcv_rank": 10,
+      "composite": 0.604
+    },
+    "IE": {
+      "win_rate": 48.02,
+      "profit_factor": 1.19,
+      "timeframe": "5m",
+      "cpcv_rank": 12,
+      "composite": 0.596
+    },
+    "RGTI": {
+      "win_rate": 45.25,
+      "profit_factor": 1.06,
+      "timeframe": "5m",
+      "cpcv_rank": 13,
+      "composite": 0.594
+    },
+    "BBAI": {
+      "win_rate": 43.89,
+      "profit_factor": 1.03,
+      "timeframe": "5m",
+      "cpcv_rank": 14,
+      "composite": 0.588
+    },
+    "BA": {
+      "win_rate": 52.11,
+      "profit_factor": 1.29,
+      "timeframe": "5m",
+      "cpcv_rank": 15,
+      "composite": 0.587
+    },
+    "GE": {
+      "win_rate": 52.91,
+      "profit_factor": 1.15,
+      "timeframe": "5m",
+      "cpcv_rank": 16,
+      "composite": 0.585
+    }
+  },
+  "performance_summary_4h": {
+    "LEO-USD": {
+      "win_rate": 38.5,
+      "profit_factor": 1.64,
+      "timeframe": "4h"
+    },
+    "CRO-USD": {
+      "win_rate": 48.8,
+      "profit_factor": 1.18,
+      "timeframe": "4h"
+    },
+    "GT-USD": {
+      "win_rate": 57.1,
+      "profit_factor": 1.13,
+      "timeframe": "4h"
+    },
+    "BCH-USD": {
+      "win_rate": 52.9,
+      "profit_factor": 1.0,
+      "timeframe": "4h"
+    },
+    "TRX-USD": {
+      "win_rate": 38.8,
+      "profit_factor": 1.0,
+      "timeframe": "4h"
+    }
+  },
+  "performance_summary_europe_4h": {
+    "RR.L": {
+      "name": "Rolls-Royce",
+      "win_rate": 66.7,
+      "profit_factor": 2.1,
+      "timeframe": "4h",
+      "market": "LSE"
+    },
+    "HSBA.L": {
+      "win_rate": 50.0,
+      "profit_factor": 1.09,
+      "timeframe": "4h"
+    },
+    "RIO.L": {
+      "win_rate": 50.0,
+      "profit_factor": 1.4,
+      "timeframe": "4h"
+    },
+    "RWE.DE": {
+      "name": "RWE",
+      "win_rate": 60.0,
+      "profit_factor": 1.46,
+      "timeframe": "4h",
+      "market": "XETRA"
+    },
+    "OR.PA": {
+      "win_rate": 53.5,
+      "profit_factor": 1.08,
+      "timeframe": "4h"
+    },
+    "AIR.PA": {
+      "win_rate": 53.7,
+      "profit_factor": 1.27,
+      "timeframe": "4h"
+    },
+    "INGA.AS": {
+      "win_rate": 52.4,
+      "profit_factor": 1.64,
+      "timeframe": "4h"
+    },
+    "PRX.AS": {
+      "win_rate": 50.0,
+      "profit_factor": 1.65,
+      "timeframe": "4h"
+    },
+    "AZN.L": {
+      "win_rate": 55.3,
+      "profit_factor": 2.15,
+      "timeframe": "4h"
+    },
+    "BP.L": {
+      "win_rate": 47.5,
+      "profit_factor": 1.05,
+      "timeframe": "4h"
+    },
+    "UBSG.SW": {
+      "win_rate": 51.2,
+      "profit_factor": 1.16,
+      "timeframe": "4h"
+    }
+  },
+  "performance_summary_asia_1h": {
+    "TCS.NS": {
+      "name": "TCS",
+      "win_rate": 78.6,
+      "profit_factor": 1.2,
+      "timeframe": "1h",
+      "market": "NSE"
+    },
+    "9984.T": {
+      "win_rate": 45.3,
+      "profit_factor": 1.01,
+      "timeframe": "1h"
+    },
+    "FMG.AX": {
+      "win_rate": 51.1,
+      "profit_factor": 1.04,
+      "timeframe": "1h"
+    },
+    "000660.KS": {
+      "win_rate": 56.9,
+      "profit_factor": 1.35,
+      "timeframe": "1h"
+    },
+    "005380.KS": {
+      "win_rate": 43.5,
+      "profit_factor": 1.29,
+      "timeframe": "1h"
+    },
+    "O39.SI": {
+      "win_rate": 41.7,
+      "profit_factor": 1.1,
+      "timeframe": "1h"
+    },
+    "U11.SI": {
+      "win_rate": 62.1,
+      "profit_factor": 1.73,
+      "timeframe": "1h"
+    }
+  },
+  "performance_summary_emerging_1h": {
+    "NU": {
+      "win_rate": 59.2,
+      "profit_factor": 2.45,
+      "timeframe": "1h"
+    },
+    "FMX": {
+      "win_rate": 50.0,
+      "profit_factor": 1.04,
+      "timeframe": "1h"
+    },
+    "GGAL.BA": {
+      "win_rate": 54.5,
+      "profit_factor": 1.35,
+      "timeframe": "1h"
+    },
+    "BMA.BA": {
+      "win_rate": 50.0,
+      "profit_factor": 1.24,
+      "timeframe": "1h"
+    },
+    "TXAR.BA": {
+      "win_rate": 52.3,
+      "profit_factor": 1.43,
+      "timeframe": "1h"
+    },
+    "GGAL": {
+      "win_rate": 47.3,
+      "profit_factor": 1.96,
+      "timeframe": "1h"
+    },
+    "YPF": {
+      "win_rate": 46.0,
+      "profit_factor": 1.26,
+      "timeframe": "1h"
+    },
+    "BMA": {
+      "win_rate": 53.2,
+      "profit_factor": 1.09,
+      "timeframe": "1h"
+    },
+    "SCCO": {
+      "win_rate": 47.6,
+      "profit_factor": 1.04,
+      "timeframe": "1h"
+    },
+    "MTN.JO": {
+      "win_rate": 57.5,
+      "profit_factor": 1.32,
+      "timeframe": "1h"
+    },
+    "GOLD": {
+      "win_rate": 60.7,
+      "profit_factor": 1.86,
+      "timeframe": "1h"
+    },
+    "GFI": {
+      "win_rate": 55.8,
+      "profit_factor": 1.02,
+      "timeframe": "1h"
+    },
+    "HMY": {
+      "win_rate": 50.0,
+      "profit_factor": 1.02,
+      "timeframe": "1h"
+    },
+    "SQM-B.SN": {
+      "win_rate": 38.6,
+      "profit_factor": 1.15,
+      "timeframe": "1h"
+    },
+    "COPEC.SN": {
+      "win_rate": 51.4,
+      "profit_factor": 1.11,
+      "timeframe": "1h"
+    }
+  },
+  "trading_profiles": {
+    "us_market_hours": {
+      "symbols": [
+        "BA",
+        "BBAI",
+        "CTEV",
+        "GE",
+        "HUBS",
+        "HUHU",
+        "HUT",
+        "IE",
+        "LC",
+        "MRNA",
+        "NUAI",
+        "OSCR",
+        "QBTS",
+        "RGTI",
+        "UPST"
+      ],
+      "timeframe": "5m",
+      "hours": "9:30-16:00 ET",
+      "note": "US stocks - CPCV selected top 15 (Elite + Strong tiers, TZA replaced by M2K-FUT)",
+      "selection_method": "CPCV (Lopez de Prado) - January 2026"
+    },
+    "europe_market_hours": {
+      "symbols": [
+        "HSBA.L",
+        "BA.L",
+        "RIO.L",
+        "BARC.L",
+        "RR.L",
+        "LLOY.L",
+        "RWE.DE",
+        "EXS1.DE",
+        "SAN.MC",
+        "TEF.MC",
+        "BBVA.MC",
+        "IBE.MC",
+        "BNP.PA",
+        "ENEL.MI",
+        "UCG.MI"
+      ],
+      "timeframe": "4h",
+      "hours": "3:00-11:30 ET (8:00-16:30 London/Frankfurt)",
+      "note": "European stocks, 4H swing strategy"
+    },
+    "crypto_24_7": {
+      "symbols": [
+        "ADA-USD",
+        "AVAX-USD",
+        "AAVE-USD",
+        "BTC-USD",
+        "LINK-USD",
+        "SOL-USD",
+        "LTC-USD"
+      ],
+      "timeframe": "4h",
+      "hours": "24/7",
+      "note": "Crypto, 4H swing strategy"
+    },
+    "futures_24_6": {
+      "symbols": [
+        "MES-FUT",
+        "MNQ-FUT",
+        "MGC-FUT",
+        "MCL-FUT",
+        "VX-FUT",
+        "SIL-FUT",
+        "NG-FUT",
+        "FESX-FUT",
+        "10Y-FUT",
+        "MET-FUT"
+      ],
+      "timeframe": "4h",
+      "hours": "Sun 18:00 - Fri 17:00 ET (CME Globex)",
+      "note": "CME futures, 4H swing strategy. 24/6 trading (closed Sat + Sun until 18:00)"
+    },
+    "forex_24_5": {
+      "symbols": [
+        "EURUSD-FX",
+        "GBPUSD-FX",
+        "USDJPY-FX",
+        "AUDUSD-FX"
+      ],
+      "timeframe": "4h",
+      "hours": "Sun 17:00 - Fri 17:00 ET",
+      "note": "Forex majors, 4H swing strategy. 24/5 trading"
+    },
+    "emerging_market_hours": {
+      "symbols": [
+        "VALE"
+      ],
+      "timeframe": "1h",
+      "hours": "9:30-16:00 ET (US market hours - ADR)",
+      "note": "Emerging market ADRs trade on US exchanges, 1H swing strategy"
+    },
+    "asia_market_hours": {
+      "symbols": [
+        "D05.SI",
+        "U11.SI",
+        "O39.SI",
+        "TCS.NS",
+        "9984.T",
+        "9432.T",
+        "6861.T",
+        "8306.T",
+        "1810.HK",
+        "1211.HK",
+        "3690.HK"
+      ],
+      "timeframe": "1h",
+      "hours_by_market": {
+        "SGX": "20:00-04:00 ET (09:00-17:00 SGT)",
+        "NSE": "22:45-05:00 ET (09:15-15:30 IST)",
+        "TSE": "19:00-01:00 ET (09:00-15:00 JST, lunch 21:30-22:30 ET)",
+        "HKEX": "21:30-04:00 ET (09:30-16:00 HKT, lunch 00:00-01:00 ET)"
+      },
+      "safe_trading_windows_et": {
+        "D05.SI": {
+          "open": 20.5,
+          "close": 3.5,
+          "market": "SGX"
+        },
+        "U11.SI": {
+          "open": 20.5,
+          "close": 3.5,
+          "market": "SGX"
+        },
+        "O39.SI": {
+          "open": 20.5,
+          "close": 3.5,
+          "market": "SGX"
+        },
+        "TCS.NS": {
+          "open": 23.25,
+          "close": 4.5,
+          "market": "NSE"
+        },
+        "9984.T": {
+          "open": 19.5,
+          "close": 0.5,
+          "market": "TSE",
+          "lunch_start": 21.5,
+          "lunch_end": 22.5
+        },
+        "9432.T": {
+          "open": 19.5,
+          "close": 0.5,
+          "market": "TSE",
+          "lunch_start": 21.5,
+          "lunch_end": 22.5
+        },
+        "6861.T": {
+          "open": 19.5,
+          "close": 0.5,
+          "market": "TSE",
+          "lunch_start": 21.5,
+          "lunch_end": 22.5
+        },
+        "8306.T": {
+          "open": 19.5,
+          "close": 0.5,
+          "market": "TSE",
+          "lunch_start": 21.5,
+          "lunch_end": 22.5
+        },
+        "1810.HK": {
+          "open": 22.0,
+          "close": 3.5,
+          "market": "HKEX",
+          "lunch_start": 0.0,
+          "lunch_end": 1.0
+        },
+        "1211.HK": {
+          "open": 22.0,
+          "close": 3.5,
+          "market": "HKEX",
+          "lunch_start": 0.0,
+          "lunch_end": 1.0
+        },
+        "3690.HK": {
+          "open": 22.0,
+          "close": 3.5,
+          "market": "HKEX",
+          "lunch_start": 0.0,
+          "lunch_end": 1.0
+        }
+      },
+      "note": "Asian stocks (11 symbols), 1H swing strategy. Markets trade during US night."
+    },
+    "around_the_clock": {
+      "description": "Full 24-hour coverage combining all markets",
+      "schedule": {
+        "19:00-01:00_ET": {
+          "market": "Japan",
+          "symbols": [
+            "9984.T",
+            "9432.T",
+            "6861.T",
+            "8306.T"
+          ]
+        },
+        "20:00-04:00_ET": {
+          "market": "Singapore",
+          "symbols": [
+            "D05.SI",
+            "U11.SI",
+            "O39.SI"
+          ]
+        },
+        "21:30-04:00_ET": {
+          "market": "Hong Kong",
+          "symbols": [
+            "1810.HK",
+            "1211.HK",
+            "3690.HK"
+          ]
+        },
+        "22:45-05:00_ET": {
+          "market": "India",
+          "symbols": [
+            "TCS.NS"
+          ]
+        },
+        "03:00-11:30_ET": {
+          "market": "Europe",
+          "symbols": "europe_market_hours"
+        },
+        "09:30-16:00_ET": {
+          "market": "US",
+          "symbols": "us_market_hours"
+        },
+        "00:00-24:00_ET": {
+          "market": "Crypto",
+          "symbols": "crypto_24_7"
+        },
+        "Sun_18:00-Fri_17:00_ET": {
+          "market": "Futures",
+          "symbols": "futures_24_6"
+        },
+        "Sun_17:00-Fri_17:00_ET": {
+          "market": "Forex",
+          "symbols": "forex_24_5"
+        }
+      }
+    }
+  },
+  "market_hours_reference": {
+    "NYSE": {
+      "open": "09:30",
+      "close": "16:00",
+      "timezone": "New York",
+      "et_offset": "0"
+    },
+    "LSE": {
+      "open": "08:00",
+      "close": "16:30",
+      "timezone": "London",
+      "et_offset": "+5h"
+    },
+    "XETRA": {
+      "open": "09:00",
+      "close": "17:30",
+      "timezone": "Frankfurt",
+      "et_offset": "+6h"
+    },
+    "EPA": {
+      "open": "09:00",
+      "close": "17:30",
+      "timezone": "Paris",
+      "et_offset": "+6h"
+    },
+    "BME": {
+      "open": "09:00",
+      "close": "17:30",
+      "timezone": "Madrid",
+      "et_offset": "+6h"
+    },
+    "MIL": {
+      "open": "09:00",
+      "close": "17:30",
+      "timezone": "Milan",
+      "et_offset": "+6h"
+    },
+    "TSE": {
+      "open": "09:00",
+      "close": "15:00",
+      "timezone": "Tokyo",
+      "et_offset": "+14h",
+      "lunch": "11:30-12:30"
+    },
+    "HKEX": {
+      "open": "09:30",
+      "close": "16:00",
+      "timezone": "Hong Kong",
+      "et_offset": "+13h",
+      "lunch": "12:00-13:00"
+    },
+    "SGX": {
+      "open": "09:00",
+      "close": "17:00",
+      "timezone": "Singapore",
+      "et_offset": "+13h"
+    },
+    "NSE": {
+      "open": "09:15",
+      "close": "15:30",
+      "timezone": "Mumbai",
+      "et_offset": "+10.5h"
+    },
+    "CME_Globex": {
+      "open": "18:00",
+      "close": "17:00",
+      "timezone": "New York",
+      "et_offset": "0",
+      "overnight": true,
+      "note": "Sun 18:00 - Fri 17:00 ET, daily break 17:00-18:00 ET"
+    },
+    "EUREX": {
+      "open": "02:00",
+      "close": "22:00",
+      "timezone": "Frankfurt",
+      "et_offset": "+6h",
+      "note": "CET 08:00-04:00, no overnight wrap"
+    },
+    "Forex": {
+      "open": "17:00",
+      "close": "17:00",
+      "timezone": "New York",
+      "et_offset": "0",
+      "overnight": true,
+      "note": "Sun 17:00 - Fri 17:00 ET, effectively 24/5"
+    }
+  },
+  "not_profitable": {
+    "crypto_5m": [
+      "BTC-USD",
+      "ETH-USD",
+      "SOL-USD"
+    ],
+    "european_5m": [
+      "All European stocks on 5m - use 4H instead"
+    ],
+    "european_mega_caps_4h": [
+      "ASML.AS",
+      "SAP.DE",
+      "MC.PA",
+      "ITX.MC",
+      "SHEL.L",
+      "NESN.SW"
+    ],
+    "german_volatile_4h": [
+      "IFX.DE",
+      "DBK.DE",
+      "RHM.DE"
+    ],
+    "latam_adrs_1h": [
+      "MELI",
+      "NU",
+      "PBR",
+      "ITUB",
+      "GGAL",
+      "YPF",
+      "SQM"
+    ],
+    "africa_mining_1h": [
+      "GFI",
+      "AU",
+      "SBSW"
+    ],
+    "reason_crypto_5m": "Crypto on 5m: 31% WR. USE 4H (61-80% WR)",
+    "reason_europe_5m": "European stocks on 5m: High WR but low PF on OOS. USE 4H",
+    "reason_europe_mega_caps": "Too stable, strategy doesn't generate signals on 4H",
+    "reason_german_volatile": "Strategy doesn't generate signals even with high volatility",
+    "reason_latam_adrs": "PF < 1.2 except VALE (78.1% WR, 1.52 PF - VALIDATED)",
+    "reason_africa_mining": "Good WR (57-62%) but PF < 1.2 - not profitable"
+  },
+  "last_updated": "2026-02-15T20:00:00",
+  "notes": "2026-02-15: Added Yahoo most-active stocks. US +23, Europe +45, Asia +15, Emerging +14. Total ~200 symbols.",
+  "symbols": 91,
+  "_last_update": "2026-02-09T12:00:00",
+  "_update_note": "v3.44.0: +10 CME futures, +4 forex pairs, -TZA",
+  "world_indices": [
+    "^GSPC",
+    "^DJI",
+    "^IXIC",
+    "^RUT",
+    "^NYA",
+    "^XAX",
+    "^VIX",
+    "DX-Y.NYB",
+    "^STOXX50E",
+    "^FTSE",
+    "^GDAXI",
+    "^FCHI",
+    "^N100",
+    "^BFX",
+    "^BUK100P",
+    "^N225",
+    "^HSI",
+    "^STI",
+    "^KS11",
+    "^TWII",
+    "^KLSE",
+    "^AXJO",
+    "^AORD",
+    "^NZ50",
+    "000001.SS",
+    "^GSPTSE",
+    "^BVSP",
+    "^MXX",
+    "^MERV",
+    "^IPSA",
+    "^JKSE",
+    "^JN0U.JO",
+    "^BSESN",
+    "^TA125.TA",
+    "^CASE30",
+    "MOEX.ME",
+    "^XDE",
+    "^XDB",
+    "^XDN",
+    "^XDA",
+    "^125904-USD-STRD"
+  ],
+  "futures_reference": {
+    "equity_index": [
+      "ES=F",
+      "NQ=F",
+      "YM=F",
+      "RTY=F"
+    ],
+    "metals": [
+      "GC=F",
+      "MGC=F",
+      "SI=F",
+      "SIL=F",
+      "PL=F",
+      "HG=F",
+      "PA=F"
+    ],
+    "energy": [
+      "CL=F",
+      "NG=F",
+      "BZ=F",
+      "HO=F",
+      "RB=F",
+      "B0=F"
+    ],
+    "bonds": [
+      "ZB=F",
+      "ZN=F",
+      "ZF=F",
+      "ZT=F"
+    ],
+    "agriculture": [
+      "ZC=F",
+      "ZS=F",
+      "ZW=F",
+      "ZM=F",
+      "ZL=F",
+      "ZO=F",
+      "ZR=F",
+      "KE=F"
+    ],
+    "softs": [
+      "CC=F",
+      "KC=F",
+      "CT=F",
+      "SB=F",
+      "OJ=F",
+      "LBS=F"
+    ],
+    "livestock": [
+      "LE=F",
+      "HE=F",
+      "GF=F"
+    ]
+  }
+}

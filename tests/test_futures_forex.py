@@ -478,12 +478,12 @@ class TestFuturesRollGeneralized:
         assert spec.trading_class == "VX"
 
     def test_trading_class_fesx(self):
-        """FESX should have trading_class='ESTX50' for disambiguation."""
+        """FESX should have trading_class='FESX' to distinguish from FSXE micro."""
         from src.core.futures_registry import get_contract_spec
 
         spec = get_contract_spec("FESX-FUT")
         assert spec is not None
-        assert spec.trading_class == "ESTX50"
+        assert spec.trading_class == "FESX"
 
     def test_trading_class_default_empty(self):
         """Most contracts should have empty trading_class."""
@@ -945,6 +945,7 @@ class TestIBSymbolRouterExpanded:
         assert result["sec_type"] == "FUT"
         assert result["exchange"] == "EUREX"
         assert result["currency"] == "EUR"
+        assert result["trading_class"] == "FESX"  # Disambiguate from FSXE micro
 
     def test_parse_symbol_10y_fut(self):
         from src.ibkr.symbol_router import parse_symbol
@@ -1049,3 +1050,84 @@ class TestCorrelationPairs:
 
         for key, value in CORRELATED_PAIRS.items():
             assert isinstance(value, set), f"CORRELATED_PAIRS['{key}'] should be a set"
+
+
+class TestSymbolRouterLSEFixes:
+    """Test LSE symbol routing fixes — v3.56.3."""
+
+    def test_bt_a_hyphen_to_dot(self):
+        """BT-A.L (BT Group) → BT.A on IB (dot not hyphen)."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("BT-A.L")
+        assert result["symbol"] == "BT.A"
+        assert result["exchange"] == "SMART"
+        assert result["currency"] == "GBP"
+
+    def test_vod_no_trailing_period(self):
+        """VOD.L (Vodafone) → VOD on IB (no trailing period needed)."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("VOD.L")
+        assert result["symbol"] == "VOD"
+        assert result["currency"] == "GBP"
+
+    def test_av_trailing_period(self):
+        """AV.L (Aviva) → AV. on IB (needs period to distinguish from US AV)."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("AV.L")
+        assert result["symbol"] == "AV."
+        assert result["currency"] == "GBP"
+
+    def test_bp_still_has_period(self):
+        """BP.L (BP plc) → BP. on IB (unchanged, still needs period)."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("BP.L")
+        assert result["symbol"] == "BP."
+        assert result["currency"] == "GBP"
+
+    def test_ba_still_has_period(self):
+        """BA.L (BAE Systems) → BA. on IB (unchanged, distinguishes from Boeing)."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("BA.L")
+        assert result["symbol"] == "BA."
+
+    def test_rr_still_has_period(self):
+        """RR.L (Rolls Royce) → RR. on IB."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("RR.L")
+        assert result["symbol"] == "RR."
+
+    def test_hsba_no_change(self):
+        """HSBA.L (HSBC) → HSBA (no period, no hyphen)."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("HSBA.L")
+        assert result["symbol"] == "HSBA"
+        assert result["currency"] == "GBP"
+
+
+class TestSymbolRouterTaiwan:
+    """Test Taiwan (.TW) exchange mapping — v3.56.3."""
+
+    def test_tw_exchange_mapping(self):
+        """Taiwan stocks route to TWSE/TWD."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("2337.TW")
+        assert result["symbol"] == "2337"
+        assert result["sec_type"] == "STK"
+        assert result["exchange"] == "TWSE"
+        assert result["currency"] == "TWD"
+
+    def test_tw_mediatek(self):
+        """MediaTek on Taiwan."""
+        from src.ibkr.symbol_router import parse_symbol
+
+        result = parse_symbol("2409.TW")
+        assert result["exchange"] == "TWSE"
+        assert result["currency"] == "TWD"

@@ -659,11 +659,11 @@ class TestFormatNotificationMessage:
         assert "X" in msg
 
     def test_small_price_formatting(self):
-        """Very small prices (like SHIB) should use extended decimals."""
+        """Very small prices should use extended decimals."""
         notif = {
             "type": "ENTRY",
             "portfolio": "MAX",
-            "symbol": "SHIB-USD",
+            "symbol": "DOGE-USD",
             "price": 0.000025,
             "shares": 1000000,
             "direction": "long",
@@ -678,7 +678,7 @@ class TestFormatNotificationMessage:
         notif = {
             "type": "ENTRY",
             "portfolio": "MAX",
-            "symbol": "SHIB-USD",
+            "symbol": "DOGE-USD",
             "price": 0.000025,
             "shares": 2000000,
             "direction": "long",

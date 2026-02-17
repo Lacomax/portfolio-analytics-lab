@@ -135,12 +135,9 @@ ASIAN_SYMBOLS = {"9988.HK", "0700.HK", "BABA", "JD", "PDD", "BIDU"}
 EMERGING_SYMBOLS = {
     "GGAL.BA",
     "BMA.BA",
-    "TXAR.BA",
     "GGAL",
     "YPF",
     "BMA",
-    "SQM-B.SN",
-    "COPEC.SN",
     "MTN.JO",
     "GOLD",
     "GFI",

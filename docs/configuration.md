@@ -544,13 +544,12 @@ european_symbols:
 
 ```yaml
 crypto_priority:
+  # IB-tradeable cryptos only (11 symbols)
   # Evaluation order matters due to high correlation
   tier1: [BTC-USD, ETH-USD]                              # Majors first
-  tier2: [SOL-USD, AVAX-USD, DOT-USD, NEAR-USD, ATOM-USD]  # Alt L1s
-  tier3: [LINK-USD, UNI-USD, AAVE-USD, LTC-USD, BCH-USD, XRP-USD, ADA-USD, MATIC-USD]
-  tier4: [FET-USD, RENDER-USD, AXS-USD, MANA-USD, SAND-USD]
-  tier5: [ETC-USD, BNB-USD]
-  tier6: [DOGE-USD, SHIB-USD]                            # Memecoins last
+  tier2: [SOL-USD, AVAX-USD, ADA-USD, XRP-USD]           # Alt L1s
+  tier3: [LINK-USD, AAVE-USD, LTC-USD, BCH-USD]          # DeFi + Legacy
+  tier4: [DOGE-USD, SUI-USD]                             # Meme + L1
 ```
 
 ---

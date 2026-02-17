@@ -256,9 +256,9 @@ CRYPTO_SYMBOLS = [
     "SOL-USD",
     "AVAX-USD",
     "LINK-USD",
-    "ATOM-USD",
-    "DOT-USD",
     "ADA-USD",
+    "DOGE-USD",
+    "SUI-USD",
 ]
 STOCK_SYMBOLS = ["NVDA", "AMD", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "COIN"]
 

@@ -370,29 +370,20 @@ crypto:
 
   # Priority order for crypto evaluation (majors first, poor performers last)
   # Removed based on backtest (2026-01-15): DOGE-USD (0% WR), GALA-USD (0% WR), ETC-USD (0% WR)
+  # IB-tradeable cryptos only (11): AAVE/ADA/AVAX/BCH/BTC/DOGE/LINK/LTC/SOL/SUI/XRP
   priority:
     - BTC-USD      # Tier 1: Major
-    - ETH-USD      # Tier 1: Major
+    - ETH-USD      # Tier 1: Major (not on IB but on paper trader)
     - SOL-USD      # Tier 2: Alt L1
     - AVAX-USD     # Tier 2: Alt L1
-    - DOT-USD      # Tier 2: Alt L1
-    - NEAR-USD     # Tier 2: Alt L1
-    - ATOM-USD     # Tier 2: Alt L1
     - LINK-USD     # Tier 3: DeFi/Utility
-    - UNI-USD      # Tier 3: DeFi/Utility
     - AAVE-USD     # Tier 3: DeFi/Utility
-    - LTC-USD      # Tier 3: Legacy (restored)
+    - LTC-USD      # Tier 3: Legacy
     - BCH-USD      # Tier 3: Legacy
     - XRP-USD      # Tier 3: Legacy
     - ADA-USD      # Tier 3: Legacy
-    - MATIC-USD    # Tier 3: L2
-    - FET-USD      # Tier 4: AI/Emerging
-    - RENDER-USD   # Tier 4: AI/Emerging
-    - AXS-USD      # Tier 4: Metaverse/Gaming
-    - SAND-USD     # Tier 4: Metaverse (restored)
-    - MANA-USD     # Tier 4: Metaverse (restored)
-    - BNB-USD      # Tier 5: Exchange
-    - SHIB-USD     # Tier 6: Memecoins (last)
+    - DOGE-USD     # Tier 4: Meme
+    - SUI-USD      # Tier 4: Alt L1
 
   # Crypto-specific filter overrides (relaxed for 24/7 market with different dynamics)
   # These override the default entry filters when evaluating crypto signals

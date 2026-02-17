@@ -91,8 +91,8 @@ class TestCommissionGoldenValues:
             ("SOL-USD", 10.0, 100.0, 1.40),
             # Tiny crypto: 0.001 @ 100 = $0.10 * 0.0014 = $0.00014 → min $0.50
             ("BTC-USD", 0.001, 100.0, 0.50),
-            # ATOM-USD: 50 @ 10 = $500 * 0.0014 = $0.70
-            ("ATOM-USD", 50.0, 10.0, 0.70),
+            # DOGE-USD: 50 @ 10 = $500 * 0.0014 = $0.70
+            ("DOGE-USD", 50.0, 10.0, 0.70),
         ],
     )
     def test_crypto_commission(self, symbol, shares, price, expected):

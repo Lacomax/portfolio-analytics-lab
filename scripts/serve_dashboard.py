@@ -110,29 +110,19 @@ SYMBOL_NAMES: dict[str, str] = {
     "VALE": "Vale",
     "BBD": "Bradesco",
     "GGB": "Gerdau",
-    # Crypto
+    # Crypto (IB-tradeable: AAVE/ADA/AVAX/BCH/BTC/DOGE/LINK/LTC/SOL/SUI/XRP)
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
     "SOL-USD": "Solana",
     "ADA-USD": "Cardano",
-    "DOT-USD": "Polkadot",
     "AVAX-USD": "Avalanche",
     "LINK-USD": "Chainlink",
-    "ATOM-USD": "Cosmos",
-    "NEAR-USD": "NEAR",
     "AAVE-USD": "Aave",
-    "SHIB-USD": "Shiba Inu",
-    "BNB-USD": "BNB",
-    "FET-USD": "Fetch.ai",
-    "SAND-USD": "Sandbox",
-    "MANA-USD": "Decentraland",
     "LTC-USD": "Litecoin",
-    "LEO-USD": "LEO",
-    "CRO-USD": "Cronos",
-    "GT-USD": "Gate",
     "BCH-USD": "Bitcoin Cash",
-    "TRX-USD": "TRON",
-    "AXS-USD": "Axie Infinity",
+    "DOGE-USD": "Dogecoin",
+    "XRP-USD": "Ripple",
+    "SUI-USD": "Sui",
     # Futures
     "MET-FUT": "Micro Ether",
     "MES-FUT": "Micro S&P 500",
@@ -260,51 +250,15 @@ SYMBOL_NAMES: dict[str, str] = {
     "IDEA.NS": "Vodafone Idea",
     # Australia
     "FMG.AX": "Fortescue",
-    # South Korea
-    "000660.KS": "SK Hynix",
-    "005380.KS": "Hyundai",
     # Singapore
     "O39.SI": "OCBC",
     "U11.SI": "UOB",
     "D05.SI": "DBS",
-    # China (Shanghai)
-    "601899.SS": "Zijin Mining",
-    "601288.SS": "ABC China",
-    "601398.SS": "ICBC",
-    "601857.SS": "PetroChina",
-    "600028.SS": "Sinopec",
-    "601668.SS": "China State Construction",
-    "601390.SS": "China Railway",
-    "601600.SS": "Chalco",
-    "600010.SS": "Baotou Steel",
-    "603993.SS": "CMOC Group",
-    # China (Shenzhen)
-    "000725.SZ": "BOE Technology",
-    # Argentina
+    # Argentina (US ADR available)
     "GGAL.BA": "Grupo Galicia",
     "BMA.BA": "Banco Macro",
-    "TXAR.BA": "Ternium",
     # South Africa
     "MTN.JO": "MTN Group",
-    # Chile
-    "SQM-B.SN": "SQM",
-    "COPEC.SN": "Copec",
-    "LTM.SN": "LATAM Airlines",
-    "ENELAM.SN": "Enel Americas",
-    # Indonesia
-    "BBCA.JK": "Bank Central Asia",
-    "BRMS.JK": "Bumi Minerals",
-    "GOTO.JK": "GoTo",
-    "BUMI.JK": "Bumi Resources",
-    "ENRG.JK": "Energi Mega",
-    "BUVA.JK": "Bukit Uluwatu",
-    "VKTR.JK": "VKTR Mobilitas",
-    "BKSL.JK": "Sentul City",
-    "DEWA.JK": "Darma Henwa",
-    # Thailand
-    "TRUE.BK": "True Corp",
-    "WHA.BK": "WHA Corp",
-    "BTS.BK": "BTS Group",
 }
 
 

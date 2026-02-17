@@ -51,7 +51,7 @@ class FuturesContractSpec:
     asset_subclass: str = (
         ""  # "equity_index", "commodity", "volatility", "rates", "crypto"
     )
-    trading_class: str = ""  # IB tradingClass for disambiguation (VX, ESTX50)
+    trading_class: str = ""  # IB tradingClass for disambiguation (VX, FESX)
 
 
 @dataclass(frozen=True)
@@ -242,7 +242,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         expiry_rule="third_friday",
         roll_days=5,
         asset_subclass="equity_index",
-        trading_class="ESTX50",  # Disambiguate Euro STOXX 50 from mini/micro
+        trading_class="FESX",  # Disambiguate FESX (mult=10) from FSXE micro (mult=1)
     ),
     # --- Rates (bonds) ---
     "10Y-FUT": FuturesContractSpec(

@@ -243,16 +243,16 @@ _SMART_TIME_EXIT_MIN_PROFIT = _CONFIG.smart.time_exit_min_profit_pct  # 1.0
 # SECTOR_MAP imported from src.core.constants (merged superset of all files)
 
 # Symbols for optimization (expanded for robustness)
-# Crypto: 8 symbols (Layer1 + DeFi + Legacy)
+# Crypto: 8 symbols — IB-tradeable only (Layer1 + DeFi)
 CRYPTO_SYMBOLS = [
     "BTC-USD",
     "ETH-USD",
     "SOL-USD",  # Major (from original)
     "AVAX-USD",
-    "LINK-USD",
-    "ATOM-USD",  # Layer1 + DeFi
+    "LINK-USD",  # DeFi
     "ADA-USD",
-    "NEAR-USD",  # Layer1
+    "DOGE-USD",  # Meme (IB-tradeable)
+    "SUI-USD",  # Layer1 (IB-tradeable)
 ]
 
 # Stocks: 14 symbols (6 US + 8 European) - ALL LONG-only

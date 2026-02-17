@@ -177,10 +177,10 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed documentation.
 | Category | Count | Examples |
 |----------|-------|----------|
 | US Stocks (5m) | 16 | BA, GE, MRNA, HUBS, TZA |
-| Crypto (4H) | 21 | BTC-USD, ETH-USD, SOL-USD |
+| Crypto (4H) | 12 | BTC-USD, ETH-USD, SOL-USD |
 | European (4H) | 22 | BA.L, RIO.L, TEF.MC, ENEL.MI |
 | Asian (1H) | 14 | 9984.T, D05.SI, 1810.HK |
-| Emerging (1H) | 6 | GGAL.BA, MTN.JO, SQM-B.SN |
+| Emerging (1H) | 3 | GGAL.BA, BMA.BA, MTN.JO |
 
 Full list: See [CLAUDE.md](CLAUDE.md#validated-symbols)
 
