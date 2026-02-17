@@ -254,43 +254,52 @@ class DaemonWatchdog:
         if platform.system() == "Windows":
             try:
                 # Use Get-CimInstance (faster than Get-WmiObject, available since PS 3.0)
-                # Filter by command line containing script name
+                # Filter by command line containing script name.
+                # NOTE: The PowerShell subprocess itself contains script_name in
+                # its CommandLine (as part of the WMI filter string), so we must
+                # run it via Popen to get its PID and exclude it from results.
                 ps_cmd = (
                     f"Get-CimInstance Win32_Process -Filter \"CommandLine like '%{script_name}%'\" | "
                     f"Where-Object {{ $_.ProcessId -ne {os.getpid()} }} | "
-                    "Select-Object ProcessId, CommandLine"  # H3 FIX: Include CommandLine for verification
+                    "Select-Object ProcessId, CommandLine"
                 )
-                result = subprocess.run(
+                ps_proc = subprocess.Popen(
                     ["powershell", "-NoProfile", "-Command", ps_cmd],
-                    capture_output=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
                     text=True,
-                    timeout=10,  # Get-CimInstance is faster than Get-WmiObject
                 )
+                ps_helper_pid = ps_proc.pid
+                stdout, _ = ps_proc.communicate(timeout=10)
 
                 # Parse output: each line has PID and CommandLine
-                lines = result.stdout.strip().split("\n")
+                pids_to_kill: list[str] = []
+                lines = stdout.strip().split("\n")
                 for line in lines:
                     parts = line.strip().split(None, 1)  # Split on first whitespace
                     if not parts or not parts[0].isdigit():
                         continue
-                    pid = parts[0]
+                    pid_str = parts[0]
+                    # Exclude the PowerShell helper subprocess (its CommandLine
+                    # contains script_name as part of the WMI filter string)
+                    if int(pid_str) == ps_helper_pid:
+                        continue
+                    pids_to_kill.append(pid_str)
 
-                    # Get-CimInstance already matched CommandLine reliably.
-                    # Previous TOCTOU verification via Get-Process.CommandLine
-                    # was broken: it returns empty on Windows, causing all
-                    # kills to be skipped silently.
-
+                for pid in pids_to_kill:
                     try:
-                        # taskkill is fast and reliable
-                        subprocess.run(
+                        tk_result = subprocess.run(
                             ["taskkill", "/F", "/T", "/PID", pid],
                             capture_output=True,
                             timeout=3,
                         )
-                        logger.info(
-                            f"Killed existing instance of {script_name} (PID: {pid})"
-                        )
-                        killed += 1
+                        # Only count as killed if taskkill succeeded (rc=0).
+                        # Already-dead processes return non-zero.
+                        if tk_result.returncode == 0:
+                            logger.info(
+                                f"Killed existing instance of {script_name} (PID: {pid})"
+                            )
+                            killed += 1
                     except subprocess.TimeoutExpired:
                         logger.warning(f"Timeout killing PID {pid}")
                     except Exception as e:
@@ -399,7 +408,7 @@ class DaemonWatchdog:
                 for pid, script in pids_to_kill:
                     try:
                         subprocess.run(
-                            ["taskkill", "/F", "/PID", str(pid)],
+                            ["taskkill", "/F", "/T", "/PID", str(pid)],
                             capture_output=True,
                             timeout=5,
                         )
