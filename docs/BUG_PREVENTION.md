@@ -450,6 +450,17 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Add explicit branch for `status is None and bridge.orders.close_order_id` — reset to OPEN and clear `close_order_id`. Must come BEFORE the legacy branch (no close_order_id).
 - **Rule**: **Every state machine branch must handle ALL possible combinations of its inputs.** When IB order status has 4 states {Filled, Inactive/Cancelled, PreSubmitted/Submitted, None}, ensure all are explicitly handled. Missing branches cause silent infinite loops.
 
+## 55. IB Stop Fill Must NOT Trigger Replacement (Infinite Buy Loop) (v3.57.1)
+
+- **Pattern**: OrderMonitor detects stop order status "Filled" → fires `on_orphaned` callback → `on_orphaned_order()` unconditionally places replacement stop → price already past stop → replacement fills instantly → creates unwanted position → loop repeats infinitely.
+- **Incident**: 2026-02-17 — HUBS short -72 shares. BUY stop triggered @ $255 (correct exit). OrderMonitor detected "Filled" → placed replacement BUY stop @ $246.50 → filled @ $253 (price > stop) → now LONG 72. Second replacement → LONG 144. Third replacement (order 522) placed. State showed SHORT 72, IB had LONG 144 — massive divergence.
+- **Root cause**: `order_monitor.py` added "Filled" to `unhealthy` list alongside "Cancelled"/"Missing"/"Inactive". Same `on_orphaned` callback fired for ALL. The handler (`on_orphaned_order` in `connection_manager.py`) only checked `bridge.is_open` (still True since state not updated) and unconditionally placed replacement stop.
+- **Fix (2 layers)**:
+  1. `order_monitor.py`: "Filled" status auto-untracks order, does NOT add to `unhealthy` list, does NOT fire callback
+  2. `connection_manager.py`: Defensive check — if `"filled" in reason.lower()`, mark position CLOSING with `close_order_id = filled_order_id`, do NOT place replacement
+- **Rule**: **Stop order "Filled" is a success, not an error.** NEVER treat a filled stop the same as a cancelled/missing one. A filled stop means the position was legitimately exited — the correct action is to clean up state, NOT to replace the stop.
+- **Corollary**: Any callback handler that receives reasons from multiple sources must distinguish between them. "Filled" ≠ "Cancelled" ≠ "Missing".
+
 ---
 
 ## Quick Checklist Before PR
@@ -481,3 +492,4 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] USD→native conversion uses `get_usd_to_native()` (not manual `price / fx_rate`)?
 - [ ] Phantom removal cash restoration matches import deduction (margin vs notional)?
 - [ ] Notification function signatures accept what callers actually send (keyword args)?
+- [ ] Stop order "Filled" status NOT treated as orphan/unhealthy (auto-untrack, no replacement)?

@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.2] - 2026-02-17
+
+### Fixed — Telegram /status P&L Display Mismatch
+- **Bug**: Real + Unrl - Fees did not equal Equity - $10,000 in `/status` display.
+- **Root cause**: `_calc_portfolio_stats()` in `telegram_daemon.py` assumed `Trade.pnl` was NET
+  (after fee deduction) and added back commissions to compute `realized_gross`. But `Trade.pnl`
+  is stored as GROSS (exit_pipeline.py:159). Adding back commissions inflated `realized_gross`
+  by `closed_fees`, and since `total_fees` included those same fees, they cancelled out — meaning
+  closed trade fees were never deducted from `total_pnl`.
+- **Fix**: `realized_gross += t.get("pnl", 0)` without adding commissions (pnl is already GROSS).
+
+## [3.57.1] - 2026-02-17
+
+### Fixed — CRITICAL: IB Stop Fill Triggers Infinite Replacement Loop (Bug #55)
+- **HUBS incident**: SHORT -72 shares, BUY stop filled at $255 (correct exit). OrderMonitor
+  detected "Filled" → fired `on_orphaned` callback → handler placed replacement BUY stop @
+  $246.50 → filled instantly (price > stop) → LONG 72 unwanted shares. Repeated twice more →
+  LONG 144 on IB, state says SHORT 72. Massive divergence + financial loss.
+- **Root cause**: `order_monitor.py` treated "Filled" as unhealthy (same bucket as Cancelled/
+  Missing). `on_orphaned_order()` unconditionally replaced any orphan stop without checking
+  whether it was a legitimate fill or an error.
+- **Fix (2 layers)**:
+  1. `order_monitor.py`: "Filled" stops auto-untrack, NOT added to unhealthy list, callback NOT fired
+  2. `connection_manager.py`: Defensive check — if reason contains "filled", mark position CLOSING
+     with `close_order_id`, do NOT place replacement stop
+- **Rule**: Stop "Filled" = success (position exited). Never replace a filled stop.
+- Added 7 tests for both OrderMonitor fill handling and `on_orphaned_order` fill detection.
+
 ## [3.56.2] - 2026-02-17
 
 ### Fixed — Futures Expiry Rules (CRITICAL for MCL/NG)

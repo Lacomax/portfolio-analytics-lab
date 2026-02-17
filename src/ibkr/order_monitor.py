@@ -161,6 +161,7 @@ class OrderMonitor:
         """
         now = time.time()
         unhealthy = []
+        to_untrack: list[int] = []  # Filled orders to untrack after iteration
 
         with self._lock:
             orders_to_check = list(self._tracked.values())
@@ -198,17 +199,29 @@ class OrderMonitor:
                 tracked.consecutive_missing = 0
                 continue
 
-            # Filled — stop loss triggered (not an error, but caller should know)
+            # Filled — stop was legitimately triggered. Position exited via
+            # hardware stop on IB. This is NOT unhealthy — do NOT fire
+            # on_orphaned callback (would place replacement stop and create
+            # an unwanted position). Bug Prevention #40.
+            # The exit cycle's CLOSING check handles fill completion.
             if status_info.status == "Filled":
-                reason = f"Order {tracked.order_id} filled (stop triggered)"
-                logger.info(f"[MONITOR] {tracked.symbol}: {reason}")
-                unhealthy.append((tracked.order_id, tracked.symbol, reason))
+                logger.info(
+                    "[MONITOR] %s: Order %s filled (stop triggered) — "
+                    "auto-untracking (not an error)",
+                    tracked.symbol,
+                    tracked.order_id,
+                )
+                to_untrack.append(tracked.order_id)
                 continue
 
             # Cancelled/Inactive/Error — needs recovery
             reason = f"Order {tracked.order_id} is {status_info.status}"
             logger.warning(f"[MONITOR] {tracked.symbol}: {reason}")
             unhealthy.append((tracked.order_id, tracked.symbol, reason))
+
+        # Untrack filled orders (safe: iteration used a copy of _tracked)
+        for oid in to_untrack:
+            self.untrack(oid)
 
         # Fire callbacks
         for order_id, symbol, reason in unhealthy:

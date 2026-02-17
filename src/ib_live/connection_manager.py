@@ -331,6 +331,28 @@ def on_orphaned_order(
                 order_monitor.untrack(order_id)
             return
 
+        # Bug Prevention #40: Stop FILLED = position legitimately exited.
+        # Do NOT place replacement (would create unwanted naked position
+        # that fills immediately if price is past stop → infinite loop).
+        # Mark CLOSING so the exit cycle's CLOSING check records the
+        # trade with proper fill price from IB.
+        if "filled" in reason.lower():
+            _log.info(
+                "[ORPHAN] %s: Stop order %s FILLED — position stopped "
+                "out. Marking CLOSING for exit cycle cleanup "
+                "(NOT replacing stop).",
+                symbol,
+                order_id,
+            )
+            with positions_lock:
+                if order_monitor:
+                    order_monitor.untrack(order_id)
+                bridge.orders.state = "CLOSING"
+                bridge.orders.close_order_id = order_id
+                bridge.orders.sl_order_id = None
+                save_state_fn()
+            return
+
         # Check retry limit
         failures = bridge.record_stop_failure()
         if failures > max_retries:

@@ -1,5 +1,10 @@
-"""Tests for ibkr/order_monitor.py — OrderMonitor stop order health checks."""
+"""Tests for ibkr/order_monitor.py — OrderMonitor stop order health checks.
 
+Also tests _handle_orphan_stop() from src/ib_live/connection_manager.py
+since it's the callback handler for the OrderMonitor.
+"""
+
+import threading
 from dataclasses import dataclass
 from unittest.mock import MagicMock
 
@@ -87,8 +92,13 @@ class TestCheckAll:
         unhealthy = monitor.check_all()
         assert len(unhealthy) == 1
 
-    def test_filled_order(self, monitor, mock_order_manager):
-        """Filled stop → reported (stop triggered, not error)."""
+    def test_filled_order_not_unhealthy(self, monitor, mock_order_manager):
+        """Filled stop → NOT reported as unhealthy (Bug Prevention #40).
+
+        A filled stop is a legitimate exit, not an error. The monitor
+        should auto-untrack it without firing the on_orphaned callback.
+        Prevents infinite replacement loop (HUBS bug 2026-02-17).
+        """
         mock_order_manager.get_order_status.return_value = MockOrderInfo(
             status="Filled"
         )
@@ -96,8 +106,8 @@ class TestCheckAll:
         monitor._tracked[42].last_check = 0
 
         unhealthy = monitor.check_all()
-        assert len(unhealthy) == 1
-        assert "filled" in unhealthy[0][2].lower()
+        assert len(unhealthy) == 0  # NOT unhealthy
+        assert monitor.tracked_count == 0  # Auto-untracked
 
     def test_missing_order_requires_two_misses(self, monitor, mock_order_manager):
         """Missing order needs 2 consecutive misses before triggering."""
@@ -140,6 +150,23 @@ class TestCheckAll:
         assert args[0] == 42
         assert args[1] == "AAPL"
         assert "Cancelled" in args[2]
+
+    def test_filled_order_callback_not_fired(self, monitor, mock_order_manager):
+        """Filled stop must NOT fire on_orphaned callback (Bug Prevention #40).
+
+        The HUBS bug (2026-02-17): stop fills → orphan callback fires →
+        places replacement stop → fills instantly → infinite loop.
+        """
+        callback = MagicMock()
+        monitor.on_orphaned = callback
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(
+            status="Filled"
+        )
+        monitor.track(42, "AAPL")
+        monitor._tracked[42].last_check = 0
+
+        monitor.check_all()
+        callback.assert_not_called()  # Must NOT fire for fills
 
     def test_throttle_skips_recent_check(self, monitor, mock_order_manager):
         """Orders checked recently should be skipped."""
@@ -185,3 +212,124 @@ class TestGetSummary:
         summary = monitor.get_summary()
         assert summary["total_tracked"] == 0
         assert summary["details"] == {}
+
+
+# =========================================================================
+# _handle_orphan_stop tests (Bug Prevention #40)
+# =========================================================================
+
+
+class TestHandleOrphanStop:
+    """Test _handle_orphan_stop — the on_orphaned callback handler.
+
+    Bug Prevention #40: When a stop order FILLS (legitimate exit), the
+    handler must NOT place a replacement stop. It should mark the position
+    CLOSING and let the exit cycle handle trade recording.
+
+    HUBS bug (2026-02-17): Stop filled → replacement placed → filled
+    immediately → infinite loop creating 144 unwanted shares.
+    """
+
+    @pytest.fixture
+    def orphan_setup(self):
+        """Create the dependencies for _handle_orphan_stop()."""
+        from src.core.types import Position
+        from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
+
+        bridge = IBPositionBridge(
+            position=Position(
+                symbol="HUBS",
+                direction="short",
+                entry_price=243.36,
+                shares=72.0,
+                stop_loss=246.50,
+                target=230.0,
+            ),
+            orders=IBOrderState(
+                parent_order_id=100,
+                sl_order_id=270,
+                state="OPEN",
+            ),
+        )
+        positions = {"HUBS": bridge}
+        positions_lock = threading.Lock()
+        mock_monitor = MagicMock(spec=OrderMonitor)
+        place_stop_fn = MagicMock(return_value=999)
+        save_state_fn = MagicMock()
+
+        return {
+            "bridge": bridge,
+            "positions": positions,
+            "positions_lock": positions_lock,
+            "order_monitor": mock_monitor,
+            "place_stop_fn": place_stop_fn,
+            "save_state_fn": save_state_fn,
+        }
+
+    def _call_handler(self, setup, order_id, symbol, reason):
+        from src.ib_live.connection_manager import on_orphaned_order
+
+        on_orphaned_order(
+            order_id=order_id,
+            symbol=symbol,
+            reason=reason,
+            order_monitor=setup["order_monitor"],
+            positions=setup["positions"],
+            positions_lock=setup["positions_lock"],
+            place_protective_stop_fn=setup["place_stop_fn"],
+            save_state_fn=setup["save_state_fn"],
+        )
+
+    def test_filled_stop_does_not_place_replacement(self, orphan_setup):
+        """Filled stop must NOT trigger replacement (prevents HUBS bug)."""
+        self._call_handler(
+            orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)"
+        )
+        orphan_setup["place_stop_fn"].assert_not_called()
+
+    def test_filled_stop_marks_closing(self, orphan_setup):
+        """Filled stop marks position CLOSING for exit cycle cleanup."""
+        self._call_handler(
+            orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)"
+        )
+        bridge = orphan_setup["bridge"]
+        assert bridge.orders.state == "CLOSING"
+        assert bridge.orders.close_order_id == 270
+        assert bridge.orders.sl_order_id is None
+
+    def test_filled_stop_saves_state(self, orphan_setup):
+        """Filled stop must persist the CLOSING state."""
+        self._call_handler(
+            orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)"
+        )
+        orphan_setup["save_state_fn"].assert_called_once()
+
+    def test_filled_stop_untracks_order(self, orphan_setup):
+        """Filled stop must untrack from OrderMonitor."""
+        self._call_handler(
+            orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)"
+        )
+        orphan_setup["order_monitor"].untrack.assert_called_once_with(270)
+
+    def test_cancelled_stop_still_places_replacement(self, orphan_setup):
+        """Cancelled stop (not filled) should still place replacement."""
+        self._call_handler(orphan_setup, 270, "HUBS", "Order 270 is Cancelled")
+        orphan_setup["place_stop_fn"].assert_called_once()
+
+    def test_missing_stop_still_places_replacement(self, orphan_setup):
+        """Missing stop (not filled) should still place replacement."""
+        self._call_handler(
+            orphan_setup,
+            270,
+            "HUBS",
+            "Order 270 not found (missing 2x)",
+        )
+        orphan_setup["place_stop_fn"].assert_called_once()
+
+    def test_position_not_found_skips(self, orphan_setup):
+        """No bridge for symbol → untrack and return."""
+        self._call_handler(
+            orphan_setup, 270, "UNKNOWN", "Order 270 filled (stop triggered)"
+        )
+        orphan_setup["place_stop_fn"].assert_not_called()
+        orphan_setup["save_state_fn"].assert_not_called()

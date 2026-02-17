@@ -617,14 +617,13 @@ class TradingTelegramBot:
         positions = pdata.get("position_details", [])
         trades = pdata.get("trades_history", [])
 
-        # Realized P&L GROSS = price diff only (add back fees that were deducted)
+        # Realized P&L GROSS = price diff only (Trade.pnl is already GROSS)
         realized_gross = 0.0
         closed_fees = 0.0
         for t in trades:
-            net_pnl = t.get("pnl", 0)
+            realized_gross += t.get("pnl", 0)  # Already GROSS (exit-entry)*shares*mult
             entry_comm = t.get("entry_commission", 0)
             exit_comm = t.get("exit_commission", 0)
-            realized_gross += net_pnl + entry_comm + exit_comm
             closed_fees += entry_comm + exit_comm
 
         # Unrealized P&L GROSS = price diff only
