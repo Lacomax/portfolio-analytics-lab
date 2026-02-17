@@ -1101,7 +1101,19 @@ grid:{{vertLines:{{color:'#21262d'}},horzLines:{{color:'#21262d'}}}},
 crosshair:{{mode:0}},
 timeScale:{{timeVisible:true,secondsVisible:false,rightOffset:2}},
 }});
-const _cd={json.dumps(candles)};
+let _cd={json.dumps(candles)};
+const allMarkers={json.dumps(markers)};
+/* Compute Y-axis bounds from TP/SL/entry BEFORE setting data */
+let minP=Infinity,maxP=-Infinity;
+allMarkers.forEach(m=>{{
+if(m.entry>0){{if(m.entry<minP)minP=m.entry;if(m.entry>maxP)maxP=m.entry}}
+if(m.stop>0){{if(m.stop<minP)minP=m.stop;if(m.stop>maxP)maxP=m.stop}}
+if(m.target>0){{if(m.target<minP)minP=m.target;if(m.target>maxP)maxP=m.target}}
+if(m.trailing>0){{if(m.trailing<minP)minP=m.trailing;if(m.trailing>maxP)maxP=m.trailing}}
+}});
+/* Filter candles to those overlapping TP/SL range (constrains Y-axis) */
+if(isFinite(minP)&&isFinite(maxP)){{const pad_=(maxP-minP)*0.15;
+_cd=_cd.filter(c=>c.high>=(minP-pad_)&&c.low<=(maxP+pad_))}}
 /* bg: invisible line series for TP/SL/entry lines (renders BEHIND candles) */
 const bg=chart.addLineSeries({{color:'transparent',lineWidth:0,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false}});
 if(_cd.length>1)bg.setData([{{time:_cd[0].time,value:_cd[0].close}},{{time:_cd[_cd.length-1].time,value:_cd[_cd.length-1].close}}]);
@@ -1109,7 +1121,6 @@ const cs=chart.addCandlestickSeries({{
 upColor:'#3fb950',downColor:'#f85149',borderUpColor:'#3fb950',borderDownColor:'#f85149',
 wickUpColor:'#3fb950',wickDownColor:'#f85149'}});
 cs.setData(_cd);
-const allMarkers={json.dumps(markers)};
 const pfState={{}};
 function addLines(m){{
 const lines=[];
@@ -1149,20 +1160,6 @@ tt.innerHTML='<div class="tt-pf" style="color:'+found.color+'">'+found.pf+' '+fo
 tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-160)+'px';tt.style.top=(param.point.y+12)+'px'}}
 else{{tt.style.display='none'}}}});
 chart.timeScale().fitContent();
-/* Y-axis range: bounded by min(SL,entry,trailing) to max(TP,entry) */
-let minP=Infinity,maxP=-Infinity;
-allMarkers.forEach(m=>{{
-if(m.entry>0){{if(m.entry<minP)minP=m.entry;if(m.entry>maxP)maxP=m.entry}}
-if(m.stop>0&&m.stop<minP)minP=m.stop;
-if(m.target>0&&m.target>maxP)maxP=m.target;
-if(m.trailing>0&&m.trailing<minP)minP=m.trailing;
-}});
-/* Fallback to candle range if no TP/SL */
-if(!isFinite(minP)||!isFinite(maxP)){{_cd.forEach(c_=>{{if(c_.low<minP)minP=c_.low;if(c_.high>maxP)maxP=c_.high}})}};
-const pad_=(maxP-minP)*0.08;
-const _rangeProvider=()=>({{priceRange:{{minValue:minP-pad_,maxValue:maxP+pad_}}}});
-cs.applyOptions({{autoscaleInfoProvider:_rangeProvider}});
-bg.applyOptions({{autoscaleInfoProvider:_rangeProvider}});
 new ResizeObserver(()=>chart.applyOptions({{width:c.offsetWidth}})).observe(c);
 }})();
 </script></div>""")
