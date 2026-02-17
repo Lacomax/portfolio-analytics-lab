@@ -548,6 +548,7 @@ class TradingTelegramBot:
             "cash": ib_state.get("cash", 0),
             "equity": ib_state.get("equity", 10000),
             "initial_capital": ib_state.get("initial_capital", 10000),
+            "total_commissions": ib_state.get("total_commissions", 0),
             "open_positions": len(positions),
         }
 
@@ -666,8 +667,10 @@ class TradingTelegramBot:
 
         # Read initial_capital from state
         initial_cap = pdata.get("initial_capital", 10000)
-        # Use stored equity (matches portfolio.get_equity() used by circuit breaker)
-        equity = pdata.get("equity", initial_cap + total_pnl)
+        # Recompute equity from live P&L breakdown so it always matches
+        # the displayed Real+Unrl-Fees breakdown (avoids stale stored equity
+        # when live prices have moved since last daemon state write)
+        equity = initial_cap + total_pnl
 
         # Portfolio Heat = Total $ at risk if ALL stops hit / equity * 100
         total_risk = 0.0

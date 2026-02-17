@@ -468,6 +468,18 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: When splitting a position into partial+final exits, ALL accounting fields (`shares`, `entry_commission`) must be proportionally reduced on the position after the partial. The final exit uses whatever remains on the position — no field should carry the original "full" value.
 - **Corollary**: For display calculations, prefer stored aggregates (`total_commissions`, `equity`) over summing per-trade fields. Trade records may have legacy format inconsistencies.
 
+## 57. SYMBOL_MARKET_MAP Must Cover All Watchlist Suffixes (v3.57.5)
+
+- **Pattern**: `symbol_classifier.py` classifies `.OL`/`.AT`/`.LS`/`.HE` as EUROPEAN (for position counting), but `SYMBOL_MARKET_MAP` in `trading_calendar.py` didn't include these suffixes → `get_market_for_symbol()` defaulted to "US". Result: US market hours applied, entries after actual market close, stale Yahoo data, $0 P&L trades.
+- **Fix**: Added `.OL`, `.HE`, `.LS`, `.AT` → "EU" in `SYMBOL_MARKET_MAP`.
+- **Rule**: When adding new exchange suffixes to `symbol_classifier.py`, also add to `SYMBOL_MARKET_MAP` in `trading_calendar.py`. These are TWO INDEPENDENT classification systems that must stay in sync.
+
+## 58. Telegram Equity Must Use Live P&L, Not Stored State (v3.57.5)
+
+- **Pattern**: `_calc_portfolio_stats()` used stored `equity` from state file, but computed unrealized P&L from live prices. When prices moved between daemon write and Telegram display, equity didn't match the Real+Unrl-Fees breakdown.
+- **Fix**: Compute `equity = initial_capital + total_pnl` from live-derived P&L. Stored equity remains correct for internal circuit breaker decisions.
+- **Rule**: Display layers that mix stored state (cash, equity) with live-computed values (unrealized) must recompute derived values from the live data, not use stale stored aggregates.
+
 ---
 
 ## Quick Checklist Before PR

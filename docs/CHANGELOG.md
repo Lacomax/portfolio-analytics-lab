@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.5] - 2026-02-17
+
+### Fixed — Missing European Market Hours + Stale IB Equity Display
+- **Bug 1 — 4 European suffixes missing from `SYMBOL_MARKET_MAP`**: `.OL` (Oslo), `.AT` (Athens),
+  `.LS` (Lisbon), `.HE` (Helsinki) were not mapped → `get_market_for_symbol()` defaulted to "US".
+  10 symbols (NAS.OL, VAR.OL, ELK.OL, AUTO.OL, NHY.OL, ALPHA.AT, EUROB.AT, BCP.LS, EDP.LS,
+  NOKIA.HE) used US market hours instead of EU hours. Caused entries after market close (stale Yahoo
+  data) and wrong EOD close times.
+- **Fix 1** (`trading_calendar.py:316-319`): Added `.OL`, `.HE`, `.LS`, `.AT` → "EU".
+- **Bug 2 — Telegram equity used stale stored value**: `_calc_portfolio_stats()` read stored equity
+  from state file, but computed unrealized P&L from live prices. When live prices moved after last
+  daemon write, equity didn't match the displayed Real+Unrl-Fees breakdown.
+- **Fix 2** (`telegram_daemon.py:670`): Compute equity as `initial_capital + total_pnl` from live
+  prices instead of reading stale stored equity.
+- **Bug 3 — IB `total_commissions` not passed to Telegram**: `_build_ib_portfolio_data()` omitted
+  `total_commissions` → IB fees displayed as $0 instead of actual.
+- **Fix 3** (`telegram_daemon.py:551`): Added `total_commissions` to IB portfolio adapter.
+- **Bug 4 — Dashboard IB equity used stale stored value**: Same issue as Bug 2 but in dashboard.
+  `serve_dashboard.py` read `ib_state.get("equity")` directly instead of computing from positions.
+- **Fix 4** (`serve_dashboard.py:570-585`): Recalculate IB equity as `cash + position_values`
+  (same formula as `recalculate_equity()` in `helpers.py`), consistent with position P&L display.
+
 ## [3.57.4] - 2026-02-17
 
 ### Fixed — Partial Exit P&L Double-Counting (Bug #56)

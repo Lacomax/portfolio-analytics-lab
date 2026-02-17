@@ -313,6 +313,10 @@ SYMBOL_MARKET_MAP = {
     ".MC": "EU",  # Madrid
     ".DE": "EU",  # Frankfurt (Xetra)
     ".SW": "EU",  # Swiss (SIX)
+    ".OL": "EU",  # Oslo (Norway)
+    ".HE": "EU",  # Helsinki (Finland)
+    ".LS": "EU",  # Lisbon (Portugal)
+    ".AT": "EU",  # Athens (Greece)
     # North America
     ".CA": "US",  # Canada/Toronto (same hours as US, ET timezone)
     # Asia
