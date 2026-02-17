@@ -294,6 +294,20 @@ def update_all_positions(
                         bridge.orders.close_order_id = None
                         if save_state:
                             save_state()
+                    elif status is None and bridge.orders.close_order_id:
+                        # v3.56.2: Close order ID exists but IB can't find it
+                        # (expired after session disconnect, or day-order expired
+                        # overnight). Reset to OPEN so exit engine re-attempts.
+                        _log.warning(
+                            "[CLOSING] %s close order %s not found on IB "
+                            "-- resetting to OPEN for re-attempt",
+                            symbol,
+                            bridge.orders.close_order_id,
+                        )
+                        bridge.orders.state = "OPEN"
+                        bridge.orders.close_order_id = None
+                        if save_state:
+                            save_state()
                     elif status is None and not bridge.orders.close_order_id:
                         # Legacy CLOSING with no close_order_id: re-attempt close
                         _log.warning(

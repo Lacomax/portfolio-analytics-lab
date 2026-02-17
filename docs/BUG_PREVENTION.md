@@ -442,6 +442,14 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: **Time-critical or safety-critical checks (EOD close, circuit breakers) must ALWAYS run before optional data fetches.** Data unavailability should degrade gracefully, never silently skip mandatory operations.
 - **Also fixed**: Price fetch failure logging upgraded from `_log.debug` to `_log.warning` in `helpers.py` — failures were invisible at INFO log level.
 
+## 54. IB CLOSING State Stuck When Close Order Expires (v3.56.2)
+
+- **Pattern**: CLOSING check has three branches: (a) status=Filled → complete exit, (b) status=Inactive/Cancelled → reset to OPEN, (c) status=None AND no close_order_id → reset to OPEN. **Missing branch**: status=None AND close_order_id IS set → falls through, position stuck CLOSING forever.
+- **Incident**: 2026-02-17 — HUBS short position stuck in CLOSING state. Close order #56523 placed on Sunday (market closed), order expired. IB returned "Order not found" every 60s cycle. Cash locked at -$7661, blocking ALL new entries.
+- **Root cause**: The `elif status is None and not bridge.orders.close_order_id` condition fails when `close_order_id` IS set. No branch handles the case where an order ID exists but IB can't find it.
+- **Fix**: Add explicit branch for `status is None and bridge.orders.close_order_id` — reset to OPEN and clear `close_order_id`. Must come BEFORE the legacy branch (no close_order_id).
+- **Rule**: **Every state machine branch must handle ALL possible combinations of its inputs.** When IB order status has 4 states {Filled, Inactive/Cancelled, PreSubmitted/Submitted, None}, ensure all are explicitly handled. Missing branches cause silent infinite loops.
+
 ---
 
 ## Quick Checklist Before PR

@@ -46,6 +46,7 @@ from src.ib_live.exit_executor import (
     sync_stop_to_ib,
     try_signal_aware_hold,
     try_signal_aware_reset,
+    update_all_positions,
     update_position,
 )
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
@@ -2158,3 +2159,87 @@ class TestUpdatePositionEOD:
 
         # execute_full_exit should NOT have been called (market still open)
         mock_exit.assert_not_called()
+
+
+# =============================================================================
+# TestClosingOrderNotFound — v3.56.2 bug fix
+# =============================================================================
+
+
+class TestClosingOrderNotFound:
+    """Tests for CLOSING state recovery when IB can't find the close order.
+
+    Bug: When a close order ID is set but get_order_status() returns None
+    (order expired/disconnected), the position was stuck in CLOSING forever.
+    Fix: Reset to OPEN and clear close_order_id so exit engine re-attempts.
+    """
+
+    @patch("src.ib_live.exit_executor.get_price_in_usd", side_effect=lambda p, s: p)
+    @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
+    def test_closing_with_order_not_found_resets_to_open(self, mock_fx, mock_usd):
+        """CLOSING + close_order_id set + status=None → reset to OPEN."""
+        bridge = _make_bridge(
+            symbol="HUBS",
+            direction="short",
+            state="CLOSING",
+            parent_order_id=100,
+        )
+        bridge.orders.close_order_id = 56523
+
+        positions = {"HUBS": bridge}
+        order_mgr = _make_order_manager()
+        order_mgr.get_order_status.return_value = None  # Order not found
+        save_state = MagicMock()
+
+        update_all_positions(
+            positions=positions,
+            order_manager=order_mgr,
+            config=_make_config(),
+            portfolio_name="CARVER",
+            trades=[],
+            recently_closed={},
+            cash=[5000.0],
+            equity=[10000.0],
+            total_commissions=[0.0],
+            consecutive_losses=[0],
+            cooling_until=[None],
+            save_state=save_state,
+        )
+
+        assert bridge.orders.state == "OPEN"
+        assert bridge.orders.close_order_id is None
+        save_state.assert_called()
+
+    @patch("src.ib_live.exit_executor.get_price_in_usd", side_effect=lambda p, s: p)
+    @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
+    def test_closing_with_no_close_order_id_resets_to_open(self, mock_fx, mock_usd):
+        """CLOSING + no close_order_id + parent status None → reset to OPEN."""
+        bridge = _make_bridge(
+            symbol="TEST",
+            state="CLOSING",
+            parent_order_id=100,
+        )
+        bridge.orders.close_order_id = None  # Legacy CLOSING
+
+        positions = {"TEST": bridge}
+        order_mgr = _make_order_manager()
+        order_mgr.get_order_status.return_value = None  # Parent not found
+        save_state = MagicMock()
+
+        update_all_positions(
+            positions=positions,
+            order_manager=order_mgr,
+            config=_make_config(),
+            portfolio_name="CARVER",
+            trades=[],
+            recently_closed={},
+            cash=[5000.0],
+            equity=[10000.0],
+            total_commissions=[0.0],
+            consecutive_losses=[0],
+            cooling_until=[None],
+            save_state=save_state,
+        )
+
+        assert bridge.orders.state == "OPEN"
+        save_state.assert_called()
