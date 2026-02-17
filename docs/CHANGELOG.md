@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.56.2] - 2026-02-17
+
+### Fixed — Futures Expiry Rules (CRITICAL for MCL/NG)
+- **MCL/NG used `last_business_day` rule** which gives expiry in the contract month, but NYMEX
+  crude (MCL) expires ~4 weeks BEFORE the contract month (3 biz before 25th of prior month) and
+  NG expires ~3 days before the 1st. On Feb 17, the system computed MCL-Feb expiry as Feb 28
+  when the actual expiry was Jan 20 — trying to trade an already-expired contract for over a month.
+- Added 4 exchange-accurate expiry rules to `futures_roll.py`:
+  - `third_last_biz_day` — COMEX: MGC, SIL
+  - `three_biz_before_25th_prior` — NYMEX crude: MCL
+  - `three_biz_before_first` — NYMEX gas: NG
+  - `seventh_last_biz_day` — CBOT: 10Y/ZN
+- Fixed `get_front_month()` to loop when consecutive contracts are both expired (MCL monthly
+  contracts can have two consecutive months past expiry simultaneously)
+- Updated `futures_registry.py`: MGC, SIL → `third_last_biz_day`; MCL → `three_biz_before_25th_prior`;
+  NG → `three_biz_before_first`; 10Y → `seventh_last_biz_day`
+
+### Fixed — IB Orphan Stop Orders Not Cancelled
+- `reconciliation.py` detected phantom positions and untracked them from OrderMonitor, but did NOT
+  cancel the stop/close orders on IB. Orphaned STP orders remained alive and could trigger unwanted
+  short positions when the market moved through the stop price.
+- Fix: Call `order_manager.cancel_order()` for both stop and close orders before untracking.
+
+### Added — European Exchange Mappings
+- `symbol_router.py`: Added 4 missing exchange/currency mappings for European stocks:
+  `.HE` → HEX/EUR (Helsinki: Nokia), `.OL` → OSE/NOK (Oslo: Equinor),
+  `.AT` → ASEX/EUR (Athens), `.LS` → BVL/EUR (Lisbon)
+
+### Added — Futures tradingClass Disambiguation
+- `FuturesContractSpec` now has `trading_class` field for IB contract disambiguation
+- VX-FUT: `trading_class="VX"` (monthly vs weekly), FESX-FUT: `trading_class="ESTX50"`
+- `connector.py`: Passes `tradingClass` to `Future()` when provided
+
+### Fixed — Candlestick Chart Rendering
+- Y-axis now uses `autoscaleInfoProvider` on background series to ensure range includes
+  entry/SL/TP levels without distortion from distant candle data
+- Entry/SL/TP horizontal lines reduced to 15-20% opacity (were 35-100%) so candles aren't obscured
+
+### Fixed — Pyright 7 Errors → 0
+- `constants.py`, `market_regime.py`: Lazy-init `float | None` globals narrowed via local var + assert
+- `commands_market.py`: Fixed `CarverConfig` missing attribute access, `state_data` possibly unbound
+
+### Changed
+- `config.yaml`: IB port 4002 → 7497 (TWS paper trading instead of IB Gateway)
+- +11 new tests for futures expiry rules, tradingClass, and NYMEX front month behavior (2,966 total)
+
 ## [3.55.3] - 2026-02-14
 
 ### Fixed — Backtest Sequential Symbol Processing Bugs (4 critical)

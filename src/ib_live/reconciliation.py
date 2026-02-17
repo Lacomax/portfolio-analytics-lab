@@ -555,9 +555,32 @@ def periodic_reconciliation(
                 bridge = positions.pop(sym, None)
             recon_missing_counts.pop(sym, None)
             if bridge:
-                # Untrack from order monitor
-                if order_monitor and bridge.orders.sl_order_id:
-                    order_monitor.untrack(bridge.orders.sl_order_id)
+                # Cancel orphaned stop orders on IB, THEN untrack
+                # (bug prevention #55: untrack alone leaves stops alive
+                # on IB — can trigger unwanted short positions)
+                sl_id = bridge.orders.sl_order_id
+                close_id = bridge.orders.close_order_id
+                for oid, label in [(sl_id, "stop"), (close_id, "close")]:
+                    if oid and order_manager and not dry_run:
+                        try:
+                            order_manager.cancel_order(oid)
+                            _log.info(
+                                "[RECONCILE] Cancelled orphaned %s order %s "
+                                "for phantom %s",
+                                label,
+                                oid,
+                                sym,
+                            )
+                        except Exception:
+                            _log.debug(
+                                "Failed to cancel %s order %s for %s",
+                                label,
+                                oid,
+                                sym,
+                                exc_info=True,
+                            )
+                if order_monitor and sl_id:
+                    order_monitor.untrack(sl_id)
                 # Restore cash (position was never real).
                 # Must match import deduction: margin instruments deducted
                 # margin_cost * shares, NOT full notional (bug prevention #40).

@@ -58,7 +58,9 @@ def _get_vix_elevated_mult() -> float:
     if _VIX_ELEVATED_MULT is None:
         vix_cfg = get_config()._raw.get("vix_thresholds", {})
         _VIX_ELEVATED_MULT = vix_cfg.get("elevated_position_mult", 0.50)
-    return _VIX_ELEVATED_MULT
+    result = _VIX_ELEVATED_MULT
+    assert result is not None
+    return result
 
 
 def _get_vix_high_mult() -> float:
@@ -67,7 +69,9 @@ def _get_vix_high_mult() -> float:
     if _VIX_HIGH_MULT is None:
         vix_cfg = get_config()._raw.get("vix_thresholds", {})
         _VIX_HIGH_MULT = vix_cfg.get("high_position_mult", 0.25)
-    return _VIX_HIGH_MULT
+    result = _VIX_HIGH_MULT
+    assert result is not None
+    return result
 
 
 class TrendRegime(Enum):

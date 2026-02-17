@@ -69,7 +69,7 @@ class TestFuturesRegistry:
         assert spec is not None
         assert spec.ib_exchange == "COMEX"
         assert spec.cycle == "monthly"
-        assert spec.expiry_rule == "last_business_day"
+        assert spec.expiry_rule == "third_last_biz_day"
 
     def test_get_contract_spec_vx(self):
         from src.core.futures_registry import get_contract_spec
@@ -93,7 +93,7 @@ class TestFuturesRegistry:
         spec = get_contract_spec("10Y-FUT")
         assert spec is not None
         assert spec.ib_exchange == "CBOT"
-        assert spec.expiry_rule == "last_business_day"
+        assert spec.expiry_rule == "seventh_last_biz_day"
 
     def test_get_contract_spec_none_for_unknown(self):
         from src.core.futures_registry import get_contract_spec
@@ -399,6 +399,99 @@ class TestFuturesRollGeneralized:
         )
         assert needed is True
         assert next_month == "202604"
+
+    def test_third_last_biz_day_march_2026(self):
+        """COMEX rule: 3rd-to-last business day of contract month."""
+        from src.core.futures_roll import get_expiry_date
+
+        expiry = get_expiry_date("202603", expiry_rule="third_last_biz_day")
+        assert expiry.month == 3
+        assert expiry.weekday() < 5
+        # March 2026: last biz = 31(Tue), 2nd-last = 30(Mon), 3rd-last = 27(Fri)
+        assert expiry == date(2026, 3, 27)
+
+    def test_three_biz_before_25th_prior_march_2026(self):
+        """NYMEX crude rule: 3 biz days before 25th of month prior to contract month."""
+        from src.core.futures_roll import get_expiry_date
+
+        # Contract month is March → prior month is February
+        # Feb 25, 2026 = Wednesday (business day)
+        # 3 biz days back: Feb 24(Tue), Feb 23(Mon), Feb 20(Fri)
+        expiry = get_expiry_date("202603", expiry_rule="three_biz_before_25th_prior")
+        assert expiry.month == 2
+        assert expiry == date(2026, 2, 20)
+
+    def test_three_biz_before_25th_prior_january_2026(self):
+        """NYMEX crude: January contract → prior month is December of previous year."""
+        from src.core.futures_roll import get_expiry_date
+
+        # Contract month is Jan 2026 → prior month is Dec 2025
+        # Dec 25, 2025 = Thursday (business day)
+        # 3 biz days back: Dec 24(Wed), Dec 23(Tue), Dec 22(Mon)
+        expiry = get_expiry_date("202601", expiry_rule="three_biz_before_25th_prior")
+        assert expiry.year == 2025
+        assert expiry.month == 12
+        assert expiry == date(2025, 12, 22)
+
+    def test_three_biz_before_first_march_2026(self):
+        """NYMEX gas rule: 3 biz days before 1st of contract month."""
+        from src.core.futures_roll import get_expiry_date
+
+        # Contract month is March 2026, 1st = Sunday
+        # 3 biz days back: Feb 27(Fri), Feb 26(Thu), Feb 25(Wed)
+        expiry = get_expiry_date("202603", expiry_rule="three_biz_before_first")
+        assert expiry.month == 2
+        assert expiry == date(2026, 2, 25)
+
+    def test_seventh_last_biz_day_march_2026(self):
+        """CBOT rule: 7th-to-last business day of contract month."""
+        from src.core.futures_roll import get_expiry_date
+
+        expiry = get_expiry_date("202603", expiry_rule="seventh_last_biz_day")
+        assert expiry.month == 3
+        assert expiry.weekday() < 5
+        # March 2026 biz days from end: 31(T),30(M),27(F),26(Th),25(W),24(Tu),23(M)
+        # 7th-to-last = March 23 (Monday)
+        assert expiry == date(2026, 3, 23)
+
+    def test_front_month_nymex_crude_february(self):
+        """MCL front month: Feb 17 should be past the March contract expiry (~Feb 20)."""
+        from src.core.futures_roll import get_front_month
+
+        # MCL March 2026 expiry = Feb 20 (three_biz_before_25th_prior)
+        # Feb 17 with roll_days=5 → roll_date = Feb 15
+        # Feb 17 >= Feb 15 → should roll to April
+        result = get_front_month(
+            date(2026, 2, 17),
+            roll_days=5,
+            cycle="monthly",
+            expiry_rule="three_biz_before_25th_prior",
+        )
+        assert result == "202604"
+
+    def test_trading_class_vx(self):
+        """VX should have trading_class='VX' for monthly disambiguation."""
+        from src.core.futures_registry import get_contract_spec
+
+        spec = get_contract_spec("VX-FUT")
+        assert spec is not None
+        assert spec.trading_class == "VX"
+
+    def test_trading_class_fesx(self):
+        """FESX should have trading_class='ESTX50' for disambiguation."""
+        from src.core.futures_registry import get_contract_spec
+
+        spec = get_contract_spec("FESX-FUT")
+        assert spec is not None
+        assert spec.trading_class == "ESTX50"
+
+    def test_trading_class_default_empty(self):
+        """Most contracts should have empty trading_class."""
+        from src.core.futures_registry import get_contract_spec
+
+        spec = get_contract_spec("MES-FUT")
+        assert spec is not None
+        assert spec.trading_class == ""
 
 
 # =============================================================================

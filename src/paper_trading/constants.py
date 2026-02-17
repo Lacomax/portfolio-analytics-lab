@@ -69,7 +69,9 @@ def get_vix_elevated_position_mult() -> float:
     if _VIX_ELEVATED_POSITION_MULT is None:
         vix_cfg = get_config()._raw.get("vix_thresholds", {})
         _VIX_ELEVATED_POSITION_MULT = vix_cfg.get("elevated_position_mult", 0.50)
-    return _VIX_ELEVATED_POSITION_MULT
+    result = _VIX_ELEVATED_POSITION_MULT
+    assert result is not None
+    return result
 
 
 def get_vix_high_position_mult() -> float:
@@ -78,7 +80,9 @@ def get_vix_high_position_mult() -> float:
     if _VIX_HIGH_POSITION_MULT is None:
         vix_cfg = get_config()._raw.get("vix_thresholds", {})
         _VIX_HIGH_POSITION_MULT = vix_cfg.get("high_position_mult", 0.25)
-    return _VIX_HIGH_POSITION_MULT
+    result = _VIX_HIGH_POSITION_MULT
+    assert result is not None
+    return result
 
 
 # Correlation filter settings (I/O-dependent, not in core)

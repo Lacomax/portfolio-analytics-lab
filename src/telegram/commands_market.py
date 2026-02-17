@@ -442,7 +442,7 @@ def _build_portfolio_criteria_table() -> str:
         rows.append(
             f"CVR       {t_cvr.min_quality[0]} {t_cvr.min_score:>3}  "
             f"{cfg.risk.min_risk_reward:.1f}       "
-            f"{cfg.carver.min_efficiency_ratio:.2f}  {cfg.carver.volume_multiplier:.1f}"
+            f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
         )
 
         # MAX stock: dynamic R:R
@@ -563,6 +563,7 @@ async def cmd_signals(
             )
         except Exception as e:
             logger.warning(f"Could not load actual positions for /signals: {e}")
+            state_data = None
             actual_positions = {}
             actual_directions = {}
 

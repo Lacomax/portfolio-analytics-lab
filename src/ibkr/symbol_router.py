@@ -43,6 +43,10 @@ _EXCHANGE_MAP = {
     "DE": "SMART",
     "AS": "SMART",
     "SW": "SMART",
+    "HE": "SMART",  # Helsinki (NOKIA.HE)
+    "OL": "SMART",  # Oslo (EQNR.OL)
+    "AT": "SMART",  # Athens (OTE.AT)
+    "LS": "SMART",  # Lisbon (EDP.LS)
     "HK": "SEHK",
     "T": "TSEJ",
     "SI": "SGX",
@@ -60,6 +64,10 @@ _CURRENCY_MAP = {
     "DE": "EUR",
     "AS": "EUR",
     "SW": "CHF",
+    "HE": "EUR",  # Helsinki
+    "OL": "NOK",  # Oslo
+    "AT": "EUR",  # Athens
+    "LS": "EUR",  # Lisbon
     "HK": "HKD",
     "T": "JPY",
     "SI": "SGD",
@@ -132,13 +140,16 @@ def parse_symbol(symbol: str) -> dict[str, str]:
                 cycle=futures_spec.cycle,
                 expiry_rule=futures_spec.expiry_rule,
             )
-            return {
+            result = {
                 "symbol": futures_spec.ib_symbol,
                 "sec_type": "FUT",
                 "exchange": futures_spec.ib_exchange,
                 "currency": futures_spec.currency,
                 "last_trade_date": front_month,
             }
+            if futures_spec.trading_class:
+                result["trading_class"] = futures_spec.trading_class
+            return result
         # Fallback for unregistered futures
         base = symbol.replace("-FUT", "")
         front_month = get_front_month(date.today())
@@ -240,6 +251,7 @@ def create_ib_contract(symbol: str, connector: IBKRConnector) -> Any:
             exchange=params["exchange"],
             currency=params["currency"],
             last_trade_date=params.get("last_trade_date", ""),
+            trading_class=params.get("trading_class", ""),
         )
         return contract
     except Exception as e:

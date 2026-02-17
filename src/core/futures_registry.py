@@ -51,6 +51,7 @@ class FuturesContractSpec:
     asset_subclass: str = (
         ""  # "equity_index", "commodity", "volatility", "rates", "crypto"
     )
+    trading_class: str = ""  # IB tradingClass for disambiguation (VX, ESTX50)
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         margin_per_contract=1500.0,
         commission_per_side=0.62,
         cycle="monthly",
-        expiry_rule="last_business_day",
+        expiry_rule="third_last_biz_day",  # COMEX: 3rd-to-last biz day
         roll_days=5,
         asset_subclass="commodity",
     ),
@@ -179,7 +180,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         margin_per_contract=1000.0,
         commission_per_side=0.62,
         cycle="monthly",
-        expiry_rule="last_business_day",
+        expiry_rule="three_biz_before_25th_prior",  # NYMEX crude: 3 biz before 25th of prior month
         roll_days=5,
         asset_subclass="commodity",
     ),
@@ -193,7 +194,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         margin_per_contract=12000.0,
         commission_per_side=1.50,
         cycle="monthly",
-        expiry_rule="last_business_day",
+        expiry_rule="third_last_biz_day",  # COMEX: 3rd-to-last biz day
         roll_days=5,
         asset_subclass="commodity",
     ),
@@ -207,7 +208,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         margin_per_contract=2500.0,
         commission_per_side=1.50,
         cycle="monthly",
-        expiry_rule="last_business_day",
+        expiry_rule="three_biz_before_first",  # NYMEX gas: 3 biz before 1st of contract month
         roll_days=5,
         asset_subclass="commodity",
     ),
@@ -225,6 +226,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         expiry_rule="third_wednesday",
         roll_days=5,
         asset_subclass="volatility",
+        trading_class="VX",  # Disambiguate VX monthly from VX weekly
     ),
     # --- European equity index futures ---
     "FESX-FUT": FuturesContractSpec(
@@ -240,6 +242,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         expiry_rule="third_friday",
         roll_days=5,
         asset_subclass="equity_index",
+        trading_class="ESTX50",  # Disambiguate Euro STOXX 50 from mini/micro
     ),
     # --- Rates (bonds) ---
     "10Y-FUT": FuturesContractSpec(
@@ -252,7 +255,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         margin_per_contract=2000.0,
         commission_per_side=0.85,
         cycle="quarterly",
-        expiry_rule="last_business_day",
+        expiry_rule="seventh_last_biz_day",  # CBOT: 7th biz day before last biz day
         roll_days=5,
         asset_subclass="rates",
     ),

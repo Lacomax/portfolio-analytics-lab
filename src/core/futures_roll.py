@@ -2,10 +2,20 @@
 Futures Roll Date Logic — Pure, No I/O.
 
 Handles futures contract management for all registered contracts:
-- Expiry date calculation (multiple rules: last_friday, third_friday, third_wednesday, last_business_day)
+- Expiry date calculation (multiple rules per exchange convention)
 - Next contract month determination (monthly or quarterly HMUZ cycle)
 - Roll decision (should we roll N days before expiry?)
 - Front month selection (which month to use for new entries)
+
+Supported expiry rules:
+    - "last_friday": Last Friday of month (MET crypto futures)
+    - "third_friday": 3rd Friday of month (equity index: MES, MNQ, M2K, FESX)
+    - "third_wednesday": 3rd Wednesday of month (VIX futures)
+    - "last_business_day": Last weekday of month (generic fallback)
+    - "third_last_biz_day": 3rd-to-last business day of month (COMEX: MGC, SIL)
+    - "three_biz_before_25th_prior": 3 biz days before 25th of prior month (NYMEX crude: MCL)
+    - "three_biz_before_first": 3 biz days before 1st of contract month (NYMEX gas: NG)
+    - "seventh_last_biz_day": 7th-to-last business day of month (CBOT: 10Y/ZN)
 
 Contract month format: "YYYYMM" (e.g., "202603" = March 2026)
 """
@@ -71,7 +81,11 @@ def get_expiry_date(
         - "last_friday": Last Friday of month (MET crypto futures)
         - "third_friday": 3rd Friday of month (equity index: MES, MNQ, M2K, FESX)
         - "third_wednesday": 3rd Wednesday of month (VIX futures)
-        - "last_business_day": Last weekday of month (commodities: MGC, MCL, SIL, NG, 10Y)
+        - "last_business_day": Last weekday of month (generic fallback)
+        - "third_last_biz_day": 3rd-to-last business day (COMEX: MGC, SIL)
+        - "three_biz_before_25th_prior": 3 biz before 25th of prior month (NYMEX crude: MCL)
+        - "three_biz_before_first": 3 biz before 1st of contract month (NYMEX gas: NG)
+        - "seventh_last_biz_day": 7th-to-last business day (CBOT: 10Y/ZN)
 
     Args:
         contract_month: "YYYYMM" format (e.g., "202603")
@@ -104,6 +118,62 @@ def get_expiry_date(
         while last_date.weekday() >= 5:  # 5=Saturday, 6=Sunday
             last_date -= timedelta(days=1)
         return last_date
+
+    elif expiry_rule == "third_last_biz_day":
+        # 3rd-to-last business day of contract month (COMEX: MGC, SIL)
+        _, last_day = calendar.monthrange(year, month)
+        d = date(year, month, last_day)
+        biz_count = 0
+        while True:
+            if d.weekday() < 5:
+                biz_count += 1
+                if biz_count == 3:
+                    return d
+            d -= timedelta(days=1)
+
+    elif expiry_rule == "three_biz_before_25th_prior":
+        # 3 business days before the 25th of the month PRIOR to contract month
+        # (NYMEX crude oil: MCL)
+        if month == 1:
+            prior_year, prior_month = year - 1, 12
+        else:
+            prior_year, prior_month = year, month - 1
+        target = date(prior_year, prior_month, 25)
+        # If 25th falls on weekend, use the preceding business day
+        while target.weekday() >= 5:
+            target -= timedelta(days=1)
+        # Walk back 3 business days from the (adjusted) 25th
+        d = target
+        count = 0
+        while count < 3:
+            d -= timedelta(days=1)
+            if d.weekday() < 5:
+                count += 1
+        return d
+
+    elif expiry_rule == "three_biz_before_first":
+        # 3 business days before the 1st of the contract month
+        # (NYMEX natural gas: NG — this puts expiry in the prior month)
+        first_of_month = date(year, month, 1)
+        d = first_of_month
+        count = 0
+        while count < 3:
+            d -= timedelta(days=1)
+            if d.weekday() < 5:
+                count += 1
+        return d
+
+    elif expiry_rule == "seventh_last_biz_day":
+        # 7th-to-last business day of contract month (CBOT: 10Y/ZN T-Notes)
+        _, last_day = calendar.monthrange(year, month)
+        d = date(year, month, last_day)
+        biz_count = 0
+        while True:
+            if d.weekday() < 5:
+                biz_count += 1
+                if biz_count == 7:
+                    return d
+            d -= timedelta(days=1)
 
     else:
         raise ValueError(f"Unknown expiry_rule: {expiry_rule!r}")
@@ -221,11 +291,15 @@ def get_front_month(
         candidate_year = year
 
     candidate = f"{candidate_year:04d}{candidate_month:02d}"
-    expiry = get_expiry_date(candidate, expiry_rule)
 
-    # If current date is past or within roll window of this contract's expiry,
-    # use next contract
-    if current_date >= expiry - timedelta(days=roll_days):
-        candidate = get_next_contract_month(candidate, cycle)
+    # Keep rolling forward until we find a contract whose expiry is far enough away.
+    # NYMEX crude/gas contracts expire in the month BEFORE the contract month,
+    # so consecutive contracts can both be expired simultaneously.
+    for _ in range(12):  # Safety bound: max 12 rolls
+        expiry = get_expiry_date(candidate, expiry_rule)
+        if current_date >= expiry - timedelta(days=roll_days):
+            candidate = get_next_contract_month(candidate, cycle)
+        else:
+            break
 
     return candidate

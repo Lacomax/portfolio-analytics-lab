@@ -602,6 +602,7 @@ class IBKRConnector:
         exchange: str = "SMART",
         currency: str = "USD",
         last_trade_date: str = "",
+        trading_class: str = "",
     ) -> Any:
         """
         Create a contract for trading.
@@ -626,6 +627,8 @@ class IBKRConnector:
                 currency=currency,
                 lastTradeDateOrContractMonth=last_trade_date,
             )
+            if trading_class:
+                contract.tradingClass = trading_class
         elif security_type == "CRYPTO":
             # Crypto contracts require specific exchange (PAXOS or ZEROHASH)
             from ib_async import Crypto

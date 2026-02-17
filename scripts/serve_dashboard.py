@@ -1103,7 +1103,7 @@ timeScale:{{timeVisible:true,secondsVisible:false,rightOffset:2}},
 }});
 let _cd={json.dumps(candles)};
 const allMarkers={json.dumps(markers)};
-/* Compute Y-axis bounds from TP/SL/entry BEFORE setting data */
+/* Compute Y-axis bounds from TP/SL/entry for autoscale */
 let minP=Infinity,maxP=-Infinity;
 allMarkers.forEach(m=>{{
 if(m.entry>0){{if(m.entry<minP)minP=m.entry;if(m.entry>maxP)maxP=m.entry}}
@@ -1111,11 +1111,10 @@ if(m.stop>0){{if(m.stop<minP)minP=m.stop;if(m.stop>maxP)maxP=m.stop}}
 if(m.target>0){{if(m.target<minP)minP=m.target;if(m.target>maxP)maxP=m.target}}
 if(m.trailing>0){{if(m.trailing<minP)minP=m.trailing;if(m.trailing>maxP)maxP=m.trailing}}
 }});
-/* Filter candles to those overlapping TP/SL range (constrains Y-axis) */
-if(isFinite(minP)&&isFinite(maxP)){{const pad_=(maxP-minP)*0.15;
-_cd=_cd.filter(c=>c.high>=(minP-pad_)&&c.low<=(maxP+pad_))}}
-/* bg: invisible line series for TP/SL/entry lines (renders BEHIND candles) */
-const bg=chart.addLineSeries({{color:'transparent',lineWidth:0,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false}});
+function dimC(h,a){{h=h.replace('#','');if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];return'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')'}}
+/* bg: invisible line series — autoscaleInfoProvider ensures Y-axis includes entry/SL/TP */
+const bg=chart.addLineSeries({{color:'transparent',lineWidth:0,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false,
+autoscaleInfoProvider:()=>isFinite(minP)&&isFinite(maxP)?{{priceRange:{{minValue:minP,maxValue:maxP}}}}:null}});
 if(_cd.length>1)bg.setData([{{time:_cd[0].time,value:_cd[0].close}},{{time:_cd[_cd.length-1].time,value:_cd[_cd.length-1].close}}]);
 const cs=chart.addCandlestickSeries({{
 upColor:'#3fb950',downColor:'#f85149',borderUpColor:'#3fb950',borderDownColor:'#f85149',
@@ -1124,10 +1123,10 @@ cs.setData(_cd);
 const pfState={{}};
 function addLines(m){{
 const lines=[];
-if(m.entry>0)lines.push(bg.createPriceLine({{price:m.entry,color:m.color,lineWidth:1,lineStyle:0,axisLabelVisible:true,title:''}}));
-if(m.stop>0)lines.push(bg.createPriceLine({{price:m.stop,color:'rgba(248,81,73,0.35)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
-if(m.target>0)lines.push(bg.createPriceLine({{price:m.target,color:'rgba(63,185,80,0.35)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
-if(m.trailing>0&&m.trailing!==m.stop)lines.push(bg.createPriceLine({{price:m.trailing,color:'rgba(210,153,34,0.35)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}}));
+if(m.entry>0)lines.push(bg.createPriceLine({{price:m.entry,color:dimC(m.color,0.20),lineWidth:1,lineStyle:0,axisLabelVisible:true,title:''}}));
+if(m.stop>0)lines.push(bg.createPriceLine({{price:m.stop,color:'rgba(248,81,73,0.15)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
+if(m.target>0)lines.push(bg.createPriceLine({{price:m.target,color:'rgba(63,185,80,0.15)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
+if(m.trailing>0&&m.trailing!==m.stop)lines.push(bg.createPriceLine({{price:m.trailing,color:'rgba(210,153,34,0.15)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}}));
 return lines;}}
 allMarkers.forEach(m=>{{pfState[m.pf]={{visible:true,lines:addLines(m),data:m}}}});
 /* Entry arrow markers on chart (vertical entry indicator) */

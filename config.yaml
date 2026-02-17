@@ -885,7 +885,7 @@ ib_live_v4:
   enabled: true
   portfolio: "CARVER"               # One of: CONSERVATIVE, HYBRID, SMART, CARVER, MAX
   host: "127.0.0.1"
-  port: 4002                        # IB Gateway paper (4001=live, 7497=TWS paper)
+  port: 7497                        # TWS paper (4002=Gateway paper, 7496=TWS live)
   client_id: 10                     # Fixed client ID (no random — prevents ghost clients)
   timeout: 30                       # Connection timeout seconds
 
