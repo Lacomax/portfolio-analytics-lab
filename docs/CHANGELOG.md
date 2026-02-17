@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.7] - 2026-02-17
+
+### Fixed — Duplicate IB Stop Orders After Daemon Restart (Bug #60)
+- **Bug**: After IB Live daemon restart, `OrderManager.active_orders` (in-memory dict) was empty.
+  `OrderMonitor.check_all()` called `get_order_status()` which returned `None` for every pre-existing
+  stop order → false orphan detection every ~60s → `on_orphaned_order()` placed new stops without
+  cancelling old ones. For MCL-FUT, this created **8 duplicate stop orders** over ~6 hours, all live
+  on IB at the same price. If price hit the stop, ALL 8 would execute simultaneously (8x position).
+- **Fix 1** (`connection_manager.py:setup_order_manager`): After creating OrderManager, re-adopt
+  existing IB trades from `connector.ib.trades()` into `active_orders`. This is the primary fix —
+  `get_order_status()` now returns real status ("PreSubmitted") instead of None, so OrderMonitor
+  sees stops as healthy and does not trigger false orphan recovery.
+- **Fix 2** (`connection_manager.py:on_orphaned_order`): Defense-in-depth — cancel old stop order
+  on IB before placing replacement. Matches the cancel-before-replace pattern already used in
+  `sync_stop_to_ib()`. Added `order_manager` parameter.
+- **Fix 3** (`ib_live_v4.py:_make_on_orphaned_order_fn`): Wire `self.order_manager` through closure.
+- **User action**: Cancel the 7 orphan STP orders on TWS (keep only the latest).
+
+## [3.57.6] - 2026-02-17
+
+### Fixed — Dashboard uses live Yahoo prices for equity (all portfolios)
+- **Bug**: Dashboard used stale `current_price` from state files for equity calculation and per-position
+  P&L. When IB daemon (or paper trader) hadn't refreshed prices recently, equity could diverge from
+  Telegram `/status` which fetches live Yahoo prices. Most visible for IB positions (futures/crypto)
+  where price movement can be significant between daemon cycles.
+- **Fix** (`serve_dashboard.py`): Added `_refresh_live_prices()` — fetches live Yahoo prices for ALL
+  open positions (paper + IB) on each dashboard request. Updates `current_price` in-place before equity
+  calculation. Also recalculates paper portfolio equity (not just IB) so dashboard always matches
+  Telegram `/status`. Extracted `_calc_position_value()` helper to deduplicate the margin-aware equity
+  formula (futures/CFDs use margin + PnL, stocks/crypto use notional).
+- **Pattern**: Display layers must fetch live prices independently of daemon state files.
+  Bug prevention #40.
+
 ## [3.57.5] - 2026-02-17
 
 ### Fixed — Missing European Market Hours + Stale IB Equity Display

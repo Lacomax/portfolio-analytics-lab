@@ -13,6 +13,7 @@ Usage:
 import argparse
 import html as html_mod
 import json
+import logging
 import sys
 import threading
 import time
@@ -541,6 +542,95 @@ def _calc_trade_stats(trades: list) -> dict:
     }
 
 
+# ── Live price helpers ───────────────────────────────────────────────────
+
+
+def _calc_position_value(positions: list) -> float:
+    """Sum position values (margin-aware). Same formula as portfolio.get_equity()."""
+    value = 0.0
+    for p in positions:
+        margin = _n(p.get("margin_cost"), 0)
+        entry = _n(p.get("entry_price"), 0)
+        current = _n(p.get("current_price"), entry)
+        shares = _n(p.get("shares"), 0)
+        mult = _n(p.get("multiplier"), 1)
+        direction = p.get("direction", "long")
+        if margin > 0:
+            pnl = (
+                ((entry - current) if direction == "short" else (current - entry))
+                * shares
+                * mult
+            )
+            value += margin * shares + pnl
+        elif direction == "long":
+            value += shares * current * mult
+        else:
+            value += shares * (2 * entry - current) * mult
+    return value
+
+
+def _refresh_live_prices(portfolios: dict, ib_positions: list) -> None:
+    """Fetch live Yahoo prices and update current_price in all position dicts.
+
+    Also recalculates paper portfolio equity so dashboard stays fresh
+    between daemon scan cycles (matches Telegram /status behavior).
+    """
+    syms: set[str] = set()
+    for pdata in portfolios.values():
+        if isinstance(pdata, dict):
+            for pos in pdata.get("position_details", []):
+                s = pos.get("symbol", "")
+                if s:
+                    syms.add(s)
+    for pos in ib_positions:
+        s = pos.get("symbol", "")
+        if s:
+            syms.add(s)
+
+    if not syms:
+        return
+
+    try:
+        from src.utils.currency import get_price_in_usd
+        from src.utils.price_fetcher import fetch_live_prices
+
+        raw = fetch_live_prices(list(syms))
+        live = {s: get_price_in_usd(p, s) for s, p in raw.items()}
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Live price refresh failed: %s", e, exc_info=True
+        )
+        return  # Fall back to stored current_price
+
+    if not live:
+        return
+
+    # Update current_price in all position dicts
+    for pdata in portfolios.values():
+        if isinstance(pdata, dict):
+            for pos in pdata.get("position_details", []):
+                s = pos.get("symbol", "")
+                if s in live:
+                    pos["current_price"] = live[s]
+    for pos in ib_positions:
+        s = pos.get("symbol", "")
+        if s in live:
+            pos["current_price"] = live[s]
+
+    # Recalculate paper portfolio equity with live prices
+    for pdata in portfolios.values():
+        if not isinstance(pdata, dict):
+            continue
+        positions = pdata.get("position_details", [])
+        if not positions:
+            continue
+        cash = pdata.get("cash", 10000)
+        initial = pdata.get("initial_capital", 10000)
+        pdata["equity"] = cash + _calc_position_value(positions)
+        pdata["total_pnl"] = pdata["equity"] - initial
+        pdata["pnl_pct"] = (pdata["total_pnl"] / initial) * 100 if initial else 0
+
+
 # ── Collect all data ─────────────────────────────────────────────────────
 
 
@@ -553,9 +643,10 @@ def collect_data() -> dict:
     portfolios = state.get("portfolios", state)
     metadata = state.get("metadata", {})
 
-    # Add IB Live as a portfolio
+    # Extract IB positions first, then refresh ALL prices before equity calc
+    ib_positions: list[dict] = []
+    ib_trades: list[dict] = []
     if ib_state and ib_state.get("positions"):
-        ib_positions = []
         ib_trades = ib_state.get("trades", [])
         for sym, bridge in ib_state.get("positions", {}).items():
             orders = bridge.get("orders", {})
@@ -567,29 +658,14 @@ def collect_data() -> dict:
             pos["ib_state"] = order_state
             ib_positions.append(pos)
 
-        # Recalculate equity from cash + position values (same formula as
-        # recalculate_equity() in helpers.py).  Avoids stale top-level equity
-        # when IB daemon hasn't completed a scan since entry.
+    # Fetch live Yahoo prices for ALL open positions (paper + IB).
+    # Updates current_price in-place and recalculates paper equity.
+    _refresh_live_prices(portfolios, ib_positions)
+
+    # Add IB Live as a portfolio (uses live-refreshed current_price)
+    if ib_state and ib_state.get("positions"):
         ib_cash = ib_state.get("cash", 0)
-        ib_pos_value = 0.0
-        for pos in ib_positions:
-            margin = _n(pos.get("margin_cost"), 0)
-            entry = _n(pos.get("entry_price"), 0)
-            current = _n(pos.get("current_price"), entry)
-            shares = _n(pos.get("shares"), 0)
-            mult = _n(pos.get("multiplier"), 1)
-            direction = pos.get("direction", "long")
-            if margin > 0:
-                pnl = (
-                    ((entry - current) if direction == "short" else (current - entry))
-                    * shares
-                    * mult
-                )
-                ib_pos_value += margin * shares + pnl
-            elif direction == "long":
-                ib_pos_value += shares * current * mult
-            else:
-                ib_pos_value += shares * (2 * entry - current) * mult
+        ib_pos_value = _calc_position_value(ib_positions)
         ib_equity = ib_cash + ib_pos_value
         ib_pnl = ib_equity - 10000
         ib_wins = sum(1 for t in ib_trades if t.get("pnl", 0) > 0)
@@ -1599,7 +1675,7 @@ _mkChart('ch-eq',{{type:'bar',data:{{labels:eqL,datasets:[{{data:eqV,backgroundC
 def _footer(now: datetime) -> str:
     return f"""</div>
 <div style="text-align:center;padding:20px;color:var(--t3);font-size:.73rem;border-top:1px solid var(--bd);margin-top:20px">
-Generated {now.strftime("%Y-%m-%d %H:%M:%S")} &middot; Tradebot v3.55.2 &middot; Auto-refresh 60s</div>"""
+Generated {now.strftime("%Y-%m-%d %H:%M:%S")} &middot; Tradebot v3.57.6 &middot; Auto-refresh 60s</div>"""
 
 
 def _scripts(d: dict) -> str:

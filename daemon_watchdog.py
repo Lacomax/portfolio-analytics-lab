@@ -283,7 +283,7 @@ class DaemonWatchdog:
                     try:
                         # taskkill is fast and reliable
                         subprocess.run(
-                            ["taskkill", "/F", "/PID", pid],
+                            ["taskkill", "/F", "/T", "/PID", pid],
                             capture_output=True,
                             timeout=3,
                         )
@@ -438,42 +438,6 @@ class DaemonWatchdog:
 
         return killed
 
-    def _check_and_add_pid(
-        self, data: dict, current_pid: int, script_patterns: list, pids_to_kill: list
-    ):
-        """Helper to check if a process should be killed and add to list (legacy)."""
-        pid_str = data.get("pid", "")
-        if not pid_str or not pid_str.isdigit():
-            return
-
-        pid = int(pid_str)
-        if pid == current_pid:
-            return
-
-        cmdline = data.get("cmdline", "").lower()
-        exepath = data.get("exepath", "").lower()
-
-        # Check 1: Script name in CommandLine
-        for pattern in script_patterns:
-            if pattern.lower() in cmdline:
-                pids_to_kill.append(pid)
-                logger.debug(f"PID {pid} matches script pattern: {pattern}")
-                return
-
-        # Check 2: 'tradebot' in CommandLine or ExecutablePath
-        if "tradebot" in cmdline or "tradebot" in exepath:
-            pids_to_kill.append(pid)
-            logger.debug(f"PID {pid} matches tradebot directory")
-            return
-
-        # Check 3: Our specific directory patterns
-        dir_patterns = ["13_claude", "13-claude", "claude.ai"]
-        for pattern in dir_patterns:
-            if pattern in cmdline or pattern in exepath:
-                pids_to_kill.append(pid)
-                logger.debug(f"PID {pid} matches directory pattern: {pattern}")
-                return
-
     def _verify_all_stopped(self) -> bool:
         """Verify no trading processes are running.
 
@@ -588,6 +552,17 @@ class DaemonWatchdog:
             log_dir = self.base_path / "logs"
             log_dir.mkdir(exist_ok=True)
             stderr_path = log_dir / f"{name}_stderr.log"
+
+            # Rotate stderr log if it exceeds 10 MB
+            if stderr_path.exists() and stderr_path.stat().st_size > 10 * 1024 * 1024:
+                backup = stderr_path.with_suffix(".log.1")
+                try:
+                    if backup.exists():
+                        backup.unlink()
+                    stderr_path.rename(backup)
+                except OSError:
+                    pass  # Race or permission — proceed with append
+
             stderr_file = open(stderr_path, "a", encoding="utf-8")  # noqa: SIM115
             proc = subprocess.Popen(
                 cmd,
@@ -598,6 +573,9 @@ class DaemonWatchdog:
                 if os.name == "nt"
                 else 0,
             )
+            # Close our copy of the file descriptor — the child process
+            # inherited it and holds its own reference.  Bug: leaked FDs.
+            stderr_file.close()
 
             self.processes[name] = proc
             logger.info(f"Started {name} (PID: {proc.pid}) - {config['description']}")

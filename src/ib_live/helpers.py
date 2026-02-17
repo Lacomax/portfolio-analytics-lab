@@ -53,12 +53,29 @@ def load_validated_symbols_for_ib() -> dict[str, str]:
     """Load validated symbols with their timeframes from watchlist JSON.
 
     Delegates to ``src.utils.watchlist.load_validated_symbols()``.
+    Filters out asset classes whose position limit is 0 in config
+    (saves IB pacing budget and scan cycles).
 
     Returns:
         Dict mapping symbol -> timeframe (e.g., {"AAPL": "5m", "BTC-USD": "4h"}).
     """
+    from src.config import get_config
+    from src.core.symbol_classifier import is_crypto, is_crypto_futures
+
     symbols = load_validated_symbols()
-    logger.info("Loaded %s validated symbols", len(symbols))
+    total = len(symbols)
+
+    # Skip crypto if max_crypto=0 and max_crypto_weekend=0
+    cfg = get_config()
+    pos_limits = cfg.positions
+    if pos_limits.max_crypto <= 0 and pos_limits.max_crypto_weekend <= 0:
+        crypto_syms = [s for s in symbols if is_crypto(s) or is_crypto_futures(s)]
+        for s in crypto_syms:
+            del symbols[s]
+        if crypto_syms:
+            logger.info("Excluded %d crypto symbols (max_crypto=0)", len(crypto_syms))
+
+    logger.info("Loaded %s validated symbols (of %s total)", len(symbols), total)
     return symbols
 
 

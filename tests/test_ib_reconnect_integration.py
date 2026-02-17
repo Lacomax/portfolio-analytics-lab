@@ -178,6 +178,7 @@ class TestSetupOrderManager:
     def test_reuses_existing_order_manager(self, mock_connector):
         """Should return existing OrderManager if provided."""
         existing = MagicMock(spec=OrderManager)
+        existing.active_orders = {}
         om = setup_order_manager(
             connector=mock_connector,
             existing_order_manager=existing,

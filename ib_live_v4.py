@@ -739,6 +739,7 @@ class IBLiveTraderV4:
                 self._place_stop_fn,
                 self.save_state,
                 self.logger,
+                order_manager=self.order_manager,
             )
 
         return fn
@@ -1219,7 +1220,7 @@ def main():
 
     if PriceFetcher is not None:
         try:
-            price_fetcher = PriceFetcher(data_fetcher=data_fetcher)  # type: ignore[call-arg]
+            price_fetcher = PriceFetcher()
         except Exception as e:
             logger.warning("Failed to init PriceFetcher: %s", e)
 

@@ -480,6 +480,18 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Compute `equity = initial_capital + total_pnl` from live-derived P&L. Stored equity remains correct for internal circuit breaker decisions.
 - **Rule**: Display layers that mix stored state (cash, equity) with live-computed values (unrealized) must recompute derived values from the live data, not use stale stored aggregates.
 
+## 59. Dashboard Must Fetch Live Prices, Not Use Stale State (v3.57.6)
+
+- **Pattern**: Dashboard used `current_price` from state files for IB equity and per-position P&L. When the IB daemon hadn't refreshed prices (market moved, daemon stopped), dashboard equity diverged from Telegram `/status` which fetches live Yahoo prices.
+- **Fix**: Added `_refresh_live_prices()` — fetches live Yahoo prices for ALL open positions (paper + IB) on each dashboard request. Updates `current_price` in-place before equity calc. Also recalculates paper portfolio equity.
+- **Rule**: ALL display layers (dashboard, Telegram, CLI) must fetch live prices independently. Never trust `current_price` from daemon state files for display — it may be minutes or hours stale.
+
+## 60. Duplicate IB Stop Orders After Daemon Restart (v3.57.7)
+
+- **Pattern**: `OrderManager.active_orders` is an in-memory dict that is empty after daemon restart. `OrderMonitor` calls `get_order_status()` which looks up this dict — returns `None` for ALL pre-existing stops → false "orphaned" detection every ~60s → `on_orphaned_order()` places new stop WITHOUT cancelling old one. Over hours, this creates N duplicate stop orders on IB at the same price. If stop triggers, ALL N execute simultaneously (N x intended position size).
+- **Fix**: Re-adopt existing IB trades into `active_orders` from `connector.ib.trades()` in `setup_order_manager()`. Defense-in-depth: `on_orphaned_order()` now cancels the old stop before placing replacement.
+- **Rule**: Any in-memory order tracking dict (`active_orders`, `_tracked`) must be repopulated from IB on startup/reconnect. Never assume in-memory state survives daemon restart. Also: `cancel_order()` depends on `active_orders` — if the order isn't adopted, even explicit cancellation fails silently.
+
 ---
 
 ## Quick Checklist Before PR

@@ -142,6 +142,21 @@ def setup_order_manager(
         )
         _log.info("[CONNECT] OrderManager created")
 
+    # Re-adopt existing IB orders so get_order_status() / cancel_order()
+    # work after daemon restart.  Without this, active_orders is empty
+    # and OrderMonitor treats every pre-existing stop as "orphaned",
+    # placing duplicate stops on IB.  Bug Prevention #60.
+    if order_manager and connector.ib:
+        for trade in connector.ib.trades():
+            oid = trade.order.orderId
+            if oid and oid not in order_manager.active_orders:
+                order_manager.active_orders[oid] = trade
+        if order_manager.active_orders:
+            _log.info(
+                "[CONNECT] Re-adopted %d existing IB orders",
+                len(order_manager.active_orders),
+            )
+
     # Register IB error callback (Layer 3 stop protection)
     if connector.ib:
         connector.on_error_callback = on_error_callback
@@ -295,6 +310,7 @@ def on_orphaned_order(
     save_state_fn: Callable[[], None],
     log: logging.Logger | None = None,
     max_retries: int = MAX_ORPHAN_RETRIES,
+    order_manager: OrderManager | None = None,
 ) -> None:
     """Callback when OrderMonitor detects an unhealthy stop order.
 
@@ -320,6 +336,8 @@ def on_orphaned_order(
         save_state_fn: Callback to persist state after updating order IDs.
         log: Logger instance (falls back to module logger).
         max_retries: Max consecutive failures before giving up on a symbol.
+        order_manager: OrderManager for cancelling old stop before replacement.
+            If None, old stop is not explicitly cancelled (legacy behavior).
     """
     _log = log or logger
 
@@ -388,6 +406,14 @@ def on_orphaned_order(
                 failures,
                 max_retries,
             )
+
+        # Cancel old stop on IB before placing replacement (Bug Prevention #60).
+        # Matches the cancel-before-replace pattern in sync_stop_to_ib().
+        if order_manager:
+            try:
+                order_manager.cancel_order(order_id)
+            except Exception:
+                _log.debug("Old stop %s cancel failed (may already be gone)", order_id)
 
         # Place replacement stop
         new_id = place_protective_stop_fn(
