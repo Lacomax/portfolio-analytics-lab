@@ -461,6 +461,13 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: **Stop order "Filled" is a success, not an error.** NEVER treat a filled stop the same as a cancelled/missing one. A filled stop means the position was legitimately exited — the correct action is to clean up state, NOT to replace the stop.
 - **Corollary**: Any callback handler that receives reasons from multiple sources must distinguish between them. "Filled" ≠ "Cancelled" ≠ "Missing".
 
+## 56. Partial Exit Must Reduce position.entry_commission (v3.57.4)
+
+- **Pattern**: Partial exit pro-rates entry_commission for the Trade record (`entry_commission * shares_to_close / original_shares`) but does NOT reduce `position.entry_commission`. Final exit then records the full entry_commission again → total recorded = ~150% of actual. Also: partial exit stored Trade.pnl as NET (fees deducted), but full exit stored GROSS → inconsistent semantics cause Telegram to double-subtract fees.
+- **Fix**: (1) `exit_pipeline.py:300`: Partial Trade.pnl = GROSS (consistent with full exit). (2) `exit_pipeline.py:360`: `position.entry_commission -= entry_commission_portion`. (3) Telegram: Compute realized P&L from entry/exit prices, use stored `total_commissions` for fees.
+- **Rule**: When splitting a position into partial+final exits, ALL accounting fields (`shares`, `entry_commission`) must be proportionally reduced on the position after the partial. The final exit uses whatever remains on the position — no field should carry the original "full" value.
+- **Corollary**: For display calculations, prefer stored aggregates (`total_commissions`, `equity`) over summing per-trade fields. Trade records may have legacy format inconsistencies.
+
 ---
 
 ## Quick Checklist Before PR
@@ -480,6 +487,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] IB Live `_calculate_position_size()` has branch for new instrument type?
 - [ ] `_get_current_price()` returns USD (not local currency)?
 - [ ] IB close order ID stored on bridge (`bridge.orders.close_order_id`)?
+- [ ] Partial exit reduces `position.entry_commission` proportionally?
 - [ ] Entry pipeline eod_exempt matches exit pipeline eod_exempt?
 - [ ] `min_stop_distance` uses `stop_multiplier`, not hardcoded value?
 - [ ] IB import: `avg_cost` converted via `get_price_in_usd()` before storage?

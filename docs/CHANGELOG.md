@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.4] - 2026-02-17
+
+### Fixed — Partial Exit P&L Double-Counting (Bug #56)
+- **Bug 1 — Trade.pnl inconsistency**: Full exit stored GROSS pnl (`(exit-entry)*shares*mult`),
+  but partial exit stored NET pnl (`gross - entry_comm_portion - exit_comm`). When Telegram
+  summed Trade.pnl AND separately subtracted fees, partial trade fees were subtracted **twice**.
+- **Bug 2 — Entry commission double-counting**: After partial exit, `position.entry_commission`
+  was never reduced (only `.shares` was). So the final exit Trade recorded the FULL entry
+  commission again instead of just the remaining portion. Total recorded = ~150% of actual.
+- **Fix 1** (`exit_pipeline.py:300`): Partial exit Trade.pnl now stores GROSS (consistent with
+  full exit). Fees tracked separately via `entry_commission`/`exit_commission` fields.
+- **Fix 2** (`exit_pipeline.py:360`): `position.entry_commission -= entry_commission_portion`
+  after partial exit, so final exit records only the remaining portion.
+- **Fix 3** (`exit_pipeline.py:575`): `check_max_exits` saves original entry_commission before
+  calling `partial_exit_position` to preserve correct breakeven calculation.
+- **Fix 4** (`telegram_daemon.py:620-647`): Compute realized P&L from entry/exit prices (robust
+  for both old NET and new GROSS Trade.pnl formats). Use stored `total_commissions` instead
+  of summing per-trade fees (avoids double-counting for old data).
+- **Data migration**: Fixed 32 old partial+final trade records in `paper_trading_v4.json`
+  (16 partial pnl NET→GROSS, 16 final entry_commission deduplication).
+- **Verification**: All 5 portfolios now show exact P&L match (diff = 0 for no-position
+  portfolios, diff = estimated exit fees for portfolios with open positions).
+
 ## [3.57.3] - 2026-02-17
 
 ### Fixed — IB Data Fetcher Never Used IB (Always Yahoo Fallback)

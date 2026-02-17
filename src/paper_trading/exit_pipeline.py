@@ -297,7 +297,7 @@ class ExitPipeline:
             else 0
         )
 
-        pnl = gross_pnl - entry_commission_portion - exit_commission
+        pnl = gross_pnl  # GROSS, consistent with full exit (fees tracked separately)
         pnl_pct = position.get_pnl_pct(price)
 
         pos_id = (
@@ -355,8 +355,9 @@ class ExitPipeline:
             )
         portfolio.total_commissions += exit_commission
 
-        # Reduce position
+        # Reduce position (shares AND proportional entry commission)
         position.shares -= shares_to_close
+        position.entry_commission -= entry_commission_portion
         position.partial_exit_done = True
 
         self._logger.info(
@@ -571,6 +572,8 @@ class ExitPipeline:
             pnl_pct = position.get_pnl_pct(current_price)
             if pnl_pct >= (partial_pct * 100):
                 shares_to_close = position.shares * MAX_PARTIAL_FRACTION
+                # Save original entry_commission before partial_exit_position reduces it
+                original_entry_commission = position.entry_commission
                 if shares_to_close > min_partial_shares and self.partial_exit_position(
                     portfolio, symbol, shares_to_close, "PARTIAL_PROFIT"
                 ):
@@ -585,7 +588,7 @@ class ExitPipeline:
                         )
                     )
                     commission_per_share = (
-                        (position.entry_commission / original_shares)
+                        (original_entry_commission / original_shares)
                         if original_shares > 0
                         else 0
                     ) * 2

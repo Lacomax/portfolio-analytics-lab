@@ -617,14 +617,19 @@ class TradingTelegramBot:
         positions = pdata.get("position_details", [])
         trades = pdata.get("trades_history", [])
 
-        # Realized P&L GROSS = price diff only (Trade.pnl is already GROSS)
+        # Realized P&L GROSS — compute from entry/exit prices (robust for
+        # both old partial-NET and new partial-GROSS Trade.pnl formats)
         realized_gross = 0.0
-        closed_fees = 0.0
         for t in trades:
-            realized_gross += t.get("pnl", 0)  # Already GROSS (exit-entry)*shares*mult
-            entry_comm = t.get("entry_commission", 0)
-            exit_comm = t.get("exit_commission", 0)
-            closed_fees += entry_comm + exit_comm
+            shares = t.get("shares", 0)
+            entry_p = t.get("entry_price", 0)
+            exit_p = t.get("exit_price", 0)
+            mult = t.get("multiplier", 1)
+            d = t.get("direction", "long")
+            if d == "long":
+                realized_gross += (exit_p - entry_p) * shares * mult
+            else:
+                realized_gross += (entry_p - exit_p) * shares * mult
 
         # Unrealized P&L GROSS = price diff only
         unrealized_gross = 0.0
@@ -637,11 +642,12 @@ class TradingTelegramBot:
             unrealized_gross += self._calc_position_pnl(pos, float(price or 0.0))
             open_entry_fees += pos.get("entry_commission", 0)
 
-        # Estimated exit fees (same as entry)
-        open_exit_fees = open_entry_fees
-
-        # Total fees = closed fees + open entry fees + estimated exit fees
-        total_fees = closed_fees + open_entry_fees + open_exit_fees
+        # Fees: use stored total_commissions (correctly tracked by entry/exit
+        # pipelines via cash flows). This avoids the partial-exit entry_commission
+        # double-counting bug that existed in per-trade fee summation.
+        committed_fees = pdata.get("total_commissions", 0)
+        estimated_exit_fees = open_entry_fees  # estimate: exit comm ≈ entry comm
+        total_fees = committed_fees + estimated_exit_fees
 
         # Total P&L = Realized(gross) + Unrealized(gross) - All Fees
         total_pnl = realized_gross + unrealized_gross - total_fees
