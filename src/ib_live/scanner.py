@@ -896,27 +896,45 @@ def scan_and_enter(
 
     # ── Batch fetch & score (parallel per timeframe) ──────────────────
     signals: list[dict] = []
+    # ib_async is NOT thread-safe — reqHistoricalData must run on the
+    # IB event loop thread.  When the fetcher wraps IB, call directly
+    # from the main thread instead of dispatching to a ThreadPoolExecutor.
+    use_executor = getattr(data_fetcher, "thread_safe", True)
     executor = fetch_executor or ThreadPoolExecutor(max_workers=4)
     _executor_owned = fetch_executor is None  # Track if we created it
     fetch_tasks: dict[str, tuple] = {}
+    fetch_results: dict[str, dict] = {}  # For direct (non-executor) calls
     for tf, tf_symbols in by_timeframe.items():
         period = "60d" if tf in ("4h", "1h") else "5d"
         _log.info("Batch fetching %s symbols (%s)", len(tf_symbols), tf)
-        future = executor.submit(
-            data_fetcher.fetch_batch,
-            tf_symbols,
-            interval=tf,
-            period=period,
-        )
-        fetch_tasks[tf] = (future, tf_symbols)
+        if use_executor:
+            future = executor.submit(
+                data_fetcher.fetch_batch,
+                tf_symbols,
+                interval=tf,
+                period=period,
+            )
+            fetch_tasks[tf] = (future, tf_symbols)
+        else:
+            # Direct call on main thread (required for IB data fetcher)
+            try:
+                fetch_results[tf] = data_fetcher.fetch_batch(
+                    tf_symbols, interval=tf, period=period
+                )
+            except Exception as e:
+                _log.error("Batch fetch FAILED (%s): %s", tf, e)
+                fetch_results[tf] = {}
 
-    for tf, (future, tf_symbols) in fetch_tasks.items():
+    # Collect results from executor (if used)
+    for tf, (future, _tf_symbols) in fetch_tasks.items():
         try:
-            batch_data = future.result(timeout=BATCH_TIMEOUT)
+            fetch_results[tf] = future.result(timeout=BATCH_TIMEOUT)
         except Exception as e:
             _log.error("Batch fetch FAILED (%s): %s", tf, e)
-            continue
 
+    # ── Process fetched data & score ────────────────────────────────
+    for tf, tf_symbols in by_timeframe.items():
+        batch_data = fetch_results.get(tf, {})
         for sym in tf_symbols:
             try:
                 df = batch_data.get(sym)

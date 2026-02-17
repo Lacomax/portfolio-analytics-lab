@@ -83,6 +83,10 @@ class IBDataFetcher:
         self._pacing_window: deque[float] = deque()
         self._tier_stats: dict[str, TierStats] = {}
         self._cycle_count = 0
+        # ib_async is NOT thread-safe: reqHistoricalData must run on the
+        # same thread as the IB event loop.  The scanner checks this flag
+        # to avoid dispatching fetch_batch into a ThreadPoolExecutor.
+        self.thread_safe = False
 
     @property
     def _ib(self) -> Any | None:

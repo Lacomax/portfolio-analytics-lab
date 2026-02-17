@@ -8,14 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [3.57.3] - 2026-02-17
 
 ### Fixed — IB Data Fetcher Never Used IB (Always Yahoo Fallback)
-- **Bug**: `IBDataFetcher` was constructed with `connector.ib` (which is `None` before `connect()`
-  is called). Since Python passes the value not the reference, the fetcher permanently stored `None`
-  as its IB connection. All 134 symbols fell back to Yahoo every cycle (`YAHOO=134 | Pacing=0/55`).
-- **Root cause**: `ib_live_v4.py:1205` passed `connector.ib` at init time, but `connect_with_retry()`
-  runs later inside `run()`. The fetcher never saw the live connection.
-- **Fix**: Pass the `connector` object itself. Added `@property _ib` that lazily reads `connector.ib`
-  on each fetch call, picking up the connection established after construction.
-- IB Historical Data (reqHistoricalData) will now be used as Tier 1 for signal generation.
+- **Bug 1 — Dead reference**: `IBDataFetcher` was constructed with `connector.ib` (which is `None`
+  before `connect()` is called). The fetcher permanently stored `None` as its IB connection.
+  All 134 symbols fell back to Yahoo every cycle (`YAHOO=134 | Pacing=0/55`).
+- **Fix 1**: Pass `connector` object; added `@property _ib` that lazily reads `connector.ib`.
+- **Bug 2 — Thread safety**: Scanner dispatched `fetch_batch()` into `ThreadPoolExecutor` threads,
+  but `ib_async.reqHistoricalData()` requires the IB event loop thread. Worker threads send the
+  request but never receive responses (all timeout at 15s). Orders worked fine (main thread).
+- **Fix 2**: Added `thread_safe = False` flag to `IBDataFetcher`. Scanner now calls `fetch_batch()`
+  directly from the main thread when the fetcher is not thread-safe. Yahoo-only fetcher still uses
+  parallel executor (unchanged behavior for paper trader).
 
 ## [3.57.2] - 2026-02-17
 
