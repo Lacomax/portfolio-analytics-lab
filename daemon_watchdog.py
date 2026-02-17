@@ -433,7 +433,7 @@ class DaemonWatchdog:
                 logger.debug(f"pkill failed for 'tradebot': {e}")
 
         if killed > 0:
-            logger.info(f"Killed {killed} trading process(es)")
+            logger.info(f"{killed} trading process(es) killed")
             time.sleep(2)
 
         return killed
