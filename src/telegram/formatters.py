@@ -118,13 +118,25 @@ def format_duration(dur_mins: int) -> str:
 # =========================================================================
 
 # European market suffixes
-_EUROPE_SUFFIXES = (".L", ".MC", ".PA", ".DE", ".MI", ".AS", ".SW")
+_EUROPE_SUFFIXES = (
+    ".L",
+    ".MC",
+    ".PA",
+    ".DE",
+    ".MI",
+    ".AS",
+    ".SW",
+    ".LS",
+    ".OL",
+    ".HE",
+    ".AT",
+)
 
 # Asian market suffixes
-_ASIA_SUFFIXES = (".T", ".HK", ".SI", ".NS", ".KS")
+_ASIA_SUFFIXES = (".T", ".HK", ".SI", ".NS", ".KS", ".TW", ".SS", ".SZ")
 
 # Emerging market suffixes
-_EMERGING_SUFFIXES = (".JO", ".BA", ".AX", ".SN")
+_EMERGING_SUFFIXES = (".JO", ".BA", ".AX", ".SN", ".BK", ".JK")
 
 
 def get_market(symbol: str) -> str:

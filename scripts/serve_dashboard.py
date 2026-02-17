@@ -425,13 +425,26 @@ def classify_symbol(sym: str) -> str:
         return "FOREX"
     if s.endswith("-CFD"):
         return "CFD"
-    for sfx in (".L", ".MC", ".PA", ".MI", ".DE", ".AS", ".SW", ".ST", ".HE"):
+    for sfx in (
+        ".L",
+        ".MC",
+        ".PA",
+        ".MI",
+        ".DE",
+        ".AS",
+        ".SW",
+        ".ST",
+        ".HE",
+        ".LS",
+        ".OL",
+        ".AT",
+    ):
         if s.endswith(sfx):
             return "EU"
-    for sfx in (".T", ".HK", ".SI", ".KS", ".NS", ".AX"):
+    for sfx in (".T", ".HK", ".SI", ".KS", ".NS", ".AX", ".TW", ".SS", ".SZ"):
         if s.endswith(sfx):
             return "ASIA"
-    if s.endswith((".BA", ".JO", ".SA")):
+    if s.endswith((".BA", ".JO", ".SA", ".BK", ".JK", ".SN")):
         return "EMERGING"
     return "US"
 
@@ -643,12 +656,19 @@ def collect_data() -> dict:
             continue
         color = PORTFOLIO_COLORS.get(pname, "#888")
         short = PORTFOLIO_SHORT.get(pname, pname[:3].upper())
-        pf_pnl = pdata.get("total_pnl", 0)
         for pos in pdata.get("position_details", []):
             pos["_pf"] = pname
             pos["_pf_short"] = short
             pos["_pf_color"] = color
-            pos["_pf_pnl"] = pf_pnl
+            # Individual position P&L (not portfolio total)
+            entry_p = _n(pos.get("entry_price"), 0)
+            current_p = _n(pos.get("current_price"), 0)
+            p_shares = _n(pos.get("shares"), 0)
+            p_mult = _n(pos.get("multiplier"), 1)
+            if pos.get("direction", "long") == "long":
+                pos["_pf_pnl"] = round((current_p - entry_p) * p_shares * p_mult, 2)
+            else:
+                pos["_pf_pnl"] = round((entry_p - current_p) * p_shares * p_mult, 2)
             pos["_region"] = classify_symbol(pos.get("symbol", ""))
             all_positions.append(pos)
         for trade in pdata.get("trades_history", []):
@@ -908,6 +928,7 @@ def _equity_curve_section(portfolios: dict) -> str:
     # Collect all exit dates across portfolios for a common x-axis
     all_dates: set[str] = set()
     pf_trades: dict[str, list] = {}
+    today_str = datetime.now().strftime("%Y-%m-%d")
     for pname in order:
         pd = portfolios.get(pname)
         if not isinstance(pd, dict):
@@ -915,13 +936,17 @@ def _equity_curve_section(portfolios: dict) -> str:
         trades = sorted(
             pd.get("trades_history", []), key=lambda t: t.get("exit_time", "")
         )
-        if not trades:
-            continue
+        eq_now = pd.get("equity", 10000)
+        if not trades and abs(eq_now - 10000) < 0.01:
+            continue  # Truly empty portfolio (no trades, default equity)
         pf_trades[pname] = trades
         for t in trades:
             xt = t.get("exit_time", "")[:10]
             if xt:
                 all_dates.add(xt)
+        # Portfolio with positions but no closed trades yet (e.g. IB Live)
+        if not trades:
+            all_dates.add(today_str)
 
     if not all_dates:
         return ""
@@ -938,6 +963,10 @@ def _equity_curve_section(portfolios: dict) -> str:
             d = t.get("exit_time", "")[:10]
             if d:
                 eq_by_date[d] = round(eq, 2)
+        # If no closed trades, use current equity at today's date
+        if not trades:
+            pdata = portfolios.get(pname, {})
+            eq_by_date[today_str] = round(pdata.get("equity", 10000), 2)
         data = []
         last_eq = 10000.0
         for d in sorted_dates:
@@ -960,13 +989,15 @@ def _equity_curve_section(portfolios: dict) -> str:
 <h2>Equity Curves <span class="cnt">{len(datasets)} portfolios</span></h2></div>
 <div class="cc"><div class="eq-chart"><canvas id="ch-equity"></canvas></div></div>
 <script>
-new Chart(document.getElementById('ch-equity'),{{type:'line',
+setTimeout(function(){{
+const _cv=document.getElementById('ch-equity');if(_cv){{const _ex=Chart.getChart(_cv);if(_ex)_ex.destroy();
+new Chart(_cv,{{type:'line',
 data:{{labels:{json.dumps(sorted_dates)},datasets:{json.dumps(datasets)}}},
 options:{{responsive:true,maintainAspectRatio:false,
 plugins:{{legend:{{position:'top',labels:{{boxWidth:10,padding:12,font:{{size:11}}}}}}}},
 scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v.toLocaleString()}}}},
 x:{{grid:{{display:false}},ticks:{{maxTicksLimit:12,font:{{size:9}}}}}}}},
-interaction:{{intersect:false,mode:'index'}}}}}});
+interaction:{{intersect:false,mode:'index'}}}}}});}}}},20);
 </script></div>"""
 
 
@@ -1118,17 +1149,20 @@ tt.innerHTML='<div class="tt-pf" style="color:'+found.color+'">'+found.pf+' '+fo
 tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-160)+'px';tt.style.top=(param.point.y+12)+'px'}}
 else{{tt.style.display='none'}}}});
 chart.timeScale().fitContent();
-/* Y-axis range: min(SL) to max(TP) of active portfolios */
+/* Y-axis range: bounded by min(SL,entry,trailing) to max(TP,entry) */
 let minP=Infinity,maxP=-Infinity;
 allMarkers.forEach(m=>{{
+if(m.entry>0){{if(m.entry<minP)minP=m.entry;if(m.entry>maxP)maxP=m.entry}}
 if(m.stop>0&&m.stop<minP)minP=m.stop;
 if(m.target>0&&m.target>maxP)maxP=m.target;
+if(m.trailing>0&&m.trailing<minP)minP=m.trailing;
 }});
 /* Fallback to candle range if no TP/SL */
 if(!isFinite(minP)||!isFinite(maxP)){{_cd.forEach(c_=>{{if(c_.low<minP)minP=c_.low;if(c_.high>maxP)maxP=c_.high}})}};
-const pad_=(maxP-minP)*0.05;
-cs.applyOptions({{autoscaleInfoProvider:()=>({{priceRange:{{minValue:minP-pad_,maxValue:maxP+pad_}}}})
-}});
+const pad_=(maxP-minP)*0.08;
+const _rangeProvider=()=>({{priceRange:{{minValue:minP-pad_,maxValue:maxP+pad_}}}});
+cs.applyOptions({{autoscaleInfoProvider:_rangeProvider}});
+bg.applyOptions({{autoscaleInfoProvider:_rangeProvider}});
 new ResizeObserver(()=>chart.applyOptions({{width:c.offsetWidth}})).observe(c);
 }})();
 </script></div>""")
@@ -1578,13 +1612,17 @@ def _analytics_section(portfolios: dict, trades: list) -> str:
 <div class="cc"><h3>Portfolio Heat</h3><div class="ch"><canvas id="ch-heat"></canvas></div></div>
 <div class="cc"><h3>Equity Distribution</h3><div class="ch"><canvas id="ch-eq"></canvas></div></div></div></div>
 <script>
+/* setTimeout ensures DOM reflow after AJAX innerHTML replacement */
+setTimeout(function(){{
+function _mkChart(id,cfg){{const cv=document.getElementById(id);if(!cv)return;const ex=Chart.getChart(cv);if(ex)ex.destroy();return new Chart(cv,cfg)}}
 Chart.defaults.color='#8b949e';Chart.defaults.borderColor='#30363d';
-new Chart(document.getElementById('ch-pnl'),{{type:'bar',data:{{labels:{json.dumps(pf_l)},datasets:[{{data:{json.dumps(pf_v)},backgroundColor:{json.dumps(pf_c)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,plugins:{{legend:{{display:false}}}},scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v}}}},x:{{grid:{{display:false}}}}}}}}}});
-if({json.dumps(el)}.length>0)new Chart(document.getElementById('ch-exit'),{{type:'doughnut',data:{{labels:{json.dumps(eld)},datasets:[{{data:{json.dumps(ev)},backgroundColor:{json.dumps(ecl)},borderWidth:0,hoverOffset:8}}]}},options:{{responsive:true,maintainAspectRatio:false,cutout:'60%',plugins:{{legend:{{position:'right',labels:{{boxWidth:10,padding:10,font:{{size:10}}}}}}}}}}}});
-else document.getElementById('ch-exit').parentElement.innerHTML='<p style="text-align:center;color:#6e7681;padding-top:100px">No trades yet</p>';
-new Chart(document.getElementById('ch-heat'),{{type:'bar',data:{{labels:{json.dumps(hl)},datasets:[{{data:{json.dumps(hv)},backgroundColor:{json.dumps(hc)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{{legend:{{display:false}}}},scales:{{x:{{max:10,grid:{{color:'#21262d'}},ticks:{{callback:v=>v+'%'}}}},y:{{grid:{{display:false}}}}}}}}}});
+_mkChart('ch-pnl',{{type:'bar',data:{{labels:{json.dumps(pf_l)},datasets:[{{data:{json.dumps(pf_v)},backgroundColor:{json.dumps(pf_c)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,plugins:{{legend:{{display:false}}}},scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v}}}},x:{{grid:{{display:false}}}}}}}}}});
+if({json.dumps(el)}.length>0)_mkChart('ch-exit',{{type:'doughnut',data:{{labels:{json.dumps(eld)},datasets:[{{data:{json.dumps(ev)},backgroundColor:{json.dumps(ecl)},borderWidth:0,hoverOffset:8}}]}},options:{{responsive:true,maintainAspectRatio:false,cutout:'60%',plugins:{{legend:{{position:'right',labels:{{boxWidth:10,padding:10,font:{{size:10}}}}}}}}}}}});
+else{{const _el=document.getElementById('ch-exit');if(_el)_el.parentElement.innerHTML='<p style="text-align:center;color:#6e7681;padding-top:100px">No trades yet</p>'}};
+_mkChart('ch-heat',{{type:'bar',data:{{labels:{json.dumps(hl)},datasets:[{{data:{json.dumps(hv)},backgroundColor:{json.dumps(hc)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{{legend:{{display:false}}}},scales:{{x:{{max:10,grid:{{color:'#21262d'}},ticks:{{callback:v=>v+'%'}}}},y:{{grid:{{display:false}}}}}}}}}});
 const eqL={json.dumps(pf_l)},eqV={json.dumps([round(portfolios.get(pn, {}).get("equity", 10000), 2) for pn in ["conservative", "hybrid", "smart", "carver", "max", "ib_live"] if isinstance(portfolios.get(pn), dict)])};
-new Chart(document.getElementById('ch-eq'),{{type:'bar',data:{{labels:eqL,datasets:[{{data:eqV,backgroundColor:{json.dumps(pf_c)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,plugins:{{legend:{{display:false}}}},scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v.toLocaleString()}}}},x:{{grid:{{display:false}}}}}}}}}});
+_mkChart('ch-eq',{{type:'bar',data:{{labels:eqL,datasets:[{{data:eqV,backgroundColor:{json.dumps(pf_c)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,plugins:{{legend:{{display:false}}}},scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v.toLocaleString()}}}},x:{{grid:{{display:false}}}}}}}}}});
+}},20);
 </script>"""
 
 
