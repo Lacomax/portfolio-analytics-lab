@@ -1,7 +1,7 @@
 """3-tier OHLCV data fetcher: IB Realtime -> IB Delayed -> Yahoo.
 
 Usage:
-    fetcher = IBDataFetcher(ib_connection, yahoo_fetcher, logger)
+    fetcher = IBDataFetcher(connector=ib_connector, yahoo_fetcher=yahoo, log=logger)
     ohlcv = fetcher.fetch_batch(["AAPL", "9984.T"], "1h", "60d")
 """
 
@@ -62,15 +62,17 @@ class IBDataFetcher:
 
     def __init__(
         self,
-        ib_connection: Any | None,
         yahoo_fetcher: Any,
+        connector: Any | None = None,
         log: logging.Logger | None = None,
         cache_ttl: int = 300,
         pacing_limit: int = 55,
         ib_timeout: int = 15,
         prefer_ib: bool = True,
     ):
-        self._ib = ib_connection
+        # Store connector reference — read .ib lazily so it picks up
+        # the connection established AFTER this object is created.
+        self._connector = connector
         self._yahoo = yahoo_fetcher
         self._log = log or logger
         self._cache: dict[tuple[str, str], CacheEntry] = {}
@@ -81,6 +83,17 @@ class IBDataFetcher:
         self._pacing_window: deque[float] = deque()
         self._tier_stats: dict[str, TierStats] = {}
         self._cycle_count = 0
+
+    @property
+    def _ib(self) -> Any | None:
+        """Lazy IB connection: reads from connector each call.
+
+        This ensures we pick up the live connection established by
+        connect_with_retry() AFTER IBDataFetcher was constructed.
+        """
+        if self._connector is not None:
+            return getattr(self._connector, "ib", None)
+        return None
 
     def fetch(
         self,

@@ -1202,9 +1202,8 @@ def main():
         and data_fetcher is not None
     ):
         try:
-            ib_conn = connector.ib if connector else None
             data_fetcher = IBDataFetcher(
-                ib_connection=ib_conn,
+                connector=connector,
                 yahoo_fetcher=data_fetcher,
                 log=logger,
                 cache_ttl=ds_cfg.get("cache_ttl_seconds", 300),

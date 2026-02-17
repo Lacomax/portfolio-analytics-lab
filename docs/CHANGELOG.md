@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.3] - 2026-02-17
+
+### Fixed — IB Data Fetcher Never Used IB (Always Yahoo Fallback)
+- **Bug**: `IBDataFetcher` was constructed with `connector.ib` (which is `None` before `connect()`
+  is called). Since Python passes the value not the reference, the fetcher permanently stored `None`
+  as its IB connection. All 134 symbols fell back to Yahoo every cycle (`YAHOO=134 | Pacing=0/55`).
+- **Root cause**: `ib_live_v4.py:1205` passed `connector.ib` at init time, but `connect_with_retry()`
+  runs later inside `run()`. The fetcher never saw the live connection.
+- **Fix**: Pass the `connector` object itself. Added `@property _ib` that lazily reads `connector.ib`
+  on each fetch call, picking up the connection established after construction.
+- IB Historical Data (reqHistoricalData) will now be used as Tier 1 for signal generation.
+
 ## [3.57.2] - 2026-02-17
 
 ### Fixed — Telegram /status P&L Display Mismatch
