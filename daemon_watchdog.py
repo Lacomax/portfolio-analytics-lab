@@ -601,6 +601,22 @@ class DaemonWatchdog:
 
             self.processes[name] = proc
             logger.info(f"Started {name} (PID: {proc.pid}) - {config['description']}")
+
+            # Seed heartbeat file with new PID so --status shows correct info
+            # before the daemon writes its own heartbeat (IB can take 1-2 min)
+            heartbeat_file = HEARTBEAT_FILES.get(name)
+            if heartbeat_file:
+                try:
+                    seed = {
+                        "timestamp": datetime.now().isoformat(),
+                        "pid": proc.pid,
+                        "status": "starting",
+                    }
+                    with open(heartbeat_file, "w", encoding="utf-8") as hf:
+                        json.dump(seed, hf, indent=2)
+                except Exception as e:
+                    logger.debug(f"Could not seed heartbeat for {name}: {e}")
+
             return True
 
         except Exception as e:
