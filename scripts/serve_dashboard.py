@@ -539,7 +539,8 @@ def collect_data() -> dict:
     _refresh_live_prices(portfolios, ib_positions)
 
     # Add IB Live as a portfolio (uses live-refreshed current_price)
-    if ib_state and ib_state.get("positions"):
+    # Always show IB row when state file exists (even after reset with 0 positions)
+    if ib_state:
         ib_initial = ib_state.get("initial_capital", 10000)
         ib_cash = ib_state.get("cash", 0)
         ib_pos_value = _calc_position_value(ib_positions)

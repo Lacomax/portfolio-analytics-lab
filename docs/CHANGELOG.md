@@ -5,6 +5,76 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.13] - 2026-02-18
+
+### Fixed — 23-item `src/core/` audit (4 CRITICAL, 7 HIGH, 7 MEDIUM, 5 LOW)
+
+#### CRITICAL (4)
+- **C1: R:R bypass in MAX/HYBRID** (`entry_filters.py`): `if rr > 0 and rr < min_rr` allowed R:R=0 or
+  negative signals to enter. Added `_check_dynamic_rr()` helper that rejects `rr <= 0` before threshold check.
+- **C2: `get_breakeven_pct` per-asset for MAX** (`trading_config.py`): Was returning `min(crypto, stock)`
+  regardless of asset type. Now checks `is_crypto(symbol)` and returns correct per-asset breakeven.
+- **C3: `_classify_market` missing leveraged_set** (`trading_config.py`): Called `is_leveraged_etf(symbol)`
+  without config's leveraged set. Added `leveraged_set` parameter and updated all 3 call sites.
+- **C4: Redundant `or is_crypto_futures()`** (`entry_filters.py`): Dead code in `check_position_limits()`
+  — `is_crypto_futures()` is subset of `is_futures()` (both end in `-FUT`). Simplified to `is_futures()`.
+
+#### HIGH (7)
+- **H1: Signal dict mutation** (`entry_filters.py`): 3 sites mutated `signal["volume_ratio"]` in a "pure
+  function" module. Added `volume_ratio: float` field to `EntryDecision`. Updated entry_pipeline.py return
+  types from `tuple[bool, str]` to `EntryDecision`, paper_trader_v4.py caller, and all tests.
+- **H2: Lazy imports in hot path** (`commission.py`): Moved `get_contract_spec`, `get_forex_spec`,
+  `get_cfd_spec` from per-call lazy imports to top-level module imports.
+- **H3: Redundant lazy imports** (`exit_engine.py`): Removed duplicate `is_crypto`/`is_crypto_futures`
+  imports inside `check_smart_partial_exit` (already imported at module level).
+- **H4: 5×80 LOC duplication** (`entry_filters.py`): Extracted `_common_entry_checks()`, `_stock_filters()`,
+  `_check_a2_a3()`, `_check_dynamic_rr()`, `_fmt()` helpers. ~400 LOC reduction.
+- **H5: Frozen dataclass bypass** (`trading_config.py`): Replaced `MaxConfig.__post_init__` with
+  `object.__setattr__` → `field(default_factory=...)` in `from_overrides()` factory.
+- **H6: SIL-FUT full-size** (`futures_registry.py`): Documented as intentionally full-size silver
+  (requires $12K+ equity for 1 contract).
+- **H7: NG-FUT full-size** (`futures_registry.py`): Documented as intentionally full-size natural gas.
+
+#### MEDIUM (7)
+- **M1: `initial_shares` redundancy** (`types.py`): Converted to property alias of `original_shares`.
+  Added `_position_patched_init` for backward compatibility with constructor kwarg.
+- **M2: Static currency rates** (`constants.py`): Added `validate_currency_rates()` function that
+  compares hardcoded rates against live rates and returns warnings if drift > threshold.
+- **M3: Quality hierarchy incomplete** (`entry_filters.py`): Replaced hardcoded GOOD/EXCELLENT set
+  with `QUALITY_ORDER = {"EXCELLENT": 4, "GOOD": 3, "FAIR": 2, "POOR": 1}` dict.
+- **M4: Exit priority** (`exit_engine.py`): Moved stop loss check before time exit check so
+  STOP_LOSS takes priority over TIME_EXIT when both trigger simultaneously.
+- **M5: `check_volume` inconsistent return** (`entry_filters.py`): Resolved by H1 — volume_ratio
+  now returned via `EntryDecision.volume_ratio`, `check_volume` still returns `tuple[bool, float]`.
+- **M6: CORRELATED_PAIRS validation** (`symbol_classifier.py`): Added M2K→MES/MNQ symmetry,
+  added IBUS30-CFD→MES/MNQ and corresponding reverse entries.
+- **M7: `max_position_pct` conversion guard** (`trading_config.py`): Added `_safe_pct_conversion()`
+  that detects values > 1.0 (already percentages) and skips the ×100 multiplication.
+
+#### LOW (5)
+- **L1: Missing exports** (`__init__.py`): Added `calculate_futures_size`, `calculate_cfd_size`,
+  `calculate_forex_size`, `calculate_dynamic_breakeven_pct` to exports.
+- **L2: Lazy import** (`entry_filters.py`): Moved `is_us_stock` from lazy import inside
+  `check_position_limits()` to top-level import.
+- **L3: ExitReason enum usage** (`exit_engine.py`): Replaced string literals with `ExitReason.*.value`.
+- **L4: Unused parameter** (`exit_engine.py`): Documented `portfolio_name` in `_check_smart_time_exit`
+  as intentionally unused (shared time exit params across SMART/HYBRID).
+- **L5: Leveraged ETF consolidation** (`constants.py`): Added
+  `ALL_LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS` as single source of truth.
+
+### Stats
+- **Files changed**: 17 (9 src/core/, 2 pipeline/trader, 3 tests, 2 docs, 1 script)
+- **Tests**: 2,989 passing (0 failures, +7 new tests for C1/C2 fixes)
+
+## [3.57.12] - 2026-02-18
+
+### Fixed — CRITICAL: IB Live double currency conversion on entry (IBJP225-CFD $1.48M phantom P&L)
+
+- **`src/ib_live/scanner.py:1012`**: Live price override applied `get_price_in_usd()` on an already-USD price from `helpers.get_current_price()` (which converts internally). For IBJP225-CFD: `382.47 USD × 0.0067 = $2.56` instead of `$382.47`. Result: 3,901 contracts sized (should be ~26), creating $1M notional on $10K account with $1.48M phantom P&L.
+- **Root cause**: Two functions with the same name (`get_current_price`) but different return contracts — paper trader's version returns raw Yahoo prices (native currency), IB Live's version returns USD-converted prices. Scanner assumed native currency.
+- **Affected**: All non-USD symbols with live price override: IBJP225 (JPY), IBHK50 (HKD), IBDE40/IBFR40/IBES35 (EUR), IBGB100 (GBP), IBAU200 (AUD), all international stocks (.T/.L/.MC/.MI/.PA/.DE/.HK/.SI/.NS). USD symbols (US stocks, crypto, IBUS500/IBUS30/IBUST100) unaffected (FX rate = 1.0).
+- **Fix**: Removed redundant `get_price_in_usd()` wrapper — `sig["entry_price"] = price` (already USD).
+
 ## [3.57.11] - 2026-02-18
 
 ### Fixed — 28-item script audit (CRIT/HIGH/MED/LOW)

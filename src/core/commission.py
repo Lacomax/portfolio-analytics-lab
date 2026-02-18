@@ -16,6 +16,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 
+from src.core.futures_registry import get_cfd_spec, get_contract_spec, get_forex_spec
 from src.core.symbol_classifier import (
     is_cfd_index,
     is_crypto,
@@ -23,6 +24,9 @@ from src.core.symbol_classifier import (
     is_futures,
     is_leveraged_etf,
 )
+
+# NOTE: trading_config imports commission (circular), so MetFuturesLimits
+# must stay as a lazy import inside calculate_commission().
 
 
 @dataclass(frozen=True)
@@ -171,8 +175,6 @@ def calculate_commission(
 
     if is_futures(symbol):
         # All futures: flat per-contract commission from registry
-        from src.core.futures_registry import get_contract_spec
-
         spec = get_contract_spec(symbol)
         if spec:
             return max(spec.commission_per_side, shares * spec.commission_per_side)
@@ -184,8 +186,6 @@ def calculate_commission(
 
     if is_forex(symbol):
         # Forex: basis-point commission on notional value
-        from src.core.futures_registry import get_forex_spec
-
         forex_spec = get_forex_spec(symbol)
         if forex_spec:
             comm = value * (forex_spec.commission_bps / 10000)
@@ -194,8 +194,6 @@ def calculate_commission(
 
     if is_cfd_index(symbol):
         # CFD indices: spread-based cost (no explicit IBKR commission)
-        from src.core.futures_registry import get_cfd_spec
-
         cfd_spec = get_cfd_spec(symbol)
         if cfd_spec:
             return value * (cfd_spec.spread_bps / 10000)

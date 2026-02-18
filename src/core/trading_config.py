@@ -243,9 +243,23 @@ class MaxConfig:
 
     enabled: bool = True
 
-    # Entry thresholds per asset class
-    entry_crypto: MaxEntryConfig | None = None
-    entry_stock: MaxEntryConfig | None = None
+    # Entry thresholds per asset class (default_factory avoids frozen __post_init__)
+    entry_crypto: MaxEntryConfig = field(
+        default_factory=lambda: MaxEntryConfig(
+            min_score=50,  # CPCV 2026-02-13 rerun: raised to 50
+            rr_high_vol=2.0,
+            rr_normal_vol=1.5,
+            rr_low_vol=1.2,
+        )
+    )
+    entry_stock: MaxEntryConfig = field(
+        default_factory=lambda: MaxEntryConfig(
+            min_score=55,  # CPCV 2026-02-12: raised from 45 (quality filter stocks)
+            rr_high_vol=2.5,
+            rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
+            rr_low_vol=1.5,
+        )
+    )
 
     # Trailing stops (ATR multipliers)
     trailing_crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
@@ -267,31 +281,6 @@ class MaxConfig:
 
     # Sizing (same as CARVER)
     use_carver_sizing: bool = True
-
-    def __post_init__(self) -> None:
-        # Initialize defaults for mutable fields after frozen init
-        object.__setattr__(
-            self,
-            "entry_crypto",
-            self.entry_crypto
-            or MaxEntryConfig(
-                min_score=50,  # CPCV 2026-02-13 rerun: raised to 50
-                rr_high_vol=2.0,
-                rr_normal_vol=1.5,
-                rr_low_vol=1.2,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "entry_stock",
-            self.entry_stock
-            or MaxEntryConfig(
-                min_score=55,  # CPCV 2026-02-12: raised from 45 (quality filter stocks)
-                rr_high_vol=2.5,
-                rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
-                rr_low_vol=1.5,
-            ),
-        )
 
 
 @dataclass(frozen=True)
@@ -387,11 +376,30 @@ class VixThresholdsConfig:
     high_position_mult: float = 0.25  # 25% size when VIX > high
 
 
-def _classify_market(symbol: str) -> str:
+def _safe_pct_convert(value: float) -> float:
+    """Convert a fractional percentage (0.20) to whole (20.0), capped at 100.
+
+    Config YAML stores max_position_pct as a fraction (e.g. 0.20 = 20%).
+    If someone accidentally writes 20 (already whole), the * 100 would
+    produce 2000%. This guard detects values > 1.0 (already percentages)
+    and skips the multiplication, then caps the result at 100.
+    """
+    if value > 1.0:
+        # Already a percentage (e.g. 20 meaning 20%), don't multiply
+        return min(value, 100.0)
+    return min(value * 100, 100.0)
+
+
+def _classify_market(symbol: str, leveraged_set: frozenset[str] | None = None) -> str:
     """Map symbol to CPCV market category key.
 
     Used by per-market-per-portfolio overrides (v3.56.1).
     Categories match SimConfig/MarketParams field names.
+
+    Args:
+        symbol: Trading symbol.
+        leveraged_set: Config's leveraged ETF set. Passed to is_leveraged_etf()
+                       so classification matches the config's definition.
     """
     if not symbol:
         return ""
@@ -413,7 +421,7 @@ def _classify_market(symbol: str) -> str:
         return "forex"
     if is_cfd_index(symbol):
         return "cfd"
-    if is_leveraged_etf(symbol):
+    if is_leveraged_etf(symbol, leveraged_set):
         return "leveraged"
     if is_european(symbol):
         return "european"
@@ -611,8 +619,14 @@ class TradingConfig:
         """
         pf = portfolio_name.lower() if portfolio_name else ""
         if pf == "max":
-            # MAX uses per-asset breakeven, but for the general check
-            # return the crypto value as the lower of the two
+            # MAX uses per-asset breakeven: crypto vs stock
+            from src.core.symbol_classifier import is_crypto, is_crypto_futures
+
+            if symbol and (is_crypto(symbol) or is_crypto_futures(symbol)):
+                return self.max_portfolio.breakeven_crypto_pct
+            if symbol:
+                return self.max_portfolio.breakeven_stock_pct
+            # No symbol provided: return conservative (lower) value
             return min(
                 self.max_portfolio.breakeven_crypto_pct,
                 self.max_portfolio.breakeven_stock_pct,
@@ -622,7 +636,7 @@ class TradingConfig:
             if overrides:
                 # Per-market override (v3.56.1)
                 if symbol and overrides.market_overrides:
-                    market = _classify_market(symbol)
+                    market = _classify_market(symbol, self.leveraged_etfs)
                     if market:
                         mkt_ov = overrides.market_overrides.get(market)
                         if mkt_ov and mkt_ov.breakeven_pct is not None:
@@ -658,7 +672,7 @@ class TradingConfig:
             if overrides:
                 # Per-market override (v3.56.1)
                 if symbol and overrides.market_overrides:
-                    market = _classify_market(symbol)
+                    market = _classify_market(symbol, self.leveraged_etfs)
                     if market:
                         mkt_ov = overrides.market_overrides.get(market)
                         if mkt_ov and mkt_ov.partial_exit_pct is not None:
@@ -697,7 +711,7 @@ class TradingConfig:
             if overrides:
                 # Per-market override (v3.56.1)
                 if symbol and overrides.market_overrides:
-                    market = _classify_market(symbol)
+                    market = _classify_market(symbol, self.leveraged_etfs)
                     if market:
                         mkt_ov = overrides.market_overrides.get(market)
                         if mkt_ov and mkt_ov.stop_atr_minimum is not None:
@@ -751,7 +765,7 @@ class TradingConfig:
             max_futures=pos_raw.get("max_futures", 4),
             max_forex=pos_raw.get("max_forex", 3),
             max_cfds=pos_raw.get("max_cfds", 3),
-            max_position_pct=pos_raw.get("max_position_pct", 0.20) * 100,
+            max_position_pct=_safe_pct_convert(pos_raw.get("max_position_pct", 0.20)),
             min_position_value=pos_raw.get("min_position_value", 200.0),
         )
 
@@ -796,7 +810,9 @@ class TradingConfig:
         carver_cfg = CarverConfig(
             atr_risk_pct=carver_raw.get("atr_risk_pct", 1.0),
             atr_multiplier=carver_raw.get("atr_multiplier", 1.5),
-            max_position_pct=carver_raw.get("max_position_pct", 0.20) * 100,
+            max_position_pct=_safe_pct_convert(
+                carver_raw.get("max_position_pct", 0.20)
+            ),
             kelly_min_trades=carver_raw.get("kelly_min_trades", 20),
             kelly_default_fraction=carver_raw.get("kelly_default_fraction", 0.02),
             kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.10),
@@ -939,8 +955,11 @@ class TradingConfig:
         max_be_raw = max_raw.get("breakeven", {})
         max_pe_raw = max_raw.get("partial_exit", {})
 
-        max_entry_crypto = (
-            MaxEntryConfig(
+        # Build entry configs: when YAML section is empty, omit the kwarg
+        # so MaxConfig's default_factory creates the canonical defaults.
+        max_entry_kwargs: dict[str, MaxEntryConfig] = {}
+        if max_crypto_raw:
+            max_entry_kwargs["entry_crypto"] = MaxEntryConfig(
                 min_quality=max_crypto_raw.get("min_quality", "GOOD"),
                 min_score=max_crypto_raw.get("min_score", 50),  # CPCV 2026-02-13 rerun
                 dynamic_rr=max_crypto_raw.get("dynamic_rr", True),
@@ -951,12 +970,8 @@ class TradingConfig:
                 rr_low_vol=max_crypto_raw.get("rr_low_vol", 1.2),
                 min_rr_ratio=max_crypto_raw.get("min_rr_ratio", 1.2),
             )
-            if max_crypto_raw
-            else None
-        )
-
-        max_entry_stock = (
-            MaxEntryConfig(
+        if max_stock_raw:
+            max_entry_kwargs["entry_stock"] = MaxEntryConfig(
                 min_quality=max_stock_raw.get("min_quality", "GOOD"),
                 min_score=max_stock_raw.get("min_score", 55),  # CPCV 2026-02-12
                 dynamic_rr=max_stock_raw.get("dynamic_rr", True),
@@ -965,14 +980,10 @@ class TradingConfig:
                 rr_low_vol=max_stock_raw.get("rr_low_vol", 1.5),
                 min_rr_ratio=max_stock_raw.get("min_rr_ratio", 1.5),
             )
-            if max_stock_raw
-            else None
-        )
 
         max_cfg = MaxConfig(
             enabled=max_raw.get("enabled", True),
-            entry_crypto=max_entry_crypto,
-            entry_stock=max_entry_stock,
+            **max_entry_kwargs,
             trailing_crypto=max_trailing_raw.get(
                 "crypto", 2.0
             ),  # CPCV 2026-02-13 rerun

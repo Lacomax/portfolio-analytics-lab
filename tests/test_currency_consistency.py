@@ -433,6 +433,117 @@ def test_state_load_warns_on_high_price(caplog, tmp_path):
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def test_scanner_live_price_no_double_conversion():
+    """IB scanner live price override must NOT double-convert USD prices.
+
+    Bug v3.57.12: helpers.get_current_price() returns USD (converts internally).
+    Scanner line 1012 wrapped it with get_price_in_usd() AGAIN, dividing by
+    the FX rate a second time. IBJP225-CFD: $382.47 * 0.0067 = $2.56.
+    Result: 3,901 contracts instead of ~26, $1.48M phantom P&L.
+    """
+    from unittest.mock import MagicMock, patch
+
+    from src.core.entry_filters import EntryDecision
+    from src.ib_live.scanner import ScanContext, scan_and_enter
+
+    # Build a minimal scorer that returns a JPY CFD signal
+    mock_scorer = MagicMock()
+    signal_obj = MagicMock()
+    signal_obj.score = 55
+    signal_obj.direction = "long"
+    signal_obj.entry_quality = "EXCELLENT"
+    signal_obj.price = 38247.0  # Raw Yahoo ^N225 price (JPY)
+    signal_obj.stop_loss = 37000.0
+    signal_obj.target = 40000.0
+    signal_obj.risk_reward = 2.0
+    mock_scorer.generate_signal.return_value = signal_obj
+
+    # Mock data fetcher returning valid DataFrame
+    import numpy as np
+    import pandas as pd
+
+    df = pd.DataFrame(
+        {
+            "open": np.random.uniform(37000, 39000, 50),
+            "high": np.random.uniform(38000, 40000, 50),
+            "low": np.random.uniform(36000, 38000, 50),
+            "close": np.random.uniform(37000, 39000, 50),
+            "volume": np.random.uniform(1e6, 5e6, 50),
+        }
+    )
+    mock_fetcher = MagicMock()
+    mock_fetcher.fetch_batch.return_value = {"IBJP225-CFD": df}
+
+    # Mock get_current_price_fn returning USD price (already converted)
+    # This simulates helpers.get_current_price() which calls get_price_in_usd internally
+    usd_price = 382.47  # 38247 * 0.0067 * 1.5 approx
+    mock_get_price = MagicMock(return_value=usd_price)
+
+    # Track what entry_price the execute_entry_fn receives
+    received_signals = []
+
+    def mock_execute(sym, sig):
+        received_signals.append(sig.copy())
+        return False  # Don't actually enter
+
+    mock_config = MagicMock()
+    mock_config.positions.max_position_pct = 15.0
+    mock_config.crypto.correlation_threshold = 0.90
+    mock_config.risk.correlation_threshold_stock = 0.70
+    mock_config.risk.daily_loss_limit_pct = -2.0
+    mock_config.risk.emergency_drawdown_pct = 10.0
+
+    ctx = ScanContext(
+        scorer=mock_scorer,
+        data_fetcher=mock_fetcher,
+        validated_symbols={"IBJP225-CFD": "4h"},
+        config=mock_config,
+        portfolio_name="CARVER",
+        positions={},
+        trades=[],
+        recently_closed={},
+        equity=10000.0,
+        cash=10000.0,
+        peak_equity=10000.0,
+        day_start_equity=10000.0,
+        consecutive_losses=0,
+        current_regime="SIDEWAYS",
+        current_vix=20.0,
+        cooling_until=None,
+        execute_entry_fn=mock_execute,
+        get_current_price_fn=mock_get_price,
+    )
+
+    # Patch entry filter + signal validation to always pass (we're testing price, not filters)
+    always_enter = EntryDecision(can_enter=True, reason="test")
+    with (
+        patch("src.ib_live.scanner.validate_signal", return_value=True),
+        patch("src.ib_live.scanner.can_enter", return_value=always_enter),
+        patch(
+            "src.ib_live.scanner.check_io_entry_criteria", return_value=(True, "OK", {})
+        ),
+        patch(
+            "src.ib_live.scanner.check_intra_cycle_correlation", return_value=(True, "")
+        ),
+    ):
+        scan_and_enter(ctx)
+
+    # Scanner should have called execute_entry_fn with the signal
+    assert len(received_signals) == 1, "Expected one signal to reach execute_entry_fn"
+
+    entry_price = received_signals[0]["entry_price"]
+    # Entry price should be the USD price from get_current_price (382.47),
+    # NOT the double-converted value (382.47 * 0.0067 = 2.56)
+    assert entry_price > 100, (
+        f"Double conversion bug! entry_price={entry_price:.4f} "
+        f"(expected ~{usd_price}, got {entry_price} which looks like "
+        f"{usd_price} * FX_rate)"
+    )
+    assert entry_price == pytest.approx(
+        usd_price, rel=0.01
+    ), f"entry_price={entry_price} should equal live price {usd_price}"
+
+
 def test_get_currency_for_symbol_import_error_has_logging():
     """get_currency_for_symbol should log an error when futures_registry
     import fails for CFD symbols."""

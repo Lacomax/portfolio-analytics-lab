@@ -793,11 +793,11 @@ class TestCanEnterConservative:
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         signal = _make_signal(score=60, entry_quality="EXCELLENT")
 
-        ok, reason = pipeline.can_enter_conservative(signal, portfolio)
+        result = pipeline.can_enter_conservative(signal, portfolio)
         # Core filter may reject depending on limits, but I/O checks pass
         # The result depends on core filter logic; we just verify no crash
-        assert isinstance(ok, bool)
-        assert isinstance(reason, str)
+        assert isinstance(result.can_enter, bool)
+        assert isinstance(result.reason, str)
 
     def test_base_criteria_fail_propagates(self):
         """Base check failure short-circuits before core filter."""
@@ -805,9 +805,9 @@ class TestCanEnterConservative:
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         signal = _make_signal()
 
-        ok, reason = pipeline.can_enter_conservative(signal, portfolio)
-        assert ok is False
-        assert "VIX panic" in reason
+        result = pipeline.can_enter_conservative(signal, portfolio)
+        assert result.can_enter is False
+        assert "VIX panic" in result.reason
 
     def test_sector_check_fail_blocks(self):
         """Sector regime failure blocks entry."""
@@ -819,9 +819,9 @@ class TestCanEnterConservative:
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         signal = _make_signal(symbol="AAPL", score=60)
 
-        ok, reason = pipeline.can_enter_conservative(signal, portfolio)
-        assert ok is False
-        assert "Sector" in reason
+        result = pipeline.can_enter_conservative(signal, portfolio)
+        assert result.can_enter is False
+        assert "Sector" in result.reason
 
 
 class TestCanEnterHybrid:
@@ -832,8 +832,8 @@ class TestCanEnterHybrid:
         portfolio = Portfolio("HYBRID", initial_capital=10000.0)
         signal = _make_signal()
 
-        ok, reason = pipeline.can_enter_hybrid(signal, portfolio)
-        assert ok is False
+        result = pipeline.can_enter_hybrid(signal, portfolio)
+        assert result.can_enter is False
 
     def test_crypto_bypasses_sector(self):
         """Crypto should bypass sector check (sector check only for non-crypto)."""
@@ -845,10 +845,10 @@ class TestCanEnterHybrid:
         portfolio = Portfolio("HYBRID", initial_capital=10000.0)
         signal = _make_signal(symbol="BTC-USD", entry_price=50000.0, shares=0.01)
 
-        ok, reason = pipeline.can_enter_hybrid(signal, portfolio)
+        result = pipeline.can_enter_hybrid(signal, portfolio)
         # Sector check should not block crypto
         # (core filter may still reject for other reasons)
-        assert "Sector" not in reason
+        assert "Sector" not in result.reason
 
 
 class TestCanEnterSmart:
@@ -859,8 +859,8 @@ class TestCanEnterSmart:
         portfolio = Portfolio("SMART", initial_capital=10000.0)
         signal = _make_signal()
 
-        ok, reason = pipeline.can_enter_smart(signal, portfolio)
-        assert ok is False
+        result = pipeline.can_enter_smart(signal, portfolio)
+        assert result.can_enter is False
 
 
 class TestCanEnterCarver:
@@ -871,8 +871,8 @@ class TestCanEnterCarver:
         portfolio = Portfolio("CARVER", initial_capital=10000.0)
         signal = _make_signal()
 
-        ok, reason = pipeline.can_enter_carver(signal, portfolio)
-        assert ok is False
+        result = pipeline.can_enter_carver(signal, portfolio)
+        assert result.can_enter is False
 
 
 class TestCanEnterMax:
@@ -883,8 +883,8 @@ class TestCanEnterMax:
         portfolio = Portfolio("MAX", initial_capital=10000.0)
         signal = _make_signal()
 
-        ok, reason = pipeline.can_enter_max(signal, portfolio)
-        assert ok is False
+        result = pipeline.can_enter_max(signal, portfolio)
+        assert result.can_enter is False
 
 
 # =============================================================================

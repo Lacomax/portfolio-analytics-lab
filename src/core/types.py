@@ -15,6 +15,7 @@ Design decisions:
 """
 
 import dataclasses
+import functools
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -120,7 +121,9 @@ class Position:
     partial_exit_done: bool = False
     entry_volume_ratio: float = 1.0
     original_shares: float = 0.0
-    initial_shares: float = 0.0  # alias used by some backtests
+    # NOTE: initial_shares removed as field (was always == original_shares).
+    # Now a property alias. Constructor still accepts initial_shares= kwarg
+    # via _patch_position_init() wrapper for backward compatibility.
 
     # --- MAE/MFE tracking (Ralph Vince) ---
     mae: float = 0.0  # Maximum Adverse Excursion (%)
@@ -167,6 +170,15 @@ class Position:
                 filtered[k] = v
         return cls(**filtered)  # type: ignore[arg-type]
 
+    @property
+    def initial_shares(self) -> float:
+        """Deprecated alias for original_shares (kept for backward compatibility)."""
+        return self.original_shares
+
+    @initial_shares.setter
+    def initial_shares(self, value: float) -> None:
+        self.original_shares = value
+
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
         if self.lowest_price <= 0:
@@ -175,8 +187,6 @@ class Position:
             self.highest_price = self.entry_price
         if self.current_price <= 0:
             self.current_price = self.entry_price
-        if self.initial_shares <= 0 and self.shares > 0:
-            self.initial_shares = self.shares
         if self.original_shares <= 0 and self.shares > 0:
             self.original_shares = self.shares
 
@@ -238,6 +248,24 @@ class Position:
         if price < self.lowest_price:
             self.lowest_price = price
         self.update_mae_mfe(price)
+
+
+# Patch Position.__init__ to accept initial_shares= kwarg for backward
+# compatibility (backtests/unified_engine.py passes it as a constructor arg).
+# Routes it to original_shares so the property alias works.
+_position_original_init = Position.__init__
+
+
+@functools.wraps(_position_original_init)
+def _position_patched_init(
+    self: Position, *args: Any, initial_shares: float = 0.0, **kwargs: Any
+) -> None:
+    _position_original_init(self, *args, **kwargs)
+    if initial_shares > 0 and self.original_shares <= 0:
+        self.original_shares = initial_shares
+
+
+Position.__init__ = _position_patched_init  # type: ignore[method-assign]
 
 
 @dataclass

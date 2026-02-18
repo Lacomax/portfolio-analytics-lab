@@ -20,23 +20,45 @@ from enum import Enum
 CRYPTO_FUTURES_SYMBOLS: set[str] = {"MET-FUT"}
 
 # Hardcoded correlation pairs: futures <-> spot (always blocked together)
-# Also covers equity index cluster and precious metals cluster
+# Also covers equity index cluster and precious metals cluster.
+# MUST be symmetric: if A lists B, then B must list A. Use
+# validate_correlated_pairs() to verify symmetry at startup.
 CORRELATED_PAIRS: dict[str, set[str]] = {
     # Crypto futures <-> spot
     "MET-FUT": {"ETH-USD"},
     "ETH-USD": {"MET-FUT"},
-    # Equity index cluster (highly correlated micro futures)
-    "MES-FUT": {"MNQ-FUT", "IBUS500-CFD"},
-    "MNQ-FUT": {"MES-FUT", "IBUST100-CFD"},
+    # Equity index cluster (highly correlated micro futures + Russell 2000)
+    "MES-FUT": {"MNQ-FUT", "M2K-FUT", "IBUS500-CFD"},
+    "MNQ-FUT": {"MES-FUT", "M2K-FUT", "IBUST100-CFD"},
+    "M2K-FUT": {"MES-FUT", "MNQ-FUT"},
     # Precious metals cluster
     "MGC-FUT": {"SIL-FUT"},
     "SIL-FUT": {"MGC-FUT"},
-    # CFD ↔ Futures (same underlying index)
+    # CFD <-> Futures (same underlying index)
     "IBUS500-CFD": {"MES-FUT"},
     "IBUST100-CFD": {"MNQ-FUT"},
     "IBDE40-CFD": {"FESX-FUT"},
     "FESX-FUT": {"IBDE40-CFD"},
 }
+
+
+def validate_correlated_pairs() -> list[str]:
+    """Check that CORRELATED_PAIRS is symmetric.
+
+    Pure function (no I/O). Returns a list of asymmetry warnings.
+    If the list is empty, all pairs are correctly symmetric.
+    """
+    issues: list[str] = []
+    for sym, correlated in CORRELATED_PAIRS.items():
+        for partner in correlated:
+            if partner not in CORRELATED_PAIRS:
+                issues.append(f"{partner} in {sym}'s correlated set but has no entry")
+            elif sym not in CORRELATED_PAIRS[partner]:
+                issues.append(
+                    f"{sym} <-> {partner} asymmetry: "
+                    f"{sym} lists {partner} but not vice versa"
+                )
+    return issues
 
 
 def is_crypto_futures(symbol: str) -> bool:

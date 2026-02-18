@@ -279,13 +279,14 @@ class TestCanEnterHybridDynamicRR:
         result = can_enter_hybrid(signal, snap, config, vix_level=12.0)
         assert not result.can_enter
 
-    def test_zero_rr_passes(self):
-        """R:R of 0 passes (data unavailable scenario)."""
+    def test_zero_rr_rejected(self):
+        """C1 FIX: R:R=0 is now rejected (was silently passing before)."""
         signal = make_signal(symbol="BTC-USD", risk_reward=0)
         snap = make_snapshot()
         config = make_config()
         result = can_enter_hybrid(signal, snap, config, vix_level=30.0)
-        assert result.can_enter
+        assert not result.can_enter
+        assert "R:R" in result.reason
 
     def test_default_vix_level(self):
         """Default vix_level=20.0 uses normal_vol thresholds."""
@@ -349,16 +350,17 @@ class TestCanEnterMaxDynamicRR:
         result = can_enter_max(signal, snap, config, vix_level=10.0)
         assert result.can_enter
 
-    def test_zero_rr_passes(self):
-        """R:R=0 passes (data unavailable)."""
+    def test_zero_rr_rejected(self):
+        """C1 FIX: R:R=0 is now rejected (was silently passing before)."""
         signal = make_signal(symbol="BTC-USD", risk_reward=0, score=50)
         snap = make_snapshot(name="MAX")
         config = make_config()
         result = can_enter_max(signal, snap, config, vix_level=30.0)
-        assert result.can_enter
+        assert not result.can_enter
+        assert "R:R" in result.reason
 
     def test_volume_ratio_set_on_success(self):
-        """Successful MAX entry sets volume_ratio in signal dict."""
+        """Successful MAX entry returns volume_ratio via EntryDecision."""
         signal = make_signal(symbol="BTC-USD", risk_reward=2.5, score=50)
         snap = make_snapshot(name="MAX")
         config = make_config()
@@ -372,8 +374,9 @@ class TestCanEnterMaxDynamicRR:
         )
         result = can_enter_max(signal, snap, config, df=df, vix_level=20.0)
         assert result.can_enter
-        assert "volume_ratio" in signal
-        assert signal["volume_ratio"] == pytest.approx(2.0)
+        # H1: volume_ratio now on EntryDecision, not mutated into signal dict
+        assert result.volume_ratio == pytest.approx(2.0)
+        assert "volume_ratio" not in signal  # signal dict not mutated
 
     def test_low_volume_rejected(self):
         """MAX rejects low volume (A3 filter)."""

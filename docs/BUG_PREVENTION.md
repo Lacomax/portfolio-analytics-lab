@@ -492,6 +492,13 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Re-adopt existing IB trades into `active_orders` from `connector.ib.trades()` in `setup_order_manager()`. Defense-in-depth: `on_orphaned_order()` now cancels the old stop before placing replacement.
 - **Rule**: Any in-memory order tracking dict (`active_orders`, `_tracked`) must be repopulated from IB on startup/reconnect. Never assume in-memory state survives daemon restart. Also: `cancel_order()` depends on `active_orders` — if the order isn't adopted, even explicit cancellation fails silently.
 
+## 61. IB Live Scanner Double Currency Conversion on Live Price Override (v3.57.12)
+
+- **Pattern**: `helpers.get_current_price()` returns USD-converted prices (calls `get_price_in_usd()` internally at line 305). But `scanner.py:1012` called `get_price_in_usd()` again on the result, dividing by the FX rate a second time. For USD symbols (rate=1.0), the double conversion is invisible. For JPY/EUR/GBP/HKD/AUD symbols, prices are divided by the FX rate twice.
+- **v3.57.12 bug**: IBJP225-CFD live price = ¥38,247 → `helpers.get_current_price()` → $382.47 USD (correct) → scanner `get_price_in_usd(382.47)` → $382.47 × 0.0067 = $2.56 (catastrophic). Sized 3,901 contracts instead of ~26. $1.48M phantom P&L on $10K account.
+- **Why not caught earlier**: Only affects non-USD symbols when `get_current_price_fn` succeeds (returns non-zero). USD stocks and crypto (rate=1.0) are invisible. Paper trader's `scanner.get_current_price()` does NOT convert (returns raw Yahoo price), so the paper trader was never affected.
+- **Rule**: When a function returns "price in USD", NEVER wrap it again with `get_price_in_usd()`. Document return currency in function docstrings. Functions named `get_current_price` in IB Live vs paper trader return different currencies — this asymmetry is the root cause. Consider renaming to `get_current_price_usd()` in IB Live helpers.
+
 ---
 
 ## Quick Checklist Before PR
@@ -516,6 +523,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] `min_stop_distance` uses `stop_multiplier`, not hardcoded value?
 - [ ] IB import: `avg_cost` converted via `get_price_in_usd()` before storage?
 - [ ] Commission/slippage models receive USD prices (not local currency)?
+- [ ] Live price override does NOT re-convert already-USD prices via `get_price_in_usd()`?
 - [ ] Safety-critical checks (EOD close, circuit breakers) run BEFORE data fetch guards?
 - [ ] IB `cashQty` rounded to 2 decimal places?
 - [ ] CPCV param names match production config field names? (`tiered_tier1_pct` ≠ `tier1_profit_pct`)

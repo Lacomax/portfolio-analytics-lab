@@ -46,6 +46,7 @@ from src.core import (
     is_crypto,
     is_leveraged_etf,
 )
+from src.core.entry_filters import EntryDecision
 from src.core.position_sizer import (
     calculate_cfd_size,
     calculate_forex_size,
@@ -480,20 +481,20 @@ class EntryPipeline:
         signal: dict,
         portfolio: Portfolio,
         cycle_entries: list[str] | None = None,
-    ) -> tuple[bool, str]:
+    ) -> EntryDecision:
         """CONSERVATIVE entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
         ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         snapshot = portfolio.to_snapshot(self.config)
-        decision = can_enter_conservative(
+        return can_enter_conservative(
             signal=signal,
             snapshot=snapshot,
             config=self.config,
@@ -506,7 +507,6 @@ class EntryPipeline:
             max_leveraged=MAX_LEVERAGED_ETFS,
             leveraged_count=self._get_leveraged_count(portfolio),
         )
-        return decision.can_enter, decision.reason
 
     def can_enter_hybrid(
         self,
@@ -514,22 +514,22 @@ class EntryPipeline:
         portfolio: Portfolio,
         df=None,
         cycle_entries: list[str] | None = None,
-    ) -> tuple[bool, str]:
+    ) -> EntryDecision:
         """HYBRID entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
         ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         snapshot = portfolio.to_snapshot(self.config)
         vix = self._get_current_vix()
         vix = vix if vix > 0 else 20.0
-        decision = can_enter_hybrid(
+        return can_enter_hybrid(
             signal=signal,
             snapshot=snapshot,
             config=self.config,
@@ -545,7 +545,6 @@ class EntryPipeline:
             volume_avg_bars=VOLUME_AVG_BARS,
             vix_level=vix,
         )
-        return decision.can_enter, decision.reason
 
     def can_enter_smart(
         self,
@@ -553,20 +552,20 @@ class EntryPipeline:
         portfolio: Portfolio,
         df=None,
         cycle_entries: list[str] | None = None,
-    ) -> tuple[bool, str]:
+    ) -> EntryDecision:
         """SMART entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
         ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         snapshot = portfolio.to_snapshot(self.config)
-        decision = can_enter_smart(
+        return can_enter_smart(
             signal=signal,
             snapshot=snapshot,
             config=self.config,
@@ -581,27 +580,26 @@ class EntryPipeline:
             leveraged_count=self._get_leveraged_count(portfolio),
             volume_avg_bars=VOLUME_AVG_BARS,
         )
-        return decision.can_enter, decision.reason
 
     def can_enter_carver(
         self,
         signal: dict,
         portfolio: Portfolio,
         cycle_entries: list[str] | None = None,
-    ) -> tuple[bool, str]:
+    ) -> EntryDecision:
         """CARVER entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
         ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         snapshot = portfolio.to_snapshot(self.config)
-        decision = can_enter_carver(
+        return can_enter_carver(
             signal=signal,
             snapshot=snapshot,
             config=self.config,
@@ -614,7 +612,6 @@ class EntryPipeline:
             max_leveraged=MAX_LEVERAGED_ETFS,
             leveraged_count=self._get_leveraged_count(portfolio),
         )
-        return decision.can_enter, decision.reason
 
     def can_enter_max(
         self,
@@ -622,22 +619,22 @@ class EntryPipeline:
         portfolio: Portfolio,
         df: pd.DataFrame | None = None,
         cycle_entries: list[str] | None = None,
-    ) -> tuple[bool, str]:
+    ) -> EntryDecision:
         """MAX entry: I/O checks + core filter."""
         symbol = signal.get("symbol", "")
 
         ok, reason = self.check_base_entry_criteria(signal, portfolio, cycle_entries)
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         ok, reason = self._io_checks_sector_calendar(symbol, signal.get("score", 0))
         if not ok:
-            return False, reason
+            return EntryDecision(False, reason)
 
         snapshot = portfolio.to_snapshot(self.config)
         vix = self._get_current_vix()
         vix = vix if vix > 0 else 20.0
-        decision = can_enter_max(
+        return can_enter_max(
             signal=signal,
             snapshot=snapshot,
             config=self.config,
@@ -653,7 +650,6 @@ class EntryPipeline:
             vix_level=vix,
             volume_avg_bars=VOLUME_AVG_BARS,
         )
-        return decision.can_enter, decision.reason
 
     def _get_current_regime(self) -> str:
         """Get current regime from parent trader via closure."""
@@ -702,6 +698,7 @@ class EntryPipeline:
         use_smart_sizing: bool = False,
         use_carver_sizing: bool = False,
         df: pd.DataFrame | None = None,
+        entry_volume_ratio: float = 1.0,
     ) -> bool:
         """Enter a new position."""
         symbol = signal["symbol"]
@@ -1019,7 +1016,7 @@ class EntryPipeline:
             signal_score=signal.get("score", 0),
             signal_price=signal_price,
             partial_exit_done=False,
-            entry_volume_ratio=signal.get("volume_ratio", 1.0),
+            entry_volume_ratio=entry_volume_ratio,
             original_shares=shares,
             contract_month=contract_month,
             multiplier=multiplier,

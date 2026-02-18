@@ -605,9 +605,9 @@ class PaperTraderV4:
                     kwargs: dict = {"cycle_entries": pf_cycle}
                     if pcfg["use_df"]:
                         kwargs["df"] = df
-                    can, reason = filter_method(signal_item, portfolio, **kwargs)
+                    decision = filter_method(signal_item, portfolio, **kwargs)
 
-                    if can:
+                    if decision.can_enter:
                         # Resolve sizing flags (HYBRID uses sentinel strings)
                         smart_flag = pcfg["smart"]
                         carver_flag = pcfg["carver"]
@@ -625,11 +625,14 @@ class PaperTraderV4:
                             use_smart_sizing=use_smart,
                             use_carver_sizing=use_carver,
                             df=df if pcfg["use_df"] else None,
+                            entry_volume_ratio=decision.volume_ratio,
                         )
                         if entered:
                             pf_cycle.append(symbol)
                     else:
-                        self._log_decision("SKIP", pname.upper(), symbol, reason)
+                        self._log_decision(
+                            "SKIP", pname.upper(), symbol, decision.reason
+                        )
 
                 except Exception as e:
                     self._logger.error(

@@ -184,6 +184,8 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         roll_days=5,
         asset_subclass="commodity",
     ),
+    # NOTE: Full-size silver (5000 oz). Requires equity > $60K for 1 contract
+    # at 20% max position. Position sizer returns 0 at lower equity levels.
     "SIL-FUT": FuturesContractSpec(
         symbol="SIL-FUT",
         yahoo_ticker="SI=F",
@@ -198,6 +200,9 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         roll_days=5,
         asset_subclass="commodity",
     ),
+    # NOTE: Full-size natural gas (10,000 MMBtu). Margin $2,500 allows 1
+    # contract at $12.5K+ equity. High notional exposure -- dual-cap sizing
+    # limits this.
     "NG-FUT": FuturesContractSpec(
         symbol="NG-FUT",
         yahoo_ticker="NG=F",

@@ -58,6 +58,13 @@ BULL_ETFS: frozenset[str] = frozenset(
     }
 )
 
+# Complete leveraged ETF set (inverse + bull) for broad classification/regime
+# filtering. NOTE: This is a superset of symbol_classifier.DEFAULT_LEVERAGED_ETFS
+# and TradingConfig.leveraged_etfs, which only contain the TRADED subset (11 symbols
+# loaded from config.yaml). Use ALL_LEVERAGED_ETFS for "is this any leveraged ETF?"
+# classification; use config.leveraged_etfs for "is this in our trading universe?".
+ALL_LEVERAGED_ETFS: frozenset[str] = INVERSE_ETFS | BULL_ETFS
+
 
 # =============================================================================
 # SECTOR MAPPING (for concentration limits)
@@ -168,3 +175,31 @@ CURRENCY_TO_USD: dict[str, float] = {
 # NOTE: get_price_in_usd() was removed from this module (v3.47.0).
 # Use the canonical version from src.utils.currency which supports config-driven
 # rates, CFD registry lookup, and proper fallback. Re-exported via src.core.__init__.
+
+
+def validate_currency_rates(
+    live_rates: dict[str, float], threshold_pct: float = 5.0
+) -> list[str]:
+    """Compare static CURRENCY_TO_USD rates against live rates.
+
+    Pure function (no I/O). Caller is responsible for fetching live rates.
+
+    Args:
+        live_rates: Dict mapping exchange suffix (e.g. ".T") to live USD rate.
+        threshold_pct: Drift percentage above which a warning is emitted.
+
+    Returns:
+        List of warning strings for any rates drifting beyond threshold.
+    """
+    warnings: list[str] = []
+    for suffix, static_rate in CURRENCY_TO_USD.items():
+        if suffix in live_rates:
+            live = live_rates[suffix]
+            if static_rate <= 0:
+                continue
+            drift_pct = abs(live - static_rate) / static_rate * 100
+            if drift_pct > threshold_pct:
+                warnings.append(
+                    f"{suffix}: static={static_rate}, live={live}, drift={drift_pct:.1f}%"
+                )
+    return warnings

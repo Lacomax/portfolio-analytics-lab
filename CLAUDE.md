@@ -213,9 +213,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-18**: v3.57.13 — 23-item `src/core/` audit: 4 CRITs (R:R bypass, breakeven per-asset, leveraged classification, dead code), 7 HIGHs (signal mutation→EntryDecision, entry_filters -400 LOC dedup, lazy imports, frozen bypass), 7 MEDs, 5 LOWs. 2,989 tests.
 **2026-02-18**: v3.57.11 — 28-item script audit: 4 CRITs (P&L consistency), 8 HIGHs (ScanContext, property cleanup, dedup), 10 MEDs, 5 LOWs. Net -706 LOC across 13 files. 2,983 tests.
-**2026-02-14**: v3.55.3 — Backtest fixes: 4 sequential-processing bugs (cooldown contamination, R:R hardcoded 1.50, stop/target hardcoded, drawdown saturation) → stocks/futures/CFDs now generate trades. 2,880 tests.
-**2026-02-14**: v3.55.2 — CFD EOD close bug fix + IB currency consistency (CLOSING double-conversion fix, `get_usd_to_native()` helper, price sanity guards, FX logging). 2,880 tests.
+**2026-02-14**: v3.55.3 — Backtest fixes: 4 sequential-processing bugs (cooldown contamination, R:R hardcoded 1.50, stop/target hardcoded, drawdown saturation). 2,880 tests.
 
 **Full history**: `docs/CHANGELOG.md`
 
