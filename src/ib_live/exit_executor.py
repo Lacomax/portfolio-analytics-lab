@@ -640,6 +640,7 @@ def update_position(
                 portfolio_name=portfolio_name,
                 get_contract=get_contract,
                 save_state=save_state,
+                notify=notify,
                 notify_partial_exit=notify_partial_exit,
                 recalculate_equity=recalculate_equity,
                 order_manager=order_manager,
@@ -1141,6 +1142,12 @@ def execute_full_exit(
                     "[EXIT] %s close order placement failed -- position stays in state",
                     symbol,
                 )
+                if notify:
+                    notify(
+                        f"EXIT ORDER FAILED: {symbol} — close order "
+                        f"placement failed (IB may be disconnected)",
+                        symbol=symbol,
+                    )
                 bridge.orders.state = "CLOSING"
                 bridge.orders.close_order_id = None  # No order to track
                 if save_state:
@@ -1521,6 +1528,7 @@ def execute_partial_exit(
     # Callbacks
     get_contract: _GetContractFn | None = None,
     save_state: _SaveStateFn | None = None,
+    notify: _NotifyFn | None = None,
     notify_partial_exit: _NotifyPartialExitFn | None = None,
     recalculate_equity: _RecalcEquityFn | None = None,
     # Dependencies
@@ -1593,6 +1601,12 @@ def execute_partial_exit(
                     "deferring to next cycle",
                     symbol,
                 )
+                if notify:
+                    notify(
+                        f"PARTIAL EXIT FAILED: {symbol} — close order "
+                        f"placement failed (IB may be disconnected)",
+                        symbol=symbol,
+                    )
                 return
 
             # ── Wait for fill confirmation (Bug Prevention #27) ───
@@ -1930,8 +1944,20 @@ def roll_futures_position(
                 )
             else:
                 _log.error("[ROLL] %s: New contract fill failed", symbol)
+                if notify:
+                    notify(
+                        f"ROLL FAILED: {symbol} — new contract fill "
+                        f"failed ({old_month} -> {next_month})",
+                        symbol=symbol,
+                    )
         else:
             _log.error("[ROLL] %s: New order placement failed", symbol)
+            if notify:
+                notify(
+                    f"ROLL FAILED: {symbol} — order placement "
+                    f"failed ({old_month} -> {next_month})",
+                    symbol=symbol,
+                )
 
     if notify:
         notify(

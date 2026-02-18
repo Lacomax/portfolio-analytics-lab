@@ -175,6 +175,59 @@ Configure these in Gateway UI (Edit → Configuration → API → Settings):
 
 For automated Gateway startup via IBC, see `ibc/config.ini.template` and `start_gateway_ibc.bat`.
 
+### IB Historical Data Not Working (Error 162 / All symbols timeout)?
+
+**Symptom**: Log shows `[IB Data] Cycle #N: YAHOO=80 | Errors=80` — 100% Yahoo fallback.
+
+**Root cause**: IB API `reqHistoricalData` requires **Level 1 real-time market data subscriptions** per exchange. Delayed data (used by TWS GUI charts) does NOT work for the API.
+
+```bash
+# Quick check — are IB data requests failing?
+grep "Error 162\|YAHOO=" logs/ib_live_v4_stderr.log | tail -10
+
+# Current config — is IB data enabled?
+grep "prefer_ib" config.yaml
+```
+
+**Immediate fix**: Set `prefer_ib: false` in config.yaml (Yahoo fallback for OHLCV, IB still used for orders).
+
+**Long-term fix**: Subscribe to market data in Client Portal. See "IB Market Data Setup Guide" section below for required subscriptions.
+
+### IB Market Data Setup Guide (for `prefer_ib: true`)
+
+To use IB as OHLCV data source, you need Level 1 real-time subscriptions for EACH exchange in your watchlist.
+
+**Required subscriptions** (Client Portal → User Settings → Market Data Subscriptions):
+
+| Exchange | Symbols | Subscription | Est. Cost/mo |
+|----------|---------|--------------|-------------|
+| **LSE** | .L stocks (BA.L, AZN.L, SDR.L, LGEN.L...) | LSE UK (L1) | GBP 1.00 |
+| **Borsa Italiana** | .MI stocks (SPM.MI, TIT.MI...) | Borsa Italiana BVME/SEDEX/IDEM (L1) | EUR 4.00 |
+| **Euronext Paris** | .PA stocks | Euronext Data Bundle | EUR 24.50 |
+| **Xetra** | .DE stocks | Deutsche Boerse Xetra (L1) | EUR 2.50 |
+| **Madrid** | .MC stocks | BME Market Data (L1) | EUR 7.00 |
+| **CME** | Futures (MES, MNQ, MGC, MCL, NG) | CME Real-Time (L1) | USD 1.00 |
+| **US Stocks** | NYSE/NASDAQ/AMEX | US Securities Snapshot (L1) | Free with > $30/mo commissions |
+| **Crypto** | BTC, ETH, SOL... | No subscription needed | Free |
+| **Forex** | EURUSD, GBPUSD... | No subscription needed | Free |
+
+**Important notes**:
+1. Paper accounts **inherit subscriptions from the linked live account** — subscribe on the LIVE account
+2. Standalone demo accounts (no live account) CANNOT subscribe to market data
+3. TWS GUI charts may show data with delayed/free data — the API is stricter
+4. After subscribing, **restart TWS** for changes to take effect
+5. Test with one symbol first: enable `prefer_ib: true`, watch logs for that symbol
+
+**TWS API settings** (Edit → Global Configuration → API → Settings):
+- "Enable ActiveX and Socket Clients" = checked
+- Socket port = 7497 (paper) / 7496 (live)
+
+**Pacing limits** (hardcoded by IB, cannot be changed):
+- Max 60 `reqHistoricalData` calls per 10-minute rolling window
+- Same request cannot repeat within 15 seconds
+- With 80+ symbols, a full scan takes ~15 minutes at safe pacing (1 req/10s)
+- Config: `pacing_limit: 55` (conservative buffer below IB's 60)
+
 ---
 
 ## V3 Legacy Troubleshooting (Historical Reference)

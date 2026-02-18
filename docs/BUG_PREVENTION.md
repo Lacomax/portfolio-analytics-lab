@@ -534,6 +534,27 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Prevention**: Always copy before mutating: `{**t, "portfolio": pf_key}` instead of `t["portfolio"] = pf_key`.
 - **Rule**: NEVER mutate dicts received from state readers. Create a new dict with the additional field.
 
+## 65. IB Historical Data Timeout Cascade Kills Daemon (v3.58.1)
+
+- **Pattern**: `reqHistoricalData` requires Level 1 **real-time** market data subscriptions per exchange. Delayed data (what TWS GUI charts use) is NOT sufficient for the API. Without subscriptions, every request times out after `ib_timeout_seconds` (default 15s).
+- **Effect**: 80 symbols × 15s timeout = 20 min per scan cycle. Heartbeat goes stale → watchdog kills process → restart → repeat.
+- **Fix**: Set `prefer_ib: false` in config.yaml to use Yahoo for OHLCV. IB connection still works for order execution.
+- **To enable IB data in future**: Subscribe to Level 1 real-time data for each exchange in Client Portal (LSE ~GBP 1/mo, Borsa Italiana ~EUR 4/mo, Euronext ~EUR 24.50/mo). Paper accounts inherit subscriptions from the linked live account.
+- **Rule**: NEVER enable `prefer_ib: true` without first verifying market data subscriptions cover ALL exchanges in the watchlist. Test with a single symbol first.
+
+## 66. IB Import GBP vs GBp Price Mismatch for .L Stocks (v3.58.2)
+
+- **Pattern**: IB's `avgCost` for `.L` stocks is in **GBP (pounds)** (e.g., BA. = 20.99 GBP). But `get_price_in_usd()` uses the `.L` rate (0.0127) designed for **Yahoo prices in GBp (pence)**. Result: `20.99 × 0.0127 = $0.267` instead of correct `20.99 × 1.27 = $26.66`. All `.L` imported positions 100x too cheap.
+- **Effect**: Imported position values = 1% of real value. Cash not properly deducted. Equity completely wrong.
+- **Fix**: In `reconciliation.py import_ib_position()`, multiply IB avgCost by 100 for `.L` stocks before calling `get_price_in_usd()`. Added `currency` field to connector `get_positions()` to detect GBP.
+- **Rule**: IB reports prices in the contract's `currency` field (GBP, EUR, JPY). Yahoo's `.L` rate is for pence. Always check if IB currency convention differs from Yahoo before calling `get_price_in_usd()`.
+
+## 67. Entry Price Sanity: Double Conversion Detection (v3.58.2)
+
+- **Pattern**: If `get_current_price()` returns USD but scanner/import calls `get_price_in_usd()` again, the price gets double-converted. For JPY: `$382 × 0.0067 = $2.56`. For GBP pence: `$26.66 × 0.0127 = $0.34`. Entry at wrong price → oversized position → phantom P&L.
+- **Fix**: Added ratio check in `entry_executor.py`: if `entry_price / signal_price` ratio is outside 0.2–5.0 range, reject entry. Signal price is captured before live price override (scanner.py line 1006), so it stays correct even if the override has a bug.
+- **Rule**: Always add sanity checks that compare derived values against independently-computed reference values (signal_price vs entry_price, stop_loss vs entry, position_value vs equity).
+
 ---
 
 ## Quick Checklist Before PR

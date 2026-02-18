@@ -126,6 +126,7 @@ def _base_entry_kwargs(
         "bracket_order_timeout": bracket_order_timeout,
         "crypto_disabled_info": (False, ""),
         "notify_entry_fn": MagicMock(),
+        "notify_fn": MagicMock(),
         "log_decision_fn": MagicMock(),
         "save_state_fn": MagicMock(),
         "recalculate_equity_fn": MagicMock(),

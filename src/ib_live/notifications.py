@@ -8,6 +8,7 @@ crashes the trader.
 from __future__ import annotations
 
 import logging
+import time as _time
 
 # ── Telegram Notifications (optional — never crash trader) ───────────────────
 try:
@@ -37,8 +38,41 @@ except ImportError:
 
 
 # ---------------------------------------------------------------------------
+# IB error notification rate-limiting
+# ---------------------------------------------------------------------------
+_ib_error_last_sent: dict[str, float] = {}
+_IB_ERROR_COOLDOWN = 120.0  # seconds between repeat notifications of same category
+
+
+# ---------------------------------------------------------------------------
 # Public helpers
 # ---------------------------------------------------------------------------
+
+
+def notify_ib_error(
+    logger: logging.Logger,
+    portfolio_name: str,
+    category: str,
+    message: str,
+    *,
+    cooldown: float = _IB_ERROR_COOLDOWN,
+) -> None:
+    """Send IB error notification with rate-limiting.
+
+    Throttles repeat notifications of the same *category* to avoid
+    spamming Telegram during sustained IB disconnections (where every
+    order fails with "Not connected" in rapid succession).
+
+    Categories: ``DISCONNECTED``, ``RECONNECTED``, ``ENTRY_FAILED``,
+    ``EXIT_FAILED``, ``PARTIAL_EXIT_FAILED``, ``ROLL_FAILED``.
+    """
+    now = _time.time()
+    last = _ib_error_last_sent.get(category, 0.0)
+    if now - last < cooldown:
+        logger.debug("Suppressed IB error notification (cooldown): %s", message)
+        return
+    _ib_error_last_sent[category] = now
+    notify(logger, portfolio_name, message, notif_type="IB_ERROR")
 
 
 def notify(

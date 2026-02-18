@@ -88,6 +88,7 @@ def reset_state_files(portfolio_name: str, initial_capital: float) -> None:
         "version": "ib_live_v4",
         "portfolio": portfolio_name.upper(),
         "timestamp": now,
+        "initial_capital": initial_capital,
         "equity": initial_capital,
         "cash": initial_capital,
         "total_commissions": 0.0,

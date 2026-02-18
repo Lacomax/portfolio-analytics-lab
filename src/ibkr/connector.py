@@ -582,6 +582,7 @@ class IBKRConnector:
                 pos_data: dict[str, Any] = {
                     "contract": pos.contract,
                     "symbol": pos.contract.symbol,
+                    "currency": getattr(pos.contract, "currency", ""),
                     "position": pos.position,
                     "avg_cost": pos.avgCost,
                     "market_price": getattr(pos, "marketPrice", None),

@@ -227,11 +227,22 @@ def save_state(
     _log = log or logger
 
     try:
+        # Preserve initial_capital from existing state (set by --reset)
+        _existing_initial = 10000.0
+        if state_file.exists():
+            try:
+                _old = safe_read_json(str(state_file))
+                if _old:
+                    _existing_initial = _old.get("initial_capital", 10000.0)
+            except Exception:
+                pass
+
         state = {
             "schema_version": 1,
             "version": "ib_live_v4",
             "portfolio": portfolio_name,
             "timestamp": datetime.now().isoformat(),
+            "initial_capital": _existing_initial,
             "equity": equity,
             "cash": cash,
             "total_commissions": total_commissions,

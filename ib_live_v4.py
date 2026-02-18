@@ -266,6 +266,39 @@ class IBLiveTraderV4:
             self.logger, self.portfolio_name, message, notif_type, symbol
         )
 
+    def _notify_ib_error(self, message: str) -> None:
+        """Send rate-limited IB error notification to Telegram.
+
+        Extracts the error category from the message prefix (e.g.
+        ``"ENTRY ORDER FAILED: ..."`` -> ``"ENTRY_ORDER_FAILED"``).
+        """
+        # Derive category from prefix before first ':'
+        category = (
+            message.split(":")[0].replace(" ", "_") if ":" in message else "IB_ERROR"
+        )
+        notifications.notify_ib_error(
+            self.logger, self.portfolio_name, category, message
+        )
+
+    def _on_ib_disconnected(self) -> None:
+        """Callback fired by IBKRConnector when IB connection drops."""
+        notifications.notify_ib_error(
+            self.logger,
+            self.portfolio_name,
+            "DISCONNECTED",
+            "IB DISCONNECTED — orders will fail until reconnected",
+        )
+
+    def _on_ib_reconnected(self) -> None:
+        """Callback fired by IBKRConnector when IB reconnects."""
+        notifications.notify_ib_error(
+            self.logger,
+            self.portfolio_name,
+            "RECONNECTED",
+            "IB RECONNECTED",
+            cooldown=0.0,  # always send reconnect notifications
+        )
+
     def _notify_entry(self, **kwargs) -> None:
         notifications.notify_entry(self.logger, self.portfolio_name, **kwargs)
 
@@ -627,6 +660,7 @@ class IBLiveTraderV4:
                         self._crypto_disable_reason,
                     ),
                     notify_entry_fn=self._notify_entry,
+                    notify_fn=self._notify_ib_error,
                     log_decision_fn=self._log_decision,
                     save_state_fn=self.save_state,
                     recalculate_equity_fn=self._recalculate_equity,
@@ -782,6 +816,9 @@ class IBLiveTraderV4:
             if not self._connect_with_retry():
                 return
             self._setup_order_manager()
+            # Wire disconnect/reconnect Telegram notifications
+            self.connector.on_disconnected_callback = self._on_ib_disconnected
+            self.connector.on_connected_callback = self._on_ib_reconnected
             self._prequalify_contracts()
 
         # Start order monitor (Layer 2)

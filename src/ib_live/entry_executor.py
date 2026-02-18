@@ -169,6 +169,7 @@ def execute_entry(
     bracket_order_timeout: int,
     crypto_disabled_info: tuple[bool, str],
     notify_entry_fn: NotifyEntryFn | None,
+    notify_fn: Callable[[str], None] | None,
     log_decision_fn: LogDecisionFn,
     save_state_fn: SaveStateFn,
     recalculate_equity_fn: RecalcEquityFn,
@@ -228,6 +229,9 @@ def execute_entry(
         Tuple ``(is_disabled, reason)`` — current crypto disable state.
     notify_entry_fn:
         Callback to send Telegram entry notification, or ``None``.
+    notify_fn:
+        General system notification callback ``(message) -> None``,
+        used for IB error alerts.  ``None`` to skip.
     log_decision_fn:
         Callback ``(dtype, symbol, reason, details)`` to append to
         decisions JSONL.
@@ -271,6 +275,24 @@ def execute_entry(
             MAX_SANE_USD_PRICE,
         )
         return False, equity, cash, total_commissions, None
+
+    # Sanity check: detect double-converted prices (bug #61 prevention)
+    # signal_price is captured BEFORE live price override, so if live
+    # override has a currency bug, signal_price stays correct.
+    signal_price = signal.get("signal_price", 0)
+    if signal_price > 0:
+        ratio = entry_price / signal_price
+        if ratio < 0.2 or ratio > 5.0:
+            logger.error(
+                "[ENTRY] %s entry $%.4f diverges from signal $%.4f "
+                "(ratio %.3f) — possible double currency conversion. "
+                "Skipping entry.",
+                symbol,
+                entry_price,
+                signal_price,
+                ratio,
+            )
+            return False, equity, cash, total_commissions, None
 
     direction = "long" if signal.get("score", 0) > 0 else "short"
 
@@ -468,6 +490,11 @@ def execute_entry(
             log_decision_fn(
                 "SKIP", symbol, "Order placement failed (after retry)", None
             )
+            if notify_fn:
+                notify_fn(
+                    f"ENTRY ORDER FAILED: {symbol} — order placement "
+                    f"failed after retry (IB may be disconnected)"
+                )
             return False, equity, cash, total_commissions, crypto_update
 
         # ── Wait for fill confirmation ────────────────────────────────

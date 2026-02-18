@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.58.2] - 2026-02-18
+
+### Fixed — IB import GBP/GBp price mismatch + equity inflation
+
+**Bug #66: IB Import GBP vs GBp for .L Stocks**
+- IB `avgCost` for `.L` stocks is in GBP (pounds), but `get_price_in_usd()` expects GBp (pence — Yahoo convention)
+- Result: BA.L imported at $0.267 instead of $26.67 (100x too cheap), all `.L` positions were worthless
+- Fix: Added GBP→GBp conversion (`*100`) in `reconciliation.py` when `ib_currency == "GBP"` and `.L` suffix
+- Also added `"currency"` field to `connector.py` `get_positions()` to enable detection
+
+**Bug #67: Entry Price Sanity Check (Double Conversion Prevention)**
+- Added signal_price divergence check in `entry_executor.py`: if `entry_price / signal_price` ratio < 0.2 or > 5.0, entry is rejected
+- This would have caught the IBJP225-CFD bug where $382 became $2.56 from double currency conversion
+- signal_price captured before live price override provides an independent reference
+
+**Bug #68: initial_capital Not Persisted in State File**
+- `save_state()` in `state_manager.py` overwrote `initial_capital` every save, losing the value set by `--reset`
+- Dashboard defaulted to $10,000, showing fake +$2,123 profit on a $12,150 import
+- Fix: `save_state()` now reads existing `initial_capital` from state file before overwriting
+- Also added `initial_capital` to `reset_state_files()` in `status_printer.py`
+
+**Equity Correction: $12,150 → $10,000**
+- Previous import used `--capital 12150` to avoid negative cash, but real IB account started at $10K
+- Fixed: `initial_capital=10000`, `cash=-2050.67` (margin usage — positions exceed cash), `peak_equity=10000`
+- Also fixed circuit breaker: `peak_equity` was $12,150, which would trigger 18% false "drawdown" halt
+- Equity now correctly reflects: $10,000 - commissions + unrealized_pnl ≈ $9,953
+
+## [3.58.1] - 2026-02-18
+
+### Added — IB error notifications + dashboard P&L fix
+- Added `notify_ib_error()` to `src/ib_live/notifications.py` with rate-limiting (max 1 per symbol per 5 min)
+- Wired IB error notifications at 6 failure points: entry executor (1), exit executor (4: full exit, partial exit, 2 roll failures), connection manager (disconnect/reconnect)
+- Added `_notify_ib_error()`, `_on_ib_disconnected()`, `_on_ib_reconnected()` callbacks to `ib_live_v4.py`
+- Fixed dashboard IB position P&L: was always 0 because state file `current_price` is stale; now computes from live prices in `serve_dashboard.py`
+
+### Fixed — IB historical data timeout cascade kills daemon
+- **Root cause**: ALL IB `reqHistoricalData` calls returning Error 162 (timeout after 15s). With 80+ symbols, each scan cycle took 20+ minutes instead of ~5 min.
+- **Effect**: Scan loop blocked on IB timeouts → heartbeat not updated → watchdog kills process (heartbeat_timeout=360s) → restart → same cycle repeats.
+- **Fix**: Set `prefer_ib: false` in config.yaml. IB connection still used for order execution; only historical data falls back to Yahoo (which works reliably).
+- **Cause**: Paper account lacks real-time market data subscriptions for European exchanges (LSE, Borsa Italiana, Euronext). IB API `reqHistoricalData` requires Level 1 real-time subscriptions — delayed data is NOT sufficient for the API, even though TWS GUI charts work with delayed data.
+
 ## [3.58.0] - 2026-02-18
 
 ### Fixed — 5-document code review audit (5 phases, 31 files, ~55 items)

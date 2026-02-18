@@ -588,15 +588,20 @@ def collect_data() -> dict:
             pos["_pf"] = pname
             pos["_pf_short"] = short
             pos["_pf_color"] = color
-            # Individual position P&L (not portfolio total)
+            # Compute live P&L from refreshed current_price (IB positions
+            # store pnl=None in state, so we always recompute here).
             entry_p = _n(pos.get("entry_price"), 0)
             current_p = _n(pos.get("current_price"), 0)
             p_shares = _n(pos.get("shares"), 0)
             p_mult = _n(pos.get("multiplier"), 1)
             if pos.get("direction", "long") == "long":
-                pos["_pf_pnl"] = round((current_p - entry_p) * p_shares * p_mult, 2)
+                computed_pnl = round((current_p - entry_p) * p_shares * p_mult, 2)
             else:
-                pos["_pf_pnl"] = round((entry_p - current_p) * p_shares * p_mult, 2)
+                computed_pnl = round((entry_p - current_p) * p_shares * p_mult, 2)
+            pos["_pf_pnl"] = computed_pnl
+            pos["pnl"] = computed_pnl
+            cost = entry_p * p_shares * p_mult if entry_p else 0
+            pos["pnl_pct"] = round((computed_pnl / cost) * 100, 2) if cost else 0
             pos["_region"] = classify_symbol(pos.get("symbol", ""))
             all_positions.append(pos)
         for trade in pdata.get("trades_history", []):
