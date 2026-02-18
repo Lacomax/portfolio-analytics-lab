@@ -822,16 +822,14 @@ class OrderManager:
         Returns:
             Dict with 'sl_order_id' and 'tp_order_id' (may be None on timeout).
         """
-        import time
+        start = _time.time()
 
-        start = time.time()
-
-        while time.time() - start < timeout:
+        while _time.time() - start < timeout:
             result = self.get_bracket_order_ids(parent_order_id)
 
             # Return as soon as we find the SL order (critical for protection)
             if result["sl_order_id"] is not None:
-                elapsed = time.time() - start
+                elapsed = _time.time() - start
                 logger.info(
                     f"Bracket IDs found in {elapsed:.1f}s: "
                     f"SL={result['sl_order_id']}, TP={result['tp_order_id']}"
@@ -842,7 +840,7 @@ class OrderManager:
             try:
                 self.ib.sleep(poll_interval)
             except Exception:
-                time.sleep(poll_interval)  # Fallback when IB event loop unavailable
+                _time.sleep(poll_interval)  # Fallback when IB event loop unavailable
 
         # Timeout
         logger.warning(
@@ -871,31 +869,29 @@ class OrderManager:
         Returns:
             True if the order was filled, False if rejected/cancelled/timeout.
         """
-        import time
-
-        start = time.time()
+        start = _time.time()
         trade = self.active_orders.get(order_id)
         if not trade:
             logger.error(f"wait_for_fill: order {order_id} not found")
             return False
 
-        while time.time() - start < timeout:
+        while _time.time() - start < timeout:
             # Process IB events to receive status updates
             try:
                 self.ib.sleep(poll_interval)
             except Exception:
-                time.sleep(poll_interval)  # Fallback when IB event loop unavailable
+                _time.sleep(poll_interval)  # Fallback when IB event loop unavailable
 
             status = trade.orderStatus.status
             if status == "Filled":
-                logger.info(f"Order {order_id} filled in {time.time() - start:.1f}s")
+                logger.info(f"Order {order_id} filled in {_time.time() - start:.1f}s")
                 return True
 
             # Terminal failure states
             if status in ("Cancelled", "Inactive", "ApiCancelled"):
                 logger.warning(
                     f"Order {order_id} rejected: status={status} "
-                    f"after {time.time() - start:.1f}s"
+                    f"after {_time.time() - start:.1f}s"
                 )
                 return False
 

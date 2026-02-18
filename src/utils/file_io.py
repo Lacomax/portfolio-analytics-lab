@@ -166,7 +166,7 @@ def safe_write_json(
                         time.sleep(wait_time)
 
             # All retries failed, try direct write as fallback
-            logger.warning(f"Atomic rename failed for {path}, using direct write")
+            logger.error(f"Atomic rename failed for {path}, using direct write")
             try:
                 path.write_text(
                     json.dumps(data, indent=indent, default=default), encoding=encoding
@@ -237,7 +237,7 @@ def atomic_write_json(
                     time.sleep(wait_time)
 
         # Fallback to direct write
-        logger.warning(f"Atomic rename failed for {path}, using direct write")
+        logger.error(f"Atomic rename failed for {path}, using direct write")
         path.write_text(
             json.dumps(data, indent=indent, default=default), encoding=encoding
         )

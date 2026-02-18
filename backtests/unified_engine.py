@@ -39,12 +39,19 @@ import numpy as np
 
 from backtests.market_params import MarketParams, SimConfig
 from src.core.commission import calculate_commission
+
+# Lazy imports moved to module level (were inside function bodies)
+from src.core.entry_filters import check_position_limits
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
+from src.core.futures_registry import get_cfd_spec, get_contract_spec
+from src.core.position_sizer import calculate_cfd_size, calculate_forex_size
 from src.core.symbol_classifier import (
     CORRELATED_PAIRS,
+    is_asian,
     is_cfd_index,
     is_crypto,
     is_crypto_futures,
+    is_emerging,
     is_european,
     is_forex,
     is_futures,
@@ -215,8 +222,6 @@ class SimulationState:
 
 def _is_intl(symbol: str) -> bool:
     """Check if symbol is international (non-US stock)."""
-    from src.core.symbol_classifier import is_asian, is_emerging
-
     return is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
 
 
@@ -829,8 +834,6 @@ class UnifiedSimulator:
 
         # B9. Position limits (using PortfolioSnapshot)
         snapshot = state.to_portfolio_snapshot(portfolio_name)
-        from src.core.entry_filters import check_position_limits
-
         ok, _ = check_position_limits(symbol, snapshot, base_config)
         if not ok:
             return
@@ -985,47 +988,33 @@ class UnifiedSimulator:
 
         # Futures: margin-based sizing
         if is_futures(symbol) and not is_crypto_futures(symbol):
-            try:
-                from src.core.futures_registry import get_contract_spec
-
-                spec = get_contract_spec(symbol)
-                if spec and spec.margin_per_contract > 0:
-                    contracts = int(max_value / spec.margin_per_contract)
-                    return (
-                        float(max(0, contracts)),
-                        spec.margin_per_contract,
-                        spec.multiplier,
-                    )
-            except ImportError:
-                pass
+            spec = get_contract_spec(symbol)
+            if spec and spec.margin_per_contract > 0:
+                contracts = int(max_value / spec.margin_per_contract)
+                return (
+                    float(max(0, contracts)),
+                    spec.margin_per_contract,
+                    spec.multiplier,
+                )
             return (0.0, 0.0, 1.0)
 
         # CFD: dual-cap sizing (margin + notional)
         if is_cfd_index(symbol):
-            try:
-                from src.core.futures_registry import get_cfd_spec
-
-                spec = get_cfd_spec(symbol)
-                if spec:
-                    from src.core.position_sizer import calculate_cfd_size
-
-                    contracts = calculate_cfd_size(
-                        equity,
-                        usd_price,
-                        market_params.position_size_pct,
-                        spec.margin_pct,
-                        100.0,
-                    )
-                    margin_per = usd_price * (spec.margin_pct / 100)
-                    return (float(contracts), margin_per, 1.0)
-            except ImportError:
-                pass
+            spec = get_cfd_spec(symbol)
+            if spec:
+                contracts = calculate_cfd_size(
+                    equity,
+                    usd_price,
+                    market_params.position_size_pct,
+                    spec.margin_pct,
+                    100.0,
+                )
+                margin_per = usd_price * (spec.margin_pct / 100)
+                return (float(contracts), margin_per, 1.0)
             return (0.0, 0.0, 1.0)
 
         # Forex: ATR-based sizing
         if is_forex(symbol):
-            from src.core.position_sizer import calculate_forex_size
-
             units = calculate_forex_size(
                 equity,
                 entry_price,

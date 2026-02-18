@@ -979,17 +979,14 @@ async def cmd_slippage(
         for pf_key in ["conservative", "hybrid", "smart", "carver", "max"]:
             pdata = portfolios_data.get(pf_key, {})
             trades = pdata.get("trades_history", [])
-            for t in trades:
-                t["portfolio"] = pf_key
-            all_trades.extend(trades)
+            all_trades.extend({**t, "portfolio": pf_key} for t in trades)
 
         # Include IB Live trades if available
         ib_state = await bot._read_ib_live_v4_state()
         if ib_state:
             ib_trades = ib_state.get("trades", [])
-            for t in ib_trades:
-                t["portfolio"] = f"ib_{ib_state.get('portfolio', 'live')}"
-            all_trades.extend(ib_trades)
+            ib_pf = f"ib_{ib_state.get('portfolio', 'live')}"
+            all_trades.extend({**t, "portfolio": ib_pf} for t in ib_trades)
 
         # Filter to trades with signal_price
         trades_with_sp = [t for t in all_trades if t.get("signal_price", 0) > 0]

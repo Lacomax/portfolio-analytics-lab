@@ -368,10 +368,14 @@ def market_conditions(as_json: bool = False) -> dict[str, Any]:
     """Market conditions analysis."""
     result = {"timestamp": datetime.now().isoformat(), "market": get_market_status()}
 
-    # Try to get VIX
     try:
         import yfinance as yf
+    except ImportError:
+        logger.debug("yfinance not available for market conditions")
+        return result
 
+    # Try to get VIX
+    try:
         vix = yf.Ticker("^VIX")
         hist = vix.history(period="1d")
         if not hist.empty:
@@ -392,8 +396,6 @@ def market_conditions(as_json: bool = False) -> dict[str, Any]:
 
     # Try to get SPY trend
     try:
-        import yfinance as yf
-
         spy = yf.Ticker("SPY")
         hist = spy.history(period="5d")
         if len(hist) >= 2:

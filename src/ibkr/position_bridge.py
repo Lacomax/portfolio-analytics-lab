@@ -33,6 +33,7 @@ Usage:
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
@@ -189,8 +190,6 @@ class IBPositionBridge:
 
         # Filter out unknown fields that don't exist in Position dataclass
         # This prevents crashes when fields are removed in newer versions
-        import dataclasses
-
         valid_fields = {f.name for f in dataclasses.fields(Position)}
         pos_data = {k: v for k, v in pos_data.items() if k in valid_fields}
 

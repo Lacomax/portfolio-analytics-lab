@@ -44,6 +44,7 @@ class PositionDict(TypedDict, total=False):
     entry_price: float
     stop_loss: float
     shares: float
+    multiplier: float
 
 
 class CheckResult(TypedDict):

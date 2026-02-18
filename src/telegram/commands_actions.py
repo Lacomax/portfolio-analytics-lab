@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+PROJECT_ROOT = Path(__file__).parent.parent.parent
+
 # File lock import (same as telegram_daemon)
 try:
     import filelock
@@ -123,11 +125,7 @@ async def cmd_close(
                 if not ib_positions:
                     await bot._safe_reply(update, "No IB positions to close.")
                     return
-                ib_close_file = (
-                    Path(__file__).parent.parent.parent
-                    / "data"
-                    / "ib_close_requests.json"
-                )
+                ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
                 ib_requests = [
                     {
                         "symbol": p["symbol"],
@@ -203,9 +201,7 @@ async def cmd_close(
                     }
                 )
 
-            close_request_file = (
-                Path(__file__).parent.parent.parent / "data" / "close_requests.json"
-            )
+            close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
 
             def write_bulk_close_requests():
                 requests = []
@@ -293,9 +289,7 @@ async def cmd_close(
                     update, f"No IB position for {symbol}.\nIB symbols: {all_ib_syms}"
                 )
                 return
-            ib_close_file = (
-                Path(__file__).parent.parent.parent / "data" / "ib_close_requests.json"
-            )
+            ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
             ib_req = {
                 "symbol": symbol,
                 "requested_at": datetime.now().isoformat(),
@@ -397,9 +391,7 @@ async def cmd_close(
             return
 
         # Write close request file
-        close_request_file = (
-            Path(__file__).parent.parent.parent / "data" / "close_requests.json"
-        )
+        close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
 
         def write_close_requests():
             requests = []
@@ -471,11 +463,7 @@ async def cmd_close(
                 ib_positions = bot._extract_ib_positions(ib_state)
                 ib_found = [p for p in ib_positions if p.get("symbol") == symbol]
                 if ib_found:
-                    ib_close_file = (
-                        Path(__file__).parent.parent.parent
-                        / "data"
-                        / "ib_close_requests.json"
-                    )
+                    ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
                     ib_req = {
                         "symbol": symbol,
                         "requested_at": datetime.now().isoformat(),
@@ -547,7 +535,7 @@ async def cmd_pause(
     if not bot._is_authorized(update):
         return
     try:
-        stop_file = Path(__file__).parent.parent.parent / "STOP_TRADING"
+        stop_file = PROJECT_ROOT / "STOP_TRADING"
         stop_file.write_text(
             f"PAUSED via Telegram\n"
             f"Time: {datetime.now().isoformat()}\n"
@@ -583,7 +571,7 @@ async def cmd_resume(
     if not bot._is_authorized(update):
         return
     try:
-        stop_file = Path(__file__).parent.parent.parent / "STOP_TRADING"
+        stop_file = PROJECT_ROOT / "STOP_TRADING"
         if stop_file.exists():
             stop_file.unlink()
             await bot._safe_reply(

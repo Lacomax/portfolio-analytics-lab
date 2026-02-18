@@ -19,7 +19,8 @@ import warnings
 from datetime import datetime
 from pathlib import Path
 
-warnings.filterwarnings("ignore")
+warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from backtests.backtest_production_v2 import (

@@ -309,14 +309,8 @@ async def test_cmd_pause_creates_file(mock_update, mock_context, mock_bot, tmp_p
 
     stop_file = tmp_path / "STOP_TRADING"
 
-    # Patch the stop_file path: Path(__file__).parent.parent.parent / "STOP_TRADING"
-    with patch("src.telegram.commands_actions.Path") as MockPath:
-        mock_path_chain = MagicMock()
-        mock_path_chain.parent.parent.parent.__truediv__ = MagicMock(
-            return_value=stop_file
-        )
-        MockPath.return_value = mock_path_chain
-
+    # Patch PROJECT_ROOT so STOP_TRADING is created in tmp_path
+    with patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path):
         await cmd_pause(mock_update, mock_context, mock_bot)
 
     assert stop_file.exists()
@@ -336,13 +330,8 @@ async def test_cmd_resume_removes_file(mock_update, mock_context, mock_bot, tmp_
     stop_file = tmp_path / "STOP_TRADING"
     stop_file.write_text("PAUSED via test")
 
-    with patch("src.telegram.commands_actions.Path") as MockPath:
-        mock_path_chain = MagicMock()
-        mock_path_chain.parent.parent.parent.__truediv__ = MagicMock(
-            return_value=stop_file
-        )
-        MockPath.return_value = mock_path_chain
-
+    # Patch PROJECT_ROOT so STOP_TRADING is found in tmp_path
+    with patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path):
         await cmd_resume(mock_update, mock_context, mock_bot)
 
     assert not stop_file.exists()
@@ -356,16 +345,10 @@ async def test_cmd_resume_not_paused(mock_update, mock_context, mock_bot, tmp_pa
     """cmd_resume when not paused should show info message."""
     from src.telegram.commands_actions import cmd_resume
 
-    stop_file = tmp_path / "STOP_TRADING"
-    # Do NOT create the file -- simulating not-paused state
+    # Do NOT create STOP_TRADING file -- simulating not-paused state
 
-    with patch("src.telegram.commands_actions.Path") as MockPath:
-        mock_path_chain = MagicMock()
-        mock_path_chain.parent.parent.parent.__truediv__ = MagicMock(
-            return_value=stop_file
-        )
-        MockPath.return_value = mock_path_chain
-
+    # Patch PROJECT_ROOT so STOP_TRADING is looked up in tmp_path
+    with patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path):
         await cmd_resume(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
