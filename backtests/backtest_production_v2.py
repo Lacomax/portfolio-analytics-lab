@@ -579,6 +579,7 @@ class ProductionBacktesterV2:
         skip_download: bool = False,
         workers: int | None = None,
         sequential: bool = False,
+        skip_crypto: bool = False,
     ):
         self.months = months
         self.skip_download = skip_download
@@ -593,6 +594,12 @@ class ProductionBacktesterV2:
 
         # Load validated symbols from watchlist
         self.symbols = _load_validated_watchlist()
+
+        # Optional: remove crypto symbols to save time when max_crypto=0
+        if skip_crypto:
+            removed = len(self.symbols.get("crypto", []))
+            self.symbols["crypto"] = []
+            logger.info(f"--skip-crypto: removed {removed} crypto symbols")
 
         initial_capital = self.config.initial_capital
         self.results = {
@@ -1242,6 +1249,11 @@ def main():
         action="store_true",
         help="Force sequential execution (for debugging/comparison)",
     )
+    parser.add_argument(
+        "--skip-crypto",
+        action="store_true",
+        help="Exclude crypto symbols from backtest (saves time when max_crypto=0)",
+    )
     args = parser.parse_args()
 
     months = 1 if args.quick else args.months
@@ -1251,6 +1263,7 @@ def main():
         skip_download=args.skip_download,
         workers=args.workers,
         sequential=args.sequential,
+        skip_crypto=args.skip_crypto,
     )
 
     bt.run_unified()
