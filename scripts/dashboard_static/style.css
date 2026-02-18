@@ -88,6 +88,7 @@ tbody tr{transition:background .1s}tbody tr:hover{background:rgba(88,166,255,.04
 .chart-tooltip .tt-pf{font-weight:700;margin-bottom:3px}.chart-tooltip .tt-row{display:flex;justify-content:space-between;gap:16px;color:var(--t2)}.chart-tooltip .tt-val{font-weight:600;color:var(--t1)}
 .filter-row{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center}
 .filter-sel{background:var(--bg2);color:var(--t1);border:1px solid var(--bd);border-radius:4px;padding:4px 8px;font-size:.75rem;cursor:pointer}.filter-sel:focus{outline:none;border-color:var(--cyan)}
+.filter-btn{background:var(--bg2);color:var(--t2);border:1px solid var(--bd);border-radius:4px;padding:4px 10px;font-size:.75rem;cursor:pointer;font-weight:500;transition:.15s;user-select:none}.filter-btn:hover{color:var(--t1);border-color:var(--bd2)}.filter-btn.active{color:var(--cyan);border-color:var(--cyan)}
 .hm-wrap{display:flex;gap:2px;overflow-x:auto;padding:4px 0}
 .hm-col{display:flex;flex-direction:column;gap:2px}.hm-cell{width:13px;height:13px;border-radius:2px;background:var(--bg2)}.hm-cell:hover{outline:1px solid var(--t2)}
 .hm-labels{display:flex;flex-direction:column;gap:2px;padding-right:4px;flex-shrink:0}.hm-labels span{height:13px;font-size:.58rem;color:var(--t3);line-height:13px}

@@ -922,6 +922,9 @@ def _candlestick_section(d: dict) -> str:
             if et:
                 try:
                     entry_ts = int(datetime.fromisoformat(et).timestamp()) + _TZ_OFFSET
+                    # Clamp to last candle if entry is after market close
+                    if candles and entry_ts > candles[-1]["time"]:
+                        entry_ts = candles[-1]["time"]
                 except (ValueError, TypeError):
                     pass
             markers.append(
@@ -981,6 +984,7 @@ layout:{{background:{{color:'#161b22'}},textColor:'#8b949e'}},
 grid:{{vertLines:{{color:'#21262d'}},horzLines:{{color:'#21262d'}}}},
 crosshair:{{mode:0}},
 timeScale:{{timeVisible:true,secondsVisible:false,rightOffset:2}},
+rightPriceScale:{{autoScale:true,scaleMargins:{{top:0.05,bottom:0.05}}}},
 }});
 let _cd={json.dumps(candles)};
 const allMarkers={json.dumps(markers)};
@@ -1020,7 +1024,7 @@ try{{const all=JSON.parse(localStorage.getItem('df_chart_pf')||'{{}}');
 const hidden=all['{chart_id}']||[];
 hidden.forEach(pf=>{{const s=pfState[pf];if(s&&s.visible){{
 s.lines.forEach(l=>bg.removePriceLine(l));s.lines=[];s.visible=false;
-const btn=c.parentElement.querySelector('.pf-btn[data-pf="'+pf+'"]');
+const btn=c.closest('.candle-card').querySelector('.pf-btn[data-pf="'+pf+'"]');
 if(btn)btn.classList.add('off')}}}});
 /* Rebuild entry arrows after hiding portfolios */
 const ea2=[];allMarkers.forEach(m=>{{if(m.entry_ts>0&&pfState[m.pf]&&pfState[m.pf].visible)ea2.push({{
@@ -1156,17 +1160,11 @@ def _positions_table(positions: list) -> str:
 <td class="{mae_cls}">{mae_display}</td>
 <td class="positive">{mfe_display}</td><td>{dur}</td></tr>""")
 
-    # Build filter options from the data
-    pf_opts = sorted({p.get("_pf_short", "") for p in positions if p.get("_pf_short")})
-    rgn_opts = sorted({p.get("_region", "") for p in positions if p.get("_region")})
-    pf_sel = "".join(f'<option value="{o}">{o}</option>' for o in pf_opts)
-    rgn_sel = "".join(f'<option value="{o}">{o}</option>' for o in rgn_opts)
-
     return f"""<div class="section" id="positions"><div class="section-hdr">
 <h2>Open Positions <span class="cnt">{len(positions)}</span></h2></div>
-<div class="filter-row"><select class="filter-sel" onchange="filterTbl('pos-tbl',0,this.value)"><option value="">All Portfolios</option>{pf_sel}</select>
-<select class="filter-sel" onchange="filterTbl('pos-tbl',1,this.value)"><option value="">All Regions</option>{rgn_sel}</select>
-<select class="filter-sel" onchange="filterTbl('pos-tbl',2,this.value)"><option value="">All Directions</option><option value="LONG">Long</option><option value="SHORT">Short</option></select></div>
+<div class="filter-row"><span class="filter-btn" onclick="showFilterDropdown('pos-tbl',0,this,event)">Portfolio &#9662;</span>
+<span class="filter-btn" onclick="showFilterDropdown('pos-tbl',1,this,event)">Region &#9662;</span>
+<span class="filter-btn" onclick="showFilterDropdown('pos-tbl',2,this,event)">Direction &#9662;</span></div>
 <div class="tw" style="max-height:500px;overflow-y:auto"><table id="pos-tbl"><thead><tr>
 {_th('pos-tbl',0,'Portfolio')}{_th('pos-tbl',1,'Symbol')}
 {_th('pos-tbl',2,'Dir')}{_th('pos-tbl',3,'Entry Date')}
@@ -1233,25 +1231,12 @@ def _trades_table(trades: list) -> str:
 <td>{abs(sc):.0f}</td><td class="{"negative" if mae < 0 else "muted"}">{f'{fmt_money(abs(mae / 100 * entry * sh))} ({abs(mae):.1f}%)' if mae else "&mdash;"}</td>
 <td class="positive">{f'{fmt_money(abs(mfe / 100 * entry * sh))} ({abs(mfe):.1f}%)' if mfe else "&mdash;"}</td><td class="muted">{fmt_money(tc)}</td></tr>""")
 
-    # Build filter options
-    pf_opts = sorted({t.get("_pf_short", "") for t in trades if t.get("_pf_short")})
-    rgn_opts = sorted({t.get("_region", "") for t in trades if t.get("_region")})
-    rsn_opts = sorted(
-        {t.get("exit_reason", "") for t in trades if t.get("exit_reason")}
-    )
-    pf_sel = "".join(f'<option value="{o}">{o}</option>' for o in pf_opts)
-    rgn_sel = "".join(f'<option value="{o}">{o}</option>' for o in rgn_opts)
-    rsn_sel = "".join(
-        f'<option value="{esc(r)}">{_clean_exit_reason(r).replace("_", " ").title()}</option>'
-        for r in rsn_opts
-    )
-
     return f"""<div class="section" id="trades"><div class="section-hdr">
 <h2>Trade History <span class="cnt">{len(trades)}</span></h2></div>
-<div class="filter-row"><select class="filter-sel" onchange="filterTbl('trd-tbl',0,this.value)"><option value="">All Portfolios</option>{pf_sel}</select>
-<select class="filter-sel" onchange="filterTbl('trd-tbl',1,this.value)"><option value="">All Regions</option>{rgn_sel}</select>
-<select class="filter-sel" onchange="filterTbl('trd-tbl',2,this.value)"><option value="">All Directions</option><option value="LONG">Long</option><option value="SHORT">Short</option></select>
-<select class="filter-sel" onchange="filterTbl('trd-tbl',8,this.value)"><option value="">All Reasons</option>{rsn_sel}</select></div>
+<div class="filter-row"><span class="filter-btn" onclick="showFilterDropdown('trd-tbl',0,this,event)">Portfolio &#9662;</span>
+<span class="filter-btn" onclick="showFilterDropdown('trd-tbl',1,this,event)">Region &#9662;</span>
+<span class="filter-btn" onclick="showFilterDropdown('trd-tbl',2,this,event)">Direction &#9662;</span>
+<span class="filter-btn" onclick="showFilterDropdown('trd-tbl',8,this,event)">Reason &#9662;</span></div>
 <div class="tw" style="max-height:500px;overflow-y:auto"><table id="trd-tbl"><thead><tr>
 {_th('trd-tbl',0,'Portfolio')}{_th('trd-tbl',1,'Symbol')}
 {_th('trd-tbl',2,'Dir')}{_th('trd-tbl',3,'Entry',filterable=False)}
