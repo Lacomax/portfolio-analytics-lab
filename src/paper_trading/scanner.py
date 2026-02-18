@@ -761,14 +761,12 @@ class Scanner:
             else:
                 regime_ok = regime in ["BEAR", "SIDEWAYS"]
 
-            # Sector regime check — skip for futures/forex/CFDs
+            # Sector regime check — skip for crypto only (matches entry_pipeline)
             sector_regime_ok = True
             if (
                 direction != "NEUTRAL"
                 and self.sector_regime is not None
-                and not is_futures_sym
-                and not is_forex_sym
-                and not is_cfd_sym
+                and not is_crypto_sym
             ):
                 try:
                     can_trade, _, _ = self.sector_regime.should_trade_with_sector(
