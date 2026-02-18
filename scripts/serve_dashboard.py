@@ -37,6 +37,9 @@ HEARTBEAT_FILE = DATA_DIR / "heartbeat_dashboard.json"
 _STATIC_DIR = Path(__file__).parent / "dashboard_static"
 _static_cache: dict[str, str] = {}
 
+# Local timezone offset in seconds for chart X-axis labels (CET = +3600)
+_TZ_OFFSET = -time.timezone  # positive for east-of-UTC
+
 
 def _get_version() -> str:
     """Return version string from git describe, falling back to 'dev'."""
@@ -200,7 +203,9 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
 
         candles = []
         for idx, row in df.iterrows():
-            ts_val = int(idx.timestamp()) if hasattr(idx, "timestamp") else 0
+            ts_val = (
+                (int(idx.timestamp()) + _TZ_OFFSET) if hasattr(idx, "timestamp") else 0
+            )
             o = float(row.get("Open", row.get("open", 0)))
             h = float(row.get("High", row.get("high", 0)))
             lo = float(row.get("Low", row.get("low", 0)))
@@ -885,13 +890,25 @@ def _candlestick_section(d: dict) -> str:
         if not candles:
             continue
 
-        # FX ratio: convert USD position prices → native currency for chart display
-        # OHLCV candles are in native currency, position prices are stored in USD
+        # FX ratio: convert native-currency OHLCV candles → USD for chart display
+        # Position prices are already stored in USD
         latest_native = candles[-1]["close"] if candles else 0
         first_current_usd = _n(pos_list[0].get("current_price"), 0)
         fx_native = (
             (latest_native / first_current_usd) if first_current_usd > 0 else 1.0
         )
+        # Convert candles from native currency to USD
+        if fx_native != 1.0 and fx_native > 0:
+            candles = [
+                {
+                    "time": cd["time"],
+                    "open": round(cd["open"] / fx_native, 6),
+                    "high": round(cd["high"] / fx_native, 6),
+                    "low": round(cd["low"] / fx_native, 6),
+                    "close": round(cd["close"] / fx_native, 6),
+                }
+                for cd in candles
+            ]
 
         # Gather entry/stop/target lines from all portfolios holding this symbol
         markers = []
@@ -904,7 +921,7 @@ def _candlestick_section(d: dict) -> str:
             et = p.get("entry_time", "")
             if et:
                 try:
-                    entry_ts = int(datetime.fromisoformat(et).timestamp())
+                    entry_ts = int(datetime.fromisoformat(et).timestamp()) + _TZ_OFFSET
                 except (ValueError, TypeError):
                     pass
             markers.append(
@@ -912,13 +929,13 @@ def _candlestick_section(d: dict) -> str:
                     "pf": pf_short,
                     "color": pf_color,
                     "pnl": pf_pnl,
-                    "entry": round(_n(p.get("entry_price"), 0) * fx_native, 6),
-                    "stop": round(_n(p.get("stop_loss"), 0) * fx_native, 6),
-                    "target": round(_n(p.get("target"), 0) * fx_native, 6),
-                    "trailing": round(_n(p.get("trailing_stop"), 0) * fx_native, 6),
+                    "entry": round(_n(p.get("entry_price"), 0), 6),
+                    "stop": round(_n(p.get("stop_loss"), 0), 6),
+                    "target": round(_n(p.get("target"), 0), 6),
+                    "trailing": round(_n(p.get("trailing_stop"), 0), 6),
                     "direction": _n(p.get("direction"), "long"),
                     "pnl_pct": _n(p.get("pnl_pct"), 0),
-                    "atr": round(_n(p.get("atr"), 0) * fx_native, 6),
+                    "atr": round(_n(p.get("atr"), 0), 6),
                     "shares": _n(p.get("shares"), 0),
                     "entry_ts": entry_ts,
                     "entry_usd": round(_n(p.get("entry_price"), 0), 4),
@@ -967,18 +984,9 @@ timeScale:{{timeVisible:true,secondsVisible:false,rightOffset:2}},
 }});
 let _cd={json.dumps(candles)};
 const allMarkers={json.dumps(markers)};
-/* Compute Y-axis bounds from TP/SL/entry for autoscale */
-let minP=Infinity,maxP=-Infinity;
-allMarkers.forEach(m=>{{
-if(m.entry>0){{if(m.entry<minP)minP=m.entry;if(m.entry>maxP)maxP=m.entry}}
-if(m.stop>0){{if(m.stop<minP)minP=m.stop;if(m.stop>maxP)maxP=m.stop}}
-if(m.target>0){{if(m.target<minP)minP=m.target;if(m.target>maxP)maxP=m.target}}
-if(m.trailing>0){{if(m.trailing<minP)minP=m.trailing;if(m.trailing>maxP)maxP=m.trailing}}
-}});
 function dimC(h,a){{h=h.replace('#','');if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];return'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')'}}
-/* bg: invisible line series — autoscaleInfoProvider ensures Y-axis includes entry/SL/TP */
-const bg=chart.addLineSeries({{color:'transparent',lineWidth:0,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false,
-autoscaleInfoProvider:()=>isFinite(minP)&&isFinite(maxP)?{{priceRange:{{minValue:minP,maxValue:maxP}}}}:null}});
+/* bg: invisible line series for entry/stop/target price lines (Y-axis auto-fits to candles only) */
+const bg=chart.addLineSeries({{color:'transparent',lineWidth:0,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false}});
 if(_cd.length>1)bg.setData([{{time:_cd[0].time,value:_cd[0].close}},{{time:_cd[_cd.length-1].time,value:_cd[_cd.length-1].close}}]);
 const cs=chart.addCandlestickSeries({{
 upColor:'#3fb950',downColor:'#f85149',borderUpColor:'#3fb950',borderDownColor:'#f85149',
@@ -1003,7 +1011,23 @@ if(entryArrows.length>0)cs.setMarkers(entryArrows);
 window['togglePf_{chart_id}']=function(btn,pf){{
 const s=pfState[pf];if(!s)return;
 if(s.visible){{s.lines.forEach(l=>bg.removePriceLine(l));s.lines=[];s.visible=false;btn.classList.add('off')}}
-else{{s.lines=addLines(s.data);s.visible=true;btn.classList.remove('off')}}}};
+else{{s.lines=addLines(s.data);s.visible=true;btn.classList.remove('off')}}
+/* Persist pill state to localStorage */
+const hidden=[];for(const[k,v]of Object.entries(pfState)){{if(!v.visible)hidden.push(k)}}
+try{{const all=JSON.parse(localStorage.getItem('df_chart_pf')||'{{}}');all['{chart_id}']=hidden;localStorage.setItem('df_chart_pf',JSON.stringify(all))}}catch(e){{}}}};
+/* Restore hidden pills from localStorage */
+try{{const all=JSON.parse(localStorage.getItem('df_chart_pf')||'{{}}');
+const hidden=all['{chart_id}']||[];
+hidden.forEach(pf=>{{const s=pfState[pf];if(s&&s.visible){{
+s.lines.forEach(l=>bg.removePriceLine(l));s.lines=[];s.visible=false;
+const btn=c.parentElement.querySelector('.pf-btn[data-pf="'+pf+'"]');
+if(btn)btn.classList.add('off')}}}});
+/* Rebuild entry arrows after hiding portfolios */
+const ea2=[];allMarkers.forEach(m=>{{if(m.entry_ts>0&&pfState[m.pf]&&pfState[m.pf].visible)ea2.push({{
+time:m.entry_ts,position:m.direction==='long'?'belowBar':'aboveBar',
+color:m.color,shape:m.direction==='long'?'arrowUp':'arrowDown',text:m.pf}})}});
+ea2.sort((a,b)=>a.time-b.time);cs.setMarkers(ea2);
+}}catch(e){{}}
 chart.subscribeCrosshairMove(function(param){{
 if(!param.point){{tt.style.display='none';return}}
 const sd=param.seriesData.get(cs);if(!sd){{tt.style.display='none';return}}
@@ -1107,12 +1131,12 @@ def _positions_table(positions: list) -> str:
         tr_display = fmt_price(tr) if tr > 0 else "&mdash;"
         tgt_display = fmt_price(tgt) if tgt > 0 else "&mdash;"
         mae_display = (
-            f"{fmt_money(abs(mae / 100 * entry * sh * mult))}"
+            f"{fmt_money(abs(mae / 100 * entry * sh * mult))} ({abs(mae):.1f}%)"
             if mae != 0
             else "&mdash;"
         )
         mfe_display = (
-            f"{fmt_money(abs(mfe / 100 * entry * sh * mult))}"
+            f"{fmt_money(abs(mfe / 100 * entry * sh * mult))} ({abs(mfe):.1f}%)"
             if mfe != 0
             else "&mdash;"
         )
@@ -1206,8 +1230,8 @@ def _trades_table(trades: list) -> str:
 <td>{fmt_time(et)}</td><td>{fmt_time(xt)}</td><td>{dur}</td>
 <td>{fmt_shares(sh)}</td>
 <td><span class="qb" style="background:rgba({hex_rgb(qc)},.12);color:{qc}">{q}</span></td>
-<td>{abs(sc):.0f}</td><td class="{"negative" if mae < 0 else "muted"}">{fmt_money(abs(mae / 100 * entry * sh)) if mae else "$0.00"}</td>
-<td class="positive">{fmt_money(abs(mfe / 100 * entry * sh)) if mfe else "$0.00"}</td><td class="muted">{fmt_money(tc)}</td></tr>""")
+<td>{abs(sc):.0f}</td><td class="{"negative" if mae < 0 else "muted"}">{f'{fmt_money(abs(mae / 100 * entry * sh))} ({abs(mae):.1f}%)' if mae else "&mdash;"}</td>
+<td class="positive">{f'{fmt_money(abs(mfe / 100 * entry * sh))} ({abs(mfe):.1f}%)' if mfe else "&mdash;"}</td><td class="muted">{fmt_money(tc)}</td></tr>""")
 
     # Build filter options
     pf_opts = sorted({t.get("_pf_short", "") for t in trades if t.get("_pf_short")})
