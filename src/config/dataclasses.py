@@ -724,6 +724,30 @@ class IndicatorsConfig:
 
 
 @dataclass
+class PerMarketIndicatorParams:
+    """Per-market indicator parameter overrides. None = use global default."""
+
+    ema_fast: int | None = None
+    ema_medium: int | None = None
+    ema_trend: int | None = None
+    macd_fast: int | None = None
+    macd_slow: int | None = None
+    macd_signal: int | None = None
+    rsi_period: int | None = None
+    bollinger_period: int | None = None
+    bollinger_std: float | None = None
+    roc_short: int | None = None
+    roc_medium: int | None = None
+    roc_long: int | None = None
+    obv_ema_period: int | None = None
+    volume_avg_bars: int | None = None
+    er_period: int | None = None
+    kama_fast: int | None = None
+    kama_slow: int | None = None
+    kama_slope_bars: int | None = None
+
+
+@dataclass
 class ScoringWeightsConfig:
     """Score component weights (must sum to 1.0)."""
 

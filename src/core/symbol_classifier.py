@@ -369,6 +369,48 @@ def get_region(symbol: str) -> str:
 
 
 # =============================================================================
+# MARKET GROUP (for per-market indicator routing)
+# =============================================================================
+
+_EUROPEAN_SUFFIXES: frozenset[str] = frozenset(
+    {"L", "MC", "PA", "MI", "DE", "AS", "SW", "OL", "AT", "LS", "HE"}
+)
+_ASIAN_SUFFIXES: frozenset[str] = frozenset({"T", "SI", "HK", "NS", "AX", "TW"})
+_EMERGING_SUFFIXES: frozenset[str] = frozenset(
+    {"BA", "JO", "SA", "MX", "JK", "BK", "SN"}
+)
+
+
+def get_market_group(symbol: str) -> str:
+    """Classify symbol into market group for per-market indicator routing.
+
+    Returns one of: crypto, us_stock, european, asian, emerging,
+    futures, forex, cfd, leveraged.
+    """
+    if is_futures(symbol) or is_crypto_futures(symbol):
+        return "futures"
+    if is_forex(symbol):
+        return "forex"
+    if is_cfd_index(symbol):
+        return "cfd"
+    if is_crypto(symbol):
+        return "crypto"
+    if is_leveraged_etf(symbol):
+        return "leveraged"
+
+    # Geographic classification by suffix
+    suffix = symbol.rsplit(".", 1)[-1] if "." in symbol else ""
+    if suffix in _EUROPEAN_SUFFIXES:
+        return "european"
+    if suffix in _ASIAN_SUFFIXES:
+        return "asian"
+    if suffix in _EMERGING_SUFFIXES:
+        return "emerging"
+
+    return "us_stock"
+
+
+# =============================================================================
 # ASSET TYPE ENUM + CLASSIFICATION
 # =============================================================================
 

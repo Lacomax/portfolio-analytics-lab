@@ -39,6 +39,7 @@ visualization = [
 backtesting = [
     "polars>=1.0.0",
     "pyarrow>=14.0.0",
+    "pymoo>=0.6.0",
 ]
 gpu = [
     "cupy-cuda12x>=13.0.0",

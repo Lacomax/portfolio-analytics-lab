@@ -82,6 +82,7 @@ from .dataclasses import (
     # Cache
     ParquetStalenessConfig,
     PathsConfig,
+    PerMarketIndicatorParams,
     # Per-portfolio exit overrides
     PortfolioExitOverrides,
     # Position & Sizing
@@ -180,6 +181,7 @@ __all__ = [
     "MarketHoursConfig",
     "CurrencyConfig",
     "IndicatorsConfig",
+    "PerMarketIndicatorParams",
     "ScoringWeightsConfig",
     "ScoringConfig",
     "SignalThresholdsConfig",

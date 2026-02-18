@@ -535,6 +535,9 @@ indicators:
   # ADX threshold for trending vs ranging market detection
   adx_trend_threshold: 30         # ADX > 30 = trending, use trending weights
 
+  # Per-market overrides (populated by backtests/indicator_optimizer.py)
+  per_market: {}
+
 # =============================================================================
 # SCORING WEIGHTS (UnifiedSignalScorer component weights)
 # =============================================================================

@@ -742,6 +742,44 @@ class TradingConfig:
             return self.vix.elevated_position_mult
         return 1.0
 
+    def get_indicator_params(self, market: str) -> dict:
+        """Return merged indicator params for a market, using per-market overrides."""
+        global_params = {
+            "ema_fast": 9,
+            "ema_medium": 21,
+            "ema_trend": 50,
+            "macd_fast": 12,
+            "macd_slow": 26,
+            "macd_signal": 9,
+            "rsi_period": 14,
+            "bollinger_period": 20,
+            "bollinger_std": 2.0,
+            "roc_short": 5,
+            "roc_medium": 10,
+            "roc_long": 20,
+            "obv_ema_period": 20,
+            "volume_avg_bars": 21,
+            "er_period": 10,
+            "kama_fast": 2,
+            "kama_slow": 30,
+            "kama_slope_bars": 5,
+        }
+        per_market = getattr(self, "_per_market_indicators", {})
+        overrides = per_market.get(market, None)
+        if overrides is not None:
+            from src.config.dataclasses import PerMarketIndicatorParams
+
+            if isinstance(overrides, PerMarketIndicatorParams):
+                for field_name in overrides.__dataclass_fields__:
+                    val = getattr(overrides, field_name)
+                    if val is not None:
+                        global_params[field_name] = val
+            elif isinstance(overrides, dict):
+                for k, v in overrides.items():
+                    if v is not None:
+                        global_params[k] = v
+        return global_params
+
     @classmethod
     def _from_raw_dict(cls, raw: dict[str, Any]) -> TradingConfig:
         """Build a TradingConfig from a raw YAML dict.

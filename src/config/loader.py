@@ -1296,3 +1296,36 @@ class Config:
             cfd_indices=raw.get("cfd_indices", True),
             leveraged_etfs=raw.get("leveraged_etfs", True),
         )
+
+    def get_indicator_params_for_market(self, market: str) -> dict:
+        """Return merged indicator params for a specific market.
+
+        Per-market overrides from config.yaml indicators.per_market section
+        are merged on top of global defaults. None values are excluded.
+        """
+        ind = self._raw.get("indicators", {})
+        global_params = {
+            "ema_fast": ind.get("ema_fast", 9),
+            "ema_medium": ind.get("ema_medium", 21),
+            "ema_trend": ind.get("ema_trend", 50),
+            "macd_fast": ind.get("macd_fast", 12),
+            "macd_slow": ind.get("macd_slow", 26),
+            "macd_signal": ind.get("macd_signal", 9),
+            "rsi_period": ind.get("rsi_period", 14),
+            "bollinger_period": ind.get("bollinger_period", 20),
+            "bollinger_std": ind.get("bollinger_std", 2.0),
+            "roc_short": ind.get("roc_short", 5),
+            "roc_medium": ind.get("roc_medium", 10),
+            "roc_long": ind.get("roc_long", 20),
+            "obv_ema_period": ind.get("obv_ema_period", 20),
+            "volume_avg_bars": ind.get("volume_avg_bars", 21),
+            "er_period": ind.get("efficiency_ratio_period", 10),
+            "kama_fast": ind.get("kama_fast", 2),
+            "kama_slow": ind.get("kama_slow", 30),
+            "kama_slope_bars": ind.get("kama_slope_bars", 5),
+        }
+        per_market = ind.get("per_market", {}).get(market, {})
+        for k, v in per_market.items():
+            if v is not None:
+                global_params[k] = v
+        return global_params
