@@ -5,7 +5,6 @@ Extracted from telegram_daemon.py (Phase 7 of 7-phase refactor).
 
 Jobs:
 - send_startup_status: Sends full status on bot startup
-- check_drawdown_alerts: Checks for drawdown thresholds (every 15 min)
 - check_notifications: Checks for pending notifications (every 30 sec)
 - send_daily_summary: Sends daily summary at configured hour
 
@@ -47,19 +46,6 @@ async def send_startup_status(
         logger.info("Startup status sent")
     except Exception as e:
         logger.error(f"Error sending startup status: {e}")
-
-
-async def check_drawdown_alerts(
-    context: ContextTypes.DEFAULT_TYPE,
-    bot: "TradingTelegramBot",
-) -> None:
-    """Check for drawdown and alert if exceeded thresholds.
-
-    TradeAnalytics module removed — drawdown alerts are now handled by
-    circuit_breaker's on_trip callback which sends Telegram notifications
-    at -2%/-5%/-10% thresholds automatically.
-    """
-    return
 
 
 async def check_notifications(

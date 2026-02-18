@@ -133,8 +133,6 @@ TG_MAX_SECTORS_DISPLAY = _tg_cfg.get("max_sectors_display", 10)
 TG_MAX_TRADES_DISPLAY = _tg_cfg.get("max_trades_display", 8)
 TG_FILE_TIMEOUT = _tg_cfg.get("file_timeout_seconds", 10)
 TG_DAILY_SUMMARY_HOUR = _tg_cfg.get("daily_summary_hour", 18)
-TG_DRAWDOWN_CHECK_INTERVAL = _tg_cfg.get("drawdown_check_interval_seconds", 900)
-TG_DRAWDOWN_FIRST_CHECK = _tg_cfg.get("drawdown_first_check_seconds", 60)
 TG_NOTIFICATION_INTERVAL = _tg_cfg.get("notification_check_interval_seconds", 30)
 TG_NOTIFICATION_FIRST_CHECK = _tg_cfg.get("notification_first_check_seconds", 10)
 TG_ANALYSIS_DAYS = _tg_cfg.get("analysis_days", 45)
@@ -948,17 +946,6 @@ class TradingTelegramBot:
             logger.warning("Job queue not available - scheduled jobs disabled")
             return
 
-        # Drawdown alerts (every 15 min)
-        job_queue.run_repeating(
-            self.check_drawdown_alerts,
-            interval=TG_DRAWDOWN_CHECK_INTERVAL,
-            first=TG_DRAWDOWN_FIRST_CHECK,
-            name="drawdown_alerts",
-        )
-        logger.info(
-            f"Drawdown alert job scheduled (every {TG_DRAWDOWN_CHECK_INTERVAL}s)"
-        )
-
         # Notification checker (every 30 sec)
         job_queue.run_repeating(
             self.check_notifications,
@@ -1750,10 +1737,6 @@ class TradingTelegramBot:
     async def send_startup_status(self, context: ContextTypes.DEFAULT_TYPE):
         """Send startup status. Delegates to scheduler."""
         await _scheduler.send_startup_status(context, self)
-
-    async def check_drawdown_alerts(self, context: ContextTypes.DEFAULT_TYPE):
-        """Check drawdown thresholds. Delegates to scheduler."""
-        await _scheduler.check_drawdown_alerts(context, self)
 
     def _update_heartbeat(self, status: str = "running"):
         """Update heartbeat file so watchdog knows daemon is alive."""

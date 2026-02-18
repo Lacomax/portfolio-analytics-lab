@@ -68,7 +68,9 @@ except ImportError:
     LimitOrder: Any = object  # type: ignore[no-redef]
     StopOrder: Any = object  # type: ignore[no-redef]
 
-    print("WARNING: ib-async not installed. Install with: pip install ib-async")
+    logging.getLogger(__name__).warning(
+        "ib-async not installed. Install with: pip install ib-async"
+    )
 
 
 # Setup logging
@@ -637,8 +639,6 @@ class IBKRConnector:
                 contract.tradingClass = trading_class
         elif security_type == "CRYPTO":
             # Crypto contracts require specific exchange (PAXOS or ZEROHASH)
-            from ib_async import Crypto
-
             contract = Crypto(symbol, exchange, currency)
         elif security_type == "CFD":
             # CFD index contracts (IBUS500, IBDE40, etc.)

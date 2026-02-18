@@ -118,7 +118,6 @@ class BreakerState(Enum):
     """Circuit breaker states."""
 
     OK = "ok"  # All clear, trading allowed
-    WARNING = "warning"  # Approaching limit
     TRIPPED = "tripped"  # Limit exceeded, trading halted
 
 

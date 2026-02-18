@@ -154,9 +154,9 @@ def get_fetcher():
 
 
 def scan_market(
-    symbols: list[str] = None,
+    symbols: list[str] | None = None,
     strategy: str = "market",
-    min_score: float = None,
+    min_score: float | None = None,
     interval: str = "5m",
     as_json: bool = False,
 ) -> list[dict]:
@@ -249,7 +249,7 @@ def scan_market(
 
 
 def scan_simple(
-    symbols: list[str] = None,
+    symbols: list[str] | None = None,
     min_score: float = 15,
     show_quotes: bool = False,
     as_json: bool = False,
@@ -296,7 +296,7 @@ def scan_simple(
 
 
 def scan_gaps(
-    symbols: list[str] = None, min_gap: float = 0.3, as_json: bool = False
+    symbols: list[str] | None = None, min_gap: float = 0.3, as_json: bool = False
 ) -> list[dict]:
     """Scan for overnight gaps."""
     if not YFINANCE_AVAILABLE:
@@ -430,7 +430,7 @@ def scan_gaps(
 
 
 def scan_movers(
-    symbols: list[str] = None,
+    symbols: list[str] | None = None,
     top_n: int = 5,
     crypto: bool = False,
     as_json: bool = False,
@@ -547,7 +547,7 @@ def scan_movers(
 
 
 def scan_scalp(
-    symbols: list[str] = None,
+    symbols: list[str] | None = None,
     interval: str = "1m",
     min_score: float = 20,
     as_json: bool = False,

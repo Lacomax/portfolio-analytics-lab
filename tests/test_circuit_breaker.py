@@ -140,14 +140,11 @@ class TestBreakerState:
     def test_ok_value(self):
         assert BreakerState.OK.value == "ok"
 
-    def test_warning_value(self):
-        assert BreakerState.WARNING.value == "warning"
-
     def test_tripped_value(self):
         assert BreakerState.TRIPPED.value == "tripped"
 
     def test_enum_count(self):
-        assert len(BreakerState) == 3
+        assert len(BreakerState) == 2
 
 
 # ============================================================================

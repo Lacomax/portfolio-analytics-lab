@@ -15,6 +15,7 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -40,6 +41,33 @@ try:
     FILE_LOCK_AVAILABLE = True
 except ImportError:
     FILE_LOCK_AVAILABLE = False
+
+
+def _locked_json_update(filepath: Path, updater_fn: "Callable[[list], list]") -> None:
+    """Read a JSON list file, apply updater_fn, and write back -- with file locking.
+
+    Args:
+        filepath: Path to the JSON file (must contain a JSON array).
+        updater_fn: Function that receives the current list and returns the updated list.
+    """
+
+    def _read_existing() -> list:
+        if filepath.exists():
+            try:
+                return json.loads(filepath.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                return []
+        return []
+
+    def _write(data: list) -> None:
+        filepath.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    if FILE_LOCK_AVAILABLE:
+        lock = filelock.FileLock(str(filepath) + ".lock", timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
+        with lock:
+            _write(updater_fn(_read_existing()))
+    else:
+        _write(updater_fn(_read_existing()))
 
 
 # =========================================================================
@@ -135,38 +163,11 @@ async def cmd_close(
                     for p in ib_positions
                 ]
 
-                def write_ib_bulk():
-                    existing = []
-                    if FILE_LOCK_AVAILABLE:
-                        lock = filelock.FileLock(  # pyright: ignore[reportPossiblyUnboundVariable]
-                            str(ib_close_file) + ".lock", timeout=5
-                        )
-                        with lock:
-                            if ib_close_file.exists():
-                                try:
-                                    existing = json.loads(
-                                        ib_close_file.read_text(encoding="utf-8")
-                                    )
-                                except json.JSONDecodeError:
-                                    existing = []
-                            existing.extend(ib_requests)
-                            ib_close_file.write_text(
-                                json.dumps(existing, indent=2), encoding="utf-8"
-                            )
-                    else:
-                        if ib_close_file.exists():
-                            try:
-                                existing = json.loads(
-                                    ib_close_file.read_text(encoding="utf-8")
-                                )
-                            except json.JSONDecodeError:
-                                existing = []
-                        existing.extend(ib_requests)
-                        ib_close_file.write_text(
-                            json.dumps(existing, indent=2), encoding="utf-8"
-                        )
-
-                await asyncio.to_thread(write_ib_bulk)
+                await asyncio.to_thread(
+                    _locked_json_update,
+                    ib_close_file,
+                    lambda existing: existing + ib_requests,
+                )
                 msg = f"<b>CLOSE ALL IB</b>\n\nQueued {len(ib_requests)} IB positions:\n<pre>"
                 for r in ib_requests:
                     msg += f"  {r['symbol'][:10]}\n"
@@ -202,59 +203,21 @@ async def cmd_close(
                 )
 
             close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
+            new_requests = [
+                {
+                    "symbol": c["symbol"],
+                    "portfolio": c["portfolio"].lower(),
+                    "requested_at": datetime.now().isoformat(),
+                    "reason": "MANUAL_TELEGRAM_ALL",
+                }
+                for c in closed
+            ]
 
-            def write_bulk_close_requests():
-                requests = []
-                if FILE_LOCK_AVAILABLE:
-                    lock = filelock.FileLock(  # pyright: ignore[reportPossiblyUnboundVariable]
-                        str(close_request_file) + ".lock", timeout=5
-                    )
-                    with lock:
-                        if close_request_file.exists():
-                            try:
-                                requests = json.loads(
-                                    close_request_file.read_text(encoding="utf-8")
-                                )
-                            except json.JSONDecodeError:
-                                requests = []
-
-                        for c in closed:
-                            requests.append(
-                                {
-                                    "symbol": c["symbol"],
-                                    "portfolio": c["portfolio"].lower(),
-                                    "requested_at": datetime.now().isoformat(),
-                                    "reason": "MANUAL_TELEGRAM_ALL",
-                                }
-                            )
-
-                        close_request_file.write_text(
-                            json.dumps(requests, indent=2), encoding="utf-8"
-                        )
-                else:
-                    if close_request_file.exists():
-                        try:
-                            requests = json.loads(
-                                close_request_file.read_text(encoding="utf-8")
-                            )
-                        except json.JSONDecodeError:
-                            requests = []
-
-                    for c in closed:
-                        requests.append(
-                            {
-                                "symbol": c["symbol"],
-                                "portfolio": c["portfolio"].lower(),
-                                "requested_at": datetime.now().isoformat(),
-                                "reason": "MANUAL_TELEGRAM_ALL",
-                            }
-                        )
-
-                    close_request_file.write_text(
-                        json.dumps(requests, indent=2), encoding="utf-8"
-                    )
-
-            await asyncio.to_thread(write_bulk_close_requests)
+            await asyncio.to_thread(
+                _locked_json_update,
+                close_request_file,
+                lambda existing: existing + new_requests,
+            )
 
             msg = f"<b>CLOSE ALL {portfolio_filter}</b>\n\n"
             msg += f"Queued {len(closed)} positions for close:\n<pre>"
@@ -296,36 +259,11 @@ async def cmd_close(
                 "reason": "MANUAL_TELEGRAM",
             }
 
-            def write_ib_single():
-                existing = []
-                if FILE_LOCK_AVAILABLE:
-                    lock = filelock.FileLock(str(ib_close_file) + ".lock", timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
-                    with lock:
-                        if ib_close_file.exists():
-                            try:
-                                existing = json.loads(
-                                    ib_close_file.read_text(encoding="utf-8")
-                                )
-                            except json.JSONDecodeError:
-                                existing = []
-                        existing.append(ib_req)
-                        ib_close_file.write_text(
-                            json.dumps(existing, indent=2), encoding="utf-8"
-                        )
-                else:
-                    if ib_close_file.exists():
-                        try:
-                            existing = json.loads(
-                                ib_close_file.read_text(encoding="utf-8")
-                            )
-                        except json.JSONDecodeError:
-                            existing = []
-                    existing.append(ib_req)
-                    ib_close_file.write_text(
-                        json.dumps(existing, indent=2), encoding="utf-8"
-                    )
-
-            await asyncio.to_thread(write_ib_single)
+            await asyncio.to_thread(
+                _locked_json_update,
+                ib_close_file,
+                lambda existing: existing + [ib_req],
+            )
             pos = found[0]
             msg = (
                 f"<b>Close request queued (IB)</b>\n\n"
@@ -392,57 +330,21 @@ async def cmd_close(
 
         # Write close request file
         close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
+        new_requests = [
+            {
+                "symbol": c["symbol"],
+                "portfolio": c["portfolio"].lower(),
+                "requested_at": datetime.now().isoformat(),
+                "reason": "MANUAL_TELEGRAM",
+            }
+            for c in closed
+        ]
 
-        def write_close_requests():
-            requests = []
-            if FILE_LOCK_AVAILABLE:
-                lock = filelock.FileLock(str(close_request_file) + ".lock", timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
-                with lock:
-                    if close_request_file.exists():
-                        try:
-                            requests = json.loads(
-                                close_request_file.read_text(encoding="utf-8")
-                            )
-                        except json.JSONDecodeError:
-                            requests = []
-
-                    for c in closed:
-                        requests.append(
-                            {
-                                "symbol": c["symbol"],
-                                "portfolio": c["portfolio"].lower(),
-                                "requested_at": datetime.now().isoformat(),
-                                "reason": "MANUAL_TELEGRAM",
-                            }
-                        )
-
-                    close_request_file.write_text(
-                        json.dumps(requests, indent=2), encoding="utf-8"
-                    )
-            else:
-                if close_request_file.exists():
-                    try:
-                        requests = json.loads(
-                            close_request_file.read_text(encoding="utf-8")
-                        )
-                    except json.JSONDecodeError:
-                        requests = []
-
-                for c in closed:
-                    requests.append(
-                        {
-                            "symbol": c["symbol"],
-                            "portfolio": c["portfolio"].lower(),
-                            "requested_at": datetime.now().isoformat(),
-                            "reason": "MANUAL_TELEGRAM",
-                        }
-                    )
-
-                close_request_file.write_text(
-                    json.dumps(requests, indent=2), encoding="utf-8"
-                )
-
-        await asyncio.to_thread(write_close_requests)
+        await asyncio.to_thread(
+            _locked_json_update,
+            close_request_file,
+            lambda existing: existing + new_requests,
+        )
 
         # Invalidate state cache after close request
         await bot._invalidate_state_cache()
@@ -470,38 +372,11 @@ async def cmd_close(
                         "reason": "MANUAL_TELEGRAM",
                     }
 
-                    def write_ib_close():
-                        existing = []
-                        if FILE_LOCK_AVAILABLE:
-                            lock = filelock.FileLock(  # pyright: ignore[reportPossiblyUnboundVariable]
-                                str(ib_close_file) + ".lock", timeout=5
-                            )
-                            with lock:
-                                if ib_close_file.exists():
-                                    try:
-                                        existing = json.loads(
-                                            ib_close_file.read_text(encoding="utf-8")
-                                        )
-                                    except json.JSONDecodeError:
-                                        existing = []
-                                existing.append(ib_req)
-                                ib_close_file.write_text(
-                                    json.dumps(existing, indent=2), encoding="utf-8"
-                                )
-                        else:
-                            if ib_close_file.exists():
-                                try:
-                                    existing = json.loads(
-                                        ib_close_file.read_text(encoding="utf-8")
-                                    )
-                                except json.JSONDecodeError:
-                                    existing = []
-                            existing.append(ib_req)
-                            ib_close_file.write_text(
-                                json.dumps(existing, indent=2), encoding="utf-8"
-                            )
-
-                    await asyncio.to_thread(write_ib_close)
+                    await asyncio.to_thread(
+                        _locked_json_update,
+                        ib_close_file,
+                        lambda existing: existing + [ib_req],
+                    )
                     ib_pos = ib_found[0]
                     msg += (
                         f"\U0001f4e4 IB: {symbol} "
