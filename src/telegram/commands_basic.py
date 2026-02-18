@@ -329,16 +329,16 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
 
     # Helper for money formatting with proper spacing
     def fmt_eq(val):
-        return f"{val:>7,.0f}"
+        return f"{val:>5.0f}"
 
     def fmt_pnl(val):
-        return f"{val:>+7,.0f}"
+        return f"{val:>+5.0f}"
 
     def fmt_fees(val):
-        return f"{-val:>+7,.0f}"  # Show as negative
+        return f"{-val:>+5.0f}"  # Show as negative
 
     _dot = "\u00b7"
-    dot7 = f"{_dot:>7}"  # Dot placeholder for missing IB
+    dot5 = f"{_dot:>5}"  # Dot placeholder for missing IB
 
     def _col(key, formatter):
         """Build one row of values across all 6 columns."""
@@ -347,27 +347,27 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
             if name in stats:
                 parts.append(formatter(stats[name][key]))
             else:
-                parts.append(dot7)
+                parts.append(dot5)
         return " ".join(parts)
 
     def _col_pct(key):
-        """Build one row of percentage values (6.0f%) across 6 columns."""
+        """Build one row of percentage values (4.0f%) across 6 columns."""
         parts = []
         for name in col_names:
             if name in stats:
-                parts.append(f"{stats[name][key]:>6.0f}%")
+                parts.append(f"{stats[name][key]:>4.0f}%")
             else:
-                parts.append(dot7)
+                parts.append(dot5)
         return " ".join(parts)
 
     def _col_pct1(key):
-        """Build one row of percentage values (6.1f%) across 6 columns."""
+        """Build one row of percentage values (4.1f%) across 6 columns."""
         parts = []
         for name in col_names:
             if name in stats:
-                parts.append(f"{stats[name][key]:>6.1f}%")
+                parts.append(f"{stats[name][key]:>4.1f}%")
             else:
-                parts.append(dot7)
+                parts.append(dot5)
         return " ".join(parts)
 
     def _col_int(key):
@@ -375,52 +375,52 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
         parts = []
         for name in col_names:
             if name in stats:
-                parts.append(f"{stats[name][key]:>7}")
+                parts.append(f"{stats[name][key]:>5}")
             else:
-                parts.append(dot7)
+                parts.append(dot5)
         return " ".join(parts)
 
     def _col_float1(key):
-        """Build one row of float values (7.1f) across 6 columns."""
+        """Build one row of float values (5.1f) across 6 columns."""
         parts = []
         for name in col_names:
             if name in stats:
-                parts.append(f"{stats[name][key]:>7.1f}")
+                parts.append(f"{stats[name][key]:>5.1f}")
             else:
-                parts.append(dot7)
+                parts.append(dot5)
         return " ".join(parts)
 
-    # Build message - 6 columns (7 chars each + spaces)
-    header_cols = " ".join(f"{n:>7}" for n in col_names)
-    sep_width = 8 + len(header_cols)  # label + columns
+    # Build message - 6 columns (5 chars each + spaces)
+    header_cols = " ".join(f"{n:>5}" for n in col_names)
+    sep_width = 6 + len(header_cols)  # label + columns
     msg = "<b>\U0001f4ca PORTFOLIO STATUS</b>\n\n<pre>"
-    msg += f"{'':8}{header_cols}\n"
+    msg += f"{'':6}{header_cols}\n"
     msg += "\u2550" * sep_width + "\n"
 
     # Main stats
-    msg += f"{'Equity':<8}{_col('equity', fmt_eq)}\n"
-    msg += f"{'Cash':<8}{_col('cash', fmt_eq)}\n"
+    msg += f"{'Eq':<6}{_col('equity', fmt_eq)}\n"
+    msg += f"{'Cash':<6}{_col('cash', fmt_eq)}\n"
     msg += "\u2500" * sep_width + "\n"
-    msg += f"{'Real $':<8}{_col('realized', fmt_pnl)}\n"
-    msg += f"{'Unrl $':<8}{_col('unrealized', fmt_pnl)}\n"
-    msg += f"{'Fees $':<8}{_col('fees', fmt_fees)}\n"
-    msg += f"{'Tot $':<8}{_col('total', fmt_pnl)}\n"
+    msg += f"{'Real':<6}{_col('realized', fmt_pnl)}\n"
+    msg += f"{'Unrl':<6}{_col('unrealized', fmt_pnl)}\n"
+    msg += f"{'Fees':<6}{_col('fees', fmt_fees)}\n"
+    msg += f"{'Tot':<6}{_col('total', fmt_pnl)}\n"
     msg += "\u2500" * sep_width + "\n"
-    msg += f"{'Pos':<8}{_col_int('positions')}\n"
-    msg += f"{'Trades':<8}{_col_int('trades')}\n"
-    msg += f"{'WR%':<8}{_col_pct('win_rate')}\n"
-    msg += f"{'Heat':<8}{_col_pct1('heat')}\n"
-    msg += f"{'Sharpe%':<8}{_col_float1('sharpe')}\n"
+    msg += f"{'Pos':<6}{_col_int('positions')}\n"
+    msg += f"{'Trd':<6}{_col_int('trades')}\n"
+    msg += f"{'WR%':<6}{_col_pct('win_rate')}\n"
+    msg += f"{'Heat':<6}{_col_pct1('heat')}\n"
+    msg += f"{'Shrp':<6}{_col_float1('sharpe')}\n"
 
     # Open positions table (if any)
     if all_positions:
         msg += "\n"
-        msg += f"{'':8}{header_cols}\n"
+        msg += f"{'':6}{header_cols}\n"
         msg += "\u2550" * sep_width + "\n"
 
         for symbol in sorted(all_positions.keys(), key=market_sort_key):
             pos_data = all_positions[symbol]
-            sym_short = symbol[:7].ljust(8)
+            sym_short = symbol[:6].ljust(6)
             row = f"{sym_short}"
             for pname in col_names:
                 if pname in pos_data:
@@ -429,9 +429,9 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
                         symbol, pos.get("current_price", pos.get("entry_price", 0))
                     )
                     pnl_val = bot._calc_position_pnl(pos, float(price or 0.0))
-                    row += f"{pnl_val:>+7.0f} "
+                    row += f"{pnl_val:>+5.0f} "
                 else:
-                    row += f"{_dot:>7} "
+                    row += f"{_dot:>5} "
             msg += row.rstrip() + "\n"
 
     msg += "</pre>\n"
