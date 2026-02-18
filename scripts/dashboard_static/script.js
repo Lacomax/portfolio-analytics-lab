@@ -31,7 +31,7 @@ if(window._lcCharts){for(var k in window._lcCharts){try{window._lcCharts[k].remo
 var _oldCanvas=current.querySelector('#ch-equity');if(_oldCanvas){var _oldCj=Chart.getChart(_oldCanvas);if(_oldCj)_oldCj.destroy()}
 current.innerHTML=fresh.innerHTML;
 /* Re-execute inline scripts (innerHTML doesn't run <script> tags) */
-current.querySelectorAll('script').forEach(old=>{const ns=document.createElement('script');ns.textContent=old.textContent;old.parentNode.replaceChild(ns,old)});
+current.querySelectorAll('script:not([type="application/json"])').forEach(old=>{const ns=document.createElement('script');ns.textContent=old.textContent;old.parentNode.replaceChild(ns,old)});
 initTableFeatures()}
 /* Update header badges (regime, VIX) */
 const freshHdr=doc.querySelector('.hdr .right');
@@ -375,7 +375,114 @@ try{
 }catch(e){}
 }
 
-/* ── Init: add sum rows + restore multi-filters on load ───────────────── */
+/* ── Candlestick charts from JSON data tags ────────────────────────────── */
+function _dimC(h,a){h=h.replace('#','');if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')'}
+
+function _addPriceLines(bg,m){
+var lines=[];
+if(m.entry>0)lines.push(bg.createPriceLine({price:m.entry,color:_dimC(m.color,0.20),lineWidth:1,lineStyle:0,axisLabelVisible:true,title:''}));
+if(m.stop>0)lines.push(bg.createPriceLine({price:m.stop,color:'rgba(248,81,73,0.15)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}));
+if(m.target>0)lines.push(bg.createPriceLine({price:m.target,color:'rgba(63,185,80,0.15)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}));
+if(m.trailing>0&&m.trailing!==m.stop)lines.push(bg.createPriceLine({price:m.trailing,color:'rgba(210,153,34,0.15)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}));
+return lines}
+
+function _buildArrows(allMarkers,pfState){
+var ea=[];allMarkers.forEach(function(m){
+if(m.entry_ts>0&&(!pfState||!pfState[m.pf]||pfState[m.pf].visible))ea.push({
+time:m.entry_ts,position:m.direction==='long'?'belowBar':'aboveBar',
+color:m.color,shape:m.direction==='long'?'arrowUp':'arrowDown',text:m.pf})});
+ea.sort(function(a,b){return a.time-b.time});return ea}
+
+function initCandleCharts(){
+if(typeof LightweightCharts==='undefined')return;
+if(!window._lcCharts)window._lcCharts={};
+for(var k in window._lcCharts){try{window._lcCharts[k].remove()}catch(e){}}
+window._lcCharts={};
+if(!window._lcPfState)window._lcPfState={};
+window._lcPfState={};
+
+document.querySelectorAll('.candle-chart').forEach(function(c){
+var chartId=c.id;
+var dataEl=document.getElementById('data_'+chartId);
+if(!dataEl)return;
+var data;try{data=JSON.parse(dataEl.textContent)}catch(e){return}
+var _cd=data.cd,allMarkers=data.mk;
+var tt=document.getElementById('tt_'+chartId);
+c.innerHTML='';
+
+var chart=LightweightCharts.createChart(c,{
+autoSize:true,height:300,
+layout:{background:{color:'#161b22'},textColor:'#8b949e'},
+grid:{vertLines:{color:'#21262d'},horzLines:{color:'#21262d'}},
+crosshair:{mode:0},
+timeScale:{timeVisible:true,secondsVisible:false,rightOffset:2},
+rightPriceScale:{autoScale:true,scaleMargins:{top:0.05,bottom:0.05}}});
+
+/* bg: invisible line series for price lines (Y-axis auto-fits to candles only) */
+var bg=chart.addLineSeries({color:'transparent',lineWidth:0,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false});
+if(_cd.length>1)bg.setData([{time:_cd[0].time,value:_cd[0].close},{time:_cd[_cd.length-1].time,value:_cd[_cd.length-1].close}]);
+
+var cs=chart.addCandlestickSeries({upColor:'#3fb950',downColor:'#f85149',borderUpColor:'#3fb950',borderDownColor:'#f85149',wickUpColor:'#3fb950',wickDownColor:'#f85149'});
+cs.setData(_cd);
+
+var pfState={};
+allMarkers.forEach(function(m){pfState[m.pf]={visible:true,lines:_addPriceLines(bg,m),data:m}});
+
+/* Entry arrow markers */
+var ea=_buildArrows(allMarkers,pfState);
+if(ea.length>0)cs.setMarkers(ea);
+
+/* Store state for togglePf */
+window._lcPfState[chartId]={pfState:pfState,bg:bg,cs:cs,allMarkers:allMarkers,c:c};
+
+/* Restore hidden pills from localStorage */
+try{var all=JSON.parse(localStorage.getItem('df_chart_pf')||'{}');
+var hidden=all[chartId]||[];
+hidden.forEach(function(pf){var s=pfState[pf];if(s&&s.visible){
+s.lines.forEach(function(l){bg.removePriceLine(l)});s.lines=[];s.visible=false;
+var btn=c.closest('.candle-card').querySelector('.pf-btn[data-pf="'+pf+'"]');
+if(btn)btn.classList.add('off')}});
+var ea2=_buildArrows(allMarkers,pfState);cs.setMarkers(ea2)}catch(e){}
+
+/* Crosshair tooltip */
+chart.subscribeCrosshairMove(function(param){
+if(!param.point){if(tt)tt.style.display='none';return}
+var sd=param.seriesData.get(cs);if(!sd){if(tt)tt.style.display='none';return}
+var cp=sd.close||sd.value||0;var thr=cp*0.004;var found=null,ltype='';
+for(var i=0;i<allMarkers.length;i++){var m=allMarkers[i];
+if(pfState[m.pf]&&!pfState[m.pf].visible)continue;
+if(m.entry>0&&Math.abs(cp-m.entry)<thr){found=m;ltype='Entry';break}
+if(m.stop>0&&Math.abs(cp-m.stop)<thr){found=m;ltype='Stop Loss';break}
+if(m.target>0&&Math.abs(cp-m.target)<thr){found=m;ltype='Target';break}
+if(m.trailing>0&&Math.abs(cp-m.trailing)<thr){found=m;ltype='Trail';break}}
+if(found&&tt){var pv=ltype==='Entry'?found.entry:ltype==='Stop Loss'?found.stop:ltype==='Target'?found.target:found.trailing;
+var dp=found.entry<1?4:2;var dist=found.entry>0?((pv-found.entry)/found.entry*100).toFixed(2):'?';
+var atrD=found.atr>0?Math.abs((pv-found.entry)/found.atr).toFixed(1)+'x':'-';
+tt.innerHTML='<div class="tt-pf" style="color:'+found.color+'">'+found.pf+' '+found.direction.toUpperCase()+'</div>'+
+'<div class="tt-row"><span>'+ltype+'</span><span class="tt-val">$'+found.entry_usd.toFixed(dp)+'</span></div>'+
+'<div class="tt-row"><span>From Entry</span><span class="tt-val">'+dist+'%</span></div>'+
+'<div class="tt-row"><span>ATR dist</span><span class="tt-val">'+atrD+'</span></div>';
+tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-160)+'px';tt.style.top=(param.point.y+12)+'px'}
+else if(tt){tt.style.display='none'}});
+
+chart.timeScale().fitContent();
+window._lcCharts[chartId]=chart})}
+
+function togglePf(chartId,btn,pf){
+var state=window._lcPfState&&window._lcPfState[chartId];if(!state)return;
+var pfState=state.pfState,bg=state.bg,cs=state.cs,allMarkers=state.allMarkers;
+var s=pfState[pf];if(!s)return;
+if(s.visible){s.lines.forEach(function(l){bg.removePriceLine(l)});s.lines=[];s.visible=false;btn.classList.add('off')}
+else{s.lines=_addPriceLines(bg,s.data);s.visible=true;btn.classList.remove('off')}
+/* Persist pill state */
+var hidden=[];for(var k in pfState){if(!pfState[k].visible)hidden.push(k)}
+try{var all=JSON.parse(localStorage.getItem('df_chart_pf')||'{}');all[chartId]=hidden;localStorage.setItem('df_chart_pf',JSON.stringify(all))}catch(e){}
+/* Rebuild entry arrows */
+var ea=_buildArrows(allMarkers,pfState);cs.setMarkers(ea)}
+window.togglePf=togglePf;
+
+/* ── Init: add sum rows + restore multi-filters + charts on load ──────── */
 function initTableFeatures(){
 restoreFilters();
 restoreMultiFilters();
@@ -384,6 +491,8 @@ restoreMultiFilters();
     var t=document.getElementById(id);
     if(t)addSumRow(t);
 });
+/* Initialize candlestick charts from JSON data tags */
+initCandleCharts();
 }
 
 /* Override existing filterTbl to also update sum rows */

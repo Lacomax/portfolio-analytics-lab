@@ -951,7 +951,7 @@ def _candlestick_section(d: dict) -> str:
         dir_arrow = "&#9650;" if direction == "long" else "&#9660;"
         pnl_pct = first.get("pnl_pct", 0)
 
-        # Use _ only (no -) so togglePf_<id> is a valid JS identifier
+        # Use _ only (no - or .) so chart_id is a valid DOM id
         chart_id = f"chart_{sym.replace('-', '_').replace('.', '_')}"
         # Build portfolio selector buttons
         pf_btns = ""
@@ -962,11 +962,13 @@ def _candlestick_section(d: dict) -> str:
             pf_btns += (
                 f'<span class="pf-btn" data-pf="{m["pf"]}" '
                 f'style="color:{m["color"]};border-color:{m["color"]}" '
-                f"onclick=\"togglePf_{chart_id}(this,'{m['pf']}')\">"
+                f"onclick=\"togglePf('{chart_id}',this,'{m['pf']}')\">"
                 f'<span>{m["pf"]}</span>'
                 f'<span class="pf-pnl {pnl_sign}">{pnl_str}</span>'
                 f"</span>"
             )
+        # Encode chart data as JSON in a non-executable script tag
+        chart_data = json.dumps({"cd": candles, "mk": markers})
         cards.append(f"""<div class="candle-card">
 <h3><span><span class="sym">{esc(_sym_display(sym))}</span> <span class="rgn-tag">{region}</span> <span style="color:var(--t3);font-size:.72rem;font-weight:400">{_OHLCV_INTERVAL}</span>
 <span class="db {direction}">{dir_arrow}</span></span>
@@ -974,91 +976,8 @@ def _candlestick_section(d: dict) -> str:
 <div class="pf-selector">{pf_btns}</div>
 <div style="position:relative"><div class="candle-chart" id="{chart_id}"></div>
 <div class="chart-tooltip" id="tt_{chart_id}"></div></div>
-<script>
-(function(){{
-const c=document.getElementById('{chart_id}');
-if(!c)return;
-const tt=document.getElementById('tt_{chart_id}');
-/* Destroy old chart instance if exists (AJAX refresh cleanup) */
-if(!window._lcCharts)window._lcCharts={{}};
-if(window._lcCharts['{chart_id}']){{try{{window._lcCharts['{chart_id}'].remove()}}catch(e){{}}}}
-c.innerHTML='';
-const chart=LightweightCharts.createChart(c,{{
-autoSize:true,height:300,
-layout:{{background:{{color:'#161b22'}},textColor:'#8b949e'}},
-grid:{{vertLines:{{color:'#21262d'}},horzLines:{{color:'#21262d'}}}},
-crosshair:{{mode:0}},
-timeScale:{{timeVisible:true,secondsVisible:false,rightOffset:2}},
-rightPriceScale:{{autoScale:true,scaleMargins:{{top:0.05,bottom:0.05}}}},
-}});
-let _cd={json.dumps(candles)};
-const allMarkers={json.dumps(markers)};
-function dimC(h,a){{h=h.replace('#','');if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];return'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')'}}
-/* bg: invisible line series for entry/stop/target price lines (Y-axis auto-fits to candles only) */
-const bg=chart.addLineSeries({{color:'transparent',lineWidth:0,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false}});
-if(_cd.length>1)bg.setData([{{time:_cd[0].time,value:_cd[0].close}},{{time:_cd[_cd.length-1].time,value:_cd[_cd.length-1].close}}]);
-const cs=chart.addCandlestickSeries({{
-upColor:'#3fb950',downColor:'#f85149',borderUpColor:'#3fb950',borderDownColor:'#f85149',
-wickUpColor:'#3fb950',wickDownColor:'#f85149'}});
-cs.setData(_cd);
-const pfState={{}};
-function addLines(m){{
-const lines=[];
-if(m.entry>0)lines.push(bg.createPriceLine({{price:m.entry,color:dimC(m.color,0.20),lineWidth:1,lineStyle:0,axisLabelVisible:true,title:''}}));
-if(m.stop>0)lines.push(bg.createPriceLine({{price:m.stop,color:'rgba(248,81,73,0.15)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
-if(m.target>0)lines.push(bg.createPriceLine({{price:m.target,color:'rgba(63,185,80,0.15)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}}));
-if(m.trailing>0&&m.trailing!==m.stop)lines.push(bg.createPriceLine({{price:m.trailing,color:'rgba(210,153,34,0.15)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}}));
-return lines;}}
-allMarkers.forEach(m=>{{pfState[m.pf]={{visible:true,lines:addLines(m),data:m}}}});
-/* Entry arrow markers on chart (vertical entry indicator) */
-const entryArrows=[];
-allMarkers.forEach(m=>{{if(m.entry_ts>0)entryArrows.push({{
-time:m.entry_ts,position:m.direction==='long'?'belowBar':'aboveBar',
-color:m.color,shape:m.direction==='long'?'arrowUp':'arrowDown',text:m.pf}})}});
-entryArrows.sort((a,b)=>a.time-b.time);
-if(entryArrows.length>0)cs.setMarkers(entryArrows);
-window['togglePf_{chart_id}']=function(btn,pf){{
-const s=pfState[pf];if(!s)return;
-if(s.visible){{s.lines.forEach(l=>bg.removePriceLine(l));s.lines=[];s.visible=false;btn.classList.add('off')}}
-else{{s.lines=addLines(s.data);s.visible=true;btn.classList.remove('off')}}
-/* Persist pill state to localStorage */
-const hidden=[];for(const[k,v]of Object.entries(pfState)){{if(!v.visible)hidden.push(k)}}
-try{{const all=JSON.parse(localStorage.getItem('df_chart_pf')||'{{}}');all['{chart_id}']=hidden;localStorage.setItem('df_chart_pf',JSON.stringify(all))}}catch(e){{}}}};
-/* Restore hidden pills from localStorage */
-try{{const all=JSON.parse(localStorage.getItem('df_chart_pf')||'{{}}');
-const hidden=all['{chart_id}']||[];
-hidden.forEach(pf=>{{const s=pfState[pf];if(s&&s.visible){{
-s.lines.forEach(l=>bg.removePriceLine(l));s.lines=[];s.visible=false;
-const btn=c.closest('.candle-card').querySelector('.pf-btn[data-pf="'+pf+'"]');
-if(btn)btn.classList.add('off')}}}});
-/* Rebuild entry arrows after hiding portfolios */
-const ea2=[];allMarkers.forEach(m=>{{if(m.entry_ts>0&&pfState[m.pf]&&pfState[m.pf].visible)ea2.push({{
-time:m.entry_ts,position:m.direction==='long'?'belowBar':'aboveBar',
-color:m.color,shape:m.direction==='long'?'arrowUp':'arrowDown',text:m.pf}})}});
-ea2.sort((a,b)=>a.time-b.time);cs.setMarkers(ea2);
-}}catch(e){{}}
-chart.subscribeCrosshairMove(function(param){{
-if(!param.point){{tt.style.display='none';return}}
-const sd=param.seriesData.get(cs);if(!sd){{tt.style.display='none';return}}
-const cp=sd.close||sd.value||0;const thr=cp*0.004;let found=null,ltype='';
-for(const m of allMarkers){{if(pfState[m.pf]&&!pfState[m.pf].visible)continue;
-if(m.entry>0&&Math.abs(cp-m.entry)<thr){{found=m;ltype='Entry';break}}
-if(m.stop>0&&Math.abs(cp-m.stop)<thr){{found=m;ltype='Stop Loss';break}}
-if(m.target>0&&Math.abs(cp-m.target)<thr){{found=m;ltype='Target';break}}
-if(m.trailing>0&&Math.abs(cp-m.trailing)<thr){{found=m;ltype='Trail';break}}}}
-if(found){{const pv=ltype==='Entry'?found.entry:ltype==='Stop Loss'?found.stop:ltype==='Target'?found.target:found.trailing;
-const dp=found.entry<1?4:2;const dist=found.entry>0?((pv-found.entry)/found.entry*100).toFixed(2):'?';
-const atrD=found.atr>0?Math.abs((pv-found.entry)/found.atr).toFixed(1)+'x':'-';
-tt.innerHTML='<div class="tt-pf" style="color:'+found.color+'">'+found.pf+' '+found.direction.toUpperCase()+'</div>'+
-'<div class="tt-row"><span>'+ltype+'</span><span class="tt-val">$'+found.entry_usd.toFixed(dp)+'</span></div>'+
-'<div class="tt-row"><span>From Entry</span><span class="tt-val">'+dist+'%</span></div>'+
-'<div class="tt-row"><span>ATR dist</span><span class="tt-val">'+atrD+'</span></div>';
-tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-160)+'px';tt.style.top=(param.point.y+12)+'px'}}
-else{{tt.style.display='none'}}}});
-chart.timeScale().fitContent();
-window._lcCharts['{chart_id}']=chart;
-}})();
-</script></div>""")
+<script type="application/json" id="data_{chart_id}">{chart_data}</script>
+</div>""")
 
     if not cards:
         return ""
