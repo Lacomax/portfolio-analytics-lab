@@ -48,6 +48,7 @@ from src.core.position_sizer import (
 )
 from src.core.symbol_classifier import (
     CORRELATED_PAIRS,
+    get_market_group,
     is_cfd_index,
     is_crypto,
     is_crypto_futures,
@@ -84,6 +85,45 @@ from src.ib_live.constants import (
 from src.ib_live.state_manager import build_snapshot
 
 logger = logging.getLogger(__name__)
+
+# Per-market scorer cache: market group -> ScorerLike instance
+_ib_scorer_cache: dict[str, ScorerLike] = {}
+
+
+def _get_scorer_for_symbol(
+    symbol: str, config: TradingConfig, fallback: ScorerLike
+) -> ScorerLike:
+    """Get or create a scorer with per-market indicator params.
+
+    Caches one scorer per market group (e.g. crypto, us_stock, european)
+    so that all symbols in the same market share the same instance.
+
+    Args:
+        symbol: Trading symbol to classify.
+        config: TradingConfig with per-market indicator overrides.
+        fallback: Default scorer to use when no per-market params exist.
+
+    Returns:
+        A scorer configured for the symbol's market group.
+    """
+    market = get_market_group(symbol)
+    if market not in _ib_scorer_cache:
+        try:
+            indicator_params = config.get_indicator_params(market)
+        except (AttributeError, TypeError):
+            indicator_params = {}
+        if indicator_params:
+            try:
+                from src.signals.unified_scorer import UnifiedSignalScorer
+
+                _ib_scorer_cache[market] = UnifiedSignalScorer.from_params(
+                    indicator_params
+                )
+            except ImportError:
+                _ib_scorer_cache[market] = fallback
+        else:
+            _ib_scorer_cache[market] = fallback
+    return _ib_scorer_cache[market]
 
 
 # =========================================================================
@@ -971,7 +1011,8 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
                         _log.warning("[OHLCV_REJECT] %s: %s", sym, validation.errors)
                         continue
 
-                signal_obj = scorer.generate_signal(df, sym)
+                market_scorer = _get_scorer_for_symbol(sym, config, scorer)
+                signal_obj = market_scorer.generate_signal(df, sym)
                 if signal_obj is None or signal_obj.score == 0:
                     continue
 

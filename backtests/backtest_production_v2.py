@@ -84,6 +84,7 @@ from src.core.futures_registry import (
     get_forex_spec,
 )
 from src.core.symbol_classifier import (
+    get_market_group,
     get_region,
     is_asian,
     is_cfd_index,
@@ -439,7 +440,18 @@ def _precompute_symbol_data(
     timestamps = [ts.to_pydatetime() for ts in idx]
 
     # Generate signals every Nth bar >= 50 (matching CPCV's SIGNAL_EVERY_N)
-    scorer = UnifiedSignalScorer()
+    # Use per-market indicator params when available
+    market = get_market_group(symbol)
+    try:
+        config = TradingConfig.from_config_yaml()
+        indicator_params = config.get_indicator_params(market)
+    except Exception:
+        indicator_params = {}
+    scorer = (
+        UnifiedSignalScorer.from_params(indicator_params)
+        if indicator_params
+        else UnifiedSignalScorer()
+    )
     signals: dict[int, dict] = {}
 
     for i in range(50, len(df)):

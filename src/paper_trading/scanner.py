@@ -37,6 +37,7 @@ from src.core import (
 from src.core.entry_filters import get_dynamic_rr, get_hybrid_dynamic_rr
 from src.core.symbol_classifier import (
     CORRELATED_PAIRS,
+    get_market_group,
     is_cfd_index,
     is_crypto_futures,
     is_forex,
@@ -68,6 +69,38 @@ from src.utils.timeframe import (
 from src.utils.validation import OHLCVValidator
 
 logger = logging.getLogger(__name__)
+
+# Per-market scorer cache: market group -> UnifiedSignalScorer instance
+_scorer_cache: dict[str, UnifiedSignalScorer] = {}
+
+
+def _get_scorer_for_symbol(
+    symbol: str, config: TradingConfig, fallback: UnifiedSignalScorer
+) -> UnifiedSignalScorer:
+    """Get or create a scorer with per-market indicator params.
+
+    Caches one scorer per market group (e.g. crypto, us_stock, european)
+    so that all symbols in the same market share the same instance.
+
+    Args:
+        symbol: Trading symbol to classify.
+        config: TradingConfig with per-market indicator overrides.
+        fallback: Default scorer to use when no per-market params exist.
+
+    Returns:
+        A UnifiedSignalScorer configured for the symbol's market group.
+    """
+    market = get_market_group(symbol)
+    if market not in _scorer_cache:
+        try:
+            indicator_params = config.get_indicator_params(market)
+        except (AttributeError, TypeError):
+            indicator_params = {}
+        if indicator_params:
+            _scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
+        else:
+            _scorer_cache[market] = fallback
+    return _scorer_cache[market]
 
 
 class Scanner:
@@ -236,7 +269,8 @@ class Scanner:
                 if df is None:
                     return None
 
-            signal_obj = self.strategy.generate_signal(df, symbol)
+            scorer = _get_scorer_for_symbol(symbol, self.config, self.strategy)
+            signal_obj = scorer.generate_signal(df, symbol)
             if signal_obj is None:
                 return None
 
@@ -579,7 +613,10 @@ class Scanner:
                             )
                             continue
 
-                        signal_obj = self.strategy.generate_signal(df, symbol)
+                        scorer = _get_scorer_for_symbol(
+                            symbol, self.config, self.strategy
+                        )
+                        signal_obj = scorer.generate_signal(df, symbol)
                         if signal_obj is None or signal_obj.score == 0:
                             continue
 

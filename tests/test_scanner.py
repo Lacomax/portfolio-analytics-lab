@@ -14,7 +14,7 @@ Covers:
 
 import time
 from datetime import datetime
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pandas as pd
@@ -447,7 +447,17 @@ class TestGetCurrentPrice:
 
 
 class TestEvaluateSignal:
-    def test_valid_signal(self):
+    def setup_method(self) -> None:
+        """Clear per-market scorer cache so tests use their own mock strategy."""
+        from src.paper_trading import scanner as scanner_mod
+
+        scanner_mod._scorer_cache.clear()
+
+    @patch(
+        "src.paper_trading.scanner._get_scorer_for_symbol",
+        side_effect=lambda sym, cfg, fallback: fallback,
+    )
+    def test_valid_signal(self, _mock_get_scorer):
         """Signal evaluation with valid data returns signal dict."""
         strategy = MagicMock()
         signal_obj = MagicMock()
@@ -471,7 +481,11 @@ class TestEvaluateSignal:
         assert result["atr"] > 0.0
         assert "efficiency_ratio" in result
 
-    def test_none_signal_from_strategy(self):
+    @patch(
+        "src.paper_trading.scanner._get_scorer_for_symbol",
+        side_effect=lambda sym, cfg, fallback: fallback,
+    )
+    def test_none_signal_from_strategy(self, _mock_get_scorer):
         """Strategy returning None produces None signal."""
         strategy = MagicMock()
         strategy.generate_signal.return_value = None
@@ -481,7 +495,11 @@ class TestEvaluateSignal:
         result = scanner.evaluate_signal("AAPL", df=df)
         assert result is None
 
-    def test_exception_in_evaluation(self):
+    @patch(
+        "src.paper_trading.scanner._get_scorer_for_symbol",
+        side_effect=lambda sym, cfg, fallback: fallback,
+    )
+    def test_exception_in_evaluation(self, _mock_get_scorer):
         """Exception during evaluation returns None."""
         strategy = MagicMock()
         strategy.generate_signal.side_effect = ValueError("Bad data")
