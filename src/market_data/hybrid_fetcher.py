@@ -35,6 +35,7 @@ from typing import Any, TypeVar
 
 import pandas as pd
 
+from src.market_data.ohlcv_cache import OHLCVCache
 from src.utils.retry import RetryConfig, retry_with_backoff
 
 # HIGH-2 FIX (2026-01-20): Timeout for yfinance calls to prevent infinite hangs
@@ -160,6 +161,9 @@ class HybridFetcher:
         # Market data cache (SQLite persistent cache)
         self.cache_enabled = False
         self.cache_store = None
+
+        # Parquet-based OHLCV disk cache with TTL per timeframe
+        self._ohlcv_cache = OHLCVCache()
 
         if use_config:
             try:
@@ -346,7 +350,13 @@ class HybridFetcher:
         # Determine if cache should be used
         cache_enabled = self.cache_enabled if use_cache is None else use_cache
 
-        # Try cache first if enabled
+        # Try parquet disk cache first (fast, TTL-based)
+        cached = self._ohlcv_cache.get(symbol, interval)
+        if cached is not None:
+            logger.debug("OHLCV cache hit: %s %s", symbol, interval)
+            return cached
+
+        # Try SQLite cache if enabled
         if cache_enabled and self.cache_store:
             try:
                 # Check if cached data is fresh
@@ -392,6 +402,10 @@ class HybridFetcher:
                 logger.debug(f"Cached: {symbol} {interval} ({len(df)} bars)")
             except Exception as e:
                 logger.warning(f"Cache write error for {symbol}: {e}")
+
+        # Write to parquet disk cache for next fetch
+        if df is not None and not df.empty:
+            self._ohlcv_cache.put(symbol, interval, df)
 
         return df
 
@@ -453,13 +467,32 @@ class HybridFetcher:
         if not symbols:
             return {}
 
-        logger.info(f"Batch fetching {len(symbols)} symbols ({interval})")
+        # Check parquet cache first — only fetch uncached symbols
+        results: dict[str, pd.DataFrame | None] = {}
+        uncached_symbols: list[str] = []
+        for sym in symbols:
+            cached = self._ohlcv_cache.get(sym, interval)
+            if cached is not None:
+                results[sym] = cached
+            else:
+                uncached_symbols.append(sym)
+
+        if not uncached_symbols:
+            logger.info(
+                f"Batch cache hit: all {len(symbols)} symbols served from OHLCV cache"
+            )
+            return results
+
+        logger.info(
+            f"Batch fetching {len(uncached_symbols)} symbols "
+            f"({len(symbols) - len(uncached_symbols)} cached) ({interval})"
+        )
 
         try:
             import yfinance as yf
 
             # Translate internal symbols to Yahoo tickers (MET-FUT → MET=F)
-            yahoo_symbols = [self._to_yahoo_ticker(s) for s in symbols]
+            yahoo_symbols = [self._to_yahoo_ticker(s) for s in uncached_symbols]
 
             # Apply rate limiting (one call for entire batch)
             self.yahoo_limiter.wait_if_needed()
@@ -478,7 +511,7 @@ class HybridFetcher:
                     progress=False,
                 )
 
-            batch_timeout = min(60 + (len(symbols) * 2), 90)
+            batch_timeout = min(60 + (len(uncached_symbols) * 2), 90)
             with ThreadPoolExecutor(max_workers=1) as executor:
                 future = executor.submit(fetch_batch_with_timeout)
                 try:
@@ -486,45 +519,54 @@ class HybridFetcher:
                     # For bulk queries: 60s + 2s per symbol (up to 90s total)
                     # This prevents hanging on large batches
                     logger.debug(
-                        f"Batch fetch timeout: {batch_timeout}s for {len(symbols)} symbols"
+                        f"Batch fetch timeout: {batch_timeout}s for {len(uncached_symbols)} symbols"
                     )
                     df_batch = future.result(timeout=batch_timeout)
                 except FuturesTimeoutError:
                     logger.warning(
-                        f"Batch fetch TIMEOUT ({batch_timeout}s) for {len(symbols)} symbols - returning partial data"
+                        f"Batch fetch TIMEOUT ({batch_timeout}s) for {len(uncached_symbols)} symbols - returning partial data"
                     )
                     self.yahoo_limiter.backoff_wait()
-                    # Don't return empty - let partial results through
-                    return dict.fromkeys(symbols)
+                    # Return cached results + None for uncached
+                    for sym in uncached_symbols:
+                        results.setdefault(sym, None)
+                    return results
                 except Exception as e:
                     logger.warning(
-                        f"Batch fetch ERROR: {type(e).__name__} for {len(symbols)} symbols: {str(e)[:100]}"
+                        f"Batch fetch ERROR: {type(e).__name__} for {len(uncached_symbols)} symbols: {str(e)[:100]}"
                     )
                     self.yahoo_limiter.backoff_wait()
-                    return dict.fromkeys(symbols)
+                    for sym in uncached_symbols:
+                        results.setdefault(sym, None)
+                    return results
 
             if df_batch is None:
-                logger.warning(f"Batch fetch returned None for {len(symbols)} symbols")
-                return dict.fromkeys(symbols)
+                logger.warning(
+                    f"Batch fetch returned None for {len(uncached_symbols)} symbols"
+                )
+                for sym in uncached_symbols:
+                    results.setdefault(sym, None)
+                return results
 
             if df_batch.empty:
                 logger.warning(
-                    f"Batch fetch returned EMPTY DataFrame for {len(symbols)} symbols"
+                    f"Batch fetch returned EMPTY DataFrame for {len(uncached_symbols)} symbols"
                 )
-                return dict.fromkeys(symbols)
+                for sym in uncached_symbols:
+                    results.setdefault(sym, None)
+                return results
 
             # Parse results per symbol with timeout protection (2026-01-23)
-            results: dict[str, pd.DataFrame | None] = {}
             successful: int = 0
             failed: int = 0
 
-            for symbol in symbols:
+            for symbol in uncached_symbols:
                 try:
                     # Use Yahoo ticker for column lookup, internal name for results
                     yahoo_ticker = self._to_yahoo_ticker(symbol)
 
                     # Handle single vs multiple symbols
-                    if len(symbols) == 1:
+                    if len(uncached_symbols) == 1:
                         df = df_batch.copy()
                         # FIX (2026-01-23): Handle MultiIndex columns for single symbol fetch
                         # yfinance returns columns like [('BP.L', 'Open'), ('BP.L', 'Close'), ...]
@@ -621,6 +663,7 @@ class HybridFetcher:
                         failed += 1
                     else:
                         results[symbol] = df
+                        self._ohlcv_cache.put(symbol, interval, df)
                         successful += 1
                         # FIX (2026-01-23): Better logging for debugging data issues
                         bar_count = len(df)
@@ -640,16 +683,19 @@ class HybridFetcher:
 
             self.yahoo_limiter.reset_errors()
             logger.info(
-                f"Batch fetch completed: {successful}/{len(symbols)} successful, {failed} failed"
+                f"Batch fetch completed: {successful}/{len(uncached_symbols)} fetched, {failed} failed, "
+                f"{len(symbols) - len(uncached_symbols)} cached"
             )
             return results
 
         except Exception as e:
             self.yahoo_limiter.backoff_wait()
             logger.error(
-                f"Batch fetch CRITICAL error for {len(symbols)} symbols: {type(e).__name__}: {str(e)[:150]}"
+                f"Batch fetch CRITICAL error for {len(uncached_symbols)} symbols: {type(e).__name__}: {str(e)[:150]}"
             )
-            return dict.fromkeys(symbols)
+            for sym in uncached_symbols:
+                results.setdefault(sym, None)
+            return results
 
     @staticmethod
     def _to_yahoo_ticker(symbol: str) -> str:

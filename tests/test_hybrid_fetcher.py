@@ -19,6 +19,7 @@ from src.market_data.hybrid_fetcher import (
     DataSourceInfo,
     RateLimiter,
 )
+from src.market_data.ohlcv_cache import OHLCVCache
 
 # =============================================================================
 # RateLimiter
@@ -284,7 +285,7 @@ class TestFetchRouting:
     """Test that fetch() correctly routes between sources."""
 
     @pytest.fixture
-    def fetcher(self):
+    def fetcher(self, tmp_path):
         """Minimal HybridFetcher with yahoo source."""
         with patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"):
             f = object.__new__(
@@ -300,6 +301,7 @@ class TestFetchRouting:
             f.yahoo_limiter = RateLimiter(max_per_minute=60)
             f.cache_enabled = False
             f.cache_store = None
+            f._ohlcv_cache = OHLCVCache(cache_dir=tmp_path)
             f._ibkr_connector = None
             f._ibkr_connected = False
             f._ibkr_last_check = 0.0
@@ -636,7 +638,7 @@ class TestFetchBatch:
     """Test fetch_batch method."""
 
     @pytest.fixture
-    def fetcher(self):
+    def fetcher(self, tmp_path):
         """Minimal HybridFetcher for batch testing."""
         with patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"):
             f = object.__new__(
@@ -652,6 +654,7 @@ class TestFetchBatch:
             f.yahoo_limiter = RateLimiter(max_per_minute=600, backoff_base=0.001)
             f.cache_enabled = False
             f.cache_store = None
+            f._ohlcv_cache = OHLCVCache(cache_dir=tmp_path)
             f._ibkr_connector = None
             f._ibkr_connected = False
             f._ibkr_last_check = 0.0
@@ -835,7 +838,7 @@ class TestCacheBehavior:
     """Test cache hit and expiry logic via fetch() method."""
 
     @pytest.fixture
-    def fetcher(self):
+    def fetcher(self, tmp_path):
         """HybridFetcher with mock cache_store attached."""
         with patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"):
             f = object.__new__(
@@ -850,6 +853,7 @@ class TestCacheBehavior:
             f.fallback_log = True
             f.yahoo_limiter = RateLimiter(max_per_minute=600, backoff_base=0.001)
             f.cache_enabled = True
+            f._ohlcv_cache = OHLCVCache(cache_dir=tmp_path)
             f._ibkr_connector = None
             f._ibkr_connected = False
             f._ibkr_last_check = 0.0

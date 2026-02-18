@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from src.market_data.hybrid_fetcher import HybridFetcher
+from src.market_data.ohlcv_cache import OHLCVCache
 
 
 @pytest.fixture
@@ -52,7 +53,7 @@ def mock_config(temp_cache_db):
 
 
 @pytest.fixture
-def cached_fetcher(mock_config, temp_cache_db):
+def cached_fetcher(mock_config, temp_cache_db, tmp_path):
     """Create a HybridFetcher with cache enabled and all config attributes mocked."""
     with patch("src.config.get_config") as mock_get_config:
         mock_cfg = MagicMock()
@@ -73,6 +74,8 @@ def cached_fetcher(mock_config, temp_cache_db):
         mock_get_config.return_value = mock_cfg
 
         fetcher = HybridFetcher(use_config=True)
+        # Use temp dir for parquet cache to avoid cross-test contamination
+        fetcher._ohlcv_cache = OHLCVCache(cache_dir=tmp_path / "ohlcv_cache")
 
     yield fetcher
 
