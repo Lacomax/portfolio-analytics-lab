@@ -9,10 +9,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from telegram import Chat, Message, Update, User
-
 # ---------------------------------------------------------------------------
-# Shared fixtures
+# Shared fixtures (mock_update, mock_context, mock_bot from conftest.py)
 # ---------------------------------------------------------------------------
 
 
@@ -26,69 +24,6 @@ def _inject_telegram_daemon(mock_telegram_daemon):
 def mock_async_read_json(mock_telegram_daemon):
     """Convenience alias for the mock async_read_json from the daemon fixture."""
     return mock_telegram_daemon
-
-
-@pytest.fixture
-def mock_update():
-    """Create a mock Telegram Update object."""
-    update = MagicMock(spec=Update)
-    message = MagicMock(spec=Message)
-    message.text = "/status"
-    message.reply_text = AsyncMock()
-    user = MagicMock(spec=User)
-    user.id = 12345
-    message.from_user = user
-    chat = MagicMock(spec=Chat)
-    chat.id = 12345
-    message.chat = chat
-    update.message = message
-    return update
-
-
-@pytest.fixture
-def mock_context():
-    from telegram.ext import ContextTypes
-
-    ctx = MagicMock(spec=ContextTypes.DEFAULT_TYPE)
-    ctx.args = []
-    return ctx
-
-
-@pytest.fixture
-def mock_bot():
-    """Create a mock TradingTelegramBot with all needed methods."""
-    bot = MagicMock()
-    bot._has_message = MagicMock(return_value=True)
-    bot._is_authorized = MagicMock(return_value=True)
-    bot._check_rate_limit = AsyncMock(return_value=True)
-    bot._safe_reply = AsyncMock(return_value=True)
-    bot._truncate_message = MagicMock(side_effect=lambda x: x)
-    bot._format_error = MagicMock(return_value="Error message")
-    bot._invalidate_state_cache = AsyncMock()
-    bot._get_cached_state = AsyncMock(return_value=None)
-    bot._read_ib_live_v4_state = AsyncMock(return_value=None)
-    bot._build_ib_portfolio_data = MagicMock(return_value=None)
-    bot._extract_ib_positions = MagicMock(return_value=[])
-    bot._fetch_prices_with_timeout = AsyncMock(return_value={})
-    bot._calc_portfolio_stats = MagicMock(
-        return_value={
-            "equity": 10000,
-            "cash": 10000,
-            "realized": 0,
-            "unrealized": 0,
-            "fees": 0,
-            "total": 0,
-            "positions": 0,
-            "trades": 0,
-            "win_rate": 0,
-            "heat": 0.0,
-            "sharpe": 0.0,
-        }
-    )
-    bot._calc_position_pnl = MagicMock(return_value=0.0)
-    bot._get_regime_from_signals = AsyncMock(return_value=("BULL", "BULL"))
-    bot._check_ib_v4_heartbeat = MagicMock(return_value=(False, None))
-    return bot
 
 
 SAMPLE_STATE = {

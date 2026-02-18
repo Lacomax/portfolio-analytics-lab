@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.14] - 2026-02-18
+
+### Improved — 28-item test suite audit (6 CRITICAL, 5 HIGH, 10 MEDIUM, 4 LOW)
+
+**CRITICAL fixes:**
+- C1: Deleted `test_walk_forward.py` impostor (504 LOC, 0 tests, 0 assertions)
+- C2: Replaced MagicMock configs with real `TradingConfig.from_overrides()` in test_ib_entry_executor (42 tests) + test_scanner (51 tests)
+- C3: Moved 241 inline imports to top-level in test_cfd, test_futures_forex, test_crypto_futures
+- C4: Marked 13 tests reading real project files with `@pytest.mark.integration`
+- C5: Mocked yfinance in test_auto_sector_mapper (was making live HTTP calls)
+- C6: Added production parity checks in test_telegram_ipc (AST-parsed PORTFOLIO_MAP verification)
+
+**HIGH fixes:**
+- H1: Added freezegun to 52 tests across 6 files (datetime.now() flakiness)
+- H2: Marked benchmark tests + widened tolerances 3x, mocked RateLimiter timing
+- H3: Merged duplicate files: circuit_breaker (121 tests), market_hours (123 tests), new test_trading_calendar (48 tests)
+- H4: Created shared conftest factories (make_config, make_signal, make_position, make_snapshot, telegram fixtures), deduplicated from 8 consumer files
+- H5: Marked threading tests with @pytest.mark.slow, reduced thread counts
+
+**MEDIUM fixes:**
+- M1: Added @pytest.mark.parametrize to test_config_loader (46 cases) + test_telegram_formatters (+19 tests)
+- M3: Added docstrings to ~95 tests across 4 files
+- M4: Replaced 1 mock-call assertion with behavioral assert in test_exit_pipeline
+- M5: Added documented EXCLUDED_FIELDS sets to test_config_parity
+- M6: Replaced time.sleep(0.1) with retry loop in test_market_data_store
+- M7: Replaced source inspection with caplog behavioral tests in test_currency_consistency
+- M8: Extracted cached_fetcher fixture in test_hybrid_fetcher_cache (90 lines deduped)
+- M9: Fixed fragile assertions in test_daemon_watchdog
+- M10: Fixed dead test_rollback_on_error + replaced `if result:` guards in test_entry_pipeline
+
+**LOW fixes:**
+- L1: Added pytest markers (unit, integration, network, slow, benchmark) to pyproject.toml
+- L2: Removed stale version from tests/__init__.py, verified parquet_cache import is used
+- L3: Removed unused Position object in test_ib_position_bridge
+- L4: Fixed weak assertions in test_ohlcv_validation_scanner (tautological → definitive)
+
+**Infrastructure:**
+- Added freezegun>=1.5.0 as dev dependency
+- 42 files changed, test count 2,989 → 2,997 (+15 error path tests, +19 parametrize expansion, -26 from merge/delete)
+- 3 files deleted (walk_forward, circuit_breaker_expanded, market_hours_expanded)
+- 1 file created (test_trading_calendar.py — 48 tests extracted from market_hours_expanded)
+
 ## [3.57.13] - 2026-02-18
 
 ### Fixed — 23-item `src/core/` audit (4 CRITICAL, 7 HIGH, 7 MEDIUM, 5 LOW)

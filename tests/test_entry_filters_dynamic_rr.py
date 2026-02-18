@@ -24,7 +24,13 @@ from src.core.trading_config import (
     PositionLimits,
     TradingConfig,
 )
-from src.core.types import PortfolioSnapshot
+from tests.conftest import (
+    make_config as _make_config_base,
+)
+from tests.conftest import (
+    make_signal,
+    make_snapshot,
+)
 
 # Default VIX thresholds for dynamic R:R (matches config.yaml vix_thresholds.rr_high/rr_low)
 VIX_RR_HIGH = 25.0
@@ -32,28 +38,10 @@ VIX_RR_LOW = 15.0
 
 
 def make_config(**kwargs) -> TradingConfig:
-    # Allow crypto entries by default so R:R tests aren't blocked by max_crypto=0
+    """Wrapper: allow crypto entries by default so R:R tests aren't blocked by max_crypto=0."""
     if "positions" not in kwargs:
         kwargs["positions"] = PositionLimits(max_crypto=4)
-    return TradingConfig.from_overrides(**kwargs)
-
-
-def make_snapshot(**kwargs) -> PortfolioSnapshot:
-    defaults = {"name": "HYB", "equity": 10000.0, "cash": 8000.0, "num_positions": 2}
-    defaults.update(kwargs)
-    return PortfolioSnapshot(**defaults)
-
-
-def make_signal(**kwargs) -> dict:
-    defaults = {
-        "symbol": "SAP.DE",
-        "score": 65,
-        "entry_quality": "EXCELLENT",
-        "risk_reward": 2.0,
-        "efficiency_ratio": 0.30,
-    }
-    defaults.update(kwargs)
-    return defaults
+    return _make_config_base(**kwargs)
 
 
 # =============================================================================

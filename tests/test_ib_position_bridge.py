@@ -205,14 +205,6 @@ class TestBridgeSerialization:
 
     def test_missing_orders_key(self):
         """Handle state file missing orders key (backwards compat)."""
-        Position(
-            symbol="AAPL",
-            direction="long",
-            entry_price=150.0,
-            shares=10,
-            stop_loss=145.0,
-            target=160.0,
-        )
         data = {
             "position": {
                 "symbol": "AAPL",

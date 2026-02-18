@@ -30,18 +30,10 @@ from src.core.trading_config import (
     SmartConfig,
     TradingConfig,
 )
-from src.core.types import Position, Trade
+from src.core.types import Position
 from src.paper_trading.exit_pipeline import ExitPipeline
 from src.paper_trading.portfolio import Portfolio
-
-# =============================================================================
-# Helpers
-# =============================================================================
-
-
-def _make_config(**overrides) -> TradingConfig:
-    """Create a TradingConfig with sensible defaults, applying overrides."""
-    return TradingConfig.from_overrides(**overrides)
+from tests.conftest import make_config as _make_config
 
 
 def _make_position(
@@ -287,10 +279,12 @@ class TestExitPosition:
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
         pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
 
+        # Verify the critical side effect: cooling period was updated
         pipeline.entry_pipeline.update_cooling_period.assert_called_once()
-        args = pipeline.entry_pipeline.update_cooling_period.call_args
-        assert args[0][0] is portfolio  # first arg is portfolio
-        assert isinstance(args[0][1], Trade)  # second arg is trade
+        # Verify the trade was recorded (behavioral result of the exit)
+        assert len(portfolio.trades) == 1
+        assert portfolio.trades[0].symbol == "AAPL"
+        assert portfolio.trades[0].exit_reason == "STOP_LOSS"
 
     def test_exit_with_multiplier_futures(self):
         """Futures exit: P&L includes multiplier."""

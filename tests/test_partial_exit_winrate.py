@@ -710,3 +710,40 @@ class TestRealWorldScenarios:
         assert result["win_count"] == 1
         assert result["loss_count"] == 1
         assert result["realized_pnl"] == pytest.approx(100.0)
+
+
+# =============================================================================
+# Error path tests
+# =============================================================================
+
+
+class TestErrorPaths:
+    """Error handling and edge cases for trade stats functions."""
+
+    def test_empty_list_win_rate_returns_zero(self):
+        """calc_win_rate with empty list returns 0.0 (no division error)."""
+        assert calc_win_rate([]) == 0.0
+
+    def test_empty_list_profit_factor_returns_zero(self):
+        """calc_profit_factor with empty list returns 0.0."""
+        assert calc_profit_factor([]) == 0.0
+
+    def test_trades_with_none_pnl_raises_type_error(self):
+        """Trades where pnl is explicitly None raise TypeError (None != missing key)."""
+        trades = [
+            {"symbol": "AAPL", "pnl": None, "position_id": "p1"},
+        ]
+        # dict.get("pnl", 0) returns None when key exists with None value
+        with pytest.raises(TypeError):
+            calc_closed_trades_stats(trades)
+
+    def test_trades_missing_symbol_still_groups(self):
+        """Trade without symbol field still generates a fallback position_id."""
+        trades = [
+            {"pnl": 50},
+            {"pnl": -30},
+        ]
+        result = calc_closed_trades_stats(trades)
+        # Both trades have same fallback "_" → combined into 1 position
+        assert result["total_positions"] == 1
+        assert result["realized_pnl"] == pytest.approx(20.0)

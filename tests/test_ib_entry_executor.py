@@ -23,6 +23,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.core.trading_config import TradingConfig
 from src.ib_live.entry_executor import (
     _whatif_check,
     execute_entry,
@@ -35,15 +36,14 @@ from src.ibkr.position_bridge import IBPositionBridge
 # =============================================================================
 
 
-def _make_config(**overrides: Any) -> MagicMock:
-    """Create a mock TradingConfig with sensible defaults."""
-    config = MagicMock()
-    config.positions.min_position_value = overrides.get("min_position_value", 200.0)
-    config.met_futures.multiplier = overrides.get("met_multiplier", 0.1)
-    config.met_futures.margin_per_contract = overrides.get("met_margin", 500.0)
-    config.commissions = MagicMock()
-    config.leveraged_etfs = frozenset({"SOXL", "SQQQ", "TQQQ"})
-    return config
+def _make_config(**overrides: Any) -> TradingConfig:
+    """Create a real TradingConfig with sensible defaults.
+
+    Previously used MagicMock, which hid real bugs by returning truthy
+    MagicMock objects for any attribute access. Now uses the production
+    TradingConfig with its real defaults.
+    """
+    return TradingConfig.from_overrides(**overrides)
 
 
 def _make_signal(
@@ -92,7 +92,7 @@ def _base_entry_kwargs(
     symbol: str = "AAPL",
     shares: float = 10.0,
     signal: dict[str, Any] | None = None,
-    config: MagicMock | None = None,
+    config: TradingConfig | None = None,
     order_manager: MagicMock | None = None,
     cash: float = 10000.0,
     equity: float = 10000.0,

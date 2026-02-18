@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pandas as pd
 import pytest
+from freezegun import freeze_time
 
 from src.regime.market_regime import (
     MarketRegimeDetector,
@@ -59,7 +60,8 @@ def _make_spy_df(
     else:
         prices = base_price + np.random.randn(n_rows) * noise
 
-    dates = pd.date_range(end=datetime.now(), periods=n_rows, freq="B")
+    ref_time = datetime(2026, 1, 15, 10, 30, 0)
+    dates = pd.date_range(end=ref_time, periods=n_rows, freq="B")
     return pd.DataFrame(
         {
             "open": prices - 0.5,
@@ -347,6 +349,7 @@ class TestGetFullRegime:
         # BTC vol 5.5 > 4 = HIGH
         assert state.volatility_regime == VolatilityRegime.HIGH
 
+    @freeze_time("2026-01-15 10:30:00")
     def test_full_regime_has_timestamp(self):
         """State includes a timestamp."""
         detector = self._setup_detector(vix=18.0, breadth=60.0)
@@ -355,7 +358,7 @@ class TestGetFullRegime:
             state = detector.get_full_regime("stocks")
 
         assert isinstance(state.timestamp, datetime)
-        # Timestamp should be recent
+        # Frozen time makes this deterministic
         assert (datetime.now() - state.timestamp).total_seconds() < 5
 
 
@@ -713,3 +716,38 @@ class TestMarketRegimeState:
         assert state.trend_regime == TrendRegime.BULL
         assert state.vix_level == 18.0
         assert state.should_trade is True
+
+
+# =============================================================================
+# Error path tests
+# =============================================================================
+
+
+class TestErrorPaths:
+    """Error handling for edge-case inputs to regime detectors."""
+
+    def test_empty_dataframe_returns_sideways(self):
+        """Empty DataFrame input to get_trend_regime returns SIDEWAYS."""
+        detector = MarketRegimeDetector()
+        df = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+        regime, details = detector.get_trend_regime(df)
+        assert regime == TrendRegime.SIDEWAYS
+        assert "Insufficient" in details["reason"]
+
+    def test_all_nan_close_returns_sideways(self):
+        """DataFrame with all NaN close values returns SIDEWAYS."""
+        detector = MarketRegimeDetector()
+        df = _make_spy_df(n_rows=250, trend="up")
+        df["close"] = np.nan
+        with patch.object(detector, "_calculate_market_breadth", return_value=50.0):
+            regime, details = detector.get_trend_regime(df)
+        assert regime == TrendRegime.SIDEWAYS
+
+    def test_sector_detector_empty_dataframe_returns_sideways(self):
+        """SectorRegimeDetector with empty DataFrame returns SIDEWAYS."""
+        detector = SectorRegimeDetector()
+        empty_df = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+        with patch.object(detector, "_get_proxy_data", return_value=empty_df):
+            regime, details = detector.get_sector_regime("XLK")
+        assert regime == TrendRegime.SIDEWAYS
+        assert "Insufficient" in details["reason"]

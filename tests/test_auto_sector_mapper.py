@@ -6,9 +6,8 @@ Tests the auto-mapping functionality that maps symbols to sector proxies
 using yfinance metadata.
 
 Created: 2026-01-21
+Updated: 2026-02-18 - Mock yfinance to avoid live HTTP calls
 """
-
-import time
 
 import pytest
 
@@ -18,9 +17,52 @@ from src.regime.auto_sector_mapper import (
     get_cache_info,
 )
 
+# Synthetic sector/industry data for mocking yfinance.Ticker
+SECTOR_MAP = {
+    "NVDA": {"sector": "Technology", "industry": "Semiconductors"},
+    "AMD": {"sector": "Technology", "industry": "Semiconductors"},
+    "AAPL": {"sector": "Technology", "industry": "Consumer Electronics"},
+    "MSFT": {"sector": "Technology", "industry": "Software—Infrastructure"},
+    "JPM": {"sector": "Financial Services", "industry": "Banks—Diversified"},
+    "XOM": {"sector": "Energy", "industry": "Oil & Gas Integrated"},
+    "PFE": {"sector": "Healthcare", "industry": "Drug Manufacturers"},
+    "JNJ": {"sector": "Healthcare", "industry": "Drug Manufacturers"},
+    "ABBV": {"sector": "Healthcare", "industry": "Drug Manufacturers"},
+    "PG": {"sector": "Consumer Defensive", "industry": "Household Products"},
+    "WMT": {"sector": "Consumer Defensive", "industry": "Discount Stores"},
+    "CAT": {"sector": "Industrials", "industry": "Farm & Heavy Construction Machinery"},
+    "IONQ": {"sector": "Technology", "industry": "Semiconductors"},
+    "MSTR": {"sector": "Technology", "industry": "Software—Application"},
+    "BTC-USD": {},
+    "BA.L": {"sector": "Industrials", "industry": "Aerospace & Defense"},
+    "SOXL": {},
+}
 
+
+class FakeTicker:
+    """Mock yfinance.Ticker that returns synthetic sector/industry data."""
+
+    def __init__(self, symbol):
+        self.info = SECTOR_MAP.get(symbol, {})
+
+
+@pytest.fixture(autouse=True)
+def clear_sector_cache():
+    """Clear LRU cache before and after each test to prevent leaking."""
+    auto_map_sector.cache_clear()
+    yield
+    auto_map_sector.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def mock_yfinance(monkeypatch):
+    """Mock yfinance.Ticker to avoid live HTTP calls."""
+    monkeypatch.setattr("yfinance.Ticker", FakeTicker)
+
+
+@pytest.mark.network
 class TestAutoSectorMapper:
-    """Test suite for automatic sector mapping via yfinance."""
+    """Test suite for automatic sector mapping via yfinance (mocked)."""
 
     def test_auto_map_semiconductor(self):
         """NVDA should map to SOXX (semiconductor industry)."""
@@ -33,14 +75,14 @@ class TestAutoSectorMapper:
         assert proxy == "SOXX", f"AMD should map to SOXX, got {proxy}"
 
     def test_auto_map_healthcare_pharma(self):
-        """ABBV should map to healthcare sector (XLV or XBI)."""
+        """ABBV should map to XLV (Drug Manufacturers -> healthcare)."""
         proxy = auto_map_sector("ABBV")
-        assert proxy in ["XLV", "XBI"], f"ABBV should map to XLV or XBI, got {proxy}"
+        assert proxy == "XLV", f"ABBV should map to XLV, got {proxy}"
 
     def test_auto_map_healthcare_jnj(self):
         """JNJ should map to healthcare sector."""
         proxy = auto_map_sector("JNJ")
-        assert proxy in ["XLV", "XBI"], f"JNJ should map to XLV or XBI, got {proxy}"
+        assert proxy == "XLV", f"JNJ should map to XLV, got {proxy}"
 
     def test_auto_map_tech(self):
         """AAPL should map to XLK (technology sector)."""
@@ -79,31 +121,21 @@ class TestAutoSectorMapper:
 
     def test_lru_cache_working(self):
         """LRU cache should avoid repeated API calls."""
-        # Clear cache first
-        clear_cache()
-
-        # First call (should fetch from yfinance)
-        start = time.time()
+        # First call (cache miss)
         proxy1 = auto_map_sector("AAPL")
-        time1 = time.time() - start
+        info_after_first = get_cache_info()
+        assert info_after_first["misses"] == 1
 
-        # Second call (should hit cache)
-        start = time.time()
+        # Second call (cache hit)
         proxy2 = auto_map_sector("AAPL")
-        time2 = time.time() - start
+        info_after_second = get_cache_info()
+        assert info_after_second["hits"] == 1
+        assert info_after_second["misses"] == 1
 
-        # Verify same result
         assert proxy1 == proxy2, "Cached result should match original"
-
-        # Cache should be significantly faster (at least 10x)
-        assert (
-            time2 < time1 / 10
-        ), f"Cache hit ({time2:.4f}s) should be much faster than miss ({time1:.4f}s)"
 
     def test_cache_persistence_across_calls(self):
         """Cache should persist across multiple different symbol lookups."""
-        clear_cache()
-
         # First lookup
         proxy1 = auto_map_sector("NVDA")
 
@@ -122,7 +154,6 @@ class TestAutoSectorMapper:
 
     def test_cache_size_limit(self):
         """Cache should respect maxsize limit of 500."""
-        clear_cache()
         info = get_cache_info()
 
         assert info["maxsize"] == 500, "Cache maxsize should be 500"
@@ -165,24 +196,18 @@ class TestAutoSectorMapper:
         test_symbols = {
             "NVDA": "SOXX",
             "AAPL": "XLK",
-            "JNJ": ["XLV", "XBI"],
+            "JNJ": "XLV",
             "XOM": "XLE",
         }
 
         for symbol, expected in test_symbols.items():
             proxy = auto_map_sector(symbol)
-            if isinstance(expected, list):
-                assert (
-                    proxy in expected
-                ), f"{symbol} should map to one of {expected}, got {proxy}"
-            else:
-                assert (
-                    proxy == expected
-                ), f"{symbol} should map to {expected}, got {proxy}"
+            assert proxy == expected, f"{symbol} should map to {expected}, got {proxy}"
 
 
+@pytest.mark.network
 class TestAutoSectorMapperEdgeCases:
-    """Test edge cases and error handling."""
+    """Test edge cases and error handling (mocked)."""
 
     def test_empty_string_symbol(self):
         """Empty string symbol should return None."""
@@ -191,25 +216,24 @@ class TestAutoSectorMapperEdgeCases:
 
     def test_special_characters(self):
         """Symbols with special characters should be handled gracefully."""
-        # BTC-USD is crypto, might not have sector/industry
         proxy = auto_map_sector("BTC-USD")
-        # Should either return None or a valid proxy
-        assert proxy is None or isinstance(proxy, str)
+        # BTC-USD has empty info in our mock -> returns None
+        assert proxy is None
 
     def test_european_stock(self):
-        """European stocks might not have yfinance sector data."""
-        # BA.L (BAE Systems) - European stock
+        """European stocks with sector data should map correctly."""
         proxy = auto_map_sector("BA.L")
-        # Should either map to something or return None
-        assert proxy is None or isinstance(proxy, str)
+        # BA.L has Aerospace & Defense industry -> ITA
+        assert proxy == "ITA"
 
     def test_leveraged_etf(self):
-        """Leveraged ETFs might not have traditional sector classification."""
+        """Leveraged ETFs without sector data should return None."""
         proxy = auto_map_sector("SOXL")
-        # SOXL might map to tech/semiconductors or return None
-        assert proxy is None or isinstance(proxy, str)
+        # SOXL has empty info in our mock -> returns None
+        assert proxy is None
 
 
+@pytest.mark.network
 class TestAutoSectorMapperIntegration:
     """Integration tests with sector_mapping module."""
 
@@ -217,11 +241,10 @@ class TestAutoSectorMapperIntegration:
         """Auto-mapper should integrate with get_sector_proxy()."""
         from src.regime.sector_mapping import get_sector_proxy
 
-        # Test a symbol that's NOT in built-in mapping
-        # This will test Tier 3 (auto-mapping)
-        proxy = get_sector_proxy("MSFT")  # Assuming MSFT not in built-in mapping
+        # MSFT will go through Tier 3 (auto-mapping) and match
+        # "Software" substring in industry "Software-Infrastructure"
+        proxy = get_sector_proxy("MSFT")
 
-        # Should return a valid proxy (either from auto-map or regional fallback)
         assert isinstance(proxy, str)
         assert len(proxy) > 0
 
@@ -229,7 +252,7 @@ class TestAutoSectorMapperIntegration:
         """Verify that built-in mapping takes priority over auto-mapping."""
         from src.regime.sector_mapping import get_sector_proxy
 
-        # IONQ is in built-in mapping (quantum → SOXX)
+        # IONQ is in built-in mapping (quantum -> SOXX)
         proxy = get_sector_proxy("IONQ")
         assert proxy == "SOXX", "Built-in mapping should take priority"
 

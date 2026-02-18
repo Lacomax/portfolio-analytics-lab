@@ -8,7 +8,18 @@ Covers:
 - MarketStatus dataclass
 - MarketHours class
 - Utility functions (get_market_status, is_market_open, can_trade_now)
+- Session boundaries (parametrized)
+- Weekend detection (parametrized)
+- Holiday detection across 2024-2026 (parametrized)
+- Early close days (parametrized)
+- Crypto 24/7 market
+- should_trade symbol routing
+- time_until_open from various points
+- get_next_trading_window edge cases
+- None datetime fallback
 """
+
+from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 
@@ -24,6 +35,17 @@ from src.utils.market_hours import (
     get_market_status,
     is_market_open,
 )
+
+# =============================================================================
+# Fixtures
+# =============================================================================
+
+
+@pytest.fixture
+def market_hours():
+    """Create a MarketHours instance (US defaults, ET offset)."""
+    return MarketHours()
+
 
 # =============================================================================
 # Enum Tests
@@ -116,56 +138,180 @@ class TestMarketStatus:
 
 
 # =============================================================================
-# MarketHours Class Tests
+# Session Boundaries (parametrized)
 # =============================================================================
 
 
-class TestMarketHoursHolidays:
-    """Tests for MarketHours holiday detection."""
+class TestSessionBoundaries:
+    """Test session boundaries with parametrize for clarity."""
 
-    @pytest.fixture
-    def market_hours(self):
-        """Create MarketHours instance."""
-        return MarketHours()
+    @pytest.mark.parametrize(
+        "hour,minute,expected_session",
+        [
+            (2, 0, MarketSession.CLOSED),
+            (3, 59, MarketSession.CLOSED),
+            (4, 0, MarketSession.PRE_MARKET),
+            (6, 0, MarketSession.PRE_MARKET),
+            (7, 30, MarketSession.PRE_MARKET),
+            (9, 29, MarketSession.PRE_MARKET),
+            (9, 30, MarketSession.MARKET_OPEN),
+            (9, 35, MarketSession.MARKET_OPEN),
+            (9, 44, MarketSession.MARKET_OPEN),
+            (9, 45, MarketSession.REGULAR),
+            (12, 0, MarketSession.REGULAR),
+            (15, 44, MarketSession.REGULAR),
+            (15, 45, MarketSession.MARKET_CLOSE),
+            (15, 50, MarketSession.MARKET_CLOSE),
+            (15, 59, MarketSession.MARKET_CLOSE),
+            (16, 0, MarketSession.AFTER_HOURS),
+            (18, 0, MarketSession.AFTER_HOURS),
+            (19, 59, MarketSession.AFTER_HOURS),
+            (20, 0, MarketSession.CLOSED),
+            (22, 0, MarketSession.CLOSED),
+            (23, 0, MarketSession.CLOSED),
+            (0, 0, MarketSession.CLOSED),
+        ],
+    )
+    def test_session_at_time(self, market_hours, hour, minute, expected_session):
+        now = datetime(2024, 1, 2, hour, minute)  # Tuesday
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
+        assert session.session_type == expected_session, (
+            f"At {hour:02d}:{minute:02d} expected {expected_session.value}, "
+            f"got {session.session_type.value}"
+        )
 
-    def test_us_holiday_new_years_2024(self, market_hours):
-        """New Year's Day 2024 should be a holiday."""
-        date = datetime(2024, 1, 1, 10, 0)
+    def test_pre_market_session_properties(self, market_hours):
+        """Pre-market session should have low liquidity and 2x spread."""
+        now = datetime(2024, 1, 2, 6, 0)  # 6:00 AM
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
+        assert session.is_tradeable is True
+        assert session.liquidity == "low"
+        assert session.spread_multiplier == 2.0
+
+    def test_market_open_session_properties(self, market_hours):
+        """Market open session should not be tradeable (avoid first 15 min)."""
+        now = datetime(2024, 1, 2, 9, 35)  # 9:35 AM
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
+        assert session.is_tradeable is False
+        assert session.spread_multiplier == 1.5
+
+    def test_regular_session_properties(self, market_hours):
+        """Regular session should have high liquidity and 1x spread."""
+        now = datetime(2024, 1, 2, 12, 0)  # 12:00 PM
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
+        assert session.is_tradeable is True
+        assert session.liquidity == "high"
+        assert session.spread_multiplier == 1.0
+
+    def test_market_close_session_properties(self, market_hours):
+        """Market close session should not be tradeable (avoid last 15 min)."""
+        now = datetime(2024, 1, 2, 15, 50)  # 3:50 PM
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
+        assert session.is_tradeable is False
+        assert session.spread_multiplier == 1.5
+
+    def test_after_hours_session_properties(self, market_hours):
+        """After hours should be tradeable with low liquidity."""
+        now = datetime(2024, 1, 2, 18, 0)  # 6:00 PM
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
+        assert session.is_tradeable is True
+        assert session.liquidity == "low"
+        assert session.spread_multiplier == 2.0
+
+    def test_closed_session_properties(self, market_hours):
+        """Closed session should not be tradeable."""
+        now = datetime(2024, 1, 2, 22, 0)  # 10:00 PM
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
+        assert session.is_tradeable is False
+
+
+# =============================================================================
+# Weekend Detection (parametrized)
+# =============================================================================
+
+
+class TestWeekendDetection:
+    """Test that weekends are correctly detected."""
+
+    @pytest.mark.parametrize(
+        "date,is_weekend",
+        [
+            (datetime(2024, 1, 1, 12, 0), False),  # Monday
+            (datetime(2024, 1, 2, 12, 0), False),  # Tuesday
+            (datetime(2024, 1, 3, 12, 0), False),  # Wednesday
+            (datetime(2024, 1, 4, 12, 0), False),  # Thursday
+            (datetime(2024, 1, 5, 12, 0), False),  # Friday
+            (datetime(2024, 1, 6, 12, 0), True),  # Saturday
+            (datetime(2024, 1, 7, 12, 0), True),  # Sunday
+        ],
+    )
+    def test_weekend_market_closed(self, market_hours, date, is_weekend):
+        status = market_hours.get_market_status(MarketType.US_EQUITY, date)
+        if is_weekend:
+            assert status.is_open is False
+            assert "Weekend" in status.reason
+
+    def test_saturday_next_open_is_monday(self, market_hours):
+        saturday = datetime(2024, 1, 6, 12, 0)
+        status = market_hours.get_market_status(MarketType.US_EQUITY, saturday)
+        assert status.next_open is not None
+        assert status.next_open.weekday() == 0  # Monday
+
+    def test_sunday_next_open_is_monday(self, market_hours):
+        sunday = datetime(2024, 1, 7, 12, 0)
+        status = market_hours.get_market_status(MarketType.US_EQUITY, sunday)
+        assert status.is_open is False
+        assert status.trading_allowed is False
+        assert "Weekend" in status.reason
+        assert status.next_open is not None
+        assert status.next_open.weekday() == 0
+
+
+# =============================================================================
+# Holiday Detection (parametrized, multi-year)
+# =============================================================================
+
+
+class TestHolidayDetection:
+    """Test US holiday detection across 2024-2026."""
+
+    @pytest.mark.parametrize(
+        "date,name_fragment",
+        [
+            (datetime(2024, 1, 1), "New Year"),
+            (datetime(2024, 1, 15), "MLK"),
+            (datetime(2024, 2, 19), "Presidents"),
+            (datetime(2024, 3, 29), "Good Friday"),
+            (datetime(2024, 5, 27), "Memorial"),
+            (datetime(2024, 6, 19), "Juneteenth"),
+            (datetime(2024, 7, 4), "Independence"),
+            (datetime(2024, 9, 2), "Labor"),
+            (datetime(2024, 11, 28), "Thanksgiving"),
+            (datetime(2024, 12, 25), "Christmas"),
+            (datetime(2025, 1, 1), "New Year"),
+            (datetime(2025, 4, 18), "Good Friday"),
+            (datetime(2025, 12, 25), "Christmas"),
+            (datetime(2026, 1, 1), "New Year"),
+            (datetime(2026, 7, 3), "Independence"),
+            (datetime(2026, 11, 26), "Thanksgiving"),
+            (datetime(2026, 12, 25), "Christmas"),
+        ],
+    )
+    def test_known_holidays(self, market_hours, date, name_fragment):
         is_holiday, name = market_hours.is_us_holiday(date)
-        assert is_holiday is True
-        assert "New Year" in name
+        assert is_holiday is True, f"{date} should be a holiday"
+        assert name_fragment in name
 
-    def test_us_holiday_christmas_2025(self, market_hours):
-        """Christmas 2025 should be a holiday."""
-        date = datetime(2025, 12, 25, 10, 0)
-        is_holiday, name = market_hours.is_us_holiday(date)
-        assert is_holiday is True
-        assert "Christmas" in name
-
-    def test_us_holiday_thanksgiving_2026(self, market_hours):
-        """Thanksgiving 2026 should be a holiday."""
-        date = datetime(2026, 11, 26, 10, 0)
-        is_holiday, name = market_hours.is_us_holiday(date)
-        assert is_holiday is True
-        assert "Thanksgiving" in name
-
-    def test_us_holiday_mlk_day_2024(self, market_hours):
-        """MLK Day 2024 should be a holiday."""
-        date = datetime(2024, 1, 15, 10, 0)
-        is_holiday, name = market_hours.is_us_holiday(date)
-        assert is_holiday is True
-        assert "MLK" in name
-
-    def test_us_holiday_good_friday_2025(self, market_hours):
-        """Good Friday 2025 should be a holiday."""
-        date = datetime(2025, 4, 18, 10, 0)
-        is_holiday, name = market_hours.is_us_holiday(date)
-        assert is_holiday is True
-        assert "Good Friday" in name
-
-    def test_regular_trading_day(self, market_hours):
-        """Regular trading day should not be a holiday."""
-        date = datetime(2024, 1, 2, 10, 0)  # Jan 2, 2024 is a trading day
+    @pytest.mark.parametrize(
+        "date",
+        [
+            datetime(2024, 1, 2),  # First trading day 2024
+            datetime(2024, 3, 15),  # Random weekday
+            datetime(2025, 6, 10),  # Random weekday
+            datetime(2026, 3, 10),  # Random weekday
+        ],
+    )
+    def test_non_holidays(self, market_hours, date):
         is_holiday, name = market_hours.is_us_holiday(date)
         assert is_holiday is False
         assert name is None
@@ -178,178 +324,7 @@ class TestMarketHoursHolidays:
         assert market_hours.is_us_holiday(date_morning)[0] is True
         assert market_hours.is_us_holiday(date_evening)[0] is True
 
-
-class TestMarketHoursEarlyClose:
-    """Tests for MarketHours early close detection."""
-
-    @pytest.fixture
-    def market_hours(self):
-        """Create MarketHours instance."""
-        return MarketHours()
-
-    def test_christmas_eve_2024(self, market_hours):
-        """Christmas Eve 2024 should be early close."""
-        date = datetime(2024, 12, 24, 10, 0)
-        is_early, reason = market_hours.is_early_close(date)
-        assert is_early is True
-        assert "Christmas Eve" in reason
-
-    def test_day_after_thanksgiving_2024(self, market_hours):
-        """Day after Thanksgiving 2024 should be early close."""
-        date = datetime(2024, 11, 29, 10, 0)
-        is_early, reason = market_hours.is_early_close(date)
-        assert is_early is True
-        assert "Thanksgiving" in reason
-
-    def test_regular_day_not_early_close(self, market_hours):
-        """Regular trading day should not be early close."""
-        date = datetime(2024, 1, 2, 10, 0)
-        is_early, reason = market_hours.is_early_close(date)
-        assert is_early is False
-        assert reason is None
-
-
-class TestMarketHoursCurrentSession:
-    """Tests for MarketHours.get_current_session()."""
-
-    @pytest.fixture
-    def market_hours(self):
-        """Create MarketHours instance."""
-        return MarketHours()
-
-    def test_pre_market_session(self, market_hours):
-        """Pre-market session detection (4:00 - 9:30 AM)."""
-        now = datetime(2024, 1, 2, 6, 0)  # 6:00 AM
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.PRE_MARKET
-        assert session.is_tradeable is True
-        assert session.liquidity == "low"
-        assert session.spread_multiplier == 2.0
-
-    def test_market_open_session(self, market_hours):
-        """Market open session detection (9:30 - 9:45 AM)."""
-        now = datetime(2024, 1, 2, 9, 35)  # 9:35 AM
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.MARKET_OPEN
-        assert session.is_tradeable is False  # Avoid first 15 minutes
-        assert session.spread_multiplier == 1.5
-
-    def test_regular_session(self, market_hours):
-        """Regular session detection (9:45 AM - 3:45 PM)."""
-        now = datetime(2024, 1, 2, 12, 0)  # 12:00 PM
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.REGULAR
-        assert session.is_tradeable is True
-        assert session.liquidity == "high"
-        assert session.spread_multiplier == 1.0
-
-    def test_market_close_session(self, market_hours):
-        """Market close session detection (3:45 - 4:00 PM)."""
-        now = datetime(2024, 1, 2, 15, 50)  # 3:50 PM
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.MARKET_CLOSE
-        assert session.is_tradeable is False  # Avoid last 15 minutes
-        assert session.spread_multiplier == 1.5
-
-    def test_after_hours_session(self, market_hours):
-        """After hours session detection (4:00 - 8:00 PM)."""
-        now = datetime(2024, 1, 2, 18, 0)  # 6:00 PM
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.AFTER_HOURS
-        assert session.is_tradeable is True
-        assert session.liquidity == "low"
-        assert session.spread_multiplier == 2.0
-
-    def test_closed_session_late_night(self, market_hours):
-        """Closed session detection (after 8:00 PM)."""
-        now = datetime(2024, 1, 2, 22, 0)  # 10:00 PM
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.CLOSED
-        assert session.is_tradeable is False
-
-    def test_closed_session_early_morning(self, market_hours):
-        """Closed session detection (before 4:00 AM)."""
-        now = datetime(2024, 1, 2, 2, 0)  # 2:00 AM
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.CLOSED
-        assert session.is_tradeable is False
-
-    def test_session_boundary_930(self, market_hours):
-        """Session at exactly 9:30 AM should be MARKET_OPEN."""
-        now = datetime(2024, 1, 2, 9, 30)
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.MARKET_OPEN
-
-    def test_session_boundary_945(self, market_hours):
-        """Session at exactly 9:45 AM should be REGULAR."""
-        now = datetime(2024, 1, 2, 9, 45)
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.REGULAR
-
-    def test_session_boundary_1545(self, market_hours):
-        """Session at exactly 3:45 PM should be MARKET_CLOSE."""
-        now = datetime(2024, 1, 2, 15, 45)
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.MARKET_CLOSE
-
-    def test_session_boundary_1600(self, market_hours):
-        """Session at exactly 4:00 PM should be AFTER_HOURS."""
-        now = datetime(2024, 1, 2, 16, 0)
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.AFTER_HOURS
-
-
-class TestMarketHoursMarketStatus:
-    """Tests for MarketHours.get_market_status()."""
-
-    @pytest.fixture
-    def market_hours(self):
-        """Create MarketHours instance."""
-        return MarketHours()
-
-    def test_crypto_always_open(self, market_hours):
-        """Crypto markets should always be open."""
-        # Weekend
-        weekend = datetime(2024, 1, 6, 12, 0)  # Saturday
-        status = market_hours.get_market_status(MarketType.CRYPTO, weekend)
-        assert status.is_open is True
-        assert status.trading_allowed is True
-        assert status.current_session == MarketSession.REGULAR
-        assert "24/7" in status.reason
-
-        # Holiday
-        holiday = datetime(2024, 12, 25, 12, 0)  # Christmas
-        status = market_hours.get_market_status(MarketType.CRYPTO, holiday)
-        assert status.is_open is True
-        assert status.trading_allowed is True
-
-        # Late night
-        late = datetime(2024, 1, 2, 3, 0)  # 3 AM
-        status = market_hours.get_market_status(MarketType.CRYPTO, late)
-        assert status.is_open is True
-        assert status.trading_allowed is True
-
-    def test_us_equity_weekend_closed(self, market_hours):
-        """US equity markets should be closed on weekends."""
-        saturday = datetime(2024, 1, 6, 12, 0)  # Saturday
-        status = market_hours.get_market_status(MarketType.US_EQUITY, saturday)
-        assert status.is_open is False
-        assert status.trading_allowed is False
-        assert status.current_session == MarketSession.CLOSED
-        assert "Weekend" in status.reason
-        assert status.next_open is not None
-        # Next open should be Monday
-        assert status.next_open.weekday() == 0
-
-    def test_us_equity_sunday_closed(self, market_hours):
-        """US equity markets should be closed on Sundays."""
-        sunday = datetime(2024, 1, 7, 12, 0)  # Sunday
-        status = market_hours.get_market_status(MarketType.US_EQUITY, sunday)
-        assert status.is_open is False
-        assert status.trading_allowed is False
-        assert "Weekend" in status.reason
-
-    def test_us_equity_holiday_closed(self, market_hours):
+    def test_holiday_market_status_closed(self, market_hours):
         """US equity markets should be closed on holidays."""
         christmas = datetime(2024, 12, 25, 12, 0)
         status = market_hours.get_market_status(MarketType.US_EQUITY, christmas)
@@ -358,6 +333,119 @@ class TestMarketHoursMarketStatus:
         assert status.is_holiday is True
         assert status.holiday_name == "Christmas"
         assert "Holiday" in status.reason
+
+    def test_holiday_next_open_skips_weekends(self, market_hours):
+        """Next open after holiday should skip weekends."""
+        # Thanksgiving 2024 is Thursday, Nov 28
+        thanksgiving = datetime(2024, 11, 28, 12, 0)
+        status = market_hours.get_market_status(MarketType.US_EQUITY, thanksgiving)
+        assert status.is_holiday is True
+        assert status.next_open is not None
+        # Next open should be Friday Nov 29 (early close day, but still open)
+        assert status.next_open.day == 29
+
+    def test_july_4_saturday_observed_friday(self, market_hours):
+        """Test July 4 when it falls on Saturday (observed Friday)."""
+        # In 2026, July 4 is Saturday, so July 3 is observed as holiday
+        july_3_2026 = datetime(2026, 7, 3, 12, 0)
+        is_holiday, name = market_hours.is_us_holiday(july_3_2026)
+        assert is_holiday is True
+        assert "Independence Day" in name
+
+
+# =============================================================================
+# Early Close Days (parametrized)
+# =============================================================================
+
+
+class TestEarlyClose:
+    """Test early close day detection."""
+
+    @pytest.mark.parametrize(
+        "date,reason_fragment",
+        [
+            (datetime(2024, 7, 3), "Independence"),
+            (datetime(2024, 11, 29), "Thanksgiving"),
+            (datetime(2024, 12, 24), "Christmas"),
+            (datetime(2025, 12, 24), "Christmas"),
+            (datetime(2026, 12, 24), "Christmas"),
+        ],
+    )
+    def test_known_early_close_days(self, market_hours, date, reason_fragment):
+        is_early, reason = market_hours.is_early_close(date)
+        assert is_early is True
+        assert reason_fragment in reason
+
+    def test_regular_day_not_early_close(self, market_hours):
+        """Regular trading day should not be early close."""
+        date = datetime(2024, 1, 2, 10, 0)
+        is_early, reason = market_hours.is_early_close(date)
+        assert is_early is False
+        assert reason is None
+
+    def test_early_close_changes_close_time(self, market_hours):
+        """On early close day, next_close should be 1 PM."""
+        christmas_eve = datetime(2024, 12, 24, 11, 0)
+        status = market_hours.get_market_status(MarketType.US_EQUITY, christmas_eve)
+        assert status.is_open is True
+        assert status.next_close is not None
+        assert status.next_close.hour == 13  # 1 PM early close
+
+
+# =============================================================================
+# Crypto Market (24/7)
+# =============================================================================
+
+
+class TestCryptoMarket:
+    """Crypto markets are 24/7."""
+
+    @pytest.mark.parametrize(
+        "dt",
+        [
+            datetime(2024, 1, 6, 3, 0),  # Saturday 3 AM
+            datetime(2024, 1, 6, 12, 0),  # Saturday noon
+            datetime(2024, 12, 25, 12, 0),  # Christmas
+            datetime(2024, 1, 2, 0, 0),  # Midnight weekday
+            datetime(2024, 1, 2, 3, 0),  # 3 AM weekday
+            datetime(2024, 6, 15, 12, 0),  # Regular weekday noon
+        ],
+    )
+    def test_crypto_always_open(self, market_hours, dt):
+        status = market_hours.get_market_status(MarketType.CRYPTO, dt)
+        assert status.is_open is True
+        assert status.trading_allowed is True
+        assert status.current_session == MarketSession.REGULAR
+
+    def test_crypto_reason_24_7(self, market_hours):
+        """Crypto status should mention 24/7."""
+        weekend = datetime(2024, 1, 6, 12, 0)
+        status = market_hours.get_market_status(MarketType.CRYPTO, weekend)
+        assert "24/7" in status.reason
+
+    def test_crypto_time_until_open_always_none(self, market_hours):
+        """Crypto should always return None for time_until_open."""
+        for hour in [0, 6, 12, 18, 23]:
+            result = market_hours.time_until_open(
+                MarketType.CRYPTO, datetime(2024, 1, 2, hour, 0)
+            )
+            assert result is None
+
+    def test_crypto_next_trading_window(self, market_hours):
+        """Crypto window should start now and last 24 hours."""
+        now = datetime(2024, 1, 2, 15, 0)
+        start, end = market_hours.get_next_trading_window(MarketType.CRYPTO, now)
+        assert start == now
+        assert end == now + timedelta(hours=24)
+
+
+# =============================================================================
+# Market Status
+# =============================================================================
+
+
+class TestMarketHoursMarketStatus:
+    """Tests for MarketHours.get_market_status()."""
 
     def test_us_equity_regular_hours_open(self, market_hours):
         """US equity markets should be open during regular hours."""
@@ -414,49 +502,49 @@ class TestMarketHoursMarketStatus:
         assert status.next_close.hour == 16  # 4 PM close
         assert status.next_close.minute == 0
 
-    def test_early_close_day(self, market_hours):
-        """Early close day should have 1 PM close time."""
-        christmas_eve = datetime(2024, 12, 24, 12, 0)
-        status = market_hours.get_market_status(MarketType.US_EQUITY, christmas_eve)
-        assert status.is_open is True
-        assert status.next_close is not None
-        assert status.next_close.hour == 13  # 1 PM early close
-
-    def test_holiday_next_open_skips_weekends(self, market_hours):
-        """Next open after holiday should skip weekends."""
-        # Thanksgiving 2024 is Thursday, Nov 28
-        # Next trading day should skip Friday (early close) but be open
-        thanksgiving = datetime(2024, 11, 28, 12, 0)
+    def test_multiple_holidays_in_sequence(self, market_hours):
+        """Test when multiple holidays/weekends are in sequence."""
+        # Thanksgiving Thursday followed by early close Friday then weekend
+        thanksgiving = datetime(2024, 11, 28, 20, 0)  # After close
         status = market_hours.get_market_status(MarketType.US_EQUITY, thanksgiving)
-        assert status.is_holiday is True
-        assert status.next_open is not None
-        # Next open should be Friday Nov 29 (early close day, but still open)
+        # Next open should be Friday (early close, but still open)
         assert status.next_open.day == 29
 
+    def test_year_boundary_2024_to_2025(self, market_hours):
+        """Test behavior across year boundary."""
+        # Dec 31, 2024 is a Tuesday
+        new_years_eve = datetime(2024, 12, 31, 12, 0)
+        status = market_hours.get_market_status(MarketType.US_EQUITY, new_years_eve)
+        assert status.is_open is True  # Regular trading day
 
-class TestMarketHoursShouldTrade:
-    """Tests for MarketHours.should_trade()."""
+        # Jan 1, 2025 is a holiday
+        new_years = datetime(2025, 1, 1, 12, 0)
+        status = market_hours.get_market_status(MarketType.US_EQUITY, new_years)
+        assert status.is_holiday is True
 
-    @pytest.fixture
-    def market_hours(self):
-        """Create MarketHours instance."""
-        return MarketHours()
 
-    def test_crypto_symbol(self, market_hours):
-        """Crypto symbols should always be tradeable."""
-        now = datetime(2024, 1, 6, 12, 0)  # Saturday
-        can_trade, reason = market_hours.should_trade("BTC-USD", now)
-        assert can_trade is True
-        assert "24/7" in reason
+# =============================================================================
+# should_trade - symbol routing
+# =============================================================================
 
-    def test_crypto_symbol_short(self, market_hours):
-        """Short crypto symbols should be recognized."""
-        now = datetime(2024, 1, 6, 12, 0)  # Saturday
-        can_trade, _ = market_hours.should_trade("ETH", now)
-        assert can_trade is True
 
-        can_trade, _ = market_hours.should_trade("SOL", now)
-        assert can_trade is True
+class TestShouldTrade:
+    """Tests for MarketHours.should_trade() symbol routing."""
+
+    def test_crypto_always_tradeable(self, market_hours):
+        """Crypto symbols should always return True."""
+        weekend = datetime(2024, 1, 6, 12, 0)
+        for sym in ["BTC-USD", "ETH-USD", "SOL-USD"]:
+            can_trade, reason = market_hours.should_trade(sym, weekend)
+            assert can_trade is True
+            assert "24/7" in reason
+
+    def test_short_crypto_symbols(self, market_hours):
+        """BTC, ETH, SOL (without -USD) should be recognized as crypto."""
+        weekend = datetime(2024, 1, 6, 12, 0)
+        for sym in ["BTC", "ETH", "SOL"]:
+            can_trade, _ = market_hours.should_trade(sym, weekend)
+            assert can_trade is True
 
     def test_forex_symbol(self, market_hours):
         """Forex symbols should be recognized."""
@@ -466,25 +554,39 @@ class TestMarketHoursShouldTrade:
         can_trade, _ = market_hours.should_trade("EURUSD", now)
         # Forex is classified but may have same rules as US_EQUITY in current impl
 
-    def test_us_equity_symbol(self, market_hours):
-        """US equity symbols should follow market hours."""
-        regular = datetime(2024, 1, 2, 12, 0)  # Trading hours
-        can_trade, _ = market_hours.should_trade("AAPL", regular)
+    def test_us_equity_open_regular_hours(self, market_hours):
+        """US equity should be tradeable during regular hours."""
+        regular = datetime(2024, 1, 2, 12, 0)  # Tuesday noon
+        can_trade, _ = market_hours.should_trade("SPY", regular)
         assert can_trade is True
 
-        weekend = datetime(2024, 1, 6, 12, 0)  # Weekend
+    def test_us_equity_closed_on_weekend(self, market_hours):
+        """US equity should not be tradeable on weekends."""
+        weekend = datetime(2024, 1, 6, 12, 0)
         can_trade, reason = market_hours.should_trade("AAPL", weekend)
         assert can_trade is False
         assert "Weekend" in reason
 
+    def test_us_equity_not_tradeable_first_15_min(self, market_hours):
+        """Should not trade during first 15 minutes (9:30 - 9:45)."""
+        open_time = datetime(2024, 1, 2, 9, 35)
+        can_trade, reason = market_hours.should_trade("AAPL", open_time)
+        assert can_trade is False
 
-class TestMarketHoursNextTradingWindow:
+    def test_us_equity_not_tradeable_last_15_min(self, market_hours):
+        """Should not trade during last 15 minutes (15:45 - 16:00)."""
+        close_time = datetime(2024, 1, 2, 15, 50)
+        can_trade, reason = market_hours.should_trade("AAPL", close_time)
+        assert can_trade is False
+
+
+# =============================================================================
+# get_next_trading_window
+# =============================================================================
+
+
+class TestGetNextTradingWindow:
     """Tests for MarketHours.get_next_trading_window()."""
-
-    @pytest.fixture
-    def market_hours(self):
-        """Create MarketHours instance."""
-        return MarketHours()
 
     def test_crypto_always_in_window(self, market_hours):
         """Crypto should always return current time as window start."""
@@ -521,6 +623,12 @@ class TestMarketHoursNextTradingWindow:
         )
         assert start.weekday() == 0  # Monday
 
+    def test_friday_evening_returns_monday(self, market_hours):
+        """Friday after close should return Monday."""
+        friday = datetime(2024, 1, 5, 20, 0)
+        start, end = market_hours.get_next_trading_window(MarketType.US_EQUITY, friday)
+        assert start.weekday() == 0  # Monday
+
     def test_skips_holidays(self, market_hours):
         """Should skip holidays when finding next window."""
         # Day before a holiday
@@ -540,13 +648,13 @@ class TestMarketHoursNextTradingWindow:
         assert end.hour == 13  # 1 PM early close
 
 
-class TestMarketHoursTimeUntilOpen:
-    """Tests for MarketHours.time_until_open()."""
+# =============================================================================
+# time_until_open
+# =============================================================================
 
-    @pytest.fixture
-    def market_hours(self):
-        """Create MarketHours instance."""
-        return MarketHours()
+
+class TestTimeUntilOpen:
+    """Tests for MarketHours.time_until_open()."""
 
     def test_already_open_returns_none(self, market_hours):
         """If market is open, should return None."""
@@ -554,9 +662,9 @@ class TestMarketHoursTimeUntilOpen:
         result = market_hours.time_until_open(MarketType.US_EQUITY, now)
         assert result is None
 
-    def test_closed_returns_timedelta(self, market_hours):
-        """If market is closed, should return timedelta."""
-        now = datetime(2024, 1, 2, 2, 0)  # 2 AM (before pre-market)
+    def test_closed_returns_timedelta_early_morning(self, market_hours):
+        """Before pre-market, should return time until 4 AM."""
+        now = datetime(2024, 1, 2, 2, 0)  # 2 AM
         result = market_hours.time_until_open(MarketType.US_EQUITY, now)
         assert result is not None
         assert isinstance(result, timedelta)
@@ -570,14 +678,6 @@ class TestMarketHoursTimeUntilOpen:
         assert result is not None
         # Should be more than 24 hours (to Monday)
         assert result.total_seconds() > 24 * 3600
-
-    def test_crypto_always_none(self, market_hours):
-        """Crypto should always return None (always open)."""
-        # Any time should return None
-        for hour in [0, 6, 12, 18, 23]:
-            now = datetime(2024, 1, 2, hour, 0)
-            result = market_hours.time_until_open(MarketType.CRYPTO, now)
-            assert result is None
 
 
 # =============================================================================
@@ -594,21 +694,11 @@ class TestGetMarketStatus:
         assert isinstance(status, MarketStatus)
         assert status.market_type == MarketType.US_EQUITY
 
-    def test_crypto_btc(self):
-        """BTC should be recognized as crypto."""
-        status = get_market_status("BTC-USD")
-        assert status.market_type == MarketType.CRYPTO
-        assert status.is_open is True
-
-    def test_crypto_eth(self):
-        """ETH should be recognized as crypto."""
-        status = get_market_status("ETH")
-        assert status.market_type == MarketType.CRYPTO
-
-    def test_crypto_doge(self):
-        """DOGE should be recognized as crypto."""
-        status = get_market_status("DOGE")
-        assert status.market_type == MarketType.CRYPTO
+    def test_crypto_recognized(self):
+        """Crypto symbols should be recognized."""
+        for sym in ["BTC-USD", "ETH-USD", "ETH", "BTC", "SOL", "DOGE"]:
+            status = get_market_status(sym)
+            assert status.market_type == MarketType.CRYPTO
 
     def test_regular_stock(self):
         """Regular stock symbol should be US equity."""
@@ -623,6 +713,7 @@ class TestIsMarketOpen:
         """Crypto should always return True."""
         assert is_market_open("BTC-USD") is True
         assert is_market_open("ETH-USD") is True
+        assert is_market_open("SOL-USD") is True
 
     def test_returns_boolean(self):
         """Should return boolean."""
@@ -647,6 +738,38 @@ class TestCanTradeNow:
 
 
 # =============================================================================
+# None Datetime Fallback
+# =============================================================================
+
+
+class TestNoneDatetime:
+    """Test that None datetime falls back to datetime.now() gracefully."""
+
+    def test_get_current_session_none(self, market_hours):
+        session = market_hours.get_current_session(MarketType.US_EQUITY, None)
+        assert isinstance(session, TradingSession)
+
+    def test_get_market_status_none(self, market_hours):
+        status = market_hours.get_market_status(MarketType.US_EQUITY, None)
+        assert isinstance(status, MarketStatus)
+
+    def test_get_next_trading_window_none(self, market_hours):
+        start, end = market_hours.get_next_trading_window(MarketType.US_EQUITY, None)
+        assert isinstance(start, datetime)
+        assert isinstance(end, datetime)
+
+    def test_should_trade_none(self, market_hours):
+        can_trade, reason = market_hours.should_trade("AAPL", None)
+        assert isinstance(can_trade, bool)
+        assert isinstance(reason, str)
+
+    def test_time_until_open_none(self, market_hours):
+        result = market_hours.time_until_open(MarketType.US_EQUITY, None)
+        # Result is either None (open) or timedelta (closed)
+        assert result is None or isinstance(result, timedelta)
+
+
+# =============================================================================
 # Edge Cases and Boundary Conditions
 # =============================================================================
 
@@ -654,79 +777,12 @@ class TestCanTradeNow:
 class TestEdgeCases:
     """Test edge cases and boundary conditions."""
 
-    def test_midnight_boundary(self):
-        """Test behavior at midnight."""
-        market_hours = MarketHours()
-        midnight = datetime(2024, 1, 2, 0, 0)
-        session = market_hours.get_current_session(MarketType.US_EQUITY, midnight)
-        assert session.session_type == MarketSession.CLOSED
-
-    def test_year_boundary_2024_to_2025(self):
-        """Test behavior across year boundary."""
-        market_hours = MarketHours()
-        # Dec 31, 2024 is a Tuesday
-        new_years_eve = datetime(2024, 12, 31, 12, 0)
-        status = market_hours.get_market_status(MarketType.US_EQUITY, new_years_eve)
-        assert status.is_open is True  # Regular trading day
-
-        # Jan 1, 2025 is a holiday
-        new_years = datetime(2025, 1, 1, 12, 0)
-        status = market_hours.get_market_status(MarketType.US_EQUITY, new_years)
-        assert status.is_holiday is True
-
     def test_timezone_offset_default(self):
         """Default timezone offset should be -5 (ET)."""
-        market_hours = MarketHours()
-        assert market_hours.timezone_offset == -5
+        mh = MarketHours()
+        assert mh.timezone_offset == -5
 
     def test_custom_timezone_offset(self):
         """Custom timezone offset should be respected."""
-        market_hours = MarketHours(timezone_offset=-8)  # PT
-        assert market_hours.timezone_offset == -8
-
-    def test_session_exactly_at_400am(self):
-        """Test session at exactly 4:00 AM (pre-market start)."""
-        market_hours = MarketHours()
-        now = datetime(2024, 1, 2, 4, 0)
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        assert session.session_type == MarketSession.PRE_MARKET
-
-    def test_session_exactly_at_800pm(self):
-        """Test session at exactly 8:00 PM (after-hours end)."""
-        market_hours = MarketHours()
-        now = datetime(2024, 1, 2, 20, 0)
-        session = market_hours.get_current_session(MarketType.US_EQUITY, now)
-        # 20:00 is the end of after hours, so should be CLOSED
-        assert session.session_type == MarketSession.CLOSED
-
-    def test_none_datetime_uses_current_time(self):
-        """Passing None for datetime should use current time."""
-        market_hours = MarketHours()
-        # These should not raise and should return valid results
-        session = market_hours.get_current_session(MarketType.US_EQUITY, None)
-        assert isinstance(session, TradingSession)
-
-        status = market_hours.get_market_status(MarketType.US_EQUITY, None)
-        assert isinstance(status, MarketStatus)
-
-        start, end = market_hours.get_next_trading_window(MarketType.US_EQUITY, None)
-        assert isinstance(start, datetime)
-        assert isinstance(end, datetime)
-
-    def test_multiple_holidays_in_sequence(self):
-        """Test when multiple holidays/weekends are in sequence."""
-        market_hours = MarketHours()
-        # Thanksgiving Thursday followed by early close Friday then weekend
-        thanksgiving = datetime(2024, 11, 28, 20, 0)  # After close
-        status = market_hours.get_market_status(MarketType.US_EQUITY, thanksgiving)
-        # Next open should be Friday (early close, but still open)
-        assert status.next_open.day == 29
-
-    def test_july_4_saturday_observed_friday(self):
-        """Test July 4 when it falls on Saturday (observed Friday)."""
-        # In 2026, July 4 is Saturday, so July 3 is observed as holiday
-        market_hours = MarketHours()
-        july_3_2026 = datetime(2026, 7, 3, 12, 0)
-        is_holiday, name = market_hours.is_us_holiday(july_3_2026)
-        assert is_holiday is True
-        assert "Independence Day" in name
+        mh = MarketHours(timezone_offset=-8)  # PT
+        assert mh.timezone_offset == -8

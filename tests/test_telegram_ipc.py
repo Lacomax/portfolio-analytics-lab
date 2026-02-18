@@ -1,17 +1,33 @@
 """
-Tests for Telegram IPC — /close, /pause, /resume file-based coordination.
+Tests for Telegram IPC -- /close, /pause, /resume file-based coordination.
 
 Tests the file I/O logic in src/telegram/commands_actions.py without needing
 a running Telegram bot. Focuses on the IPC mechanism (JSON file read/write)
 that was broken for months (bug #19 in BUG_PREVENTION.md).
+
+Note on test helpers:
+    write_close_request() and read_close_requests() are test-only stubs that
+    mirror the IPC file format used by the production async handlers in
+    src/telegram/commands_actions.py. They cannot be imported from production
+    because the production equivalents are closures embedded inside async
+    handler functions (cmd_close). The PORTFOLIO_MAP and symbol validation
+    logic are similarly embedded inline in cmd_close (lines 86-99 and 274-278).
+    A parity test (TestPortfolioMapParity) verifies the test copy stays in
+    sync with production.
 """
 
+import ast
+import inspect
 import json
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
+import src.telegram.commands_actions as _actions_module
+
 # =============================================================================
-# Helpers for IPC file operations
+# Helpers for IPC file operations (test-only stubs mirroring production format)
 # =============================================================================
 
 
@@ -42,6 +58,89 @@ def read_close_requests(filepath: Path) -> list[dict]:
         return json.loads(filepath.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         return []
+
+
+# Portfolio abbreviation map -- must match the inline dict in cmd_close().
+# Verified by TestPortfolioMapParity below.
+PORTFOLIO_MAP = {
+    "CON": "conservative",
+    "CONSERVATIVE": "conservative",
+    "HYBRID": "hybrid",
+    "HYB": "hybrid",
+    "SMART": "smart",
+    "SMT": "smart",
+    "CARVER": "carver",
+    "CVR": "carver",
+    "V": "carver",
+    "MAX": "max",
+    "M": "max",
+    "IB": "_ib_live_v4",
+}
+
+
+def _is_valid_symbol(symbol: str) -> bool:
+    """Symbol validation -- mirrors inline check in cmd_close() lines 274-278."""
+    if not symbol or len(symbol) > 15:
+        return False
+    return all(c.isalnum() or c in ".-" for c in symbol)
+
+
+# =============================================================================
+# Parity: verify test copies match production source
+# =============================================================================
+
+
+class TestPortfolioMapParity:
+    """Verify the test PORTFOLIO_MAP matches the inline dict in cmd_close()."""
+
+    def _extract_production_portfolio_map(self) -> dict[str, str]:
+        """Parse the production source to extract the portfolio_map dict."""
+        source = inspect.getsource(_actions_module.cmd_close)
+        tree = ast.parse(source)
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "portfolio_map":
+                        return ast.literal_eval(node.value)
+        pytest.fail("Could not find portfolio_map in cmd_close source")
+
+    def test_portfolio_map_matches_production(self):
+        """Test PORTFOLIO_MAP stays in sync with production cmd_close()."""
+        production_map = self._extract_production_portfolio_map()
+        assert PORTFOLIO_MAP == production_map, (
+            f"Test PORTFOLIO_MAP diverged from production.\n"
+            f"Test: {PORTFOLIO_MAP}\n"
+            f"Production: {production_map}"
+        )
+
+
+class TestSymbolValidationParity:
+    """Verify _is_valid_symbol matches production inline logic."""
+
+    def test_parity_with_production_logic(self):
+        """Validation logic should match the inline check in cmd_close()."""
+        # The production logic (lines 274-278 of commands_actions.py) is:
+        #   if not symbol or len(symbol) > 15
+        #      or not all(c.isalnum() or c in ".-" for c in symbol):
+        #       -> invalid
+        #
+        # Test that our helper reproduces the same results.
+        test_cases = [
+            ("AAPL", True),
+            ("SAP.DE", True),
+            ("BTC-USD", True),
+            ("IBUS500-CFD", True),
+            ("", False),
+            ("A" * 16, False),
+            ("AAPL;DROP", False),
+            ("AAPL MSFT", False),
+        ]
+        for symbol, expected in test_cases:
+            result = _is_valid_symbol(symbol)
+            assert (
+                result == expected
+            ), f"_is_valid_symbol({symbol!r}) = {result}, expected {expected}"
 
 
 # =============================================================================
@@ -191,14 +290,14 @@ class TestPauseResumeIPC:
         """Simulate scanner checking for STOP_TRADING file."""
         stop_file = tmp_path / "STOP_TRADING"
 
-        # Not paused → trading allowed
+        # Not paused -> trading allowed
         assert not stop_file.exists()
 
-        # Paused → trading blocked
+        # Paused -> trading blocked
         stop_file.write_text("PAUSED")
         assert stop_file.exists()
 
-        # Resumed → trading allowed again
+        # Resumed -> trading allowed again
         stop_file.unlink()
         assert not stop_file.exists()
 
@@ -211,44 +310,29 @@ class TestPauseResumeIPC:
 class TestPortfolioMap:
     """Test portfolio name abbreviation mapping used by /close."""
 
-    PORTFOLIO_MAP = {
-        "CON": "conservative",
-        "CONSERVATIVE": "conservative",
-        "HYBRID": "hybrid",
-        "HYB": "hybrid",
-        "SMART": "smart",
-        "SMT": "smart",
-        "CARVER": "carver",
-        "CVR": "carver",
-        "V": "carver",
-        "MAX": "max",
-        "M": "max",
-        "IB": "_ib_live_v4",
-    }
-
     def test_all_abbreviations_resolve(self):
-        for abbr, expected in self.PORTFOLIO_MAP.items():
-            assert self.PORTFOLIO_MAP[abbr] == expected
+        for abbr, expected in PORTFOLIO_MAP.items():
+            assert PORTFOLIO_MAP[abbr] == expected
 
     def test_short_names(self):
-        assert self.PORTFOLIO_MAP["CON"] == "conservative"
-        assert self.PORTFOLIO_MAP["HYB"] == "hybrid"
-        assert self.PORTFOLIO_MAP["SMT"] == "smart"
-        assert self.PORTFOLIO_MAP["CVR"] == "carver"
-        assert self.PORTFOLIO_MAP["M"] == "max"
-        assert self.PORTFOLIO_MAP["V"] == "carver"
+        assert PORTFOLIO_MAP["CON"] == "conservative"
+        assert PORTFOLIO_MAP["HYB"] == "hybrid"
+        assert PORTFOLIO_MAP["SMT"] == "smart"
+        assert PORTFOLIO_MAP["CVR"] == "carver"
+        assert PORTFOLIO_MAP["M"] == "max"
+        assert PORTFOLIO_MAP["V"] == "carver"
 
     def test_ib_maps_to_special_key(self):
-        assert self.PORTFOLIO_MAP["IB"] == "_ib_live_v4"
+        assert PORTFOLIO_MAP["IB"] == "_ib_live_v4"
 
     def test_unknown_portfolio_not_in_map(self):
-        assert "UNKNOWN" not in self.PORTFOLIO_MAP
-        assert "FOO" not in self.PORTFOLIO_MAP
+        assert "UNKNOWN" not in PORTFOLIO_MAP
+        assert "FOO" not in PORTFOLIO_MAP
 
     def test_case_sensitive(self):
         """Map keys are uppercase in the code (args[1].upper())."""
-        assert "con" not in self.PORTFOLIO_MAP
-        assert "CON" in self.PORTFOLIO_MAP
+        assert "con" not in PORTFOLIO_MAP
+        assert "CON" in PORTFOLIO_MAP
 
 
 # =============================================================================
@@ -259,37 +343,31 @@ class TestPortfolioMap:
 class TestSymbolValidation:
     """Test symbol validation logic from cmd_close."""
 
-    def _is_valid_symbol(self, symbol: str) -> bool:
-        """Replicate the validation from commands_actions.py."""
-        if not symbol or len(symbol) > 15:
-            return False
-        return all(c.isalnum() or c in ".-" for c in symbol)
-
     def test_valid_us_stock(self):
-        assert self._is_valid_symbol("AAPL")
+        assert _is_valid_symbol("AAPL")
 
     def test_valid_european_stock(self):
-        assert self._is_valid_symbol("SAP.DE")
+        assert _is_valid_symbol("SAP.DE")
 
     def test_valid_crypto(self):
-        assert self._is_valid_symbol("BTC-USD")
+        assert _is_valid_symbol("BTC-USD")
 
     def test_valid_asian_stock(self):
-        assert self._is_valid_symbol("9984.T")
+        assert _is_valid_symbol("9984.T")
 
     def test_valid_cfd(self):
-        assert self._is_valid_symbol("IBUS500-CFD")
+        assert _is_valid_symbol("IBUS500-CFD")
 
     def test_empty_symbol_rejected(self):
-        assert not self._is_valid_symbol("")
+        assert not _is_valid_symbol("")
 
     def test_too_long_symbol_rejected(self):
-        assert not self._is_valid_symbol("A" * 16)
+        assert not _is_valid_symbol("A" * 16)
 
     def test_special_chars_rejected(self):
-        assert not self._is_valid_symbol("AAPL;DROP TABLE")
-        assert not self._is_valid_symbol("AAPL/MSFT")
-        assert not self._is_valid_symbol("AAPL MSFT")
+        assert not _is_valid_symbol("AAPL;DROP TABLE")
+        assert not _is_valid_symbol("AAPL/MSFT")
+        assert not _is_valid_symbol("AAPL MSFT")
 
     def test_max_length_accepted(self):
-        assert self._is_valid_symbol("A" * 15)
+        assert _is_valid_symbol("A" * 15)

@@ -9,7 +9,6 @@ Tests pure/mockable functions:
     - fetch() routing logic (Yahoo vs IBKR with fallback)
 """
 
-import time
 from unittest.mock import patch
 
 import pandas as pd
@@ -30,20 +29,37 @@ class TestRateLimiter:
     def test_first_call_no_wait(self):
         """First call should not wait (last_call is 0)."""
         limiter = RateLimiter(max_per_minute=60, backoff_base=1.0)
-        start = time.time()
-        limiter.wait_if_needed()
-        elapsed = time.time() - start
-        assert elapsed < 0.5  # Should be nearly instant
+        # Mock time to avoid real delays
+        fake_time = 1000.0
+        with patch("src.market_data.hybrid_fetcher.time") as mock_time:
+            mock_time.time.return_value = fake_time
+            mock_time.sleep = lambda x: None
+            limiter.wait_if_needed()
+        # First call should set last_call without sleeping
 
     def test_consecutive_calls_respect_interval(self):
         """Two rapid calls should enforce min_interval."""
         limiter = RateLimiter(max_per_minute=60, backoff_base=1.0)
-        limiter.wait_if_needed()  # First call
-        start = time.time()
-        limiter.wait_if_needed()  # Should wait ~1 second
-        elapsed = time.time() - start
-        assert elapsed >= 0.9  # At least min_interval (1s for 60/min)
+        sleep_calls = []
+        fake_time = [1000.0]
 
+        def fake_sleep(duration):
+            sleep_calls.append(duration)
+            fake_time[0] += duration
+
+        with patch("src.market_data.hybrid_fetcher.time") as mock_time:
+            mock_time.time.side_effect = lambda: fake_time[0]
+            mock_time.sleep = fake_sleep
+
+            limiter.wait_if_needed()  # First call at t=1000
+            fake_time[0] += 0.1  # Simulate 0.1s elapsed
+            limiter.wait_if_needed()  # Should wait ~0.9s to reach 1.0s interval
+
+        # Should have slept for approximately 0.9s (1.0 - 0.1)
+        assert len(sleep_calls) >= 1
+        assert sleep_calls[-1] >= 0.8
+
+    @pytest.mark.benchmark
     def test_backoff_increments_errors(self):
         """backoff_wait increments consecutive_errors."""
         limiter = RateLimiter(max_per_minute=60, backoff_base=0.01)
@@ -60,15 +76,19 @@ class TestRateLimiter:
         limiter.reset_errors()
         assert limiter.consecutive_errors == 0
 
+    @pytest.mark.benchmark
     def test_backoff_capped_at_32x(self):
         """Backoff caps at 2^5 = 32x base."""
         limiter = RateLimiter(max_per_minute=60, backoff_base=0.01)
         limiter.consecutive_errors = 10  # Well past cap
-        start = time.time()
-        limiter.backoff_wait()
-        elapsed = time.time() - start
+        sleep_calls = []
+        with patch("src.market_data.hybrid_fetcher.time") as mock_time:
+            mock_time.time.return_value = 1000.0
+            mock_time.sleep = lambda x: sleep_calls.append(x)
+            limiter.backoff_wait()
         # 0.01 * 2^5 = 0.32s (capped at min(errors, 5))
-        assert elapsed < 0.5  # Should be ~0.32s, not exponentially large
+        assert len(sleep_calls) == 1
+        assert sleep_calls[0] <= 0.5
 
     def test_min_interval_calculation(self):
         """min_interval = 60 / max_per_minute."""

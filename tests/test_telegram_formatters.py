@@ -124,14 +124,17 @@ class TestCalcPositionPnl:
         assert calc_position_pnl(pos, 50) == pytest.approx(0.0)
 
     def test_missing_fields_default(self):
+        """Empty position dict -> 0.0 P&L (no crash)."""
         pos = {}
         assert calc_position_pnl(pos, 100) == pytest.approx(0.0)
 
     def test_direction_case_insensitive(self):
+        """Direction string is case-insensitive (LONG == long)."""
         pos = {"entry_price": 100, "shares": 10, "direction": "LONG"}
         assert calc_position_pnl(pos, 110) == pytest.approx(100.0)
 
     def test_direction_short_uppercase(self):
+        """Direction SHORT (uppercase) works correctly."""
         pos = {"entry_price": 100, "shares": 10, "direction": "SHORT"}
         assert calc_position_pnl(pos, 90) == pytest.approx(100.0)
 
@@ -198,36 +201,37 @@ class TestFormatDuration:
 # =========================================================================
 
 
+_GET_MARKET_CASES = [
+    ("BTC-USD", "crypto"),
+    ("ETH-USD", "crypto"),
+    ("BA.L", "europe"),
+    ("TEF.MC", "europe"),
+    ("BNP.PA", "europe"),
+    ("SAP.DE", "europe"),
+    ("ENEL.MI", "europe"),
+    ("9984.T", "asia"),
+    ("1810.HK", "asia"),
+    ("D05.SI", "asia"),
+    ("TCS.NS", "asia"),
+    ("VOD.JO", "emerging"),
+    ("YPF.BA", "emerging"),
+    ("AAPL", "us"),
+    ("GOOGL", "us"),
+    ("SHOP.CA", "us"),
+]
+
+
 class TestGetMarket:
     """Tests for get_market()."""
 
-    def test_crypto(self):
-        assert get_market("BTC-USD") == "crypto"
-        assert get_market("ETH-USD") == "crypto"
-
-    def test_europe(self):
-        assert get_market("BA.L") == "europe"
-        assert get_market("TEF.MC") == "europe"
-        assert get_market("BNP.PA") == "europe"
-        assert get_market("SAP.DE") == "europe"
-        assert get_market("ENEL.MI") == "europe"
-
-    def test_asia(self):
-        assert get_market("9984.T") == "asia"
-        assert get_market("1810.HK") == "asia"
-        assert get_market("D05.SI") == "asia"
-        assert get_market("TCS.NS") == "asia"
-
-    def test_emerging(self):
-        assert get_market("VOD.JO") == "emerging"
-        assert get_market("YPF.BA") == "emerging"
-
-    def test_us(self):
-        assert get_market("AAPL") == "us"
-        assert get_market("GOOGL") == "us"
-
-    def test_canada_as_us(self):
-        assert get_market("SHOP.CA") == "us"
+    @pytest.mark.parametrize(
+        "symbol,expected",
+        _GET_MARKET_CASES,
+        ids=[s for s, _ in _GET_MARKET_CASES],
+    )
+    def test_market_classification(self, symbol, expected):
+        """Symbol suffix -> correct market category."""
+        assert get_market(symbol) == expected
 
 
 # =========================================================================
@@ -235,27 +239,30 @@ class TestGetMarket:
 # =========================================================================
 
 
+_GET_MARKET_PREFIX_CASES = [
+    ("BTC-USD", "CR"),
+    ("BA.L", "EU"),
+    ("SAP.DE", "EU"),
+    ("9984.T", "AS"),
+    ("D05.SI", "AS"),
+    ("TCS.NS", "EM"),
+    ("VOD.JO", "EM"),
+    ("AAPL", "US"),
+    ("TSLA", "US"),
+]
+
+
 class TestGetMarketPrefix:
     """Tests for get_market_prefix()."""
 
-    def test_crypto(self):
-        assert get_market_prefix("BTC-USD") == "CR"
-
-    def test_europe(self):
-        assert get_market_prefix("BA.L") == "EU"
-        assert get_market_prefix("SAP.DE") == "EU"
-
-    def test_asia(self):
-        assert get_market_prefix("9984.T") == "AS"
-        assert get_market_prefix("D05.SI") == "AS"
-
-    def test_emerging(self):
-        assert get_market_prefix("TCS.NS") == "EM"
-        assert get_market_prefix("VOD.JO") == "EM"
-
-    def test_us(self):
-        assert get_market_prefix("AAPL") == "US"
-        assert get_market_prefix("TSLA") == "US"
+    @pytest.mark.parametrize(
+        "symbol,expected",
+        _GET_MARKET_PREFIX_CASES,
+        ids=[s for s, _ in _GET_MARKET_PREFIX_CASES],
+    )
+    def test_prefix_for_symbol(self, symbol, expected):
+        """Symbol -> 2-letter market prefix for Telegram display."""
+        assert get_market_prefix(symbol) == expected
 
 
 # =========================================================================
@@ -263,49 +270,38 @@ class TestGetMarketPrefix:
 # =========================================================================
 
 
+_SHORT_EXIT_CASES = [
+    ("TRAILING_STOP", "TRL"),
+    ("trailing_stop_hit", "TRL"),
+    ("trailing_stop", "TRL"),
+    ("Trailing_Stop", "TRL"),
+    ("STOP_LOSS", "STP"),
+    ("BREAKEVEN_STOP", "BEV"),
+    ("TARGET_HIT", "TGT"),
+    ("TIME_EXIT", "TIM"),
+    ("24H_EXIT", "TIM"),
+    ("MANUAL_CLOSE", "MAN"),
+    ("EOD_CLOSE", "EOD"),
+    ("MARKET_CLOSE", "EOD"),
+    ("US_MARKET_CLOSE", "EOD"),
+    ("PARTIAL_EXIT", "50%"),
+    ("PROTECTIVE_STOP", "PRO"),
+    ("SOMETHING", "SOM"),
+    ("", ""),
+]
+
+
 class TestShortExitReason:
     """Tests for short_exit_reason()."""
 
-    def test_trailing(self):
-        assert short_exit_reason("TRAILING_STOP") == "TRL"
-        assert short_exit_reason("trailing_stop_hit") == "TRL"
-
-    def test_stop_loss(self):
-        assert short_exit_reason("STOP_LOSS") == "STP"
-
-    def test_breakeven(self):
-        assert short_exit_reason("BREAKEVEN_STOP") == "BEV"
-
-    def test_target(self):
-        assert short_exit_reason("TARGET_HIT") == "TGT"
-
-    def test_time_exit(self):
-        assert short_exit_reason("TIME_EXIT") == "TIM"
-        assert short_exit_reason("24H_EXIT") == "TIM"
-
-    def test_manual(self):
-        assert short_exit_reason("MANUAL_CLOSE") == "MAN"
-
-    def test_eod(self):
-        assert short_exit_reason("EOD_CLOSE") == "EOD"
-        assert short_exit_reason("MARKET_CLOSE") == "EOD"
-        assert short_exit_reason("US_MARKET_CLOSE") == "EOD"
-
-    def test_partial(self):
-        assert short_exit_reason("PARTIAL_EXIT") == "50%"
-
-    def test_protective(self):
-        assert short_exit_reason("PROTECTIVE_STOP") == "PRO"
-
-    def test_unknown(self):
-        assert short_exit_reason("SOMETHING") == "SOM"
-
-    def test_empty(self):
-        assert short_exit_reason("") == ""
-
-    def test_case_insensitive(self):
-        assert short_exit_reason("trailing_stop") == "TRL"
-        assert short_exit_reason("Trailing_Stop") == "TRL"
+    @pytest.mark.parametrize(
+        "reason,expected",
+        _SHORT_EXIT_CASES,
+        ids=[f"{r or 'empty'}->{e or 'empty'}" for r, e in _SHORT_EXIT_CASES],
+    )
+    def test_exit_reason_abbreviation(self, reason, expected):
+        """Exit reason string -> 3-char abbreviation."""
+        assert short_exit_reason(reason) == expected
 
 
 # =========================================================================
@@ -325,6 +321,7 @@ class TestTruncateMessage:
         assert truncate_message(msg) == msg
 
     def test_over_limit_truncated(self):
+        """Message over 4096 chars -> truncated with suffix."""
         msg = "x" * 5000
         result = truncate_message(msg)
         assert len(result) <= 4096
@@ -336,7 +333,7 @@ class TestTruncateMessage:
         assert len(result) <= 50
 
     def test_newline_break_preferred(self):
-        # Build a message with newlines that exceeds limit
+        """Truncation prefers breaking at newline boundaries."""
         msg = "line1\n" * 800  # ~4800 chars
         result = truncate_message(msg, max_length=100)
         assert result.endswith("... (truncated)</i>")
@@ -351,6 +348,7 @@ class TestFormatSignalDetail:
     """Tests for format_signal_detail()."""
 
     def test_high_price(self):
+        """Prices >= $10 -> integer formatting (E:150)."""
         signal = {
             "symbol": "AAPL",
             "entry_price": 150,
@@ -364,6 +362,7 @@ class TestFormatSignalDetail:
         assert "R:R=2.00" in result
 
     def test_low_price(self):
+        """Prices < $1 -> 4 decimal formatting (E:0.1500)."""
         signal = {
             "symbol": "DOGE-USD",
             "entry_price": 0.15,
@@ -376,6 +375,7 @@ class TestFormatSignalDetail:
         assert "E:0.1500" in result
 
     def test_medium_price(self):
+        """Prices $1-$10 -> 2 decimal formatting (E:2.50)."""
         signal = {
             "symbol": "BARC.L",
             "entry_price": 2.50,
@@ -487,6 +487,6 @@ class TestConstants:
         assert PORTFOLIO_NAMES[-1] == "MAX"
 
     def test_keys_and_names_aligned(self):
-        """PORTFOLIO_KEYS and PORTFOLIO_NAMES must be in same order."""
+        """PORTFOLIO_KEYS[i] maps to PORTFOLIO_NAMES[i] via SHORT_NAMES."""
         for key, name in zip(PORTFOLIO_KEYS, PORTFOLIO_NAMES, strict=True):
             assert PORTFOLIO_SHORT_NAMES[key] == name

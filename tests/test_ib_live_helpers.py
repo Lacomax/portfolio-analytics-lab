@@ -44,34 +44,18 @@ from src.ib_live.state_manager import (
     write_heartbeat,
 )
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
+from tests.conftest import make_position as _make_position_base
 
 # =============================================================================
 # Helpers — factory functions for test data
 # =============================================================================
 
 
-def _make_position(
-    symbol: str = "AAPL",
-    direction: str = "long",
-    entry_price: float = 150.0,
-    shares: float = 10.0,
-    current_price: float = 155.0,
-    multiplier: float = 1.0,
-    margin_cost: float = 0.0,
-    stop_loss: float = 145.0,
-    target: float = 165.0,
-) -> Position:
-    return Position(
-        symbol=symbol,
-        direction=direction,
-        entry_price=entry_price,
-        shares=shares,
-        current_price=current_price,
-        multiplier=multiplier,
-        margin_cost=margin_cost,
-        stop_loss=stop_loss,
-        target=target,
-    )
+def _make_position(**overrides) -> Position:
+    """IB-specific position defaults: includes current_price for equity calculations."""
+    defaults = {"current_price": 155.0, "multiplier": 1.0, "margin_cost": 0.0}
+    defaults.update(overrides)
+    return _make_position_base(**defaults)
 
 
 def _make_bridge(

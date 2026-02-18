@@ -11,5 +11,3 @@ try:
 except ImportError:
     # Dependencies not installed (seaborn, etc.)
     __all__ = []
-
-__version__ = "3.55.2"

@@ -18,6 +18,9 @@ import pandas as pd
 
 from src.paper_trading.scanner import Scanner
 
+# Frozen time for deterministic date_range generation
+FROZEN_TIME = "2026-01-15 10:30:00"
+
 # =============================================================================
 # Helpers
 # =============================================================================
@@ -48,7 +51,8 @@ def _make_ohlcv(
     opens = closes - np.random.randn(n_rows) * 0.3
     volumes = np.random.randint(1_000_000, 10_000_000, n_rows).astype(float)
 
-    dates = pd.date_range(end=datetime.now(), periods=n_rows, freq="h")
+    ref_time = datetime(2026, 1, 15, 10, 30, 0)
+    dates = pd.date_range(end=ref_time, periods=n_rows, freq="h")
     return pd.DataFrame(
         {"open": opens, "high": highs, "low": lows, "close": closes, "volume": volumes},
         index=dates,
@@ -73,7 +77,8 @@ def _make_correlated_pair(n_rows: int = 60, correlation: float = 0.95, seed: int
     closes_a = 100.0 + z1
     closes_b = 50.0 + correlation * z1 + np.sqrt(1 - correlation**2) * z2
 
-    dates = pd.date_range(end=datetime.now(), periods=n_rows, freq="h")
+    ref_time = datetime(2026, 1, 15, 10, 30, 0)
+    dates = pd.date_range(end=ref_time, periods=n_rows, freq="h")
 
     def _build_df(closes):
         np_rng = np.random.randn(n_rows)
@@ -106,7 +111,8 @@ def _make_uncorrelated_pair(n_rows: int = 60, seed: int = 42):
     actual_corr = np.corrcoef(closes_a, closes_b)[0, 1]
     assert abs(actual_corr) < 0.50, f"Uncorrelated pair has corr={actual_corr:.2f}"
 
-    dates = pd.date_range(end=datetime.now(), periods=n_rows, freq="h")
+    ref_time = datetime(2026, 1, 15, 10, 30, 0)
+    dates = pd.date_range(end=ref_time, periods=n_rows, freq="h")
 
     def _build_df(closes, s):
         np.random.seed(s)
@@ -326,7 +332,8 @@ class TestIntraCycleCorrelation:
 
         actual_corr = np.corrcoef(closes_a, closes_b)[0, 1]
 
-        dates = pd.date_range(end=datetime.now(), periods=n, freq="h")
+        ref_time = datetime(2026, 1, 15, 10, 30, 0)
+        dates = pd.date_range(end=ref_time, periods=n, freq="h")
         df_a = pd.DataFrame(
             {
                 "close": closes_a,

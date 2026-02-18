@@ -33,29 +33,7 @@ from src.core.trading_config import (
     TradingConfig,
 )
 from src.core.types import PortfolioSnapshot
-
-
-def make_config(**kwargs) -> TradingConfig:
-    return TradingConfig.from_overrides(**kwargs)
-
-
-def make_snapshot(**kwargs) -> PortfolioSnapshot:
-    defaults = {"name": "CON", "equity": 10000.0, "cash": 8000.0, "num_positions": 2}
-    defaults.update(kwargs)
-    return PortfolioSnapshot(**defaults)
-
-
-def make_signal(**kwargs) -> dict:
-    defaults = {
-        "symbol": "SAP.DE",
-        "score": 65,
-        "entry_quality": "EXCELLENT",
-        "risk_reward": 2.0,
-        "efficiency_ratio": 0.30,
-    }
-    defaults.update(kwargs)
-    return defaults
-
+from tests.conftest import make_config, make_signal, make_snapshot
 
 # =============================================================================
 # Individual Filter Functions

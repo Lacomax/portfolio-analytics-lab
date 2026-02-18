@@ -117,41 +117,19 @@ def test_closing_fill_converts_native_to_usd():
 
 def test_cfd_fx_rate_import_error_logs_error(caplog):
     """When futures_registry can't be imported, _get_cfd_fx_rate should
-    log an error (not silently return 1.0)."""
+    log an error and return 1.0 (not silently swallow the failure)."""
     from src.utils.currency import _get_cfd_fx_rate
 
+    # Setting sys.modules entry to None causes 'from ... import' to raise
+    # ImportError even if the module was previously imported.
     with patch.dict("sys.modules", {"src.core.futures_registry": None}):
         with caplog.at_level(logging.ERROR, logger="src.utils.currency"):
-            # Force a fresh import attempt by clearing any cached module
-            with patch(
-                "src.utils.currency._get_cfd_fx_rate.__module__",
-                "src.utils.currency",
-            ):
-                # Call the function directly — the ImportError is internal
-                # We need to trigger it by making the import fail
-                pass
+            result = _get_cfd_fx_rate("IBJP225-CFD")
 
-    # Alternative approach: directly test that the logger.error path exists
-    # by patching the import to fail
-    with patch(
-        "builtins.__import__",
-        side_effect=lambda name, *a, **kw: (
-            (_ for _ in ()).throw(ImportError("test"))
-            if name == "src.core.futures_registry"
-            else __import__(name, *a, **kw)
-        ),
-    ):
-        # _get_cfd_fx_rate imports inside the function, but since
-        # futures_registry is already imported, we need a different approach
-        pass
-
-    # The most reliable test: verify the function body contains logger.error
-    import inspect
-
-    source = inspect.getsource(_get_cfd_fx_rate)
-    assert (
-        "logger.error" in source
-    ), "_get_cfd_fx_rate should call logger.error on ImportError"
+    assert result == 1.0, "Should return 1.0 as fallback on ImportError"
+    error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(error_records) >= 1, "Should log an ERROR on ImportError"
+    assert "futures_registry" in error_records[0].message
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -544,14 +522,16 @@ def test_scanner_live_price_no_double_conversion():
     ), f"entry_price={entry_price} should equal live price {usd_price}"
 
 
-def test_get_currency_for_symbol_import_error_has_logging():
+def test_get_currency_for_symbol_import_error_logs_error(caplog):
     """get_currency_for_symbol should log an error when futures_registry
-    import fails for CFD symbols."""
-    import inspect
-
+    import fails for CFD symbols, and fall back to 'USD'."""
     from src.utils.currency import get_currency_for_symbol
 
-    source = inspect.getsource(get_currency_for_symbol)
-    assert (
-        "logger.error" in source
-    ), "get_currency_for_symbol should call logger.error on ImportError"
+    with patch.dict("sys.modules", {"src.core.futures_registry": None}):
+        with caplog.at_level(logging.ERROR, logger="src.utils.currency"):
+            result = get_currency_for_symbol("IBJP225-CFD")
+
+    assert result == "USD", "Should fall back to 'USD' on ImportError"
+    error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(error_records) >= 1, "Should log an ERROR on ImportError"
+    assert "futures_registry" in error_records[0].message

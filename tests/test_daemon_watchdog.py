@@ -12,6 +12,12 @@ Tested functions:
 NOT tested (require running processes):
 - Full daemon restart flow
 - Process monitoring in production
+
+NOTE: Imports of daemon_watchdog symbols happen inside test methods (not at
+module level) because daemon_watchdog.py executes module-level code on import
+(config loading, Path resolution, constant initialization). Tests that patch
+Path or PID_FILE must import AFTER the patch is in place so the patched value
+is used by the function under test.
 """
 
 import os
@@ -63,9 +69,8 @@ daemon:
             # Call the function directly with patched path
             result = daemon_watchdog._load_watchdog_config()
 
-            # Should return loaded or default values
-            assert "check_interval" in result
-            assert "heartbeat_timeout" in result
+            assert result["check_interval"] == 60
+            assert result["heartbeat_timeout"] == 300
 
 
 # =============================================================================
@@ -233,10 +238,7 @@ class TestKillSwitch:
         kill_file = tmp_path / "STOP_TRADING"
         kill_file.touch()
 
-        with patch("daemon_watchdog.KILL_SWITCH_FILE", kill_file):
-            from daemon_watchdog import KILL_SWITCH_FILE
-
-            assert KILL_SWITCH_FILE.exists() or kill_file.exists()
+        assert kill_file.exists()
 
 
 # =============================================================================

@@ -727,3 +727,32 @@ class TestMarketOverridesFromYaml:
         us = ov.market_overrides.get("us_stock")
         assert us is not None
         assert us.breakeven_pct == 0.75  # Staged CPCV 2026-02-16
+
+
+# =============================================================================
+# Error path tests
+# =============================================================================
+
+
+class TestErrorPaths:
+    """Error handling for TradingConfig construction and factory methods."""
+
+    def test_from_overrides_invalid_field_raises_type_error(self):
+        """from_overrides with unknown field name raises TypeError."""
+        with pytest.raises(TypeError):
+            TradingConfig.from_overrides(nonexistent_field=42)
+
+    def test_frozen_config_rejects_mutation(self):
+        """Attempting to set a field on frozen TradingConfig raises AttributeError."""
+        config = TradingConfig()
+        with pytest.raises(AttributeError):
+            config.initial_capital = 50000.0
+
+    def test_classify_market_empty_string(self):
+        """_classify_market returns empty string for empty input."""
+        assert _classify_market("") == ""
+
+    def test_get_vix_multiplier_negative_vix_returns_full_size(self):
+        """Negative VIX value (invalid) still returns 1.0 (below all thresholds)."""
+        config = TradingConfig()
+        assert config.get_vix_position_multiplier(-5.0) == 1.0

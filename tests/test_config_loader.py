@@ -42,6 +42,7 @@ from src.config.dataclasses import (
     MaxConfig,
     OvernightHoldingConfig,
     ParquetCacheConfig,
+    PathsConfig,
     PositionConfig,
     RegimeConfig,
     RiskConfig,
@@ -79,169 +80,154 @@ def _config_from_dict(raw: dict) -> Config:
 # ===========================================================================
 # TestConfigEmptyDict: every property works with empty config
 # ===========================================================================
+
+# (property_name, expected_type) pairs for parametrized type checks
+_PROPERTY_TYPE_CASES = [
+    ("positions", PositionConfig),
+    ("exit", ExitConfig),
+    ("sector_limits", SectorLimitsConfig),
+    ("timing", TimingConfig),
+    ("constants", ConstantsConfig),
+    ("risk", RiskConfig),
+    ("market_hours", MarketHoursConfig),
+    ("paths", PathsConfig),
+    ("vix_thresholds", VixThresholdsConfig),
+    ("circuit_breakers", CircuitBreakerConfig),
+    ("indicators", IndicatorsConfig),
+    ("scoring", ScoringConfig),
+    ("regime", RegimeConfig),
+    ("telegram", TelegramConfig),
+    ("daemon", DaemonConfig),
+    ("logging", LoggingConfig),
+    ("data_source", DataSourceConfig),
+    ("ib_live_v4", IBLiveV4Config),
+    ("overnight_holding", OvernightHoldingConfig),
+    ("smart", SmartConfig),
+    ("carver", CarverConfig),
+    ("max_portfolio", MaxConfig),
+    ("cooldown", CooldownConfig),
+    ("crypto", CryptoConfig),
+    ("score_thresholds", ScoreThresholdsConfig),
+    ("hybrid_crypto", HybridCryptoConfig),
+    ("hybrid_stock", HybridStockConfig),
+    ("signal_thresholds", SignalThresholdsConfig),
+    ("currency", CurrencyConfig),
+    ("futures", FuturesConfig),
+    ("forex", ForexConfig),
+    ("cfd", CfdConfig),
+    ("api", ApiConfig),
+    ("entry", EntryConfig),
+    ("market_priority", MarketPriorityConfig),
+    ("excluded_symbols", ExcludedSymbolsConfig),
+    ("signal_aware_trailing", SignalAwareTrailingConfig),
+    ("signal_aware_trailing_v2", SignalAwareTrailingV2Config),
+    ("parquet_cache", ParquetCacheConfig),
+    ("backtest", BacktestConfig),
+    ("defaults", DefaultsConfig),
+]
+
+# (property_name, expected_type) for scalar convenience properties
+_SCALAR_TYPE_CASES = [
+    ("min_risk_reward", float),
+    ("min_efficiency_ratio", float),
+    ("default_initial_capital", float),
+    ("sector_move_threshold", float),
+    ("logging_decisions_max_size_mb", int),
+    ("logging_decisions_backups", int),
+]
+
+
 class TestConfigEmptyDict:
     """Accessing any property on Config({}) must not crash and must
     return the correct dataclass type."""
 
     cfg = _config_from_dict({})
 
-    def test_positions_type(self):
-        assert isinstance(self.cfg.positions, PositionConfig)
+    @pytest.mark.parametrize(
+        "prop,expected_type",
+        _PROPERTY_TYPE_CASES,
+        ids=[p for p, _ in _PROPERTY_TYPE_CASES],
+    )
+    def test_property_returns_correct_type(self, prop, expected_type):
+        """Empty config -> property returns its dataclass with defaults."""
+        assert isinstance(getattr(self.cfg, prop), expected_type)
 
-    def test_exit_type(self):
-        assert isinstance(self.cfg.exit, ExitConfig)
-
-    def test_sector_limits_type(self):
-        assert isinstance(self.cfg.sector_limits, SectorLimitsConfig)
-
-    def test_timing_type(self):
-        assert isinstance(self.cfg.timing, TimingConfig)
-
-    def test_constants_type(self):
-        assert isinstance(self.cfg.constants, ConstantsConfig)
-
-    def test_risk_type(self):
-        assert isinstance(self.cfg.risk, RiskConfig)
-
-    def test_market_hours_type(self):
-        assert isinstance(self.cfg.market_hours, MarketHoursConfig)
-
-    def test_paths_type(self):
-        from src.config.dataclasses import PathsConfig
-
-        assert isinstance(self.cfg.paths, PathsConfig)
-
-    def test_vix_thresholds_type(self):
-        assert isinstance(self.cfg.vix_thresholds, VixThresholdsConfig)
-
-    def test_circuit_breakers_type(self):
-        assert isinstance(self.cfg.circuit_breakers, CircuitBreakerConfig)
-
-    def test_indicators_type(self):
-        assert isinstance(self.cfg.indicators, IndicatorsConfig)
-
-    def test_scoring_type(self):
-        assert isinstance(self.cfg.scoring, ScoringConfig)
-
-    def test_regime_type(self):
-        assert isinstance(self.cfg.regime, RegimeConfig)
-
-    def test_telegram_type(self):
-        assert isinstance(self.cfg.telegram, TelegramConfig)
-
-    def test_daemon_type(self):
-        assert isinstance(self.cfg.daemon, DaemonConfig)
-
-    def test_logging_type(self):
-        assert isinstance(self.cfg.logging, LoggingConfig)
-
-    def test_data_source_type(self):
-        assert isinstance(self.cfg.data_source, DataSourceConfig)
-
-    def test_ib_live_v4_type(self):
-        assert isinstance(self.cfg.ib_live_v4, IBLiveV4Config)
-
-    def test_overnight_holding_type(self):
-        assert isinstance(self.cfg.overnight_holding, OvernightHoldingConfig)
-
-    def test_smart_type(self):
-        assert isinstance(self.cfg.smart, SmartConfig)
-
-    def test_carver_type(self):
-        assert isinstance(self.cfg.carver, CarverConfig)
-
-    def test_max_portfolio_type(self):
-        assert isinstance(self.cfg.max_portfolio, MaxConfig)
-
-    def test_cooldown_type(self):
-        assert isinstance(self.cfg.cooldown, CooldownConfig)
-
-    def test_crypto_type(self):
-        assert isinstance(self.cfg.crypto, CryptoConfig)
-
-    def test_score_thresholds_type(self):
-        assert isinstance(self.cfg.score_thresholds, ScoreThresholdsConfig)
-
-    def test_hybrid_crypto_type(self):
-        assert isinstance(self.cfg.hybrid_crypto, HybridCryptoConfig)
-
-    def test_hybrid_stock_type(self):
-        assert isinstance(self.cfg.hybrid_stock, HybridStockConfig)
-
-    def test_signal_thresholds_type(self):
-        assert isinstance(self.cfg.signal_thresholds, SignalThresholdsConfig)
-
-    def test_currency_type(self):
-        assert isinstance(self.cfg.currency, CurrencyConfig)
-
-    def test_futures_type(self):
-        assert isinstance(self.cfg.futures, FuturesConfig)
-
-    def test_forex_type(self):
-        assert isinstance(self.cfg.forex, ForexConfig)
-
-    def test_cfd_type(self):
-        assert isinstance(self.cfg.cfd, CfdConfig)
-
-    def test_api_type(self):
-        assert isinstance(self.cfg.api, ApiConfig)
-
-    def test_entry_type(self):
-        assert isinstance(self.cfg.entry, EntryConfig)
-
-    def test_market_priority_type(self):
-        assert isinstance(self.cfg.market_priority, MarketPriorityConfig)
-
-    def test_excluded_symbols_type(self):
-        assert isinstance(self.cfg.excluded_symbols, ExcludedSymbolsConfig)
-
-    def test_signal_aware_trailing_type(self):
-        assert isinstance(self.cfg.signal_aware_trailing, SignalAwareTrailingConfig)
-
-    def test_signal_aware_trailing_v2_type(self):
-        assert isinstance(
-            self.cfg.signal_aware_trailing_v2, SignalAwareTrailingV2Config
-        )
-
-    def test_parquet_cache_type(self):
-        assert isinstance(self.cfg.parquet_cache, ParquetCacheConfig)
-
-    def test_backtest_type(self):
-        assert isinstance(self.cfg.backtest, BacktestConfig)
-
-    def test_defaults_type(self):
-        assert isinstance(self.cfg.defaults, DefaultsConfig)
+    @pytest.mark.parametrize(
+        "prop,expected_type",
+        _SCALAR_TYPE_CASES,
+        ids=[p for p, _ in _SCALAR_TYPE_CASES],
+    )
+    def test_scalar_property_type(self, prop, expected_type):
+        """Empty config -> scalar convenience property has correct type."""
+        assert isinstance(getattr(self.cfg, prop), expected_type)
 
     def test_leveraged_etfs_type(self):
+        """Empty config -> leveraged_etfs returns default list with SOXL."""
         result = self.cfg.leveraged_etfs
         assert isinstance(result, list)
         assert "SOXL" in result
 
-    def test_min_risk_reward_type(self):
-        assert isinstance(self.cfg.min_risk_reward, float)
-
-    def test_min_efficiency_ratio_type(self):
-        assert isinstance(self.cfg.min_efficiency_ratio, float)
-
     def test_is_loaded(self):
         assert self.cfg.is_loaded is True
-
-    def test_default_initial_capital_type(self):
-        assert isinstance(self.cfg.default_initial_capital, float)
-
-    def test_sector_move_threshold_type(self):
-        assert isinstance(self.cfg.sector_move_threshold, float)
-
-    def test_logging_decisions_max_size_mb_type(self):
-        assert isinstance(self.cfg.logging_decisions_max_size_mb, int)
-
-    def test_logging_decisions_backups_type(self):
-        assert isinstance(self.cfg.logging_decisions_backups, int)
 
 
 # ===========================================================================
 # TestConfigDefaults: specific default values match expected config.yaml
 # ===========================================================================
+
+# -- Position defaults (attr_path, expected_value)
+_POSITION_DEFAULTS = [
+    ("max_total", 10),
+    ("max_stocks", 9),
+    ("max_crypto", 0),
+    ("max_position_pct", 0.20),
+    ("max_us_stocks", 2),
+    ("max_international", 7),
+    ("max_futures", 4),
+    ("max_forex", 3),
+    ("max_cfds", 3),
+    ("min_position_value", 200.0),
+]
+
+# -- Circuit breaker defaults
+_CIRCUIT_BREAKER_DEFAULTS = [
+    ("daily_loss_pct", 2.0),
+    ("weekly_loss_pct", 5.0),
+    ("vix_halt_level", 35.0),
+    ("portfolio_heat_max_pct", 6.0),
+]
+
+# -- Timing defaults
+_TIMING_DEFAULTS = [
+    ("scan_interval_seconds", 60),
+    ("cooldown_minutes", 30),
+    ("file_lock_timeout", 10),
+    ("correlation_cache_seconds", 600),
+]
+
+# -- Risk defaults
+_RISK_DEFAULTS = [
+    ("daily_loss_limit_pct", -3.0),
+    ("emergency_drawdown_pct", 10.0),
+    ("correlation_threshold_stock", 0.70),
+    ("cooling_period_seconds", 7200),
+]
+
+# -- Cooldown defaults
+_COOLDOWN_DEFAULTS = [
+    ("loss_window_hours", 4.0),
+    ("min_loss_dollars", -3.0),
+    ("consecutive_losses_threshold", 3),
+]
+
+# -- IB Live V4 defaults
+_IB_LIVE_DEFAULTS = [
+    ("client_id", 10),
+    ("portfolio", "CARVER"),
+    ("virtual_initial_capital", 10000.0),
+]
+
+
 class TestConfigDefaults:
     """Verify the .get() fallback defaults in loader.py are correct.
 
@@ -252,35 +238,14 @@ class TestConfigDefaults:
     cfg = _config_from_dict({})
 
     # -- Positions -----------------------------------------------------------
-    def test_positions_max_total(self):
-        assert self.cfg.positions.max_total == 10
-
-    def test_positions_max_stocks(self):
-        assert self.cfg.positions.max_stocks == 9
-
-    def test_positions_max_crypto(self):
-        assert self.cfg.positions.max_crypto == 0
-
-    def test_positions_max_position_pct(self):
-        assert self.cfg.positions.max_position_pct == 0.20
-
-    def test_positions_max_us_stocks(self):
-        assert self.cfg.positions.max_us_stocks == 2
-
-    def test_positions_max_international(self):
-        assert self.cfg.positions.max_international == 7
-
-    def test_positions_max_futures(self):
-        assert self.cfg.positions.max_futures == 4
-
-    def test_positions_max_forex(self):
-        assert self.cfg.positions.max_forex == 3
-
-    def test_positions_max_cfds(self):
-        assert self.cfg.positions.max_cfds == 3
-
-    def test_positions_min_position_value(self):
-        assert self.cfg.positions.min_position_value == 200.0
+    @pytest.mark.parametrize(
+        "attr,expected",
+        _POSITION_DEFAULTS,
+        ids=[a for a, _ in _POSITION_DEFAULTS],
+    )
+    def test_position_defaults(self, attr, expected):
+        """Empty config -> position limit matches production default."""
+        assert getattr(self.cfg.positions, attr) == expected
 
     # -- Exit ----------------------------------------------------------------
     def test_exit_breakeven_pct(self):
@@ -292,7 +257,7 @@ class TestConfigDefaults:
         assert self.cfg.exit.trailing_stop.stock == 2.0
 
     def test_exit_trailing_stop_crypto(self):
-        """CPCV 2026-02-13: converged to 2.0 (4/5 portfolios: CON/CARVER/HYBRID/MAX)."""
+        """CPCV 2026-02-13: converged to 2.0 (4/5 portfolios)."""
         assert self.cfg.exit.trailing_stop.crypto == 2.0
 
     def test_exit_trailing_stop_leveraged(self):
@@ -306,17 +271,14 @@ class TestConfigDefaults:
         assert self.cfg.exit.breakeven_ceiling_pct == 2.0
 
     # -- Risk ----------------------------------------------------------------
-    def test_risk_daily_loss_limit_pct(self):
-        assert self.cfg.risk.daily_loss_limit_pct == -3.0
-
-    def test_risk_emergency_drawdown_pct(self):
-        assert self.cfg.risk.emergency_drawdown_pct == 10.0
-
-    def test_risk_correlation_threshold_stock(self):
-        assert self.cfg.risk.correlation_threshold_stock == 0.70
-
-    def test_risk_cooling_period_seconds(self):
-        assert self.cfg.risk.cooling_period_seconds == 7200
+    @pytest.mark.parametrize(
+        "attr,expected",
+        _RISK_DEFAULTS,
+        ids=[a for a, _ in _RISK_DEFAULTS],
+    )
+    def test_risk_defaults(self, attr, expected):
+        """Empty config -> risk parameter matches production default."""
+        assert getattr(self.cfg.risk, attr) == expected
 
     # -- Entry ---------------------------------------------------------------
     def test_min_risk_reward_default(self):
@@ -328,17 +290,14 @@ class TestConfigDefaults:
         assert self.cfg.min_efficiency_ratio == 0.2
 
     # -- Timing --------------------------------------------------------------
-    def test_timing_scan_interval_seconds(self):
-        assert self.cfg.timing.scan_interval_seconds == 60
-
-    def test_timing_cooldown_minutes(self):
-        assert self.cfg.timing.cooldown_minutes == 30
-
-    def test_timing_file_lock_timeout(self):
-        assert self.cfg.timing.file_lock_timeout == 10
-
-    def test_timing_correlation_cache_seconds(self):
-        assert self.cfg.timing.correlation_cache_seconds == 600
+    @pytest.mark.parametrize(
+        "attr,expected",
+        _TIMING_DEFAULTS,
+        ids=[a for a, _ in _TIMING_DEFAULTS],
+    )
+    def test_timing_defaults(self, attr, expected):
+        """Empty config -> timing parameter matches production default."""
+        assert getattr(self.cfg.timing, attr) == expected
 
     # -- Sector limits -------------------------------------------------------
     def test_sector_limits_max_quantum(self):
@@ -346,27 +305,24 @@ class TestConfigDefaults:
         assert self.cfg.sector_limits.max_quantum == 0
 
     # -- Circuit breakers ----------------------------------------------------
-    def test_circuit_breakers_daily_loss_pct(self):
-        assert self.cfg.circuit_breakers.daily_loss_pct == 2.0
-
-    def test_circuit_breakers_weekly_loss_pct(self):
-        assert self.cfg.circuit_breakers.weekly_loss_pct == 5.0
-
-    def test_circuit_breakers_vix_halt_level(self):
-        assert self.cfg.circuit_breakers.vix_halt_level == 35.0
-
-    def test_circuit_breakers_portfolio_heat_max_pct(self):
-        assert self.cfg.circuit_breakers.portfolio_heat_max_pct == 6.0
+    @pytest.mark.parametrize(
+        "attr,expected",
+        _CIRCUIT_BREAKER_DEFAULTS,
+        ids=[a for a, _ in _CIRCUIT_BREAKER_DEFAULTS],
+    )
+    def test_circuit_breaker_defaults(self, attr, expected):
+        """Empty config -> circuit breaker matches production default."""
+        assert getattr(self.cfg.circuit_breakers, attr) == expected
 
     # -- Cooldown ------------------------------------------------------------
-    def test_cooldown_loss_window_hours(self):
-        assert self.cfg.cooldown.loss_window_hours == 4.0
-
-    def test_cooldown_min_loss_dollars(self):
-        assert self.cfg.cooldown.min_loss_dollars == -3.0
-
-    def test_cooldown_consecutive_losses_threshold(self):
-        assert self.cfg.cooldown.consecutive_losses_threshold == 3
+    @pytest.mark.parametrize(
+        "attr,expected",
+        _COOLDOWN_DEFAULTS,
+        ids=[a for a, _ in _COOLDOWN_DEFAULTS],
+    )
+    def test_cooldown_defaults(self, attr, expected):
+        """Empty config -> cooldown parameter matches production default."""
+        assert getattr(self.cfg.cooldown, attr) == expected
 
     # -- Crypto --------------------------------------------------------------
     def test_crypto_correlation_threshold(self):
@@ -380,10 +336,12 @@ class TestConfigDefaults:
 
     # -- VIX thresholds ------------------------------------------------------
     def test_vix_thresholds_ascending(self):
+        """VIX levels must be monotonically increasing."""
         v = self.cfg.vix_thresholds
         assert v.low < v.moderate < v.elevated < v.high < v.panic
 
     def test_vix_rr_thresholds(self):
+        """R:R VIX boundaries for adaptive risk-reward."""
         v = self.cfg.vix_thresholds
         assert v.rr_low == 15.0
         assert v.rr_high == 25.0
@@ -397,14 +355,14 @@ class TestConfigDefaults:
         assert self.cfg.daemon.scan_interval_seconds == 300
 
     # -- IB Live V4 ----------------------------------------------------------
-    def test_ib_live_v4_client_id(self):
-        assert self.cfg.ib_live_v4.client_id == 10
-
-    def test_ib_live_v4_portfolio(self):
-        assert self.cfg.ib_live_v4.portfolio == "CARVER"
-
-    def test_ib_live_v4_virtual_initial_capital(self):
-        assert self.cfg.ib_live_v4.virtual_initial_capital == 10000.0
+    @pytest.mark.parametrize(
+        "attr,expected",
+        _IB_LIVE_DEFAULTS,
+        ids=[a for a, _ in _IB_LIVE_DEFAULTS],
+    )
+    def test_ib_live_v4_defaults(self, attr, expected):
+        """Empty config -> IB Live parameter matches production default."""
+        assert getattr(self.cfg.ib_live_v4, attr) == expected
 
     # -- Futures / Forex / CFD -----------------------------------------------
     def test_futures_mode(self):
@@ -451,6 +409,7 @@ class TestConfigDefaults:
 
     # -- Market priority -----------------------------------------------------
     def test_market_priority_order(self):
+        """Scanner order: international first, US stocks last."""
         assert self.cfg.market_priority.order == [
             "international",
             "leveraged",
@@ -473,6 +432,7 @@ class TestConfigOverrides:
     """When the YAML dict has values, they must win over the .get() defaults."""
 
     def test_positions_override(self):
+        """YAML value wins, non-overridden fields keep defaults."""
         cfg = _config_from_dict({"positions": {"max_total": 15, "max_crypto": 6}})
         assert cfg.positions.max_total == 15
         assert cfg.positions.max_crypto == 6
@@ -636,12 +596,14 @@ class TestConfigMethods:
     """Test get_entry_threshold, get_sector_proxy, get_commission_config."""
 
     def test_get_entry_threshold_default(self):
+        """No override -> returns global default quality and score."""
         cfg = _config_from_dict({})
         quality, score = cfg.get_entry_threshold("conservative")
         assert quality == "GOOD"
         assert score == 45  # Staged CPCV 2026-02-16
 
     def test_get_entry_threshold_override(self):
+        """Per-portfolio override wins over global default."""
         cfg = _config_from_dict(
             {"entry": {"conservative": {"min_quality": "GOOD", "min_score": 40}}}
         )
@@ -650,16 +612,19 @@ class TestConfigMethods:
         assert score == 40
 
     def test_get_entry_threshold_unknown_portfolio(self):
+        """Unknown portfolio name -> falls back to global default."""
         cfg = _config_from_dict({})
         quality, score = cfg.get_entry_threshold("nonexistent")
         assert quality == "GOOD"
         assert score == 45  # Staged CPCV 2026-02-16: default fallback
 
     def test_get_sector_proxy_default(self):
+        """No sector mapping -> all symbols map to SPY."""
         cfg = _config_from_dict({})
         assert cfg.get_sector_proxy("AAPL") == "SPY"
 
     def test_get_sector_proxy_with_mapping(self):
+        """Per-symbol sector proxy overrides default."""
         cfg = _config_from_dict(
             {"sector_regime_proxy": {"IONQ": "SOXX", "default": "SPY"}}
         )
@@ -667,10 +632,12 @@ class TestConfigMethods:
         assert cfg.get_sector_proxy("AAPL") == "SPY"
 
     def test_sector_regime_proxies_default(self):
+        """Empty config -> only default:SPY in proxy map."""
         cfg = _config_from_dict({})
         assert cfg.sector_regime_proxies == {"default": "SPY"}
 
     def test_get_commission_config_empty(self):
+        """Empty config -> commission defaults (no per-share, $1 min)."""
         cfg = _config_from_dict({})
         cr = cfg.get_commission_config("stock")
         assert cr.rate_pct is None
@@ -679,6 +646,7 @@ class TestConfigMethods:
         assert cr.spread_pct == 0.0
 
     def test_get_commission_config_with_data(self):
+        """YAML commission values override defaults."""
         cfg = _config_from_dict(
             {"commissions": {"stock": {"per_share": 0.005, "min_usd": 1.50}}}
         )
@@ -852,6 +820,7 @@ class TestConfigAdaptiveAtr:
         assert self.cfg.exit.adaptive_atr.high_vol_ratio == 1.5
 
     def test_adaptive_atr_override(self):
+        """Partial override -> only overridden field changes."""
         cfg = _config_from_dict(
             {"exit": {"trailing_stop": {"adaptive": {"recent_window": 10}}}}
         )

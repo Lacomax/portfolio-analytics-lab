@@ -44,6 +44,34 @@ def _field_names(cls) -> set[str]:
 
 
 # =============================================================================
+# Excluded Fields
+# =============================================================================
+# Fields intentionally different between config systems.  Documented here so
+# that adding a new field to only ONE side does not break CI -- but the field
+# still needs to be added to this set with a reason.
+
+# Fields only in trading_config.RiskConfig (backtest-oriented)
+EXCLUDED_TC_RISK_FIELDS: set[str] = {
+    "min_risk_reward",  # flattened from entry.min_risk_reward, not in src/config.RiskConfig
+    "min_efficiency_ratio",  # flattened from entry.min_efficiency_ratio
+    "correlation_threshold_stock",  # flattened from risk.correlation_threshold_stock
+}
+
+# Fields only in src/config.CryptoConfig that are nested sub-dataclasses
+EXCLUDED_CFG_CRYPTO_FIELDS: set[str] = {
+    "filters",  # CryptoFiltersConfig sub-dataclass, fields flattened into tc.CryptoConfig
+}
+
+# Fields only in src/config.RiskConfig (daemon-side, not needed in backtest)
+EXCLUDED_CFG_RISK_FIELDS: set[str] = {
+    "cooling_period_seconds",  # handled by CooldownConfig in trading_config
+    "correlation_threshold_stock",  # in tc.RiskConfig under same name
+    "daily_loss_limit_pct",  # in tc.RiskConfig under same name
+    "emergency_drawdown_pct",  # in tc.RiskConfig under same name
+}
+
+
+# =============================================================================
 # 1.  PositionConfig (src/config) <-> PositionLimits (src/core/trading_config)
 # =============================================================================
 
@@ -128,6 +156,7 @@ class TestSmartConfigParity:
     TC_FIELDS = _field_names(tc_module.SmartConfig)
 
     def test_cfg_fields_in_tc(self):
+        """Every runtime SmartConfig field -> frozen SmartConfig."""
         for f in self.CFG_FIELDS:
             assert f in self.TC_FIELDS, (
                 f"SmartConfig (src/config).{f} missing from "
@@ -135,6 +164,7 @@ class TestSmartConfigParity:
             )
 
     def test_tc_fields_in_cfg(self):
+        """Every frozen SmartConfig field -> runtime SmartConfig."""
         for f in self.TC_FIELDS:
             assert f in self.CFG_FIELDS, (
                 f"SmartConfig (trading_config).{f} missing from "
@@ -214,6 +244,7 @@ class TestCooldownConfigParity:
     }
 
     def test_shared_fields_present_in_both(self):
+        """Shared scalar fields exist in both config systems."""
         for f in self.SHARED_FIELDS:
             assert f in self.CFG_FIELDS, f"CooldownConfig (src/config) missing '{f}'"
             assert f in self.TC_FIELDS, f"CooldownConfig (trading_config) missing '{f}'"
@@ -250,12 +281,14 @@ class TestCryptoConfigParity:
     }
 
     def test_all_expected_fields(self):
+        """Flattened crypto fields present in trading_config."""
         for f in self.EXPECTED_TC_FIELDS:
             assert (
                 f in self.TC_FIELDS
             ), f"CryptoConfig (trading_config) missing expected field '{f}'."
 
     def test_no_unexpected_fields(self):
+        """No untracked fields in frozen CryptoConfig."""
         for f in self.TC_FIELDS:
             assert f in self.EXPECTED_TC_FIELDS, (
                 f"CryptoConfig (trading_config) has unexpected field '{f}'. "
@@ -284,6 +317,7 @@ class TestVixThresholdsParity:
     TC_ONLY_FIELDS = {"elevated_position_mult", "high_position_mult"}
 
     def test_cfg_in_tc(self):
+        """Runtime VIX fields -> frozen VIX config."""
         for f in self.CFG_FIELDS:
             assert (
                 f in self.TC_FIELDS
@@ -329,6 +363,7 @@ class TestRiskConfigParity:
     }
 
     def test_all_expected_fields(self):
+        """Core risk fields present in frozen RiskConfig."""
         for f in self.EXPECTED_TC_FIELDS:
             assert (
                 f in self.TC_FIELDS
@@ -347,12 +382,14 @@ class TestSectorLimitsParity:
     TC_FIELDS = _field_names(tc_module.SectorLimitsConfig)
 
     def test_cfg_in_tc(self):
+        """Runtime sector limits -> frozen sector limits."""
         for f in self.CFG_FIELDS:
             assert (
                 f in self.TC_FIELDS
             ), f"SectorLimitsConfig (src/config).{f} missing from trading_config."
 
     def test_tc_in_cfg(self):
+        """Frozen sector limits -> runtime sector limits."""
         for f in self.TC_FIELDS:
             assert (
                 f in self.CFG_FIELDS
@@ -370,31 +407,38 @@ class TestMaxConfigParity:
     TC_FIELDS = _field_names(tc_module.MaxConfig)
 
     def test_enabled_field(self):
+        """MAX portfolio toggle exists."""
         assert "enabled" in self.TC_FIELDS
 
     def test_entry_fields(self):
+        """MAX has separate crypto/stock entry configs."""
         assert "entry_crypto" in self.TC_FIELDS
         assert "entry_stock" in self.TC_FIELDS
 
     def test_trailing_fields(self):
+        """MAX has per-asset trailing stop multipliers."""
         assert "trailing_crypto" in self.TC_FIELDS
         assert "trailing_stock" in self.TC_FIELDS
         assert "trailing_leveraged" in self.TC_FIELDS
 
     def test_breakeven_fields(self):
+        """MAX has separate crypto/stock breakeven thresholds."""
         assert "breakeven_crypto_pct" in self.TC_FIELDS
         assert "breakeven_stock_pct" in self.TC_FIELDS
 
     def test_partial_exit_fields(self):
+        """MAX has per-asset partial exit thresholds + fraction."""
         assert "partial_exit_crypto_pct" in self.TC_FIELDS
         assert "partial_exit_stock_pct" in self.TC_FIELDS
         assert "partial_exit_fraction" in self.TC_FIELDS
 
     def test_time_exit_fields(self):
+        """MAX has per-asset hold hour limits."""
         assert "crypto_max_hold_hours" in self.TC_FIELDS
         assert "stock_max_hold_hours" in self.TC_FIELDS
 
     def test_sizing_field(self):
+        """MAX can optionally use Carver-style ATR sizing."""
         assert "use_carver_sizing" in self.TC_FIELDS
 
 
@@ -410,12 +454,14 @@ class TestMaxEntryConfigParity:
     TC_FIELDS = _field_names(tc_module.MaxEntryConfig)
 
     def test_cfg_in_tc(self):
+        """Runtime MAX entry fields -> frozen MaxEntryConfig."""
         for f in self.CFG_FIELDS:
             assert (
                 f in self.TC_FIELDS
             ), f"MaxEntryAssetConfig.{f} missing from MaxEntryConfig (trading_config)."
 
     def test_tc_in_cfg(self):
+        """Frozen MaxEntryConfig fields -> runtime MaxEntryAssetConfig."""
         for f in self.TC_FIELDS:
             assert (
                 f in self.CFG_FIELDS
@@ -613,26 +659,31 @@ class TestTradingConfigImmutability:
     """TradingConfig and sub-configs must be frozen (immutable)."""
 
     def test_trading_config_frozen(self):
+        """Mutation raises FrozenInstanceError on top-level TradingConfig."""
         cfg = tc_module.TradingConfig.from_overrides()
         with pytest.raises(dataclasses.FrozenInstanceError):
             cfg.initial_capital = 99999
 
     def test_position_limits_frozen(self):
+        """Mutation raises FrozenInstanceError on PositionLimits."""
         pl = tc_module.PositionLimits()
         with pytest.raises(dataclasses.FrozenInstanceError):
             pl.max_total = 99
 
     def test_exit_config_frozen(self):
+        """Mutation raises FrozenInstanceError on ExitConfig."""
         ec = tc_module.ExitConfig()
         with pytest.raises(dataclasses.FrozenInstanceError):
             ec.atr_trail_stock = 99.0
 
     def test_smart_config_frozen(self):
+        """Mutation raises FrozenInstanceError on SmartConfig."""
         sc = tc_module.SmartConfig()
         with pytest.raises(dataclasses.FrozenInstanceError):
             sc.partial_exit_pct = 99.0
 
     def test_carver_config_frozen(self):
+        """Mutation raises FrozenInstanceError on CarverConfig."""
         cc = tc_module.CarverConfig()
         with pytest.raises(dataclasses.FrozenInstanceError):
             cc.atr_risk_pct = 99.0

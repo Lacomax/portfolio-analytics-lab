@@ -20,16 +20,21 @@ from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from freezegun import freeze_time
 
 from src.core.trading_config import TradingConfig
 from src.core.types import Position, Trade
+
+# Frozen time for deterministic cooling period tests
+FROZEN_TIME = "2026-01-15 10:30:00"
+FROZEN_NOW = datetime(2026, 1, 15, 10, 30, 0)
 
 # Import EntryPipeline at module level so that src.paper_trading.constants
 # loads from real config.yaml BEFORE any patches are applied.
 # This prevents module-level constants (MAX_CRYPTO_RR_HIGH etc.) from
 # being MagicMock objects due to a patched get_config().
-from src.paper_trading.entry_pipeline import EntryPipeline
-from src.paper_trading.portfolio import Portfolio
+from src.paper_trading.entry_pipeline import EntryPipeline  # noqa: E402
+from src.paper_trading.portfolio import Portfolio  # noqa: E402
 
 # =============================================================================
 # Helpers
@@ -182,22 +187,24 @@ class TestCheckCoolingPeriod:
         assert ok is True
         assert reason == "OK"
 
+    @freeze_time(FROZEN_TIME)
     def test_active_cooling_blocks_entry(self):
         """Cooling period in the future -> entry blocked."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.cooling_until = datetime.now() + timedelta(minutes=15)
+        portfolio.cooling_until = FROZEN_NOW + timedelta(minutes=15)
 
         ok, reason = pipeline._check_cooling_period(portfolio)
         assert ok is False
         assert "Cooling period" in reason
         assert "min left" in reason
 
+    @freeze_time(FROZEN_TIME)
     def test_expired_cooling_clears_state(self):
         """Cooling period in the past -> cleared and entry allowed."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.cooling_until = datetime.now() - timedelta(minutes=1)
+        portfolio.cooling_until = FROZEN_NOW - timedelta(minutes=1)
         portfolio.consecutive_losses = 5
 
         with patch("src.paper_trading.entry_pipeline.add_cooling_expired_notification"):
@@ -208,11 +215,12 @@ class TestCheckCoolingPeriod:
         assert portfolio.cooling_until is None
         assert portfolio.consecutive_losses == 0
 
+    @freeze_time(FROZEN_TIME)
     def test_expired_cooling_notification_error_handled(self):
         """Notification failure during cooling expiry does not block entry."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.cooling_until = datetime.now() - timedelta(minutes=1)
+        portfolio.cooling_until = FROZEN_NOW - timedelta(minutes=1)
 
         with patch(
             "src.paper_trading.entry_pipeline.add_cooling_expired_notification",
@@ -222,11 +230,12 @@ class TestCheckCoolingPeriod:
 
         assert ok is True
 
+    @freeze_time(FROZEN_TIME)
     def test_cooling_just_expired_millisecond_precision(self):
         """Cooling that expired just now (within milliseconds) -> cleared."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.cooling_until = datetime.now() - timedelta(milliseconds=10)
+        portfolio.cooling_until = FROZEN_NOW - timedelta(milliseconds=10)
 
         with patch("src.paper_trading.entry_pipeline.add_cooling_expired_notification"):
             ok, reason = pipeline._check_cooling_period(portfolio)
@@ -234,34 +243,36 @@ class TestCheckCoolingPeriod:
         assert ok is True
         assert portfolio.cooling_until is None
 
+    @freeze_time(FROZEN_TIME)
     def test_cooling_remaining_minutes_in_reason(self):
         """Remaining minutes are shown in the reason string."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.cooling_until = datetime.now() + timedelta(minutes=10)
+        portfolio.cooling_until = FROZEN_NOW + timedelta(minutes=10)
 
         ok, reason = pipeline._check_cooling_period(portfolio)
         assert ok is False
-        # Should show approximately 10 minutes
-        assert "10" in reason or "9" in reason
+        # Should show exactly 10 minutes (frozen time is deterministic)
+        assert "10" in reason
 
+    @freeze_time(FROZEN_TIME)
     def test_cooling_exact_now_boundary(self):
         """Cooling set to exactly now -> should clear (now < now is False)."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        # Set cooling_until to a moment ago to guarantee now >= cooling_until
-        portfolio.cooling_until = datetime.now() - timedelta(seconds=1)
+        portfolio.cooling_until = FROZEN_NOW - timedelta(seconds=1)
 
         with patch("src.paper_trading.entry_pipeline.add_cooling_expired_notification"):
             ok, _ = pipeline._check_cooling_period(portfolio)
 
         assert ok is True
 
+    @freeze_time(FROZEN_TIME)
     def test_cooling_multiple_calls_consistent(self):
         """After cooling clears, subsequent calls remain OK."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.cooling_until = datetime.now() - timedelta(minutes=5)
+        portfolio.cooling_until = FROZEN_NOW - timedelta(minutes=5)
 
         with patch("src.paper_trading.entry_pipeline.add_cooling_expired_notification"):
             ok1, _ = pipeline._check_cooling_period(portfolio)
@@ -290,6 +301,7 @@ class TestUpdateCoolingPeriod:
         assert len(portfolio.loss_times) == 1
         assert portfolio.consecutive_losses == 1
 
+    @freeze_time(FROZEN_TIME)
     def test_n_losses_triggers_cooling(self):
         """3 losses within window triggers cooling activation."""
         pipeline = _make_pipeline()
@@ -301,7 +313,7 @@ class TestUpdateCoolingPeriod:
                 pipeline.update_cooling_period(portfolio, trade)
 
         assert portfolio.cooling_until is not None
-        assert portfolio.cooling_until > datetime.now()
+        assert portfolio.cooling_until > FROZEN_NOW
 
     def test_eod_exits_skipped(self):
         """EOD exit trades do not count toward cooling."""
@@ -325,12 +337,13 @@ class TestUpdateCoolingPeriod:
 
         assert len(portfolio.loss_times) == 0
 
+    @freeze_time(FROZEN_TIME)
     def test_losses_outside_window_not_counted(self):
         """Losses older than the window are pruned."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         # Simulate an old loss from 5 hours ago (window is 4h)
-        portfolio.loss_times = [datetime.now() - timedelta(hours=5)]
+        portfolio.loss_times = [FROZEN_NOW - timedelta(hours=5)]
         portfolio.consecutive_losses = 1
 
         trade = _make_trade(pnl=-5.0)
@@ -340,14 +353,15 @@ class TestUpdateCoolingPeriod:
         assert len(portfolio.loss_times) == 1
         assert portfolio.consecutive_losses == 1
 
+    @freeze_time(FROZEN_TIME)
     def test_winning_trades_dont_reset_window(self):
         """Winning trades do not clear loss_times -- time window handles it."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         # Record 2 losses
         portfolio.loss_times = [
-            datetime.now() - timedelta(minutes=30),
-            datetime.now() - timedelta(minutes=15),
+            FROZEN_NOW - timedelta(minutes=30),
+            FROZEN_NOW - timedelta(minutes=15),
         ]
         portfolio.consecutive_losses = 2
 
@@ -429,6 +443,7 @@ class TestCheckDailyLossLimit:
         ok, reason = pipeline._check_daily_loss_limit(portfolio)
         assert ok is True
 
+    @freeze_time(FROZEN_TIME)
     def test_exceeds_limit_blocks(self):
         """Equity below daily loss limit -> entry blocked."""
         pipeline = _make_pipeline()
@@ -442,6 +457,7 @@ class TestCheckDailyLossLimit:
         assert ok is False
         assert "Daily loss limit" in reason
 
+    @freeze_time(FROZEN_TIME)
     def test_new_day_resets_tracking(self):
         """New date resets day_start_equity to current equity."""
         pipeline = _make_pipeline()
@@ -451,10 +467,11 @@ class TestCheckDailyLossLimit:
 
         ok, reason = pipeline._check_daily_loss_limit(portfolio)
         # New day: day_start_equity resets to current equity ($10,000)
-        assert portfolio.day_start_date == datetime.now().strftime("%Y-%m-%d")
+        assert portfolio.day_start_date == "2026-01-15"
         assert portfolio.day_start_equity == 10000.0
         assert ok is True
 
+    @freeze_time(FROZEN_TIME)
     def test_small_loss_within_limit_allows(self):
         """A 1% loss is within the -3% limit -> allowed."""
         pipeline = _make_pipeline()
@@ -466,6 +483,7 @@ class TestCheckDailyLossLimit:
         ok, reason = pipeline._check_daily_loss_limit(portfolio)
         assert ok is True
 
+    @freeze_time(FROZEN_TIME)
     def test_exact_limit_boundary(self):
         """Loss exactly at the limit (-3%) should block (<=)."""
         pipeline = _make_pipeline()
@@ -636,11 +654,12 @@ class TestCheckBaseEntryCriteria:
         assert ok is False
         assert "Circuit breaker" in reason
 
+    @freeze_time(FROZEN_TIME)
     def test_cooling_blocks(self):
         """Active cooling -> blocked."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.cooling_until = datetime.now() + timedelta(minutes=10)
+        portfolio.cooling_until = FROZEN_NOW + timedelta(minutes=10)
         signal = _make_signal()
 
         ok, reason = pipeline.check_base_entry_criteria(signal, portfolio)
@@ -687,11 +706,12 @@ class TestCheckBaseEntryCriteria:
         assert ok is True
         calendar.is_market_open.assert_not_called()
 
+    @freeze_time(FROZEN_TIME)
     def test_cooldown_after_recent_close_blocks(self):
         """Symbol closed recently -> cooldown blocks re-entry."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.recently_closed["AAPL"] = datetime.now() - timedelta(minutes=5)
+        portfolio.recently_closed["AAPL"] = FROZEN_NOW - timedelta(minutes=5)
         signal = _make_signal(symbol="AAPL")
 
         ok, reason = pipeline.check_base_entry_criteria(signal, portfolio)
@@ -723,6 +743,7 @@ class TestCheckBaseEntryCriteria:
         assert ok is False
         assert "VIX panic" in reason
 
+    @freeze_time(FROZEN_TIME)
     def test_insufficient_cash_blocks(self):
         """Not enough cash for minimum position -> blocked."""
         pipeline = _make_pipeline()
@@ -1188,11 +1209,11 @@ class TestEnterPosition:
         with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
             result = pipeline.enter_position(portfolio, signal)
 
-        if result:
-            # Shares should have been reduced to fit cash
-            pos = portfolio.positions["AAPL"]
-            assert pos.shares < 50
-            assert pos.shares * 100 <= 2000.0
+        assert result is True, "Entry should succeed with reduced shares"
+        # Shares should have been reduced to fit cash
+        pos = portfolio.positions["AAPL"]
+        assert pos.shares < 50
+        assert pos.shares * 100 <= 2000.0
 
     @patch("src.paper_trading.entry_pipeline.get_fx_rate", return_value=1.0)
     def test_short_direction_from_negative_score(self, mock_fx):
@@ -1232,15 +1253,23 @@ class TestEnterPosition:
         assert call_args[0][1] == "CONSERVATIVE"
 
     @patch("src.paper_trading.entry_pipeline.get_fx_rate", return_value=1.0)
-    def test_rollback_on_error(self, mock_fx):
-        """If an error occurs during entry, cash and state are rolled back."""
-        _make_pipeline()
+    def test_notification_crash_does_not_affect_entry(self, mock_fx):
+        """If notification crashes during entry, position is still created and cash deducted."""
+        pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         original_cash = portfolio.cash
+        signal = _make_signal(symbol="AAPL", entry_price=100.0, shares=10)
 
-        # Verify that a fresh portfolio has expected initial state
-        # (rollback mechanism is tested implicitly via other tests)
-        assert portfolio.cash == original_cash
+        with patch(
+            "src.paper_trading.entry_pipeline.add_entry_notification",
+            side_effect=Exception("notification crash"),
+        ):
+            result = pipeline.enter_position(portfolio, signal)
+
+        # Entry should still succeed (notification is non-critical)
+        assert result is True
+        assert "AAPL" in portfolio.positions
+        assert portfolio.cash < original_cash
 
     @patch("src.paper_trading.entry_pipeline.get_fx_rate", return_value=1.0)
     def test_notification_error_does_not_fail_entry(self, mock_fx):
@@ -1345,12 +1374,13 @@ class TestEdgeCases:
             len(call_kwargs.args) >= 3 and call_kwargs.args[2] is not None
         )
 
+    @freeze_time(FROZEN_TIME)
     def test_expired_cooldown_allows_entry(self):
         """Symbol cooldown that has expired does not block entry."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         # Closed 2 hours ago, cooldown is 30 minutes -> expired
-        portfolio.recently_closed["AAPL"] = datetime.now() - timedelta(hours=2)
+        portfolio.recently_closed["AAPL"] = FROZEN_NOW - timedelta(hours=2)
         signal = _make_signal(symbol="AAPL")
 
         ok, reason = pipeline.check_base_entry_criteria(signal, portfolio)
@@ -1403,10 +1433,13 @@ class TestEdgeCases:
         with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
             result = pipeline.enter_position(portfolio, signal)
 
-        if result:
-            pos = portfolio.positions["AAPL"]
-            # Shares should have been capped
-            assert pos.shares * 100 <= 10000.0 * 0.20 + 1  # small float tolerance
+        assert result is True, "Entry should succeed with capped shares"
+        pos = portfolio.positions["AAPL"]
+        # Shares should have been capped to max_position_pct (15% of equity)
+        max_position_value = 10000.0 * (
+            pipeline.config.positions.max_position_pct / 100
+        )
+        assert pos.shares * 100 <= max_position_value + 1  # small float tolerance
 
     def test_public_check_emergency_halt(self):
         """Public accessor check_emergency_halt delegates to private method."""

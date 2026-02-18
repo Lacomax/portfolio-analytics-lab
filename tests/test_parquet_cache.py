@@ -286,6 +286,7 @@ class TestParquetCacheLocking:
         assert lock_path.suffix == ".lock"
         assert "BTC_USD_4h" in str(lock_path)
 
+    @pytest.mark.slow
     def test_concurrent_writes_same_symbol(self, temp_cache_dir, sample_ohlcv_df):
         """Test that concurrent writes to same symbol are serialized by lock."""
         results = []
@@ -311,7 +312,7 @@ class TestParquetCacheLocking:
             t.start()
 
         for t in threads:
-            t.join(timeout=60)
+            t.join(timeout=30)
 
         # All writes should succeed (serialized by lock)
         assert len(errors) == 0, f"Errors occurred: {errors}"
@@ -323,6 +324,7 @@ class TestParquetCacheLocking:
         assert df is not None
         assert len(df) == 100
 
+    @pytest.mark.slow
     def test_concurrent_writes_different_symbols(self, temp_cache_dir, sample_ohlcv_df):
         """Test that concurrent writes to different symbols don't block each other."""
         results = []
@@ -340,7 +342,7 @@ class TestParquetCacheLocking:
         # Run concurrent writes to different symbols
         with ThreadPoolExecutor(max_workers=5) as executor:
             futures = [executor.submit(write_data, sym) for sym in symbols]
-            for future in as_completed(futures, timeout=60):
+            for future in as_completed(futures, timeout=30):
                 future.result()  # Raise any exceptions
 
         # All writes should succeed

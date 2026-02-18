@@ -19,6 +19,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pandas as pd
 
+from src.core.trading_config import TradingConfig
 from src.paper_trading.scanner import Scanner
 
 # =============================================================================
@@ -57,7 +58,8 @@ def _make_ohlcv(
     opens = closes - np.random.randn(n_rows) * 0.3
     volumes = np.random.randint(1_000_000, 10_000_000, n_rows).astype(float)
 
-    dates = pd.date_range(end=datetime.now(), periods=n_rows, freq="h")
+    ref_time = datetime(2026, 1, 15, 10, 30, 0)
+    dates = pd.date_range(end=ref_time, periods=n_rows, freq="h")
     return pd.DataFrame(
         {
             "open": opens,
@@ -74,14 +76,12 @@ def _make_mock_scanner(**overrides) -> Scanner:
     """Create a Scanner with all dependencies mocked.
 
     Override any dependency by passing keyword arguments.
+
+    Previously used MagicMock for config, which hid real bugs by
+    returning truthy MagicMock objects for any attribute access.
+    Now uses the production TradingConfig with its real defaults.
     """
-    config = MagicMock()
-    config.leveraged_etfs = ["TQQQ", "SQQQ", "TZA"]
-    config.risk.correlation_threshold_stock = 0.70
-    config.crypto.correlation_threshold = 0.90
-    config.positions.max_position_pct = 20.0
-    config.risk.min_risk_reward = 1.2
-    config.get_entry_thresholds.return_value = MagicMock(min_score=45)
+    config = overrides.pop("config", None) or TradingConfig.from_overrides()
 
     defaults = {
         "config": config,

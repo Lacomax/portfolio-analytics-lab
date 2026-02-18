@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from src.paper_trading.scanner import Scanner
-from src.utils.validation import OHLCVValidator, ValidationResult
+from src.utils.validation import OHLCVValidator
 
 # =============================================================================
 # Helpers
@@ -167,24 +167,20 @@ class TestScannerOHLCVIntegration:
         df.iloc[0, df.columns.get_loc("close")] = np.nan
 
         result = validator.validate(df, "WARN_SYM")
-        # A single NaN out of 60 rows (1.7%) should be below the error threshold
-        # but may generate a warning
-        if result.is_valid:
-            # Good — single NaN didn't trigger failure
-            pass
-        else:
-            # If it does fail with strict settings, that's also acceptable
-            assert len(result.errors) > 0
+        # 1 NaN out of 60 rows = 1.7%, which is > 1% warning threshold
+        # but < 10% error threshold, so validator warns but stays valid
+        assert result.is_valid is True
+        assert len(result.warnings) > 0
 
     def test_missing_volume_column(self):
-        """DataFrame missing volume column is handled."""
+        """DataFrame missing volume column fails validation."""
         validator = OHLCVValidator()
         df = _make_ohlcv(n_rows=60)
         df = df.drop(columns=["volume"])
 
         result = validator.validate(df, "NO_VOL")
-        # Missing column should either fail or be handled gracefully
-        assert isinstance(result, ValidationResult)
+        assert result.is_valid is False
+        assert any("volume" in err.lower() for err in result.errors)
 
     def test_negative_prices_flagged(self):
         """Negative close prices should fail validation."""
@@ -193,16 +189,17 @@ class TestScannerOHLCVIntegration:
         df.iloc[10:15, df.columns.get_loc("close")] = -5.0
 
         result = validator.validate(df, "NEG_PRICE")
-        # Negative prices are always invalid for equities
-        assert result.is_valid is False or len(result.warnings) > 0
+        assert result.is_valid is False
+        assert any("negative" in err.lower() for err in result.errors)
 
-    def test_zero_volume_flagged(self):
-        """All-zero volume should trigger a warning or error."""
+    def test_zero_volume_passes_validation(self):
+        """All-zero volume is not flagged by the validator (no zero-volume check)."""
         validator = OHLCVValidator()
         df = _make_ohlcv(n_rows=60)
         df["volume"] = 0.0
 
         result = validator.validate(df, "ZERO_VOL")
-        # Zero volume is suspicious — should at least warn
-        assert isinstance(result, ValidationResult)
-        # May or may not fail depending on validation level
+        # The validator checks for negative volume but not zero volume,
+        # so this passes validation without errors
+        assert result.is_valid is True
+        assert len(result.errors) == 0
