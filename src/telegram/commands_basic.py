@@ -413,6 +413,7 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
     msg += f"{'Shrp':<6}{_col_float1('sharpe')}\n"
 
     # Open positions table (if any)
+    closing_symbols: list[str] = []
     if all_positions:
         msg += "\n"
         msg += f"{'':6}{header_cols}\n"
@@ -420,6 +421,10 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
 
         for symbol in sorted(all_positions.keys(), key=market_sort_key):
             pos_data = all_positions[symbol]
+            # Track IB CLOSING positions for footnote
+            ib_pos = pos_data.get("IB")
+            if ib_pos and ib_pos.get("ib_state") == "CLOSING":
+                closing_symbols.append(symbol)
             sym_short = symbol[:6].ljust(6)
             row = f"{sym_short}"
             for pname in col_names:
@@ -433,6 +438,10 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
                 else:
                     row += f"{_dot:>5} "
             msg += row.rstrip() + "\n"
+
+    if closing_symbols:
+        syms = ", ".join(closing_symbols)
+        msg += f"\n\u23f3 CLOSING: {syms}\n"
 
     msg += "</pre>\n"
 
@@ -610,9 +619,12 @@ async def cmd_positions(
                 # Entry datetime and duration (uses extracted formatter)
                 entry_display, dur_str = format_entry_time(entry_time_str)
 
-                # Indicator: shield=protected/secured, half=partial done
+                # Indicator: shield=protected/secured, half=partial done,
+                # hourglass=CLOSING (close order pending fill)
                 indicator = ""
-                if at_breakeven:
+                if pos.get("ib_state") == "CLOSING":
+                    indicator = "\u23f3"
+                elif at_breakeven:
                     indicator = "\U0001f6e1"
                 if partial_exit_done:
                     indicator = "\u00bd"
