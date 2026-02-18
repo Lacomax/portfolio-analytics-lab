@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.59.0] - 2026-02-18
+
+### Added — Telegram Compaction + Dashboard Filters + OHLCV Cache
+
+**Telegram Column Compaction (6 changes)**
+- 5-char columns for /status, 6-char for /daily and /metrics (fits 6 portfolios on mobile)
+- Merged portfolio status+criteria into single table in /signals
+- scan_markets config to hide disabled markets (crypto: false by default)
+- Removed leader+regime lines from /status bottom
+- Documented /daily vs /status value discrepancy in /help
+
+**Dashboard Improvements (4 changes)**
+- Multi-value table filters with localStorage persistence
+- Column sum totals (tfoot) on all data tables
+- IB equity now includes CLOSING positions (matches canonical helpers.py)
+- Equity curve fee deduction, initial_capital from data, live equity endpoint
+
+**Infrastructure (4 changes)**
+- Backtest: --skip-crypto flag for backtest_production_v2.py
+- OHLCV: parquet disk cache with TTL in HybridFetcher (data/ohlcv_cache/)
+- Config: new scan_markets section (4-file sync: config.yaml + dataclasses + loader + trading_config)
+- Docs: workflow.md (system architecture, data flow, daily operations)
+
+### Fixed
+- Watchlist: removed 7 untradeable futures (margin > $1,500), added M2K-FUT
+
+**Tests**: X tests passing, 0 failures (~20 files changed across 6 phases)
+
 ## [3.58.3] - 2026-02-18
 
 ### Added — Forex Mean-Reversion Model + CPCV Optimizations
