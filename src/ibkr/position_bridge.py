@@ -84,6 +84,8 @@ class IBPositionBridge:
 
     # Last stop price that was successfully set in IB
     last_ib_stop_price: float = 0.0
+    # Tick size for stop price comparison tolerance (0.01 for stocks, 0.05 for some futures)
+    tick_size: float = 0.01
 
     @property
     def symbol(self) -> str:
@@ -112,8 +114,8 @@ class IBPositionBridge:
         if self.last_ib_stop_price <= 0:
             return True  # Never confirmed
 
-        # Allow 1 cent tolerance for tick rounding
-        return abs(effective - self.last_ib_stop_price) > 0.01
+        # Tolerance scales with tick size (default 1 cent for stocks)
+        return abs(effective - self.last_ib_stop_price) > self.tick_size
 
     def stop_missing(self) -> bool:
         """Return True if position has no stop loss order ID."""

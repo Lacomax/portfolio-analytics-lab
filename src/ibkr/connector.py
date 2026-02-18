@@ -645,6 +645,11 @@ class IBKRConnector:
             from ib_async import CFD as IbCFD
 
             contract = IbCFD(symbol, exchange, currency)
+        elif security_type == "CASH":
+            # Forex pairs (EURUSD, GBPUSD, etc.)
+            from ib_async import Forex
+
+            contract = Forex(symbol, exchange, currency)
         else:
             # Contrato genérico
             contract = Contract()
@@ -687,6 +692,7 @@ class IBKRConnector:
             logger.error("Not connected to IB")
             return None
 
+        contract = None
         try:
             # Crear contrato
             contract = self.create_contract(symbol, security_type, exchange, currency)
@@ -713,6 +719,12 @@ class IBKRConnector:
         except Exception as e:
             logger.error(f"Error getting market data: {e}")
             return None
+        finally:
+            if contract is not None:
+                try:
+                    self.ib.cancelMktData(contract)
+                except Exception:
+                    pass
 
     def get_historical_data(
         self,
@@ -858,19 +870,21 @@ class IBKRConnector:
         """
         # Informational farm status messages (not real errors)
         # 1102: Connectivity between IB and TWS has been restored (NOT critical)
+        # 2103: Market data farm connection is broken
         # 2104: Market data farm connection is OK
+        # 2105: HMDS data farm connection is broken
         # 2106: HMDS data farm connection is OK
         # 2107: HMDS data farm connection is inactive
         # 2108: Market data farm connection is inactive (e.g., ushmds)
         # 2119: Market data farm is connecting
         # 2158: Sec-def data farm connection is OK
-        info_codes = {1102, 2104, 2106, 2107, 2108, 2119, 2158}
+        info_codes = {1102, 2103, 2104, 2105, 2106, 2107, 2108, 2119, 2158}
         if errorCode in info_codes:
             logger.info(f"IB Farm Status {errorCode}: {errorString}")
             # Track farm health for main loop awareness
             if errorCode in (2104, 2106, 2158):
                 self.market_data_farm_ok = True
-            elif errorCode in (2107, 2108):
+            elif errorCode in (2103, 2105, 2107, 2108):
                 self.market_data_farm_ok = False
             return
 

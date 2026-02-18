@@ -335,10 +335,11 @@ class OrderManager:
         self.on_order_cancelled: Callable | None = None
         self.on_order_error: Callable | None = None
 
-        # Error message tracking (reqId -> error string)
-        # Populated by IB errorEvent callback so callers can read rejection reasons
+        # Error message tracking (reqId -> error string), bounded to 500 entries
         self._last_error_messages: dict[int, str] = {}
+        self._MAX_ERROR_MESSAGES = 500
         self.ib.errorEvent += self._on_order_error
+        self.ib.orderStatusEvent += self._on_order_status
 
         logger.info(f"OrderManager initialized for account {account_id}")
 
@@ -353,10 +354,8 @@ class OrderManager:
             Order ID si exitoso, None si falla
         """
         try:
-            # Validar request
-            if not self._validate_order_request(order_request):
-                logger.error("Order request validation failed")
-                return None
+            # Validar request (raises on failure)
+            self._validate_order_request(order_request)
 
             # Detect crypto contracts
             is_crypto_contract = (
@@ -552,21 +551,13 @@ class OrderManager:
 
         return bracket_orders
 
-    def _validate_order_request(self, order_request: OrderRequest) -> bool:
+    def _validate_order_request(self, order_request: OrderRequest) -> None:
         """
         Validate order request before submission.
 
-        Improvement (2026-01-20):
-            - Buying power validation
-            - Price validation (positive, reasonable)
-            - Symbol format validation
-            - Better error messages with custom exceptions
-
-        Returns:
-            True if valid, False if invalid
-
         Raises:
-            IBKROrderValidationError: If validation fails with details
+            IBKROrderValidationError: If validation fails with details.
+            IBKRInsufficientFundsError: If buying power check fails.
         """
         from src.ibkr.exceptions import (
             IBKRInsufficientFundsError,
@@ -674,14 +665,27 @@ class OrderManager:
                 symbol=getattr(order_request.contract, "symbol", "Unknown"),
             )
 
-        return True
-
     def _on_order_error(
         self, reqId: int, errorCode: int, errorString: str, *args
     ) -> None:
         """IB errorEvent callback — capture rejection reasons per order."""
         if reqId > 0:
             self._last_error_messages[reqId] = f"Error {errorCode}: {errorString}"
+            # Evict oldest entries if over limit
+            if len(self._last_error_messages) > self._MAX_ERROR_MESSAGES:
+                oldest_key = next(iter(self._last_error_messages))
+                del self._last_error_messages[oldest_key]
+
+    def _on_order_status(self, trade: Any) -> None:
+        """IB orderStatusEvent callback — move terminal orders to completed."""
+        _TERMINAL = {"Filled", "Cancelled", "Inactive", "ApiCancelled"}
+        try:
+            oid = trade.order.orderId
+            status = trade.orderStatus.status
+            if status in _TERMINAL and oid in self.active_orders:
+                self.completed_orders.append(self.active_orders.pop(oid))
+        except Exception:
+            pass  # Never crash on status event
 
     def get_last_error(self, order_id: int) -> str:
         """Get the last IB error message for an order, or empty string."""
@@ -745,7 +749,9 @@ class OrderManager:
                 order.totalQuantity = new_quantity
 
             if new_limit_price is not None:
-                order.lmtPrice = new_limit_price
+                order.lmtPrice = (
+                    round_to_tick_size(new_limit_price, tick_size) or new_limit_price
+                )
 
             if new_stop_price is not None:
                 order.auxPrice = (
