@@ -619,7 +619,13 @@ class IBKRConnector:
         """
         contract: Any
         if security_type == "STK":
-            contract = Stock(symbol, exchange, currency)
+            # International stocks: use SMART routing + primaryExchange
+            # Setting exchange directly (e.g. 'TSEJ') fails on paper accounts
+            # that lack direct exchange routing permissions (Error 200).
+            if exchange != "SMART":
+                contract = Stock(symbol, "SMART", currency, primaryExchange=exchange)
+            else:
+                contract = Stock(symbol, exchange, currency)
         elif security_type == "FUT":
             contract = Future(
                 symbol,

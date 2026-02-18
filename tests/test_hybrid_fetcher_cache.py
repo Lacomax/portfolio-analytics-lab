@@ -173,7 +173,10 @@ def test_cache_can_be_disabled_per_call():
     )
     sample_df.index.name = "timestamp"
 
-    with patch.object(fetcher, "_fetch_yahoo", return_value=sample_df):
+    with (
+        patch.object(fetcher, "_fetch_ibkr", return_value=None),
+        patch.object(fetcher, "_fetch_yahoo", return_value=sample_df),
+    ):
         # Fetch with cache explicitly disabled
         df = fetcher.fetch("AAPL", "5m", "1d", use_cache=False)
         assert df is not None
