@@ -2,7 +2,7 @@
 
 Web-based HTML dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.55.3
+**Current Version**: v3.59.0
 
 ## 🚀 Quick Start
 
@@ -56,6 +56,8 @@ The dashboard serves static HTML with JavaScript that polls the data JSON files 
 - Columns: Portfolio, Symbol, Entry, Exit, P&L, P&L %, Duration, Exit Reason
 - Stats Summary: Total trades, Win rate, Total P&L, Avg P&L
 - Sortable by any column
+- Multi-value column filters with localStorage persistence (click filter icon on header)
+- Column sum totals in table footer for numeric columns (P&L, fees, etc.)
 
 ## 🔄 Auto-Refresh
 
@@ -172,5 +174,5 @@ For issues or feature requests:
 
 ---
 
-**Version**: v3.55.3
+**Version**: v3.59.0
 **Last Updated**: 2026-02-16

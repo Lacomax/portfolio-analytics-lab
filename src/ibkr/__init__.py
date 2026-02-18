@@ -20,4 +20,4 @@ __all__ = [
     "create_ib_contract",
 ]
 
-__version__ = "3.55.2"
+__version__ = "3.59.0"

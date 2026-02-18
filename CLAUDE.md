@@ -125,7 +125,7 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `data/ib_live_v4.json` | IB Live V4 state |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
-| `data/validated_watchlist.json` | Validated symbols (94 total) |
+| `data/validated_watchlist.json` | Validated symbols (154 total) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (11 modules) |
 | `src/core/futures_registry.py` | Contract specs (11 futures + 4 forex + 10 CFDs) |
@@ -185,9 +185,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (94 Total)
+## Validated Symbols (154 Total)
 
-US Stocks, Crypto (BTC/ETH/SOL/...), Crypto Futures (MET-FUT), CME Futures (M2K/MGC/MCL), Forex (EURUSD/GBPUSD/USDJPY/AUDUSD), CFD Indices (IBUS500/IBUS30/IBUST100/IBDE40/IBGB100/IBFR40/IBES35/IBAU200/IBJP225/IBHK50), European (.L/.MC/.PA/.MI/.DE), Asian (.T/.SI/.HK/.NS). **Full list**: `data/validated_watchlist.json`
+US Stocks (38), Crypto (9), Crypto Futures (MET-FUT), CME Futures (M2K/MGC/MCL), Forex (EURUSD/GBPUSD/USDJPY/AUDUSD), CFD Indices (10), European (67: .L/.MC/.PA/.MI/.DE/.AS/.SW/.OL/.AT/.LS/.HE), Asian (20: .T/.SI/.HK/.NS/.AX/.TW), Emerging (3: .BA/.JO). **Full list**: `data/validated_watchlist.json`
 
 ---
 
@@ -318,7 +318,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 3,000 tests, maintain 100% pass rate
+3. **Test coverage** - 3,016 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)

@@ -39,6 +39,23 @@ positions:
   min_position_value: 200     # Skip entries with position value < $200
 ```
 
+### Scan Markets
+
+Controls which market types are scanned for signals. Disabling a market skips all symbols of that type during scanning and hides them from Telegram `/signals`.
+
+```yaml
+scan_markets:
+  us_stocks: true
+  international: true
+  crypto: false               # EU IB: no spot crypto trading
+  futures: true
+  forex: true
+  cfd_indices: true
+  leveraged_etfs: true
+```
+
+> **Config sync**: This section follows the 4-file sync pattern. Fields defined in `ScanMarkets` dataclass (`src/config/dataclasses.py`), loaded in `src/config/loader.py`, mapped in `src/core/trading_config.py`.
+
 ### Risk Management
 
 ```yaml

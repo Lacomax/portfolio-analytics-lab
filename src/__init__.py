@@ -16,4 +16,4 @@ Active Modules:
 - utils: File I/O, notifications, price fetcher
 """
 
-__version__ = "3.56.2"
+__version__ = "3.59.0"
