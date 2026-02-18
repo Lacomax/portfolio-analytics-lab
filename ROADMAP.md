@@ -1,35 +1,13 @@
 # Trading Bot Roadmap
-**Last Updated:** 2026-02-16
+**Last Updated:** 2026-02-18
 
 ---
 
-## Completed (Recent)
-
-- [x] V3 → V4 migration (V4 production with 5 portfolios)
-- [x] MAX portfolio with CPCV-optimized parameters
-- [x] God file decompositions: config.py, ib_live_v4.py, paper_trader_v4.py, telegram_daemon.py
-- [x] Pre-deployment audit: 29 fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM)
-- [x] Full type checking: ruff 0, mypy strict 0, pyright 0 (60+ files)
-- [x] Backlog resolution: 32 of 35 items resolved, 0 CRITs remaining
-- [x] CFD index trading (10 global indices, margin-aware sizing)
-- [x] IB Live V4: futures, forex, CFDs, 3-layer stop protection, software crypto stops
-- [x] **Unified backtest engine** (`unified_engine.py`) — production-accurate cross-symbol simulation
-- [x] **CPCV multi-portfolio optimizer** — 5 portfolios, 80K+ combos, staged cross-symbol engine
-- [x] **CPCV statistical rigor**: adaptive overfit detection, bootstrap CIs, per-path trade counts
-- [x] **IB 3-tier data fallback**: IB Realtime → IB Delayed → Yahoo (`ib_data_fetcher.py`)
-- [x] **Static HTML dashboard** with AJAX refresh, persistent filters, candlestick charts
-- [x] **Per-strategy config overrides**: ER thresholds, partial_exit_pct, tier1_profit_pct per portfolio
-- [x] **Per-market exit overrides**: HYBRID futures get tighter trail/partials/stop floor
-- [x] **EU crypto parity**: max_crypto_weekend=0, MET-FUT reclassified to futures pool
-- [x] A++ push: +165 tests (IB executors, telegram commands, hybrid fetcher)
-- [x] Documentation: portfolios.md, configuration.md, BUG_PREVENTION.md (53 patterns)
-- [x] Test coverage: 2,961 tests, 0 failures
-
 ## Current State
 
-- **Version**: v3.56.2
-- **Tests**: 2,961 passing
-- **Symbols**: 102 across 8 instrument types
+- **Version**: v3.59.0
+- **Tests**: 3,016 passing
+- **Symbols**: 154 across 8 instrument types
 - **IB Live**: Running CARVER portfolio (configurable via `--portfolio`)
 - **CPCV**: Last run 2026-02-15, all 5 portfolios ROBUST, OOS Sharpe positive
 - **Dashboard**: `scripts/serve_dashboard.py` (port 8050)
@@ -45,12 +23,10 @@
    - Option A: Run best CPCV performer (currently MAX by OOS Sharpe)
    - Option B: Rotate based on regime (CARVER in bear, MAX in bull)
    - Requires: regime-aware portfolio selection logic
-   - Estimated effort: 2-3 days
 
 2. **IB Live: Limit Orders with Timeout**
    - Zero-slippage entry, 60s timeout, MKT fallback
    - Reduces execution cost by ~0.15% per trade
-   - Estimated effort: 1 day
 
 3. **CPCV Quarterly Re-run**
    - Last run: 2026-02-15 (102 symbols, 5-fold, staged engine)
@@ -61,7 +37,7 @@
 4. **Async Scanner**
    - Reduce scan latency via concurrent symbol fetching
    - `asyncio.gather` for `HybridFetcher.fetch_batch`
-   - Estimated effort: ~200 LOC, 30 tests
+   - ~200 LOC, 30 tests
 
 ### Medium Priority (Month 4-6)
 
@@ -74,13 +50,11 @@
 6. **Enhanced ORB + Fair Value Gap**
    - Add FVG detection to signal scoring
    - Volume profile confirmation
-   - Estimated effort: 2 days
    - Impact: +3-5% win rate
 
 7. **Multi-Timeframe Activation**
    - Currently disabled in config.yaml
    - Validate reduces false entries
-   - Estimated effort: 1 day testing
    - Impact: -15-20% false entries
 
 ### Low Priority (Future)
@@ -88,26 +62,19 @@
 8. **Dynamic Pearson Correlation in Backtest** (Layer A-1)
    - Compute actual pairwise correlation from OHLCV in unified_engine
    - Replace hardcoded CORRELATED_PAIRS with data-driven thresholds
-   - Estimated effort: ~50 LOC + numpy vectorized
-   - Impact: Marginal over static pairs
 
 9. **Market Hours Enforcement in Backtest** (Layer A-2)
    - Port calendar logic to unified_engine.py
    - Currently only uses `calendar_blocked` flag
-   - Estimated effort: Large (calendar porting)
-   - Impact: Low — Yahoo data is mostly during market hours
 
 10. **Order Book Depth Checks** (Crypto)
     - Pre-entry liquidity validation
-    - Estimated effort: 2 days
 
 11. **Pairs Trading / Cointegration**
     - Statistical arbitrage
-    - Estimated effort: 1-2 weeks
 
 12. **VectorBT Migration**
     - Faster backtesting (1000x speedup)
-    - Estimated effort: 1 week
 
 ---
 
@@ -130,14 +97,14 @@
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (2,961) | Done |
+| **Tests Passing** | 100% | 100% (3,016) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | CARVER active | Done |
-| **Bug Patterns Documented** | 30+ | 53 | Done |
+| **Bug Patterns Documented** | 30+ | 68 | Done |
 
 ---
 
@@ -171,8 +138,7 @@
 - Verify daemon heartbeat
 
 ### Weekly
-- Run /alpha (check for degradation)
-- Review /metrics (portfolio comparison)
+- Run /metrics (portfolio comparison, alpha decay)
 - Check `data/telegram_sent.log` for anomalies
 
 ### Monthly
