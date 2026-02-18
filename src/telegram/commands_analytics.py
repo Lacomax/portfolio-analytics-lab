@@ -554,182 +554,185 @@ async def cmd_metrics(
             }
 
         # Format unified table
-        header_cols = " ".join(f"{n:>7}" for n in pf_names)
-        sep_width = 8 + len(header_cols)
+        header_cols = "".join(f"{n:>6}" for n in pf_names)
+        sep_width = 6 + len(header_cols)
         msg = "<b>METRICS</b>\n\n<pre>"
-        msg += f"{'':8}{header_cols}\n"
+        msg += f"{'':6}{header_cols}\n"
         msg += "\u2550" * sep_width + "\n"
 
         def fmt_int(v):
-            return f"{v:>7}" if v else "      -"
+            return f"{v:>6}" if v else "     -"
 
         def fmt_pct(v):
-            return f"{v:>6.0f}%" if v else "      -"
+            return f"{v:>5.0f}%" if v else "     -"
 
         def fmt_pnl(v):
-            return f"{v:>+7,.0f}" if v else "      -"
+            return f"{v:>+6.0f}" if v else "     -"
 
         def fmt_pf(v):
-            return f"{v:>7.2f}" if v and v > 0 else "      -"
+            return f"{v:>6.2f}" if v and v > 0 else "     -"
 
         def fmt_exp(v):
-            return f"{v:>+7.1f}" if v else "      -"
+            return f"{v:>+6.1f}" if v else "     -"
 
         def fmt_r(v):
-            return f"{v:>+6.2f}R" if v else "      -"
+            return f"{v:>+5.1f}R" if v else "     -"
 
         def fmt_sharpe(v):
-            return f"{v:>7.2f}" if v else "      -"
+            return f"{v:>6.2f}" if v else "     -"
 
         # Row: Trades
-        msg += f"{'Trades':<8}"
+        msg += f"{'Trd':<6}"
         for pf in pf_names:
-            msg += f"{fmt_int(all_metrics[pf]['trades'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_int(all_metrics[pf]["trades"])
+        msg += "\n"
 
         # Row: W/L
-        msg += f"{'W/L':<8}"
+        msg += f"{'W/L':<6}"
         for pf in pf_names:
             wins_n, loss_n = all_metrics[pf]["wins"], all_metrics[pf]["losses"]
-            msg += f"{wins_n}/{loss_n}".rjust(7) + " "
-        msg = msg.rstrip() + "\n"
+            msg += f"{wins_n}/{loss_n}".rjust(6)
+        msg += "\n"
 
         # Row: WR%
-        msg += f"{'WR%':<8}"
+        msg += f"{'WR%':<6}"
         for pf in pf_names:
-            msg += f"{fmt_pct(all_metrics[pf]['win_rate'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_pct(all_metrics[pf]["win_rate"])
+        msg += "\n"
 
         # Row: P&L
-        msg += f"{'P&L $':<8}"
+        msg += f"{'P&L':<6}"
         for pf in pf_names:
-            msg += f"{fmt_pnl(all_metrics[pf]['total_pnl'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_pnl(all_metrics[pf]["total_pnl"])
+        msg += "\n"
 
         # Row: Profit Factor
-        msg += f"{'PF':<8}"
+        msg += f"{'PF':<6}"
         for pf in pf_names:
-            msg += f"{fmt_pf(all_metrics[pf]['profit_factor'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_pf(all_metrics[pf]["profit_factor"])
+        msg += "\n"
 
         msg += "\u2500" * sep_width + "\n"
 
         # === RISK METRICS ===
-        msg += f"{'MaxDD$':<8}"
+        msg += f"{'MaxDD':<6}"
         for pf in pf_names:
             v = float(all_metrics[pf]["max_dd"])
-            msg += f"{-v:>+7,.0f} " if v > 0 else "      - "
-        msg = msg.rstrip() + "\n"
+            msg += f"{-v:>+6.0f}" if v > 0 else "     -"
+        msg += "\n"
 
-        msg += f"{'Sortino':<8}"
+        msg += f"{'Sort':<6}"
         for pf in pf_names:
-            msg += f"{fmt_sharpe(all_metrics[pf]['sortino'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_sharpe(all_metrics[pf]["sortino"])
+        msg += "\n"
 
-        msg += f"{'Recovry':<8}"
+        msg += f"{'Recov':<6}"
         for pf in pf_names:
             v = float(all_metrics[pf]["recovery"])
-            msg += f"{v:>7.1f} " if v else "      - "
-        msg = msg.rstrip() + "\n"
+            msg += f"{v:>6.1f}" if v else "     -"
+        msg += "\n"
 
         msg += "\u2500" * sep_width + "\n"
 
         # === TRADE QUALITY ===
-        msg += f"{'Expect$':<8}"
+        msg += f"{'Expct':<6}"
         for pf in pf_names:
-            msg += f"{fmt_exp(all_metrics[pf]['expectancy'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_exp(all_metrics[pf]["expectancy"])
+        msg += "\n"
 
-        msg += f"{'Payoff':<8}"
+        msg += f"{'Payof':<6}"
         for pf in pf_names:
             v = float(all_metrics[pf]["payoff"])
-            msg += f"{v:>7.2f} " if v > 0 else "      - "
-        msg = msg.rstrip() + "\n"
+            msg += f"{v:>6.2f}" if v > 0 else "     -"
+        msg += "\n"
 
-        msg += f"{'AvgW/L$':<8}"
+        msg += f"{'AvgWL':<6}"
         for pf in pf_names:
             w = float(all_metrics[pf]["avg_win"])
             lo = float(all_metrics[pf]["avg_loss"])
             if w > 0 or lo < 0:
-                msg += f"{w:+.0f}/{lo:.0f} ".rjust(8)
+                msg += f"{w:+.0f}/{lo:.0f}".rjust(6)
             else:
-                msg += "      - "
-        msg = msg.rstrip() + "\n"
+                msg += "     -"
+        msg += "\n"
 
-        msg += f"{'Best$':<8}"
+        msg += f"{'Best':<6}"
         for pf in pf_names:
             v = float(all_metrics[pf]["best_trade"])
-            msg += f"{v:>+7,.0f} " if v else "      - "
-        msg = msg.rstrip() + "\n"
+            msg += f"{v:>+6.0f}" if v else "     -"
+        msg += "\n"
 
-        msg += f"{'Worst$':<8}"
+        msg += f"{'Worst':<6}"
         for pf in pf_names:
             v = float(all_metrics[pf]["worst_trade"])
-            msg += f"{v:>+7,.0f} " if v else "      - "
-        msg = msg.rstrip() + "\n"
+            msg += f"{v:>+6.0f}" if v else "     -"
+        msg += "\n"
 
         msg += "\u2500" * sep_width + "\n"
 
         # === POSITION SIZING ===
-        msg += f"{'Kelly%':<8}"
+        msg += f"{'Kelly':<6}"
         for pf in pf_names:
-            msg += f"{fmt_pct(all_metrics[pf]['kelly'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_pct(all_metrics[pf]["kelly"])
+        msg += "\n"
 
-        msg += f"{'Avg R':<8}"
+        msg += f"{'AvgR':<6}"
         for pf in pf_names:
-            msg += f"{fmt_r(all_metrics[pf]['avg_r'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_r(all_metrics[pf]["avg_r"])
+        msg += "\n"
 
         msg += "\u2500" * sep_width + "\n"
 
         # === CONSISTENCY ===
-        msg += f"{'Streaks':<8}"
+        msg += f"{'Mxlos':<6}"
         for pf in pf_names:
-            w = int(all_metrics[pf]["max_win_streak"])
-            lo = int(all_metrics[pf]["max_consec"])
-            msg += f"{w}W/{lo}L".rjust(7) + " "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_int(all_metrics[pf]["max_consec"])
+        msg += "\n"
 
-        msg += f"{'AvgHold':<8}"
+        msg += f"{'Mxwin':<6}"
+        for pf in pf_names:
+            msg += fmt_int(all_metrics[pf]["max_win_streak"])
+        msg += "\n"
+
+        msg += f"{'Hold':<6}"
         for pf in pf_names:
             h = float(all_metrics[pf]["avg_hold"])
             if h > 24:
-                msg += f"{h / 24:>5.1f}d ".rjust(8)
+                msg += f"{h / 24:>4.1f}d".rjust(6)
             elif h > 0:
-                msg += f"{h:>5.1f}h ".rjust(8)
+                msg += f"{h:>4.1f}h".rjust(6)
             else:
-                msg += "      - "
-        msg = msg.rstrip() + "\n"
+                msg += "     -"
+        msg += "\n"
 
-        msg += f"{'Trd/Wk':<8}"
+        msg += f"{'Tr/wk':<6}"
         for pf in pf_names:
             v = float(all_metrics[pf]["trades_week"])
-            msg += f"{v:>7.1f} " if v > 0 else "      - "
-        msg = msg.rstrip() + "\n"
+            msg += f"{v:>6.1f}" if v > 0 else "     -"
+        msg += "\n"
 
         msg += "\u2500" * sep_width + "\n"
 
         # === ALPHA DECAY (30d vs 6m) ===
-        msg += f"{'Shrp30d':<8}"
+        msg += f"{'Sh30d':<6}"
         for pf in pf_names:
-            msg += f"{fmt_sharpe(all_metrics[pf]['sharpe_30d'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_sharpe(all_metrics[pf]["sharpe_30d"])
+        msg += "\n"
 
-        msg += f"{'Shrp6m':<8}"
+        msg += f"{'Sh6m':<6}"
         for pf in pf_names:
-            msg += f"{fmt_sharpe(all_metrics[pf]['sharpe_6m'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_sharpe(all_metrics[pf]["sharpe_6m"])
+        msg += "\n"
 
-        msg += f"{'WR30d%':<8}"
+        msg += f"{'WR30d':<6}"
         for pf in pf_names:
-            msg += f"{fmt_pct(all_metrics[pf]['wr_30d'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_pct(all_metrics[pf]["wr_30d"])
+        msg += "\n"
 
-        msg += f"{'WR6m%':<8}"
+        msg += f"{'WR6m':<6}"
         for pf in pf_names:
-            msg += f"{fmt_pct(all_metrics[pf]['wr_6m'])} "
-        msg = msg.rstrip() + "\n"
+            msg += fmt_pct(all_metrics[pf]["wr_6m"])
+        msg += "\n"
 
         msg += "</pre>\n"
 
@@ -745,9 +748,9 @@ async def cmd_metrics(
             from src.risk.var_calculator import calculate_cvar, calculate_historical_var
 
             var_section = "\n<b>VaR/CVaR (95%)</b>\n<pre>"
-            var_section += f"{'':8}{header_cols}\n"
+            var_section += f"{'':6}{header_cols}\n"
 
-            var_section += f"{'VaR%':<8}"
+            var_section += f"{'VaR%':<6}"
             for pf_key, _pf in zip(portfolio_keys, pf_names, strict=False):
                 pnl_returns = []
                 pdata = portfolios_data.get(pf_key, {})
@@ -757,10 +760,10 @@ async def cmd_metrics(
                     pnl_returns.append(pnl_pct_val / 100 if pnl_pct_val else 0)
 
                 var_val = calculate_historical_var(pnl_returns) * 100
-                var_section += f"{var_val:>7.2f} " if var_val > 0 else "      - "
-            var_section = var_section.rstrip() + "\n"
+                var_section += f"{var_val:>6.2f}" if var_val > 0 else "     -"
+            var_section += "\n"
 
-            var_section += f"{'CVaR%':<8}"
+            var_section += f"{'CVaR%':<6}"
             for pf_key, _pf in zip(portfolio_keys, pf_names, strict=False):
                 pnl_returns = []
                 pdata = portfolios_data.get(pf_key, {})
@@ -770,8 +773,8 @@ async def cmd_metrics(
                     pnl_returns.append(pnl_pct_val / 100 if pnl_pct_val else 0)
 
                 cvar_val = calculate_cvar(pnl_returns) * 100
-                var_section += f"{cvar_val:>7.2f} " if cvar_val > 0 else "      - "
-            var_section = var_section.rstrip() + "\n"
+                var_section += f"{cvar_val:>6.2f}" if cvar_val > 0 else "     -"
+            var_section += "\n"
 
             var_section += "</pre>"
             msg += var_section
@@ -779,9 +782,9 @@ async def cmd_metrics(
             logger.debug("VaR display error: %s", e)
 
         # Legend (expanded)
-        msg += "\n<code>MaxDD=Max Drawdown | Sortino=Risk-adj</code>\n"
-        msg += "<code>Payoff=AvgWin/AvgLoss | Recovry=PnL/DD</code>\n"
-        msg += "<code>Streaks=MaxWin/MaxLoss consecutive</code>"
+        msg += "\n<code>MaxDD=Max Drawdown | Sort=Sortino</code>\n"
+        msg += "<code>Payof=AvgWin/AvgLoss | Recov=PnL/DD</code>\n"
+        msg += "<code>Mxlos/Mxwin=Max consecutive streaks</code>"
 
         await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
@@ -889,7 +892,8 @@ async def cmd_daily(
         )
 
         # Build message — dynamic column width
-        header_cols = " ".join(f"{n:>7}" for n in pf_short)
+        _dot = "\u00b7"
+        header_cols = "".join(f"{n:>6}" for n in pf_short)
         sep_col_width = len(header_cols)
         msg = f"<b>\U0001f4c5 DAILY P&L ({days}d)</b>\n\n<pre>"
         msg += f"{'DATE':<6}{header_cols}\n"
@@ -906,32 +910,40 @@ async def cmd_daily(
                 totals_gross[pf_name] += gross
                 totals_fees[pf_name] += fees
                 if trades > 0:
-                    cell = f"{gross:+.0f}({trades})"
-                    row += f"{cell:>8}"
+                    row += f"{gross:>+6.0f}"
                 else:
-                    row += "       \u00b7"
+                    row += f"{_dot:>6}"
             msg += row + "\n"
 
         _sgl_line = "\u2500" * sep_col_width
         msg += f"{'':6}{_sgl_line}\n"
 
+        # Trade count row
+        row = f"{'#Trd':<6}"
+        for pf_name in pf_keys:
+            total_trades = sum(
+                daily_data[d].get(pf_name, (0.0, 0.0, 0))[2] for d in sorted_dates
+            )
+            row += f"{total_trades:>6}"
+        msg += row + "\n"
+
         # TOTAL row (GROSS)
         row = f"{'TOTAL':<6}"
         for pf_name in pf_keys:
-            row += f"{totals_gross[pf_name]:>+8.0f}"
+            row += f"{totals_gross[pf_name]:>+6.0f}"
         msg += row + "\n"
 
         # FEES row (negative)
         row = f"{'FEES':<6}"
         for pf_name in pf_keys:
-            row += f"{-totals_fees[pf_name]:>+8.0f}"
+            row += f"{-totals_fees[pf_name]:>+6.0f}"
         msg += row + "\n"
 
         # NETTO row (GROSS - FEES)
         row = f"{'NETTO':<6}"
         for pf_name in pf_keys:
             netto = totals_gross[pf_name] - totals_fees[pf_name]
-            row += f"{netto:>+8.0f}"
+            row += f"{netto:>+6.0f}"
         msg += row + "\n"
 
         msg += "</pre>"
