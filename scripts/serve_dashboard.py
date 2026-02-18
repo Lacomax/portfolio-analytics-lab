@@ -977,9 +977,14 @@ def _candlestick_section(d: dict) -> str:
 <script>
 (function(){{
 const c=document.getElementById('{chart_id}');
+if(!c)return;
 const tt=document.getElementById('tt_{chart_id}');
+/* Destroy old chart instance if exists (AJAX refresh cleanup) */
+if(!window._lcCharts)window._lcCharts={{}};
+if(window._lcCharts['{chart_id}']){{try{{window._lcCharts['{chart_id}'].remove()}}catch(e){{}}}}
+c.innerHTML='';
 const chart=LightweightCharts.createChart(c,{{
-width:c.offsetWidth,height:300,
+autoSize:true,height:300,
 layout:{{background:{{color:'#161b22'}},textColor:'#8b949e'}},
 grid:{{vertLines:{{color:'#21262d'}},horzLines:{{color:'#21262d'}}}},
 crosshair:{{mode:0}},
@@ -1051,7 +1056,7 @@ tt.innerHTML='<div class="tt-pf" style="color:'+found.color+'">'+found.pf+' '+fo
 tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-160)+'px';tt.style.top=(param.point.y+12)+'px'}}
 else{{tt.style.display='none'}}}});
 chart.timeScale().fitContent();
-new ResizeObserver(()=>chart.applyOptions({{width:c.offsetWidth}})).observe(c);
+window._lcCharts['{chart_id}']=chart;
 }})();
 </script></div>""")
 

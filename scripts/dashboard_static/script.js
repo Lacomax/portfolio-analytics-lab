@@ -24,7 +24,12 @@ const parser=new DOMParser();
 const doc=parser.parseFromString(html,'text/html');
 const fresh=doc.getElementById('dash-content');
 const current=document.getElementById('dash-content');
-if(fresh&&current){current.innerHTML=fresh.innerHTML;
+if(fresh&&current){
+/* Destroy old Lightweight Charts instances before replacing DOM */
+if(window._lcCharts){for(var k in window._lcCharts){try{window._lcCharts[k].remove()}catch(e){}}window._lcCharts={}}
+/* Destroy old Chart.js instance */
+var _oldCanvas=current.querySelector('#ch-equity');if(_oldCanvas){var _oldCj=Chart.getChart(_oldCanvas);if(_oldCj)_oldCj.destroy()}
+current.innerHTML=fresh.innerHTML;
 /* Re-execute inline scripts (innerHTML doesn't run <script> tags) */
 current.querySelectorAll('script').forEach(old=>{const ns=document.createElement('script');ns.textContent=old.textContent;old.parentNode.replaceChild(ns,old)});
 initTableFeatures()}
@@ -182,7 +187,7 @@ clrAll.addEventListener('click',function(){
 /* Position relative to the filter icon */
 var rect=thEl.getBoundingClientRect();
 dd.style.left=Math.max(0,rect.left)+'px';
-dd.style.top=(rect.bottom+window.scrollY+2)+'px';
+dd.style.top=(rect.bottom+2)+'px';
 document.body.appendChild(dd);
 
 /* Close on click outside (delayed to avoid immediate close) */
