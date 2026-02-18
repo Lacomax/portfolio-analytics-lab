@@ -34,10 +34,14 @@ from src.config import get_config
 
 logger = logging.getLogger(__name__)
 
-# Load config values
-_cfg = get_config()
-_ind_cfg = _cfg._raw.get("indicators", {})
-_scoring_cfg = _cfg._raw.get("scoring", {})
+# Load config values (lazy-safe — fallback to defaults if config.yaml unavailable)
+try:
+    _cfg = get_config()
+    _ind_cfg = _cfg._raw.get("indicators", {})
+    _scoring_cfg = _cfg._raw.get("scoring", {})
+except Exception:
+    _ind_cfg = {}
+    _scoring_cfg = {}
 
 # =============================================================================
 # INDICATOR PERIOD CONSTANTS - ALL LOADED FROM config.yaml

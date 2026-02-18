@@ -24,10 +24,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.core.trading_config import TradingConfig
-from src.ib_live.entry_executor import (
-    _whatif_check,
-    execute_entry,
-)
+from src.ib_live.entry_executor import execute_entry
+from src.ib_live.helpers import whatif_check
 from src.ibkr.orders import OrderType, TimeInForce
 from src.ibkr.position_bridge import IBPositionBridge
 
@@ -701,14 +699,14 @@ class TestWhatIfCheck:
         trade_mock = MagicMock()
         trade_mock.orderState.warningText = None
         connector.ib.placeOrder.return_value = trade_mock
-        ok, reason = _whatif_check(
-            contract=MagicMock(),
-            action="BUY",
-            quantity=10,
-            tif="DAY",
+        ok, reason = whatif_check(
+            connector,
+            MagicMock(),
+            "BUY",
+            10,
+            "DAY",
+            logging.getLogger("test"),
             dry_run=False,
-            connector=connector,
-            logger=logging.getLogger("test"),
         )
         assert ok is True
         assert reason == ""
@@ -719,14 +717,14 @@ class TestWhatIfCheck:
         trade_mock = MagicMock()
         trade_mock.orderState.warningText = "MARGIN CALCULATION ERROR: cannot trade"
         connector.ib.placeOrder.return_value = trade_mock
-        ok, reason = _whatif_check(
-            contract=MagicMock(),
-            action="BUY",
-            quantity=10,
-            tif="DAY",
+        ok, reason = whatif_check(
+            connector,
+            MagicMock(),
+            "BUY",
+            10,
+            "DAY",
+            logging.getLogger("test"),
             dry_run=False,
-            connector=connector,
-            logger=logging.getLogger("test"),
         )
         assert ok is False
         assert "MARGIN" in reason.upper()
@@ -735,14 +733,14 @@ class TestWhatIfCheck:
         """whatIf that throws an exception should fail open (return True)."""
         connector = MagicMock()
         connector.ib.placeOrder.side_effect = RuntimeError("IB connection lost")
-        ok, reason = _whatif_check(
-            contract=MagicMock(),
-            action="BUY",
-            quantity=10,
-            tif="DAY",
+        ok, reason = whatif_check(
+            connector,
+            MagicMock(),
+            "BUY",
+            10,
+            "DAY",
+            logging.getLogger("test"),
             dry_run=False,
-            connector=connector,
-            logger=logging.getLogger("test"),
         )
         assert ok is True
         assert reason == ""
@@ -934,8 +932,8 @@ class TestEdgeCases:
         kwargs["signal"] = _make_signal(price=100.0)
         # Remove from cache so _get_contract is called
         kwargs["contract_cache"] = {}
-        # Patch _get_contract to return None (contract creation failure)
-        with patch("src.ib_live.entry_executor._get_contract", return_value=None):
+        # Patch get_contract to return None (contract creation failure)
+        with patch("src.ib_live.entry_executor.get_contract", return_value=None):
             success, _, _, _, _ = execute_entry(**kwargs)
         assert not success
         kwargs["log_decision_fn"].assert_called()

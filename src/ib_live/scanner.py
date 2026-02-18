@@ -1015,9 +1015,12 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
             except Exception as e:
                 _log.debug("Signal error %s: %s", sym, e)
 
-    # Clean up executor if we created it
+    # Clean up executor if we created it (always, even on exception)
     if _executor_owned:
-        executor.shutdown(wait=False)
+        try:
+            executor.shutdown(wait=False)
+        except Exception:
+            pass
 
     # ── Sort by absolute score (strongest first) ──────────────────────
     signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)

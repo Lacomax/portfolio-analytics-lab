@@ -241,34 +241,7 @@ def save_state(
             "day_start_equity": day_start_equity,
             "day_start_date": day_start_date,
             "positions": {sym: bridge.to_dict() for sym, bridge in positions.items()},
-            "trades": [
-                {
-                    k: (v.isoformat() if isinstance(v, datetime) else v)
-                    for k, v in {
-                        "symbol": t.symbol,
-                        "direction": t.direction,
-                        "entry_price": t.entry_price,
-                        "exit_price": t.exit_price,
-                        "shares": t.shares,
-                        "pnl": t.pnl,
-                        "pnl_pct": t.pnl_pct,
-                        "exit_reason": t.exit_reason,
-                        "entry_time": t.entry_time,
-                        "exit_time": t.exit_time,
-                        "entry_commission": t.entry_commission,
-                        "exit_commission": t.exit_commission,
-                        "signal_quality": t.signal_quality,
-                        "signal_score": t.signal_score,
-                        "signal_price": t.signal_price,
-                        "mae": t.mae,
-                        "mfe": t.mfe,
-                        "is_partial": t.is_partial,
-                        "position_id": t.position_id,
-                        "multiplier": t.multiplier,
-                    }.items()
-                }
-                for t in trades[-100:]  # Keep last 100 trades
-            ],
+            "trades": [t.to_dict() for t in trades[-100:]],
             "recently_closed": {
                 sym: ts.isoformat() for sym, ts in recently_closed.items()
             },

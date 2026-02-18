@@ -43,6 +43,7 @@ from src.core.symbol_classifier import (
     is_futures,
 )
 from src.core.types import Position
+from src.ib_live.helpers import get_contract, whatif_check
 from src.ibkr.orders import (
     OrderRequest,
     OrderType,
@@ -87,70 +88,6 @@ class ContractCacheProto(Protocol):
     def __setitem__(self, key: str, value: Any) -> None: ...
 
 
-# ---------------------------------------------------------------------------
-# Helpers (mirrors the two private methods from the trader class)
-# ---------------------------------------------------------------------------
-
-
-def _get_contract(
-    symbol: str,
-    connector: IBKRConnector | None,
-    contract_cache: dict[str, Any],
-    logger: logging.Logger,
-) -> Any | None:
-    """Get or create an IB contract (cached).
-
-    Equivalent to ``IBLiveTraderV4._get_contract()``.
-    """
-    if symbol in contract_cache:
-        return contract_cache[symbol]
-
-    if not connector:
-        return None
-
-    from src.ibkr.symbol_router import create_ib_contract
-
-    contract = create_ib_contract(symbol, connector)
-    if contract:
-        contract_cache[symbol] = contract
-    return contract
-
-
-def _whatif_check(
-    contract: Any,
-    action: str,
-    quantity: float,
-    tif: str,
-    dry_run: bool,
-    connector: IBKRConnector | None,
-    logger: logging.Logger,
-) -> tuple[bool, str]:
-    """Pre-validate order via IB's whatIf mechanism.
-
-    Returns ``(ok, reason)``.  Fails open if the whatIf check itself
-    errors so entries are never blocked by a flaky IB endpoint.
-    """
-    if dry_run or not connector:
-        return True, ""
-    try:
-        from ib_async import MarketOrder
-
-        test = MarketOrder(action=action, totalQuantity=quantity)
-        test.tif = tif
-        test.whatIf = True
-        trade = connector.ib.placeOrder(contract, test)
-        connector.ib.sleep(1.5)
-        state = trade.orderState
-        if state and state.warningText:
-            warn = state.warningText
-            if any(k in warn.upper() for k in ("UNAVAILABLE", "MARGIN", "INVALID")):
-                return False, warn
-        return True, ""
-    except Exception as e:
-        logger.debug("whatIf check failed: %s", e)
-        return True, ""  # Fail open
-
-
 def _place_protective_stop(
     symbol: str,
     direction: str,
@@ -169,7 +106,7 @@ def _place_protective_stop(
     if dry_run or not order_manager:
         return None
 
-    contract = _get_contract(symbol, connector, contract_cache, logger)
+    contract = get_contract(symbol, contract_cache, connector, logger)
     if not contract:
         return None
 
@@ -439,7 +376,7 @@ def execute_entry(
     tp_order_id: int | None = None
 
     if not dry_run and order_manager:
-        contract = _get_contract(symbol, connector, contract_cache, logger)
+        contract = get_contract(symbol, contract_cache, connector, logger)
         if contract is None:
             log_decision_fn("SKIP", symbol, "Failed to create IB contract", None)
             return False, equity, cash, total_commissions, None
@@ -449,8 +386,8 @@ def execute_entry(
         tif = TimeInForce.GTC if is_spot_crypto else TimeInForce.DAY
 
         # Pre-validate via whatIf (catches margin/account issues)
-        whatif_ok, whatif_reason = _whatif_check(
-            contract, action, shares, tif.value, dry_run, connector, logger
+        whatif_ok, whatif_reason = whatif_check(
+            connector, contract, action, shares, tif.value, logger, dry_run=dry_run
         )
         if not whatif_ok:
             log_decision_fn("SKIP", symbol, f"whatIf rejected: {whatif_reason}", None)
@@ -671,7 +608,11 @@ def execute_entry(
         last_ib_stop_price=stop_loss,
     )
 
-    positions[symbol] = bridge
+    if positions_lock is not None:
+        with positions_lock:
+            positions[symbol] = bridge
+    else:
+        positions[symbol] = bridge
     new_cash = cash - cost
     new_commissions = total_commissions + commission
 

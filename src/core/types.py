@@ -345,6 +345,22 @@ class Trade:
                 filtered[k] = v
         return cls(**filtered)  # type: ignore[arg-type]
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize Trade to a JSON-safe dict.
+
+        Datetime fields are converted to ISO format strings.
+        """
+        d: dict[str, Any] = {}
+        for f in dataclasses.fields(self):
+            val = getattr(self, f.name)
+            if isinstance(val, datetime):
+                d[f.name] = val.isoformat()
+            elif val is None and f.name in _TRADE_DATETIME_FIELDS:
+                d[f.name] = None
+            else:
+                d[f.name] = val
+        return d
+
 
 @dataclass
 class PortfolioSnapshot:
