@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.59.1] - 2026-02-18
+
+### Fixed — Dashboard Candlestick Charts + UX Improvements
+
+**Candlestick Chart Fixes (3 commits)**
+- **Root cause**: `yf.download()` not thread-safe in ThreadPoolExecutor — all symbols received same OHLCV data. Switched to sequential `yf.Ticker().history()` per symbol
+- Moved chart data from inline `<script>` to `<script type="application/json">` data tags — prevents AJAX `replaceChild` data corruption
+- Chart creation logic moved to `initCandleCharts()` in script.js (-89 LOC from serve_dashboard.py)
+- Global `togglePf()` function replacing per-chart IIFE closures
+- Filter dropdown positioning fix (`position:fixed` + `scrollY` bug)
+
+**Dashboard UX (3 changes)**
+- Heatmap: portfolio filter buttons (ALL/CVR/CON/MAX/etc.) with localStorage persistence, client-side rendering
+- Signal Scanner: multi-value checkbox filter dropdowns (same pattern as positions/trades tables)
+- Analytics: removed Portfolio P&L and Equity Distribution charts (redundant with portfolio cards)
+
 ## [3.59.0] - 2026-02-18
 
 ### Added — Telegram Compaction + Dashboard Filters + OHLCV Cache

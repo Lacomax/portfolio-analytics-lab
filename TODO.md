@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-18 - v3.59.0
+**Updated**: 2026-02-18 - v3.59.1
 
 ---
 
@@ -44,13 +44,13 @@
 
 ## Suggested Improvements
 
-### Dashboard (in progress — v3.59.1)
-- Chart Y-axis: convert candles to USD (plan: `docs/plans/2026-02-18-dashboard-chart-table-fixes.md`)
+### Dashboard
+- ~~Chart Y-axis: convert candles to USD~~ DONE (v3.59.1: sequential yf.Ticker().history() + JSON data tags)
 - Chart X-axis: show CET timestamps instead of UTC
-- Chart Y-axis: auto-fit to candle range (remove marker-based autoscale)
-- Chart portfolio tab persistence across AJAX refresh (localStorage)
-- MAE/MFE: show both dollar and percentage
-- Multi-value filters + sum rows surviving AJAX refresh
+- ~~Chart Y-axis: auto-fit to candle range~~ DONE (v3.59.0: removed autoscaleInfoProvider)
+- ~~Chart portfolio tab persistence across AJAX refresh~~ DONE (v3.59.0: localStorage)
+- ~~MAE/MFE: show both dollar and percentage~~ DONE (v3.59.0)
+- ~~Multi-value filters + sum rows surviving AJAX refresh~~ DONE (v3.59.0 + v3.59.1: signal scanner multi-filters)
 
 ### Forex Backtest Zero-Trades Issue
 - Signal scorer produces R:R 0.28-0.40 for forex pairs, below 1.2 minimum
