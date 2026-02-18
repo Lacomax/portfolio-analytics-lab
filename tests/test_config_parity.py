@@ -944,6 +944,53 @@ class TestNewTypedDataclasses:
         with pytest.raises((dataclasses.FrozenInstanceError, AttributeError)):
             cfg.defaults.initial_capital = 99999.0
 
+    # -- ScanMarkets --
+
+    def test_scan_markets_exists(self, cfg):
+        sm = cfg.scan_markets
+        assert isinstance(sm, cfg_module.ScanMarkets)
+
+    def test_scan_markets_defaults_match_yaml(self, cfg):
+        """ScanMarkets defaults must match config.yaml values."""
+        sm = cfg.scan_markets
+        assert sm.us_stocks is True
+        assert sm.international is True
+        assert sm.crypto is False  # config.yaml: false (EU IB: no spot crypto)
+        assert sm.futures is True
+        assert sm.forex is True
+        assert sm.cfd_indices is True
+        assert sm.leveraged_etfs is True
+
+    def test_scan_markets_all_fields(self, cfg):
+        """ScanMarkets must have exactly 7 boolean fields."""
+        sm = cfg.scan_markets
+        field_names = {f.name for f in dataclasses.fields(sm)}
+        expected = {
+            "us_stocks",
+            "international",
+            "crypto",
+            "futures",
+            "forex",
+            "cfd_indices",
+            "leveraged_etfs",
+        }
+        assert field_names == expected
+
+    def test_scan_markets_in_trading_config(self):
+        """TradingConfig must include scan_markets field."""
+        tc = tc_module.TradingConfig.from_config_yaml()
+        sm = tc.scan_markets
+        assert isinstance(sm, cfg_module.ScanMarkets)
+        # Verify it reads the same values as Config
+        app_cfg = cfg_module.get_config()
+        assert sm.us_stocks == app_cfg.scan_markets.us_stocks
+        assert sm.crypto == app_cfg.scan_markets.crypto
+        assert sm.futures == app_cfg.scan_markets.futures
+        assert sm.forex == app_cfg.scan_markets.forex
+        assert sm.cfd_indices == app_cfg.scan_markets.cfd_indices
+        assert sm.leveraged_etfs == app_cfg.scan_markets.leveraged_etfs
+        assert sm.international == app_cfg.scan_markets.international
+
 
 # =============================================================================
 # 16.  Config.yaml section coverage: every section has a typed property
@@ -991,6 +1038,7 @@ class TestConfigYamlSectionCoverage:
         "parquet_cache": "parquet_cache",
         "backtest": "backtest",
         "leveraged_etfs": "leveraged_etfs",
+        "scan_markets": "scan_markets",
     }
 
     @pytest.fixture(scope="class")

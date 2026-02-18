@@ -67,6 +67,7 @@ from .dataclasses import (
     RateLimitConfig,
     RegimeConfig,
     RiskConfig,
+    ScanMarkets,
     ScoreThresholdsConfig,
     ScoringConfig,
     ScoringWeightsConfig,
@@ -226,6 +227,7 @@ class Config:
             "forex",  # 2026-02-09: Forex spot pairs (EURUSD, GBPUSD, USDJPY, AUDUSD)
             "cfd",  # 2026-02-09: CFD index trading (10 global indices, v3.45.0)
             "portfolio_exit_overrides",  # 2026-02-13: Per-portfolio exit param overrides (v3.52.0)
+            "scan_markets",  # 2026-02-18: Which markets to scan for signals (v3.59.0)
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -1279,4 +1281,18 @@ class Config:
             initial_capital=d.get("initial_capital", 10000.0),
             sector_move_threshold=d.get("sector_move_threshold", 1.5),
             sector_exit_min_profit_pct=d.get("sector_exit_min_profit_pct", 2.0),
+        )
+
+    @property
+    def scan_markets(self) -> ScanMarkets:
+        """Which markets to scan for signals."""
+        raw = self._raw.get("scan_markets", {})
+        return ScanMarkets(
+            us_stocks=raw.get("us_stocks", True),
+            international=raw.get("international", True),
+            crypto=raw.get("crypto", True),
+            futures=raw.get("futures", True),
+            forex=raw.get("forex", True),
+            cfd_indices=raw.get("cfd_indices", True),
+            leveraged_etfs=raw.get("leveraged_etfs", True),
         )

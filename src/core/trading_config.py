@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from src.config.dataclasses import ScanMarkets
 from src.core.commission import CommissionSchedule
 
 if TYPE_CHECKING:
@@ -480,6 +481,7 @@ class TradingConfig:
     cfd: CfdLimits = field(default_factory=CfdLimits)
     us_stocks: USStocksConfig = field(default_factory=USStocksConfig)
     futures_mode: str = "paper"  # "paper" or "live"
+    scan_markets: ScanMarkets = field(default_factory=ScanMarkets)
 
     # Per-portfolio exit overrides (CPCV 2026-02-13)
     portfolio_exit_overrides: dict[str, PortfolioExitOverrides] = field(
@@ -1065,6 +1067,18 @@ class TradingConfig:
             max_notional_pct=cfd_raw.get("max_notional_pct", 100.0),
         )
 
+        # Scan markets
+        scan_raw = raw.get("scan_markets", {})
+        scan_markets_cfg = ScanMarkets(
+            us_stocks=scan_raw.get("us_stocks", True),
+            international=scan_raw.get("international", True),
+            crypto=scan_raw.get("crypto", True),
+            futures=scan_raw.get("futures", True),
+            forex=scan_raw.get("forex", True),
+            cfd_indices=scan_raw.get("cfd_indices", True),
+            leveraged_etfs=scan_raw.get("leveraged_etfs", True),
+        )
+
         # US stocks stricter filters
         us_stocks_raw = entry_raw.get("us_stocks", {})
         us_stocks_cfg = USStocksConfig(
@@ -1123,6 +1137,7 @@ class TradingConfig:
             cfd=cfd_cfg,
             us_stocks=us_stocks_cfg,
             futures_mode=futures_mode,
+            scan_markets=scan_markets_cfg,
             portfolio_exit_overrides=peo,
             entry_conservative=_et("conservative"),
             entry_hybrid=_et("hybrid"),

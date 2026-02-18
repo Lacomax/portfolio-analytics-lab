@@ -18,6 +18,18 @@ positions:
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
 
 # =============================================================================
+# SCAN MARKETS (which markets to scan for signals)
+# =============================================================================
+scan_markets:
+  us_stocks: true
+  international: true
+  crypto: false               # EU IB: no spot crypto trading
+  futures: true
+  forex: true
+  cfd_indices: true
+  leveraged_etfs: true
+
+# =============================================================================
 # ENTRY THRESHOLDS (by portfolio type)
 # =============================================================================
 # 5 portfolios (2026-01-22: AGGRESSIVE and REDDIT eliminated; 2026-01-27: MAX added)

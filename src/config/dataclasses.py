@@ -1179,3 +1179,21 @@ class DefaultsConfig:
     initial_capital: float = 10000.0
     sector_move_threshold: float = 1.5
     sector_exit_min_profit_pct: float = 2.0
+
+
+# =============================================================================
+# SCAN MARKETS
+# =============================================================================
+
+
+@dataclass
+class ScanMarkets:
+    """Which markets to scan for signals."""
+
+    us_stocks: bool = True
+    international: bool = True
+    crypto: bool = True
+    futures: bool = True
+    forex: bool = True
+    cfd_indices: bool = True
+    leveraged_etfs: bool = True

@@ -91,6 +91,8 @@ from .dataclasses import (
     RegimeConfig,
     # Risk & Circuit Breakers
     RiskConfig,
+    # Scan Markets
+    ScanMarkets,
     ScoreThresholdsConfig,
     ScoringConfig,
     ScoringWeightsConfig,
@@ -206,4 +208,5 @@ __all__ = [
     "BacktestConfig",
     "ApiConfig",
     "DefaultsConfig",
+    "ScanMarkets",
 ]
