@@ -482,10 +482,148 @@ try{var all=JSON.parse(localStorage.getItem('df_chart_pf')||'{}');all[chartId]=h
 var ea=_buildArrows(allMarkers,pfState);cs.setMarkers(ea)}
 window.togglePf=togglePf;
 
-/* ── Init: add sum rows + restore multi-filters + charts on load ──────── */
+/* ── Heatmap with portfolio filter ─────────────────────────────────────── */
+function renderHeatmap(pfFilter){
+var dataEl=document.getElementById('hm-data');
+var container=document.getElementById('hm-container');
+if(!dataEl||!container)return;
+var pfDaily;try{pfDaily=JSON.parse(dataEl.textContent)}catch(e){return}
+
+/* Aggregate daily P&L for selected portfolio(s) */
+var daily={};
+for(var pf in pfDaily){
+if(pfFilter!=='ALL'&&pf!==pfFilter)continue;
+for(var d in pfDaily[pf]){daily[d]=(daily[d]||0)+pfDaily[pf][d]}}
+if(Object.keys(daily).length===0){container.innerHTML='<p style="text-align:center;color:#6e7681;padding:40px">No trades for this portfolio</p>';return}
+
+var today=new Date();var start=new Date(today);start.setDate(start.getDate()-90);
+/* Align to Monday */
+var dow=start.getDay();var adj=dow===0?6:dow-1;start.setDate(start.getDate()-adj);
+var maxAbs=0;for(var k in daily){var a=Math.abs(daily[k]);if(a>maxAbs)maxAbs=a}
+if(maxAbs===0)maxAbs=1;
+
+function cellColor(pnl){
+if(pnl===0)return'var(--bg2)';
+var intensity=Math.min(Math.abs(pnl)/maxAbs,1);var alpha=(0.15+0.85*intensity).toFixed(2);
+return pnl>0?'rgba(63,185,80,'+alpha+')':'rgba(248,81,73,'+alpha+')'}
+
+function pad(n){return n<10?'0'+n:''+n}
+function fmtDate(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function fmtMoney(v){var s=v>=0?'+':'-';return s+'$'+Math.abs(v).toFixed(0)}
+
+var cols='',monthLabels={},colIdx=0;
+var cur=new Date(start);
+while(cur<=today){
+var cells='';
+for(var i=0;i<7;i++){
+var d2=new Date(cur);d2.setDate(d2.getDate()+i);
+var ds=fmtDate(d2);var pnl=daily[ds]||0;
+var bg=cellColor(pnl);var title=pnl!==0?ds+': '+fmtMoney(pnl):ds;
+cells+='<div class="hm-cell" style="background:'+bg+'" title="'+title+'"></div>'}
+cols+='<div class="hm-col">'+cells+'</div>';
+if(cur.getDate()<=7){var mn=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];monthLabels[colIdx]=mn[cur.getMonth()]}
+colIdx++;cur.setDate(cur.getDate()+7)}
+
+var dayL='<div class="hm-labels"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span></div>';
+var monthH='<div class="hm-months">';
+for(var j=0;j<colIdx;j++){monthH+=monthLabels[j]?'<span>'+monthLabels[j]+'</span>':'<span></span>'}
+monthH+='</div>';
+
+var posDays=0,negDays=0,best=0,worst=0,bestD='',worstD='',total=0;
+for(var dk in daily){var v=daily[dk];total++;if(v>0)posDays++;if(v<0)negDays++;if(v>best){best=v;bestD=dk}if(v<worst){worst=v;worstD=dk}}
+
+container.innerHTML=monthH+'<div class="hm-wrap">'+dayL+cols+'</div>'+
+'<div class="hm-legend"><span>Less</span>'+
+'<div class="hm-cell" style="background:rgba(248,81,73,.8)"></div>'+
+'<div class="hm-cell" style="background:rgba(248,81,73,.4)"></div>'+
+'<div class="hm-cell" style="background:var(--bg2)"></div>'+
+'<div class="hm-cell" style="background:rgba(63,185,80,.4)"></div>'+
+'<div class="hm-cell" style="background:rgba(63,185,80,.8)"></div>'+
+'<span>More</span></div>'+
+'<div class="hm-stats"><span class="cnt">'+total+' days</span> '+
+'<span class="positive">'+posDays+' green</span> '+
+'<span class="negative">'+negDays+' red</span> '+
+'<span class="positive">Best: '+fmtMoney(best)+' ('+bestD+')</span> '+
+'<span class="negative">Worst: '+fmtMoney(worst)+' ('+worstD+')</span></div>'}
+
+function filterHeatmap(pf,btn){
+var row=btn.parentElement;row.querySelectorAll('.filter-btn').forEach(function(b){b.classList.remove('active')});
+btn.classList.add('active');renderHeatmap(pf);
+try{localStorage.setItem('df_hm_pf',pf)}catch(e){}}
+window.filterHeatmap=filterHeatmap;
+
+/* ── Signal table multi-value filter (uses data-attributes) ───────────── */
+var _sigMultiFilters={};  /* {attr: Set of checked values} */
+
+function showSigFilterDropdown(tableId,attr,thEl,evt){
+evt.stopPropagation();
+document.querySelectorAll('.filter-dropdown').forEach(function(d){d.remove()});
+var table=document.getElementById(tableId);if(!table)return;
+var rows=Array.from(table.querySelectorAll('tbody tr'));
+var values=[],seen={};
+rows.forEach(function(r){var v=r.getAttribute(attr);if(v&&!seen[v]){seen[v]=true;values.push(v)}});
+values.sort();if(values.length===0)return;
+
+var curChecked=_sigMultiFilters[attr]||null;
+var dd=document.createElement('div');dd.className='filter-dropdown';dd.dataset.attr=attr;dd.dataset.tableId=tableId;
+
+var btnRow=document.createElement('div');btnRow.className='fd-btns';
+var selAll=document.createElement('button');selAll.textContent='All';selAll.className='fd-btn';
+var clrAll=document.createElement('button');clrAll.textContent='None';clrAll.className='fd-btn';
+btnRow.appendChild(selAll);btnRow.appendChild(clrAll);dd.appendChild(btnRow);
+
+values.forEach(function(val){
+var label=document.createElement('label');label.className='fd-label';
+var cb=document.createElement('input');cb.type='checkbox';
+cb.checked=curChecked?curChecked.has(val):true;cb.value=val;
+cb.addEventListener('change',function(){applySigMultiFilters(tableId)});
+label.appendChild(cb);label.appendChild(document.createTextNode(' '+val));dd.appendChild(label)});
+
+selAll.addEventListener('click',function(){dd.querySelectorAll('input[type=checkbox]').forEach(function(cb){cb.checked=true});applySigMultiFilters(tableId)});
+clrAll.addEventListener('click',function(){dd.querySelectorAll('input[type=checkbox]').forEach(function(cb){cb.checked=false});applySigMultiFilters(tableId)});
+
+var rect=thEl.getBoundingClientRect();
+dd.style.left=Math.max(0,rect.left)+'px';dd.style.top=(rect.bottom+2)+'px';
+document.body.appendChild(dd);
+setTimeout(function(){document.addEventListener('click',function closeSigDd(e){
+if(!dd.contains(e.target)){dd.remove();document.removeEventListener('click',closeSigDd)}})},0)}
+window.showSigFilterDropdown=showSigFilterDropdown;
+
+function applySigMultiFilters(tableId){
+var table=document.getElementById(tableId);if(!table)return;
+document.querySelectorAll('.filter-dropdown').forEach(function(dd){
+if(dd.dataset.tableId!==tableId)return;
+var attr=dd.dataset.attr;var checked=new Set();
+dd.querySelectorAll('input[type=checkbox]:checked').forEach(function(cb){checked.add(cb.value)});
+var allCbs=dd.querySelectorAll('input[type=checkbox]');
+if(checked.size===allCbs.length){delete _sigMultiFilters[attr]}
+else{_sigMultiFilters[attr]=checked}});
+
+var rows=table.querySelectorAll('tbody tr');
+rows.forEach(function(r){var show=true;
+for(var a in _sigMultiFilters){var allowed=_sigMultiFilters[a];var v=r.getAttribute(a);
+if(!allowed.has(v)){show=false;break}}
+r.style.display=show?'':'none'});
+
+var persist={};for(var a2 in _sigMultiFilters){persist[a2]=Array.from(_sigMultiFilters[a2])}
+try{localStorage.setItem('df_sig_multi',JSON.stringify(persist))}catch(e){}
+updateSumRow(table)}
+
+function restoreSigMultiFilters(){
+try{var stored=JSON.parse(localStorage.getItem('df_sig_multi')||'{}');
+for(var attr in stored){_sigMultiFilters[attr]=new Set(stored[attr])}
+var table=document.getElementById('sig-tbl');if(!table)return;
+var rows=table.querySelectorAll('tbody tr');
+rows.forEach(function(r){var show=true;
+for(var a in _sigMultiFilters){var allowed=_sigMultiFilters[a];var v=r.getAttribute(a);
+if(!allowed.has(v)){show=false;break}}
+r.style.display=show?'':'none'})}catch(e){}}
+
+/* ── Init: add sum rows + restore multi-filters + charts + heatmap ────── */
 function initTableFeatures(){
 restoreFilters();
 restoreMultiFilters();
+restoreSigMultiFilters();
 /* Add sum rows to all data tables */
 ['pos-tbl','trd-tbl','sig-tbl'].forEach(function(id){
     var t=document.getElementById(id);
@@ -493,6 +631,14 @@ restoreMultiFilters();
 });
 /* Initialize candlestick charts from JSON data tags */
 initCandleCharts();
+/* Render heatmap with saved portfolio filter */
+var hmPf='ALL';try{hmPf=localStorage.getItem('df_hm_pf')||'ALL'}catch(e){}
+renderHeatmap(hmPf);
+/* Restore heatmap filter button active state */
+var hmSection=document.getElementById('heatmap');
+if(hmSection&&hmPf!=='ALL'){
+var btns=hmSection.querySelectorAll('.filter-btn');
+btns.forEach(function(b){b.classList.remove('active');if(b.textContent.trim()===hmPf)b.classList.add('active')})}
 }
 
 /* Override existing filterTbl to also update sum rows */

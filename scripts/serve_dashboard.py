@@ -21,7 +21,7 @@ import threading
 import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
@@ -1242,20 +1242,12 @@ def _signals_table(d: dict) -> str:
 <td>{mom_html}</td>
 <td>{fh}</td></tr>""")
 
-    # Build filter options from signal data
-    rgn_opts = sorted({classify_symbol(s.get("symbol", "")) for s in sigs})
-    q_opts = sorted(
-        {s.get("entry_quality", "") for s in sigs if s.get("entry_quality")}
-    )
-    rgn_sel = "".join(f'<option value="{o}">{o}</option>' for o in rgn_opts)
-    q_sel = "".join(f'<option value="{o}">{o}</option>' for o in q_opts)
-
     return f"""<div class="section" id="signals"><div class="section-hdr">
 <h2>Signal Scanner <span class="cnt">{len(sigs)} / {scanned}</span></h2>
 <span style="color:var(--t3);font-size:.78rem">{fmt_time(ts)}</span></div>
-<div class="filter-row"><select class="filter-sel" onchange="filterSig('sig-tbl','data-rgn',this.value)"><option value="">All Markets</option>{rgn_sel}</select>
-<select class="filter-sel" onchange="filterSig('sig-tbl','data-q',this.value)"><option value="">All Qualities</option>{q_sel}</select>
-<select class="filter-sel" onchange="filterSig('sig-tbl','data-rok',this.value)"><option value="">All Regimes</option><option value="Yes">Regime OK</option><option value="No">Regime Fail</option></select></div>
+<div class="filter-row"><span class="filter-btn" onclick="showSigFilterDropdown('sig-tbl','data-rgn',this,event)">Market &#9662;</span>
+<span class="filter-btn" onclick="showSigFilterDropdown('sig-tbl','data-q',this,event)">Quality &#9662;</span>
+<span class="filter-btn" onclick="showSigFilterDropdown('sig-tbl','data-rok',this,event)">Regime &#9662;</span></div>
 <div class="tw" style="max-height:500px;overflow-y:auto"><table id="sig-tbl"><thead><tr>
 {_th('sig-tbl',0,'Symbol')}{_th('sig-tbl',1,'Dir')}
 {_th('sig-tbl',2,'Quality')}{_th('sig-tbl',3,'Score',filterable=False)}
@@ -1266,90 +1258,46 @@ def _signals_table(d: dict) -> str:
 
 
 def _heatmap_section(all_trades: list) -> str:
-    """GitHub contributions-style daily P&L heatmap."""
-    daily_pnl: dict[str, float] = {}
+    """GitHub contributions-style daily P&L heatmap with portfolio filter."""
+    # Build per-portfolio daily P&L: {pf_short: {date_str: pnl}}
+    pf_daily: dict[str, dict[str, float]] = {}
+    pf_set: set[str] = set()
     for t in all_trades:
         xt = t.get("exit_time", "")
         if not xt:
             continue
+        pf = t.get("_pf_short", "?")
+        pf_set.add(pf)
         try:
             d = datetime.fromisoformat(xt).strftime("%Y-%m-%d")
-            daily_pnl[d] = daily_pnl.get(d, 0) + _n(t.get("pnl"), 0)
+            if pf not in pf_daily:
+                pf_daily[pf] = {}
+            pf_daily[pf][d] = pf_daily[pf].get(d, 0) + _n(t.get("pnl"), 0)
         except (ValueError, TypeError):
             pass
 
-    if not daily_pnl:
+    if not pf_daily:
         return ""
 
-    today = datetime.now().date()
-    start = today - timedelta(days=90)
-    start_monday = start - timedelta(days=start.weekday())
+    # Encode per-portfolio daily data as JSON for client-side filtering
+    hm_data = json.dumps(pf_daily)
+    pf_shorts = sorted(pf_set)
 
-    max_abs = max((abs(v) for v in daily_pnl.values()), default=1)
-
-    def cell_color(pnl: float) -> str:
-        if pnl == 0:
-            return "var(--bg2)"
-        intensity = min(abs(pnl) / max_abs, 1.0)
-        alpha = f"{0.15 + 0.85 * intensity:.2f}"
-        return f"rgba(63,185,80,{alpha})" if pnl > 0 else f"rgba(248,81,73,{alpha})"
-
-    cols = []
-    current = start_monday
-    month_labels: dict[int, str] = {}
-    while current <= today:
-        cells = []
-        for dow in range(7):
-            d = current + timedelta(days=dow)
-            ds = d.strftime("%Y-%m-%d")
-            pnl = daily_pnl.get(ds, 0)
-            bg = cell_color(pnl)
-            title = f"{ds}: {fmt_money(pnl, True)}" if pnl != 0 else ds
-            cells.append(
-                f'<div class="hm-cell" style="background:{bg}" title="{esc(title)}"></div>'
-            )
-        cols.append(f'<div class="hm-col">{"".join(cells)}</div>')
-        if current.day <= 7:
-            month_labels[len(cols) - 1] = current.strftime("%b")
-        current += timedelta(days=7)
-
-    day_labels = '<div class="hm-labels">'
-    for dn in ["Mon", "", "Wed", "", "Fri", "", ""]:
-        day_labels += f"<span>{dn}</span>"
-    day_labels += "</div>"
-
-    month_html = '<div class="hm-months">'
-    for i in range(len(cols)):
-        if i in month_labels:
-            month_html += f"<span>{month_labels[i]}</span>"
-        else:
-            month_html += "<span></span>"
-    month_html += "</div>"
-
-    pos_days = sum(1 for v in daily_pnl.values() if v > 0)
-    neg_days = sum(1 for v in daily_pnl.values() if v < 0)
-    total_days = len(daily_pnl)
-    best_day = max(daily_pnl.values()) if daily_pnl else 0
-    worst_day = min(daily_pnl.values()) if daily_pnl else 0
-    best_date = max(daily_pnl, key=daily_pnl.get) if daily_pnl else ""
-    worst_date = min(daily_pnl, key=daily_pnl.get) if daily_pnl else ""
+    # Build portfolio filter buttons
+    pf_btns = '<span class="filter-btn active" onclick="filterHeatmap(\'ALL\',this)">ALL</span>'
+    for pf in pf_shorts:
+        color = "var(--t2)"
+        for pn, short in PORTFOLIO_SHORT.items():
+            if short == pf:
+                color = PORTFOLIO_COLORS.get(pn, "#888")
+                break
+        pf_btns += f'<span class="filter-btn" style="color:{color};border-color:{color}" onclick="filterHeatmap(\'{pf}\',this)">{pf}</span>'
 
     return f"""<div class="section" id="heatmap"><div class="section-hdr">
-<h2>Daily P&amp;L Heatmap <span class="cnt">{total_days} active days</span></h2></div>
-<div class="cc">{month_html}<div class="hm-wrap">{day_labels}{"".join(cols)}</div>
-<div class="hm-legend"><span>Less</span>
-<div class="hm-cell" style="background:rgba(248,81,73,.8)"></div>
-<div class="hm-cell" style="background:rgba(248,81,73,.4)"></div>
-<div class="hm-cell" style="background:var(--bg2)"></div>
-<div class="hm-cell" style="background:rgba(63,185,80,.4)"></div>
-<div class="hm-cell" style="background:rgba(63,185,80,.8)"></div>
-<span>More</span></div>
-<div class="hm-stats">
-<span class="positive">{pos_days} green days</span>
-<span class="negative">{neg_days} red days</span>
-<span class="positive">Best: {fmt_money(best_day, True)} ({best_date})</span>
-<span class="negative">Worst: {fmt_money(worst_day, True)} ({worst_date})</span>
-</div></div></div>"""
+<h2>Daily P&amp;L Heatmap</h2></div>
+<div class="filter-row">{pf_btns}</div>
+<div class="cc"><div id="hm-container"></div></div>
+<script type="application/json" id="hm-data">{hm_data}</script></div>"""
 
 
 def _risk_section(portfolios: dict) -> str:
@@ -1393,15 +1341,6 @@ def _risk_section(portfolios: dict) -> str:
 
 
 def _analytics_section(portfolios: dict, trades: list) -> str:
-    # P&L by portfolio
-    pf_l, pf_v, pf_c = [], [], []
-    for pn in ["conservative", "hybrid", "smart", "carver", "max", "ib_live"]:
-        pdata = portfolios.get(pn)
-        if isinstance(pdata, dict):
-            pf_l.append(PORTFOLIO_SHORT.get(pn, pn[:3].upper()))
-            pf_v.append(round(pdata.get("total_pnl", 0), 2))
-            pf_c.append(PORTFOLIO_COLORS.get(pn, "#888"))
-
     # Exit reasons
     ec: dict[str, int] = {}
     for t in trades:
@@ -1424,21 +1363,16 @@ def _analytics_section(portfolios: dict, trades: list) -> str:
             hc.append("#3fb950" if h < 4 else ("#d29922" if h < 6 else "#f85149"))
 
     return f"""<div class="section" id="analytics"><div class="section-hdr"><h2>Analytics</h2></div>
-<div class="ag"><div class="cc"><h3>Portfolio P&amp;L</h3><div class="ch"><canvas id="ch-pnl"></canvas></div></div>
-<div class="cc"><h3>Exit Reasons</h3><div class="ch"><canvas id="ch-exit"></canvas></div></div>
-<div class="cc"><h3>Portfolio Heat</h3><div class="ch"><canvas id="ch-heat"></canvas></div></div>
-<div class="cc"><h3>Equity Distribution</h3><div class="ch"><canvas id="ch-eq"></canvas></div></div></div></div>
+<div class="ag"><div class="cc"><h3>Exit Reasons</h3><div class="ch"><canvas id="ch-exit"></canvas></div></div>
+<div class="cc"><h3>Portfolio Heat</h3><div class="ch"><canvas id="ch-heat"></canvas></div></div></div></div>
 <script>
 /* setTimeout ensures DOM reflow after AJAX innerHTML replacement */
 setTimeout(function(){{
 function _mkChart(id,cfg){{const cv=document.getElementById(id);if(!cv)return;const ex=Chart.getChart(cv);if(ex)ex.destroy();return new Chart(cv,cfg)}}
 Chart.defaults.color='#8b949e';Chart.defaults.borderColor='#30363d';
-_mkChart('ch-pnl',{{type:'bar',data:{{labels:{json.dumps(pf_l)},datasets:[{{data:{json.dumps(pf_v)},backgroundColor:{json.dumps(pf_c)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,plugins:{{legend:{{display:false}}}},scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v}}}},x:{{grid:{{display:false}}}}}}}}}});
 if({json.dumps(el)}.length>0)_mkChart('ch-exit',{{type:'doughnut',data:{{labels:{json.dumps(eld)},datasets:[{{data:{json.dumps(ev)},backgroundColor:{json.dumps(ecl)},borderWidth:0,hoverOffset:8}}]}},options:{{responsive:true,maintainAspectRatio:false,cutout:'60%',plugins:{{legend:{{position:'right',labels:{{boxWidth:10,padding:10,font:{{size:10}}}}}}}}}}}});
 else{{const _el=document.getElementById('ch-exit');if(_el)_el.parentElement.innerHTML='<p style="text-align:center;color:#6e7681;padding-top:100px">No trades yet</p>'}};
 _mkChart('ch-heat',{{type:'bar',data:{{labels:{json.dumps(hl)},datasets:[{{data:{json.dumps(hv)},backgroundColor:{json.dumps(hc)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{{legend:{{display:false}}}},scales:{{x:{{max:10,grid:{{color:'#21262d'}},ticks:{{callback:v=>v+'%'}}}},y:{{grid:{{display:false}}}}}}}}}});
-const eqL={json.dumps(pf_l)},eqV={json.dumps([round(portfolios.get(pn, {}).get("equity", 10000), 2) for pn in ["conservative", "hybrid", "smart", "carver", "max", "ib_live"] if isinstance(portfolios.get(pn), dict)])};
-_mkChart('ch-eq',{{type:'bar',data:{{labels:eqL,datasets:[{{data:eqV,backgroundColor:{json.dumps(pf_c)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,plugins:{{legend:{{display:false}}}},scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v.toLocaleString()}}}},x:{{grid:{{display:false}}}}}}}}}});
 }},20);
 </script>"""
 
