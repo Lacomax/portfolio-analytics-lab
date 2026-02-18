@@ -774,11 +774,18 @@ def _portfolio_cards(portfolios: dict) -> str:
 
 
 def _equity_curve_section(portfolios: dict) -> str:
-    """Equity curve line chart reconstructed from closed trade history."""
+    """Equity curve line chart reconstructed from closed trade history.
+
+    Each portfolio starts at its initial_capital, then accumulates NET
+    P&L (gross pnl - entry_commission - exit_commission) per closed trade.
+    Today's live equity (including unrealized P&L) is appended as the
+    final point so the curve matches the portfolio card display.
+    """
     order = ["conservative", "hybrid", "smart", "carver", "max", "ib_live"]
     # Collect all exit dates across portfolios for a common x-axis
     all_dates: set[str] = set()
     pf_trades: dict[str, list] = {}
+    pf_initials: dict[str, float] = {}
     today_str = datetime.now().strftime("%Y-%m-%d")
     for pname in order:
         pd = portfolios.get(pname)
@@ -787,17 +794,18 @@ def _equity_curve_section(portfolios: dict) -> str:
         trades = sorted(
             pd.get("trades_history", []), key=lambda t: t.get("exit_time", "")
         )
-        eq_now = pd.get("equity", 10000)
-        if not trades and abs(eq_now - 10000) < 0.01:
+        initial = pd.get("initial_capital", 10000)
+        eq_now = pd.get("equity", initial)
+        if not trades and abs(eq_now - initial) < 0.01:
             continue  # Truly empty portfolio (no trades, default equity)
         pf_trades[pname] = trades
+        pf_initials[pname] = initial
         for t in trades:
             xt = t.get("exit_time", "")[:10]
             if xt:
                 all_dates.add(xt)
-        # Portfolio with positions but no closed trades yet (e.g. IB Live)
-        if not trades:
-            all_dates.add(today_str)
+        # Always include today for the live equity endpoint
+        all_dates.add(today_str)
 
     if not all_dates:
         return ""
@@ -807,19 +815,24 @@ def _equity_curve_section(portfolios: dict) -> str:
     for pname, trades in pf_trades.items():
         color = PORTFOLIO_COLORS.get(pname, "#888")
         short = PORTFOLIO_SHORT.get(pname, pname[:3].upper())
-        eq = 10000.0
+        initial = pf_initials.get(pname, 10000.0)
+        eq = initial
         eq_by_date: dict[str, float] = {}
         for t in trades:
-            eq += _n(t.get("pnl"), 0)
+            # NET P&L: gross pnl minus both commissions (pnl field is GROSS)
+            gross_pnl = _n(t.get("pnl"), 0)
+            entry_comm = _n(t.get("entry_commission"), 0)
+            exit_comm = _n(t.get("exit_commission"), 0)
+            eq += gross_pnl - entry_comm - exit_comm
             d = t.get("exit_time", "")[:10]
             if d:
                 eq_by_date[d] = round(eq, 2)
-        # If no closed trades, use current equity at today's date
-        if not trades:
-            pdata = portfolios.get(pname, {})
-            eq_by_date[today_str] = round(pdata.get("equity", 10000), 2)
+        # Final point: use live equity (includes unrealized P&L from open
+        # positions) so the curve endpoint matches the portfolio card.
+        pdata = portfolios.get(pname, {})
+        eq_by_date[today_str] = round(pdata.get("equity", eq), 2)
         data = []
-        last_eq = 10000.0
+        last_eq = initial
         for d in sorted_dates:
             if d in eq_by_date:
                 last_eq = eq_by_date[d]
