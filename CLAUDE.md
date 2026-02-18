@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **39 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **64 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -213,9 +213,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-18**: v3.58.0 — 5-document code review audit: 5 phases (~55 items), 31 files. Key: lazy config loading, IB reqMktData leak fix, positions_lock guard, Trade.to_dict(), _locked_json_update helper, tick_size-aware stops, Forex CASH contract support. 2,996 tests.
 **2026-02-18**: v3.57.15 — 48-item code review audit: 5 phases (quick fixes, performance, correctness, V4 migration, DRY). -211 LOC across 31 files. Key: NaN-safe SMA, TTL cache replacing @lru_cache, CPI/NFP hardcoded dates, AGG/REDDIT dead code removal, public get_dynamic_rr(). Pre-commit hook fix (no more double-commit). 2,997 tests.
 **2026-02-18**: v3.57.13 — 23-item `src/core/` audit: 4 CRITs (R:R bypass, breakeven per-asset, leveraged classification, dead code), 7 HIGHs (signal mutation→EntryDecision, entry_filters -400 LOC dedup, lazy imports, frozen bypass), 7 MEDs, 5 LOWs. 2,989 tests.
-**2026-02-18**: v3.57.11 — 28-item script audit: 4 CRITs (P&L consistency), 8 HIGHs (ScanContext, property cleanup, dedup), 10 MEDs, 5 LOWs. Net -706 LOC across 13 files. 2,983 tests.
 
 **Full history**: `docs/CHANGELOG.md`
 

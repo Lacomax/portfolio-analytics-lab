@@ -499,6 +499,41 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Why not caught earlier**: Only affects non-USD symbols when `get_current_price_fn` succeeds (returns non-zero). USD stocks and crypto (rate=1.0) are invisible. Paper trader's `scanner.get_current_price()` does NOT convert (returns raw Yahoo price), so the paper trader was never affected.
 - **Rule**: When a function returns "price in USD", NEVER wrap it again with `get_price_in_usd()`. Document return currency in function docstrings. Functions named `get_current_price` in IB Live vs paper trader return different currencies — this asymmetry is the root cause. Consider renaming to `get_current_price_usd()` in IB Live helpers.
 
+## 62. Module-Level Config Loading Crashes on Import (v3.58.0)
+
+- **Pattern**: `_CFG = TradingConfig.from_config_yaml()` at module level crashes if config.yaml is missing or malformed. This makes the entire module unimportable — breaking backtests, tests, and any code that imports the module.
+- **Examples**: `cpcv_entry_precompute.py`, `unified_scorer.py` — both crashed on `import` when config.yaml wasn't present.
+- **Prevention**: Always use lazy initialization:
+  ```python
+  _CFG: TradingConfig | None = None
+  def _get_cfg() -> TradingConfig:
+      global _CFG
+      if _CFG is None:
+          _CFG = TradingConfig.from_config_yaml()
+      return _CFG
+  ```
+- **Rule**: NEVER call config loading at module level. Use lazy `_get_cfg()` or try/except with sensible defaults.
+
+## 63. IB reqMktData Subscription Leak (v3.58.0)
+
+- **Pattern**: `ib.reqMktData(contract, ...)` creates a streaming subscription on IB's servers. If the code returns early (exception, timeout, early exit) without calling `ib.cancelMktData(contract)`, the subscription persists until IB disconnects. With enough leaks, IB hits the 100-subscription limit and rejects new requests.
+- **Prevention**: Always use try/finally:
+  ```python
+  self.ib.reqMktData(contract, snapshot=True)
+  try:
+      # ... extract data ...
+  finally:
+      self.ib.cancelMktData(contract)
+  ```
+- **Rule**: Every `reqMktData` must have a matching `cancelMktData` in a `finally` block.
+
+## 64. Dict Mutation in Telegram Commands (v3.58.0)
+
+- **Pattern**: Telegram command handlers iterate over trade/position dicts from shared state and mutate them (e.g., `t["portfolio"] = pf_key`). This corrupts the shared state for subsequent readers in the same cycle.
+- **Example**: `commands_analytics.py` mutated trade dicts with portfolio key, affecting other commands reading the same state.
+- **Prevention**: Always copy before mutating: `{**t, "portfolio": pf_key}` instead of `t["portfolio"] = pf_key`.
+- **Rule**: NEVER mutate dicts received from state readers. Create a new dict with the additional field.
+
 ---
 
 ## Quick Checklist Before PR

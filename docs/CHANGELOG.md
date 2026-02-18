@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.58.0] - 2026-02-18
+
+### Fixed — 5-document code review audit (5 phases, 31 files, ~55 items)
+
+**Phase 1 — Critical Safety Fixes (8 items):**
+- Fixed `unified_engine.py` trailing reset: `market_params.trailing_stock`/`trailing_crypto` (nonexistent) replaced with `trail_atr_mult`
+- Fixed `cpcv_entry_precompute.py` module-level `TradingConfig.from_config_yaml()` crash on import; now lazy-loaded via `_get_cfg()`
+- Fixed `cli/stats.py`: missing MAX portfolio, wrong abbreviations (SMA->SMT, CAR->CVR), reading V3 state file instead of V4
+- Fixed `cli/status.py`: double `quick_status()` call, health check wrong key `"issues"` -> `"checks"`, wrong severity check
+- Fixed `reconciliation.py`: phantom cash missing multiplier for futures/CFDs; notify_exit_fn missing `direction`/`entry_time` kwargs
+- Fixed `connector.py`: Error 1102 ("connectivity restored") misclassified as critical; moved to info_codes
+
+**Phase 2 — IB Broker Layer Fixes (8 items):**
+- Fixed `connector.py`: reqMktData subscription leak; added `cancelMktData()` in finally block
+- Fixed `orders.py`: active_orders dict never cleaned up; added `_on_order_status` event handler for terminal orders
+- Fixed `orders.py`: `_validate_order_request` declared `-> bool` but always raised; changed to `-> None`
+- Fixed `position_bridge.py`: hardcoded 0.01 stop tolerance; added `tick_size` field (instrument-aware)
+- Added CASH (Forex) support in `connector.py` `create_contract()`
+- Fixed `orders.py`: `modify_order` didn't round limit price; applied `round_to_tick_size()`
+- Added IB error codes 2103/2105 to info_codes (data farm connectivity)
+- Bounded `_last_error_messages` dict to 500 entries with FIFO eviction
+
+**Phase 3 — IB Live + Signal Layer Fixes (6 items):**
+- Fixed `unified_scorer.py`: module-level `get_config()` crash on import; wrapped in try/except with fallbacks
+- Fixed `entry_executor.py`: `positions_lock` never acquired around state mutation; added lock guard
+- Removed duplicate `_get_contract()`/`_whatif_check()` from entry_executor.py; imported from helpers.py (-60 LOC)
+- Added `Trade.to_dict()` to `src/core/types.py`; replaced manual 27-line serialization in `state_manager.py`
+- Added try/except safety around ThreadPoolExecutor shutdown in `scanner.py`
+
+**Phase 4 — Code Quality Batch (10 items):**
+- Moved 6 lazy imports to module level in `unified_engine.py`
+- Replaced blanket `warnings.filterwarnings("ignore")` with specific filters in `param_sweep.py`
+- Removed redundant `import time` in `orders.py` methods (use `_time` alias)
+- Moved `import dataclasses` to module level in `position_bridge.py`
+- Fixed trade dict mutation in `commands_analytics.py`: `{**t, "portfolio": pf_key}` (copy, not mutate)
+- Removed duplicate yfinance import in `cli/status.py`
+- Replaced 7 repeated `Path(__file__).parent.parent.parent` with `PROJECT_ROOT` in `commands_actions.py`
+- Added `multiplier: float` to `PositionDict` TypedDict in `circuit_breaker.py`
+- Changed safe_write_json fallback log level from WARNING to ERROR in `file_io.py`
+
+**Phase 5 — Refactoring + LOW Items (6 items):**
+- Extracted `_locked_json_update()` helper in `commands_actions.py` replacing 5 duplicate lock/read/write patterns (-130 LOC)
+- Replaced `print()` with `logger.warning()` in `connector.py`
+- Removed dead `check_drawdown_alerts()` stub in `scheduler.py` + `telegram_daemon.py`
+- Fixed 6 incorrect type hints in `cli/scan.py` (`list[str] = None` -> `list[str] | None = None`)
+- Removed unused `BreakerState.WARNING` enum member in `circuit_breaker.py`
+- Removed redundant `Crypto` import inside `create_contract()` in `connector.py`
+
+**Verification:** 2,996 tests passing, ruff clean, mypy strict clean.
+
 ## [3.57.15] - 2026-02-18
 
 ### Fixed — Pre-commit hook double-commit cycle
