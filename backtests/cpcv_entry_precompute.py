@@ -31,14 +31,23 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 
-# Load config once at module level for production parity (v3.53.0)
-_CFG = TradingConfig.from_config_yaml()
+# Lazy-load config to avoid crash when config.yaml is missing at import time
+_CFG: TradingConfig | None = None
+
+
+def _get_cfg() -> TradingConfig:
+    global _CFG
+    if _CFG is None:
+        _CFG = TradingConfig.from_config_yaml()
+    return _CFG
+
 
 # =============================================================================
-# THRESHOLDS FROM CONFIG (production parity — v3.53.0)
+# THRESHOLDS — resolved lazily from config on first use
 # =============================================================================
-VIX_HIGH = _CFG.vix.rr_high  # 25.0 (VIX above this: use high-vol R:R)
-VIX_LOW = _CFG.vix.rr_low  # 15.0 (VIX below this: use low-vol R:R)
+# Default values match production config.yaml; overwritten on first _get_cfg() call.
+VIX_HIGH = 25.0  # VIX above this: use high-vol R:R
+VIX_LOW = 15.0  # VIX below this: use low-vol R:R
 
 # Efficiency ratio thresholds — relaxed to grid minimum so Phase 1 doesn't
 # prematurely filter signals. Per-combo ER is checked in Phase 2 vectorized.

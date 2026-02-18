@@ -510,11 +510,7 @@ class UnifiedSimulator:
                             # Reset trailing stop instead of exiting
                             sim_pos.trailing_resets += 1
                             atr_val = float(sym_data.atr_values[event.bar_index]) * fx
-                            atr_mult = (
-                                market_params.trailing_stock
-                                if not sym_data.is_crypto
-                                else market_params.trailing_crypto
-                            )
+                            atr_mult = market_params.trail_atr_mult
                             if pos_dir == "long":
                                 sim_pos.position.trailing_stop = (
                                     current_price - atr_val * atr_mult

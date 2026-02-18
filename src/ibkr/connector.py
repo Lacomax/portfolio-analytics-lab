@@ -857,13 +857,14 @@ class IBKRConnector:
         INFO level and do NOT trigger reconnection or error callbacks.
         """
         # Informational farm status messages (not real errors)
+        # 1102: Connectivity between IB and TWS has been restored (NOT critical)
         # 2104: Market data farm connection is OK
         # 2106: HMDS data farm connection is OK
         # 2107: HMDS data farm connection is inactive
         # 2108: Market data farm connection is inactive (e.g., ushmds)
         # 2119: Market data farm is connecting
         # 2158: Sec-def data farm connection is OK
-        info_codes = {2104, 2106, 2107, 2108, 2119, 2158}
+        info_codes = {1102, 2104, 2106, 2107, 2108, 2119, 2158}
         if errorCode in info_codes:
             logger.info(f"IB Farm Status {errorCode}: {errorString}")
             # Track farm health for main loop awareness
@@ -882,7 +883,7 @@ class IBKRConnector:
         logger.error(f"IB Error {errorCode}: {errorString} (reqId={reqId})")
 
         # Errores críticos que requieren reconexión
-        critical_errors = [504, 1100, 1101, 1102]
+        critical_errors = [504, 1100, 1101]
         if errorCode in critical_errors:
             logger.error("Critical error detected, attempting reconnection...")
             if self.auto_reconnect and not self._reconnecting:

@@ -588,7 +588,9 @@ def periodic_reconciliation(
                 if pos.margin_cost > 0:
                     cost = pos.margin_cost * pos.shares
                 else:
-                    cost = pos.shares * pos.entry_price
+                    cost = (
+                        pos.shares * pos.entry_price * getattr(pos, "multiplier", 1.0)
+                    )
                 cash += cost + pos.entry_commission
                 total_commissions -= bridge.position.entry_commission
                 _log.info(
@@ -605,6 +607,10 @@ def periodic_reconciliation(
                         reason="RECONCILE_PHANTOM",
                         entry_price=bridge.position.entry_price if bridge else 0.0,
                         exit_price=0.0,
+                        direction=bridge.position.direction if bridge else "long",
+                        entry_time=bridge.position.entry_time.isoformat()
+                        if bridge and bridge.position.entry_time
+                        else "",
                     )
                 except Exception:
                     _log.debug(

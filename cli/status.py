@@ -239,8 +239,43 @@ def full_status(as_json: bool = False, refresh: int = 0) -> dict[str, Any]:
     if as_json:
         return result
 
-    # Print quick status first
-    quick_status(as_json=False)
+    # Print quick status from already-fetched result (avoid double call)
+    print("=" * 60)
+    print(f"TRADEBOT STATUS - {result.get('timestamp', '')[:19]}")
+    print("=" * 60)
+    m = result.get("market", {})
+    if "error" not in m:
+        us = m.get("us_equity", {})
+        print("\nMARKET:")
+        print(
+            f"  US Equity: {'OPEN' if us.get('open') else 'CLOSED'} ({us.get('session', 'unknown')})"
+        )
+        print(f"  Crypto: {'OPEN' if m.get('crypto', {}).get('open') else 'CLOSED'}")
+    pt = result.get("paper_trading", {})
+    if "error" not in pt:
+        print("\nPAPER TRADING:")
+        print(f"  Portfolio: ${pt.get('equity', 0):,.2f}")
+        print(f"  Cash: ${pt.get('cash', 0):,.2f}")
+        print(f"  Positions: {pt.get('positions', 0)}")
+        print(f"  P&L: ${pt.get('pnl', 0):,.2f} ({pt.get('pnl_pct', 0):+.2f}%)")
+        print(f"  Win Rate: {pt.get('win_rate', 0):.1f}%")
+    sig = result.get("signals", {})
+    if "error" not in sig:
+        print("\nSIGNALS (24h):")
+        print(f"  Total: {sig.get('total_24h', 0)}")
+        print(f"  Actionable: {sig.get('actionable', 0)}")
+        best = sig.get("best")
+        if best:
+            print(f"  Best: {best['symbol']} (score {best['score']:.0f})")
+    db = result.get("databases", {})
+    if db:
+        print("\nDATABASES:")
+        for name, info in db.items():
+            status = f"OK ({info['size']})" if info.get("ok") else "MISSING"
+            print(f"  {name}: {status}")
+    print(f"\n{'=' * 60}")
+    print(f"STATUS: {result.get('status', 'UNKNOWN')}")
+    print("=" * 60)
 
     # Add positions detail
     positions = pt.get("open_positions", [])
@@ -548,8 +583,8 @@ Examples:
     # LOW FIX: Return proper exit codes for scripting
     # For health checks, exit 1 if there are critical issues
     if args.health and isinstance(result, dict):
-        issues = result.get("issues", [])
-        critical_issues = [i for i in issues if i.get("severity") == "critical"]
+        checks = result.get("checks", [])
+        critical_issues = [c for c in checks if not c.get("ok", True)]
         if critical_issues:
             sys.exit(1)
     sys.exit(0)
