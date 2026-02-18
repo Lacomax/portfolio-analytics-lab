@@ -422,7 +422,16 @@ def _calc_trade_stats(trades: list) -> dict:
 
 
 def _calc_position_value(positions: list) -> float:
-    """Sum position values (margin-aware). Same formula as portfolio.get_equity()."""
+    """Sum position values (margin-aware).
+
+    For margin instruments (margin_cost > 0, per-contract):
+      value = (margin_cost * shares) + unrealized_P&L
+    For stocks/crypto (margin_cost == 0):
+      long:  shares * current_price * multiplier
+      short: shares * (2 * entry_price - current_price) * multiplier
+
+    Same formula as portfolio.get_equity() and ib_live/helpers.recalculate_equity().
+    """
     value = 0.0
     for p in positions:
         margin = _n(p.get("margin_cost"), 0)
@@ -519,7 +528,10 @@ def collect_data() -> dict:
     portfolios = state.get("portfolios", state)
     metadata = state.get("metadata", {})
 
-    # Extract IB positions first, then refresh ALL prices before equity calc
+    # Extract IB positions first, then refresh ALL prices before equity calc.
+    # Include CLOSING positions in equity (close order submitted but not
+    # filled — cash hasn't been returned yet, matching the canonical
+    # recalculate_equity() in ib_live/helpers.py).
     ib_positions: list[dict] = []
     ib_trades: list[dict] = []
     if ib_state and ib_state.get("positions"):
@@ -527,7 +539,7 @@ def collect_data() -> dict:
         for sym, bridge in ib_state.get("positions", {}).items():
             orders = bridge.get("orders", {})
             order_state = orders.get("state", "UNKNOWN")
-            if order_state in ("CLOSING", "CLOSED", "CANCELLED"):
+            if order_state in ("CLOSED", "CANCELLED"):
                 continue
             pos = bridge.get("position", {})
             pos["symbol"] = sym
