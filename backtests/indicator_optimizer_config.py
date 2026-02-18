@@ -12,11 +12,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-try:
-    from src.core.symbol_classifier import get_market_group
-except ImportError:
-    # Parallel agent may not have added get_market_group yet; fall back to get_region
-    from src.core.symbol_classifier import get_region as get_market_group
+from src.core.symbol_classifier import get_market_group
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
