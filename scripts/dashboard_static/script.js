@@ -410,7 +410,7 @@ var data;try{data=JSON.parse(dataEl.textContent)}catch(e){return}
 var _cd=data.cd,allMarkers=data.mk;
 var tt=document.getElementById('tt_'+chartId);
 c.innerHTML='';
-
+try{
 var chart=LightweightCharts.createChart(c,{
 autoSize:true,height:300,
 layout:{background:{color:'#161b22'},textColor:'#8b949e'},
@@ -467,7 +467,8 @@ tt.style.display='block';tt.style.left=Math.min(param.point.x+12,c.offsetWidth-1
 else if(tt){tt.style.display='none'}});
 
 chart.timeScale().fitContent();
-window._lcCharts[chartId]=chart})}
+window._lcCharts[chartId]=chart;
+}catch(ex){c.innerHTML='<p style="color:var(--red);font-size:.75rem;padding:10px">Chart error: '+ex.message+'</p>';console.error('Chart error:',chartId,ex)}})}
 
 function togglePf(chartId,btn,pf){
 var state=window._lcPfState&&window._lcPfState[chartId];if(!state)return;

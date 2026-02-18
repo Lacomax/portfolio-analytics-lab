@@ -20,7 +20,6 @@ import sys
 import threading
 import time
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -189,9 +188,8 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
                 if now2 - ts2 < _OHLCV_TTL:
                     return data2
 
-        df = yf.download(
-            ticker, period="5d", interval=_OHLCV_INTERVAL, progress=False, timeout=10
-        )
+        t = yf.Ticker(ticker)
+        df = t.history(period="5d", interval=_OHLCV_INTERVAL, timeout=10)
         if df is None or df.empty:
             with _ohlcv_lock:
                 _ohlcv_cache[symbol] = (now, [])
@@ -631,15 +629,15 @@ def collect_data() -> dict:
     all_positions.sort(key=lambda p: p.get("entry_time", ""), reverse=True)
     all_trades.sort(key=lambda t: t.get("exit_time", ""), reverse=True)
 
-    # OHLCV for unique open position symbols (parallel fetch)
-    unique_syms = list({p.get("symbol", "") for p in all_positions if p.get("symbol")})
+    # OHLCV for unique open position symbols (sequential — yf.download is not thread-safe)
+    unique_syms = sorted(
+        {p.get("symbol", "") for p in all_positions if p.get("symbol")}
+    )
     ohlcv_data = {}
-    if unique_syms:
-        with ThreadPoolExecutor(max_workers=min(4, len(unique_syms))) as pool:
-            results = list(pool.map(_fetch_ohlcv, unique_syms))
-        for sym, candles in zip(unique_syms, results, strict=True):
-            if candles:
-                ohlcv_data[sym] = candles
+    for sym in unique_syms:
+        candles = _fetch_ohlcv(sym)
+        if candles:
+            ohlcv_data[sym] = candles
 
     return {
         "portfolios": portfolios,
