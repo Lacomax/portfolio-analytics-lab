@@ -1,0 +1,102 @@
+"""Disk-based OHLCV cache with TTL per timeframe.
+
+Stores DataFrames as parquet files in data/ohlcv_cache/.
+TTL ensures freshness: 5m=300s, 1h=3600s, 4h=14400s, 1d=86400s.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import pandas as pd
+
+logger = logging.getLogger(__name__)
+
+TTL_MAP: dict[str, int] = {
+    "5m": 300,
+    "15m": 900,
+    "1h": 3600,
+    "4h": 14400,
+    "1d": 86400,
+}
+
+MAX_CACHE_MB = 500
+
+
+class OHLCVCache:
+    """Parquet-based OHLCV disk cache with TTL."""
+
+    def __init__(self, cache_dir: Path | None = None) -> None:
+        if cache_dir is None:
+            cache_dir = Path(__file__).parent.parent.parent / "data" / "ohlcv_cache"
+        self._dir = cache_dir
+        self._dir.mkdir(parents=True, exist_ok=True)
+
+    def _cache_path(self, symbol: str, timeframe: str) -> Path:
+        """Build the parquet file path for a symbol/timeframe pair."""
+        safe_sym = symbol.replace("/", "_").replace("=", "_")
+        return self._dir / f"{safe_sym}_{timeframe}.parquet"
+
+    def get(self, symbol: str, timeframe: str) -> pd.DataFrame | None:
+        """Return cached DataFrame if fresh, else None."""
+        path = self._cache_path(symbol, timeframe)
+        if not path.exists():
+            return None
+        ttl = TTL_MAP.get(timeframe, 3600)
+        age = time.time() - path.stat().st_mtime
+        if age > ttl:
+            return None
+        try:
+            return pd.read_parquet(path)
+        except Exception:
+            logger.debug("Cache read error for %s/%s", symbol, timeframe, exc_info=True)
+            return None
+
+    def put(self, symbol: str, timeframe: str, df: pd.DataFrame | None) -> None:
+        """Write DataFrame to parquet cache. Ignores None or empty DataFrames."""
+        if df is None or df.empty:
+            return
+        path = self._cache_path(symbol, timeframe)
+        try:
+            df.to_parquet(path)
+        except Exception:
+            logger.debug(
+                "Cache write error for %s/%s", symbol, timeframe, exc_info=True
+            )
+
+    def get_or_fetch(
+        self,
+        symbol: str,
+        timeframe: str,
+        fetcher: Callable[[], pd.DataFrame | None],
+    ) -> pd.DataFrame | None:
+        """Return cached data or call fetcher, caching the result."""
+        cached = self.get(symbol, timeframe)
+        if cached is not None:
+            return cached
+        fresh = fetcher()
+        if fresh is not None and not fresh.empty:
+            self.put(symbol, timeframe, fresh)
+        return fresh
+
+    def invalidate(self, symbol: str | None = None) -> None:
+        """Remove cached files for a symbol, or all if symbol is None."""
+        if symbol is None:
+            for f in self._dir.glob("*.parquet"):
+                f.unlink(missing_ok=True)
+        else:
+            safe_sym = symbol.replace("/", "_").replace("=", "_")
+            for f in self._dir.glob(f"{safe_sym}_*.parquet"):
+                f.unlink(missing_ok=True)
+
+    def cleanup_lru(self) -> None:
+        """Remove oldest parquet files until total size is under MAX_CACHE_MB."""
+        files = sorted(self._dir.glob("*.parquet"), key=lambda f: f.stat().st_mtime)
+        total_mb = sum(f.stat().st_size for f in files) / (1024 * 1024)
+        while total_mb > MAX_CACHE_MB and files:
+            oldest = files.pop(0)
+            total_mb -= oldest.stat().st_size / (1024 * 1024)
+            oldest.unlink(missing_ok=True)
