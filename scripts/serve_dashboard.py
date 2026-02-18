@@ -1035,6 +1035,26 @@ new ResizeObserver(()=>chart.applyOptions({{width:c.offsetWidth}})).observe(c);
 <div class="candle-grid">{"".join(cards)}</div></div>"""
 
 
+def _th(
+    table_id: str,
+    col_idx: int,
+    label: str,
+    *,
+    sortable: bool = True,
+    filterable: bool = True,
+) -> str:
+    """Generate a <th> element with sort-on-click and an optional filter icon."""
+    sort_attr = f" onclick=\"S('{table_id}',{col_idx})\"" if sortable else ""
+    filter_icon = (
+        f'<span class="th-filter" onclick="event.stopPropagation();'
+        f"showFilterDropdown('{table_id}',{col_idx},this.parentElement,event)"
+        f'">&#9662;</span>'
+        if filterable
+        else ""
+    )
+    return f"<th{sort_attr}>{label}{filter_icon}</th>"
+
+
 def _positions_table(positions: list) -> str:
     if not positions:
         return """<div class="section" id="positions"><div class="section-hdr">
@@ -1124,18 +1144,18 @@ def _positions_table(positions: list) -> str:
 <select class="filter-sel" onchange="filterTbl('pos-tbl',1,this.value)"><option value="">All Regions</option>{rgn_sel}</select>
 <select class="filter-sel" onchange="filterTbl('pos-tbl',2,this.value)"><option value="">All Directions</option><option value="LONG">Long</option><option value="SHORT">Short</option></select></div>
 <div class="tw" style="max-height:500px;overflow-y:auto"><table id="pos-tbl"><thead><tr>
-<th onclick="S('pos-tbl',0)">Portfolio</th><th onclick="S('pos-tbl',1)">Symbol</th>
-<th onclick="S('pos-tbl',2)">Dir</th><th onclick="S('pos-tbl',3)">Entry Date</th>
-<th onclick="S('pos-tbl',4)">Entry</th>
-<th onclick="S('pos-tbl',5)">Current</th><th onclick="S('pos-tbl',6)">P&amp;L</th>
-<th onclick="S('pos-tbl',7)">P&amp;L%</th><th onclick="S('pos-tbl',8)">Shares</th>
-<th onclick="S('pos-tbl',9)">Notional</th><th>Prog</th>
-<th onclick="S('pos-tbl',11)">Stop</th><th onclick="S('pos-tbl',12)">Trail</th>
-<th onclick="S('pos-tbl',13)">Target</th><th>BE</th>
-<th onclick="S('pos-tbl',15)">Quality (entry)</th><th onclick="S('pos-tbl',16)">Score (entry)</th>
-<th onclick="S('pos-tbl',17)">R:R</th>
-<th onclick="S('pos-tbl',18)">MAE$</th><th onclick="S('pos-tbl',19)">MFE$</th>
-<th onclick="S('pos-tbl',20)">Duration</th></tr></thead>
+{_th('pos-tbl',0,'Portfolio')}{_th('pos-tbl',1,'Symbol')}
+{_th('pos-tbl',2,'Dir')}{_th('pos-tbl',3,'Entry Date')}
+{_th('pos-tbl',4,'Entry',filterable=False)}{_th('pos-tbl',5,'Current',filterable=False)}
+{_th('pos-tbl',6,'P&amp;L',filterable=False)}{_th('pos-tbl',7,'P&amp;L%',filterable=False)}
+{_th('pos-tbl',8,'Shares',filterable=False)}{_th('pos-tbl',9,'Notional',filterable=False)}
+<th>Prog</th>
+{_th('pos-tbl',11,'Stop',filterable=False)}{_th('pos-tbl',12,'Trail',filterable=False)}
+{_th('pos-tbl',13,'Target',filterable=False)}{_th('pos-tbl',14,'BE')}
+{_th('pos-tbl',15,'Quality (entry)')}{_th('pos-tbl',16,'Score (entry)',filterable=False)}
+{_th('pos-tbl',17,'R:R',filterable=False)}
+{_th('pos-tbl',18,'MAE$',filterable=False)}{_th('pos-tbl',19,'MFE$',filterable=False)}
+{_th('pos-tbl',20,'Duration',filterable=False)}</tr></thead>
 <tbody>{"".join(rows)}</tbody></table></div></div>"""
 
 
@@ -1209,15 +1229,15 @@ def _trades_table(trades: list) -> str:
 <select class="filter-sel" onchange="filterTbl('trd-tbl',2,this.value)"><option value="">All Directions</option><option value="LONG">Long</option><option value="SHORT">Short</option></select>
 <select class="filter-sel" onchange="filterTbl('trd-tbl',8,this.value)"><option value="">All Reasons</option>{rsn_sel}</select></div>
 <div class="tw" style="max-height:500px;overflow-y:auto"><table id="trd-tbl"><thead><tr>
-<th onclick="S('trd-tbl',0)">Portfolio</th><th onclick="S('trd-tbl',1)">Symbol</th>
-<th onclick="S('trd-tbl',2)">Dir</th><th onclick="S('trd-tbl',3)">Entry</th>
-<th onclick="S('trd-tbl',4)">Exit</th><th onclick="S('trd-tbl',5)">Net P&amp;L</th>
-<th onclick="S('trd-tbl',6)">P&amp;L%</th><th onclick="S('trd-tbl',7)">Gross</th>
-<th onclick="S('trd-tbl',8)">Reason</th><th onclick="S('trd-tbl',9)">Entry</th>
-<th onclick="S('trd-tbl',10)">Exit</th><th onclick="S('trd-tbl',11)">Duration</th>
-<th onclick="S('trd-tbl',12)">Shares</th><th onclick="S('trd-tbl',13)">Quality</th>
-<th onclick="S('trd-tbl',14)">Score</th><th onclick="S('trd-tbl',15)">MAE$</th>
-<th onclick="S('trd-tbl',16)">MFE$</th><th onclick="S('trd-tbl',17)">Comms</th>
+{_th('trd-tbl',0,'Portfolio')}{_th('trd-tbl',1,'Symbol')}
+{_th('trd-tbl',2,'Dir')}{_th('trd-tbl',3,'Entry',filterable=False)}
+{_th('trd-tbl',4,'Exit',filterable=False)}{_th('trd-tbl',5,'Net P&amp;L',filterable=False)}
+{_th('trd-tbl',6,'P&amp;L%',filterable=False)}{_th('trd-tbl',7,'Gross',filterable=False)}
+{_th('trd-tbl',8,'Reason')}{_th('trd-tbl',9,'Entry Date',filterable=False)}
+{_th('trd-tbl',10,'Exit Date',filterable=False)}{_th('trd-tbl',11,'Duration',filterable=False)}
+{_th('trd-tbl',12,'Shares',filterable=False)}{_th('trd-tbl',13,'Quality')}
+{_th('trd-tbl',14,'Score',filterable=False)}{_th('trd-tbl',15,'MAE$',filterable=False)}
+{_th('trd-tbl',16,'MFE$',filterable=False)}{_th('trd-tbl',17,'Comms',filterable=False)}
 </tr></thead><tbody>{"".join(rows)}</tbody></table></div></div>"""
 
 
@@ -1303,9 +1323,13 @@ def _signals_table(d: dict) -> str:
 <div class="filter-row"><select class="filter-sel" onchange="filterSig('sig-tbl','data-rgn',this.value)"><option value="">All Markets</option>{rgn_sel}</select>
 <select class="filter-sel" onchange="filterSig('sig-tbl','data-q',this.value)"><option value="">All Qualities</option>{q_sel}</select>
 <select class="filter-sel" onchange="filterSig('sig-tbl','data-rok',this.value)"><option value="">All Regimes</option><option value="Yes">Regime OK</option><option value="No">Regime Fail</option></select></div>
-<div class="tw" style="max-height:500px;overflow-y:auto"><table id="sig-tbl"><thead><tr><th>Symbol</th><th>Dir</th><th>Quality</th><th>Score</th>
-<th>R:R</th><th>Entry</th><th>ER</th><th>Vol</th>
-<th>Regime</th><th>Sector</th><th>Mom</th><th>C H S K M</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div></div>"""
+<div class="tw" style="max-height:500px;overflow-y:auto"><table id="sig-tbl"><thead><tr>
+{_th('sig-tbl',0,'Symbol')}{_th('sig-tbl',1,'Dir')}
+{_th('sig-tbl',2,'Quality')}{_th('sig-tbl',3,'Score',filterable=False)}
+{_th('sig-tbl',4,'R:R',filterable=False)}{_th('sig-tbl',5,'Entry',filterable=False)}
+{_th('sig-tbl',6,'ER',filterable=False)}{_th('sig-tbl',7,'Vol',filterable=False)}
+{_th('sig-tbl',8,'Regime')}{_th('sig-tbl',9,'Sector')}
+{_th('sig-tbl',10,'Mom',filterable=False)}<th>C H S K M</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div></div>"""
 
 
 def _heatmap_section(all_trades: list) -> str:
