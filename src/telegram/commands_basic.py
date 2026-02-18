@@ -431,36 +431,6 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
 
     msg += "</pre>\n"
 
-    # Leader and regime with percentage (all 6 portfolios)
-    leader_names = [n for n in col_names if n in stats]
-    totals = [(name, stats[name]["total"]) for name in leader_names]
-    totals.sort(key=lambda x: x[1], reverse=True)
-    winner = totals[0]
-    initial_capital = 10000
-    if len(totals) > 1 and winner[1] > totals[1][1]:
-        pct = (winner[1] / initial_capital) * 100 if initial_capital > 0 else 0
-        leader_str = f"\U0001f3c6 {winner[0]}: ${winner[1]:+,.0f} ({pct:+.1f}%)"
-    else:
-        leader_str = "\U0001f3c6 TIED"
-
-    # Regime with semantic emojis
-    spy_regime, crypto_regime = await bot._get_regime_from_signals()
-    spy_emoji = (
-        "\U0001f402"
-        if spy_regime == "BULL"
-        else "\U0001f43b"
-        if spy_regime == "BEAR"
-        else "\u27a1\ufe0f"
-    )
-    crypto_emoji = (
-        "\U0001f402"
-        if crypto_regime == "BULL"
-        else "\U0001f43b"
-        if crypto_regime == "BEAR"
-        else "\u27a1\ufe0f"
-    )
-    msg += f"{leader_str}\n{spy_emoji} SPY: {spy_regime} | {crypto_emoji} Crypto: {crypto_regime}\n"
-
     # System status indicators
     stop_file = Path(__file__).parent.parent.parent / "STOP_TRADING"
     is_paused = stop_file.exists()
