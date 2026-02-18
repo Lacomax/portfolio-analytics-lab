@@ -51,15 +51,9 @@
     "MET-FUT"
   ],
   "validated_futures_4h": [
-    "MES-FUT",
-    "MNQ-FUT",
+    "M2K-FUT",
     "MGC-FUT",
-    "MCL-FUT",
-    "VX-FUT",
-    "SIL-FUT",
-    "NG-FUT",
-    "FESX-FUT",
-    "10Y-FUT"
+    "MCL-FUT"
   ],
   "validated_forex_4h": [
     "EURUSD-FX",
@@ -206,21 +200,11 @@
       "RGTI"
     ],
     "futures_equity_index": [
-      "MES-FUT",
-      "MNQ-FUT",
-      "FESX-FUT"
+      "M2K-FUT"
     ],
     "futures_commodity": [
       "MGC-FUT",
-      "MCL-FUT",
-      "SIL-FUT",
-      "NG-FUT"
-    ],
-    "futures_volatility": [
-      "VX-FUT"
-    ],
-    "futures_rates": [
-      "10Y-FUT"
+      "MCL-FUT"
     ],
     "forex_major": [
       "EURUSD-FX",
@@ -714,15 +698,9 @@
     },
     "futures_24_6": {
       "symbols": [
-        "MES-FUT",
-        "MNQ-FUT",
+        "M2K-FUT",
         "MGC-FUT",
         "MCL-FUT",
-        "VX-FUT",
-        "SIL-FUT",
-        "NG-FUT",
-        "FESX-FUT",
-        "10Y-FUT",
         "MET-FUT"
       ],
       "timeframe": "4h",

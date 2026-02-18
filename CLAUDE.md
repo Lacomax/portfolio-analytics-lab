@@ -125,7 +125,7 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `data/ib_live_v4.json` | IB Live V4 state |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
-| `data/validated_watchlist.json` | Validated symbols (101 total) |
+| `data/validated_watchlist.json` | Validated symbols (94 total) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (11 modules) |
 | `src/core/futures_registry.py` | Contract specs (11 futures + 4 forex + 10 CFDs) |
@@ -185,9 +185,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (101 Total)
+## Validated Symbols (94 Total)
 
-US Stocks, Crypto (BTC/ETH/SOL/...), Crypto Futures (MET-FUT), CME Futures (MES/MNQ/MGC/MCL/VX/SIL/NG/FESX/10Y), Forex (EURUSD/GBPUSD/USDJPY/AUDUSD), CFD Indices (IBUS500/IBUS30/IBUST100/IBDE40/IBGB100/IBFR40/IBES35/IBAU200/IBJP225/IBHK50), European (.L/.MC/.PA/.MI/.DE), Asian (.T/.SI/.HK/.NS). **Full list**: `data/validated_watchlist.json`
+US Stocks, Crypto (BTC/ETH/SOL/...), Crypto Futures (MET-FUT), CME Futures (M2K/MGC/MCL), Forex (EURUSD/GBPUSD/USDJPY/AUDUSD), CFD Indices (IBUS500/IBUS30/IBUST100/IBDE40/IBGB100/IBFR40/IBES35/IBAU200/IBJP225/IBHK50), European (.L/.MC/.PA/.MI/.DE), Asian (.T/.SI/.HK/.NS). **Full list**: `data/validated_watchlist.json`
 
 ---
 
