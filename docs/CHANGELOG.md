@@ -5,6 +5,58 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.15] - 2026-02-18
+
+### Fixed — Pre-commit hook double-commit cycle
+
+- Removed `--exit-non-zero-on-fix` from ruff pre-commit hook
+- Previously: ruff auto-fixed lint issues but exited non-zero, failing the commit and requiring re-stage + re-commit
+- Now: ruff silently applies fixes and commit proceeds in one pass
+
+### Refactored — 48-item code review audit (5 phases, 31 files, -211 LOC)
+
+**Phase 1 — Quick Fixes (15 items):**
+- Added MAX portfolio to `alpha_decay.py`, `analyze_crypto_vs_stocks.py`, `analyze_portfolio_performance.py`
+- Removed DOGE-USD from `CryptoConfig.priority` (contradicts ExcludedSymbolsConfig)
+- Fixed market close off-by-one (`<=` → `<`) in `event_calendar.py`
+- Replaced hardcoded `30` with `OPENING_VOLATILITY_MINUTES` in `trading_calendar.py`
+- Replaced `symbol.endswith("-USD")` with `is_crypto(symbol)` in `entry_pipeline.py`
+- Fixed dead variables `crypto_wr`/`stock_wr` in `analyze_crypto_vs_stocks.py`
+- Initialized `_last_rotation_check` in `__init__`, removed `hasattr` check in `state_manager.py`
+- Moved inline imports to module level (`threading.Lock`, `futures_registry`, `MAX_STALE_CACHE_SECONDS`)
+- Replaced `datetime.utcnow()` with `datetime.now(timezone.utc)` in `validate_all_symbols.py`
+- Added `warnings.warn()` deprecation to `reload_config()` in `singleton.py`
+- Fixed operator precedence with parentheses in `analyze_crypto_vs_stocks.py`
+
+**Phase 2 — Performance (5 items):**
+- Replaced `iterrows()` with vectorized `zip()` in `market_data_store.py` (~100x faster batch insert)
+- Cached `MarketRegimeDetector` instance in `SectorRegimeDetector` (avoid re-fetch SPY/VIX per symbol)
+- Replaced `@lru_cache` with manual TTL dict (24h) in `auto_sector_mapper.py` (don't cache API failures)
+- Batch `yf.download()` for sector ETFs in `sector_ranking.py` with sequential fallback
+- Reduced `get_combined_regime()` log verbosity (`info` → `debug`)
+
+**Phase 3 — Correctness (6 items):**
+- Removed unused `adjust` parameter from `ema()` in `indicators/core.py`
+- Added NaN-safe fallback in `sma()` before `np.cumsum()` (NaN propagation guard)
+- Made `datetime.now()` timezone-aware in `EconomicEvent` methods (`event_calendar.py`)
+- Added `is_crypto` parameter to `calculate_sharpe()` for 365-day annualization (was hardcoded 250)
+- Added exit price validation guard (`price <= 0`) in `exit_pipeline.py`
+- Replaced CPI/NFP date heuristics with hardcoded BLS dates (2025-2026) in `trading_calendar.py`
+
+**Phase 4 — Scripts V4 Migration (5 items):**
+- Updated V3 → V4 data references in 4 scripts (`paper_trading_v3.json` → `v4`, `v3_signals.json` → `v4`)
+- Fixed V4 dict-keyed data structure in `analyze_trade_patterns.py`
+- Added `.copy()` mutation safety in `analyze_portfolio_performance.py` and `generate_html_dashboard.py`
+- Removed AGG/REDDIT dead code (-297 LOC): deep dive sections, archive function, Reddit techniques, eliminate marker
+- Replaced manual CSV joins with `csv.writer` in `analyze_crypto_vs_stocks.py`
+
+**Phase 5 — DRY / Code Quality (3 items):**
+- VIX lazy-loading dedup: `market_regime.py` now imports from `constants.py` (was duplicating)
+- Made `get_dynamic_rr()` / `get_hybrid_dynamic_rr()` public (renamed across 8 files)
+- Replaced emoji log characters with ASCII in `market_data_store.py` (`[OK]`, `[WARN]`, `[ERR]`, `[CLEAN]`)
+
+**Verification:** 2,997 tests passing, ruff clean, mypy strict clean.
+
 ## [3.57.14] - 2026-02-18
 
 ### Improved — 28-item test suite audit (6 CRITICAL, 5 HIGH, 10 MEDIUM, 4 LOW)
