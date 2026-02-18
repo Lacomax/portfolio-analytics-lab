@@ -35,6 +35,7 @@ def test_closing_fallback_uses_usd_current_price():
     causing a P&L catastrophe.
     """
     from src.ib_live.exit_executor import complete_closing_exit
+    from src.ib_live.trader_state import TraderState
 
     # Mock bridge with a JPY CFD position
     bridge = MagicMock()
@@ -59,8 +60,7 @@ def test_closing_fallback_uses_usd_current_price():
     positions = {"IBJP225-CFD": bridge}
     trades: list = []
     recently_closed: dict = {}
-    cash = [5000.0]
-    total_commissions = [10.0]
+    state = TraderState(cash=5000.0, total_commissions=10.0)
 
     mock_config = MagicMock()
     mock_config.commissions = MagicMock()
@@ -73,8 +73,7 @@ def test_closing_fallback_uses_usd_current_price():
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=cash,
-            total_commissions=total_commissions,
+            state=state,
             config=mock_config,
             portfolio_name="CARVER",
         )

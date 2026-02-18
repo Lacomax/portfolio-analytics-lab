@@ -135,6 +135,7 @@ def _make_pipeline(**overrides) -> EntryPipeline:
         "get_transition_state", lambda: "BULL_ESTABLISHED"
     )
     current_vix_getter = overrides.pop("current_vix_getter", lambda: 20.0)
+    current_regime_getter = overrides.pop("current_regime_getter", lambda: "SIDEWAYS")
 
     logger_instance = overrides.pop(
         "logger_instance", logging.getLogger("test_entry_pipeline")
@@ -157,6 +158,7 @@ def _make_pipeline(**overrides) -> EntryPipeline:
             get_vix_adjustment=get_vix_adjustment,
             get_transition_state=get_transition_state,
             current_vix_getter=current_vix_getter,
+            current_regime_getter=current_regime_getter,
             logger_instance=logger_instance,
         )
 

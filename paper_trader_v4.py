@@ -37,7 +37,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-import yfinance as yf  # Kept for VIX fetch
+import pandas as pd
 
 # Load .env for Telegram credentials
 try:
@@ -81,7 +81,6 @@ from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher
-from src.utils.file_io import safe_write_json
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
 from src.utils.watchlist import load_validated_symbols
 
@@ -104,9 +103,7 @@ _log_max_bytes = 5 * 1024 * 1024  # 5MB default
 _log_backup_count = 3
 _log_cfg = None
 try:
-    from src.config import get_config as _get_log_config
-
-    _log_cfg = _get_log_config()
+    _log_cfg = get_config()
     _log_max_bytes = _log_cfg.logging.max_size_mb * 1024 * 1024
     _log_backup_count = _log_cfg.logging.backup_count
 except Exception as e:
@@ -133,6 +130,38 @@ logging.getLogger().addHandler(file_handler)
 
 # Module-level config for infrastructure settings
 _cfg = get_config()
+
+# Dispatch table for per-portfolio entry logic (replaces 95-line if/elif chain).
+# "method": which can_enter_* to call on EntryPipeline
+# "use_df": whether to pass df= kwarg to filter + enter_position
+# "smart"/"carver": sizing flags — True/False or sentinel "crypto"/"stock" for HYBRID
+_PORTFOLIO_ENTRY_CONFIG: dict[str, dict] = {
+    "conservative": {
+        "method": "can_enter_conservative",
+        "use_df": False,
+        "smart": False,
+        "carver": False,
+    },
+    "hybrid": {
+        "method": "can_enter_hybrid",
+        "use_df": True,
+        "smart": "crypto",
+        "carver": "stock",
+    },
+    "smart": {
+        "method": "can_enter_smart",
+        "use_df": True,
+        "smart": True,
+        "carver": False,
+    },
+    "carver": {
+        "method": "can_enter_carver",
+        "use_df": False,
+        "smart": False,
+        "carver": True,
+    },
+    "max": {"method": "can_enter_max", "use_df": True, "smart": False, "carver": True},
+}
 
 
 # =============================================================================
@@ -233,7 +262,6 @@ class PaperTraderV4:
         self.current_vix = 0.0
         self.crypto_regime = "UNKNOWN"
         self.scan_count = 0
-        self.cycle_errors = 0
         self.max_consecutive_errors = 5
 
         # Close requests are read from data/close_requests.json by exit_pipeline
@@ -246,16 +274,6 @@ class PaperTraderV4:
         # Hybrid data fetcher
         self._data_fetcher: HybridFetcher = data_fetcher or get_hybrid_fetcher()
         self._logger.info("Data source: %s", self._data_fetcher)
-
-        # Signal store for intelligent signal caching
-        self.signal_store: object | None = None
-        try:
-            from src.persistence.signal_store import SignalStore
-
-            self.signal_store = SignalStore()
-            self._logger.info("Signal store initialized for smart caching")
-        except Exception as e:
-            self._logger.warning("Could not initialize signal store: %s", e)
 
         # --- Composed modules ---
 
@@ -318,10 +336,9 @@ class PaperTraderV4:
             get_vix_adjustment=self._get_vix_adjustment,
             get_transition_state=self._get_transition_state,
             current_vix_getter=lambda: self.current_vix,
+            current_regime_getter=lambda: self.current_regime,
             logger_instance=self._logger,
         )
-        # Wire up the regime reference
-        self._entry_pipeline._current_regime_ref = lambda: self.current_regime
 
         # Exit Pipeline (Phase 4)
         self._exit_pipeline = ExitPipeline(
@@ -466,24 +483,22 @@ class PaperTraderV4:
     # VIX / REGIME (kept in orchestrator - they set instance state)
     # =========================================================================
 
-    def _get_vix_level(self) -> float:
-        """Get current VIX level."""
+    def _update_vix(self) -> None:
+        """Fetch current VIX and update self.current_vix."""
         try:
+            import yfinance as yf  # Lazy import: heavy library only needed here
+
             vix_data = yf.Ticker("^VIX").history(period="1d")
             if not vix_data.empty and len(vix_data) >= 1:
-                import pandas as pd
-
                 vix = float(vix_data["Close"].iloc[-1])
                 if not pd.isna(vix) and vix > 0:
                     self.current_vix = vix
-                    return self.current_vix
+                    return
             self._logger.debug("VIX data empty, using default 20.0")
             self.current_vix = 20.0
-            return 20.0
         except Exception as e:
             self._logger.warning("VIX fetch error (using fail-close 30.0): %s", e)
             self.current_vix = 30.0
-            return 30.0
 
     def _get_vix_adjustment(self) -> float:
         """Get position size multiplier based on VIX level."""
@@ -493,7 +508,16 @@ class PaperTraderV4:
         return self.config.get_vix_position_multiplier(vix)
 
     def _get_transition_state(self) -> str:
-        """Get current regime transition state for CARVER sizing."""
+        """Get current regime transition state for CARVER sizing.
+
+        Intentionally maps regime 1:1 to an "ESTABLISHED" state without
+        tracking real transitions (e.g. BULL->BEAR timing). The scanner
+        already applies regime-specific entry filtering, so by the time
+        CARVER sizing queries this, the regime is treated as a stable
+        state rather than a transition event. True transition tracking
+        (with timestamps and decay) would add complexity with no
+        measurable sizing benefit at the current 5-min scan cadence.
+        """
         regime = self.current_regime
         if regime == "BULL":
             return "BULL_ESTABLISHED"
@@ -512,196 +536,115 @@ class PaperTraderV4:
 
         self._logger.info("--- Cycle %s ---", self.scan_count)
 
-        try:
-            # Update regime periodically
-            now = datetime.now()
-            if (
-                self.last_regime_check is None
-                or (now - self.last_regime_check).total_seconds() > 300
-            ):
+        # Update regime periodically
+        now = datetime.now()
+        if (
+            self.last_regime_check is None
+            or (now - self.last_regime_check).total_seconds() > 300
+        ):
+            try:
+                regime_state = self.regime_detector.get_full_regime()
+                if regime_state:
+                    self.current_regime = regime_state.trend_regime.value
+
                 try:
-                    regime_state = self.regime_detector.get_full_regime()
-                    if regime_state:
-                        self.current_regime = regime_state.trend_regime.value
+                    crypto_regime_obj, _ = self.sector_regime.get_sector_regime(
+                        "BTC-USD"
+                    )
+                    self.crypto_regime = crypto_regime_obj.value
+                except Exception as ce:
+                    self._logger.debug("Crypto regime check error: %s", ce)
 
-                    try:
-                        crypto_regime_obj, _ = self.sector_regime.get_sector_regime(
-                            "BTC-USD"
+                self._update_vix()
+                self.last_regime_check = now
+            except Exception as e:
+                self._logger.debug("Regime check error: %s", e)
+
+        # Process close requests from Telegram
+        self._exit_pipeline.process_close_requests()
+
+        # Update all positions
+        self._exit_pipeline.update_all_positions()
+
+        # Check sector movements
+        self._exit_pipeline.check_sector_movements()
+
+        # Flush state after exits so Telegram /status sees fresh data
+        # (scan_for_signals below takes 1-3 min, delaying the final save_state)
+        self.save_state()
+
+        # Scan for new signals
+        signals = self.scan_for_signals()
+        self.last_scan_time = datetime.now()
+
+        # Sort signals by absolute score
+        signals = sorted(
+            signals,
+            key=lambda x: (-abs(x.get("score", 0)), x.get("_sector_rank", 999)),
+        )
+        self._logger.debug(
+            "Signals prioritized by score: %s",
+            [(s["symbol"], s.get("score", 0)) for s in signals[:5]],
+        )
+
+        # Try to enter positions
+        # Track entries per portfolio this cycle for intra-cycle correlation
+        cycle_entries: dict[str, list[str]] = {pname: [] for pname in self.portfolios}
+
+        for signal_item in signals:
+            symbol = signal_item.get("symbol", "")
+            df = signal_item.get("_df")
+
+            for pname, portfolio in self.portfolios.items():
+                try:
+                    pf_cycle = cycle_entries[pname]
+                    pcfg = _PORTFOLIO_ENTRY_CONFIG[pname]
+
+                    # Call the portfolio-specific can_enter_* method
+                    filter_method = getattr(self._entry_pipeline, pcfg["method"])
+                    kwargs: dict = {"cycle_entries": pf_cycle}
+                    if pcfg["use_df"]:
+                        kwargs["df"] = df
+                    can, reason = filter_method(signal_item, portfolio, **kwargs)
+
+                    if can:
+                        # Resolve sizing flags (HYBRID uses sentinel strings)
+                        smart_flag = pcfg["smart"]
+                        carver_flag = pcfg["carver"]
+                        crypto = is_crypto(symbol)
+                        use_smart = smart_flag is True or (
+                            smart_flag == "crypto" and crypto
                         )
-                        self.crypto_regime = crypto_regime_obj.value
-                    except Exception as ce:
-                        self._logger.debug("Crypto regime check error: %s", ce)
+                        use_carver = carver_flag is True or (
+                            carver_flag == "stock" and not crypto
+                        )
 
-                    self._get_vix_level()
-                    self.last_regime_check = now
+                        entered = self._entry_pipeline.enter_position(
+                            portfolio,
+                            signal_item,
+                            use_smart_sizing=use_smart,
+                            use_carver_sizing=use_carver,
+                            df=df if pcfg["use_df"] else None,
+                        )
+                        if entered:
+                            pf_cycle.append(symbol)
+                    else:
+                        self._log_decision("SKIP", pname.upper(), symbol, reason)
+
                 except Exception as e:
-                    self._logger.debug("Regime check error: %s", e)
+                    self._logger.error(
+                        "[%s] Entry error for %s: %s",
+                        pname,
+                        symbol,
+                        e,
+                        exc_info=True,
+                    )
 
-            # Process close requests from Telegram
-            self._exit_pipeline.process_close_requests()
+        # Save state
+        self.save_state()
 
-            # Update all positions
-            self._exit_pipeline.update_all_positions()
-
-            # Check sector movements
-            self._exit_pipeline.check_sector_movements()
-
-            # Flush state after exits so Telegram /status sees fresh data
-            # (scan_for_signals below takes 1-3 min, delaying the final save_state)
-            self.save_state()
-
-            # Scan for new signals
-            signals = self.scan_for_signals()
-            self.last_scan_time = datetime.now()
-
-            # Sort signals by absolute score
-            signals = sorted(
-                signals,
-                key=lambda x: (-abs(x.get("score", 0)), x.get("_sector_rank", 999)),
-            )
-            self._logger.debug(
-                "Signals prioritized by score: %s",
-                [(s["symbol"], s.get("score", 0)) for s in signals[:5]],
-            )
-
-            # Try to enter positions
-            # Track entries per portfolio this cycle for intra-cycle correlation
-            cycle_entries: dict[str, list[str]] = {
-                pname: [] for pname in self.portfolios
-            }
-
-            for signal_item in signals:
-                symbol = signal_item.get("symbol", "")
-                df = signal_item.get("_df")
-
-                for pname, portfolio in self.portfolios.items():
-                    try:
-                        pf_cycle = cycle_entries[pname]
-
-                        if pname == "conservative":
-                            can, reason = self._entry_pipeline.can_enter_conservative(
-                                signal_item, portfolio, cycle_entries=pf_cycle
-                            )
-                            if can:
-                                entered = self._entry_pipeline.enter_position(
-                                    portfolio, signal_item
-                                )
-                                if entered:
-                                    pf_cycle.append(symbol)
-                                self.save_state()
-                            else:
-                                self._log_decision(
-                                    "SKIP", pname.upper(), symbol, reason
-                                )
-
-                        elif pname == "hybrid":
-                            can, reason = self._entry_pipeline.can_enter_hybrid(
-                                signal_item, portfolio, df=df, cycle_entries=pf_cycle
-                            )
-                            if can:
-                                use_smart = is_crypto(symbol)
-                                use_carver = not is_crypto(symbol)
-                                entered = self._entry_pipeline.enter_position(
-                                    portfolio,
-                                    signal_item,
-                                    use_smart_sizing=use_smart,
-                                    use_carver_sizing=use_carver,
-                                    df=df,
-                                )
-                                if entered:
-                                    pf_cycle.append(symbol)
-                                self.save_state()
-                            else:
-                                self._log_decision(
-                                    "SKIP", pname.upper(), symbol, reason
-                                )
-
-                        elif pname == "smart":
-                            can, reason = self._entry_pipeline.can_enter_smart(
-                                signal_item, portfolio, df=df, cycle_entries=pf_cycle
-                            )
-                            if can:
-                                entered = self._entry_pipeline.enter_position(
-                                    portfolio, signal_item, use_smart_sizing=True, df=df
-                                )
-                                if entered:
-                                    pf_cycle.append(symbol)
-                                self.save_state()
-                            else:
-                                self._log_decision(
-                                    "SKIP", pname.upper(), symbol, reason
-                                )
-
-                        elif pname == "carver":
-                            can, reason = self._entry_pipeline.can_enter_carver(
-                                signal_item, portfolio, cycle_entries=pf_cycle
-                            )
-                            if can:
-                                entered = self._entry_pipeline.enter_position(
-                                    portfolio,
-                                    signal_item,
-                                    use_carver_sizing=True,
-                                    df=df,
-                                )
-                                if entered:
-                                    pf_cycle.append(symbol)
-                                self.save_state()
-                            else:
-                                self._log_decision(
-                                    "SKIP", pname.upper(), symbol, reason
-                                )
-
-                        elif pname == "max":
-                            can, reason = self._entry_pipeline.can_enter_max(
-                                signal_item, portfolio, df=df, cycle_entries=pf_cycle
-                            )
-                            if can:
-                                entered = self._entry_pipeline.enter_position(
-                                    portfolio,
-                                    signal_item,
-                                    use_carver_sizing=True,
-                                    df=df,
-                                )
-                                if entered:
-                                    pf_cycle.append(symbol)
-                                self.save_state()
-                            else:
-                                self._log_decision(
-                                    "SKIP", pname.upper(), symbol, reason
-                                )
-
-                    except Exception as e:
-                        self._logger.error(
-                            "[%s] Entry error for %s: %s",
-                            pname,
-                            symbol,
-                            e,
-                            exc_info=True,
-                        )
-
-            # Save state
-            self.save_state()
-
-            # Reset error counter on success
-            self.cycle_errors = 0
-
-            cycle_time = time.time() - cycle_start
-            self._logger.info("Cycle %s complete in %.1fs", self.scan_count, cycle_time)
-
-        except Exception as e:
-            self.cycle_errors += 1
-            self._logger.error(
-                "Cycle error (%s/%s): %s",
-                self.cycle_errors,
-                self.max_consecutive_errors,
-                e,
-                exc_info=True,
-            )
-            if self.cycle_errors >= self.max_consecutive_errors:
-                self._logger.critical(
-                    "CRITICAL: %s consecutive cycle errors, halting", self.cycle_errors
-                )
-                raise
+        cycle_time = time.time() - cycle_start
+        self._logger.info("Cycle %s complete in %.1fs", self.scan_count, cycle_time)
 
     def print_status(self) -> None:
         """Print current portfolio status."""
@@ -934,24 +877,6 @@ class TelegramNotifier:
         except Exception as e:
             logger.debug("Telegram send error: %s", e)
             return False
-
-
-def check_kill_switch() -> bool:
-    """Check if kill switch file exists."""
-    return Path(KILL_SWITCH_FILE).exists()
-
-
-def write_heartbeat_standalone() -> None:
-    """Write heartbeat file (standalone function for daemon_watchdog)."""
-    try:
-        data = {
-            "timestamp": datetime.now().isoformat(),
-            "version": "v4",
-            "status": "running",
-        }
-        safe_write_json(str(HEARTBEAT_FILE), data)
-    except Exception as e:
-        logger.debug("Heartbeat standalone write error: %s", e)
 
 
 # =============================================================================

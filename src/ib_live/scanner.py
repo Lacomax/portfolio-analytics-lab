@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
@@ -144,6 +145,70 @@ class DataFetcherLike(Protocol):
     def fetch_batch(
         self, symbols: list[str], interval: str, period: str
     ) -> dict[str, Any]: ...
+
+
+# =========================================================================
+# SCAN CONTEXT — groups the 25+ parameters for scan_and_enter()
+# =========================================================================
+
+
+@dataclass
+class ScanContext:
+    """Groups all parameters needed by :func:`scan_and_enter`.
+
+    Avoids a 25+ keyword-argument function signature.  The caller
+    constructs one ``ScanContext`` and passes it as a single argument.
+    """
+
+    # Core dependencies
+    scorer: ScorerLike
+    data_fetcher: DataFetcherLike
+    validated_symbols: dict[str, str]
+    config: TradingConfig
+    portfolio_name: str
+
+    # Portfolio state
+    positions: dict[str, IBPositionBridge]
+    trades: list[Trade]
+    recently_closed: dict[str, datetime]
+    equity: float
+    cash: float
+    peak_equity: float
+    day_start_equity: float
+    consecutive_losses: int
+    current_regime: str
+    current_vix: float
+    cooling_until: datetime | None
+
+    # Optional dependencies
+    circuit_breaker: CircuitBreakerLike | None = None
+    calendar: CalendarLike | None = None
+    sector_regime: SectorRegimeLike | None = None
+
+    # Config values
+    vix_halt_level: float = 35.0
+    eod_close_minutes: int = 15
+    crypto_disabled: bool = False
+
+    # Notification + logging callbacks
+    notify_fn: Callable[[str], None] | None = None
+    log_decision_fn: Callable[[str, str, str], None] | None = None
+
+    # Entry execution callback (avoids circular import)
+    execute_entry_fn: Callable[[str, dict], bool] | None = None
+
+    # Concurrency
+    fetch_executor: ThreadPoolExecutor | None = None
+
+    # Price fetcher for live price override
+    get_current_price_fn: Callable[[str], float | None] | None = None
+
+    # Notification state (for state_updates propagation)
+    cb_notified: bool = False
+    cooling_notified: bool = False
+    leveraged_etfs: set[str] | list[str] | None = None
+
+    log: logging.Logger | None = None
 
 
 # =========================================================================
@@ -735,49 +800,7 @@ def calculate_shares(
 # =========================================================================
 
 
-def scan_and_enter(
-    *,
-    # Core dependencies
-    scorer: ScorerLike,
-    data_fetcher: DataFetcherLike,
-    validated_symbols: dict[str, str],
-    config: TradingConfig,
-    portfolio_name: str,
-    # Portfolio state
-    positions: dict[str, IBPositionBridge],
-    trades: list[Trade],
-    recently_closed: dict[str, datetime],
-    equity: float,
-    cash: float,
-    peak_equity: float,
-    day_start_equity: float,
-    consecutive_losses: int,
-    current_regime: str,
-    current_vix: float,
-    cooling_until: datetime | None,
-    # Optional dependencies
-    circuit_breaker: CircuitBreakerLike | None = None,
-    calendar: CalendarLike | None = None,
-    sector_regime: SectorRegimeLike | None = None,
-    # Config values
-    vix_halt_level: float = 35.0,
-    eod_close_minutes: int = 15,
-    crypto_disabled: bool = False,
-    # Notification + logging callbacks
-    notify_fn: Callable[[str], None] | None = None,
-    log_decision_fn: Callable[[str, str, str], None] | None = None,
-    # Entry execution callback (avoids circular import)
-    execute_entry_fn: Callable[[str, dict], bool] | None = None,
-    # Concurrency
-    fetch_executor: ThreadPoolExecutor | None = None,
-    # Price fetcher for live price override
-    get_current_price_fn: Callable[[str], float | None] | None = None,
-    # Notification state (for state_updates propagation)
-    cb_notified: bool = False,
-    cooling_notified: bool = False,
-    leveraged_etfs: set[str] | list[str] | None = None,
-    log: logging.Logger | None = None,
-) -> dict[str, Any]:
+def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
     """Scan all validated symbols for signals and attempt entries.
 
     Replicates paper_trader_v4.py scan_for_signals() pattern:
@@ -789,40 +812,7 @@ def scan_and_enter(
     6. For each signal: I/O checks -> core filter -> execute entry
 
     Args:
-        scorer: UnifiedSignalScorer instance.
-        data_fetcher: HybridFetcher for market data.
-        validated_symbols: Dict of symbol -> timeframe.
-        config: Frozen TradingConfig.
-        portfolio_name: Portfolio name (e.g. "CARVER").
-        positions: Current open positions.
-        trades: Completed trade history.
-        recently_closed: Recently closed symbols.
-        equity: Current equity.
-        cash: Current cash.
-        peak_equity: High-water mark.
-        day_start_equity: Equity at start of trading day.
-        consecutive_losses: Consecutive loss count.
-        current_regime: Market regime string.
-        current_vix: Current VIX.
-        cooling_until: When cooling period ends (or None).
-        circuit_breaker: CircuitBreakerManager (or None).
-        calendar: TradingCalendar (or None).
-        sector_regime: SectorRegimeDetector (or None).
-        vix_halt_level: VIX halt threshold.
-        eod_close_minutes: Minutes before close to stop entering.
-        crypto_disabled: Whether spot crypto is disabled for session.
-        notify_fn: Callback for Telegram notifications.
-        log_decision_fn: Callback ``(dtype, symbol, reason)`` for decision log.
-        execute_entry_fn: Callback ``(symbol, signal_dict) -> bool`` for
-            placing the actual IB bracket order. The caller provides this
-            to avoid coupling scanner to IB order logic.
-        fetch_executor: ThreadPoolExecutor for parallel data fetching.
-        get_current_price_fn: Callback ``(symbol) -> price|None`` for
-            live price override.
-        cb_notified: Current circuit breaker notification state.
-        cooling_notified: Current cooling notification state.
-        leveraged_etfs: Set of leveraged ETF symbols.
-        log: Logger instance.
+        ctx: A :class:`ScanContext` grouping all scan parameters.
 
     Returns:
         Dict with state updates the caller should apply::
@@ -836,6 +826,39 @@ def scan_and_enter(
                 "consecutive_losses": int,     # updated loss count
             }
     """
+    # Unpack ctx into local names for readability (avoids ctx.X everywhere)
+    scorer = ctx.scorer
+    data_fetcher = ctx.data_fetcher
+    validated_symbols = ctx.validated_symbols
+    config = ctx.config
+    portfolio_name = ctx.portfolio_name
+    positions = ctx.positions
+    trades = ctx.trades
+    recently_closed = ctx.recently_closed
+    equity = ctx.equity
+    cash = ctx.cash
+    peak_equity = ctx.peak_equity
+    day_start_equity = ctx.day_start_equity
+    consecutive_losses = ctx.consecutive_losses
+    current_regime = ctx.current_regime
+    current_vix = ctx.current_vix
+    cooling_until = ctx.cooling_until
+    circuit_breaker = ctx.circuit_breaker
+    calendar = ctx.calendar
+    sector_regime = ctx.sector_regime
+    vix_halt_level = ctx.vix_halt_level
+    eod_close_minutes = ctx.eod_close_minutes
+    crypto_disabled = ctx.crypto_disabled
+    notify_fn = ctx.notify_fn
+    log_decision_fn = ctx.log_decision_fn
+    execute_entry_fn = ctx.execute_entry_fn
+    fetch_executor = ctx.fetch_executor
+    get_current_price_fn = ctx.get_current_price_fn
+    cb_notified = ctx.cb_notified
+    cooling_notified = ctx.cooling_notified
+    leveraged_etfs = ctx.leveraged_etfs
+    log = ctx.log
+
     _log = log or logger
 
     result: dict[str, Any] = {
@@ -986,8 +1009,8 @@ def scan_and_enter(
                 if get_current_price_fn:
                     price = get_current_price_fn(sym)
                     if price and price > 0:
-                        sig["entry_price"] = get_price_in_usd(price, sym)
-
+                        # Already USD from helpers.get_current_price()
+                        sig["entry_price"] = price
                 signals.append(sig)
             except Exception as e:
                 _log.debug("Signal error %s: %s", sym, e)

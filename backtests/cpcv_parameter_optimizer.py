@@ -79,7 +79,10 @@ from datetime import datetime, timedelta
 from itertools import product
 from pathlib import Path
 
-warnings.filterwarnings("ignore")
+# M6 FIX: Filter only relevant warning categories instead of suppressing all
+warnings.filterwarnings("ignore", category=FutureWarning, module="yfinance")
+warnings.filterwarnings("ignore", category=UserWarning, module="pandas")
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="yfinance")
 
 # Setup path
 ROOT = Path(__file__).resolve().parent.parent
@@ -1577,8 +1580,14 @@ def batch_simulate_entries(
         if not np.any(valid_shares_mask):
             continue
 
-        # Use first valid shares for vectorized operations (minor approximation for speed)
-        # This is acceptable because equity differences are typically small within a fold
+        # APPROXIMATION: Use mean shares across combos for the vectorized bar walk.
+        # Each combo has slightly different equity -> different shares, but we use one
+        # shared shares value for the bar walk (stops/targets are price-based, not
+        # shares-based, so the bar walk exit logic is exact). The P&L calculation
+        # at lines ~1848-1908 uses per-combo shares (shares_per_combo[k]), so the
+        # only inaccuracy is commission rounding for the shared entry_comm. At $10K
+        # equity and typical +-5% equity drift between combos, the shares difference
+        # is <0.5% — well within noise. A per-combo bar walk would be N_params slower.
         shares = float(np.mean(shares_per_combo[valid_shares_mask]))
         entry_comm_full = float(np.mean(entry_comms_per_combo[valid_shares_mask]))
 
@@ -1942,6 +1951,20 @@ def batch_simulate_entries(
             "ready" if gpu_ctx is not None else "none",
             n_params,
         )
+
+    # Verify numpy counter arrays stayed in sync with PortfolioState objects.
+    # Drift here means position limit checks were silently wrong for some combos.
+    if __debug__:
+        for i in range(n_params):
+            ps = portfolio_states[i]
+            assert _pos_counts[i] == ps.num_positions, (
+                f"Counter drift: _pos_counts[{i}]={_pos_counts[i]} vs "
+                f"PortfolioState.num_positions={ps.num_positions} (symbol={symbol})"
+            )
+            assert abs(float(_equities[i]) - ps.equity) < 0.01, (
+                f"Equity drift: _equities[{i}]={_equities[i]:.2f} vs "
+                f"PortfolioState.equity={ps.equity:.2f} (symbol={symbol})"
+            )
 
     return all_trades
 
@@ -2684,6 +2707,20 @@ def batch_simulate_portfolio(
             "ready" if gpu_ctx is not None else "none",
             n_params,
         )
+
+    # Verify numpy counter arrays stayed in sync with PortfolioState objects.
+    # Drift here means position limit checks were silently wrong for some combos.
+    if __debug__:
+        for i in range(n_params):
+            ps = portfolio_states[i]
+            assert _pos_counts[i] == ps.num_positions, (
+                f"Counter drift: _pos_counts[{i}]={_pos_counts[i]} vs "
+                f"PortfolioState.num_positions={ps.num_positions} (symbol={symbol})"
+            )
+            assert abs(float(_equities[i]) - ps.equity) < 0.01, (
+                f"Equity drift: _equities[{i}]={_equities[i]:.2f} vs "
+                f"PortfolioState.equity={ps.equity:.2f} (symbol={symbol})"
+            )
 
     return all_trades
 

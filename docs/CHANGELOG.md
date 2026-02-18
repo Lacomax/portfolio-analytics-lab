@@ -5,6 +5,145 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.57.11] - 2026-02-18
+
+### Fixed — 28-item script audit (CRIT/HIGH/MED/LOW)
+
+#### CRITICAL (4) — telegram_daemon.py P&L consistency
+- **C1: P&L calculated 3 ways**: `_format_status_summary()` and `_format_all_portfolios()` used
+  nested `calc_closed_trades()` (NET-based, double-counted fees). Now all 3 views use
+  `_calc_portfolio_stats()` (GROSS-based, single fee deduction). Eliminated both nested functions.
+- **C2: Hardcoded initial_capital=10000**: `_format_full_status()` leader percentage used hardcoded
+  10000 instead of reading from portfolio state. Fixed to use per-portfolio `initial_capital`.
+- **C3: P&L without multiplier**: `_format_portfolio_detail()` inline P&L ignored `pos.multiplier`
+  for futures/CFDs. Fixed by delegating to `_calc_position_pnl()`.
+- **C4: Stale win rate**: `_format_all_portfolios()` read `win_rate` from state file (stale).
+  Auto-resolved by C1 — now uses freshly computed `_calc_portfolio_stats()['win_rate']`.
+
+#### HIGH (8)
+- **H1: ScanContext dataclass** (`src/ib_live/scanner.py`): Replaced 25+ loose parameters to
+  `scan_and_enter()` with `@dataclass ScanContext` grouping state, config, and function refs.
+- **H2: Property proxy removal** (`ib_live_v4.py`): Removed ~10 boilerplate property getters/setters
+  that delegated to `self.state.X`. All internal refs now use `self.state.*` directly.
+- **H3: Late imports** (`telegram_daemon.py`): Moved `TradingCalendar` and `fetch_live_prices`
+  imports from mid-file (after logging setup) to top-level import section.
+- **H4: CSV parsing dedup** (`daemon_watchdog.py`): Extracted `_parse_ciminstance_csv()` shared
+  helper, used in both `_kill_all_trading_processes()` and `_verify_all_stopped()`.
+- **H5: Hardcoded project dir** (`daemon_watchdog.py`): Replaced `"13_claude"` with dynamic
+  `Path(__file__).parent.name` for process matching.
+- **H6: `pd` variable shadowing** (`serve_dashboard.py`): Renamed local `pd = portfolios.get(pn)`
+  to `pdata` in `_risk_section()` and `_analytics_section()` to avoid shadowing `pandas`.
+- **H7: Lazy yfinance** (`paper_trader_v4.py`): Moved `import yfinance` from top-level to inside
+  `_update_vix()` (only consumer).
+- **H8: Import consolidation** (`ib_live_v4.py`): Consolidated 8 identical `try/except ImportError`
+  blocks into a helper loop with `_optional_import()`.
+
+#### MEDIUM (10)
+- **M1**: `_get_regime_from_signals()` now uses `self.signals_file` instead of duplicating path.
+- **M3**: Dashboard footer version now dynamic via `git describe --tags --always`.
+- **M4**: OHLCV cache race condition fixed with double-check locking pattern.
+- **M5**: Confirmed server binds to `127.0.0.1` (already correct).
+- **M6**: Replaced `warnings.filterwarnings("ignore")` with targeted category filters in 3 backtest
+  files (`backtest_production_v2.py`, `cpcv_multi_portfolio.py`, `cpcv_parameter_optimizer.py`).
+- **M7**: CPCV decomposition deferred to roadmap (3,692 LOC monolith noted for future split).
+- **M8**: Removed duplicate `get_config` import in `paper_trader_v4.py`.
+- **M9**: Fixed unnecessary f-string `f"{'=' * 60}"` → `"=" * 60`.
+- **M10**: Documented `_get_transition_state()` intent (regime = state, not transition).
+- **M2**: Auto-resolved by C1 (both nested `calc_closed_trades()` eliminated).
+
+#### LOW (5)
+- **L1**: Removed dead `TELEGRAM_ERRORS_AVAILABLE = True` variable.
+- **L2**: Removed dead `ANALYTICS_AVAILABLE = False` variable.
+- **L3**: Kept `_format_analytics_nav()` (still mapped in nav_handlers dict, returns "use /metrics").
+- **L4**: Moved inline trading quotes array to module constant `_TRADING_QUOTES`.
+- **L5**: Removed unreliable `__del__` from `IBLiveTraderV4` (executor already closed in `_shutdown()`).
+
+### Changed
+- 13 files modified, 706 insertions, 1,412 deletions (net -706 LOC).
+- 2,983 tests passing, 0 failures. Ruff 0 errors.
+
+## [3.57.10] - 2026-02-18
+
+### Fixed — Telegram P&L bug for futures/CFDs
+- **Inline P&L ignored multiplier**: 3 locations in `telegram_daemon.py` calculated P&L as
+  `(current - entry) * shares`, ignoring `pos.multiplier`. For MES (multiplier=5.0), reported P&L
+  was 5x too low. Fixed by delegating to `calc_position_pnl()` (multiplier-aware, via
+  `src/utils/pnl_calculator.py`).
+
+### Refactored — telegram_daemon.py cleanup (8 items)
+- **`unpack_portfolios()`**: New helper in `src/telegram/formatters.py` wraps `extract_portfolios()`
+  + 5x `.get()` into one-liner. Replaced 5 identical 6-line blocks.
+- **`calc_open_positions_pnl()`**: New helper in `src/telegram/formatters.py` replaces 2 nested
+  `calc_open_positions()` closures. Uses `calc_position_pnl()` for multiplier-aware P&L.
+- **`max_trades` → `max_trade_history`**: Renamed variable that shadowed `format_trades(max_trades=3)`
+  parameter name in `_format_trades_summary()`.
+- **V3 → V4**: Fixed 2 leftover `"TELEGRAM BOT V3"` strings in `main()`.
+- **Shadow import**: Removed `import datetime as dt` inside method body, uses `time` from
+  module-level `from datetime import datetime, time, timedelta`.
+- **Dict dispatch**: Replaced 13-branch if/elif in `_process_button_action()` with 2 dict lookups
+  (`portfolio_map` + `nav_handlers`).
+
+### Changed
+- `src/telegram/formatters.py`: Added `unpack_portfolios()` and `calc_open_positions_pnl()`.
+- `telegram_daemon.py`: All 9 fixes above. Consolidated 2 `from src.telegram.formatters import`
+  blocks into 1.
+
+## [3.57.9] - 2026-02-18
+
+### Refactored — paper_trader_v4.py architectural cleanup (6 items)
+- **Dispatch table**: Replaced 95-line if/elif entry chain with `_PORTFOLIO_ENTRY_CONFIG` dict +
+  generic loop (~30 lines). HYBRID's asymmetric sizing (SMART for crypto, CARVER for stocks)
+  encoded via sentinel values (`"smart": "crypto"`, `"carver": "stock"`).
+- **save_state() reduction**: Removed 5 per-entry `save_state()` calls in `run_cycle()`. Now
+  exactly 2 per cycle: post-exit flush (for Telegram freshness) + end-of-cycle.
+- **Error counter unification**: Removed redundant `self.cycle_errors` instance variable and its
+  inner try/except in `run_cycle()`. Errors propagate naturally to `run()` which already counts
+  `consecutive_errors` and halts after 5.
+- **`_get_vix_level()` → `_update_vix()`**: Renamed, returns None (callers already discarded the
+  return value). Moved `import pandas as pd` to module level.
+- **Regime injection**: `EntryPipeline.__init__()` now takes `current_regime_getter: Callable` as
+  a constructor parameter instead of being monkey-patched after construction.
+- **Dead code removal**: Removed `self.signal_store` init block (never read), `check_kill_switch()`
+  (never called), `write_heartbeat_standalone()` (never called).
+
+### Changed
+- `paper_trader_v4.py`: All 6 refactoring items above (~90 lines net reduction).
+- `src/paper_trading/entry_pipeline.py`: Added `current_regime_getter` constructor param.
+- `tests/test_entry_pipeline.py`: Updated `_make_pipeline()` for new constructor signature.
+- `tests/test_intra_cycle_correlation.py`: Updated 3 EntryPipeline constructor calls.
+
+## [3.57.8] - 2026-02-18
+
+### Refactored — TraderState replaces mutable wrapper lists (IB Live V4)
+- **Problem**: Exit executor used `cash_w = [self.cash]` mutable wrapper lists for pass-by-reference
+  scalar state. This pattern already caused a bug (v3.55.2: stale cash in reconciliation) and was
+  error-prone: forgetting to read back `self.cash = cash_w[0]` silently left state stale.
+- **Fix**: New `TraderState` dataclass (`src/ib_live/trader_state.py`) holds all mutable financial
+  scalars (cash, equity, commissions, consecutive_losses, cooling_until, loss_times, etc.). Passed by
+  reference to modules — no read-back needed. Property proxies on `IBLiveTraderV4` maintain backward
+  compatibility (`self.cash` delegates to `self.state.cash`).
+- **Thread safety**: `save_state()` now acquires `state.lock` to prevent OrderMonitor callbacks from
+  reading half-updated scalars during serialization.
+
+### Fixed — 7 architectural hardening items
+- **Mandatory deps for live**: `CircuitBreakerManager` and `UnifiedSignalScorer` now required for
+  non-dry-run mode. Raises `RuntimeError` on missing imports instead of silent degradation.
+- **Portfolio mismatch is fatal**: Starting CARVER with SMART positions now exits with error unless
+  `--force` flag is used. Previously only logged a warning while applying wrong exit rules.
+- **Cached closures**: `_make_execute_entry_fn()` and `_make_execute_full_exit_fn()` now cached at
+  `__init__` (LOW-A10), matching the pattern used for `_place_stop_fn`/`_on_orphaned_order_fn`.
+- **Executor cleanup**: `__del__` added to `IBLiveTraderV4` to shut down `ThreadPoolExecutor` if
+  init fails before `run()` reaches its `finally` block.
+- **Merged `get_config()` calls**: Reduced from 3 to 2 (moved `connection_check_cycles` to `__init__`).
+- **Sleep comment**: Documented why the main loop sleep is capped at 30s (shutdown responsiveness).
+
+### Changed
+- `src/ib_live/exit_executor.py`: 5 functions refactored — 6 wrapper list params replaced with
+  single `state: TraderState` param. 20 mutation sites, 8 pass-through call sites updated.
+- `ib_live_v4.py`: TraderState integration, property proxies, all 8 fixes above.
+- `tests/test_ib_exit_executor.py`: All 61 tests updated for TraderState interface.
+- `tests/test_currency_consistency.py`: Updated `complete_closing_exit` call for TraderState.
+
 ## [3.57.7] - 2026-02-17
 
 ### Fixed — Duplicate IB Stop Orders After Daemon Restart (Bug #60)

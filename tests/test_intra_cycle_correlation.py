@@ -410,6 +410,7 @@ class TestEntryPipelineCycleEntries:
             get_vix_adjustment=MagicMock(return_value=1.0),
             get_transition_state=MagicMock(return_value=None),
             current_vix_getter=MagicMock(return_value=15.0),
+            current_regime_getter=lambda: "SIDEWAYS",
         )
 
         pipeline._check_circuit_breakers = MagicMock(return_value=(True, "OK"))
@@ -457,6 +458,7 @@ class TestEntryPipelineCycleEntries:
             get_vix_adjustment=MagicMock(return_value=1.0),
             get_transition_state=MagicMock(return_value=None),
             current_vix_getter=MagicMock(return_value=15.0),
+            current_regime_getter=lambda: "SIDEWAYS",
         )
 
         pipeline._check_circuit_breakers = MagicMock(return_value=(True, "OK"))
@@ -503,6 +505,7 @@ class TestEntryPipelineCycleEntries:
             get_vix_adjustment=MagicMock(return_value=1.0),
             get_transition_state=MagicMock(return_value=None),
             current_vix_getter=MagicMock(return_value=15.0),
+            current_regime_getter=lambda: "SIDEWAYS",
         )
 
         # Mock check_base_entry_criteria to verify it receives cycle_entries

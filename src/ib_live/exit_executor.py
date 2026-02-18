@@ -44,6 +44,7 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, Position, Trade
+from src.ib_live.trader_state import TraderState
 from src.ibkr.connector import IBKRConnector
 from src.ibkr.order_monitor import OrderMonitor
 from src.ibkr.orders import (
@@ -155,13 +156,7 @@ def update_all_positions(
     # State containers (mutated in-place)
     trades: list[Trade],
     recently_closed: dict[str, datetime],
-    # Scalar state (mutable container for pass-by-reference)
-    cash: list[float],
-    equity: list[float],
-    total_commissions: list[float],
-    consecutive_losses: list[int],
-    cooling_until: list[datetime | None],
-    loss_times_ref: list[list[datetime]] | None = None,
+    state: TraderState,
     current_vix: float = 20.0,
     # Callbacks
     get_current_price: _GetCurrentPriceFn | None = None,
@@ -196,11 +191,7 @@ def update_all_positions(
         portfolio_name: Active portfolio name (e.g. "CARVER").
         trades: Trade history list (appended on exit).
         recently_closed: Recently closed dict (mutated on exit).
-        cash: Single-element list wrapping current cash (mutated on exit).
-        equity: Single-element list wrapping current equity (mutated on exit).
-        total_commissions: Single-element list wrapping total commissions.
-        consecutive_losses: Single-element list wrapping consecutive loss count.
-        cooling_until: Single-element list wrapping cooling deadline.
+        state: TraderState holding mutable financial state.
         current_vix: Latest VIX value for protective close logic.
         get_current_price: Callback ``(symbol) -> float``.
         get_contract: Callback ``(symbol) -> contract | None``.
@@ -265,8 +256,7 @@ def update_all_positions(
                             positions=positions,
                             trades=trades,
                             recently_closed=recently_closed,
-                            cash=cash,
-                            total_commissions=total_commissions,
+                            state=state,
                             config=config,
                             portfolio_name=portfolio_name,
                             recalculate_equity=recalculate_equity,
@@ -342,11 +332,7 @@ def update_all_positions(
                 portfolio_name=portfolio_name,
                 trades=trades,
                 recently_closed=recently_closed,
-                cash=cash,
-                equity=equity,
-                total_commissions=total_commissions,
-                consecutive_losses=consecutive_losses,
-                cooling_until=cooling_until,
+                state=state,
                 current_vix=current_vix,
                 get_current_price=get_current_price,
                 get_contract=get_contract,
@@ -385,11 +371,7 @@ def update_position(
     # State containers
     trades: list[Trade],
     recently_closed: dict[str, datetime],
-    cash: list[float],
-    equity: list[float],
-    total_commissions: list[float],
-    consecutive_losses: list[int],
-    cooling_until: list[datetime | None],
+    state: TraderState,
     current_vix: float = 20.0,
     # Callbacks
     get_current_price: _GetCurrentPriceFn | None = None,
@@ -432,11 +414,7 @@ def update_position(
         portfolio_name: Active portfolio name.
         trades: Trade history (appended on exit).
         recently_closed: Recently closed dict (mutated on exit).
-        cash: Single-element list wrapping current cash.
-        equity: Single-element list wrapping current equity.
-        total_commissions: Single-element list wrapping total commissions.
-        consecutive_losses: Single-element list wrapping consecutive loss count.
-        cooling_until: Single-element list wrapping cooling deadline.
+        state: TraderState holding mutable financial state.
         current_vix: Latest VIX value.
         get_current_price: ``(symbol) -> float`` callback.
         get_contract: ``(symbol) -> contract | None`` callback.
@@ -541,10 +519,7 @@ def update_position(
                     positions=positions,
                     trades=trades,
                     recently_closed=recently_closed,
-                    cash=cash,
-                    total_commissions=total_commissions,
-                    consecutive_losses=consecutive_losses,
-                    cooling_until=cooling_until,
+                    state=state,
                     config=config,
                     portfolio_name=portfolio_name,
                     get_contract=get_contract,
@@ -599,10 +574,7 @@ def update_position(
                             positions=positions,
                             trades=trades,
                             recently_closed=recently_closed,
-                            cash=cash,
-                            total_commissions=total_commissions,
-                            consecutive_losses=consecutive_losses,
-                            cooling_until=cooling_until,
+                            state=state,
                             config=config,
                             portfolio_name=portfolio_name,
                             get_contract=get_contract,
@@ -636,10 +608,7 @@ def update_position(
                             positions=positions,
                             trades=trades,
                             recently_closed=recently_closed,
-                            cash=cash,
-                            total_commissions=total_commissions,
-                            consecutive_losses=consecutive_losses,
-                            cooling_until=cooling_until,
+                            state=state,
                             config=config,
                             portfolio_name=portfolio_name,
                             get_contract=get_contract,
@@ -666,8 +635,7 @@ def update_position(
                 current_price=current_price,
                 positions=positions,
                 trades=trades,
-                cash=cash,
-                total_commissions=total_commissions,
+                state=state,
                 config=config,
                 portfolio_name=portfolio_name,
                 get_contract=get_contract,
@@ -703,10 +671,7 @@ def update_position(
                     positions=positions,
                     trades=trades,
                     recently_closed=recently_closed,
-                    cash=cash,
-                    total_commissions=total_commissions,
-                    consecutive_losses=consecutive_losses,
-                    cooling_until=cooling_until,
+                    state=state,
                     config=config,
                     portfolio_name=portfolio_name,
                     get_contract=get_contract,
@@ -758,10 +723,7 @@ def update_position(
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=cash,
-            total_commissions=total_commissions,
-            consecutive_losses=consecutive_losses,
-            cooling_until=cooling_until,
+            state=state,
             config=config,
             portfolio_name=portfolio_name,
             get_contract=get_contract,
@@ -1077,11 +1039,7 @@ def execute_full_exit(
     positions: dict[str, IBPositionBridge],
     trades: list[Trade],
     recently_closed: dict[str, datetime],
-    cash: list[float],
-    total_commissions: list[float],
-    consecutive_losses: list[int],
-    cooling_until: list[datetime | None],
-    loss_times_ref: list[list[datetime]] | None = None,
+    state: TraderState,
     # Config
     config: TradingConfig,
     portfolio_name: str,
@@ -1117,10 +1075,7 @@ def execute_full_exit(
         positions: Open positions dict (position removed on success).
         trades: Trade history list (appended on exit).
         recently_closed: Recently closed dict (mutated on exit).
-        cash: Single-element list wrapping current cash.
-        total_commissions: Single-element list wrapping total commissions.
-        consecutive_losses: Single-element list wrapping consecutive loss count.
-        cooling_until: Single-element list wrapping cooling deadline.
+        state: TraderState holding mutable financial state.
         config: Frozen TradingConfig.
         portfolio_name: Active portfolio name.
         get_contract: ``(symbol) -> contract | None`` callback.
@@ -1321,22 +1276,22 @@ def execute_full_exit(
         pnl_cash = (
             pos.shares * (actual_exit_price - pos.entry_price) * pos.multiplier * d_sign
         )
-        cash[0] += pos.margin_cost * pos.shares + pnl_cash - exit_commission
+        state.cash += pos.margin_cost * pos.shares + pnl_cash - exit_commission
     elif getattr(pos, "direction", "long").lower() == "short":
-        cash[0] += (
+        state.cash += (
             pos.shares * (2 * pos.entry_price - actual_exit_price) * pos.multiplier
             - exit_commission
         )
     else:
-        cash[0] += pos.shares * actual_exit_price * pos.multiplier - exit_commission
-    total_commissions[0] += exit_commission
+        state.cash += pos.shares * actual_exit_price * pos.multiplier - exit_commission
+    state.total_commissions += exit_commission
     if recalculate_equity:
         recalculate_equity()
 
     # Update losses & cooling using time-windowed approach
     cd = config.cooldown
     is_eod = exit_reason.startswith("EOD")
-    _lt = loss_times_ref[0] if loss_times_ref else []
+    _lt = state.loss_times
     if is_eod or not cd.enabled:
         pass  # EOD exits are forced closures, not failures -- skip cooling
     elif net_pnl < cd.min_loss_dollars:
@@ -1345,28 +1300,26 @@ def execute_full_exit(
         _lt.append(now)
         window_start = now - timedelta(hours=cd.loss_window_hours)
         _lt[:] = [t for t in _lt if t >= window_start]
-        consecutive_losses[0] = len(_lt)
-        if loss_times_ref:
-            loss_times_ref[0] = _lt
-        if consecutive_losses[0] >= cd.consecutive_losses_threshold:
-            cooling_until[0] = datetime.now() + timedelta(
+        state.consecutive_losses = len(_lt)
+        state.loss_times = _lt
+        if state.consecutive_losses >= cd.consecutive_losses_threshold:
+            state.cooling_until = datetime.now() + timedelta(
                 minutes=cd.cooldown_duration_minutes
             )
             _log.warning(
                 "[COOLING] Activated: %d losses in %sh window > $%s -> %dmin pause",
-                consecutive_losses[0],
+                state.consecutive_losses,
                 cd.loss_window_hours,
                 cd.min_loss_dollars,
                 cd.cooldown_duration_minutes,
             )
             if notify:
                 notify(
-                    f"COOLING ACTIVATED -- {consecutive_losses[0]} losses "
+                    f"COOLING ACTIVATED -- {state.consecutive_losses} losses "
                     f"in {cd.loss_window_hours}h -> {cd.cooldown_duration_minutes}min pause"
                 )
             # Clear after triggering
-            if loss_times_ref:
-                loss_times_ref[0] = []
+            state.loss_times = []
     # Wins don't clear loss_times — time window handles expiration
 
     # Track recently closed
@@ -1428,8 +1381,7 @@ def complete_closing_exit(
     positions: dict[str, IBPositionBridge],
     trades: list[Trade],
     recently_closed: dict[str, datetime],
-    cash: list[float],
-    total_commissions: list[float],
+    state: TraderState,
     # Config
     config: TradingConfig,
     portfolio_name: str,
@@ -1454,8 +1406,7 @@ def complete_closing_exit(
         positions: Open positions dict (position removed on success).
         trades: Trade history list (appended).
         recently_closed: Recently closed dict (mutated).
-        cash: Single-element list wrapping current cash.
-        total_commissions: Single-element list wrapping total commissions.
+        state: TraderState holding mutable financial state.
         config: Frozen TradingConfig.
         portfolio_name: Active portfolio name (informational).
         recalculate_equity: Equity recalculation callback.
@@ -1510,15 +1461,15 @@ def complete_closing_exit(
         pnl_cash = (
             pos.shares * (actual_exit_price - pos.entry_price) * pos.multiplier * d_sign
         )
-        cash[0] += pos.margin_cost * pos.shares + pnl_cash - exit_commission
+        state.cash += pos.margin_cost * pos.shares + pnl_cash - exit_commission
     elif getattr(pos, "direction", "long").lower() == "short":
-        cash[0] += (
+        state.cash += (
             pos.shares * (2 * pos.entry_price - actual_exit_price) * pos.multiplier
             - exit_commission
         )
     else:
-        cash[0] += pos.shares * actual_exit_price * pos.multiplier - exit_commission
-    total_commissions[0] += exit_commission
+        state.cash += pos.shares * actual_exit_price * pos.multiplier - exit_commission
+    state.total_commissions += exit_commission
     if recalculate_equity:
         recalculate_equity()
 
@@ -1563,8 +1514,7 @@ def execute_partial_exit(
     # State containers
     positions: dict[str, IBPositionBridge],
     trades: list[Trade],
-    cash: list[float],
-    total_commissions: list[float],
+    state: TraderState,
     # Config
     config: TradingConfig,
     portfolio_name: str,
@@ -1593,8 +1543,7 @@ def execute_partial_exit(
         current_price: Current market price.
         positions: Open positions dict (not removed — just shares reduced).
         trades: Trade history list (partial trade appended).
-        cash: Single-element list wrapping current cash.
-        total_commissions: Single-element list wrapping total commissions.
+        state: TraderState holding mutable financial state.
         config: Frozen TradingConfig.
         portfolio_name: Active portfolio name (informational).
         get_contract: ``(symbol) -> contract | None`` callback.
@@ -1770,15 +1719,15 @@ def execute_partial_exit(
         pnl_cash = (
             partial_shares * (exit_price - pos.entry_price) * pos.multiplier * d_sign
         )
-        cash[0] += pos.margin_cost * partial_shares + pnl_cash - exit_commission
+        state.cash += pos.margin_cost * partial_shares + pnl_cash - exit_commission
     elif getattr(pos, "direction", "long").lower() == "short":
-        cash[0] += (
+        state.cash += (
             partial_shares * (2 * pos.entry_price - exit_price) * pos.multiplier
             - exit_commission
         )
     else:
-        cash[0] += partial_shares * exit_price * pos.multiplier - exit_commission
-    total_commissions[0] += exit_commission
+        state.cash += partial_shares * exit_price * pos.multiplier - exit_commission
+    state.total_commissions += exit_commission
     if recalculate_equity:
         recalculate_equity()
 

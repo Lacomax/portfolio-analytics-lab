@@ -175,6 +175,57 @@ def _release_singleton_lock():
         logger.warning(f"Could not remove PID file: {e}")
 
 
+def _parse_ciminstance_csv(stdout: str) -> list[tuple[int, str]]:
+    """Parse CSV output from PowerShell Get-CimInstance ConvertTo-Csv.
+
+    Expects CSV with header row: "ProcessId","CommandLine"
+
+    Args:
+        stdout: Raw stdout from PowerShell ConvertTo-Csv -NoTypeInformation
+
+    Returns:
+        List of (pid, cmdline) tuples parsed from the CSV output.
+    """
+    results: list[tuple[int, str]] = []
+    lines = stdout.strip().split("\n")
+    for line in lines[1:]:  # Skip header row
+        if not line.strip():
+            continue
+        # CSV format: "ProcessId","CommandLine"
+        # Parse carefully - CommandLine may contain quotes and commas
+        line = line.strip()
+        if line.startswith('"'):
+            # Find first field (ProcessId)
+            first_quote_end = line.find('","')
+            if first_quote_end == -1:
+                continue
+            pid_str = line[1:first_quote_end]
+            cmdline = (
+                line[first_quote_end + 3 : -1]
+                if line.endswith('"')
+                else line[first_quote_end + 3 :]
+            )
+        else:
+            parts = line.split(",", 1)
+            if len(parts) < 2:
+                continue
+            pid_str = parts[0].strip().strip('"')
+            cmdline = parts[1].strip().strip('"')
+
+        try:
+            pid = int(pid_str)
+        except ValueError:
+            continue
+
+        results.append((pid, cmdline))
+    return results
+
+
+# H5 FIX: Dynamic project directory name for process matching
+# Instead of hardcoding "13_claude", derive from the actual project parent directory.
+_PROJECT_DIR_NAME = Path(__file__).parent.name.lower()
+
+
 class DaemonWatchdog:
     """Monitors and restarts trading daemons."""
 
@@ -355,36 +406,7 @@ class DaemonWatchdog:
                 )
 
                 pids_to_kill = []
-                lines = result.stdout.strip().split("\n")
-                for line in lines[1:]:  # Skip header row
-                    if not line.strip():
-                        continue
-                    # CSV format: "ProcessId","CommandLine"
-                    # Parse carefully - CommandLine may contain quotes and commas
-                    line = line.strip()
-                    if line.startswith('"'):
-                        # Find first field (ProcessId)
-                        first_quote_end = line.find('","')
-                        if first_quote_end == -1:
-                            continue
-                        pid_str = line[1:first_quote_end]
-                        cmdline = (
-                            line[first_quote_end + 3 : -1]
-                            if line.endswith('"')
-                            else line[first_quote_end + 3 :]
-                        )
-                    else:
-                        parts = line.split(",", 1)
-                        if len(parts) < 2:
-                            continue
-                        pid_str = parts[0].strip().strip('"')
-                        cmdline = parts[1].strip().strip('"')
-
-                    try:
-                        pid = int(pid_str)
-                    except ValueError:
-                        continue
-
+                for pid, cmdline in _parse_ciminstance_csv(result.stdout):
                     if pid == current_pid:
                         continue
 
@@ -398,7 +420,7 @@ class DaemonWatchdog:
                             break
                     if not matched_script and "tradebot" in cmdline_lower:
                         matched_script = "tradebot"
-                    if not matched_script and "13_claude" in cmdline_lower:
+                    if not matched_script and _PROJECT_DIR_NAME in cmdline_lower:
                         matched_script = "tradebot"
 
                     if matched_script:
@@ -473,34 +495,7 @@ class DaemonWatchdog:
                     timeout=10,
                 )
 
-                lines = result.stdout.strip().split("\n")
-                for line in lines[1:]:  # Skip header row
-                    if not line.strip():
-                        continue
-                    # CSV format: "ProcessId","CommandLine"
-                    line = line.strip()
-                    if line.startswith('"'):
-                        first_quote_end = line.find('","')
-                        if first_quote_end == -1:
-                            continue
-                        pid_str = line[1:first_quote_end]
-                        cmdline = (
-                            line[first_quote_end + 3 : -1]
-                            if line.endswith('"')
-                            else line[first_quote_end + 3 :]
-                        )
-                    else:
-                        parts = line.split(",", 1)
-                        if len(parts) < 2:
-                            continue
-                        pid_str = parts[0].strip().strip('"')
-                        cmdline = parts[1].strip().strip('"')
-
-                    try:
-                        pid = int(pid_str)
-                    except ValueError:
-                        continue
-
+                for pid, cmdline in _parse_ciminstance_csv(result.stdout):
                     if pid == current_pid:
                         continue
 
@@ -513,6 +508,9 @@ class DaemonWatchdog:
                             return False
                     if "tradebot" in cmdline_lower:
                         logger.debug(f"Found tradebot process (PID {pid})")
+                        return False
+                    if _PROJECT_DIR_NAME in cmdline_lower:
+                        logger.debug(f"Found project process (PID {pid})")
                         return False
 
                 return True

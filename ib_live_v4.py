@@ -52,6 +52,7 @@ from src.ib_live import (
     status_printer,
 )
 from src.ib_live.constants import KILL_SWITCH_FILE, PROJECT_ROOT
+from src.ib_live.trader_state import TraderState
 
 # ── IB Integration ──────────────────────────────────────────────────────────
 from src.ibkr.connector import IBKRConnector
@@ -59,46 +60,35 @@ from src.ibkr.order_monitor import OrderMonitor
 from src.ibkr.orders import OrderManager
 from src.ibkr.position_bridge import IBPositionBridge
 
+
 # ── Optional Dependencies (fail gracefully) ─────────────────────────────────
-try:
-    from src.calendar.trading_calendar import TradingCalendar
-except ImportError:
-    TradingCalendar = None  # type: ignore[assignment, misc]
+def _optional_import(module: str, name: str):
+    """Import *name* from *module*, returning None on ImportError."""
+    try:
+        from importlib import import_module
 
-try:
-    from src.market_data.hybrid_fetcher import HybridFetcher
-except ImportError:
-    HybridFetcher = None  # type: ignore[assignment, misc]
+        mod = import_module(module)
+        return getattr(mod, name)
+    except ImportError:
+        return None
 
-try:
-    from src.ib_live.ib_data_fetcher import IBDataFetcher
-except ImportError:
-    IBDataFetcher = None  # type: ignore[assignment, misc]
 
-try:
-    from src.regime.market_regime import MarketRegimeDetector
-except ImportError:
-    MarketRegimeDetector = None  # type: ignore[assignment, misc]
-
-try:
-    from src.regime.market_regime import SectorRegimeDetector
-except ImportError:
-    SectorRegimeDetector = None  # type: ignore[assignment, misc]
-
-try:
-    from src.risk.circuit_breaker import CircuitBreakerManager
-except ImportError:
-    CircuitBreakerManager = None  # type: ignore[assignment, misc]
-
-try:
-    from src.signals.unified_scorer import UnifiedSignalScorer
-except ImportError:
-    UnifiedSignalScorer = None  # type: ignore[assignment, misc]
-
-try:
-    from src.utils.price_fetcher import PriceFetcher
-except ImportError:
-    PriceFetcher = None  # type: ignore[assignment, misc]
+TradingCalendar = _optional_import("src.calendar.trading_calendar", "TradingCalendar")
+HybridFetcher = _optional_import("src.market_data.hybrid_fetcher", "HybridFetcher")
+IBDataFetcher = _optional_import("src.ib_live.ib_data_fetcher", "IBDataFetcher")
+MarketRegimeDetector = _optional_import(
+    "src.regime.market_regime", "MarketRegimeDetector"
+)
+SectorRegimeDetector = _optional_import(
+    "src.regime.market_regime", "SectorRegimeDetector"
+)
+CircuitBreakerManager = _optional_import(
+    "src.risk.circuit_breaker", "CircuitBreakerManager"
+)
+UnifiedSignalScorer = _optional_import(
+    "src.signals.unified_scorer", "UnifiedSignalScorer"
+)
+PriceFetcher = _optional_import("src.utils.price_fetcher", "PriceFetcher")
 
 # ── Logging ─────────────────────────────────────────────────────────────────
 logger = logging.getLogger("ib_live_v4")
@@ -167,23 +157,36 @@ class IBLiveTraderV4:
         self.calendar = calendar
         self.circuit_breaker = circuit_breaker
 
+        # ── Mandatory dependencies for live mode ──────────────────────
+        if not dry_run:
+            if circuit_breaker is None:
+                raise RuntimeError(
+                    "CircuitBreakerManager is required for live mode "
+                    "(use --dry-run to skip)"
+                )
+            if scorer is None:
+                raise RuntimeError(
+                    "UnifiedSignalScorer is required for live mode "
+                    "(use --dry-run to skip)"
+                )
+
         # ── Equity ──────────────────────────────────────────────────────
         self.virtual_equity_mode = virtual_equity is not None
         self.initial_capital = virtual_equity or 10000.0
-        self.equity = self.initial_capital
-        self.cash = self.initial_capital
-        self.total_commissions = 0.0
-        self.peak_equity = self.initial_capital
-        self.day_start_equity = self.initial_capital
-        self.day_start_date = datetime.now().strftime("%Y-%m-%d")
+
+        # ── Mutable financial state (shared by reference with modules) ──
+        self.state = TraderState(
+            cash=self.initial_capital,
+            equity=self.initial_capital,
+            peak_equity=self.initial_capital,
+            day_start_equity=self.initial_capital,
+            day_start_date=datetime.now().strftime("%Y-%m-%d"),
+        )
 
         # ── Positions & Trades ──────────────────────────────────────────
         self.positions: dict[str, IBPositionBridge] = {}
         self.trades: list[Trade] = []
         self.recently_closed: dict[str, datetime] = {}
-        self.consecutive_losses = 0
-        self.cooling_until: datetime | None = None
-        self.loss_times: list[datetime] = []
 
         # ── Regime State ────────────────────────────────────────────────
         self.current_regime = "SIDEWAYS"
@@ -239,6 +242,11 @@ class IBLiveTraderV4:
         self._place_stop_fn = self._make_place_stop_fn()
         self._on_orphaned_order_fn = self._make_on_orphaned_order_fn()
         self._on_ib_error_fn = self._make_on_ib_error_fn()
+        self._execute_entry_fn = self._make_execute_entry_fn()
+        self._execute_full_exit_fn = self._make_execute_full_exit_fn()
+
+        # ── Connection health check interval (from config) ────────────
+        self._connection_check_cycles = ib_cfg.connection_check_cycles
 
         self.logger.info(
             "IBLiveTraderV4 initialized: portfolio=%s, dry_run=%s, equity=$%s",
@@ -272,7 +280,7 @@ class IBLiveTraderV4:
     # =========================================================================
 
     def load_state(self) -> None:
-        """Load persisted state and apply scalars to self."""
+        """Load persisted state and apply scalars to self.state."""
         result = state_manager.load_state(
             self.state_file,
             self.positions,
@@ -281,34 +289,35 @@ class IBLiveTraderV4:
             self.initial_capital,
             self.logger,
         )
-        self.equity = result["equity"]
-        self.cash = result["cash"]
-        self.total_commissions = result["total_commissions"]
-        self.peak_equity = result["peak_equity"]
-        self.consecutive_losses = result["consecutive_losses"]
-        self.loss_times = result.get("loss_times", [])
-        self.day_start_equity = result["day_start_equity"]
-        self.day_start_date = result["day_start_date"]
+        self.state.equity = result["equity"]
+        self.state.cash = result["cash"]
+        self.state.total_commissions = result["total_commissions"]
+        self.state.peak_equity = result["peak_equity"]
+        self.state.consecutive_losses = result["consecutive_losses"]
+        self.state.loss_times = result.get("loss_times", [])
+        self.state.day_start_equity = result["day_start_equity"]
+        self.state.day_start_date = result["day_start_date"]
         self._state_portfolio = result.get("state_portfolio", "")
 
     def save_state(self) -> None:
         """Persist current state to JSON."""
-        state_manager.save_state(
-            self.state_file,
-            self.portfolio_name,
-            self.equity,
-            self.cash,
-            self.total_commissions,
-            self.peak_equity,
-            self.consecutive_losses,
-            self.day_start_equity,
-            self.day_start_date,
-            self.positions,
-            self.trades,
-            self.recently_closed,
-            self.logger,
-            loss_times=self.loss_times,
-        )
+        with self.state.lock:
+            state_manager.save_state(
+                self.state_file,
+                self.portfolio_name,
+                self.state.equity,
+                self.state.cash,
+                self.state.total_commissions,
+                self.state.peak_equity,
+                self.state.consecutive_losses,
+                self.state.day_start_equity,
+                self.state.day_start_date,
+                self.positions,
+                self.trades,
+                self.recently_closed,
+                self.logger,
+                loss_times=self.state.loss_times,
+            )
 
     def _log_decision(
         self,
@@ -331,14 +340,14 @@ class IBLiveTraderV4:
         state_manager.write_heartbeat(
             self.heartbeat_file,
             self.portfolio_name,
-            self.equity,
+            self.state.equity,
             self.positions,
             self.dry_run,
             status,
             self._cb_notified,
             self._cb_reason,
             self._cooling_notified,
-            self.cooling_until,
+            self.state.cooling_until,
             self.logger,
         )
 
@@ -347,7 +356,7 @@ class IBLiveTraderV4:
             self.state_file,
             self.positions,
             self.price_fetcher,
-            self._make_execute_full_exit_fn(),
+            self._execute_full_exit_fn,
             self.logger,
         )
 
@@ -408,13 +417,13 @@ class IBLiveTraderV4:
     def _recalculate_equity(self) -> None:
         equity, peak = helpers.recalculate_equity(
             self.positions,
-            self.cash,
-            self.total_commissions,
+            self.state.cash,
+            self.state.total_commissions,
             self.initial_capital,
             self.logger,
         )
-        self.equity = equity
-        self.peak_equity = max(self.peak_equity, peak)
+        self.state.equity = equity
+        self.state.peak_equity = max(self.state.peak_equity, peak)
 
     # =========================================================================
     # TRADING — REGIME & SCANNER (src.ib_live.scanner)
@@ -435,7 +444,7 @@ class IBLiveTraderV4:
             self.logger.debug("No scorer/fetcher available, skipping scan")
             return
 
-        result = scanner.scan_and_enter(
+        ctx = scanner.ScanContext(
             scorer=self.scorer,
             data_fetcher=self.data_fetcher,
             validated_symbols=self.validated_symbols,
@@ -444,14 +453,14 @@ class IBLiveTraderV4:
             positions=self.positions,
             trades=self.trades,
             recently_closed=self.recently_closed,
-            equity=self.equity,
-            cash=self.cash,
-            peak_equity=self.peak_equity,
-            day_start_equity=self.day_start_equity,
-            consecutive_losses=self.consecutive_losses,
+            equity=self.state.equity,
+            cash=self.state.cash,
+            peak_equity=self.state.peak_equity,
+            day_start_equity=self.state.day_start_equity,
+            consecutive_losses=self.state.consecutive_losses,
             current_regime=self.current_regime,
             current_vix=self.current_vix,
-            cooling_until=self.cooling_until,
+            cooling_until=self.state.cooling_until,
             circuit_breaker=self.circuit_breaker,
             calendar=self.calendar,
             sector_regime=self.sector_regime,
@@ -460,20 +469,21 @@ class IBLiveTraderV4:
             crypto_disabled=self._crypto_disabled,
             notify_fn=lambda msg: self._notify(msg),
             log_decision_fn=self._log_decision,
-            execute_entry_fn=self._make_execute_entry_fn(),
+            execute_entry_fn=self._execute_entry_fn,
             fetch_executor=self._fetch_executor,
             get_current_price_fn=self._get_current_price,
             cb_notified=self._cb_notified,
             cooling_notified=self._cooling_notified,
             log=self.logger,
         )
+        result = scanner.scan_and_enter(ctx)
 
         # Apply state updates from scanner
         self._cb_notified = result["cb_notified"]
         self._cb_reason = result.get("cb_reason", "")
         self._cooling_notified = result["cooling_notified"]
-        self.cooling_until = result["cooling_until"]
-        self.consecutive_losses = result["consecutive_losses"]
+        self.state.cooling_until = result["cooling_until"]
+        self.state.consecutive_losses = result["consecutive_losses"]
         self.save_state()
 
     # =========================================================================
@@ -481,14 +491,7 @@ class IBLiveTraderV4:
     # =========================================================================
 
     def _update_all_positions(self) -> None:
-        """Evaluate exits for all open positions, applying scalar updates."""
-        cash_w = [self.cash]
-        equity_w = [self.equity]
-        commissions_w = [self.total_commissions]
-        losses_w = [self.consecutive_losses]
-        cooling_w: list[datetime | None] = [self.cooling_until]
-        lt_w: list[list[datetime]] = [self.loss_times]
-
+        """Evaluate exits for all open positions."""
         exit_executor.update_all_positions(
             self.positions,
             self.order_manager,
@@ -496,12 +499,7 @@ class IBLiveTraderV4:
             self.portfolio_name,
             trades=self.trades,
             recently_closed=self.recently_closed,
-            cash=cash_w,
-            equity=equity_w,
-            total_commissions=commissions_w,
-            consecutive_losses=losses_w,
-            cooling_until=cooling_w,
-            loss_times_ref=lt_w,
+            state=self.state,
             current_vix=self.current_vix,
             get_current_price=self._get_current_price,
             get_contract=self._get_contract,
@@ -522,14 +520,6 @@ class IBLiveTraderV4:
             log=self.logger,
         )
 
-        # Read back scalar updates
-        self.cash = cash_w[0]
-        self.equity = equity_w[0]
-        self.total_commissions = commissions_w[0]
-        self.consecutive_losses = losses_w[0]
-        self.cooling_until = cooling_w[0]
-        self.loss_times = lt_w[0]
-
     # =========================================================================
     # TRADING — RECONCILIATION (src.ib_live.reconciliation)
     # =========================================================================
@@ -543,8 +533,8 @@ class IBLiveTraderV4:
             contract_cache=self._contract_cache,
             price_fetcher=self.price_fetcher,
             portfolio_name=self.portfolio_name,
-            equity=self.equity,
-            cash=self.cash,
+            equity=self.state.equity,
+            cash=self.state.cash,
             trades=self.trades,
             recon_missing_counts=self._recon_missing_counts,
             recon_auto_remove_threshold=self._recon_auto_remove_threshold,
@@ -560,14 +550,14 @@ class IBLiveTraderV4:
             data_fetcher=self.data_fetcher,
             notify_exit_fn=self._notify_exit,
             log_decision_fn=self._log_decision,
-            total_commissions=self.total_commissions,
+            total_commissions=self.state.total_commissions,
         )
-        self.cash = cash
-        self.total_commissions = commissions
-        # Re-calculate equity AFTER updating self.cash (bug fix v3.55.2:
+        self.state.cash = cash
+        self.state.total_commissions = commissions
+        # Re-calculate equity AFTER updating state.cash (bug fix v3.55.2:
         # reconciliation.py calls recalculate_equity_fn() internally before
-        # the wrapper assigns self.cash, so self.equity was computed with
-        # stale cash — e.g. $10K instead of $2.6K after import deduction)
+        # the wrapper assigns state.cash, so state.equity was computed with
+        # stale cash -- e.g. $10K instead of $2.6K after import deduction)
         self._recalculate_equity()
 
     # =========================================================================
@@ -582,7 +572,7 @@ class IBLiveTraderV4:
             self.positions,
             self.save_state,
             self.dry_run,
-            self.equity,
+            self.state.equity,
             lambda msg: self._notify(msg),
             self.logger,
         )
@@ -603,7 +593,7 @@ class IBLiveTraderV4:
         def fn(symbol: str, signal_dict: dict) -> bool:
             shares = scanner.calculate_shares(
                 signal=signal_dict,
-                equity=self.equity,
+                equity=self.state.equity,
                 portfolio_name=self.portfolio_name,
                 config=self.config,
                 trades=self.trades,
@@ -618,9 +608,9 @@ class IBLiveTraderV4:
                     shares=shares,
                     positions=self.positions,
                     trades=self.trades,
-                    equity=self.equity,
-                    cash=self.cash,
-                    total_commissions=self.total_commissions,
+                    equity=self.state.equity,
+                    cash=self.state.cash,
+                    total_commissions=self.state.total_commissions,
                     config=self.config,
                     connector=self.connector,
                     order_manager=self.order_manager,
@@ -644,8 +634,8 @@ class IBLiveTraderV4:
                 )
             )
             if success:
-                self.cash = cash
-                self.total_commissions = commissions
+                self.state.cash = cash
+                self.state.total_commissions = commissions
                 self._recalculate_equity()
             if crypto_update:
                 self._crypto_disabled = crypto_update[0]
@@ -655,30 +645,17 @@ class IBLiveTraderV4:
         return fn
 
     def _make_execute_full_exit_fn(self):
-        """Create execute_full_exit closure for process_close_requests.
+        """Create execute_full_exit closure for process_close_requests."""
 
-        Signature: ``(bridge, reason, price) -> bool``
-        """
-
-        def fn(bridge: IBPositionBridge, reason: str, price: float) -> bool:
-            cash_w = [self.cash]
-            commissions_w = [self.total_commissions]
-            losses_w = [self.consecutive_losses]
-            cooling_w: list[datetime | None] = [self.cooling_until]
-            lt_w: list[list[datetime]] = [self.loss_times]
-
-            result = exit_executor.execute_full_exit(
-                bridge,
-                reason,
-                price,
+        def _do_exit(bridge, reason, price) -> bool:
+            return exit_executor.execute_full_exit(
+                bridge=bridge,
+                exit_reason=reason,
+                exit_price=price,
                 positions=self.positions,
                 trades=self.trades,
                 recently_closed=self.recently_closed,
-                cash=cash_w,
-                total_commissions=commissions_w,
-                consecutive_losses=losses_w,
-                cooling_until=cooling_w,
-                loss_times_ref=lt_w,
+                state=self.state,
                 config=self.config,
                 portfolio_name=self.portfolio_name,
                 get_contract=self._get_contract,
@@ -694,14 +671,7 @@ class IBLiveTraderV4:
                 log=self.logger,
             )
 
-            self.cash = cash_w[0]
-            self.total_commissions = commissions_w[0]
-            self.consecutive_losses = losses_w[0]
-            self.cooling_until = cooling_w[0]
-            self.loss_times = lt_w[0]
-            return result
-
-        return fn
+        return _do_exit
 
     def _make_on_ib_error_fn(self):
         """Create IB error callback for connector registration.
@@ -776,7 +746,7 @@ class IBLiveTraderV4:
         self.logger.info("=" * 70)
         self.logger.info("IB LIVE V4 TRADER — %s portfolio", self.portfolio_name)
         self.logger.info(
-            "Equity: $%s | Dry run: %s", f"{self.equity:,.2f}", self.dry_run
+            "Equity: $%s | Dry run: %s", f"{self.state.equity:,.2f}", self.dry_run
         )
         self.logger.info("=" * 70)
 
@@ -792,15 +762,19 @@ class IBLiveTraderV4:
             and state_portfolio != self.portfolio_name
             and self.positions
         ):
+            if not getattr(self, "_force", False):
+                raise SystemExit(
+                    f"[FATAL] State has {state_portfolio} positions but starting "
+                    f"{self.portfolio_name}. "
+                    f"Use --reset to clear or --force to override."
+                )
             self.logger.warning(
-                "PORTFOLIO MISMATCH: %d open positions from %s but starting "
-                "with %s. Exit rules will use %s parameters. "
-                "Use --portfolio %s to match existing positions.",
+                "PORTFOLIO MISMATCH (--force): %d open positions from %s "
+                "but starting with %s. Exit rules will use %s parameters.",
                 len(self.positions),
                 state_portfolio,
                 self.portfolio_name,
                 self.portfolio_name,
-                state_portfolio,
             )
 
         # Connect to IB (infinite retry — only exits on shutdown signal)
@@ -816,7 +790,7 @@ class IBLiveTraderV4:
         # Notify startup
         mode = "DRY RUN" if self.dry_run else "LIVE"
         self._notify(
-            f"STARTED ({mode}) | Equity: ${self.equity:,.2f} | "
+            f"STARTED ({mode}) | Equity: ${self.state.equity:,.2f} | "
             f"Positions: {len(self.positions)}"
         )
 
@@ -834,11 +808,6 @@ class IBLiveTraderV4:
             signal.signal(signal.SIGTERM, _handle_signal)
         except (ValueError, OSError):
             pass
-
-        # Read connection check interval from config
-        app_cfg = get_config()
-        ib_cfg = app_cfg.ib_live_v4
-        connection_check_cycles = ib_cfg.connection_check_cycles
 
         last_scan: float = 0
         last_trailing: float = 0
@@ -869,9 +838,9 @@ class IBLiveTraderV4:
 
                 # ── Day reset ────────────────────────────────────────
                 today = datetime.now().strftime("%Y-%m-%d")
-                if today != self.day_start_date:
-                    self.day_start_equity = self.equity
-                    self.day_start_date = today
+                if today != self.state.day_start_date:
+                    self.state.day_start_equity = self.state.equity
+                    self.state.day_start_date = today
 
                 # ── Regime update (every 5min) ────────────────────────
                 if now - last_regime >= 300:
@@ -885,7 +854,7 @@ class IBLiveTraderV4:
                 if (
                     not self.dry_run
                     and self.connector
-                    and cycle_count % connection_check_cycles == 0
+                    and cycle_count % self._connection_check_cycles == 0
                     and not self.connector.is_connection_alive()
                 ):
                     self.logger.warning("[HEALTH] IB connection lost, reconnecting...")
@@ -956,7 +925,8 @@ class IBLiveTraderV4:
                 except Exception as e:
                     self.logger.debug("Heartbeat write failed: %s", e)
 
-                # Sleep (check for shutdown every second)
+                # Cap at 30s to stay responsive to shutdown signals and
+                # orphan-recovery callbacks from OrderMonitor thread.
                 for _ in range(min(30, self.trailing_update_interval)):
                     if self._shutdown_requested:
                         break
@@ -976,11 +946,11 @@ class IBLiveTraderV4:
         self.load_state()
         status_printer.print_status(
             self.portfolio_name,
-            self.equity,
-            self.cash,
+            self.state.equity,
+            self.state.cash,
             self.positions,
             self.trades,
-            self.total_commissions,
+            self.state.total_commissions,
         )
 
     def import_positions(self) -> None:
@@ -1031,7 +1001,9 @@ class IBLiveTraderV4:
             else:
                 print("\nNo new positions to import (state already in sync).")
 
-            print(f"\nEquity: ${self.equity:,.2f} | Cash: ${self.cash:,.2f}")
+            print(
+                f"\nEquity: ${self.state.equity:,.2f} | Cash: ${self.state.cash:,.2f}"
+            )
             print(f"Total positions: {len(self.positions)}")
         finally:
             self.connector.disconnect()
@@ -1099,6 +1071,11 @@ def main():
         "--import-positions",
         action="store_true",
         help="Connect to IB, import untracked positions into state, and exit",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force start even with portfolio mismatch",
     )
     args = parser.parse_args()
 
@@ -1274,6 +1251,8 @@ def main():
         virtual_equity=virtual_equity,
         dry_run=args.dry_run or args.status,
     )
+
+    trader._force = args.force
 
     if args.interval:
         trader.scan_interval = args.interval

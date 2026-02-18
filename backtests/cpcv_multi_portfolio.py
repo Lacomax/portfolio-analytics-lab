@@ -43,7 +43,10 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
-warnings.filterwarnings("ignore")
+# M6 FIX: Filter only relevant warning categories instead of suppressing all
+warnings.filterwarnings("ignore", category=FutureWarning, module="yfinance")
+warnings.filterwarnings("ignore", category=UserWarning, module="pandas")
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="yfinance")
 
 ROOT = Path(__file__).resolve().parent.parent
 import sys

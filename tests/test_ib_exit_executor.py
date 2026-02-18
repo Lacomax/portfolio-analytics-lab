@@ -49,6 +49,7 @@ from src.ib_live.exit_executor import (
     update_all_positions,
     update_position,
 )
+from src.ib_live.trader_state import TraderState
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 
 # =============================================================================
@@ -190,15 +191,12 @@ def _make_config(**overrides) -> TradingConfig:
 def _make_exit_state(
     cash: float = 8500.0,
     total_commissions: float = 5.0,
-) -> dict:
-    """Create the mutable state containers used by exit functions."""
-    return {
-        "cash": [cash],
-        "equity": [10000.0],
-        "total_commissions": [total_commissions],
-        "consecutive_losses": [0],
-        "cooling_until": [None],
-    }
+) -> TraderState:
+    """Create a TraderState for exit function tests."""
+    return TraderState(
+        cash=cash,
+        total_commissions=total_commissions,
+    )
 
 
 # =============================================================================
@@ -227,10 +225,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
@@ -268,10 +263,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
@@ -313,10 +305,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
@@ -325,7 +314,7 @@ class TestExecuteFullExit:
         # margin_cost * shares = 1500 * 2 = 3000
         # pnl_cash = 2 * (5050 - 5000) * 5 * 1 = 500
         # cash returned = 3000 + 500 - 2.0(exit_comm) = 3498
-        assert state["cash"][0] == pytest.approx(7000.0 + 3498.0)
+        assert state.cash == pytest.approx(7000.0 + 3498.0)
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=0.5)
     @patch("src.ib_live.exit_executor.get_price_in_usd", side_effect=lambda p, s: p)
@@ -357,10 +346,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="MAX",
             get_contract=get_contract,
@@ -398,10 +384,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             order_manager=order_mgr,
@@ -440,10 +423,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             get_contract=get_contract,
@@ -488,10 +468,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             get_contract=get_contract,
@@ -521,10 +498,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
@@ -554,10 +528,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
@@ -591,10 +562,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
@@ -620,17 +588,14 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
         )
 
         # cash returned = 10 * 160 * 1 - 1.50 = 1598.50
-        assert state["cash"][0] == pytest.approx(8500.0 + 1598.50)
+        assert state.cash == pytest.approx(8500.0 + 1598.50)
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=1.0)
     def test_commission_tracked(self, mock_comm):
@@ -649,16 +614,13 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
         )
 
-        assert state["total_commissions"][0] == pytest.approx(6.0)
+        assert state.total_commissions == pytest.approx(6.0)
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=1.0)
     def test_notify_exit_called(self, mock_comm):
@@ -678,10 +640,7 @@ class TestExecuteFullExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             notify_exit=notify_exit,
@@ -724,8 +683,7 @@ class TestExecutePartialExit:
             current_price=160.0,
             positions=positions,
             trades=trades,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="SMART",
             dry_run=True,
@@ -758,8 +716,7 @@ class TestExecutePartialExit:
             current_price=160.0,
             positions=positions,
             trades=trades,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="SMART",
             get_contract=get_contract,
@@ -807,8 +764,7 @@ class TestExecutePartialExit:
             current_price=5100.0,
             positions=positions,
             trades=trades,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="SMART",
             dry_run=True,
@@ -817,7 +773,7 @@ class TestExecutePartialExit:
         # margin_cost * partial_shares = 500 * 2 = 1000
         # pnl_cash = 2 * (5100 - 5000) * 1 * 1 = 200
         # cash returned = 1000 + 200 - 1.0 = 1199
-        assert state["cash"][0] == pytest.approx(8000.0 + 1199.0)
+        assert state.cash == pytest.approx(8000.0 + 1199.0)
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=0.50)
     @patch("src.ib_live.exit_executor.get_price_in_usd", side_effect=lambda p, s: p)
@@ -850,8 +806,7 @@ class TestExecutePartialExit:
             current_price=160.0,
             positions=positions,
             trades=trades,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="SMART",
             get_contract=get_contract,
@@ -884,8 +839,7 @@ class TestExecutePartialExit:
             current_price=160.0,
             positions=positions,
             trades=trades,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="SMART",
             dry_run=True,
@@ -914,8 +868,7 @@ class TestExecutePartialExit:
             current_price=160.0,
             positions=positions,
             trades=trades,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="SMART",
             dry_run=True,
@@ -947,8 +900,7 @@ class TestExecutePartialExit:
             current_price=160.0,
             positions=positions,
             trades=trades,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="SMART",
             notify_partial_exit=notify_partial,
@@ -981,8 +933,7 @@ class TestExecutePartialExit:
             current_price=160.0,
             positions=positions,
             trades=trades,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="SMART",
             dry_run=True,
@@ -1026,8 +977,7 @@ class TestCompleteClosingExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
         )
@@ -1057,8 +1007,7 @@ class TestCompleteClosingExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
         )
@@ -1066,7 +1015,7 @@ class TestCompleteClosingExit:
         # margin_cost * shares = 1500 * 2 = 3000
         # pnl_cash = 2 * (5020 - 5000) * 5 * 1 = 200
         # cash returned = 3000 + 200 - 2.0 = 3198
-        assert state["cash"][0] == pytest.approx(7000.0 + 3198.0)
+        assert state.cash == pytest.approx(7000.0 + 3198.0)
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.exit_executor.get_price_in_usd", side_effect=lambda p, s: p)
@@ -1085,8 +1034,7 @@ class TestCompleteClosingExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
         )
@@ -1115,8 +1063,7 @@ class TestCompleteClosingExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
         )
@@ -1146,8 +1093,7 @@ class TestCompleteClosingExit:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
         )
@@ -1184,8 +1130,7 @@ class TestCoolingSystem:
 
         # Pre-populate 2 recent losses in loss_times
         now = datetime.now()
-        loss_times = [now - timedelta(minutes=30), now - timedelta(minutes=15)]
-        loss_times_ref: list[list[datetime]] = [loss_times]
+        state.loss_times = [now - timedelta(minutes=30), now - timedelta(minutes=15)]
 
         # This losing trade (exit below entry) triggers the 3rd loss
         execute_full_exit(
@@ -1195,19 +1140,15 @@ class TestCoolingSystem:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
-            loss_times_ref=loss_times_ref,
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
         )
 
         # Cooling should be activated
-        assert state["cooling_until"][0] is not None
-        assert state["consecutive_losses"][0] >= 3
+        assert state.cooling_until is not None
+        assert state.consecutive_losses >= 3
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=0.50)
     def test_time_window_check(self, mock_comm):
@@ -1227,11 +1168,10 @@ class TestCoolingSystem:
         )
 
         # Old losses outside the 4-hour window
-        old_losses = [
+        state.loss_times = [
             datetime.now() - timedelta(hours=5),
             datetime.now() - timedelta(hours=6),
         ]
-        loss_times_ref: list[list[datetime]] = [old_losses]
 
         execute_full_exit(
             bridge=bridge,
@@ -1240,19 +1180,15 @@ class TestCoolingSystem:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
-            loss_times_ref=loss_times_ref,
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
         )
 
         # Only 1 loss in window (the current one), not enough for threshold
-        assert state["cooling_until"][0] is None
-        assert state["consecutive_losses"][0] == 1
+        assert state.cooling_until is None
+        assert state.consecutive_losses == 1
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=0.50)
     def test_eod_skip_cooling(self, mock_comm):
@@ -1277,16 +1213,13 @@ class TestCoolingSystem:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
         )
 
-        assert state["cooling_until"][0] is None
+        assert state.cooling_until is None
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=0.50)
     def test_cooldown_disabled(self, mock_comm):
@@ -1305,16 +1238,13 @@ class TestCoolingSystem:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
         )
 
-        assert state["cooling_until"][0] is None
+        assert state.cooling_until is None
 
     @patch("src.ib_live.exit_executor.calculate_commission", return_value=0.0)
     def test_win_does_not_trigger_cooling(self, mock_comm):
@@ -1331,7 +1261,7 @@ class TestCoolingSystem:
                 min_loss_dollars=-3.0,
             )
         )
-        loss_times_ref: list[list[datetime]] = [[]]
+        state.loss_times = []
 
         execute_full_exit(
             bridge=bridge,
@@ -1340,18 +1270,14 @@ class TestCoolingSystem:
             positions=positions,
             trades=trades,
             recently_closed=recently_closed,
-            cash=state["cash"],
-            total_commissions=state["total_commissions"],
-            consecutive_losses=state["consecutive_losses"],
-            cooling_until=state["cooling_until"],
-            loss_times_ref=loss_times_ref,
+            state=state,
             config=config,
             portfolio_name="CARVER",
             dry_run=True,
         )
 
-        assert state["cooling_until"][0] is None
-        assert len(loss_times_ref[0]) == 0
+        assert state.cooling_until is None
+        assert len(state.loss_times) == 0
 
 
 # =============================================================================
@@ -2025,11 +1951,7 @@ class TestUpdatePositionEOD:
             portfolio_name="CARVER",
             trades=[],
             recently_closed={},
-            cash=[5000.0],
-            equity=[10000.0],
-            total_commissions=[0.0],
-            consecutive_losses=[0],
-            cooling_until=[None],
+            state=TraderState(cash=5000.0),
             get_current_price=get_price,
             calendar=calendar,
         )
@@ -2065,11 +1987,7 @@ class TestUpdatePositionEOD:
             portfolio_name="CARVER",
             trades=[],
             recently_closed={},
-            cash=[5000.0],
-            equity=[10000.0],
-            total_commissions=[0.0],
-            consecutive_losses=[0],
-            cooling_until=[None],
+            state=TraderState(cash=5000.0),
             get_current_price=get_price,
             calendar=calendar,
         )
@@ -2103,11 +2021,7 @@ class TestUpdatePositionEOD:
             portfolio_name="CARVER",
             trades=[],
             recently_closed={},
-            cash=[5000.0],
-            equity=[10000.0],
-            total_commissions=[0.0],
-            consecutive_losses=[0],
-            cooling_until=[None],
+            state=TraderState(cash=5000.0),
             get_current_price=get_price,
             calendar=calendar,
         )
@@ -2148,11 +2062,7 @@ class TestUpdatePositionEOD:
                 portfolio_name="CARVER",
                 trades=[],
                 recently_closed={},
-                cash=[5000.0],
-                equity=[10000.0],
-                total_commissions=[0.0],
-                consecutive_losses=[0],
-                cooling_until=[None],
+                state=TraderState(cash=5000.0),
                 get_current_price=get_price,
                 calendar=calendar,
             )
@@ -2198,11 +2108,7 @@ class TestClosingOrderNotFound:
             portfolio_name="CARVER",
             trades=[],
             recently_closed={},
-            cash=[5000.0],
-            equity=[10000.0],
-            total_commissions=[0.0],
-            consecutive_losses=[0],
-            cooling_until=[None],
+            state=TraderState(cash=5000.0),
             save_state=save_state,
         )
 
@@ -2233,11 +2139,7 @@ class TestClosingOrderNotFound:
             portfolio_name="CARVER",
             trades=[],
             recently_closed={},
-            cash=[5000.0],
-            equity=[10000.0],
-            total_commissions=[0.0],
-            consecutive_losses=[0],
-            cooling_until=[None],
+            state=TraderState(cash=5000.0),
             save_state=save_state,
         )
 

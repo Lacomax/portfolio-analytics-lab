@@ -26,6 +26,21 @@ def extract_portfolios(state: dict) -> dict:
     return dict(state.get("portfolios", state))
 
 
+def unpack_portfolios(state: dict) -> tuple[dict, dict, dict, dict, dict]:
+    """Extract and unpack all 5 portfolios from state.
+
+    Returns: (conservative, hybrid, smart, carver, max) dicts.
+    """
+    p = extract_portfolios(state)
+    return (
+        p.get("conservative", {}),
+        p.get("hybrid", {}),
+        p.get("smart", {}),
+        p.get("carver", {}),
+        p.get("max", {}),
+    )
+
+
 # =========================================================================
 # Number / Value Formatting
 # =========================================================================
@@ -66,6 +81,24 @@ def calc_position_pnl(pos: dict[str, Any], live_price: float) -> float:
     from src.utils.pnl_calculator import calc_position_pnl_from_dict
 
     return calc_position_pnl_from_dict(pos, live_price)
+
+
+def calc_open_positions_pnl(
+    positions: list[dict], live_prices: dict[str, float]
+) -> tuple[float, float, float]:
+    """Calculate gross P&L and fees for open positions (multiplier-aware).
+
+    Returns: (gross_pnl, entry_fees, expected_exit_fees)
+    """
+    gross_pnl = 0.0
+    entry_fees = 0.0
+    for pos in positions:
+        current = live_prices.get(pos["symbol"])
+        if current is None:
+            current = pos.get("current_price") or pos["entry_price"]
+        gross_pnl += calc_position_pnl(pos, current)
+        entry_fees += pos.get("entry_commission", 0)
+    return gross_pnl, entry_fees, entry_fees  # exit fees ~ entry fees
 
 
 # =========================================================================

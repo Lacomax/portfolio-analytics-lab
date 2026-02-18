@@ -213,9 +213,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-18**: v3.57.11 — 28-item script audit: 4 CRITs (P&L consistency), 8 HIGHs (ScanContext, property cleanup, dedup), 10 MEDs, 5 LOWs. Net -706 LOC across 13 files. 2,983 tests.
 **2026-02-14**: v3.55.3 — Backtest fixes: 4 sequential-processing bugs (cooldown contamination, R:R hardcoded 1.50, stop/target hardcoded, drawdown saturation) → stocks/futures/CFDs now generate trades. 2,880 tests.
 **2026-02-14**: v3.55.2 — CFD EOD close bug fix + IB currency consistency (CLOSING double-conversion fix, `get_usd_to_native()` helper, price sanity guards, FX logging). 2,880 tests.
-**2026-02-13**: v3.54.0 — CPCV config update (22 params) + grid enhancement: ER threshold + MAX R:R as new axes (~18K→80K combos). Vectorized Phase 2 filtering.
 
 **Full history**: `docs/CHANGELOG.md`
 

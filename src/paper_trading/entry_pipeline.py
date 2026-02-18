@@ -101,6 +101,7 @@ class EntryPipeline:
         get_vix_adjustment: Callable returning VIX position multiplier.
         get_transition_state: Callable returning regime transition state.
         current_vix_getter: Callable returning current VIX level.
+        current_regime_getter: Callable returning current market regime string.
         logger_instance: Logger to use.
     """
 
@@ -115,6 +116,7 @@ class EntryPipeline:
         get_vix_adjustment: Callable[[], float],
         get_transition_state: Callable[[], str],
         current_vix_getter: Callable[[], float],
+        current_regime_getter: Callable[[], str],
         logger_instance: logging.Logger | None = None,
     ):
         self.config = config
@@ -126,10 +128,8 @@ class EntryPipeline:
         self._get_vix_adjustment = get_vix_adjustment
         self._get_transition_state = get_transition_state
         self._get_current_vix = current_vix_getter
+        self._current_regime_ref = current_regime_getter
         self._logger = logger_instance or logger
-
-        # Set by parent PaperTraderV4 via monkey-patch
-        self._current_regime_ref: Callable[[], str] = lambda: "SIDEWAYS"
 
         # Reference to infrastructure config for EOD minutes
         from src.config import get_config

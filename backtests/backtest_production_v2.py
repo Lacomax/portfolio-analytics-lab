@@ -58,7 +58,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-warnings.filterwarnings("ignore")
+# M6 FIX: Filter only relevant warning categories instead of suppressing all
+warnings.filterwarnings("ignore", category=FutureWarning, module="yfinance")
+warnings.filterwarnings("ignore", category=UserWarning, module="pandas")
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="yfinance")
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +84,7 @@ from src.core.futures_registry import (
     get_forex_spec,
 )
 from src.core.symbol_classifier import (
+    get_region,
     is_asian,
     is_cfd_index,
     is_emerging,
@@ -92,7 +96,6 @@ from src.core.symbol_classifier import (
 )
 from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
-from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 # =============================================================================
@@ -158,23 +161,14 @@ def _load_validated_watchlist() -> dict[str, list[str]]:
 
 
 def _get_region_for_symbol(symbol: str) -> str:
-    """Determine region based on symbol suffix / instrument type."""
-    if is_futures(symbol):
-        return "futures"
-    if is_forex(symbol):
-        return "forex"
-    if is_cfd_index(symbol):
-        return "cfd_index"
-    if "-USD" in symbol:
-        return "crypto"
-    elif symbol.endswith((".L", ".DE", ".PA", ".AS", ".MC", ".MI", ".SW")):
-        return "europe"
-    elif symbol.endswith((".T", ".HK", ".SI", ".NS", ".AX", ".KS")):
-        return "asia"
-    elif symbol.endswith((".BA", ".JO", ".SN")):
-        return "emerging"
-    else:
-        return "us"
+    """Determine region based on symbol suffix / instrument type.
+
+    Delegates to src.core.symbol_classifier.get_region() with name mapping
+    to preserve backtest-specific region strings used in PortfolioResult.
+    """
+    _REGION_MAP: dict[str, str] = {"european": "europe", "asian": "asia"}
+    region = get_region(symbol)
+    return _REGION_MAP[region] if region in _REGION_MAP else region
 
 
 def _get_market_for_symbol(symbol: str) -> str:
@@ -351,54 +345,6 @@ class PortfolioResult:
         for t in self.trades:
             counts[t.exit_reason] = counts.get(t.exit_reason, 0) + 1
         return counts
-
-
-def detect_regime(closes: np.ndarray) -> str:
-    if len(closes) < 50:
-        return "NEUTRAL"
-    sma20 = sma(closes, 20)
-    sma50 = sma(closes, 50)
-    if np.isnan(sma20[-1]) or np.isnan(sma50[-1]):
-        return "NEUTRAL"
-    if sma20[-1] > sma50[-1] and closes[-1] > sma20[-1]:
-        return "BULL"
-    elif sma20[-1] < sma50[-1] and closes[-1] < sma20[-1]:
-        return "BEAR"
-    return "NEUTRAL"
-
-
-def _signal_to_dict(
-    signal, symbol: str, atr_val: float, price: float, direction: str
-) -> dict:
-    """Convert UnifiedSignalScorer signal object to dict for entry_filters.
-
-    The entry_filters module expects a dict with keys:
-        symbol, score, entry_quality, risk_reward, efficiency_ratio
-    """
-    if signal is None:
-        return {}
-
-    # Use signal's own R:R (volatility-adaptive stop/target multipliers)
-    # instead of hardcoded 3/2 = 1.50 which blocks HYBRID (needs 1.70)
-    # and MAX (needs 1.70) at normal VIX.  Bug fix v3.55.3.
-    risk_reward = getattr(signal, "risk_reward", 0)
-    if not risk_reward or risk_reward <= 0:
-        # Fallback to ATR-based calculation
-        stop_distance = 2 * atr_val
-        target_distance = 3 * atr_val
-        risk_reward = target_distance / stop_distance if stop_distance > 0 else 0
-
-    # Efficiency ratio from signal if available
-    er = getattr(signal, "efficiency_ratio", 0.5)
-
-    return {
-        "symbol": symbol,
-        "score": signal.score,
-        "entry_quality": signal.entry_quality,
-        "risk_reward": risk_reward,
-        "efficiency_ratio": er,
-        "direction": direction,
-    }
 
 
 def _build_snapshot(
@@ -1044,13 +990,13 @@ class ProductionBacktesterV2:
         print(f"{'=' * 110}\n")
 
     def print_detailed_analysis(self):
-        """Print detailed per-symbol analysis for optimization."""
-        print(f"\n{'=' * 110}")
-        print("DETAILED SYMBOL ANALYSIS (Best Portfolio: SMART)")
-        print(f"{'=' * 110}\n")
+        """Print detailed per-symbol analysis for the best-performing portfolio."""
+        # Dynamically select best portfolio by total P&L
+        best_pf = max(self.results.values(), key=lambda r: r.total_pnl)
 
-        # Focus on best portfolio for optimization
-        best_pf = self.results["SMART"]
+        print(f"\n{'=' * 110}")
+        print(f"DETAILED SYMBOL ANALYSIS (Best Portfolio: {best_pf.name})")
+        print(f"{'=' * 110}\n")
 
         # Aggregate by symbol
         symbol_stats: dict[str, dict] = {}
@@ -1123,7 +1069,7 @@ class ProductionBacktesterV2:
 
         # Exit reason effectiveness
         print(f"\n{'=' * 110}")
-        print("EXIT REASON EFFECTIVENESS (SMART portfolio)")
+        print(f"EXIT REASON EFFECTIVENESS ({best_pf.name} portfolio)")
         print(f"{'=' * 110}\n")
 
         exit_stats: dict[str, dict] = {}

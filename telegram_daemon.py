@@ -13,7 +13,7 @@ import re
 import signal
 import socket
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
@@ -79,18 +79,16 @@ try:
         filters,
     )
 
-    TELEGRAM_ERRORS_AVAILABLE = True
 except ImportError:
     print("ERROR: pip install python-telegram-bot")
     sys.exit(1)
 
 # Load configuration from config.yaml
+from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
 from src.paper_trading.constants import STATE_FILE
 from src.telegram import commands_actions as _cmd_actions
 from src.telegram import commands_analytics as _cmd_analytics
-
-# Phase 2-7: Extracted command modules
 from src.telegram import commands_basic as _cmd_basic
 from src.telegram import commands_market as _cmd_market
 from src.telegram import scheduler as _scheduler
@@ -103,7 +101,11 @@ from src.telegram.formatters import (
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
+from src.telegram.formatters import (
+    unpack_portfolios as _unpack_portfolios,
+)
 from src.utils.file_io import safe_read_json, safe_write_json
+from src.utils.price_fetcher import fetch_live_prices
 from src.utils.trade_stats import calc_closed_trades_stats, calc_sharpe_ratio
 
 _cfg = get_config()
@@ -163,6 +165,15 @@ _cmd_market._set_config(
     max_sectors=TG_MAX_SECTORS_DISPLAY,
 )
 
+# L4: Trading quotes for status display (moved from inline to module constant)
+_TRADING_QUOTES = [
+    "The market doesn't owe you anything.",
+    "In trading, the impossible happens about twice a year.",
+    "Risk comes from not knowing what you're doing.",
+    "The trend is your friend until the end.",
+    "Cut your losses short, let your winners run.",
+]
+
 # Pre-compiled regex patterns for performance
 # Used to strip HTML tags when sending plain text fallback messages
 _RE_HTML_TAGS = re.compile(r"<[^>]+>")
@@ -212,10 +223,6 @@ console_handler.setLevel(logging.INFO)
 console_handler.setFormatter(logging.Formatter("[%(levelname)s] %(message)s"))
 logger.addHandler(console_handler)
 
-# Shared utilities
-from src.calendar.trading_calendar import TradingCalendar
-from src.utils.price_fetcher import fetch_live_prices
-
 # Optional regime detector
 try:
     from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
@@ -224,9 +231,6 @@ try:
 except ImportError:
     REGIME_AVAILABLE = False
     logger.warning("Regime detector not available")
-
-# Trade analytics — module removed (drawdown alerts use circuit_breaker instead)
-ANALYTICS_AVAILABLE = False
 
 # Signal scorer for /analyze command (C5)
 try:
@@ -278,8 +282,6 @@ def _save_alert_state(state: dict):
     except Exception as e:
         logger.warning(f"Could not save alert state: {e}")
 
-
-# _extract_portfolios imported from src.telegram.formatters
 
 # Paper trading ports constant (IB Gateway: 4002 paper, 4001 live)
 PAPER_TRADING_PORTS = [7497, 4002]
@@ -460,7 +462,8 @@ class TradingTelegramBot:
         spy_regime = "N/A"
         crypto_regime = "N/A"
         try:
-            signals_file = Path(__file__).parent / "data" / "v4_signals.json"
+            # M1 FIX: Use self.signals_file instead of duplicating path
+            signals_file = self.signals_file
             if signals_file.exists():
                 # Use async_read_json for consistency
                 signals_data = await async_read_json(signals_file)
@@ -835,7 +838,7 @@ class TradingTelegramBot:
             source: Origin tag — 'reply' (command response) or 'send' (scheduled/proactive)
         """
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        separator = f"{'=' * 60}"
+        separator = "=" * 60
         # Strip HTML for readability in the log
         plain = _RE_HTML_TAGS.sub("", text)
         _sent_logger.info(f"{separator}\n[{now}] ({source})\n{plain}\n")
@@ -973,9 +976,7 @@ class TradingTelegramBot:
 
         # Daily summary at configured hour (Munich time)
         if PYTZ_AVAILABLE and MUNICH_TZ:
-            import datetime as dt
-
-            daily_time = dt.time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
+            daily_time = time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
             job_queue.run_daily(
                 self.send_daily_summary, time=daily_time, name="daily_summary"
             )
@@ -1086,14 +1087,7 @@ class TradingTelegramBot:
 
     async def _format_status_summary(self, state: dict) -> str:
         """Format a quick status summary for the main status command."""
-        # 2026-01-29: Updated to 5 portfolios (added MAX)
-        # 2026-02-03: V4 has nested 'portfolios' key
-        portfolios = _extract_portfolios(state)
-        con = portfolios.get("conservative", {})
-        hybrid = portfolios.get("hybrid", {})
-        smart = portfolios.get("smart", {})
-        carver = portfolios.get("carver", {})
-        max_portfolio = portfolios.get("max", {})
+        con, hybrid, smart, carver, max_portfolio = _unpack_portfolios(state)
 
         # Fetch live prices for all positions (run in thread to avoid blocking)
         all_symbols = []
@@ -1103,82 +1097,14 @@ class TradingTelegramBot:
                     all_symbols.append(pos["symbol"])
         live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
-        # Calculate unrealized P&L and commissions from open positions
-        def calc_open_positions(positions):
-            gross_pnl = 0.0
-            entry_fees = 0.0
-            for pos in positions:
-                current = live_prices.get(
-                    pos["symbol"], pos.get("current_price", pos["entry_price"])
-                )
-                entry = pos["entry_price"]
-                shares = pos["shares"]
-                entry_fees += pos.get("entry_commission", 0)
-                if pos["direction"] == "long":
-                    gross_pnl += (current - entry) * shares
-                else:  # short
-                    gross_pnl += (entry - current) * shares
-            # Expected exit fees ~ entry fees (same calculation)
-            expected_exit_fees = entry_fees
-            return gross_pnl, entry_fees, expected_exit_fees
-
-        # Calculate realized P&L from closed trades
-        def calc_closed_trades(trades):
-            realized_pnl = 0.0  # NET (already has fees subtracted)
-            for t in trades:
-                pnl = t.get("pnl", 0)
-                realized_pnl += pnl
-            return realized_pnl
-
-        # Calculate for each portfolio (5 portfolios)
-        con_unrealized, con_open_entry, con_open_exit = calc_open_positions(
-            con.get("position_details", [])
-        )
-        hybrid_unrealized, hybrid_open_entry, hybrid_open_exit = calc_open_positions(
-            hybrid.get("position_details", [])
-        )
-        smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(
-            smart.get("position_details", [])
-        )
-        carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(
-            carver.get("position_details", [])
-        )
-        max_unrealized, max_open_entry, max_open_exit = calc_open_positions(
-            max_portfolio.get("position_details", [])
-        )
-
-        con_realized = calc_closed_trades(con.get("trades_history", []))
-        hybrid_realized = calc_closed_trades(hybrid.get("trades_history", []))
-        smart_realized = calc_closed_trades(smart.get("trades_history", []))
-        carver_realized = calc_closed_trades(carver.get("trades_history", []))
-        max_realized = calc_closed_trades(max_portfolio.get("trades_history", []))
-
-        # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
-        con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
-        hybrid_total = (
-            hybrid_realized + hybrid_unrealized - hybrid_open_entry - hybrid_open_exit
-        )
-        smart_total = (
-            smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
-        )
-        carver_total = (
-            carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
-        )
-        max_total = max_realized + max_unrealized - max_open_entry - max_open_exit
-
-        # FIX: Read initial_capital from state instead of hardcoding 10000
-        con_initial = con.get("initial_capital", 10000)
-        hybrid_initial = hybrid.get("initial_capital", 10000)
-        smart_initial = smart.get("initial_capital", 10000)
-        carver_initial = carver.get("initial_capital", 10000)
-        max_initial = max_portfolio.get("initial_capital", 10000)
-
-        # Equity
-        con_equity = con_initial + con_total
-        hybrid_equity = hybrid_initial + hybrid_total
-        smart_equity = smart_initial + smart_total
-        carver_equity = carver_initial + carver_total
-        max_equity = max_initial + max_total
+        # C1 FIX: Use _calc_portfolio_stats() for consistent P&L across all views
+        stats = {
+            "CON": self._calc_portfolio_stats(con, live_prices),
+            "HYB": self._calc_portfolio_stats(hybrid, live_prices),
+            "SMT": self._calc_portfolio_stats(smart, live_prices),
+            "CVR": self._calc_portfolio_stats(carver, live_prices),
+            "MAX": self._calc_portfolio_stats(max_portfolio, live_prices),
+        }
 
         # Helper for consistent money formatting
         def fmt_money(val):
@@ -1189,19 +1115,15 @@ class TradingTelegramBot:
         msg += "<pre>"
         msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}{'MAX':>7}\n"
         msg += f"{'='*41}\n"
-        msg += f"{'Eq':<6}{fmt_money(con_equity):>7}{fmt_money(hybrid_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}{fmt_money(max_equity):>7}\n"
-        msg += f"{'PnL':<6}{fmt_money(con_total):>7}{fmt_money(hybrid_total):>7}{fmt_money(smart_total):>7}{fmt_money(carver_total):>7}{fmt_money(max_total):>7}\n"
-        msg += f"{'Pos':<6}{con.get('open_positions', 0):>7}{hybrid.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}{carver.get('open_positions', 0):>7}{max_portfolio.get('open_positions', 0):>7}\n"
-        msg += f"{'WR':<6}{con.get('win_rate', 0):>6.0f}%{hybrid.get('win_rate', 0):>6.0f}%{smart.get('win_rate', 0):>6.0f}%{carver.get('win_rate', 0):>6.0f}%{max_portfolio.get('win_rate', 0):>6.0f}%\n"
+        msg += f"{'Eq':<6}{fmt_money(stats['CON']['equity']):>7}{fmt_money(stats['HYB']['equity']):>7}{fmt_money(stats['SMT']['equity']):>7}{fmt_money(stats['CVR']['equity']):>7}{fmt_money(stats['MAX']['equity']):>7}\n"
+        msg += f"{'PnL':<6}{fmt_money(stats['CON']['total']):>7}{fmt_money(stats['HYB']['total']):>7}{fmt_money(stats['SMT']['total']):>7}{fmt_money(stats['CVR']['total']):>7}{fmt_money(stats['MAX']['total']):>7}\n"
+        msg += f"{'Pos':<6}{stats['CON']['positions']:>7}{stats['HYB']['positions']:>7}{stats['SMT']['positions']:>7}{stats['CVR']['positions']:>7}{stats['MAX']['positions']:>7}\n"
+        msg += f"{'WR':<6}{stats['CON']['win_rate']:>6.0f}%{stats['HYB']['win_rate']:>6.0f}%{stats['SMT']['win_rate']:>6.0f}%{stats['CVR']['win_rate']:>6.0f}%{stats['MAX']['win_rate']:>6.0f}%\n"
         msg += "</pre>"
 
         # Winner
         pnls = [
-            ("CON", con_total),
-            ("HYBRID", hybrid_total),
-            ("SMART", smart_total),
-            ("CARVER", carver_total),
-            ("MAX", max_total),
+            (name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]
         ]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
@@ -1220,14 +1142,7 @@ class TradingTelegramBot:
 
     async def _format_full_status(self, state: dict) -> str:
         """Format full status with all stats and open positions table."""
-        # 2026-01-29: Updated to 5 portfolios (added MAX)
-        # 2026-02-03: V4 has nested 'portfolios' key
-        portfolios = _extract_portfolios(state)
-        con = portfolios.get("conservative", {})
-        hybrid = portfolios.get("hybrid", {})
-        smart = portfolios.get("smart", {})
-        carver = portfolios.get("carver", {})
-        max_portfolio = portfolios.get("max", {})
+        con, hybrid, smart, carver, max_portfolio = _unpack_portfolios(state)
 
         # Collect all symbols from all portfolios
         all_positions: dict[str, dict[str, Any]] = {}  # symbol -> {portfolio: position}
@@ -1258,19 +1173,6 @@ class TradingTelegramBot:
             "CVR": self._calc_portfolio_stats(carver, live_prices),
             "MAX": self._calc_portfolio_stats(max_portfolio, live_prices),
         }
-
-        # Helper for money formatting with proper spacing
-        def fmt_equity(val):
-            """Format equity/cash (always positive, with thousands separator)."""
-            return f"${val:>7,.0f}"
-
-        def fmt_pnl(val):
-            """Format P&L values (with sign and thousands separator)."""
-            return f"${val:>+7,.0f}"
-
-        def fmt_wl(wins, losses):
-            """Format win/loss as W/L."""
-            return f"{wins:>3}/{losses:<3}"
 
         # Build message - 5 columns (7 chars each for 5 portfolios, better spacing)
         msg = "<b>📊 PORTFOLIO STATUS</b>\n\n<pre>"
@@ -1343,9 +1245,24 @@ class TradingTelegramBot:
         ]
         totals.sort(key=lambda x: x[1], reverse=True)
         winner = totals[0]
-        initial_capital = 10000  # Base capital for percentage calc
+        # C2 FIX: Read initial_capital from stats instead of hardcoding
+        winner_name = winner[0]
+        winner_initial = (
+            state.get("portfolios", state)
+            .get(
+                {
+                    "CON": "conservative",
+                    "HYB": "hybrid",
+                    "SMT": "smart",
+                    "CVR": "carver",
+                    "MAX": "max",
+                }[winner_name],
+                {},
+            )
+            .get("initial_capital", 10000)
+        )
         if winner[1] > totals[1][1]:
-            pct = (winner[1] / initial_capital) * 100 if initial_capital > 0 else 0
+            pct = (winner[1] / winner_initial) * 100 if winner_initial > 0 else 0
             leader_str = f"🏆 {winner[0]}: ${winner[1]:+,.0f} ({pct:+.1f}%)"
         else:
             leader_str = "🏆 TIED"
@@ -1390,14 +1307,7 @@ class TradingTelegramBot:
         msg += f"\n{status_line}"
 
         # Quote of the day
-        quotes = [
-            "The market doesn't owe you anything.",
-            "In trading, the impossible happens about twice a year.",
-            "Risk comes from not knowing what you're doing.",
-            "The trend is your friend until the end.",
-            "Cut your losses short, let your winners run.",
-        ]
-        msg += f"\n\n💡 {random.choice(quotes)}"
+        msg += f"\n\n💡 {random.choice(_TRADING_QUOTES)}"
 
         return msg
 
@@ -1545,13 +1455,8 @@ class TradingTelegramBot:
                 current = live_prices.get(
                     pos["symbol"], pos.get("current_price", pos["entry_price"])
                 )
-                entry = pos["entry_price"]
-                direction = pos["direction"]
-                shares = pos["shares"]
-                if direction == "long":
-                    pnl = (current - entry) * shares
-                else:
-                    pnl = (entry - current) * shares
+                # C3 FIX: Use extracted method that handles multiplier + direction
+                pnl = self._calc_position_pnl(pos, float(current or 0.0))
                 msg += f"  {symbol} ${pnl:>+6.0f}\n"
             msg += "</pre>"
 
@@ -1564,14 +1469,7 @@ class TradingTelegramBot:
         if state is None:
             return "V4 no ha iniciado aun"
 
-        # 2026-01-29: Updated to 5 portfolios (added MAX)
-        # 2026-02-03: V4 has nested 'portfolios' key
-        portfolios = _extract_portfolios(state)
-        con = portfolios.get("conservative", {})
-        hybrid = portfolios.get("hybrid", {})
-        smart = portfolios.get("smart", {})
-        carver = portfolios.get("carver", {})
-        max_portfolio = portfolios.get("max", {})
+        con, hybrid, smart, carver, max_portfolio = _unpack_portfolios(state)
 
         # Fetch live prices for all positions
         all_symbols = []
@@ -1581,119 +1479,14 @@ class TradingTelegramBot:
                     all_symbols.append(pos["symbol"])
         live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
-        # Calculate unrealized P&L and commissions from open positions
-        def calc_open_positions(positions):
-            gross_pnl = 0.0
-            entry_fees = 0.0
-            for pos in positions:
-                current = live_prices.get(
-                    pos["symbol"], pos.get("current_price", pos["entry_price"])
-                )
-                entry = pos["entry_price"]
-                shares = pos["shares"]
-                entry_fees += pos.get("entry_commission", 0)
-                if pos["direction"] == "long":
-                    gross_pnl += (current - entry) * shares
-                else:  # short
-                    gross_pnl += (entry - current) * shares
-            # Expected exit fees ~ entry fees (same calculation)
-            expected_exit_fees = entry_fees
-            return gross_pnl, entry_fees, expected_exit_fees
-
-        # Calculate realized P&L and trade stats from closed trades
-        # FIX: Combine partial + final exits by position_id for accurate WR
-        def calc_closed_trades(trades):
-            realized_pnl = 0.0  # NET (already has fees subtracted)
-
-            # Group trades by position_id to combine partials
-            position_pnls: dict[str, float] = {}
-            for t in trades:
-                pnl = t.get("pnl", 0)
-                realized_pnl += pnl
-
-                # Use position_id if available, else generate one from symbol+entry_time
-                pos_id = t.get("position_id", "")
-                if not pos_id:
-                    # Fallback for old trades without position_id
-                    entry = t.get("entry_time", t.get("symbol", ""))
-                    pos_id = f"{t.get('symbol', '')}_{entry}"
-
-                position_pnls[pos_id] = position_pnls.get(pos_id, 0) + pnl
-
-            # Count wins/losses based on combined position P&L
-            wins = [p for p in position_pnls.values() if p > 0]
-            losses = [p for p in position_pnls.values() if p < 0]
-
-            avg_win = sum(wins) / len(wins) if wins else 0
-            avg_loss = sum(losses) / len(losses) if losses else 0
-            return realized_pnl, avg_win, avg_loss
-
-        # Calculate for each portfolio (5 portfolios)
-        con_unrealized, con_open_entry, con_open_exit = calc_open_positions(
-            con.get("position_details", [])
-        )
-        hybrid_unrealized, hybrid_open_entry, hybrid_open_exit = calc_open_positions(
-            hybrid.get("position_details", [])
-        )
-        smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(
-            smart.get("position_details", [])
-        )
-        carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(
-            carver.get("position_details", [])
-        )
-        max_unrealized, max_open_entry, max_open_exit = calc_open_positions(
-            max_portfolio.get("position_details", [])
-        )
-
-        con_realized, con_avg_win, con_avg_loss = calc_closed_trades(
-            con.get("trades_history", [])
-        )
-        hybrid_realized, hybrid_avg_win, hybrid_avg_loss = calc_closed_trades(
-            hybrid.get("trades_history", [])
-        )
-        smart_realized, smart_avg_win, smart_avg_loss = calc_closed_trades(
-            smart.get("trades_history", [])
-        )
-        carver_realized, carver_avg_win, carver_avg_loss = calc_closed_trades(
-            carver.get("trades_history", [])
-        )
-        max_realized, max_avg_win, max_avg_loss = calc_closed_trades(
-            max_portfolio.get("trades_history", [])
-        )
-
-        # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
-        con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
-        hybrid_total = (
-            hybrid_realized + hybrid_unrealized - hybrid_open_entry - hybrid_open_exit
-        )
-        smart_total = (
-            smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
-        )
-        carver_total = (
-            carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
-        )
-        max_total = max_realized + max_unrealized - max_open_entry - max_open_exit
-
-        # FIX: Read initial_capital from state instead of hardcoding 10000
-        con_initial = con.get("initial_capital", 10000)
-        hybrid_initial = hybrid.get("initial_capital", 10000)
-        smart_initial = smart.get("initial_capital", 10000)
-        carver_initial = carver.get("initial_capital", 10000)
-        max_initial = max_portfolio.get("initial_capital", 10000)
-
-        # Cash from state
-        con_cash = con.get("cash", con_initial)
-        hybrid_cash = hybrid.get("cash", hybrid_initial)
-        smart_cash = smart.get("cash", smart_initial)
-        carver_cash = carver.get("cash", carver_initial)
-        max_cash = max_portfolio.get("cash", max_initial)
-
-        # Equity
-        con_equity = con_initial + con_total
-        hybrid_equity = hybrid_initial + hybrid_total
-        smart_equity = smart_initial + smart_total
-        carver_equity = carver_initial + carver_total
-        max_equity = max_initial + max_total
+        # C1 FIX: Use _calc_portfolio_stats() for consistent P&L across all views
+        stats = {
+            "CON": self._calc_portfolio_stats(con, live_prices),
+            "HYB": self._calc_portfolio_stats(hybrid, live_prices),
+            "SMT": self._calc_portfolio_stats(smart, live_prices),
+            "CVR": self._calc_portfolio_stats(carver, live_prices),
+            "MAX": self._calc_portfolio_stats(max_portfolio, live_prices),
+        }
 
         # Helper for consistent money formatting (5 portfolios - narrower)
         def fmt_money(val):
@@ -1704,23 +1497,19 @@ class TradingTelegramBot:
         msg += "<pre>"
         msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}{'MAX':>7}\n"
         msg += f"{'='*41}\n"
-        msg += f"{'Eq':<6}{fmt_money(con_equity):>7}{fmt_money(hybrid_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}{fmt_money(max_equity):>7}\n"
-        msg += f"{'Cash':<6}{fmt_money(con_cash):>7}{fmt_money(hybrid_cash):>7}{fmt_money(smart_cash):>7}{fmt_money(carver_cash):>7}{fmt_money(max_cash):>7}\n"
-        msg += f"{'Real':<6}{fmt_money(con_realized):>7}{fmt_money(hybrid_realized):>7}{fmt_money(smart_realized):>7}{fmt_money(carver_realized):>7}{fmt_money(max_realized):>7}\n"
-        msg += f"{'Unrl':<6}{fmt_money(con_unrealized):>7}{fmt_money(hybrid_unrealized):>7}{fmt_money(smart_unrealized):>7}{fmt_money(carver_unrealized):>7}{fmt_money(max_unrealized):>7}\n"
-        msg += f"{'Tot':<6}{fmt_money(con_total):>7}{fmt_money(hybrid_total):>7}{fmt_money(smart_total):>7}{fmt_money(carver_total):>7}{fmt_money(max_total):>7}\n"
-        msg += f"{'Pos':<6}{con.get('open_positions', 0):>7}{hybrid.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}{carver.get('open_positions', 0):>7}{max_portfolio.get('open_positions', 0):>7}\n"
-        msg += f"{'Trd':<6}{con.get('total_trades', 0):>7}{hybrid.get('total_trades', 0):>7}{smart.get('total_trades', 0):>7}{carver.get('total_trades', 0):>7}{max_portfolio.get('total_trades', 0):>7}\n"
-        msg += f"{'WR':<6}{con.get('win_rate', 0):>6.0f}%{hybrid.get('win_rate', 0):>6.0f}%{smart.get('win_rate', 0):>6.0f}%{carver.get('win_rate', 0):>6.0f}%{max_portfolio.get('win_rate', 0):>6.0f}%\n"
+        msg += f"{'Eq':<6}{fmt_money(stats['CON']['equity']):>7}{fmt_money(stats['HYB']['equity']):>7}{fmt_money(stats['SMT']['equity']):>7}{fmt_money(stats['CVR']['equity']):>7}{fmt_money(stats['MAX']['equity']):>7}\n"
+        msg += f"{'Cash':<6}{fmt_money(stats['CON']['cash']):>7}{fmt_money(stats['HYB']['cash']):>7}{fmt_money(stats['SMT']['cash']):>7}{fmt_money(stats['CVR']['cash']):>7}{fmt_money(stats['MAX']['cash']):>7}\n"
+        msg += f"{'Real':<6}{fmt_money(stats['CON']['realized']):>7}{fmt_money(stats['HYB']['realized']):>7}{fmt_money(stats['SMT']['realized']):>7}{fmt_money(stats['CVR']['realized']):>7}{fmt_money(stats['MAX']['realized']):>7}\n"
+        msg += f"{'Unrl':<6}{fmt_money(stats['CON']['unrealized']):>7}{fmt_money(stats['HYB']['unrealized']):>7}{fmt_money(stats['SMT']['unrealized']):>7}{fmt_money(stats['CVR']['unrealized']):>7}{fmt_money(stats['MAX']['unrealized']):>7}\n"
+        msg += f"{'Tot':<6}{fmt_money(stats['CON']['total']):>7}{fmt_money(stats['HYB']['total']):>7}{fmt_money(stats['SMT']['total']):>7}{fmt_money(stats['CVR']['total']):>7}{fmt_money(stats['MAX']['total']):>7}\n"
+        msg += f"{'Pos':<6}{stats['CON']['positions']:>7}{stats['HYB']['positions']:>7}{stats['SMT']['positions']:>7}{stats['CVR']['positions']:>7}{stats['MAX']['positions']:>7}\n"
+        msg += f"{'Trd':<6}{stats['CON']['trades']:>7}{stats['HYB']['trades']:>7}{stats['SMT']['trades']:>7}{stats['CVR']['trades']:>7}{stats['MAX']['trades']:>7}\n"
+        msg += f"{'WR':<6}{stats['CON']['win_rate']:>6.0f}%{stats['HYB']['win_rate']:>6.0f}%{stats['SMT']['win_rate']:>6.0f}%{stats['CVR']['win_rate']:>6.0f}%{stats['MAX']['win_rate']:>6.0f}%\n"
         msg += "</pre>"
 
         # Winner
         pnls = [
-            ("CON", con_total),
-            ("HYB", hybrid_total),
-            ("SMT", smart_total),
-            ("CVR", carver_total),
-            ("MAX", max_total),
+            (name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]
         ]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
@@ -1742,14 +1531,7 @@ class TradingTelegramBot:
         if state is None:
             return "V4 no ha iniciado aun"
 
-        # 2026-01-29: Updated to 5 portfolios (added MAX)
-        # 2026-02-03: V4 has nested 'portfolios' key
-        portfolios = _extract_portfolios(state)
-        con = portfolios.get("conservative", {})
-        hybrid = portfolios.get("hybrid", {})
-        smart = portfolios.get("smart", {})
-        carver = portfolios.get("carver", {})
-        max_portfolio = portfolios.get("max", {})
+        con, hybrid, smart, carver, max_portfolio = _unpack_portfolios(state)
 
         con_positions = con.get("position_details", [])
         hybrid_positions = hybrid.get("position_details", [])
@@ -1785,15 +1567,10 @@ class TradingTelegramBot:
             msg = ""
             for pos in positions[:TG_MAX_POSITIONS_SUMMARY]:
                 symbol = pos["symbol"]
-                current = live_prices.get(
-                    symbol, pos.get("current_price", pos["entry_price"])
-                )
-                entry = pos["entry_price"]
-                shares = pos["shares"]
-                if pos["direction"] == "long":
-                    pnl = (current - entry) * shares
-                else:
-                    pnl = (entry - current) * shares
+                current = live_prices.get(symbol)
+                if current is None:
+                    current = pos.get("current_price") or pos["entry_price"]
+                pnl = self._calc_position_pnl(pos, current)
                 total_pnl += pnl
                 msg += f"  {symbol[:8]:<8} ${pnl:>+6.0f}\n"
 
@@ -1815,27 +1592,20 @@ class TradingTelegramBot:
         if state is None:
             return "V4 no ha iniciado aun"
 
-        # 2026-01-29: Updated to 5 portfolios (added MAX)
-        # 2026-02-03: V4 has nested 'portfolios' key
-        portfolios = _extract_portfolios(state)
-        con = portfolios.get("conservative", {})
-        hybrid = portfolios.get("hybrid", {})
-        smart = portfolios.get("smart", {})
-        carver = portfolios.get("carver", {})
-        max_portfolio = portfolios.get("max", {})
+        con, hybrid, smart, carver, max_portfolio = _unpack_portfolios(state)
 
         con_trades = con.get("trades_history", [])
         hybrid_trades = hybrid.get("trades_history", [])
         smart_trades = smart.get("trades_history", [])
         carver_trades = carver.get("trades_history", [])
-        max_trades = max_portfolio.get("trades_history", [])
+        max_trade_history = max_portfolio.get("trades_history", [])
 
         if (
             not con_trades
             and not hybrid_trades
             and not smart_trades
             and not carver_trades
-            and not max_trades
+            and not max_trade_history
         ):
             return "No hay trades en historial"
 
@@ -1868,8 +1638,8 @@ class TradingTelegramBot:
         msg += format_trades(smart_trades)
         msg += format_summary(carver, "CVR", carver_trades)
         msg += format_trades(carver_trades)
-        msg += format_summary(max_portfolio, "MAX", max_trades)
-        msg += format_trades(max_trades)
+        msg += format_summary(max_portfolio, "MAX", max_trade_history)
+        msg += format_trades(max_trade_history)
 
         return msg
 
@@ -1909,34 +1679,29 @@ class TradingTelegramBot:
 
     async def _process_button_action(self, data: str) -> str:
         """Process button action and return message. Separated for timeout wrapper (F2)."""
-        # 2026-01-29: Updated to 5 portfolios (added MAX)
-        if data == "portfolio_conservative":
-            return await self._format_portfolio_detail("conservative")
-        elif data == "portfolio_hybrid":
-            return await self._format_portfolio_detail("hybrid")
-        elif data == "portfolio_smart":
-            return await self._format_portfolio_detail("smart")
-        elif data == "portfolio_carver":
-            return await self._format_portfolio_detail("carver")
-        elif data == "portfolio_max":
-            return await self._format_portfolio_detail("max")
-        elif data == "portfolio_all":
-            return await self._format_all_portfolios()
-        elif data == "positions":
-            return await self._format_positions_summary()
-        elif data == "trades":
-            return await self._format_trades_summary()
-        # Navigation buttons from new status view
-        elif data == "nav_signals":
-            return await self._format_signals_nav()
-        elif data == "nav_regime":
-            return await self._format_regime_nav()
-        elif data == "nav_sectors":
-            return await self._format_sectors_nav()
-        elif data == "nav_analytics":
-            return await self._format_analytics_nav()
-        else:
-            return "Accion desconocida"
+        portfolio_map = {
+            "portfolio_conservative": "conservative",
+            "portfolio_hybrid": "hybrid",
+            "portfolio_smart": "smart",
+            "portfolio_carver": "carver",
+            "portfolio_max": "max",
+        }
+        if data in portfolio_map:
+            return await self._format_portfolio_detail(portfolio_map[data])
+
+        nav_handlers = {
+            "portfolio_all": self._format_all_portfolios,
+            "positions": self._format_positions_summary,
+            "trades": self._format_trades_summary,
+            "nav_signals": self._format_signals_nav,
+            "nav_regime": self._format_regime_nav,
+            "nav_sectors": self._format_sectors_nav,
+            "nav_analytics": self._format_analytics_nav,
+        }
+        handler = nav_handlers.get(data)
+        if handler:
+            return await handler()
+        return "Accion desconocida"
 
     async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V4 positions. Delegates to commands_basic."""
@@ -2080,10 +1845,10 @@ class TradingTelegramBot:
 
 def main():
     print("=" * 50)
-    print("TELEGRAM BOT V3")
+    print("TELEGRAM BOT V4")
     print("=" * 50)
     logger.info("=" * 50)
-    logger.info("TELEGRAM BOT V3 STARTING")
+    logger.info("TELEGRAM BOT V4 STARTING")
     logger.info("=" * 50)
 
     # C3 FIX: Signal handlers for graceful shutdown

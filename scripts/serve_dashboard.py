@@ -14,10 +14,13 @@ import argparse
 import html as html_mod
 import json
 import logging
+import re
+import subprocess
 import sys
 import threading
 import time
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -30,6 +33,37 @@ STATE_FILE = DATA_DIR / "paper_trading_v4.json"
 SIGNALS_FILE = DATA_DIR / "v4_signals.json"
 IB_STATE_FILE = DATA_DIR / "ib_live_v4.json"
 HEARTBEAT_FILE = DATA_DIR / "heartbeat_dashboard.json"
+
+_STATIC_DIR = Path(__file__).parent / "dashboard_static"
+_static_cache: dict[str, str] = {}
+
+
+def _get_version() -> str:
+    """Return version string from git describe, falling back to 'dev'."""
+    try:
+        result = subprocess.run(
+            ["git", "describe", "--tags", "--always"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            cwd=str(PROJECT_ROOT),
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
+    except Exception:
+        pass
+    return "dev"
+
+
+_VERSION = _get_version()
+
+
+def _read_static(filename: str) -> str:
+    """Read a static asset file (CSS/JS) with startup caching."""
+    if filename not in _static_cache:
+        _static_cache[filename] = (_STATIC_DIR / filename).read_text(encoding="utf-8")
+    return _static_cache[filename]
+
 
 PORTFOLIO_COLORS = {
     "conservative": "#3b82f6",
@@ -71,196 +105,14 @@ EXIT_REASON_COLORS = {
     "CARVER_PARTIAL": "#00bcd4",
 }
 
-SYMBOL_NAMES: dict[str, str] = {
-    # US
-    "BA": "Boeing",
-    "BBAI": "BigBear.ai",
-    "CTEV": "Centurion",
-    "GE": "GE Aerospace",
-    "HUBS": "HubSpot",
-    "HUHU": "HUHU Media",
-    "HUT": "Hut 8",
-    "IE": "Ivanhoe Electric",
-    "LC": "LendingClub",
-    "MRNA": "Moderna",
-    "NUAI": "Nuvini",
-    "OSCR": "Oscar Health",
-    "QBTS": "D-Wave Quantum",
-    "RGTI": "Rigetti",
-    "UPST": "Upstart",
-    "NVDA": "NVIDIA",
-    "AAPL": "Apple",
-    "AMZN": "Amazon",
-    "TSLA": "Tesla",
-    "INTC": "Intel",
-    "F": "Ford",
-    "PLTR": "Palantir",
-    "PINS": "Pinterest",
-    "DKNG": "DraftKings",
-    "RIVN": "Rivian",
-    "SNAP": "Snap",
-    "KVUE": "Kenvue",
-    "GRAB": "Grab",
-    "MARA": "Marathon Digital",
-    "PLUG": "Plug Power",
-    "RIG": "Transocean",
-    "DNN": "Denison Mines",
-    "BMNR": "Bitmine",
-    "ONDS": "Ondas",
-    "FSLY": "Fastly",
-    "VALE": "Vale",
-    "BBD": "Bradesco",
-    "GGB": "Gerdau",
-    # Crypto (IB-tradeable: AAVE/ADA/AVAX/BCH/BTC/DOGE/LINK/LTC/SOL/SUI/XRP)
-    "BTC-USD": "Bitcoin",
-    "ETH-USD": "Ethereum",
-    "SOL-USD": "Solana",
-    "ADA-USD": "Cardano",
-    "AVAX-USD": "Avalanche",
-    "LINK-USD": "Chainlink",
-    "AAVE-USD": "Aave",
-    "LTC-USD": "Litecoin",
-    "BCH-USD": "Bitcoin Cash",
-    "DOGE-USD": "Dogecoin",
-    "XRP-USD": "Ripple",
-    "SUI-USD": "Sui",
-    # Futures
-    "MET-FUT": "Micro Ether",
-    "MES-FUT": "Micro S&P 500",
-    "MNQ-FUT": "Micro Nasdaq 100",
-    "MGC-FUT": "Micro Gold",
-    "MCL-FUT": "Micro Crude Oil",
-    "SIL-FUT": "Micro Silver",
-    "NG-FUT": "Natural Gas",
-    "VX-FUT": "VIX",
-    "FESX-FUT": "Euro Stoxx 50",
-    "10Y-FUT": "10Y Treasury",
-    # Forex
-    "EURUSD-FX": "Euro/Dollar",
-    "GBPUSD-FX": "Pound/Dollar",
-    "USDJPY-FX": "Dollar/Yen",
-    "AUDUSD-FX": "Aussie/Dollar",
-    # CFDs
-    "IBUS500-CFD": "S&P 500",
-    "IBUS30-CFD": "Dow Jones",
-    "IBUST100-CFD": "Nasdaq 100",
-    "IBDE40-CFD": "DAX 40",
-    "IBGB100-CFD": "FTSE 100",
-    "IBFR40-CFD": "CAC 40",
-    "IBES35-CFD": "IBEX 35",
-    "IBAU200-CFD": "ASX 200",
-    "IBJP225-CFD": "Nikkei 225",
-    "IBHK50-CFD": "Hang Seng",
-    # UK
-    "HSBA.L": "HSBC",
-    "RIO.L": "Rio Tinto",
-    "RR.L": "Rolls-Royce",
-    "AZN.L": "AstraZeneca",
-    "BP.L": "BP",
-    "BA.L": "BAE Systems",
-    "BARC.L": "Barclays",
-    "LLOY.L": "Lloyds",
-    "VOD.L": "Vodafone",
-    "NWG.L": "NatWest",
-    "GLEN.L": "Glencore",
-    "TSCO.L": "Tesco",
-    "GSK.L": "GSK",
-    "IAG.L": "IAG",
-    "HLN.L": "Haleon",
-    "AV.L": "Aviva",
-    "REL.L": "RELX",
-    "MRO.L": "Melrose",
-    "PRU.L": "Prudential",
-    "LGEN.L": "Legal & General",
-    "SDR.L": "Schroders",
-    "BEZ.L": "Beazley",
-    "MKS.L": "Marks & Spencer",
-    "BT-A.L": "BT Group",
-    "NG.L": "National Grid",
-    # Germany
-    "RWE.DE": "RWE",
-    "EXS1.DE": "Euro Stoxx 50 ETF",
-    "DTE.DE": "Deutsche Telekom",
-    "CBK.DE": "Commerzbank",
-    # France
-    "OR.PA": "L'Oreal",
-    "AIR.PA": "Airbus",
-    "BNP.PA": "BNP Paribas",
-    # Netherlands
-    "INGA.AS": "ING",
-    "PRX.AS": "Prosus",
-    "KPN.AS": "KPN",
-    "AGN.AS": "Aegon",
-    # Switzerland
-    "UBSG.SW": "UBS",
-    # Spain
-    "SAN.MC": "Santander",
-    "TEF.MC": "Telefonica",
-    "BBVA.MC": "BBVA",
-    "IBE.MC": "Iberdrola",
-    "SAB.MC": "Sabadell",
-    "CABK.MC": "CaixaBank",
-    # Italy
-    "ENEL.MI": "Enel",
-    "UCG.MI": "UniCredit",
-    "ISP.MI": "Intesa Sanpaolo",
-    "TIT.MI": "Telecom Italia",
-    "ENI.MI": "Eni",
-    "SPM.MI": "Saipem",
-    "STLAM.MI": "Stellantis",
-    "BMPS.MI": "Monte Paschi",
-    "BPE.MI": "BPER Banca",
-    "A2A.MI": "A2A",
-    "BAMI.MI": "Banco BPM",
-    "SRG.MI": "Snam",
-    "NEXI.MI": "Nexi",
-    "INW.MI": "Inwit",
-    # Portugal
-    "BCP.LS": "BCP",
-    "EDP.LS": "EDP",
-    # Norway
-    "NHY.OL": "Norsk Hydro",
-    "NAS.OL": "Norwegian Air",
-    "ELK.OL": "Elkem",
-    "VAR.OL": "Var Energi",
-    "AUTO.OL": "AutoStore",
-    # Greece
-    "EUROB.AT": "Eurobank",
-    "ALPHA.AT": "Alpha Bank",
-    # Finland
-    "NOKIA.HE": "Nokia",
-    # Japan
-    "9984.T": "SoftBank",
-    "9432.T": "NTT",
-    "6861.T": "Keyence",
-    "8306.T": "MUFG",
-    # Hong Kong
-    "1810.HK": "Xiaomi",
-    "1211.HK": "BYD",
-    "3690.HK": "Meituan",
-    "0020.HK": "SenseTime",
-    "2007.HK": "Country Garden",
-    "3800.HK": "GCL Technology",
-    "1060.HK": "Ali Pictures",
-    # Taiwan
-    "2409.TW": "AUO",
-    "2337.TW": "Macronix",
-    "3481.TW": "Innolux",
-    # India
-    "TCS.NS": "TCS",
-    "IDEA.NS": "Vodafone Idea",
-    # Australia
-    "FMG.AX": "Fortescue",
-    # Singapore
-    "O39.SI": "OCBC",
-    "U11.SI": "UOB",
-    "D05.SI": "DBS",
-    # Argentina (US ADR available)
-    "GGAL.BA": "Grupo Galicia",
-    "BMA.BA": "Banco Macro",
-    # South Africa
-    "MTN.JO": "MTN Group",
-}
+# Loaded from data/symbol_names.json (was hardcoded 190-line dict)
+_SYMBOL_NAMES_FILE = DATA_DIR / "symbol_names.json"
+try:
+    SYMBOL_NAMES: dict[str, str] = json.loads(
+        _SYMBOL_NAMES_FILE.read_text(encoding="utf-8")
+    )
+except (FileNotFoundError, json.JSONDecodeError):
+    SYMBOL_NAMES = {}
 
 
 def _clean_exit_reason(rsn: str) -> str:
@@ -270,8 +122,6 @@ def _clean_exit_reason(rsn: str) -> str:
     and exit_pipeline wrapped it as 'EOD_CLOSE (EOD close (US closes 22:00))'.
     This strips the inner 'EOD close (...)' wrapper.
     """
-    import re
-
     return re.sub(r"EOD_CLOSE \(EOD close \((.+?)\)\)", r"EOD_CLOSE (\1)", rsn)
 
 
@@ -292,6 +142,7 @@ def _sym_display(sym: str) -> str:
 
 # ── OHLCV cache ──────────────────────────────────────────────────────────
 _ohlcv_cache: dict[str, tuple[float, list]] = {}
+_ohlcv_lock = threading.Lock()
 _OHLCV_TTL = 300  # 5 minutes
 _OHLCV_INTERVAL = "15m"
 
@@ -299,10 +150,11 @@ _OHLCV_INTERVAL = "15m"
 def _fetch_ohlcv(symbol: str) -> list[dict]:
     """Fetch recent OHLCV candles for candlestick chart. Cached 5 min."""
     now = time.time()
-    if symbol in _ohlcv_cache:
-        ts, data = _ohlcv_cache[symbol]
-        if now - ts < _OHLCV_TTL:
-            return data
+    with _ohlcv_lock:
+        if symbol in _ohlcv_cache:
+            ts, data = _ohlcv_cache[symbol]
+            if now - ts < _OHLCV_TTL:
+                return data
 
     try:
         import yfinance as yf
@@ -326,9 +178,20 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
         elif symbol.endswith("-FX"):
             ticker = symbol.replace("-FX", "") + "=X"
 
-        df = yf.download(ticker, period="5d", interval=_OHLCV_INTERVAL, progress=False)
+        # Double-check after acquiring lock: another thread may have fetched while we waited
+        with _ohlcv_lock:
+            now2 = time.time()
+            if symbol in _ohlcv_cache:
+                ts2, data2 = _ohlcv_cache[symbol]
+                if now2 - ts2 < _OHLCV_TTL:
+                    return data2
+
+        df = yf.download(
+            ticker, period="5d", interval=_OHLCV_INTERVAL, progress=False, timeout=10
+        )
         if df is None or df.empty:
-            _ohlcv_cache[symbol] = (now, [])
+            with _ohlcv_lock:
+                _ohlcv_cache[symbol] = (now, [])
             return []
 
         # Handle multi-level columns from yfinance
@@ -348,11 +211,13 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
                 )
 
         candles = candles[-200:]
-        _ohlcv_cache[symbol] = (now, candles)
+        with _ohlcv_lock:
+            _ohlcv_cache[symbol] = (now, candles)
         return candles
     except Exception as e:
-        print(f"[OHLCV] Error fetching {symbol}: {e}")
-        _ohlcv_cache[symbol] = (now, [])
+        logging.getLogger(__name__).debug("[OHLCV] Error fetching %s: %s", symbol, e)
+        with _ohlcv_lock:
+            _ohlcv_cache[symbol] = (now, [])
         return []
 
 
@@ -360,10 +225,15 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
 
 
 def load_json(path: Path) -> dict:
+    """Read JSON file with error handling for truncated/corrupt files."""
     if not path.exists():
         return {}
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError) as e:
+        logging.getLogger(__name__).warning("Failed to read %s: %s", path.name, e)
+        return {}
 
 
 def classify_symbol(sym: str) -> str:
@@ -498,14 +368,20 @@ def pos_progress(pos: dict) -> float:
 
 
 def _calc_sharpe(trades: list) -> float:
-    """Per-trade Sharpe ratio from trade return percentages."""
-    returns = [_n(t.get("pnl_pct"), 0) for t in trades]
-    if len(returns) < 2:
-        return 0.0
-    mean_r = sum(returns) / len(returns)
-    var_r = sum((r - mean_r) ** 2 for r in returns) / (len(returns) - 1)
-    std_r = var_r**0.5
-    return mean_r / std_r if std_r > 0 else 0.0
+    """Annualized Sharpe ratio — delegates to canonical calc_sharpe_ratio."""
+    try:
+        from src.utils.trade_stats import calc_sharpe_ratio
+
+        return calc_sharpe_ratio(trades)
+    except ImportError:
+        # Fallback if src not on path
+        returns = [_n(t.get("pnl_pct"), 0) for t in trades]
+        if len(returns) < 2:
+            return 0.0
+        mean_r = sum(returns) / len(returns)
+        var_r = sum((r - mean_r) ** 2 for r in returns) / (len(returns) - 1)
+        std_r = var_r**0.5
+        return mean_r / std_r if std_r > 0 else 0.0
 
 
 def _calc_trade_stats(trades: list) -> dict:
@@ -664,10 +540,11 @@ def collect_data() -> dict:
 
     # Add IB Live as a portfolio (uses live-refreshed current_price)
     if ib_state and ib_state.get("positions"):
+        ib_initial = ib_state.get("initial_capital", 10000)
         ib_cash = ib_state.get("cash", 0)
         ib_pos_value = _calc_position_value(ib_positions)
         ib_equity = ib_cash + ib_pos_value
-        ib_pnl = ib_equity - 10000
+        ib_pnl = ib_equity - ib_initial
         ib_wins = sum(1 for t in ib_trades if t.get("pnl", 0) > 0)
         ib_losses = sum(1 for t in ib_trades if t.get("pnl", 0) <= 0)
         ib_wr = (
@@ -676,11 +553,11 @@ def collect_data() -> dict:
 
         portfolios["ib_live"] = {
             "name": f"IB LIVE ({ib_state.get('portfolio', 'CARVER')})",
-            "initial_capital": 10000.0,
+            "initial_capital": float(ib_initial),
             "equity": ib_equity,
             "cash": ib_cash,
             "total_pnl": ib_pnl,
-            "pnl_pct": ib_pnl / 100,
+            "pnl_pct": (ib_pnl / ib_initial) * 100 if ib_initial else 0,
             "total_trades": len(ib_trades),
             "wins": ib_wins,
             "losses": ib_losses,
@@ -692,7 +569,7 @@ def collect_data() -> dict:
             "cooling_until": None,
             "loss_times": [],
             "peak_equity": ib_state.get("peak_equity", ib_equity),
-            "day_start_equity": ib_state.get("day_start_equity", 10000),
+            "day_start_equity": ib_state.get("day_start_equity", ib_initial),
             "day_start_date": ib_state.get("day_start_date", ""),
             "position_details": ib_positions,
             "trades_history": ib_trades,
@@ -731,13 +608,15 @@ def collect_data() -> dict:
     all_positions.sort(key=lambda p: p.get("entry_time", ""), reverse=True)
     all_trades.sort(key=lambda t: t.get("exit_time", ""), reverse=True)
 
-    # OHLCV for unique open position symbols
+    # OHLCV for unique open position symbols (parallel fetch)
     unique_syms = list({p.get("symbol", "") for p in all_positions if p.get("symbol")})
     ohlcv_data = {}
-    for sym in unique_syms:
-        candles = _fetch_ohlcv(sym)
-        if candles:
-            ohlcv_data[sym] = candles
+    if unique_syms:
+        with ThreadPoolExecutor(max_workers=min(4, len(unique_syms))) as pool:
+            results = list(pool.map(_fetch_ohlcv, unique_syms))
+        for sym, candles in zip(unique_syms, results, strict=True):
+            if candles:
+                ohlcv_data[sym] = candles
 
     return {
         "portfolios": portfolios,
@@ -776,112 +655,16 @@ def build_html(d: dict) -> str:
 
 
 def _css(now: datetime) -> str:
-    return f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Trading Dashboard — {now.strftime("%Y-%m-%d %H:%M")}</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
-<style>
-:root{{--bg0:#0d1117;--bg1:#161b22;--bg2:#21262d;--bg3:#30363d;--bd:#30363d;--bd2:#484f58;
---t1:#e6edf3;--t2:#8b949e;--t3:#6e7681;--cyan:#39d2c0;--blue:#58a6ff;--green:#3fb950;
---red:#f85149;--orange:#d29922;--purple:#bc8cff;--yellow:#e3b341;
---shadow:0 1px 3px rgba(0,0,0,.3),0 4px 6px rgba(0,0,0,.2)}}
-*{{box-sizing:border-box;margin:0;padding:0}}
-body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg0);color:var(--t1);line-height:1.5;-webkit-font-smoothing:antialiased}}
-.container{{max-width:1600px;margin:0 auto;padding:16px 24px}}
-.hdr{{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;border-bottom:1px solid var(--bd);background:var(--bg1)}}
-.hdr h1{{font-size:1.4rem;font-weight:700;display:flex;align-items:center;gap:8px}}
-.hdr h1 .logo{{background:linear-gradient(135deg,var(--cyan),var(--blue));-webkit-background-clip:text;-webkit-text-fill-color:transparent;font-weight:800}}
-.hdr .sub{{color:var(--t2);font-size:.82rem;margin-top:2px}}
-.hdr .right{{display:flex;gap:12px;align-items:center}}
-.badge{{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:16px;font-size:.78rem;font-weight:600}}
-.bg-bull{{background:rgba(63,185,80,.12);color:var(--green);border:1px solid rgba(63,185,80,.25)}}
-.bg-bear{{background:rgba(248,81,73,.12);color:var(--red);border:1px solid rgba(248,81,73,.25)}}
-.bg-side{{background:rgba(88,166,255,.12);color:var(--blue);border:1px solid rgba(88,166,255,.25)}}
-.bg-vix{{border:1px solid rgba(227,179,65,.25)}}
-.bg-vix.low{{background:rgba(63,185,80,.12);color:var(--green);border-color:rgba(63,185,80,.25)}}
-.bg-vix.normal{{background:rgba(227,179,65,.12);color:var(--yellow);border-color:rgba(227,179,65,.25)}}
-.bg-vix.high{{background:rgba(248,81,73,.12);color:var(--red);border-color:rgba(248,81,73,.25)}}
-.bg-active{{background:rgba(63,185,80,.12);color:var(--green);border:1px solid rgba(63,185,80,.25)}}
-.pulse{{animation:pulse 2s ease-in-out infinite}}@keyframes pulse{{0%,100%{{opacity:1}}50%{{opacity:.5}}}}
-.nav{{display:flex;gap:0;border-bottom:1px solid var(--bd);background:var(--bg1);padding:0 24px;overflow-x:auto}}
-.nav a{{color:var(--t2);text-decoration:none;padding:9px 14px;font-size:.82rem;font-weight:500;border-bottom:2px solid transparent;white-space:nowrap;transition:.15s}}
-.nav a:hover{{color:var(--t1);border-bottom-color:var(--bd2)}}.nav a.active{{color:var(--cyan);border-bottom-color:var(--cyan)}}
-.section{{margin:20px 0}}.section-hdr{{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:6px;border-bottom:1px solid var(--bd)}}
-.section-hdr h2{{font-size:1.05rem;font-weight:600;display:flex;align-items:center;gap:8px}}
-.cnt{{background:var(--bg2);color:var(--t2);padding:2px 8px;border-radius:10px;font-size:.73rem;font-weight:500}}
-.pf-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}}
-.pf-card{{background:var(--bg1);border:1px solid var(--bd);border-radius:8px;padding:18px;position:relative;overflow:hidden;transition:border-color .15s}}
-.pf-card:hover{{border-color:var(--bd2)}}.pf-card .acc{{position:absolute;top:0;left:0;right:0;height:3px}}
-.pf-card .nm{{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px}}
-.pf-card .eq{{font-size:1.6rem;font-weight:700;font-variant-numeric:tabular-nums;margin-bottom:3px}}
-.pf-card .pl{{font-size:.85rem;font-weight:600;margin-bottom:14px}}
-.pf-card .mets{{display:grid;grid-template-columns:1fr 1fr;gap:6px}}
-.pf-card .met span:first-child{{font-size:.62rem;color:var(--t3);text-transform:uppercase;letter-spacing:.04em}}
-.pf-card .met span:last-child{{font-size:.85rem;font-weight:600;font-variant-numeric:tabular-nums}}
-.pf-card .met{{display:flex;flex-direction:column}}.pf-card .leader{{position:absolute;top:10px;right:10px;font-size:.68rem;background:rgba(63,185,80,.12);color:var(--green);padding:2px 7px;border-radius:4px;font-weight:600}}
-.tw{{overflow-x:auto;border:1px solid var(--bd);border-radius:8px;background:var(--bg1)}}
-table{{width:100%;border-collapse:collapse;font-size:.8rem;font-variant-numeric:tabular-nums}}
-thead th{{background:var(--bg2);color:var(--t2);padding:9px 10px;text-align:left;font-weight:600;font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--bd);white-space:nowrap;cursor:pointer;user-select:none;position:sticky;top:0;z-index:1}}
-thead th:hover{{color:var(--t1)}}tbody td{{padding:7px 10px;border-bottom:1px solid var(--bd);white-space:nowrap}}
-tbody tr{{transition:background .1s}}tbody tr:hover{{background:rgba(88,166,255,.04)}}tbody tr:last-child td{{border-bottom:none}}
-.positive{{color:var(--green)}}.negative{{color:var(--red)}}.neutral{{color:var(--t2)}}.muted{{color:var(--t3)}}
-.prog{{width:100px;height:5px;background:var(--bg2);border-radius:3px;overflow:hidden;position:relative}}
-.prog-fill{{height:100%;border-radius:3px}}.prog-mark{{position:absolute;top:-2px;height:9px;width:1.5px;background:var(--t2);z-index:1}}
-.qb{{display:inline-block;padding:1px 5px;border-radius:3px;font-size:.68rem;font-weight:600;letter-spacing:.02em}}
-.db{{display:inline-flex;align-items:center;gap:2px;font-weight:600;font-size:.78rem}}
-.db.long{{color:var(--green)}}.db.short{{color:var(--red)}}
-.ptag{{display:inline-block;padding:1px 5px;border-radius:3px;font-size:.68rem;font-weight:700;letter-spacing:.05em}}
-.be-tag{{padding:1px 4px;border-radius:3px;font-size:.63rem;font-weight:600;background:rgba(63,185,80,.12);color:var(--green)}}
-.part-tag{{padding:1px 4px;border-radius:3px;font-size:.63rem;font-weight:600;background:rgba(57,210,192,.12);color:var(--cyan)}}
-.exit-tag{{display:inline-block;padding:2px 7px;border-radius:3px;font-size:.68rem;font-weight:600}}
-.rgn-tag{{display:inline-block;padding:1px 4px;border-radius:3px;font-size:.63rem;font-weight:600;background:var(--bg2);color:var(--t2)}}
-.fl{{display:inline-block;width:16px;text-align:center;font-weight:700;font-size:.73rem}}
-.fl.h{{color:var(--cyan)}}.fl.p{{color:var(--green)}}.fl.b{{color:var(--t3)}}
-.risk-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}}
-.risk-card{{background:var(--bg1);border:1px solid var(--bd);border-radius:8px;padding:14px}}
-.risk-card h3{{font-size:.78rem;color:var(--t2);margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em}}
-.hb{{height:7px;background:var(--bg2);border-radius:4px;overflow:hidden;margin:6px 0}}.hb-fill{{height:100%;border-radius:4px}}
-.rm{{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--bd)}}.rm:last-child{{border:none}}
-.rm .l{{color:var(--t2);font-size:.78rem}}.rm .v{{font-weight:600;font-size:.82rem;font-variant-numeric:tabular-nums}}
-.ag{{display:grid;grid-template-columns:1fr 1fr;gap:14px}}
-.cc{{background:var(--bg1);border:1px solid var(--bd);border-radius:8px;padding:14px}}
-.cc h3{{font-size:.78rem;color:var(--t2);margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em}}
-.cc .ch{{position:relative;height:260px}}
-.candle-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:14px}}
-.candle-card{{background:var(--bg1);border:1px solid var(--bd);border-radius:8px;padding:14px}}
-.candle-card h3{{font-size:.78rem;color:var(--t2);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}}
-.candle-card h3 .sym{{color:var(--t1);font-size:.9rem;font-weight:700}}
-.candle-card h3 .info{{font-size:.72rem}}
-.candle-chart{{height:300px;width:100%}}
-@media(max-width:1024px){{.ag{{grid-template-columns:1fr}}}}
-@media(max-width:768px){{.container{{padding:8px 12px}}.hdr{{flex-direction:column;gap:10px;padding:10px 14px}}.pf-grid{{grid-template-columns:1fr}}.risk-grid{{grid-template-columns:1fr}}.nav{{padding:0 10px}}.candle-grid{{grid-template-columns:1fr}}}}
-@media print{{body{{background:#fff;color:#000}}.nav{{display:none}}table{{font-size:.7rem}}}}
-.refresh-wrap{{display:flex;align-items:center;gap:6px}}
-.refresh-cd{{font-variant-numeric:tabular-nums;min-width:28px;text-align:center}}
-.refresh-btn{{background:none;border:1px solid var(--bd);color:var(--t2);border-radius:4px;padding:2px 8px;font-size:.72rem;cursor:pointer;transition:.15s}}
-.refresh-btn:hover{{border-color:var(--bd2);color:var(--t1)}}
-#refresh-manual{{font-size:1.1rem}}
-.pf-selector{{display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;align-items:center}}
-.pf-btn{{padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;cursor:pointer;border:1px solid;opacity:1;transition:.15s;letter-spacing:.05em;background:none;display:inline-flex;flex-direction:column;align-items:center;gap:1px}}
-.pf-btn.off{{opacity:.25}}
-.pf-pnl{{font-size:.55rem;font-variant-numeric:tabular-nums;opacity:.85}}
-.pf-pnl.pos{{color:var(--green)}}
-.pf-pnl.neg{{color:var(--red)}}
-.chart-tooltip{{position:absolute;display:none;background:var(--bg1);border:1px solid var(--bd);border-radius:6px;padding:8px 12px;font-size:.75rem;z-index:10;pointer-events:none;box-shadow:var(--shadow);white-space:nowrap}}
-.chart-tooltip .tt-pf{{font-weight:700;margin-bottom:3px}}.chart-tooltip .tt-row{{display:flex;justify-content:space-between;gap:16px;color:var(--t2)}}.chart-tooltip .tt-val{{font-weight:600;color:var(--t1)}}
-.filter-row{{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center}}
-.filter-sel{{background:var(--bg2);color:var(--t1);border:1px solid var(--bd);border-radius:4px;padding:4px 8px;font-size:.75rem;cursor:pointer}}.filter-sel:focus{{outline:none;border-color:var(--cyan)}}
-.hm-wrap{{display:flex;gap:2px;overflow-x:auto;padding:4px 0}}
-.hm-col{{display:flex;flex-direction:column;gap:2px}}.hm-cell{{width:13px;height:13px;border-radius:2px;background:var(--bg2)}}.hm-cell:hover{{outline:1px solid var(--t2)}}
-.hm-labels{{display:flex;flex-direction:column;gap:2px;padding-right:4px;flex-shrink:0}}.hm-labels span{{height:13px;font-size:.58rem;color:var(--t3);line-height:13px}}
-.hm-months{{display:flex;gap:2px;padding-left:30px;margin-bottom:2px}}.hm-months span{{font-size:.58rem;color:var(--t3);min-width:15px}}
-.hm-legend{{display:flex;align-items:center;gap:4px;margin-top:8px;font-size:.65rem;color:var(--t3)}}.hm-legend .hm-cell{{cursor:default}}
-.hm-stats{{display:flex;gap:16px;margin-top:8px;font-size:.78rem}}
-.eq-chart{{height:350px;position:relative}}
-.pf-card .mets3{{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--bd)}}
-</style></head><body>"""
+    css = _read_static("style.css")
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en"><head><meta charset="UTF-8">\n'
+        '<meta name="viewport" content="width=device-width,initial-scale=1.0">\n'
+        f'<title>Trading Dashboard \u2014 {now.strftime("%Y-%m-%d %H:%M")}</title>\n'
+        '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>\n'
+        '<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>\n'
+        "<style>\n" + css + "\n</style></head><body>"
+    )
 
 
 def _header(d: dict) -> str:
@@ -906,7 +689,7 @@ def _header(d: dict) -> str:
     vix_cls = "low" if vix < 15 else ("high" if vix > 25 else "normal")
 
     return f"""<div class="hdr"><div><h1><span class="logo">TRADEBOT</span> Dashboard</h1>
-<div class="sub">Live — {ts} &middot; v3.55.3 &middot; Auto-refresh 60s</div></div>
+<div class="sub">Live — {ts} &middot; {_VERSION} &middot; Auto-refresh 60s</div></div>
 <div class="right"><span class="badge {regime_cls}">Market: {regime.replace("_", " ").title()}</span>
 <span class="badge {crypto_cls}">Crypto: {crypto_r}</span>
 <span class="badge bg-vix {vix_cls}">VIX {vix:.1f}</span>
@@ -1585,21 +1368,21 @@ def _risk_section(portfolios: dict) -> str:
     order = ["conservative", "hybrid", "smart", "carver", "max", "ib_live"]
     cards = []
     for pn in order:
-        pd = portfolios.get(pn)
-        if not isinstance(pd, dict):
+        pdata = portfolios.get(pn)
+        if not isinstance(pdata, dict):
             continue
         c = PORTFOLIO_COLORS.get(pn, "#888")
         short = PORTFOLIO_SHORT.get(pn, pn[:3].upper())
-        eq = pd.get("equity", 10000)
-        pos = pd.get("position_details", [])
+        eq = pdata.get("equity", 10000)
+        pos = pdata.get("position_details", [])
         heat = calc_heat(pos, eq)
-        dd = pd.get("max_drawdown", 0)
-        dse = pd.get("day_start_equity", 10000)
+        dd = pdata.get("max_drawdown", 0)
+        dse = pdata.get("day_start_equity", 10000)
         daily = eq - dse
         daily_p = (daily / dse * 100) if dse else 0
-        cl = pd.get("consecutive_losses", 0)
-        cool = pd.get("cooling_until")
-        pk = pd.get("peak_equity", eq)
+        cl = pdata.get("consecutive_losses", 0)
+        cool = pdata.get("cooling_until")
+        pk = pdata.get("peak_equity", eq)
         fp = ((eq - pk) / pk * 100) if pk else 0
         hc = (
             "var(--green)"
@@ -1607,7 +1390,7 @@ def _risk_section(portfolios: dict) -> str:
             else ("var(--orange)" if heat < 6 else "var(--red)")
         )
         hp = min(100, heat / 10 * 100)
-        nm = pd.get("name", pn.title())
+        nm = pdata.get("name", pn.title())
         cards.append(f"""<div class="risk-card"><h3 style="color:{c}">{short} — {esc(nm)}</h3>
 <div class="rm"><span class="l">Portfolio Heat</span><span class="v" style="color:{hc}">{heat:.1f}%</span></div>
 <div class="hb"><div class="hb-fill" style="width:{hp:.0f}%;background:{hc}"></div></div>
@@ -1625,10 +1408,10 @@ def _analytics_section(portfolios: dict, trades: list) -> str:
     # P&L by portfolio
     pf_l, pf_v, pf_c = [], [], []
     for pn in ["conservative", "hybrid", "smart", "carver", "max", "ib_live"]:
-        pd = portfolios.get(pn)
-        if isinstance(pd, dict):
+        pdata = portfolios.get(pn)
+        if isinstance(pdata, dict):
             pf_l.append(PORTFOLIO_SHORT.get(pn, pn[:3].upper()))
-            pf_v.append(round(pd.get("total_pnl", 0), 2))
+            pf_v.append(round(pdata.get("total_pnl", 0), 2))
             pf_c.append(PORTFOLIO_COLORS.get(pn, "#888"))
 
     # Exit reasons
@@ -1644,10 +1427,10 @@ def _analytics_section(portfolios: dict, trades: list) -> str:
     # Heat
     hl, hv, hc = [], [], []
     for pn in ["conservative", "hybrid", "smart", "carver", "max", "ib_live"]:
-        pd = portfolios.get(pn)
-        if isinstance(pd, dict):
-            eq = pd.get("equity", 10000)
-            h = calc_heat(pd.get("position_details", []), eq)
+        pdata = portfolios.get(pn)
+        if isinstance(pdata, dict):
+            eq = pdata.get("equity", 10000)
+            h = calc_heat(pdata.get("position_details", []), eq)
             hl.append(PORTFOLIO_SHORT.get(pn, pn[:3].upper()))
             hv.append(round(h, 2))
             hc.append("#3fb950" if h < 4 else ("#d29922" if h < 6 else "#f85149"))
@@ -1675,124 +1458,12 @@ _mkChart('ch-eq',{{type:'bar',data:{{labels:eqL,datasets:[{{data:eqV,backgroundC
 def _footer(now: datetime) -> str:
     return f"""</div>
 <div style="text-align:center;padding:20px;color:var(--t3);font-size:.73rem;border-top:1px solid var(--bd);margin-top:20px">
-Generated {now.strftime("%Y-%m-%d %H:%M:%S")} &middot; Tradebot v3.57.6 &middot; Auto-refresh 60s</div>"""
+Generated {now.strftime("%Y-%m-%d %H:%M:%S")} &middot; Tradebot {_VERSION} &middot; Auto-refresh 60s</div>"""
 
 
 def _scripts(d: dict) -> str:
-    return r"""<script>
-function S(id,c){const t=document.getElementById(id);if(!t)return;const b=t.querySelector('tbody');
-const r=Array.from(b.querySelectorAll('tr'));const h=t.querySelectorAll('thead th')[c];
-const a=h.dataset.d!=='a';h.dataset.d=a?'a':'d';
-r.sort((x,y)=>{let av=x.cells[c].textContent.trim(),bv=y.cells[c].textContent.trim();
-let an=parseFloat(av.replace(/[$,%+]/g,'')),bn=parseFloat(bv.replace(/[$,%+]/g,''));
-if(!isNaN(an)&&!isNaN(bn))return a?an-bn:bn-an;return a?av.localeCompare(bv):bv.localeCompare(av);});
-r.forEach(row=>b.appendChild(row))}
-document.querySelectorAll('.nav a').forEach(a=>{a.addEventListener('click',e=>{e.preventDefault();
-const id=a.getAttribute('href').slice(1);document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});
-document.querySelectorAll('.nav a').forEach(n=>n.classList.remove('active'));a.classList.add('active')})});
-const secs=document.querySelectorAll('.section[id]');
-const obs=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting)
-document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+e.target.id))})},{rootMargin:'-80px 0px -60% 0px'});
-secs.forEach(s=>obs.observe(s));
-/* AJAX auto-refresh — no page blink */
-let refreshSecs=60,refreshPaused=false,refreshing=false;
-const cdEl=document.getElementById('refresh-cd'),btnEl=document.getElementById('refresh-btn');
-async function refreshNow(){
-if(refreshing)return;refreshing=true;
-try{
-const r=await fetch('/');if(!r.ok)throw new Error(r.statusText);
-const html=await r.text();
-const parser=new DOMParser();
-const doc=parser.parseFromString(html,'text/html');
-const fresh=doc.getElementById('dash-content');
-const current=document.getElementById('dash-content');
-if(fresh&&current){current.innerHTML=fresh.innerHTML;
-/* Re-execute inline scripts (innerHTML doesn't run <script> tags) */
-current.querySelectorAll('script').forEach(old=>{const ns=document.createElement('script');ns.textContent=old.textContent;old.parentNode.replaceChild(ns,old)});
-restoreFilters()}
-/* Update header badges (regime, VIX) */
-const freshHdr=doc.querySelector('.hdr .right');
-const curHdr=document.querySelector('.hdr .right');
-if(freshHdr&&curHdr){
-const badges=curHdr.querySelectorAll('.badge:not(.refresh-cd)');
-const freshBadges=freshHdr.querySelectorAll('.badge:not(.refresh-cd)');
-badges.forEach((b,i)=>{if(freshBadges[i])b.outerHTML=freshBadges[i].outerHTML});
-}
-/* Update footer timestamp */
-const freshFoot=doc.querySelector('.footer');
-const curFoot=document.querySelector('.footer');
-if(freshFoot&&curFoot)curFoot.innerHTML=freshFoot.innerHTML;
-}catch(e){console.error('AJAX refresh failed:',e)}
-finally{refreshing=false;refreshSecs=60}
-}
-setInterval(()=>{if(refreshPaused)return;refreshSecs--;if(cdEl)cdEl.textContent=refreshSecs+'s';
-if(refreshSecs<=0)refreshNow()},1000);
-function toggleRefresh(){refreshPaused=!refreshPaused;
-if(btnEl)btnEl.innerHTML=refreshPaused?'&#9654;':'&#10074;&#10074;';
-if(cdEl)cdEl.textContent=refreshPaused?'paused':refreshSecs+'s'}
-window.toggleRefresh=toggleRefresh;window.refreshNow=refreshNow;
-/* Table filter */
-const _tblFilters={};
-function filterTbl(id,col,val){if(!_tblFilters[id])_tblFilters[id]={};_tblFilters[id][col]=val;
-const t=document.getElementById(id);if(!t)return;const rows=t.querySelectorAll('tbody tr');
-rows.forEach(r=>{let show=true;for(const[c,v]of Object.entries(_tblFilters[id])){
-if(!v)continue;const cell=r.cells[parseInt(c)];if(!cell)continue;
-if(!cell.textContent.trim().toUpperCase().includes(v.toUpperCase())){show=false;break}}
-r.style.display=show?'':'none'});
-try{localStorage.setItem('df_tbl',JSON.stringify(_tblFilters))}catch(e){}}
-window.filterTbl=filterTbl;
-/* Signal table filter (uses data-attributes) */
-const _sigFilters={};
-function filterSig(id,attr,val){_sigFilters[attr]=val;
-const t=document.getElementById(id);if(!t)return;const rows=t.querySelectorAll('tbody tr');
-rows.forEach(r=>{let show=true;for(const[a,v]of Object.entries(_sigFilters)){
-if(!v)continue;if(r.getAttribute(a)!==v){show=false;break}}
-r.style.display=show?'':'none'});
-try{localStorage.setItem('df_sig',JSON.stringify(_sigFilters))}catch(e){}}
-window.filterSig=filterSig;
-/* Restore filters from localStorage */
-function restoreFilters(){
-try{
-const t=JSON.parse(localStorage.getItem('df_tbl')||'{}');
-Object.assign(_tblFilters,t);
-for(const[id,cols]of Object.entries(t)){
-for(const[col,val]of Object.entries(cols)){
-if(!val)continue;
-filterTbl(id,parseInt(col),val);
-/* Restore <select> visual state: find the filter-sel for this table+column */
-const tblEl=document.getElementById(id);
-if(tblEl){
-const section=tblEl.closest('.section');
-if(section){
-const sels=section.querySelectorAll('.filter-sel');
-/* Map column index to select index (each select targets a specific column) */
-sels.forEach(sel=>{
-const onc=sel.getAttribute('onchange')||'';
-const m=onc.match(/filterTbl\([^,]+,(\d+)/);
-if(m&&parseInt(m[1])===parseInt(col)){sel.value=val}
-})}}
-}}
-}catch(e){}
-try{
-const s=JSON.parse(localStorage.getItem('df_sig')||'{}');
-Object.assign(_sigFilters,s);
-for(const[attr,val]of Object.entries(s)){
-if(!val)continue;
-filterSig('sig-tbl',attr,val);
-/* Restore signal <select> visual state */
-const section=document.getElementById('signals');
-if(section){
-const sels=section.querySelectorAll('.filter-sel');
-sels.forEach(sel=>{
-const onc=sel.getAttribute('onchange')||'';
-if(onc.includes("'"+attr+"'")){sel.value=val}
-})}
-}
-}catch(e){}
-}
-window.restoreFilters=restoreFilters;
-document.addEventListener('DOMContentLoaded',restoreFilters);
-</script>"""
+    js = _read_static("script.js")
+    return "<script>\n" + js + "\n</script>"
 
 
 # ── HTTP Server ──────────────────────────────────────────────────────────
@@ -1810,10 +1481,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(html_content.encode("utf-8"))
             except Exception as e:
+                logging.getLogger(__name__).error(
+                    "Dashboard render error: %s", e, exc_info=True
+                )
                 self.send_response(500)
                 self.send_header("Content-Type", "text/plain")
                 self.end_headers()
-                self.wfile.write(f"Error generating dashboard: {e}".encode())
+                self.wfile.write(b"Internal server error")
         elif self.path == "/api/data":
             try:
                 data = collect_data()
@@ -1824,10 +1498,15 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json_bytes)
             except Exception as e:
+                logging.getLogger(__name__).error(
+                    "API data error: %s", e, exc_info=True
+                )
                 self.send_response(500)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode())
+                self.wfile.write(
+                    json.dumps({"error": "Internal server error"}).encode()
+                )
         else:
             self.send_response(404)
             self.end_headers()
