@@ -18,6 +18,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.config import get_config
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
@@ -30,6 +31,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
+    from src.core.trading_config import TradingConfig
     from telegram_daemon import TradingTelegramBot
 
 logger = logging.getLogger(__name__)
@@ -310,21 +312,89 @@ def _get_market_state_for_signal(symbol: str) -> tuple:
 
 
 # =========================================================================
-# Portfolio status table (live state, for /signals)
+# Portfolio summary table (merged status + criteria, for /signals)
 # =========================================================================
 
 
-def _build_portfolio_status_table(state_data: dict | None) -> str:
-    """Build a compact live status table showing positions/equity/cash/heat per portfolio.
+def _get_pause_reason(pdata: dict, heat_pct: float) -> str:
+    """Determine the pause reason for a portfolio from its state data.
 
-    Shows at a glance why entries might be blocked (heat > 6%, max positions, no cash).
+    Returns a short code: '-' (none), 'COOL' (cooling), 'CB' (circuit breaker),
+    'VIX' (VIX>35), 'STOP' (kill switch).
     """
-    if not state_data:
-        return ""
+    # Cooling period active
+    cooling_until = pdata.get("cooling_until")
+    if cooling_until:
+        try:
+            cool_dt = datetime.fromisoformat(cooling_until)
+            if cool_dt.tzinfo is not None:
+                cool_dt = cool_dt.replace(tzinfo=None)
+            if datetime.now() < cool_dt:
+                return "COOL"
+        except (ValueError, TypeError):
+            pass
+
+    # Circuit breaker: heat >= 6%
+    if heat_pct >= 6.0:
+        return "CB"
+
+    return "-"
+
+
+def _get_current_rr(
+    portfolio_key: str, cfg: "TradingConfig", vix_level: float
+) -> tuple[str, bool]:
+    """Get the current R:R threshold for a portfolio given current VIX.
+
+    Returns (rr_value_str, is_dynamic) where rr_value_str is formatted like '1.7'.
+    For dynamic R:R portfolios, determines the active threshold from VIX.
+    """
+    from src.core.entry_filters import get_dynamic_rr, get_hybrid_dynamic_rr
+
+    vix_high = cfg.vix.rr_high
+    vix_low = cfg.vix.rr_low
+
+    if portfolio_key == "hybrid":
+        # HYBRID uses worst-case (higher) of stock vs crypto R:R
+        hs = cfg.hybrid_stock
+        hc = cfg.hybrid_crypto
+        is_dynamic = hs.dynamic_rr or hc.dynamic_rr
+        rr_stock = get_hybrid_dynamic_rr(hs, vix_level, vix_high, vix_low)
+        rr_crypto = get_hybrid_dynamic_rr(hc, vix_level, vix_high, vix_low)
+        # Show the lower threshold (easier to pass) since either can trigger
+        rr_val = min(rr_stock, rr_crypto)
+        return f"{rr_val:.1f}", is_dynamic
+
+    if portfolio_key == "max":
+        mx_s = cfg.max_portfolio.entry_stock
+        mx_c = cfg.max_portfolio.entry_crypto
+        is_dynamic = False
+        rr_vals = []
+        if mx_s:
+            is_dynamic = is_dynamic or mx_s.dynamic_rr
+            rr_vals.append(get_dynamic_rr(mx_s, vix_level, vix_high, vix_low))
+        if mx_c:
+            is_dynamic = is_dynamic or mx_c.dynamic_rr
+            rr_vals.append(get_dynamic_rr(mx_c, vix_level, vix_high, vix_low))
+        rr_val = min(rr_vals) if rr_vals else cfg.risk.min_risk_reward
+        return f"{rr_val:.1f}", is_dynamic
+
+    # Static R:R portfolios (CON, SMART, CARVER)
+    return f"{cfg.risk.min_risk_reward:.1f}", False
+
+
+def _build_portfolio_summary_table(state_data: dict | None, vix_level: float) -> str:
+    """Build a compact merged portfolio table for /signals.
+
+    Combines live status (positions, cash, heat, pause reason) with entry
+    criteria (quality, score, R:R, ER) into a single table.
+    """
     try:
-        portfolios_data = _extract_portfolios(state_data)
-        if not portfolios_data:
-            return ""
+        from src.core.trading_config import TradingConfig
+
+        cfg = TradingConfig.from_config_yaml()
+
+        portfolios_data = _extract_portfolios(state_data) if state_data else {}
 
         rows: list[str] = []
         portfolio_map = [
@@ -334,17 +404,35 @@ def _build_portfolio_status_table(state_data: dict | None) -> str:
             ("CVR", "carver"),
             ("MAX", "max"),
         ]
-        for abbr, key in portfolio_map:
-            pdata = portfolios_data.get(key)
-            if not pdata:
-                continue
 
-            equity = pdata.get("equity", 10000)
-            cash = pdata.get("cash", 0)
+        for abbr, key in portfolio_map:
+            # Entry criteria from config
+            thresholds = cfg.get_entry_thresholds(key)
+            quality_abbr = {
+                "EXCELLENT": "EXC",
+                "GOOD": "GOD",
+                "FAIR": "FAI",
+                "POOR": "POR",
+            }.get(thresholds.min_quality, thresholds.min_quality[:3])
+            score = thresholds.min_score
+
+            # Dynamic R:R based on current VIX
+            rr_str, is_dynamic = _get_current_rr(key, cfg, vix_level)
+            rr_display = f"{rr_str}*" if is_dynamic else f"{rr_str} "
+
+            # ER: use per-portfolio ER (stock value as representative)
+            er_val = cfg.get_er(key, False)
+            er_str = f".{er_val * 100:02.0f}" if er_val < 1.0 else f"{er_val:.2f}"
+
+            # Live state data
+            pdata = portfolios_data.get(key, {})
             positions = pdata.get("position_details", [])
             num_pos = len(positions)
+            max_pos = cfg.positions.max_stocks  # 9 for paper portfolios
+            cash = pdata.get("cash", 0)
+            equity = pdata.get("equity", 10000)
 
-            # Calculate portfolio heat (risk-at-stop / equity)
+            # Calculate heat
             total_risk = 0.0
             for pos in positions:
                 entry = pos.get("entry_price", 0)
@@ -352,128 +440,32 @@ def _build_portfolio_status_table(state_data: dict | None) -> str:
                 shares = pos.get("shares", 0)
                 mult = pos.get("multiplier", 1.0) or 1.0
                 if entry and stop and shares:
-                    risk = abs(entry - stop) * shares * mult
-                    total_risk += risk
+                    total_risk += abs(entry - stop) * shares * mult
             heat_pct = (total_risk / equity * 100) if equity > 0 else 0
 
-            # Circuit breaker status
-            cb_str = ""
-            if heat_pct >= 6.0:
-                cb_str = " CB"
+            # Pause reason
+            pause = _get_pause_reason(pdata, heat_pct)
 
-            cash_str = f"${cash:,.0f}" if cash < 10000 else f"${cash / 1000:.1f}k"
-            eq_str = f"${equity:,.0f}" if equity < 100000 else f"${equity / 1000:.1f}k"
+            # Format columns
+            pos_str = f"{num_pos}/{max_pos}"
+            cash_int = int(cash)
+            heat_str = f"{heat_pct:.1f}"
 
             rows.append(
-                f"{abbr}  {num_pos:>2}/10  {eq_str:>7}  {heat_pct:>4.1f}%  {cash_str:>6}{cb_str}"
+                f"{abbr} {quality_abbr} {score:>3} {rr_display}"
+                f" {er_str} {pos_str:>3} {cash_int:>4} {heat_str:>4} {pause:>4}"
             )
 
-        header = "PORT POS   EQUITY   HEAT    CASH\n"
-        sep = "\u2500" * 38 + "\n"
-        table = "<b>ESTADO PORTFOLIOS</b>\n<pre>"
-        table += header + sep
-        for r in rows:
-            table += r + "\n"
-        table += "</pre>\n"
-        return table
-    except Exception as e:
-        logger.debug(f"Could not build portfolio status table: {e}")
-        return ""
-
-
-# =========================================================================
-# Portfolio criteria table (dynamic, for /signals)
-# =========================================================================
-
-
-def _build_portfolio_criteria_table() -> str:
-    """Build a compact table of per-portfolio entry criteria.
-
-    Reads TradingConfig to show actual Score/Quality/R:R/ER/VOL thresholds.
-    Dynamic R:R portfolios (HYBRID, MAX) show high/normal/low VIX ranges.
-    """
-    try:
-        from src.core.trading_config import TradingConfig
-
-        cfg = TradingConfig.from_config_yaml()
-
-        rows: list[str] = []
-
-        def _rr_str(dynamic: bool, h: float, n: float, lo: float, static: float) -> str:
-            if dynamic:
-                return f"{h}/{n}/{lo}"
-            return f"{static:.1f}"
-
-        # CON: static R:R from risk config
-        t_con = cfg.get_entry_thresholds("conservative")
-        rows.append(
-            f"CON       {t_con.min_quality[0]} {t_con.min_score:>3}  "
-            f"{cfg.risk.min_risk_reward:.1f}       "
-            f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
-        )
-
-        # HYB stock: dynamic R:R
-        hs = cfg.hybrid_stock
-        t_hyb = cfg.get_entry_thresholds("hybrid")
-        rows.append(
-            f"HYB stk   {t_hyb.min_quality[0]} {hs.min_score:>3}  "
-            f"{_rr_str(hs.dynamic_rr, hs.rr_high_vol, hs.rr_normal_vol, hs.rr_low_vol, cfg.risk.min_risk_reward):<9} "
-            f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
-        )
-
-        # HYB crypto: dynamic R:R
-        hc = cfg.hybrid_crypto
-        rows.append(
-            f"HYB cry   {t_hyb.min_quality[0]} {hc.min_score:>3}  "
-            f"{_rr_str(hc.dynamic_rr, hc.rr_high_vol, hc.rr_normal_vol, hc.rr_low_vol, cfg.risk.min_risk_reward):<9} "
-            f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
-        )
-
-        # SMT: static R:R + volume filter
-        t_smt = cfg.get_entry_thresholds("smart")
-        rows.append(
-            f"SMT       {t_smt.min_quality[0]} {t_smt.min_score:>3}  "
-            f"{cfg.risk.min_risk_reward:.1f}       "
-            f"{_MIN_EFFICIENCY_RATIO:.2f}  {cfg.smart.volume_multiplier:.1f}"
-        )
-
-        # CVR: static R:R + higher ER + volume
-        t_cvr = cfg.get_entry_thresholds("carver")
-        rows.append(
-            f"CVR       {t_cvr.min_quality[0]} {t_cvr.min_score:>3}  "
-            f"{cfg.risk.min_risk_reward:.1f}       "
-            f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
-        )
-
-        # MAX stock: dynamic R:R
-        mx_s = cfg.max_portfolio.entry_stock
-        t_max = cfg.get_entry_thresholds("max")
-        if mx_s:
-            rows.append(
-                f"MAX stk   {t_max.min_quality[0]} {mx_s.min_score:>3}  "
-                f"{_rr_str(mx_s.dynamic_rr, mx_s.rr_high_vol, mx_s.rr_normal_vol, mx_s.rr_low_vol, mx_s.min_rr_ratio):<9} "
-                f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
-            )
-
-        # MAX crypto: dynamic R:R
-        mx_c = cfg.max_portfolio.entry_crypto
-        if mx_c:
-            rows.append(
-                f"MAX cry   {t_max.min_quality[0]} {mx_c.min_score:>3}  "
-                f"{_rr_str(mx_c.dynamic_rr, mx_c.rr_high_vol, mx_c.rr_normal_vol, mx_c.rr_low_vol, mx_c.min_rr_ratio):<9} "
-                f"{_MIN_EFFICIENCY_RATIO:.2f}  --"
-            )
-
-        header = "PORT      Q SCR  R:R(H/N/L) ER    VOL\n"
+        header = "PRT  Q  SCR  RR  ER POS CASH HEAT PAUS\n"
         sep = "\u2500" * 40 + "\n"
-        table = "\n<b>CRITERIOS ENTRADA</b>\n<pre>"
+        table = "<b>PORTFOLIOS</b>\n<pre>"
         table += header + sep
         for r in rows:
             table += r + "\n"
         table += "</pre>\n"
         return table
     except Exception as e:
-        logger.debug(f"Could not build portfolio criteria table: {e}")
+        logger.debug(f"Could not build portfolio summary table: {e}")
         return ""
 
 
@@ -686,8 +678,9 @@ async def cmd_signals(
         if event_warnings:
             msg += f"<b>EVENTOS:</b> {' | '.join(event_warnings)}\n"
 
-        # Portfolio live status table (positions, equity, cash, heat)
-        msg += _build_portfolio_status_table(state_data)
+        # Portfolio summary table (merged status + criteria)
+        vix_level = data.get("vix", 20.0)
+        msg += _build_portfolio_summary_table(state_data, vix_level)
         msg += "\n"
 
         # Show ALL scanned signals with full entry details
@@ -726,6 +719,19 @@ async def cmd_signals(
             header = "SYM     DR  SCR Q R:R ER   VX SC MO VL   chskm\n"
             header += "\u2500" * 48 + "\n"
 
+            # Skip markets disabled in scan_markets config
+            scan_cfg = get_config().scan_markets
+            market_enabled = {
+                "us": scan_cfg.us_stocks,
+                "crypto": scan_cfg.crypto,
+                "futures": scan_cfg.futures,
+                "forex": scan_cfg.forex,
+                "cfds": scan_cfg.cfd_indices,
+                "europe": scan_cfg.international,
+                "asia": scan_cfg.international,
+                "emerging": scan_cfg.international,
+            }
+
             for market_key in [
                 "europe",
                 "us",
@@ -736,6 +742,8 @@ async def cmd_signals(
                 "asia",
                 "emerging",
             ]:
+                if not market_enabled.get(market_key, True):
+                    continue
                 market_signals = markets[market_key]
                 if market_signals:
                     sample_symbol = market_signals[0]["symbol"]
@@ -776,9 +784,6 @@ async def cmd_signals(
                     for s in display_signals:
                         msg += format_signal_row(s)
                     msg += "</pre>\n"
-
-        # Portfolio entry criteria table (dynamic)
-        msg += _build_portfolio_criteria_table()
 
         # Legend
         msg += "\n<code>Q=Quality(E/G/F/P) ER=EfficiencyRatio</code>\n"

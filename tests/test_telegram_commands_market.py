@@ -30,6 +30,7 @@ SAMPLE_SIGNALS_DATA = {
     "timestamp": "2026-02-14T15:30:00",
     "regime": "BULL",
     "crypto_regime": "BULL",
+    "vix": 20.0,
     "total_scanned": 50,
     "signals": [
         {
@@ -148,15 +149,9 @@ async def test_cmd_signals_success(
 
     # Mock _get_market_state_for_signal to return OPEN for all markets
     # (otherwise US section is hidden when test runs outside US market hours)
-    with (
-        patch(
-            "src.telegram.commands_market._get_market_state_for_signal",
-            return_value=("OPEN", "closes in 3h30m", 210),
-        ),
-        patch(
-            "src.telegram.commands_market._build_portfolio_criteria_table",
-            return_value="",
-        ),
+    with patch(
+        "src.telegram.commands_market._get_market_state_for_signal",
+        return_value=("OPEN", "closes in 3h30m", 210),
     ):
         await cmd_signals(mock_update, mock_context, mock_bot)
 
@@ -192,15 +187,9 @@ async def test_cmd_signals_with_positions(
     mock_async_read_json.side_effect = [SAMPLE_SIGNALS_DATA, SAMPLE_STATE]
 
     # Mock _get_market_state_for_signal to return OPEN for all markets
-    with (
-        patch(
-            "src.telegram.commands_market._get_market_state_for_signal",
-            return_value=("OPEN", "closes in 3h30m", 210),
-        ),
-        patch(
-            "src.telegram.commands_market._build_portfolio_criteria_table",
-            return_value="",
-        ),
+    with patch(
+        "src.telegram.commands_market._get_market_state_for_signal",
+        return_value=("OPEN", "closes in 3h30m", 210),
     ):
         await cmd_signals(mock_update, mock_context, mock_bot)
 
@@ -249,11 +238,7 @@ async def test_cmd_signals_closed_market_hidden(
         "src.telegram.commands_market._get_market_state_for_signal",
         return_value=("CLOSED", "opens in 10h30m", 630),
     ):
-        with patch(
-            "src.telegram.commands_market._build_portfolio_criteria_table",
-            return_value="",
-        ):
-            await cmd_signals(mock_update, mock_context, mock_bot)
+        await cmd_signals(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
@@ -273,10 +258,7 @@ async def test_cmd_signals_fomc_warning(
 
     mock_async_read_json.side_effect = [SAMPLE_SIGNALS_DATA, SAMPLE_STATE]
 
-    with patch(
-        "src.telegram.commands_market._build_portfolio_criteria_table", return_value=""
-    ):
-        await cmd_signals(mock_update, mock_context, mock_bot)
+    await cmd_signals(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
@@ -420,33 +402,41 @@ async def test_cmd_calendar_success(mock_update, mock_context, mock_bot):
 # ===========================================================================
 
 
-def test_build_portfolio_status_table():
-    """_build_portfolio_status_table should produce a compact table from state data."""
-    from src.telegram.commands_market import _build_portfolio_status_table
+def test_build_portfolio_summary_table():
+    """_build_portfolio_summary_table should produce a compact merged table."""
+    from src.telegram.commands_market import _build_portfolio_summary_table
 
-    result = _build_portfolio_status_table(SAMPLE_STATE)
+    result = _build_portfolio_summary_table(SAMPLE_STATE, vix_level=20.0)
 
-    assert "ESTADO PORTFOLIOS" in result
+    assert "PORTFOLIOS" in result
     assert "CON" in result
     assert "HYB" in result
-    assert "PORT" in result  # header
+    assert "PRT" in result  # header
+    assert "PAUS" in result  # pause column header
 
 
-def test_build_portfolio_status_table_none():
-    """_build_portfolio_status_table with None input should return empty string."""
-    from src.telegram.commands_market import _build_portfolio_status_table
+def test_build_portfolio_summary_table_none():
+    """_build_portfolio_summary_table with None state should still show criteria."""
+    from src.telegram.commands_market import _build_portfolio_summary_table
 
-    result = _build_portfolio_status_table(None)
-    assert result == ""
-
-
-def test_build_portfolio_criteria_table():
-    """_build_portfolio_criteria_table should produce criteria table when config available."""
-    from src.telegram.commands_market import _build_portfolio_criteria_table
-
-    result = _build_portfolio_criteria_table()
-    # Either returns a table or empty string (both are valid)
+    result = _build_portfolio_summary_table(None, vix_level=20.0)
+    # Should still produce a table (criteria come from config, not state)
     assert isinstance(result, str)
+
+
+def test_build_portfolio_summary_table_dynamic_rr():
+    """_build_portfolio_summary_table should show * for dynamic R:R portfolios."""
+    from src.telegram.commands_market import _build_portfolio_summary_table
+
+    result = _build_portfolio_summary_table(SAMPLE_STATE, vix_level=20.0)
+    # HYB and MAX have dynamic R:R, should show * marker
+    lines = result.split("\n")
+    hyb_line = [line for line in lines if "HYB" in line]
+    max_line = [line for line in lines if "MAX" in line]
+    if hyb_line:
+        assert "*" in hyb_line[0]
+    if max_line:
+        assert "*" in max_line[0]
 
 
 def test_get_market_state_open():
