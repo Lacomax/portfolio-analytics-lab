@@ -100,7 +100,7 @@ async def cmd_start(
         "<b>Analisis:</b>\n"
         "/analyze SYM - Analizar simbolo\n"
         "/metrics - Metricas unificadas\n"
-        "/daily [N] - P&L diario (N dias)\n"
+        "/daily [N] - P&L diario (trades cerrados)\n"
         "/slippage - Calidad de ejecucion (TCA)\n\n"
         "<b>Control:</b>\n"
         "/close SYM [PORT] - Cerrar pos\n"
@@ -182,6 +182,11 @@ Tabla unificada de metricas (columnas=portfolios):
 \u2022 Alpha Decay: Sharpe/WR 30d vs 6m
 Muestra alerta si hay degradacion
 Incluye IB Live si tiene trades
+
+<b>/daily [N]</b>
+P&amp;L diario de trades CERRADOS (ultimos N dias).
+Nota: /status incluye P&amp;L no realizado (posiciones
+abiertas), por eso los totales pueden diferir.
 
 <b>/close SYMBOL [PORT]</b>
 <b>/close ALL PORT</b>
