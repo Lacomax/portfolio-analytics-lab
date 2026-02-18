@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.58.3] - 2026-02-18
+
+### Added — Forex Mean-Reversion Model + CPCV Optimizations
+
+**Forex Mean-Reversion Model (6 changes in unified_scorer.py + 1 in entry_filters.py)**
+- Root cause: `min_stop_distance = max(stop_mult * atr, price * 0.02)` — for EURUSD, `price * 0.02 = 0.0216` is 6x wider than ATR-based stop (0.00525), crushing R:R to 0.40 (below 1.2 minimum)
+- Added `FOREX_WEIGHTS` (60% reversion, 15% momentum, 10% trend/volatility, 5% volume) — mean-reversion-focused scoring
+- Added `FOREX_STOP_MULT` (1.5) and `FOREX_TARGET_MULT` (2.5) — fixed ATR-based multipliers for forex
+- Forex weight selection: bypasses ADX trending/ranging selection, always uses reversion-heavy weights
+- Forex stop: uses pure ATR-based stop (skips `price * 0.02` floor that kills R:R for low-price-unit instruments)
+- Forex penalties: skips counter-trend and choppiness penalties (mean-reversion benefits from ranging conditions)
+- Forex ER bypass: `check_efficiency_ratio()` returns OK for forex (low ER = ranging market = good for mean-reversion)
+- Expected EURUSD result: R:R ~1.67 (was 0.40), reversion-dominant scoring, signals now visible in production
+
+**CPCV Optimizations**
+- Added `--skip-crypto` flag to `backtests/cpcv_multi_portfolio.py` (saves ~54 min when max_crypto=0)
+- SMART `partial_exit_pct`: 2.5 → 1.5 (CPCV consistent across portfolios)
+- SMART `us_stock` market override: `stop_atr_minimum: 4.5` (aligns with futures per CPCV analysis)
+
+**Tests**: 3,000 tests (+4 new forex mean-reversion tests), 0 failures
+
 ## [3.58.2] - 2026-02-18
 
 ### Fixed — IB import GBP/GBp price mismatch + equity inflation

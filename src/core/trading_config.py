@@ -118,7 +118,7 @@ class PortfolioExitOverrides:
 class SmartConfig:
     """SMART portfolio specific settings (A1-A5)."""
 
-    partial_exit_pct: float = 2.5  # CPCV 2026-02-13 rerun: raised to 2.5
+    partial_exit_pct: float = 1.5  # CPCV 2026-02-18: lowered from 2.5
     momentum_bars: int = 0  # A2: DISABLED
     volume_multiplier: float = 1.3  # A3: Volume filter
     max_hold_hours: int = 720  # A4: Time exit (v3.56.0: was 48)
@@ -792,7 +792,7 @@ class TradingConfig:
         # SMART
         smart_raw = raw.get("smart", {})
         smart_cfg = SmartConfig(
-            partial_exit_pct=smart_raw.get("partial_exit_pct", 2.5),
+            partial_exit_pct=smart_raw.get("partial_exit_pct", 1.5),
             momentum_bars=smart_raw.get("momentum_bars", 0),
             volume_multiplier=smart_raw.get("volume_multiplier", 1.3),
             max_hold_hours=smart_raw.get("max_hold_hours", 720),

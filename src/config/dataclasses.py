@@ -249,7 +249,7 @@ class OvernightHoldingConfig:
 class SmartConfig:
     """SMART portfolio settings (A1-A5 advanced trading features)."""
 
-    partial_exit_pct: float = 2.5  # CPCV 2026-02-13 rerun: raised to 2.5
+    partial_exit_pct: float = 1.5  # CPCV 2026-02-18: lowered from 2.5
     momentum_bars: int = 0  # A2: DISABLED (late entries miss moves)
     volume_multiplier: float = 1.3  # A3: Volume > N x average
     max_hold_hours: int = 720  # A4: Exit after N hours (v3.56.0: was 48)

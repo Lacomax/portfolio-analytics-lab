@@ -241,8 +241,14 @@ def check_efficiency_ratio(
     min_er: float,
     is_crypto_symbol: bool = False,
     crypto_min_er: float = 0.10,
+    is_forex_symbol: bool = False,
 ) -> tuple[bool, str]:
-    """Check Perry Kaufman Efficiency Ratio (skip choppy markets)."""
+    """Check Perry Kaufman Efficiency Ratio (skip choppy markets).
+
+    Forex is bypassed: mean-reversion benefits from low ER (ranging markets).
+    """
+    if is_forex_symbol:
+        return True, "OK"
     er = signal.get("efficiency_ratio", 0.5)
     threshold = crypto_min_er if is_crypto_symbol else min_er
     if er < threshold:
@@ -650,6 +656,7 @@ def can_enter_conservative(
         config.get_er("conservative", False),
         is_c,
         config.get_er("conservative", True),
+        is_forex_symbol=is_forex(symbol),
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -724,6 +731,7 @@ def can_enter_smart(
         config.get_er("smart", False),
         is_c,
         config.get_er("smart", True),
+        is_forex_symbol=is_forex(symbol),
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -818,6 +826,7 @@ def can_enter_hybrid(
             config.get_er("hybrid", False),
             is_c,
             config.get_er("hybrid", True),
+            is_forex_symbol=is_forex(symbol),
         )
         if not ok:
             return EntryDecision(False, _fmt("HYBRID", reason))
@@ -849,6 +858,7 @@ def can_enter_hybrid(
             config.get_er("hybrid", False),
             is_c,
             config.get_er("hybrid", True),
+            is_forex_symbol=is_forex(symbol),
         )
         if not ok:
             return EntryDecision(False, _fmt("HYBRID", reason))
@@ -922,6 +932,7 @@ def can_enter_carver(
         config.get_er("carver", False),
         is_c,
         config.get_er("carver", True),
+        is_forex_symbol=is_forex(symbol),
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -1029,6 +1040,7 @@ def can_enter_max(
         config.get_er("max", False),
         is_c,
         config.get_er("max", True),
+        is_forex_symbol=is_forex(symbol),
     )
     if not ok:
         return EntryDecision(False, _fmt("MAX", reason))

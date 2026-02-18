@@ -1407,6 +1407,11 @@ def main():
         help="Skip Phase 1, load cached precomputed signals from previous run",
     )
     parser.add_argument(
+        "--skip-crypto",
+        action="store_true",
+        help="Exclude crypto symbols (saves ~54 min when max_crypto=0)",
+    )
+    parser.add_argument(
         "--staged",
         action="store_true",
         help="Use unified engine for production-accurate cross-symbol CPCV "
@@ -1554,6 +1559,13 @@ def main():
 
     phase0_time = time.time() - phase0_start
     log.info(f"Phase 0 complete: {phase0_time:.0f}s")
+
+    # Optional: remove crypto symbols to save time when max_crypto=0
+    if args.skip_crypto:
+        crypto_syms = [s for s, (_, ic) in data.items() if ic]
+        for s in crypto_syms:
+            del data[s]
+        log.info(f"--skip-crypto: removed {len(crypto_syms)} crypto symbols")
 
     # =========================================================================
     # STAGED MODE: unified engine with per-market optimization

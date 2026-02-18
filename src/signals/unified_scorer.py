@@ -31,6 +31,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import get_config
+from src.core.symbol_classifier import is_forex
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +153,17 @@ DEFAULT_WEIGHTS_RANGING = {
     "volume": _wr.get("volume", 0.15),
     "reversion": _wr.get("reversion", 0.20),
 }
+
+# Forex mean-reversion weights: heavy reversion bias for ranging FX pairs
+FOREX_WEIGHTS: dict[str, float] = {
+    "trend": 0.10,
+    "momentum": 0.15,
+    "volatility": 0.10,
+    "volume": 0.05,
+    "reversion": 0.60,
+}
+FOREX_STOP_MULT: float = 1.5
+FOREX_TARGET_MULT: float = 2.5
 
 # ADX threshold for trending vs ranging market - from config.yaml indicators section
 ADX_TREND_THRESHOLD = _ind_cfg.get("adx_trend_threshold", 30)
@@ -918,7 +930,9 @@ class UnifiedSignalScorer:
         # Weighted composite score (M3: use configurable weights)
         # Note: Mean reversion is weighted less in trending markets
         adx = row["adx"] if not np.isnan(row["adx"]) else 20
-        if adx > ADX_TREND_THRESHOLD:  # Strong trend - use trending weights
+        if is_forex(symbol):  # Forex: mean-reversion weights
+            weights = FOREX_WEIGHTS
+        elif adx > ADX_TREND_THRESHOLD:  # Strong trend - use trending weights
             weights = self.weights_trending
         else:  # Weak trend - use ranging weights
             weights = self.weights_ranging
@@ -934,33 +948,37 @@ class UnifiedSignalScorer:
         # Apply major trend filter - penalize trades against the trend
         # This significantly improves win rate by avoiding counter-trend trades
         # Multipliers loaded from config.yaml scoring.multipliers section
-        if major_trend_strength > 0.1:  # Only apply if trend is meaningful
-            if major_trend_up and composite_score < 0:
-                # Trying to go short in an uptrend - reduce score
-                composite_score *= COUNTER_TREND_PENALTY
-            elif not major_trend_up and composite_score > 0:
-                # Trying to go long in a downtrend - reduce score
-                composite_score *= COUNTER_TREND_PENALTY
+        # v3.58.3: Forex skips trend/chop penalties (mean-reversion benefits from ranging)
+        if not is_forex(symbol):
+            if major_trend_strength > 0.1:  # Only apply if trend is meaningful
+                if major_trend_up and composite_score < 0:
+                    # Trying to go short in an uptrend - reduce score
+                    composite_score *= COUNTER_TREND_PENALTY
+                elif not major_trend_up and composite_score > 0:
+                    # Trying to go long in a downtrend - reduce score
+                    composite_score *= COUNTER_TREND_PENALTY
 
-        # Also boost score when aligned with major trend
-        # Clarified logic: boost when trend direction matches score direction
-        trend_aligned = (major_trend_up and composite_score > 0) or (
-            not major_trend_up and composite_score < 0
-        )
-        if major_trend_strength > 0.2 and trend_aligned:
-            composite_score *= TREND_ALIGNED_BOOST
-
-        # Reduce signal strength in choppy markets (trendiness < 40)
-        # This is a key filter to avoid overtrading in ranging conditions
-        # Multipliers loaded from config.yaml scoring.multipliers section
-        if trendiness < 30:
-            composite_score *= (
-                CHOPPY_MARKET_MULT  # Heavily dampen signals in choppy markets
+            # Also boost score when aligned with major trend
+            # Clarified logic: boost when trend direction matches score direction
+            trend_aligned = (major_trend_up and composite_score > 0) or (
+                not major_trend_up and composite_score < 0
             )
-        elif trendiness < 40:
-            composite_score *= MODERATE_CHOP_MULT  # Moderately dampen signals
-        elif trendiness > 60:
-            composite_score *= TRENDING_MARKET_MULT  # Boost signals in trending markets
+            if major_trend_strength > 0.2 and trend_aligned:
+                composite_score *= TREND_ALIGNED_BOOST
+
+            # Reduce signal strength in choppy markets (trendiness < 40)
+            # This is a key filter to avoid overtrading in ranging conditions
+            # Multipliers loaded from config.yaml scoring.multipliers section
+            if trendiness < 30:
+                composite_score *= (
+                    CHOPPY_MARKET_MULT  # Heavily dampen signals in choppy markets
+                )
+            elif trendiness < 40:
+                composite_score *= MODERATE_CHOP_MULT  # Moderately dampen signals
+            elif trendiness > 60:
+                composite_score *= (
+                    TRENDING_MARKET_MULT  # Boost signals in trending markets
+                )
 
         # Final clipping to ensure score stays within [-100, 100] after all multipliers
         composite_score = float(np.clip(composite_score, -100, 100))
@@ -1007,7 +1025,10 @@ class UnifiedSignalScorer:
         # Multipliers loaded from config.yaml scoring.volatility_stops section
         _atr_pctl = volatility_details.get("atr_percentile", 50)
         atr_percentile: float = float(_atr_pctl)  # type: ignore[arg-type]
-        if atr_percentile > 75:  # High volatility - wider stops
+        if is_forex(symbol):  # Forex: fixed ATR-based stops for mean-reversion
+            stop_multiplier = FOREX_STOP_MULT
+            target_multiplier = FOREX_TARGET_MULT
+        elif atr_percentile > 75:  # High volatility - wider stops
             stop_multiplier = HIGH_VOL_STOP_MULT
             target_multiplier = HIGH_VOL_TARGET_MULT
         elif atr_percentile > 50:  # Normal volatility
@@ -1036,7 +1057,11 @@ class UnifiedSignalScorer:
         # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
         # Use stop_multiplier (not hardcoded 2.5) to preserve intended R:R
         # v3.50.0 fix: hardcoded 2.5 capped R:R at 1.68 max, blocking MAX portfolio
-        min_stop_distance = max(stop_multiplier * atr, price * 0.02)
+        # v3.58.3: Forex skips price*0.02 floor (it's 6x wider than ATR, kills R:R)
+        if is_forex(symbol):
+            min_stop_distance = stop_multiplier * atr
+        else:
+            min_stop_distance = max(stop_multiplier * atr, price * 0.02)
 
         if composite_score > 0:  # Long setup
             stop_loss = price - (stop_multiplier * atr)

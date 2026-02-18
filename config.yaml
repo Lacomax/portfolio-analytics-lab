@@ -81,7 +81,7 @@ market_priority:
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
 # =============================================================================
 smart:
-  partial_exit_pct: 2.5       # A1: CPCV 2026-02-13 rerun: raised to 2.5 (optimizer converged)
+  partial_exit_pct: 1.5       # A1: CPCV 2026-02-18: lowered from 2.5 (consistent across portfolios)
   momentum_bars: 0            # A2: DISABLED (was 2) - backtest showed -$426, late entries miss moves
   volume_multiplier: 1.3      # A3: Volume > N x average (KEEP - marginal +$31 but no harm)
   max_hold_hours: 720         # A4: Extended (was 48h). Backtest: 720h (30d) needed for SMART profit
@@ -189,6 +189,8 @@ portfolio_exit_overrides:
     market_overrides:
       futures:
         stop_atr_minimum: 4.5       # CPCV 2026-02-16: futures needs wider floor
+      us_stock:
+        stop_atr_minimum: 4.5       # CPCV 2026-02-18: us_stock needs wider floor (aligns with futures)
   carver:
     breakeven_pct: 0.75             # CPCV 2026-02-16: confirmed (crypto/european optimal)
     partial_exit_pct: 2.0           # CPCV 2026-02-16: confirmed (us/eu/futures/cfd optimal)

@@ -796,7 +796,7 @@ class Config:
         """SMART portfolio settings (A1-A5 advanced trading features)."""
         s = self._raw.get("smart", {})
         return SmartConfig(
-            partial_exit_pct=s.get("partial_exit_pct", 2.5),
+            partial_exit_pct=s.get("partial_exit_pct", 1.5),
             momentum_bars=s.get("momentum_bars", 0),
             volume_multiplier=s.get("volume_multiplier", 1.3),
             max_hold_hours=s.get("max_hold_hours", 720),

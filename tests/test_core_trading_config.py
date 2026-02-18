@@ -49,7 +49,7 @@ class TestTradingConfigDefaults:
 
     def test_default_smart_config(self):
         config = TradingConfig()
-        assert config.smart.partial_exit_pct == 2.5  # CPCV 2026-02-13 optimal
+        assert config.smart.partial_exit_pct == 1.5  # CPCV 2026-02-18: lowered from 2.5
         assert config.smart.momentum_bars == 0  # A2 disabled
         assert config.smart.max_hold_hours == 720
         assert config.smart.dynamic_sizing_enabled is False
