@@ -259,7 +259,7 @@ scoring:
 
 ```yaml
 smart:
-  partial_exit_pct: 2.5       # A1: Exit 50% at +2.5% profit
+  partial_exit_pct: 1.5       # A1: Exit 50% at +1.5% profit (CPCV 2026-02-18: lowered from 2.5)
   momentum_bars: 0            # A2: DISABLED (backtest showed -$426)
   volume_multiplier: 1.3      # A3: Volume > 1.3x average
   max_hold_hours: 48          # A4: Max hold time before forced exit

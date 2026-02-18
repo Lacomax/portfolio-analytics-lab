@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **64 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **68 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -52,6 +52,7 @@ python backtests/backtest_production_v2.py     # Full 4-portfolio backtest
 python backtests/cpcv_multi_portfolio.py       # CPCV optimization (full run)
 python backtests/cpcv_multi_portfolio.py --skip-download              # Reuse cached OHLCV
 python backtests/cpcv_multi_portfolio.py --skip-download --skip-precompute  # Reuse all caches
+python backtests/cpcv_multi_portfolio.py --skip-crypto               # Skip crypto symbols (~54 min saved)
 python scripts/weekly_symbol_validator.py      # Validate symbols
 
 # WINDOWS DAEMON MANAGEMENT
@@ -213,6 +214,7 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-18**: v3.58.3 — Forex mean-reversion model (dedicated weights/stops/target, bypasses price*0.02 floor), CPCV --skip-crypto flag, SMART partial_exit 2.5->1.5, SMART us_stock stop_atr_minimum 4.5. 3,000 tests.
 **2026-02-18**: v3.58.0 — 5-document code review audit: 5 phases (~55 items), 31 files. Key: lazy config loading, IB reqMktData leak fix, positions_lock guard, Trade.to_dict(), _locked_json_update helper, tick_size-aware stops, Forex CASH contract support. 2,996 tests.
 **2026-02-18**: v3.57.15 — 48-item code review audit: 5 phases (quick fixes, performance, correctness, V4 migration, DRY). -211 LOC across 31 files. Key: NaN-safe SMA, TTL cache replacing @lru_cache, CPI/NFP hardcoded dates, AGG/REDDIT dead code removal, public get_dynamic_rr(). Pre-commit hook fix (no more double-commit). 2,997 tests.
 **2026-02-18**: v3.57.13 — 23-item `src/core/` audit: 4 CRITs (R:R bypass, breakeven per-asset, leveraged classification, dead code), 7 HIGHs (signal mutation→EntryDecision, entry_filters -400 LOC dedup, lazy imports, frozen bypass), 7 MEDs, 5 LOWs. 2,989 tests.
@@ -295,7 +297,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 48-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 68-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -316,7 +318,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 2,699 tests, maintain 100% pass rate
+3. **Test coverage** - 3,000 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)

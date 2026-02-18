@@ -555,6 +555,13 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Added ratio check in `entry_executor.py`: if `entry_price / signal_price` ratio is outside 0.2–5.0 range, reject entry. Signal price is captured before live price override (scanner.py line 1006), so it stays correct even if the override has a bug.
 - **Rule**: Always add sanity checks that compare derived values against independently-computed reference values (signal_price vs entry_price, stop_loss vs entry, position_value vs equity).
 
+## 68. Forex min_stop_distance: price*0.02 Floor Kills R:R (v3.58.3)
+
+- **Pattern**: `min_stop_distance = max(stop_mult * atr, price * 0.02)` uses a 2% price floor to prevent tiny stops. For stocks at $50-500, this is negligible (< ATR). For forex at ~1.08 (EURUSD), `price * 0.02 = 0.0216` is **6x wider** than the ATR-based stop (1.5 * 0.0035 = 0.00525). This crushes R:R to ~0.40, far below the 1.2 minimum, making ALL forex entries impossible.
+- **Root cause**: The 2% floor was designed for stocks where prices are $10-$500. Forex pairs trade near 1.0 (or 100-150 for JPY), so 2% of price dominates the ATR stop. Related to #44 (hardcoded 2.5 multiplier), but this is the *floor* component, not the multiplier.
+- **Fix**: Forex signals use dedicated `FOREX_STOP_MULT` (1.5) and `FOREX_TARGET_MULT` (2.5) with pure ATR-based stop — the `price * 0.02` floor is skipped entirely for forex.
+- **Rule**: Any stop/target formula with an absolute or percentage price floor must be validated across all instrument types. Instruments with vastly different price scales (forex ~1.0, stocks ~50-500, JPY pairs ~150, crypto ~60K) will hit different branches of `max()` expressions. Test with representative prices from each asset class.
+
 ---
 
 ## Quick Checklist Before PR
