@@ -240,6 +240,19 @@ class UnifiedSignalScorer:
         adx_period: int = DEFAULT_ADX_PERIOD,
         bb_period: int = DEFAULT_BB_PERIOD,
         bb_std: float = DEFAULT_BB_STD,
+        # Previously module-level only — now overridable for optimizer
+        macd_fast: int = MACD_FAST,
+        macd_slow: int = MACD_SLOW,
+        macd_signal: int = MACD_SIGNAL,
+        roc_short: int = ROC_SHORT,
+        roc_medium: int = ROC_MEDIUM,
+        roc_long: int = ROC_LONG,
+        obv_ema_period: int = OBV_EMA_PERIOD,
+        volume_avg_bars: int = VOLUME_SMA_PERIOD,
+        er_period: int = ER_PERIOD,
+        kama_fast: int = KAMA_FAST_PERIOD,
+        kama_slow: int = KAMA_SLOW_PERIOD,
+        kama_slope_bars: int = KAMA_SLOPE_BARS,
         weights_trending: dict[str, float] | None = None,
         weights_ranging: dict[str, float] | None = None,
     ) -> None:
@@ -251,6 +264,18 @@ class UnifiedSignalScorer:
         self.adx_period = adx_period
         self.bb_period = bb_period
         self.bb_std = bb_std
+        self.macd_fast = macd_fast
+        self.macd_slow = macd_slow
+        self.macd_signal = macd_signal
+        self.roc_short = roc_short
+        self.roc_medium = roc_medium
+        self.roc_long = roc_long
+        self.obv_ema_period = obv_ema_period
+        self.volume_avg_bars = volume_avg_bars
+        self.er_period = er_period
+        self.kama_fast = kama_fast
+        self.kama_slow = kama_slow
+        self.kama_slope_bars = kama_slope_bars
 
         # Configurable score weights (M3)
         self.weights_trending = weights_trending or DEFAULT_WEIGHTS_TRENDING.copy()
@@ -258,6 +283,30 @@ class UnifiedSignalScorer:
 
         # Indicator cache for repeated calculations (M2)
         self._indicator_cache: dict[int, pd.DataFrame] = {}
+
+    @classmethod
+    def from_params(cls, params: dict) -> UnifiedSignalScorer:
+        """Factory method: create scorer from a flat dict of param overrides.
+
+        Maps optimizer-friendly param names to constructor kwargs.
+        Unknown keys are silently ignored for forward compatibility.
+        """
+        # Map alternate names (e.g. bollinger_std → bb_std, ema_medium → ema_slow)
+        name_map = {
+            "ema_medium": "ema_slow",
+            "bollinger_period": "bb_period",
+            "bollinger_std": "bb_std",
+        }
+        mapped: dict = {}
+        for k, v in params.items():
+            mapped[name_map.get(k, k)] = v
+
+        # Filter to only valid __init__ kwargs
+        import inspect
+
+        valid_keys = set(inspect.signature(cls.__init__).parameters.keys()) - {"self"}
+        filtered = {k: v for k, v in mapped.items() if k in valid_keys}
+        return cls(**filtered)
 
     def clear_cache(self) -> None:
         """Clear the indicator cache (M2). Useful for testing or memory management."""
@@ -365,11 +414,11 @@ class UnifiedSignalScorer:
         df["rsi"] = 100 - (100 / (1 + rs))
         df["rsi"] = df["rsi"].fillna(50)  # Default to neutral RSI when undefined
 
-        # MACD (using constants)
-        ema_fast_macd = df["close"].ewm(span=MACD_FAST, adjust=False).mean()
-        ema_slow_macd = df["close"].ewm(span=MACD_SLOW, adjust=False).mean()
+        # MACD (using instance params)
+        ema_fast_macd = df["close"].ewm(span=self.macd_fast, adjust=False).mean()
+        ema_slow_macd = df["close"].ewm(span=self.macd_slow, adjust=False).mean()
         df["macd"] = ema_fast_macd - ema_slow_macd
-        df["macd_signal"] = df["macd"].ewm(span=MACD_SIGNAL, adjust=False).mean()
+        df["macd_signal"] = df["macd"].ewm(span=self.macd_signal, adjust=False).mean()
         df["macd_hist"] = df["macd"] - df["macd_signal"]
 
         # ATR
@@ -410,27 +459,27 @@ class UnifiedSignalScorer:
         df["minus_di"] = minus_di
 
         # Rate of Change (protect against division by zero for shifted values)
-        shifted_short = df["close"].shift(ROC_SHORT).replace(0, np.nan)
-        shifted_medium = df["close"].shift(ROC_MEDIUM).replace(0, np.nan)
-        shifted_long = df["close"].shift(ROC_LONG).replace(0, np.nan)
+        shifted_short = df["close"].shift(self.roc_short).replace(0, np.nan)
+        shifted_medium = df["close"].shift(self.roc_medium).replace(0, np.nan)
+        shifted_long = df["close"].shift(self.roc_long).replace(0, np.nan)
         df["roc_5"] = ((df["close"] / shifted_short) - 1) * 100
         df["roc_10"] = ((df["close"] / shifted_medium) - 1) * 100
         df["roc_20"] = ((df["close"] / shifted_long) - 1) * 100
 
-        # Volume indicators (using constants)
-        df["volume_sma"] = df["volume"].rolling(window=VOLUME_SMA_PERIOD).mean()
+        # Volume indicators (using instance params)
+        df["volume_sma"] = df["volume"].rolling(window=self.volume_avg_bars).mean()
         df["volume_ratio"] = df["volume"] / df["volume_sma"].replace(0, np.nan)
 
         # OBV (fill NaN on first row from diff with 0)
         df["obv"] = (np.sign(df["close"].diff()).fillna(0) * df["volume"]).cumsum()  # pyright: ignore[reportAttributeAccessIssue]
-        df["obv_ema"] = df["obv"].ewm(span=OBV_EMA_PERIOD, adjust=False).mean()
+        df["obv_ema"] = df["obv"].ewm(span=self.obv_ema_period, adjust=False).mean()
 
-        # Efficiency Ratio (Kaufman) - using constant
+        # Efficiency Ratio (Kaufman) - using instance params
         # ER = |Price Change| / Sum(|Daily Changes|)
         # High ER (>0.3) = strong trend, use momentum strategies
         # Low ER (<0.2) = choppy market, use mean reversion or skip
-        price_change = np.abs(df["close"] - df["close"].shift(ER_PERIOD))
-        volatility_sum = df["close"].diff().abs().rolling(window=ER_PERIOD).sum()
+        price_change = np.abs(df["close"] - df["close"].shift(self.er_period))
+        volatility_sum = df["close"].diff().abs().rolling(window=self.er_period).sum()
         df["efficiency_ratio"] = price_change / volatility_sum.replace(0, np.nan)  # pyright: ignore[reportAttributeAccessIssue]
         df["efficiency_ratio"] = df["efficiency_ratio"].fillna(0)
 
@@ -449,7 +498,7 @@ class UnifiedSignalScorer:
         df["kama"] = self._calculate_kama(df["close"], df["efficiency_ratio"])  # pyright: ignore[reportArgumentType]
 
         # KAMA slope (% change over N bars) - indicates trend direction/strength
-        kama_prev = df["kama"].shift(KAMA_SLOPE_BARS)
+        kama_prev = df["kama"].shift(self.kama_slope_bars)
         df["kama_slope"] = (
             (df["kama"] - kama_prev) / kama_prev.replace(0, np.nan)
         ) * 100
@@ -469,8 +518,8 @@ class UnifiedSignalScorer:
         self,
         close: pd.Series,
         efficiency_ratio: pd.Series,
-        fast_period: int = KAMA_FAST_PERIOD,
-        slow_period: int = KAMA_SLOW_PERIOD,
+        fast_period: int | None = None,
+        slow_period: int | None = None,
     ) -> pd.Series:
         """
         Calculate Kaufman Adaptive Moving Average (KAMA).
@@ -482,12 +531,16 @@ class UnifiedSignalScorer:
         Args:
             close: Close prices
             efficiency_ratio: Pre-calculated ER values (0-1)
-            fast_period: Fast EMA equivalent period (default: 2)
-            slow_period: Slow EMA equivalent period (default: 30)
+            fast_period: Fast EMA equivalent period (default: self.kama_fast)
+            slow_period: Slow EMA equivalent period (default: self.kama_slow)
 
         Returns:
             KAMA series
         """
+        if fast_period is None:
+            fast_period = self.kama_fast
+        if slow_period is None:
+            slow_period = self.kama_slow
         # Smoothing constants
         fast_sc = 2 / (fast_period + 1)  # ~0.667
         slow_sc = 2 / (slow_period + 1)  # ~0.065
