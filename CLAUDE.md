@@ -132,6 +132,8 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/analytics/tca.py` | Transaction cost analysis |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator |
+| `backtests/indicator_optimizer.py` | NSGA-II per-market indicator optimizer |
+| `backtests/indicator_optimizer_config.py` | Param ranges, constraints, market groups |
 
 **Config sync warning (FOUR files!)**: When adding fields to `config.yaml`, also update: (1) `src/config/dataclasses.py` dataclass defaults, (2) `src/config/loader.py` `.get()` fallback defaults, (3) `src/core/trading_config.py` frozen class defaults + `_from_raw_dict()`. See bug prevention #1 in `docs/BUG_PREVENTION.md`.
 
@@ -214,6 +216,7 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-18**: v3.60.0 — NSGA-II indicator optimizer: per-market signal param optimization (pymoo). 8 markets × 9 params × 3 objectives. UnifiedSignalScorer refactored to accept custom params + from_params() factory. Per-market scorer caching in all scanners. 3,118 tests.
 **2026-02-18**: v3.59.1 — Dashboard: yf.download() thread-safety fix (sequential Ticker.history()), chart data→JSON tags, heatmap portfolio filter, signal multi-filters, removed redundant analytics charts. 3,016 tests.
 **2026-02-18**: v3.59.0 — Telegram column compaction (5-6 char columns, merged /signals table, scan_markets config). Dashboard: multi-value filters, column sums, IB equity + equity curve fixes. OHLCV parquet cache with TTL. Watchlist: -7 untradeable futures. Backtest --skip-crypto. docs/workflow.md. 3,016 tests.
 **2026-02-18**: v3.58.3 — Forex mean-reversion model (dedicated weights/stops/target, bypasses price*0.02 floor), CPCV --skip-crypto flag, SMART partial_exit 2.5->1.5, SMART us_stock stop_atr_minimum 4.5. 3,000 tests.
@@ -318,7 +321,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 3,016 tests, maintain 100% pass rate
+3. **Test coverage** - 3,118 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)

@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.60.0] - 2026-02-18
+
+### Added — NSGA-II Indicator Parameter Optimizer
+
+**Per-Market Indicator Optimization (7 tasks, ~825 LOC + 102 tests)**
+- `backtests/indicator_optimizer.py` — NSGA-II multi-objective optimizer (pymoo) for upstream indicator parameters (MACD, RSI, BB, EMA, ROC, KAMA, OBV). 8 independent runs (1 per market), 3 objectives: forward-returns correlation, hit rate, cross-symbol consistency
+- `backtests/indicator_optimizer_config.py` — Parameter ranges, constraints, market group loader
+- `get_market_group()` in `src/core/symbol_classifier.py` — Maps any symbol to market group (crypto, us_stock, european, asian, emerging, futures, forex, cfd, leveraged)
+- `PerMarketIndicatorParams` dataclass in `src/config/dataclasses.py` — All 18 indicator params as optional overrides
+- `get_indicator_params_for_market()` in `src/config/loader.py` — Merges per-market overrides with global defaults
+- `get_indicator_params()` in `src/core/trading_config.py` — TradingConfig method for per-market routing
+- Per-market scorer caching in `src/paper_trading/scanner.py`, `src/ib_live/scanner.py`, `backtests/backtest_production_v2.py`
+- `config.yaml` `indicators.per_market` section (populated by optimizer)
+
+**UnifiedSignalScorer Refactor**
+- Moved 12 module-level indicator constants (MACD, ROC, OBV, KAMA, ER, volume) to instance variables in `__init__`
+- Added `from_params(dict)` classmethod factory for optimizer integration
+- Full backward compatibility: all defaults unchanged
+
+**CLI Usage:**
+```bash
+python backtests/indicator_optimizer.py                        # Full run (8 markets)
+python backtests/indicator_optimizer.py --market crypto         # Single market
+python backtests/indicator_optimizer.py --pop-size 20 --n-gen 5 # Quick test
+python backtests/indicator_optimizer.py --skip-download         # Reuse cached OHLCV
+```
+
+**Tests:** 3,118 passing (+102 new: 11 scorer params, 7 per-market config, 38 market group, 10 optimizer config, 21 NSGA-II optimizer, 16 scanner integration)
+
 ## [3.59.1] - 2026-02-18
 
 ### Fixed — Dashboard Candlestick Charts + UX Improvements
