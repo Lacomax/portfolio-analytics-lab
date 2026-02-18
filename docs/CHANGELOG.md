@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Watchlist: removed 7 untradeable futures (margin > $1,500), added M2K-FUT
 
-**Tests**: X tests passing, 0 failures (~20 files changed across 6 phases)
+**Tests**: 3,016 passing, 0 failures (~20 files changed across 6 phases)
 
 ## [3.58.3] - 2026-02-18
 

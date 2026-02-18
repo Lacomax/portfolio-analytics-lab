@@ -728,15 +728,14 @@ class TestWatchlist:
         assert "TZA" not in watchlist["validated"]
 
     @pytest.mark.integration
-    def test_m2k_fut_not_in_watchlist(self, watchlist):
-        """M2K-FUT removed: notional $13.4K > 20% cap at $12.7K equity."""
-        assert "M2K-FUT" not in watchlist["validated_4h"]
-        assert "M2K-FUT" not in watchlist["validated_futures_4h"]
+    def test_m2k_fut_in_watchlist(self, watchlist):
+        """M2K-FUT kept: $800 margin < $1,500 cap (v3.59.0 cleanup)."""
+        assert "M2K-FUT" in watchlist["validated_futures_4h"]
 
     @pytest.mark.integration
     def test_futures_array_exists(self, watchlist):
         assert "validated_futures_4h" in watchlist
-        assert len(watchlist["validated_futures_4h"]) == 9
+        assert len(watchlist["validated_futures_4h"]) == 3
 
     @pytest.mark.integration
     def test_forex_array_exists(self, watchlist):
@@ -748,11 +747,9 @@ class TestWatchlist:
     def test_by_sector_futures(self, watchlist):
         sectors = watchlist["by_sector"]
         assert "futures_equity_index" in sectors
-        assert "MES-FUT" in sectors["futures_equity_index"]
+        assert "M2K-FUT" in sectors["futures_equity_index"]
         assert "futures_commodity" in sectors
         assert "MGC-FUT" in sectors["futures_commodity"]
-        assert "futures_volatility" in sectors
-        assert "VX-FUT" in sectors["futures_volatility"]
 
     @pytest.mark.integration
     def test_by_sector_forex(self, watchlist):
@@ -764,7 +761,7 @@ class TestWatchlist:
     def test_trading_profiles_futures(self, watchlist):
         profiles = watchlist["trading_profiles"]
         assert "futures_24_6" in profiles
-        assert "MES-FUT" in profiles["futures_24_6"]["symbols"]
+        assert "M2K-FUT" in profiles["futures_24_6"]["symbols"]
 
     @pytest.mark.integration
     def test_trading_profiles_forex(self, watchlist):
