@@ -535,7 +535,6 @@ class CryptoConfig:
             "BCH-USD",
             "XRP-USD",
             "ADA-USD",
-            "DOGE-USD",
             "SUI-USD",
         ]
     )

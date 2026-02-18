@@ -122,6 +122,12 @@ class ExitPipeline:
         position = portfolio.positions[symbol]
         price = exit_price_override if exit_price_override else position.current_price
 
+        if price is None or price <= 0:
+            self._logger.error(
+                f"Invalid exit price {price} for {symbol}, skipping exit"
+            )
+            return False
+
         # Commission using core
         commission = calculate_commission(
             position.shares,

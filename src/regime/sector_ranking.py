@@ -113,25 +113,55 @@ class SectorMomentumRanker:
 
         momentum: dict[str, float] = {}
 
+        # Batch download all sector ETFs in one call for efficiency
+        all_etfs = list(SECTOR_ETFS.values())
+
+        try:
+            batch_data = yf.download(
+                all_etfs, period="1mo", progress=False, group_by="ticker"
+            )
+            batch_ok = batch_data is not None and not batch_data.empty
+        except Exception as e:
+            logger.warning(
+                f"Batch sector download failed, falling back to sequential: {e}"
+            )
+            batch_ok = False
+            batch_data = None
+
         for sector, etf in SECTOR_ETFS.items():
             try:
-                # Download 1 month of data (ensures we have enough for 20-day lookback)
-                data = yf.download(etf, period="1mo", progress=False)
+                # Extract per-ETF data from batch or fall back to individual download
+                if batch_ok and len(all_etfs) > 1:
+                    try:
+                        etf_data = batch_data[etf]
+                    except (KeyError, TypeError):
+                        etf_data = None
+                elif batch_ok and len(all_etfs) == 1:
+                    etf_data = batch_data
+                else:
+                    etf_data = None
 
-                if data is None or data.empty:
+                if etf_data is None or etf_data.empty:
+                    # Sequential fallback for missing ETFs
+                    etf_data = yf.download(etf, period="1mo", progress=False)
+
+                if etf_data is None or etf_data.empty:
                     logger.warning(f"No data returned for sector ETF {etf}")
                     momentum[sector] = 0.0
                     continue
 
                 # Handle MultiIndex columns from yfinance
-                if hasattr(data.columns, "nlevels") and data.columns.nlevels > 1:
+                if (
+                    hasattr(etf_data.columns, "nlevels")
+                    and etf_data.columns.nlevels > 1
+                ):
                     close = (
-                        data["Close"].iloc[:, 0]
-                        if isinstance(data["Close"], pd.DataFrame)
-                        else data["Close"]
+                        etf_data["Close"].iloc[:, 0]
+                        if isinstance(etf_data["Close"], pd.DataFrame)
+                        else etf_data["Close"]
                     )
                 else:
-                    close = data["Close"]
+                    close = etf_data["Close"]
 
                 if len(close) < 5:
                     logger.warning(f"Insufficient data for {etf}: {len(close)} rows")

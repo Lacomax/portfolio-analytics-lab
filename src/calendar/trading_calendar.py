@@ -364,6 +364,66 @@ FOMC_DATES = [
     datetime(2026, 12, 16),
 ]
 
+# CPI release dates (Bureau of Labor Statistics schedule)
+CPI_DATES = [
+    # 2025
+    datetime(2025, 1, 15),
+    datetime(2025, 2, 12),
+    datetime(2025, 3, 12),
+    datetime(2025, 4, 10),
+    datetime(2025, 5, 13),
+    datetime(2025, 6, 11),
+    datetime(2025, 7, 11),
+    datetime(2025, 8, 12),
+    datetime(2025, 9, 10),
+    datetime(2025, 10, 14),
+    datetime(2025, 11, 13),
+    datetime(2025, 12, 10),
+    # 2026
+    datetime(2026, 1, 14),
+    datetime(2026, 2, 11),
+    datetime(2026, 3, 11),
+    datetime(2026, 4, 14),
+    datetime(2026, 5, 12),
+    datetime(2026, 6, 10),
+    datetime(2026, 7, 14),
+    datetime(2026, 8, 12),
+    datetime(2026, 9, 11),
+    datetime(2026, 10, 13),
+    datetime(2026, 11, 12),
+    datetime(2026, 12, 10),
+]
+
+# NFP (Non-Farm Payrolls) release dates (first Friday of each month)
+NFP_DATES = [
+    # 2025
+    datetime(2025, 1, 10),
+    datetime(2025, 2, 7),
+    datetime(2025, 3, 7),
+    datetime(2025, 4, 4),
+    datetime(2025, 5, 2),
+    datetime(2025, 6, 6),
+    datetime(2025, 7, 3),
+    datetime(2025, 8, 1),
+    datetime(2025, 9, 5),
+    datetime(2025, 10, 3),
+    datetime(2025, 11, 7),
+    datetime(2025, 12, 5),
+    # 2026
+    datetime(2026, 1, 9),
+    datetime(2026, 2, 6),
+    datetime(2026, 3, 6),
+    datetime(2026, 4, 3),
+    datetime(2026, 5, 1),
+    datetime(2026, 6, 5),
+    datetime(2026, 7, 2),
+    datetime(2026, 8, 7),
+    datetime(2026, 9, 4),
+    datetime(2026, 10, 2),
+    datetime(2026, 11, 6),
+    datetime(2026, 12, 4),
+]
+
 
 def get_market_for_symbol(symbol: str) -> str:
     """
@@ -440,22 +500,14 @@ class TradingCalendar:
         return any(f.date() == date.date() for f in FOMC_DATES)
 
     def is_cpi_day(self, date: datetime | None = None) -> bool:
-        """Check if today is CPI release day (2nd Tuesday of month)."""
+        """Check if today is CPI release day (from BLS schedule)."""
         date = date or datetime.now()
-        # Find 2nd Tuesday of the month
-        first_day = date.replace(day=1)
-        days_until_tue = (1 - first_day.weekday()) % 7
-        first_tue = first_day + timedelta(days=days_until_tue)
-        second_tue = first_tue + timedelta(days=7)
-        return date.date() == second_tue.date()
+        return any(c.date() == date.date() for c in CPI_DATES)
 
     def is_nfp_day(self, date: datetime | None = None) -> bool:
-        """Check if today is NFP day (first Friday of month)."""
+        """Check if today is NFP release day (from BLS schedule)."""
         date = date or datetime.now()
-        first_day = date.replace(day=1)
-        days_until_fri = (4 - first_day.weekday()) % 7
-        first_fri = first_day + timedelta(days=days_until_fri)
-        return date.date() == first_fri.date()
+        return any(n.date() == date.date() for n in NFP_DATES)
 
     def get_earnings_date(self, symbol: str) -> datetime | None:
         """Get next earnings date for symbol."""
@@ -850,7 +902,7 @@ class TradingCalendar:
                 open_time = market_hours.open_time
 
                 # After opening volatility (handle minute and hour overflow)
-                open_end_min = open_time.minute + 30
+                open_end_min = open_time.minute + OPENING_VOLATILITY_MINUTES
                 open_end_hour = (
                     open_time.hour + (open_end_min // 60)
                 ) % 24  # Handle hour overflow
@@ -1053,27 +1105,15 @@ class TradingCalendar:
                     {"name": "FOMC Meeting", "date": fomc, "impact": "CRITICAL"}
                 )
 
-        # CPI (2nd Tuesday)
-        for month_offset in range(2):
-            check_date = now + timedelta(days=month_offset * 30)
-            first_day = check_date.replace(day=1)
-            days_until_tue = (1 - first_day.weekday()) % 7
-            second_tue = first_day + timedelta(days=days_until_tue + 7)
-            if now <= second_tue <= end:
-                events.append(
-                    {"name": "CPI Release", "date": second_tue, "impact": "HIGH"}
-                )
+        # CPI (from BLS schedule)
+        for cpi in CPI_DATES:
+            if now <= cpi <= end:
+                events.append({"name": "CPI Release", "date": cpi, "impact": "HIGH"})
 
-        # NFP (1st Friday)
-        for month_offset in range(2):
-            check_date = now + timedelta(days=month_offset * 30)
-            first_day = check_date.replace(day=1)
-            days_until_fri = (4 - first_day.weekday()) % 7
-            first_fri = first_day + timedelta(days=days_until_fri)
-            if now <= first_fri <= end:
-                events.append(
-                    {"name": "NFP Release", "date": first_fri, "impact": "HIGH"}
-                )
+        # NFP (from BLS schedule)
+        for nfp in NFP_DATES:
+            if now <= nfp <= end:
+                events.append({"name": "NFP Release", "date": nfp, "impact": "HIGH"})
 
         events.sort(key=lambda x: x["date"])  # type: ignore[arg-type, return-value]
         return events

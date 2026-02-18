@@ -44,22 +44,28 @@ def sma(data: ArrayLike, period: int) -> np.ndarray:
     if len(arr) < period:
         return result
 
-    # Use cumsum for efficiency
-    cumsum = np.cumsum(arr)
-    cumsum[period:] = cumsum[period:] - cumsum[:-period]
-    result[period - 1 :] = cumsum[period - 1 :] / period
+    # NaN-safe: cumsum propagates NaN silently, use fallback for dirty data
+    if np.any(np.isnan(arr)):
+        for i in range(period - 1, len(arr)):
+            window = arr[i - period + 1 : i + 1]
+            if not np.any(np.isnan(window)):
+                result[i] = np.mean(window)
+    else:
+        # Fast path: cumsum for clean data
+        cumsum = np.cumsum(arr)
+        cumsum[period:] = cumsum[period:] - cumsum[:-period]
+        result[period - 1 :] = cumsum[period - 1 :] / period
 
     return result
 
 
-def ema(data: ArrayLike, period: int, adjust: bool = True) -> np.ndarray:
+def ema(data: ArrayLike, period: int) -> np.ndarray:
     """
     Exponential Moving Average.
 
     Args:
         data: Price data
         period: Lookback period
-        adjust: Whether to use adjusted weights (default True)
 
     Returns:
         EMA values

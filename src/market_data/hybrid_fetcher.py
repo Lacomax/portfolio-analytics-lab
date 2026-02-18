@@ -30,6 +30,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from enum import Enum
 from functools import wraps
+from threading import Lock
 from typing import Any, TypeVar
 
 import pandas as pd
@@ -394,12 +395,7 @@ class HybridFetcher:
 
         return df
 
-    def _is_crypto(self, symbol: str) -> bool:
-        """Check if symbol is a cryptocurrency."""
-        # HIGH-6 FIX (2026-01-20): Use centralized utility
-        from src.utils.symbol_utils import is_crypto
-
-        return is_crypto(symbol)
+    # _is_crypto removed: use is_crypto() from src.utils.symbol_utils directly
 
     def _period_to_days(self, period: str) -> int:
         """
@@ -1007,8 +1003,6 @@ class HybridFetcher:
 
 # Singleton for shared use (thread-safe)
 # FIX (2026-01-23): Added thread lock to prevent race conditions
-from threading import Lock
-
 _fetcher: HybridFetcher | None = None
 _fetcher_lock = Lock()
 

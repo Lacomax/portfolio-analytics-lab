@@ -17,6 +17,9 @@ import numpy as np
 import pandas as pd
 
 from src.config import get_config
+from src.paper_trading.constants import (
+    get_vix_elevated_position_mult as _get_vix_elevated_mult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,31 +50,6 @@ VIX_LOW = _vix_cfg.get("low", 15)
 VIX_MODERATE = _vix_cfg.get("moderate", 20)
 VIX_ELEVATED = _vix_cfg.get("elevated", 25)
 VIX_HIGH = _vix_cfg.get("high", 30)
-# VIX position multipliers: lazy-loaded to avoid module-level config reads (LOW-A4)
-_VIX_ELEVATED_MULT: float | None = None
-_VIX_HIGH_MULT: float | None = None
-
-
-def _get_vix_elevated_mult() -> float:
-    """Lazily load VIX elevated position multiplier from config."""
-    global _VIX_ELEVATED_MULT
-    if _VIX_ELEVATED_MULT is None:
-        vix_cfg = get_config()._raw.get("vix_thresholds", {})
-        _VIX_ELEVATED_MULT = vix_cfg.get("elevated_position_mult", 0.50)
-    result = _VIX_ELEVATED_MULT
-    assert result is not None
-    return result
-
-
-def _get_vix_high_mult() -> float:
-    """Lazily load VIX high position multiplier from config."""
-    global _VIX_HIGH_MULT
-    if _VIX_HIGH_MULT is None:
-        vix_cfg = get_config()._raw.get("vix_thresholds", {})
-        _VIX_HIGH_MULT = vix_cfg.get("high_position_mult", 0.25)
-    result = _VIX_HIGH_MULT
-    assert result is not None
-    return result
 
 
 class TrendRegime(Enum):
@@ -470,6 +448,7 @@ class SectorRegimeDetector:
     def __init__(self):
         self.cache = {}
         self.cache_duration = timedelta(minutes=10)
+        self._global_detector: MarketRegimeDetector | None = None
 
     def _get_proxy_data(self, proxy: str, days: int = 250) -> pd.DataFrame | None:
         """Fetch data for a sector proxy."""
@@ -632,8 +611,10 @@ class SectorRegimeDetector:
             # Use regional index as global (SPY for US, STOXX50E for EU, N225 for Asia)
             if global_proxy == "SPY":
                 # For US, use MarketRegimeDetector which has extra breadth calculation
-                global_detector = MarketRegimeDetector()
-                global_regime, _ = global_detector.get_trend_regime()
+                # Cache the detector instance to avoid re-fetching SPY/VIX for each symbol
+                if self._global_detector is None:
+                    self._global_detector = MarketRegimeDetector()
+                global_regime, _ = self._global_detector.get_trend_regime()
             else:
                 # For EU/Asia, use sector regime detector with regional index
                 global_regime, _ = self.get_sector_regime(global_proxy)
@@ -643,8 +624,7 @@ class SectorRegimeDetector:
             proxy = get_sector_proxy(symbol)
             sector_regime, _ = self.get_sector_regime(proxy)
 
-            # Log sector proxy assignment (INFO level for visibility)
-            logger.info(
+            logger.debug(
                 f"[REGIME] {symbol}: region={region}, global={global_proxy}({global_regime.value}), sector={proxy}({sector_regime.value})"
             )
 
@@ -703,14 +683,14 @@ class SectorRegimeDetector:
 
         # Log decision outcome (especially important for veto/blocked cases)
         if abs(size_mult) < 1e-9:
-            logger.info(f"[REGIME VETO] {symbol}: {reason} → BLOCKED")
+            logger.debug(f"[REGIME VETO] {symbol}: {reason} -> BLOCKED")
         elif can_long or can_short:
             action = "LONG" if can_long else "SHORT"
-            logger.info(
-                f"[REGIME OK] {symbol}: {reason} → {action} allowed at {size_mult:.0%} size"
+            logger.debug(
+                f"[REGIME OK] {symbol}: {reason} -> {action} allowed at {size_mult:.0%} size"
             )
         else:
-            logger.warning(f"[REGIME UNKNOWN] {symbol}: {reason} → No action allowed")
+            logger.debug(f"[REGIME UNKNOWN] {symbol}: {reason} -> No action allowed")
 
         return CombinedRegimeState(
             symbol=symbol,

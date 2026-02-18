@@ -4,6 +4,7 @@ Thread-safe singleton for the Config instance.
 
 import logging
 import threading
+import warnings
 
 from .loader import Config
 
@@ -39,4 +40,9 @@ def reload_config() -> Config:
 
     Deprecated: Use get_config(reload=True) instead.
     """
+    warnings.warn(
+        "reload_config() is deprecated, use get_config(reload=True) instead",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     return get_config(reload=True)

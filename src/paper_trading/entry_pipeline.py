@@ -9,7 +9,7 @@ Handles all entry-related operations:
     _can_enter_carver / _can_enter_max: Per-portfolio entry filters
     (I/O stage + core filter delegation)
   - _enter_position: Position creation with commission, sizing, rollback
-  - _get_dynamic_rr_threshold: MAX portfolio dynamic R:R
+  - get_dynamic_rr_threshold: MAX portfolio dynamic R:R
 
 The actual entry filter logic is in src/core/entry_filters.py;
 this module is the I/O wrapper that checks calendar, sector regime,
@@ -47,6 +47,7 @@ from src.core import (
     is_leveraged_etf,
 )
 from src.core.entry_filters import EntryDecision
+from src.core.futures_registry import get_cfd_spec, get_contract_spec, get_forex_spec
 from src.core.position_sizer import (
     calculate_cfd_size,
     calculate_forex_size,
@@ -396,12 +397,10 @@ class EntryPipeline:
         # Cash check (margin-based for derivatives, notional for stocks/crypto)
         price = signal.get("entry_price", signal.get("price", 0))
         if price > 0:
-            is_crypto_sym = symbol.endswith("-USD")
+            is_crypto_sym = is_crypto(symbol)
             price_usd = get_price_in_usd(price, symbol)
             if is_cfd_index(symbol):
                 # CFDs: only need margin deposit, not full notional
-                from src.core.futures_registry import get_cfd_spec
-
                 _cfd = get_cfd_spec(symbol)
                 margin_pct = _cfd.margin_pct if _cfd else 5.0
                 min_cost = price_usd * (margin_pct / 100)
@@ -410,13 +409,10 @@ class EntryPipeline:
                 if is_crypto_futures(symbol):
                     min_cost = self.config.met_futures.margin_per_contract
                 else:
-                    from src.core.futures_registry import get_contract_spec
-
                     _fspec = get_contract_spec(symbol)
                     min_cost = _fspec.margin_per_contract if _fspec else price_usd
             elif is_forex(symbol):
                 # Forex: min lot * price (typically ~$1K for 1000 units)
-                from src.core.futures_registry import get_forex_spec
 
                 _fxs = get_forex_spec(symbol)
                 min_lot = _fxs.min_lot if _fxs else 1000
@@ -782,8 +778,6 @@ class EntryPipeline:
                 )
             else:
                 # All other futures: use registry
-                from src.core.futures_registry import get_contract_spec
-
                 spec = get_contract_spec(symbol)
                 if spec:
                     multiplier = spec.multiplier
@@ -805,8 +799,6 @@ class EntryPipeline:
         elif is_forex_sym:
             # Forex: pip-based sizing
             equity = portfolio.get_equity()
-            from src.core.futures_registry import get_forex_spec
-
             fx_spec = get_forex_spec(symbol)
             if fx_spec:
                 multiplier = fx_spec.multiplier
@@ -831,8 +823,6 @@ class EntryPipeline:
         elif is_cfd_sym:
             # CFD indices: margin-percentage sizing
             equity = portfolio.get_equity()
-            from src.core.futures_registry import get_cfd_spec
-
             cfd_spec = get_cfd_spec(symbol)
             if cfd_spec:
                 multiplier = cfd_spec.multiplier
@@ -887,9 +877,7 @@ class EntryPipeline:
         # Compute per-contract margin cost (0 for stocks/crypto = use notional)
         margin_cost_unit = 0.0
         if is_cfd_sym:
-            from src.core.futures_registry import get_cfd_spec as _get_cfd
-
-            _cfd_spec = _get_cfd(symbol)
+            _cfd_spec = get_cfd_spec(symbol)
             if _cfd_spec:
                 margin_cost_unit = (
                     entry_price * multiplier * (_cfd_spec.margin_pct / 100)
@@ -898,9 +886,7 @@ class EntryPipeline:
             if is_crypto_futures(symbol):
                 margin_cost_unit = self.config.met_futures.margin_per_contract
             else:
-                from src.core.futures_registry import get_contract_spec as _get_fspec
-
-                _fspec = _get_fspec(symbol)
+                _fspec = get_contract_spec(symbol)
                 if _fspec:
                     margin_cost_unit = _fspec.margin_per_contract
 
@@ -984,10 +970,9 @@ class EntryPipeline:
         # Determine contract month for futures
         contract_month = ""
         if is_futures_sym:
-            from src.core.futures_registry import get_contract_spec as _get_spec
             from src.core.futures_roll import get_front_month
 
-            _spec = _get_spec(symbol)
+            _spec = get_contract_spec(symbol)
             if _spec:
                 contract_month = get_front_month(
                     datetime.now().date(),

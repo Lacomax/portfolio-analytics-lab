@@ -1,6 +1,6 @@
 """
 Extended tests for src.core.entry_filters — Coverage for can_enter_max,
-_get_dynamic_rr, _get_hybrid_dynamic_rr, and edge cases not in base test file.
+get_dynamic_rr, get_hybrid_dynamic_rr, and edge cases not in base test file.
 
 Complements test_core_entry_filters.py (which covers CON/SMART/HYBRID/CARVER
 and individual filter functions).
@@ -9,11 +9,11 @@ and individual filter functions).
 import pandas as pd
 
 from src.core.entry_filters import (
-    _get_dynamic_rr,
-    _get_hybrid_dynamic_rr,
     can_enter_max,
     check_position_limits,
     check_risk_reward,
+    get_dynamic_rr,
+    get_hybrid_dynamic_rr,
 )
 from src.core.trading_config import (
     HybridCryptoConfig,
@@ -50,7 +50,7 @@ def make_signal(**kwargs) -> dict:
 
 
 # =============================================================================
-# _get_dynamic_rr (MAX portfolio R:R calculation)
+# get_dynamic_rr (MAX portfolio R:R calculation)
 # =============================================================================
 
 
@@ -73,7 +73,7 @@ class TestGetDynamicRR:
     def test_high_vix_returns_high_rr(self):
         cfg = self._make_entry_cfg()
         assert (
-            _get_dynamic_rr(
+            get_dynamic_rr(
                 cfg, vix_level=30.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 2.5
@@ -82,7 +82,7 @@ class TestGetDynamicRR:
     def test_low_vix_returns_low_rr(self):
         cfg = self._make_entry_cfg()
         assert (
-            _get_dynamic_rr(
+            get_dynamic_rr(
                 cfg, vix_level=12.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 1.5
@@ -91,7 +91,7 @@ class TestGetDynamicRR:
     def test_normal_vix_returns_normal_rr(self):
         cfg = self._make_entry_cfg()
         assert (
-            _get_dynamic_rr(
+            get_dynamic_rr(
                 cfg, vix_level=20.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 1.7
@@ -101,7 +101,7 @@ class TestGetDynamicRR:
         """VIX exactly at high threshold is NORMAL (not high)."""
         cfg = self._make_entry_cfg()
         assert (
-            _get_dynamic_rr(
+            get_dynamic_rr(
                 cfg, vix_level=25.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 1.7
@@ -111,7 +111,7 @@ class TestGetDynamicRR:
         """VIX exactly at low threshold is NORMAL (not low)."""
         cfg = self._make_entry_cfg()
         assert (
-            _get_dynamic_rr(
+            get_dynamic_rr(
                 cfg, vix_level=15.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 1.7
@@ -120,7 +120,7 @@ class TestGetDynamicRR:
     def test_dynamic_rr_disabled_returns_normal(self):
         cfg = self._make_entry_cfg(dynamic_rr=False)
         assert (
-            _get_dynamic_rr(
+            get_dynamic_rr(
                 cfg, vix_level=50.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 1.7
@@ -128,7 +128,7 @@ class TestGetDynamicRR:
 
 
 # =============================================================================
-# _get_hybrid_dynamic_rr
+# get_hybrid_dynamic_rr
 # =============================================================================
 
 
@@ -149,7 +149,7 @@ class TestGetHybridDynamicRR:
     def test_high_vix_returns_high(self):
         cfg = self._make_entry_cfg()
         assert (
-            _get_hybrid_dynamic_rr(
+            get_hybrid_dynamic_rr(
                 cfg, vix_level=30.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 2.0
@@ -158,7 +158,7 @@ class TestGetHybridDynamicRR:
     def test_low_vix_returns_low(self):
         cfg = self._make_entry_cfg()
         assert (
-            _get_hybrid_dynamic_rr(
+            get_hybrid_dynamic_rr(
                 cfg, vix_level=10.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 1.2
@@ -167,7 +167,7 @@ class TestGetHybridDynamicRR:
     def test_normal_vix_returns_normal(self):
         cfg = self._make_entry_cfg()
         assert (
-            _get_hybrid_dynamic_rr(
+            get_hybrid_dynamic_rr(
                 cfg, vix_level=20.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 1.3
@@ -176,7 +176,7 @@ class TestGetHybridDynamicRR:
     def test_dynamic_disabled(self):
         cfg = self._make_entry_cfg(dynamic_rr=False)
         assert (
-            _get_hybrid_dynamic_rr(
+            get_hybrid_dynamic_rr(
                 cfg, vix_level=50.0, vix_high_threshold=25, vix_low_threshold=15
             )
             == 1.3

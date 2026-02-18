@@ -168,7 +168,7 @@ class MarketDataStore:
             """)
 
             conn.commit()
-            logger.debug(f"✅ MarketDataStore initialized at {self.db_path}")
+            logger.debug(f"[OK] MarketDataStore initialized at {self.db_path}")
 
     def store_ohlcv(self, symbol: str, interval: str, df: pd.DataFrame) -> int:
         """
@@ -183,7 +183,7 @@ class MarketDataStore:
             Number of rows inserted (duplicates are skipped)
         """
         if df is None or df.empty:
-            logger.warning(f"⚠️ Empty DataFrame for {symbol} {interval}")
+            logger.warning(f"[WARN] Empty DataFrame for {symbol} {interval}")
             return 0
 
         # Ensure timestamp column exists
@@ -192,7 +192,7 @@ class MarketDataStore:
                 df = df.reset_index()
                 df.rename(columns={str(df.columns[0]): "timestamp"}, inplace=True)
             else:
-                logger.error(f"❌ No timestamp column in DataFrame for {symbol}")
+                logger.error(f"[ERR] No timestamp column in DataFrame for {symbol}")
                 return 0
 
         # Convert timestamp to Unix epoch (seconds)
@@ -207,21 +207,21 @@ class MarketDataStore:
         with sqlite3.connect(self.db_path) as conn:
             # Prepare batch data as list of tuples (100x faster than row-by-row)
             try:
-                batch_data = [
-                    (
-                        symbol,
-                        interval,
-                        int(row["timestamp"]),
-                        float(row["open"]),
-                        float(row["high"]),
-                        float(row["low"]),
-                        float(row["close"]),
-                        float(row["volume"]),
+                batch_data = list(
+                    zip(
+                        [symbol] * len(df),
+                        [interval] * len(df),
+                        df["timestamp"].astype(int).tolist(),
+                        df["open"].astype(float).tolist(),
+                        df["high"].astype(float).tolist(),
+                        df["low"].astype(float).tolist(),
+                        df["close"].astype(float).tolist(),
+                        df["volume"].astype(float).tolist(),
+                        strict=True,
                     )
-                    for _, row in df.iterrows()
-                ]
+                )
             except Exception as e:
-                logger.warning(f"⚠️ Failed to prepare batch data for {symbol}: {e}")
+                logger.warning(f"[WARN] Failed to prepare batch data for {symbol}: {e}")
                 return 0
 
             # Get row count before insert
@@ -241,7 +241,7 @@ class MarketDataStore:
                     batch_data,
                 )
             except Exception as e:
-                logger.warning(f"⚠️ Failed to batch insert for {symbol}: {e}")
+                logger.warning(f"[WARN] Failed to batch insert for {symbol}: {e}")
                 return 0
 
             # Calculate actual rows inserted (after - before)
@@ -276,7 +276,7 @@ class MarketDataStore:
             conn.commit()
 
         if rows_inserted > 0:
-            logger.debug(f"✅ Stored {rows_inserted} bars for {symbol} {interval}")
+            logger.debug(f"[OK] Stored {rows_inserted} bars for {symbol} {interval}")
 
         return rows_inserted  # type: ignore[no-any-return]
 
@@ -362,7 +362,7 @@ class MarketDataStore:
 
         is_fresh: bool = freshness.age_seconds < ttl
         logger.debug(
-            f"{'✅' if is_fresh else '❌'} {symbol} {interval} - "
+            f"{'[OK]' if is_fresh else '[ERR]'} {symbol} {interval} - "
             f"Age: {freshness.age_seconds:.0f}s / TTL: {ttl}s"
         )
 
@@ -438,10 +438,10 @@ class MarketDataStore:
                     ),
                 )
                 conn.commit()
-                logger.debug(f"✅ Stored market indicators for {date}")
+                logger.debug(f"[OK] Stored market indicators for {date}")
                 return True
         except Exception as e:
-            logger.error(f"❌ Failed to store market indicators: {e}")
+            logger.error(f"[ERR] Failed to store market indicators: {e}")
             return False
 
     def get_market_indicators(
@@ -538,7 +538,7 @@ class MarketDataStore:
 
         if intraday_deleted > 0 or daily_deleted > 0:
             logger.info(
-                f"🧹 Cleanup: {intraday_deleted} intraday bars, "
+                f"[CLEAN] Cleanup: {intraday_deleted} intraday bars, "
                 f"{daily_deleted} daily bars deleted"
             )
 
@@ -595,6 +595,6 @@ class MarketDataStore:
     def vacuum(self):
         """Reclaim space after deletions."""
         with sqlite3.connect(self.db_path) as conn:
-            logger.info("🧹 Running VACUUM to reclaim space...")
+            logger.info("[CLEAN] Running VACUUM to reclaim space...")
             conn.execute("VACUUM")
-        logger.info(f"✅ VACUUM complete. DB size: {self.get_db_size_mb():.2f} MB")
+        logger.info(f"[OK] VACUUM complete. DB size: {self.get_db_size_mb():.2f} MB")

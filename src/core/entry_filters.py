@@ -520,7 +520,7 @@ def _check_dynamic_rr(
 # =============================================================================
 
 
-def _get_hybrid_dynamic_rr(
+def get_hybrid_dynamic_rr(
     cfg: HybridCryptoConfig | HybridStockConfig,
     vix_level: float,
     vix_high_threshold: float,
@@ -555,7 +555,7 @@ def _get_hybrid_dynamic_rr(
         return cfg.rr_normal_vol
 
 
-def _get_dynamic_rr(
+def get_dynamic_rr(
     entry_config: MaxEntryConfig,
     vix_level: float,
     vix_high_threshold: float,
@@ -805,7 +805,7 @@ def can_enter_hybrid(
         hc_cfg = config.hybrid_crypto
 
         # C1 FIX: Dynamic R:R with rr<=0 guard
-        min_rr = _get_hybrid_dynamic_rr(
+        min_rr = get_hybrid_dynamic_rr(
             hc_cfg, vix_level, config.vix.rr_high, config.vix.rr_low
         )
         rr_reject = _check_dynamic_rr(signal, min_rr, "HYBRID", vix_level)
@@ -836,7 +836,7 @@ def can_enter_hybrid(
         hs_cfg = config.hybrid_stock
 
         # C1 FIX: Dynamic R:R with rr<=0 guard
-        min_rr = _get_hybrid_dynamic_rr(
+        min_rr = get_hybrid_dynamic_rr(
             hs_cfg, vix_level, config.vix.rr_high, config.vix.rr_low
         )
         rr_reject = _check_dynamic_rr(signal, min_rr, "HYBRID", vix_level)
@@ -1018,9 +1018,7 @@ def can_enter_max(
     direction = get_direction(signal)
 
     # C1 FIX: Dynamic R:R with rr<=0 guard
-    min_rr = _get_dynamic_rr(
-        entry_cfg, vix_level, config.vix.rr_high, config.vix.rr_low
-    )
+    min_rr = get_dynamic_rr(entry_cfg, vix_level, config.vix.rr_high, config.vix.rr_low)
     rr_reject = _check_dynamic_rr(signal, min_rr, "MAX", vix_level)
     if rr_reject:
         return rr_reject

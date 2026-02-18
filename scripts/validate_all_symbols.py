@@ -6,7 +6,7 @@ Checks: existence, data availability, volume, price quality
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Add project root to path
@@ -32,7 +32,7 @@ class SymbolValidator:
         self.fetcher = HybridFetcher()
         self.config = get_config()
         self.results = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "passed": [],
             "failed": [],
             "warnings": [],
@@ -52,7 +52,7 @@ class SymbolValidator:
             "symbol": symbol,
             "timeframe": timeframe,
             "region": region,
-            "checked_at": datetime.utcnow().isoformat(),
+            "checked_at": datetime.now(timezone.utc).isoformat(),
         }
 
         try:
@@ -398,7 +398,7 @@ def main():
     parser = argparse.ArgumentParser(description="Validate all symbols in watchlist")
     parser.add_argument(
         "--output",
-        default="docs/symbol_validation_2026-01-20.md",
+        default=f"docs/symbol_validation_{datetime.now():%Y-%m-%d}.md",
         help="Output report path",
     )
     parser.add_argument(

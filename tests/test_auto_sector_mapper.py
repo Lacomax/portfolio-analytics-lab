@@ -48,10 +48,12 @@ class FakeTicker:
 
 @pytest.fixture(autouse=True)
 def clear_sector_cache():
-    """Clear LRU cache before and after each test to prevent leaking."""
-    auto_map_sector.cache_clear()
+    """Clear TTL cache before and after each test to prevent leaking."""
+    from src.regime.auto_sector_mapper import clear_cache
+
+    clear_cache()
     yield
-    auto_map_sector.cache_clear()
+    clear_cache()
 
 
 @pytest.fixture(autouse=True)
@@ -119,18 +121,15 @@ class TestAutoSectorMapper:
         proxy = auto_map_sector("ZZZZZ")
         assert proxy is None, f"Non-existent symbol should return None, got {proxy}"
 
-    def test_lru_cache_working(self):
-        """LRU cache should avoid repeated API calls."""
-        # First call (cache miss)
+    def test_ttl_cache_working(self):
+        """TTL cache should return same result for repeated calls."""
+        # First call
         proxy1 = auto_map_sector("AAPL")
         info_after_first = get_cache_info()
-        assert info_after_first["misses"] == 1
+        assert info_after_first["size"] >= 1
 
-        # Second call (cache hit)
+        # Second call (should use cache)
         proxy2 = auto_map_sector("AAPL")
-        info_after_second = get_cache_info()
-        assert info_after_second["hits"] == 1
-        assert info_after_second["misses"] == 1
 
         assert proxy1 == proxy2, "Cached result should match original"
 
@@ -143,21 +142,11 @@ class TestAutoSectorMapper:
         _ = auto_map_sector("AAPL")
 
         # Original symbol should still be cached
-        info_before = get_cache_info()
         proxy2 = auto_map_sector("NVDA")
-        info_after = get_cache_info()
-
-        assert proxy1 == proxy2
-        assert (
-            info_after["hits"] == info_before["hits"] + 1
-        ), "Second NVDA lookup should be cache hit"
-
-    def test_cache_size_limit(self):
-        """Cache should respect maxsize limit of 500."""
         info = get_cache_info()
 
-        assert info["maxsize"] == 500, "Cache maxsize should be 500"
-        assert info["size"] == 0, "Cleared cache should have size 0"
+        assert proxy1 == proxy2
+        assert info["size"] >= 2, "Cache should have at least 2 entries"
 
     def test_cache_clear(self):
         """clear_cache() should empty the cache."""
@@ -173,23 +162,20 @@ class TestAutoSectorMapper:
 
         info_after = get_cache_info()
         assert info_after["size"] == 0, "Cache should be empty after clear"
-        assert info_after["hits"] == 0, "Cache hits should be reset"
-        assert info_after["misses"] == 0, "Cache misses should be reset"
 
     def test_get_cache_info_structure(self):
-        """get_cache_info() should return correct structure."""
+        """get_cache_info() should return correct TTL cache structure."""
         info = get_cache_info()
 
         assert isinstance(info, dict), "Cache info should be dict"
-        assert "hits" in info, "Cache info should have 'hits'"
-        assert "misses" in info, "Cache info should have 'misses'"
         assert "size" in info, "Cache info should have 'size'"
-        assert "maxsize" in info, "Cache info should have 'maxsize'"
-
-        assert isinstance(info["hits"], int), "'hits' should be int"
-        assert isinstance(info["misses"], int), "'misses' should be int"
+        assert "valid" in info, "Cache info should have 'valid'"
+        assert "expired" in info, "Cache info should have 'expired'"
+        assert "ttl_hours" in info, "Cache info should have 'ttl_hours'"
+        assert info["ttl_hours"] == 24.0, "TTL should be 24 hours"
         assert isinstance(info["size"], int), "'size' should be int"
-        assert isinstance(info["maxsize"], int), "'maxsize' should be int"
+        assert isinstance(info["valid"], int), "'valid' should be int"
+        assert isinstance(info["expired"], int), "'expired' should be int"
 
     def test_multiple_symbols_batch(self):
         """Test mapping multiple symbols in sequence."""

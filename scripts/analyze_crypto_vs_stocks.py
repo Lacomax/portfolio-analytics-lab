@@ -27,7 +27,7 @@ from pathlib import Path
 def load_portfolio_data() -> dict:
     """Load portfolio state from paper_trading_v3.json."""
     state_path = (
-        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v3.json"
+        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
     )
 
     if not state_path.exists():
@@ -88,8 +88,8 @@ def get_day_type(dt: datetime) -> str:
 def extract_all_trades(data: dict, portfolio_filter: str | None = None) -> list[dict]:
     """Extract all trades from portfolio data."""
     all_trades = []
-    # C9 FIX: 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
-    portfolio_names = ["conservative", "hybrid", "smart", "carver"]
+    # 5 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22, MAX added)
+    portfolio_names = ["conservative", "hybrid", "smart", "carver", "max"]
 
     for pf_name in portfolio_names:
         if portfolio_filter and pf_name.upper() != portfolio_filter.upper():
@@ -223,10 +223,14 @@ def analyze_weekend_crypto(trades: list[dict]) -> dict:
     spanning_weekend = [
         t
         for t in crypto_trades
-        if t.get("_entry_day_type") == "weekday"
-        and t.get("_exit_day_type") == "weekend"
-        or t.get("_entry_day_type") == "weekend"
-        and t.get("_exit_day_type") == "weekday"
+        if (
+            t.get("_entry_day_type") == "weekday"
+            and t.get("_exit_day_type") == "weekend"
+        )
+        or (
+            t.get("_entry_day_type") == "weekend"
+            and t.get("_exit_day_type") == "weekday"
+        )
     ]
 
     return {
@@ -465,18 +469,18 @@ def generate_report(
     lines.append("## Recommendations\n")
 
     # Compare crypto vs stocks
-    by_type.get("crypto", {}).get("win_rate", 0)
-    by_type.get("us_stock", {}).get("win_rate", 0)
+    crypto_wr = by_type.get("crypto", {}).get("win_rate", 0)
+    stock_wr = by_type.get("us_stock", {}).get("win_rate", 0)
     crypto_pnl = by_type.get("crypto", {}).get("total_pnl", 0)
     stock_pnl = by_type.get("us_stock", {}).get("total_pnl", 0)
 
     if crypto_pnl > stock_pnl:
         lines.append(
-            f"1. **Crypto outperforming stocks** (${crypto_pnl:.2f} vs ${stock_pnl:.2f}) - consider increasing crypto allocation"
+            f"1. **Crypto outperforming stocks** (${crypto_pnl:.2f} vs ${stock_pnl:.2f}, WR {crypto_wr:.1f}% vs {stock_wr:.1f}%) - consider increasing crypto allocation"
         )
     else:
         lines.append(
-            f"1. **Stocks outperforming crypto** (${stock_pnl:.2f} vs ${crypto_pnl:.2f}) - maintain current limits"
+            f"1. **Stocks outperforming crypto** (${stock_pnl:.2f} vs ${crypto_pnl:.2f}, WR {stock_wr:.1f}% vs {crypto_wr:.1f}%) - maintain current limits"
         )
 
     weekend_pnl = weekend.get("weekend_entries", {}).get("avg_pnl", 0)
@@ -521,26 +525,30 @@ def export_to_csv(by_type: dict, output_dir: Path) -> str:
         "Avg_Hold_Hours",
     ]
 
-    with open(csv_file, "w", encoding="utf-8") as f:
-        f.write(",".join(headers) + "\n")
+    import csv
+
+    with open(csv_file, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
 
         for asset, data in by_type.items():
             pf = data.get("profit_factor", 0)
             pf_str = f"{pf:.4f}" if pf != float("inf") else "999999"
-            row = [
-                asset,
-                str(data.get("count", 0)),
-                str(data.get("wins", 0)),
-                str(data.get("losses", 0)),
-                f"{data.get('win_rate', 0):.2f}",
-                f"{data.get('total_pnl', 0):.2f}",
-                f"{data.get('avg_pnl', 0):.2f}",
-                f"{data.get('avg_win', 0):.2f}",
-                f"{data.get('avg_loss', 0):.2f}",
-                pf_str,
-                f"{data.get('hold_time_avg', 0):.2f}",
-            ]
-            f.write(",".join(row) + "\n")
+            writer.writerow(
+                [
+                    asset,
+                    data.get("count", 0),
+                    data.get("wins", 0),
+                    data.get("losses", 0),
+                    f"{data.get('win_rate', 0):.2f}",
+                    f"{data.get('total_pnl', 0):.2f}",
+                    f"{data.get('avg_pnl', 0):.2f}",
+                    f"{data.get('avg_win', 0):.2f}",
+                    f"{data.get('avg_loss', 0):.2f}",
+                    pf_str,
+                    f"{data.get('hold_time_avg', 0):.2f}",
+                ]
+            )
 
     return str(csv_file)
 

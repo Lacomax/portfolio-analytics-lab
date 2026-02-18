@@ -167,8 +167,8 @@ def profile_file_io() -> dict:
 
     # Test JSON read
     test_files = [
-        base_path / "data" / "paper_trading_v3.json",
-        base_path / "data" / "v3_signals.json",
+        base_path / "data" / "paper_trading_v4.json",
+        base_path / "data" / "v4_signals.json",
         base_path / "config.yaml",
     ]
 

@@ -18,9 +18,9 @@ from pathlib import Path
 
 
 def load_decisions(days: int = 90) -> list[dict]:
-    """Load decisions from v3_decisions.jsonl."""
+    """Load decisions from v4_decisions.jsonl."""
     decisions_path = (
-        Path(__file__).resolve().parent.parent / "data" / "v3_decisions.jsonl"
+        Path(__file__).resolve().parent.parent / "data" / "v4_decisions.jsonl"
     )
 
     if not decisions_path.exists():
@@ -51,9 +51,9 @@ def load_decisions(days: int = 90) -> list[dict]:
 
 
 def load_portfolio_state() -> dict:
-    """Load current portfolio state from paper_trading_v3.json."""
+    """Load current portfolio state from paper_trading_v4.json."""
     state_path = (
-        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v3.json"
+        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
     )
 
     if not state_path.exists():
@@ -64,21 +64,28 @@ def load_portfolio_state() -> dict:
 
 
 def extract_trades(state: dict) -> list[dict]:
-    """Extract trades from portfolio state."""
+    """Extract trades from portfolio state (V4 dict-keyed format)."""
     trades = []
 
-    for portfolio in state.get("portfolios", []):
-        portfolio_name = portfolio.get("name", "UNKNOWN")
+    for pf_name in ["conservative", "hybrid", "smart", "carver", "max"]:
+        pf_data = state.get(pf_name, {})
+        if not isinstance(pf_data, dict):
+            continue
 
-        for trade in portfolio.get("trades_history", []):
-            trade["portfolio"] = portfolio_name
+        for trade in pf_data.get("trades_history", []):
+            trade_copy = trade.copy()
+            trade_copy["portfolio"] = pf_name.upper()
             # Parse entry/exit times
             try:
-                trade["_entry_dt"] = datetime.fromisoformat(trade.get("entry_time", ""))
-                trade["_exit_dt"] = datetime.fromisoformat(trade.get("exit_time", ""))
+                trade_copy["_entry_dt"] = datetime.fromisoformat(
+                    trade.get("entry_time", "")
+                )
+                trade_copy["_exit_dt"] = datetime.fromisoformat(
+                    trade.get("exit_time", "")
+                )
             except (ValueError, TypeError):
                 pass
-            trades.append(trade)
+            trades.append(trade_copy)
 
     return trades
 

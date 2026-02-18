@@ -75,6 +75,7 @@ class StateManager:
         self.decisions_file = decisions_file
         self.signals_file = signals_file
         self._logger = logger_instance or logger
+        self._last_rotation_check: float = 0.0
 
     # =========================================================================
     # PARSING HELPERS
@@ -566,15 +567,10 @@ class StateManager:
 
     def _rotate_decisions_file(self) -> None:
         """Rotate decisions file if too large (>10MB). Throttled to check every 5min."""
-        import time as _time
-
-        now = _time.time()
-        if (
-            hasattr(self, "_last_rotation_check")
-            and now - self._last_rotation_check < 300
-        ):
+        now = time.time()
+        if now - self._last_rotation_check < 300:
             return
-        self._last_rotation_check: float = now
+        self._last_rotation_check = now
 
         try:
             if (

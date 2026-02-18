@@ -34,7 +34,7 @@ from src.core import (
     is_crypto,
     is_leveraged_etf,
 )
-from src.core.entry_filters import _get_dynamic_rr, _get_hybrid_dynamic_rr
+from src.core.entry_filters import get_dynamic_rr, get_hybrid_dynamic_rr
 from src.core.symbol_classifier import (
     CORRELATED_PAIRS,
     is_cfd_index,
@@ -119,6 +119,7 @@ class Scanner:
         self.halted_portfolios: dict[str, str] = {}
 
         # Thread-safe price cache
+        self._MAX_STALE_CACHE_SECONDS = 600  # 10 min max for fallback
         self._price_cache: dict[str, tuple[float, float]] = {}
         self._price_cache_lock = threading.RLock()
 
@@ -169,11 +170,10 @@ class Scanner:
             self._logger.warning(f"Price fetch failed for {symbol}: {e}")
 
         # Return cached price if available, but only within max staleness window
-        MAX_STALE_CACHE_SECONDS = 600  # 10 min max for fallback
         with self._price_cache_lock:
             if symbol in self._price_cache:
                 cached_price, cached_time = self._price_cache[symbol]
-                if now - cached_time < MAX_STALE_CACHE_SECONDS:
+                if now - cached_time < self._MAX_STALE_CACHE_SECONDS:
                     return cached_price
                 self._logger.debug(
                     "Stale cache for %s (%d min old) - discarding",
@@ -858,7 +858,7 @@ class Scanner:
                         _portfolio_criteria[_pn] = False
                         continue
                     vix = current_vix or 20.0
-                    _min_rr = _get_dynamic_rr(
+                    _min_rr = get_dynamic_rr(
                         entry_cfg, vix, self.config.vix.rr_high, self.config.vix.rr_low
                     )
                     if rr > 0 and rr < _min_rr:
@@ -875,7 +875,7 @@ class Scanner:
                         _portfolio_criteria[_pn] = False
                         continue
                     vix = current_vix or 20.0
-                    _min_rr = _get_hybrid_dynamic_rr(
+                    _min_rr = get_hybrid_dynamic_rr(
                         h_cfg, vix, self.config.vix.rr_high, self.config.vix.rr_low
                     )
                     if rr > 0 and rr < _min_rr:

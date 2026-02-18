@@ -9,9 +9,13 @@ Purpose: Extend sector-aware regime detection to all 408 symbols
 """
 
 import logging
-from functools import lru_cache
+import time
 
 logger = logging.getLogger(__name__)
+
+# TTL cache: {symbol: (result, timestamp)} — only caches non-None results
+_sector_cache: dict[str, tuple[str, float]] = {}
+_SECTOR_CACHE_TTL = 86400  # 24 hours (sector mappings are stable)
 
 # Sector mapping table: yfinance sector → sector ETF proxy
 YFINANCE_SECTOR_TO_ETF = {
@@ -62,38 +66,29 @@ YFINANCE_INDUSTRY_TO_ETF = {
 }
 
 
-@lru_cache(maxsize=500)
 def auto_map_sector(symbol: str) -> str | None:
     """
     Auto-map symbol to sector proxy ETF using yfinance metadata.
 
-    Uses LRU cache to avoid repeated API calls (cache persists across scans).
+    Uses TTL cache (24h) to avoid repeated API calls. Only caches
+    successful lookups — failed lookups retry on next call.
 
     Lookup priority:
-    1. Industry (more specific) - e.g., "Semiconductors" → SOXX
-    2. Sector (broader) - e.g., "Technology" → XLK
+    1. Industry (more specific) - e.g., "Semiconductors" -> SOXX
+    2. Sector (broader) - e.g., "Technology" -> XLK
 
     Args:
         symbol: Stock symbol to map (e.g., "NVDA", "ABBV")
 
     Returns:
         ETF proxy symbol (e.g., "SOXX", "XLV") or None if mapping fails
-
-    Examples:
-        >>> auto_map_sector("NVDA")
-        'SOXX'  # Semiconductor industry
-
-        >>> auto_map_sector("ABBV")
-        'XLV'  # Healthcare sector
-
-        >>> auto_map_sector("AAPL")
-        'XLK'  # Technology sector
-
-    Cache behavior:
-        - Cache size: 500 symbols (covers all 408 watchlist symbols)
-        - Persists for session lifetime
-        - Avoids repeated yfinance API calls during 5-min scan intervals
     """
+    # Check TTL cache first
+    now = time.time()
+    if symbol in _sector_cache:
+        cached_result, cached_time = _sector_cache[symbol]
+        if now - cached_time < _SECTOR_CACHE_TTL:
+            return cached_result
     try:
         # Lazy import to avoid circular dependency
         import yfinance as yf
@@ -107,28 +102,35 @@ def auto_map_sector(symbol: str) -> str | None:
             return None
 
         # Priority 1: Industry (more specific)
+        result: str | None = None
+
         industry = info.get("industry", "")
         if industry:
             # Try exact match
             if industry in YFINANCE_INDUSTRY_TO_ETF:
-                proxy = YFINANCE_INDUSTRY_TO_ETF[industry]
-                logger.debug(f"Auto-mapped {symbol} → {proxy} (industry: {industry})")
-                return proxy
+                result = YFINANCE_INDUSTRY_TO_ETF[industry]
+                logger.debug(f"Auto-mapped {symbol} -> {result} (industry: {industry})")
 
-            # Try substring match for partial industry names
-            for industry_key, etf in YFINANCE_INDUSTRY_TO_ETF.items():
-                if industry_key.lower() in industry.lower():
-                    logger.debug(
-                        f"Auto-mapped {symbol} → {etf} (industry match: {industry})"
-                    )
-                    return etf
+            if result is None:
+                # Try substring match for partial industry names
+                for industry_key, etf in YFINANCE_INDUSTRY_TO_ETF.items():
+                    if industry_key.lower() in industry.lower():
+                        result = etf
+                        logger.debug(
+                            f"Auto-mapped {symbol} -> {etf} (industry match: {industry})"
+                        )
+                        break
 
         # Priority 2: Sector (broader)
-        sector = info.get("sector", "")
-        if sector and sector in YFINANCE_SECTOR_TO_ETF:
-            proxy = YFINANCE_SECTOR_TO_ETF[sector]
-            logger.debug(f"Auto-mapped {symbol} → {proxy} (sector: {sector})")
-            return proxy
+        if result is None:
+            sector = info.get("sector", "")
+            if sector and sector in YFINANCE_SECTOR_TO_ETF:
+                result = YFINANCE_SECTOR_TO_ETF[sector]
+                logger.debug(f"Auto-mapped {symbol} -> {result} (sector: {sector})")
+
+        if result is not None:
+            _sector_cache[symbol] = (result, now)
+            return result
 
         # No mapping found
         if sector or industry:
@@ -153,27 +155,26 @@ def clear_cache():
         >>> from src.regime.auto_sector_mapper import clear_cache
         >>> clear_cache()
     """
-    auto_map_sector.cache_clear()
-    logger.info("Auto-mapper LRU cache cleared")
+    _sector_cache.clear()
+    logger.info("Auto-mapper TTL cache cleared")
 
 
 def get_cache_info() -> dict:
     """
-    Get LRU cache statistics.
+    Get TTL cache statistics.
 
     Returns:
-        Dictionary with cache hits, misses, size, and maxsize
-
-    Example:
-        >>> info = get_cache_info()
-        >>> print(f"Cache hit rate: {info['hits'] / (info['hits'] + info['misses']):.1%}")
+        Dictionary with cache size and TTL
     """
-    cache_info = auto_map_sector.cache_info()
+    now = time.time()
+    valid = sum(
+        1 for _, (__, ts) in _sector_cache.items() if now - ts < _SECTOR_CACHE_TTL
+    )
     return {
-        "hits": cache_info.hits,
-        "misses": cache_info.misses,
-        "size": cache_info.currsize,
-        "maxsize": cache_info.maxsize,
+        "size": len(_sector_cache),
+        "valid": valid,
+        "expired": len(_sector_cache) - valid,
+        "ttl_hours": _SECTOR_CACHE_TTL / 3600,
     }
 
 

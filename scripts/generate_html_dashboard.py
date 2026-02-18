@@ -233,11 +233,14 @@ def build_html(state: dict, signals: dict) -> str:
             all_positions.append(pos)
 
         for trade in pdata.get("trades_history", []):
-            trade["_portfolio"] = pname
-            trade["_portfolio_short"] = PORTFOLIO_SHORT.get(pname, pname[:3].upper())
-            trade["_portfolio_color"] = PORTFOLIO_COLORS.get(pname, "#888")
-            trade["_region"] = classify_symbol(trade.get("symbol", ""))
-            all_trades.append(trade)
+            trade_copy = trade.copy()
+            trade_copy["_portfolio"] = pname
+            trade_copy["_portfolio_short"] = PORTFOLIO_SHORT.get(
+                pname, pname[:3].upper()
+            )
+            trade_copy["_portfolio_color"] = PORTFOLIO_COLORS.get(pname, "#888")
+            trade_copy["_region"] = classify_symbol(trade.get("symbol", ""))
+            all_trades.append(trade_copy)
 
     # Sort positions by entry time (newest first)
     all_positions.sort(key=lambda p: p.get("entry_time", ""), reverse=True)

@@ -127,7 +127,7 @@ def _check_volume_from_df(
     return ratio >= multiplier
 
 
-def _get_dynamic_rr(
+def get_dynamic_rr(
     vix_level: float, rr_high: float, rr_normal: float, rr_low: float
 ) -> float:
     """Compute VIX-adaptive R:R threshold.
@@ -288,7 +288,7 @@ def compute_hybrid_flag(
     if _is_crypto:
         # Crypto path — Phase 1 uses floor R:R (most permissive grid combo)
         # Per-combo R:R checked in Phase 2 vectorized
-        min_rr = _get_dynamic_rr(
+        min_rr = get_dynamic_rr(
             vix_level,
             rr_high=_PHASE1_RR_CRYPTO["high"],
             rr_normal=_PHASE1_RR_CRYPTO["normal"],
@@ -320,7 +320,7 @@ def compute_hybrid_flag(
         if direction == "short":
             return False
 
-        min_rr = _get_dynamic_rr(
+        min_rr = get_dynamic_rr(
             vix_level,
             rr_high=_PHASE1_RR_STOCK["high"],
             rr_normal=_PHASE1_RR_STOCK["normal"],
@@ -373,14 +373,14 @@ def compute_max_flag(
     # Dynamic R:R — Phase 1 uses floor values (most permissive grid combo)
     # Per-combo R:R checked in Phase 2 vectorized
     if _is_crypto:
-        min_rr = _get_dynamic_rr(
+        min_rr = get_dynamic_rr(
             vix_level,
             rr_high=_PHASE1_RR_CRYPTO["high"],
             rr_normal=_PHASE1_RR_CRYPTO["normal"],
             rr_low=_PHASE1_RR_CRYPTO["low"],
         )
     else:
-        min_rr = _get_dynamic_rr(
+        min_rr = get_dynamic_rr(
             vix_level,
             rr_high=_PHASE1_RR_STOCK["high"],
             rr_normal=_PHASE1_RR_STOCK["normal"],

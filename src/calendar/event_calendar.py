@@ -71,13 +71,21 @@ class EconomicEvent:
     source: str | None = None
     metadata: dict = field(default_factory=dict)
 
+    def _now(self) -> datetime:
+        """Get current time, timezone-aware if self.timestamp is aware."""
+        if self.timestamp.tzinfo is not None:
+            from datetime import timezone
+
+            return datetime.now(timezone.utc)
+        return datetime.now()
+
     def is_upcoming(self) -> bool:
         """Check if event is upcoming."""
-        return self.timestamp > datetime.now()
+        return self.timestamp > self._now()
 
     def time_until(self) -> timedelta:
         """Get time until event."""
-        return self.timestamp - datetime.now()
+        return self.timestamp - self._now()
 
     def hours_until(self) -> float:
         """Get hours until event."""
@@ -150,7 +158,7 @@ class MarketSchedule:
 
         # Check hours
         current_time = dt.time()
-        return self.regular_open <= current_time <= self.regular_close
+        return self.regular_open <= current_time < self.regular_close
 
     def is_pre_market(self, dt: datetime | None = None) -> bool:
         """Check if in pre-market hours."""
