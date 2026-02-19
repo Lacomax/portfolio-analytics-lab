@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.59.4] - 2026-02-19
+
+### Fixed
+- **Stop floor 2% crushes R:R for low-vol stocks (Bug #70)**: Reduced `min_stop_distance` floor from `price * 0.02` (2%) to `price * 0.005` (0.5%) in `unified_scorer.py`. The 2% floor was 8.6x wider than ATR for 9432.T (NTT, ¥155, ATR 0.36 JPY), forcing R:R=0.35 → permanently untradeable. Now R:R=1.39 ✓. Forex already bypasses floor entirely (v3.58.3).
+
 ## [3.59.3] - 2026-02-19
 
 ### Fixed

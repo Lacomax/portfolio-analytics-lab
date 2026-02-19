@@ -452,14 +452,14 @@ class TestForexMeanReversion:
             index=dates,
         )
         signal = scorer.generate_signal(df, "AAPL")
-        # Stock should still use price*0.02 floor
+        # Stock should still use price*0.005 floor (reduced from 2% in v3.59.4)
         if signal.stop_loss > 0 and signal.price > 0:
             stop_distance = abs(signal.price - signal.stop_loss)
-            min_floor = signal.price * 0.02
-            # Stock stop should be at least the 2% floor
+            min_floor = signal.price * 0.005
+            # Stock stop should be at least the 0.5% floor
             assert (
                 stop_distance >= min_floor * 0.95
-            ), f"Stock stop {stop_distance:.4f} below 2% floor {min_floor:.4f}"
+            ), f"Stock stop {stop_distance:.4f} below 0.5% floor {min_floor:.4f}"
 
 
 if __name__ == "__main__":

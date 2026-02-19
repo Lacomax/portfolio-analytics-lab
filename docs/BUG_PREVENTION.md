@@ -572,6 +572,15 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 ---
 
+## 70. Stop Floor 2% Crushes R:R for Low-Volatility Stocks (v3.59.4)
+
+- **Pattern**: `min_stop_distance = max(stop_multiplier * atr, price * 0.02)` was a data-quality safety net (catches near-zero ATR). But for low-volatility stocks, 2% is many times wider than ATR, forcing stops so wide that R:R drops below the 0.5 minimum. The stock is **permanently untradeable** — every scan cycle rejects it.
+- **Example**: 9432.T (NTT) at ¥155, ATR ≈ 0.36 JPY (0.23% daily vol). Floor: ¥3.10 (4.3x wider than intended stop ¥0.72). Target: ¥1.08. R:R = 1.08/3.10 = 0.35 → always rejected.
+- **Fix**: Reduced floor from `price * 0.02` (2%) to `price * 0.005` (0.5%). Still catches zero/near-zero ATR data errors. Forex already fully bypasses the floor (v3.58.3, Bug #68).
+- **Rule**: Safety-net floors should be just tight enough to catch data errors, not so wide they override legitimate ATR readings. If ATR says 0.23% daily vol, that's the stock's real behavior — don't force a 2% stop.
+
+---
+
 ## Quick Checklist Before PR
 
 - [ ] Function calls with 4+ args use keyword arguments?

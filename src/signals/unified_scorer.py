@@ -1110,11 +1110,13 @@ class UnifiedSignalScorer:
         # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
         # Use stop_multiplier (not hardcoded 2.5) to preserve intended R:R
         # v3.50.0 fix: hardcoded 2.5 capped R:R at 1.68 max, blocking MAX portfolio
-        # v3.58.3: Forex skips price*0.02 floor (it's 6x wider than ATR, kills R:R)
+        # v3.58.3: Forex skips price floor entirely (reliable ATR, tight spreads)
+        # v3.59.4: Reduced floor 2%→0.5% for stocks. 2% was 8.6x wider than ATR
+        # for low-vol Japanese stocks (9432.T R:R=0.35 always rejected). Bug #70.
         if is_forex(symbol):
             min_stop_distance = stop_multiplier * atr
         else:
-            min_stop_distance = max(stop_multiplier * atr, price * 0.02)
+            min_stop_distance = max(stop_multiplier * atr, price * 0.005)
 
         if composite_score > 0:  # Long setup
             stop_loss = price - (stop_multiplier * atr)
