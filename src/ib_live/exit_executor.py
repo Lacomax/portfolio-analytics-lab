@@ -1154,6 +1154,21 @@ def execute_full_exit(
                     save_state()
                 return False
 
+            # ── Set CLOSING immediately (Bug Prevention #41) ────────
+            # Race condition fix: if we wait until after wait_for_fill()
+            # to set CLOSING, the orphan monitor thread can detect the
+            # cancelled SL (line 1104 above) and place a REPLACEMENT
+            # stop during the wait window (10-30s). For SHORT positions,
+            # this means TWO BUY orders (close + replacement stop) sit
+            # on IB overnight and both fill at market open, creating an
+            # unwanted LONG position. Setting CLOSING here makes
+            # bridge.is_open == False, which blocks orphan recovery.
+            # v3.59.3 fix (TIT.MI phantom LONG incident 2026-02-19).
+            bridge.orders.state = "CLOSING"
+            bridge.orders.close_order_id = close_order_id
+            if save_state:
+                save_state()
+
             # ── Wait for fill confirmation (Bug Prevention #18) ────
             # Same pattern as entry (v3.39.6): confirm fill before
             # writing state to prevent phantom/zombie positions.
@@ -1210,12 +1225,8 @@ def execute_full_exit(
                     close_order_id,
                     status_str,
                 )
-                # Mark CLOSING to prevent duplicate orders next cycle
-                # Store close order ID so CLOSING check can track the right order
-                bridge.orders.state = "CLOSING"
-                bridge.orders.close_order_id = close_order_id
-                if save_state:
-                    save_state()
+                # CLOSING state + close_order_id already set above
+                # (Bug Prevention #41). Just notify user.
                 # Notify user that close is pending
                 if notify:
                     notify(

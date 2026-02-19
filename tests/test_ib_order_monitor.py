@@ -333,3 +333,29 @@ class TestHandleOrphanStop:
         )
         orphan_setup["place_stop_fn"].assert_not_called()
         orphan_setup["save_state_fn"].assert_not_called()
+
+    def test_closing_position_skips_recovery(self, orphan_setup):
+        """CLOSING position must NOT trigger stop replacement (Bug #41).
+
+        When EOD close cancels the existing SL and places a close order,
+        the orphan monitor may detect the cancelled SL. If the position
+        is already CLOSING, recovery must be skipped to prevent two BUY
+        orders (close + replacement stop) both filling at market open.
+        """
+        bridge = orphan_setup["bridge"]
+        bridge.orders.state = "CLOSING"
+        bridge.orders.close_order_id = 500
+        self._call_handler(orphan_setup, 270, "HUBS", "Order 270 is Cancelled")
+        orphan_setup["place_stop_fn"].assert_not_called()
+        orphan_setup["order_monitor"].untrack.assert_called_once_with(270)
+
+    def test_closing_position_does_not_save_state(self, orphan_setup):
+        """CLOSING skip should not modify or persist state."""
+        bridge = orphan_setup["bridge"]
+        bridge.orders.state = "CLOSING"
+        bridge.orders.close_order_id = 500
+        self._call_handler(orphan_setup, 270, "HUBS", "Order 270 is Cancelled")
+        orphan_setup["save_state_fn"].assert_not_called()
+        # State should remain CLOSING, unchanged
+        assert bridge.orders.state == "CLOSING"
+        assert bridge.orders.close_order_id == 500

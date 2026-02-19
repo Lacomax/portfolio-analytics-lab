@@ -562,6 +562,14 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Forex signals use dedicated `FOREX_STOP_MULT` (1.5) and `FOREX_TARGET_MULT` (2.5) with pure ATR-based stop — the `price * 0.02` floor is skipped entirely for forex.
 - **Rule**: Any stop/target formula with an absolute or percentage price floor must be validated across all instrument types. Instruments with vastly different price scales (forex ~1.0, stocks ~50-500, JPY pairs ~150, crypto ~60K) will hit different branches of `max()` expressions. Test with representative prices from each asset class.
 
+## 69. EOD Close + Orphan Recovery Race → Phantom Position (v3.59.3)
+
+- **Pattern**: `execute_full_exit()` cancels the existing SL, places a market close order, then calls `wait_for_fill()` (10-30s timeout). During this wait window, the position state is still `"OPEN"`. The `OrderMonitor` thread detects the cancelled SL and fires `on_orphaned_order()`, which passes the `bridge.is_open` check and places a **replacement stop**. For SHORT positions, this means TWO BUY orders (close + replacement stop) sit on IB overnight. At market open, both fill: position goes -8490 → 0 → +8490, creating an unwanted LONG phantom position. Reconciliation then reimports it.
+- **Root cause**: State was set to `"CLOSING"` only AFTER `wait_for_fill()` timed out. The orphan handler didn't check for CLOSING state either.
+- **Fix**: (1) Set `bridge.orders.state = "CLOSING"` and `bridge.orders.close_order_id` immediately after placing the close order, BEFORE `wait_for_fill()`. This makes `bridge.is_open == False`, blocking orphan recovery. (2) Added explicit CLOSING check in `on_orphaned_order()` as defense-in-depth.
+- **Rule**: Any state transition that should block other subsystems (orphan recovery, stop sync, etc.) must happen BEFORE any waiting/blocking call, not after. The race window between "cancel old order" and "set new state" is the danger zone.
+- **Incident**: TIT.MI 2026-02-19: SHORT -8490 imported → EOD close → orphan replaced stop → both filled at open → LONG +8490 reimported → $175 loss + phantom.
+
 ---
 
 ## Quick Checklist Before PR

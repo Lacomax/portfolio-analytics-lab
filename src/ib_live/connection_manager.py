@@ -344,7 +344,26 @@ def on_orphaned_order(
     try:
         bridge = positions.get(symbol)
         if not bridge or not bridge.is_open:
-            # Untrack -- position gone
+            # Untrack -- position gone or CLOSING
+            if order_monitor:
+                order_monitor.untrack(order_id)
+            return
+
+        # Bug Prevention #41: Do NOT recover stops for CLOSING positions.
+        # EOD close cancels the existing SL then places a market close order.
+        # If orphan recovery fires during the close wait window and places
+        # a replacement stop, both orders fill at market open → phantom
+        # position. Defense-in-depth: execute_full_exit() now sets CLOSING
+        # before wait_for_fill(), so is_open above should already catch
+        # this. But check explicitly in case of edge timing.
+        if bridge.orders.state == "CLOSING":
+            _log.info(
+                "[ORPHAN] %s: Skipping recovery — position is CLOSING "
+                "(close order %s pending). Untracking stop %s.",
+                symbol,
+                bridge.orders.close_order_id,
+                order_id,
+            )
             if order_monitor:
                 order_monitor.untrack(order_id)
             return

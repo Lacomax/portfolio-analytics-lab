@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.59.3] - 2026-02-19
+
+### Fixed
+- **EOD close + orphan recovery race condition (Bug #69)**: `execute_full_exit()` now sets `CLOSING` state immediately after placing the close order (before `wait_for_fill()`), preventing the orphan monitor from placing a replacement stop during the wait window. Added explicit CLOSING guard in `on_orphaned_order()` as defense-in-depth. Root cause of TIT.MI phantom LONG on 2026-02-19: two BUY orders (close + orphan replacement) both filled at market open, creating an unwanted +8490 position.
+
+## [3.59.2] - 2026-02-19
+
+### Fixed
+- **IB MiFID II tick size compliance**: `get_tick_size()` now checks IB-sourced tick table cache (via `reqMarketRule()`) before hardcoded tables. AZN.L at 15187 GBp needs tick=2.0 (MiFID II RTS 11), but hardcoded table said 1.0. Tick tables cached at startup during `prequalify_contracts()`.
+- **Orphan recovery infinite loop**: Removed `reset_stop_failures()` from `on_orphaned_order()`. Since `placeOrder()` is async, IB may reject 20-200ms later — resetting the counter prevented `MAX_ORPHAN_RETRIES` from ever being reached.
+- **IB reconnect "event loop already running"**: `_on_error()` no longer calls `reconnect()` directly (crashes inside ib_async callback). Instead sets `_needs_reconnect` flag for `ensure_connected()` to handle. Same pattern for `_on_disconnected()`.
+
 ## [3.60.0] - 2026-02-18
 
 ### Added — NSGA-II Indicator Parameter Optimizer
