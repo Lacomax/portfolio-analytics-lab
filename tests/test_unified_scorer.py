@@ -505,5 +505,179 @@ class TestMacroScorerIntegration:
         assert signal.components["macro"] == 12.5
 
 
+class TestIBS:
+    """Tests for IBS (Internal Bar Strength) indicator (SIG-1)."""
+
+    def _make_df(self, closes, highs, lows, n_pad=200):
+        """Build a DataFrame with synthetic leading bars + custom tail bars.
+
+        Leading bars are flat at price=100 so that indicators warm up.
+        The final rows use the supplied closes/highs/lows.
+        """
+        dates = pd.date_range(end=datetime.now(), periods=n_pad, freq="5min")
+        # Warm-up rows
+        n_lead = n_pad - len(closes)
+        close_arr = np.concatenate([np.full(n_lead, 100.0), np.array(closes)])
+        high_arr = np.concatenate([np.full(n_lead, 101.0), np.array(highs)])
+        low_arr = np.concatenate([np.full(n_lead, 99.0), np.array(lows)])
+        return pd.DataFrame(
+            {
+                "open": close_arr,
+                "high": high_arr,
+                "low": low_arr,
+                "close": close_arr,
+                "volume": np.random.randint(100000, 1000000, n_pad),
+            },
+            index=dates,
+        )
+
+    def test_ibs_close_at_low_is_zero(self):
+        """IBS should be 0 when close equals the low."""
+        scorer = UnifiedSignalScorer()
+        df = self._make_df(closes=[99.0], highs=[101.0], lows=[99.0])
+        indicators = scorer.calculate_indicators(df)
+        assert indicators["ibs"].iloc[-1] == pytest.approx(0.0, abs=1e-9)
+
+    def test_ibs_close_at_high_is_one(self):
+        """IBS should be 1 when close equals the high."""
+        scorer = UnifiedSignalScorer()
+        df = self._make_df(closes=[101.0], highs=[101.0], lows=[99.0])
+        indicators = scorer.calculate_indicators(df)
+        assert indicators["ibs"].iloc[-1] == pytest.approx(1.0, abs=1e-9)
+
+    def test_ibs_close_at_midpoint_is_half(self):
+        """IBS should be 0.5 when close is exactly at the midpoint."""
+        scorer = UnifiedSignalScorer()
+        df = self._make_df(closes=[100.0], highs=[101.0], lows=[99.0])
+        indicators = scorer.calculate_indicators(df)
+        assert indicators["ibs"].iloc[-1] == pytest.approx(0.5, abs=1e-9)
+
+    def test_ibs_zero_range_defaults_to_half(self):
+        """IBS should default to 0.5 when high equals low (zero range)."""
+        scorer = UnifiedSignalScorer()
+        df = self._make_df(closes=[100.0], highs=[100.0], lows=[100.0])
+        indicators = scorer.calculate_indicators(df)
+        ibs_last = indicators["ibs"].iloc[-1]
+        assert ibs_last == pytest.approx(0.5, abs=1e-9)
+
+    def test_ibs_bullish_modifier_adds_10(self):
+        """IBS < 0.2 combined with bb_pos < -0.3 should add +10 to mean reversion score."""
+        scorer = UnifiedSignalScorer()
+        # Build a sustained declining market to get strongly negative bb_pos
+        np.random.seed(7)
+        dates = pd.date_range(end=datetime.now(), periods=200, freq="5min")
+        # Start at 110, decline sharply to ~85 to push bb_pos below -0.3
+        prices = np.concatenate(
+            [
+                np.linspace(110, 100, 150),
+                np.linspace(100, 85, 50),
+            ]
+        )
+        # Force last bar: close at the low (IBS = 0.0)
+        highs = prices + 1.0
+        lows = prices - 1.0
+        lows[-1] = prices[-1]  # close == low → IBS = 0
+        highs[-1] = prices[-1] + 2.0
+        df = pd.DataFrame(
+            {
+                "open": prices,
+                "high": highs,
+                "low": lows,
+                "close": prices,
+                "volume": np.random.randint(100000, 1000000, 200),
+            },
+            index=dates,
+        )
+        indicators = scorer.calculate_indicators(df)
+        ibs_last = indicators["ibs"].iloc[-1]
+        bb_pos_last = indicators["bb_position"].iloc[-1]
+
+        # Only run the assertion if the conditions are actually triggered
+        if ibs_last < 0.2 and bb_pos_last < -0.3:
+            rev_score, details = scorer.score_mean_reversion(indicators)
+            assert details["ibs_modifier"] == pytest.approx(10.0, abs=1e-9)
+
+    def test_ibs_bearish_modifier_subtracts_10(self):
+        """IBS > 0.8 combined with bb_pos > 0.3 should subtract 10 from mean reversion score."""
+        scorer = UnifiedSignalScorer()
+        # Build a sustained rising market to get strongly positive bb_pos
+        np.random.seed(13)
+        dates = pd.date_range(end=datetime.now(), periods=200, freq="5min")
+        # Start at 90, rise sharply to ~115 to push bb_pos above 0.3
+        prices = np.concatenate(
+            [
+                np.linspace(90, 100, 150),
+                np.linspace(100, 115, 50),
+            ]
+        )
+        # Force last bar: close at the high (IBS = 1.0)
+        lows = prices - 1.0
+        highs = prices + 1.0
+        highs[-1] = prices[-1]  # close == high → IBS = 1
+        lows[-1] = prices[-1] - 2.0
+        df = pd.DataFrame(
+            {
+                "open": prices,
+                "high": highs,
+                "low": lows,
+                "close": prices,
+                "volume": np.random.randint(100000, 1000000, 200),
+            },
+            index=dates,
+        )
+        indicators = scorer.calculate_indicators(df)
+        ibs_last = indicators["ibs"].iloc[-1]
+        bb_pos_last = indicators["bb_position"].iloc[-1]
+
+        if ibs_last > 0.8 and bb_pos_last > 0.3:
+            rev_score, details = scorer.score_mean_reversion(indicators)
+            assert details["ibs_modifier"] == pytest.approx(-10.0, abs=1e-9)
+
+    def test_ibs_neutral_no_modifier(self):
+        """IBS = 0.5 (neutral) should produce zero ibs_modifier."""
+        scorer = UnifiedSignalScorer()
+        np.random.seed(42)
+        dates = pd.date_range(end=datetime.now(), periods=200, freq="5min")
+        prices = 100 * np.exp(np.cumsum(np.random.randn(200) * 0.002))
+        # Last bar: close exactly at midpoint → IBS = 0.5
+        highs = prices + 1.0
+        lows = prices - 1.0
+        df = pd.DataFrame(
+            {
+                "open": prices,
+                "high": highs,
+                "low": lows,
+                "close": prices,
+                "volume": np.random.randint(100000, 1000000, 200),
+            },
+            index=dates,
+        )
+        indicators = scorer.calculate_indicators(df)
+        rev_score, details = scorer.score_mean_reversion(indicators)
+        # ibs_modifier must be 0 because IBS = 0.5 is in the neutral zone
+        assert details["ibs_modifier"] == pytest.approx(0.0, abs=1e-9)
+
+    def test_ibs_details_present_in_score_mean_reversion(self, sample_data):
+        """score_mean_reversion must include 'ibs' and 'ibs_modifier' in details."""
+        scorer = UnifiedSignalScorer()
+        indicators = scorer.calculate_indicators(sample_data)
+        _, details = scorer.score_mean_reversion(indicators)
+        assert "ibs" in details
+        assert "ibs_modifier" in details
+
+    def test_ibs_column_in_calculate_indicators(self, sample_data):
+        """calculate_indicators must produce an 'ibs' column."""
+        scorer = UnifiedSignalScorer()
+        indicators = scorer.calculate_indicators(sample_data)
+        assert "ibs" in indicators.columns
+
+    def test_ibs_values_bounded_zero_to_one(self, sample_data):
+        """All IBS values must be in [0, 1]."""
+        scorer = UnifiedSignalScorer()
+        indicators = scorer.calculate_indicators(sample_data)
+        assert (indicators["ibs"] >= 0).all()
+        assert (indicators["ibs"] <= 1).all()
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

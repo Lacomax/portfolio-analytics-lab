@@ -965,6 +965,10 @@ class IBLiveV4Config:
     state_file: str = "data/ib_live_v4.json"
     decisions_file: str = "data/ib_live_v4_decisions.jsonl"
     heartbeat_file: str = "data/heartbeat_ib_live_v4.json"
+    use_limit_orders: bool = (
+        True  # Try LMT at mid-price first (stocks/ETFs/futures/CFDs)
+    )
+    limit_order_timeout: int = 60  # Seconds to wait for LMT fill before MKT fallback
 
 
 # =============================================================================

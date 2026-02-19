@@ -131,6 +131,46 @@ def get_direction(signal: dict[str, Any]) -> str:
     return "long" if score > 0 else "short"
 
 
+def apply_vix_score_penalty(
+    score: int,
+    vix_level: float,
+    vix_high_threshold: float = 25.0,
+    vix_very_high_threshold: float = 30.0,
+) -> tuple[int, int]:
+    """Apply graduated VIX penalty to signal score.
+
+    Reduces signal score during elevated VIX periods (soft filter).
+    Does NOT block entry - but makes it harder to pass quality threshold.
+
+    Penalty Schedule:
+        - VIX < 25: penalty = 0
+        - VIX 25-30: penalty = -10
+        - VIX 30-35: penalty = -20
+        - VIX >= 35: penalty = 0 (hard halt handled by circuit breaker)
+
+    Args:
+        score: Original signal score
+        vix_level: Current VIX level
+        vix_high_threshold: Lower VIX threshold for penalty start (default 25)
+        vix_very_high_threshold: VIX level where penalty increases (default 30)
+
+    Returns:
+        Tuple of (penalized_score, penalty_amount)
+    """
+    # VIX >= 35 is handled by circuit breaker hard halt, no penalty here
+    if vix_level >= 35.0:
+        return score, 0
+
+    # No penalty if VIX below threshold
+    if vix_level < vix_high_threshold:
+        return score, 0
+
+    # VIX 30-35: -20, VIX 25-30: -10
+    penalty = -20 if vix_level >= vix_very_high_threshold else -10
+    penalized_score = score + penalty
+    return penalized_score, penalty
+
+
 def check_excluded(
     symbol: str,
     excluded_symbols: frozenset[str],
@@ -384,24 +424,36 @@ def _common_entry_checks(
     *,
     min_quality: str = "GOOD",
     min_score: int = 45,
+    vix_level: float = 0.0,
 ) -> EntryDecision | None:
     """Run checks common to all portfolios.
 
     Checks: quality, score, neutral guard, existing position, position limits,
-    excluded symbols.
+    excluded symbols. Applies VIX penalty to score before quality check.
 
     Returns:
         EntryDecision on rejection, None if all checks pass.
     """
     symbol = signal.get("symbol", "")
+    original_score = signal.get("score", 0)
+
+    # Apply VIX penalty to score (soft filter)
+    # Use fixed thresholds for VIX penalty: 25 (start) and 30 (increase)
+    penalized_score, penalty = apply_vix_score_penalty(
+        original_score, vix_level, vix_high_threshold=25.0, vix_very_high_threshold=30.0
+    )
 
     ok, reason = check_quality(signal, min_quality)
     if not ok:
         return EntryDecision(False, _fmt(label, reason))
 
-    ok, reason = check_score(signal, min_score)
-    if not ok:
-        return EntryDecision(False, _fmt(label, reason))
+    # Check score against penalized version
+    if abs(penalized_score) < min_score:
+        penalty_msg = f" (VIX penalty: {penalty})" if penalty != 0 else ""
+        return EntryDecision(
+            False,
+            _fmt(label, f"Score {abs(penalized_score)} below {min_score}{penalty_msg}"),
+        )
 
     ok, reason = check_neutral_guard(signal)
     if not ok:
@@ -614,6 +666,7 @@ def can_enter_conservative(
     max_per_sector: int = 2,
     max_leveraged: int = 1,
     leveraged_count: int = 0,
+    vix_level: float = 0.0,
 ) -> EntryDecision:
     """CONSERVATIVE entry decision: quality + score + regime + sector.
 
@@ -637,6 +690,7 @@ def can_enter_conservative(
         "",
         min_quality=thresholds.min_quality,
         min_score=thresholds.min_score,
+        vix_level=vix_level,
     )
     if reject:
         return reject
@@ -697,6 +751,7 @@ def can_enter_smart(
     max_leveraged: int = 1,
     leveraged_count: int = 0,
     volume_avg_bars: int = 21,
+    vix_level: float = 0.0,
 ) -> EntryDecision:
     """SMART entry decision: CON base + A2 momentum + A3 volume.
 
@@ -712,6 +767,7 @@ def can_enter_smart(
         "",
         min_quality=thresholds.min_quality,
         min_score=thresholds.min_score,
+        vix_level=vix_level,
     )
     if reject:
         return reject
@@ -802,6 +858,7 @@ def can_enter_hybrid(
         min_score=(
             config.hybrid_crypto.min_score if is_c else config.hybrid_stock.min_score
         ),
+        vix_level=vix_level,
     )
     if reject:
         return reject
@@ -897,6 +954,7 @@ def can_enter_carver(
     max_per_sector: int = 2,
     max_leveraged: int = 1,
     leveraged_count: int = 0,
+    vix_level: float = 0.0,
 ) -> EntryDecision:
     """CARVER entry decision: same filters as CONSERVATIVE.
 
@@ -913,6 +971,7 @@ def can_enter_carver(
         "",
         min_quality=thresholds.min_quality,
         min_score=thresholds.min_score,
+        vix_level=vix_level,
     )
     if reject:
         return reject
@@ -1022,6 +1081,7 @@ def can_enter_max(
         "MAX",
         min_quality=entry_cfg.min_quality,
         min_score=entry_cfg.min_score,
+        vix_level=vix_level,
     )
     if reject:
         return reject

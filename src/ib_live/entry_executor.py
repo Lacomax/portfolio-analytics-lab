@@ -174,6 +174,8 @@ def execute_entry(
     save_state_fn: SaveStateFn,
     recalculate_equity_fn: RecalcEquityFn,
     logger: logging.Logger,
+    use_limit_orders: bool = True,
+    limit_order_timeout: int = 60,
 ) -> tuple[bool, float, float, float, tuple[bool, str] | None]:
     """Execute an entry: size, place IB bracket order, create bridge.
 
@@ -241,6 +243,14 @@ def execute_entry(
         Callback ``()`` to recalculate equity from cash + positions.
     logger:
         Logger instance.
+    use_limit_orders:
+        If ``True`` (default), place a LMT order at mid-price first for
+        non-spot-crypto instruments.  If it doesn't fill within
+        ``limit_order_timeout`` seconds, cancel it and fall back to MKT.
+        Spot crypto always uses MKT+cashQty+IOC regardless of this flag.
+    limit_order_timeout:
+        Seconds to wait for the LMT order to fill before switching to
+        MKT fallback (default 60).
 
     Returns
     -------
@@ -453,8 +463,22 @@ def execute_entry(
         tick_tp = get_tick_size(symbol, ib_target or 0)
         ib_target = round_to_tick_size(ib_target, tick_size=tick_tp) or ib_target
 
+        # ── Build order request ───────────────────────────────────────
         # Spot crypto: no bracket order (IB Error 10292)
         # Crypto futures: USE bracket orders (CME regulated, hardware stops)
+        # Non-crypto: optionally try LMT at mid-price first, then MKT fallback
+
+        # Calculate mid-price for LMT (native currency, rounded to tick)
+        # Mid = (bid + ask) / 2. Since we don't have live bid/ask here, we use
+        # the signal entry_price as a reasonable mid-price approximation.
+        # The signal entry_price is already a current-market close price which
+        # closely approximates mid during normal market conditions.
+        ib_entry_price = get_usd_to_native(entry_price, symbol)
+        tick_entry = get_tick_size(symbol, ib_entry_price or 0)
+        ib_lmt_price = (
+            round_to_tick_size(ib_entry_price, tick_size=tick_entry) or ib_entry_price
+        )
+
         if is_spot_crypto:
             order_req = OrderRequest(
                 contract=contract,
@@ -466,26 +490,43 @@ def execute_entry(
                 symbol=symbol,
             )
         else:
-            order_req = OrderRequest(
-                contract=contract,
-                action=action,
-                quantity=shares,
-                order_type=OrderType.MARKET,
-                stop_loss=ib_stop_loss,
-                take_profit=ib_target,
-                time_in_force=tif,
-                cash_qty=cash_qty,
-                symbol=symbol,
-            )
+            # For stocks/ETFs/futures/CFDs: use LMT first if enabled
+            if use_limit_orders:
+                order_req = OrderRequest(
+                    contract=contract,
+                    action=action,
+                    quantity=shares,
+                    order_type=OrderType.LIMIT,
+                    limit_price=ib_lmt_price,
+                    stop_loss=ib_stop_loss,
+                    take_profit=ib_target,
+                    time_in_force=tif,
+                    symbol=symbol,
+                )
+            else:
+                order_req = OrderRequest(
+                    contract=contract,
+                    action=action,
+                    quantity=shares,
+                    order_type=OrderType.MARKET,
+                    stop_loss=ib_stop_loss,
+                    take_profit=ib_target,
+                    time_in_force=tif,
+                    symbol=symbol,
+                )
 
-        parent_order_id = order_manager.create_order(order_req)
-        if not parent_order_id:
-            # Retry once after 3s — handles brief IB disconnections
+        def _place_and_retry(req: OrderRequest) -> int | None:
+            """Place order, retry once after 3s on None return."""
             import time as _time_mod
 
-            logger.warning("[ENTRY] %s: Order failed, retrying in 3s...", symbol)
-            _time_mod.sleep(3)
-            parent_order_id = order_manager.create_order(order_req)
+            oid = order_manager.create_order(req)
+            if not oid:
+                logger.warning("[ENTRY] %s: Order failed, retrying in 3s...", symbol)
+                _time_mod.sleep(3)
+                oid = order_manager.create_order(req)
+            return oid
+
+        parent_order_id = _place_and_retry(order_req)
         if not parent_order_id:
             log_decision_fn(
                 "SKIP", symbol, "Order placement failed (after retry)", None
@@ -501,9 +542,89 @@ def execute_entry(
         # IB validates orders asynchronously (50-140ms). placeOrder()
         # returns an ID immediately but the order may be rejected.
         # We MUST confirm the parent is Filled before recording state.
-        fill_ok = order_manager.wait_for_fill(
-            parent_order_id, timeout=bracket_order_timeout
-        )
+
+        if use_limit_orders and not is_spot_crypto:
+            # LMT path: wait up to limit_order_timeout seconds
+            logger.info(
+                "[ENTRY] %s: LMT order #%s at $%.4f (native), waiting %ds...",
+                symbol,
+                parent_order_id,
+                ib_lmt_price,
+                limit_order_timeout,
+            )
+            fill_ok = order_manager.wait_for_fill(
+                parent_order_id, timeout=limit_order_timeout
+            )
+
+            if fill_ok:
+                logger.info(
+                    "[ENTRY] %s: LMT order #%s filled at $%.4f",
+                    symbol,
+                    parent_order_id,
+                    ib_lmt_price,
+                )
+            else:
+                # LMT timed out — cancel and fall back to MKT
+                lmt_status_info = order_manager.get_order_status(parent_order_id)
+                lmt_status = lmt_status_info.status if lmt_status_info else "Unknown"
+                logger.warning(
+                    "[ENTRY] %s: LMT order #%s not filled after %ds "
+                    "(status=%s) — cancelling, switching to MKT",
+                    symbol,
+                    parent_order_id,
+                    limit_order_timeout,
+                    lmt_status,
+                )
+                try:
+                    order_manager.cancel_order(parent_order_id)
+                except Exception:
+                    logger.warning(
+                        "[ENTRY] %s: Failed to cancel LMT order %s",
+                        symbol,
+                        parent_order_id,
+                        exc_info=True,
+                    )
+
+                # Place MKT fallback (same bracket structure)
+                mkt_req = OrderRequest(
+                    contract=contract,
+                    action=action,
+                    quantity=shares,
+                    order_type=OrderType.MARKET,
+                    stop_loss=ib_stop_loss,
+                    take_profit=ib_target,
+                    time_in_force=tif,
+                    symbol=symbol,
+                )
+                mkt_order_id = _place_and_retry(mkt_req)
+                if not mkt_order_id:
+                    log_decision_fn(
+                        "SKIP",
+                        symbol,
+                        "MKT fallback order placement failed (after LMT timeout)",
+                        None,
+                    )
+                    if notify_fn:
+                        notify_fn(
+                            f"ENTRY MKT FALLBACK FAILED: {symbol} — "
+                            f"LMT timeout + MKT placement failed"
+                        )
+                    return False, equity, cash, total_commissions, crypto_update
+
+                parent_order_id = mkt_order_id
+                logger.info(
+                    "[ENTRY] %s: MKT fallback order #%s placed",
+                    symbol,
+                    parent_order_id,
+                )
+                fill_ok = order_manager.wait_for_fill(
+                    parent_order_id, timeout=bracket_order_timeout
+                )
+        else:
+            # MKT path (crypto or use_limit_orders=False)
+            fill_ok = order_manager.wait_for_fill(
+                parent_order_id, timeout=bracket_order_timeout
+            )
 
         # If not filled yet, check if order is still alive (repricing, etc.)
         # IB Error 399 = exchange repriced the order (still live, may fill).

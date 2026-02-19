@@ -920,6 +920,10 @@ ib_live_v4:
   order_max_retries: 3              # Max retries on order placement failure
   fill_timeout_seconds: 30          # Max wait for order fill
 
+  # Limit order settings (IB-1: LMT first, MKT fallback)
+  use_limit_orders: true            # Try LMT at mid-price first (stocks/ETFs/futures/CFDs)
+  limit_order_timeout: 60           # Seconds to wait for LMT fill before switching to MKT
+
   # Reconnection
   max_reconnect_attempts: 5
   zombie_wait_seconds: 30           # Wait for zombie client to expire

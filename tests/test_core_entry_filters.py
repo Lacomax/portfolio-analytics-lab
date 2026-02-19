@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from src.core.entry_filters import (
+    apply_vix_score_penalty,
     can_enter_carver,
     can_enter_conservative,
     can_enter_hybrid,
@@ -619,3 +620,159 @@ class TestCryptoFuturesPool:
         ok, reason = check_position_limits("BTC-USD", snapshot, config)
         assert not ok, "Spot crypto should be blocked with max_crypto=0"
         assert "crypto" in reason.lower()
+
+
+# =============================================================================
+# VIX Score Penalty Tests (SIG-2)
+# =============================================================================
+
+
+class TestApplyVixScorePenalty:
+    """Test graduated VIX penalty application to signal scores."""
+
+    def test_vix_below_25_no_penalty(self):
+        """VIX < 25: no penalty applied."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=20.0)
+        assert penalized == 50
+        assert penalty == 0
+
+    def test_vix_at_boundary_24_9_no_penalty(self):
+        """VIX = 24.9: no penalty (boundary test)."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=24.9)
+        assert penalized == 50
+        assert penalty == 0
+
+    def test_vix_at_boundary_25_0_penalty_10(self):
+        """VIX = 25.0: penalty of -10 (boundary test)."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=25.0)
+        assert penalized == 40
+        assert penalty == -10
+
+    def test_vix_27_penalty_10(self):
+        """VIX = 27 (mid 25-30): penalty of -10."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=27.0)
+        assert penalized == 40
+        assert penalty == -10
+
+    def test_vix_at_boundary_30_0_penalty_20(self):
+        """VIX = 30.0: penalty of -20 (boundary test)."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=30.0)
+        assert penalized == 30
+        assert penalty == -20
+
+    def test_vix_32_penalty_20(self):
+        """VIX = 32 (in 30-35 range): penalty of -20."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=32.0)
+        assert penalized == 30
+        assert penalty == -20
+
+    def test_vix_35_plus_no_penalty_circuit_breaker(self):
+        """VIX >= 35: no penalty (circuit breaker handles hard halt)."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=35.0)
+        assert penalized == 50
+        assert penalty == 0
+
+    def test_vix_40_no_penalty_circuit_breaker(self):
+        """VIX = 40: no penalty (circuit breaker handles hard halt)."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=40.0)
+        assert penalized == 50
+        assert penalty == 0
+
+    def test_negative_score_with_penalty(self):
+        """Negative scores also get penalized."""
+        penalized, penalty = apply_vix_score_penalty(-50, vix_level=27.0)
+        assert penalized == -60
+        assert penalty == -10
+
+    def test_low_score_penalized_below_threshold(self):
+        """Score 42 with VIX 27: score becomes 32, fails quality check."""
+        penalized, penalty = apply_vix_score_penalty(42, vix_level=27.0)
+        assert penalized == 32
+        assert penalty == -10
+
+    def test_zero_vix_level(self):
+        """VIX = 0 (market data missing): no penalty."""
+        penalized, penalty = apply_vix_score_penalty(50, vix_level=0.0)
+        assert penalized == 50
+        assert penalty == 0
+
+    def test_custom_thresholds(self):
+        """Test with custom VIX thresholds."""
+        # Custom thresholds: low=20, high=28
+        penalized, penalty = apply_vix_score_penalty(
+            50, vix_level=25.0, vix_high_threshold=20.0, vix_very_high_threshold=28.0
+        )
+        # VIX 25 is between 20 and 28: -10 penalty
+        assert penalized == 40
+        assert penalty == -10
+
+        # VIX 29 is >= 28: -20 penalty
+        penalized, penalty = apply_vix_score_penalty(
+            50, vix_level=29.0, vix_high_threshold=20.0, vix_very_high_threshold=28.0
+        )
+        assert penalized == 30
+        assert penalty == -20
+
+
+class TestVixPenaltyIntegration:
+    """Integration tests showing VIX penalty in portfolio entry decisions."""
+
+    def test_conservative_entry_blocked_by_vix_penalty(self):
+        """Signal score 50 normally passes CON (threshold 45), but VIX 27 penalty makes it 40 (fails)."""
+        signal = make_signal(
+            symbol="AAPL",
+            score=50,
+            entry_quality="GOOD",
+            risk_reward=2.0,
+            efficiency_ratio=0.50,
+        )
+        snapshot = make_snapshot()
+        config = make_config()
+
+        # Without VIX penalty: should pass
+        decision = can_enter_conservative(signal, snapshot, config, vix_level=0.0)
+        assert decision.can_enter, "Should pass without VIX penalty"
+
+        # With VIX 27: score becomes 40 (50 - 10), fails CON threshold of 45
+        decision = can_enter_conservative(signal, snapshot, config, vix_level=27.0)
+        assert not decision.can_enter, "Should fail with VIX penalty"
+        assert "VIX penalty" in decision.reason
+
+    def test_carver_entry_blocked_by_vix_penalty(self):
+        """Same test for CARVER portfolio."""
+        signal = make_signal(
+            symbol="AAPL",
+            score=48,
+            entry_quality="GOOD",
+            risk_reward=2.0,
+            efficiency_ratio=0.50,
+        )
+        snapshot = make_snapshot()
+        config = make_config()
+
+        # With VIX 32: score becomes 28 (48 - 20), fails CARVER threshold of 45
+        decision = can_enter_carver(signal, snapshot, config, vix_level=32.0)
+        assert not decision.can_enter, "Should fail with strong VIX penalty"
+        assert "VIX penalty: -20" in decision.reason
+
+    def test_smart_entry_passes_despite_vix_penalty(self):
+        """High-quality signal (60) passes SMART even with VIX penalty."""
+        signal = make_signal(
+            symbol="AAPL",
+            score=60,
+            entry_quality="GOOD",
+            risk_reward=2.0,
+            efficiency_ratio=0.50,
+        )
+        snapshot = make_snapshot()
+        config = make_config()
+
+        # With VIX 32: score becomes 40 (60 - 20), fails SMART threshold of 45
+        decision = can_enter_smart(signal, snapshot, config, vix_level=32.0)
+        assert not decision.can_enter, "Even good signal fails with strong VIX penalty"
+
+        # With VIX 27: score becomes 50 (60 - 10), still passes SMART threshold of 45
+        decision = can_enter_smart(signal, snapshot, config, vix_level=27.0)
+        assert (
+            decision.can_enter
+        ), "High-quality signal should pass despite moderate VIX penalty"

@@ -36,6 +36,7 @@ from src.core.constants import (
 )
 from src.core.entry_filters import (
     EntryDecision,
+    apply_vix_score_penalty,
     can_enter_carver,
     can_enter_conservative,
     can_enter_hybrid,
@@ -97,6 +98,7 @@ __all__ = [
     "calculate_kelly_fraction",
     "calculate_kelly_from_trades",
     # Entry Filters
+    "apply_vix_score_penalty",
     "can_enter_conservative",
     "can_enter_hybrid",
     "can_enter_smart",

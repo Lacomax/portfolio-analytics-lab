@@ -219,6 +219,8 @@ class IBLiveTraderV4:
         self.reconcile_interval = ib_cfg.reconcile_interval
         self.stop_max_failures = ib_cfg.stop_max_failures
         self.bracket_order_timeout = ib_cfg.bracket_order_timeout
+        self.use_limit_orders = ib_cfg.use_limit_orders
+        self.limit_order_timeout = ib_cfg.limit_order_timeout
 
         # ── Persistent Thread Pool ──────────────────────────────────────
         self._fetch_executor = ThreadPoolExecutor(max_workers=4)
@@ -665,6 +667,8 @@ class IBLiveTraderV4:
                     save_state_fn=self.save_state,
                     recalculate_equity_fn=self._recalculate_equity,
                     logger=self.logger,
+                    use_limit_orders=self.use_limit_orders,
+                    limit_order_timeout=self.limit_order_timeout,
                 )
             )
             if success:

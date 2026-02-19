@@ -739,6 +739,8 @@ class Config:
             state_file=c.get("state_file", "data/ib_live_v4.json"),
             decisions_file=c.get("decisions_file", "data/ib_live_v4_decisions.jsonl"),
             heartbeat_file=c.get("heartbeat_file", "data/heartbeat_ib_live_v4.json"),
+            use_limit_orders=c.get("use_limit_orders", True),
+            limit_order_timeout=c.get("limit_order_timeout", 60),
         )
 
     @property

@@ -652,7 +652,11 @@ class TestFillConfirmation:
         "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
     )
     def test_timeout_with_active_order(self, _rts, _fx, _comm):
-        """Timeout but order still Submitted — waits one more period (Bug #25)."""
+        """Timeout but order still Submitted — waits one more period (Bug #25).
+
+        Uses use_limit_orders=False to test the pure MKT Error 399 repricing
+        path in isolation. LMT path is tested separately in TestLimitOrderFeature.
+        """
         om = _make_order_manager()
         # Both waits fail
         om.wait_for_fill.return_value = False
@@ -661,6 +665,7 @@ class TestFillConfirmation:
         om.get_order_status.return_value = status_mock
         om.get_last_error.return_value = "Error 399: repriced"
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = False  # Test pure MKT path
         success, _, _, _, _ = execute_entry(**kwargs)
         # Should have tried two waits for the active Submitted order
         assert om.wait_for_fill.call_count == 2
@@ -673,13 +678,18 @@ class TestFillConfirmation:
         "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
     )
     def test_cancelled_order(self, _rts, _fx, _comm):
-        """Cancelled order: no second wait attempt for cancelled status."""
+        """Cancelled MKT order: no second wait attempt for cancelled status.
+
+        Uses use_limit_orders=False to test the pure MKT path where a
+        Cancelled order should not trigger a second wait_for_fill call.
+        """
         om = _make_order_manager(fill_ok=False)
         status_mock = MagicMock()
         status_mock.status = "Cancelled"
         om.get_order_status.return_value = status_mock
         om.get_last_error.return_value = "User cancelled"
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = False  # Test pure MKT path
         success, _, _, _, _ = execute_entry(**kwargs)
         assert not success
         # Cancelled status should NOT trigger second wait
@@ -992,3 +1002,240 @@ class TestEdgeCases:
         assert not success
         kwargs["log_decision_fn"].assert_called()
         assert "Order placement failed" in kwargs["log_decision_fn"].call_args[0][2]
+
+
+# =============================================================================
+# 9. TestLimitOrderFeature — IB-1: LMT first, MKT fallback
+# =============================================================================
+
+
+class TestLimitOrderFeature:
+    """Verify the LMT-first, MKT-fallback entry flow (IB-1)."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_lmt_order_placed_with_mid_price(self, _rts, _fx, _comm):
+        """When use_limit_orders=True, stocks get a LMT order at the entry price."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = True
+        kwargs["limit_order_timeout"] = 30
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        # First create_order call must be LMT type
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.LIMIT
+        assert first_req.limit_price is not None
+        # LMT price should equal the entry_price (mid approximation, USD passthrough)
+        assert first_req.limit_price == pytest.approx(150.0, rel=0.01)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_lmt_fills_within_timeout_no_mkt_fallback(self, _rts, _fx, _comm):
+        """LMT fills within timeout: only one create_order call (no MKT fallback)."""
+        om = _make_order_manager(fill_ok=True)
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = True
+        kwargs["limit_order_timeout"] = 30
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        # Only ONE create_order call (the LMT that filled)
+        assert om.create_order.call_count == 1
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_lmt_timeout_triggers_mkt_fallback(self, _rts, _fx, _comm):
+        """LMT not filled within timeout: cancel + place MKT order as fallback."""
+        om = _make_order_manager()
+        # First wait_for_fill (LMT) returns False (timeout), second (MKT) returns True
+        om.wait_for_fill.side_effect = [False, True]
+        lmt_status = MagicMock()
+        lmt_status.status = "Submitted"  # Still alive at exchange
+        om.get_order_status.return_value = lmt_status
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = True
+        kwargs["limit_order_timeout"] = 30
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        # Two create_order calls: LMT + MKT fallback
+        assert om.create_order.call_count == 2
+        # First call = LMT
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.LIMIT
+        # Second call = MKT
+        second_req = om.create_order.call_args_list[1][0][0]
+        assert second_req.order_type == OrderType.MARKET
+        # LMT order must have been cancelled
+        om.cancel_order.assert_called()
+        # Final entry should succeed
+        assert "AAPL" in kwargs["positions"]
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_lmt_timeout_mkt_fallback_also_fails(self, _rts, _fx, _comm):
+        """LMT timeout + MKT fallback placement failure: entry aborts."""
+        om = _make_order_manager()
+        # LMT wait times out
+        om.wait_for_fill.return_value = False
+        lmt_status = MagicMock()
+        lmt_status.status = "Submitted"
+        om.get_order_status.return_value = lmt_status
+        # MKT create_order also fails (returns None on both attempts)
+        om.create_order.side_effect = [42, None, None]  # LMT ok, MKT tries both fail
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = True
+        kwargs["limit_order_timeout"] = 30
+        success, _, new_cash, _, _ = execute_entry(**kwargs)
+        assert not success
+        assert "AAPL" not in kwargs["positions"]
+        assert new_cash == kwargs["cash"]  # Cash unchanged
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_spot_crypto_bypasses_lmt_uses_mkt(self, _rts, _fx, _comm):
+        """Spot crypto always uses MKT+cashQty+IOC — LMT flag is ignored."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.05, order_manager=om)
+        kwargs["signal"] = _make_signal(
+            symbol="BTC-USD", price=50000.0, stop_loss=48000.0, target=55000.0
+        )
+        kwargs["contract_cache"]["BTC-USD"] = MagicMock()
+        kwargs["use_limit_orders"] = True  # Even with this True...
+        kwargs["limit_order_timeout"] = 30
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        # Crypto must always use MARKET, never LIMIT
+        order_req = om.create_order.call_args_list[0][0][0]
+        assert order_req.order_type == OrderType.MARKET
+        # Must have cashQty for spot crypto
+        assert order_req.cash_qty is not None
+        assert order_req.cash_qty > 0
+        # No stop_loss/take_profit on spot crypto (Error 10292)
+        assert order_req.stop_loss is None
+        assert order_req.take_profit is None
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_use_limit_orders_false_direct_mkt(self, _rts, _fx, _comm):
+        """use_limit_orders=False: stocks go directly to MKT (old behavior)."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = False
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        # Only one create_order call (MKT, no LMT attempt)
+        assert om.create_order.call_count == 1
+        order_req = om.create_order.call_args_list[0][0][0]
+        assert order_req.order_type == OrderType.MARKET
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_lmt_order_has_bracket_sl_tp(self, _rts, _fx, _comm):
+        """LMT parent order must carry stop_loss and take_profit for bracket."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = True
+        kwargs["limit_order_timeout"] = 30
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        # Bracket children must be present on LMT parent
+        assert first_req.stop_loss is not None
+        assert first_req.take_profit is not None
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.08)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_lmt_price_converted_to_native_currency(self, _rts, _fx, _comm):
+        """LMT price must be in native currency (EUR for .MC) — Bug #28."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="TEF.MC", shares=100.0, order_manager=om)
+        kwargs["signal"] = _make_signal(price=4.50, stop_loss=4.30, target=5.00)
+        kwargs["contract_cache"]["TEF.MC"] = MagicMock()
+        kwargs["use_limit_orders"] = True
+        kwargs["limit_order_timeout"] = 30
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        # LMT price should be in EUR: 4.50 / 1.08
+        assert first_req.limit_price == pytest.approx(4.50 / 1.08, rel=0.01)
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_dry_run_skips_lmt_logic(self, _rts, _fx, _comm):
+        """Dry run: no IB orders regardless of use_limit_orders setting."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, dry_run=True)
+        kwargs["use_limit_orders"] = True
+        kwargs["limit_order_timeout"] = 30
+        om = kwargs["order_manager"]
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        assert "AAPL" in kwargs["positions"]
+        om.create_order.assert_not_called()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    @patch("src.ib_live.entry_executor.get_contract_spec")
+    def test_futures_use_lmt_not_crypto(self, mock_spec, _rts, _fx, _comm):
+        """CME futures (non-crypto) should use LMT when use_limit_orders=True."""
+        spec = MagicMock()
+        spec.multiplier = 5.0
+        spec.margin_per_contract = 1500.0
+        mock_spec.return_value = spec
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=1.0, order_manager=om)
+        kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
+        kwargs["contract_cache"]["MES-FUT"] = MagicMock()
+        kwargs["use_limit_orders"] = True
+        kwargs["limit_order_timeout"] = 30
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.LIMIT
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch(
+        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
+    )
+    def test_default_use_limit_orders_true(self, _rts, _fx, _comm):
+        """Default value of use_limit_orders=True: LMT is used without explicit param."""
+        om = _make_order_manager()
+        # Don't pass use_limit_orders — relies on default True
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        # Remove to test default
+        kwargs.pop("use_limit_orders", None)
+        kwargs.pop("limit_order_timeout", None)
+        success, _, _, _, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.LIMIT

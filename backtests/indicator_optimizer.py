@@ -135,6 +135,8 @@ class IndicatorCache:
         self._bollinger_cache: dict[tuple[str, int, float], tuple[np.ndarray, ...]] = {}
         self._atr_pctl: dict[str, np.ndarray] = {}
         self._close: dict[str, np.ndarray] = {}
+        self._high: dict[str, np.ndarray] = {}
+        self._low: dict[str, np.ndarray] = {}
         self._volume: dict[str, np.ndarray] = {}
         self._build_caches(ohlcv_cache)
 
@@ -244,6 +246,8 @@ class IndicatorCache:
             low = df["low"].values.astype(float)
             volume = df["volume"].values.astype(float)
             self._close[symbol] = close
+            self._high[symbol] = high
+            self._low[symbol] = low
             self._volume[symbol] = volume
             n = len(close)
 
@@ -373,6 +377,12 @@ class IndicatorCache:
     def get_close(self, symbol: str) -> np.ndarray:
         return self._close[symbol]
 
+    def get_high(self, symbol: str) -> np.ndarray:
+        return self._high[symbol]
+
+    def get_low(self, symbol: str) -> np.ndarray:
+        return self._low[symbol]
+
     def get_fwd_returns(self, symbol: str) -> np.ndarray:
         return self._fwd_returns[symbol]
 
@@ -473,6 +483,8 @@ def _score_at_bar(
     # --- Assemble indicator values at bar_idx ---
     fixed = ic.get_fixed(symbol)
     close_arr = ic.get_close(symbol)
+    high_arr = ic.get_high(symbol)
+    low_arr = ic.get_low(symbol)
     close = close_arr[bar_idx]
 
     # L2 lookups
@@ -661,6 +673,20 @@ def _score_at_bar(
 
     if (rsi > 70 and bb_pos > 0.5) or (rsi < 30 and bb_pos < -0.5):
         rev_score *= 1.3
+
+    # IBS (Internal Bar Strength) component: ±10 points
+    # Only fires when both IBS extreme AND Bollinger position confirms
+    high_bar = high_arr[bar_idx]
+    low_bar = low_arr[bar_idx]
+    hl_range = high_bar - low_bar
+    if hl_range > 0:
+        ibs = (close - low_bar) / hl_range
+    else:
+        ibs = 0.5  # Default to midpoint when high == low
+    if ibs < 0.2 and bb_pos < -0.3:
+        rev_score += 10.0
+    elif ibs > 0.8 and bb_pos > 0.3:
+        rev_score -= 10.0
 
     rev_score = float(np.clip(rev_score, -100, 100))
 

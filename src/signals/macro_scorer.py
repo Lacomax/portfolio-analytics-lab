@@ -1,13 +1,21 @@
 """
 Macro Scorer — Cross-asset macro signal for AUDUSD-FX.
 
-Computes a composite z-score from commodity proxies (BHP, copper futures)
-and risk sentiment (VIX) to generate a macro overlay score in [-20, +20].
+Computes a composite z-score from commodity proxies (BHP, copper futures),
+risk sentiment (VIX), and credit spread (HYG/LQD ratio) to generate a
+macro overlay score in [-20, +20].
 
-Positive score = AUD-bullish (commodity rally, low VIX).
-Negative score = AUD-bearish (commodity weakness, high VIX).
+Positive score = AUD-bullish (commodity rally, low VIX, risk-on credit).
+Negative score = AUD-bearish (commodity weakness, high VIX, credit stress).
 
 Only fires for AUDUSD-FX; all other symbols receive 0.0.
+
+Component weights (when all tickers available):
+  - Commodity (BHP + copper avg): 50%
+  - Risk (inverted VIX):          30%
+  - Credit (HYG/LQD ratio):       20%
+
+Graceful degradation: missing components renormalize remaining weights.
 """
 
 from __future__ import annotations
@@ -31,9 +39,16 @@ SCALE_FACTOR = 8.0
 MAX_SCORE = 20.0
 CACHE_TTL_SECONDS = 900  # 15 minutes
 HISTORY_DAYS = 90
-COMMODITY_WEIGHT = 0.60
-RISK_WEIGHT = 0.40
-TICKERS: dict[str, str] = {"bhp": "BHP", "copper": "HG=F", "vix": "^VIX"}
+COMMODITY_WEIGHT = 0.50
+RISK_WEIGHT = 0.30
+CREDIT_WEIGHT = 0.20
+TICKERS: dict[str, str] = {
+    "bhp": "BHP",
+    "copper": "HG=F",
+    "vix": "^VIX",
+    "hyg": "HYG",
+    "lqd": "LQD",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -98,8 +113,12 @@ def _fetch_ticker_data(ticker: str, days: int = HISTORY_DAYS) -> pd.DataFrame | 
 class MacroScorer:
     """Cross-asset macro overlay scorer for AUDUSD-FX.
 
-    Combines commodity momentum (BHP + copper, 60%) with risk sentiment
-    (inverted VIX, 40%) into a single score in [-20, +20].
+    Combines commodity momentum (BHP + copper, 50%), risk sentiment
+    (inverted VIX, 30%), and credit spread (HYG/LQD ratio, 20%) into
+    a single score in [-20, +20].
+
+    When one or more components are unavailable, remaining weights are
+    renormalized so they still sum to 1.0.
     """
 
     def __init__(self) -> None:
@@ -115,7 +134,10 @@ class MacroScorer:
             return 0.0
 
         now = time.monotonic()
-        if self._cache_score is not None and (now - self._cache_time) < CACHE_TTL_SECONDS:
+        if (
+            self._cache_score is not None
+            and (now - self._cache_time) < CACHE_TTL_SECONDS
+        ):
             return self._cache_score
 
         score = self._compute_score()
@@ -129,10 +151,12 @@ class MacroScorer:
     # Internal
     # ------------------------------------------------------------------
     def _compute_score(self) -> float:  # noqa: C901
-        """Fetch BHP, copper, VIX and compute composite z-score."""
+        """Fetch BHP, copper, VIX, HYG, LQD and compute composite z-score."""
         bhp_df = _fetch_ticker_data(TICKERS["bhp"])
         copper_df = _fetch_ticker_data(TICKERS["copper"])
         vix_df = _fetch_ticker_data(TICKERS["vix"])
+        hyg_df = _fetch_ticker_data(TICKERS["hyg"])
+        lqd_df = _fetch_ticker_data(TICKERS["lqd"])
 
         commodity_zscores: list[float] = []
 
@@ -161,6 +185,21 @@ class MacroScorer:
                 vix_z = _rolling_zscore(vix_series)
                 vix_z_value = -float(vix_z.iloc[-1])  # negate
 
+        # --- Credit spread z-score (HYG/LQD ratio, positive = risk-on = AUD bullish) ---
+        credit_z_value: float | None = None
+        if hyg_df is not None and lqd_df is not None:
+            hyg_col = "Close" if "Close" in hyg_df.columns else "close"
+            lqd_col = "Close" if "Close" in lqd_df.columns else "close"
+            hyg_close = hyg_df[hyg_col]
+            lqd_close = lqd_df[lqd_col]
+            # Align on common index in case lengths differ
+            hyg_close, lqd_close = hyg_close.align(lqd_close, join="inner")
+            if len(hyg_close) >= ZSCORE_WINDOW and len(lqd_close) >= ZSCORE_WINDOW:
+                hyg_lqd_ratio = hyg_close / lqd_close
+                credit_z = _rolling_zscore(hyg_lqd_ratio)
+                credit_z_value = float(credit_z.iloc[-1])
+                # Positive ratio z-score = HYG outperforming = risk-on = AUD bullish
+
         # --- Thematic combination with renormalization ---
         components: list[tuple[float, float]] = []  # (weight, z_value)
 
@@ -170,6 +209,9 @@ class MacroScorer:
 
         if vix_z_value is not None:
             components.append((RISK_WEIGHT, vix_z_value))
+
+        if credit_z_value is not None:
+            components.append((CREDIT_WEIGHT, credit_z_value))
 
         if not components:
             logger.info("MacroScorer: all tickers failed, returning 0.0")
@@ -181,9 +223,10 @@ class MacroScorer:
 
         score = float(np.clip(composite * SCALE_FACTOR, -MAX_SCORE, MAX_SCORE))
         logger.info(
-            "MacroScorer: commodity_z=%s vix_z=%s composite=%.4f score=%.2f",
+            "MacroScorer: commodity_z=%s vix_z=%s credit_z=%s composite=%.4f score=%.2f",
             commodity_zscores or "N/A",
             vix_z_value if vix_z_value is not None else "N/A",
+            credit_z_value if credit_z_value is not None else "N/A",
             composite,
             score,
         )

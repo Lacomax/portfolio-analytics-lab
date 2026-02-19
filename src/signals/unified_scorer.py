@@ -448,6 +448,14 @@ class UnifiedSignalScorer:
         df["bb_position"] = (df["close"] - df["bb_lower"]) / bb_range * 2 - 1
         df["bb_position"] = df["bb_position"].fillna(0)
 
+        # IBS (Internal Bar Strength) - where close falls within the day's range
+        # IBS = (Close - Low) / (High - Low)
+        # 0 = closed at low, 1 = closed at high, 0.5 = midpoint
+        hl_range = df["high"] - df["low"]
+        df["ibs"] = ((df["close"] - df["low"]) / hl_range.replace(0, np.nan)).fillna(
+            0.5
+        )
+
         # ADX (simplified)
         plus_dm = df["high"].diff()
         minus_dm = -df["low"].diff()
@@ -896,6 +904,21 @@ class UnifiedSignalScorer:
             details["rsi_confirms"] = True
         else:
             details["rsi_confirms"] = False
+
+        # IBS (Internal Bar Strength) component: ±10 points
+        # Only fires when both IBS extreme AND Bollinger position confirms
+        # Research: Sharpe 2.11 over 25 years when combined with BB (Connors)
+        ibs = row["ibs"] if not np.isnan(row["ibs"]) else 0.5
+        ibs_modifier = 0.0
+        if ibs < 0.2 and bb_pos < -0.3:
+            # Closed near low + below lower BB → strong oversold reversal signal
+            ibs_modifier = 10.0
+        elif ibs > 0.8 and bb_pos > 0.3:
+            # Closed near high + above upper BB → overbought, expect pullback
+            ibs_modifier = -10.0
+        score += ibs_modifier
+        details["ibs"] = round(ibs, 3)
+        details["ibs_modifier"] = ibs_modifier
 
         return float(np.clip(score, -100, 100)), details
 

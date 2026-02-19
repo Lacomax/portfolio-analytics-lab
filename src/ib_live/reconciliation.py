@@ -29,6 +29,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from src.calendar.trading_calendar import TradingCalendar
 from src.core.commission import calculate_commission
 from src.core.symbol_classifier import (
     is_cfd_index,
@@ -233,6 +234,21 @@ def import_ib_position(
     if avg_cost_native <= 0:
         _log.warning("[IMPORT] %s: avg_cost=0, cannot import", yahoo_sym)
         return equity, cash, total_commissions
+
+    # IB-2: Check if market is open for this symbol (skip import if closed).
+    # This prevents importing positions that can't be closed immediately
+    # due to market hours (e.g. TIT.MI at 17:40 when .MI closes at 17:30).
+    # Exception: Crypto and CFDs trade extended hours or 24/7, so they're exempt.
+    is_spot_crypto = is_crypto(yahoo_sym) and not is_crypto_futures(yahoo_sym)
+    if not is_spot_crypto and not is_cfd_index(yahoo_sym):
+        calendar = TradingCalendar()
+        if not calendar.is_market_open(yahoo_sym):
+            _log.warning(
+                "[IMPORT] Skipping %s — market closed. Position will be imported "
+                "on next cycle when market reopens.",
+                yahoo_sym,
+            )
+            return equity, cash, total_commissions
 
     # Bug prevention #66: IB reports .L stocks in GBP (pounds) but
     # get_price_in_usd() expects Yahoo convention (GBp = pence).

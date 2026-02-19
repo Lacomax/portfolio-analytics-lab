@@ -407,6 +407,46 @@ class TestPositionSizerProperties:
     def test_forex_size_zero_equity(self):
         assert calculate_forex_size(0, 1.08, 0.008, symbol="EURUSD-FX") == 0
 
+    def test_forex_size_gbpjpy_jpy_detection(self):
+        """GBPJPY-FX: Another JPY pair (cross-pair) also detected correctly.
+
+        equity=10000, price=180.0, atr=2.0, risk_pct=1.0
+            risk_amount = 100, stop_pips = 2.0/0.01 = 200
+            pip_value_per_unit = 0.01 / 180.0 = 0.0000556
+            units = 100 / (0.0000556 * 200) = 9,000
+            Rounded to 1000-lot: 9,000
+        """
+        result = calculate_forex_size(
+            equity=10000,
+            price=180.0,
+            atr=2.0,
+            risk_pct=1.0,
+            pip_size=0.01,
+            min_lot=1000,
+            symbol="GBPJPY-FX",
+        )
+        assert result == 9000
+
+    def test_forex_size_audusd_non_jpy(self):
+        """AUDUSD-FX: Non-JPY pair (another USD pair) uses standard pip value.
+
+        equity=10000, price=0.66, atr=0.0060, risk_pct=1.0
+            risk_amount = 100, stop_pips = 0.0060/0.0001 = 60
+            pip_value_per_unit = 0.0001 (no JPY conversion)
+            units = 100 / (0.0001 * 60) = 16,667
+            Rounded to 1000-lot: 16,000
+        """
+        result = calculate_forex_size(
+            equity=10000,
+            price=0.66,
+            atr=0.0060,
+            risk_pct=1.0,
+            pip_size=0.0001,
+            min_lot=1000,
+            symbol="AUDUSD-FX",
+        )
+        assert result == 16000
+
     def test_transition_multipliers_between_0_and_1(self):
         """All transition multipliers are in [0, 1]."""
         config = make_config()
