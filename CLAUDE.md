@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **70 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **71 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -216,16 +216,11 @@ tail -50 data/telegram_sent.log
 
 ---
 
-## Recent Major Updates
+## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
 **2026-02-19**: v3.61.0 — Cross-asset macro scorer for AUDUSD-FX: BHP+copper+VIX composite z-score (±20 modifier) integrated into UnifiedSignalScorer. 15-min TTL cache, graceful degradation. 17 new tests (42/42 passing).
 **2026-02-19**: v3.59.4 — IB Live: EOD close+orphan race fix (#69, TIT.MI phantom), Yahoo batch filter (4,334 errors/day eliminated), partial exit int(), stop floor 2%→0.5% (#70, 9432.T R:R fix). 3,134 tests.
-**2026-02-19**: v3.59.2 — IB Live: MiFID II tick size from IB tick tables, orphan recovery infinite loop fix, reconnect async flag. 3,134 tests.
 **2026-02-18**: v3.60.0 — NSGA-II indicator optimizer: per-market signal param optimization (pymoo). 8 markets × 9 params × 3 objectives. UnifiedSignalScorer refactored to accept custom params + from_params() factory. Per-market scorer caching in all scanners. 3,118 tests.
-**2026-02-18**: v3.59.1 — Dashboard: yf.download() thread-safety fix (sequential Ticker.history()), chart data→JSON tags, heatmap portfolio filter, signal multi-filters, removed redundant analytics charts. 3,016 tests.
-**2026-02-18**: v3.59.0 — Telegram column compaction (5-6 char columns, merged /signals table, scan_markets config). Dashboard: multi-value filters, column sums, IB equity + equity curve fixes. OHLCV parquet cache with TTL. Watchlist: -7 untradeable futures. Backtest --skip-crypto. docs/workflow.md. 3,016 tests.
-
-**Full history**: `docs/CHANGELOG.md`
 
 ---
 
@@ -294,7 +289,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 1. **Read before Edit**: ALWAYS read a file before modifying it
 2. **Test before Deploy**: ALWAYS `pytest tests/ -v` before commit
-3. **Config sync**: Change in config.yaml -> update dataclass in src/config/dataclasses.py AND trading_config.py
+3. **Config sync (4 files!)**: Change in config.yaml -> update src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
 4. **One Position class**: Only in src/core/types.py, nowhere else
 5. **Pure core**: src/core/ must have NO I/O (network, filesystem, logging)
 6. **Restart after changes**: `daemon_watchdog.py --restart-all`
@@ -322,15 +317,8 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ---
 
-## Best Practices
+## After Fixing Bugs / Adding Features
 
-### Development Workflow
-1. **Read before editing** - Always use Read tool before Edit/Write
-2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 3,134 tests, maintain 100% pass rate
-4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
-
-### Documentation (When Fixing Bugs/Adding Features)
-1. **CHANGELOG.md** - Add entry with semantic version
-2. **BUG_PREVENTION.md** - If bug can recur, add pattern
-3. **Config sync** - When adding to config.yaml, update dataclass
+1. **CHANGELOG.md** — Add entry with semantic version
+2. **BUG_PREVENTION.md** — If bug can recur, add pattern
+3. **Config sync** — If config.yaml changed, update all 4 files (see Golden Rule #3)

@@ -338,6 +338,23 @@ def import_ib_position(
                 margin_cost_unit = _fs_imp.margin_per_contract
                 multiplier = _fs_imp.multiplier
 
+    # Bug prevention #40: IB's avgCost for futures = price × multiplier.
+    # We store entry_price as per-unit price (matching Yahoo OHLCV format).
+    # Without this, equity recalculation multiplies by multiplier AGAIN,
+    # producing phantom PnL (e.g. MCL $66 stored as $6606 → $653K phantom).
+    if is_futures(yahoo_sym) and multiplier > 1:
+        _log.info(
+            "[IMPORT] %s: dividing IB avgCost $%.2f by multiplier %.0f "
+            "→ per-unit price $%.4f",
+            yahoo_sym,
+            avg_cost,
+            multiplier,
+            avg_cost / multiplier,
+        )
+        avg_cost /= multiplier
+        # Recalculate stop_loss with corrected price
+        stop_loss = avg_cost * 0.95 if direction == "long" else avg_cost * 1.05
+
     position = Position(
         symbol=yahoo_sym,
         direction=direction,

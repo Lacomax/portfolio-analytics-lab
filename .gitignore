@@ -67,6 +67,7 @@ logs_test/
 
 # Environment files (contienen credenciales)
 .env
+.claude.local.md
 
 # Optimization results
 walk_forward_results.json

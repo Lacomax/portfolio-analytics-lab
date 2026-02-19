@@ -579,6 +579,25 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Reduced floor from `price * 0.02` (2%) to `price * 0.005` (0.5%). Still catches zero/near-zero ATR data errors. Forex already fully bypasses the floor (v3.58.3, Bug #68).
 - **Rule**: Safety-net floors should be just tight enough to catch data errors, not so wide they override legitimate ATR readings. If ATR says 0.23% daily vol, that's the stock's real behavior — don't force a 2% stop.
 
+## 71. IB Futures avgCost Includes Multiplier — Double-Multiplication Bug (v3.62.0)
+
+- **Pattern**: IB API's `avgCost` for futures contracts = `price × multiplier` (e.g., MCL-FUT at $66.06/bbl → avgCost = $6,606.23 with multiplier=100). For stocks, `avgCost` = per-share price. If `import_ib_position()` stores `avgCost` directly as `entry_price`, the equity recalculation (`(entry_price - current_price) × shares × multiplier`) multiplies by multiplier TWICE.
+- **v3.62.0 bug**: MCL-FUT short: `avgCost = 6606.23` (IB's price × 100) stored as `entry_price`. `recalculate_equity()`: `(6606.23 - 66.54) × 1 × 100 = $653,969` phantom P&L. Equity spiked from $9.6K to $663K. Circuit breaker didn't trigger because it was a positive spike.
+- **Fix**: In `reconciliation.py import_ib_position()`, after determining multiplier from registry: `if is_futures(sym) and multiplier > 1: avg_cost /= multiplier`. This stores per-unit price matching Yahoo OHLCV format.
+- **Prevention**:
+  - IB `avgCost` semantics differ by instrument type — ALWAYS check IB docs
+  - After import, add sanity check: `entry_price * multiplier < equity * 10` (catches inflation)
+  - Test imports with both stocks and futures in unit tests
+  ```python
+  # CORRECT (divide out multiplier for futures)
+  if is_futures(symbol) and multiplier > 1:
+      entry_price = avg_cost / multiplier  # per-unit price
+
+  # WRONG (avgCost already includes multiplier)
+  entry_price = avg_cost  # 100x too high for futures
+  ```
+- **Related**: Bug #37 (IB import native currency), Bug #66 (IB import GBp vs GBP). All three are `import_ib_position()` price normalization bugs.
+
 ---
 
 ## Quick Checklist Before PR
@@ -613,3 +632,4 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] Phantom removal cash restoration matches import deduction (margin vs notional)?
 - [ ] Notification function signatures accept what callers actually send (keyword args)?
 - [ ] Stop order "Filled" status NOT treated as orphan/unhealthy (auto-untrack, no replacement)?
+- [ ] IB futures `avgCost` divided by multiplier before storing as `entry_price`?

@@ -840,6 +840,10 @@ def _equity_curve_section(portfolios: dict) -> str:
             if d in eq_by_date:
                 last_eq = eq_by_date[d]
             data.append(last_eq)
+        # Last point gets a bigger radius so the annotation is visually anchored
+        pt_radius = [1] * len(data)
+        if pt_radius:
+            pt_radius[-1] = 4
         datasets.append(
             {
                 "label": short,
@@ -847,7 +851,7 @@ def _equity_curve_section(portfolios: dict) -> str:
                 "borderColor": color,
                 "fill": False,
                 "tension": 0.3,
-                "pointRadius": 1,
+                "pointRadius": pt_radius,
                 "borderWidth": 2,
             }
         )
@@ -861,10 +865,25 @@ const _cv=document.getElementById('ch-equity');if(_cv){{const _ex=Chart.getChart
 new Chart(_cv,{{type:'line',
 data:{{labels:{json.dumps(sorted_dates)},datasets:{json.dumps(datasets)}}},
 options:{{responsive:true,maintainAspectRatio:false,
+layout:{{padding:{{right:72}}}},
 plugins:{{legend:{{position:'top',labels:{{boxWidth:10,padding:12,font:{{size:11}}}}}}}},
 scales:{{y:{{grid:{{color:'#21262d'}},ticks:{{callback:v=>'$'+v.toLocaleString()}}}},
 x:{{grid:{{display:false}},ticks:{{maxTicksLimit:12,font:{{size:9}}}}}}}},
-interaction:{{intersect:false,mode:'index'}}}}}});}}}},20);
+interaction:{{intersect:false,mode:'index'}}}},
+plugins:[{{afterDraw:function(ch){{
+var ctx=ch.ctx,area=ch.chartArea,labs=[];
+ch.data.datasets.forEach(function(ds,i){{
+var meta=ch.getDatasetMeta(i);if(meta.hidden)return;
+var pts=meta.data,last=pts[pts.length-1];if(!last)return;
+var val=ds.data[ds.data.length-1];
+labs.push({{y:last.y,color:ds.borderColor,text:ds.label+' $'+Number(val).toLocaleString(undefined,{{maximumFractionDigits:0}})}})
+}});
+labs.sort(function(a,b){{return a.y-b.y}});
+for(var i=1;i<labs.length;i++){{if(labs[i].y-labs[i-1].y<13)labs[i].y=labs[i-1].y+13}}
+labs.forEach(function(l){{ctx.save();ctx.fillStyle=l.color;ctx.font='bold 10px monospace';
+ctx.textBaseline='middle';ctx.textAlign='left';ctx.fillText(l.text,area.right+6,l.y);ctx.restore()}})
+}}}}]
+}});}}}},20);
 </script></div>"""
 
 
