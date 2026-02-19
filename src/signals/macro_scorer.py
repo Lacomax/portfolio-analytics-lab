@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -65,7 +65,7 @@ def _fetch_ticker_data(ticker: str, days: int = HISTORY_DAYS) -> pd.DataFrame | 
     try:
         import yfinance as yf
 
-        end = datetime.now()
+        end = datetime.now(tz=timezone.utc)
         start = end - timedelta(days=days)
         df = yf.download(
             ticker,
@@ -73,7 +73,11 @@ def _fetch_ticker_data(ticker: str, days: int = HISTORY_DAYS) -> pd.DataFrame | 
             end=end.strftime("%Y-%m-%d"),
             progress=False,
             auto_adjust=True,
+            threads=False,  # Sequential — avoids Yahoo 429 rate limit
         )
+        # yfinance may return MultiIndex columns for single ticker
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
         if df is None or df.empty or len(df) < ZSCORE_WINDOW:
             logger.warning(
                 "Insufficient data for %s: got %d rows, need %d",
@@ -115,8 +119,10 @@ class MacroScorer:
             return self._cache_score
 
         score = self._compute_score()
-        self._cache_score = score
-        self._cache_time = now
+        # Only cache non-zero results; allow retry on next cycle if all tickers failed
+        if score != 0.0:
+            self._cache_score = score
+            self._cache_time = now
         return score
 
     # ------------------------------------------------------------------
