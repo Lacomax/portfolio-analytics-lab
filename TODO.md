@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-19 — v3.63.0
+**Updated**: 2026-02-19 — v3.64.0
 
 ---
 
@@ -10,23 +10,26 @@ The original 7-area brainstorming list from early in the project has been reconc
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
-| 1 | Base de Datos Local (SQLite OHLCV + trades) | **70% done** | Parquet TTL cache = primary data store. SQLite OHLCV store is dead code (52GB WAL). Trade state still in JSON. → **V4-DB** |
+| 1 | Base de Datos Local (SQLite OHLCV + trades) | **75% done** | Parquet TTL cache = primary. Dead SQLite OHLCV store deleted (v3.64). Trade state still in JSON. → **V4-DB** |
 | 2 | Mejoras Backtesting (walk-forward, VectorBT) | **85% done** | CPCV 5-fold + NSGA-II optimizer + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
 | 4 | Integración IB TWS (live trading) | **97% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto, limit orders). Missing: multi-portfolio. → **IB-3** |
-| 5 | Optimización Código (indicators, profiling) | **60% done** | Indicator optimizer 750x speedup done (v3.62.0). Async scanner pending. Dead SQLite code to remove. → **V4-ASYNC, CQ-1** |
+| 5 | Optimización Código (indicators, profiling) | **70% done** | Indicator optimizer 750x speedup (v3.62.0). Dead SQLite code removed (v3.64). Async scanner pending. → **V4-ASYNC** |
 | 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **60% done** | Dashboard + Telegram exist. CI/CD pending. Cloud deferred, REST API not needed. → **V4-CICD** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
 ---
 
-## Next Sprint — v3.64 (Cleanup)
+## Next Sprint — Data Collection Phase (March-April 2026)
 
-| ID | Priority | Description |
-|----|----------|-------------|
-| CQ-1 | MEDIUM | **Delete Dead SQLite Code** — `src/persistence/market_data_store.py` (~600 LOC) is dead code. WAL grew to 52GB before being disabled. Parquet TTL cache replaced it. Delete module + any imports + test file. |
-| CQ-2 | LOW | **Migrate `json.load` → `safe_read_json`** — `daemon_watchdog.py` (5+ places), `src/utils/watchlist.py:53`, multiple `cli/` files. Ensures atomic reads + error handling. |
-| CQ-3 | LOW | **hybrid_fetcher.py Test Coverage → 80%+** — Currently 32%. Mock-based tests for fetch paths, error handling, caching. ~300 LOC test file. |
+No major code changes. Focus on IB Live stability and data accumulation.
+
+| Task | Frequency | Description |
+|------|-----------|-------------|
+| IB Live daily | Daily | Run CARVER portfolio during market hours |
+| Paper vs IB parity | Weekly | Compare paper trader P&L vs IB Live P&L |
+| Slippage monitoring | Weekly | Compare actual slippage vs TCA model predictions (target: < 0.2%) |
+| CPCV re-run | ~May 15 | Quarterly re-optimization with 3 months of new data |
 
 ---
 
@@ -39,7 +42,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | V4-DB | **SQLite Trade Database** | Replace JSON state files with SQLite. JSON is fragile, un-queryable, causes backup file spam. Follow `signal_store.py` pattern (already uses SQLite). Schema: positions, trades, snapshots, decisions. Migration script for existing JSON data. | 2-3 days | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
 | V4-MULTI | **Multi-Portfolio IB Live** | Currently runs 1 of 5 portfolios, wasting 80% of validated signals. Run 2-3 portfolios concurrently with shared IB connection. Requires trade database (V4-DB) for cross-portfolio position tracking. | 3-4 days | V4-DB |
-| V4-CICD | **CI/CD Pipeline** | 3,227 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
+| V4-CICD | **CI/CD Pipeline** | 3,258 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
 
 ### Execution Order
 1. **V4-DB** + **V4-CICD** (parallel, week 1-2)
@@ -77,6 +80,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.64 cleanup: deleted dead SQLite store (-2,508 LOC), json.load→safe_read_json (7 sites), hybrid_fetcher coverage 53%→91% (+78 tests) | v3.64.0 |
 | — | v3.63 sprint: IB limit orders (LMT→60s→MKT fallback), IBS indicator (±10), VIX graduated penalty (-10/-20), HYG-LQD credit spreads in macro scorer, reconciliation market-hours guard, forex JPY coverage | v3.63.0 |
 | — | Indicator optimizer ~750x speedup: 3-layer IndicatorCache + _score_at_bar() + multiprocessing | v3.62.0 |
 | — | Cross-asset macro scorer (AUDUSD-FX: BHP+copper+VIX ±20) | v3.61.0 |

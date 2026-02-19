@@ -4,12 +4,12 @@
 
 ---
 
-## Current State (v3.63.0)
+## Current State (v3.64.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.63.0 |
-| **Tests** | 3,227 passing (ruff 0, mypy 0, pyright 0) |
+| **Version** | v3.64.0 |
+| **Tests** | 3,258 passing (ruff 0, mypy 0, pyright 0) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
@@ -24,11 +24,11 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 
 | Area | Progress | Notes |
 |------|----------|-------|
-| Local Database | 70% | Parquet TTL cache (primary), signal_store.py (SQLite). JSON state files remain → v4.0.0 |
+| Local Database | 75% | Parquet TTL cache (primary), dead SQLite removed (v3.64). JSON state files remain → v4.0.0 |
 | Backtesting | 85% | CPCV 5-fold + NSGA-II + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 97% | IB Live V4 fully operational + limit orders. Missing: multi-portfolio |
-| Code Optimization | 60% | Indicator optimizer 750x speedup done. Async scanner + dead code cleanup pending |
+| Code Optimization | 70% | Indicator optimizer 750x, dead code removed (v3.64). Async scanner pending |
 | Future Roadmap | 60% | Dashboard + Telegram done. CI/CD pending. Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
 
@@ -40,15 +40,9 @@ Completed 2026-02-19. IB limit orders (LMT→60s→MKT), IBS indicator (±10), V
 
 ---
 
-## Phase 1: v3.64 — Cleanup Sprint (1 day)
+## ~~Phase 1: v3.64 — Cleanup Sprint~~ DONE
 
-**Goal**: Remove dead code and improve robustness before long data-collection period.
-
-| ID | Item | Description |
-|----|------|-------------|
-| CQ-1 | Delete `src/persistence/market_data_store.py` | ~600 LOC dead SQLite code (WAL grew to 52GB). Parquet replaced it. |
-| CQ-2 | Migrate `json.load` → `safe_read_json` | daemon_watchdog.py, cli/, watchlist.py — atomic reads + error handling |
-| CQ-3 | hybrid_fetcher tests | Coverage 32% → 80%+. Mock-based, ~300 LOC. |
+Completed 2026-02-19. Deleted dead SQLite store (-2,508 LOC), migrated json.load→safe_read_json (7 sites), hybrid_fetcher coverage 53%→91% (+78 tests).
 
 ---
 
@@ -99,7 +93,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest remain
 
 ### Pillar 4: CI/CD Pipeline (V4-CICD)
 
-**Problem**: 3,227 tests with no automated gate. Bugs can be committed freely.
+**Problem**: 3,258 tests with no automated gate. Bugs can be committed freely.
 **Solution**: GitHub Actions workflow: `pytest` + `ruff` + `pyright` on push/PR. Badge in README.
 **Effort**: 1 day
 **Can run in parallel with V4-DB**.
@@ -157,7 +151,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,227) | Done |
+| **Tests Passing** | 100% | 100% (3,258) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |
@@ -178,7 +172,8 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - Collect 3 months of IB Live trading data (CARVER)
 - Compare IB Live P&L vs paper trader P&L (parity validation)
 - Monitor slippage vs TCA model predictions
-- ~~Ship v3.63 (limit orders + IBS/VIX/credit spread signals)~~ DONE — Ship v3.64 (cleanup)
+- ~~Ship v3.63 (limit orders + IBS/VIX/credit spread signals)~~ DONE
+- ~~Ship v3.64 (cleanup: dead code, safe JSON, test coverage)~~ DONE
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 

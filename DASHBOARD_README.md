@@ -2,7 +2,7 @@
 
 Web-based HTML dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.63.0
+**Current Version**: v3.64.0
 
 ## 🚀 Quick Start
 

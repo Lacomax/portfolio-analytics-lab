@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.64.0] - 2026-02-19
+
+### Removed — Cleanup Sprint
+- **CQ-1**: Deleted dead SQLite OHLCV store: `src/persistence/market_data_store.py` (600 LOC), `tests/test_market_data_store.py` (836 LOC), `tests/test_hybrid_fetcher_cache.py` (203 LOC), `scripts/populate_market_data.py` (501 LOC), `scripts/test_cache_integration.py` (368 LOC). Total: -2,508 LOC.
+- Cleaned `src/market_data/hybrid_fetcher.py`: removed `cache_enabled`/`cache_store` dead code paths.
+
+### Changed
+- **CQ-2**: Migrated 7 `json.load` calls to `safe_read_json` (FileLock-protected atomic reads): daemon_watchdog.py (5), src/utils/watchlist.py (1), cli/scan.py (1).
+
+### Added
+- **CQ-3**: +78 hybrid_fetcher tests (42 → 120). Coverage 53% → 91%. Covers: rate limiting, IBKR fallback, batch errors, cache paths, symbol routing, disconnect lifecycle, singleton pattern.
+- 3,258 tests passing.
+
 ## [3.63.0] - 2026-02-19
 
 ### Added — v3.63 Sprint: IB Live Polish + Signal Enhancements
