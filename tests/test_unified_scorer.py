@@ -365,5 +365,145 @@ class TestConsistencyCalculation:
         assert not np.isnan(signal.score)
 
 
+class TestForexMeanReversion:
+    """Tests for the forex mean-reversion model (v3.58.3)."""
+
+    @pytest.fixture
+    def forex_oversold_data(self):
+        """Generate EURUSD-like data with oversold conditions (RSI ~27, BB -0.93)."""
+        np.random.seed(99)
+        dates = pd.date_range(end=datetime.now(), periods=200, freq="5min")
+
+        # Simulate EURUSD-like price around 1.08 with a recent decline
+        base = 1.08
+        # Gentle uptrend then sharp decline to create oversold
+        prices = np.full(200, base)
+        prices[:150] = base + np.linspace(0, 0.01, 150)  # gentle rise
+        prices[150:] = base + 0.01 - np.linspace(0, 0.025, 50)  # sharp drop
+
+        atr_like = 0.0035  # Typical EURUSD ATR
+
+        df = pd.DataFrame(
+            {
+                "open": prices + np.random.randn(200) * 0.0002,
+                "high": prices + np.abs(np.random.randn(200)) * atr_like * 0.3,
+                "low": prices - np.abs(np.random.randn(200)) * atr_like * 0.3,
+                "close": prices,
+                "volume": np.random.randint(50000, 200000, 200),
+            },
+            index=dates,
+        )
+        return df
+
+    @pytest.fixture
+    def scorer(self):
+        return UnifiedSignalScorer()
+
+    def test_forex_rr_not_killed_by_2pct_floor(self, scorer, forex_oversold_data):
+        """Forex R:R should not be crushed by the price*0.02 stop floor."""
+        signal = scorer.generate_signal(forex_oversold_data, "EURUSD-FX")
+        # For stocks, price*0.02 = 0.0216 would dominate ATR (0.00525)
+        # For forex, stop should be ATR-based only, giving R:R >= 1.0
+        if signal.risk_reward > 0:
+            assert signal.risk_reward >= 1.0, (
+                f"Forex R:R {signal.risk_reward:.2f} too low — "
+                f"price*0.02 floor likely still active"
+            )
+
+    def test_forex_oversold_scores_positive(self, scorer, forex_oversold_data):
+        """Oversold forex should produce a positive score (mean-reversion long bias)."""
+        signal = scorer.generate_signal(forex_oversold_data, "EURUSD-FX")
+        # With 60% reversion weight and oversold conditions, score should be positive
+        # (synthetic data may not reach LONG threshold, but direction must be correct)
+        assert (
+            signal.score > 0
+        ), f"Expected positive score for oversold forex, got {signal.score:.1f}"
+        # Verify reversion component is the dominant positive contributor
+        assert (
+            signal.components["reversion"] > 20
+        ), f"Expected strong reversion signal, got {signal.components['reversion']:.1f}"
+
+    def test_forex_stop_is_atr_based(self, scorer, forex_oversold_data):
+        """Forex stop distance should be small relative to price (ATR-based, not 2%)."""
+        signal = scorer.generate_signal(forex_oversold_data, "EURUSD-FX")
+        if signal.stop_loss > 0 and signal.price > 0:
+            stop_distance = abs(signal.price - signal.stop_loss)
+            stop_pct = stop_distance / signal.price
+            # ATR-based stop for forex should be well under 1% of price
+            # (price*0.02 floor would make it exactly 2%)
+            assert stop_pct < 0.015, (
+                f"Forex stop distance {stop_pct:.4f} too wide — "
+                f"likely using price*0.02 floor instead of ATR"
+            )
+
+    def test_stock_unchanged_by_forex_model(self, scorer):
+        """Stock signal generation should be unaffected by forex model changes."""
+        np.random.seed(42)
+        dates = pd.date_range(end=datetime.now(), periods=200, freq="5min")
+        prices = 100 * np.exp(np.cumsum(np.random.randn(200) * 0.005))
+        df = pd.DataFrame(
+            {
+                "open": prices * (1 + np.random.randn(200) * 0.001),
+                "high": prices * (1 + np.abs(np.random.randn(200)) * 0.005),
+                "low": prices * (1 - np.abs(np.random.randn(200)) * 0.005),
+                "close": prices,
+                "volume": np.random.randint(100000, 1000000, 200),
+            },
+            index=dates,
+        )
+        signal = scorer.generate_signal(df, "AAPL")
+        # Stock should still use price*0.005 floor (reduced from 2% in v3.59.4)
+        if signal.stop_loss > 0 and signal.price > 0:
+            stop_distance = abs(signal.price - signal.stop_loss)
+            min_floor = signal.price * 0.005
+            # Stock stop should be at least the 0.5% floor
+            assert (
+                stop_distance >= min_floor * 0.95
+            ), f"Stock stop {stop_distance:.4f} below 0.5% floor {min_floor:.4f}"
+
+
+class TestMacroScorerIntegration:
+    """Test that macro scorer integrates into generate_signal."""
+
+    def test_audusd_score_includes_macro(self, sample_data):
+        """AUDUSD-FX score is shifted by the macro modifier."""
+        from unittest.mock import patch
+
+        scorer = UnifiedSignalScorer()
+
+        # Get baseline score without macro
+        with patch.object(scorer, "_macro_scorer") as mock_macro:
+            mock_macro.get_macro_score.return_value = 0.0
+            baseline = scorer.generate_signal(sample_data, "AUDUSD-FX")
+
+        # Get score with +15 macro modifier
+        with patch.object(scorer, "_macro_scorer") as mock_macro:
+            mock_macro.get_macro_score.return_value = 15.0
+            modified = scorer.generate_signal(sample_data, "AUDUSD-FX")
+
+        # Modified score should be higher by ~15 (clamped to [-100, 100])
+        expected = min(100, max(-100, baseline.score + 15.0))
+        assert abs(modified.score - expected) < 0.01
+
+    def test_non_aud_score_unaffected(self, sample_data):
+        """Non-AUD symbols get macro_score=0.0 from MacroScorer."""
+        scorer = UnifiedSignalScorer()
+        # MacroScorer.get_macro_score returns 0.0 for non-AUDUSD symbols
+        # so the integration should not change scores for other symbols
+        signal = scorer.generate_signal(sample_data, "AAPL")
+        assert signal.components.get("macro", 0.0) == 0.0
+
+    def test_macro_score_in_components(self, sample_data):
+        """Macro score is logged in the components dict."""
+        from unittest.mock import patch
+
+        scorer = UnifiedSignalScorer()
+        with patch.object(scorer, "_macro_scorer") as mock_macro:
+            mock_macro.get_macro_score.return_value = 12.5
+            signal = scorer.generate_signal(sample_data, "AUDUSD-FX")
+        assert "macro" in signal.components
+        assert signal.components["macro"] == 12.5
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
