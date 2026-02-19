@@ -431,7 +431,13 @@ def on_orphaned_order(
                     order_monitor.track(new_id, symbol)
                 bridge.orders.sl_order_id = new_id
                 bridge.last_ib_stop_price = bridge.effective_stop()
-                bridge.reset_stop_failures()
+                # NOTE: Do NOT reset_stop_failures() here.
+                # placeOrder() returns an ID immediately (async), but IB may
+                # reject 20-200ms later (e.g. Error 110 tick size). Resetting
+                # the counter here prevented MAX_ORPHAN_RETRIES from ever
+                # being reached, causing infinite recovery loops (v3.59.2 fix).
+                # The counter resets naturally via sync_stop_to_ib() on a
+                # successful modify (confirmed synchronously).
                 save_state_fn()
             _log.info("[ORPHAN] %s: Replaced stop %s → %s", symbol, order_id, new_id)
     except Exception:

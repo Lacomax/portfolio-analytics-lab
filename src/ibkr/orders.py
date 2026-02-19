@@ -111,6 +111,66 @@ _FUTURES_TICK_SIZES: dict[str, float] = {
 }
 
 
+# IB-sourced tick tables: per-contract, queried via reqMarketRule().
+# These take priority over the hardcoded tables above because they
+# account for MiFID II RTS 11 liquidity-dependent tick regimes.
+# Format: symbol -> list of (lowEdge, increment) sorted ascending by lowEdge.
+_ib_tick_cache: dict[str, list[tuple[float, float]]] = {}
+
+
+def cache_ib_tick_table(symbol: str, contract: object, ib: object) -> bool:
+    """Fetch and cache the real tick table from IB for a qualified contract.
+
+    Uses ``reqContractDetails()`` → ``marketRuleIds`` → ``reqMarketRule()``
+    to get the exchange-specific tick size bands.  This correctly handles
+    MiFID II RTS 11 liquidity-dependent tick regimes (e.g. LSE stocks where
+    tick size depends on both price AND Average Daily Number of Transactions).
+
+    Args:
+        symbol: Internal trading symbol (e.g., ``"AZN.L"``).
+        contract: A qualified IB ``Contract`` (must have ``conId``).
+        ib: Connected ``IB`` instance with ``reqContractDetails`` and
+            ``reqMarketRule`` methods.
+
+    Returns:
+        True if the tick table was cached successfully.
+    """
+    try:
+        details_list = ib.reqContractDetails(contract)  # type: ignore[union-attr]
+        if not details_list:
+            logger.debug("No contract details for %s", symbol)
+            return False
+
+        rule_ids_str = getattr(details_list[0], "marketRuleIds", "")
+        if not rule_ids_str:
+            logger.debug("No marketRuleIds for %s", symbol)
+            return False
+
+        # Take the first rule ID (primary exchange)
+        rule_id = int(rule_ids_str.split(",")[0])
+        rules = ib.reqMarketRule(rule_id)  # type: ignore[union-attr]
+        if not rules:
+            logger.debug("Empty market rule %d for %s", rule_id, symbol)
+            return False
+
+        # Convert to sorted (lowEdge, increment) bands
+        bands = sorted(
+            [(float(r.lowEdge), float(r.increment)) for r in rules],
+            key=lambda x: x[0],
+        )
+        _ib_tick_cache[symbol.upper()] = bands
+        logger.info(
+            "Cached IB tick table for %s: %d bands (rule %d)",
+            symbol,
+            len(bands),
+            rule_id,
+        )
+        return True
+    except Exception as e:
+        logger.debug("Failed to cache IB tick table for %s: %s", symbol, e)
+        return False
+
+
 def _tick_decimals(tick_size: float) -> int:
     """Get number of decimal places needed for a tick size.
 
@@ -128,6 +188,11 @@ def get_tick_size(symbol: str, price: float = 0.0) -> float:
     Uses exchange-specific tick size tables for correct IB order submission.
     Prevents Error 110 ("Price does not conform to minimum price variation").
 
+    Priority:
+        1. IB-sourced cache (from ``cache_ib_tick_table()``) — per-contract,
+           accounts for MiFID II RTS 11 liquidity-dependent regimes.
+        2. Hardcoded tables below (fallback when IB cache not populated).
+
     Args:
         symbol: Internal trading symbol (e.g., "MKS.L", "AAPL", "MES-FUT")
         price: Current price (needed for banded tick sizes like LSE)
@@ -136,6 +201,17 @@ def get_tick_size(symbol: str, price: float = 0.0) -> float:
         Minimum tick size for the exchange/instrument
     """
     sym_upper = symbol.upper()
+
+    # IB-sourced cache — per-contract, highest priority
+    if sym_upper in _ib_tick_cache:
+        bands = _ib_tick_cache[sym_upper]
+        tick = bands[0][1]  # default: first band
+        for low_edge, increment in bands:
+            if price >= low_edge:
+                tick = increment
+            else:
+                break
+        return tick
 
     # Futures — specific tick per contract
     if sym_upper in _FUTURES_TICK_SIZES:

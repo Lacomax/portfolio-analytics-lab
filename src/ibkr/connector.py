@@ -180,6 +180,11 @@ class IBKRConnector:
         self._error_326_seen: bool = False
         # Suppress auto-reconnect during initial connect() loop
         self._initial_connecting: bool = False
+        # Deferred reconnect flag: set by _on_error() for critical errors,
+        # checked by ensure_connected() on the next scan cycle. This avoids
+        # calling blocking reconnect() from within the ib_async event loop
+        # callback, which causes "This event loop is already running" (v3.59.2).
+        self._needs_reconnect: bool = False
 
         # Register cleanup on process exit
         self._register_cleanup()
@@ -449,18 +454,26 @@ class IBKRConnector:
         """
         Ensure connection is alive, reconnect if needed.
 
-        Improvement (2026-01-20):
-            - Auto-reconnect on stale connections
-            - Prevents manual intervention
-            - Critical for unattended trading
+        Also checks the ``_needs_reconnect`` flag set by ``_on_error()``
+        when a critical IB error (504/1100/1101) occurs inside the
+        ib_async event loop callback (where blocking reconnect is not
+        possible).
 
         Returns:
             True if connected (or reconnected successfully)
         """
         from src.ibkr.exceptions import IBKRConnectionError
 
+        # Check deferred reconnect flag from _on_error() callback
+        if self._needs_reconnect:
+            logger.warning(
+                "[RECONNECT] Deferred reconnect flag set — " "forcing reconnection..."
+            )
+            self._needs_reconnect = False
+            # Fall through to the reconnect logic below
+
         # First check if connection is alive
-        if self.is_connection_alive():
+        elif self.is_connection_alive():
             return True
 
         logger.warning("[WARN] Connection not alive, attempting reconnect...")
@@ -852,13 +865,17 @@ class IBKRConnector:
             self.on_disconnected_callback()
 
         # Auto-reconectar si está habilitado (but not during initial connect or reconnect)
+        # Use deferred flag — this callback runs inside ib_async's event loop.
         if (
             self.auto_reconnect
             and not self._reconnecting
             and not self._initial_connecting
         ):
-            logger.info("Auto-reconnect enabled, attempting to reconnect...")
-            self.reconnect()
+            self._needs_reconnect = True
+            logger.info(
+                "Auto-reconnect: deferred flag set "
+                "(will reconnect on next ensure_connected())"
+            )
 
     def _on_error(
         self, reqId: int, errorCode: int, errorString: str, contract: Any
@@ -897,12 +914,24 @@ class IBKRConnector:
 
         logger.error(f"IB Error {errorCode}: {errorString} (reqId={reqId})")
 
-        # Errores críticos que requieren reconexión
+        # Errores críticos que requieren reconexión.
+        # Set deferred flag instead of calling reconnect() directly — this
+        # callback runs inside ib_async's event loop, and blocking
+        # reconnect() → connect() → ib.connect() uses run_until_complete()
+        # which raises "This event loop is already running" (v3.59.2 fix).
+        # ensure_connected() checks _needs_reconnect on the next scan cycle.
         critical_errors = [504, 1100, 1101]
-        if errorCode in critical_errors:
-            logger.error("Critical error detected, attempting reconnection...")
-            if self.auto_reconnect and not self._reconnecting:
-                self.reconnect()
+        if (
+            errorCode in critical_errors
+            and self.auto_reconnect
+            and not self._reconnecting
+        ):
+            self._needs_reconnect = True
+            logger.error(
+                "Critical error %d detected — deferred reconnect "
+                "flag set (will reconnect on next ensure_connected())",
+                errorCode,
+            )
 
         if self.on_error_callback:
             self.on_error_callback(reqId, errorCode, errorString)

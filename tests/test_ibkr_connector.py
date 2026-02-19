@@ -162,25 +162,30 @@ class TestEventHandlers:
         )
         assert connector._error_326_seen is True
 
-    def test_on_error_critical_triggers_reconnect(self, connector):
-        """Critical error codes (504, 1100, etc.) trigger reconnect."""
+    def test_on_error_critical_sets_deferred_reconnect_flag(self, connector):
+        """Critical error codes (504, 1100, etc.) set deferred reconnect flag.
+
+        v3.59.2: _on_error() no longer calls reconnect() directly because
+        that causes 'event loop already running' from within ib_async callback.
+        Instead it sets _needs_reconnect flag for ensure_connected() to handle.
+        """
         connector.auto_reconnect = True
         connector._reconnecting = False
-        with patch.object(connector, "reconnect") as mock_reconnect:
-            connector._on_error(
-                reqId=-1, errorCode=504, errorString="Not connected", contract=None
-            )
-            mock_reconnect.assert_called_once()
+        connector._needs_reconnect = False
+        connector._on_error(
+            reqId=-1, errorCode=504, errorString="Not connected", contract=None
+        )
+        assert connector._needs_reconnect is True
 
-    def test_on_error_critical_no_reconnect_when_reconnecting(self, connector):
-        """Critical error doesn't trigger reconnect when already reconnecting."""
+    def test_on_error_critical_no_flag_when_reconnecting(self, connector):
+        """Critical error doesn't set flag when already reconnecting."""
         connector.auto_reconnect = True
         connector._reconnecting = True
-        with patch.object(connector, "reconnect") as mock_reconnect:
-            connector._on_error(
-                reqId=-1, errorCode=504, errorString="Not connected", contract=None
-            )
-            mock_reconnect.assert_not_called()
+        connector._needs_reconnect = False
+        connector._on_error(
+            reqId=-1, errorCode=504, errorString="Not connected", contract=None
+        )
+        assert connector._needs_reconnect is False
 
     def test_on_error_callback(self, connector):
         """Error callback is invoked for non-info errors."""
@@ -378,3 +383,66 @@ class TestIsConnectionAlive:
         mock_ib.reqCurrentTime.side_effect = ConnectionError("Lost connection")
         connector.ib = mock_ib
         assert connector.is_connection_alive() is False
+
+
+# =============================================================================
+# Deferred reconnect (v3.59.2)
+# =============================================================================
+
+
+@pytest.mark.skipif(not IB_ASYNC_AVAILABLE, reason="ib_async not installed")
+class TestDeferredReconnect:
+    """Tests for deferred reconnect flag set by _on_error/_on_disconnected.
+
+    v3.59.2: _on_error() no longer calls reconnect() directly (causes
+    'event loop already running' inside ib_async callback). Instead it
+    sets _needs_reconnect for ensure_connected() to handle.
+    """
+
+    @pytest.fixture
+    def connector(self):
+        with patch("src.ibkr.connector.atexit"):
+            return IBKRConnector()
+
+    def test_ensure_connected_honors_deferred_flag(self, connector):
+        """ensure_connected() triggers reconnect when flag is set."""
+        connector._needs_reconnect = True
+        with patch.object(connector, "connect", return_value=True) as mock_conn:
+            result = connector.ensure_connected()
+            assert result is True
+            mock_conn.assert_called_once()
+        assert connector._needs_reconnect is False
+
+    def test_ensure_connected_skips_when_alive(self, connector):
+        """ensure_connected() skips reconnect when connection is alive."""
+        connector._needs_reconnect = False
+        mock_ib = MagicMock()
+        mock_ib.isConnected.return_value = True
+        mock_ib.reqCurrentTime.return_value = "2026-02-19 12:00:00"
+        connector.ib = mock_ib
+        with patch.object(connector, "connect") as mock_conn:
+            result = connector.ensure_connected()
+            assert result is True
+            mock_conn.assert_not_called()
+
+    def test_on_disconnected_sets_flag(self, connector):
+        """_on_disconnected sets deferred flag instead of calling reconnect."""
+        connector.auto_reconnect = True
+        connector._reconnecting = False
+        connector._initial_connecting = False
+        connector._needs_reconnect = False
+        connector._on_disconnected()
+        assert connector._needs_reconnect is True
+
+    def test_on_error_1100_sets_flag(self, connector):
+        """Error 1100 (connectivity lost) sets deferred reconnect flag."""
+        connector.auto_reconnect = True
+        connector._reconnecting = False
+        connector._needs_reconnect = False
+        connector._on_error(
+            reqId=-1,
+            errorCode=1100,
+            errorString="Connectivity between IB and TWS has been lost",
+            contract=None,
+        )
+        assert connector._needs_reconnect is True

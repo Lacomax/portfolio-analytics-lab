@@ -1,12 +1,21 @@
 """
 Tests for tick size lookup and rounding functions in src/ibkr/orders.py.
 
-Coverage: get_tick_size(), round_to_tick_size(), _tick_decimals()
+Coverage: get_tick_size(), round_to_tick_size(), _tick_decimals(),
+          cache_ib_tick_table(), _ib_tick_cache
 """
+
+from unittest.mock import MagicMock
 
 import pytest
 
-from src.ibkr.orders import _tick_decimals, get_tick_size, round_to_tick_size
+from src.ibkr.orders import (
+    _ib_tick_cache,
+    _tick_decimals,
+    cache_ib_tick_table,
+    get_tick_size,
+    round_to_tick_size,
+)
 
 # =============================================================================
 # _tick_decimals tests
@@ -256,3 +265,119 @@ class TestRoundToTickSize:
     # --- Zero price ---
     def test_zero_price(self):
         assert round_to_tick_size(0.0) == 0.0
+
+
+# =============================================================================
+# IB tick cache tests (v3.59.2)
+# =============================================================================
+
+
+class TestIBTickCache:
+    """Tests for IB-sourced tick table cache via reqMarketRule."""
+
+    def setup_method(self):
+        """Clear IB tick cache before each test."""
+        _ib_tick_cache.clear()
+
+    def teardown_method(self):
+        """Clean up IB tick cache after each test."""
+        _ib_tick_cache.clear()
+
+    def test_ib_cache_takes_priority_over_hardcoded(self):
+        """IB-sourced tick table overrides hardcoded LSE table."""
+        # Simulate MiFID II tick table for AZN.L (high-ADNT liquid stock)
+        _ib_tick_cache["AZN.L"] = [
+            (0.0, 0.0001),
+            (1.0, 0.0005),
+            (5.0, 0.001),
+            (10.0, 0.005),
+            (50.0, 0.05),
+            (100.0, 0.05),
+            (500.0, 0.50),
+            (1000.0, 1.00),
+            (10000.0, 2.00),  # MiFID II: tick=2 for 10000-20000 GBp
+            (20000.0, 5.00),
+        ]
+        # The bug: hardcoded table returned 1.0 here, MiFID II requires 2.0
+        assert get_tick_size("AZN.L", 15187.0) == 2.0
+        # Still correct for lower prices
+        assert get_tick_size("AZN.L", 700.0) == 0.50
+
+    def test_ib_cache_case_insensitive(self):
+        """Cache lookup is case-insensitive (symbol uppercased)."""
+        _ib_tick_cache["AZN.L"] = [(0.0, 0.5), (1000.0, 2.0)]
+        assert get_tick_size("azn.l", 1500.0) == 2.0
+
+    def test_fallback_to_hardcoded_when_no_cache(self):
+        """Without cache, hardcoded table is used."""
+        assert "AZN.L" not in _ib_tick_cache
+        assert get_tick_size("AZN.L", 15187.0) == 1.0  # hardcoded
+
+    def test_ib_cache_single_band(self):
+        """Cache with a single band works."""
+        _ib_tick_cache["TEST.L"] = [(0.0, 0.01)]
+        assert get_tick_size("TEST.L", 500.0) == 0.01
+
+    def test_cache_ib_tick_table_success(self):
+        """cache_ib_tick_table() correctly parses IB response."""
+        # Mock IB objects
+        mock_ib = MagicMock()
+        mock_contract = MagicMock()
+
+        # Mock reqContractDetails
+        mock_details = MagicMock()
+        mock_details.marketRuleIds = "42,99"
+        mock_ib.reqContractDetails.return_value = [mock_details]
+
+        # Mock reqMarketRule with PriceIncrement-like objects
+        rule1 = MagicMock()
+        rule1.lowEdge = 0.0
+        rule1.increment = 0.5
+        rule2 = MagicMock()
+        rule2.lowEdge = 1000.0
+        rule2.increment = 2.0
+        mock_ib.reqMarketRule.return_value = [rule1, rule2]
+
+        result = cache_ib_tick_table("AZN.L", mock_contract, mock_ib)
+        assert result is True
+        assert "AZN.L" in _ib_tick_cache
+        assert _ib_tick_cache["AZN.L"] == [(0.0, 0.5), (1000.0, 2.0)]
+
+        # Verify reqMarketRule called with first rule ID
+        mock_ib.reqMarketRule.assert_called_once_with(42)
+
+    def test_cache_ib_tick_table_no_details(self):
+        """Returns False when reqContractDetails returns empty."""
+        mock_ib = MagicMock()
+        mock_ib.reqContractDetails.return_value = []
+        result = cache_ib_tick_table("FOO", MagicMock(), mock_ib)
+        assert result is False
+
+    def test_cache_ib_tick_table_no_market_rule_ids(self):
+        """Returns False when contract has no marketRuleIds."""
+        mock_ib = MagicMock()
+        mock_details = MagicMock()
+        mock_details.marketRuleIds = ""
+        mock_ib.reqContractDetails.return_value = [mock_details]
+        result = cache_ib_tick_table("FOO", MagicMock(), mock_ib)
+        assert result is False
+
+    def test_cache_ib_tick_table_exception_handled(self):
+        """Exceptions are caught and return False."""
+        mock_ib = MagicMock()
+        mock_ib.reqContractDetails.side_effect = RuntimeError("Disconnected")
+        result = cache_ib_tick_table("FOO", MagicMock(), mock_ib)
+        assert result is False
+
+    def test_round_to_tick_with_ib_cache(self):
+        """End-to-end: AZN.L at 15187 rounded with MiFID II tick=2."""
+        _ib_tick_cache["AZN.L"] = [
+            (0.0, 0.5),
+            (1000.0, 1.0),
+            (10000.0, 2.0),
+        ]
+        tick = get_tick_size("AZN.L", 15187.0)
+        assert tick == 2.0
+        # 15187 is odd → round to nearest even (15186 or 15188)
+        result = round_to_tick_size(15187.0, tick_size=tick)
+        assert result == 15188.0  # 15187/2 = 7593.5 → rounds to 7594 → 15188

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from src.ibkr.orders import cache_ib_tick_table
 from src.ibkr.symbol_router import create_ib_contract, parse_symbol
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 from src.utils.currency import get_price_in_usd
@@ -108,10 +109,17 @@ def prequalify_contracts(
 
     symbols = list(validated_symbols.keys())
     failed: list[str] = []
+    tick_cached = 0
     for symbol in symbols:
         contract = get_contract(symbol, contract_cache, connector, _log)
         if contract is None:
             failed.append(symbol)
+        elif (
+            connector
+            and connector.ib
+            and cache_ib_tick_table(symbol, contract, connector.ib)
+        ):
+            tick_cached += 1
 
     # Retry failed symbols once after 2s (handles transient IB timeouts)
     if failed:
@@ -138,9 +146,10 @@ def prequalify_contracts(
             ", ".join(failed),
         )
     _log.info(
-        "[STARTUP] %d/%d symbols qualified on IB",
+        "[STARTUP] %d/%d symbols qualified on IB (%d tick tables cached)",
         len(symbols) - len(failed),
         len(symbols),
+        tick_cached,
     )
 
 
