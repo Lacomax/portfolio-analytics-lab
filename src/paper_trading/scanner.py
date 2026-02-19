@@ -814,7 +814,7 @@ class Scanner:
                     self._logger.debug(f"Sector regime check error for {sym}: {e}")
                     sector_regime_ok = False
 
-            # Momentum and volume
+            # Momentum and volume (UI flags only — not used in entry logic)
             momentum_ok = False
             momentum_bars_count = 0
             volume_mult = None
@@ -822,6 +822,10 @@ class Scanner:
                 try:
                     close_col = "close" if "close" in df.columns else "Close"
                     closes = df[close_col].values
+                    # Count consecutive bars moving in signal direction,
+                    # working backwards from the second-to-last bar (index -2)
+                    # to avoid the current incomplete bar (-1). Breaks on
+                    # first reversal to measure unbroken momentum streak.
                     for i in range(2, min(12, len(closes))):
                         if is_long:
                             if closes[-i] > closes[-i - 1]:
@@ -869,7 +873,11 @@ class Scanner:
             quality = sig.get("entry_quality", "POOR")
             rr = sig.get("risk_reward", 0)
 
-            # Pre-compute per-portfolio signal criteria
+            # Pre-compute per-portfolio signal criteria (UI flags only).
+            # These approximate core can_enter_*() checks for the /signals
+            # Telegram display.  The AUTHORITATIVE entry gate is in
+            # entry_pipeline → core entry_filters; these flags may diverge
+            # slightly (e.g. no cash/correlation/cooldown checks here).
             _portfolio_criteria: dict[str, bool] = {}
             _base_ok = (
                 is_long  # No portfolio supports SHORT entries currently

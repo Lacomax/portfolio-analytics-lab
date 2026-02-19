@@ -413,9 +413,11 @@ class ExitPipeline:
         if not portfolio:
             return None, None
 
-        # EOD check (I/O: calendar) — skip 24h/near-24h markets
-        # CFDs are NOT exempt: they follow underlying exchange hours
-        # (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST)
+        # EOD check (I/O: calendar) — CLOSE positions near market close.
+        # Semantically different from entry_pipeline's EOD check which
+        # REJECTS new entries.  CFDs are NOT exempt: they follow underlying
+        # exchange hours (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST).
+        # Note: is_futures() catches MET-FUT (crypto futures) via -FUT suffix.
         if not is_crypto(symbol) and not is_futures(symbol) and not is_forex(symbol):
             try:
                 eod_minutes = self._cfg.market_hours.eod_close_minutes
@@ -557,6 +559,15 @@ class ExitPipeline:
         current_price: float,
     ) -> str | None:
         """Check MAX-specific exit conditions with differentiated crypto vs stock parameters.
+
+        Policy divergence from SMART/HYBRID/CARVER partial exits:
+          - SMART/HYBRID/CARVER use core ``check_smart_partial_exit()`` with
+            config-driven thresholds (tier1/tier2 from TradingConfig).
+          - MAX uses hardcoded constants from ``constants.py``
+            (MAX_PARTIAL_CRYPTO=0.02, MAX_PARTIAL_STOCK=0.025, etc.)
+            plus commission-aware breakeven and explicit time exits.
+        This is intentional: MAX was CPCV-optimized with its own parameter
+        set that differs from the config-driven partial exit logic.
 
         Returns exit reason if should close, None otherwise.
         """
@@ -733,7 +744,14 @@ class ExitPipeline:
     def try_signal_aware_reset(
         self, portfolio_name: str, symbol: str, position: Position, current_price: float
     ) -> bool:
-        """Signal-aware V1: Try to reset trailing stop instead of exiting."""
+        """Signal-aware V1: Try to reset trailing stop instead of exiting.
+
+        State coupling: mutates ``position.trailing_resets``,
+        ``position.last_reset_time``, and ``position.trailing_stop`` directly.
+        These fields live on ``Position`` (src/core/types.py). Changes to
+        reset limits or cooldown logic here require matching Position fields.
+        IB Live has an independent copy in ``src/ib_live/exit_executor.py``.
+        """
         sa = self.config.signal_aware
 
         if not sa.v1_enabled:

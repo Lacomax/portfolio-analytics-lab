@@ -340,7 +340,10 @@ class EntryPipeline:
         if not ok:
             return False, reason
 
-        # EOD check (I/O: calendar) — exempt 24h/near-24h instruments
+        # EOD check (I/O: calendar) — REJECT new entries near market close.
+        # Semantically different from exit_pipeline's EOD check which CLOSES
+        # existing positions.  Both use calendar.should_close_for_eod() but
+        # entry also checks is_market_open() and live price availability.
         # CFDs are NOT exempt: they follow underlying exchange hours
         # (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST). Bug fix v3.55.2.
         from src.core.symbol_classifier import is_forex, is_futures
@@ -394,7 +397,12 @@ class EntryPipeline:
         if vix_mult <= 0:
             return False, "VIX panic: no entries"
 
-        # Cash check (margin-based for derivatives, notional for stocks/crypto)
+        # Cash check — minimum cost varies by instrument type:
+        #   CFD:     margin deposit  = price * margin_pct/100 (e.g. 5%)
+        #   Futures: fixed margin    = spec.margin_per_contract
+        #   Forex:   min lot * price = ~$1K for 1000 units
+        #   Stock/crypto: notional   = price * min_shares (1 or 0.01)
+        # Then adds minimum commission to get total floor.
         price = signal.get("entry_price", signal.get("price", 0))
         if price > 0:
             is_crypto_sym = is_crypto(symbol)
@@ -718,8 +726,11 @@ class EntryPipeline:
             return False
         direction = "long" if score > 0 else "short"
 
-        # Convert international stock prices from local currency to USD
-        # (e.g., MTN.JO 18501 ZAR → ~$1017 USD, 9984.T 8000 JPY → ~$54 USD)
+        # Convert international stock prices from local currency to USD.
+        # Uses get_fx_rate() (not get_price_in_usd()) because we need the
+        # raw rate to convert multiple signal fields (entry, stop, target,
+        # ATR, signal_price).  Exit pipeline uses get_price_in_usd() for a
+        # single price — both use the same underlying FX rates.
         fx_rate = get_fx_rate(symbol)
         if fx_rate != 1.0:
             entry_price = entry_price * fx_rate
