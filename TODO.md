@@ -1,26 +1,28 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-19 — v3.61.0
+**Updated**: 2026-02-19 — v3.62.0
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.61.0, 3,134 tests, 154 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.62.0, 3,172 tests, 154 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
 | 1 | Base de Datos Local (SQLite OHLCV + trades) | **70% done** | Parquet TTL cache = primary data store. SQLite OHLCV store is dead code (52GB WAL). Trade state still in JSON. → **V4-DB** |
-| 2 | Mejoras Backtesting (walk-forward, VectorBT) | **80% done** | CPCV 5-fold + NSGA-II optimizer + TCA all exist. Signal degradation curves deferred. VectorBT removed. → **BT-1, BT-2, BT-3** |
+| 2 | Mejoras Backtesting (walk-forward, VectorBT) | **85% done** | CPCV 5-fold + NSGA-II optimizer + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
 | 4 | Integración IB TWS (live trading) | **95% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto). Missing: multi-portfolio, limit orders. → **IB-1, IB-2, IB-3** |
-| 5 | Optimización Código (indicators, profiling) | **40% done** | Custom indicators work. No profiling done. Async scanner pending. Dead SQLite code to remove. → **V4-ASYNC, CQ-1, CQ-2** |
+| 5 | Optimización Código (indicators, profiling) | **60% done** | Indicator optimizer 750x speedup done (v3.62.0). Async scanner pending. Dead SQLite code to remove. → **V4-ASYNC, CQ-1** |
 | 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **60% done** | Dashboard + Telegram exist. CI/CD pending. Cloud deferred, REST API not needed. → **V4-CICD** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
 ---
 
-## Next Sprint — v3.62 (IB Live Polish + Signals)
+## Next Sprint — v3.63 (IB Live Polish + Signals)
+
+**Goal**: Reduce execution friction, enhance signal quality, fix edge cases before data collection.
 
 | ID | Priority | Description |
 |----|----------|-------------|
@@ -33,11 +35,11 @@ The original 7-area brainstorming list from early in the project has been reconc
 
 ---
 
-## Next Sprint — v3.63 (Cleanup)
+## v3.64 — Cleanup Sprint
 
 | ID | Priority | Description |
 |----|----------|-------------|
-| CQ-1 | MEDIUM | **Delete Dead SQLite Code** — `src/persistence/market_data_store.py` (~600 LOC) is dead code. WAL grew to 52GB before being disabled. Parquet TTL cache replaced it. Delete module + any imports. |
+| CQ-1 | MEDIUM | **Delete Dead SQLite Code** — `src/persistence/market_data_store.py` (~600 LOC) is dead code. WAL grew to 52GB before being disabled. Parquet TTL cache replaced it. Delete module + any imports + test file. |
 | CQ-2 | LOW | **Migrate `json.load` → `safe_read_json`** — `daemon_watchdog.py` (5+ places), `src/utils/watchlist.py:53`, multiple `cli/` files. Ensures atomic reads + error handling. |
 | CQ-3 | LOW | **hybrid_fetcher.py Test Coverage → 80%+** — Currently 32%. Mock-based tests for fetch paths, error handling, caching. ~300 LOC test file. |
 
@@ -52,7 +54,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | V4-DB | **SQLite Trade Database** | Replace JSON state files with SQLite. JSON is fragile, un-queryable, causes backup file spam. Follow `signal_store.py` pattern (already uses SQLite). Schema: positions, trades, snapshots, decisions. Migration script for existing JSON data. | 2-3 days | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
 | V4-MULTI | **Multi-Portfolio IB Live** | Currently runs 1 of 5 portfolios, wasting 80% of validated signals. Run 2-3 portfolios concurrently with shared IB connection. Requires trade database (V4-DB) for cross-portfolio position tracking. | 3-4 days | V4-DB |
-| V4-CICD | **CI/CD Pipeline** | 3,134 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
+| V4-CICD | **CI/CD Pipeline** | 3,172 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
 
 ### Execution Order
 1. **V4-DB** + **V4-CICD** (parallel, week 1-2)
@@ -90,6 +92,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | Indicator optimizer ~750x speedup: 3-layer IndicatorCache + _score_at_bar() + multiprocessing | v3.62.0 |
 | — | Cross-asset macro scorer (AUDUSD-FX: BHP+copper+VIX ±20) | v3.61.0 |
 | — | NSGA-II indicator optimizer (8 markets × 9 params × 3 objectives) | v3.60.0 |
 | — | IB Live: EOD close+orphan race fix, Yahoo batch filter, partial exit int() | v3.59.4 |
@@ -99,7 +102,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | — | God-file decomposition: paper_trader (4100→961), config (2747→package), ib_live (4003→1155), telegram (5100→2098) | v3.34-v3.48 |
 | — | CPCV backtest engine (5-fold, 80K combos, incremental metrics) | v3.52-v3.54 |
 | — | IB Live V4: 3-layer stops, futures, CFDs, crypto software stops, fill confirmation | v3.39-v3.50 |
-| — | 3,134 tests passing, ruff/mypy/pyright all zero errors | v3.61.0 |
+| — | 3,172 tests passing, ruff/mypy/pyright all zero errors | v3.62.0 |
 
 ---
 

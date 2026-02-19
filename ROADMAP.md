@@ -4,12 +4,12 @@
 
 ---
 
-## Current State (v3.61.0)
+## Current State (v3.62.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.61.0 |
-| **Tests** | 3,134 passing (ruff 0, mypy 0, pyright 0) |
+| **Version** | v3.62.0 |
+| **Tests** | 3,172 passing (ruff 0, mypy 0, pyright 0) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
@@ -25,16 +25,16 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Area | Progress | Notes |
 |------|----------|-------|
 | Local Database | 70% | Parquet TTL cache (primary), signal_store.py (SQLite). JSON state files remain → v4.0.0 |
-| Backtesting | 80% | CPCV 5-fold + NSGA-II + TCA. Missing: signal degradation curves |
+| Backtesting | 85% | CPCV 5-fold + NSGA-II + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 95% | IB Live V4 fully operational. Missing: multi-portfolio, limit orders |
-| Code Optimization | 40% | Custom indicators done. Async scanner + dead code cleanup pending |
+| Code Optimization | 60% | Indicator optimizer 750x speedup done. Async scanner + dead code cleanup pending |
 | Future Roadmap | 60% | Dashboard + Telegram done. CI/CD pending. Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
 
 ---
 
-## Phase 1: v3.62 — IB Live Polish + Signal Enhancements (2-3 days)
+## Phase 1: v3.63 — IB Live Polish + Signal Enhancements (2-3 days)
 
 **Goal**: Reduce execution friction, enhance signal quality (Reddit research findings), fix edge cases before data collection.
 
@@ -49,7 +49,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 
 ---
 
-## Phase 2: v3.63 — Cleanup Sprint (1 day)
+## Phase 2: v3.64 — Cleanup Sprint (1 day)
 
 **Goal**: Remove dead code and improve robustness before long data-collection period.
 
@@ -108,7 +108,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest remain
 
 ### Pillar 4: CI/CD Pipeline (V4-CICD)
 
-**Problem**: 3,134 tests with no automated gate. Bugs can be committed freely.
+**Problem**: 3,172 tests with no automated gate. Bugs can be committed freely.
 **Solution**: GitHub Actions workflow: `pytest` + `ruff` + `pyright` on push/PR. Badge in README.
 **Effort**: 1 day
 **Can run in parallel with V4-DB**.
@@ -166,7 +166,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,134) | Done |
+| **Tests Passing** | 100% | 100% (3,172) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |
@@ -187,7 +187,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - Collect 3 months of IB Live trading data (CARVER)
 - Compare IB Live P&L vs paper trader P&L (parity validation)
 - Monitor slippage vs TCA model predictions
-- Ship v3.62 (limit orders + IBS/VIX/credit spread signals) and v3.63 (cleanup)
+- Ship v3.63 (limit orders + IBS/VIX/credit spread signals) and v3.64 (cleanup)
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 
