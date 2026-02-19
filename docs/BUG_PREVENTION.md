@@ -1,0 +1,615 @@
+# Recurring Bug Prevention (Lessons from CHANGELOG)
+
+Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid them proactively.**
+
+## 1. Function Argument Mismatches (5+ occurrences)
+- **Pattern**: Wrong argument order in notification calls
+- **Examples**: v3.28.18, v3.28.7 - entry/exit notification args wrong order
+- **Prevention**: Use **keyword arguments** for functions with 4+ parameters
+- **Bad**: `add_notification(portfolio, symbol, price, shares, direction, stop)`
+- **Good**: `add_notification(portfolio=p, symbol=s, price=pr, direction=d)`
+
+## 2. V3/V4 Data Structure Differences (4+ occurrences)
+- **Pattern**: V3 `{"con": {...}}` vs V4 `{"portfolios": {"conservative": {...}}}`
+- **Examples**: v3.28.14, v3.28.21 - Telegram reading wrong structure
+- **Prevention**: Always use `_extract_portfolios(state)` helper when reading state
+
+## 3. Case-Sensitivity in DataFrame Columns (3+ occurrences)
+- **Pattern**: `df["Close"]` fails when HybridFetcher returns `df["close"]`
+- **Examples**: v3.29.11, v3.28.22 - MO/VL columns showing "--"
+- **Prevention**: Use case-insensitive access:
+  ```python
+  close_col = "close" if "close" in df.columns else "Close"
+  ```
+
+## 4. Dataclass vs Dict Access Confusion (3+ occurrences)
+- **Pattern**: `obj.get("field")` on dataclass (should be `obj.field`)
+- **Examples**: v3.28.7 - MarketHours treated as dict
+- **Prevention**: Check type annotation before access
+
+## 5. Silent Exception Handlers (34+ occurrences)
+- **Pattern**: `except Exception: pass` hides bugs
+- **Examples**: v3.28.0, v3.28.11 - 34 silent handlers found
+- **Prevention**: Always log at DEBUG level:
+  ```python
+  except Exception:
+      logger.debug("Context: %s", context, exc_info=True)
+  ```
+
+## 6. Missing Currency Conversion (3+ occurrences)
+- **Pattern**: International stocks use local currency (JPY, GBP pence)
+- **Examples**: v3.28.16, v3.28.20 - Cash check failed for .T, .L stocks
+- **Prevention**: Always use `get_price_in_usd(price, symbol)` for comparisons
+
+## 7. Market Hours/Timezone Bugs (5+ occurrences)
+- **Pattern**: EOD close only checked US, missing EU/Asia markets
+- **Examples**: v3.28.6, v3.28.20 - European stocks not closing at EOD
+- **Prevention**: Use `should_close_for_eod(symbol)` which detects market from suffix
+
+## 8. Threading/Cache Issues (4+ occurrences)
+- **Pattern**: Race conditions, cache not working, memory leaks
+- **Examples**: v3.28.0 - correlation cache never used, ThreadPoolExecutor leak
+- **Prevention**:
+  - Use persistent thread pools (create once in `__init__`)
+  - Set cache TTL > max cycle time
+  - Use locks around shared dict access
+
+## 9. Portfolio Letter Collision
+- **Pattern**: `pname[0]` fails when multiple portfolios start with same letter
+- **Example**: v3.28.15 - CONSERVATIVE and CARVER both 'c'
+- **Prevention**: Use explicit mapping: `flag_letters = {"conservative": "C", "carver": "K"}`
+
+## 10. Partial Exit Tracking (3+ occurrences)
+- **Pattern**: Partial exits counted separately inflate win rate
+- **Examples**: v3.29.8, v3.28.1, v3.29.11
+- **Prevention**: Link via `position_id`, combine for WR calculation
+
+## 11. Telegram Message Truncation
+- **Pattern**: Messages >4096 chars cause BadRequest
+- **Example**: v3.28.0
+- **Prevention**: Always truncate before send: `msg[:4000] + "..." if len(msg) > 4000 else msg`
+
+## 12. Hardcoded Values (12+ CRITICAL fixes)
+- **Pattern**: Magic numbers instead of config.yaml
+- **Examples**: v3.25.0 - 12 CRITICAL hardcoded value fixes
+- **Prevention**: NEVER hardcode. Always: `cfg.risk.min_rr_ratio`
+
+## 13. IB Async Order Rejection (Phantom Positions)
+- **Pattern**: `placeOrder()` returns an ID immediately, but IB rejects the order 50-200ms later
+- **Example**: v3.39.6 — 4 phantom crypto SHORT positions, 211 orphan recovery loops
+- **Prevention**: ALWAYS call `wait_for_fill()` after `create_order()` before writing state
+- **Also**: Use `qualifyContracts()` validation (conId > 0) to catch unsupported instruments early
+
+## 14. IB Exit Flow Needs Same Fill Confirmation as Entry
+- **Pattern**: `_execute_full_exit()` assumes close order fills immediately, removes position from state, but IB may reject or delay the fill (market closed, insufficient margin, etc.)
+- **Example**: v3.44.1 — position removed from state but close order not filled; IB position orphaned with no stop protection and no bot tracking
+- **Prevention**: Exit flow MUST mirror entry flow: call `wait_for_fill()` after `create_order()`. On failure, set `orders.state = "CLOSING"` (prevents duplicate orders) and keep position in state for retry next cycle. Use `TIF=GTC` for manual/roll/crypto closes so orders survive market close.
+- **General rule**: Any time an IB order is placed (entry, exit, modify), confirm the outcome before mutating local state. The async nature of IB applies equally to all order types.
+
+## 15. Watchlist Keys Must ALL Be Loaded
+- **Pattern**: Scanner `_load_validated_symbols()` only loads some watchlist keys, not all instrument types
+- **Example**: v3.44.5 — `validated_futures_4h` (9 CME) and `validated_forex_4h` (4 pairs) were in the watchlist but never loaded → 13 symbols invisible to scanner for days
+- **Prevention**: When adding new instrument types, update THREE places: watchlist JSON, `_load_validated_symbols()` loader, and `/signals` market grouping (markets dict + headers + loop + market_hours mapping)
+
+## 16. SHORT Signals Must Check Direction
+- **Pattern**: Scanner `_build_portfolio_flags()` checks regime/quality/score but not signal direction
+- **Example**: v3.44.5 — STRONG_SHORT signals showed "." flag (passes scan checks), but entry pipeline silently rejected them because no portfolio trades shorts
+- **Prevention**: Include `is_long` in `_base_ok` computation. Only bullish signals should show "." flag.
+
+## 17. IB Fractional Shares Rejected (Error 10243)
+- **Pattern**: Position sizers return floats, IB requires integers for non-crypto
+- **Example**: v3.44.5 — ALL stock/ETF/futures entries blocked with "Fractional-sized order cannot be placed via API"
+- **Prevention**: ALWAYS `int(shares)` for stocks/ETFs/futures. Only spot crypto keeps decimals. Pattern: `if spot_crypto: round(shares, 8) else: int(shares)`
+
+## 18. Futures Sizing Is Margin-Based, Not Notional
+- **Pattern**: Stocks/crypto sizing compares notional value (shares * price) against equity %. Futures sizing was incorrectly comparing notional instead of margin.
+- **Example**: v3.44.6 — MGC-FUT at $2,900 * 10 multiplier = $29,000 notional vs $2,000 cap (20% of $10K) = 0 contracts. But futures only require $1,500 margin deposit → should allow 1 contract.
+- **Prevention**: `calculate_futures_size()` uses `max_value / margin_per_contract`, NOT `max_value / (price * multiplier)`. Notional is implicit exposure, margin is actual capital requirement. At $10K equity with 20% cap = $2K, most CME micros allow 0-2 contracts based on margin.
+
+## 19. Telegram Sent Log for Debugging
+- **Pattern**: Debugging what the user sees requires Telegram access or log reconstruction
+- **Example**: v3.44.5 — Added `data/telegram_sent.log` with RotatingFileHandler (512KB, 2 backups) logging every outgoing message (HTML stripped, timestamped, source-tagged)
+- **Prevention**: Read `telegram_sent.log` to see exactly what was sent to user. Enables debugging without Telegram client or bot token.
+
+## 20. Watchlist Keys Must ALL Be Loaded (v3.44.5)
+- **Pattern**: When adding a new instrument type (futures/forex/CFDs), add its `validated_*` key to `_load_validated_symbols()` in paper_trader_v4.py AND ib_live_v4.py.
+- **v3.44.5 bug**: `validated_futures_4h` (9 CME) and `validated_forex_4h` (4 pairs) never loaded → 13 symbols invisible. Also update `/signals` market grouping in commands_market.py.
+- **Prevention**: After adding new watchlist JSON key → grep for `validated_` in paper_trader_v4.py, ib_live_v4.py, and commands_market.py.
+
+## 21. IB Fractional Shares → Error 10243 (v3.44.5)
+- **Pattern**: IB API requires integer `totalQuantity` for all non-crypto instruments. Position sizers return floats.
+- **Prevention**: ALWAYS `int(shares)` for stocks/ETFs/futures/CFDs. Only spot crypto keeps decimals.
+
+## 22. IB + Yahoo Currency Mismatch for International Stocks (v3.44.5)
+- **Pattern**: Yahoo returns local-currency prices (.JO=ZAR, .L=GBp, .T=JPY). IB expects instrument's trading currency (usually USD).
+- **Prevention**: Convert ALL signal prices (entry/stop/target/ATR) via `get_price_in_usd()` BEFORE IB order placement.
+
+## 23. Futures Sizing Is Margin-Based, Not Notional (v3.44.6)
+- **Pattern**: Stocks/crypto sizing compares notional against equity %. Futures sizing must compare **margin** against equity %.
+- **Prevention**: `calculate_futures_size()` uses `max_value / margin_per_contract`, NOT `max_value / (price * multiplier)`.
+
+## 24. IPC Between Daemons Must Use Files, Not Memory (v3.44.4)
+- **Pattern**: Telegram and paper_trader_v4.py are separate processes. Communication MUST go through JSON files (e.g. `close_requests.json`).
+- **v3.44.4 bug**: During god-file decomposition, the file-reading code was lost, making `/close` silently dead for months.
+
+## 25. IB Repriced Orders (Error 399) Need Extra Wait (v3.44.7)
+- **Pattern**: When IB reprices an order, it stays alive with status "Submitted"/"PreSubmitted". Do NOT cancel after initial `wait_for_fill()` timeout.
+- **Prevention**: Check order status — if still Submitted/PreSubmitted, wait one additional timeout period. The repriced order may fill at the exchange-adjusted price.
+
+## 26. CFD/Futures Margin-Based Cash Accounting (v3.45.1)
+- **Pattern**: Leveraged derivatives (CFDs, futures) require **margin deposits** (5-20% of notional), not full notional value. ALL cash checks, position caps, and exit cash returns must use **margin cost**, not notional exposure.
+- **v3.45.0 bug**: IBUS500-CFD at $6,000 with 6 contracts → entry pipeline compared $36,000 notional against $14,000 cash → rejected. Should compare $1,800 margin (5% * $6,000 * 6) → accepted. Same bug blocked ALL futures since v3.44.0.
+- **Prevention**:
+  - **Position dataclass**: Store `margin_cost` per contract (0.0 for stocks/crypto = use notional)
+  - **Entry cash checks**: For CFDs use `price * margin_pct/100`, for futures use `margin_per_contract` from registry
+  - **20% equity cap**: Compare `contracts * margin_cost` against cap, not `contracts * price * multiplier`
+  - **Exit cash return**: Release `margin_cost * shares + P&L` for derivatives (margin_cost > 0)
+  - **Sizing formulas**: CFDs: `int((equity * max_pct/100) / (price * margin_pct/100))`. Futures: `int((equity * max_pct/100) / margin_per_contract)`
+- **Files**: entry_pipeline.py (early check, cap, deduction), exit_pipeline.py (cash return), types.py (margin_cost field)
+
+## 27. IB Partial Exits Need Fill Confirmation Too (v3.45.2)
+- **Pattern**: ANY IB order that modifies state (entry, full exit, OR partial exit) must call `wait_for_fill()` before updating position fields. This was already documented for entry (#13) and full exit (#14), but partial exits were missing the same protection.
+- **v3.45.2 bug**: `_execute_partial_exit()` placed a market close order via `create_order()` then immediately reduced `pos.shares` and modified the bracket stop order quantity — WITHOUT confirming the close order filled. If rejected (market closed, insufficient margin), position shares would be desynchronized from IB.
+- **Prevention**:
+  - After `create_order()` → `wait_for_fill(timeout=bracket_order_timeout)`
+  - Handle Error 399 repricing: if still "Submitted"/"PreSubmitted", wait one more timeout period
+  - If still unfilled: `cancel_order()` + `return` (defer to next cycle, do NOT update state)
+  - Only reduce shares, modify stops, and save state AFTER confirmed fill
+- **General rule**: Search `create_order(` in ib_live_v4.py — every occurrence MUST be followed by `wait_for_fill()` before any state change.
+
+## 28. IB Bracket Orders Must Use Native Currency (v3.45.3)
+- **Pattern**: Signal prices are stored in USD (converted by scanner via `get_price_in_usd()`). IB API interprets bracket order prices (stop_loss, target) in the **contract's trading currency** (EUR for .MC/.MI/.PA, GBX for .L, JPY for .T). Sending USD prices to IB for European stocks creates a stop loss ABOVE market price → immediate trigger → phantom loop.
+- **v3.45.3 bug**: IBE.MC entry at 19.49 EUR. Stop loss 22.31 USD sent to IB, interpreted as 22.31 EUR (above market) → stop triggered instantly → reconciliation removed phantom → next cycle re-entered → **infinite loop**. 21 phantom removals for IBE.MC on Feb 10, plus UCG.MI, BNP.PA, TEF.MC all affected.
+- **Prevention**: Convert USD back to native currency (`price / get_fx_rate(symbol)`) at ALL IB price interfaces:
+  - `_execute_entry()`: bracket order stop_loss and target
+  - `_sync_stop_to_ib()`: trailing stop modifications
+  - `_place_protective_stop()`: emergency protective stops
+  - `_get_current_price()` override: live price → USD conversion before storing
+- **General rule**: Search `OrderRequest(` and `modify_order(` in ib_live_v4.py — every stop/target price MUST pass through `/ get_fx_rate(symbol)` for non-USD instruments.
+
+## 29. Python Logger Handler Duplication (v3.45.3)
+- **Pattern**: `logging.getLogger(name)` returns a singleton. `addHandler()` on module-level code adds handlers cumulatively if the module is imported more than once. Running `python script.py` loads it as `__main__`, but another module importing `from script import func` loads it again as `script` — doubling all handlers.
+- **v3.45.3 bug**: `telegram_daemon.py` (runs as `__main__`) + `scheduler.py` does `from telegram_daemon import async_read_json` → module-level `_sent_logger.addHandler(handler)` runs twice → every log entry appears twice in `telegram_sent.log`.
+- **Prevention**: Always guard handler addition:
+  ```python
+  if not logger.handlers:
+      logger.addHandler(handler)
+  ```
+
+## 30. CFD Symbols Need Registry-Based Currency Lookup (v3.45.5)
+- **Pattern**: CFD symbols (IBJP225-CFD, IBUS500-CFD) do NOT encode their trading currency in the exchange suffix. Unlike stocks (.T=JPY, .L=GBX) or forex (EURUSD), CFDs use generic `-CFD` suffix regardless of currency. Using exchange-suffix matching treats all CFDs as USD.
+- **v3.45.5 bug**: `get_fx_rate("IBJP225-CFD")` returned 1.0 (USD) because suffix `-CFD` has no currency mapping. IBJP225 trades in JPY → sizing calculated ~150x too few contracts, P&L conversion wrong.
+- **Prevention**: For CFD symbols, look up `CfdIndexSpec.currency` from `src/core/futures_registry.py` and map to the correct FX rate. The registry is the single source of truth for CFD contract specs including currency.
+  ```python
+  # CORRECT - registry lookup
+  spec = get_cfd_spec(symbol)  # → CfdIndexSpec(currency="JPY", ...)
+  rate = get_fx_rate_for_currency(spec.currency)
+
+  # WRONG - suffix matching
+  rate = get_fx_rate(symbol)  # → 1.0 (no suffix match for -CFD)
+  ```
+
+## 31. Margin Instruments Equity = Margin Deposited + PnL, NOT Full Notional (v3.45.5)
+- **Pattern**: Equity recalculation for portfolio tracking must distinguish between cash instruments (stocks, crypto) and margin instruments (CFDs, futures, forex). Cash instruments contribute `shares * current_price` to equity. Margin instruments contribute `margin_deposited + unrealized_PnL` — the actual capital at risk.
+- **v3.45.5 bug**: `_recalculate_equity()` in ib_live_v4.py used `shares * price * multiplier` for ALL instruments. One IBUS30-CFD position (6 contracts * $42,000 notional = $252K) inflated equity from $10K to $109K. This caused position sizing to allow 10x more entries than intended.
+- **Prevention**:
+  - **Check `margin_cost > 0`** to distinguish margin vs cash instruments
+  - **Margin instruments**: equity contribution = `margin_cost * shares + unrealized_pnl`
+  - **Cash instruments**: equity contribution = `shares * current_price`
+  - **Applies to**: equity calculation, heat/drawdown checks, position sizing caps
+  ```python
+  if pos.margin_cost > 0:
+      value = pos.margin_cost * pos.shares + unrealized_pnl
+  else:
+      value = pos.shares * pos.current_price
+  ```
+
+---
+
+## 32. IB Partial Exit Cash Must Match Full Exit for Margin Instruments (v3.45.6)
+- **Pattern**: `_execute_partial_exit()` in IB Live must use the same margin-aware cash return formula as `_execute_full_exit()` and the paper trader's `exit_pipeline.py`. For margin instruments (`margin_cost > 0`), cash returned = `margin_cost * partial_shares + PnL_cash`. For cash instruments, cash returned = `partial_shares * exit_price`.
+- **v3.45.6 bug**: `_execute_partial_exit()` returned `partial_shares * exit_price` (full notional) for ALL instruments, ignoring `margin_cost`. A single IBUS30-CFD partial exit of 3 contracts at $50K notional returned ~$48K phantom cash instead of ~$2.5K (margin + PnL). Equity inflated from $14K to $62K, which then allowed 4x oversized entries.
+- **Also fixed**: `_import_ib_position()` was not setting `margin_cost` or `multiplier` on imported CFD/futures positions, and used notional-based cash deduction. Imported positions had `margin_cost=0.0` forever, so ALL exit cash paths took the notional branch.
+- **Prevention**:
+  - **Partial exit cash**: Check `pos.margin_cost > 0` before calculating cash return (same pattern as full exit)
+  - **Import positions**: Set `margin_cost` and `multiplier` from registry for CFDs/futures/forex
+  - **Import cash deduction**: Use `shares * margin_cost_unit` for margin instruments, `shares * avg_cost` for cash instruments
+  - **General rule**: ANY code path that returns cash to portfolio (full exit, partial exit, import, manual close) must use the same margin-aware formula. Search `self.cash +=` in ib_live_v4.py -- every occurrence must check `margin_cost > 0`.
+  ```python
+  # CORRECT (margin-aware, matches paper trader exit_pipeline.py:332-343)
+  if pos.margin_cost > 0:
+      pnl_cash = partial_shares * (exit_price - pos.entry_price) * pos.multiplier * d_sign
+      self.cash += pos.margin_cost * partial_shares + pnl_cash - commission
+  else:
+      self.cash += partial_shares * exit_price - commission
+
+  # WRONG (returns full notional for derivatives)
+  self.cash += partial_shares * exit_price - commission
+  ```
+
+## 33. CFD Margin-Only Sizing Allows 20:1 Leverage → Circuit Breaker Saturation (v3.45.6)
+- **Pattern**: CFDs have low margin requirements (e.g. 5%) but multiplier=1.0. Margin-only sizing (`max_margin / margin_per_contract`) produces contracts proportional to 1/margin_pct — effectively allowing 20:1 leverage. A $10K account gets 103 contracts of IBJP225-CFD ($386 USD), creating $39.8K notional exposure with $1,609 risk-at-stop = 16.1% portfolio heat. The 6% circuit breaker triggers instantly, blocking ALL further entries from a single CFD position.
+- **Prevention**: Use **dual-cap sizing** — `min(margin_contracts, notional_contracts)`. The `max_notional_pct` (default 100%) limits total market exposure to 1x equity regardless of margin. This reduces Nikkei from 103 to 25 contracts, S&P from 6 to 1 contract.
+- **Config sync**: `max_notional_pct` synced across `config.yaml` (cfd section), `CfdLimits` dataclass, and `_from_raw_dict()` factory.
+  ```python
+  # CORRECT (dual-cap: margin + notional)
+  margin_contracts = int(max_margin / margin_per_contract)
+  notional_contracts = int(max_notional / price)
+  contracts = min(margin_contracts, notional_contracts)
+
+  # WRONG (margin-only: allows 20:1 leverage for 5% margin)
+  contracts = int(max_margin / margin_per_contract)
+  ```
+
+## 34. IB Live Sizing Must Use Instrument-Specific Sizers (v3.46.0)
+- **Pattern**: `_calculate_position_size()` in IB Live must dispatch to the correct sizer based on instrument type. Stock sizers use notional-based sizing (`shares = max_value / price`), but futures need margin-based sizing (`contracts = max_value / margin_per_contract`) and forex needs lot-based sizing (`lots = risk / (pip_value * stop_pips)`). Using the stock sizer for derivatives produces wrong quantities (usually 0 or wildly oversized).
+- **v3.46.0 bug**: IB Live had NO `is_futures()` or `is_forex()` branch in position sizing. All instruments used the stock/crypto sizer. CME futures got 0 contracts (notional too large for equity cap). Forex got fractional shares rejected by IB (Error 10243).
+- **Prevention**: Any new instrument type added to the system needs a corresponding branch in `_calculate_position_size()` in ib_live_v4.py. The dispatch chain should be:
+  ```python
+  if is_cfd(symbol):        calculate_cfd_size(...)
+  elif is_futures(symbol):  calculate_futures_size(...)
+  elif is_forex(symbol):    calculate_forex_size(...)
+  elif is_crypto(symbol):   calculate_crypto_size(...)  # or stock sizer with crypto params
+  else:                     calculate_stock_size(...)
+  ```
+- **General rule**: Search `_calculate_position_size` in ib_live_v4.py after adding any new instrument type. The paper trader's `entry_pipeline.py` already has full dispatch — use it as reference.
+
+## 35. `_get_current_price()` Must Return USD for All Instruments (v3.46.0)
+- **Pattern**: `_get_current_price()` in IB Live fetches live prices via Yahoo/IBKR. Yahoo returns prices in the instrument's local currency (.T=JPY, .L=GBX, .MC=EUR, IBJP225-CFD=JPY). All internal logic (stop comparison, trailing stop calculation, breakeven check, P&L) expects USD. If `_get_current_price()` returns a non-USD price, every exit decision is wrong.
+- **v3.46.0 bug**: `_get_current_price()` returned raw Yahoo prices without conversion. European stocks had stops in USD compared against EUR prices — stops never triggered (USD price > EUR price for same stock). CFDs denominated in JPY had breakeven trigger at 0.75% of JPY price (e.g. 300 JPY = $2 → breakeven at $0.015 instead of $2.25).
+- **Prevention**: `_get_current_price()` must call `get_price_in_usd(raw_price, symbol)` before returning. This is the ONLY place that needs the conversion — all downstream code (exit engine, trailing stop, breakeven) can assume USD.
+  ```python
+  # CORRECT
+  def _get_current_price(self, symbol: str) -> float:
+      raw = self._fetch_price(symbol)  # local currency
+      return get_price_in_usd(raw, symbol)  # USD
+
+  # WRONG
+  def _get_current_price(self, symbol: str) -> float:
+      return self._fetch_price(symbol)  # local currency leaks through
+  ```
+
+## 36. Yahoo Stale Data on Market Holidays Causes PnL=$0 (v3.46.1)
+- **Pattern**: Yahoo Finance's `period='1d', interval='1m'` returns the *last trading session's* data on market holidays. The price is valid (non-null, positive) but stale. If the scanner caches this price at entry time, the exit engine reuses it indefinitely (MAE=MFE=0.0, PnL=$0.00 on every trade).
+- **v3.46.1 bug**: Japan's National Foundation Day (2026-02-11): TSE closed, but scanner entered 9984.T and 8306.T across 4 portfolios using Feb 10 prices. Exit engine polled the same stale price for 5 hours, then EOD-exited at identical price. 8 trades with $0.00 P&L.
+- **Three-layer fix**:
+  1. **PriceFetcher** (`src/utils/price_fetcher.py`): Reject 1m data where `hist.index[-1].date() < today` — returns None instead of stale price.
+  2. **Scanner** (`src/paper_trading/scanner.py`): Max 10-minute staleness on cache fallback. After 10 min without fresh data, returns None instead of recycling entry-time price.
+  3. **Entry pipeline** (`src/paper_trading/entry_pipeline.py`): Market-open guard + fresh-price check before entry. `is_market_open()` catches weekends/after-hours; `get_current_price() is None` catches holidays where calendar says open but no data exists.
+- **Prevention**: When adding new data sources, always validate data freshness (date check), not just data existence (non-null check). Stale data that looks valid is worse than missing data.
+
+## 37. Circuit Breaker Heat Uses Local Currency for Candidate Position (v3.47.1)
+- **Pattern**: Circuit breaker pre-checks heat including the candidate (about-to-enter) position. Signal prices from the scanner are in the instrument's **local currency** (GBp for .L, EUR for .MC, JPY for .T). When adding candidate risk to the positions dict for heat calculation, these raw prices were used directly alongside existing positions (which are tracked in USD). This inflates the candidate's risk by 100-1000x depending on the currency.
+- **v3.47.1 bug**: AZN.L at 14,314 GBp added as `entry_price: 14314` (raw) instead of ~$180 USD. A single candidate position added +6.6% phantom heat on $10K portfolio, causing ALL international stock entries to be blocked by the 6% heat threshold. Heat checks were too conservative, blocking legitimate trades for days.
+- **Prevention**: Convert ALL signal prices (entry_price, stop_loss) via `get_price_in_usd(price, symbol)` **before** adding candidate to the positions dict. This matches existing position prices (already in USD) and makes heat calculation accurate.
+- **Files affected**: `src/paper_trading/entry_pipeline.py` (lines 266-272) and `ib_live_v4.py` (lines 3203-3206)
+  ```python
+  # CORRECT (after fix)
+  cand_entry = get_price_in_usd(signal.get("entry_price", 0), cand_sym)
+  cand_stop = get_price_in_usd(signal.get("stop_loss", 0), cand_sym)
+  positions_dict[cand_sym] = {"entry_price": cand_entry, "stop_loss": cand_stop, ...}
+
+  # WRONG (before fix)
+  cand_entry = signal.get("entry_price", 0)  # local currency!
+  cand_stop = signal.get("stop_loss", 0)     # local currency!
+  positions_dict[cand_sym] = {"entry_price": cand_entry, "stop_loss": cand_stop, ...}  # 100-1000x overestimate
+  ```
+
+## 38. CFD Market Hours Must Map to Underlying Market (v3.48.1)
+- **Pattern**: CFD indices (IBUS500-CFD, IBJP225-CFD, etc.) were blanket-mapped to "CME" in `get_market_for_symbol()`, treating them as near-24h instruments. In reality, CFD prices only move when the underlying cash market is open. Entering when closed = frozen price = 0 P&L until market reopens.
+- **v3.48.1 bug**: IBJP225-CFD entered at 22:48 CET (06:48 JST) — Nikkei 225 closed (09:00-15:00 JST). Price was frozen at entry_price for hours.
+- **Prevention**: Each `CfdIndexSpec` in `futures_registry.py` has a `market: str` field mapping to the `MARKET_HOURS` key (US/EU/UK/JP/HK/AU). `get_market_for_symbol()` uses `spec.market` for CFDs. Do NOT add `is_cfd_index()` to scan/EOD/entry exemption lists — CFDs must respect their underlying market hours.
+- **Key rule**: Futures (CME Globex near-24h) and Forex (24/5) are genuinely exempt from market hours. CFDs are NOT — they track cash indices with limited hours.
+
+## 39. Telegram Display P&L Must Include Multiplier (v3.48.2)
+- **Pattern**: Telegram notifications and `/positions` command calculate expected P&L (stop loss, partial target, full target) to show "what if" scenarios. These calculations must include the contract multiplier for derivatives. The **trading pipeline** P&L was always correct — this was purely a display bug.
+- **v3.48.2 bug**: MCL-FUT (Micro Crude Oil, multiplier=100) entry notification showed target P&L as $3 instead of $253. Stop loss was correct (-$175) because sizing formula's `risk_amount = shares * (entry - stop) * multiplier` was pre-calculated. Target used `shares * (target - entry)` without multiplier.
+- **Prevention**:
+  - **Entry notifications** (`notification_queue.py`): Calculate `target_amount = shares * (target - entry) * multiplier` (same pattern as existing `risk_amount`)
+  - **/positions command** (`commands_basic.py`): Extract `multiplier` from position dict and pass to `calc_position_pnl()` plus all three P&L scenarios (`pnl_sl`, `pnl_pt`, `pnl_tp`)
+  - **General rule**: Any user-facing P&L display (Telegram, CLI, dashboard) for derivatives must check `multiplier` field and apply it. Search for `"entry_price"` and `"stop_loss"` in Telegram/dashboard code — if nearby code calculates P&L, it needs multiplier.
+  ```python
+  # CORRECT (display P&L with multiplier)
+  mult = float(pos.get("multiplier", 1.0) or 1.0)
+  pnl_sl = shares * (stop_loss - entry_price) * mult * direction_sign
+  pnl_pt = shares * (partial_target - entry_price) * mult * direction_sign
+  pnl_tp = shares * (target_price - entry_price) * mult * direction_sign
+
+  # WRONG (missing multiplier for derivatives)
+  pnl_sl = shares * (stop_loss - entry_price) * direction_sign
+  ```
+- **Files to check**: `src/utils/notification_queue.py`, `src/telegram/commands_*.py`, any CLI that shows projected P&L
+
+## 40. PriceFetcher Symbol Translation for Non-Stock Instruments (v3.48.4)
+- **Pattern**: When adding new instrument types (futures, forex, CFDs), ensure ALL price-fetching code paths translate internal symbols to Yahoo tickers. `HybridFetcher` (OHLCV data, `src/market_data/hybrid_fetcher.py`) and `PriceFetcher` (single tick, `src/utils/price_fetcher.py`) are separate code paths with independent symbol translation. Fixing one does NOT fix the other.
+- **v3.48.4 bug**: `HybridFetcher._to_yahoo_ticker()` correctly translated `MCL-FUT` to `MCL=F` for OHLCV data. But `PriceFetcher` lacked any translation -- it sent `MCL-FUT` directly to yfinance, which returned no data. P&L froze at entry price for ALL futures/forex/CFD positions.
+- **Prevention**: When adding a new instrument type or suffix, search for ALL yfinance call sites (`yf.download`, `yf.Ticker`) and ensure each one passes through a `_to_yahoo_ticker()` translation. The registry (`src/core/futures_registry.py`) is the single source of truth for Yahoo ticker mappings.
+  ```python
+  # CORRECT - translate before yfinance call
+  yahoo_sym = _to_yahoo_ticker(symbol)  # MCL-FUT -> MCL=F
+  data = yf.download(yahoo_sym, ...)
+
+  # WRONG - raw internal symbol to yfinance
+  data = yf.download(symbol, ...)  # MCL-FUT -> no data
+  ```
+- **General rule**: Any new price data source (real-time, historical, tick) must handle symbol translation. Grep for `-FUT`, `-FX`, `-CFD` suffix handling in the new code path.
+
+## 41. YAML Key Typo Silently Returns Empty Dict (v3.50.0)
+- **Pattern**: When loading nested config from YAML via `_cfg.get("section", {}).get("key", default)`, a typo in the section key (e.g. `time_exit` instead of `time_exits`) silently returns the empty dict `{}`, and every `.get()` downstream returns its default value. No error, no warning — the config just silently uses defaults.
+- **v3.50.0 bug**: `src/paper_trading/constants.py` used `_max_cfg.get("time_exit", {})` but config.yaml had `time_exits:` (plural). Result: `MAX_CRYPTO_HOLD_HOURS` and `MAX_STOCK_HOLD_HOURS` always got defaults regardless of config.yaml values.
+- **Prevention**: When adding new config sections, verify the exact YAML key matches the Python `.get()` string. Search for the key string in config.yaml to confirm.
+
+## 42. IB CLOSING State Must Store close_order_id (v3.50.1)
+- **Pattern**: When an IB close order is placed but doesn't fill (market closed), the position enters CLOSING state. The next cycle must check the *close* order status, not the *entry* order status. If the close order ID is lost, the position gets stuck in CLOSING forever.
+- **v3.50.1 bug**: `_execute_full_exit()` stored `close_order_id` as a local variable but never saved it to `IBOrderState`. In the next cycle, `run_exit_loop()` checked `bridge.orders.parent_order_id` (the entry order). Since the entry order was long since Filled/expired, `get_order_status()` returned stale data, and the position remained stuck.
+- **Prevention**: Any time an IB order is placed (entry, exit, partial), the order ID must be stored on the bridge. For close orders specifically, save to `bridge.orders.close_order_id`. The CLOSING check must use `close_order_id` (falling back to `parent_order_id` for legacy compatibility).
+
+## 43. Entry Pipeline eod_exempt Must Match Exit Pipeline (v3.50.1)
+- **Pattern**: The entry pipeline and exit pipeline both have an "exempt from EOD logic" list of instrument types (crypto, futures, forex, etc.). These lists must be kept in sync. If a new type is added to one but not the other, instruments can enter during closed markets (with stale prices) or get unexpected EOD closes.
+- **v3.50.1 bug**: Exit pipeline exempted `is_cfd_index()` from EOD close but entry pipeline did not. CFDs could enter during closed markets using stale Yahoo prices, resulting in PnL=0 trades.
+- **Prevention**: When adding a new instrument type to the EOD exempt list, grep for `_eod_exempt` and `is_crypto(symbol) and not is_futures` patterns in BOTH entry_pipeline.py and exit_pipeline.py.
+
+## 44. min_stop_distance Must Use stop_multiplier, Not Hardcoded 2.5 (v3.50.1)
+- **Pattern**: The signal scorer enforces a minimum stop distance to prevent tiny stops on low-volatility assets. This floor must use the same `stop_multiplier` that determines the stop, not a hardcoded value. A hardcoded floor wider than the intended stop creates a mathematical ceiling on R:R.
+- **v3.50.1 bug**: `max(2.5 * atr, price * 0.02)` hardcoded 2.5x ATR floor, but normal-vol uses 2.0x and low-vol uses 1.5x. With target at 3.0x (boosted to 4.2x), the R:R could never exceed 4.2/2.5 = 1.68. MAX portfolio needed >= 1.70 for stocks — mathematically impossible.
+- **Prevention**: `min_stop_distance = max(stop_multiplier * atr, price * 0.02)` — always use the same multiplier that computes the stop.
+
+## 37. IB Import Native Currency Not Converted to USD (v3.51.1)
+- **Pattern**: IB API reports `avg_cost` in the contract's trading currency (JPY for .T, ZAR for .JO, GBp for .L, EUR for European). `import_ib_position()` stored this value directly as USD.
+- **Impact**: $22M phantom P&L (57,910 JPY stored as $57,910), $1.1M phantom equity, wrong stop orders sent to IB
+- **Root cause**: The import function was the only entry point that skipped currency conversion — manual entries via scanner already used `get_price_in_usd()`
+- **Prevention**: ANY value from IB API that represents a price or cost must be converted via `get_price_in_usd()` before storage. This applies to: `avg_cost`, `lastPrice`, `unrealizedPnL`.
+- **Corollary**: ATR from Yahoo OHLCV is also in native currency. Must multiply by `fx_rate` before combining with USD prices. Fixed: `atr_usd = atr_native * fx_rate`.
+- **Test**: After import, verify `entry_price < 1000` for non-crypto positions (sanity bound)
+
+## 38. IB CLOSING Handler Missing Inactive/Cancelled Status (v3.51.1)
+- **Pattern**: Exit executor's CLOSING check only handled `Filled` and legacy `None` statuses. When IB rejects a close order (Error 201: negative NLV), the order goes to `Inactive` status — the handler falls through without re-attempting.
+- **Impact**: Position stuck in CLOSING forever; no new close order placed.
+- **Prevention**: CLOSING handler must also handle `Inactive`, `Cancelled`, and `ApiCancelled` by resetting to OPEN with `close_order_id = None`.
+
+## 45. CPCV Commission Must Use USD Prices, Not Local Currency (v3.53.2)
+- **Pattern**: `calc_comm(shares, local_price)` passes local-currency prices to `calculate_commission()`. The non-linear slippage model uses `value = shares * price` → `size_ratio = value / typical_trade_size` → `size_ratio²`. For 000660.KS at ₩196,400: `size_ratio = 2,596,408 / 2000 = 1,298` → `size_ratio² = 1,686,625` → **$438M commission per trade**.
+- **Impact**: 4/5 CPCV portfolios showed OVERFIT with billions in negative PnL. Breakeven stop set to ₩33M on a ₩196K stock → instant exit. Only CARVER survived (Kelly sizing = tiny shares).
+- **Prevention**: Commission lambda must convert local price to USD: `_calc_comm(shares, price * fx_rate, symbol) / fx_rate`. This returns commission in local currency for consistent P&L math, while the slippage model sees realistic USD values.
+- **Corollary**: `Trade.pnl` must be in USD for `compute_fold_metrics()` cross-symbol aggregation. Multiply local P&L by `fx_rate` before storing in Trade objects.
+- **General rule**: Any function with non-linear price sensitivity (quadratic, exponential) MUST receive prices in a consistent base currency.
+
+## 46. IB Spot Crypto cashQty Must Be Rounded to 2 Decimal Places (v3.53.3)
+- **Pattern**: `cashQty = shares * entry_price` produces floating-point noise (e.g., `2000.00000069`). IB Error 10317 requires `cashQty` to have 0.01 minimum price variation.
+- **Impact**: Crypto entries silently rejected — `order(id) cannot be placed. cashQty value 2000.00000069 does not conform to minimum increment 0.01`.
+- **Prevention**: `cash_qty = round(shares * entry_price, 2)` before passing to `OrderRequest`.
+- **General rule**: All IB monetary values (price, stop, cashQty) should be rounded to tick/increment precision before submission.
+
+## 48. Reconciliation Equity Uses Stale self.cash (v3.55.2)
+- **Pattern**: `reconciliation.py` modifies a LOCAL `cash` variable (deducting margin costs for imported positions), then calls `recalculate_equity_fn()` which reads `self.cash` on the class instance — still the OLD value. The wrapper in `ib_live_v4.py` only assigns `self.cash = cash` AFTER reconciliation returns. So equity = old_cash + positions = grossly inflated.
+- **v3.55.2 bug**: After importing IBJP225-CFD (383 contracts, $7,378 margin), equity was calculated as $10,000 (old cash) + $9,378 (positions) = $19,378 instead of $2,593 (current cash) + $9,378 = $11,971. This also caused Telegram to show $9,938 (wrong fallback calculation) while dashboard showed $11,970 (correct recalculation).
+- **Prevention**: Any function that passes `recalculate_equity_fn` as a callback must call `self._recalculate_equity()` AGAIN after assigning the returned cash/commissions to `self.cash`. The internal call uses stale instance state; the post-assignment call uses correct state.
+- **General rule**: Closures/callbacks that read instance state (`self.X`) inside a function that modifies a LOCAL copy of that state will always use the stale instance value. Either pass the local value as a parameter, or re-run after updating the instance.
+
+## 47. CFD Indices Are NOT 24h Markets — Never Blanket-Exempt from EOD (v3.55.2)
+- **Pattern**: CFD indices (IBUS500-CFD, IBJP225-CFD, etc.) track cash indices with limited hours, NOT 24h like CME futures or forex. They must NOT be blanket-exempted from EOD close, Friday close, or market-hours checks.
+- **v3.55.2 bug**: `is_cfd_index()` was added to the `_eod_exempt` list in entry_pipeline.py, exit_pipeline.py, and ib_live/scanner.py. This blanket-exempted ALL CFDs from EOD close logic. Result: 4 IBJP225-CFD positions (across CON/HYBRID/SMART/CARVER) stayed open into the weekend because `should_close_for_eod()` was never called for CFDs. Additionally, `should_close_for_eod()` returned `(False, "Weekend")` on Saturday/Sunday for ALL markets, so even if called, weekend close wouldn't trigger.
+- **Prevention**:
+  - **Never add `is_cfd_index()` to EOD/market-hours exemption lists.** CFDs follow their underlying exchange hours via `CfdIndexSpec.market` → `get_market_for_symbol()` → `should_close_for_eod()`.
+  - **Weekend handling**: `should_close_for_eod()` must return `True` on weekends for non-overnight (daytime) markets. Only overnight markets (CME Globex, forex) skip weekend close.
+  - **Friday close**: Must be wired up in exit_pipeline.py for non-crypto/non-futures/non-forex instruments.
+  - **Grep check**: Search for `is_cfd_index` in entry/exit pipelines — it should NOT appear in any exemption condition.
+  ```python
+  # CORRECT — CFDs go through normal market hours checks
+  _eod_exempt = (is_crypto(symbol) or is_futures(symbol) or is_forex(symbol))
+
+  # WRONG — CFDs blanket-exempted
+  _eod_exempt = (is_crypto(symbol) or is_futures(symbol) or is_forex(symbol) or is_cfd_index(symbol))
+  ```
+
+## 49. CLOSING Exit Fallback Must NOT Double-Convert Currency (v3.55.2)
+
+- **Root cause**: `complete_closing_exit()` used to call `get_price_in_usd(exit_price, symbol)` internally. When the CLOSING fill had an IB fill price (native currency), this was correct. But when falling back to `bridge.position.current_price` (already USD), it was double-converted.
+- **Example**: IBJP225-CFD `current_price = $385.26 USD` → `get_price_in_usd(385.26, 'IBJP225-CFD')` → `385.26 × 0.0067 = $2.58` → P&L catastrophe.
+- **Fix**: Caller converts IB fill prices to USD BEFORE calling `complete_closing_exit()`. The callee receives USD directly. Never let the callee guess which currency the caller passed — **convert at the source**.
+- **Pattern**: When a function processes prices, document whether it expects USD or native. Use explicit function names: `get_price_in_usd()` (native→USD) and `get_usd_to_native()` (USD→native).
+- **Defensive guards**: Entry rejects prices > $150K. Reconciliation import rejects prices > $150K or < $0.001. State loader warns on non-USD instruments with price > $10K.
+- **Related**: Bug Prevention #28 (IB bracket orders must use native currency), #37 (IB import avg_cost conversion).
+
+## 50. Backtest Sequential Processing Leaks State Across Symbols (v3.55.3)
+
+- **Pattern**: Production scans all 102 symbols simultaneously each cycle. Backtest processes all bars of symbol A, then all bars of symbol B, etc. Per-symbol state (cooldown bar numbers, consecutive losses, peak equity, daily P&L) leaks across symbols.
+- **Example**: Crypto symbol sets `cooling_until = bar 1826` (from 2185-bar dataset). Next stock has only 1771 bars, so bar 1770 < 1826 → 100% blocked by leftover cooldown.
+- **Fix**: Reset `cooling_until`, `consecutive_losses`, `peak_equity`, and `daily_pnl` at the start of each symbol in `_run_symbol()`.
+- **Trade-off**: Resetting `peak_equity` per symbol effectively disables the cross-symbol drawdown circuit breaker. The alternative (not resetting) causes 0 non-crypto trades because crypto losses alone trigger the 10% threshold.
+- **Root cause**: Sequential vs parallel architecture difference. True fix would be round-robin bar processing across all symbols.
+
+## 51. Backtest R:R Must Use Signal's Own Value, Not Hardcoded (v3.55.3)
+
+- **Pattern**: `_signal_to_dict()` calculated R:R as `target_distance / stop_distance = 3*ATR / 2*ATR = 1.50` — a constant that ignores the signal scorer's volatility-adaptive multipliers.
+- **Impact**: HYBRID (min R:R 1.70) and MAX (min R:R 1.70) got 0 trades because 1.50 < 1.70.
+- **Fix**: Use `getattr(signal, "risk_reward", 0)` and only fall back to ATR-based calculation if the signal doesn't provide one.
+- **Related**: Backtest position creation also used hardcoded `2*ATR / 3*ATR` for stop/target instead of `signal.stop_loss` and `signal.target`.
+
+## 52. Forex Signal Scorer R:R Too Low for Entry Filters (Known Limitation)
+
+- **Status**: NOT FIXED — documented limitation as of v3.55.3
+- **Pattern**: UnifiedSignalScorer generates R:R of 0.28-0.40 for forex pairs (EURUSD, GBPUSD, USDJPY, AUDUSD), far below the 1.2 minimum required by entry filters.
+- **Root cause**: The signal scorer's ATR-based stop/target multipliers were tuned for stocks/crypto where absolute price movements are larger. Forex 4h ATR is ~50 pips but the scorer produces very wide stops relative to targets.
+- **Secondary issue**: `calculate_forex_size()` JPY detection uses `endswith("JPY")` but forex symbols end with `-FX` (e.g., `USDJPY-FX`), causing wrong pip_value calculation for JPY pairs.
+
+## 53. EOD Close Blocked by Price Fetch Failure (v3.57.0)
+
+- **Pattern**: `update_position()` had the EOD calendar check AFTER the `current_price <= 0` guard. When Yahoo price fetch fails near market close (returns 0), the function returns early, skipping EOD close entirely.
+- **Incident**: 2026-02-16 — 4 `.MI` positions (INW, SPM, SRG, TIT) stayed open overnight because Yahoo prices returned 0 near 17:30 CET market close.
+- **Root cause**: Guard clause ordering — price fetch failure prevented time-critical EOD check from executing.
+- **Fix**: Move EOD calendar check BEFORE the price guard. Use `pos.entry_price` as fallback exit price when current price unavailable. Upgrade EOD exception logging from `_log.debug` to `_log.warning`.
+- **Rule**: **Time-critical or safety-critical checks (EOD close, circuit breakers) must ALWAYS run before optional data fetches.** Data unavailability should degrade gracefully, never silently skip mandatory operations.
+- **Also fixed**: Price fetch failure logging upgraded from `_log.debug` to `_log.warning` in `helpers.py` — failures were invisible at INFO log level.
+
+## 54. IB CLOSING State Stuck When Close Order Expires (v3.56.2)
+
+- **Pattern**: CLOSING check has three branches: (a) status=Filled → complete exit, (b) status=Inactive/Cancelled → reset to OPEN, (c) status=None AND no close_order_id → reset to OPEN. **Missing branch**: status=None AND close_order_id IS set → falls through, position stuck CLOSING forever.
+- **Incident**: 2026-02-17 — HUBS short position stuck in CLOSING state. Close order #56523 placed on Sunday (market closed), order expired. IB returned "Order not found" every 60s cycle. Cash locked at -$7661, blocking ALL new entries.
+- **Root cause**: The `elif status is None and not bridge.orders.close_order_id` condition fails when `close_order_id` IS set. No branch handles the case where an order ID exists but IB can't find it.
+- **Fix**: Add explicit branch for `status is None and bridge.orders.close_order_id` — reset to OPEN and clear `close_order_id`. Must come BEFORE the legacy branch (no close_order_id).
+- **Rule**: **Every state machine branch must handle ALL possible combinations of its inputs.** When IB order status has 4 states {Filled, Inactive/Cancelled, PreSubmitted/Submitted, None}, ensure all are explicitly handled. Missing branches cause silent infinite loops.
+
+## 55. IB Stop Fill Must NOT Trigger Replacement (Infinite Buy Loop) (v3.57.1)
+
+- **Pattern**: OrderMonitor detects stop order status "Filled" → fires `on_orphaned` callback → `on_orphaned_order()` unconditionally places replacement stop → price already past stop → replacement fills instantly → creates unwanted position → loop repeats infinitely.
+- **Incident**: 2026-02-17 — HUBS short -72 shares. BUY stop triggered @ $255 (correct exit). OrderMonitor detected "Filled" → placed replacement BUY stop @ $246.50 → filled @ $253 (price > stop) → now LONG 72. Second replacement → LONG 144. Third replacement (order 522) placed. State showed SHORT 72, IB had LONG 144 — massive divergence.
+- **Root cause**: `order_monitor.py` added "Filled" to `unhealthy` list alongside "Cancelled"/"Missing"/"Inactive". Same `on_orphaned` callback fired for ALL. The handler (`on_orphaned_order` in `connection_manager.py`) only checked `bridge.is_open` (still True since state not updated) and unconditionally placed replacement stop.
+- **Fix (2 layers)**:
+  1. `order_monitor.py`: "Filled" status auto-untracks order, does NOT add to `unhealthy` list, does NOT fire callback
+  2. `connection_manager.py`: Defensive check — if `"filled" in reason.lower()`, mark position CLOSING with `close_order_id = filled_order_id`, do NOT place replacement
+- **Rule**: **Stop order "Filled" is a success, not an error.** NEVER treat a filled stop the same as a cancelled/missing one. A filled stop means the position was legitimately exited — the correct action is to clean up state, NOT to replace the stop.
+- **Corollary**: Any callback handler that receives reasons from multiple sources must distinguish between them. "Filled" ≠ "Cancelled" ≠ "Missing".
+
+## 56. Partial Exit Must Reduce position.entry_commission (v3.57.4)
+
+- **Pattern**: Partial exit pro-rates entry_commission for the Trade record (`entry_commission * shares_to_close / original_shares`) but does NOT reduce `position.entry_commission`. Final exit then records the full entry_commission again → total recorded = ~150% of actual. Also: partial exit stored Trade.pnl as NET (fees deducted), but full exit stored GROSS → inconsistent semantics cause Telegram to double-subtract fees.
+- **Fix**: (1) `exit_pipeline.py:300`: Partial Trade.pnl = GROSS (consistent with full exit). (2) `exit_pipeline.py:360`: `position.entry_commission -= entry_commission_portion`. (3) Telegram: Compute realized P&L from entry/exit prices, use stored `total_commissions` for fees.
+- **Rule**: When splitting a position into partial+final exits, ALL accounting fields (`shares`, `entry_commission`) must be proportionally reduced on the position after the partial. The final exit uses whatever remains on the position — no field should carry the original "full" value.
+- **Corollary**: For display calculations, prefer stored aggregates (`total_commissions`, `equity`) over summing per-trade fields. Trade records may have legacy format inconsistencies.
+
+## 57. SYMBOL_MARKET_MAP Must Cover All Watchlist Suffixes (v3.57.5)
+
+- **Pattern**: `symbol_classifier.py` classifies `.OL`/`.AT`/`.LS`/`.HE` as EUROPEAN (for position counting), but `SYMBOL_MARKET_MAP` in `trading_calendar.py` didn't include these suffixes → `get_market_for_symbol()` defaulted to "US". Result: US market hours applied, entries after actual market close, stale Yahoo data, $0 P&L trades.
+- **Fix**: Added `.OL`, `.HE`, `.LS`, `.AT` → "EU" in `SYMBOL_MARKET_MAP`.
+- **Rule**: When adding new exchange suffixes to `symbol_classifier.py`, also add to `SYMBOL_MARKET_MAP` in `trading_calendar.py`. These are TWO INDEPENDENT classification systems that must stay in sync.
+
+## 58. Telegram Equity Must Use Live P&L, Not Stored State (v3.57.5)
+
+- **Pattern**: `_calc_portfolio_stats()` used stored `equity` from state file, but computed unrealized P&L from live prices. When prices moved between daemon write and Telegram display, equity didn't match the Real+Unrl-Fees breakdown.
+- **Fix**: Compute `equity = initial_capital + total_pnl` from live-derived P&L. Stored equity remains correct for internal circuit breaker decisions.
+- **Rule**: Display layers that mix stored state (cash, equity) with live-computed values (unrealized) must recompute derived values from the live data, not use stale stored aggregates.
+
+## 59. Dashboard Must Fetch Live Prices, Not Use Stale State (v3.57.6)
+
+- **Pattern**: Dashboard used `current_price` from state files for IB equity and per-position P&L. When the IB daemon hadn't refreshed prices (market moved, daemon stopped), dashboard equity diverged from Telegram `/status` which fetches live Yahoo prices.
+- **Fix**: Added `_refresh_live_prices()` — fetches live Yahoo prices for ALL open positions (paper + IB) on each dashboard request. Updates `current_price` in-place before equity calc. Also recalculates paper portfolio equity.
+- **Rule**: ALL display layers (dashboard, Telegram, CLI) must fetch live prices independently. Never trust `current_price` from daemon state files for display — it may be minutes or hours stale.
+
+## 60. Duplicate IB Stop Orders After Daemon Restart (v3.57.7)
+
+- **Pattern**: `OrderManager.active_orders` is an in-memory dict that is empty after daemon restart. `OrderMonitor` calls `get_order_status()` which looks up this dict — returns `None` for ALL pre-existing stops → false "orphaned" detection every ~60s → `on_orphaned_order()` places new stop WITHOUT cancelling old one. Over hours, this creates N duplicate stop orders on IB at the same price. If stop triggers, ALL N execute simultaneously (N x intended position size).
+- **Fix**: Re-adopt existing IB trades into `active_orders` from `connector.ib.trades()` in `setup_order_manager()`. Defense-in-depth: `on_orphaned_order()` now cancels the old stop before placing replacement.
+- **Rule**: Any in-memory order tracking dict (`active_orders`, `_tracked`) must be repopulated from IB on startup/reconnect. Never assume in-memory state survives daemon restart. Also: `cancel_order()` depends on `active_orders` — if the order isn't adopted, even explicit cancellation fails silently.
+
+## 61. IB Live Scanner Double Currency Conversion on Live Price Override (v3.57.12)
+
+- **Pattern**: `helpers.get_current_price()` returns USD-converted prices (calls `get_price_in_usd()` internally at line 305). But `scanner.py:1012` called `get_price_in_usd()` again on the result, dividing by the FX rate a second time. For USD symbols (rate=1.0), the double conversion is invisible. For JPY/EUR/GBP/HKD/AUD symbols, prices are divided by the FX rate twice.
+- **v3.57.12 bug**: IBJP225-CFD live price = ¥38,247 → `helpers.get_current_price()` → $382.47 USD (correct) → scanner `get_price_in_usd(382.47)` → $382.47 × 0.0067 = $2.56 (catastrophic). Sized 3,901 contracts instead of ~26. $1.48M phantom P&L on $10K account.
+- **Why not caught earlier**: Only affects non-USD symbols when `get_current_price_fn` succeeds (returns non-zero). USD stocks and crypto (rate=1.0) are invisible. Paper trader's `scanner.get_current_price()` does NOT convert (returns raw Yahoo price), so the paper trader was never affected.
+- **Rule**: When a function returns "price in USD", NEVER wrap it again with `get_price_in_usd()`. Document return currency in function docstrings. Functions named `get_current_price` in IB Live vs paper trader return different currencies — this asymmetry is the root cause. Consider renaming to `get_current_price_usd()` in IB Live helpers.
+
+## 62. Module-Level Config Loading Crashes on Import (v3.58.0)
+
+- **Pattern**: `_CFG = TradingConfig.from_config_yaml()` at module level crashes if config.yaml is missing or malformed. This makes the entire module unimportable — breaking backtests, tests, and any code that imports the module.
+- **Examples**: `cpcv_entry_precompute.py`, `unified_scorer.py` — both crashed on `import` when config.yaml wasn't present.
+- **Prevention**: Always use lazy initialization:
+  ```python
+  _CFG: TradingConfig | None = None
+  def _get_cfg() -> TradingConfig:
+      global _CFG
+      if _CFG is None:
+          _CFG = TradingConfig.from_config_yaml()
+      return _CFG
+  ```
+- **Rule**: NEVER call config loading at module level. Use lazy `_get_cfg()` or try/except with sensible defaults.
+
+## 63. IB reqMktData Subscription Leak (v3.58.0)
+
+- **Pattern**: `ib.reqMktData(contract, ...)` creates a streaming subscription on IB's servers. If the code returns early (exception, timeout, early exit) without calling `ib.cancelMktData(contract)`, the subscription persists until IB disconnects. With enough leaks, IB hits the 100-subscription limit and rejects new requests.
+- **Prevention**: Always use try/finally:
+  ```python
+  self.ib.reqMktData(contract, snapshot=True)
+  try:
+      # ... extract data ...
+  finally:
+      self.ib.cancelMktData(contract)
+  ```
+- **Rule**: Every `reqMktData` must have a matching `cancelMktData` in a `finally` block.
+
+## 64. Dict Mutation in Telegram Commands (v3.58.0)
+
+- **Pattern**: Telegram command handlers iterate over trade/position dicts from shared state and mutate them (e.g., `t["portfolio"] = pf_key`). This corrupts the shared state for subsequent readers in the same cycle.
+- **Example**: `commands_analytics.py` mutated trade dicts with portfolio key, affecting other commands reading the same state.
+- **Prevention**: Always copy before mutating: `{**t, "portfolio": pf_key}` instead of `t["portfolio"] = pf_key`.
+- **Rule**: NEVER mutate dicts received from state readers. Create a new dict with the additional field.
+
+## 65. IB Historical Data Timeout Cascade Kills Daemon (v3.58.1)
+
+- **Pattern**: `reqHistoricalData` requires Level 1 **real-time** market data subscriptions per exchange. Delayed data (what TWS GUI charts use) is NOT sufficient for the API. Without subscriptions, every request times out after `ib_timeout_seconds` (default 15s).
+- **Effect**: 80 symbols × 15s timeout = 20 min per scan cycle. Heartbeat goes stale → watchdog kills process → restart → repeat.
+- **Fix**: Set `prefer_ib: false` in config.yaml to use Yahoo for OHLCV. IB connection still works for order execution.
+- **To enable IB data in future**: Subscribe to Level 1 real-time data for each exchange in Client Portal (LSE ~GBP 1/mo, Borsa Italiana ~EUR 4/mo, Euronext ~EUR 24.50/mo). Paper accounts inherit subscriptions from the linked live account.
+- **Rule**: NEVER enable `prefer_ib: true` without first verifying market data subscriptions cover ALL exchanges in the watchlist. Test with a single symbol first.
+
+## 66. IB Import GBP vs GBp Price Mismatch for .L Stocks (v3.58.2)
+
+- **Pattern**: IB's `avgCost` for `.L` stocks is in **GBP (pounds)** (e.g., BA. = 20.99 GBP). But `get_price_in_usd()` uses the `.L` rate (0.0127) designed for **Yahoo prices in GBp (pence)**. Result: `20.99 × 0.0127 = $0.267` instead of correct `20.99 × 1.27 = $26.66`. All `.L` imported positions 100x too cheap.
+- **Effect**: Imported position values = 1% of real value. Cash not properly deducted. Equity completely wrong.
+- **Fix**: In `reconciliation.py import_ib_position()`, multiply IB avgCost by 100 for `.L` stocks before calling `get_price_in_usd()`. Added `currency` field to connector `get_positions()` to detect GBP.
+- **Rule**: IB reports prices in the contract's `currency` field (GBP, EUR, JPY). Yahoo's `.L` rate is for pence. Always check if IB currency convention differs from Yahoo before calling `get_price_in_usd()`.
+
+## 67. Entry Price Sanity: Double Conversion Detection (v3.58.2)
+
+- **Pattern**: If `get_current_price()` returns USD but scanner/import calls `get_price_in_usd()` again, the price gets double-converted. For JPY: `$382 × 0.0067 = $2.56`. For GBP pence: `$26.66 × 0.0127 = $0.34`. Entry at wrong price → oversized position → phantom P&L.
+- **Fix**: Added ratio check in `entry_executor.py`: if `entry_price / signal_price` ratio is outside 0.2–5.0 range, reject entry. Signal price is captured before live price override (scanner.py line 1006), so it stays correct even if the override has a bug.
+- **Rule**: Always add sanity checks that compare derived values against independently-computed reference values (signal_price vs entry_price, stop_loss vs entry, position_value vs equity).
+
+## 68. Forex min_stop_distance: price*0.02 Floor Kills R:R (v3.58.3)
+
+- **Pattern**: `min_stop_distance = max(stop_mult * atr, price * 0.02)` uses a 2% price floor to prevent tiny stops. For stocks at $50-500, this is negligible (< ATR). For forex at ~1.08 (EURUSD), `price * 0.02 = 0.0216` is **6x wider** than the ATR-based stop (1.5 * 0.0035 = 0.00525). This crushes R:R to ~0.40, far below the 1.2 minimum, making ALL forex entries impossible.
+- **Root cause**: The 2% floor was designed for stocks where prices are $10-$500. Forex pairs trade near 1.0 (or 100-150 for JPY), so 2% of price dominates the ATR stop. Related to #44 (hardcoded 2.5 multiplier), but this is the *floor* component, not the multiplier.
+- **Fix**: Forex signals use dedicated `FOREX_STOP_MULT` (1.5) and `FOREX_TARGET_MULT` (2.5) with pure ATR-based stop — the `price * 0.02` floor is skipped entirely for forex.
+- **Rule**: Any stop/target formula with an absolute or percentage price floor must be validated across all instrument types. Instruments with vastly different price scales (forex ~1.0, stocks ~50-500, JPY pairs ~150, crypto ~60K) will hit different branches of `max()` expressions. Test with representative prices from each asset class.
+
+## 69. EOD Close + Orphan Recovery Race → Phantom Position (v3.59.3)
+
+- **Pattern**: `execute_full_exit()` cancels the existing SL, places a market close order, then calls `wait_for_fill()` (10-30s timeout). During this wait window, the position state is still `"OPEN"`. The `OrderMonitor` thread detects the cancelled SL and fires `on_orphaned_order()`, which passes the `bridge.is_open` check and places a **replacement stop**. For SHORT positions, this means TWO BUY orders (close + replacement stop) sit on IB overnight. At market open, both fill: position goes -8490 → 0 → +8490, creating an unwanted LONG phantom position. Reconciliation then reimports it.
+- **Root cause**: State was set to `"CLOSING"` only AFTER `wait_for_fill()` timed out. The orphan handler didn't check for CLOSING state either.
+- **Fix**: (1) Set `bridge.orders.state = "CLOSING"` and `bridge.orders.close_order_id` immediately after placing the close order, BEFORE `wait_for_fill()`. This makes `bridge.is_open == False`, blocking orphan recovery. (2) Added explicit CLOSING check in `on_orphaned_order()` as defense-in-depth.
+- **Rule**: Any state transition that should block other subsystems (orphan recovery, stop sync, etc.) must happen BEFORE any waiting/blocking call, not after. The race window between "cancel old order" and "set new state" is the danger zone.
+- **Incident**: TIT.MI 2026-02-19: SHORT -8490 imported → EOD close → orphan replaced stop → both filled at open → LONG +8490 reimported → $175 loss + phantom.
+
+---
+
+## 70. Stop Floor 2% Crushes R:R for Low-Volatility Stocks (v3.59.4)
+
+- **Pattern**: `min_stop_distance = max(stop_multiplier * atr, price * 0.02)` was a data-quality safety net (catches near-zero ATR). But for low-volatility stocks, 2% is many times wider than ATR, forcing stops so wide that R:R drops below the 0.5 minimum. The stock is **permanently untradeable** — every scan cycle rejects it.
+- **Example**: 9432.T (NTT) at ¥155, ATR ≈ 0.36 JPY (0.23% daily vol). Floor: ¥3.10 (4.3x wider than intended stop ¥0.72). Target: ¥1.08. R:R = 1.08/3.10 = 0.35 → always rejected.
+- **Fix**: Reduced floor from `price * 0.02` (2%) to `price * 0.005` (0.5%). Still catches zero/near-zero ATR data errors. Forex already fully bypasses the floor (v3.58.3, Bug #68).
+- **Rule**: Safety-net floors should be just tight enough to catch data errors, not so wide they override legitimate ATR readings. If ATR says 0.23% daily vol, that's the stock's real behavior — don't force a 2% stop.
+
+---
+
+## Quick Checklist Before PR
+
+- [ ] Function calls with 4+ args use keyword arguments?
+- [ ] DataFrame columns accessed case-insensitively?
+- [ ] All exceptions logged (not silently caught)?
+- [ ] Currency conversion for international symbols?
+- [ ] Cache TTL > max cycle time?
+- [ ] Telegram messages truncated?
+- [ ] Config YAML keys match Python `.get()` strings exactly (no singular/plural mismatch)?
+- [ ] All constants from config.yaml?
+- [ ] IB orders: `wait_for_fill()` before state mutation?
+- [ ] New instrument type: watchlist + loader + `/signals` updated?
+- [ ] Non-crypto IB orders: `int(shares)`?
+- [ ] All `self.cash +=` paths in ib_live_v4.py check `margin_cost > 0`?
+- [ ] IB Live `_calculate_position_size()` has branch for new instrument type?
+- [ ] `_get_current_price()` returns USD (not local currency)?
+- [ ] IB close order ID stored on bridge (`bridge.orders.close_order_id`)?
+- [ ] Partial exit reduces `position.entry_commission` proportionally?
+- [ ] Entry pipeline eod_exempt matches exit pipeline eod_exempt?
+- [ ] `min_stop_distance` uses `stop_multiplier`, not hardcoded value?
+- [ ] IB import: `avg_cost` converted via `get_price_in_usd()` before storage?
+- [ ] Commission/slippage models receive USD prices (not local currency)?
+- [ ] Live price override does NOT re-convert already-USD prices via `get_price_in_usd()`?
+- [ ] Safety-critical checks (EOD close, circuit breakers) run BEFORE data fetch guards?
+- [ ] IB `cashQty` rounded to 2 decimal places?
+- [ ] CPCV param names match production config field names? (`tiered_tier1_pct` ≠ `tier1_profit_pct`)
+- [ ] CFD indices NOT in `_eod_exempt` list? (CFDs follow underlying market hours, not 24h)
+- [ ] Functions that receive prices document whether they expect USD or native currency?
+- [ ] USD→native conversion uses `get_usd_to_native()` (not manual `price / fx_rate`)?
+- [ ] Phantom removal cash restoration matches import deduction (margin vs notional)?
+- [ ] Notification function signatures accept what callers actually send (keyword args)?
+- [ ] Stop order "Filled" status NOT treated as orphan/unhealthy (auto-untrack, no replacement)?

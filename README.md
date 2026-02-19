@@ -1,22 +1,23 @@
-# Trading Bot v3.14.2
+# Trading Bot v3.61.0
 
-Paper trading bot with **4-portfolio comparison system** and IBKR + Yahoo hybrid data.
+Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3472](https://img.shields.io/badge/tests-3472%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
+[![Tests: 3134](https://img.shields.io/badge/tests-3134%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
 ## Features
 
-- **V3 Portfolio System** - 4 portfolios (CON/HYBRID/SMART/CARVER) after 2026-01-22 reduction
+- **V4 Portfolio System** - 5 portfolios (CON/HYBRID/SMART/CARVER/MAX) after 2026-01-22 reduction + MAX added 2026-01-27
 - **HybridFetcher** - IBKR real-time primary + Yahoo fallback with exponential backoff
 - **Alpha Decay Monitor** - Detect strategy degradation (30d vs 6m comparison)
 - **Telegram Bot** - 12 commands for mobile monitoring (/status, /positions, /alpha, etc.)
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
-- **58 Validated Symbols** - US, European, Asian stocks + Crypto
-- **3,472 Tests** - 100% pass rate, comprehensive coverage
+- **154 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 11 CME Futures + 4 Forex + 10 CFD Indices
+- **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
+- **3,134 Tests** - 100% pass rate, ~78% coverage
 
 ---
 
@@ -44,17 +45,17 @@ cp .env.example .env
 # - TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (for notifications)
 ```
 
-### 3. Start V3 Paper Trading
+### 3. Start V4 Paper Trading
 
 ```bash
-# Start V3 paper trader (4 portfolios: CON/HYB/SMART/CARVER, 5min intervals)
-python paper_trader_v3.py
+# Start V4 paper trader (5 portfolios: CON/HYB/SMART/CARVER/MAX, 5min intervals)
+python paper_trader_v4.py
 
 # Or with custom settings
-python paper_trader_v3.py --capital 20000 --interval 60
+python paper_trader_v4.py --capital 20000 --interval 60
 
 # Check status
-python paper_trader_v3.py --status
+python paper_trader_v4.py --status
 ```
 
 ### 4. Monitor via Telegram
@@ -77,9 +78,9 @@ python daemon_watchdog.py --restart-all
 
 ---
 
-## V3 Portfolio System
+## V4 Portfolio System
 
-V3 runs **four portfolios simultaneously** to compare different trading strategies:
+V4 runs **five portfolios simultaneously** to compare different trading strategies:
 
 | Portfolio | Entry Criteria | Key Features |
 |-----------|----------------|--------------|
@@ -87,8 +88,9 @@ V3 runs **four portfolios simultaneously** to compare different trading strategi
 | **HYBRID** | EXCELLENT/GOOD, score >= 40 | CARVER for stocks, SMART for crypto |
 | **SMART** | EXCELLENT/GOOD, score > 45 | All CON + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD, score > 45 | ATR volatility targeting + Half-Kelly + Regime transitions |
+| **MAX** | EXCELLENT/GOOD, score >= 40 | CPCV-optimized, 22 symbols, crypto-focused |
 
-*Note: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22 based on performance analysis.*
+*Note: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22 based on performance analysis. MAX portfolio added 2026-01-27.*
 
 All portfolios:
 - Start with $10,000 capital
@@ -126,7 +128,7 @@ data_source:
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                     USER INTERFACES                          │
-│      CLI Tools   │   Paper Trader V3   │   Telegram         │
+│      CLI Tools   │   Paper Trader V4   │   Telegram         │
 └──────────────────────────┬──────────────────────────────────┘
                            │
 ┌──────────────────────────▼──────────────────────────────────┐
@@ -148,8 +150,8 @@ data_source:
 └──────────────────────────┬──────────────────────────────────┘
                            │
 ┌──────────────────────────▼──────────────────────────────────┐
-│                  EXECUTION (4 Portfolios)                    │
-│  CONSERVATIVE │ HYBRID │ SMART │ CARVER                      │
+│                  EXECUTION (5 Portfolios)                    │
+│  CONSERVATIVE │ HYBRID │ SMART │ CARVER │ MAX                │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -161,9 +163,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed documentation.
 
 | Command | Purpose |
 |---------|---------|
-| `python paper_trader_v3.py` | V3 paper trading (4 portfolios) |
-| `python paper_trader_v3.py --status` | Portfolio status |
-| `python paper_trader_v3.py --reset` | Reset all portfolios |
+| `python paper_trader_v4.py` | V4 paper trading (5 portfolios) |
+| `python paper_trader_v4.py --status` | Portfolio status |
+| `python paper_trader_v4.py --reset` | Reset all portfolios |
 | `python telegram_daemon.py` | Telegram bot |
 | `python daemon_watchdog.py` | Auto-restart daemons |
 | `python cli/scan.py simple` | Quick signal scan |
@@ -171,14 +173,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed documentation.
 
 ---
 
-## Validated Symbols (58 Total)
+## Validated Symbols (79 Total)
 
 | Category | Count | Examples |
 |----------|-------|----------|
-| US Stocks (5m) | 16 | IONQ, HOOD, SOXS, LABD, TZA |
-| Crypto (4H) | 14 | BTC-USD, ETH-USD, SOL-USD |
-| European (4H) | 14 | BA.L, RIO.L, TEF.MC, ENEL.MI |
+| US Stocks (5m) | 16 | BA, GE, MRNA, HUBS, TZA |
+| Crypto (4H) | 12 | BTC-USD, ETH-USD, SOL-USD |
+| European (4H) | 22 | BA.L, RIO.L, TEF.MC, ENEL.MI |
 | Asian (1H) | 14 | 9984.T, D05.SI, 1810.HK |
+| Emerging (1H) | 3 | GGAL.BA, BMA.BA, MTN.JO |
 
 Full list: See [CLAUDE.md](CLAUDE.md#validated-symbols)
 
@@ -190,16 +193,16 @@ All parameters in `config.yaml`:
 
 ```yaml
 positions:
-  max_total: 5           # Max 5 positions per portfolio
-  max_stocks: 3          # Max 3 stock positions
-  max_crypto: 3          # Max 3 crypto positions
+  max_total: 10          # Max 10 positions per portfolio
+  max_stocks: 9          # Max 9 stock positions
+  max_crypto: 4          # Max 4 crypto positions
   max_position_pct: 0.20 # Max 20% per position
 
 exit:
   breakeven_pct: 0.75    # Move stop to entry at +0.75%
   trailing_stop:
-    stock: 1.5           # 1.5x ATR for stocks
-    crypto: 2.0          # 2.0x ATR for crypto
+    stock: 2.0           # 2.0x ATR for stocks
+    crypto: 1.5          # 1.5x ATR for crypto
 
 risk:
   daily_loss_limit_pct: -3.0
@@ -221,8 +224,8 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Run all tests (28 tests)
-pytest tests/test_paper_trader_v3.py -v
+# Run all tests (1,632 tests)
+pytest tests/ -v
 
 # With coverage
 pytest tests/ --cov=src --cov-report=html
@@ -266,6 +269,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.38.0** (2026-02-07): V4 architecture, 5-portfolio system (CON/HYB/SMART/CARVER/MAX), IB Live V4
 - **v3.0.0** (2026-01-13): V3 architecture, IBKR HybridFetcher, 4-portfolio system
 - **v2.59.0** (2026-01-08): FASES 1-6 implementation
 - **v2.57.0** (2026-01-07): Major cleanup - removed deprecated files

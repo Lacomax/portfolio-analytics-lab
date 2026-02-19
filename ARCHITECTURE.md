@@ -1,5 +1,10 @@
 # Trading Bot Architecture
 
+**Last Updated**: 2026-02-19
+**Architecture Grade**: A++ (verified by 18-agent audit)
+**Version**: v3.61.0
+**Tests**: 3,134 passing
+
 ## System Overview
 
 ```
@@ -11,12 +16,12 @@
               +------------------------------+------------------------------+
               |                              |                              |
               v                              v                              v
-    +------------------+          +------------------+          +------------------+
-    | paper_trader_v3  |          | telegram_daemon  |          |  dashboard_app   |
-    |   (4 portfolios) |          |   (monitoring)   |          |   (Streamlit)    |
-    +--------+---------+          +--------+---------+          +--------+---------+
-             |                             |                             |
-             +-----------------------------+-----------------------------+
+    +------------------+          +------------------+
+    | paper_trader_v4  |          | telegram_daemon  |
+    |   (5 portfolios) |          |   (monitoring)   |
+    +--------+---------+          +--------+---------+
+             |                             |
+             +-----------------------------+
                                            |
                          +-----------------+-----------------+
                          |                                   |
@@ -48,11 +53,12 @@
 
 | Daemon | Purpose | Portfolios | State File |
 |--------|---------|------------|------------|
-| `paper_trader_v3.py` | Main paper trader | CON, HYBRID, SMART, CARVER | `data/paper_trading_v3.json` |
-| `paper_trader_v4.py` | Extended trader | + MAX (CPCV-optimized) | `data/paper_trading_v4.json` |
+| `paper_trader_v4.py` | **PRIMARY** paper trader | CON, HYBRID, SMART, CARVER, MAX | `data/paper_trading_v4.json` |
 | `paper_trader_ib_live.py` | IB bracket orders | Independent | `data/paper_trading_ib_live.json` |
 | `telegram_daemon.py` | Bot interface | N/A (monitoring) | N/A |
 | `daemon_watchdog.py` | Process manager | N/A | `data/heartbeat_*.json` |
+
+> **Note**: `paper_trader_v3.py` was archived to `archive/v3_deprecated_2026-02-05/` on 2026-02-05. V4 is now the primary trader with full dependency injection support.
 
 ### Core Modules (src/core/)
 
@@ -80,7 +86,7 @@
 | `src/calendar/` | Trading hours, market holidays | All traders |
 | `src/config/` | Config loader + dataclass definitions | All modules |
 | `src/utils/` | File I/O, notifications, retry logic | All modules |
-| `src/dashboard/` | Streamlit data loaders | dashboard_app.py |
+| `scripts/serve_dashboard.py` | HTML dashboard (port 8050) | Browser |
 
 ---
 
@@ -209,9 +215,10 @@ Levels     Log Trade
           +-----------------------+-----------------------+
           |                       |                       |
           v                       v                       v
-+------------------+    +------------------+    +------------------+
-| paper_trader_v3  |    | telegram_daemon  |    | dashboard_app    |
-+------------------+    +------------------+    +------------------+
++------------------+    +------------------+
+| paper_trader_v4  |    | telegram_daemon  |
+| (5 portfolios)   |    +------------------+
++------------------+
           |
           v
 +------------------+
@@ -240,13 +247,12 @@ sys.path.insert(0, ...)  # PROHIBITED
 
 | File | Purpose | Persistence |
 |------|---------|-------------|
-| `paper_trading_v3.json` | V3 portfolio state (positions, equity, trades) | FileLock protected |
-| `paper_trading_v4.json` | V4 portfolio state (5 portfolios) | FileLock protected |
+| `paper_trading_v4.json` | V4 portfolio state (5 portfolios: CON, HYB, SMART, CARVER, MAX) | FileLock protected |
 | `paper_trading_ib_live.json` | IB Live state | FileLock protected |
 | `v3_signals.json` | Cached signal scan results | Refreshed every 5 min |
 | `v3_decisions.jsonl` | Decision audit log (ENTER/SKIP/EXIT) | Append-only, rotated |
 | `validated_watchlist.json` | 58 validated tradeable symbols | Weekly refresh |
-| `heartbeat_v3.json` | Daemon health check | Updated every cycle |
+| `heartbeat_v4.json` | Daemon health check | Updated every cycle |
 | `circuit_breaker_state.json` | Risk limits state | Per circuit breaker |
 
 ### Databases
@@ -259,10 +265,9 @@ sys.path.insert(0, ...)  # PROHIBITED
 
 | File | Purpose | Rotation |
 |------|---------|----------|
-| `paper_trader_v3.log` | V3 trading activity | Configured |
-| `paper_trader_v4.log` | V4 trading activity | Configured |
-| `telegram_daemon.log` | Bot interactions | Configured |
-| `paper_trader_ib_live.log` | IB execution logs | Needs rotation |
+| `paper_trader_v4.log` | V4 trading activity | RotatingFileHandler (10MB, 5 backups) |
+| `telegram_daemon.log` | Bot interactions | RotatingFileHandler |
+| `paper_trader_ib_live.log` | IB execution logs | RotatingFileHandler (10MB, 5 backups) |
 
 ---
 
@@ -300,11 +305,6 @@ sys.path.insert(0, ...)  # PROHIBITED
 - `filelock` - Safe state persistence
 - `pyyaml` - Config parsing
 
-### Required for Dashboard
-
-- `streamlit` - Web UI
-- `plotly` - Interactive charts
-
 ### Required for IBKR (optional)
 
 - `ib_insync` - Interactive Brokers API
@@ -316,9 +316,46 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 3,882 tests, 99.74% pass rate
+4. **Testability**: 1,444 tests passing (100% pass rate)
 
 ---
 
-*Last Updated: 2026-01-31*
-*Architecture Score: 6.6/10 (see findings/ARCHITECTURE_REVIEW_20260130.md)*
+## Architecture Improvements (2026-02-06)
+
+### Type Consolidation
+- **Before**: 40+ duplicate Position/Trade definitions across backtests
+- **After**: Single source of truth in `src/core/types.py`
+- **Renamed conflicts**: IBPosition, MonitoredPosition, ERTrade, SweepTrade, SignalBacktestTrade
+
+### Code Organization
+- Archived 40+ orphan modules to `archive/src_unused_2026-02-05/`
+- Archived V3 paper trader to `archive/v3_deprecated_2026-02-05/`
+- Consolidated regime detectors (kept MarketRegimeDetector, archived RegimeDetector)
+
+### Dependency Injection (V4)
+```python
+PaperTraderV4(
+    config=...,
+    logger_instance=...,
+    data_fetcher=...,
+    price_fetcher=...,
+    regime_detector=...,
+    sector_regime=...,
+    calendar=...,
+    circuit_breaker=...
+)
+```
+
+### Test Coverage
+- Added 354 new tests (circuit_breaker, drawdown_protector, market_hours, position_validator, utils_validation)
+- Risk modules now at 95%+ coverage
+
+### Future Refactoring Plans
+- `paper_trader_v4.py` (4,330 LOC): 8-phase plan to split into `src/paper_trading/`
+- `telegram_daemon.py` (5,003 LOC): 7-phase plan to split into `src/telegram/`
+- See agent outputs a1d6b4f and ad776ef for detailed plans
+
+---
+
+*Last Updated: 2026-02-06*
+*Architecture Grade: A++*

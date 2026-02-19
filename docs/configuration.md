@@ -32,12 +32,29 @@ value = _section_cfg.get('param_name', default_value)
 
 ```yaml
 positions:
-  max_total: 5                # Max total positions per portfolio
-  max_stocks: 3               # Max stock positions
-  max_crypto: 3               # Max crypto positions
+  max_total: 10               # Max total positions per portfolio
+  max_stocks: 9               # Max stock positions
+  max_crypto: 4               # Max crypto positions
   max_position_pct: 0.20      # Max 20% equity per position
-  max_european: 6             # European symbols get +1 slot
+  min_position_value: 200     # Skip entries with position value < $200
 ```
+
+### Scan Markets
+
+Controls which market types are scanned for signals. Disabling a market skips all symbols of that type during scanning and hides them from Telegram `/signals`.
+
+```yaml
+scan_markets:
+  us_stocks: true
+  international: true
+  crypto: false               # EU IB: no spot crypto trading
+  futures: true
+  forex: true
+  cfd_indices: true
+  leveraged_etfs: true
+```
+
+> **Config sync**: This section follows the 4-file sync pattern. Fields defined in `ScanMarkets` dataclass (`src/config/dataclasses.py`), loaded in `src/config/loader.py`, mapped in `src/core/trading_config.py`.
 
 ### Risk Management
 
@@ -56,16 +73,16 @@ risk:
 ```yaml
 commissions:
   crypto:
-    percentage: 0.0014        # 0.14% (Coinbase Pro tier)
-    minimum: 0.0
-  stock:
+    rate_pct: 0.0014          # 0.14% flat (Coinbase Pro tier)
+    min_usd: 0.50             # Minimum $0.50
+  stocks:
     per_share: 0.005          # $0.005/share (IBKR Pro)
-    percentage: 0.0004        # 0.04% regulatory fees
-    minimum: 0.35
-  leveraged_etf:
+    min_usd: 1.00             # Minimum $1.00 (confirmed via IB)
+    max_pct: 0.01             # Maximum 1% of value
+  leveraged_etfs:
     per_share: 0.005
-    percentage: 0.0007        # 0.07% (wider spreads)
-    minimum: 0.35
+    min_usd: 1.00
+    max_pct: 0.01
 ```
 
 ### Slippage Model (Non-Linear)
@@ -114,12 +131,9 @@ circuit_breakers:
 
 ```yaml
 trailing_stop:
-  stocks:
-    base_multiplier: 1.5      # 1.5x ATR for stocks
-  crypto:
-    base_multiplier: 2.0      # 2.0x ATR for crypto (higher volatility)
-  leveraged_etf:
-    base_multiplier: 2.5      # 2.5x ATR for leveraged ETFs
+  stock: 2.0                  # 2.0x ATR for stocks (was 1.5 - wider to avoid whipsaws)
+  crypto: 1.5                 # 1.5x ATR for crypto (was 2.0 - tighter based on analysis)
+  leveraged: 3.0              # 3.0x ATR for leveraged ETFs
 
   # Tiered trailing (tightens as profit grows)
   tiered:
@@ -134,8 +148,8 @@ trailing_stop:
 
 ```yaml
 signal_aware_trailing:
-  enabled: true
-  portfolios: [hybrid, smart, carver]  # Not applied to AGG/CON
+  enabled: false              # DISABLED (V2 is enabled instead)
+  portfolios: [hybrid, smart, carver]  # Not applied to CON/MAX
   max_resets_per_position: 2           # Prevent infinite loops
   cooldown_minutes: 30                 # Min time between resets
   min_score_for_reset: 20              # Min signal score to reset
@@ -162,6 +176,10 @@ vix_thresholds:
   high: 30                    # 25-30 = high (conservative only)
   panic: 35                   # > 35 = panic (halt entries)
 
+  # Dynamic R:R VIX thresholds (MAX/HYBRID entry R:R decisions)
+  rr_high: 25                 # VIX > 25: use rr_high_vol (tighter R:R)
+  rr_low: 15                  # VIX < 15: use rr_low_vol (relaxed R:R)
+
   # Position size multipliers
   elevated_position_mult: 0.50   # 50% size when VIX > elevated
   high_position_mult: 0.25       # 25% size when VIX > high
@@ -175,7 +193,7 @@ vix_thresholds:
 timing:
   file_lock_timeout: 10               # Seconds to wait for file locks
   thread_timeout: 10                  # Seconds for thread operations
-  correlation_cache_seconds: 300      # Cache TTL for correlations (5 min)
+  correlation_cache_seconds: 600      # Cache TTL for correlations (10 min)
   opening_volatility_minutes: 30      # Avoid first 30 min after open
   closing_volatility_minutes: 30      # Avoid last 30 min before close
   heartbeat_interval: 60              # Daemon heartbeat every 60s
@@ -258,8 +276,8 @@ scoring:
 
 ```yaml
 smart:
-  partial_exit_pct: 0.015     # A1: Exit 50% at +1.5% profit
-  momentum_bars: 2            # A2: N consecutive bars for confirmation
+  partial_exit_pct: 1.5       # A1: Exit 50% at +1.5% profit (CPCV 2026-02-18: lowered from 2.5)
+  momentum_bars: 0            # A2: DISABLED (backtest showed -$426)
   volume_multiplier: 1.3      # A3: Volume > 1.3x average
   max_hold_hours: 48          # A4: Max hold time before forced exit
 
@@ -274,8 +292,8 @@ smart:
 ```yaml
 carver:
   atr_risk_pct: 0.01          # Risk 1% equity per trade
-  atr_multiplier: 2.0         # Stop at 2x ATR
-  max_position_pct: 0.15      # Max 15% per position (vs 20% others)
+  atr_multiplier: 1.5         # Stop at 1.5x ATR (was 2.0 - tighter initial stops)
+  max_position_pct: 0.20      # Max 20% of equity per position (same as default)
 
   # Half-Kelly sizing
   kelly_enabled: true
@@ -543,13 +561,12 @@ european_symbols:
 
 ```yaml
 crypto_priority:
+  # IB-tradeable cryptos only (11 symbols)
   # Evaluation order matters due to high correlation
   tier1: [BTC-USD, ETH-USD]                              # Majors first
-  tier2: [SOL-USD, AVAX-USD, DOT-USD, NEAR-USD, ATOM-USD]  # Alt L1s
-  tier3: [LINK-USD, UNI-USD, AAVE-USD, LTC-USD, BCH-USD, XRP-USD, ADA-USD, MATIC-USD]
-  tier4: [FET-USD, RENDER-USD, AXS-USD, MANA-USD, SAND-USD]
-  tier5: [ETC-USD, BNB-USD]
-  tier6: [DOGE-USD, SHIB-USD]                            # Memecoins last
+  tier2: [SOL-USD, AVAX-USD, ADA-USD, XRP-USD]           # Alt L1s
+  tier3: [LINK-USD, AAVE-USD, LTC-USD, BCH-USD]          # DeFi + Legacy
+  tier4: [DOGE-USD, SUI-USD]                             # Meme + L1
 ```
 
 ---
@@ -559,10 +576,722 @@ crypto_priority:
 ```yaml
 logging:
   level: "INFO"               # DEBUG, INFO, WARNING, ERROR
-  file_path: "logs/paper_trader_v3.log"
+  file_path: "logs/paper_trader_v4.log"
   max_bytes: 10485760         # 10 MB per log file
   backup_count: 5             # Keep 5 rotated logs
   format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+```
+
+---
+
+## Entry Thresholds (Per Portfolio)
+
+Each portfolio defines its own minimum score and quality requirements. These are loaded from `config.yaml` under the `entry:` section and mapped to `EntryThresholds` dataclasses in `src/core/trading_config.py`.
+
+```yaml
+entry:
+  # CONSERVATIVE: Defensive filters, no quantum stocks
+  conservative:
+    min_quality: "GOOD"          # EXCELLENT or GOOD required
+    min_score: 40                # CPCV 2026-02-11: lowered from 45
+
+  # HYBRID: CARVER (stocks) + SMART (crypto)
+  hybrid:
+    min_quality: "GOOD"
+    min_score: 40                # Keeps flexibility for hybrid approach
+
+  # SMART: CON filters + A1-A5 enhancements
+  smart:
+    min_quality: "GOOD"
+    min_score: 40                # CPCV 2026-02-11: lowered from 45
+
+  # CARVER: ATR sizing + Half-Kelly + Regime
+  carver:
+    min_quality: "GOOD"
+    min_score: 40                # CPCV 2026-02-11: lowered from 45
+
+  # Common filter for all portfolios
+  min_risk_reward: 1.2           # Minimum Risk:Reward ratio (was 1.1, then 1.0)
+
+  # Efficiency Ratio filter (Perry Kaufman) - filters choppy markets
+  min_efficiency_ratio: 0.2      # Skip entry if ER < 0.2
+
+  # US stocks stricter filters (due to poor 23.5% WR performance)
+  us_stocks:
+    min_score: 50                # Higher than default (40) - stronger signals
+    min_efficiency_ratio: 0.20   # Stricter ER filter
+    require_sector_regime: true  # Must have favorable sector regime
+```
+
+**Accessing in Python** (via `TradingConfig`):
+
+```python
+from src.core.trading_config import TradingConfig
+
+config = TradingConfig.from_config_yaml()
+
+# Get thresholds for any portfolio
+thresholds = config.get_entry_thresholds("conservative")
+print(thresholds.min_score)    # 40
+print(thresholds.min_quality)  # "GOOD"
+
+# US stocks stricter filters
+print(config.us_stocks.min_score)              # 50
+print(config.us_stocks.require_sector_regime)  # True
+```
+
+**Note**: MAX portfolio uses per-asset-class entry thresholds instead of the unified `EntryThresholds`. See the [MAX Portfolio Configuration](#max-portfolio-configuration) section below.
+
+---
+
+## Portfolio Exit Overrides
+
+**Added in v3.52.0 (CPCV 2026-02-13)**. When CPCV optimization finds that a specific portfolio performs better with different exit parameters than the global defaults, those overrides are stored in the `portfolio_exit_overrides` section. Any field not overridden uses the global `exit:` settings.
+
+```yaml
+# Global exit defaults (used when no per-portfolio override exists)
+exit:
+  breakeven_pct: 1.0             # Global default
+  trailing_stop:
+    stock: 2.0                   # Global default
+    crypto: 2.0                  # Global default
+    tiered:
+      tier1_profit_pct: 1.5      # Global default
+
+# Per-portfolio overrides (only non-default values listed)
+portfolio_exit_overrides:
+  conservative:
+    breakeven_pct: 0.75          # CPCV: CON optimal (tighter than 1.0)
+    tier1_profit_pct: 2.0        # CPCV: CON tier1 at +2.0% (vs 1.5% global)
+
+  hybrid:
+    breakeven_pct: 1.25          # CPCV: HYBRID optimal (wider than 1.0)
+    tier1_profit_pct: 2.0        # CPCV: HYBRID tier1 at +2.0% (vs 1.5% global)
+
+  smart:
+    trailing_stock: 2.5          # CPCV: SMART wants wider stock trail
+    trailing_crypto: 1.0         # CPCV: SMART wants tighter crypto trail
+    breakeven_pct: 0.75          # CPCV: SMART optimal
+
+  carver:
+    trailing_stock: 2.5          # CPCV: CARVER wants wider stock trail
+    # No breakeven/tiered override = uses global defaults
+```
+
+**Override resolution order** (implemented in `TradingConfig.get_atr_trail_multiplier()`, `get_breakeven_pct()`, `get_tier1_profit_pct()`):
+
+1. Check `portfolio_exit_overrides[portfolio_name]` for the specific field
+2. If MAX, use MAX-specific dedicated config
+3. Fall back to global `exit:` defaults
+
+**Dataclass** (`src/core/trading_config.py`):
+
+```python
+@dataclass(frozen=True)
+class PortfolioExitOverrides:
+    """Per-portfolio exit parameter overrides. None = use global default."""
+    trailing_stock: float | None = None
+    trailing_crypto: float | None = None
+    breakeven_pct: float | None = None
+    tier1_profit_pct: float | None = None
+```
+
+**Accessing in Python**:
+
+```python
+config = TradingConfig.from_config_yaml()
+
+# Get ATR trail multiplier for SMART portfolio (stock)
+trail = config.get_atr_trail_multiplier("AAPL", portfolio_name="smart")
+# Returns 2.5 (override), not 2.0 (global)
+
+# Get breakeven for CONSERVATIVE portfolio
+be = config.get_breakeven_pct(portfolio_name="conservative")
+# Returns 0.75 (override), not 1.0 (global)
+
+# Get tier1 profit threshold for HYBRID
+t1 = config.get_tier1_profit_pct(portfolio_name="hybrid")
+# Returns 2.0 (override), not 1.5 (global)
+```
+
+**Config sync warning**: When adding a new override field, update ALL FOUR sync points: `config.yaml`, `src/config/dataclasses.py` (`PortfolioExitOverrides`), `src/config/loader.py`, and `src/core/trading_config.py` (`PortfolioExitOverrides` + `_from_raw_dict()`).
+
+---
+
+## Dynamic R:R Configuration
+
+HYBRID and MAX portfolios use VIX-based dynamic Risk:Reward thresholds instead of a static minimum. This adapts entry selectivity to current market volatility.
+
+### How Dynamic R:R Works
+
+The system selects a minimum R:R ratio based on the current VIX level:
+
+| VIX Level | Condition | R:R Used | Rationale |
+|-----------|-----------|----------|-----------|
+| High | VIX > `rr_high` (25) | `rr_high_vol` | More range available, tighter R:R acceptable |
+| Normal | `rr_low` <= VIX <= `rr_high` | `rr_normal_vol` | Standard conditions |
+| Low | VIX < `rr_low` (15) | `rr_low_vol` | Less range, accept lower R:R |
+
+The VIX thresholds `rr_high` and `rr_low` are defined globally in the `vix_thresholds:` section:
+
+```yaml
+vix_thresholds:
+  rr_high: 25                   # VIX > 25: use rr_high_vol
+  rr_low: 15                    # VIX < 15: use rr_low_vol
+```
+
+### HYBRID Dynamic R:R
+
+HYBRID uses separate configs for crypto and stock paths:
+
+```yaml
+entry:
+  # HYBRID crypto path (same strategy as MAX crypto)
+  hybrid_crypto:
+    min_score: 45                # CPCV 2026-02-13 rerun
+    dynamic_rr: true             # VIX-based dynamic R:R
+    rr_high_vol: 2.0             # VIX > 25: tighter R:R
+    rr_normal_vol: 1.3           # CPCV 2026-02-11: lowered from 1.5
+    rr_low_vol: 1.2              # VIX < 15: relaxed R:R
+
+  # HYBRID stock path (CARVER filters + dynamic R:R)
+  hybrid_stock:
+    min_score: 45                # CPCV 2026-02-11: raised from 40
+    dynamic_rr: true             # VIX-based dynamic R:R
+    rr_high_vol: 2.0             # VIX > 25
+    rr_normal_vol: 1.5           # CPCV 2026-02-11: lowered from 1.6
+    rr_low_vol: 1.2              # VIX < 15
+```
+
+### MAX Dynamic R:R
+
+MAX differentiates crypto and stock entry thresholds under the `max:` section:
+
+```yaml
+max:
+  entry:
+    crypto:
+      dynamic_rr: true
+      rr_high_vol: 2.0           # VIX > 25
+      rr_normal_vol: 1.5         # Normal conditions
+      rr_low_vol: 1.2            # VIX < 15
+      min_rr_ratio: 1.2          # Absolute minimum (fallback)
+
+    stock:
+      dynamic_rr: true
+      rr_high_vol: 2.5           # VIX > 25 (stricter for stocks)
+      rr_normal_vol: 1.7         # CPCV 2026-02-11
+      rr_low_vol: 1.5            # VIX < 15 (still higher than crypto)
+      min_rr_ratio: 1.5          # Absolute minimum (fallback)
+```
+
+**Dataclasses** (`src/core/trading_config.py`):
+
+```python
+@dataclass(frozen=True)
+class HybridCryptoConfig:
+    min_score: int = 45
+    dynamic_rr: bool = True
+    rr_high_vol: float = 2.0
+    rr_normal_vol: float = 1.3
+    rr_low_vol: float = 1.2
+
+@dataclass(frozen=True)
+class HybridStockConfig:
+    min_score: int = 45
+    dynamic_rr: bool = True
+    rr_high_vol: float = 2.0
+    rr_normal_vol: float = 1.5
+    rr_low_vol: float = 1.2
+```
+
+---
+
+## Futures Configuration
+
+Futures are traded via CME micro contracts on IBKR. All contract specifications live in a single registry: `src/core/futures_registry.py`.
+
+### Registry Pattern
+
+Instead of scattering contract parameters across config/commission/sizing/routing, the project uses a frozen dataclass registry as the single source of truth:
+
+```python
+# src/core/futures_registry.py
+@dataclass(frozen=True)
+class FuturesContractSpec:
+    symbol: str               # Internal: "MES-FUT"
+    yahoo_ticker: str         # Yahoo: "ES=F"
+    ib_symbol: str            # IB API: "MES"
+    ib_exchange: str          # "CME", "COMEX", "NYMEX", "CFE", "EUREX", "CBOT"
+    currency: str             # "USD" or "EUR"
+    multiplier: float         # Contract multiplier
+    margin_per_contract: float  # Approximate initial margin USD
+    commission_per_side: float  # Flat commission per contract per side
+    cycle: str                # "monthly" or "quarterly"
+    expiry_rule: str          # "third_friday", "third_wednesday", etc.
+    roll_days: int = 5        # Days before expiry to trigger auto-roll
+    asset_subclass: str = ""  # "equity_index", "commodity", "volatility", etc.
+```
+
+### Contract Specifications (11 contracts)
+
+| Symbol | IB Symbol | Exchange | Multiplier | Margin | Commission | Cycle | Expiry Rule |
+|--------|-----------|----------|------------|--------|------------|-------|-------------|
+| MET-FUT | MET | CME | 0.1 | $500 | $0.25 | Monthly | Last Friday |
+| MES-FUT | MES | CME | 5.0 | $1,800 | $0.62 | Quarterly | Third Friday |
+| MNQ-FUT | MNQ | CME | 2.0 | $2,200 | $0.62 | Quarterly | Third Friday |
+| M2K-FUT | M2K | CME | 5.0 | $800 | $0.62 | Quarterly | Third Friday |
+| MGC-FUT | MGC | COMEX | 10.0 | $1,500 | $0.62 | Monthly | Last Business Day |
+| MCL-FUT | MCL | NYMEX | 100.0 | $1,000 | $0.62 | Monthly | Last Business Day |
+| SIL-FUT | SIL | COMEX | 5,000.0 | $12,000 | $1.50 | Monthly | Last Business Day |
+| NG-FUT | NG | NYMEX | 10,000.0 | $2,500 | $1.50 | Monthly | Last Business Day |
+| VX-FUT | VIX | CFE | 1,000.0 | $10,000 | $1.32 | Monthly | Third Wednesday |
+| FESX-FUT | ESTX50 | EUREX | 10.0 | $2,500 | $0.50 | Quarterly | Third Friday |
+| 10Y-FUT | ZN | CBOT | 1,000.0 | $2,000 | $0.85 | Quarterly | Last Business Day |
+
+### config.yaml Futures Section
+
+```yaml
+futures:
+  mode: "paper"                   # "paper" or "live"
+  met:
+    enabled: true
+    multiplier: 0.1               # ETH per contract
+    margin_per_contract: 500.0    # Approximate initial margin USD
+    commission_per_contract: 0.25 # CME MET commission per side
+    commission_min: 0.50          # Minimum commission per order
+    roll_days_before_expiry: 5    # Auto-roll N days before expiry
+  max_hold_hours: 48              # Time exit for non-crypto futures
+```
+
+### Sizing: Margin-Based (Not Notional)
+
+Futures sizing uses margin, not notional value. The formula is:
+
+```
+max_value = equity * max_position_pct  (e.g., $10,000 * 0.20 = $2,000)
+contracts = floor(max_value / margin_per_contract)
+```
+
+At $10K equity with 20% max position ($2,000 available):
+- MES: $2,000 / $1,800 = 1 contract
+- M2K: $2,000 / $800 = 2 contracts
+- SIL: $2,000 / $12,000 = 0 contracts (too expensive)
+
+**Warning**: Do NOT use `max_value / (price * multiplier)` for futures. That calculates notional exposure, not margin cost. See Bug Prevention #23 in `docs/BUG_PREVENTION.md`.
+
+### Lookup Functions
+
+```python
+from src.core.futures_registry import get_contract_spec, get_all_futures_symbols
+
+spec = get_contract_spec("MES-FUT")
+print(spec.margin_per_contract)  # 1800.0
+print(spec.ib_exchange)          # "CME"
+
+all_symbols = get_all_futures_symbols()
+# {'MET-FUT', 'MES-FUT', 'MNQ-FUT', 'M2K-FUT', 'MGC-FUT', ...}
+```
+
+---
+
+## Forex Configuration
+
+Four major pairs are supported via IB CASH contracts. All specifications live in `FOREX_REGISTRY` in `src/core/futures_registry.py`.
+
+### Pair Specifications
+
+| Symbol | Yahoo Ticker | Base/Quote | Pip Size | Min Lot | Commission |
+|--------|-------------|------------|----------|---------|------------|
+| EURUSD-FX | EURUSD=X | EUR/USD | 0.0001 | 1,000 | 0.20 bps ($2 min) |
+| GBPUSD-FX | GBPUSD=X | GBP/USD | 0.0001 | 1,000 | 0.20 bps ($2 min) |
+| USDJPY-FX | USDJPY=X | USD/JPY | 0.01 | 1,000 | 0.20 bps ($2 min) |
+| AUDUSD-FX | AUDUSD=X | AUD/USD | 0.0001 | 1,000 | 0.20 bps ($2 min) |
+
+**Note**: JPY pairs use pip size 0.01 (not 0.0001).
+
+### config.yaml Forex Section
+
+```yaml
+forex:
+  mode: "paper"                   # "paper" or "live"
+  commission_bps: 0.20            # Basis points on notional value
+  commission_min: 2.00            # Minimum commission per order ($2)
+  max_hold_hours: 48              # Time exit for forex positions
+  trailing_atr_multiplier: 2.0    # ATR trailing stop multiplier
+```
+
+### Dataclass
+
+```python
+# src/core/futures_registry.py
+@dataclass(frozen=True)
+class ForexPairSpec:
+    symbol: str          # "EURUSD-FX"
+    yahoo_ticker: str    # "EURUSD=X"
+    ib_base: str         # "EUR"
+    ib_quote: str        # "USD"
+    pip_size: float      # 0.0001 (or 0.01 for JPY pairs)
+    min_lot: int         # 1000
+    commission_bps: float  # 0.20
+    commission_min: float  # $2.00
+    multiplier: float = 1.0  # Forex always 1:1
+```
+
+### Lookup Functions
+
+```python
+from src.core.futures_registry import get_forex_spec, get_all_forex_symbols
+
+spec = get_forex_spec("EURUSD-FX")
+print(spec.pip_size)        # 0.0001
+print(spec.ib_base)         # "EUR"
+
+all_fx = get_all_forex_symbols()
+# {'EURUSD-FX', 'GBPUSD-FX', 'USDJPY-FX', 'AUDUSD-FX'}
+```
+
+---
+
+## CFD Index Configuration
+
+Ten global index CFDs provide broad market exposure with no expiry/roll complexity, tight spreads, and low margin. All specifications live in `CFD_REGISTRY` in `src/core/futures_registry.py`.
+
+### Index Specifications
+
+| Symbol | Index | IB Symbol | Currency | Margin | Spread | Region | Market |
+|--------|-------|-----------|----------|--------|--------|--------|--------|
+| IBUS500-CFD | S&P 500 | IBUS500 | USD | 5% | 0.5 bps | US | US |
+| IBUS30-CFD | Dow Jones 30 | IBUS30 | USD | 5% | 1.0 bps | US | US |
+| IBUST100-CFD | Nasdaq 100 | IBUST100 | USD | 5% | 1.0 bps | US | US |
+| IBDE40-CFD | DAX 40 | IBDE40 | EUR | 5% | 1.0 bps | EU | EU |
+| IBGB100-CFD | FTSE 100 | IBGB100 | GBP | 5% | 1.0 bps | EU | UK |
+| IBFR40-CFD | CAC 40 | IBFR40 | EUR | 5% | 1.5 bps | EU | EU |
+| IBES35-CFD | IBEX 35 | IBES35 | EUR | 5% | 2.0 bps | EU | EU |
+| IBAU200-CFD | ASX 200 | IBAU200 | AUD | 5% | 1.5 bps | Asia | AU |
+| IBJP225-CFD | Nikkei 225 | IBJP225 | JPY | 5% | 2.0 bps | Asia | JP |
+| IBHK50-CFD | Hang Seng 50 | IBHK50 | HKD | 5% | 2.0 bps | Asia | HK |
+
+### config.yaml CFD Section
+
+```yaml
+cfd:
+  mode: "paper"                   # "paper" or "live"
+  max_hold_hours: 48              # Time exit for CFD positions
+  margin_buffer: 1.2              # Buffer multiplier for margin calculations
+  trailing_atr_multiplier: 2.0    # ATR trailing stop multiplier for CFDs
+  max_notional_pct: 100.0         # Cap notional exposure at 100% of equity
+```
+
+### Sizing: Dual-Cap (Margin + Notional)
+
+CFD sizing uses a dual-cap to prevent excessive leverage. With 5% margin and 20% max position, the raw margin-based calculation would allow 20:1 leverage, which saturates the circuit breaker (6% heat limit). The fix uses:
+
+```
+margin_contracts = floor(max_value / (price * margin_pct/100 * margin_buffer))
+notional_contracts = floor(equity * max_notional_pct/100 / price)
+contracts = min(margin_contracts, notional_contracts)
+```
+
+The `max_notional_pct: 100.0` caps notional exposure at 100% of equity regardless of how much margin is available. See Bug Prevention #33 in `docs/BUG_PREVENTION.md`.
+
+### Dataclass
+
+```python
+# src/core/futures_registry.py
+@dataclass(frozen=True)
+class CfdIndexSpec:
+    symbol: str          # "IBUS500-CFD"
+    yahoo_ticker: str    # "^GSPC" (index ticker for data)
+    ib_symbol: str       # "IBUS500"
+    ib_exchange: str     # "SMART"
+    currency: str        # "USD", "EUR", "GBP", "AUD", "JPY", "HKD"
+    multiplier: float    # Always 1.0 for CFD indices
+    margin_pct: float    # Margin as % of notional (e.g. 5.0 = 5%)
+    spread_bps: float    # Typical spread in basis points
+    region: str          # "us", "eu", "asia"
+    market: str          # Market hours key: "US", "EU", "UK", "JP", "HK", "AU"
+```
+
+### Commission Model
+
+CFD commissions are spread-based (not per-share or per-contract):
+
+```
+commission = notional_value * (spread_bps / 10000)
+```
+
+For example, 1 contract of IBUS500-CFD at $5,200 with 0.5 bps spread = $5,200 * 0.00005 = $0.26 per side.
+
+### Lookup Functions
+
+```python
+from src.core.futures_registry import get_cfd_spec, get_all_cfd_symbols
+
+spec = get_cfd_spec("IBUS500-CFD")
+print(spec.margin_pct)     # 5.0
+print(spec.currency)       # "USD"
+
+all_cfds = get_all_cfd_symbols()
+# {'IBUS500-CFD', 'IBUS30-CFD', 'IBUST100-CFD', 'IBDE40-CFD', ...}
+```
+
+**Currency warning**: CFD symbols use the `-CFD` suffix and do NOT encode their trading currency. Always use `CfdIndexSpec.currency` from the registry, not exchange-suffix matching. See Bug Prevention #30.
+
+---
+
+## Adaptive ATR Configuration
+
+The adaptive ATR system adjusts trailing stops based on recent vs. historical volatility. When recent volatility is elevated, stops widen to avoid premature exits; when volatility is low, stops tighten to lock in more profit.
+
+```yaml
+exit:
+  trailing_stop:
+    adaptive:
+      enabled: true
+      recent_window: 5            # Days for recent volatility (ATR)
+      historical_window: 20       # Days for historical volatility (ATR)
+      high_vol_ratio: 1.5         # If recent/historical > 1.5, widen stop
+      high_vol_adjustment: 1.3    # Multiply base ATR by 1.3x when high vol
+      low_vol_ratio: 0.7          # If recent/historical < 0.7, tighten stop
+      low_vol_adjustment: 0.85    # Multiply base ATR by 0.85x when low vol
+```
+
+### How It Works
+
+1. Calculate `ratio = ATR(recent_window) / ATR(historical_window)`
+2. If `ratio > high_vol_ratio` (1.5): multiply the base ATR trail by `high_vol_adjustment` (1.3x, wider stop)
+3. If `ratio < low_vol_ratio` (0.7): multiply the base ATR trail by `low_vol_adjustment` (0.85x, tighter stop)
+4. Otherwise: use the base ATR trail unchanged
+
+**Example**: Base trail = 2.0x ATR. Recent ATR = 3.5, Historical ATR = 2.0. Ratio = 1.75 > 1.5 (high vol). Adjusted trail = 2.0 * 1.3 = 2.6x ATR. The wider stop prevents whipsaw exits during volatile periods.
+
+### Dataclass
+
+```python
+# src/config/dataclasses.py
+@dataclass
+class AdaptiveAtrConfig:
+    enabled: bool = True
+    recent_window: int = 5
+    historical_window: int = 20
+    high_vol_ratio: float = 1.5
+    high_vol_adjustment: float = 1.3
+    low_vol_ratio: float = 0.7
+    low_vol_adjustment: float = 0.85
+```
+
+---
+
+## CARVER-Specific Settings
+
+CARVER uses Robert Carver's volatility-targeting methodology combined with Half-Kelly position sizing and market regime awareness. It is the most sophisticated position sizing strategy in the system.
+
+### config.yaml CARVER Section
+
+```yaml
+carver:
+  # ATR-based position sizing (volatility targeting)
+  atr_risk_pct: 1.0              # Risk 1% of equity per trade
+  atr_multiplier: 1.5            # Stop at 1.5x ATR distance (tighter initial stops)
+  max_position_pct: 0.2          # Max 20% of equity per position
+
+  # Half-Kelly criterion
+  kelly_min_trades: 20           # Min trades before using Kelly (use default before)
+  kelly_default_fraction: 0.02   # Default 2% if not enough trades
+  kelly_max_fraction: 0.10       # Cap Kelly at 10% (CPCV 2026-02-13 rerun)
+
+  # Transition state adjustments (regime-based sizing)
+  bull_early_multiplier: 1.0     # Full size in early bull
+  bull_established_multiplier: 1.0
+  bull_late_multiplier: 0.5      # 50% size in late bull (potential reversal)
+  bear_early_multiplier: 1.0     # Full size in early bear
+  bear_established_multiplier: 1.0
+  bear_late_multiplier: 0.5      # 50% size in late bear
+  sideways_multiplier: 0.7       # 70% size in sideways (choppy)
+
+  # Transition detection thresholds
+  early_transition_days: 5       # Days since SMA cross for EARLY state
+  late_bull_rsi: 70              # RSI threshold for LATE bull
+  late_bear_rsi: 30              # RSI threshold for LATE bear
+  late_bull_sma_extension: 1.05  # Close > SMA20 * 1.05 = LATE bull
+  late_bear_sma_extension: 0.95  # Close < SMA20 * 0.95 = LATE bear
+```
+
+### Half-Kelly Sizing
+
+The Kelly criterion determines optimal position size based on historical win rate and payoff ratio:
+
+```
+full_kelly = win_rate - (1 - win_rate) / payoff_ratio
+half_kelly = full_kelly * kelly_multiplier (0.5)
+```
+
+- Requires `kelly_min_trades` (20) completed trades before activating
+- Before enough trades: uses `kelly_default_fraction` (2%)
+- Capped at `kelly_max_fraction` (10%) to prevent oversizing
+- Uses Half-Kelly (0.5x) for safety margin
+
+### Regime Transition Detection
+
+CARVER detects 7 market states and adjusts position size accordingly:
+
+| State | Detection Logic | Size Multiplier |
+|-------|----------------|-----------------|
+| Bull Early | SMA cross < 5 days ago, RSI < 70 | 1.0x |
+| Bull Established | SMA cross > 5 days ago, RSI < 70 | 1.0x |
+| Bull Late | RSI > 70 OR close > SMA20 * 1.05 | 0.5x |
+| Bear Early | SMA cross < 5 days ago, RSI > 30 | 1.0x |
+| Bear Established | SMA cross > 5 days ago, RSI > 30 | 1.0x |
+| Bear Late | RSI < 30 OR close < SMA20 * 0.95 | 0.5x |
+| Sideways | No clear trend (ADX low) | 0.7x |
+
+### Dataclass
+
+```python
+# src/core/trading_config.py
+@dataclass(frozen=True)
+class CarverConfig:
+    atr_risk_pct: float = 1.0
+    atr_multiplier: float = 1.5
+    max_position_pct: float = 20.0   # Stored as 20.0, divide by 100 when using
+    kelly_min_trades: int = 20
+    kelly_default_fraction: float = 0.02
+    kelly_max_fraction: float = 0.10
+    bull_early_mult: float = 1.0
+    bull_established_mult: float = 1.0
+    bull_late_mult: float = 0.5
+    bear_early_mult: float = 1.0
+    bear_established_mult: float = 1.0
+    bear_late_mult: float = 0.5
+    sideways_mult: float = 0.7
+    early_transition_days: int = 5
+    late_bull_rsi: float = 70.0
+    late_bear_rsi: float = 30.0
+    late_bull_sma_extension: float = 1.05
+    late_bear_sma_extension: float = 0.95
+```
+
+---
+
+## MAX Portfolio Configuration
+
+MAX is the CPCV-optimized portfolio with differentiated parameters for crypto vs. stocks. It uses the most aggressively tuned parameters based on combinatorial purged cross-validation with 22 symbols.
+
+### config.yaml MAX Section
+
+```yaml
+max:
+  enabled: true
+
+  # Entry thresholds (per asset class)
+  entry:
+    crypto:
+      min_quality: "GOOD"
+      min_score: 50              # CPCV 2026-02-13 rerun
+      dynamic_rr: true           # VIX-based dynamic R:R
+      rr_high_vol: 2.0           # VIX > 25
+      rr_normal_vol: 1.5         # Normal conditions
+      rr_low_vol: 1.2            # VIX < 15
+      min_rr_ratio: 1.2          # Absolute minimum (fallback)
+    stock:
+      min_quality: "GOOD"
+      min_score: 55              # CPCV 2026-02-12: raised from 45
+      dynamic_rr: true
+      rr_high_vol: 2.5           # Stricter for stocks
+      rr_normal_vol: 1.7         # CPCV 2026-02-11
+      rr_low_vol: 1.5            # Higher floor than crypto
+      min_rr_ratio: 1.5          # Absolute minimum (fallback)
+
+  # Trailing stops (ATR multipliers)
+  trailing:
+    crypto: 2.0                  # CPCV 2026-02-13 rerun
+    stock: 2.0                   # CPCV 2026-02-13 converged
+    leveraged: 3.0               # Same as default
+
+  # Breakeven thresholds (per asset class)
+  breakeven:
+    crypto_pct: 0.75             # CPCV 2026-02-13 rerun
+    stock_pct: 0.75              # CPCV 2026-02-13 rerun
+
+  # Partial exit settings
+  partial_exit:
+    crypto_pct: 2.0              # CPCV 2026-02-13 rerun: earlier partials
+    stock_pct: 2.0               # CPCV 2026-02-13 converged
+    exit_fraction: 0.5           # Exit 50% of position
+
+  # Tiered trailing (per asset class)
+  tiered:
+    enabled: true
+    crypto:
+      tier1_profit_pct: 2.0      # At +2% profit, tighten to 1.0x ATR
+      tier1_multiplier: 1.0
+      tier2_profit_pct: 4.0      # At +4% profit, tighten to 0.75x ATR
+      tier2_multiplier: 0.75
+    stock:
+      tier1_profit_pct: 2.0      # CPCV 2026-02-13 rerun: raised from 1.5
+      tier1_multiplier: 1.0
+      tier2_profit_pct: 3.0      # At +3% profit, tighten to 0.75x ATR
+      tier2_multiplier: 0.75
+
+  # Position sizing (uses CARVER methodology)
+  sizing:
+    use_carver: true             # ATR-based sizing like CARVER
+    atr_risk_pct: 1.0            # Risk 1% of equity per trade
+    kelly_enabled: true          # Use Kelly criterion
+    kelly_min_trades: 20
+    kelly_default: 0.02
+    kelly_max: 0.10
+
+  # Time exits
+  time_exits:
+    crypto_max_hold_hours: 24    # Auto-exit crypto after 24h
+    stock_max_hold_hours: 48     # Auto-exit stocks after 48h
+```
+
+### Key Differences from Other Portfolios
+
+| Feature | CON/SMART/CARVER | MAX |
+|---------|-----------------|-----|
+| Entry thresholds | Single `min_score` | Per-asset (crypto 50, stock 55) |
+| R:R requirement | Static `min_rr_ratio: 1.2` | Dynamic VIX-based (1.2-2.5) |
+| Breakeven | Global default | Per-asset (crypto 0.75%, stock 0.75%) |
+| Partial exit | Single threshold | Per-asset (crypto 2.0%, stock 2.0%) |
+| Tiered trailing | Global tier1/tier2 | Per-asset (crypto 2%/4%, stock 2%/3%) |
+| Sizing | Varies by portfolio | CARVER methodology with Kelly |
+
+### Dataclass Hierarchy
+
+MAX uses a rich dataclass hierarchy to support per-asset differentiation:
+
+```python
+# src/core/trading_config.py
+@dataclass(frozen=True)
+class MaxEntryConfig:
+    min_quality: str = "GOOD"
+    min_score: int = 50
+    dynamic_rr: bool = True
+    rr_high_vol: float = 2.0
+    rr_normal_vol: float = 1.5
+    rr_low_vol: float = 1.2
+    min_rr_ratio: float = 1.2
+
+@dataclass(frozen=True)
+class MaxConfig:
+    enabled: bool = True
+    entry_crypto: MaxEntryConfig | None = None   # Defaults in __post_init__
+    entry_stock: MaxEntryConfig | None = None     # Defaults in __post_init__
+    trailing_crypto: float = 2.0
+    trailing_stock: float = 2.0
+    trailing_leveraged: float = 3.0
+    breakeven_crypto_pct: float = 0.75
+    breakeven_stock_pct: float = 0.75
+    partial_exit_crypto_pct: float = 2.0
+    partial_exit_stock_pct: float = 2.0
+    partial_exit_fraction: float = 0.5
+    crypto_max_hold_hours: int = 24
+    stock_max_hold_hours: int = 48
+    use_carver_sizing: bool = True
 ```
 
 ---

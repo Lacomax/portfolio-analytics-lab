@@ -1,260 +1,157 @@
 # Trading Bot Roadmap
-**Last Updated:** 2026-01-20
+**Last Updated:** 2026-02-19
 
 ---
 
-## 🚀 In Progress
+## Current State
 
-- [x] ~~Monitor REDDIT portfolio performance~~ (ARCHIVED 2026-01-22: Eliminated due to poor performance)
-- [ ] Weekly /alpha checks for degradation
-- [ ] Symbol validation automation
+- **Version**: v3.61.0
+- **Tests**: 3,134 passing
+- **Symbols**: 154 across 8 instrument types
+- **IB Live**: Running CARVER portfolio (configurable via `--portfolio`)
+- **CPCV**: Last run 2026-02-15, all 5 portfolios ROBUST, OOS Sharpe positive
+- **Dashboard**: `scripts/serve_dashboard.py` (port 8050)
 
 ---
 
-## 📋 Planned (Priority Order)
+## Planned (Priority Order)
 
 ### High Priority (Next 1-3 Months)
 
-1. **QuantConnect Migration** (Month 4+)
-   - Migrate winning portfolio (likely CARVER or SMART)
-   - Setup live trading with $10K-50K
-   - Estimated effort: 2-3 days
-   - Cost: $20-40/mes
+1. **IB Live: Multi-Portfolio or Best-Of Rotation**
+   - Currently runs single portfolio (CARVER default)
+   - Option A: Run best CPCV performer (currently MAX by OOS Sharpe)
+   - Option B: Rotate based on regime (CARVER in bear, MAX in bull)
+   - Requires: regime-aware portfolio selection logic
 
-2. **Enhanced ORB + Fair Value Gap** (Reddit Research Finding)
-   - Add FVG detection to opening_range.py
-   - Volume profile confirmation
-   - Estimated effort: 2 days
-   - Impact: +3-5% win rate
+2. **IB Live: Limit Orders with Timeout**
+   - Zero-slippage entry, 60s timeout, MKT fallback
+   - Reduces execution cost by ~0.15% per trade
 
-3. **VWAP/TWAP Execution** (Reddit Research Finding)
-   - Reduce slippage on large orders
-   - Iceberg order support
-   - Estimated effort: 3 days
-   - Impact: -10% slippage on large trades
+3. **CPCV Quarterly Re-run**
+   - Last run: 2026-02-15 (102 symbols, 5-fold, staged engine)
+   - Next due: ~2026-05-15
+   - Run with `--signal-every-n 1` for maximum signal density
+   - Monitor for parameter stability vs drift
+
+4. **Async Scanner**
+   - Reduce scan latency via concurrent symbol fetching
+   - `asyncio.gather` for `HybridFetcher.fetch_batch`
+   - ~200 LOC, 30 tests
 
 ### Medium Priority (Month 4-6)
 
-4. **Order Book Depth Checks** (Crypto)
-   - Pre-entry liquidity validation
-   - Estimated effort: 2 days
-   - Impact: Avoid low-liquidity traps
+5. **Scale Capital**
+   - Start with $10K (current paper equity)
+   - Validate IB Live P&L matches paper trader P&L within tolerance
+   - Monitor slippage vs TCA model predictions
+   - Decision point: 3 months of IB Live data
 
-5. **Multi-Timeframe Activation**
-   - Currently disabled (config.yaml)
+6. **Enhanced ORB + Fair Value Gap**
+   - Add FVG detection to signal scoring
+   - Volume profile confirmation
+   - Impact: +3-5% win rate
+
+7. **Multi-Timeframe Activation**
+   - Currently disabled in config.yaml
    - Validate reduces false entries
-   - Estimated effort: 1 day testing
    - Impact: -15-20% false entries
-
-6. **Earnings Filter for ALL Portfolios**
-   - Currently only CONSERVATIVE
-   - Estimated effort: 1 hour
-   - Impact: Avoid earnings volatility
 
 ### Low Priority (Future)
 
-7. **Pairs Trading / Cointegration**
-   - Statistical arbitrage
-   - Estimated effort: 1-2 weeks
-   - Impact: Market-neutral returns
+8. **Dynamic Pearson Correlation in Backtest** (Layer A-1)
+   - Compute actual pairwise correlation from OHLCV in unified_engine
+   - Replace hardcoded CORRELATED_PAIRS with data-driven thresholds
 
-8. **Order Book Imbalance (OBI)** (Reddit Research: HIGH Impact)
-   - R² ~65% for 5-60s price prediction, especially crypto
-   - Requires L2 market data (IBKR subscription)
-   - Formula: `(BidVol - AskVol) / (BidVol + AskVol)`
-   - Estimated effort: 1 week
-   - Impact: +5-10% win rate for crypto entries
+9. **Market Hours Enforcement in Backtest** (Layer A-2)
+   - Port calendar logic to unified_engine.py
+   - Currently only uses `calendar_blocked` flag
 
-9. **Limit Orders with Timeout** (Reddit Research)
-   - Zero slippage entry (but fill risk)
-   - 60s timeout, fallback to market order
-   - Estimated effort: 1 day
-   - Impact: -0.15% slippage on fills
+10. **Order Book Depth Checks** (Crypto)
+    - Pre-entry liquidity validation
 
-10. **Funding Rate Arbitrage** (Crypto Only)
-    - Delta-neutral: Long spot + Short perpetual
-    - Collect 0.01-0.10% funding every 8h
-    - Requires: Binance/Bybit perpetual access
-    - Estimated effort: 2 weeks (separate strategy)
-    - Impact: Steady 5-15% annual return
+11. **Pairs Trading / Cointegration**
+    - Statistical arbitrage
 
-11. **CSCV Validation** (Combinatorial Symmetric Cross-Validation)
-    - Marcos Lopez de Prado method
-    - Reduces false positives 68% → 22%
-    - Estimated effort: 1 week (backtest framework change)
-    - Impact: Better strategy validation
-
-12. **Day-of-Week Seasonality Filter**
-    - Tuesday = best S&P returns, Friday = worst
-    - Score boost/penalty by day
-    - Estimated effort: 1 day
-    - Impact: +0.5-1% annual (marginal)
-
-13. **Sentiment Analysis** (Reddit Research: Limited Edge)
-    - Low priority - edge eroded by HFT
-    - Only if quick implementation (<1 day)
-
-14. **VectorBT Migration**
+12. **VectorBT Migration**
     - Faster backtesting (1000x speedup)
-    - Estimated effort: 1 week
-    - Impact: Development velocity
 
 ---
 
-## ✅ Completed (Last 2 Months)
+## Removed from Roadmap
 
-### January 19-20, 2026 (MASSIVE SPRINT)
-
-- [x] **REDDIT Portfolio** (6th portfolio)
-  - ORB + SMA10+MACD + Market Structure
-  - 53 tests created, all passing
-  - Currently operating with 6-8 positions
-
-- [x] **Reddit Research** (3 rounds)
-  - 130+ searches across 15 subreddits
-  - 4,842 lines of analysis
-  - Top 20 recommendations identified
-
-- [x] **Research Implementation**
-  - Alpha decay detection (/alpha command)
-  - IBKR exponential backoff
-  - Non-linear slippage model
-  - Bad tick detection
-  - Multi-timeframe framework
-
-- [x] **First 10-Agent Audit**
-  - 8 critical bugs found and fixed
-  - 11 audit reports (5,000 lines)
-
-- [x] **162 Tests Created**
-  - test_alpha_decay.py (60 tests)
-  - test_multi_timeframe.py (49 tests)
-  - test_reddit_strategy.py (53 tests)
-  - All passing (3,472 total tests)
-
-- [x] **Config Migration**
-  - 18 hardcoded values → config.yaml
-  - New sections: indicators, scoring, reddit extended
-
-- [x] **Symbol Validation**
-  - 87/88 symbols validated
-  - COMI.CA removed
-  - Validation script created
-
-- [x] **Second 10-Agent Audit**
-  - 61+ issues found (8 HIGH, 18 MEDIUM, 35+ LOW)
-  - findings/AUDIT_2026-01-20.md (2,300 lines)
-
-- [x] **Complete Remediation**
-  - All 61+ issues fixed
-  - New utilities: symbol_utils.py, file_io.py
-  - 269 files modified
-  - 0 regressions
-
-- [x] **Claude Best Practices Research**
-  - 20+ searches in Claude subreddits
-  - 642 lines of best practices
-  - Top 20 tips identified
+| Item | Reason |
+|------|--------|
+| QuantConnect Migration | IB Live V4 is the live trading platform (direct IB API, no intermediary needed) |
+| Walk-Forward Validation | CPCV with staged cross-symbol engine provides equivalent validation |
+| CSCV Validation | CPCV already implements combinatorial purged cross-validation |
+| Streamlit Dashboard | Deleted — replaced by static HTML dashboard with AJAX |
+| VWAP/TWAP Execution | Overkill for $10K portfolio with micro positions |
+| Sentiment Analysis | Low priority, edge eroded by HFT |
+| Funding Rate Arbitrage | Requires separate exchange accounts (Binance/Bybit), not IB-compatible |
 
 ---
 
-## 📊 Success Metrics
+## Success Metrics
 
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
-| **Portfolios** | 4 | 4 | ✅ |
-| **Tests Passing** | 100% | 100% (3,472/3,472) | ✅ |
-| **Known Bugs** | 0 | 0 | ✅ |
-| **Code Coverage** | 95%+ | 100% new modules | ✅ |
-| **Config-Driven** | 95%+ | 98% | ✅ |
-| **Documentation** | Comprehensive | 27,000+ lines | ✅ |
-| **Alpha Decay** | <30% degradation | Monitoring via /alpha | 🔄 |
-| **Win Rate Target** | 55%+ | Varies by portfolio | 🔄 |
-| **Sharpe Ratio** | >1.0 | Monitoring via /alpha | 🔄 |
+| **Portfolios** | 5 paper + 1 IB | 5 + 1 | Done |
+| **Tests Passing** | 100% | 100% (3,016) | Done |
+| **Known Bugs** | 0 CRIT | 0 | Done |
+| **Test Coverage** | 80%+ | ~78% | Close |
+| **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |
+| **CPCV Validation** | All robust | 5/5 robust | Done |
+| **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
+| **IB Live Running** | Yes | CARVER active | Done |
+| **Bug Patterns Documented** | 30+ | 68 | Done |
 
 ---
 
-## 🎯 Strategic Goals
+## Strategic Goals
 
-### 3-Month Goal (March 2026)
-- Identify best-performing portfolio via /alpha monitoring
-- Collect 1,000+ trades across all 4 portfolios (CON/HYBRID/SMART/CARVER)
-- Achieve consistent 55%+ win rate on winner
-- Validate alpha decay <30%
+### 3-Month Goal (May 2026)
+- Collect 3 months of IB Live trading data
+- Compare IB Live P&L vs paper trader P&L (parity validation)
+- Run CPCV quarterly re-optimization
+- Decide on capital scaling based on live performance
 
-### 6-Month Goal (June 2026)
-- Deploy 1 portfolio to QuantConnect live trading
-- Start with $10K capital
-- Maintain 10-20% annual returns
-- Keep local testing running (continuous improvement)
+### 6-Month Goal (August 2026)
+- Scale to $25K-50K if IB Live profitable
+- Add second portfolio to IB Live (likely MAX or SMART)
+- Implement limit order execution
+- Achieve consistent monthly positive P&L
 
-### 12-Month Goal (December 2026)
-- Scale live portfolio to $50K if successful
-- Potentially add 2nd portfolio live
-- Implement ORB+FVG and VWAP enhancements
-- Achieve institutional-grade metrics (Sharpe >2.0)
+### 12-Month Goal (February 2027)
+- Scale to $50K+ across 2-3 IB portfolios
+- Automated regime-based portfolio rotation
+- Institutional-grade metrics (Sharpe > 1.5)
+- Full automation (no manual intervention)
 
 ---
 
-## 🛠️ Maintenance Schedule
+## Maintenance Schedule
 
 ### Daily
-- [ ] Check Telegram /status (portfolio health)
-- [ ] Review logs for errors/warnings
-- [ ] Verify daemon heartbeat
+- Check Telegram /status (portfolio health)
+- Review logs for errors/warnings
+- Verify daemon heartbeat
 
 ### Weekly
-- [ ] Run /alpha (check for degradation)
-- [ ] Symbol validation (scripts/validate_all_symbols.py)
-- [ ] Review /analytics (portfolio comparison)
+- Run /metrics (portfolio comparison, alpha decay)
+- Check `data/telegram_sent.log` for anomalies
 
 ### Monthly
-- [ ] Full backtest with updated data
-- [ ] Config parameter optimization if needed
-- [ ] Review and prune underperforming symbols
-- [ ] Update this ROADMAP
+- Full backtest with updated data
+- Config parameter review if alpha decaying
+- Review and prune underperforming symbols
+- Update this ROADMAP
 
 ### Quarterly
-- [ ] Comprehensive code audit
-- [ ] Performance review vs benchmarks (SPY)
-- [ ] Strategy refresh based on alpha decay
-- [ ] Consider new features from Reddit research
+- CPCV re-run with latest data
+- Performance review vs benchmarks (SPY)
+- Strategy refresh based on alpha decay
 
 ---
 
-## 📚 Recommended Reading (Reddit Community Consensus)
-
-### Top Books for Algo Trading
-1. **Ernest P. Chan**
-   - *Quantitative Trading: How to Build Your Own Algorithmic Trading Business*
-   - *Algorithmic Trading: Winning Strategies and Their Rationale*
-   - *Machine Trading*
-
-2. **Marcos Lopez de Prado**
-   - *Advances in Financial Machine Learning*
-   - Covers: CSCV, deflated Sharpe ratios, backtesting traps
-
-3. **Others**
-   - *Inside the Black Box* by Rishi K. Narang (how quant funds work)
-   - *Trading and Exchanges* by Larry Harris (market microstructure)
-
----
-
-## 📝 Notes
-
-### Development Philosophy
-- **Simple > Complex** - Historical REDDIT portfolio validation
-- **Test Everything** - 3,472 tests prevent production bugs
-- **Monitor Continuously** - /alpha catches degradation early
-- **Research-Driven** - Community wisdom (Reddit) informs decisions
-- **Audit Regularly** - 2 exhaustive audits caught all issues
-
-### Decision Making
-- **Data-driven**: Use /alpha, /analytics for decisions
-- **A/B testing**: 4 portfolios provide scientific comparison
-- **Backtest validation**: Never deploy untested strategies
-- **Risk-first**: Circuit breakers before alpha chasing
-
----
-
-**Next Review:** End of Month (Jan 31, 2026)
+**Next Review:** End of Month (Feb 28, 2026)

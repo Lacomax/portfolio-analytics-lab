@@ -1,5 +1,237 @@
 # Troubleshooting Guide - Trading Bot
 
+## V4 Quick Diagnostics (Current Production)
+
+### Is the bot running?
+```bash
+python daemon_watchdog.py --status
+cat data/heartbeat_v4.json
+```
+
+### Why no entries?
+```bash
+# Check positions, kill switch, regime
+cat data/paper_trading_v4.json | python -m json.tool
+
+# Check recent decisions
+tail -20 data/v4_decisions.jsonl
+grep '"type":"SKIP"' data/v4_decisions.jsonl | tail -5
+```
+
+### Performance check
+```bash
+python paper_trader_v4.py --status
+# Or use Telegram: /status
+```
+
+### View decisions log
+```bash
+# All decisions
+cat data/v4_decisions.jsonl
+
+# Filter by type
+grep '"type":"ENTER"' data/v4_decisions.jsonl
+grep '"type":"SKIP"' data/v4_decisions.jsonl
+grep '"type":"EXIT"' data/v4_decisions.jsonl
+
+# Count by type
+cat data/v4_decisions.jsonl | grep -o '"type":"[^"]*"' | sort | uniq -c
+```
+
+### Telegram not responding?
+```bash
+# Check if process exists
+python daemon_watchdog.py --status
+
+# Check logs for errors
+tail -50 logs/telegram_daemon.log
+
+# Common errors:
+# - "NoneType can't be used in 'await'" → Scheduled job not async
+# - "KILL SWITCH ACTIVE" → Delete STOP_TRADING file or /resume
+```
+
+### Signals stale (old scan time)?
+```bash
+# Check V4 logs for errors
+tail -50 logs/paper_trader_v4.log
+
+# Common causes:
+# - "KILL SWITCH ACTIVE" → /resume or delete STOP_TRADING
+# - "AttributeError" → Check src/config.py dataclass matches config.yaml
+# - "CRITICAL: consecutive cycle errors" → Bot halted, needs restart
+```
+
+### IB Live stop orders missing?
+```bash
+# IB Live V4 has 3-layer automatic stop protection for STOCKS/ETFs + phantom defense:
+# L1: Immediate recovery on modify failure (60s)
+# L2: OrderMonitor background health checks (120s, max 5 retries)
+# L3: IB error event callbacks (~1s)
+# L4: Reconciliation auto-removes phantom positions after 3 consecutive misses
+# No stock/ETF position is ever unprotected for more than 2 minutes.
+#
+# SPOT CRYPTO uses SOFTWARE-MANAGED stops (v3.40.0):
+# - IB does NOT support bracket orders for spot crypto (Error 10292)
+# - Exit engine checks position.stop_loss vs current_price every ~60s cycle
+# - If ib_live_v4.py crashes, spot crypto positions are UNPROTECTED
+# - Use Telegram /close SYM IB or IB Client Portal to manually close spot crypto
+#
+# CRYPTO FUTURES (MET-FUT) use HARDWARE STOPS (v3.43.0):
+# - CME regulated futures support IB bracket orders (no Error 10292)
+# - Same 3-layer stop protection as stocks/ETFs (L1/L2/L3)
+# - EU clients can trade ETH exposure via CME Micro Ether with full stop protection
+
+# Check V4 logs for stop recovery events:
+tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
+
+# Manual replacement stops (use ib_async, NOT ib_insync):
+python -c "
+from ib_async import IB, Stock, Order
+ib = IB()
+ib.connect('127.0.0.1', 4002, clientId=99)  # Use clientId != 10 (V4's ID)
+
+# Example: Trailing stop for LONG position
+contract = Stock('GOOGL', 'SMART', 'USD')
+contract.primaryExchange = 'NASDAQ'
+ib.qualifyContracts(contract)
+order = Order(action='SELL', totalQuantity=6, orderType='TRAIL', auxPrice=1.50, tif='GTC')
+trade = ib.placeOrder(contract, order)
+print(f'Order {trade.order.orderId}: {trade.orderStatus.status}')
+ib.disconnect()
+"
+
+# Order types:
+# - orderType='STP' + auxPrice=340.0 → Fixed stop at $340
+# - orderType='TRAIL' + auxPrice=1.50 → Trailing stop, $1.50 from price
+# - action='SELL' for LONG positions, 'BUY' for SHORT positions
+```
+
+### IB Live V4 daemon not running / keeps dying?
+```bash
+# v3.30.1 resilience: The daemon should NEVER die silently.
+# - Infinite retry on IB connection failure (exponential backoff, no max attempts)
+# - Connection health check every 10 cycles (configurable: connection_check_cycles)
+# - OrderMonitor thread death detection + automatic restart
+# - Each main loop action wrapped in individual try/except (one failure won't crash all)
+# - Windows SIGBREAK support (SIGTERM does not work on Windows)
+# - Heartbeat reports status: running / connecting / reconnecting / error
+
+# Check heartbeat status:
+cat data/heartbeat_ib_live_v4.json
+
+# Check for reconnection events:
+tail -200 logs/ib_live_v4.log | grep "CONNECT\|HEALTH\|reconnect"
+
+# Check for OrderMonitor thread restarts:
+tail -200 logs/ib_live_v4.log | grep "OrderMonitor thread died"
+
+# Check for frozen OrderMonitor (alive but not checking):
+tail -200 logs/ib_live_v4.log | grep "MONITOR"
+
+# IB farm status messages (2104/2106/2107/2108/2119/2158) are now INFO, not ERROR.
+tail -100 logs/ib_live_v4.log | grep "Farm Status"
+```
+
+### IB paper account has stale positions?
+```bash
+# Option 1: Programmatic close + reset (recommended)
+python ib_live_v4.py --close-all
+
+# Option 2: Reset state only (if IB account already clean)
+python ib_live_v4.py --reset
+
+# Option 3: IB Client Portal reset (nuclear - resets entire paper account)
+# Login → Settings → Paper Trading → Reset Account
+```
+
+### IB Live phantom positions (in state but not in IB)?
+```bash
+# v3.39.6: Phantom positions are now auto-detected and auto-removed.
+# Reconciliation checks every cycle and auto-removes after 3 consecutive misses:
+tail -100 logs/ib_live_v4.log | grep "RECONCILE\|phantom"
+
+# Orphan recovery stops after 5 failures per position:
+tail -100 logs/ib_live_v4.log | grep "ORPHAN.*STOPPING"
+
+# Manual check: compare state vs IB positions
+python ib_live_v4.py --status
+
+# Note: Only 8 cryptos work on IB: AAVE, ADA, AVAX, BCH, BTC, LINK, LTC, SOL
+# EUR-based paper accounts may not support crypto at all.
+```
+
+### IB Gateway Required Settings
+
+Configure these in Gateway UI (Edit → Configuration → API → Settings):
+
+1. **Enable "ActiveX and Socket Clients"** — allows API connections
+2. **Disable "Read-Only API"** — allows order placement
+3. **Check ALL "Bypass Order Precautions for API orders"** — prevents precaution popups blocking orders
+4. **Socket port**: 4002 (paper) / 4001 (live)
+5. **Allocate 4000 MB memory** (Edit → Configuration → Lock and Exit → Memory Allocation)
+6. **Disable "Auto-Logoff" timer** (Edit → Configuration → Lock and Exit)
+7. **Optional (TWS 10.28+)**: Enable "Maintain and resubmit orders when connection is restored"
+
+For automated Gateway startup via IBC, see `ibc/config.ini.template` and `start_gateway_ibc.bat`.
+
+### IB Historical Data Not Working (Error 162 / All symbols timeout)?
+
+**Symptom**: Log shows `[IB Data] Cycle #N: YAHOO=80 | Errors=80` — 100% Yahoo fallback.
+
+**Root cause**: IB API `reqHistoricalData` requires **Level 1 real-time market data subscriptions** per exchange. Delayed data (used by TWS GUI charts) does NOT work for the API.
+
+```bash
+# Quick check — are IB data requests failing?
+grep "Error 162\|YAHOO=" logs/ib_live_v4_stderr.log | tail -10
+
+# Current config — is IB data enabled?
+grep "prefer_ib" config.yaml
+```
+
+**Immediate fix**: Set `prefer_ib: false` in config.yaml (Yahoo fallback for OHLCV, IB still used for orders).
+
+**Long-term fix**: Subscribe to market data in Client Portal. See "IB Market Data Setup Guide" section below for required subscriptions.
+
+### IB Market Data Setup Guide (for `prefer_ib: true`)
+
+To use IB as OHLCV data source, you need Level 1 real-time subscriptions for EACH exchange in your watchlist.
+
+**Required subscriptions** (Client Portal → User Settings → Market Data Subscriptions):
+
+| Exchange | Symbols | Subscription | Est. Cost/mo |
+|----------|---------|--------------|-------------|
+| **LSE** | .L stocks (BA.L, AZN.L, SDR.L, LGEN.L...) | LSE UK (L1) | GBP 1.00 |
+| **Borsa Italiana** | .MI stocks (SPM.MI, TIT.MI...) | Borsa Italiana BVME/SEDEX/IDEM (L1) | EUR 4.00 |
+| **Euronext Paris** | .PA stocks | Euronext Data Bundle | EUR 24.50 |
+| **Xetra** | .DE stocks | Deutsche Boerse Xetra (L1) | EUR 2.50 |
+| **Madrid** | .MC stocks | BME Market Data (L1) | EUR 7.00 |
+| **CME** | Futures (MES, MNQ, MGC, MCL, NG) | CME Real-Time (L1) | USD 1.00 |
+| **US Stocks** | NYSE/NASDAQ/AMEX | US Securities Snapshot (L1) | Free with > $30/mo commissions |
+| **Crypto** | BTC, ETH, SOL... | No subscription needed | Free |
+| **Forex** | EURUSD, GBPUSD... | No subscription needed | Free |
+
+**Important notes**:
+1. Paper accounts **inherit subscriptions from the linked live account** — subscribe on the LIVE account
+2. Standalone demo accounts (no live account) CANNOT subscribe to market data
+3. TWS GUI charts may show data with delayed/free data — the API is stricter
+4. After subscribing, **restart TWS** for changes to take effect
+5. Test with one symbol first: enable `prefer_ib: true`, watch logs for that symbol
+
+**TWS API settings** (Edit → Global Configuration → API → Settings):
+- "Enable ActiveX and Socket Clients" = checked
+- Socket port = 7497 (paper) / 7496 (live)
+
+**Pacing limits** (hardcoded by IB, cannot be changed):
+- Max 60 `reqHistoricalData` calls per 10-minute rolling window
+- Same request cannot repeat within 15 seconds
+- With 80+ symbols, a full scan takes ~15 minutes at safe pacing (1 req/10s)
+- Config: `pacing_limit: 55` (conservative buffer below IB's 60)
+
+---
+
+## V3 Legacy Troubleshooting (Historical Reference)
+
 ## 🔴 CRITICAL: Daemon Shows [STOPPED] (SOLVED v3.10.2)
 
 ### Symptoms
@@ -1043,7 +1275,6 @@ python scripts/profile_performance.py
 
 ## Related Documentation
 
-- `docs/STATE_MANAGEMENT.md` - State file recovery
-- `docs/TESTING_GUIDE.md` - Test debugging
-- `docs/DEPLOYMENT.md` - Production issues
+- `docs/BUG_PREVENTION.md` - Recurring bug patterns
+- `docs/configuration.md` - Config reference
 - `CLAUDE.md` - Quick diagnostics commands
