@@ -5,6 +5,3199 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.61.0] - 2026-02-19
+
+### Added — Cross-Asset Macro Scorer for AUDUSD-FX
+- **New module `src/signals/macro_scorer.py`**: Composite z-score from commodity proxies (BHP, copper futures HG=F) and risk sentiment (VIX) to generate a macro overlay score in [-20, +20]. Positive = AUD-bullish (commodity rally, low VIX). 63-day rolling z-scores, winsorized at ±3σ, thematic weighting (60% commodity, 40% risk).
+- **UnifiedSignalScorer integration**: MacroScorer added as additive modifier before final [-100, +100] clipping. Only fires for AUDUSD-FX; all other symbols receive 0.0 (zero overhead). Macro score visible in `signal.components["macro"]`.
+- **15-minute TTL cache**: Avoids repeated yfinance calls. Failed fetches not cached (allows retry next cycle). Graceful degradation with weight renormalization on partial ticker failures.
+- **17 new tests**: 14 unit tests (z-score math, caching, weights, error cases) + 3 integration tests (score shift, non-AUD neutral, components dict). Total: 42/42 passing.
+
+## [3.59.4] - 2026-02-19
+
+### Fixed
+- **Stop floor 2% crushes R:R for low-vol stocks (Bug #70)**: Reduced `min_stop_distance` floor from `price * 0.02` (2%) to `price * 0.005` (0.5%) in `unified_scorer.py`. The 2% floor was 8.6x wider than ATR for 9432.T (NTT, ¥155, ATR 0.36 JPY), forcing R:R=0.35 → permanently untradeable. Now R:R=1.39 ✓. Forex already bypasses floor entirely (v3.58.3).
+
+## [3.59.3] - 2026-02-19
+
+### Fixed
+- **EOD close + orphan recovery race condition (Bug #69)**: `execute_full_exit()` now sets `CLOSING` state immediately after placing the close order (before `wait_for_fill()`), preventing the orphan monitor from placing a replacement stop during the wait window. Added explicit CLOSING guard in `on_orphaned_order()` as defense-in-depth. Root cause of TIT.MI phantom LONG on 2026-02-19: two BUY orders (close + orphan replacement) both filled at market open, creating an unwanted +8490 position.
+- **Yahoo batch download contamination**: Filter futures/forex/CFDs from `yf.download()` batch in `hybrid_fetcher.py`. IB-only symbols caused 4,334+ HTTP 404 errors/day AND contaminated the batch, making valid symbols fail with NoneType subscripting (246 errors/day).
+- **IB partial exit fractional shares (Error 10243)**: Apply `int()` to partial_shares for non-crypto in `exit_executor.py`. `exit_engine` returns `shares * fraction` as float (e.g. 489*0.5=244.5), which IB rejects.
+
+## [3.59.2] - 2026-02-19
+
+### Fixed
+- **IB MiFID II tick size compliance**: `get_tick_size()` now checks IB-sourced tick table cache (via `reqMarketRule()`) before hardcoded tables. AZN.L at 15187 GBp needs tick=2.0 (MiFID II RTS 11), but hardcoded table said 1.0. Tick tables cached at startup during `prequalify_contracts()`.
+- **Orphan recovery infinite loop**: Removed `reset_stop_failures()` from `on_orphaned_order()`. Since `placeOrder()` is async, IB may reject 20-200ms later — resetting the counter prevented `MAX_ORPHAN_RETRIES` from ever being reached.
+- **IB reconnect "event loop already running"**: `_on_error()` no longer calls `reconnect()` directly (crashes inside ib_async callback). Instead sets `_needs_reconnect` flag for `ensure_connected()` to handle. Same pattern for `_on_disconnected()`.
+
+## [3.60.0] - 2026-02-18
+
+### Added — NSGA-II Indicator Parameter Optimizer
+
+**Per-Market Indicator Optimization (7 tasks, ~825 LOC + 102 tests)**
+- `backtests/indicator_optimizer.py` — NSGA-II multi-objective optimizer (pymoo) for upstream indicator parameters (MACD, RSI, BB, EMA, ROC, KAMA, OBV). 8 independent runs (1 per market), 3 objectives: forward-returns correlation, hit rate, cross-symbol consistency
+- `backtests/indicator_optimizer_config.py` — Parameter ranges, constraints, market group loader
+- `get_market_group()` in `src/core/symbol_classifier.py` — Maps any symbol to market group (crypto, us_stock, european, asian, emerging, futures, forex, cfd, leveraged)
+- `PerMarketIndicatorParams` dataclass in `src/config/dataclasses.py` — All 18 indicator params as optional overrides
+- `get_indicator_params_for_market()` in `src/config/loader.py` — Merges per-market overrides with global defaults
+- `get_indicator_params()` in `src/core/trading_config.py` — TradingConfig method for per-market routing
+- Per-market scorer caching in `src/paper_trading/scanner.py`, `src/ib_live/scanner.py`, `backtests/backtest_production_v2.py`
+- `config.yaml` `indicators.per_market` section (populated by optimizer)
+
+**UnifiedSignalScorer Refactor**
+- Moved 12 module-level indicator constants (MACD, ROC, OBV, KAMA, ER, volume) to instance variables in `__init__`
+- Added `from_params(dict)` classmethod factory for optimizer integration
+- Full backward compatibility: all defaults unchanged
+
+**CLI Usage:**
+```bash
+python backtests/indicator_optimizer.py                        # Full run (8 markets)
+python backtests/indicator_optimizer.py --market crypto         # Single market
+python backtests/indicator_optimizer.py --pop-size 20 --n-gen 5 # Quick test
+python backtests/indicator_optimizer.py --skip-download         # Reuse cached OHLCV
+```
+
+**Tests:** 3,118 passing (+102 new: 11 scorer params, 7 per-market config, 38 market group, 10 optimizer config, 21 NSGA-II optimizer, 16 scanner integration)
+
+## [3.59.1] - 2026-02-18
+
+### Fixed — Dashboard Candlestick Charts + UX Improvements
+
+**Candlestick Chart Fixes (3 commits)**
+- **Root cause**: `yf.download()` not thread-safe in ThreadPoolExecutor — all symbols received same OHLCV data. Switched to sequential `yf.Ticker().history()` per symbol
+- Moved chart data from inline `<script>` to `<script type="application/json">` data tags — prevents AJAX `replaceChild` data corruption
+- Chart creation logic moved to `initCandleCharts()` in script.js (-89 LOC from serve_dashboard.py)
+- Global `togglePf()` function replacing per-chart IIFE closures
+- Filter dropdown positioning fix (`position:fixed` + `scrollY` bug)
+
+**Dashboard UX (3 changes)**
+- Heatmap: portfolio filter buttons (ALL/CVR/CON/MAX/etc.) with localStorage persistence, client-side rendering
+- Signal Scanner: multi-value checkbox filter dropdowns (same pattern as positions/trades tables)
+- Analytics: removed Portfolio P&L and Equity Distribution charts (redundant with portfolio cards)
+
+## [3.59.0] - 2026-02-18
+
+### Added — Telegram Compaction + Dashboard Filters + OHLCV Cache
+
+**Telegram Column Compaction (6 changes)**
+- 5-char columns for /status, 6-char for /daily and /metrics (fits 6 portfolios on mobile)
+- Merged portfolio status+criteria into single table in /signals
+- scan_markets config to hide disabled markets (crypto: false by default)
+- Removed leader+regime lines from /status bottom
+- Documented /daily vs /status value discrepancy in /help
+
+**Dashboard Improvements (4 changes)**
+- Multi-value table filters with localStorage persistence
+- Column sum totals (tfoot) on all data tables
+- IB equity now includes CLOSING positions (matches canonical helpers.py)
+- Equity curve fee deduction, initial_capital from data, live equity endpoint
+
+**Infrastructure (4 changes)**
+- Backtest: --skip-crypto flag for backtest_production_v2.py
+- OHLCV: parquet disk cache with TTL in HybridFetcher (data/ohlcv_cache/)
+- Config: new scan_markets section (4-file sync: config.yaml + dataclasses + loader + trading_config)
+- Docs: workflow.md (system architecture, data flow, daily operations)
+
+### Fixed
+- Watchlist: removed 7 untradeable futures (margin > $1,500), added M2K-FUT
+
+**Tests**: 3,016 passing, 0 failures (~20 files changed across 6 phases)
+
+## [3.58.3] - 2026-02-18
+
+### Added — Forex Mean-Reversion Model + CPCV Optimizations
+
+**Forex Mean-Reversion Model (6 changes in unified_scorer.py + 1 in entry_filters.py)**
+- Root cause: `min_stop_distance = max(stop_mult * atr, price * 0.02)` — for EURUSD, `price * 0.02 = 0.0216` is 6x wider than ATR-based stop (0.00525), crushing R:R to 0.40 (below 1.2 minimum)
+- Added `FOREX_WEIGHTS` (60% reversion, 15% momentum, 10% trend/volatility, 5% volume) — mean-reversion-focused scoring
+- Added `FOREX_STOP_MULT` (1.5) and `FOREX_TARGET_MULT` (2.5) — fixed ATR-based multipliers for forex
+- Forex weight selection: bypasses ADX trending/ranging selection, always uses reversion-heavy weights
+- Forex stop: uses pure ATR-based stop (skips `price * 0.02` floor that kills R:R for low-price-unit instruments)
+- Forex penalties: skips counter-trend and choppiness penalties (mean-reversion benefits from ranging conditions)
+- Forex ER bypass: `check_efficiency_ratio()` returns OK for forex (low ER = ranging market = good for mean-reversion)
+- Expected EURUSD result: R:R ~1.67 (was 0.40), reversion-dominant scoring, signals now visible in production
+
+**CPCV Optimizations**
+- Added `--skip-crypto` flag to `backtests/cpcv_multi_portfolio.py` (saves ~54 min when max_crypto=0)
+- SMART `partial_exit_pct`: 2.5 → 1.5 (CPCV consistent across portfolios)
+- SMART `us_stock` market override: `stop_atr_minimum: 4.5` (aligns with futures per CPCV analysis)
+
+**Tests**: 3,000 tests (+4 new forex mean-reversion tests), 0 failures
+
+## [3.58.2] - 2026-02-18
+
+### Fixed — IB import GBP/GBp price mismatch + equity inflation
+
+**Bug #66: IB Import GBP vs GBp for .L Stocks**
+- IB `avgCost` for `.L` stocks is in GBP (pounds), but `get_price_in_usd()` expects GBp (pence — Yahoo convention)
+- Result: BA.L imported at $0.267 instead of $26.67 (100x too cheap), all `.L` positions were worthless
+- Fix: Added GBP→GBp conversion (`*100`) in `reconciliation.py` when `ib_currency == "GBP"` and `.L` suffix
+- Also added `"currency"` field to `connector.py` `get_positions()` to enable detection
+
+**Bug #67: Entry Price Sanity Check (Double Conversion Prevention)**
+- Added signal_price divergence check in `entry_executor.py`: if `entry_price / signal_price` ratio < 0.2 or > 5.0, entry is rejected
+- This would have caught the IBJP225-CFD bug where $382 became $2.56 from double currency conversion
+- signal_price captured before live price override provides an independent reference
+
+**Bug #68: initial_capital Not Persisted in State File**
+- `save_state()` in `state_manager.py` overwrote `initial_capital` every save, losing the value set by `--reset`
+- Dashboard defaulted to $10,000, showing fake +$2,123 profit on a $12,150 import
+- Fix: `save_state()` now reads existing `initial_capital` from state file before overwriting
+- Also added `initial_capital` to `reset_state_files()` in `status_printer.py`
+
+**Equity Correction: $12,150 → $10,000**
+- Previous import used `--capital 12150` to avoid negative cash, but real IB account started at $10K
+- Fixed: `initial_capital=10000`, `cash=-2050.67` (margin usage — positions exceed cash), `peak_equity=10000`
+- Also fixed circuit breaker: `peak_equity` was $12,150, which would trigger 18% false "drawdown" halt
+- Equity now correctly reflects: $10,000 - commissions + unrealized_pnl ≈ $9,953
+
+## [3.58.1] - 2026-02-18
+
+### Added — IB error notifications + dashboard P&L fix
+- Added `notify_ib_error()` to `src/ib_live/notifications.py` with rate-limiting (max 1 per symbol per 5 min)
+- Wired IB error notifications at 6 failure points: entry executor (1), exit executor (4: full exit, partial exit, 2 roll failures), connection manager (disconnect/reconnect)
+- Added `_notify_ib_error()`, `_on_ib_disconnected()`, `_on_ib_reconnected()` callbacks to `ib_live_v4.py`
+- Fixed dashboard IB position P&L: was always 0 because state file `current_price` is stale; now computes from live prices in `serve_dashboard.py`
+
+### Fixed — IB historical data timeout cascade kills daemon
+- **Root cause**: ALL IB `reqHistoricalData` calls returning Error 162 (timeout after 15s). With 80+ symbols, each scan cycle took 20+ minutes instead of ~5 min.
+- **Effect**: Scan loop blocked on IB timeouts → heartbeat not updated → watchdog kills process (heartbeat_timeout=360s) → restart → same cycle repeats.
+- **Fix**: Set `prefer_ib: false` in config.yaml. IB connection still used for order execution; only historical data falls back to Yahoo (which works reliably).
+- **Cause**: Paper account lacks real-time market data subscriptions for European exchanges (LSE, Borsa Italiana, Euronext). IB API `reqHistoricalData` requires Level 1 real-time subscriptions — delayed data is NOT sufficient for the API, even though TWS GUI charts work with delayed data.
+
+## [3.58.0] - 2026-02-18
+
+### Fixed — 5-document code review audit (5 phases, 31 files, ~55 items)
+
+**Phase 1 — Critical Safety Fixes (8 items):**
+- Fixed `unified_engine.py` trailing reset: `market_params.trailing_stock`/`trailing_crypto` (nonexistent) replaced with `trail_atr_mult`
+- Fixed `cpcv_entry_precompute.py` module-level `TradingConfig.from_config_yaml()` crash on import; now lazy-loaded via `_get_cfg()`
+- Fixed `cli/stats.py`: missing MAX portfolio, wrong abbreviations (SMA->SMT, CAR->CVR), reading V3 state file instead of V4
+- Fixed `cli/status.py`: double `quick_status()` call, health check wrong key `"issues"` -> `"checks"`, wrong severity check
+- Fixed `reconciliation.py`: phantom cash missing multiplier for futures/CFDs; notify_exit_fn missing `direction`/`entry_time` kwargs
+- Fixed `connector.py`: Error 1102 ("connectivity restored") misclassified as critical; moved to info_codes
+
+**Phase 2 — IB Broker Layer Fixes (8 items):**
+- Fixed `connector.py`: reqMktData subscription leak; added `cancelMktData()` in finally block
+- Fixed `orders.py`: active_orders dict never cleaned up; added `_on_order_status` event handler for terminal orders
+- Fixed `orders.py`: `_validate_order_request` declared `-> bool` but always raised; changed to `-> None`
+- Fixed `position_bridge.py`: hardcoded 0.01 stop tolerance; added `tick_size` field (instrument-aware)
+- Added CASH (Forex) support in `connector.py` `create_contract()`
+- Fixed `orders.py`: `modify_order` didn't round limit price; applied `round_to_tick_size()`
+- Added IB error codes 2103/2105 to info_codes (data farm connectivity)
+- Bounded `_last_error_messages` dict to 500 entries with FIFO eviction
+
+**Phase 3 — IB Live + Signal Layer Fixes (6 items):**
+- Fixed `unified_scorer.py`: module-level `get_config()` crash on import; wrapped in try/except with fallbacks
+- Fixed `entry_executor.py`: `positions_lock` never acquired around state mutation; added lock guard
+- Removed duplicate `_get_contract()`/`_whatif_check()` from entry_executor.py; imported from helpers.py (-60 LOC)
+- Added `Trade.to_dict()` to `src/core/types.py`; replaced manual 27-line serialization in `state_manager.py`
+- Added try/except safety around ThreadPoolExecutor shutdown in `scanner.py`
+
+**Phase 4 — Code Quality Batch (10 items):**
+- Moved 6 lazy imports to module level in `unified_engine.py`
+- Replaced blanket `warnings.filterwarnings("ignore")` with specific filters in `param_sweep.py`
+- Removed redundant `import time` in `orders.py` methods (use `_time` alias)
+- Moved `import dataclasses` to module level in `position_bridge.py`
+- Fixed trade dict mutation in `commands_analytics.py`: `{**t, "portfolio": pf_key}` (copy, not mutate)
+- Removed duplicate yfinance import in `cli/status.py`
+- Replaced 7 repeated `Path(__file__).parent.parent.parent` with `PROJECT_ROOT` in `commands_actions.py`
+- Added `multiplier: float` to `PositionDict` TypedDict in `circuit_breaker.py`
+- Changed safe_write_json fallback log level from WARNING to ERROR in `file_io.py`
+
+**Phase 5 — Refactoring + LOW Items (6 items):**
+- Extracted `_locked_json_update()` helper in `commands_actions.py` replacing 5 duplicate lock/read/write patterns (-130 LOC)
+- Replaced `print()` with `logger.warning()` in `connector.py`
+- Removed dead `check_drawdown_alerts()` stub in `scheduler.py` + `telegram_daemon.py`
+- Fixed 6 incorrect type hints in `cli/scan.py` (`list[str] = None` -> `list[str] | None = None`)
+- Removed unused `BreakerState.WARNING` enum member in `circuit_breaker.py`
+- Removed redundant `Crypto` import inside `create_contract()` in `connector.py`
+
+**Verification:** 2,996 tests passing, ruff clean, mypy strict clean.
+
+## [3.57.15] - 2026-02-18
+
+### Fixed — Pre-commit hook double-commit cycle
+
+- Removed `--exit-non-zero-on-fix` from ruff pre-commit hook
+- Previously: ruff auto-fixed lint issues but exited non-zero, failing the commit and requiring re-stage + re-commit
+- Now: ruff silently applies fixes and commit proceeds in one pass
+
+### Refactored — 48-item code review audit (5 phases, 31 files, -211 LOC)
+
+**Phase 1 — Quick Fixes (15 items):**
+- Added MAX portfolio to `alpha_decay.py`, `analyze_crypto_vs_stocks.py`, `analyze_portfolio_performance.py`
+- Removed DOGE-USD from `CryptoConfig.priority` (contradicts ExcludedSymbolsConfig)
+- Fixed market close off-by-one (`<=` → `<`) in `event_calendar.py`
+- Replaced hardcoded `30` with `OPENING_VOLATILITY_MINUTES` in `trading_calendar.py`
+- Replaced `symbol.endswith("-USD")` with `is_crypto(symbol)` in `entry_pipeline.py`
+- Fixed dead variables `crypto_wr`/`stock_wr` in `analyze_crypto_vs_stocks.py`
+- Initialized `_last_rotation_check` in `__init__`, removed `hasattr` check in `state_manager.py`
+- Moved inline imports to module level (`threading.Lock`, `futures_registry`, `MAX_STALE_CACHE_SECONDS`)
+- Replaced `datetime.utcnow()` with `datetime.now(timezone.utc)` in `validate_all_symbols.py`
+- Added `warnings.warn()` deprecation to `reload_config()` in `singleton.py`
+- Fixed operator precedence with parentheses in `analyze_crypto_vs_stocks.py`
+
+**Phase 2 — Performance (5 items):**
+- Replaced `iterrows()` with vectorized `zip()` in `market_data_store.py` (~100x faster batch insert)
+- Cached `MarketRegimeDetector` instance in `SectorRegimeDetector` (avoid re-fetch SPY/VIX per symbol)
+- Replaced `@lru_cache` with manual TTL dict (24h) in `auto_sector_mapper.py` (don't cache API failures)
+- Batch `yf.download()` for sector ETFs in `sector_ranking.py` with sequential fallback
+- Reduced `get_combined_regime()` log verbosity (`info` → `debug`)
+
+**Phase 3 — Correctness (6 items):**
+- Removed unused `adjust` parameter from `ema()` in `indicators/core.py`
+- Added NaN-safe fallback in `sma()` before `np.cumsum()` (NaN propagation guard)
+- Made `datetime.now()` timezone-aware in `EconomicEvent` methods (`event_calendar.py`)
+- Added `is_crypto` parameter to `calculate_sharpe()` for 365-day annualization (was hardcoded 250)
+- Added exit price validation guard (`price <= 0`) in `exit_pipeline.py`
+- Replaced CPI/NFP date heuristics with hardcoded BLS dates (2025-2026) in `trading_calendar.py`
+
+**Phase 4 — Scripts V4 Migration (5 items):**
+- Updated V3 → V4 data references in 4 scripts (`paper_trading_v3.json` → `v4`, `v3_signals.json` → `v4`)
+- Fixed V4 dict-keyed data structure in `analyze_trade_patterns.py`
+- Added `.copy()` mutation safety in `analyze_portfolio_performance.py` and `generate_html_dashboard.py`
+- Removed AGG/REDDIT dead code (-297 LOC): deep dive sections, archive function, Reddit techniques, eliminate marker
+- Replaced manual CSV joins with `csv.writer` in `analyze_crypto_vs_stocks.py`
+
+**Phase 5 — DRY / Code Quality (3 items):**
+- VIX lazy-loading dedup: `market_regime.py` now imports from `constants.py` (was duplicating)
+- Made `get_dynamic_rr()` / `get_hybrid_dynamic_rr()` public (renamed across 8 files)
+- Replaced emoji log characters with ASCII in `market_data_store.py` (`[OK]`, `[WARN]`, `[ERR]`, `[CLEAN]`)
+
+**Verification:** 2,997 tests passing, ruff clean, mypy strict clean.
+
+## [3.57.14] - 2026-02-18
+
+### Improved — 28-item test suite audit (6 CRITICAL, 5 HIGH, 10 MEDIUM, 4 LOW)
+
+**CRITICAL fixes:**
+- C1: Deleted `test_walk_forward.py` impostor (504 LOC, 0 tests, 0 assertions)
+- C2: Replaced MagicMock configs with real `TradingConfig.from_overrides()` in test_ib_entry_executor (42 tests) + test_scanner (51 tests)
+- C3: Moved 241 inline imports to top-level in test_cfd, test_futures_forex, test_crypto_futures
+- C4: Marked 13 tests reading real project files with `@pytest.mark.integration`
+- C5: Mocked yfinance in test_auto_sector_mapper (was making live HTTP calls)
+- C6: Added production parity checks in test_telegram_ipc (AST-parsed PORTFOLIO_MAP verification)
+
+**HIGH fixes:**
+- H1: Added freezegun to 52 tests across 6 files (datetime.now() flakiness)
+- H2: Marked benchmark tests + widened tolerances 3x, mocked RateLimiter timing
+- H3: Merged duplicate files: circuit_breaker (121 tests), market_hours (123 tests), new test_trading_calendar (48 tests)
+- H4: Created shared conftest factories (make_config, make_signal, make_position, make_snapshot, telegram fixtures), deduplicated from 8 consumer files
+- H5: Marked threading tests with @pytest.mark.slow, reduced thread counts
+
+**MEDIUM fixes:**
+- M1: Added @pytest.mark.parametrize to test_config_loader (46 cases) + test_telegram_formatters (+19 tests)
+- M3: Added docstrings to ~95 tests across 4 files
+- M4: Replaced 1 mock-call assertion with behavioral assert in test_exit_pipeline
+- M5: Added documented EXCLUDED_FIELDS sets to test_config_parity
+- M6: Replaced time.sleep(0.1) with retry loop in test_market_data_store
+- M7: Replaced source inspection with caplog behavioral tests in test_currency_consistency
+- M8: Extracted cached_fetcher fixture in test_hybrid_fetcher_cache (90 lines deduped)
+- M9: Fixed fragile assertions in test_daemon_watchdog
+- M10: Fixed dead test_rollback_on_error + replaced `if result:` guards in test_entry_pipeline
+
+**LOW fixes:**
+- L1: Added pytest markers (unit, integration, network, slow, benchmark) to pyproject.toml
+- L2: Removed stale version from tests/__init__.py, verified parquet_cache import is used
+- L3: Removed unused Position object in test_ib_position_bridge
+- L4: Fixed weak assertions in test_ohlcv_validation_scanner (tautological → definitive)
+
+**Infrastructure:**
+- Added freezegun>=1.5.0 as dev dependency
+- 42 files changed, test count 2,989 → 2,997 (+15 error path tests, +19 parametrize expansion, -26 from merge/delete)
+- 3 files deleted (walk_forward, circuit_breaker_expanded, market_hours_expanded)
+- 1 file created (test_trading_calendar.py — 48 tests extracted from market_hours_expanded)
+
+## [3.57.13] - 2026-02-18
+
+### Fixed — 23-item `src/core/` audit (4 CRITICAL, 7 HIGH, 7 MEDIUM, 5 LOW)
+
+#### CRITICAL (4)
+- **C1: R:R bypass in MAX/HYBRID** (`entry_filters.py`): `if rr > 0 and rr < min_rr` allowed R:R=0 or
+  negative signals to enter. Added `_check_dynamic_rr()` helper that rejects `rr <= 0` before threshold check.
+- **C2: `get_breakeven_pct` per-asset for MAX** (`trading_config.py`): Was returning `min(crypto, stock)`
+  regardless of asset type. Now checks `is_crypto(symbol)` and returns correct per-asset breakeven.
+- **C3: `_classify_market` missing leveraged_set** (`trading_config.py`): Called `is_leveraged_etf(symbol)`
+  without config's leveraged set. Added `leveraged_set` parameter and updated all 3 call sites.
+- **C4: Redundant `or is_crypto_futures()`** (`entry_filters.py`): Dead code in `check_position_limits()`
+  — `is_crypto_futures()` is subset of `is_futures()` (both end in `-FUT`). Simplified to `is_futures()`.
+
+#### HIGH (7)
+- **H1: Signal dict mutation** (`entry_filters.py`): 3 sites mutated `signal["volume_ratio"]` in a "pure
+  function" module. Added `volume_ratio: float` field to `EntryDecision`. Updated entry_pipeline.py return
+  types from `tuple[bool, str]` to `EntryDecision`, paper_trader_v4.py caller, and all tests.
+- **H2: Lazy imports in hot path** (`commission.py`): Moved `get_contract_spec`, `get_forex_spec`,
+  `get_cfd_spec` from per-call lazy imports to top-level module imports.
+- **H3: Redundant lazy imports** (`exit_engine.py`): Removed duplicate `is_crypto`/`is_crypto_futures`
+  imports inside `check_smart_partial_exit` (already imported at module level).
+- **H4: 5×80 LOC duplication** (`entry_filters.py`): Extracted `_common_entry_checks()`, `_stock_filters()`,
+  `_check_a2_a3()`, `_check_dynamic_rr()`, `_fmt()` helpers. ~400 LOC reduction.
+- **H5: Frozen dataclass bypass** (`trading_config.py`): Replaced `MaxConfig.__post_init__` with
+  `object.__setattr__` → `field(default_factory=...)` in `from_overrides()` factory.
+- **H6: SIL-FUT full-size** (`futures_registry.py`): Documented as intentionally full-size silver
+  (requires $12K+ equity for 1 contract).
+- **H7: NG-FUT full-size** (`futures_registry.py`): Documented as intentionally full-size natural gas.
+
+#### MEDIUM (7)
+- **M1: `initial_shares` redundancy** (`types.py`): Converted to property alias of `original_shares`.
+  Added `_position_patched_init` for backward compatibility with constructor kwarg.
+- **M2: Static currency rates** (`constants.py`): Added `validate_currency_rates()` function that
+  compares hardcoded rates against live rates and returns warnings if drift > threshold.
+- **M3: Quality hierarchy incomplete** (`entry_filters.py`): Replaced hardcoded GOOD/EXCELLENT set
+  with `QUALITY_ORDER = {"EXCELLENT": 4, "GOOD": 3, "FAIR": 2, "POOR": 1}` dict.
+- **M4: Exit priority** (`exit_engine.py`): Moved stop loss check before time exit check so
+  STOP_LOSS takes priority over TIME_EXIT when both trigger simultaneously.
+- **M5: `check_volume` inconsistent return** (`entry_filters.py`): Resolved by H1 — volume_ratio
+  now returned via `EntryDecision.volume_ratio`, `check_volume` still returns `tuple[bool, float]`.
+- **M6: CORRELATED_PAIRS validation** (`symbol_classifier.py`): Added M2K→MES/MNQ symmetry,
+  added IBUS30-CFD→MES/MNQ and corresponding reverse entries.
+- **M7: `max_position_pct` conversion guard** (`trading_config.py`): Added `_safe_pct_conversion()`
+  that detects values > 1.0 (already percentages) and skips the ×100 multiplication.
+
+#### LOW (5)
+- **L1: Missing exports** (`__init__.py`): Added `calculate_futures_size`, `calculate_cfd_size`,
+  `calculate_forex_size`, `calculate_dynamic_breakeven_pct` to exports.
+- **L2: Lazy import** (`entry_filters.py`): Moved `is_us_stock` from lazy import inside
+  `check_position_limits()` to top-level import.
+- **L3: ExitReason enum usage** (`exit_engine.py`): Replaced string literals with `ExitReason.*.value`.
+- **L4: Unused parameter** (`exit_engine.py`): Documented `portfolio_name` in `_check_smart_time_exit`
+  as intentionally unused (shared time exit params across SMART/HYBRID).
+- **L5: Leveraged ETF consolidation** (`constants.py`): Added
+  `ALL_LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS` as single source of truth.
+
+### Stats
+- **Files changed**: 17 (9 src/core/, 2 pipeline/trader, 3 tests, 2 docs, 1 script)
+- **Tests**: 2,989 passing (0 failures, +7 new tests for C1/C2 fixes)
+
+## [3.57.12] - 2026-02-18
+
+### Fixed — CRITICAL: IB Live double currency conversion on entry (IBJP225-CFD $1.48M phantom P&L)
+
+- **`src/ib_live/scanner.py:1012`**: Live price override applied `get_price_in_usd()` on an already-USD price from `helpers.get_current_price()` (which converts internally). For IBJP225-CFD: `382.47 USD × 0.0067 = $2.56` instead of `$382.47`. Result: 3,901 contracts sized (should be ~26), creating $1M notional on $10K account with $1.48M phantom P&L.
+- **Root cause**: Two functions with the same name (`get_current_price`) but different return contracts — paper trader's version returns raw Yahoo prices (native currency), IB Live's version returns USD-converted prices. Scanner assumed native currency.
+- **Affected**: All non-USD symbols with live price override: IBJP225 (JPY), IBHK50 (HKD), IBDE40/IBFR40/IBES35 (EUR), IBGB100 (GBP), IBAU200 (AUD), all international stocks (.T/.L/.MC/.MI/.PA/.DE/.HK/.SI/.NS). USD symbols (US stocks, crypto, IBUS500/IBUS30/IBUST100) unaffected (FX rate = 1.0).
+- **Fix**: Removed redundant `get_price_in_usd()` wrapper — `sig["entry_price"] = price` (already USD).
+
+## [3.57.11] - 2026-02-18
+
+### Fixed — 28-item script audit (CRIT/HIGH/MED/LOW)
+
+#### CRITICAL (4) — telegram_daemon.py P&L consistency
+- **C1: P&L calculated 3 ways**: `_format_status_summary()` and `_format_all_portfolios()` used
+  nested `calc_closed_trades()` (NET-based, double-counted fees). Now all 3 views use
+  `_calc_portfolio_stats()` (GROSS-based, single fee deduction). Eliminated both nested functions.
+- **C2: Hardcoded initial_capital=10000**: `_format_full_status()` leader percentage used hardcoded
+  10000 instead of reading from portfolio state. Fixed to use per-portfolio `initial_capital`.
+- **C3: P&L without multiplier**: `_format_portfolio_detail()` inline P&L ignored `pos.multiplier`
+  for futures/CFDs. Fixed by delegating to `_calc_position_pnl()`.
+- **C4: Stale win rate**: `_format_all_portfolios()` read `win_rate` from state file (stale).
+  Auto-resolved by C1 — now uses freshly computed `_calc_portfolio_stats()['win_rate']`.
+
+#### HIGH (8)
+- **H1: ScanContext dataclass** (`src/ib_live/scanner.py`): Replaced 25+ loose parameters to
+  `scan_and_enter()` with `@dataclass ScanContext` grouping state, config, and function refs.
+- **H2: Property proxy removal** (`ib_live_v4.py`): Removed ~10 boilerplate property getters/setters
+  that delegated to `self.state.X`. All internal refs now use `self.state.*` directly.
+- **H3: Late imports** (`telegram_daemon.py`): Moved `TradingCalendar` and `fetch_live_prices`
+  imports from mid-file (after logging setup) to top-level import section.
+- **H4: CSV parsing dedup** (`daemon_watchdog.py`): Extracted `_parse_ciminstance_csv()` shared
+  helper, used in both `_kill_all_trading_processes()` and `_verify_all_stopped()`.
+- **H5: Hardcoded project dir** (`daemon_watchdog.py`): Replaced `"13_claude"` with dynamic
+  `Path(__file__).parent.name` for process matching.
+- **H6: `pd` variable shadowing** (`serve_dashboard.py`): Renamed local `pd = portfolios.get(pn)`
+  to `pdata` in `_risk_section()` and `_analytics_section()` to avoid shadowing `pandas`.
+- **H7: Lazy yfinance** (`paper_trader_v4.py`): Moved `import yfinance` from top-level to inside
+  `_update_vix()` (only consumer).
+- **H8: Import consolidation** (`ib_live_v4.py`): Consolidated 8 identical `try/except ImportError`
+  blocks into a helper loop with `_optional_import()`.
+
+#### MEDIUM (10)
+- **M1**: `_get_regime_from_signals()` now uses `self.signals_file` instead of duplicating path.
+- **M3**: Dashboard footer version now dynamic via `git describe --tags --always`.
+- **M4**: OHLCV cache race condition fixed with double-check locking pattern.
+- **M5**: Confirmed server binds to `127.0.0.1` (already correct).
+- **M6**: Replaced `warnings.filterwarnings("ignore")` with targeted category filters in 3 backtest
+  files (`backtest_production_v2.py`, `cpcv_multi_portfolio.py`, `cpcv_parameter_optimizer.py`).
+- **M7**: CPCV decomposition deferred to roadmap (3,692 LOC monolith noted for future split).
+- **M8**: Removed duplicate `get_config` import in `paper_trader_v4.py`.
+- **M9**: Fixed unnecessary f-string `f"{'=' * 60}"` → `"=" * 60`.
+- **M10**: Documented `_get_transition_state()` intent (regime = state, not transition).
+- **M2**: Auto-resolved by C1 (both nested `calc_closed_trades()` eliminated).
+
+#### LOW (5)
+- **L1**: Removed dead `TELEGRAM_ERRORS_AVAILABLE = True` variable.
+- **L2**: Removed dead `ANALYTICS_AVAILABLE = False` variable.
+- **L3**: Kept `_format_analytics_nav()` (still mapped in nav_handlers dict, returns "use /metrics").
+- **L4**: Moved inline trading quotes array to module constant `_TRADING_QUOTES`.
+- **L5**: Removed unreliable `__del__` from `IBLiveTraderV4` (executor already closed in `_shutdown()`).
+
+### Changed
+- 13 files modified, 706 insertions, 1,412 deletions (net -706 LOC).
+- 2,983 tests passing, 0 failures. Ruff 0 errors.
+
+## [3.57.10] - 2026-02-18
+
+### Fixed — Telegram P&L bug for futures/CFDs
+- **Inline P&L ignored multiplier**: 3 locations in `telegram_daemon.py` calculated P&L as
+  `(current - entry) * shares`, ignoring `pos.multiplier`. For MES (multiplier=5.0), reported P&L
+  was 5x too low. Fixed by delegating to `calc_position_pnl()` (multiplier-aware, via
+  `src/utils/pnl_calculator.py`).
+
+### Refactored — telegram_daemon.py cleanup (8 items)
+- **`unpack_portfolios()`**: New helper in `src/telegram/formatters.py` wraps `extract_portfolios()`
+  + 5x `.get()` into one-liner. Replaced 5 identical 6-line blocks.
+- **`calc_open_positions_pnl()`**: New helper in `src/telegram/formatters.py` replaces 2 nested
+  `calc_open_positions()` closures. Uses `calc_position_pnl()` for multiplier-aware P&L.
+- **`max_trades` → `max_trade_history`**: Renamed variable that shadowed `format_trades(max_trades=3)`
+  parameter name in `_format_trades_summary()`.
+- **V3 → V4**: Fixed 2 leftover `"TELEGRAM BOT V3"` strings in `main()`.
+- **Shadow import**: Removed `import datetime as dt` inside method body, uses `time` from
+  module-level `from datetime import datetime, time, timedelta`.
+- **Dict dispatch**: Replaced 13-branch if/elif in `_process_button_action()` with 2 dict lookups
+  (`portfolio_map` + `nav_handlers`).
+
+### Changed
+- `src/telegram/formatters.py`: Added `unpack_portfolios()` and `calc_open_positions_pnl()`.
+- `telegram_daemon.py`: All 9 fixes above. Consolidated 2 `from src.telegram.formatters import`
+  blocks into 1.
+
+## [3.57.9] - 2026-02-18
+
+### Refactored — paper_trader_v4.py architectural cleanup (6 items)
+- **Dispatch table**: Replaced 95-line if/elif entry chain with `_PORTFOLIO_ENTRY_CONFIG` dict +
+  generic loop (~30 lines). HYBRID's asymmetric sizing (SMART for crypto, CARVER for stocks)
+  encoded via sentinel values (`"smart": "crypto"`, `"carver": "stock"`).
+- **save_state() reduction**: Removed 5 per-entry `save_state()` calls in `run_cycle()`. Now
+  exactly 2 per cycle: post-exit flush (for Telegram freshness) + end-of-cycle.
+- **Error counter unification**: Removed redundant `self.cycle_errors` instance variable and its
+  inner try/except in `run_cycle()`. Errors propagate naturally to `run()` which already counts
+  `consecutive_errors` and halts after 5.
+- **`_get_vix_level()` → `_update_vix()`**: Renamed, returns None (callers already discarded the
+  return value). Moved `import pandas as pd` to module level.
+- **Regime injection**: `EntryPipeline.__init__()` now takes `current_regime_getter: Callable` as
+  a constructor parameter instead of being monkey-patched after construction.
+- **Dead code removal**: Removed `self.signal_store` init block (never read), `check_kill_switch()`
+  (never called), `write_heartbeat_standalone()` (never called).
+
+### Changed
+- `paper_trader_v4.py`: All 6 refactoring items above (~90 lines net reduction).
+- `src/paper_trading/entry_pipeline.py`: Added `current_regime_getter` constructor param.
+- `tests/test_entry_pipeline.py`: Updated `_make_pipeline()` for new constructor signature.
+- `tests/test_intra_cycle_correlation.py`: Updated 3 EntryPipeline constructor calls.
+
+## [3.57.8] - 2026-02-18
+
+### Refactored — TraderState replaces mutable wrapper lists (IB Live V4)
+- **Problem**: Exit executor used `cash_w = [self.cash]` mutable wrapper lists for pass-by-reference
+  scalar state. This pattern already caused a bug (v3.55.2: stale cash in reconciliation) and was
+  error-prone: forgetting to read back `self.cash = cash_w[0]` silently left state stale.
+- **Fix**: New `TraderState` dataclass (`src/ib_live/trader_state.py`) holds all mutable financial
+  scalars (cash, equity, commissions, consecutive_losses, cooling_until, loss_times, etc.). Passed by
+  reference to modules — no read-back needed. Property proxies on `IBLiveTraderV4` maintain backward
+  compatibility (`self.cash` delegates to `self.state.cash`).
+- **Thread safety**: `save_state()` now acquires `state.lock` to prevent OrderMonitor callbacks from
+  reading half-updated scalars during serialization.
+
+### Fixed — 7 architectural hardening items
+- **Mandatory deps for live**: `CircuitBreakerManager` and `UnifiedSignalScorer` now required for
+  non-dry-run mode. Raises `RuntimeError` on missing imports instead of silent degradation.
+- **Portfolio mismatch is fatal**: Starting CARVER with SMART positions now exits with error unless
+  `--force` flag is used. Previously only logged a warning while applying wrong exit rules.
+- **Cached closures**: `_make_execute_entry_fn()` and `_make_execute_full_exit_fn()` now cached at
+  `__init__` (LOW-A10), matching the pattern used for `_place_stop_fn`/`_on_orphaned_order_fn`.
+- **Executor cleanup**: `__del__` added to `IBLiveTraderV4` to shut down `ThreadPoolExecutor` if
+  init fails before `run()` reaches its `finally` block.
+- **Merged `get_config()` calls**: Reduced from 3 to 2 (moved `connection_check_cycles` to `__init__`).
+- **Sleep comment**: Documented why the main loop sleep is capped at 30s (shutdown responsiveness).
+
+### Changed
+- `src/ib_live/exit_executor.py`: 5 functions refactored — 6 wrapper list params replaced with
+  single `state: TraderState` param. 20 mutation sites, 8 pass-through call sites updated.
+- `ib_live_v4.py`: TraderState integration, property proxies, all 8 fixes above.
+- `tests/test_ib_exit_executor.py`: All 61 tests updated for TraderState interface.
+- `tests/test_currency_consistency.py`: Updated `complete_closing_exit` call for TraderState.
+
+## [3.57.7] - 2026-02-17
+
+### Fixed — Duplicate IB Stop Orders After Daemon Restart (Bug #60)
+- **Bug**: After IB Live daemon restart, `OrderManager.active_orders` (in-memory dict) was empty.
+  `OrderMonitor.check_all()` called `get_order_status()` which returned `None` for every pre-existing
+  stop order → false orphan detection every ~60s → `on_orphaned_order()` placed new stops without
+  cancelling old ones. For MCL-FUT, this created **8 duplicate stop orders** over ~6 hours, all live
+  on IB at the same price. If price hit the stop, ALL 8 would execute simultaneously (8x position).
+- **Fix 1** (`connection_manager.py:setup_order_manager`): After creating OrderManager, re-adopt
+  existing IB trades from `connector.ib.trades()` into `active_orders`. This is the primary fix —
+  `get_order_status()` now returns real status ("PreSubmitted") instead of None, so OrderMonitor
+  sees stops as healthy and does not trigger false orphan recovery.
+- **Fix 2** (`connection_manager.py:on_orphaned_order`): Defense-in-depth — cancel old stop order
+  on IB before placing replacement. Matches the cancel-before-replace pattern already used in
+  `sync_stop_to_ib()`. Added `order_manager` parameter.
+- **Fix 3** (`ib_live_v4.py:_make_on_orphaned_order_fn`): Wire `self.order_manager` through closure.
+- **User action**: Cancel the 7 orphan STP orders on TWS (keep only the latest).
+
+## [3.57.6] - 2026-02-17
+
+### Fixed — Dashboard uses live Yahoo prices for equity (all portfolios)
+- **Bug**: Dashboard used stale `current_price` from state files for equity calculation and per-position
+  P&L. When IB daemon (or paper trader) hadn't refreshed prices recently, equity could diverge from
+  Telegram `/status` which fetches live Yahoo prices. Most visible for IB positions (futures/crypto)
+  where price movement can be significant between daemon cycles.
+- **Fix** (`serve_dashboard.py`): Added `_refresh_live_prices()` — fetches live Yahoo prices for ALL
+  open positions (paper + IB) on each dashboard request. Updates `current_price` in-place before equity
+  calculation. Also recalculates paper portfolio equity (not just IB) so dashboard always matches
+  Telegram `/status`. Extracted `_calc_position_value()` helper to deduplicate the margin-aware equity
+  formula (futures/CFDs use margin + PnL, stocks/crypto use notional).
+- **Pattern**: Display layers must fetch live prices independently of daemon state files.
+  Bug prevention #40.
+
+## [3.57.5] - 2026-02-17
+
+### Fixed — Missing European Market Hours + Stale IB Equity Display
+- **Bug 1 — 4 European suffixes missing from `SYMBOL_MARKET_MAP`**: `.OL` (Oslo), `.AT` (Athens),
+  `.LS` (Lisbon), `.HE` (Helsinki) were not mapped → `get_market_for_symbol()` defaulted to "US".
+  10 symbols (NAS.OL, VAR.OL, ELK.OL, AUTO.OL, NHY.OL, ALPHA.AT, EUROB.AT, BCP.LS, EDP.LS,
+  NOKIA.HE) used US market hours instead of EU hours. Caused entries after market close (stale Yahoo
+  data) and wrong EOD close times.
+- **Fix 1** (`trading_calendar.py:316-319`): Added `.OL`, `.HE`, `.LS`, `.AT` → "EU".
+- **Bug 2 — Telegram equity used stale stored value**: `_calc_portfolio_stats()` read stored equity
+  from state file, but computed unrealized P&L from live prices. When live prices moved after last
+  daemon write, equity didn't match the displayed Real+Unrl-Fees breakdown.
+- **Fix 2** (`telegram_daemon.py:670`): Compute equity as `initial_capital + total_pnl` from live
+  prices instead of reading stale stored equity.
+- **Bug 3 — IB `total_commissions` not passed to Telegram**: `_build_ib_portfolio_data()` omitted
+  `total_commissions` → IB fees displayed as $0 instead of actual.
+- **Fix 3** (`telegram_daemon.py:551`): Added `total_commissions` to IB portfolio adapter.
+- **Bug 4 — Dashboard IB equity used stale stored value**: Same issue as Bug 2 but in dashboard.
+  `serve_dashboard.py` read `ib_state.get("equity")` directly instead of computing from positions.
+- **Fix 4** (`serve_dashboard.py:570-585`): Recalculate IB equity as `cash + position_values`
+  (same formula as `recalculate_equity()` in `helpers.py`), consistent with position P&L display.
+
+## [3.57.4] - 2026-02-17
+
+### Fixed — Partial Exit P&L Double-Counting (Bug #56)
+- **Bug 1 — Trade.pnl inconsistency**: Full exit stored GROSS pnl (`(exit-entry)*shares*mult`),
+  but partial exit stored NET pnl (`gross - entry_comm_portion - exit_comm`). When Telegram
+  summed Trade.pnl AND separately subtracted fees, partial trade fees were subtracted **twice**.
+- **Bug 2 — Entry commission double-counting**: After partial exit, `position.entry_commission`
+  was never reduced (only `.shares` was). So the final exit Trade recorded the FULL entry
+  commission again instead of just the remaining portion. Total recorded = ~150% of actual.
+- **Fix 1** (`exit_pipeline.py:300`): Partial exit Trade.pnl now stores GROSS (consistent with
+  full exit). Fees tracked separately via `entry_commission`/`exit_commission` fields.
+- **Fix 2** (`exit_pipeline.py:360`): `position.entry_commission -= entry_commission_portion`
+  after partial exit, so final exit records only the remaining portion.
+- **Fix 3** (`exit_pipeline.py:575`): `check_max_exits` saves original entry_commission before
+  calling `partial_exit_position` to preserve correct breakeven calculation.
+- **Fix 4** (`telegram_daemon.py:620-647`): Compute realized P&L from entry/exit prices (robust
+  for both old NET and new GROSS Trade.pnl formats). Use stored `total_commissions` instead
+  of summing per-trade fees (avoids double-counting for old data).
+- **Data migration**: Fixed 32 old partial+final trade records in `paper_trading_v4.json`
+  (16 partial pnl NET→GROSS, 16 final entry_commission deduplication).
+- **Verification**: All 5 portfolios now show exact P&L match (diff = 0 for no-position
+  portfolios, diff = estimated exit fees for portfolios with open positions).
+
+## [3.57.3] - 2026-02-17
+
+### Fixed — IB Data Fetcher Never Used IB (Always Yahoo Fallback)
+- **Bug 1 — Dead reference**: `IBDataFetcher` was constructed with `connector.ib` (which is `None`
+  before `connect()` is called). The fetcher permanently stored `None` as its IB connection.
+  All 134 symbols fell back to Yahoo every cycle (`YAHOO=134 | Pacing=0/55`).
+- **Fix 1**: Pass `connector` object; added `@property _ib` that lazily reads `connector.ib`.
+- **Bug 2 — Thread safety**: Scanner dispatched `fetch_batch()` into `ThreadPoolExecutor` threads,
+  but `ib_async.reqHistoricalData()` requires the IB event loop thread. Worker threads send the
+  request but never receive responses (all timeout at 15s). Orders worked fine (main thread).
+- **Fix 2**: Added `thread_safe = False` flag to `IBDataFetcher`. Scanner now calls `fetch_batch()`
+  directly from the main thread when the fetcher is not thread-safe. Yahoo-only fetcher still uses
+  parallel executor (unchanged behavior for paper trader).
+
+## [3.57.2] - 2026-02-17
+
+### Fixed — Telegram /status P&L Display Mismatch
+- **Bug**: Real + Unrl - Fees did not equal Equity - $10,000 in `/status` display.
+- **Root cause**: `_calc_portfolio_stats()` in `telegram_daemon.py` assumed `Trade.pnl` was NET
+  (after fee deduction) and added back commissions to compute `realized_gross`. But `Trade.pnl`
+  is stored as GROSS (exit_pipeline.py:159). Adding back commissions inflated `realized_gross`
+  by `closed_fees`, and since `total_fees` included those same fees, they cancelled out — meaning
+  closed trade fees were never deducted from `total_pnl`.
+- **Fix**: `realized_gross += t.get("pnl", 0)` without adding commissions (pnl is already GROSS).
+
+## [3.57.1] - 2026-02-17
+
+### Fixed — CRITICAL: IB Stop Fill Triggers Infinite Replacement Loop (Bug #55)
+- **HUBS incident**: SHORT -72 shares, BUY stop filled at $255 (correct exit). OrderMonitor
+  detected "Filled" → fired `on_orphaned` callback → handler placed replacement BUY stop @
+  $246.50 → filled instantly (price > stop) → LONG 72 unwanted shares. Repeated twice more →
+  LONG 144 on IB, state says SHORT 72. Massive divergence + financial loss.
+- **Root cause**: `order_monitor.py` treated "Filled" as unhealthy (same bucket as Cancelled/
+  Missing). `on_orphaned_order()` unconditionally replaced any orphan stop without checking
+  whether it was a legitimate fill or an error.
+- **Fix (2 layers)**:
+  1. `order_monitor.py`: "Filled" stops auto-untrack, NOT added to unhealthy list, callback NOT fired
+  2. `connection_manager.py`: Defensive check — if reason contains "filled", mark position CLOSING
+     with `close_order_id`, do NOT place replacement stop
+- **Rule**: Stop "Filled" = success (position exited). Never replace a filled stop.
+- Added 7 tests for both OrderMonitor fill handling and `on_orphaned_order` fill detection.
+
+## [3.56.2] - 2026-02-17
+
+### Fixed — Futures Expiry Rules (CRITICAL for MCL/NG)
+- **MCL/NG used `last_business_day` rule** which gives expiry in the contract month, but NYMEX
+  crude (MCL) expires ~4 weeks BEFORE the contract month (3 biz before 25th of prior month) and
+  NG expires ~3 days before the 1st. On Feb 17, the system computed MCL-Feb expiry as Feb 28
+  when the actual expiry was Jan 20 — trying to trade an already-expired contract for over a month.
+- Added 4 exchange-accurate expiry rules to `futures_roll.py`:
+  - `third_last_biz_day` — COMEX: MGC, SIL
+  - `three_biz_before_25th_prior` — NYMEX crude: MCL
+  - `three_biz_before_first` — NYMEX gas: NG
+  - `seventh_last_biz_day` — CBOT: 10Y/ZN
+- Fixed `get_front_month()` to loop when consecutive contracts are both expired (MCL monthly
+  contracts can have two consecutive months past expiry simultaneously)
+- Updated `futures_registry.py`: MGC, SIL → `third_last_biz_day`; MCL → `three_biz_before_25th_prior`;
+  NG → `three_biz_before_first`; 10Y → `seventh_last_biz_day`
+
+### Fixed — IB Orphan Stop Orders Not Cancelled
+- `reconciliation.py` detected phantom positions and untracked them from OrderMonitor, but did NOT
+  cancel the stop/close orders on IB. Orphaned STP orders remained alive and could trigger unwanted
+  short positions when the market moved through the stop price.
+- Fix: Call `order_manager.cancel_order()` for both stop and close orders before untracking.
+
+### Added — European Exchange Mappings
+- `symbol_router.py`: Added 4 missing exchange/currency mappings for European stocks:
+  `.HE` → HEX/EUR (Helsinki: Nokia), `.OL` → OSE/NOK (Oslo: Equinor),
+  `.AT` → ASEX/EUR (Athens), `.LS` → BVL/EUR (Lisbon)
+
+### Added — Futures tradingClass Disambiguation
+- `FuturesContractSpec` now has `trading_class` field for IB contract disambiguation
+- VX-FUT: `trading_class="VX"` (monthly vs weekly), FESX-FUT: `trading_class="ESTX50"`
+- `connector.py`: Passes `tradingClass` to `Future()` when provided
+
+### Fixed — Candlestick Chart Rendering
+- Y-axis now uses `autoscaleInfoProvider` on background series to ensure range includes
+  entry/SL/TP levels without distortion from distant candle data
+- Entry/SL/TP horizontal lines reduced to 15-20% opacity (were 35-100%) so candles aren't obscured
+
+### Fixed — Pyright 7 Errors → 0
+- `constants.py`, `market_regime.py`: Lazy-init `float | None` globals narrowed via local var + assert
+- `commands_market.py`: Fixed `CarverConfig` missing attribute access, `state_data` possibly unbound
+
+### Changed
+- `config.yaml`: IB port 4002 → 7497 (TWS paper trading instead of IB Gateway)
+- +11 new tests for futures expiry rules, tradingClass, and NYMEX front month behavior (2,966 total)
+
+## [3.55.3] - 2026-02-14
+
+### Fixed — Backtest Sequential Symbol Processing Bugs (4 critical)
+
+The production backtest (`backtest_production_v2.py`) processed all 102 symbols sequentially
+(all bars of BTC, then all bars of SOL, then BA, etc.), unlike production `paper_trader_v4.py`
+which scans all symbols simultaneously each 5-minute cycle. This architectural difference caused
+4 bugs that resulted in **0 trades for all non-crypto instruments** (stocks, futures, forex, CFDs):
+
+**Bug 1 — Cross-symbol cooldown bar contamination (CRITICAL)**
+- `cooling_until` stored bar numbers LOCAL to each symbol's processing loop, but persisted
+  GLOBALLY across symbols. Crypto (2,185 bars) set `cooling_until = 1826`, then stock BA
+  (1,771 bars) processed bars 50-1770, ALL below 1826 → 100% blocked
+- **Fix**: Reset `cooling_until` and `consecutive_losses` per symbol in `_run_symbol()`
+
+**Bug 2 — R:R hardcoded at 1.50 (HIGH)**
+- `_signal_to_dict()` calculated R:R as `3*ATR / 2*ATR = 1.50` constant, ignoring the
+  signal's own volatility-adaptive R:R. HYBRID and MAX require R:R ≥ 1.70 at normal VIX
+- **Fix**: Use `signal.risk_reward` when available, fallback to ATR-based calculation
+
+**Bug 3 — Hardcoded stop/target ignores signal (MEDIUM)**
+- Position creation used `price ± 2*ATR` (stop) and `price ± 3*ATR` (target) instead of
+  the signal scorer's volatility-adaptive levels
+- **Fix**: Use `signal.stop_loss` and `signal.target` when available
+
+**Bug 4 — Drawdown circuit breaker saturation (CRITICAL)**
+- After processing 22 crypto symbols, `peak_equity` (~$10,050) vs `equity` (~$9,016) = 10.2%
+  drawdown exceeds the 10% threshold → permanently blocked ALL subsequent entries
+- **Fix**: Reset `peak_equity` and `daily_pnl` per symbol in `_run_symbol()`
+
+**Results after fix** (102 symbols, 3 months):
+- Before: 191-380 trades (ALL crypto), 0 stocks/futures/CFDs
+- After: 1,970-3,024 trades spanning crypto, US, EU, Asia, emerging, futures, CFDs
+- Known limitation: Forex still 0 trades (signal scorer R:R 0.28-0.40, below 1.2 minimum)
+
+## [3.55.2] - 2026-02-14
+
+### Fixed — CFD EOD Close Bug + Dashboard Improvements
+
+**Critical: CFD Positions Staying Open Over Weekend (Bug #47)**
+- Removed `is_cfd_index()` blanket exemption from EOD/market-hours checks in 4 files:
+  - `src/paper_trading/exit_pipeline.py`: EOD check + signal-aware trailing check
+  - `src/paper_trading/entry_pipeline.py`: `_eod_exempt` condition
+  - `src/ib_live/scanner.py`: `_eod_exempt` condition
+- Fixed `should_close_for_eod()` weekend handling: daytime (non-overnight) markets now return `True` on Saturday/Sunday
+- Wired up Friday pre-weekend close in exit_pipeline.py using existing `is_friday_close_window()` infrastructure
+- Added `AU: "15:30"` to friday_close_times in config.yaml
+- Fixed EOD reason text duplication: "EOD close (UK closes 17:30)" → "UK closes 17:30" (avoids "Eod Close (Eod Close ...)" after `.title()`)
+- Deleted dead `close_us_positions()` method from exit_pipeline.py (called non-existent `should_close_positions()`)
+- Cleaned up unused imports: `is_us_stock`, `is_leveraged_etf`, `is_cfd_index` from exit_pipeline.py
+
+**Dashboard (serve_dashboard.py)**
+- Charts: Limited to 200 candles (was unbounded) + right padding (`rightOffset:2`)
+- Charts: Show candle timeframe in title (e.g., "15m")
+- Charts: Show full company name in title (e.g., "Iberdrola (IBE.MC)") — 102 symbol name mappings
+- IMPORTED positions: Show `—` instead of `$0.0000` for trail/target/R:R/MAE/MFE
+- Signal scanner: Removed 15-signal limit, added Market/Quality/Regime filter dropdowns, scrollable container
+- Exit reason colors: Added FRIDAY_CLOSE, MANUAL_TELEGRAM, ROLL, SMART_PARTIAL, CARVER_PARTIAL; fixed composite reason lookup (strips parenthetical suffix)
+- Version strings updated to v3.55.2
+
+**IB Equity Bugs (Bug #48)**
+- Fixed `_periodic_reconciliation()` in ib_live_v4.py: `recalculate_equity_fn()` was called inside reconciliation.py before `self.cash` was updated, computing equity with stale cash ($10K instead of $2.6K after import deduction). Added `self._recalculate_equity()` after `self.cash = cash` assignment
+- Fixed `_build_ib_portfolio_data()` in telegram_daemon.py: missing `"equity"` key caused `_calc_portfolio_stats()` to fall back to `initial_cap + total_pnl` calculation, showing ~$9,938 instead of correct $11,970
+
+**IB Currency Consistency — USD-Only Internal Prices (Bug Prevention #40)**
+- **CRITICAL fix**: CLOSING exit fallback double-conversion — `complete_closing_exit()` now receives exit_price in USD (caller converts at the source). Previously, fallback to `current_price` (already USD) was passed through `get_price_in_usd()` again, producing catastrophically wrong P&L (e.g. $385 → $2.58 for IBJP225-CFD)
+- **Loud failure**: `_get_cfd_fx_rate()` and `get_currency_for_symbol()` now log `logger.error()` on ImportError instead of silently returning 1.0/"USD" — root cause of Feb 10 IBJP225-CFD disaster
+- **New helper**: `get_usd_to_native(usd_price, symbol)` — explicit inverse of `get_price_in_usd()`. Replaced all `price / fx_rate` patterns in exit_executor.py, entry_executor.py, reconciliation.py (7 call sites)
+- **Price sanity guard**: Entry executor rejects prices > $150K (catches unconverted JPY/KRW), reconciliation import rejects prices > $150K or < $0.001
+- **FX observability**: Debug logging at all FX conversion points (entry, exit, partial exit, CLOSING, stop sync, protective stop)
+- **State load validation**: `load_state()` warns when non-USD instrument has entry_price > $10K (detects persisted unconverted prices)
+
+**Tests**
+- Added `tests/test_currency_consistency.py` (15 tests): CLOSING fallback, fill conversion, ImportError logging, entry sanity, reconciliation sanity, `get_usd_to_native()` roundtrips, state load warning
+- Replaced `TestCloseUSPositions` (3 tests for deleted method) with `TestCfdEodClose` (4 new tests): CFD EOD close, Friday close, weekend force-close, signal-aware check
+- Updated `test_cfd_exempt_from_market_hours` → `test_cfd_blocked_when_market_closed` (CFDs are now subject to market hours)
+- Updated `TestCompleteClosingExit.test_fx_conversion` to reflect new caller-converts-to-USD contract
+- Total tests: **2,880** (was 2,864)
+
+## [3.55.1] - 2026-02-14
+
+### Added — Per-Strategy ER + Partial Exit Overrides
+- `TradingConfig.get_er(portfolio, is_crypto)`: Per-strategy efficiency ratio thresholds — CON/SMART/CARVER use stricter ER (stock=0.30, crypto=0.35), HYBRID/MAX use relaxed ER (stock=0.20, crypto=0.25)
+- `TradingConfig.get_partial_exit_pct(portfolio)`: Per-strategy partial exit threshold — CARVER uses 3.5% (CPCV-optimal), others keep global 2.0%
+- 3 new fields on `PortfolioExitOverrides`: `er_stock`, `er_crypto`, `partial_exit_pct`
+- Synced across all 4 config files (config.yaml, dataclasses.py, loader.py, trading_config.py)
+
+### Changed — CPCV Config Update (102 symbols, 80,514 combos)
+- **HYBRID**: min_score 40→50, crypto min_score 45→50, crypto rr_normal_vol 1.3→1.7, stock rr_normal_vol 1.5→1.7
+- **MAX**: crypto rr_normal_vol 1.5→1.7, trailing_stock 2.0→2.5
+- **CARVER**: removed trailing_stock override (was 2.5, reverts to global 2.0), added breakeven_pct 0.5
+- All 6 `check_efficiency_ratio()` call sites in entry_filters.py now use `config.get_er()`
+- `check_smart_partial_exit()` in exit_engine.py now uses `config.get_partial_exit_pct()`
+- Updated test assertions in test_config_parity, test_core_trading_config, test_entry_filters_dynamic_rr
+
+## [3.55.0] - 2026-02-14
+
+### Added — A++ Push: Tests + Docs + Refactor
+
+**New Test Files (+165 tests, 2,699 → 2,864)**
+- `tests/test_ib_exit_executor.py` (55 tests): Full/partial exit, closing, cooling, sync stop, signal-aware holds, futures roll, protective stop. Covers Bug Prevention #10,18,25,27,28,31,32,38
+- `tests/test_ib_entry_executor.py` (42 tests): Shares rounding, margin cost, cash validation, FX conversion, bracket orders, fill confirmation, whatIf, state mutation, edge cases. Covers #10,11,12,21,22,23,25,26,28,38
+- `tests/test_telegram_commands_basic.py` (16 tests): /status, /positions, /trades, /help, /start, handle_unknown
+- `tests/test_telegram_commands_analytics.py` (12 tests): /metrics, /daily, /analyze, /slippage
+- `tests/test_telegram_commands_market.py` (14 tests): /signals, /regime, /calendar
+- `tests/test_telegram_commands_actions.py` (10 tests): /close (paper+IB), /close ALL, /pause, /resume
+- `tests/test_hybrid_fetcher.py` (+15 tests): Yahoo fetch, IBKR fetch, batch fetch, data cleaning, cache
+- `tests/conftest.py`: Mock isolation fixture for `sys.modules["telegram_daemon"]`
+
+**Documentation Expansion**
+- `docs/portfolios.md`: Updated to v3.54.0 — position limits per asset class, exit rules summary, HYBRID section, MAX CPCV params, market priority with futures/forex/CFDs
+- `docs/configuration.md`: Expanded 592 → 1,303 lines (+711) — 9 new sections: entry thresholds, portfolio exit overrides, dynamic R:R, futures/forex/CFD config, adaptive ATR, CARVER-specific, MAX portfolio
+
+**Backtest Enhancement**
+- `backtests/backtest_production_v2.py`: Added futures (9 CME), forex (4 pairs), CFD (10 indices) support — symbol loading, classification, margin-aware sizing (Bug #23/#33), multiplier-aware P&L, registry integration, Yahoo ticker translation
+
+### Changed
+- **Telegram _safe_reply refactor**: Replaced ~67 direct `reply_text()` calls with `bot._safe_reply()` across 4 command files (commands_basic/analytics/market/actions.py). Adds BadRequest/NetworkError handling, HTML fallback, and `telegram_sent.log` logging to all replies
+- Added `_invalidate_state_cache()` after `/close ALL IB` in commands_actions.py
+- `CLAUDE.md`: Bug count reference updated "37-item" → "46-item"
+
+## [3.54.1] - 2026-02-14
+
+### Fixed — Deep Audit + Dashboard Improvements
+
+**Dashboard (serve_dashboard.py)**
+- 1.1: Chart Y-axis auto-scales to include TP/SL/Entry price levels (autoscaleInfoProvider)
+- 1.2: Remove on-chart label text clutter (keep right-axis colored badges only)
+- 1.3: Add Entry Date column to positions table
+- 1.4: Add R:R column to positions, clarify Quality/Score as "(entry)"
+- 1.5: Signals table shows open-position symbols first with cyan separator
+- 1.6: Signals table: remove Stop/Target, split Regime into Global+Sector, Momentum as arrow+count
+- 1.7: Fix IB cash default from 10000 to 0 (align with telegram_daemon)
+- Security: Bind HTTP server to 127.0.0.1 (was 0.0.0.0 — network-exposed)
+- Update version strings from v3.51.x to v3.54.0
+
+**Audit Fixes**
+- **CRITICAL**: Fix `portfolio_exit_overrides` field name mismatch — config.yaml had `tiered_tier1_pct` but loader reads `tier1_profit_pct`. CON/HYBRID tier1 overrides (2.0) silently dead since v3.52.0 (Bug #39)
+- Fix IB exit/partial exit cashQty precision: add `round(..., 2)` to exit_executor.py (Bug #38 parity with entry_executor.py)
+- Add debug logging to silent `except Exception: return False` in IB signal-aware exit (exit_executor.py)
+- Normalize CarverConfig.late_bull_rsi/late_bear_rsi type from int to float (match trading_config.py)
+- Update CLAUDE.md max_position_pct documentation from 20% to 15% (matches config.yaml since v3.52.0)
+
+**CPCV Phase 2 Performance**
+- Vectorized `can_open_position()` checks: numpy counter arrays replace serial Python loop (16x faster)
+- Vectorized equity-based sizing: numpy array operations replace per-combo loop (17x faster)
+- Added `_vectorized_comm()` helper for 5 instrument types (stocks, crypto, futures, forex, CFDs)
+- Pre-classify symbols outside signal loop (8-12 classifier calls computed once, not per-combo)
+- Incremental counter array updates at open/close (no array rebuild needed)
+- Lowered GPU_MIN_ACTIVE from 64 to 48 (more signals use GPU path with 80K combos)
+
+## [3.54.0] - 2026-02-13
+
+### Changed — CPCV Config Update + Grid Enhancement (ER + MAX R:R)
+
+**Part 1: Config optimized from CPCV run (22 parameters)**
+- `trailing_stop.crypto`: 1.5 → 2.0 (4/5 portfolios converged)
+- Portfolio exit overrides: CON (BE 0.75, tier1 2.0), HYBRID (BE 1.25, tier1 2.0), SMART (trail_stock 2.5, trail_crypto 1.0, BE 0.75), CARVER (trail_stock 2.5)
+- `hybrid_crypto.min_score`: 40 → 45
+- `smart.partial_exit_pct`: 2.0 → 2.5
+- `carver.kelly_max_fraction`: 0.05 → 0.10
+- MAX: crypto min_score 45→50, trailing crypto 1.5→2.0, breakeven crypto/stock 1.0→0.75, partial_exit crypto 2.5→2.0, tiered stock tier1 1.5→2.0
+- 4-file config sync: config.yaml + dataclasses.py + loader.py + trading_config.py
+
+**Part 2: CPCV grid expansion (~18K → ~80K combos)**
+- Added ER (Efficiency Ratio) as new grid axis: 3 levels (loose/medium/strict) for all 5 portfolios
+- Added dynamic R:R (`rr_crypto_normal_vol`) as new grid axis for MAX: [1.3, 1.5, 1.7]
+- Phase 1 precompute: ER relaxed to 0.10 floor, dynamic R:R relaxed to minimum grid values
+- Phase 2 optimizer: vectorized per-combo ER + R:R filtering in `batch_simulate_portfolio()`
+- Estimated runtime ~90 min (4.4x current), acceptable for overnight runs
+- Report output widened for new parameter display
+
+## [3.53.3] - 2026-02-13
+
+### Fixed
+- **IB crypto cashQty precision (Error 10317)**: `cashQty` for spot crypto BUY orders now rounded to 2 decimal places. Floating-point noise (e.g., `2000.00000069`) violated IB's 0.01 minimum increment, silently rejecting crypto entries.
+- **Removed temporary CB_DEBUG logging** from `src/ib_live/scanner.py` (added during v3.53.1 investigation)
+
+Bug prevention #46.
+
+## [3.53.2] - 2026-02-13
+
+### Fixed — CPCV Commission Explosion for International Stocks
+
+**Root cause**: `calc_comm(shares, local_price)` passed local-currency prices (e.g., ₩196,400 KRW) to `calculate_commission()`. The non-linear slippage model treats the value as USD, computing `size_ratio = shares * price / typical_trade_size`. For 000660.KS: `size_ratio = 1,298` → `size_ratio² = 1,686,625` → **$438M commission per trade**. This corrupted breakeven stops (₩33M on a ₩196K stock) causing instant exits with catastrophic losses.
+
+**Impact**: 4/5 CPCV portfolios showed OVERFIT with billions in negative PnL. Only CARVER survived (Kelly sizing produces tiny shares, keeping value in normal range).
+
+**Fixes**:
+1. **Commission lambda**: `_calc_comm(shares, price * fx_rate, symbol) / fx_rate` — converts to USD for slippage model, back to local for P&L math
+2. **Trade.pnl → USD**: Multiply local-currency P&L by `fx_rate` before storing in Trade objects for correct cross-symbol aggregation in `compute_fold_metrics()`
+3. **batch_simulate_entries sizing**: Added FX conversion (`position_value / usd_price`) matching batch_simulate_portfolio
+4. **batch_simulate_entries equity**: Added `close_position(symbol, total_pnl * _fx)` for USD equity tracking
+
+Bug prevention #45.
+
+## [3.53.1] - 2026-02-13
+
+### Fixed
+- **IB Error 110 tick rounding**: Stop/target prices now rounded to tick size to prevent IB rejections
+- **Circuit breaker phantom heat**: Candidate position with hardcoded shares=1 removed from heat calculation
+- **Telegram bootstrap crash loop**: `bootstrap_retries=0` caused infinite retry; now defaults to 3
+- **Watchdog shutdown signal spam**: Added re-entrancy guard to prevent repeated SIGINT handler calls
+
+## [3.53.0] - 2026-02-13
+
+### Fixed — CPCV Production Parity (9 Critical + 6 High Divergences)
+Exhaustive audit found CPCV backtest reimplemented entry/exit logic with hardcoded values
+instead of reading from TradingConfig. Optimized parameters were potentially invalid for
+production. This release makes CPCV match production behavior so optimizations are trustworthy.
+
+**Entry filter fixes (C1, C2, C4, H8)**:
+1. **ER threshold**: crypto 0.10 -> **0.30** (3x more selective), stock 0.15 -> **0.20** (from config)
+2. **HYBRID R:R**: crypto 2.0/1.5/1.2 -> **2.0/1.3/1.2**, stock 2.0/1.7/1.4 -> **2.0/1.5/1.2** (from config)
+3. **MAX R:R**: same for both -> **per-asset-class** (stock: 2.5/1.7/1.5, crypto: 2.0/1.5/1.2)
+4. **VIX thresholds**: hardcoded 25/15 -> read from `_CFG.vix.rr_high/rr_low`
+5. All thresholds now imported from `TradingConfig.from_config_yaml()` in `cpcv_entry_precompute.py`
+
+**Exit simulation fixes (C3, H5, H6)**:
+6. **Stop multiplier** (C3): fixed 2.0x -> **volatility-adaptive per signal** (1.5x LOW / 2.0x NORMAL / 2.5x HIGH), extracted from signal's stop_loss attribute, clamped [1.5, 2.5]
+7. **Breakeven** (H6): flat `entry_price` -> **`entry_price +/- commission_per_share`** (matches `exit_engine.py:_move_to_breakeven`)
+8. **Time exit** (H5): unconditional -> **only if `pnl_pct < min_profit`** for SMART/HYBRID (keeps winners running, matches `exit_engine.py:_check_smart_time_exit`)
+
+**Sizing & correlation fixes (C6, C8)**:
+9. **FX conversion** (C8): international stocks (.L=GBp, .MC=EUR) sized correctly with `get_fx_rate()` — fixes ~100x sizing error for GBp stocks
+10. **Correlation blocking** (C6): `CORRELATED_PAIRS` check in `PortfolioState.can_open_position()` (BTC+ETH, MES+MNQ+M2K, MGC+SIL, CFD/futures)
+11. **PnL -> USD**: equity tracking converts PnL via `fx_rate` for accurate subsequent sizing
+
+**Grid cleanup**:
+12. Removed `STOP_ATR_MULT` field and `target_atr_mult` property from `MultiPortfolioParamSet` (target now computed inline as `rr_ratio * signal.stop_atr_mult`)
+
+**Impact**: Previous CPCV results are **invalid** for entry-related parameters. Full re-run required.
+ER 0.10->0.30 will reject ~3x more crypto signals. MAX stock R:R differentiation will reject
+more stock entries. Results will be more conservative but match what production actually trades.
+
+---
+
+## [3.52.1] - 2026-02-13
+
+### Changed — CPCV Convergence Run (Second Pass)
+Reran 5-fold CPCV after v3.52.0 parameter application. All 5 portfolios ROBUST, IS/OOS improved.
+Second-pass convergence narrowed optimal parameters — overrides simplified from 4 portfolios to 2.
+
+**Global defaults updated (majority consensus shifted)**:
+1. **`exit.trailing_stop.stock`**: 1.5 → **2.0** (majority flipped: 3/5 SMART/CARVER/MAX)
+2. **`exit.trailing_stop.crypto`**: 2.0 → **1.5** (unanimous 5/5)
+3. **`exit.breakeven_pct`**: 0.75 → **1.0** (majority 3/5: SMART/CARVER/MAX)
+
+**Per-portfolio overrides simplified**:
+- Removed SMART, CARVER overrides (now match globals)
+- CON: `trailing_stock=1.5`, `breakeven_pct=1.25`
+- HYBRID: `trailing_stock=1.5`, `breakeven_pct=0.5`
+- tier1_profit_pct: all overrides removed (unanimous 1.5)
+
+**MAX-specific updates**:
+4. **`max.trailing.crypto`**: 2.0 → **1.5** (matches global)
+5. **`max.breakeven`**: 0.75 → **1.0** (matches global)
+6. **`max.partial_exit.crypto_pct`**: 2.0 → **2.5** (let crypto run longer)
+7. **`max.partial_exit.stock_pct`**: 1.0 → **2.0** (wider partial threshold)
+
+---
+
+## [3.52.0] - 2026-02-13
+
+### Added — Per-Portfolio Exit Overrides (CPCV-Driven Architecture)
+- **New `PortfolioExitOverrides` dataclass**: Optional per-portfolio overrides for `trailing_stock`, `trailing_crypto`, `breakeven_pct`, `tier1_profit_pct`
+- **New `portfolio_exit_overrides` section in config.yaml**: CON (tier1=2.0), SMART (crypto=1.0), CARVER (stock=2.5), HYBRID (crypto=1.5, BE=1.25, tier1=1.0)
+- **3 new TradingConfig methods**: `get_breakeven_pct(portfolio)`, `get_tier1_profit_pct(portfolio)` — portfolio-aware lookups with override → global fallback chain
+- **Wired MAX trailing config**: `max.trailing.stock/crypto` settings existed since v3.48.0 but were never consumed by exit engine. Now properly routed via `get_atr_trail_multiplier()`.
+
+### Changed — CPCV 2026-02-13 Optimal Parameters Applied
+5-fold CPCV optimization across 91 symbols, all 5 portfolios ROBUST (IS/OOS 0.37-1.15, 0-1% overfitting).
+
+**Global defaults (majority consensus)**:
+1. **`exit.trailing_stop.stock`**: 2.0 → **1.5** (optimal for 3/5 portfolios)
+2. **`exit.trailing_stop.crypto`**: 1.5 → **2.0** (optimal for 3/5 portfolios)
+3. **`exit.breakeven_pct`**: 1.0 → **0.75** (optimal for 4/5 portfolios)
+4. **`hybrid_crypto.min_score`**: 50 → **40** (CPCV: broader crypto entry improves HYBRID)
+
+**MAX-specific updates**:
+5. **`max.breakeven.crypto_pct`**: 1.25 → **0.75** (aligned with global)
+6. **`max.breakeven.stock_pct`**: 1.25 → **0.75** (aligned with global)
+7. **`max.partial_exit.stock_pct`**: 2.0 → **1.0** (earlier partial exit = more consistent)
+
+### Improved — Dashboard Enhancements
+- **`scripts/serve_dashboard.py`**: 9 improvements — candlestick chart FX conversion fix, entry marker alignment, JS identifier sanitization for symbols with dots/hyphens, improved error handling for Yahoo failures, better chart styling
+
+### Changed — Exit Engine Now Portfolio-Aware
+- `evaluate_exit()` passes `portfolio_name` to all config lookups (trailing, breakeven, tiered)
+- `_calculate_dynamic_breakeven_pct()` uses `config.get_breakeven_pct(portfolio_name)` instead of global
+- Tiered trailing uses `config.get_tier1_profit_pct(portfolio_name)` instead of global `ec.tier1_profit_pct`
+- `exit_pipeline.py` passes `portfolio_name` to `get_atr_trail_multiplier()` in 2 locations
+
+---
+
+## [3.51.1] - 2026-02-12
+
+### Added — Live HTML Dashboard
+- **`scripts/serve_dashboard.py`**: HTTP server (port 8050) that regenerates dashboard on F5
+- TradingView Lightweight Charts candlestick view for each open position with Entry/SL/TP/Trailing markers
+- 6 individual portfolio cards (CON/HYB/SMT/CVR/MAX/IB) — no aggregate KPI strip (portfolios are independent strategies)
+- Full positions table (19 columns: portfolio, symbol, direction, entry, current, P&L, P&L%, shares, notional, progress, stop, trail, target, BE, quality, score, MAE%, MFE%, duration)
+- Full trade history table (18 columns with gross P&L, exit reason, commissions)
+- Signal scanner table (top 15, with portfolio flags C/H/S/K/M)
+- Risk dashboard per portfolio (heat, drawdown, from-peak, daily P&L, consecutive losses, cooling)
+- Analytics section: Chart.js portfolio P&L, exit reasons doughnut, heat bars, equity distribution
+- Sortable tables, smooth scroll navigation, IntersectionObserver for active nav
+- OHLCV data fetched from Yahoo with 5-min cache (supports crypto, futures, forex, CFDs via registry)
+- IB Live equity recalculated from active positions only (not inflated state file)
+- CLOSING/CLOSED/CANCELLED IB positions filtered from display
+
+### Fixed — IB Import Currency Bug (CRITICAL)
+- **`src/ib_live/reconciliation.py`**: `import_ib_position()` stored `avg_cost` in native currency (e.g. JPY 57,910 for IBJP225-CFD) as if it were USD → $22M phantom P&L, $1.1M phantom equity, wrong IB stop orders
+- Now converts `avg_cost` via `get_price_in_usd()` before all downstream usage (entry_price, margin_cost, stop_loss, cash deduction)
+- Logs FX conversion for traceability: `"IBJP225-CFD: converted 57910.21 native -> $383.42 USD (fx=0.006624)"`
+
+### Fixed — Telegram CLOSING State Display
+- **`telegram_daemon.py`**: `_extract_ib_positions()` now skips positions in CLOSING/CLOSED/CANCELLED state (stale prices inflated P&L display)
+
+---
+
+## [3.51.0] - 2026-02-12
+
+### Added — CPCV Phase 0/1 Caching
+- **`--skip-download` flag**: Reuse cached OHLCV data from previous run (saves ~5 min)
+- **`--skip-precompute` flag**: Reuse cached precomputed signals (saves ~5 min)
+- Cache files auto-saved after each phase (`data/cpcv_results/cache_phase0.pkl`, `cache_phase1.pkl`)
+- Cache age display on load: "Using cached data from 2026-02-12 14:30 (2.1h ago)"
+- Graceful fallback to download/precompute if cache file missing
+
+### Added — Test Coverage Push (2,277 → 2,699 tests = +422)
+- **`test_entry_pipeline.py`** (84 tests): Cooling, daily loss, emergency halt, circuit breakers, base entry criteria, 5 portfolio entry filters, dynamic R:R, enter_position with FX/futures/sizing
+- **`test_exit_pipeline.py`** (52 tests): Exit/partial exit, close requests IPC, SMART/MAX/HYBRID/CARVER exits, signal-aware reset/hold, update_all_positions, EOD close
+- **`test_config_loader.py`** (157 tests): All Config property defaults, overrides for 20+ config sections, YAML loading/validation, adaptive ATR
+- **`test_ib_live_helpers.py`** (67 tests): Equity recalculation (margin-aware), price fetching, contract cache, symbol mapping, state load/save/heartbeat, close request processing, position counting
+- **`test_entry_filters_extended.py`** (35 tests): MAX/HYBRID dynamic R:R, VIX boundaries, position limits (futures/forex/CFD), risk:reward edge cases
+- **`test_telegram_ipc.py`** (27 tests): Close request file IPC, pause/resume kill switch, portfolio abbreviation map, symbol validation
+
+### Fixed — Config Sync (4-file sync gap from CPCV 2026-02-12)
+- **CRIT**: `get_entry_threshold()` fallback defaults wrong (`"EXCELLENT"/35` → `"GOOD"/40`)
+- **HIGH**: `max.entry.crypto.min_score` stale in `trading_config.py`/`dataclasses.py`/`loader.py` (50 → 45)
+- **HIGH**: `max.entry.stock.min_score` stale in 3 files (45 → 55)
+- **HIGH**: `max.trailing.stock` stale in 3 files (2.5 → 2.0)
+- **LOW**: Flaky benchmark test tolerance relaxed (3s → 5s for slow machines)
+
+### Changed — CPCV 2026-02-12 Optimization (102 symbols, 18,090 combos)
+All 5 portfolios ROBUST, 0% overfitting across 18,090 parameter combinations.
+Two-pass convergence: initial run → apply changes → rerun → converge on stable values.
+
+1. **`exit.breakeven_pct`**: 0.75 → **1.0** (optimal 1.0-1.25 across all portfolios)
+2. **`smart.partial_exit_pct`**: 2.0 → 1.5 → **2.0** (reverted: convergence rerun preferred 2.0)
+3. **`max.entry.crypto.min_score`**: 50 → 40 → **45** (converged: tighter filter more stable)
+4. **`max.entry.stock.min_score`**: 45 → **55** (quality-filter stocks harder for MAX)
+5. **`max.trailing.stock`**: 2.5 → **2.0** (tighter trailing improves MAX Sharpe)
+
+---
+
+## [3.50.1] - 2026-02-12
+
+### Fixed — User-Reported Issues (1 CRITICAL + 3 HIGH + 1 MEDIUM)
+
+**CRITICAL**:
+1. **R:R ceiling from hardcoded min_stop_distance**: `unified_scorer.py` line 1035 used `max(2.5 * atr, price * 0.02)`, overriding the volatility-dependent `stop_multiplier` for normal/low-vol regimes. This capped R:R at 1.68 max (with trend boost), but MAX portfolio requires 1.70 for stocks at VIX 15-25 — making it mathematically impossible to enter any stock. Fixed: `max(stop_multiplier * atr, price * 0.02)`.
+
+**HIGH**:
+2. **IB CLOSING state loses close_order_id**: Exit executor stored the close order ID as a local variable but never saved it to `IBOrderState`. In the next cycle, the CLOSING check queried `parent_order_id` (the entry order) instead, and the position got stuck in CLOSING forever. Fixed: added `close_order_id` field to `IBOrderState`, stored on CLOSING, used in fill check. Legacy CLOSING positions with no close_order_id are auto-reset to OPEN for re-attempt.
+3. **CPCV import error**: `sys.path.insert` was removed from backtests in v3.50.0 (HIGH-5), but `backtests/` is not a pip package. Restored `sys.path.insert` in `cpcv_multi_portfolio.py` and `run_unified_backtest.py`. Also added `backtests*` to `pyproject.toml` package discovery.
+4. **CFD missing from entry pipeline eod_exempt**: Entry pipeline's exempt list didn't include `is_cfd_index()` (exit pipeline did), allowing CFD entries during closed markets with stale prices → PnL=0 trades.
+
+**MEDIUM**:
+5. **Portfolio status table in /signals**: Added `_build_portfolio_status_table()` showing live positions count, equity, cash, and heat per portfolio. Visible at a glance why entries are blocked (heat > 6%, max positions, no cash).
+
+---
+
+## [3.50.0] - 2026-02-12
+
+### Fixed — Deep Audit (2 CRITICAL + 3 HIGH + 6 MEDIUM)
+
+**CRITICAL fixes**:
+1. **VIX R:R thresholds config-driven**: Added `vix_thresholds.rr_high: 25` and `rr_low: 15` to config.yaml and all 4 sync points. `_get_dynamic_rr()` and `_get_hybrid_dynamic_rr()` now read from config. Scanner and entry_pipeline pass config values explicitly.
+2. **`time_exit` key typo**: constants.py used `time_exit` (singular) but config.yaml has `time_exits` (plural). MAX hold hours always silently used defaults.
+
+**HIGH fixes**:
+3. **Removed default VIX params**: `_get_dynamic_rr()` and `_get_hybrid_dynamic_rr()` no longer have default VIX thresholds — callers must pass config values explicitly.
+4. **Debug logging for silent except blocks**: Added `logger.debug(..., exc_info=True)` to 3 silent `except Exception: pass` blocks in trading_calendar.py and commands_analytics.py.
+5. **Removed sys.path.insert from backtests**: cpcv_multi_portfolio.py and run_unified_backtest.py.
+
+**MEDIUM fixes**:
+6. **Centralized R:R functions**: scanner.py now imports `_get_dynamic_rr()` and `_get_hybrid_dynamic_rr()` from entry_filters.py instead of duplicating logic.
+7. **safe_write_json in backtests**: backtest_con_parameter_sweep.py and backtest_hybrid_sweep.py.
+8. **Redundant local imports removed**: scanner.py cleaned up function-level re-imports.
+
+**10 LOW issues saved to TODO.md** (LOW-B1 through LOW-B10).
+
+---
+
+## [3.49.0] - 2026-02-12
+
+### Added — Feature Enhancements
+1. **ReplyKeyboardMarkup**: Persistent keyboard buttons in Telegram (`/start` activates: Status, Signals, Positions, Trades, Daily, Help). Button text routed to handlers via `BUTTON_COMMANDS` map.
+2. **Portfolio criteria table in /signals**: Dynamic table showing per-portfolio entry criteria (Quality, Score, R:R, ER thresholds). HYBRID/MAX show VIX-dependent R:R as `H/N/L` ranges.
+3. **4-hour cooling window**: `loss_window_hours: 4.0` config field. Consecutive losses now tracked as timestamps (`loss_times: list[datetime]`), old losses expire naturally instead of requiring a win to reset. Updated FOUR config sync points + paper trader + IB Live.
+4. **`Position.get_roi_pct()`**: Margin-aware return on invested capital. For futures/CFDs with `margin_cost > 0`, returns P&L as % of margin deposited (actual leverage). `get_pnl_pct()` unchanged for backward compat.
+5. **`--import-positions` CLI flag**: `ib_live_v4.py --import-positions` runs reconciliation position import then exits.
+
+### Fixed — All LOW-A Issues Resolved (10/10)
+6. **LOW-A1**: Removed deprecated `eth_price` parameter from `calculate_futures_size()` + updated 3 test files
+7. **LOW-A3/A4**: Module-level VIX config reads → lazy-loaded getter functions (`get_vix_elevated_position_mult()`, `_get_vix_elevated_mult()`) with `reload_module_config()` reset
+8. **LOW-A7**: MAX stock 48h / crypto 24h time-exit added to IB Live exit executor (parity with paper trader `check_max_exits()`)
+9. **LOW-A8**: Explicit `is_market_open()` guard in IB scanner `check_io_entry_criteria()` (defense-in-depth, exempt: crypto/futures/forex)
+10. **LOW-A9**: Watchdog status-aware heartbeat: 3x timeout (6 min) for `connecting`/`reconnecting`/`waiting` states — prevents false restarts during IB reconnect
+11. **LOW-A10**: Cached 3 IB closures at init (`_place_stop_fn`, `_on_orphaned_order_fn`, `_on_ib_error_fn`) — no longer recreated on every error callback
+
+### Tests
+- New: `test_ib_reconnect_integration.py` (9 tests: connect, retry, shutdown, order manager, stop re-tracking, full reconnect cycle)
+- Updated: `test_v4_parity.py` (added `loss_times` to expected Portfolio keys)
+- **2,277 tests passing**, 0 failures
+
+---
+
+## [3.48.9] - 2026-02-11
+
+### Fixed — Pre-Deployment Audit (5 CRITICAL + 9 HIGH + 7 MEDIUM)
+
+**4-agent parallel audit**: Config triple-sync, Paper vs IB Live parity, Edge case sweep, IB connection resilience.
+
+**CRITICAL fixes**:
+1. **IB exit USD conversion missing**: `execute_full_exit()` and `execute_partial_exit()` now call `get_price_in_usd()` on IB fill prices before P&L calculation — international stocks (.MC/.L/.T) had raw EUR/GBp/JPY fills stored as USD
+2. **Futures roll ignores fill check**: `roll_futures_position()` now checks `wait_for_fill()` result before opening replacement position — prevented double-position risk
+3. **IB reconnect 120s unprotected window**: After reconnect, tracked stops get `consecutive_missing=1` pre-set so OrderMonitor triggers immediate recovery instead of requiring 2 misses (~120s)
+4. **IB Live missing daily loss + emergency halt**: Added `daily_loss_limit_pct` and `emergency_drawdown_pct` checks in IB scanner — paper trader had these via circuit breaker but IB Live scanner lacked direct enforcement
+
+**HIGH fixes**:
+5. **loader.py stale CPCV defaults**: 20+ fallback defaults in `src/config/loader.py` synced to v3.48.8 CPCV-optimized values
+6. **CME futures missing contract_month**: Extended IB contract setup from crypto-futures-only to all futures
+7. **ATR=0 trail fallback**: Removed erroneous `/multiplier` that made MCL (mult=100) get $0.014 trail distance → instant exit
+8. **HYBRID VIX default in IB scanner**: Changed `if portfolio_name == "MAX"` to `in ("HYBRID", "MAX")` for VIX injection
+9. **Paper + IB EOD exemption misses CFDs**: Added `is_cfd_index()` to both paper trader and IB scanner EOD/sector/calendar exempt checks
+10. **IB full exit timeout + Error 399**: Replaced hardcoded 15s with `bracket_order_timeout` parameter; added extra wait period for repriced orders
+11. **CB stale timestamps after outage**: Circuit breaker `_check_reset()` now forces reset when `days_stale > 1` (was skipping weekends/outages)
+
+**MEDIUM fixes**:
+12. **IB scanner `_eod_exempt` missing CFDs**: CFD indices now exempt from EOD, sector regime, and calendar safety checks
+13. **`correlation_cache_seconds`** default: 300 → 600 (matches config.yaml)
+14. **`hybrid_stock.rr_low_vol`** default: 1.4 → 1.2 (matches config.yaml)
+15. **`json_format`** missing from loader logging property: Added
+16. **VixThresholdsConfig** missing `elevated_position_mult` + `high_position_mult`: Added to dataclass + loader
+17. **`eth_price=` deprecated kwarg**: Replaced with `price=` in IB scanner (2 call sites)
+
+**Deferred** (HIGH-9 → LOW-A2): `get_pnl_pct()` leverage accounting — consistent between paper/IB, CPCV params calibrated for current behavior.
+
+**6 LOW items saved to TODO.md** (deprecated params, module-level config reads, missing integration tests).
+
+**Files changed** (10): `src/ib_live/exit_executor.py`, `src/ib_live/connection_manager.py`, `src/ib_live/scanner.py`, `src/ib_live/entry_executor.py`, `src/config/loader.py`, `src/config/dataclasses.py`, `src/core/exit_engine.py`, `src/paper_trading/exit_pipeline.py`, `src/risk/circuit_breaker.py`, `TODO.md`
+
+**Verification**: 2,268 tests pass, ruff 0.
+
+## [3.48.8] - 2026-02-11
+
+### Fixed — CPCV Bug Fixes + Re-optimized Parameters
+
+**3 CPCV optimizer bugs fixed** (`backtests/cpcv_parameter_optimizer.py`, `backtests/cpcv_multi_portfolio.py`):
+1. **Sharpe annualization** amplified per-fold noise by up to 15.87x (`sqrt(252)`) — removed, now raw mean/std
+2. **IS/OOS ratio** defaulted to 1.0 when OOS Sharpe was negative — now handles all 4 quadrants (both positive, both negative, mixed)
+3. **Consistency** measured per-(symbol,fold) Sharpe signs (455 values, too granular) — now measures per-CPCV-path net PnL (5 values)
+
+**Path-level pooling**: Aggregation restructured from per-(symbol,fold) averaging to sufficient-statistics pooling across CPCV paths. `FoldResult` expanded with `sum_ret`, `sum_ret_sq`, `gross_profit`, `gross_loss`, `win_count`. `net_pnl` added to JSON output.
+
+**Re-optimized parameters applied** (91 symbols, 5 portfolios, CPCV 5-fold):
+- CON/SMART/CARVER `min_score`: 45 → 40 (more entry signals)
+- HYBRID crypto `min_score`: 45 → 50, `rr_normal_vol`: 1.5 → 1.3
+- HYBRID stock `min_score`: 40 → 45, `rr_normal_vol`: 1.6 → 1.5
+- SMART `partial_exit_pct`: 2.5 → 2.0 (reversed earlier buggy CPCV change)
+- CARVER `kelly_max_fraction`: 0.10 → 0.05 (Quarter-Kelly, less variance)
+- Exit `breakeven_pct`: 1.0 → 0.75 (earlier protection)
+- MAX crypto `min_score`: 45 → 50, stock: 50 → 45 (swapped)
+- MAX stock `rr_normal_vol`: 2.0 → 1.7
+- MAX `trailing_crypto`: 1.5 → 2.0, `partial_exit_stock_pct`: 1.5 → 2.0
+
+**Config triple-sync**: All changes synced across `config.yaml`, `src/config/dataclasses.py`, `src/core/trading_config.py` + `_from_raw_dict()` fallback defaults.
+
+**CPCV results** (bug-fixed):
+| Portfolio | OOS Sharpe | OOS PF | Net PnL | Consistency | IS/OOS |
+|-----------|-----------|--------|---------|-------------|--------|
+| CONSERVATIVE | 0.033 | 1.12 | $9,445 | 80% | 1.99 |
+| SMART | 0.336 | 1.52 | $13,084 | 80% | 0.87 |
+| CARVER | 0.228 | 1.04 | $2,281 | 60% | 1.15 |
+| HYBRID | 0.149 | 1.35 | $3,499 | 60% | 0.31 |
+| MAX | 0.311 | 1.40 | $5,962 | 80% | 0.88 |
+
+**Files changed** (7): `config.yaml`, `src/config/dataclasses.py`, `src/core/trading_config.py`, `backtests/cpcv_parameter_optimizer.py`, `backtests/cpcv_multi_portfolio.py`, `tests/test_config_parity.py`, `tests/test_core_trading_config.py`, `tests/test_entry_filters_dynamic_rr.py`
+
+**Verification**: 2,268 tests pass, ruff 0.
+
+## [3.48.6] - 2026-02-11
+
+### Changed — CPCV-Optimized Config Params + Daemon PID Tracking + CPCV Parallel Workers
+
+**Config CPCV parameter updates** (`config.yaml`):
+- `smart.partial_exit_pct`: 2.5% → 1.5% (earlier profit-taking)
+- `exit.breakeven_pct`: 0.75% → 1.0% (fewer whipsaws)
+- `max.trailing.crypto`: 1.5 → 1.0 (tighter trailing)
+- `max.partial_exit.crypto_pct`: 2.0% → 1.5%, `stock_pct`: 1.5% → 2.0% (let stocks run longer)
+
+**Daemon PID tracking** — All three daemons (paper_trader_v4, ib_live_v4, telegram_daemon) now write `pid` to heartbeat files. `daemon_watchdog.py --status` shows PID and heartbeat age per daemon.
+
+**Paper trader state flush** — `save_state()` called after exit pipeline, before scan (1-3 min). Telegram `/status` now sees fresh P&L immediately after exits instead of waiting for scan completion.
+
+**CPCV parallel workers** (`backtests/cpcv_multi_portfolio.py`):
+- Phase 1 (precompute) and Phase 2 (simulation) now use `ProcessPoolExecutor` with `--workers N` flag (default: `cpu_count - 2`)
+- Download loop: `except BaseException` catches `SystemExit` from yfinance crashes, rate-limit pause every 20 symbols
+- Top-level safety net catches and prints any fatal error with traceback
+
+**Files changed** (8): `config.yaml`, `daemon_watchdog.py`, `paper_trader_v4.py`, `src/ib_live/state_manager.py`, `src/paper_trading/state_manager.py`, `telegram_daemon.py`, `backtests/cpcv_multi_portfolio.py`, `tests/test_daemon_watchdog.py`
+
+**Verification**: 2,268 tests pass, ruff 0.
+
+---
+
+## [3.48.5] - 2026-02-11
+
+### Fixed — CPCV Simulation Parity for CARVER and HYBRID Portfolios
+
+CPCV optimizer produced pathological results for CARVER (identical to CON, Sharpe -81) and weak results for HYBRID (Sharpe 0.09, 10% consistency) because the simulation did not match production behavior.
+
+**Root causes**:
+1. **CARVER partial exits disabled**: Set to 999% (never triggers). Production uses `check_smart_partial_exit()`.
+2. **CARVER sizing flat 20%**: Production uses ATR-risk sizing via Half-Kelly (`equity * kelly_fraction / stop_distance`, capped at 20%).
+3. **HYBRID crypto partial exits disabled**: Set to 999%. Production uses `check_smart_exits()` → partial exits.
+4. **Per-combo shares averaged**: All parameter combos shared averaged share count, masking equity-based compounding differences.
+
+**Fix** (`backtests/cpcv_parameter_optimizer.py`):
+- Enable partial exits for CARVER and HYBRID crypto (route `partial_exit_pct` from param grid instead of 999.0 sentinel)
+- CARVER ATR-risk sizing: `min(equity * kelly_frac / stop_distance, equity * 0.20 / price)` — risk-controlled sizing with 20% cap
+- Per-combo `remaining_shares` initialized from `shares_per_combo.copy()` instead of uniform average
+- Added `wins`, `losses`, `total_win_pnl`, `total_loss_pnl` tracking to `PortfolioState` (for future Kelly calculations)
+
+**Fix** (`backtests/cpcv_portfolio_grids.py`):
+- CARVER grid: Added `partial_exit_pct: [1.5, 2.5, 3.5]`, lowered `kelly_max_fraction` from [0.05, 0.10, 0.15] to [0.02, 0.05, 0.10], trimmed `breakeven_pct` to 3 values
+- Grid size: 1,728 → 3,888 combos (full), 32 → 64 (quick)
+
+**Files changed** (2): `backtests/cpcv_parameter_optimizer.py`, `backtests/cpcv_portfolio_grids.py`
+
+**Expected impact**: CARVER should produce meaningfully different results from CON (ATR-risk sizing + partial exits). HYBRID crypto profitability should improve via partial exit profit-taking.
+
+**Verification**: 2,268 tests pass, ruff 0.
+
+---
+
+## [3.48.4] - 2026-02-11
+
+### Fixed — PriceFetcher Missing Yahoo Ticker Translation for Futures/Forex/CFDs (Bug #40)
+
+`PriceFetcher` in `src/utils/price_fetcher.py` sent internal symbols (e.g. `MCL-FUT`, `EURUSD-FX`, `IBUS500-CFD`) directly to yfinance without translating to Yahoo tickers (`MCL=F`, `EURUSD=X`, etc.). Price fetch silently failed, causing P&L to freeze at entry price for all non-stock/crypto positions.
+
+**Root cause**: `HybridFetcher` (OHLCV data) already had `_to_yahoo_ticker()` for symbol translation, but `PriceFetcher` (single-tick price) was a separate code path that lacked the same translation. All futures, forex, and CFD index symbols were passed raw to yfinance, which returned no data.
+
+**Fix**: Added `_to_yahoo_ticker()` function to `PriceFetcher` (same pattern as `HybridFetcher._to_yahoo_ticker()`). Translates internal suffixes via `futures_registry.py` lookups:
+- `-FUT` suffix: looks up `FuturesSpec.yahoo_ticker` (e.g. `MCL-FUT` -> `MCL=F`)
+- `-FX` suffix: converts to Yahoo format (e.g. `EURUSD-FX` -> `EURUSD=X`)
+- `-CFD` suffix: looks up `CfdIndexSpec.yahoo_ticker` (e.g. `IBUS500-CFD` -> `^GSPC`)
+
+**Affected symbols**: All CME futures (MCL, MGC, MES, MNQ, VX, SIL, NG, FESX, 10Y), all forex pairs (EURUSD, GBPUSD, USDJPY, AUDUSD), all CFD indices (IBUS500, IBUS30, IBUST100, IBDE40, IBGB100, IBFR40, IBES35, IBAU200, IBJP225, IBHK50).
+
+**Files changed** (1): `src/utils/price_fetcher.py`
+
+**Impact**: P&L was frozen at entry price for all futures/forex/CFD positions in both paper trader and Telegram display. Trading decisions (stops, trailing stops, breakeven) that depend on current price were also affected.
+
+**Verification**: 2,268 tests pass, ruff 0, pyright 0.
+
+---
+
+## [3.48.2] - 2026-02-11
+
+### Fixed — Telegram Notifications and /positions Missing Multiplier in P&L Display (Bug #39)
+
+Entry notifications and `/positions` command displayed wrong P&L for futures/CFD/forex positions because contract multiplier was not applied to target profit calculations.
+
+**Example**: MCL-FUT (Micro Crude Oil, multiplier=100) entry notification showed target P&L as $3 instead of $253. Stop loss was correct (-$175) because it used pre-calculated `risk_amount` which already included multiplier in the sizing formula.
+
+**Root cause**:
+1. **notification_queue.py**: `target_amount` calculation used `shares * (target_price - entry_price)` without multiplier
+2. **commands_basic.py**: `/positions` P&L calculations (`pnl_sl`, `pnl_pt`, `pnl_tp`) did not multiply by `pos.multiplier`
+
+**Fix**:
+- `add_entry_notification()`: Calculate `target_amount = shares * (target - entry) * multiplier` (same pattern as existing `risk_amount`)
+- `format_notification_message()`: Use pre-calculated `target_amount` from notification dict instead of recalculating
+- `/positions`: Extract `mult = float(pos.get("multiplier", 1.0) or 1.0)` and apply to `calc_position_pnl()` call and all three P&L calculations
+
+**Files changed** (2): `src/utils/notification_queue.py`, `src/telegram/commands_basic.py`
+
+**Impact**: Purely display bug. Trading P&L calculations (entry/exit pipelines, state files, stats) were always correct. Only Telegram output was wrong.
+
+**Verification**: 2,268 tests pass, ruff 0, pyright 0.
+
+---
+
+## [3.48.1] - 2026-02-11
+
+### Fixed — CFD Market Hours Mapped to Underlying Market (Bug #35)
+
+CFDs were blanket-mapped to "CME" (near-24h) in `get_market_for_symbol()`, causing entries when the underlying cash market was closed (e.g. IBJP225-CFD entered at 22:48 CET = 06:48 JST, Nikkei closed). Price froze at entry with 0 P&L.
+
+**Root cause**: `get_market_for_symbol("IBJP225-CFD")` returned `"CME"`, and 8 places exempted `is_cfd_index()` from market hours / EOD logic.
+
+**Fix**: Added `market: str` field to `CfdIndexSpec` (maps to MARKET_HOURS key). Updated `get_market_for_symbol()` to use `spec.market`. Removed `is_cfd_index()` from all 6 exemption sites (scanner, entry pipeline, exit pipeline — both paper and IB Live). Removed CFDs from `/signals` `always_show`.
+
+| CFD | Underlying Market |
+|-----|-------------------|
+| IBUS500/IBUS30/IBUST100 | US (09:30-16:00 ET) |
+| IBDE40/IBFR40/IBES35 | EU (09:00-17:30 CET) |
+| IBGB100 | UK (08:00-16:30 GMT) |
+| IBAU200 | AU (10:00-16:00 AEST) |
+| IBJP225 | JP (09:00-15:00 JST) |
+| IBHK50 | HK (09:30-16:00 HKT) |
+
+**Files changed** (8): `src/core/futures_registry.py`, `src/calendar/trading_calendar.py`, `src/ib_live/scanner.py`, `src/ib_live/exit_executor.py`, `src/paper_trading/scanner.py`, `src/paper_trading/entry_pipeline.py`, `src/paper_trading/exit_pipeline.py`, `src/telegram/commands_market.py`
+
+**Verification**: 2,268 tests pass, ruff 0, pyright 0.
+
+---
+
+## [3.48.0] - 2026-02-11
+
+### Refactored — God File Decompositions (CRIT-1 + CRIT-2)
+
+Both remaining CRITICAL architectural items resolved. Total: ~6,750 LOC monoliths → ~8,400 LOC across 17 well-organized modules + 2 thin orchestrators.
+
+#### CRIT-2: `src/config.py` → `src/config/` Package
+- Decomposed 2,747 LOC monolith (78 dataclasses) into 6 focused modules
+- `__init__.py`: Re-exports all 80+ symbols for backward compatibility
+- `dataclasses.py`: All 78 dataclass definitions organized by domain
+- `validation.py`: `validate_config()` standalone function
+- `loader.py`: `Config` class + `PROJECT_ROOT` + `CONFIG_FILE`
+- `singleton.py`: `get_config()` + threading lock
+- `exceptions.py`: `ConfigValidationError`
+- All 31+ import sites unchanged (backward-compatible re-exports)
+
+#### CRIT-1: `ib_live_v4.py` → `src/ib_live/` Package
+- Reduced 4,003 LOC God class (53 methods) to 1,155 LOC thin orchestrator
+- Extracted 11 modules (6,152 LOC total):
+  - `state_manager.py` (575) — Load/save state, heartbeat, decisions
+  - `scanner.py` (1,080) — Signal scanning + entry orchestration
+  - `entry_executor.py` (676) — IB order placement + sizing + fill confirmation
+  - `exit_executor.py` (1,898) — Trailing stops, exits, partials, rolls
+  - `reconciliation.py` (626) — Position sync with IB broker
+  - `connection_manager.py` (419) — IB connect/reconnect/error handling
+  - `helpers.py` (373) — Price, ATR, contract cache, equity calc
+  - `notifications.py` (247) — Telegram notification wrappers
+  - `status_printer.py` (229) — CLI status output + reset/close-all
+  - `constants.py` (16) — Paths, intervals, limits
+  - `__init__.py` (14) — Package docstring
+- Architecture: Closure factory pattern — class holds state, creates callbacks for cross-module delegation
+- Dependency injection: All module functions take explicit parameters (no `self.*`)
+
+**Verification**: 2,268 tests pass, ruff 0 errors, `--status` and `--dry-run` confirmed working.
+
+---
+
+## [3.47.1] - 2026-02-11
+
+### Fixed — Circuit Breaker Heat Uses Local Currency for Candidate Position (Bug #34)
+
+Heat pre-check in circuit breaker was adding candidate position risk using raw signal prices (local currency: GBp for .L, EUR for .MC, JPY for .T) instead of USD-converted prices. This inflated the candidate's risk by 100-1000x, causing all international stock entries to be blocked by the 6% heat threshold.
+
+**Example**: AZN.L at 14,314 GBp added as `entry_price: 14314` instead of ~$180 USD → 6.6% phantom heat added to $10K portfolio.
+
+**Fix**: Convert candidate `entry_price` and `stop_loss` via `get_price_in_usd(price, symbol)` before adding to positions dict in heat calculation.
+
+### Changed — Final Backlog Sweep (MED-02, MED-09, LOW-03, LOW-09)
+
+- **MED-02**: Adaptive ATR 6 magic numbers → `config.yaml` (`AdaptiveAtrConfig` dataclass). Fixed broken caller in exit_pipeline that always fell through to `atr_mult = 1.0`.
+- **MED-09**: JSON state file schema documentation in `docs/state_schemas.md` (6 files: paper_trading_v4, ib_live_v4, v4_signals, validated_watchlist, close_requests, heartbeat_v4).
+- **LOW-03**: Removed unused `PositionValidator`/`ConfigValidator` from `src/utils/validation.py` (184 LOC + 35 tests).
+- **LOW-09**: Partial exit fraction configurable for all portfolios via `smart.partial_exit_fraction` in config.yaml (was hardcoded 0.5 for non-MAX).
+- **LOW-15**: Marked won't-fix — scanner's `min(equity)` is intentionally conservative; futures/forex/CFDs/CARVER already use per-portfolio equity.
+- **Type checking**: ruff 0, mypy 0, pyright 0 across all files (60+ files fixed).
+- **2,268 tests passing**, 0 failures.
+
+**30 of 35 original backlog items resolved.** Remaining: 2 CRIT (deferred architectural refactors) + 8 won't-fix.
+
+---
+
+## [3.47.0] - 2026-02-11
+
+### Refactored — Backlog Resolution Sprint (23 of 35 TODO Items)
+
+Full resolution of CRIT-3, all 8 HIGH items, 9 of 11 MEDIUM items, and 5 LOW items. ~1,600 LOC dead code archived, 2 new shared utility modules created.
+
+#### Dead Code Removal & Archival
+- **CRIT-3**: Removed duplicate `get_price_in_usd()` from `src/core/constants.py` — canonical version in `src/utils/currency.py`, re-exported via `src/core/__init__.py`
+- **HIGH-7**: Archived `src/risk/analytics.py` (706 LOC) — dead in production, all callers removed
+- **HIGH-8**: Archived 3 unused indicator modules (886 LOC): `market_structure.py`, `opening_range.py`, `multi_timeframe.py`
+- **MED-05**: Removed dead `check_long_only()` from `entry_filters.py`
+- **MED-06**: Removed dead `create_config_watcher()` factory from `automation.py`
+- **MED-10**: Removed stale pyproject.toml ruff rules for deleted `strategies/` dir and `paper_trader_ib_live.py`
+
+#### Consolidation — Shared Utilities
+- **HIGH-1/2**: Created `atr_scalar()` and `efficiency_ratio_from_df()` DataFrame wrappers in `src/indicators/core.py` — scanner.py and ib_live_v4.py now delegate to these instead of local implementations
+- **HIGH-3**: New `src/utils/timeframe.py` — shared `get_timeframe(symbol, validated_symbols)` used by scanner + IB Live
+- **HIGH-4**: New `src/utils/watchlist.py` — shared `load_validated_symbols()` with 8 watchlist keys, replaces 3 duplicate implementations
+
+#### Naming & Path Centralization
+- **HIGH-5**: Renamed `v3_state_file` → `state_file` across all telegram modules (was misleading: V3 name reading V4 data)
+- **HIGH-6**: Replaced 18+ hardcoded `Path(...) / "paper_trading_v4.json"` constructions with `STATE_FILE` constant from `src/paper_trading/constants.py`
+
+#### Safety & Bug Fixes
+- **MED-03**: VIX thresholds in `_get_hybrid_dynamic_rr()` and `_get_dynamic_rr()` now accept parameters (backward-compatible defaults)
+- **MED-04/LOW-18**: Forex position sizing JPY detection uses explicit `symbol.endswith("JPY")` instead of fragile `pip_size >= 0.01` heuristic
+- **MED-11**: Added `base_shares <= 0` guard in `calculate_smart_size()` — prevents negative position sizes
+- **LOW-08/14**: Trailing stop ATR=0 fallback now multiplier-aware: `entry_price * 0.02 / (multiplier or 1.0)` — fixes $500 P&L swing for MES (5x multiplier)
+- **LOW-12**: Reversed dependency direction: `src/core/symbol_classifier.py` is now self-contained (pure), `src/utils/symbol_utils.py` re-exports from it — eliminates transitive `import logging` in `src/core/`
+- Fixed `efficiency_ratio()` returning 1.0 ("perfect trend") for flat markets — now returns 0.5 (neutral) when both direction=0 and volatility=0
+- Fixed pre-existing bug in IB Live `calculate_forex_size()` call: wrong kwarg `entry_price=` (should be `price=`) and nonexistent `max_position_pct=` parameter
+
+#### Closed as Won't Fix
+- LOW-04 (dual RateLimiter), LOW-05 (IBKR exception hierarchy), LOW-06/07 (defensive fallbacks), LOW-10/11 (theoretical edge cases), LOW-13 (intentional placeholder), LOW-16 (intentional mutation), LOW-17 (config threshold prevents)
+
+### New Files
+- `src/utils/timeframe.py` — Shared timeframe resolution
+- `src/utils/watchlist.py` — Shared watchlist loader
+
+### Archived Files
+- `src/risk/analytics.py` → `archive/src_unused_2026-02-11/risk/`
+- `src/indicators/market_structure.py` → `archive/src_unused_2026-02-11/indicators/`
+- `src/indicators/opening_range.py` → `archive/src_unused_2026-02-11/indicators/`
+- `src/indicators/multi_timeframe.py` → `archive/src_unused_2026-02-11/indicators/`
+- `tests/test_risk_analytics.py` → `archive/tests_unused_2026-02-11/`
+
+## [3.46.1] - 2026-02-11
+
+### Fixed — Yahoo Stale Data on Market Holidays (PnL=$0)
+
+On Japan's National Foundation Day (2026-02-11), TSE was closed but Yahoo Finance returned Feb 10 data for `period='1d'`. The paper trader entered 9984.T and 8306.T across 4 portfolios using stale prices. The exit engine polled the same stale price for 5 hours (MAE=MFE=0.0), then EOD-exited at the identical price, producing PnL=$0.00 on 8 trades.
+
+**Three-layer fix:**
+- **PriceFetcher date validation** (`src/utils/price_fetcher.py`): `get_price()` now checks `hist.index[-1].date() < today` and returns `None` for non-current 1m data (holidays, after-hours).
+- **Scanner max staleness** (`src/paper_trading/scanner.py`): Cache fallback in `get_current_price()` now enforces 10-minute max age. After 10 min without fresh data, returns `None` instead of recycling entry-time price indefinitely.
+- **Entry pipeline market guard** (`src/paper_trading/entry_pipeline.py`): Added `is_market_open()` + `get_current_price() is None` checks before entry for non-exempt instruments (stocks). Catches both weekends/after-hours and holidays where the calendar says open but no live data exists.
+
+Crypto, futures, forex, and CFDs are unaffected (they are `_eod_exempt` and skip the market-open guard).
+
+## [3.46.0] - 2026-02-11
+
+### Pre-Deployment Validation — 29 Fixes (5 CRITICAL, 10 HIGH, 14 MEDIUM)
+
+Full audit of IB Live V4 readiness for multi-asset trading (futures, forex, CFDs). 29 findings fixed, 5 deferred to TODO.md.
+
+#### CRITICAL Fixes
+- **IB Live CME futures sizing used stock sizer** (C1): `_calculate_position_size()` in ib_live_v4.py had no `is_futures()` branch — all futures went through stock sizing (notional-based), producing 0 contracts or wrong quantities. Added dedicated branch calling `calculate_futures_size()` with `margin_per_contract` from `FuturesContractSpec` registry.
+- **IB Live forex sizing used stock sizer** (C2): Same issue for forex — no `is_forex()` branch. Added dedicated branch calling `calculate_forex_size()` with `pip_value` and `lot_size` from `ForexPairSpec` registry.
+- **`_get_current_price()` returned local-currency prices for non-USD instruments** (C3): Exit logic (stop/target/breakeven/trailing) used raw Yahoo prices without USD conversion. European stocks, Asian stocks, JPY-denominated CFDs all had wrong exit calculations. Now converts via `get_price_in_usd()` before returning.
+- **Watchdog did not auto-restart IB Live** (C4): `daemon_watchdog.py` had `required: False` for ib_live_v4.py — crashes left positions without stop protection indefinitely. Changed to `required: True` so watchdog auto-restarts IB Live on crash.
+- **MAX portfolio `_from_raw_dict()` read wrong YAML keys** (C5): `MaxConfig` factory read flat keys (`time_exits_enabled`, `use_carver_sizing`) instead of nested keys (`time_exits.enabled`, `sizing.use_carver`). MAX portfolio silently used default values instead of YAML-configured values.
+
+#### HIGH Fixes
+- **`ForexPairSpec.multiplier` was 0** (H1): `ForexPairSpec` in futures_registry.py had no `multiplier` field (defaulted to 0 or missing). Set `multiplier = 1.0` — unblocks forex position sizing and P&L calculation.
+- **IB Live missing signal-aware trailing stops** (H2): Paper trader V1 (hold on strong signal) and V2 (reset trailing on re-entry signal) were never ported to IB Live. Added `_try_signal_aware_reset()` and `_try_signal_aware_hold()` to IB exit evaluation.
+- **Paper entry pipeline EOD blocked futures/forex/CFDs** (H3): `should_close_for_eod()` check in entry_pipeline.py applied to ALL instruments. Futures/forex/CFDs trade outside stock hours and should not be blocked near US market close. Now exempts non-stock instruments.
+- **IB Live orphan recovery thread-unsafe** (H4): `_reconcile_positions()` ran in a background thread but accessed `self.positions` dict without locking. Added `threading.Lock` (`_positions_lock`) around all position dict mutations.
+- **IB stop modify had no verification** (H5): `modify_order()` in ibkr/orders.py fire-and-forgot the modification. Added 0.3s post-modify verification: re-reads order status and logs warning if modification was rejected.
+- **IB partial parent fill not detected** (H6): If a parent (entry) order partially fills, the bracket children are already active for the filled portion. `_check_entry_fill()` now detects partial parent fills and logs before canceling remainder.
+- **Paper exit pipeline EOD did not exempt CFDs** (H7): exit_pipeline.py `should_close_for_eod()` exempted futures and forex but not CFDs. CFD positions were being force-closed at US market close despite trading 23h/day.
+- **CFD position limits not enforced** (H8): `check_position_limits()` in entry_filters.py had no CFD counting. Could exceed `max_cfds: 3` without any check. Added CFD count + limit check.
+- **`pnl_calculator.py` ignored multiplier for derivatives** (H9): `calc_trade_pnl()`, `calc_unrealized_pnl()`, and `calc_portfolio_pnl()` all used `(exit - entry) * shares` without multiplier. Futures (multiplier 5-50) and CFDs reported 1/Nx actual P&L. All functions now accept optional `multiplier` parameter (default 1.0).
+
+#### MEDIUM Fixes
+- **Auto-roll only checked crypto futures** (M1): Roll logic in ib_live_v4.py was gated by `is_crypto_futures()`. CME futures (MES, MNQ, etc.) never auto-rolled. Extended to `is_futures()` check.
+- **Partial exit non-margin cash missing multiplier** (M2): For non-margin stock positions, partial exit cash was `shares * price` without `* multiplier`. Affects leveraged ETFs with multiplier != 1.0.
+- **Protective close (loss+VIX) missing from IB Live** (M3): Paper trader had protective close logic (close losing positions when VIX spikes above threshold). Never ported to IB Live.
+- **Layer 1 stop replace did not cancel old order** (M4): `_sync_stop_to_ib()` placed a new stop order without canceling the existing one. Could result in duplicate stop orders. Now cancels old stop before placing replacement.
+- **Roll bracket prices not converted to native currency** (M5): When rolling a futures position, new bracket order prices were sent in USD. For non-USD futures (e.g. FESX in EUR), IB interprets prices in native currency. Now converts via `/ get_fx_rate(symbol)`.
+- **`USStocksConfig` missing from TradingConfig** (M6): config.yaml had `us_stocks:` section but TradingConfig had no corresponding dataclass. Fields silently ignored. Added `USStocksConfig` to TradingConfig.
+- **Correlation config fields missing from TradingConfig** (M7): `min_correlation_data_points` and `combined` correlation settings in config.yaml not mapped to `RiskConfig`. Added both fields.
+- **Per-market Friday close times missing** (M8): `OvernightStockConfig` in src/config.py only had a single `friday_early_close` time. European/Asian markets close at different times on Friday. Added per-market Friday close times.
+- **Market hours config fields not mapped** (M9): `avoid_lunch_start`, `avoid_lunch_end`, and `friday_early_close` in config.yaml not mapped to `MarketHoursConfig` dataclass. Added all three fields.
+- **VIX fail-close threshold too low** (M10): VIX fail-close (treat as high volatility when VIX fetch fails) used 30, below the 35 halt threshold — meaning VIX fetch failure triggered a halt. Raised to 50 (above halt threshold) so fetch failure does not block entries.
+- **CLOSING state positions never completed** (M11): Positions in `CLOSING` state had no completion tracking. Added `_complete_closing_exit()` to detect when the close order fills and finalize the exit.
+- **`max_notional_pct` missing from CfdConfig** (M12): Dual-cap sizing (v3.45.6) used `max_notional_pct` but it was not in the runtime `CfdConfig` dataclass in src/config.py. Added field with default 100.0.
+- **Breakeven calculation ignored multiplier** (M13): `check_breakeven()` in exit_engine.py calculated profit as `(price - entry) / entry` without accounting for `multiplier`. Derivatives with multiplier > 1 triggered breakeven at the wrong price. Now includes `* multiplier` in the P&L calculation.
+- **`calc_portfolio_pnl()` hardcoded $10K initial capital** (M14): Function always used 10000.0 as baseline. Now accepts `initial_capital` parameter for portfolios with different starting equity.
+
+#### Deferred (LOW — saved to TODO.md)
+- ATR=0 fallback for illiquid instruments
+- `min(equity)` guard in scanner sizing
+- Signal dict mutation during iteration
+- Tiny crypto partial exit below minimum
+- Pip formula threshold for exotic pairs
+
+### Tests
+- 2,325 passing, 0 failures
+- No new test files (fixes validated by existing test suite)
+
+## [3.45.6] - 2026-02-10
+
+### CRITICAL Fix — IB Partial Exit Cash Return for Margin Instruments
+- **IB partial exit returned full notional instead of margin for CFDs/futures** (CRITICAL): `_execute_partial_exit()` calculated cash return as `partial_shares * exit_price` for ALL instruments, ignoring `margin_cost`. A single IBUS30-CFD partial exit of 3 contracts at ~$50K notional returned ~$48K phantom cash instead of ~$2.5K (margin + PnL). Equity inflated from $14K to $62K, allowing 4x oversized entries on subsequent cycles. The paper trader `exit_pipeline.py` (lines 332-343) already had the correct `margin_cost > 0` check since v3.45.2 — the IB Live code was never updated to match.
+- **Imported CFD/futures positions had margin_cost=0 forever**: `_import_ib_position()` did not set `margin_cost` or `multiplier` for CFDs/futures/forex. Imported positions always had `margin_cost=0.0`, so ALL exit cash paths took the notional branch. Now looks up contract specs from `futures_registry.py` and sets both fields. Cash deduction on import also uses margin-based accounting.
+- **Files**: ib_live_v4.py (`_execute_partial_exit`, `_import_ib_position`)
+- **Bug Prevention**: Added #32 to `docs/BUG_PREVENTION.md`
+
+### Fix — CFD Dual-Cap Sizing (Margin + Notional)
+- **CFD margin-only sizing allowed 20:1 leverage, saturating circuit breaker**: With `margin_pct=5.0` and `max_position_pct=20.0`, `calculate_cfd_size()` produced 103 contracts of IBJP225-CFD ($386 USD) on a $10K account — $39.8K notional exposure (4x equity). The resulting $1,609 risk-at-stop = 16.1% portfolio heat, instantly triggering the 6% circuit breaker and blocking ALL further entries.
+- **Fix**: Added `max_notional_pct` (default 100.0%) as second cap in `calculate_cfd_size()`. Result = `min(margin_contracts, notional_contracts)`. Nikkei now sizes to 25 contracts (vs 103), S&P to 1 contract (vs 6). Triple-synced to config.yaml, CfdLimits dataclass, and `_from_raw_dict()` factory.
+- **Files**: `src/core/position_sizer.py`, `config.yaml`, `src/core/trading_config.py`, `ib_live_v4.py`, `src/paper_trading/entry_pipeline.py`, `tests/test_cfd.py`
+
+### Fix — CPCV Multi-Portfolio OOM Crash at Fold ~810
+- **batch_metrics stored 1.73M FoldResult Python objects (~577 MB)**: `run_portfolio_cpcv()` accumulated `dict[key] -> list[FoldResult]` with 1000 keys × 1728 combos. Each `@dataclass` instance without `__slots__` costs ~350 bytes (due to `__dict__`). Process silently killed by Windows at fold ~810/1000 of CONSERVATIVE.
+- **Fix**: Store metrics as `np.ndarray` (shape `(n_params, 6)`, dtype `float64`) per fold key. 6 metrics × 8 bytes = 48 bytes/row → **79 MB total** (7.3x reduction). FoldResult objects only created at end for consistency calculation.
+- **Secondary**: Added `@dataclass(slots=True)` to `FoldResult` (Python 3.10+) — reduces per-object cost from ~350 to ~112 bytes for any remaining uses.
+- **Files**: `backtests/cpcv_multi_portfolio.py`, `backtests/cpcv_parameter_optimizer.py`
+
+## [3.45.5] - 2026-02-10
+
+### CFD Currency, Margin Equity, Manual Close P&L, /close IB Routing
+- **CFD currency conversion used exchange suffix instead of registry** (currency.py): `get_fx_rate()` parsed exchange suffix (e.g. `-CFD`) to guess currency, but CFD symbols don't encode currency in their name. IBJP225-CFD (JPY) was treated as USD → sizing and P&L calculations wrong. Added `_get_cfd_fx_rate()` that looks up `CfdIndexSpec.currency` from the futures registry and maps to the correct FX rate.
+- **Margin-aware equity inflated from $10K to $109K** (ib_live_v4.py): `_recalculate_equity()` used full notional (shares * price * multiplier) for ALL instruments including CFDs/futures/forex. A single IBUS30-CFD position at 6 contracts * $42K notional = $252K added to equity. Now uses `margin_deposited + unrealized_PnL` for margin instruments (margin_cost > 0), keeping equity realistic.
+- **Manual `/close` showed $0 P&L** (exit_pipeline.py): `process_close_requests()` used `position.current_price` as exit price, but `current_price` is only updated during scan cycles and defaults to `entry_price` on startup. Now fetches live price via data fetcher before calculating exit P&L.
+- **/close SYMBOL required separate IB command** (commands_actions.py): `/close SYMBOL` only closed paper positions. IB positions required explicit `/close SYMBOL IB`. Now `/close SYMBOL` auto-closes from both paper AND IB positions in a single command, removing the need for the separate `IB` suffix.
+
+## [3.45.4] - 2026-02-10
+
+### IB Live V4 — Missing EOD Exits + Cooling Fixes
+- **CRITICAL: IB Live V4 had NO EOD exit logic**: `_update_position()` only ran stop/target/time exits via core exit engine. Positions in stocks were never closed at market close, causing overnight holding of European positions. Added `should_close_for_eod()` check before exit evaluation (exempt: crypto, futures, forex, CFDs).
+- **EOD exits no longer count toward cooling**: Forced market-close exits are not failed trades. Both paper trader (`entry_pipeline.py`) and IB Live V4 now skip cooling counter updates for `EOD_CLOSE` reasons.
+- **IB Live V4 cooling was dead code**: `consecutive_losses` tracked but `cooling_until` never set → cooling period never triggered. Added full activation logic (matching paper trader): threshold check, notification, Telegram alert.
+- **IB Live V4 cooling now uses min_loss_dollars threshold**: Previously counted ALL losses (even -$0.01). Now matches paper trader behavior: only losses exceeding `min_loss_dollars` (-$3) count. Breakeven range also excluded.
+- **Cooling expiry now properly resets state**: When cooling period ends, `cooling_until`, `consecutive_losses`, and notification flag all reset.
+- **CFD/futures notification showed notional instead of margin**: IBUS30-CFD showed "$50,369" (notional) when actual capital deployed is ~$2,518 (5% margin). Now shows margin cost for margin instruments, notional for stocks/crypto.
+- **Pre-entry heat check now includes candidate position**: CB heat check only included existing positions. A single CFD with $1,185 stop distance could push heat from 2% to 10.5% uncaught. Now includes candidate position's risk (entry→stop × 1 share) before check, blocking entries that would exceed 6% heat.
+- **IB Live V4 Position.margin_cost was never set**: Entry created Position with default `margin_cost=0.0`. Exit cash accounting (`pos.margin_cost > 0`) always took the notional path for derivatives. Now sets `margin_cost=margin_cost_unit` during entry.
+
+## [3.45.3] - 2026-02-10
+
+### CRITICAL Fix — IB Bracket Order Currency Mismatch (Phantom Loop)
+- **IB stop/target prices sent in USD instead of native currency**: Signal prices are stored in USD (scanner converts via `get_price_in_usd()`), but IB API interprets bracket order prices in the contract's trading currency. European stocks (.MC/.MI/.PA/.DE) had stop losses set in USD → interpreted as EUR → stop above market → immediate trigger → reconciliation phantom removal → re-entry → **infinite loop**. IBE.MC had 21 phantom removals on Feb 10.
+- **Fix**: Convert USD back to native currency (`price / get_fx_rate(symbol)`) at all 4 IB price interfaces: `_execute_entry()` brackets, `_sync_stop_to_ib()` trailing stops, `_place_protective_stop()`, and live price override in scanner.
+- **Reconciliation exit notification broken**: `_notify_exit()` called with wrong kwargs (`hold_time` instead of `pnl_pct`, `entry_price`, `exit_price`). TypeError silently caught by generic try/except. Fixed parameter names.
+- **Telegram sent log double-write**: Logger handler added twice due to Python `__main__` vs `telegram_daemon` dual-import. Guarded with `if not logger.handlers`.
+
+## [3.45.2] - 2026-02-10
+
+### Deep Audit v4 — 10-Agent Architecture Audit (~40 fixes)
+
+#### CRITICAL Fixes
+- **IB partial exit missing wait_for_fill()** (AGENT-05 C-01): `_execute_partial_exit()` placed market close order but updated position shares WITHOUT confirming fill. Now follows full `_execute_full_exit()` pattern: wait_for_fill + Error 399 repriced order retry + cancel-if-unfilled.
+- **IB futures/forex/CFD position limits bypassed** (AGENT-05 C-02): `_count_positions()` only counted stocks/crypto. Futures, forex, CFDs always showed 0 → unlimited positions. Now counts all 8 instrument types.
+- **Position serialization data loss** (AGENT-08 #18): `Portfolio.to_dict()` missed `contract_month` and `margin_cost` fields. Daemon restart would lose margin cost (wrong exit cash calc) and contract month (no auto-roll).
+- **CryptoConfig min_efficiency_ratio wrong default** (AGENT-06 C01): Dataclass default was 0.10 but YAML says 0.30. Entry criteria 3x looser than intended for crypto.
+
+#### HIGH Fixes
+- **IB intra-cycle correlation missing CORRELATED_PAIRS** (AGENT-05 M-04): IB Live V4 only did statistical correlation checks. Now checks hardcoded CORRELATED_PAIRS first (instant, no I/O) before statistical fallback. MES↔MNQ will now be blocked correctly.
+- **IB market hours/EOD/sector/calendar exempt futures/forex/CFDs** (AGENT-05 M-01/M-02): Futures/forex/CFDs were incorrectly blocked by stock-market-close EOD check, sector regime checks, and market hours filter.
+- **Dead IBKR modules archived** (AGENT-03 DC-03/DC-04): `ibkr/data_feed.py` and `ibkr/positions.py` moved to `archive/ibkr_dead_2026-02-10/`.
+- **Trade serialization missing fields** (AGENT-08 #19): `multiplier` and `contract_month` not serialized in trades_history.
+
+#### MEDIUM Fixes
+- **IB watchlist missing validated_cfds_4h** (AGENT-05 M-03): CFD indices invisible to IB Live scanning.
+- **IB Trade.from_dict() vs manual parsing** (AGENT-05 #20): IB trade restoration used manual datetime parsing; now uses canonical `Trade.from_dict()`.
+- **IB exit cash not margin-aware** (AGENT-05 L-01): Exit returned notional to cash instead of margin+P&L for derivatives.
+- **Config default alignment** (AGENT-06): Fixed V3→V4 path defaults, overnight protective enabled→disabled, rr_normal_vol 1.7→1.6, max_crypto 2→4.
+- **Dashboard V4 nested state** (AGENT-10 DH1): Heat tab used `state.get(name)` instead of V4 `state["portfolios"][name]`.
+- **Dashboard classify_symbol()** (AGENT-10 DC1/DC2): Added futures/forex/CFD/emerging detection.
+- **Dashboard portfolio names** (AGENT-10 DM1): "SMA"/"CAR" → "SMT"/"CVR".
+- **Dashboard heat missing multiplier** (AGENT-10 DH2): Futures positions showed 5x less heat.
+- **IB /trades breakeven counting** (AGENT-10 T1): IB counted `pnl <= 0` as losses; paper used `calc_closed_trades_stats`. Now both use same function.
+- **IB /trades GROSS vs NET P&L** (AGENT-10 T2): IB showed NET, paper showed GROSS. Both now show GROSS consistently.
+- **/analyze wrong timeframe** (AGENT-10 A1): Futures/forex/CFDs analyzed with 5m/5d defaults instead of 4h/45d.
+- **/slippage excludes IB trades** (AGENT-10 SL1): TCA only analyzed paper trades; now includes IB Live trades.
+- **Futures max_hold_hours hardcoded** (AGENT-03 HC-01): Hardcoded 48 in exit_engine.py. Now reads from `config.met_futures.max_hold_hours`.
+- **Dead trade_analytics imports** (AGENT-03 DC-09): Drawdown alerts permanently dead due to missing module. Cleaned up dead import paths.
+- **Scanner shares for margin instruments** (scanner.py): Futures/forex/CFDs now get placeholder `shares=1` instead of notional sizing (proper sizing in entry_pipeline).
+- **State rotation throttle** (AGENT-08 #22): `_rotate_decisions_file()` now throttled to 5-minute intervals (was 500+ stat() calls per scan cycle).
+
+#### LOW Fixes
+- **VIX double-fetch** (AGENT-01 L02): 3 locations called `_get_current_vix()` twice.
+- **FutureWarning** (AGENT-09 L1): `pct_change(fill_method=None)` for pandas 3.x compatibility.
+- **/calendar operator precedence** (AGENT-10 C1): Added parentheses for clarity.
+- **Exit pipeline error logging** (AGENT-01 M06): Added `exc_info=True` to position update loop.
+- **automation.py case-sensitive column** (AGENT-03 MV-01): Used `data['Close']` without normalization.
+- **pyproject.toml**: Version 3.34.2→3.45.2, added pyarrow, ib_async mypy override.
+
+### Tests
+- 2,322 passing, 0 failures
+- 5 test files updated for new defaults (watchdog, config parity, dynamic_rr, overnight, v4_parity)
+- 6 new dashboard test assertions (futures, forex, CFD, emerging)
+
+## [3.45.1] - 2026-02-10
+
+### Fixed — Margin-Based Cash Accounting for CFDs and Futures
+- **CFDs/futures couldn't enter ANY paper positions** (CRITICAL): Cash checks compared full notional ($6K-$57K for CFDs, $30K+ for futures) against portfolio cash ($10-15K). With 5% CFD margin, actual capital need is 5-20x smaller.
+- **Root cause**: Entry pipeline `cash_needed = shares * price * multiplier` used notional for all instruments. The 20% equity cap also compared notional against cap, reducing all derivatives to 0 contracts.
+- **Fix**: Added `margin_cost` field to Position dataclass. Entry pipeline now uses margin-based cash accounting:
+  - Early cash check: `price * margin_pct/100` (CFDs) or `margin_per_contract` (futures)
+  - 20% equity cap: Compares margin cost, not notional
+  - Exit logic: Releases `margin + P&L` for derivatives, `notional + P&L` for stocks/crypto
+- **Example**: IBUS500-CFD at $6,000 with 6 contracts: Before=$36,000 notional rejected. After=$1,800 margin accepted.
+- **Files**: types.py (+margin_cost), entry_pipeline.py, exit_pipeline.py, ib_live_v4.py
+- **Tests**: +9 new (TestMarginCashAccounting), total 2,322 passing
+
+## [3.45.0] - 2026-02-09
+
+### New Feature: IBKR CFD Index Trading
+- **10 global index CFDs**: IBUS500 (S&P), IBUS30 (Dow), IBUST100 (Nasdaq), IBDE40 (DAX), IBGB100 (FTSE), IBFR40 (CAC), IBES35 (IBEX), IBAU200 (ASX), IBJP225 (Nikkei), IBHK50 (Hang Seng)
+- **Registry pattern**: `CfdIndexSpec` frozen dataclass in `src/core/futures_registry.py` (follows futures/forex pattern)
+- **Margin-percentage sizing**: `calculate_cfd_size()` — `contracts = int((equity * max_pct/100) / (price * margin_pct/100))`
+- **Spread-based commission**: No explicit IBKR commission for index CFDs; cost modeled as spread (0.5-2 bps)
+- **Config sync**: `max_cfds: 3` in positions + `cfd:` section in config.yaml + `CfdConfig` dataclass + `CfdLimits` frozen config
+- **IB integration**: CFD contract creation via `ib_async.CFD()`, symbol routing, bracket order support
+- **Paper trading**: Scanner, entry pipeline, position counting, watchlist loading
+- **Correlation pairs**: IBUS500↔MES, IBUST100↔MNQ, IBDE40↔FESX (prevents duplicate exposure)
+- **Telegram /signals**: New "CFD INDICES" section with market hours
+- **Test script**: `scripts/test_cfd_order.py` for Phase 0 verification
+
+### Technical Details
+- 64 new tests in `tests/test_cfd.py` (total: 2,313 passing, 0 failures)
+- 18 files modified + 2 new files
+- `AssetType.CFD_INDEX` enum value added
+- `is_cfd_index()` symbol classifier
+- `get_cfd_spec()` / `get_all_cfd_symbols()` lookup functions
+- Validated symbols: 101 total (91 + 10 CFDs)
+
+### Files Modified
+- `src/core/futures_registry.py` — +CfdIndexSpec, CFD_REGISTRY, lookup functions
+- `src/utils/symbol_utils.py` — +is_cfd_index(), correlations, get_region()
+- `src/core/symbol_classifier.py` — +CFD_INDEX enum, classify_asset()
+- `src/core/position_sizer.py` — +calculate_cfd_size()
+- `src/core/commission.py` — +CFD spread commission
+- `config.yaml` — +cfd section, max_cfds
+- `src/config.py` — +CfdConfig, max_cfds
+- `src/core/trading_config.py` — +CfdLimits, max_cfds, factory mapping
+- `ibkr/symbol_router.py` — +CFD parsing
+- `ibkr/connector.py` — +CFD contract creation
+- `src/market_data/hybrid_fetcher.py` — +CFD Yahoo mapping
+- `src/paper_trading/scanner.py` — +CFD regime/sector skip, limit check
+- `src/paper_trading/entry_pipeline.py` — +CFD sizing branch
+- `src/paper_trading/portfolio.py` — +CFD position counting
+- `src/core/types.py` — +num_cfds
+- `paper_trader_v4.py` — +validated_cfds_4h loading
+- `ib_live_v4.py` — +CFD sizing/multiplier
+- `src/telegram/commands_market.py` — +CFD /signals section
+- `src/telegram/formatters.py` — +CFD market grouping/prefix
+- `data/validated_watchlist.json` — +validated_cfds_4h (10 symbols)
+
+## [3.44.7] - 2026-02-09
+
+### Fixed — IB Live Entry Retry for Repriced Orders (Error 399)
+
+- **Repriced orders immediately cancelled** (BUG FIX): In `_execute_entry()`, after `wait_for_fill()` timed out, if the order status was still "Submitted" or "PreSubmitted" (order alive at exchange, e.g. AMEX repricing via Error 399), the code immediately cancelled the order and skipped the entry. But a repriced order is still valid — the exchange accepted it at a different price and it may fill shortly.
+- **Fix**: After `wait_for_fill()` timeout, if order status is "Submitted" or "PreSubmitted", wait one additional `bracket_order_timeout` period before cancelling. This gives repriced orders time to fill at the exchange-adjusted price.
+- **Files changed**: `ib_live_v4.py` (`_execute_entry()` retry logic).
+
+### Fixed — IB Live Not Loading Futures/Forex Symbols
+
+- **IB Live never scanned futures/forex** (BUG FIX): `_load_validated_symbols()` in `ib_live_v4.py` did not load `validated_futures_4h` or `validated_forex_4h` from the watchlist. Same bug as paper_trader_v4.py fixed in v3.44.5 — 13 symbols (9 CME futures + 4 forex pairs) were in the watchlist but never loaded for scanning.
+- **Fix**: Added `validated_futures_4h` and `validated_forex_4h` loading to `_load_validated_symbols()`.
+- **Files changed**: `ib_live_v4.py` (`_load_validated_symbols()`).
+- **Tests**: 2,249 passing, 0 failures.
+
+## [3.44.6] - 2026-02-09
+
+### Fixed — Futures Sizing Used Notional Instead of Margin
+
+- **ALL futures showed 0 contracts at $10K equity** (CRITICAL BUG FIX): `calculate_futures_size()` in `position_sizer.py` was comparing notional value (price * multiplier) against the equity cap instead of margin requirement. For MGC-FUT: $2,900 price * 10 multiplier = $29,000 notional vs $2,000 max value (20% of $10K equity) = 0 contracts. But futures don't require the full notional payment — they require a margin deposit. MGC-FUT margin is $1,500, so $2,000 / $1,500 = 1 contract should be allowed.
+- **Root cause**: Stocks and crypto sizing correctly compare `(shares * price)` against equity caps because you pay the full notional value upfront. Futures have implicit leverage — notional is the exposure, margin is the capital requirement. The sizing logic was treating futures like stocks.
+- **Fix**: Changed from `max_value / (price * multiplier)` to `max_value / margin_per_contract`. Now uses margin-based sizing: divide max allowed capital by margin per contract.
+- **New position sizes at $10K equity** (20% cap = $2,000):
+  - MGC-FUT ($1,500 margin): 0 → 1 contract
+  - MES-FUT ($1,320 margin): 0 → 1 contract
+  - MCL-FUT ($990 margin): 0 → 2 contracts
+  - 10Y-FUT ($1,188 margin): 0 → 1 contract
+  - MET-FUT ($500 margin): 0 → 4 contracts
+  - Still 0 contracts (margin > 20% cap): FESX ($2,500), MNQ ($2,200), NG ($2,500), SIL ($12,000), VX ($10,000)
+- **Files changed**: `src/core/position_sizer.py` (`calculate_futures_size()` logic rewritten from notional-based to margin-based).
+- **Tests**: 2,249 passing, 0 failures.
+
+### Added — Telegram Sent Log for Debugging
+
+- **New log file: `data/telegram_sent.log`**: Every outgoing Telegram message is now logged to a separate file with HTML stripped, timestamp, and source tag. Enables debugging what the user sees without requiring Telegram client access or bot token.
+- **RotatingFileHandler**: 512KB max size, 2 backup files (total ~1.5MB). Old logs auto-rotate.
+- **Log format**: `[2026-02-09 14:23:45] [cmd_status] Portfolio Status\n\nCONSERVATIVE: $10,523 ...`
+- **Source tags**: `[cmd_status]`, `[cmd_signals]`, `[notification]`, etc. — identifies which command or notification triggered the message.
+- **Use case**: Read `data/telegram_sent.log` to see exact messages sent to user, including any truncation or formatting issues.
+- **Files changed**: `telegram_daemon.py` (added `_log_sent_message()` helper + RotatingFileHandler setup + calls at every `send_message()`).
+- **Tests**: 2,249 passing, 0 failures.
+
+## [3.44.5] - 2026-02-09
+
+### Fixed — Scanner Not Loading Futures/Forex Symbols
+
+- **13 symbols never scanned** (BUG FIX): `paper_trader_v4.py` `_load_validated_symbols()` loaded `validated`, `validated_4h`, `validated_europe_4h`, `validated_asia_1h`, `validated_emerging_1h` — but never loaded `validated_futures_4h` (9 CME futures: MES, MNQ, MGC, MCL, VX, SIL, NG, FESX, 10Y) or `validated_forex_4h` (4 forex: EURUSD, GBPUSD, USDJPY, AUDUSD). These symbols were in the watchlist but never scanned or traded. MET-FUT was unaffected (listed in `validated_4h` as crypto-futures).
+- **Fix**: Added `validated_futures_4h` and `validated_forex_4h` loading to `_load_validated_symbols()`.
+
+### Fixed — /signals Missing Futures/Forex Market Sections
+
+- **/signals grouped futures/forex under US** (BUG FIX): `get_market()` in formatters.py correctly returned `"futures"`/`"forex"`, but `cmd_signals()` only had 5 market categories (us, crypto, europe, asia, emerging). Futures and forex symbols fell through to the `else` clause and appeared under "US/CANADA".
+- **Fix**: Added `"futures"` and `"forex"` categories to the markets dict, headers (`FUTUROS CME`, `FOREX`), and display loop. Market order now: Europe → US → Crypto → Futures → Forex → Asia → Emerging. Futures/forex not skipped when closed (nearly 24h markets). Added `FUTURES → CME` mapping in `_get_market_hours()` for correct market state display.
+
+### Fixed — /signals Closed Markets Hidden
+
+- **Closed markets showed signals with no market state** (UX IMPROVEMENT): Previously, `/signals` displayed all symbols regardless of market hours, showing closed market signals with no indication the market was closed. Users saw signals that couldn't be acted upon.
+- **Fix**: Changed to skip closed markets entirely in `/signals` display. Only shows signals for currently open markets. Closed markets are omitted from the output.
+
+### Fixed — Overnight Market Hours in /signals
+
+- **CME and Forex overnight sessions showed incorrect state** (BUG FIX): `_get_market_state_for_signal()` in `commands_market.py` used simple `open_time <= t < close_time` comparison, which fails for overnight sessions (e.g., CME 18:00→17:00 ET, Forex 17:00→17:00 ET). Saturday 2:00 ET showed as "open" for CME when it should be closed.
+- **Fix**: Added `mh.overnight` handling with proper weekend rules: Saturday always closed, Sunday open after session start, Friday close before session end. For overnight sessions, check `(t >= open_time) or (t < close_time)` to handle wrap-around.
+- **Asian market mapping**: Added .T→JP, .HK→HK, .SI→SG, .NS→IN, .KS→KR mappings in `_get_market_hours()` so Asian symbols show correct market state.
+
+### Fixed — SHORT Signals Showing "." Flag (False Positive)
+
+- **STRONG_SHORT signals showed "." in /signals** (BUG FIX): SHIB-USD (-78.5) and BNB-USD (-65.9) showed "." flag in MAX portfolio, meaning "passes scan checks, entry pipeline will attempt." But no portfolio supports SHORT entries — the entry pipeline silently rejected them. Root cause: `_build_portfolio_flags()` in scanner.py checked regime/quality/score but never checked signal direction.
+- **Fix**: Added `is_long` as required condition in `_base_ok` computation. SHORT signals now correctly show "-" (no entry criteria met).
+
+### Fixed — IB Live V4 Fractional Shares Rejection (Error 10243)
+
+- **ALL IB stock entries blocked** (CRITICAL BUG FIX): IB rejected every stock/ETF/international order with "Error 10243: Fractional-sized order cannot be placed via API." Root cause: Position sizers return floats (e.g., `225.16`), but IB requires integers for non-crypto. The share rounding code only handled spot crypto (8 decimals) and crypto futures (int) — missing the `else` branch for stocks.
+- **Fix**: Simplified to `if spot_crypto: round(shares, 8) else: int(shares)`. This matches paper_trader_v4's existing logic.
+
+### Fixed — IB Live V4 International Stock Currency Conversion
+
+- **International stocks used local-currency prices for IB orders** (CRITICAL BUG FIX): MTN.JO signal from Yahoo had stop=17,834 ZAR and target=19,686 ZAR. These raw ZAR prices were passed directly to IB bracket orders (which expects USD for NYSE-listed MTN). Also caused wrong position sizing (ATR in ZAR → shares ≈ 0.23 instead of ≈ 2).
+- **Fix**: Added `get_price_in_usd()` conversion for `entry_price`, `stop_loss`, `target`, `atr` in `_scan_and_enter()` right after signal dict construction (before IB live price override). This mirrors the v3.44.3 fix already applied to paper_trader_v4's entry/exit pipelines.
+- **Files changed**: `ib_live_v4.py` (import + signal conversion + share rounding), `paper_trader_v4.py` (symbol loading), `src/paper_trading/scanner.py` (SHORT flag), `src/telegram/commands_market.py` (market sections + hours mapping).
+- **Tests**: 2,249 passing, 0 failures.
+
+## [3.44.4] - 2026-02-09
+
+### Fixed — /close Telegram Command Silent Failure in Paper Trading V4
+
+- **Telegram `/close` was silently dead for V4** (BUG FIX): The `telegram_daemon.py` `/close` command wrote close requests to `data/close_requests.json`, but `paper_trader_v4.py` never read this file — it used an empty in-memory dict instead. Users could run `/close AAPL` with no effect. This was a regression from the V3→V4 god-file decomposition (v3.34.2) where file-reading IPC code was lost.
+- **Root cause**: During v3.34.2 refactor, `paper_trader_v4.py` was split into 5 modules (`entry_pipeline.py`, `exit_pipeline.py`, etc.), but the `exit_pipeline.process_close_requests()` initialization code only created an empty dict via `exit_requests = {}`. The file-reading loop that existed in V3 was never migrated to the new module.
+- **Fix**: `exit_pipeline.process_close_requests()` now reads from `close_requests.json` directly using `safe_read_json()` with filelock protection (same pattern as state loading). Handles missing file gracefully (empty dict).
+- **Per-portfolio close support** (ALSO FIXED): Previously, a `/close AAPL` command would attempt close from ALL portfolios. Now: if user provides `/close AAPL CON`, only the CONSERVATIVE portfolio is checked. Default (no portfolio specified) still checks all portfolios.
+- **Notification signature mismatch** (ALSO FIXED): `add_manual_close_notification()` had wrong arg types (list instead of dict expected by notification queue). Updated all 3 callers in `exit_pipeline.py` to pass correct kwargs.
+- **Files changed**: `src/paper_trading/exit_pipeline.py` (`process_close_requests()` rewritten), `paper_trader_v4.py` (filelock import added), `src/utils/notification_queue.py` (documentation clarified).
+- **Tests**: 2,249 passing, 0 failures.
+
+### Fixed — /trades Telegram Crash from Truncated HTML Tags
+
+- **Telegram `/trades` BadRequest crash** (BUG FIX): The `/trades` command crashed with `BadRequest: can't find end tag` when trade history was long enough to trigger message truncation. Root cause: `truncate_message()` in `src/telegram/formatters.py` blindly cut the message at a character boundary, breaking opening HTML tags like `<pre>` without closing them — Telegram's HTML parser then failed on dangling open tags.
+- **Fix**: `truncate_message()` now detects any open HTML tags (`<pre>`, `<code>`, `<b>`, `<i>`) after truncation point and closes them before returning. Uses simple regex scan for `<` without matching `>`, then appends corresponding closing tags.
+- **Error location**: Symptoms appeared in `telegram_daemon_stderr.log` ("BadRequest..."), not the main `logs/telegram_daemon.log`. This caused misdirection during debugging — developers initially checked wrong log file.
+- **Files changed**: `src/telegram/formatters.py` (`truncate_message()` rewritten).
+- **Tests**: 2,249 passing, 0 failures.
+
+### Fixed — CARVER State Corruption from International Stock Currency Mismatch
+
+- **State corruption from daemon restart** (CRITICAL): CARVER portfolio experienced fake -$2,456 P&L and emergency halt after daemon restart. Root cause: Position was entered on OLD daemon (v3.44.2, no USD conversion, entry_price=18,630 recorded as-is), then exited on NEW daemon (v3.44.3, auto-converts ZAR→USD, exit_price=$1,031). Position object now had entry_price=18,630 (ZAR) and exit_price=1,031 (USD) in the same record — P&L calculation treated both as USD, yielding fake -$2,456 loss.
+- **Trigger**: v3.44.3 introduced USD conversion for international stocks in entry pipeline. Existing positions in state file from v3.44.2 were never converted. On exit with v3.44.3, the exit price was USD while entry was still in local currency.
+- **Manual repair**: Removed 2 corrupted trade records from `data/paper_trading_v4.json` (CARVER portfolio). Restored cash (+$2,479 from fake loss). Equity recovered from $10,839 to $13,318.
+- **Prevention**: State file migration on startup should detect stale currency format and auto-convert entry prices. Not implemented (low recurrence risk, daemon restarts are rare), but documented in `_check_base_entry_criteria()` for future awareness.
+- **Files affected**: `data/paper_trading_v4.json` (manual state repair). No code changes required — issue was transient state corruption, not a code defect. Restart with v3.44.3+ is sufficient.
+- **Tests**: 2,249 passing, 0 failures.
+
+## [3.44.3] - 2026-02-09
+
+### Fixed — M2K-FUT Removal + Currency Conversion
+
+- **M2K-FUT removed from watchlist**: Russell 2000 Micro futures notional ($13,358 per contract at multiplier 5.0) exceeds 20% equity cap (~$2,550 at $12,750 equity). Cannot size even 1 contract — removed from `validated_watchlist.json` (4 locations), `CORRELATED_PAIRS` (3-way MES↔MNQ↔M2K simplified to 2-way MES↔MNQ), and tests. Contract spec retained in `futures_registry.py` as reference. 92→91 validated symbols.
+- **Currency conversion for international stocks** (BUG FIX): Entry pipeline now converts all prices (entry, stop, target, ATR) from local currency to USD using `get_fx_rate()` before sizing. Previously, MTN.JO at 18,501 ZAR was treated as $18,501 USD — the 20% cap check capped to 0 shares. After fix: 18,501 × 0.055 = ~$1,018 USD → correct sizing. Affects .JO (ZAR), .T (JPY), .L (GBP pence), .MC/.PA/.MI/.DE (EUR), .SI (SGD), .HK (HKD), .NS (INR), .SA (BRL).
+- **Exit pipeline FX conversion**: `update_all_positions()` now converts scanner prices to USD via `get_price_in_usd()` before updating `current_price`, ensuring equity/P&L calculations use USD-denominated values consistently.
+- **Cash check FX conversion**: `_check_base_entry_criteria()` already had `get_price_in_usd()` for minimum cost check (line 336) — now consistent with entry pipeline conversion.
+- **Files changed**: `data/validated_watchlist.json`, `src/utils/symbol_utils.py` (CORRELATED_PAIRS), `src/paper_trading/entry_pipeline.py` (FX conversion block), `src/paper_trading/exit_pipeline.py` (USD price conversion), `tests/test_futures_forex.py` (3 assertions updated).
+- **Tests**: 2,249 passed, 0 failures.
+
+## [3.44.2] - 2026-02-09
+
+### Fixed — Futures Multiplier Fix + Heat Equity Sync
+
+- **Telegram heat equity source** (BUG FIX): `/status` heat calculation now uses stored equity from state file (matches circuit breaker's `portfolio.get_equity()`). Previously, Telegram recalculated equity independently, causing discrepancies where heat showed 5.9% in Telegram but 6.0% in the circuit breaker — triggering unexpected `#` (risk halt) flags in `/signals`.
+- **`multiplier` field on Position and Trade** (BUG FIX): Added `multiplier: float = 1.0` to both `Position` and `Trade` dataclasses in `src/core/types.py`. All `shares * price` calculations throughout the codebase now use `shares * price * multiplier` for correct notional value. This fixes futures instruments (e.g., MET-FUT with multiplier 0.1) showing inflated values — MET-FUT position value was $10,208 (5 x $2041.5) instead of correct $1,021 (5 x $2041.5 x 0.1).
+- **Affected calculations**: Entry cost, exit cash return, P&L (realized + unrealized), equity, portfolio heat, position cap checks, and Telegram notification display values.
+- **Files changed**: `src/core/types.py` (`get_pnl()` + new field), `src/paper_trading/entry_pipeline.py` (removed MET-FUT price hack, multiplier-aware sizing/cost/caps), `src/paper_trading/exit_pipeline.py` (multiplier-aware P&L and cash), `src/paper_trading/portfolio.py` (multiplier-aware `get_equity()` + serialization), `ib_live_v4.py` (multiplier-aware entry/exit/equity + state serialization), `src/risk/circuit_breaker.py` (multiplier-aware heat), `telegram_daemon.py` (stored equity source + multiplier-aware heat), `src/utils/notification_queue.py` (multiplier-aware position_value display).
+- **Tests**: `tests/test_v4_parity.py` updated — `multiplier` added to expected Position/Trade fields. **2,249 tests**, 0 failures.
+
+## [3.44.1] - 2026-02-09
+
+### Fixed — IB Live V4: Exit Fill Confirmation + CLOSING State
+
+- **Exit fill confirmation** (BUG FIX): `_execute_full_exit()` now returns `bool` and calls `wait_for_fill(timeout=15)` after submitting the close order — matching the entry flow pattern established in v3.39.6. Previously, exits assumed immediate fill and removed the position from state, which could leave IB positions orphaned if the order was rejected or market was closed.
+- **Actual fill price for P&L**: When fill is confirmed, the trade record uses IB's `avg_fill_price` instead of stale Yahoo price, improving P&L accuracy.
+- **CLOSING state**: New `IBOrderState.state = "CLOSING"` in lifecycle (`PENDING -> OPEN -> PARTIAL -> CLOSING -> CLOSED`). Set when a close order is submitted but not yet filled (e.g., market closed). Prevents duplicate close orders on subsequent cycles. `is_open` returns `False` for CLOSING positions.
+- **Unfilled close handling**: If `wait_for_fill()` times out, position stays in state with `CLOSING` status, and a "CLOSE PENDING" Telegram notification is sent. Position is not removed until fill is confirmed.
+- **create_order None guard**: If `create_order()` returns `None` (connector error), sets CLOSING state and returns `False` instead of proceeding with a null order ID.
+- **GTC for manual/roll/crypto closes**: Manual (`/close`), roll, and crypto close orders use `TIF=GTC` (survive market close). Automatic exit engine orders retain `TIF=DAY`.
+- **Reconciliation skip for recently closed**: `_reconcile_positions()` skips reimporting symbols closed within the last 300 seconds, preventing race conditions where IB still reports a position that was just closed.
+- **`_process_close_requests()` and `_update_position()`**: Both callers handle the `bool` return from `_execute_full_exit()` — on `False`, position remains in state for retry next cycle.
+
+## [3.44.0] - 2026-02-09
+
+### Added — 10 CME Futures + 4 Forex Pairs (Paper-Only)
+
+- **New module `src/core/futures_registry.py`**: Frozen `FuturesContractSpec` and `ForexPairSpec` dataclasses with full contract registries. Single source of truth for multipliers, margins, commissions, expiry rules, IB routing, and Yahoo tickers. 11 futures (MET + 10 new) + 4 forex pairs.
+- **10 CME Futures**: MES-FUT (S&P 500 Micro), MNQ-FUT (Nasdaq Micro), MGC-FUT (Gold Micro), MCL-FUT (Crude Oil Micro), VX-FUT (VIX), M2K-FUT (Russell 2000 Micro), SIL-FUT (Silver), NG-FUT (Natural Gas), FESX-FUT (Euro Stoxx 50), 10Y-FUT (10-Year Treasury).
+- **4 Forex Pairs**: EURUSD-FX, GBPUSD-FX, USDJPY-FX, AUDUSD-FX. Pip-based ATR sizing, basis-point commission model ($2 minimum).
+- **New asset types**: `AssetType.FUTURES` and `AssetType.FOREX` in symbol classifier. `is_futures()` and `is_forex()` utility functions.
+- **Separate position pools**: `max_futures: 4`, `max_forex: 3` independent of stock/crypto limits. `PortfolioSnapshot.num_futures` / `num_forex` tracking.
+- **Generalized futures roll**: `futures_roll.py` expanded from MET-only to handle `third_friday` (equity index), `third_wednesday` (VX), `last_business_day` (commodities), quarterly HMUZ cycle. All expiry rules from registry.
+- **Registry-based commission**: `commission.py` uses `FuturesContractSpec` for per-contract fees instead of hardcoded MetFuturesLimits. Forex uses basis-point model.
+- **`calculate_forex_size()`**: New ATR-based pip sizing in `position_sizer.py`. Handles JPY pairs (pip_size=0.01). Rounds to min_lot increments.
+- **Overnight market hours** (BUG FIX): `trading_calendar.py` `is_market_open()` fixed for wrap-around sessions (18:00→17:00). New `overnight` field on `MarketHours`. Saturday closed, Sunday open after session start, Friday close before session end.
+- **Market hours for all exchanges**: CME Globex, COMEX, NYMEX, CBOT (18:00-17:00 ET), CFE (17:00-16:00 ET), EUREX (02:00-22:00 CET), Forex (Sun 17:00 - Fri 17:00 ET).
+- **Futures/forex skip regime filter**: SPY regime check bypassed for futures and forex (they ARE the market).
+- **Correlation clusters**: `CORRELATED_PAIRS` expanded to set-valued: MES↔MNQ↔M2K (equity index), MGC↔SIL (precious metals), MET↔ETH (crypto futures).
+- **Config sync (3 files)**: `FuturesConfig.mode`, `ForexConfig` dataclass, `max_futures`/`max_forex` in PositionConfig/PositionLimits. 20 typed config dataclasses total.
+- **Yahoo data translations**: All 10 futures + 4 forex pairs mapped (ES=F, NQ=F, MGC=F, etc.). Uses registry as single source.
+- **IB symbol router pre-wired**: Registry-based exchange/currency/secType lookup for all futures + forex CASH contracts. Paper-only (no IB orders sent).
+- **Scanner**: Futures/forex symbols in scan groups (4h timeframe). Pool counting for separate limits.
+- **Paper trading**: Entry pipeline uses registry-sourced sizing params. Exit pipeline generalized auto-roll for all futures. Futures/forex skip EOD close.
+- **Watchlist**: TZA removed, M2K-FUT replaces it. 10 futures in `validated_futures_4h`, 4 forex in `validated_forex_4h`. 92 total symbols.
+- **Telegram**: `FX` market prefix for forex, forex priority in sort order, Asia bumped to priority 4.
+- **Flags**: `FUTURES_MODE = "paper"`, `FOREX_MODE = "paper"` — no IB execution until validated.
+
+### Added — Tests
+
+- **96 new tests** in `tests/test_futures_forex.py`: FuturesRegistry (11), ForexRegistry (8), SymbolClassification (10), FuturesRollGeneralized (10), CommissionModels (4), PositionSizing (6), MarketHoursOvernight (8), EntryFiltersPools (5), ConfigSync (6), Watchlist (8), TelegramDisplay (5), IBSymbolRouter (5), DataFetching (5), CorrelationPairs (5).
+- Updated `test_core_symbol_classifier.py`: Added `futures`/`forex` to expected AssetType set.
+- Updated `test_telegram_formatters.py`: Asia sort priority 3 → 4.
+- Updated `test_crypto_futures.py`: CORRELATED_PAIRS set-valued assertions, CME market lookup, registry-based commission.
+- **Total: 2,249 tests** (2,153 + 96 new), 0 failures.
+
+## [3.43.0] - 2026-02-09
+
+### Added — CME Micro Ether Futures (MET-FUT)
+
+- **New asset type `CRYPTO_FUTURES`**: `is_crypto_futures()`, `AssetType.CRYPTO_FUTURES` in symbol classifier. MET-FUT detected before crypto to avoid false classification.
+- **Hardcoded correlation pairs**: `CORRELATED_PAIRS = {MET-FUT: ETH-USD, ETH-USD: MET-FUT}` — instant bidirectional blocking, no data-based calculation needed.
+- **`contract_month` field**: Added to `Position` and `Trade` dataclasses (backward-compatible default `""`).
+- **Configuration (3-file sync)**: `MetFuturesConfig` (src/config.py), `MetFuturesLimits` (frozen, trading_config.py), `futures:` section in config.yaml. Multiplier 0.1, margin $500, commission $0.25/contract.
+- **New module `src/core/futures_roll.py`**: Pure functions for auto-roll: `get_expiry_date()` (last Friday of month), `get_next_contract_month()`, `should_roll()`, `get_front_month()`. Handles Dec→Jan year boundary.
+- **Futures commission**: $0.25/contract, $0.50 minimum. Branch added before crypto in `calculate_commission()`.
+- **`calculate_futures_size()`**: Integer contract sizing in `position_sizer.py`. Constrained by both notional value and margin requirements.
+- **CME_FUT market hours**: Sun 6PM–Fri 5PM ET in `trading_calendar.py`. Nearly 24h coverage.
+- **Entry filters**: Crypto futures share the `max_crypto` position limit with spot crypto.
+- **Exit engine**: Crypto time exit (24h) and MAX partial exit extended to crypto futures.
+- **Yahoo data**: `MET-FUT` → `MET=F` translation in `HybridFetcher._to_yahoo_ticker()`.
+- **IB routing**: `MET-FUT` → `Future('MET', 'CME', lastTradeDateOrContractMonth=...)` via `symbol_router.py`. Added `last_trade_date` parameter to `connector.py`.
+- **Paper Trading V4**: Futures sizing, `contract_month` on Position, auto-roll check before exit evaluation.
+- **IB Live V4**: `is_spot_crypto` routing pattern — futures use bracket orders (hardware stops!), spot crypto uses software stops. Roll logic via `_roll_futures_position()`. Futures sizing, contract_month, TIF=DAY.
+- **Telegram display**: `FU` market prefix, contract month in position view (e.g. `MET Mar26`), `ROL` exit reason code.
+- **Watchlist**: `MET-FUT` added to `validated_4h`.
+
+### Added — Tests
+
+- **59 new tests** in `tests/test_crypto_futures.py`: Symbol classification (10), Position/Trade fields (5), Configuration (4), Auto-roll (12), Commission (3), Sizing (5), Market hours (2), Entry filters (2), Data fetching (2), IB router (2), Scanner correlation (3), Telegram display (6), Integration (3).
+- Updated `test_core_symbol_classifier.py` expected AssetType set.
+- **Total: 2,153 tests** (2,094 + 59 new), 0 failures.
+
+## [3.42.0] - 2026-02-08
+
+### Added — Sprint 1-3: Safety, TCA, and Dynamic Risk
+
+**Sprint 1: Safety Fixes**
+
+- **Intra-cycle correlation filter** (BUG FIX): `scanner.py:check_correlation()` now accepts `additional_symbols` parameter to check correlations against symbols already entered in the current scan cycle. Prevents correlated entries (e.g. BTC-USD + ETH-USD) within the same cycle. All 5 `can_enter_*` methods in `entry_pipeline.py` accept `cycle_entries` parameter. `paper_trader_v4.py` maintains `cycle_entries` per portfolio per scan cycle. `ib_live_v4.py` has `_check_intra_cycle_correlation()` method.
+- **OHLCV validation activated**: `OHLCVValidator` from `src/utils/validation.py` is now called in production scanner (`scanner.py`) after batch fetch and in `ib_live_v4.py` after fetch. Symbols with invalid data (NaN flood, OHLC violations) are rejected before signal scoring with `[OHLCV_REJECT]` log.
+
+**Sprint 2: Transaction Cost Analysis (TCA)**
+
+- **New module: `src/analytics/tca.py`**: `calculate_slippage()`, `slippage_by_symbol()`, `slippage_by_portfolio()`, `slippage_by_hour()`, `implementation_shortfall()`.
+- **`signal_price` field**: Added to Position and Trade in `src/core/types.py`. Records the close price at signal generation time (before live price update).
+- **Signal price recording**: `entry_pipeline.py` and `ib_live_v4.py` record `signal_price` at entry time.
+- **Telegram `/slippage` command**: Added to `commands_analytics.py`. Shows avg slippage by portfolio, worst/best symbols, best/worst execution hours.
+
+**Sprint 3: VaR/CVaR Dynamic Risk**
+
+- **New module: `src/risk/var_calculator.py`**: `calculate_historical_var()`, `calculate_cvar()`, `calculate_portfolio_var()`, `calculate_dynamic_threshold()`.
+- **Circuit breaker VaR integration**: `circuit_breaker.py` uses dynamic VaR-based thresholds when `circuit_breakers.dynamic_var_mode: true`. Daily halt = `min(static, var_multiplier * daily_VaR)`.
+- **Config**: Added `dynamic_var_mode` (false), `var_confidence` (0.95), `var_multiplier` (2.0) to `config.yaml` + `CircuitBreakerConfig` in `src/config.py`.
+
+### Added — Tests
+
+- `test_intra_cycle_correlation.py` (23 tests): Scanner + EntryPipeline intra-cycle correlation
+- `test_ohlcv_validation_scanner.py` (11 tests): OHLCV validation in scanner
+- `test_tca.py` (31 tests): TCA slippage calculations
+- `test_var_calculator.py` (48 tests): VaR/CVaR, portfolio VaR, dynamic thresholds
+- **Total**: 2,094 tests passing, 0 failures (+102 new)
+
+## [3.41.0] - 2026-02-08
+
+### Added — IB Live V4 Robustness Overhaul
+
+- **Crypto auto-disable**: After an account-level rejection (Error 201: "PRODUCT UNAVAILABLE", "INVALID ACCOUNT"), all crypto symbols are excluded from scanning for the rest of the session. Prevents order spam on EUR-based paper accounts that cannot trade crypto.
+- **Contract pre-qualification at startup**: `_prequalify_contracts()` calls `qualifyContracts()` for all 79 watchlist symbols on startup. Removes symbols IB doesn't recognize (e.g. SHIB, DOT, NEAR, BNB on IB) from `validated_symbols`. Populates contract cache.
+- **whatIf pre-validation**: `_whatif_check()` uses IB's `whatIf=True` order mechanism to detect margin/account issues *before* placing real orders. Catches crypto-on-EUR-account rejections without generating actual order spam.
+- **Import untracked IB positions**: `_import_ib_position()` creates Position + IBPositionBridge for positions found in IB but not in bot state (e.g. manually entered via TWS). Sets conservative stop (2x ATR or 5% fallback). Places protective IB stop for stocks, software stop for crypto.
+- **IB symbol reverse mapping**: `_ib_symbol_to_yahoo()` maps IB symbols (ENEL, LLOY) back to Yahoo format (ENEL.MI, LLOY.L) by scanning validated_symbols.
+- **OrderManager error capture**: `_on_order_error()` hooks IB `errorEvent` and stores rejection messages per `reqId`. New `get_last_error(order_id)` accessor enables callers to read *why* an order was rejected.
+- **50ms bracket order delay**: `time.sleep(0.05)` between bracket child submissions in `create_order()` prevents TWS API Error 10006 (order received before parent processed).
+- **IBC Gateway template**: `ibc/config.ini.template` with paper trading defaults, 2FA handling, session override. `start_gateway_ibc.bat` for Windows automation.
+- **Gateway settings documentation**: CLAUDE.md Quick Diagnostics section now includes required IB Gateway API configuration checklist.
+
+### Notes
+
+- Crypto auto-disable resets on daemon restart (session-level flag).
+- Pre-qualification runs once at startup (~30s for 79 symbols). Symbols removed at startup are NOT persisted — they reload from watchlist on next restart.
+- whatIf check fails open (returns True on error) to avoid blocking entries when IB's whatIf endpoint is flaky.
+
+## [3.40.0] - 2026-02-08
+
+### Added — IB Live V4 Software-Managed Crypto Stops
+
+- **Software-managed crypto stops**: IB does NOT support bracket orders (STP/child orders) for crypto instruments (Error 10292). For crypto entries, `_execute_entry()` now creates market orders WITHOUT `stop_loss`/`take_profit` in OrderRequest — no bracket, no IB stop orders.
+- **Exit engine enforcement**: `src/core/exit_engine.py` evaluates `position.stop_loss` and `position.trailing_stop` vs `current_price` every ~60s cycle. This is the same mechanism `paper_trader_v4.py` uses.
+- **Local trailing stop tracking**: For crypto, `_update_position()` sets `bridge.last_ib_stop_price` locally instead of calling `_sync_stop_to_ib()`. The exit engine enforces the stop in software.
+- **Crypto close order `cash_qty`**: `_execute_full_exit()` and `_execute_partial_exit()` now include `cash_qty` (with 5% slippage buffer) for crypto BUY close orders (closing short positions).
+- **Partial exit skip**: `_execute_partial_exit()` skips SL/TP IB order quantity modification for crypto (no IB stop/TP orders exist to modify).
+
+### Notes
+
+- **Stocks/ETFs unchanged**: Continue to use IB bracket orders with 3-layer hardware stop protection (L1/L2/L3).
+- **Crash risk**: If `ib_live_v4.py` dies, crypto positions are UNPROTECTED (no IB-side stop). Use `daemon_watchdog.py` for auto-restart and monitor `data/heartbeat_ib_live_v4.json`.
+- **EUR paper account**: Still cannot trade crypto (Error 201). Change to USD base currency via IB Client Portal.
+
+## [3.39.6] - 2026-02-08
+
+### Fixed — IB Live V4 Phantom Crypto Positions
+
+- **CRITICAL: Fill confirmation before state write**: `_execute_entry()` now calls `wait_for_fill()` after `create_order()`. If the parent order is not filled (rejected/cancelled/timeout), the order is cancelled and entry returns False. Prevents phantom positions where state recorded a position that IB never filled.
+- **Crypto quantity rounding**: Added `round(shares, 8)` for crypto symbols in `_execute_entry()` and `_place_protective_stop()` to prevent IB Error 10286 (>8 decimal places).
+- **Crypto BUY MKT cashQty**: For crypto BUY MARKET orders, `create_order()` uses `cashQty` (USD amount) instead of `totalQuantity` and forces TIF=IOC (IB requirement).
+- **Reconciliation auto-removal**: `_periodic_reconciliation()` tracks consecutive mismatch counts per symbol. After 3 consecutive detections of a position in state but not in IB, the phantom is auto-removed, cash is restored, and the portfolio is unblocked.
+- **Orphan recovery max retries**: `_on_orphaned_order()` limits recovery attempts to 5 per position. Prevents infinite loop (211 attempts observed) for phantom positions where stop replacement always fails.
+- **qualifyContracts validation**: `connector.create_contract()` checks `conId > 0` after qualification and returns `None` if IB does not recognize the contract.
+- **Crypto exchange routing**: `symbol_router.py` now uses verified split exchange sets: `_PAXOS_CRYPTOS` and `_ZEROHASH_CRYPTOS`. PAXOS preferred for dual-listed. Unsupported cryptos log a warning.
+
+### Added
+
+- **`OrderManager.wait_for_fill()`**: Polls order status until Filled/Cancelled/Inactive with configurable timeout. Returns True only on confirmed fill.
+- **`OrderRequest.cash_qty` field**: Optional field for crypto BUY MKT orders (USD amount to spend).
+- **Tests**: ADA (ZEROHASH), BNB (unsupported), SOL (PAXOS preferred) in `test_ib_symbol_router.py`.
+
+### Discovered
+
+- **Only 8 cryptos tradeable on IB**: AAVE, ADA, AVAX, BCH, BTC, LINK, LTC, SOL. BNB/NEAR/ATOM/DOT/SHIB and 8 others are NOT available.
+- **EUR-based paper account DUO318336**: Cannot trade crypto (Error 201: PRODUCT CURRENTLY UNAVAILABLE).
+
+## [3.39.5] - 2026-02-08
+
+### Fixed — Signal Flags Overhaul + Critical Entry Bug (v3.39.1–v3.39.5)
+
+- **CRITICAL: Circuit breaker dict iteration bug (v3.39.5)**: `entry_pipeline._check_circuit_breakers()` iterated `for p in portfolio.positions` (dict keys = strings) instead of `.items()`. `p.symbol` threw `AttributeError` caught by generic `except` → **fail-close blocked ALL entries** for every portfolio with open positions. Silent for weeks because the error was logged but masked by the fail-close pattern.
+- **Full correlation check in flags (v3.39.4)**: Replaced `check_correlation_cached_only` (empty cache) with `check_correlation` (full I/O) in `_build_portfolio_flags`. Flags now correctly show `!` for correlated symbols (e.g., AAVE-USD ↔ AVAX-USD at 0.98).
+- **New `.` flag for scan-ready signals (v3.39.3)**: Distinguishes "passes scan checks, entry pipeline will attempt" (`.`) from "criteria not met" (`-`). Previously both showed `-`, making diagnosis impossible.
+- **Signal flags: NEVER uppercase (v3.39.2)**: Uppercase is logically impossible (if all filters pass → enters → becomes lowercase). Removed uppercase logic entirely.
+- **New flag `#` (risk halt)**: Circuit breaker tripped or VIX > halt level. `paper_trader_v4.py` populates `scanner.halted_portfolios` per-portfolio before each scan.
+- **New flag `~` (temporal pause)**: Cooling period (consecutive losses) or EOD near close.
+- **CB notification dedup (v3.39.1, IB Live V4)**: Notify-once pattern instead of 5-minute rate limit. Notifies on state change only (tripped/cleared).
+- **`/status` IB indicator**: Shows `CB` or `COOL Xm` when IB Live V4 has active circuit breaker or cooling.
+- **Flag legend**: `chskm`=holding `.`=ready `-`=no `!`=corr `*`=max `€`=cash `#`=halt `~`=cool/EOD
+
+## [3.39.0] - 2026-02-08
+
+### Added — Architecture Consolidation (Deep Audit v3 Phase 2)
+
+- **`src/utils/currency.py`** (173 LOC): Config-driven currency conversion utility. Reads FX rates from `config.yaml` (currency.rates) with hardcoded fallbacks. Replaces scattered `CURRENCY_TO_USD` dicts across codebase. Functions: `get_price_in_usd()`, `get_fx_rate()`, `get_currency_for_symbol()`.
+- **`src/utils/pnl_calculator.py`** (206 LOC): Unified P&L calculator — single source of truth. Consolidates 4 previously duplicated implementations. Pure functions: `calc_position_pnl()`, `calc_position_pnl_from_dict()`, `calc_position_pnl_net()`, `calc_trade_pnl()`, `calc_portfolio_pnl()`.
+- **`Position.from_dict()` / `Trade.from_dict()`**: Factory classmethods on `src/core/types.py` — filter unknown fields + parse datetimes. Forward-compatible deserialization (unknown keys silently dropped).
+- **16 typed config dataclasses** in `src/config.py`: `CurrencyConfig`, `EntryConfig`, `EntryPortfolioConfig`, `MarketPriorityConfig`, `ExcludedSymbolsConfig`, `SignalAwareTrailingConfig`, `ParquetCacheConfig`, `BacktestConfig`, `DefaultsConfig`, etc. — Previously accessed via `_raw` dict, now fully typed with validation.
+- **config.yaml `currency:` section**: FX rates for 16 exchange suffixes (.T, .HK, .L, .PA, .DE, .MI, .MC, .AS, .SW, .SI, .NS, .KS, .AX, .JO, .SN, .BA).
+- **FileLock on `load_state()` + `_rotate_decisions_file()`**: `state_manager.py` — Prevents concurrent reads during writes.
+- **Schema migration framework**: `state_manager._migrate_state()` — Sequential v1→v2→...→current transformations.
+- **Telegram daemon heartbeat**: 60-second periodic heartbeat job for watchdog monitoring.
+
+### Added — Tests (+358 new, 1,990 total)
+
+- **`tests/test_currency.py`**: 46 tests for currency conversion (all suffixes, edge cases, config loading).
+- **`tests/test_pnl_calculator.py`**: 35 tests for P&L calculations (long/short, fees, portfolios).
+- **`tests/test_scanner.py`**: 50 tests for market scanning logic.
+- **`tests/test_state_manager.py`**: 44 tests for state persistence, locking, migration.
+- **`tests/test_file_io.py`**: 40 tests for safe file I/O operations.
+- **`tests/test_market_regime.py`**: 42 tests for market regime detection.
+- **`tests/test_core_types.py`**: +352 lines — Factory function tests, field filtering, datetime parsing.
+- **`tests/test_config_parity.py`**: +326 lines — Typed config validation tests.
+
+### Changed — Consolidation
+
+- **Symbol classification consolidated**: `is_crypto()`, `is_leveraged_etf()`, `is_us_stock()` etc. now centralized. Scanner, entry pipeline, sector mapping all import from canonical source.
+- **Dashboard formulas unified with Telegram**: Win rate uses `calc_win_rate()` (excludes breakevens, combines partials). Sharpe uses `calc_sharpe_ratio()` with annualized risk-free rate (5%). Both dashboard and Telegram now share identical calculations.
+- **Backtest V2 parity refactor**: `backtest_production_v2.py` now imports `src/core/entry_filters`, `src/core/exit_engine`, `src/core/position_sizer` instead of reimplementing ~400 LOC locally. Constants loaded from shared config.
+- **SECTOR_MAP**: Fixed `"semiconductors"` → `"semiconductor"` (singular) for consistent sector key across SOXL/SOXS/NVDA/AMD/INTC.
+- **IBPositionBridge.from_dict()**: Filters unknown fields for both Position and IBOrderState (forward-compatible).
+
+## [3.38.0] - 2026-02-08
+
+### Fixed (CRITICAL — Safety)
+
+- **IB Live V4 kill switch bypass**: `ib_live_v4.py` — `continue` on kill switch skipped ALL position management (monitoring, close requests, reconciliation). Replaced with `kill_switch_active` flag that only gates `_scan_and_enter()`. Positions are now always monitored even when kill switch is active.
+- **Circuit breaker fail-open**: `entry_pipeline.py` — Exception in `check_circuit_breakers()` returned `True, "OK"` (fail-open). Changed to `False, "Circuit breaker error (fail-close)"` with `exc_info=True` logging.
+- **Notification queue non-atomic writes**: `notification_queue.py` — Two `open() + json.dump()` calls replaced with `safe_write_json()` (temp-file + rename pattern) to prevent data corruption on crash.
+- **MaxConfig not loaded from config.yaml**: `trading_config.py` — `_from_raw_dict()` was missing the `max:` section mapping, so MAX portfolio always used hardcoded defaults. Added full parsing of `max.entry.crypto`, `max.entry.stock`, `max.trailing`, `max.breakeven`, `max.partial_exit`.
+
+### Fixed (HIGH — Core Logic Guards)
+
+- **Exit engine price=0 catastrophe**: `exit_engine.py` — Added `if current_price <= 0: return ExitDecision(should_exit=False)` guard at top of `evaluate_exit()`.
+- **Exit engine target=0 false exit**: `exit_engine.py` — `_check_target_hit()` with `target=0` caused `current_price >= 0` to be always True for longs. Added `if not position.target or position.target <= 0: return None` guard.
+- **R:R=0 passthrough**: `entry_filters.py` — `check_risk_reward()` only checked `rr < threshold`, so R:R=0 passed. Added `if rr <= 0: return False, "Invalid R:R"`.
+- **NaN volume bypass**: `entry_filters.py` — NaN comparisons return False in Python, causing volume filter to silently pass. Added `if pd.isna(volume_ratio): return False, 0.0`.
+
+### Fixed (MEDIUM — Silent Exception Handlers)
+
+- **~20 silent `except Exception: pass` patterns**: Added `logger.debug(..., exc_info=True)` to exception handlers across: `ib_live_v4.py` (4 notification handlers, 2 decision loggers, ATR/ER calculations), `daemon_watchdog.py`, `event_calendar.py`, `trading_calendar.py`, `symbol_utils.py`, `exit_pipeline.py`, `scanner.py`.
+
+### Fixed (LOW — Telegram/Dashboard)
+
+- **Telegram message truncation**: Added `bot._truncate_message()` to 5 commands missing it: `/analyze`, `/daily`, `/regime`, `/regime SYM`, `/calendar`.
+- **Dashboard portfolio abbreviations**: `SMA`→`SMT`, `CAR`→`CVR` — Added `PORTFOLIO_SHORT_NAMES` canonical dict to `data_loader.py`.
+
+### Changed
+
+- **Dead code removal**: Removed deprecated `cmd_analytics()` and `cmd_alpha()` methods from `telegram_daemon.py` (DEPRECATED redirects, unused since v3.28.0).
+- **Duplicate function elimination**: Replaced 33-line duplicate `atomic_write_json()` in `telegram_daemon.py` with thin wrapper around `safe_write_json()`.
+- **Windows signal handling**: Added `SIGBREAK` handler to `telegram_daemon.py` for clean shutdown on Windows.
+- **Config V3→V4 cleanup**: Updated `config.yaml` logging path, backtest comments, core_modules flag, and portfolio count from V3 references to V4.
+
+### Documentation
+
+- **CLAUDE.md**: Updated test count, V3→V4 references, signal flags documentation, IB Live V4 diagnostics.
+- **README.md**: Updated version, test count, architecture overview.
+- **ROADMAP.md**: Updated milestones, test count.
+
+## [3.37.0] - 2026-02-08
+
+### Added
+
+- **123 new tests** (1,632 total, 0 failures): Dynamic R:R entry filters (41), hybrid fetcher (28), IBKR connector (33), CLI tools (21).
+- **Backtest V2 parity audit**: Full gap analysis in `findings/BACKTEST_V2_PARITY_REPORT.md`. Identified 4 CRITICAL gaps (dynamic R:R, signal-aware trailing, circuit breakers).
+- **`test_entry_filters_dynamic_rr.py`**: Tests `_get_hybrid_dynamic_rr()`, `_get_dynamic_rr()`, `can_enter_hybrid()` and `can_enter_max()` with VIX-level parameter. Covers all VIX boundaries (>25, 15-25, <15) and both crypto/stock paths.
+- **`test_hybrid_fetcher.py`**: Tests RateLimiter, DataSource, _period_to_days, _clean_bad_ticks, and fetch routing logic (Yahoo/IBKR/fallback).
+- **`test_ibkr_connector.py`**: Mock-based tests for IBKRConnector: AccountInfo, ConnectionStatus, event handlers, reconnect guards, contract creation, heartbeat checks.
+- **`test_cli_tools.py`**: Tests classify_symbol, calc_stats, calc_region_stats, and TOOLS dictionary structure.
+
+### Changed
+
+- **Archived legacy IB trader**: `paper_trader_ib_live.py`, `tests/test_paper_trader_ib_live.py`, `config_ib_live_test.yaml` moved to `archive/ib_live_legacy_2026-02-07/`.
+- **Updated `cli/all_tools.py`**: Replaced legacy IB entry with `ib_live_v4.py`.
+- **Updated `TODO.md`**: Reflects all completed work, 3 HIGH + 2 MEDIUM items marked done.
+
+## [3.36.0] - 2026-02-07
+
+### Changed
+
+- **IB Live as 6th portfolio column**: `/status`, `/metrics`, and `/daily` now show IB Live V4 as a full 6th column alongside CON/HYB/SMT/CVR/MAX. IB data appears automatically when the IB state file exists; shows dots when offline.
+- **Removed `/ib` command**: IB-specific standalone command eliminated. All IB data is now integrated into the main commands (`/status`, `/positions`, `/trades`, `/metrics`, `/daily`).
+- **Deleted `src/telegram/commands_ib.py`** (143 LOC): No longer needed.
+- **Dynamic table widths**: `/status`, `/metrics`, and `/daily` tables now compute separator widths dynamically based on column count.
+- **`_build_ib_portfolio_data()` adapter**: New helper in `telegram_daemon.py` converts IB state (IBPositionBridge format) to paper-portfolio-compatible pdata dict, enabling reuse of `_calc_portfolio_stats()`.
+
+## [3.35.2] - 2026-02-07
+
+### Changed
+
+- **HYBRID crypto = MAX strategy**: Crypto R:R thresholds raised to match MAX exactly (2.0/1.5/1.2, was 1.7/1.2/0.9).
+- **HYBRID stocks dynamic R:R**: Stock path now uses VIX-based dynamic R:R (2.0/1.7/1.4) instead of static 1.2. New `hybrid_stock` config section + `HybridStockConfig` dataclass.
+- **STRATEGY_COMPARISON.md**: Updated to reflect HYBRID dynamic R:R on both paths.
+
+## [3.35.1] - 2026-02-07
+
+### Fixed
+
+- **"Escaneados" count**: `/signals` read `total_scanned` (V3 field) but V4 saved `scan_count` (cycle number), so Escaneados always equaled Senales. Now `save_signals()` stores `total_scanned` = number of watchlist symbols scanned.
+- **Dashboard missing MAX flag**: Dashboard built only CHSK (4 flags), missing `M` for MAX portfolio. Added `max_ok` flag to dashboard signal display (CHSKM).
+
+## [3.35.0] - 2026-02-07
+
+### Fixed (CRITICAL)
+
+- **Position sizing bug**: `scanner.py:604` — `max_position_pct` (value `20.0`) used as raw multiplier instead of dividing by 100, causing first position to consume ALL cash (20x equity). Added `/100` in scanner and safety cap in entry_pipeline.
+- **Uppercase flag bug**: `scanner.py:847` — `get_flag_symbol()` returned `letter.upper()` when `can=True`. Now returns lowercase only. No uppercase letters ever appear in flags.
+- **HYBRID excluded symbols**: `entry_filters.py` — `check_excluded()` was missing from crypto path after refactor. Excluded crypto (DOGE-USD, GALA-USD, ETC-USD) could bypass filter. Moved check before crypto/stock split.
+
+### Added
+
+- **HYBRID crypto dynamic R:R**: HYBRID crypto path now uses MAX-style VIX-based dynamic R:R with 0.3 relaxation (HIGH=1.7, NORMAL=1.2, LOW=0.9). Config: `entry.hybrid_crypto` in config.yaml + `HybridCryptoConfig` in trading_config.py.
+- **Strategy comparison doc**: `docs/STRATEGY_COMPARISON.md` — Comprehensive side-by-side comparison of all 5 portfolios with exact config values.
+- **Dashboard enhanced trade stats**: Uses shared `calc_closed_trades_stats()` with Profit Factor, Expectancy, Kelly%, Win/Loss Streaks.
+
+### Changed (Telegram)
+
+- **/positions**: Two-row layout — Row 1: time/symbol/qty/P&L, Row 2: @entry price + [SL,PT,TP] bracket
+- **/trades**: Two-row layout — Row 1: time/symbol/qty/P&L/exit reason, Row 2: @entry + [MAE,MFE]
+- **/signals ordering**: Owned positions sorted first, then by score/RR/ER
+- **/signals counts**: "Señales" now counts only signals with non-dash flags (valid entry candidates)
+- **/signals legend**: Updated to `chskm: letter=would enter/holding -=no €=no cash !=corr *=max pos`
+- **/regime**: Fixed sector filter message — was `"CON/HYB/SMART/CARVER: sector filter"`, now `"All portfolios: sector filter active"` (MAX also uses sector filter)
+- **/ib**: Added integration note pointing to /positions /trades /status
+- **/help**: Updated flag legend and /ib description
+
+### Reviewed (No Changes Needed)
+
+- **CPCV**: Manual execution, quarterly re-run schedule. IS/OOS ratio 3.81 for MAX (overfitting risk noted).
+- **Fees**: IBKR Pro rates correct. International stocks use US model (LOW impact for paper trading).
+- **/calendar data source**: Hardcoded FOMC_DATES, is_cpi_day(), is_nfp_day() in trading_calendar.py.
+- **VIX/SPY in /signals**: VX column = regime direction check, SPY header = global regime. NOT redundant.
+
+## [3.34.2] - 2026-02-07
+
+### Fixed (12 LOW Audit Items)
+
+**Logging hygiene**:
+
+- **L-01**: Promoted `debug` → `warning` for price/data fetch failures (scanner.py, hybrid_fetcher.py) — operational errors now visible in normal logs
+- **L-02**: Added `order_id` context to orphan recovery error log in ib_live_v4.py
+- **L-03**: Removed 10 emojis from hybrid_fetcher.py log messages (cache hit/miss/error)
+- **L-04**: Converted 118+ f-string logger calls to lazy `%s` format in paper_trader_v4.py and ib_live_v4.py
+- **L-05**: Removed redundant `print()` in paper_trader_v4.py startup (already covered by `logging.warning()`)
+- **L-06**: Daemon subprocess stderr now redirected to `logs/{name}_stderr.log` instead of DEVNULL
+- **L-07**: Added structured JSON logging option (`logging.json_format: true` in config.yaml) + `src/utils/json_formatter.py`
+
+**Dependencies & packaging**:
+
+- **DEP-03**: Removed duplicate `pandas` from requirements-dashboard.txt (already in main)
+- **DEP-05**: Narrowed pyproject.toml package discovery to `src*`, `ibkr*`, `cli*` (removed backtests/validation/scripts)
+- **ENV-02**: Updated pyproject.toml description to accurate project summary
+- **ADD-04**: Updated pyproject.toml version from `3.33.0` to `3.34.2`
+
+### Refactored (God File Decomposition)
+
+**paper_trader_v4.py**: 4,100 LOC → 961 LOC (5 modules extracted to `src/paper_trading/`):
+
+- `constants.py` (186 LOC): Infrastructure constants, paths, symbol sets
+- `state_manager.py` (698 LOC): Save/load/backup state, heartbeat, decisions JSONL
+- `scanner.py` (916 LOC): Market scanning, signal evaluation, data fetching
+- `entry_pipeline.py` (761 LOC): Entry orchestration (I/O checks + core filters)
+- `exit_pipeline.py` (894 LOC): Exit orchestration (position updates, all exit types)
+
+**telegram_daemon.py**: 5,100 LOC → 2,098 LOC (6 modules extracted to `src/telegram/`):
+
+- `commands_basic.py` (758 LOC): /status, /positions, /trades, /help
+- `commands_analytics.py` (869 LOC): /metrics, /stats, /daily
+- `commands_market.py` (1,045 LOC): /regime, /signals, /calendar, /analyze
+- `commands_actions.py` (552 LOC): /close, /pause, /resume, /reset
+- `commands_ib.py` (143 LOC): /ib_status, IB Live integration
+- `scheduler.py` (216 LOC): Periodic jobs (hourly summary, daily report)
+
+### Added (Test Coverage Expansion)
+
+- `test_circuit_breaker_expanded.py` (842 LOC): Comprehensive circuit breaker tests
+- `test_config_parity.py` (604 LOC): Config sync validation (config.yaml ↔ dataclass ↔ TradingConfig)
+- `test_market_hours_expanded.py` (632 LOC): Market hours edge cases
+- `test_notification_queue.py` (920 LOC): Notification queue tests
+
+**Stats**: 12 modified files, 16 new files. Tests: 1,593 passing (from 1,299). Net -6,200 LOC.
+
+## [3.34.0] - 2026-02-07
+
+### Refactored (Deep Audit v2 — Architecture Fixes #14-#24)
+
+**New Modules**:
+
+- **`src/core/constants.py`** (#18): Single source of truth for INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD, `get_price_in_usd()` — eliminated duplication across 5-8 files
+- **`src/paper_trading/portfolio.py`** (#14): Extracted `Portfolio` class + `SignalQuality` enum from paper_trader_v4.py (Phase 1 of god-file decomposition)
+- **`src/telegram/formatters.py`** (#15): Extracted 15+ pure formatting functions from telegram_daemon.py + 76 new tests
+
+**Config System**:
+
+- **TradingConfig bridge** (#17): New `TradingConfig.from_config(Config)` method + `_from_raw_dict()` shared factory — bridges src.config ↔ src.core.trading_config without circular imports
+- **Typed dataclasses** (#24): Added SmartConfig, CarverConfig, MaxConfig (with sub-configs), CooldownConfig, CryptoFiltersConfig to `src/config.py`
+
+**IB Live V4**:
+
+- **Telegram notifications** (#20): Entry/exit/partial/system notifications via file queue — all guarded with try/except + `_NOTIFICATIONS_AVAILABLE` flag
+- **State backup rotation** (#22): Keep last 5 timestamped backups on each state save
+- **Decisions JSONL rotation** (#23): Auto-rotate at 10MB to prevent unbounded growth
+
+**Core Logic**:
+
+- **can_enter_max wired to core** (#19): `_can_enter_max()` in paper_trader_v4.py now delegates pure logic to `src/core/entry_filters.can_enter_max()`, keeping I/O checks in the daemon layer
+
+**Dead Code Archived** (#21):
+
+- Moved to `archive/src_unused_2026-02-06/`: risk_dashboard, drawdown_protector, position_validator, position_manager, exceptions, 9 strategies (adx_trend, gap_trading, ichimoku, etc.)
+- Moved 4 test files (280 tests) to `archive/tests_unused_2026-02-06/`
+
+**Stats**: +1,008 lines, -10,625 lines (net 9,617 LOC reduction). Tests: 1,299 passing.
+
+## [3.33.1] - 2026-02-07
+
+### Fixed (Deep Audit v2 — Remaining Code Bugs #4-#13)
+
+- **IB short position cash calc** (#4): Direction-aware cash for full/partial exits — shorts now use `shares * (2 * entry - exit)` (`ib_live_v4.py`)
+- **Correlation check fail-open** (#5, #7): Changed `return None, ""` to `return True, "fail-open"` with debug logging (`paper_trader_v4.py`)
+- **12 bare except:pass in IB Live** (#6): All replaced with targeted logging (debug/warning by severity) (`ib_live_v4.py`)
+- **Correlation pre-fetch silent** (#8): `except Exception: pass` → debug logging (`paper_trader_v4.py`)
+- **Signal dict mutation documented** (#9): Intentional `signal["volume_ratio"]` carrier documented at 3 call sites (`entry_filters.py`)
+- **MAX partial exit div-by-zero** (#10): Guards for `original_shares=0` and `commission_per_share` edge cases (`paper_trader_v4.py`)
+- **Win rate excludes partials** (#11): `is_partial` trades filtered from WR calculation (`paper_trader_v4.py`)
+- **bar_size_hours parameter** (#12): Added configurable bar duration to `_check_time_exit()` (default 4.0h) (`exit_engine.py`)
+- **CHF rate corrected** (#13): Fixed from 1.08 (EUR rate) to 1.12 in currency conversion (`paper_trader_v4.py`)
+
+## [3.33.0] - 2026-02-06
+
+### Fixed (Deep Audit v2 — 7 parallel agents, 99 findings, 25 fixes applied)
+
+**CRITICAL Bug Fixes** (`paper_trader_v4.py`):
+
+- **Dead VIX code**: `self.vix_store.get_vix()` never worked (attribute never created) — replaced with `self.current_vix`. Dynamic R:R for stocks was completely dead.
+- **Position sizing 100x too small**: `max_position_pct / 100` when config already stores fraction (0.20) — removed `/100`. CON and HYBRID positions were sized at 0.2% of equity instead of 20%.
+- **MAX equity excluded from sizing**: `min()` for equity sizing didn't include MAX portfolio — added.
+- **Cash check bypassed**: Signal dict key mismatch (`"price"` vs `"entry_price"`) — cash validation always skipped.
+- **Circuit breaker never checked**: `_check_circuit_breakers` called non-existent `.check()` method, silently caught by `except` — rewritten to use `.check_all()`.
+- **MAX partial exit crash**: `_log_decision()` called with wrong kwargs — TypeError every time MAX did a partial exit.
+- **MAX time exit crash**: `position.entry_time` can be None — unguarded datetime subtraction.
+
+**CRITICAL Bug Fixes** (`ib_live_v4.py`):
+
+- **No kill switch**: IB Live continued real-money trading when `/pause` activated — added `STOP_TRADING` file check.
+- **Circuit breaker fail-open**: Error in circuit breaker check silently allowed trading — changed to fail-close.
+- **VIX fail-open**: VIX fetch failure kept stale value — now defaults to 30.0 (elevated, blocks risky entries).
+- **Silent dependency failures**: 7 bare `except: pass` in init hid missing circuit breakers/scoring — added warning logs.
+
+**CRITICAL Bug Fixes** (other):
+
+- **Exit engine trailing stop**: `trailing_stop or stop_loss` treated `0.0` as falsy — changed to `is not None` check (`src/core/exit_engine.py`).
+- **Circuit breaker reset stale**: Daily/weekly resets logged but never updated equity — `_check_reset()` now actually updates thresholds (`src/risk/circuit_breaker.py`).
+
+**HIGH Bug Fixes**:
+
+- **Trade serialization**: `is_partial`/`position_id` not saved/loaded — partial exit tracking lost on restart.
+- **Windows encoding**: Missing `encoding="utf-8"` in `_load_state()` — Unicode crash risk.
+- **Dashboard decisions file**: Pointed to V3 (`v3_decisions.jsonl`) — changed to V4.
+- **Dashboard max_drawdown**: Multiplied by 100 when already percentage — 100x too large.
+- **Dashboard P&L%**: Used non-existent `"return_pct"` field — always showed 0.
+- **Dashboard duration**: No calculation — always showed 0. Added `_calc_trade_duration_hours()`.
+- **Dashboard MAX color**: Missing from equity chart — added.
+- **Config paths**: V3 file paths in `config.yaml` `paths:` section — updated to V4.
+- **Config API host**: `0.0.0.0` bound all interfaces — changed to `127.0.0.1`.
+- **pyproject.toml**: Version stuck at 2.56.0, stale packages and ruff ignores — cleaned.
+
+**Additional fixes (audit addendum)**:
+
+- **Config loader**: `PositionConfig` missing `min_position_value` from YAML — config changes ignored, always used default 200.0 (`src/config.py`).
+- **Daily summary broken**: `get_daily_summary_data()` didn't extract V4 `"portfolios"` nesting — daily Telegram summary always empty (`src/utils/notification_queue.py`).
+- **Watchdog health check V3**: Validated `paper_trading_v3.json` and `v3_signals.json` instead of V4 production files (`daemon_watchdog.py`).
+- **IB leveraged ETF detection**: `is_leveraged_etf()` called without config's `leveraged_set` in 2 places — used smaller hardcoded default (`ib_live_v4.py`).
+
+### Changed
+
+- Documentation sync across CLAUDE.md, README.md, docs/portfolios.md, docs/configuration.md
+- Full audit report: `findings/AUDIT_2026-02-06.md`
+- Individual agent findings: `findings/AGENT_{01,04,06,07,08,09,10}.md`
+
+## [3.32.4] - 2026-02-06
+
+### Added
+
+**Minimum Position Value Floor** (`config.yaml`, `paper_trader_v4.py`, `ib_live_v4.py`):
+
+- New `positions.min_position_value: 200` config — rejects entries where position value < $200
+- Prevents "death by fees" when cash adjustment reduces position to micro-size
+- Real example: BBAI in CARVER sized to $123 → partial exit profit $0.31 < $1.00 commission → net loss on a +2.9% winner
+- Applied in both paper trader (`_enter_position`) and IB live (`_execute_entry`)
+- Sizer stays pure — the floor check lives in the entry decision layer, not position_sizer.py
+
+## [3.32.3] - 2026-02-06
+
+### Added
+
+**IB Live V4 Close-All + State Reset** (`ib_live_v4.py`):
+
+- `--close-all`: Connect to IB, cancel all orders (reqGlobalCancel), market-close all positions, wait for fills, reset state
+- `--reset`: Reset state file + circuit breaker locally (no IB connection needed)
+- `_reset_state_files()`: Writes clean ib_live_v4.json and circuit_breaker_ib_{portfolio}.json
+- `_close_all_positions()`: Full cleanup with 30s fill timeout and safety guard (won't reset if orders unfilled)
+- Updated CLAUDE.md quick commands and diagnostics sections
+
+## [3.31.0] - 2026-02-06
+
+### Added
+
+**IB Live V4 Full Signal Scanning** (`ib_live_v4.py`):
+
+The `_scan_and_enter()` method is now fully implemented, replacing the placeholder with
+complete trading functionality that mirrors `paper_trader_v4.py`:
+
+- Groups symbols by timeframe (5m/1h/4h) for efficient batch fetching
+- Filters closed markets via TradingCalendar (non-crypto only)
+- Batch fetches market data per timeframe using persistent ThreadPoolExecutor
+- Scores all symbols via UnifiedSignalScorer
+- Validates signals with `validate_signal()` (strict mode)
+- Sorts signals by absolute score (strongest first)
+- Two-stage entry pipeline:
+  - Stage 1: I/O checks (`_check_io_entry_criteria()`) — circuit breakers, cooling, VIX halt, EOD, cooldown, sector regime, calendar safety
+  - Stage 2: Pure core filter (`_can_enter()`) — position limits, quality, R:R, sector constraints
+  - Stage 3: Execute entry via `_execute_entry()` (IB bracket order placement)
+
+**Supporting methods**: `_update_regime()`, `_check_io_entry_criteria()`, `_load_validated_symbols()`, `_get_timeframe()`, `_calculate_atr()`, `_calculate_efficiency_ratio()`
+
+**Module-level constants**: `INVERSE_ETFS`, `BULL_ETFS`, `SECTOR_MAP`, `CURRENCY_TO_USD`, `get_price_in_usd()`
+
+### Changed
+
+- `_can_enter()`: Now passes all required kwargs to entry filters (inverse_etfs, bull_etfs, sector_map, sector_counts, leveraged_count, df, vix_level)
+- `main()`: Initializes sector_regime, calendar, and circuit_breaker (with persistent state file)
+- Main loop: Calls `_update_regime()` every 5min to keep regime/VIX state fresh
+- Fixed `SectorRegimeDetector` import to correct module (`src.regime.market_regime`)
+- Persistent ThreadPoolExecutor (CLAUDE.md recurring bug #8)
+
+## [3.30.1] - 2026-02-06
+
+### Fixed
+
+**IB Live V4 Daemon Resilience** (11 crash vectors fixed):
+
+**`ib_live_v4.py`** (7 changes):
+- `_connect_with_retry()`: Infinite retry with exponential backoff — daemon never dies on connection failure
+- Connection health check every N cycles (`connection_check_cycles: 10`) with auto-reconnect
+- OrderMonitor thread death detection and automatic restart
+- `_on_orphaned_order()` wrapped in try/except to prevent orphan callback crashes
+- Windows SIGBREAK signal support (SIGTERM is not available on Windows)
+- Each main loop action (scan, trailing, exits) wrapped in individual try/except
+- `_write_heartbeat(status=...)` now accepts status parameter (running/connecting/reconnecting/error)
+
+**`ibkr/connector.py`** (2 changes):
+- IB error codes 2104/2106/2107/2108/2119/2158 now logged at INFO instead of ERROR (farm status messages)
+- `market_data_farm_ok` attribute tracks farm health state
+
+**`ibkr/order_monitor.py`** (1 change):
+- `_last_alive_time` tracking and `seconds_since_last_check` property for frozen thread detection
+
+**`config.yaml` + `src/config.py`** (1 change):
+- `connection_check_cycles: 10` added to `ib_live_v4` config section
+
+**`daemon_watchdog.py`** (6 changes):
+- Fixed false "zombie" reports in `--restart-all` and `--stop-all`
+- Removed broken TOCTOU verification (`Get-Process.CommandLine` returns empty on Windows)
+- `--stop-all` and `--restart-all` now use `_kill_all_trading_processes()` directly (single PowerShell call)
+- Added `skip_kill` parameter to `start_daemon()` to avoid killing freshly-started processes
+- Kill log messages now show matched script name (e.g., "Killed paper_trader_v4.py (PID 6428)")
+- Removed unnecessary verify+retry zombie hunt loops after `taskkill /F`
+
+**`tests/test_daemon_watchdog.py`** (2 fixes):
+- Fixed stale test references: `paper_trader_ib_live` → `ib_live_v4`
+
+---
+
+## [3.30.0] - 2026-02-06
+
+### Added
+
+**IB Live V4 Trader** (`ib_live_v4.py` — ~800 lines):
+New IB Gateway trader using `src/core` modules for full backtest/production parity.
+Replaces `paper_trader_ib_live.py` for new deployments.
+
+**Three-Layer Stop Order Protection**:
+- **L1**: `_sync_stop_to_ib()` — immediate recovery on modify failure (replaces stop after 3 failures)
+- **L2**: `OrderMonitor` — background thread checks all stops every 60s, auto-recovers orphans
+- **L3**: `_on_ib_error()` — IB error event callback for instant reaction to codes 201/202/104/110
+
+**New `ibkr/` Modules**:
+- `ibkr/position_bridge.py` — `IBPositionBridge` wraps `src/core/types.Position` + IB order IDs (composition)
+- `ibkr/order_monitor.py` — `OrderMonitor` with track/untrack/check_all + daemon background thread
+- `ibkr/symbol_router.py` — `parse_symbol()` + `create_ib_contract()` for all market types
+
+**Config & Infrastructure**:
+- `IBLiveV4Config` dataclass in `src/config.py` (23 fields)
+- `ib_live_v4` section in `config.yaml` (fixed client_id=10, virtual equity, intervals)
+- Registered in `daemon_watchdog.py` with heartbeat monitoring
+- CLI: `--portfolio`, `--capital`, `--dry-run`, `--status`, `--interval`
+
+### Changed
+
+- `ibkr/orders.py`: Added `wait_for_bracket_ids()` — polls for SL/TP order IDs up to 10s after bracket entry
+- `ibkr/connector.py`: Enhanced `connect()` with zombie wait logic for fixed client ID (progressive 30s/60s/120s waits)
+- `ibkr/__init__.py`: Exports IBPositionBridge, IBOrderState, OrderMonitor, parse_symbol, create_ib_contract
+
+### Tests
+
+- `test_ib_position_bridge.py` (20 tests) — serialization, state transitions, stop logic
+- `test_ib_symbol_router.py` (22 tests) — US/crypto/EU/Asia symbol parsing
+- `test_ib_order_monitor.py` (17 tests) — track/untrack, health checks, background thread
+
+Total tests: 1,503 passing (up from 1,444)
+
+---
+
+## [3.29.16] - 2026-02-06
+
+### Refactored
+
+**Architecture Upgrade for A++ Grade**:
+- 26 backtests now use src/core/types.py Position/Trade (removed 40+ duplicates)
+- Removed ~2,500 lines of duplicate type definitions
+- Single source of truth for Position/Trade/PortfolioSnapshot
+
+**Code Organization**:
+- Archived 40+ orphan modules to archive/src_unused_2026-02-05/
+- Archived duplicate regime detector (kept enhanced version)
+- Fixed src/indicators type hints (Union -> |)
+
+### Added
+
+**Test Coverage Improvement** (+354 tests):
+- test_circuit_breaker.py (65 tests)
+- test_drawdown_protector.py (76 tests)
+- test_market_hours.py (71 tests)
+- test_position_validator.py (77 tests)
+- test_utils_validation.py (65 tests)
+- 99% coverage on risk modules
+
+**Quality Improvements**:
+- Consolidated journal systems (single TradeJournal)
+- Fixed dual Strategy base classes (unified to src/core)
+- FileLock added to race-prone file operations
+
+Total tests: 1,444 passing (up from ~1,100)
+
+---
+
+## [3.29.15] - 2026-02-06
+
+### Changed
+
+**Improved Dependency Injection in PaperTraderV4**:
+- Refactored `__init__` to accept all major dependencies as constructor parameters with sensible defaults
+- New injectable parameters: `logger_instance`, `data_fetcher`, `price_fetcher`, `regime_detector`, `sector_regime`, `calendar`, `circuit_breaker`
+- All 130+ logger calls inside the class now use `self._logger` instead of module-level `logger`
+- Improves testability: tests can now inject mocks for any component
+- Follows the pattern: `self.component = injected or DefaultClass()`
+
+**Architecture Score Improvement**:
+- Dependency Injection consistency improved from 5/10 to 8/10
+- Core modules: GOOD (already used injection)
+- Daemons: Now GOOD (V4 fully injectable, V3 legacy)
+
+---
+
+## [3.29.14] - 2026-02-05
+
+### Documentation
+
+**Major Documentation Consolidation**:
+- Updated `TODO.md` with completed items (MAX, CPCV, V4 primary, IB tests, division guards)
+- Added "Recurring Bug Prevention" section to `CLAUDE.md` with 12 patterns from CHANGELOG analysis
+- Quick checklist for PRs to avoid recurring bugs
+
+**Recurring Bug Patterns Identified** (from 50+ fixes analysis):
+1. Function argument mismatches (5+ occurrences)
+2. V3/V4 data structure differences (4+ occurrences)
+3. Case-sensitivity in DataFrame columns (3+ occurrences)
+4. Dataclass vs dict access confusion (3+ occurrences)
+5. Silent exception handlers (34+ occurrences)
+6. Missing currency conversion (3+ occurrences)
+7. Market hours/timezone bugs (5+ occurrences)
+8. Threading/cache issues (4+ occurrences)
+9. Portfolio letter collision
+10. Partial exit tracking bugs (3+ occurrences)
+11. Telegram message truncation
+12. Hardcoded values (12+ CRITICAL fixes)
+
+### Changed
+
+**TODO.md Restructured**:
+- Completed section: MAX, CPCV, V3 archived, IB tests, division guards, config sync, bare except, silent handlers, correlation flags, /metrics
+- HIGH: IB bracket validation, backtest V2 parity, dashboard features
+- MEDIUM: Config dataclasses, CLI exit codes, test coverage
+- LOW: Linting, SQLite cache, IBKR tests
+
+---
+
+## [3.29.13] - 2026-02-05
+
+### Added
+
+**Enhanced /metrics Command**:
+- **Risk Metrics**: Max Drawdown, Sortino Ratio, Recovery Factor
+- **Trade Quality**: Payoff Ratio, Avg Win/Loss $, Best/Worst Trade
+- **Consistency**: Win/Loss Streaks, Avg Hold Time, Trades/Week
+- Organized into clear sections: Risk, Trade Quality, Position Sizing, Consistency, Alpha Decay
+
+### Changed
+
+**Metric Display Organization**:
+- Grouped related metrics into logical sections with separators
+- Added new legend explaining all metrics
+- More compact format while showing more data
+
+---
+
+## [3.29.12] - 2026-02-05
+
+### Added
+
+**Correlation Check in Portfolio Flags**:
+- New `_check_correlation_cached_only()` method for fast correlation checks using cached data
+- Portfolio flags now show `!` when correlation conflict would block entry
+- Pre-fetch correlation data in parallel for qualifying signals + open positions
+- Uses ThreadPoolExecutor (8 workers) for parallel fetches
+
+### Changed
+
+**Flag Order Now Correct**:
+- Order: 1.criteria → 2.correlation → 3.max positions → 4.cash → 5.letter
+- `!` = correlation conflict (checked BEFORE max positions)
+- `*` = max positions reached (only if no correlation conflict)
+- `€` = insufficient cash
+- lowercase letter = would enter
+
+### Performance
+
+**Scan Time Optimization**:
+- Parallel pre-fetch: ~36s for 21 symbols (vs 96s+ sequential)
+- Total scan: ~2 minutes (vs 22+ minutes with I/O in flag loop)
+- Only fetches correlation data for signals that pass initial criteria
+- Correlation checks use cached data only (no blocking I/O during flag generation)
+
+---
+
+## [3.29.11] - 2026-02-05
+
+### Fixed
+
+**Telegram /metrics Error**:
+- Restored `src/analytics/alpha_decay.py` module (was accidentally archived)
+- `/metrics` command now works correctly again
+
+**Telegram /status WR Display**:
+- Separated Positions and WR into distinct rows (was combined as Pos/WR)
+- WR now uses partial exit calculation (combines trades by position_id)
+
+**Telegram Win Rate Calculation** (All Commands):
+- `_calc_portfolio_stats()`: Now uses `calc_closed_trades_stats()` for proper partial exit handling
+- `/metrics`: Now uses `calc_closed_trades_stats()` for proper partial exit handling
+- Partial + final exits from same position now correctly counted as ONE trade
+- Example: Partial +$50 then final -$100 = ONE LOSS (-$50 net), not "1 win + 1 loss"
+
+**Telegram /signals EUROPA Market Hours**:
+- Fixed EUROPA market showing no timing info (now shows "closes in Xh Xm")
+- `_get_market_hours()` now maps "europe" → "UK" or "EU" based on symbol suffix
+- European markets now correctly show open/close countdown like other markets
+
+**Telegram /signals MO and VL Columns**:
+- Fixed MO (momentum) and VL (volume) always showing "--"
+- Bug: Code used uppercase column names (`Close`, `Volume`) but HybridFetcher returns lowercase
+- Now uses case-insensitive column detection: `"close" if "close" in df.columns else "Close"`
+- MO now shows momentum bar count (e.g., `3↑` or `2↓` for crypto)
+- VL now shows volume multiplier (e.g., `1.5` = 1.5x average volume)
+
+**Portfolio Flag `*` Incorrectly Showing for MAX**:
+- Fixed MAX showing `*` flag for stocks that don't hit position limits
+- Bug: Flag logic checked `"max " in reason_lower` which matched ANY "MAX ..." rejection (score, R:R, etc.)
+- Now requires BOTH `reason.startswith("Max ")` AND `"position" in reason_lower`
+- Only true position limit messages trigger `*` flag ("Max crypto positions", "Max {sector} positions", etc.)
+
+**Telegram /signals MO/VL Display Improvements**:
+- MO (momentum) and VL (volume) now show for ALL markets (not just crypto)
+- VL now shows 2 decimals (e.g., "1.23" instead of "1.2")
+- Column width expanded from 2 to 4 chars for VL
+
+**Portfolio Flag Logic Reordered**:
+- Fixed bug where `can=True` returned "-" instead of lowercase letter
+- New check order: 1) Pass criteria?→"-" 2) Correlation?→"!" 3) Max positions?→"*" 4) No cash?→"€" 5) Would enter?→letter
+- Portfolios that WOULD enter now correctly show lowercase letter (c/h/s/k/m)
+
+### Technical
+
+- Added import: `from src.utils.trade_stats import calc_closed_trades_stats` to telegram_daemon.py
+- Added `can_enter_max` export to `src/core/__init__.py` (for future use)
+
+All 1,162 tests pass.
+
+---
+
+## [3.29.9] - 2026-02-05
+
+### Added
+
+**Signal Validation Module** (`src/signals/validation.py`):
+- Created centralized signal validation to reject bad data BEFORE caching
+- `validate_signal()`: Full validation with strict mode (for caching)
+- `is_valid_signal()`: Quick check (for reading from cache)
+- `sanitize_signal()`: Clean up invalid optional fields
+- Validates: score range [-100, 100], NaN/None/Inf rejection, direction, entry_quality
+- Cross-validates price/stop/target consistency (long: stop < price < target)
+- 39 new unit tests covering all edge cases
+
+### Fixed
+
+**Signal Cache NaN Prevention** (Bug Audit 2026-02-05):
+- `paper_trader_v4.py`: Added validation in `_get_signal_smart()` before caching
+- `paper_trader_v4.py`: Added validation in scan loop before caching signals
+- `paper_trader_v3.py`: Added validation in `_generate_fresh_signal()`
+- `paper_trader_v3.py`: Added validation in `_get_signal_smart()` for all code paths
+- `src/persistence/signal_store.py`: Refactored to use comprehensive validation
+- Previously, signal caches would accept and save NaN values, causing bad trading decisions
+
+All 1,162 tests pass (39 new).
+
+---
+
+## [3.29.8] - 2026-02-05
+
+### Fixed
+
+**Partial Exit Win Rate Calculation**:
+- Added `is_partial` and `position_id` fields to Trade dataclass
+- Partial exits now marked with `is_partial=True` and linked via `position_id`
+- WR calculation combines all exits for same position (partial + final)
+- Prevents inflated WR when partial wins followed by final loss
+
+### Added
+
+**/daily Command Enhancements**:
+- Added FEES row (negative) showing total commissions per portfolio
+- Added NETTO row (gross - fees) for net P&L breakdown
+
+All 1,123 tests pass.
+
+---
+
+## [3.29.7] - 2026-02-05
+
+### Fixed
+
+**Complete P2 Bug Sweep**:
+- P2-9: VIX regime vectorization - Replaced `.apply()` with `np.select()` (5-10x faster)
+- P2-10: Backtest cache limit - Added LRU eviction (MAX_DATA_CACHE_SIZE=100)
+- P2-11: Silent exception handlers - Added DEBUG logging to 7 production handlers
+- P2-12: JSONL rotation - V4 and IB Live now rotate at 10MB (prevents disk exhaustion)
+
+All 1,123 tests pass.
+
+---
+
+## [3.29.6] - 2026-02-05
+
+### Fixed
+
+**P2 Race Condition Issues (FASE2_3 Audit)**:
+- `paper_trader_v4.py`: Added `_price_cache_lock` (RLock) for thread-safe price caching
+- `paper_trader_v4.py`: Added `_signal_cache_lock` (RLock) for thread-safe signal caching
+- Fine-grained locking pattern: locks only around dict access, not during network I/O
+
+### Verified (Already Fixed)
+
+**7 P2 Issues Were Already Protected**:
+- P2-8: Dashboard vectorization - uses `np.select()` (optimal)
+- P2-15/16: CLI index access - all have `len() >= 2` guards
+- P2-21: Telegram cache - has `_state_cache_lock` (asyncio.Lock)
+- P2-22: V3 position iteration - uses `list(portfolio.positions.keys())`
+
+### Refactored
+
+**Major Tech Debt Reduction (v3.29.5)**:
+- Archived 40 unused modules (~43K LOC) to `archive/src_unused_2026-02-05/`
+- Archived 43 test files (~37K LOC) to `archive/tests_unused_2026-02-05/`
+- Reduced active `src/` modules from 49 to 9 (-82%)
+- All 1,123 remaining tests pass
+
+---
+
+## [3.29.4] - 2026-02-05
+
+### Fixed
+
+**All P1 Error Handling Issues Resolved (FASE2_4 Audit)**:
+- `cli/scan.py:370`: Thread future exceptions now caught and logged
+- `cli/portfolio.py:243`: Added `timeout=10` to `requests.post()` to prevent hang
+- `daemon_watchdog.py`: Added logging to 4 silent exception handlers (PID verification, pkill, heartbeat parsing)
+
+### Security
+
+- Redacted exposed credentials in `findings/FASE1_6_CONFIG.md`
+- User rotated Telegram bot token (confirmed in .gitignore)
+
+### Cleanup
+
+- Removed unused `openpyxl` dependency
+- Deleted 91 MB old log backup (`paper_trader_ib_live.log.2`)
+
+---
+
+## [3.29.3] - 2026-02-05
+
+### Fixed
+
+**18-Agent Audit Phase 5 Verification**:
+- P2-17: Added entry price guard in `cli/portfolio.py` to prevent division by zero
+- Updated `test_daemon_watchdog.py`: Removed V3 references (V4 is now primary)
+- Updated `test_dashboard.py`: Handle V4 nested portfolio structure
+- Updated `test_overnight_holding.py`: Match actual config state
+
+### Verified
+
+**Audit Findings Update**:
+- P2-6 (SQLite context manager): Already uses `with` statement - no fix needed
+- P2-7 (Regex compilation): Already pre-compiled at module level - no fix needed
+- P2-18 (Volatility `== 0` check): False positive - `sum(abs())` cannot be negative
+
+### Tests
+
+- **3,756 tests pass** (100% pass rate)
+- 8 warnings (expected edge case behavior for log() of negative prices)
+
+---
+
+## [3.29.2] - 2026-02-05
+
+### Added
+
+**Comprehensive 18-Agent Architecture Audit**:
+- Launched 18 parallel Claude Opus 4.5 agents for exhaustive codebase analysis
+- Created `findings/ARCHITECTURE_REVIEW_2026-02-05.md` with B+ overall grade
+- Created `findings/BUG_AUDIT_2026-02-05.md` with 0 P0/P1 issues
+- Created 25 FASE analysis files covering:
+  - Phase 1: Structure, naming, documentation, types, testing, config, logging, persistence, patterns, dependencies
+  - Phase 2: Division by zero, NaN propagation, race conditions, error handling, telegram, portfolio state, config validation, dead code, memory leaks, security, edge cases, performance, timeframes, changelog analysis, E2E flow
+
+### Fixed
+
+**cli/symbols.py safe_write_json consistency**:
+- Changed `save_all_params()` to use `safe_write_json()` with FileLock
+- Previously used raw `json.dump()` without file locking
+
+### Verified (Already Fixed)
+
+**All P1 HIGH issues confirmed already fixed**:
+- ✅ IB Live log rotation: Uses RotatingFileHandler (line 265-266)
+- ✅ Circuit breaker: Uses safe_write_json with FileLock (line 645)
+- ✅ CLI symbols.py: Uses safe_write_json for watchlist (line 786)
+- ✅ Weekly validator: Uses safe_write_json (line 1154)
+- ✅ Yang-Zhang volatility: Has window <= 1 guard clause (line 427-429)
+
+### Security
+
+**Grade A (Excellent)** from security audit:
+- No hardcoded credentials
+- Proper environment variable usage
+- No command injection risks
+- YAML safe_load() used consistently
+- API authentication and rate limiting implemented
+
+---
+
+## [3.29.1] - 2026-02-04
+
+### Added
+
+**CARVER Partial Exit (A1)**:
+- Added partial exit for CARVER portfolio (same as SMART)
+- Backtest showed +$151 improvement, WR 42% -> 56.8%
+- Creates `_check_carver_exits()` method in paper_trader_v4.py
+
+### Fixed
+
+**MAE/MFE Tracking & Display**:
+- Fixed MAE/MFE not being tracked during position updates
+- Added `position.update_mae_mfe(price)` call in main loop
+- Telegram /trades now shows dollar values: `[-12,+34]` (worst/best P&L during trade)
+- Added legend: "[MAE,MFE] = worst/best $ during trade"
+
+### Changed
+
+**PROTECTIVE_CLOSE Disabled**:
+- Backtest found -$4,607 impact with only 8.2% win rate
+- Was cutting winners too early
+- Set `protective_close.enabled: false` in config.yaml
+
+---
+
+## [3.29.0] - 2026-02-04
+
+### Added
+
+**Backtest V2 Enhancement - Live Trading Parity**:
+- **79 Symbols**: Now tests all validated symbols across 5 regions (was 17)
+  - US stocks: 16 (1h interval)
+  - Crypto: 21 (4h interval)
+  - Europe: 22 (4h interval)
+  - Asia: 14 (1h interval)
+  - Emerging: 6 (1h interval)
+- **MAX Portfolio**: Added 5th portfolio with CPCV-optimized parameters
+  - Differentiated entry thresholds (crypto vs stocks)
+  - Kelly sizing integration
+  - Custom partial exit percentages
+- **TIME_EXIT**: Crypto 24h exit rule (6 bars @ 4h), SMART/MAX 48h
+- **EOD_CLOSE**: Market-aware end-of-day close simulation per exchange
+- **PROTECTIVE_CLOSE**: Flat position exit after 4+ hours (<0.5% P&L)
+- **Regional P&L Breakdown**: Results now show P&L by region
+- **Exit Reason Analysis**: Summary of exit types for strategy validation
+
+### Technical
+
+- Position class extended with `entry_time`, `atr`, `region` fields
+- Trade class extended with `region` field
+- PortfolioResult has `trades_by_region()`, `pnl_by_region()` helpers
+- Symbols loaded from `data/validated_watchlist.json` instead of hardcoded
+- `_get_market_for_symbol()` detects exchange from symbol suffix
+- `_check_time_exit()`, `_should_close_for_eod()`, `_check_protective_close()` new methods
+
+---
+
+## [3.28.23] - 2026-02-04
+
+### Fixed
+
+**Telegram UI Polish**:
+- Fixed QTY double "xx" in /positions and /trades (was "xx5" now "x5")
+- Fixed exit reasons in /trades to use 3-letter codes (TRL/STP/BEV/TGT/TIM/MAN/EOD/PRO)
+- Fixed EMERGENTES market missing close time - now maps .BA→AR, .JO→ZA, .AX→AU, .SN→CL
+- Added newline after /help last line for better Telegram formatting
+- Added /daily command to /help menu
+
+**Regime Display N/A - Final Fix**:
+- Created centralized `_get_regime_from_signals()` async helper method
+- Unified all 3 code paths that display regime to use same helper
+- Added logging for regime read errors (was silently failing with `pass`)
+- Now reads from v4_signals.json which has regime data (state.shared was always empty)
+
+### Technical
+
+- Modified `_get_market_hours()` to accept optional symbol parameter for emerging market mapping
+- `_format_shares()` already includes "x" prefix - removed duplicate in call sites
+- Exit reason mapping: TRAILING_STOP→TRL, STOP_LOSS→STP, BREAKEVEN→BEV, TARGET→TGT, TIME_EXIT→TIM, MANUAL→MAN, EOD→EOD, PROTECTIVE→PRO
+
+---
+
+## [3.28.22] - 2026-02-04
+
+### Fixed
+
+**FLAGS Logic Completely Rewritten**:
+- Now only shows €/!/\* when signal passes ALL criteria (VX, SC, quality, score, R:R)
+- If signal fails any basic criteria → shows "-" (no special symbol)
+- €=no cash, !=correlation block, *=max positions (only when signal would otherwise enter)
+- Renamed column from FLAGS to CHSKM for clarity
+
+**MO and VL Columns Fixed**:
+- Momentum calculation now starts from bar -2 (skips most recent bar)
+- Previous: started at bar -1 which often showed 0 if last bar was a retracement
+- Volume multiplier now calculated correctly using last completed bar
+
+**Closed Markets Hidden from /signals**:
+- Markets with state="CLOSED" are no longer shown (except crypto which is 24/7)
+- Only shows markets currently open or in pre-market
+
+**crypto_regime Detection Fixed**:
+- Fixed "Crypto: N/A" in /status - crypto_regime was never being updated after initialization
+- Added BTC-USD regime detection using `SectorRegimeDetector.get_sector_regime("BTC-USD")`
+- Now saves/loads crypto_regime in state metadata alongside current_regime
+- Updated telegram_daemon.py to always read regime from v4_signals.json (state never had it)
+- Maps "UNKNOWN" regime to "N/A" for display consistency
+- **v3.28.23**: Centralized all regime reading into `_get_regime_from_signals()` helper method
+- **v3.28.23**: Added logging for regime read errors (was silently failing with `pass`)
+- **v3.28.23**: Unified all 3 code paths that display regime to use same helper
+- **CRITICAL**: After editing telegram_daemon.py, MUST restart daemon for changes to take effect!
+
+### Changed
+
+**/signals Header Reorganized**:
+- Moved ER column after R:R: `SYM DR SCR Q R:R ER VX SC MO VL CHSKM`
+- Updated legend to explain CHSKM flags
+
+**/positions Format Compacted for Mobile**:
+- New format: `MKSYM D QTY SL TP PNL DUR`
+- Added market prefix (US/EU/AS/CR)
+- Removed entry datetime column (duration is enough)
+- Reduced width from ~50 chars to ~40 chars
+
+**/trades Format Compacted for Mobile**:
+- New format: `MKSYM D QTY MAE MFE PNL EXIT DUR`
+- Added market prefix (US/EU/AS/CR)
+- Shortened exit reasons (TRAILING→TRL, STOP_LOSS→SL, etc.)
+- Reduced width from ~55 chars to ~45 chars
+
+**Entry/Exit Notifications Enhanced**:
+- Added market prefix [US/EU/AS/EM/CR] to symbol display
+- Added quality (Q:E/G/F/P) to entry notifications
+- Removed green emoji from entry notifications per user request
+- Consistent formatting across ENTRY, EXIT, PARTIAL_EXIT, MANUAL_CLOSE
+
+### Technical
+
+- Refactored `get_market_prefix()` helper in notification_queue.py (DRY)
+- Updated `add_entry_notification()` to accept quality parameter
+- Updated call site in paper_trader_v4.py to pass quality
+
+---
+
+## [3.28.21] - 2026-02-04
+
+### Added
+
+**New /daily Command**:
+- Shows daily P&L breakdown per portfolio for the last N days
+- Format: `DATE CON HYB SMT CVR MAX` with P&L(trades) per day
+- Usage: `/daily [days]` (default 7, max 30)
+- Includes totals row and grand total summary
+
+**Enhanced /metrics Command**:
+- Fixed separator alignment (8-space indent)
+- Added new metrics: Max Drawdown, Avg Hold Time, Best/Worst Trade, Sortino Ratio
+- Updated legend with new metric explanations
+
+### Changed
+
+**Dashboard V4 Support**:
+- Dashboard now reads from V4 files (`paper_trading_v4.json`, `v4_signals.json`)
+- Added MAX portfolio (5 portfolios total)
+- Added `_extract_portfolios()` helper to handle V3/V4 format differences
+- Updated all data extraction functions for V4 compatibility
+- Fixed column layouts for 5 portfolios
+
+### Technical
+
+**Common Metrics Consideration**:
+- Telegram and Dashboard use similar metrics calculations
+- Future: Consider extracting `src/analytics/portfolio_metrics.py` module
+- For now: Kept separate due to different output formats (text vs dataframe)
+
+---
+
+## [3.28.20] - 2026-02-04
+
+### Fixed
+
+**ER Column Restored in /signals**:
+- ER (Efficiency Ratio) column was calculated but not displayed
+- Now shows ER value (0.XX format) between VL and FLAGS columns
+- Updated header: `SYM DR SCR Q R:R VX SC MO VL ER FLAGS`
+
+**€ Flag Currency Conversion for International Stocks**:
+- Fixed cash check to convert prices to USD before comparison
+- Previously compared local currency prices (GBP pence, JPY, etc.) directly with USD cash
+- Now uses `get_price_in_usd()` for accurate cash availability check
+- This fixes false "€" flags for European/Asian/emerging market stocks
+
+**Market State Icons Not Showing**:
+- Fixed market state icons (🟢/🟡/🔴) not appearing for non-crypto markets
+- Root cause: `_get_market_hours()` was called with generic categories ("europe", "asia")
+  instead of specific market codes ("UK", "EU", "JP", etc.)
+- Added symbol suffix to market code mapping in `get_market_state()`
+
+**Chile Market Support**:
+- Added Chile (Bolsa de Santiago) to `MARKET_HOURS` and `SYMBOL_MARKET_MAP`
+- `.SN` suffix now correctly maps to "CL" market (9:30-16:00 local time)
+- Added `CLT` (America/Santiago) timezone
+
+---
+
+## [3.28.19] - 2026-02-04
+
+### Fixed
+
+**€ Flag Cash Check for Fractional Crypto**:
+- Fixed "insufficient cash" check to allow fractional crypto purchases
+- Previously checked if cash >= 1 share (BTC = $104K), now checks >= 0.01 share ($1K)
+- Crypto minimum is 0.01 shares, stocks minimum is 1 share
+
+**Regime N/A in /status**:
+- Fixed regime always showing N/A by reading from v4_signals.json instead of state file
+
+### Changed
+
+**Telegram UI Improvements (Phase 2)**:
+
+1. **/signals**:
+   - MO column now shows momentum bar count with direction (e.g., "5↑" for 5 bullish bars)
+   - Updated legend to include all market state icons (🟢 🟡 🔴)
+
+2. **/status**:
+   - WR now on its own row (separated from Trades)
+   - Symbol display extended to 7 chars (was 5) to prevent truncation
+
+3. **/positions** - Complete redesign:
+   - Format: `dd/mm HH:MM DUR MK SYM D xQTY [SL,PT,TP] PNL`
+   - Shows P&L at stop loss, partial TP (+1.5%), and target
+   - Example: `03/02 19:45 23m US CTEV L x34 [-182,+80,+228] -51`
+   - Indicators: 🛡 (breakeven), ½ (partial done)
+
+4. **/trades** - Complete redesign:
+   - Format: `dd/mm HH:MM DUR MK SYM D xQTY [MIN,MAX] PNL EXIT`
+   - Shows MAE/MFE (min/max P&L during trade) in dollar amounts
+   - TIME_EXIT now shows "24h" for crypto, "48h" for stocks (from config)
+   - Example: `03/02 19:45 2h CR BTC-U L x0.01 [-50,+120] +85 Trail`
+
+### Enhanced
+
+**V4 Scanner**:
+- Added `momentum_bars_count` field to signals (counts consecutive momentum bars)
+- Fixed volume multiplier calculation to filter zero volumes
+
+---
+
+## [3.28.18] - 2026-02-04
+
+### Fixed
+
+**CRITICAL: Telegram Notification Arguments**:
+
+Fixed 3 broken notification calls in `paper_trader_v4.py`:
+
+1. **Entry notification** (line 2329): Arguments were in wrong order
+   - Was: `(portfolio, symbol, direction, price, shares, stop_loss, target, commission, score, quality)`
+   - Fixed: `(portfolio, symbol, price, shares, direction, stop_loss, target, score, rr_ratio)`
+
+2. **Partial exit notification** (line 2447): Passed 7 args when function expects 4-5
+   - Was: `(portfolio, symbol, shares_to_close, shares_remaining, price, pnl, reason)`
+   - Fixed: `(portfolio, symbol, pnl_pct, shares_closed_pct, pnl)`
+
+3. **Cooling notification** (line 1578): Passed integer minutes instead of ISO datetime
+   - Was: `(portfolio, consecutive_losses, cd.cooldown_duration_minutes)`
+   - Fixed: `(portfolio, consecutive_losses, portfolio.cooling_until.isoformat())`
+
+### Changed
+
+**Telegram UI Improvements for Mobile**:
+
+1. **/signals**:
+   - Split RG column into VX (VIX) + SC (sector regime) for granularity
+   - Added Q (Quality) column: E/G/F/P for Excellent/Good/Fair/Poor
+   - Fixed score truncation: now 4 chars (supports -100 to +100)
+   - Shortened column header to ~40 chars for mobile
+
+2. **/status**:
+   - Removed V4 sync section (V4 is now the primary trader)
+   - Shortened separators from 44 to 40 chars
+   - Added market prefix (EU/US/AS/EM/CR) to position symbols
+   - Split Pos/WR into separate rows with WR shown as "(65%)" on Trades row
+
+3. **/positions**:
+   - New layout: ENT (entry datetime) + MK (market prefix) + SYM + D + QTY + P&L + TGT + @STP
+   - Sort by entry time (oldest positions first)
+   - Added indicators: 🛡 for breakeven, ½ for partial exit done
+
+4. **/trades**:
+   - Added DUR (duration) column showing hold time (e.g., "2h", "1d")
+   - Added MK (market prefix) column
+   - Changed TIME_EXIT display from "⏰" to "24h"
+
+### Enhanced
+
+- `add_partial_exit_notification()` now accepts `pnl` parameter to show actual dollar P&L
+- `format_notification_message()` updated to display partial exit P&L amount
+
+---
+
+## [3.28.17] - 2026-02-04
+
+### Added
+
+**Per-Portfolio Blocking Symbols in Signal Flags**:
+
+Enhanced portfolio flags to show specific blocking reasons at a glance:
+- `!` = correlation conflict (e.g., SOL-USD blocked by GT-USD at 0.96 correlation)
+- `€` = insufficient cash for position
+- `*` = max positions reached in portfolio
+- Lowercase = currently holding position
+- UPPERCASE = would enter if available
+- `-` = doesn't meet other entry criteria
+
+Example flags: `chsk!` means CON/HYB/SMART/CARVER hold positions, MAX blocked by correlation.
+
+### Removed
+
+- CO (Correlation) column from `/signals` - now shown per-portfolio in FLAGS with `!` symbol
+  for better granularity (some portfolios may have different correlation conflicts)
+
+---
+
+## [3.28.16] - 2026-02-04
+
+### Fixed
+
+**Currency Conversion for International Stocks**:
+
+Fixed critical bug where international stocks couldn't enter because position sizing
+treated local currency prices as USD:
+- 8306.T at 2938 JPY → system calculated 0 shares ($2000/$2938 = 0.68 → int = 0)
+- Now converts to USD first: 2938 JPY × 0.0067 = $19.68 → 101 shares
+
+Added `CURRENCY_TO_USD` conversion rates for all international markets:
+- Japan (.T): JPY × 0.0067
+- Hong Kong (.HK): HKD × 0.128
+- UK (.L): GBP pence × 0.0127
+- Europe (.PA/.DE/.MI/.MC/.AS/.SW): EUR × 1.08
+- Singapore (.SI): SGD × 0.74
+- India (.NS): INR × 0.012
+- Korea (.KS): KRW × 0.00077
+- Australia (.AX): AUD × 0.65
+- South Africa (.JO): ZAR × 0.055
+- Chile (.SN): CLP × 0.0011
+- Argentina (.BA): ARS × 0.001
+
+Added `get_price_in_usd(price, symbol)` helper function.
+
+**Portfolio Flags - Show Potential Candidates**:
+
+Changed flag display logic to show portfolios that WOULD enter if not at position limits:
+- Before: Only showed uppercase if portfolio could enter right now
+- After: Shows uppercase if passes all filters except position limits
+- Helps identify good signals even when portfolios are at capacity
+
+---
+
+## [3.28.15] - 2026-02-03
+
+### Fixed
+
+**V4 Portfolio Flags - Carver Letter Collision**:
+
+Fixed bug where both CONSERVATIVE and CARVER portfolios showed 'c' in portfolio flags.
+The code was using `pname[0]` to get the flag letter, but "conservative" and "carver"
+both start with 'c'.
+
+- Added explicit `flag_letters` mapping: C=conservative, H=hybrid, S=smart, **K=carver**, M=max
+- Flags now correctly show 'k' for CARVER positions/candidates
+- Example: FET-USD held by CON/HYB/SMT/CVR now shows `chsk-` instead of `chsc-`
+
+**Daemon Watchdog - Removed V3**:
+
+Removed V3 from daemon_watchdog.py completely (paper_trader_v3 entry deleted).
+
+---
+
+## [3.28.14] - 2026-02-03
+
+### Fixed
+
+**Telegram V4 Data Structure Compatibility**:
+
+The telegram_daemon wasn't correctly reading V4 data because V4 has a different
+JSON structure:
+- **V3**: `{"con": {...}, "hybrid": {...}}` (portfolios at root)
+- **V4**: `{"portfolios": {"conservative": {...}, ...}}` (nested under "portfolios")
+
+Added `_extract_portfolios(state)` helper function and updated 15+ locations:
+- `/status` - Now shows correct portfolio stats
+- `/signals` - Flags (CHSKM) now correctly show portfolio positions
+- `/trades` - Now shows trade history
+- `/positions` - Now shows open positions
+- `/close` - Now finds positions correctly
+- `/metrics` - Now calculates correct alpha decay
+
+**CPCV V4 Parity** (backtests/cpcv_parameter_optimizer.py):
+
+Rewrote CPCV optimizer to use `src/core/` modules for production parity:
+- Added `PortfolioState` class tracking position limits, equity, sector counts
+- Position limits: max 10 total, 2 crypto, 2 US stocks, 7 international, 1 leveraged
+- Entry filters: `check_risk_reward()`, `check_efficiency_ratio()`
+- Exit logic: 24h time exit for crypto, tiered trailing stops, dynamic breakeven
+- Equity-based sizing: 20% of CURRENT equity (not fixed $2000)
+- Uses `symbol_classifier` for region detection
+
+CPCV optimization results are now valid for production parameters.
+
+---
+
+## [3.28.13] - 2026-02-03
+
+### Changed
+
+**Migrated from V3 to V4 as Primary System**:
+
+- **telegram_daemon**: Now reads data from V4 files (`paper_trading_v4.json`, `v4_signals.json`)
+- **daemon_watchdog**: V4 is now `required: True`, V3 is `required: False` (deprecated)
+- **UI messages**: All "V3" labels changed to "V4"
+
+**Rationale**:
+- V4 uses `src/core/` modules for backtest/production parity
+- V3 and V4 have identical trading logic (verified by line-by-line audit)
+- Single codebase to maintain instead of two
+- CPCV optimizer can now use `src/core/` for valid parameter optimization
+
+**Files Changed**:
+- `telegram_daemon.py`: All data file paths and messages migrated to V4
+- `daemon_watchdog.py`: V4 now primary, V3 deprecated
+
+**Migration Notes**:
+- Restart daemons: `python daemon_watchdog.py --restart-all`
+- V3 will NOT auto-start anymore
+- V4 positions/trades continue from current state
+
+---
+
+## [3.28.12] - 2026-02-03
+
+### Fixed
+
+**IB Live Trader Stability Improvements**:
+
+The `paper_trader_ib_live.py` daemon was crashing and unstable. Root cause analysis
+identified several issues that caused the daemon to exit instead of recover:
+
+- **Never-exit connection retry**: Changed initial connection from exiting after 20
+  failed attempts to waiting indefinitely with exponential backoff (15s -> 5min max).
+  The daemon now survives IB Gateway restarts and network issues.
+
+- **asyncio.CancelledError handling**: Added explicit catch for asyncio cancellation
+  errors that occur when IB Gateway closes connections. These were previously causing
+  unhandled exceptions in the main loop.
+
+- **Connection health monitoring**: Added `is_connection_healthy()` method that uses
+  `connector.is_connection_alive()` to detect zombie connections. Periodic health
+  checks (every 5 minutes) trigger reconnection when connection is stale.
+
+- **Infinite reconnection in main loop**: Changed mid-execution reconnection from
+  giving up after 10 attempts to retrying indefinitely with exponential backoff.
+
+- **Safe disconnect**: `disconnect()` now catches and logs exceptions instead of
+  propagating them, preventing cascade failures during recovery.
+
+- **Enhanced heartbeat**: `_write_heartbeat()` now accepts `status` and `error`
+  parameters for better monitoring. Includes `client_id` and truncates long errors.
+
+**Files Changed**:
+- `paper_trader_ib_live.py`: Connection retry logic, asyncio handling, health checks
+- `tests/test_paper_trader_ib_live.py`: Added 8 tests for stability features (84 total)
+
+---
+
 ## [3.28.11] - 2026-02-03
 
 ### Fixed
