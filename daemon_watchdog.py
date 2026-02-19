@@ -33,6 +33,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from src.utils.file_io import safe_read_json
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -679,10 +681,12 @@ class DaemonWatchdog:
         if not heartbeat_file or not heartbeat_file.exists():
             return None
 
-        try:
-            with open(heartbeat_file, encoding="utf-8") as f:  # M-IO FIX
-                data = json.load(f)
+        data = safe_read_json(heartbeat_file)
+        if not data:
+            logger.debug(f"Could not read heartbeat for {name}")
+            return None
 
+        try:
             last_beat = datetime.fromisoformat(data["timestamp"])
             # Handle timezone-aware datetimes by stripping tzinfo for comparison
             if last_beat.tzinfo is not None:
@@ -793,10 +797,12 @@ class DaemonWatchdog:
                 issues.append(f"{name}: heartbeat file missing")
                 continue
 
-            try:
-                with open(heartbeat_file, encoding="utf-8") as f:  # M-IO FIX
-                    data = json.load(f)
+            data = safe_read_json(heartbeat_file)
+            if data is None:
+                issues.append(f"{name}: heartbeat file corrupto o ilegible")
+                continue
 
+            try:
                 timestamp_str = data.get("timestamp")
                 if not timestamp_str:
                     issues.append(f"{name}: timestamp missing")
@@ -820,8 +826,6 @@ class DaemonWatchdog:
                 elif status == "paused":
                     issues.append(f"{name} esta pausado (kill switch?)")
 
-            except json.JSONDecodeError:
-                issues.append(f"{name}: heartbeat file corrupto")
             except Exception as e:
                 issues.append(f"{name}: error leyendo heartbeat - {e}")
 
@@ -986,8 +990,7 @@ def check_existing_processes() -> dict[str, dict]:
         heartbeat_file = HEARTBEAT_FILES.get(name)
         if heartbeat_file and heartbeat_file.exists():
             try:
-                with open(heartbeat_file, encoding="utf-8") as f:  # M-IO FIX
-                    data = json.load(f)
+                data = safe_read_json(heartbeat_file) or {}
                 last_beat = datetime.fromisoformat(data["timestamp"])
                 # Handle timezone-aware datetimes
                 if last_beat.tzinfo is not None:
@@ -1127,8 +1130,7 @@ def main():
         for name, hb_file in HEARTBEAT_FILES.items():
             if hb_file.exists():
                 try:
-                    with open(hb_file, encoding="utf-8") as f:  # M-IO FIX
-                        data = json.load(f)
+                    data = safe_read_json(hb_file) or {}
                     ts_str = data.get("timestamp", "")
                     if ts_str:
                         ts = datetime.fromisoformat(ts_str)
@@ -1170,13 +1172,11 @@ def main():
         ]:
             path = data_dir / state_file
             if path.exists():
-                try:
-                    with open(path, encoding="utf-8") as f:  # M-IO FIX
-                        json.load(f)
+                if safe_read_json(path) is not None:
                     print(f"  {state_file}: Valid JSON")
-                except json.JSONDecodeError as e:
+                else:
                     issues.append(f"Corrupt JSON: {state_file}")
-                    print(f"  {state_file}: CORRUPT - {e}")
+                    print(f"  {state_file}: CORRUPT or unreadable")
             else:
                 print(f"  {state_file}: Missing (may be OK)")
 

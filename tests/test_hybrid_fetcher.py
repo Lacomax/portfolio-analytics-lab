@@ -9,7 +9,7 @@ Tests pure/mockable functions:
     - fetch() routing logic (Yahoo vs IBKR with fallback)
 """
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
@@ -17,7 +17,10 @@ import pytest
 from src.market_data.hybrid_fetcher import (
     DataSource,
     DataSourceInfo,
+    HybridFetcher,
     RateLimiter,
+    get_hybrid_fetcher,
+    rate_limited,
 )
 from src.market_data.ohlcv_cache import OHLCVCache
 
@@ -830,71 +833,1248 @@ class TestCleanBadTicksExtended:
 
 
 # =============================================================================
-# Cache tests
+# Shared fixture factory — avoids repetitive object.__new__ boilerplate
 # =============================================================================
 
 
-class TestCacheBehavior:
-    """Test cache hit and expiry logic via fetch() method."""
+def _make_fetcher(tmp_path=None, source=DataSource.YAHOO):
+    """Create a minimal HybridFetcher without loading config or network checks."""
+    with patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"):
+        f = object.__new__(HybridFetcher)
+        f.source = source
+        f.sources_available = {"yahoo": True, "ibkr": False}
+        f.ibkr_config = {}
+        f.fallback_enabled = True
+        f.fallback_log = True
+        f.yahoo_limiter = RateLimiter(max_per_minute=600, backoff_base=0.001)
+        f._ohlcv_cache = OHLCVCache(cache_dir=tmp_path) if tmp_path else OHLCVCache()
+        f._ibkr_connector = None
+        f._ibkr_connected = False
+        f._ibkr_last_check = 0.0
+        f._ibkr_check_interval = 60
+    return f
 
-    @pytest.fixture
-    def fetcher(self, tmp_path):
-        """HybridFetcher with mock cache_store attached."""
+
+# =============================================================================
+# rate_limited decorator
+# =============================================================================
+
+
+class TestRateLimitedDecorator:
+    """Tests for the rate_limited() decorator factory."""
+
+    def test_decorator_calls_wait_if_needed_before_function(self):
+        """rate_limited() calls wait_if_needed on the limiter before the wrapped fn."""
+        limiter = RateLimiter(max_per_minute=600, backoff_base=0.001)
+        call_order = []
+
+        original_wait = limiter.wait_if_needed
+
+        def tracking_wait():
+            call_order.append("wait")
+            original_wait()
+
+        limiter.wait_if_needed = tracking_wait
+
+        @rate_limited(limiter)
+        def sample_fn():
+            call_order.append("fn")
+            return 42
+
+        result = sample_fn()
+        assert result == 42
+        assert call_order == ["wait", "fn"]
+
+    def test_decorator_calls_reset_errors_on_success(self):
+        """rate_limited() calls reset_errors after successful execution."""
+        limiter = RateLimiter(max_per_minute=600, backoff_base=0.001)
+        limiter.consecutive_errors = 3
+
+        @rate_limited(limiter)
+        def sample_fn():
+            return "ok"
+
+        sample_fn()
+        assert limiter.consecutive_errors == 0
+
+    def test_decorator_calls_backoff_and_reraises_on_error(self):
+        """rate_limited() calls backoff_wait and re-raises the exception."""
+        limiter = RateLimiter(max_per_minute=600, backoff_base=0.0)
+        backoff_calls = []
+        original_backoff = limiter.backoff_wait
+
+        def tracking_backoff():
+            backoff_calls.append(1)
+            original_backoff()
+
+        limiter.backoff_wait = tracking_backoff
+
+        @rate_limited(limiter)
+        def failing_fn():
+            raise ValueError("network error")
+
+        with pytest.raises(ValueError, match="network error"):
+            failing_fn()
+        assert len(backoff_calls) == 1
+
+    def test_decorator_preserves_function_name(self):
+        """rate_limited() preserves the wrapped function's __name__."""
+        limiter = RateLimiter(max_per_minute=600)
+
+        @rate_limited(limiter)
+        def my_unique_function():
+            return None
+
+        assert my_unique_function.__name__ == "my_unique_function"
+
+
+# =============================================================================
+# HybridFetcher.__init__ — config loading paths
+# =============================================================================
+
+
+class TestHybridFetcherInit:
+    """Tests for HybridFetcher.__init__() config loading branches."""
+
+    def _mock_cfg(self):
+        """Return a MagicMock config object with all required data_source fields."""
+        mock_cfg = MagicMock()
+        mock_cfg._raw = {}
+        mock_cfg.data_source.primary = "yahoo"
+        mock_cfg.data_source.ibkr.host = "127.0.0.1"
+        mock_cfg.data_source.ibkr.port = 7497
+        mock_cfg.data_source.ibkr.client_id = 1
+        mock_cfg.data_source.ibkr.timeout = 10
+        mock_cfg.data_source.ibkr.auto_reconnect = False
+        mock_cfg.data_source.ibkr.max_reconnect_attempts = 3
+        mock_cfg.data_source.ibkr.readonly = False
+        mock_cfg.data_source.fallback_enabled = True
+        mock_cfg.data_source.fallback_log = True
+        mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 30
+        mock_cfg.data_source.rate_limit.backoff_base_seconds = 1.0
+        return mock_cfg
+
+    def test_init_use_config_false_defaults(self):
+        """use_config=False gives safe defaults without reading config.yaml."""
         with patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"):
-            f = object.__new__(
-                __import__(
-                    "src.market_data.hybrid_fetcher", fromlist=["HybridFetcher"]
-                ).HybridFetcher
-            )
-            f.source = DataSource.YAHOO
-            f.sources_available = {"yahoo": True, "ibkr": False}
-            f.ibkr_config = {}
-            f.fallback_enabled = True
-            f.fallback_log = True
-            f.yahoo_limiter = RateLimiter(max_per_minute=600, backoff_base=0.001)
-            f.cache_enabled = True
-            f._ohlcv_cache = OHLCVCache(cache_dir=tmp_path)
-            f._ibkr_connector = None
-            f._ibkr_connected = False
-            f._ibkr_last_check = 0.0
-            f._ibkr_check_interval = 60
-        return f
+            f = HybridFetcher(use_config=False)
+        assert f.fallback_enabled is True
+        assert f.source in (DataSource.AUTO, DataSource.YAHOO, DataSource.IBKR)
 
-    def test_cache_hit(self, fetcher):
-        """Second fetch for same symbol returns cached data, no Yahoo call."""
-        from unittest.mock import MagicMock
+    def test_init_source_override_ignores_config(self):
+        """Explicit source= overrides whatever config.yaml says."""
+        mock_cfg = self._mock_cfg()
+        with (
+            patch("src.config.get_config", return_value=mock_cfg),
+            patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"),
+        ):
+            f = HybridFetcher(source="ibkr", use_config=True)
+        assert f.source == DataSource.IBKR
 
-        cached_df = _make_ohlcv(n=30, base_price=175.0)
-        mock_store = MagicMock()
-        mock_store.is_data_fresh.return_value = True
-        mock_store.get_ohlcv.return_value = cached_df
-        fetcher.cache_store = mock_store
+    def test_init_config_sets_source_from_config(self):
+        """When source=None, config.yaml primary is used as the source."""
+        mock_cfg = self._mock_cfg()
+        mock_cfg.data_source.primary = "yahoo"
+        with (
+            patch("src.config.get_config", return_value=mock_cfg),
+            patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"),
+        ):
+            f = HybridFetcher(source=None, use_config=True)
+        assert f.source == DataSource.YAHOO
 
-        with patch.object(fetcher, "_fetch_yahoo") as yahoo_mock:
-            result = fetcher.fetch("AAPL", interval="5m", period="1d")
+    def test_init_config_load_error_falls_back_to_defaults(self):
+        """If config loading raises, falls back to safe defaults without crashing."""
+        with (
+            patch("src.config.get_config", side_effect=Exception("config broken")),
+            patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"),
+        ):
+            f = HybridFetcher(use_config=True)
+        # Should not crash and should use auto as fallback
+        assert f.source == DataSource.AUTO
 
-        # Yahoo should never be called -- cache served the data
+    def test_init_config_sets_ibkr_config(self):
+        """Config loading populates ibkr_config dict from data_source.ibkr settings."""
+        mock_cfg = self._mock_cfg()
+        mock_cfg.data_source.ibkr.port = 4002
+        with (
+            patch("src.config.get_config", return_value=mock_cfg),
+            patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"),
+        ):
+            f = HybridFetcher(use_config=True)
+        assert f.ibkr_config.get("port") == 4002
+
+    def test_init_config_caps_yahoo_rate_at_5(self):
+        """Yahoo rate limit is capped at 5 requests/min regardless of config value."""
+        mock_cfg = self._mock_cfg()
+        mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 60  # Higher than cap
+        with (
+            patch("src.config.get_config", return_value=mock_cfg),
+            patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"),
+        ):
+            f = HybridFetcher(use_config=True)
+        assert f.yahoo_limiter.max_per_minute <= 5
+
+    def test_init_config_fallback_enabled_propagated(self):
+        """fallback_enabled from config propagates to instance attribute."""
+        mock_cfg = self._mock_cfg()
+        mock_cfg.data_source.fallback_enabled = False
+        with (
+            patch("src.config.get_config", return_value=mock_cfg),
+            patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"),
+        ):
+            f = HybridFetcher(use_config=True)
+        assert f.fallback_enabled is False
+
+
+# =============================================================================
+# _check_sources — IBKR availability paths
+# =============================================================================
+
+
+class TestCheckSources:
+    """Tests for _check_sources() branch coverage."""
+
+    def test_check_sources_ibkr_available_when_ib_async_present(self):
+        """When IBKRConnector imports and IB_ASYNC_AVAILABLE=True, ibkr is available."""
+        mock_connector_module = MagicMock()
+        mock_connector_module.IB_ASYNC_AVAILABLE = True
+        mock_connector_module.IBKRConnector = MagicMock
+
+        with patch.dict("sys.modules", {"src.ibkr.connector": mock_connector_module}):
+            f = HybridFetcher(use_config=False)
+        assert f.sources_available.get("ibkr") is True
+
+    def test_check_sources_ibkr_unavailable_when_ib_async_false(self):
+        """When IB_ASYNC_AVAILABLE=False, ibkr marked unavailable."""
+        mock_connector_module = MagicMock()
+        mock_connector_module.IB_ASYNC_AVAILABLE = False
+        mock_connector_module.IBKRConnector = MagicMock
+
+        with patch.dict("sys.modules", {"src.ibkr.connector": mock_connector_module}):
+            f = HybridFetcher(use_config=False)
+        assert f.sources_available.get("ibkr") is False
+
+    def test_check_sources_ibkr_unavailable_on_import_error(self):
+        """When src.ibkr.connector cannot be imported, ibkr is False."""
+        import sys
+
+        saved = sys.modules.pop("src.ibkr.connector", None)
+        try:
+            # Make the import fail
+            with patch.dict("sys.modules", {"src.ibkr.connector": None}):
+                f = HybridFetcher(use_config=False)
+            assert f.sources_available.get("ibkr") is False
+        finally:
+            if saved is not None:
+                sys.modules["src.ibkr.connector"] = saved
+
+
+# =============================================================================
+# get_source_info
+# =============================================================================
+
+
+class TestGetSourceInfo:
+    """Tests for get_source_info() return value structure."""
+
+    def test_get_source_info_returns_both_sources(self, tmp_path):
+        """get_source_info() always returns dict with 'yahoo' and 'ibkr' keys."""
+        f = _make_fetcher(tmp_path)
+        info = f.get_source_info()
+        assert "yahoo" in info
+        assert "ibkr" in info
+
+    def test_get_source_info_yahoo_not_realtime(self, tmp_path):
+        """Yahoo DataSourceInfo.realtime is False."""
+        f = _make_fetcher(tmp_path)
+        assert f.get_source_info()["yahoo"].realtime is False
+
+    def test_get_source_info_ibkr_is_realtime(self, tmp_path):
+        """IBKR DataSourceInfo.realtime is True."""
+        f = _make_fetcher(tmp_path)
+        assert f.get_source_info()["ibkr"].realtime is True
+
+    def test_get_source_info_reflects_availability(self, tmp_path):
+        """available field matches sources_available dict."""
+        f = _make_fetcher(tmp_path)
+        f.sources_available = {"yahoo": True, "ibkr": False}
+        info = f.get_source_info()
+        assert info["yahoo"].available is True
+        assert info["ibkr"].available is False
+
+
+# =============================================================================
+# is_ibkr_available
+# =============================================================================
+
+
+class TestIsIbkrAvailable:
+    """Tests for is_ibkr_available() connection management logic."""
+
+    def test_returns_false_when_ibkr_not_in_sources(self, tmp_path):
+        """Returns False immediately if sources_available['ibkr'] is False."""
+        f = _make_fetcher(tmp_path)
+        f.sources_available = {"yahoo": True, "ibkr": False}
+        assert f.is_ibkr_available() is False
+
+    def test_returns_true_when_already_connected(self, tmp_path):
+        """Returns True when _ibkr_connector is set and _ibkr_connected is True."""
+        f = _make_fetcher(tmp_path)
+        f.sources_available = {"yahoo": True, "ibkr": True}
+        f._ibkr_connector = MagicMock()
+        f._ibkr_connected = True
+        assert f.is_ibkr_available() is True
+
+    def test_returns_false_during_cooldown(self, tmp_path):
+        """Returns False without attempting connect if within check_interval window."""
+        import time
+
+        f = _make_fetcher(tmp_path)
+        f.sources_available = {"yahoo": True, "ibkr": True}
+        f._ibkr_connected = False
+        f._ibkr_connector = None
+        f._ibkr_last_check = time.time()  # Just checked
+        f._ibkr_check_interval = 60
+        assert f.is_ibkr_available() is False
+
+    def test_attempts_connect_after_cooldown_expires(self, tmp_path):
+        """Tries to connect when cooldown has expired and IBKR not yet connected."""
+        f = _make_fetcher(tmp_path)
+        f.sources_available = {"yahoo": True, "ibkr": True}
+        f._ibkr_connected = False
+        f._ibkr_connector = None
+        f._ibkr_last_check = 0.0  # Long ago — cooldown expired
+
+        mock_connector = MagicMock()
+        mock_connector.connect.return_value = True
+        mock_connector_cls = MagicMock(return_value=mock_connector)
+
+        with patch.dict(
+            "sys.modules",
+            {
+                "src.ibkr.connector": MagicMock(
+                    IBKRConnector=mock_connector_cls, IB_ASYNC_AVAILABLE=True
+                )
+            },
+        ):
+            result = f.is_ibkr_available()
+
+        assert result is True
+        assert f._ibkr_connected is True
+
+    def test_connect_failure_returns_false(self, tmp_path):
+        """Returns False and marks disconnected if connector.connect() returns False."""
+        f = _make_fetcher(tmp_path)
+        f.sources_available = {"yahoo": True, "ibkr": True}
+        f._ibkr_connected = False
+        f._ibkr_connector = None
+        f._ibkr_last_check = 0.0
+
+        mock_connector = MagicMock()
+        mock_connector.connect.return_value = False
+
+        with patch.dict(
+            "sys.modules",
+            {
+                "src.ibkr.connector": MagicMock(
+                    IBKRConnector=MagicMock(return_value=mock_connector),
+                    IB_ASYNC_AVAILABLE=True,
+                )
+            },
+        ):
+            result = f.is_ibkr_available()
+
+        assert result is False
+        assert f._ibkr_connected is False
+
+    def test_connect_exception_returns_false(self, tmp_path):
+        """Returns False gracefully when IBKRConnector raises during connect attempt."""
+        f = _make_fetcher(tmp_path)
+        f.sources_available = {"yahoo": True, "ibkr": True}
+        f._ibkr_connected = False
+        f._ibkr_connector = None
+        f._ibkr_last_check = 0.0
+
+        with patch.dict(
+            "sys.modules",
+            {
+                "src.ibkr.connector": MagicMock(
+                    IBKRConnector=MagicMock(
+                        side_effect=ConnectionRefusedError("refused")
+                    ),
+                    IB_ASYNC_AVAILABLE=True,
+                )
+            },
+        ):
+            result = f.is_ibkr_available()
+
+        assert result is False
+
+
+# =============================================================================
+# fetch() — OHLCV parquet cache hit
+# =============================================================================
+
+
+class TestFetchOhlcvCacheHit:
+    """Test that the parquet-layer OHLCV cache short-circuits fetch()."""
+
+    def test_fetch_returns_cached_df_without_calling_yahoo(self, tmp_path):
+        """fetch() serves from OHLCVCache when data is already cached."""
+        f = _make_fetcher(tmp_path)
+        cached_df = _make_ohlcv(n=30, base_price=150.0)
+        # Pre-populate the parquet cache
+        f._ohlcv_cache.put("AAPL", "5m", cached_df)
+
+        with patch.object(f, "_fetch_yahoo") as yahoo_mock:
+            result = f.fetch("AAPL", interval="5m", period="1d")
+
         yahoo_mock.assert_not_called()
         assert result is not None
         assert len(result) == 30
-        mock_store.is_data_fresh.assert_called_once_with("AAPL", "5m")
 
-    def test_cache_expiry(self, fetcher):
-        """After TTL expires (stale cache), data is refetched from Yahoo."""
-        from unittest.mock import MagicMock
+    def test_fetch_writes_to_ohlcv_cache_after_yahoo_fetch(self, tmp_path):
+        """fetch() stores result in OHLCVCache after a successful Yahoo fetch."""
+        f = _make_fetcher(tmp_path)
+        fresh_df = _make_ohlcv(n=40, base_price=200.0)
 
-        fresh_df = _make_ohlcv(n=40, base_price=180.0)
-        mock_store = MagicMock()
-        # Cache is stale
-        mock_store.is_data_fresh.return_value = False
-        fetcher.cache_store = mock_store
+        with patch.object(f, "_fetch_yahoo", return_value=fresh_df):
+            f.fetch("MSFT", interval="5m", period="1d")
 
-        with patch.object(fetcher, "_fetch_yahoo", return_value=fresh_df) as yahoo_mock:
-            result = fetcher.fetch("AAPL", interval="5m", period="1d")
+        # Second fetch should hit parquet cache without calling Yahoo
+        with patch.object(f, "_fetch_yahoo") as yahoo_mock2:
+            result2 = f.fetch("MSFT", interval="5m", period="1d")
 
-        # Yahoo SHOULD be called because cache is stale
-        yahoo_mock.assert_called_once_with("AAPL", "5m", "1d")
+        yahoo_mock2.assert_not_called()
+        assert result2 is not None
+
+    def test_fetch_auto_uses_ibkr_when_available(self, tmp_path):
+        """fetch(source='auto') routes to IBKR when it is available."""
+        f = _make_fetcher(tmp_path, source=DataSource.AUTO)
+        ibkr_df = _make_ohlcv(n=20, base_price=300.0)
+
+        with (
+            patch.object(f, "is_ibkr_available", return_value=True),
+            patch.object(f, "_fetch_ibkr", return_value=ibkr_df) as ibkr_mock,
+            patch.object(f, "_fetch_yahoo") as yahoo_mock,
+        ):
+            result = f.fetch("SPY", interval="5m", period="1d")
+
+        ibkr_mock.assert_called_once()
+        yahoo_mock.assert_not_called()
         assert result is not None
-        assert len(result) == 40
-        # New data should be stored back to cache
-        mock_store.store_ohlcv.assert_called_once_with("AAPL", "5m", fresh_df)
+
+
+# =============================================================================
+# _period_to_days — additional units
+# =============================================================================
+
+
+class TestPeriodToDaysAdditional:
+    """Cover remaining period unit branches: 'week', 'month', 'year' long forms."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_long_form_day(self, fetcher):
+        assert fetcher._period_to_days("2days") == 2
+        assert fetcher._period_to_days("1day") == 1
+
+    def test_long_form_week(self, fetcher):
+        assert fetcher._period_to_days("2week") == 14
+        assert fetcher._period_to_days("3weeks") == 21
+
+    def test_long_form_month(self, fetcher):
+        assert fetcher._period_to_days("2month") == 60
+        assert fetcher._period_to_days("6months") == 180
+
+    def test_long_form_year(self, fetcher):
+        assert fetcher._period_to_days("2year") == 730
+        assert fetcher._period_to_days("3years") == 1095
+
+    def test_unknown_unit_returns_numeric_value(self, fetcher):
+        """Unknown unit 'x' returns just the numeric part as days."""
+        result = fetcher._period_to_days("7x")
+        assert result == 7  # Falls through to default: return num
+
+
+# =============================================================================
+# _to_yahoo_ticker — symbol translation
+# =============================================================================
+
+
+class TestToYahooTicker:
+    """Tests for the _to_yahoo_ticker() static method."""
+
+    def test_plain_symbol_passes_through(self):
+        """Non-special symbols pass through unchanged."""
+        assert HybridFetcher._to_yahoo_ticker("AAPL") == "AAPL"
+        assert HybridFetcher._to_yahoo_ticker("BTC-USD") == "BTC-USD"
+        assert HybridFetcher._to_yahoo_ticker("MSFT.L") == "MSFT.L"
+
+    def test_fut_suffix_uses_registry(self):
+        """MES-FUT translates via futures registry to ES=F."""
+        result = HybridFetcher._to_yahoo_ticker("MES-FUT")
+        # The registry should map MES-FUT -> ES=F (or similar)
+        assert result != "MES-FUT"  # Was translated
+
+    def test_fx_suffix_uses_registry(self):
+        """EURUSD-FX translates via forex registry to EURUSD=X."""
+        result = HybridFetcher._to_yahoo_ticker("EURUSD-FX")
+        assert "=X" in result or result != "EURUSD-FX"
+
+    def test_fut_suffix_unknown_returns_original(self):
+        """Unknown -FUT symbol that has no spec returns original."""
+        result = HybridFetcher._to_yahoo_ticker("UNKNOWN-FUT")
+        assert result == "UNKNOWN-FUT"
+
+    def test_fx_suffix_unknown_returns_original(self):
+        """Unknown -FX symbol with no forex spec returns original."""
+        result = HybridFetcher._to_yahoo_ticker("UNKNOWN-FX")
+        assert result == "UNKNOWN-FX"
+
+    def test_cfd_suffix_uses_registry(self):
+        """Known -CFD symbol translates via CFD registry."""
+        # SPX500-CFD or similar; may return original if not in registry
+        result = HybridFetcher._to_yahoo_ticker("SPX500-CFD")
+        # Should not crash regardless of registry content
+        assert isinstance(result, str)
+
+    def test_cfd_suffix_unknown_returns_original(self):
+        """Unknown -CFD symbol returns original string."""
+        result = HybridFetcher._to_yahoo_ticker("UNKNOWN-CFD")
+        assert result == "UNKNOWN-CFD"
+
+
+# =============================================================================
+# _fetch_yahoo — additional paths
+# =============================================================================
+
+
+class TestFetchYahooAdditional:
+    """Additional _fetch_yahoo paths not covered by existing tests."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_fetch_yahoo_network_exception_returns_none(self, fetcher):
+        """When yfinance.Ticker.history raises, _fetch_yahoo returns None."""
+        mock_ticker = MagicMock()
+        mock_ticker.history.side_effect = ConnectionError("DNS failure")
+        mock_yf = MagicMock()
+        mock_yf.Ticker.return_value = mock_ticker
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            result = fetcher._fetch_yahoo("AAPL", "5m", "1d")
+
+        assert result is None
+
+    def test_fetch_yahoo_multiindex_columns_flattened(self, fetcher):
+        """MultiIndex columns from yfinance are flattened to single-level lowercase.
+
+        Yahoo Finance returns MultiIndex with level 0 = Price field (Open/Close etc.)
+        and level 1 = Ticker symbol. _fetch_yahoo does droplevel(1) to keep field names.
+        """
+        n = 30
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        # Simulate yfinance returning MultiIndex: level 0 = Price field, level 1 = Ticker
+        arrays = [
+            ["Open", "High", "Low", "Close", "Volume"],  # level 0: price fields
+            ["AAPL", "AAPL", "AAPL", "AAPL", "AAPL"],  # level 1: ticker
+        ]
+        multi_cols = pd.MultiIndex.from_arrays(arrays)
+        import numpy as np
+
+        data = np.column_stack(
+            [
+                [150.0] * n,  # Open
+                [151.0] * n,  # High
+                [149.0] * n,  # Low
+                [150.5] * n,  # Close
+                [1000] * n,  # Volume
+            ]
+        )
+        df_multi = pd.DataFrame(data, columns=multi_cols, index=dates)
+
+        mock_ticker = MagicMock()
+        mock_ticker.history.return_value = df_multi
+        mock_yf = MagicMock()
+        mock_yf.Ticker.return_value = mock_ticker
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            result = fetcher._fetch_yahoo("AAPL", "5m", "1d")
+
+        assert result is not None
+        # Columns should be single-level, lowercase
+        assert all(c == c.lower() for c in result.columns)
+        assert "close" in result.columns
+
+
+# =============================================================================
+# _fetch_ibkr — symbol type routing and error paths
+# =============================================================================
+
+
+class TestFetchIBKRAdditional:
+    """Additional _fetch_ibkr paths: interval mapping, period mapping, stock types."""
+
+    @pytest.fixture
+    def ibkr_fetcher(self, tmp_path):
+        """Fetcher with IBKR connected."""
+        f = _make_fetcher(tmp_path, source=DataSource.IBKR)
+        f.sources_available = {"yahoo": True, "ibkr": True}
+        f._ibkr_connected = True
+        return f
+
+    def _make_bars(self, n=3, price=100.0):
+        """Generate minimal bar dicts for IBKR response."""
+        return [
+            {
+                "time": f"2026-02-14 10:0{i}:00",
+                "open": price,
+                "high": price + 1,
+                "low": price - 0.5,
+                "close": price + 0.5,
+                "volume": 1000 + i,
+            }
+            for i in range(n)
+        ]
+
+    def test_fetch_ibkr_returns_none_when_not_connected(self, ibkr_fetcher):
+        """Returns None immediately when _ibkr_connected is False."""
+        ibkr_fetcher._ibkr_connected = False
+        ibkr_fetcher._ibkr_connector = None
+        result = ibkr_fetcher._fetch_ibkr("AAPL", "5m", "1d")
+        assert result is None
+
+    def test_fetch_ibkr_returns_none_for_unsupported_interval(self, ibkr_fetcher):
+        """4h interval is not in IBKR interval_map, returns None (fallback to Yahoo)."""
+        mock_connector = MagicMock()
+        ibkr_fetcher._ibkr_connector = mock_connector
+        result = ibkr_fetcher._fetch_ibkr("AAPL", "4h", "1d")
+        assert result is None
+        mock_connector.get_historical_data.assert_not_called()
+
+    def test_fetch_ibkr_us_stock_uses_smart_exchange(self, ibkr_fetcher):
+        """US stocks (no dot, no -USD) use STK/SMART/USD."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        ibkr_fetcher._fetch_ibkr("NVDA", "5m", "1d")
+        assert calls["security_type"] == "STK"
+        assert calls["exchange"] == "SMART"
+        assert calls["currency"] == "USD"
+        assert calls["symbol"] == "NVDA"
+
+    def _make_bars(self, n=3, price=100.0):
+        return [
+            {
+                "time": f"2026-02-14 10:0{i}:00",
+                "open": price,
+                "high": price + 1,
+                "low": price - 0.5,
+                "close": price + 0.5,
+                "volume": 1000,
+            }
+            for i in range(n)
+        ]
+
+    def test_fetch_ibkr_european_stock_lse_suffix(self, ibkr_fetcher):
+        """UK stocks (.L suffix) use LSE exchange and GBP currency."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        ibkr_fetcher._fetch_ibkr("HSBA.L", "5m", "1d")
+        assert calls["exchange"] == "LSE"
+        assert calls["currency"] == "GBP"
+
+    def test_fetch_ibkr_lse_period_symbol_gets_dot_appended(self, ibkr_fetcher):
+        """LSE 'period symbols' (BP, BA, etc.) get '.' appended to base_symbol."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        ibkr_fetcher._fetch_ibkr("BP.L", "5m", "1d")
+        assert calls["symbol"] == "BP."
+
+    def test_fetch_ibkr_tokyo_stock_uses_tsej_and_jpy(self, ibkr_fetcher):
+        """Japanese stocks (.T suffix) use TSEJ exchange and JPY currency."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        ibkr_fetcher._fetch_ibkr("7203.T", "5m", "1d")
+        assert calls["exchange"] == "TSEJ"
+        assert calls["currency"] == "JPY"
+
+    def test_fetch_ibkr_zerohash_crypto(self, ibkr_fetcher):
+        """DOGE-USD uses ZEROHASH exchange (in zerohash_cryptos set)."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        ibkr_fetcher._fetch_ibkr("DOGE-USD", "5m", "1d")
+        assert calls["exchange"] == "ZEROHASH"
+        assert calls["security_type"] == "CRYPTO"
+        assert calls["symbol"] == "DOGE"
+
+    def test_fetch_ibkr_no_bars_returns_none(self, ibkr_fetcher):
+        """Empty bars list from IBKR returns None."""
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.return_value = []
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        result = ibkr_fetcher._fetch_ibkr("AAPL", "5m", "1d")
+        assert result is None
+
+    def test_fetch_ibkr_connection_error_marks_disconnected(self, ibkr_fetcher):
+        """ConnectionError marks _ibkr_connected=False."""
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = ConnectionError("refused")
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        result = ibkr_fetcher._fetch_ibkr("AAPL", "5m", "1d")
+        assert result is None
+        assert ibkr_fetcher._ibkr_connected is False
+
+    def test_fetch_ibkr_timeout_error_marks_disconnected(self, ibkr_fetcher):
+        """TimeoutError marks _ibkr_connected=False."""
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = TimeoutError("timed out")
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        result = ibkr_fetcher._fetch_ibkr("AAPL", "5m", "1d")
+        assert result is None
+        assert ibkr_fetcher._ibkr_connected is False
+
+    def test_fetch_ibkr_data_error_does_not_mark_disconnected(self, ibkr_fetcher):
+        """Non-connection errors (ValueError) don't mark IBKR as disconnected."""
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = ValueError("bad symbol")
+        ibkr_fetcher._ibkr_connector = mock_connector
+        ibkr_fetcher._ibkr_connected = True
+
+        result = ibkr_fetcher._fetch_ibkr("BADBADSYMBOL", "5m", "1d")
+        assert result is None
+        # Connected state should still be True (data error, not connection error)
+        assert ibkr_fetcher._ibkr_connected is True
+
+    def test_fetch_ibkr_period_default_fallback(self, ibkr_fetcher):
+        """Period not in period_map falls back to '5 D' default."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        ibkr_fetcher._fetch_ibkr("AAPL", "1d", "90d")  # 90d not in period_map
+        assert calls["duration"] == "5 D"
+
+
+# =============================================================================
+# fetch_batch — IB-only symbol filtering
+# =============================================================================
+
+
+class TestFetchBatchIBOnlyFiltering:
+    """Test that fetch_batch skips futures/forex/CFD symbols in Yahoo batch."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_futures_symbols_excluded_from_yahoo_batch(self, fetcher):
+        """Futures symbols (MES-FUT) are excluded from Yahoo batch and return None."""
+        mock_yf = MagicMock()
+        # Build a batch df for the one Yahoo-compatible symbol
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=50, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": 175.0,
+                "High": 176.0,
+                "Low": 174.0,
+                "Close": 175.5,
+                "Volume": 5000,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(
+                ["AAPL", "MES-FUT"], interval="5m", period="1d"
+            )
+
+        assert "MES-FUT" in results
+        assert results["MES-FUT"] is None
+        # AAPL should still succeed
+        assert results.get("AAPL") is not None
+
+    def test_forex_symbols_excluded_from_yahoo_batch(self, fetcher):
+        """Forex symbols (EURUSD-FX) are excluded from Yahoo batch and return None."""
+        mock_yf = MagicMock()
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=50, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": 175.0,
+                "High": 176.0,
+                "Low": 174.0,
+                "Close": 175.5,
+                "Volume": 5000,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(
+                ["AAPL", "EURUSD-FX"], interval="5m", period="1d"
+            )
+
+        assert results.get("EURUSD-FX") is None
+
+    def test_all_ib_only_symbols_returns_none_results_without_api_call(self, fetcher):
+        """When ALL symbols are IB-only, no yf.download call is made."""
+        mock_yf = MagicMock()
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(
+                ["MES-FUT", "EURUSD-FX"], interval="5m", period="1d"
+            )
+
+        mock_yf.download.assert_not_called()
+        assert results.get("MES-FUT") is None
+        assert results.get("EURUSD-FX") is None
+
+    def test_all_symbols_cached_skips_yf_download(self, fetcher):
+        """When all symbols are in OHLCV cache, yf.download is never called."""
+        mock_yf = MagicMock()
+        cached_df = _make_ohlcv(n=30)
+        # Pre-populate cache for both symbols
+        fetcher._ohlcv_cache.put("AAPL", "5m", cached_df)
+        fetcher._ohlcv_cache.put("MSFT", "5m", cached_df)
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
+
+        mock_yf.download.assert_not_called()
+        assert results["AAPL"] is not None
+        assert results["MSFT"] is not None
+
+
+# =============================================================================
+# fetch_batch — error paths (timeout, exception, None/empty batch)
+# =============================================================================
+
+
+class TestFetchBatchErrorPaths:
+    """Test fetch_batch error handling: timeout, exception, None/empty result."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_batch_timeout_returns_none_for_all_symbols(self, fetcher):
+        """When batch download times out, all uncached symbols return None."""
+        from concurrent.futures import TimeoutError as FTE
+
+        mock_yf = MagicMock()
+        mock_future = MagicMock()
+        mock_future.result.side_effect = FTE("timeout")
+
+        mock_executor = MagicMock()
+        mock_executor.__enter__ = lambda s: s
+        mock_executor.__exit__ = lambda s, *a: None
+        mock_executor.submit.return_value = mock_future
+
+        with (
+            patch.dict("sys.modules", {"yfinance": mock_yf}),
+            patch(
+                "src.market_data.hybrid_fetcher.ThreadPoolExecutor",
+                return_value=mock_executor,
+            ),
+        ):
+            results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
+
+        assert results["AAPL"] is None
+        assert results["MSFT"] is None
+
+    def test_batch_executor_exception_returns_none_for_all(self, fetcher):
+        """When future.result() raises non-timeout exception, all symbols get None."""
+        mock_yf = MagicMock()
+        mock_future = MagicMock()
+        mock_future.result.side_effect = RuntimeError("executor failed")
+
+        mock_executor = MagicMock()
+        mock_executor.__enter__ = lambda s: s
+        mock_executor.__exit__ = lambda s, *a: None
+        mock_executor.submit.return_value = mock_future
+
+        with (
+            patch.dict("sys.modules", {"yfinance": mock_yf}),
+            patch(
+                "src.market_data.hybrid_fetcher.ThreadPoolExecutor",
+                return_value=mock_executor,
+            ),
+        ):
+            results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
+
+        assert results["AAPL"] is None
+        assert results["MSFT"] is None
+
+    def test_batch_returns_none_batch_result(self, fetcher):
+        """When yf.download returns None, all symbols get None."""
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = None
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
+
+        assert results["AAPL"] is None
+        assert results["MSFT"] is None
+
+    def test_batch_returns_empty_batch_df(self, fetcher):
+        """When yf.download returns an empty DataFrame, all symbols get None."""
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = pd.DataFrame()
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
+
+        assert results["AAPL"] is None
+        assert results["MSFT"] is None
+
+    def test_batch_outer_exception_returns_all_none(self, fetcher):
+        """When yfinance itself raises (import error scenario), all symbols get None."""
+        with patch.dict("sys.modules", {"yfinance": None}):
+            results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
+
+        assert results["AAPL"] is None
+        assert results["MSFT"] is None
+
+
+# =============================================================================
+# fetch_batch — single-symbol MultiIndex column flattening
+# =============================================================================
+
+
+class TestFetchBatchSingleSymbol:
+    """Test single-symbol batch where yfinance returns MultiIndex columns."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_single_symbol_multiindex_columns_flattened(self, fetcher):
+        """Single-symbol batch with MultiIndex columns is correctly flattened.
+
+        yfinance single-symbol batch returns MultiIndex with:
+          level 0 = ticker (e.g. 'AAPL'), level 1 = field (Open/Close/etc.)
+        The code does get_level_values(1) to extract price field names.
+        """
+        import numpy as np
+
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        # Single-symbol batch: level 0 = ticker, level 1 = price field
+        arrays = [
+            ["AAPL", "AAPL", "AAPL", "AAPL", "AAPL"],  # level 0: ticker
+            ["Open", "High", "Low", "Close", "Volume"],  # level 1: price fields
+        ]
+        multi_cols = pd.MultiIndex.from_arrays(arrays)
+        data = np.ones((n, 5)) * 150.0
+        batch_df = pd.DataFrame(data, columns=multi_cols, index=dates)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL"], interval="5m", period="1d")
+
+        assert "AAPL" in results
+        assert results["AAPL"] is not None
+
+    def test_single_symbol_ticker_not_in_batch_levels(self, fetcher):
+        """When ticker not in multi-index level 0, symbol gets None."""
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=50, freq="5min")
+        # Batch has MSFT but we ask for AAPL
+        msft_df = pd.DataFrame(
+            {
+                "Open": 380.0,
+                "High": 381.0,
+                "Low": 379.0,
+                "Close": 380.5,
+                "Volume": 3000,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"MSFT": msft_df, "AAPL": msft_df.copy()}, axis=1)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(
+                ["AAPL", "FAKE123"], interval="5m", period="1d"
+            )
+
+        # FAKE123 should not be in multi-index and should be None
+        assert results.get("FAKE123") is None
+
+
+# =============================================================================
+# _clean_bad_ticks — >20% outliers keeps original
+# =============================================================================
+
+
+class TestCleanBadTicksHighOutlierRate:
+    """Test that >20% outlier rate preserves original data (real volatility)."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_high_outlier_rate_preserves_original(self, fetcher):
+        """When >20% of bars are outliers, original DataFrame is returned unchanged.
+
+        The _clean_bad_ticks guard: if num_outliers / len(df) > 0.20 → return df.
+        We create a dataset where alternating bars have huge spikes (50% of data).
+        """
+        n = 50
+        # Alternate between 100.0 and 200.0 so that 50% are outliers after rolling
+        # median stabilizes around 100. With 25 bars at 200 = 50% outlier rate.
+        prices = [200.0 if i % 2 == 0 else 100.0 for i in range(n)]
+
+        df = pd.DataFrame(
+            {
+                "close": prices,
+                "open": prices,
+                "high": [p + 1 for p in prices],
+                "low": [p - 1 for p in prices],
+                "volume": [1000] * n,
+            }
+        )
+        result = fetcher._clean_bad_ticks(df, "VOLATILE")
+        # >20% outliers → return original data intact (not filtered)
+        assert len(result) == n
+
+    def test_zero_median_does_not_raise(self, fetcher):
+        """All-zero close prices (zero rolling median) do not cause ZeroDivisionError."""
+        n = 30
+        df = pd.DataFrame(
+            {
+                "close": [0.0] * n,
+                "volume": [1000] * n,
+            }
+        )
+        # Should not raise, returns df as-is (< 25 rows returns early,
+        # but here n=30 so we exercise the zero-median guard)
+        result = fetcher._clean_bad_ticks(df, "ZERO")
+        assert result is not None
+
+
+# =============================================================================
+# disconnect and lifecycle
+# =============================================================================
+
+
+class TestDisconnectAndLifecycle:
+    """Tests for disconnect(), get_current_price(), __repr__, __del__."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_disconnect_when_connected(self, fetcher):
+        """disconnect() calls connector.disconnect() and resets state."""
+        mock_connector = MagicMock()
+        fetcher._ibkr_connector = mock_connector
+        fetcher._ibkr_connected = True
+
+        fetcher.disconnect()
+
+        mock_connector.disconnect.assert_called_once()
+        assert fetcher._ibkr_connected is False
+        assert fetcher._ibkr_connector is None
+
+    def test_disconnect_when_not_connected_is_noop(self, fetcher):
+        """disconnect() when not connected does nothing and doesn't raise."""
+        fetcher._ibkr_connector = None
+        fetcher._ibkr_connected = False
+        fetcher.disconnect()  # Should not raise
+
+    def test_disconnect_handles_connector_exception(self, fetcher):
+        """disconnect() silently ignores exceptions from connector.disconnect()."""
+        mock_connector = MagicMock()
+        mock_connector.disconnect.side_effect = OSError("broken pipe")
+        fetcher._ibkr_connector = mock_connector
+        fetcher._ibkr_connected = True
+
+        fetcher.disconnect()  # Should not raise
+
+        assert fetcher._ibkr_connected is False
+        assert fetcher._ibkr_connector is None
+
+    def test_get_current_price_returns_last_close(self, fetcher):
+        """get_current_price() returns the last close from a 1m/1d fetch."""
+        df = _make_ohlcv(n=10, base_price=500.0)
+        with patch.object(fetcher, "fetch", return_value=df):
+            price = fetcher.get_current_price("NVDA")
+        assert price == pytest.approx(float(df["close"].iloc[-1]), abs=0.01)
+
+    def test_get_current_price_returns_none_when_fetch_fails(self, fetcher):
+        """get_current_price() returns None when fetch() returns None."""
+        with patch.object(fetcher, "fetch", return_value=None):
+            price = fetcher.get_current_price("BADBAD")
+        assert price is None
+
+    def test_get_current_price_returns_none_for_empty_df(self, fetcher):
+        """get_current_price() returns None when fetch() returns empty DataFrame."""
+        with patch.object(fetcher, "fetch", return_value=pd.DataFrame()):
+            price = fetcher.get_current_price("EMPTY")
+        assert price is None
+
+    def test_repr_shows_source_and_connection_state(self, fetcher):
+        """__repr__ includes source value and connected/disconnected label."""
+        fetcher._ibkr_connected = False
+        r = repr(fetcher)
+        assert "yahoo" in r or "ibkr" in r or "auto" in r
+        assert "disconnected" in r
+
+    def test_repr_shows_connected_when_ibkr_up(self, fetcher):
+        """__repr__ shows 'connected' when _ibkr_connected is True."""
+        fetcher._ibkr_connected = True
+        r = repr(fetcher)
+        assert "connected" in r
+
+
+# =============================================================================
+# get_hybrid_fetcher singleton
+# =============================================================================
+
+
+class TestGetHybridFetcherSingleton:
+    """Tests for the module-level singleton accessor."""
+
+    def test_get_hybrid_fetcher_returns_instance(self):
+        """get_hybrid_fetcher() returns a HybridFetcher instance."""
+        import src.market_data.hybrid_fetcher as module
+
+        # Reset singleton to ensure fresh construction
+        original = module._fetcher
+        module._fetcher = None
+        try:
+            with patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"):
+                fetcher = get_hybrid_fetcher()
+            assert isinstance(fetcher, HybridFetcher)
+        finally:
+            module._fetcher = original
+
+    def test_get_hybrid_fetcher_returns_same_instance_on_second_call(self):
+        """get_hybrid_fetcher() returns the same object on repeated calls."""
+        import src.market_data.hybrid_fetcher as module
+
+        original = module._fetcher
+        module._fetcher = None
+        try:
+            with patch("src.market_data.hybrid_fetcher.HybridFetcher._check_sources"):
+                f1 = get_hybrid_fetcher()
+                f2 = get_hybrid_fetcher()
+            assert f1 is f2
+        finally:
+            module._fetcher = original
+
+
+# =============================================================================
+# Additional fetch() routing edge cases
+# =============================================================================
+
+
+class TestFetchAdditionalRouting:
+    """Additional fetch() routing edge cases covering remaining branches."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_fetch_returns_none_when_yahoo_fails(self, fetcher):
+        """fetch() returns None when _fetch_yahoo returns None."""
+        with patch.object(fetcher, "_fetch_yahoo", return_value=None):
+            result = fetcher.fetch("BADBAD", interval="5m", period="1d")
+        assert result is None
+
+    def test_fetch_ibkr_source_with_ibkr_success_no_fallback(self, fetcher):
+        """When source=ibkr and IBKR succeeds, Yahoo is not called."""
+        ibkr_df = _make_ohlcv(n=20)
+        with (
+            patch.object(fetcher, "_fetch_ibkr", return_value=ibkr_df) as ibkr_mock,
+            patch.object(fetcher, "_fetch_yahoo") as yahoo_mock,
+        ):
+            result = fetcher.fetch("AAPL", source="ibkr")
+        ibkr_mock.assert_called_once()
+        yahoo_mock.assert_not_called()
+        assert result is not None
+
+    def test_fetch_empty_df_from_yahoo_is_not_cached(self, tmp_path):
+        """Empty DataFrame from Yahoo is not stored in OHLCVCache."""
+        fetcher = _make_fetcher(tmp_path)
+        empty_df = pd.DataFrame()
+        with patch.object(fetcher, "_fetch_yahoo", return_value=empty_df):
+            fetcher.fetch("EMPTY", interval="5m", period="1d")
+        # Second call should still invoke Yahoo (empty df was not cached)
+        with patch.object(fetcher, "_fetch_yahoo", return_value=None) as yahoo_mock2:
+            fetcher.fetch("EMPTY", interval="5m", period="1d")
+        yahoo_mock2.assert_called_once()
+
+    def test_fetch_successful_df_is_cached_parquet(self, tmp_path):
+        """Non-empty DataFrame from Yahoo is stored in OHLCVCache parquet cache."""
+        fetcher = _make_fetcher(tmp_path)
+        fresh_df = _make_ohlcv(n=40, base_price=175.0)
+        with patch.object(fetcher, "_fetch_yahoo", return_value=fresh_df):
+            result1 = fetcher.fetch("TSLA", interval="5m", period="1d")
+        assert result1 is not None
+        # Second call should hit parquet cache (Yahoo not called again)
+        with patch.object(fetcher, "_fetch_yahoo") as yahoo_mock2:
+            result2 = fetcher.fetch("TSLA", interval="5m", period="1d")
+        yahoo_mock2.assert_not_called()
+        assert result2 is not None

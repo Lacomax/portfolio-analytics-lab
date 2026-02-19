@@ -159,10 +159,6 @@ class HybridFetcher:
         # Reduce from 30 to 5 to stay safely under limit
         self.yahoo_limiter = RateLimiter(max_per_minute=5, backoff_base=2.0)
 
-        # Market data cache (SQLite persistent cache)
-        self.cache_enabled = False
-        self.cache_store = None
-
         # Parquet-based OHLCV disk cache with TTL per timeframe
         self._ohlcv_cache = OHLCVCache()
 
@@ -191,21 +187,6 @@ class HybridFetcher:
                     max_per_minute=max_rpm,
                     backoff_base=max(ds_cfg.rate_limit.backoff_base_seconds, 2.0),
                 )
-
-                # Initialize market data cache if enabled
-                cache_cfg = cfg._raw.get("market_data_cache", {})
-                self.cache_enabled = cache_cfg.get("enabled", False)
-                if self.cache_enabled:
-                    try:
-                        from src.persistence.market_data_store import MarketDataStore
-
-                        self.cache_store = MarketDataStore(
-                            db_path=cache_cfg.get("db_path"), config=cache_cfg
-                        )
-                        logger.info("Market data cache enabled")
-                    except Exception as cache_err:
-                        logger.warning(f"Failed to initialize cache: {cache_err}")
-                        self.cache_enabled = False
 
                 # Use source from config if not overridden
                 if source is None:
@@ -333,7 +314,6 @@ class HybridFetcher:
         interval: str = "5m",
         period: str = "1d",
         source: str | None = None,
-        use_cache: bool | None = None,
     ) -> pd.DataFrame | None:
         """
         Fetch market data with automatic fallback and caching.
@@ -343,40 +323,15 @@ class HybridFetcher:
             interval: Bar interval (1m, 5m, 15m, 1h, 1d)
             period: Lookback period (1d, 5d, 1mo, etc.)
             source: Override source ('yahoo', 'ibkr')
-            use_cache: Override cache setting (None = use config)
 
         Returns:
             DataFrame with OHLCV data (columns: open, high, low, close, volume)
         """
-        # Determine if cache should be used
-        cache_enabled = self.cache_enabled if use_cache is None else use_cache
-
         # Try parquet disk cache first (fast, TTL-based)
         cached = self._ohlcv_cache.get(symbol, interval)
         if cached is not None:
             logger.debug("OHLCV cache hit: %s %s", symbol, interval)
             return cached
-
-        # Try SQLite cache if enabled
-        if cache_enabled and self.cache_store:
-            try:
-                # Check if cached data is fresh
-                if self.cache_store.is_data_fresh(symbol, interval):
-                    # Parse period to determine how much data we need
-                    period_days = self._period_to_days(period)
-
-                    # Get cached data
-                    df = self.cache_store.get_ohlcv(
-                        symbol, interval, period_days=period_days
-                    )
-                    if df is not None and not df.empty:
-                        logger.debug(f"CACHE HIT: {symbol} {interval} (saved API call)")
-                        return df
-                    logger.debug(f"Cache hit but empty: {symbol} {interval}")
-                else:
-                    logger.debug(f"Cache stale: {symbol} {interval}")
-            except Exception as e:
-                logger.warning(f"Cache read error for {symbol}: {e}")
 
         # Determine source
         use_source = source or self.source.value
@@ -395,14 +350,6 @@ class HybridFetcher:
                 df = self._fetch_yahoo(symbol, interval, period)
         else:
             df = self._fetch_yahoo(symbol, interval, period)
-
-        # Store in cache if successful fetch and cache enabled
-        if df is not None and not df.empty and cache_enabled and self.cache_store:
-            try:
-                self.cache_store.store_ohlcv(symbol, interval, df)
-                logger.debug(f"Cached: {symbol} {interval} ({len(df)} bars)")
-            except Exception as e:
-                logger.warning(f"Cache write error for {symbol}: {e}")
 
         # Write to parquet disk cache for next fetch
         if df is not None and not df.empty:

@@ -12,9 +12,10 @@ Usage:
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
+
+from src.utils.file_io import safe_read_json
 
 logger = logging.getLogger(__name__)
 
@@ -47,13 +48,15 @@ def load_validated_symbols(path: Path | None = None) -> dict[str, str]:
         Returns empty dict on error.
     """
     watchlist_path = path or _DEFAULT_WATCHLIST_PATH
+    data = safe_read_json(watchlist_path)
+    if not data:
+        logger.error(
+            "Error loading watchlist from %s: file missing or invalid JSON",
+            watchlist_path,
+        )
+        return {}
     symbols: dict[str, str] = {}
-    try:
-        with open(watchlist_path, encoding="utf-8") as f:
-            data = json.load(f)
-        for key, timeframe in _WATCHLIST_KEYS:
-            for sym in data.get(key, []):
-                symbols[sym] = timeframe
-    except Exception as e:
-        logger.error("Error loading watchlist from %s: %s", watchlist_path, e)
+    for key, timeframe in _WATCHLIST_KEYS:
+        for sym in data.get(key, []):
+            symbols[sym] = timeframe
     return symbols

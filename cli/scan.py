@@ -22,6 +22,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
+from src.utils.file_io import safe_read_json
+
 logger = logging.getLogger(__name__)
 
 # Try imports
@@ -67,9 +69,8 @@ except ImportError:
 
 # H8 FIX: Load watchlist from validated_watchlist.json instead of hardcoding
 _WATCHLIST_FILE = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
-try:
-    with open(_WATCHLIST_FILE) as f:
-        _watchlist_data = json.load(f)
+_watchlist_data = safe_read_json(_WATCHLIST_FILE)
+if _watchlist_data:
     # Extract symbols by category
     _us_stocks = _watchlist_data.get("us_stocks", [])
     _crypto = _watchlist_data.get("crypto", [])
@@ -82,7 +83,7 @@ try:
         CORE_WATCHLIST + _european[:5] + _asian[:5]
     )  # Add international
     CRYPTO_WATCHLIST = _crypto if _crypto else ["BTC-USD", "ETH-USD", "SOL-USD"]
-except (FileNotFoundError, json.JSONDecodeError):
+else:
     # Fallback to minimal watchlists
     VALIDATED_WATCHLIST = ["SOXS", "LABD", "TZA", "HOOD", "PLTR"]
     CORE_WATCHLIST = VALIDATED_WATCHLIST + ["SPY", "QQQ"]
