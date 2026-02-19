@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **68 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **70 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -216,11 +216,11 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates
 
+**2026-02-19**: v3.59.4 — IB Live: EOD close+orphan race fix (#69, TIT.MI phantom), Yahoo batch filter (4,334 errors/day eliminated), partial exit int(), stop floor 2%→0.5% (#70, 9432.T R:R fix). 3,134 tests.
+**2026-02-19**: v3.59.2 — IB Live: MiFID II tick size from IB tick tables, orphan recovery infinite loop fix, reconnect async flag. 3,134 tests.
 **2026-02-18**: v3.60.0 — NSGA-II indicator optimizer: per-market signal param optimization (pymoo). 8 markets × 9 params × 3 objectives. UnifiedSignalScorer refactored to accept custom params + from_params() factory. Per-market scorer caching in all scanners. 3,118 tests.
 **2026-02-18**: v3.59.1 — Dashboard: yf.download() thread-safety fix (sequential Ticker.history()), chart data→JSON tags, heatmap portfolio filter, signal multi-filters, removed redundant analytics charts. 3,016 tests.
 **2026-02-18**: v3.59.0 — Telegram column compaction (5-6 char columns, merged /signals table, scan_markets config). Dashboard: multi-value filters, column sums, IB equity + equity curve fixes. OHLCV parquet cache with TTL. Watchlist: -7 untradeable futures. Backtest --skip-crypto. docs/workflow.md. 3,016 tests.
-**2026-02-18**: v3.58.3 — Forex mean-reversion model (dedicated weights/stops/target, bypasses price*0.02 floor), CPCV --skip-crypto flag, SMART partial_exit 2.5->1.5, SMART us_stock stop_atr_minimum 4.5. 3,000 tests.
-**2026-02-18**: v3.58.0 — 5-document code review audit: 5 phases (~55 items), 31 files. Key: lazy config loading, IB reqMktData leak fix, positions_lock guard, Trade.to_dict(), _locked_json_update helper, tick_size-aware stops, Forex CASH contract support. 2,996 tests.
 
 **Full history**: `docs/CHANGELOG.md`
 
@@ -300,7 +300,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 68-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 70-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -321,7 +321,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 3,118 tests, maintain 100% pass rate
+3. **Test coverage** - 3,134 tests, maintain 100% pass rate
 4. **Commit frequently** - Document changes in `docs/CHANGELOG.md`
 
 ### Documentation (When Fixing Bugs/Adding Features)
