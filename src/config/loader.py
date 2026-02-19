@@ -36,6 +36,7 @@ from .dataclasses import (
     FuturesConfig,
     HybridCryptoConfig,
     HybridStockConfig,
+    IBDataSourceConfig,
     IBKRConfig,
     IBLiveV4Config,
     IndicatorsConfig,
@@ -716,6 +717,7 @@ class Config:
     def ib_live_v4(self) -> IBLiveV4Config:
         """IB Live V4 trader configuration."""
         c = self._raw.get("ib_live_v4", {})
+        ds = c.get("data_source", {})
         return IBLiveV4Config(
             enabled=c.get("enabled", True),
             portfolio=c.get("portfolio", "CARVER"),
@@ -741,6 +743,12 @@ class Config:
             heartbeat_file=c.get("heartbeat_file", "data/heartbeat_ib_live_v4.json"),
             use_limit_orders=c.get("use_limit_orders", True),
             limit_order_timeout=c.get("limit_order_timeout", 60),
+            data_source=IBDataSourceConfig(
+                prefer_ib=ds.get("prefer_ib", False),
+                cache_ttl_seconds=ds.get("cache_ttl_seconds", 300),
+                ib_timeout_seconds=ds.get("ib_timeout_seconds", 15),
+                pacing_limit=ds.get("pacing_limit", 55),
+            ),
         )
 
     @property

@@ -940,6 +940,16 @@ class CommissionRates:
 
 
 @dataclass
+class IBDataSourceConfig:
+    """IB Live data source settings (IB vs Yahoo OHLCV)."""
+
+    prefer_ib: bool = False
+    cache_ttl_seconds: int = 300
+    ib_timeout_seconds: int = 15
+    pacing_limit: int = 55
+
+
+@dataclass
 class IBLiveV4Config:
     """IBKR Live V4 trader settings (ib_live_v4.py)."""
 
@@ -969,6 +979,7 @@ class IBLiveV4Config:
         True  # Try LMT at mid-price first (stocks/ETFs/futures/CFDs)
     )
     limit_order_timeout: int = 60  # Seconds to wait for LMT fill before MKT fallback
+    data_source: IBDataSourceConfig = field(default_factory=IBDataSourceConfig)
 
 
 # =============================================================================

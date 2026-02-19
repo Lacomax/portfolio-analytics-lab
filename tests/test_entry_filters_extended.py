@@ -233,7 +233,8 @@ class TestCanEnterMax:
 
     def test_stock_high_vix_rr_filter(self):
         """High VIX requires higher R:R for stocks."""
-        signal = make_signal(symbol="AAPL", score=65, risk_reward=1.8)
+        # score=80 because VIX 30 applies -20 penalty → effective 60 (passes score check)
+        signal = make_signal(symbol="AAPL", score=80, risk_reward=1.8)
         snap = make_snapshot(open_symbols=[])
         config = make_config()
         # VIX=30 → stock rr_high_vol = 2.5, so 1.8 is rejected

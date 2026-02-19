@@ -307,7 +307,8 @@ class TestCanEnterMaxDynamicRR:
 
     def test_crypto_high_vix_good_rr(self):
         """MAX crypto with R:R >= 2.0 enters when VIX > 25."""
-        signal = make_signal(symbol="BTC-USD", risk_reward=2.5, score=50)
+        # score=70 because VIX 30 applies -20 penalty → effective 50, meets threshold
+        signal = make_signal(symbol="BTC-USD", risk_reward=2.5, score=70)
         snap = make_snapshot(name="MAX")
         config = make_config()
         result = can_enter_max(signal, snap, config, vix_level=30.0)
@@ -315,7 +316,9 @@ class TestCanEnterMaxDynamicRR:
 
     def test_crypto_high_vix_low_rr(self):
         """MAX crypto with R:R 1.5 rejected when VIX > 25."""
-        signal = make_signal(symbol="BTC-USD", risk_reward=1.5, score=50)
+        # score=70 because VIX 30 applies -20 penalty → effective 50 (passes score check)
+        # Rejection should come from R:R, not score
+        signal = make_signal(symbol="BTC-USD", risk_reward=1.5, score=70)
         snap = make_snapshot(name="MAX")
         config = make_config()
         result = can_enter_max(signal, snap, config, vix_level=30.0)
@@ -340,7 +343,8 @@ class TestCanEnterMaxDynamicRR:
 
     def test_zero_rr_rejected(self):
         """C1 FIX: R:R=0 is now rejected (was silently passing before)."""
-        signal = make_signal(symbol="BTC-USD", risk_reward=0, score=50)
+        # score=70 because VIX 30 applies -20 penalty → effective 50 (passes score check)
+        signal = make_signal(symbol="BTC-USD", risk_reward=0, score=70)
         snap = make_snapshot(name="MAX")
         config = make_config()
         result = can_enter_max(signal, snap, config, vix_level=30.0)

@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.ib_live.trader_state import TraderState
 from src.utils.currency import get_price_in_usd, get_usd_to_native
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -158,15 +159,13 @@ def test_entry_sanity_rejects_unconverted_price():
         "risk_reward": 2.0,
     }
 
-    success, _, _, _, _ = execute_entry(
+    success, _ = execute_entry(
         symbol="TEST-CFD",
         signal=signal,
         shares=10,
         positions={},
         trades=[],
-        equity=10000.0,
-        cash=10000.0,
-        total_commissions=0.0,
+        state=TraderState(equity=10000.0, cash=10000.0),
         config=mock_config,
         connector=None,
         order_manager=None,
@@ -217,15 +216,13 @@ def test_entry_sanity_allows_btc_price():
     }
 
     with patch("src.ib_live.entry_executor.calculate_commission", return_value=5.0):
-        success, _, _, _, _ = execute_entry(
+        success, _ = execute_entry(
             symbol="BTC-USD",
             signal=signal,
             shares=0.01,
             positions={},
             trades=[],
-            equity=10000.0,
-            cash=10000.0,
-            total_commissions=0.0,
+            state=TraderState(equity=10000.0, cash=10000.0),
             config=mock_config,
             connector=None,
             order_manager=None,

@@ -44,6 +44,7 @@ from src.core.symbol_classifier import (
 )
 from src.core.types import Position
 from src.ib_live.helpers import get_contract, whatif_check
+from src.ib_live.trader_state import TraderState
 from src.ibkr.orders import (
     OrderRequest,
     OrderType,
@@ -153,9 +154,7 @@ def execute_entry(
     shares: float,
     positions: dict[str, IBPositionBridge],
     trades: list,
-    equity: float,
-    cash: float,
-    total_commissions: float,
+    state: TraderState,
     config: TradingConfig,
     connector: IBKRConnector | None,
     order_manager: OrderManager | None,
@@ -176,12 +175,12 @@ def execute_entry(
     logger: logging.Logger,
     use_limit_orders: bool = True,
     limit_order_timeout: int = 60,
-) -> tuple[bool, float, float, float, tuple[bool, str] | None]:
+) -> tuple[bool, tuple[bool, str] | None]:
     """Execute an entry: size, place IB bracket order, create bridge.
 
     This is a standalone equivalent of ``IBLiveTraderV4._execute_entry()``.
-    It mutates *positions* in place (adds the new bridge) and returns
-    updated scalar values so the caller can write them back.
+    It mutates *positions* in place (adds the new bridge) and updates
+    ``state.cash`` / ``state.total_commissions`` on success.
 
     Parameters
     ----------
@@ -198,12 +197,10 @@ def execute_entry(
     trades:
         Mutable list of completed trades (unused here, reserved for
         future roll-in).
-    equity:
-        Current equity value.
-    cash:
-        Current cash value.
-    total_commissions:
-        Cumulative commissions paid.
+    state:
+        Mutable ``TraderState`` — reads ``equity``, ``cash``,
+        ``total_commissions``; mutates ``cash`` and
+        ``total_commissions`` on success.
     config:
         Frozen ``TradingConfig`` instance.
     connector:
@@ -256,10 +253,8 @@ def execute_entry(
     -------
     tuple of:
         - **success** (``bool``): ``True`` if entry was placed and filled.
-        - **new_equity** (``float``): Unchanged equity (caller should
-          recalculate via ``recalculate_equity_fn`` after return).
-        - **new_cash** (``float``): Updated cash after deducting cost.
-        - **new_commissions** (``float``): Updated cumulative commissions.
+          On success, ``state.cash`` and ``state.total_commissions`` are
+          already updated.
         - **crypto_disabled_update** (``tuple[bool, str] | None``):
           If spot crypto was auto-disabled during this call, returns
           ``(True, reason)``.  ``None`` means no change.
@@ -267,10 +262,14 @@ def execute_entry(
     crypto_disabled, crypto_disable_reason = crypto_disabled_info
     crypto_update: tuple[bool, str] | None = None
 
+    # Local aliases for readability (state is mutated only on success)
+    cash = state.cash
+    total_commissions = state.total_commissions
+
     # ── Validate entry price ──────────────────────────────────────────
     entry_price = signal.get("entry_price", signal.get("price", 0))
     if entry_price <= 0:
-        return False, equity, cash, total_commissions, None
+        return False, None
 
     # Sanity check: detect unconverted local-currency prices
     # Nikkei ~38000 JPY, KOSPI ~2800 KRW — USD price should be < $150K
@@ -284,7 +283,7 @@ def execute_entry(
             entry_price,
             MAX_SANE_USD_PRICE,
         )
-        return False, equity, cash, total_commissions, None
+        return False, None
 
     # Sanity check: detect double-converted prices (bug #61 prevention)
     # signal_price is captured BEFORE live price override, so if live
@@ -302,13 +301,13 @@ def execute_entry(
                 signal_price,
                 ratio,
             )
-            return False, equity, cash, total_commissions, None
+            return False, None
 
     direction = "long" if signal.get("score", 0) > 0 else "short"
 
     if shares <= 0:
         log_decision_fn("SKIP", symbol, "Shares = 0", None)
-        return False, equity, cash, total_commissions, None
+        return False, None
 
     # IB spot crypto: max 8 decimal places (Error 10286 prevention)
     # All others (stocks, ETFs, futures): integer (Error 10243 prevention)
@@ -365,7 +364,7 @@ def execute_entry(
         log_decision_fn(
             "SKIP", symbol, f"Insufficient cash: ${cost:.2f} > ${cash:.2f}", None
         )
-        return False, equity, cash, total_commissions, None
+        return False, None
 
     # ── Reject positions too small to overcome fees ───────────────────
     position_value = shares * entry_price * multiplier
@@ -377,7 +376,7 @@ def execute_entry(
             f"Position too small: ${position_value:.0f} < ${min_val:.0f}",
             None,
         )
-        return False, equity, cash, total_commissions, None
+        return False, None
 
     # ── Create core Position ──────────────────────────────────────────
     position = Position(
@@ -411,7 +410,7 @@ def execute_entry(
         contract = get_contract(symbol, contract_cache, connector, logger)
         if contract is None:
             log_decision_fn("SKIP", symbol, "Failed to create IB contract", None)
-            return False, equity, cash, total_commissions, None
+            return False, None
 
         action = "BUY" if direction == "long" else "SELL"
         # Crypto futures use DAY TIF (like stocks), spot crypto uses GTC
@@ -429,7 +428,7 @@ def execute_entry(
                     "[CRYPTO] DISABLED for session (whatIf): %s", whatif_reason
                 )
                 # Notification is caller's responsibility; we signal via return
-            return False, equity, cash, total_commissions, crypto_update
+            return False, crypto_update
 
         # IB spot crypto BUY MKT requires cashQty (USD amount to spend)
         # Crypto futures use totalQuantity (integer contracts)
@@ -536,7 +535,7 @@ def execute_entry(
                     f"ENTRY ORDER FAILED: {symbol} — order placement "
                     f"failed after retry (IB may be disconnected)"
                 )
-            return False, equity, cash, total_commissions, crypto_update
+            return False, crypto_update
 
         # ── Wait for fill confirmation ────────────────────────────────
         # IB validates orders asynchronously (50-140ms). placeOrder()
@@ -609,7 +608,7 @@ def execute_entry(
                             f"ENTRY MKT FALLBACK FAILED: {symbol} — "
                             f"LMT timeout + MKT placement failed"
                         )
-                    return False, equity, cash, total_commissions, crypto_update
+                    return False, crypto_update
 
                 parent_order_id = mkt_order_id
                 logger.info(
@@ -706,7 +705,7 @@ def execute_entry(
                         reject_reason or status_str,
                     )
 
-            return False, equity, cash, total_commissions, crypto_update
+            return False, crypto_update
 
         # Bracket child IDs (stocks + crypto futures -- spot crypto uses software stops)
         if not is_spot_crypto:
@@ -761,8 +760,8 @@ def execute_entry(
             positions[symbol] = bridge
     else:
         positions[symbol] = bridge
-    new_cash = cash - cost
-    new_commissions = total_commissions + commission
+    state.cash = cash - cost
+    state.total_commissions = total_commissions + commission
 
     log_decision_fn(
         "ENTER",
@@ -805,4 +804,4 @@ def execute_entry(
         )
 
     save_state_fn()
-    return True, equity, new_cash, new_commissions, crypto_update
+    return True, crypto_update

@@ -119,6 +119,7 @@ class IBLiveTraderV4:
         circuit_breaker: CircuitBreakerManager (risk halts)
         virtual_equity: If set, use virtual equity tracking (default $10K)
         dry_run: If True, log decisions but don't place orders
+        force: If True, allow starting with mismatched portfolio state
     """
 
     def __init__(
@@ -138,11 +139,13 @@ class IBLiveTraderV4:
         scorer=None,
         virtual_equity: float | None = None,
         dry_run: bool = False,
+        force: bool = False,
     ):
         self.portfolio_name = portfolio_name.upper()
         self.config = config
         self.logger = logger_instance or logger
         self.dry_run = dry_run
+        self.force = force
 
         # ── IB Connection ───────────────────────────────────────────────
         self.connector = connector
@@ -536,6 +539,13 @@ class IBLiveTraderV4:
         if not self.data_fetcher:
             return
 
+        from src.ib_live.reconciliation import (
+            IMPORT_FALLBACK_PCT,
+            IMPORT_TARGET_ATR_MULT,
+        )
+        from src.utils.currency import get_fx_rate
+
+        healed_any = False
         for sym, bridge in list(self.positions.items()):
             pos = bridge.position
             if pos.signal_quality != "IMPORTED":
@@ -544,12 +554,6 @@ class IBLiveTraderV4:
                 continue
 
             try:
-                from src.ib_live.reconciliation import (
-                    IMPORT_FALLBACK_PCT,
-                    IMPORT_TARGET_ATR_MULT,
-                )
-                from src.utils.currency import get_fx_rate
-
                 tf = helpers.get_timeframe(sym, self.validated_symbols)
                 period = "60d" if tf in ("4h", "1h") else "5d"
                 batch = self.data_fetcher.fetch_batch([sym], interval=tf, period=period)
@@ -582,9 +586,12 @@ class IBLiveTraderV4:
                         pos.target,
                     )
 
-                self.save_state()
+                healed_any = True
             except Exception:
                 self.logger.debug("[HEAL] Failed to heal %s", sym, exc_info=True)
+
+        if healed_any:
+            self.save_state()
 
     # =========================================================================
     # TRADING — EXIT (src.ib_live.exit_executor)
@@ -685,9 +692,8 @@ class IBLiveTraderV4:
         """Create execute_entry closure for scanner callback.
 
         The scanner calls ``fn(symbol, signal) -> bool``. This closure
-        calculates shares, delegates to entry_executor, then applies
-        scalar state updates (cash, commissions, crypto disable) back
-        to self.
+        calculates shares, delegates to entry_executor (which mutates
+        ``self.state`` on success), then applies crypto-disable updates.
         """
 
         def fn(symbol: str, signal_dict: dict) -> bool:
@@ -701,44 +707,38 @@ class IBLiveTraderV4:
                 current_vix=self.current_vix,
                 log=self.logger,
             )
-            success, _eq, cash, commissions, crypto_update = (
-                entry_executor.execute_entry(
-                    symbol=symbol,
-                    signal=signal_dict,
-                    shares=shares,
-                    positions=self.positions,
-                    trades=self.trades,
-                    equity=self.state.equity,
-                    cash=self.state.cash,
-                    total_commissions=self.state.total_commissions,
-                    config=self.config,
-                    connector=self.connector,
-                    order_manager=self.order_manager,
-                    order_monitor=self.order_monitor,
-                    contract_cache=self._contract_cache,
-                    portfolio_name=self.portfolio_name,
-                    dry_run=self.dry_run,
-                    positions_lock=self._positions_lock,
-                    recently_closed=self.recently_closed,
-                    price_fetcher=self.price_fetcher,
-                    bracket_order_timeout=self.bracket_order_timeout,
-                    crypto_disabled_info=(
-                        self._crypto_disabled,
-                        self._crypto_disable_reason,
-                    ),
-                    notify_entry_fn=self._notify_entry,
-                    notify_fn=self._notify_ib_error,
-                    log_decision_fn=self._log_decision,
-                    save_state_fn=self.save_state,
-                    recalculate_equity_fn=self._recalculate_equity,
-                    logger=self.logger,
-                    use_limit_orders=self.use_limit_orders,
-                    limit_order_timeout=self.limit_order_timeout,
-                )
+            success, crypto_update = entry_executor.execute_entry(
+                symbol=symbol,
+                signal=signal_dict,
+                shares=shares,
+                positions=self.positions,
+                trades=self.trades,
+                state=self.state,
+                config=self.config,
+                connector=self.connector,
+                order_manager=self.order_manager,
+                order_monitor=self.order_monitor,
+                contract_cache=self._contract_cache,
+                portfolio_name=self.portfolio_name,
+                dry_run=self.dry_run,
+                positions_lock=self._positions_lock,
+                recently_closed=self.recently_closed,
+                price_fetcher=self.price_fetcher,
+                bracket_order_timeout=self.bracket_order_timeout,
+                crypto_disabled_info=(
+                    self._crypto_disabled,
+                    self._crypto_disable_reason,
+                ),
+                notify_entry_fn=self._notify_entry,
+                notify_fn=self._notify_ib_error,
+                log_decision_fn=self._log_decision,
+                save_state_fn=self.save_state,
+                recalculate_equity_fn=self._recalculate_equity,
+                logger=self.logger,
+                use_limit_orders=self.use_limit_orders,
+                limit_order_timeout=self.limit_order_timeout,
             )
             if success:
-                self.state.cash = cash
-                self.state.total_commissions = commissions
                 self._recalculate_equity()
             if crypto_update:
                 self._crypto_disabled = crypto_update[0]
@@ -865,7 +865,7 @@ class IBLiveTraderV4:
             and state_portfolio != self.portfolio_name
             and self.positions
         ):
-            if not getattr(self, "_force", False):
+            if not self.force:
                 raise SystemExit(
                     f"[FATAL] State has {state_portfolio} positions but starting "
                     f"{self.portfolio_name}. "
@@ -1273,36 +1273,29 @@ def main():
         )
 
     # Optional dependencies (best-effort)
-    data_fetcher = None
-    price_fetcher = None
-    regime_detector = None
-    sector_regime = None
-    calendar = None
-    circuit_breaker = None
-    scorer = None
-
-    if HybridFetcher is not None:
+    def _try_init(cls, *args, **kwargs):
+        """Instantiate *cls* if not None, returning None on failure."""
+        if cls is None:
+            return None
         try:
-            data_fetcher = HybridFetcher()
+            return cls(*args, **kwargs)
         except Exception as e:
-            logger.warning("Failed to init HybridFetcher: %s", e)
+            logger.warning("Failed to init %s: %s", cls.__name__, e)
+            return None
+
+    data_fetcher = _try_init(HybridFetcher)
 
     # Wrap Yahoo fetcher with IB 3-tier data fetcher if configured
-    ib_cfg_raw = app_cfg._raw.get("ib_live_v4", {})
-    ds_cfg = ib_cfg_raw.get("data_source", {})
-    if (
-        ds_cfg.get("prefer_ib", True)
-        and IBDataFetcher is not None
-        and data_fetcher is not None
-    ):
+    ds_cfg = ib_cfg.data_source
+    if ds_cfg.prefer_ib and IBDataFetcher is not None and data_fetcher is not None:
         try:
             data_fetcher = IBDataFetcher(
                 connector=connector,
                 yahoo_fetcher=data_fetcher,
                 log=logger,
-                cache_ttl=ds_cfg.get("cache_ttl_seconds", 300),
-                pacing_limit=ds_cfg.get("pacing_limit", 55),
-                ib_timeout=ds_cfg.get("ib_timeout_seconds", 15),
+                cache_ttl=ds_cfg.cache_ttl_seconds,
+                pacing_limit=ds_cfg.pacing_limit,
+                ib_timeout=ds_cfg.ib_timeout_seconds,
                 prefer_ib=True,
             )
             logger.info(
@@ -1311,47 +1304,19 @@ def main():
         except Exception as e:
             logger.warning("Failed to init IBDataFetcher, using Yahoo only: %s", e)
 
-    if PriceFetcher is not None:
-        try:
-            price_fetcher = PriceFetcher()
-        except Exception as e:
-            logger.warning("Failed to init PriceFetcher: %s", e)
-
-    if MarketRegimeDetector is not None:
-        try:
-            regime_detector = MarketRegimeDetector()
-        except Exception as e:
-            logger.warning("Failed to init MarketRegimeDetector: %s", e)
-
-    if SectorRegimeDetector is not None:
-        try:
-            sector_regime = SectorRegimeDetector()
-        except Exception as e:
-            logger.warning("Failed to init SectorRegimeDetector: %s", e)
-
-    if TradingCalendar is not None:
-        try:
-            calendar = TradingCalendar()
-        except Exception as e:
-            logger.warning("Failed to init TradingCalendar: %s", e)
-
-    if CircuitBreakerManager is not None:
-        try:
-            circuit_breaker = CircuitBreakerManager(
-                config=app_cfg.circuit_breakers,
-                initial_capital=virtual_equity or 10000.0,
-                state_file=PROJECT_ROOT
-                / "data"
-                / f"circuit_breaker_ib_{portfolio_name.lower()}.json",
-            )
-        except Exception as e:
-            logger.warning("Failed to init CircuitBreakerManager: %s", e)
-
-    if UnifiedSignalScorer is not None:
-        try:
-            scorer = UnifiedSignalScorer()
-        except Exception as e:
-            logger.warning("Failed to init UnifiedSignalScorer: %s", e)
+    price_fetcher = _try_init(PriceFetcher)
+    regime_detector = _try_init(MarketRegimeDetector)
+    sector_regime = _try_init(SectorRegimeDetector)
+    calendar = _try_init(TradingCalendar)
+    circuit_breaker = _try_init(
+        CircuitBreakerManager,
+        config=app_cfg.circuit_breakers,
+        initial_capital=virtual_equity or 10000.0,
+        state_file=PROJECT_ROOT
+        / "data"
+        / f"circuit_breaker_ib_{portfolio_name.lower()}.json",
+    )
+    scorer = _try_init(UnifiedSignalScorer)
 
     trader = IBLiveTraderV4(
         portfolio_name=portfolio_name,
@@ -1366,9 +1331,8 @@ def main():
         scorer=scorer,
         virtual_equity=virtual_equity,
         dry_run=args.dry_run or args.status,
+        force=args.force,
     )
-
-    trader._force = args.force
 
     if args.interval:
         trader.scan_interval = args.interval

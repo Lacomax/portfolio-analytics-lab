@@ -48,7 +48,8 @@ from .dataclasses import (
     # Portfolio: HYBRID
     HybridCryptoConfig,
     HybridStockConfig,
-    # Market Data
+    # Market Data & IB
+    IBDataSourceConfig,
     IBKRConfig,
     # IB Live V4
     IBLiveV4Config,
@@ -193,6 +194,7 @@ __all__ = [
     "DaemonConfig",
     "PathsConfig",
     "CommissionRates",
+    "IBDataSourceConfig",
     "IBLiveV4Config",
     "SignalAwareTrailingConfig",
     "SignalAwareTrailingV2Config",
