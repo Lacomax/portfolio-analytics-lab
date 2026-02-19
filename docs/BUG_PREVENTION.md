@@ -598,6 +598,27 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Related**: Bug #37 (IB import native currency), Bug #66 (IB import GBp vs GBP). All three are `import_ib_position()` price normalization bugs.
 
+## 72. EOD Close Retry Loop on Closed Markets (v3.65.0)
+
+- **Pattern**: `should_close_for_eod()` has two branches — Branch 1 fires in the 15-min pre-close window (`"{market} closes {time}"`), Branch 2 fires when market is already closed (`"Market closed ({market})"`). If a DAY MKT close order doesn't fill (exchange closed), IB cancels it, `exit_executor` resets the position from CLOSING→OPEN, and Branch 2 re-triggers EOD every cycle → infinite loop sending orders to a closed exchange.
+- **Incident**: AUTO.OL got 2 stuck orders (order 9052 at 17:15, order 9338 at 18:05) to closed OSE (Oslo Stock Exchange). Both DAY orders were cancelled by IB. Each cycle re-detected "Market closed (EU)" and placed a new order without checking whether the market was actually accepting orders.
+- **Root cause**: Branch 2 ("Market closed") exists to close positions that weren't caught in the pre-close window. But it was designed for the case where the daemon starts AFTER market close — not for handling a failed close order during a closed session. After the failed DAY MKT order resets state to OPEN, Branch 2 fires on every subsequent cycle until the next session.
+- **Fix (v3.65.0)**: Guard in `update_position()` checks `"Market closed" in eod_reason` and returns early (skips order placement). The IB hardware stop still protects the position. EOD close is retried at the start of the NEXT session's pre-close window (Branch 1).
+  ```python
+  # CORRECT — skip EOD retry on closed market, rely on hardware stop
+  eod_close, eod_reason = should_close_for_eod(symbol)
+  if eod_close:
+      if "Market closed" in eod_reason:
+          _log.debug("EOD guard: market closed, deferring to next session: %s", symbol)
+          return  # hardware stop still active
+      # ... proceed with close order ...
+
+  # WRONG — sends DAY MKT order to closed exchange every cycle
+  if eod_close:
+      execute_full_exit(...)  # fills CLOSING → reset OPEN → fires again next cycle
+  ```
+- **Rule**: When an EOD close order fails and state resets to OPEN, the "Market closed" branch MUST NOT immediately retry. Distinguish between "market closed, position needs closing" (first detection, pre-close window missed) and "market closed, close order already attempted and failed" (subsequent cycles). Use the hardware stop for overnight protection; retry only when Branch 1 can fire in the next session.
+
 ---
 
 ## Quick Checklist Before PR

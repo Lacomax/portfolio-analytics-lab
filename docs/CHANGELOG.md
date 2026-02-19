@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.65.0] - 2026-02-19
+
+### Fixed — EOD Closed-Market Guard + Import ATR/Target Heal
+
+**EOD-1: Skip EOD Close When Market Already Shut (Branch 2 Guard)**
+- `src/ib_live/exit_executor.py`: When `should_close_for_eod()` returns a reason matching "Market closed (...)" (Branch 2 — exchange already shut at cycle time), the EOD close attempt is now skipped entirely. Previously, a DAY MKT order was placed regardless, entering an infinite CLOSING→Cancelled→OPEN→EOD loop with unfillable orders. IB hardware stop still protects the position; the EOD retry fires next session when the market reopens.
+- Real incident: AUTO.OL got 2 stuck orders sent to closed Oslo Stock Exchange (OSE).
+- +2 tests; fixed 2 existing EOD tests that used the wrong reason string format.
+- Bug prevention: #42 (EOD closed-market retry loop).
+
+**REC-1: Import ATR + Target in `import_ib_position()`**
+- `src/ib_live/reconciliation.py`: `import_ib_position()` now fetches OHLCV data and calculates ATR, stop (2× ATR), and target (3× ATR) when importing broker positions. Previously all imported positions stored `atr=0, target=0`, disabling trailing-stop tightening and R:R display.
+- Named constants: `IMPORT_STOP_ATR_MULT = 2.0`, `IMPORT_TARGET_ATR_MULT = 3.0`, `IMPORT_FALLBACK_PCT = 0.05` (5% stop fallback when OHLCV unavailable).
+- +495 LOC of reconciliation ATR/target tests.
+
+**HEAL-1: Auto-Heal Imported Positions with Zero ATR/Target**
+- `ib_live_v4.py`: New `_heal_imported_positions()` runs each cycle. Back-fills ATR and target for IMPORTED positions that still carry `atr=0` or `target=0` (e.g. positions imported before REC-1 was deployed). Idempotent — zero overhead once all positions are healed.
+
+### Added
+- +97 tests total (EOD guard: 2, reconciliation ATR/target: 95).
+
 ## [3.64.0] - 2026-02-19
 
 ### Removed — Cleanup Sprint

@@ -218,9 +218,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-19**: v3.65.0 — EOD closed-market guard (skip close on already-shut exchanges), import ATR/target in reconciliation, auto-heal imported positions, +97 tests. 3,355 tests.
 **2026-02-19**: v3.64.0 — Cleanup sprint: deleted dead SQLite OHLCV store (-2,508 LOC), migrated 7 json.load→safe_read_json, hybrid_fetcher coverage 53%→91% (+78 tests). 3,258 tests.
 **2026-02-19**: v3.63.0 — IB limit orders (LMT→MKT fallback), IBS mean reversion (±10), VIX graduated penalty (-10/-20), HYG-LQD credit spreads in macro scorer, reconciliation market hours guard. +55 tests.
-**2026-02-19**: v3.62.0 — Indicator optimizer ~750x speedup: three-layer IndicatorCache, _score_at_bar() vectorized scoring, multiprocessing Pool. 12+ hours → ~1 min. 42 tests.
 
 ---
 
@@ -301,7 +301,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 70-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 71-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
