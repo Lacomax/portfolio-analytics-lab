@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-19 — v3.62.0
+**Updated**: 2026-02-19 — v3.63.0
 
 ---
 
@@ -13,29 +13,14 @@ The original 7-area brainstorming list from early in the project has been reconc
 | 1 | Base de Datos Local (SQLite OHLCV + trades) | **70% done** | Parquet TTL cache = primary data store. SQLite OHLCV store is dead code (52GB WAL). Trade state still in JSON. → **V4-DB** |
 | 2 | Mejoras Backtesting (walk-forward, VectorBT) | **85% done** | CPCV 5-fold + NSGA-II optimizer + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
-| 4 | Integración IB TWS (live trading) | **95% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto). Missing: multi-portfolio, limit orders. → **IB-1, IB-2, IB-3** |
+| 4 | Integración IB TWS (live trading) | **97% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto, limit orders). Missing: multi-portfolio. → **IB-3** |
 | 5 | Optimización Código (indicators, profiling) | **60% done** | Indicator optimizer 750x speedup done (v3.62.0). Async scanner pending. Dead SQLite code to remove. → **V4-ASYNC, CQ-1** |
 | 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **60% done** | Dashboard + Telegram exist. CI/CD pending. Cloud deferred, REST API not needed. → **V4-CICD** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
 ---
 
-## Next Sprint — v3.63 (IB Live Polish + Signals)
-
-**Goal**: Reduce execution friction, enhance signal quality, fix edge cases before data collection.
-
-| ID | Priority | Description |
-|----|----------|-------------|
-| IB-1 | HIGH | **Limit Orders with 60s Timeout + MKT Fallback** — Zero-slippage entry attempt. Modify `src/ib_live/entry_executor.py` to place LMT at mid-price, wait 60s, cancel + replace with MKT if unfilled. Reddit data confirms 4x slippage reduction ($0.15→$0.04 avg). ~150 LOC. |
-| IB-2 | HIGH | **Skip Reconciliation Import if Market Closed** — `src/ib_live/reconciliation.py` imports positions after EOD (e.g. TIT.MI at 17:40, .MI closes 17:30). Position enters CLOSING but can't fill until next open. Fix: check `is_market_open()` before importing. ~20 LOC. |
-| SIG-1 | MEDIUM | **IBS Mean Reversion Indicator** — Add `IBS = (Close - Low) / (High - Low)` as signal component. Reddit research: Sharpe 2.11 over 25yr combined with Bollinger Bands. When IBS < 0.2, next day strongly bullish; IBS > 0.8, bearish. Add to `src/signals/unified_scorer.py` as ±10 modifier. ~50 LOC. |
-| SIG-2 | MEDIUM | **VIX > 25 Soft Score Penalty** — Currently VIX > 35 = hard halt (circuit breaker). Add graduated penalty: VIX 25-30 → score -10, VIX 30-35 → score -20. Reddit data: 9,000+ trades show entries during VIX > 25 less profitable. Add to `src/core/entry_filters.py`. ~10 LOC. |
-| SIG-3 | MEDIUM | **Credit Spreads HYG/LQD in Macro Scorer** — HYG-LQD spread is a leading risk-off indicator (detects credit stress 1-3 days before VIX reacts). Add to `src/signals/macro_scorer.py` as z-score component alongside existing BHP+copper+VIX. ~30 LOC. |
-| FX-1 | LOW | **Forex JPY Detection Fix** — `calculate_forex_size()` uses `endswith("JPY")` which fails for `"USDJPY-FX"`. Fix in `src/core/position_sizer.py`. Also investigate forex signal scorer R:R (0.28-0.40, below 1.2 minimum) — may need separate scoring params. |
-
----
-
-## v3.64 — Cleanup Sprint
+## Next Sprint — v3.64 (Cleanup)
 
 | ID | Priority | Description |
 |----|----------|-------------|
@@ -54,7 +39,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | V4-DB | **SQLite Trade Database** | Replace JSON state files with SQLite. JSON is fragile, un-queryable, causes backup file spam. Follow `signal_store.py` pattern (already uses SQLite). Schema: positions, trades, snapshots, decisions. Migration script for existing JSON data. | 2-3 days | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
 | V4-MULTI | **Multi-Portfolio IB Live** | Currently runs 1 of 5 portfolios, wasting 80% of validated signals. Run 2-3 portfolios concurrently with shared IB connection. Requires trade database (V4-DB) for cross-portfolio position tracking. | 3-4 days | V4-DB |
-| V4-CICD | **CI/CD Pipeline** | 3,172 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
+| V4-CICD | **CI/CD Pipeline** | 3,227 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
 
 ### Execution Order
 1. **V4-DB** + **V4-CICD** (parallel, week 1-2)
@@ -92,6 +77,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.63 sprint: IB limit orders (LMT→60s→MKT fallback), IBS indicator (±10), VIX graduated penalty (-10/-20), HYG-LQD credit spreads in macro scorer, reconciliation market-hours guard, forex JPY coverage | v3.63.0 |
 | — | Indicator optimizer ~750x speedup: 3-layer IndicatorCache + _score_at_bar() + multiprocessing | v3.62.0 |
 | — | Cross-asset macro scorer (AUDUSD-FX: BHP+copper+VIX ±20) | v3.61.0 |
 | — | NSGA-II indicator optimizer (8 markets × 9 params × 3 objectives) | v3.60.0 |

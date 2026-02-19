@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.63.0] - 2026-02-19
+
+### Added — v3.63 Sprint: IB Live Polish + Signal Enhancements
+
+**IB-1: Limit Orders with 60s Timeout + MKT Fallback**
+- `src/ib_live/entry_executor.py`: LMT at mid-price for stocks/ETFs/futures/CFDs. If unfilled after 60s, cancel and place MKT fallback. Spot crypto keeps MKT+cashQty (IB Error 10292).
+- Config: `use_limit_orders: true`, `limit_order_timeout: 60` in `config.yaml` + dataclasses + loader.
+- +11 tests.
+
+**IB-2: Skip Reconciliation Import if Market Closed**
+- `src/ib_live/reconciliation.py`: Guards position import with `TradingCalendar.is_market_open()`. Crypto/CFDs exempt (24/7 / extended hours). Prevents CLOSING-state positions after EOD (e.g. TIT.MI at 17:40).
+- +8 tests in new `test_ib_reconciliation.py`.
+
+**SIG-1: IBS (Internal Bar Strength) Mean Reversion Indicator**
+- `src/signals/unified_scorer.py`: `IBS = (Close-Low)/(High-Low)`. When IBS < 0.2 AND bb_pos < -0.3: +10 (bullish reversal). IBS > 0.8 AND bb_pos > 0.3: -10 (bearish). Zero-range defaults to 0.5.
+- `backtests/indicator_optimizer.py`: Parity update in `_score_at_bar()`.
+- +10 tests.
+
+**SIG-2: VIX > 25 Graduated Score Penalty**
+- `src/core/entry_filters.py`: `apply_vix_score_penalty()` — VIX 25-30: -10, VIX 30-35: -20. Soft penalty (not hard block). VIX >= 35 still handled by circuit breaker.
+- +15 tests.
+
+**SIG-3: HYG-LQD Credit Spread in Macro Scorer**
+- `src/signals/macro_scorer.py`: Credit spread z-score as 20% weight (commodity 50%, VIX 30%, credit 20%). Graceful degradation when HYG/LQD unavailable (renormalize to ~60/40).
+- +9 tests.
+
+**FX-1: Forex JPY Detection** — Already fixed (`"JPY" in symbol.upper()`). +2 coverage tests.
+
 ## [3.62.0] - 2026-02-19
 
 ### Added — Indicator Optimizer ~750x Speedup

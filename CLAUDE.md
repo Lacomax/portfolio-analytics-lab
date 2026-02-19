@@ -218,9 +218,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-19**: v3.63.0 — IB limit orders (LMT→MKT fallback), IBS mean reversion (±10), VIX graduated penalty (-10/-20), HYG-LQD credit spreads in macro scorer, reconciliation market hours guard. +55 tests (3,227 total).
 **2026-02-19**: v3.62.0 — Indicator optimizer ~750x speedup: three-layer IndicatorCache (L1 fixed/L2 variants/L3 lazy MACD+BB), _score_at_bar() vectorized scoring (parity-verified 1e-6), multiprocessing Pool. 12+ hours → ~1 min. 42 tests.
-**2026-02-19**: v3.61.0 — Cross-asset macro scorer for AUDUSD-FX: BHP+copper+VIX composite z-score (±20 modifier) integrated into UnifiedSignalScorer. 15-min TTL cache, graceful degradation. 17 new tests (42/42 passing).
-**2026-02-19**: v3.59.4 — IB Live: EOD close+orphan race fix (#69, TIT.MI phantom), Yahoo batch filter (4,334 errors/day eliminated), partial exit int(), stop floor 2%→0.5% (#70, 9432.T R:R fix). 3,134 tests.
+**2026-02-19**: v3.61.0 — Cross-asset macro scorer for AUDUSD-FX: BHP+copper+VIX composite z-score (±20 modifier) integrated into UnifiedSignalScorer. 15-min TTL cache, graceful degradation.
 
 ---
 
