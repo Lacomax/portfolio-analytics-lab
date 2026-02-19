@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.66.0 (2026-02-19)
+### Refactoring
+- **ib_live_v4.py**: 6 code hygiene fixes reducing coupling and improving maintainability
+  - Replace monkey-patched `_force` with proper `force: bool` constructor parameter
+  - Move imports outside `_heal_imported_positions` loop to method top level
+  - Add typed `IBDataSourceConfig` dataclass (replaces private `_raw.get()` access)
+  - Batch `save_state()` after heal loop instead of per-position calls
+  - Migrate `entry_executor.execute_entry()` from 3-scalar return to `TraderState` pattern
+  - Extract `_try_init()` helper for repetitive dependency init blocks
+### Bug Fixes
+- Fix 4 test failures from v3.63.0 VIX graduated penalty: bump test scores so VIX -20 penalty doesn't mask the actual condition being tested (R:R threshold)
+### Stats
+- 3,270 tests passing, 0 failures, ruff clean
+
 ## [3.65.0] - 2026-02-19
 
 ### Fixed — EOD Closed-Market Guard + Import ATR/Target Heal

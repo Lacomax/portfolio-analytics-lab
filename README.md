@@ -1,10 +1,10 @@
-# Trading Bot v3.64.0
+# Trading Bot v3.66.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3258](https://img.shields.io/badge/tests-3258%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 3270](https://img.shields.io/badge/tests-3270%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -17,7 +17,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
 - **154 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 11 CME Futures + 4 Forex + 10 CFD Indices
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
-- **3,258 Tests** - 100% pass rate, ~80% coverage
+- **3,270 Tests** - 100% pass rate, ~80% coverage
 
 ---
 
@@ -224,7 +224,7 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Run all tests (1,632 tests)
+# Run all tests (3,270 tests)
 pytest tests/ -v
 
 # With coverage

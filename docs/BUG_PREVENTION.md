@@ -619,6 +619,17 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Rule**: When an EOD close order fails and state resets to OPEN, the "Market closed" branch MUST NOT immediately retry. Distinguish between "market closed, position needs closing" (first detection, pre-close window missed) and "market closed, close order already attempted and failed" (subsequent cycles). Use the hardware stop for overnight protection; retry only when Branch 1 can fire in the next session.
 
+## 73. VIX Penalty Test Pattern: Score Modifiers Can Break Unrelated Tests (v3.66.0)
+
+- **Pattern**: When adding or modifying score modifiers (like VIX graduated penalty -10/-20), always grep tests for the VIX level that triggers the penalty (e.g. `vix_level=30`). Tests that assert rejection "for R:R" or other non-score reasons may now be rejected for score first if the penalty drops the effective score below threshold. Fix: bump test score so `score - penalty >= threshold`.
+- **v3.66.0 bug**: v3.63.0 added VIX graduated penalty (-10 at VIX>=25, -20 at VIX>=30). 4 tests in 2 files used `vix_level=30` with scores near the threshold. After the penalty, effective score dropped below minimum → tests failed with "score too low" instead of the expected rejection reason. Tests had been passing for weeks because they were written before the VIX penalty existed.
+- **Prevention**:
+  - After adding ANY score modifier, run full test suite and check for "score" rejection messages in failures
+  - `grep -r "vix_level=30\|vix_level=25\|vix_level=35" tests/` to find affected tests
+  - Bump test scores by the maximum penalty amount so the modifier doesn't change which filter triggers first
+  - General: When a test asserts a SPECIFIC rejection reason, ensure the test input passes ALL earlier filters. If a new filter is added upstream, tests asserting downstream rejections will break silently.
+- **Rule**: Score modifiers are global — they affect every test that uses scores near thresholds. When adding a new modifier, the blast radius is ALL tests with scores in the `[threshold, threshold + max_penalty]` range.
+
 ---
 
 ## Quick Checklist Before PR

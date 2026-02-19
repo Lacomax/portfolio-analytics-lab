@@ -4,12 +4,12 @@
 
 ---
 
-## Current State (v3.64.0)
+## Current State (v3.66.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.64.0 |
-| **Tests** | 3,258 passing (ruff 0, mypy 0, pyright 0) |
+| **Version** | v3.66.0 |
+| **Tests** | 3,270 passing (ruff 0, mypy 0, pyright 0) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
@@ -43,6 +43,12 @@ Completed 2026-02-19. IB limit orders (LMT→60s→MKT), IBS indicator (±10), V
 ## ~~Phase 1: v3.64 — Cleanup Sprint~~ DONE
 
 Completed 2026-02-19. Deleted dead SQLite store (-2,508 LOC), migrated json.load→safe_read_json (7 sites), hybrid_fetcher coverage 53%→91% (+78 tests).
+
+---
+
+## ~~Phase 1: v3.66 — IB Live V4 Hygiene~~ DONE
+
+Completed 2026-02-19. TraderState migration (dict→dataclass), typed IBDataSourceConfig, _try_init helper, reconciliation cleanup. +12 tests.
 
 ---
 
@@ -93,7 +99,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest remain
 
 ### Pillar 4: CI/CD Pipeline (V4-CICD)
 
-**Problem**: 3,258 tests with no automated gate. Bugs can be committed freely.
+**Problem**: 3,270 tests with no automated gate. Bugs can be committed freely.
 **Solution**: GitHub Actions workflow: `pytest` + `ruff` + `pyright` on push/PR. Badge in README.
 **Effort**: 1 day
 **Can run in parallel with V4-DB**.
@@ -151,7 +157,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,258) | Done |
+| **Tests Passing** | 100% | 100% (3,270) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |
@@ -174,6 +180,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - Monitor slippage vs TCA model predictions
 - ~~Ship v3.63 (limit orders + IBS/VIX/credit spread signals)~~ DONE
 - ~~Ship v3.64 (cleanup: dead code, safe JSON, test coverage)~~ DONE
+- ~~Ship v3.66 (IB Live V4 hygiene: TraderState, IBDataSourceConfig, _try_init)~~ DONE
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 

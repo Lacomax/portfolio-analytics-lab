@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-19 — v3.64.0
+**Updated**: 2026-02-19 — v3.66.0
 
 ---
 
@@ -42,7 +42,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | V4-DB | **SQLite Trade Database** | Replace JSON state files with SQLite. JSON is fragile, un-queryable, causes backup file spam. Follow `signal_store.py` pattern (already uses SQLite). Schema: positions, trades, snapshots, decisions. Migration script for existing JSON data. | 2-3 days | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
 | V4-MULTI | **Multi-Portfolio IB Live** | Currently runs 1 of 5 portfolios, wasting 80% of validated signals. Run 2-3 portfolios concurrently with shared IB connection. Requires trade database (V4-DB) for cross-portfolio position tracking. | 3-4 days | V4-DB |
-| V4-CICD | **CI/CD Pipeline** | 3,258 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
+| V4-CICD | **CI/CD Pipeline** | 3,270 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
 
 ### Execution Order
 1. **V4-DB** + **V4-CICD** (parallel, week 1-2)
@@ -80,6 +80,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.66 IB Live V4 hygiene: TraderState migration (dict→dataclass), typed IBDataSourceConfig, _try_init helper, reconciliation cleanup | v3.66.0 |
 | — | v3.64 cleanup: deleted dead SQLite store (-2,508 LOC), json.load→safe_read_json (7 sites), hybrid_fetcher coverage 53%→91% (+78 tests) | v3.64.0 |
 | — | v3.63 sprint: IB limit orders (LMT→60s→MKT fallback), IBS indicator (±10), VIX graduated penalty (-10/-20), HYG-LQD credit spreads in macro scorer, reconciliation market-hours guard, forex JPY coverage | v3.63.0 |
 | — | Indicator optimizer ~750x speedup: 3-layer IndicatorCache + _score_at_bar() + multiprocessing | v3.62.0 |
