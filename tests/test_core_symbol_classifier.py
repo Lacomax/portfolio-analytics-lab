@@ -25,34 +25,17 @@ from src.core.symbol_classifier import (
 # is_crypto
 # =============================================================================
 
-
 class TestIsCrypto:
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "BTC-USD",
-            "ETH-USD",
-            "SOL-USD",
-            "SUI-USD",
-            "BCH-USD",
-            "XRP-USD",
-            "AVAX-USD",
-            "LINK-USD",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "BTC-USD", "ETH-USD", "SOL-USD", "ATOM-USD",
+        "NEAR-USD", "DOT-USD", "AVAX-USD", "LINK-USD",
+    ])
     def test_crypto_symbols(self, symbol):
         assert is_crypto(symbol)
 
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "AAPL",
-            "MSFT",
-            "SAP.DE",
-            "SOXL",
-            "9984.T",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "AAPL", "MSFT", "SAP.DE", "SOXL", "9984.T",
+    ])
     def test_non_crypto_symbols(self, symbol):
         assert not is_crypto(symbol)
 
@@ -61,35 +44,17 @@ class TestIsCrypto:
 # is_leveraged_etf
 # =============================================================================
 
-
 class TestIsLeveragedETF:
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "SOXL",
-            "SOXS",
-            "LABD",
-            "LABU",
-            "TZA",
-            "TQQQ",
-            "SQQQ",
-            "UVXY",
-            "BOIL",
-            "JDST",
-            "DUST",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "SOXL", "SOXS", "LABD", "LABU", "TZA", "TQQQ", "SQQQ",
+        "UVXY", "BOIL", "JDST", "DUST",
+    ])
     def test_default_leveraged(self, symbol):
         assert is_leveraged_etf(symbol)
 
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "AAPL",
-            "BTC-USD",
-            "SAP.DE",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "AAPL", "BTC-USD", "SAP.DE",
+    ])
     def test_not_leveraged(self, symbol):
         assert not is_leveraged_etf(symbol)
 
@@ -106,44 +71,22 @@ class TestIsLeveragedETF:
 # is_european / is_asian
 # =============================================================================
 
-
 class TestRegionalClassification:
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "SAP.DE",
-            "BA.L",
-            "RIO.L",
-            "TEF.MC",
-            "SAN.MC",
-            "BNP.PA",
-            "ENEL.MI",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "SAP.DE", "BA.L", "RIO.L", "TEF.MC", "SAN.MC", "BNP.PA", "ENEL.MI",
+    ])
     def test_european_symbols(self, symbol):
         assert is_european(symbol)
 
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "9432.T",
-            "9984.T",
-            "D05.SI",
-            "1810.HK",
-            "TCS.NS",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "9432.T", "9984.T", "D05.SI", "1810.HK", "TCS.NS",
+    ])
     def test_asian_symbols(self, symbol):
         assert is_asian(symbol)
 
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "AAPL",
-            "BTC-USD",
-            "SOXL",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "AAPL", "BTC-USD", "SOXL",
+    ])
     def test_non_regional(self, symbol):
         assert not is_european(symbol)
         assert not is_asian(symbol)
@@ -153,34 +96,19 @@ class TestRegionalClassification:
 # is_emerging
 # =============================================================================
 
-
 class TestIsEmerging:
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "GGAL",
-            "YPF",
-            "BMA",  # Argentine
-            "VALE",
-            "NU",  # Brazilian
-            "FMX",  # Mexican
-            "GOLD",
-            "GFI",
-            "HMY",  # South African
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "GGAL", "YPF", "BMA",   # Argentine
+        "VALE", "NU",            # Brazilian
+        "FMX",                   # Mexican
+        "GOLD", "GFI", "HMY",   # South African
+    ])
     def test_emerging_symbols(self, symbol):
         assert is_emerging(symbol)
 
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "AAPL",
-            "SAP.DE",
-            "BTC-USD",
-            "SOXL",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "AAPL", "SAP.DE", "BTC-USD", "SOXL",
+    ])
     def test_not_emerging(self, symbol):
         assert not is_emerging(symbol)
 
@@ -188,7 +116,6 @@ class TestIsEmerging:
 # =============================================================================
 # is_international
 # =============================================================================
-
 
 class TestIsInternational:
     def test_european_is_international(self):
@@ -211,7 +138,6 @@ class TestIsInternational:
 # is_us_stock
 # =============================================================================
 
-
 class TestIsUSStock:
     def test_us_stocks(self):
         assert is_us_stock("AAPL")
@@ -229,7 +155,6 @@ class TestIsUSStock:
 # =============================================================================
 # classify_asset
 # =============================================================================
-
 
 class TestClassifyAsset:
     def test_crypto(self):
@@ -269,7 +194,6 @@ class TestClassifyAsset:
 # get_region
 # =============================================================================
 
-
 class TestGetRegion:
     def test_known_regions(self):
         """Smoke test for get_region."""
@@ -287,23 +211,10 @@ class TestGetRegion:
 # Symbol sets
 # =============================================================================
 
-
 class TestSymbolSets:
     def test_default_leveraged_set(self):
         """Default leveraged set contains expected symbols."""
-        expected = {
-            "SOXL",
-            "SOXS",
-            "LABD",
-            "LABU",
-            "TZA",
-            "TQQQ",
-            "SQQQ",
-            "UVXY",
-            "BOIL",
-            "JDST",
-            "DUST",
-        }
+        expected = {"SOXL", "SOXS", "LABD", "LABU", "TZA", "TQQQ", "SQQQ", "UVXY", "BOIL", "JDST", "DUST"}
         assert DEFAULT_LEVERAGED_ETFS == expected
 
     def test_emerging_set_has_content(self):
@@ -314,21 +225,9 @@ class TestSymbolSets:
 # AssetType enum
 # =============================================================================
 
-
 class TestAssetType:
     def test_all_types(self):
-        expected = {
-            "crypto",
-            "crypto_futures",
-            "leveraged_etf",
-            "european",
-            "asian",
-            "emerging",
-            "us_stock",
-            "futures",
-            "forex",
-            "cfd_index",
-        }
+        expected = {"crypto", "leveraged_etf", "european", "asian", "emerging", "us_stock"}
         actual = {t.value for t in AssetType}
         assert actual == expected
 
@@ -342,25 +241,11 @@ class TestAssetType:
 # Property-based: mutually exclusive classification
 # =============================================================================
 
-
 class TestClassificationProperties:
-    @pytest.mark.parametrize(
-        "symbol",
-        [
-            "BTC-USD",
-            "ETH-USD",
-            "SOXL",
-            "TZA",
-            "SAP.DE",
-            "BA.L",
-            "9984.T",
-            "D05.SI",
-            "VALE",
-            "YPF",
-            "AAPL",
-            "MSFT",
-        ],
-    )
+    @pytest.mark.parametrize("symbol", [
+        "BTC-USD", "ETH-USD", "SOXL", "TZA", "SAP.DE", "BA.L",
+        "9984.T", "D05.SI", "VALE", "YPF", "AAPL", "MSFT",
+    ])
     def test_classify_always_returns_valid_type(self, symbol):
         """Every symbol gets exactly one AssetType."""
         result = classify_asset(symbol)

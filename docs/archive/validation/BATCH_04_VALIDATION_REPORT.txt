@@ -1,0 +1,111 @@
+================================================================================
+BATCH 04 VALIDATION REPORT
+7K Batch 04 Symbols (BTA through CLBK)
+================================================================================
+
+VALIDATION DATE:  2026-01-21
+TOTAL SYMBOLS:    329
+VALIDATION TIME:  ~15 minutes
+SCRIPT:           validate_batch_04_fast.py
+OUTPUT FILE:      data/ibkr_research/7k_batch_04_results.json
+
+================================================================================
+SUMMARY RESULTS
+================================================================================
+
+Total Symbols Processed:  329
+  ✓ Passed:              307 (93.3%)
+  ✗ Failed:               22 (6.7%)
+
+PASS CRITERIA:
+  - Symbol has at least 100 bars of 5-minute data (60 days lookback)
+  - Signal can be generated successfully
+  - No errors during calculation
+
+================================================================================
+PASSED SYMBOLS BREAKDOWN (307)
+================================================================================
+
+By Signal Quality:
+  EXCELLENT:  68 symbols (22.1%)
+  GOOD:       73 symbols (23.8%)
+  FAIR:      157 symbols (51.1%)
+  POOR:        9 symbols ( 2.9%)
+
+By Signal Direction:
+  STRONG_SHORT:  59 symbols (19.2%)
+  SHORT:         77 symbols (25.1%)
+  NEUTRAL:      114 symbols (37.1%)
+  LONG:          44 symbols (14.3%)
+  STRONG_LONG:   13 symbols ( 4.2%)
+
+Score Statistics:
+  Minimum Score:  -96.5 (CAMP - STRONG_SHORT)
+  Maximum Score:  +82.9 (BTMD - STRONG_LONG)
+  Mean Score:     -11.4 (slight bearish bias)
+  Median Score:   -4.5
+
+Top 10 Passed Symbols (by absolute score):
+  1. CAMP    | Score: -96.5 | Quality: EXCELLENT | Direction: STRONG_SHORT
+  2. CIA     | Score: -89.1 | Quality: EXCELLENT | Direction: STRONG_SHORT
+  3. CGEN    | Score: -84.1 | Quality: EXCELLENT | Direction: STRONG_SHORT
+  4. BTQ     | Score: -83.6 | Quality: EXCELLENT | Direction: STRONG_SHORT
+  5. BTMD    | Score: +82.9 | Quality: EXCELLENT | Direction: STRONG_LONG
+  6. CHTR    | Score: -82.2 | Quality: EXCELLENT | Direction: STRONG_SHORT
+  7. CCS     | Score: -79.0 | Quality: EXCELLENT | Direction: STRONG_SHORT
+  8. CABO    | Score: -78.1 | Quality: EXCELLENT | Direction: STRONG_SHORT
+  9. BTI     | Score: -77.6 | Quality: EXCELLENT | Direction: STRONG_SHORT
+ 10. BX      | Score: -76.8 | Quality: EXCELLENT | Direction: STRONG_SHORT
+
+================================================================================
+FAILED SYMBOLS (22) - INSUFFICIENT DATA
+================================================================================
+
+All 22 failed symbols had insufficient historical data (< 100 bars of 5m data):
+
+Warrant/Unit Symbols (likely delisted or too new):
+  - BTBDW, BULLW, BZFDW, CABR, CAPTW, CBC, CCID, CCIIU, CCIXW
+  - CCZ, CDIOW, CDR, CDTTW, CELUW, CEPV, CHAR, CHARR, CHEC, CHECW, CHPG, CHPGR, CINGW
+
+These symbols appear to be:
+  - Warrant securities (suffix 'W')
+  - Unit securities (suffix 'U')
+  - Recently delisted or IPO'd symbols with limited trading history
+  - Penny stocks with thin trading
+
+================================================================================
+RECOMMENDATIONS
+================================================================================
+
+1. USABLE FOR TRADING: All 307 passed symbols are suitable for paper trading with
+   UnifiedScorer validation, including all 6 portfolios (AGGRESSIVE, CONSERVATIVE,
+   HYBRID, SMART, CARVER, REDDIT).
+
+2. DATA QUALITY: 93.3% pass rate is excellent, indicating most symbols have
+   sufficient liquidity and trading activity for 5m interval analysis.
+
+3. SIGNAL DIVERSITY: Good mix of signals across quality levels and directions.
+   FAIR quality (51%) suggests sufficient volatility for signal generation.
+
+4. FAILED SYMBOLS: All failures are data-related (not logic errors), which is
+   expected for warrants, units, and thinly-traded securities.
+
+5. MEAN BEARISH BIAS: Score mean of -11.4 suggests current market conditions
+   favor short signals slightly more than long signals.
+
+================================================================================
+FILE LOCATION
+================================================================================
+
+Results:  C:\Users\user\OneDrive\Dokumente\13_Claude.ai\tradebot\
+          data\ibkr_research\7k_batch_04_results.json
+
+Format:   JSON dictionary keyed by symbol
+          Each entry contains: symbol, interval, data_bars, score, quality,
+                             direction, confidence, passed, timestamp
+
+Validation Script:
+          C:\Users\user\OneDrive\Dokumente\13_Claude.ai\tradebot\
+          validate_batch_04_fast.py
+
+================================================================================

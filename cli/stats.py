@@ -118,13 +118,13 @@ def calc_region_stats(trades: list[dict[str, Any]], region: str) -> dict[str, An
 
 
 def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Load all trades and portfolio state from paper_trading_v4.json.
+    """Load all trades and portfolio state from paper_trading_v3.json.
 
     Returns:
         Tuple of (all_trades, portfolio_state) where portfolio_state maps
-        portfolio short name (CON/HYB/SMT/CVR/MAX) to its saved state dict.
+        portfolio short name (CON/HYB/SMA/CAR) to its saved state dict.
     """
-    data_file = Path(__file__).parent.parent / "data" / "paper_trading_v4.json"
+    data_file = Path(__file__).parent.parent / "data" / "paper_trading_v3.json"
 
     if not data_file.exists():
         print(f"Error: {data_file} not found")
@@ -139,9 +139,8 @@ def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     pf_name_map = {
         "conservative": "CON",
         "hybrid": "HYB",
-        "smart": "SMT",
-        "carver": "CVR",
-        "max": "MAX",
+        "smart": "SMA",
+        "carver": "CAR",
     }
 
     all_trades = []
@@ -250,7 +249,7 @@ def print_summary(
     print("-" * 80)
 
     total_pnl_sum = 0
-    for portfolio_key in ["CON", "HYB", "SMT", "CVR", "MAX"]:
+    for portfolio_key in ["CON", "HYB", "SMA", "CAR"]:
         portfolio_trades = [t for t in trades if t["portfolio"] == portfolio_key]
         stats = calc_stats(portfolio_trades)
 
@@ -341,7 +340,7 @@ def output_json(trades: list[dict[str, Any]]) -> None:
         "daily": {},
     }
 
-    for portfolio_key in ["CON", "HYB", "SMT", "CVR", "MAX"]:
+    for portfolio_key in ["CON", "HYB", "SMA", "CAR"]:
         portfolio_trades = [t for t in trades if t["portfolio"] == portfolio_key]
         result["portfolios"][portfolio_key] = calc_stats(portfolio_trades)
 
@@ -366,7 +365,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Trade Statistics")
     parser.add_argument("--summary", action="store_true", help="Summary only")
     parser.add_argument(
-        "--portfolio", "-p", type=str, help="Single portfolio (CON/HYB/SMT/CVR/MAX)"
+        "--portfolio", "-p", type=str, help="Single portfolio (CON/HYB/SMA/CAR)"
     )
     parser.add_argument("--region", "-r", action="store_true", help="Region breakdown")
     parser.add_argument("--daily", "-d", action="store_true", help="Daily breakdown")
@@ -398,7 +397,7 @@ def main() -> None:
         print_daily_breakdown(trades)
     else:
         # Full output
-        for portfolio_key in ["CON", "HYB", "SMT", "CVR", "MAX"]:
+        for portfolio_key in ["CON", "HYB", "SMA", "CAR"]:
             print_portfolio_table(trades, portfolio_key)
         print_summary(trades, portfolio_state)
         print_region_breakdown(trades)

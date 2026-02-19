@@ -279,19 +279,19 @@ class MarketHours:
         close_time = time(13, 0) if is_early else time(16, 0)
 
         # Calculate next open/close
-        next_open_val: datetime | None = None
-        next_close: datetime | None = None
         if session.session_type == MarketSession.CLOSED:
             if now.time() < time(4, 0):
                 # Before pre-market
-                next_open_val = datetime.combine(now.date(), time(4, 0))
+                next_open = datetime.combine(now.date(), time(4, 0))
             else:
                 # After hours ended
                 next_day = now + timedelta(days=1)
                 while next_day.weekday() >= 5 or self.is_us_holiday(next_day)[0]:
                     next_day += timedelta(days=1)
-                next_open_val = datetime.combine(next_day.date(), time(4, 0))
+                next_open = datetime.combine(next_day.date(), time(4, 0))
+            next_close = None
         else:
+            next_open = None
             next_close = datetime.combine(now.date(), close_time)
 
         is_open = session.session_type not in [MarketSession.CLOSED]
@@ -311,7 +311,7 @@ class MarketHours:
             market_type=market_type,
             is_open=is_open,
             current_session=session.session_type,
-            next_open=next_open_val,
+            next_open=next_open,
             next_close=next_close,
             is_holiday=False,
             holiday_name=None,

@@ -21,7 +21,6 @@ from src.core.commission import (
 # CommissionConfig / CommissionSchedule factories
 # =============================================================================
 
-
 class TestCommissionScheduleFactories:
     def test_from_production_defaults(self):
         s = CommissionSchedule.from_production()
@@ -39,8 +38,8 @@ class TestCommissionScheduleFactories:
 
     def test_from_config_dict(self):
         raw = {
-            "crypto": {"rate_pct": 0.002, "min_usd": 1.00},
-            "stocks": {"per_share": 0.01, "min_usd": 2.00},
+            'crypto': {'rate_pct': 0.002, 'min_usd': 1.00},
+            'stocks': {'per_share': 0.01, 'min_usd': 2.00},
         }
         s = CommissionSchedule.from_config_dict(raw)
         assert s.crypto.rate_pct == 0.002
@@ -63,7 +62,6 @@ class TestCommissionScheduleFactories:
 # Golden-value commission tests
 # =============================================================================
 
-
 class TestCommissionGoldenValues:
     """
     Hand-calculated values matching paper_trader_v3.py exactly.
@@ -80,21 +78,18 @@ class TestCommissionGoldenValues:
     """
 
     # --- Crypto ---
-    @pytest.mark.parametrize(
-        "symbol,shares,price,expected",
-        [
-            # BTC-USD: 0.1 @ 50000 = $5000 * 0.0014 = $7.00
-            ("BTC-USD", 0.1, 50000.0, 7.00),
-            # ETH-USD: 1.0 @ 3000 = $3000 * 0.0014 = $4.20
-            ("ETH-USD", 1.0, 3000.0, 4.20),
-            # SOL-USD: 10 @ 100 = $1000 * 0.0014 = $1.40
-            ("SOL-USD", 10.0, 100.0, 1.40),
-            # Tiny crypto: 0.001 @ 100 = $0.10 * 0.0014 = $0.00014 → min $0.50
-            ("BTC-USD", 0.001, 100.0, 0.50),
-            # DOGE-USD: 50 @ 10 = $500 * 0.0014 = $0.70
-            ("DOGE-USD", 50.0, 10.0, 0.70),
-        ],
-    )
+    @pytest.mark.parametrize("symbol,shares,price,expected", [
+        # BTC-USD: 0.1 @ 50000 = $5000 * 0.0014 = $7.00
+        ("BTC-USD", 0.1, 50000.0, 7.00),
+        # ETH-USD: 1.0 @ 3000 = $3000 * 0.0014 = $4.20
+        ("ETH-USD", 1.0, 3000.0, 4.20),
+        # SOL-USD: 10 @ 100 = $1000 * 0.0014 = $1.40
+        ("SOL-USD", 10.0, 100.0, 1.40),
+        # Tiny crypto: 0.001 @ 100 = $0.10 * 0.0014 = $0.00014 → min $0.50
+        ("BTC-USD", 0.001, 100.0, 0.50),
+        # ATOM-USD: 50 @ 10 = $500 * 0.0014 = $0.70
+        ("ATOM-USD", 50.0, 10.0, 0.70),
+    ])
     def test_crypto_commission(self, symbol, shares, price, expected):
         result = calculate_commission(shares, price, symbol)
         assert result == pytest.approx(expected, abs=0.005)
@@ -200,7 +195,6 @@ class TestCommissionGoldenValues:
 # Edge cases
 # =============================================================================
 
-
 class TestCommissionEdgeCases:
     def test_zero_shares(self):
         assert calculate_commission(0, 100.0, "AAPL") == 0.0
@@ -224,9 +218,7 @@ class TestCommissionEdgeCases:
         custom_lev = {"AAPL"}  # Treat AAPL as leveraged (unusual but tests the path)
         s = CommissionSchedule.from_production()
         result_normal = calculate_commission(100, 150.0, "AAPL", s, leveraged_set=set())
-        result_lev = calculate_commission(
-            100, 150.0, "AAPL", s, leveraged_set=custom_lev
-        )
+        result_lev = calculate_commission(100, 150.0, "AAPL", s, leveraged_set=custom_lev)
         # Leveraged has wider spread, so should cost more
         assert result_lev > result_normal
 
@@ -234,7 +226,6 @@ class TestCommissionEdgeCases:
 # =============================================================================
 # Round-trip commission
 # =============================================================================
-
 
 class TestRoundtripCommission:
     def test_roundtrip_btc(self):
@@ -255,7 +246,6 @@ class TestRoundtripCommission:
 # =============================================================================
 # Dynamic breakeven
 # =============================================================================
-
 
 class TestDynamicBreakeven:
     def test_btc_breakeven(self):
@@ -281,7 +271,6 @@ class TestDynamicBreakeven:
 # =============================================================================
 # Property-based tests
 # =============================================================================
-
 
 class TestCommissionProperties:
     """Mathematical invariants."""

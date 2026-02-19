@@ -1,7 +1,13 @@
-# Trading Bot - Core Requirements
+# Trading Bot - Requirements
 # Core data processing
 numpy>=2.0.0
 pandas>=2.0.0
+polars>=1.0.0
+scipy>=1.14.0
+
+# Visualization (optional - for analysis scripts)
+matplotlib>=3.9.0
+seaborn>=0.13.0
 
 # Data provider
 yfinance>=0.2.40
@@ -23,6 +29,4 @@ requests>=2.31.0
 # File locking (concurrent state access)
 filelock>=3.13.0
 
-# Note: Visualization deps (matplotlib, seaborn, scipy) optional: pip install -e .[visualization]
-# Note: Backtesting deps (polars, pyarrow) optional: pip install -e .[backtesting]
-# Note: Development deps (pytest, ruff, mypy) in requirements-dev.txt
+# Note: Development dependencies (pytest, ruff, mypy) are in requirements-dev.txt

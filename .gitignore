@@ -3,15 +3,8 @@ results/
 optimization_results.json
 backtests/cpcv_optimization_results.json
 
-# Build/tool caches
+# Archivos de Python
 __pycache__/
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
-htmlcov/
-.coverage
-.coverage.*
-coverage.xml
 *.py[cod]
 *$py.class
 *.so

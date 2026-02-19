@@ -15,6 +15,7 @@ Usage:
 
 import logging
 from datetime import datetime, timedelta
+from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 import yfinance as yf
@@ -25,63 +26,63 @@ logger = logging.getLogger(__name__)
 
 # Sector ETF proxies for momentum calculation
 # These are the main tradeable proxies for each broad sector category
-SECTOR_ETFS: dict[str, str] = {
-    "Technology": "XLK",
-    "Semiconductors": "SOXX",
-    "Financials": "XLF",
-    "Healthcare": "XLV",
-    "Energy": "XLE",
-    "Consumer": "XLY",
-    "Industrials": "XLI",
-    "Materials": "XLB",
-    "Utilities": "XLU",
-    "Real Estate": "XLRE",
-    "Communication": "XLC",
-    "Crypto": "BITO",
-    "Gold Miners": "GDX",
-    "Biotech": "XBI",
-    "Small Cap": "IWM",
-    "Emerging Markets": "EEM",
-    "Europe Financials": "EUFN",
-    "Asia Tech": "KWEB",
-    "Japan": "EWJ",
+SECTOR_ETFS: Dict[str, str] = {
+    'Technology': 'XLK',
+    'Semiconductors': 'SOXX',
+    'Financials': 'XLF',
+    'Healthcare': 'XLV',
+    'Energy': 'XLE',
+    'Consumer': 'XLY',
+    'Industrials': 'XLI',
+    'Materials': 'XLB',
+    'Utilities': 'XLU',
+    'Real Estate': 'XLRE',
+    'Communication': 'XLC',
+    'Crypto': 'BITO',
+    'Gold Miners': 'GDX',
+    'Biotech': 'XBI',
+    'Small Cap': 'IWM',
+    'Emerging Markets': 'EEM',
+    'Europe Financials': 'EUFN',
+    'Asia Tech': 'KWEB',
+    'Japan': 'EWJ',
 }
 
 # Map internal sector names to broader categories for momentum ranking
 # This bridges sector_mapping.py sectors to SECTOR_ETFS
-SECTOR_CATEGORY_MAP: dict[str, str] = {
+SECTOR_CATEGORY_MAP: Dict[str, str] = {
     # US Stocks
-    "quantum": "Semiconductors",
-    "semiconductors": "Semiconductors",
-    "gold_miners": "Gold Miners",
-    "biotech": "Biotech",
-    "small_cap": "Small Cap",
-    "natural_gas": "Energy",
-    "fintech": "Financials",
-    "space": "Small Cap",
-    "crypto_stocks": "Crypto",
+    'quantum': 'Semiconductors',
+    'semiconductors': 'Semiconductors',
+    'gold_miners': 'Gold Miners',
+    'biotech': 'Biotech',
+    'small_cap': 'Small Cap',
+    'natural_gas': 'Energy',
+    'fintech': 'Financials',
+    'space': 'Small Cap',
+    'crypto_stocks': 'Crypto',
     # Crypto
-    "crypto_layer1": "Crypto",
-    "crypto_gaming": "Crypto",
-    "crypto_defi": "Crypto",
-    "crypto_meme": "Crypto",
-    "crypto_legacy": "Crypto",
+    'crypto_layer1': 'Crypto',
+    'crypto_gaming': 'Crypto',
+    'crypto_defi': 'Crypto',
+    'crypto_meme': 'Crypto',
+    'crypto_legacy': 'Crypto',
     # European
-    "eu_banking": "Europe Financials",
-    "eu_defense_aerospace": "Industrials",
-    "eu_mining": "Materials",
-    "eu_telecom": "Communication",
-    "eu_energy": "Energy",
+    'eu_banking': 'Europe Financials',
+    'eu_defense_aerospace': 'Industrials',
+    'eu_mining': 'Materials',
+    'eu_telecom': 'Communication',
+    'eu_energy': 'Energy',
     # Asian
-    "asia_banking": "Financials",
-    "asia_tech": "Asia Tech",
-    "asia_conglomerate": "Japan",
-    "asia_telecom": "Japan",
-    "asia_auto_ev": "Consumer",
-    "asia_industrial": "Japan",
-    "asia_delivery": "Asia Tech",
+    'asia_banking': 'Financials',
+    'asia_tech': 'Asia Tech',
+    'asia_conglomerate': 'Japan',
+    'asia_telecom': 'Japan',
+    'asia_auto_ev': 'Consumer',
+    'asia_industrial': 'Japan',
+    'asia_delivery': 'Asia Tech',
     # Emerging
-    "emerging_mining": "Emerging Markets",
+    'emerging_mining': 'Emerging Markets',
 }
 
 
@@ -96,11 +97,11 @@ class SectorMomentumRanker:
             lookback_days: Number of days to calculate momentum over (default 20)
         """
         self.lookback_days = lookback_days
-        self._cache: dict[str, float] = {}
-        self._cache_time: datetime | None = None
+        self._cache: Dict[str, float] = {}
+        self._cache_time: Optional[datetime] = None
         self._cache_ttl = timedelta(hours=1)
 
-    def get_sector_momentum(self) -> dict[str, float]:
+    def get_sector_momentum(self) -> Dict[str, float]:
         """
         Get momentum score for each sector.
 
@@ -111,57 +112,23 @@ class SectorMomentumRanker:
         if self._cache_time and datetime.now() - self._cache_time < self._cache_ttl:
             return self._cache.copy()
 
-        momentum: dict[str, float] = {}
-
-        # Batch download all sector ETFs in one call for efficiency
-        all_etfs = list(SECTOR_ETFS.values())
-
-        try:
-            batch_data = yf.download(
-                all_etfs, period="1mo", progress=False, group_by="ticker"
-            )
-            batch_ok = batch_data is not None and not batch_data.empty
-        except Exception as e:
-            logger.warning(
-                f"Batch sector download failed, falling back to sequential: {e}"
-            )
-            batch_ok = False
-            batch_data = None
+        momentum: Dict[str, float] = {}
 
         for sector, etf in SECTOR_ETFS.items():
             try:
-                # Extract per-ETF data from batch or fall back to individual download
-                if batch_ok and len(all_etfs) > 1:
-                    try:
-                        etf_data = batch_data[etf]
-                    except (KeyError, TypeError):
-                        etf_data = None
-                elif batch_ok and len(all_etfs) == 1:
-                    etf_data = batch_data
-                else:
-                    etf_data = None
+                # Download 1 month of data (ensures we have enough for 20-day lookback)
+                data = yf.download(etf, period='1mo', progress=False)
 
-                if etf_data is None or etf_data.empty:
-                    # Sequential fallback for missing ETFs
-                    etf_data = yf.download(etf, period="1mo", progress=False)
-
-                if etf_data is None or etf_data.empty:
+                if data.empty:
                     logger.warning(f"No data returned for sector ETF {etf}")
                     momentum[sector] = 0.0
                     continue
 
                 # Handle MultiIndex columns from yfinance
-                if (
-                    hasattr(etf_data.columns, "nlevels")
-                    and etf_data.columns.nlevels > 1
-                ):
-                    close = (
-                        etf_data["Close"].iloc[:, 0]
-                        if isinstance(etf_data["Close"], pd.DataFrame)
-                        else etf_data["Close"]
-                    )
+                if hasattr(data.columns, 'nlevels') and data.columns.nlevels > 1:
+                    close = data['Close'].iloc[:, 0] if isinstance(data['Close'], pd.DataFrame) else data['Close']
                 else:
-                    close = etf_data["Close"]
+                    close = data['Close']
 
                 if len(close) < 5:
                     logger.warning(f"Insufficient data for {etf}: {len(close)} rows")
@@ -194,9 +161,7 @@ class SectorMomentumRanker:
 
                 # Weighted momentum score
                 momentum[sector] = pct_5d * 0.5 + pct_10d * 0.3 + pct_20d * 0.2
-                logger.debug(
-                    f"{sector} ({etf}): 5d={pct_5d:.2f}%, 10d={pct_10d:.2f}%, 20d={pct_20d:.2f}%, score={momentum[sector]:.2f}"
-                )
+                logger.debug(f"{sector} ({etf}): 5d={pct_5d:.2f}%, 10d={pct_10d:.2f}%, 20d={pct_20d:.2f}%, score={momentum[sector]:.2f}")
 
             except Exception as e:
                 logger.warning(f"Failed to get momentum for {sector} ({etf}): {e}")
@@ -206,7 +171,7 @@ class SectorMomentumRanker:
         self._cache_time = datetime.now()
         return momentum
 
-    def get_sector_ranking(self) -> list[tuple[str, float]]:
+    def get_sector_ranking(self) -> List[Tuple[str, float]]:
         """
         Get sectors ranked by momentum (hottest first).
 
@@ -216,7 +181,7 @@ class SectorMomentumRanker:
         momentum = self.get_sector_momentum()
         return sorted(momentum.items(), key=lambda x: x[1], reverse=True)
 
-    def get_symbol_sector_category(self, symbol: str) -> str | None:
+    def get_symbol_sector_category(self, symbol: str) -> Optional[str]:
         """
         Get the broad sector category for a symbol.
 
@@ -254,7 +219,7 @@ class SectorMomentumRanker:
                 return i
         return 999
 
-    def filter_by_hot_sectors(self, symbols: list[str], top_n: int = 5) -> list[str]:
+    def filter_by_hot_sectors(self, symbols: List[str], top_n: int = 5) -> List[str]:
         """
         Filter symbols to only include those in top N sectors.
 
@@ -269,12 +234,11 @@ class SectorMomentumRanker:
         hot_sectors = {sector for sector, _ in ranking[:top_n]}
 
         return [
-            sym
-            for sym in symbols
+            sym for sym in symbols
             if self.get_symbol_sector_category(sym) in hot_sectors
         ]
 
-    def prioritize_signals(self, signals: list[dict]) -> list[dict]:
+    def prioritize_signals(self, signals: List[Dict]) -> List[Dict]:
         """
         Sort signals by sector momentum (hot sectors first).
 
@@ -288,13 +252,11 @@ class SectorMomentumRanker:
             Sorted list of signals with '_sector_rank' added
         """
         for signal in signals:
-            symbol = signal.get("symbol", "")
-            signal["_sector_rank"] = self.get_sector_rank(symbol)
-            signal["_sector_category"] = (
-                self.get_symbol_sector_category(symbol) or "Unknown"
-            )
+            symbol = signal.get('symbol', '')
+            signal['_sector_rank'] = self.get_sector_rank(symbol)
+            signal['_sector_category'] = self.get_symbol_sector_category(symbol) or 'Unknown'
 
-        return sorted(signals, key=lambda x: x.get("_sector_rank", 999))
+        return sorted(signals, key=lambda x: x.get('_sector_rank', 999))
 
     def clear_cache(self) -> None:
         """Clear the momentum cache to force refresh on next call."""
@@ -304,7 +266,7 @@ class SectorMomentumRanker:
 
 
 # Module-level singleton instance
-_ranker: SectorMomentumRanker | None = None
+_ranker: Optional[SectorMomentumRanker] = None
 
 
 def get_sector_ranker(lookback_days: int = 20) -> SectorMomentumRanker:

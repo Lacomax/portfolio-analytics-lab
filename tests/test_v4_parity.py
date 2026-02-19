@@ -18,6 +18,7 @@ Test categories:
 import json
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import List
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -145,8 +146,8 @@ def sample_trade_loss():
 
 
 def _make_portfolio_with_data(
-    positions: list[Position] = None,
-    trades: list[Trade] = None,
+    positions: List[Position] = None,
+    trades: List[Trade] = None,
     name: str = "TEST",
     capital: float = 10000.0,
 ):
@@ -200,7 +201,6 @@ class TestPortfolioJsonParity:
             "open_positions",
             "consecutive_losses",
             "cooling_until",
-            "loss_times",
             "peak_equity",
             "day_start_equity",
             "day_start_date",
@@ -252,7 +252,6 @@ class TestPortfolioJsonParity:
             "at_breakeven",
             "signal_quality",
             "signal_score",
-            "signal_price",
             "atr",
             "highest_price",
             "lowest_price",
@@ -264,9 +263,6 @@ class TestPortfolioJsonParity:
             "trailing_resets",
             "trailing_holds",
             "last_reset_time",
-            "multiplier",
-            "contract_month",
-            "margin_cost",
         }
         actual_fields = set(pos_dict.keys())
         missing = expected_fields - actual_fields
@@ -293,15 +289,10 @@ class TestPortfolioJsonParity:
             "exit_time",
             "signal_quality",
             "signal_score",
-            "signal_price",
             "entry_commission",
             "exit_commission",
             "mae",
             "mfe",
-            "is_partial",
-            "position_id",
-            "multiplier",
-            "contract_month",
         }
         actual_fields = set(trade_dict.keys())
         missing = expected_fields - actual_fields
@@ -708,30 +699,23 @@ class TestStateRoundTrip:
         mock_strategy = MagicMock()
 
         # Patch everything that does I/O during __init__
-        with (
-            patch("paper_trader_v4.get_config") as mock_cfg,
-            patch("paper_trader_v4._cfg"),
-            patch("paper_trader_v4.get_price_fetcher"),
-            patch("paper_trader_v4.get_hybrid_fetcher"),
-            patch("paper_trader_v4.TradingCalendar"),
-            patch("paper_trader_v4.MarketRegimeDetector"),
-            patch("paper_trader_v4.SectorRegimeDetector"),
-            patch("paper_trader_v4.CircuitBreakerManager"),
-            patch("paper_trader_v4.STATE_FILE", state_file),
-            patch(
-                "paper_trader_v4.HEARTBEAT_FILE",
-                state_file.parent / "heartbeat_v4.json",
-            ),
-            patch(
-                "paper_trader_v4.DECISIONS_FILE",
-                state_file.parent / "v4_decisions.jsonl",
-            ),
-            patch(
-                "paper_trader_v4.SIGNALS_FILE", state_file.parent / "v4_signals.json"
-            ),
-            patch("paper_trader_v4.UnifiedSignalScorer", return_value=mock_strategy),
-            patch("src.paper_trading.state_manager.FILE_LOCK_AVAILABLE", False),
-        ):
+        with patch("paper_trader_v4.get_config") as mock_cfg, patch(
+            "paper_trader_v4._cfg"
+        ), patch("paper_trader_v4.get_price_fetcher"), patch(
+            "paper_trader_v4.get_hybrid_fetcher"
+        ), patch("paper_trader_v4.TradingCalendar"), patch(
+            "paper_trader_v4.MarketRegimeDetector"
+        ), patch("paper_trader_v4.SectorRegimeDetector"), patch(
+            "paper_trader_v4.CircuitBreakerManager"
+        ), patch("paper_trader_v4.STATE_FILE", state_file), patch(
+            "paper_trader_v4.HEARTBEAT_FILE", state_file.parent / "heartbeat_v4.json"
+        ), patch(
+            "paper_trader_v4.DECISIONS_FILE", state_file.parent / "v4_decisions.jsonl"
+        ), patch(
+            "paper_trader_v4.SIGNALS_FILE", state_file.parent / "v4_signals.json"
+        ), patch(
+            "paper_trader_v4.UnifiedSignalScorer", return_value=mock_strategy
+        ), patch("paper_trader_v4.FILE_LOCK_AVAILABLE", False):
             # Mock config object to avoid reading config.yaml
             mock_cfg_obj = MagicMock()
             mock_cfg_obj.logging.max_size_mb = 5

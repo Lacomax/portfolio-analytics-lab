@@ -1,0 +1,90 @@
+{
+  "timestamp": "2026-01-29T18:21:52.470967",
+  "months": 12,
+  "symbols": [
+    "BTC-USD",
+    "ETH-USD",
+    "SOL-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "ATOM-USD",
+    "ADA-USD",
+    "NEAR-USD",
+    "NVDA",
+    "AAPL",
+    "MRNA",
+    "UPST",
+    "QBTS",
+    "GE",
+    "BA.L",
+    "TEF.MC",
+    "RIO.L",
+    "RR.L",
+    "HSBA.L",
+    "SAN.MC",
+    "AZN.L",
+    "INGA.AS"
+  ],
+  "results": {
+    "CONSERVATIVE": {
+      "total_trades": 1399,
+      "net_pnl": -7984.563552795627,
+      "gross_pnl": -6471.01813296613,
+      "total_fees": 1513.5454198294879,
+      "win_rate": 20.800571837026446,
+      "profit_factor": 0.32094950906712494,
+      "sharpe_ratio": 1.1882903146898212,
+      "max_drawdown": 99.99984556152054,
+      "crypto_trades": 610,
+      "stock_trades": 789
+    },
+    "HYBRID": {
+      "total_trades": 1568,
+      "net_pnl": -11081.001413981863,
+      "gross_pnl": -9411.36365759424,
+      "total_fees": 1669.637756387621,
+      "win_rate": 19.4515306122449,
+      "profit_factor": 0.19804832975589318,
+      "sharpe_ratio": -0.6486753238221467,
+      "max_drawdown": 100.0,
+      "crypto_trades": 737,
+      "stock_trades": 831
+    },
+    "SMART": {
+      "total_trades": 1634,
+      "net_pnl": -11338.131239109616,
+      "gross_pnl": -9584.209367257885,
+      "total_fees": 1753.9218718517045,
+      "win_rate": 20.195838433292536,
+      "profit_factor": 0.21494587434273682,
+      "sharpe_ratio": 1.1900740337531135,
+      "max_drawdown": 99.99984518663243,
+      "crypto_trades": 723,
+      "stock_trades": 911
+    },
+    "CARVER": {
+      "total_trades": 26,
+      "net_pnl": -32.653480752557165,
+      "gross_pnl": -11.012297614982348,
+      "total_fees": 21.641183137574817,
+      "win_rate": 26.923076923076923,
+      "profit_factor": 0.3341675180921455,
+      "sharpe_ratio": 0.8392060689094221,
+      "max_drawdown": 99.95862738574134,
+      "crypto_trades": 10,
+      "stock_trades": 16
+    },
+    "MAX": {
+      "total_trades": 28,
+      "net_pnl": -60.84834532867083,
+      "gross_pnl": -38.907153857800985,
+      "total_fees": 21.941191470869846,
+      "win_rate": 28.57142857142857,
+      "profit_factor": 0.13447242146115734,
+      "sharpe_ratio": 0.8382400824476918,
+      "max_drawdown": 99.96499153067586,
+      "crypto_trades": 13,
+      "stock_trades": 15
+    }
+  }
+}

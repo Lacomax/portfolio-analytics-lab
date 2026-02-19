@@ -11,19 +11,15 @@ Features:
 - Event notifications
 """
 
-import logging
 from collections import defaultdict
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from enum import Enum
-
-logger = logging.getLogger(__name__)
+from typing import Callable, Dict, List, Optional, Tuple
 
 
 class EventType(Enum):
     """Types of economic events."""
-
     EARNINGS = "earnings"
     ECONOMIC_DATA = "economic_data"
     FED_MEETING = "fed_meeting"
@@ -46,7 +42,6 @@ class EventType(Enum):
 
 class EventImpact(Enum):
     """Impact level of events."""
-
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
@@ -56,42 +51,33 @@ class EventImpact(Enum):
 @dataclass
 class EconomicEvent:
     """Represents an economic or market event."""
-
     event_id: str
     name: str
     event_type: EventType
     impact: EventImpact
     timestamp: datetime
-    symbols: list[str] = field(default_factory=list)  # Affected symbols
+    symbols: List[str] = field(default_factory=list)  # Affected symbols
     country: str = "US"
-    actual: float | None = None
-    forecast: float | None = None
-    previous: float | None = None
-    description: str | None = None
-    source: str | None = None
-    metadata: dict = field(default_factory=dict)
-
-    def _now(self) -> datetime:
-        """Get current time, timezone-aware if self.timestamp is aware."""
-        if self.timestamp.tzinfo is not None:
-            from datetime import timezone
-
-            return datetime.now(timezone.utc)
-        return datetime.now()
+    actual: Optional[float] = None
+    forecast: Optional[float] = None
+    previous: Optional[float] = None
+    description: Optional[str] = None
+    source: Optional[str] = None
+    metadata: Dict = field(default_factory=dict)
 
     def is_upcoming(self) -> bool:
         """Check if event is upcoming."""
-        return self.timestamp > self._now()
+        return self.timestamp > datetime.now()
 
     def time_until(self) -> timedelta:
         """Get time until event."""
-        return self.timestamp - self._now()
+        return self.timestamp - datetime.now()
 
     def hours_until(self) -> float:
         """Get hours until event."""
         return self.time_until().total_seconds() / 3600
 
-    def surprise(self) -> float | None:
+    def surprise(self) -> Optional[float]:
         """Calculate surprise (actual vs forecast)."""
         if self.actual is not None and self.forecast is not None:
             if self.forecast != 0:
@@ -99,7 +85,7 @@ class EconomicEvent:
             return self.actual - self.forecast
         return None
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict:
         """Convert to dictionary."""
         return {
             "event_id": self.event_id,
@@ -121,30 +107,28 @@ class EconomicEvent:
 @dataclass
 class EventFilter:
     """Filter for events."""
-
-    event_types: list[EventType] | None = None
-    impacts: list[EventImpact] | None = None
-    symbols: list[str] | None = None
-    countries: list[str] | None = None
-    start_date: datetime | None = None
-    end_date: datetime | None = None
+    event_types: Optional[List[EventType]] = None
+    impacts: Optional[List[EventImpact]] = None
+    symbols: Optional[List[str]] = None
+    countries: Optional[List[str]] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
     upcoming_only: bool = False
 
 
 @dataclass
 class MarketSchedule:
     """Market trading schedule."""
-
     market: str
     timezone: str
     regular_open: time
     regular_close: time
-    pre_market_open: time | None = None
-    after_hours_close: time | None = None
+    pre_market_open: Optional[time] = None
+    after_hours_close: Optional[time] = None
     weekend_closed: bool = True
-    holidays: list[datetime] = field(default_factory=list)
+    holidays: List[datetime] = field(default_factory=list)
 
-    def is_open(self, dt: datetime | None = None) -> bool:
+    def is_open(self, dt: Optional[datetime] = None) -> bool:
         """Check if market is open."""
         dt = dt or datetime.now()
 
@@ -158,9 +142,9 @@ class MarketSchedule:
 
         # Check hours
         current_time = dt.time()
-        return self.regular_open <= current_time < self.regular_close
+        return self.regular_open <= current_time <= self.regular_close
 
-    def is_pre_market(self, dt: datetime | None = None) -> bool:
+    def is_pre_market(self, dt: Optional[datetime] = None) -> bool:
         """Check if in pre-market hours."""
         if self.pre_market_open is None:
             return False
@@ -170,7 +154,7 @@ class MarketSchedule:
 
         return self.pre_market_open <= current_time < self.regular_open
 
-    def is_after_hours(self, dt: datetime | None = None) -> bool:
+    def is_after_hours(self, dt: Optional[datetime] = None) -> bool:
         """Check if in after-hours trading."""
         if self.after_hours_close is None:
             return False
@@ -180,12 +164,10 @@ class MarketSchedule:
 
         return self.regular_close < current_time <= self.after_hours_close
 
-    def next_open(self, dt: datetime | None = None) -> datetime:
+    def next_open(self, dt: Optional[datetime] = None) -> datetime:
         """Get next market open time."""
         dt = dt or datetime.now()
-        next_dt = dt.replace(
-            hour=self.regular_open.hour, minute=self.regular_open.minute, second=0
-        )
+        next_dt = dt.replace(hour=self.regular_open.hour, minute=self.regular_open.minute, second=0)
 
         # If already past open today, go to next day
         if dt.time() >= self.regular_open:
@@ -201,7 +183,7 @@ class MarketSchedule:
 
         return next_dt
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict:
         """Convert to dictionary."""
         return {
             "market": self.market,
@@ -216,7 +198,6 @@ class MarketSchedule:
 @dataclass
 class CalendarConfig:
     """Calendar configuration."""
-
     default_market: str = "NYSE"
     blackout_hours_before_high_impact: float = 0.5  # 30 minutes
     blackout_hours_after_high_impact: float = 0.25  # 15 minutes
@@ -233,7 +214,7 @@ class EventCalendar:
 
     def __init__(
         self,
-        config: CalendarConfig | None = None,
+        config: Optional[CalendarConfig] = None,
     ):
         """
         Initialize the calendar.
@@ -242,9 +223,9 @@ class EventCalendar:
             config: Calendar configuration
         """
         self._config = config or CalendarConfig()
-        self._events: dict[str, EconomicEvent] = {}
-        self._market_schedules: dict[str, MarketSchedule] = {}
-        self._callbacks: list[Callable] = []
+        self._events: Dict[str, EconomicEvent] = {}
+        self._market_schedules: Dict[str, MarketSchedule] = {}
+        self._callbacks: List[Callable] = []
         self._event_counter = 0
 
         # Initialize default market schedules
@@ -293,13 +274,13 @@ class EventCalendar:
         if callback in self._callbacks:
             self._callbacks.remove(callback)
 
-    def _notify_callbacks(self, event: str, data: dict):
+    def _notify_callbacks(self, event: str, data: Dict):
         """Notify callbacks."""
         for callback in self._callbacks:
             try:
                 callback(event, data)
             except Exception:
-                logger.debug("Callback error in event_calendar", exc_info=True)
+                pass
 
     def add_event(
         self,
@@ -307,11 +288,11 @@ class EventCalendar:
         event_type: EventType,
         impact: EventImpact,
         timestamp: datetime,
-        symbols: list[str] | None = None,
+        symbols: Optional[List[str]] = None,
         country: str = "US",
-        forecast: float | None = None,
-        previous: float | None = None,
-        description: str | None = None,
+        forecast: Optional[float] = None,
+        previous: Optional[float] = None,
+        description: Optional[str] = None,
     ) -> EconomicEvent:
         """
         Add an economic event.
@@ -362,14 +343,14 @@ class EventCalendar:
         """Remove an event."""
         self._events.pop(event_id, None)
 
-    def get_event(self, event_id: str) -> EconomicEvent | None:
+    def get_event(self, event_id: str) -> Optional[EconomicEvent]:
         """Get event by ID."""
         return self._events.get(event_id)
 
     def get_events(
         self,
-        filter: EventFilter | None = None,
-    ) -> list[EconomicEvent]:
+        filter: Optional[EventFilter] = None,
+    ) -> List[EconomicEvent]:
         """
         Get events matching filter.
 
@@ -411,8 +392,8 @@ class EventCalendar:
     def get_upcoming_events(
         self,
         hours: float = 24,
-        impacts: list[EventImpact] | None = None,
-    ) -> list[EconomicEvent]:
+        impacts: Optional[List[EventImpact]] = None,
+    ) -> List[EconomicEvent]:
         """
         Get upcoming events within time window.
 
@@ -439,7 +420,7 @@ class EventCalendar:
         self,
         symbol: str,
         hours: float = 24,
-    ) -> list[EconomicEvent]:
+    ) -> List[EconomicEvent]:
         """Get events affecting a specific symbol."""
         filter = EventFilter(
             symbols=[symbol],
@@ -452,7 +433,7 @@ class EventCalendar:
     def get_high_impact_events(
         self,
         hours: float = 24,
-    ) -> list[EconomicEvent]:
+    ) -> List[EconomicEvent]:
         """Get high impact events."""
         return self.get_upcoming_events(
             hours=hours,
@@ -461,9 +442,9 @@ class EventCalendar:
 
     def is_blackout_period(
         self,
-        symbol: str | None = None,
-        timestamp: datetime | None = None,
-    ) -> tuple[bool, EconomicEvent | None]:
+        symbol: Optional[str] = None,
+        timestamp: Optional[datetime] = None,
+    ) -> Tuple[bool, Optional[EconomicEvent]]:
         """
         Check if we're in a trading blackout period.
 
@@ -497,9 +478,9 @@ class EventCalendar:
 
     def should_reduce_exposure(
         self,
-        symbol: str | None = None,
+        symbol: Optional[str] = None,
         hours_ahead: float = 1.0,
-    ) -> tuple[bool, list[EconomicEvent]]:
+    ) -> Tuple[bool, List[EconomicEvent]]:
         """
         Check if exposure should be reduced due to upcoming events.
 
@@ -521,8 +502,8 @@ class EventCalendar:
         self,
         symbol: str,
         timestamp: datetime,
-        eps_forecast: float | None = None,
-        revenue_forecast: float | None = None,
+        eps_forecast: Optional[float] = None,
+        revenue_forecast: Optional[float] = None,
     ) -> EconomicEvent:
         """Add an earnings event."""
         return self.add_event(
@@ -538,7 +519,7 @@ class EventCalendar:
     def add_fed_meeting(
         self,
         timestamp: datetime,
-        rate_forecast: float | None = None,
+        rate_forecast: Optional[float] = None,
     ) -> EconomicEvent:
         """Add a Fed meeting event."""
         return self.add_event(
@@ -555,8 +536,8 @@ class EventCalendar:
         name: str,
         event_type: EventType,
         timestamp: datetime,
-        forecast: float | None = None,
-        previous: float | None = None,
+        forecast: Optional[float] = None,
+        previous: Optional[float] = None,
         impact: EventImpact = EventImpact.MEDIUM,
     ) -> EconomicEvent:
         """Add an economic data release."""
@@ -587,7 +568,7 @@ class EventCalendar:
             description=f"{market} closed for {name}",
         )
 
-    def get_market_schedule(self, market: str) -> MarketSchedule | None:
+    def get_market_schedule(self, market: str) -> Optional[MarketSchedule]:
         """Get market schedule."""
         return self._market_schedules.get(market)
 
@@ -597,8 +578,8 @@ class EventCalendar:
 
     def is_market_open(
         self,
-        market: str | None = None,
-        timestamp: datetime | None = None,
+        market: Optional[str] = None,
+        timestamp: Optional[datetime] = None,
     ) -> bool:
         """Check if market is open."""
         market = market or self._config.default_market
@@ -611,8 +592,8 @@ class EventCalendar:
 
     def next_market_open(
         self,
-        market: str | None = None,
-        timestamp: datetime | None = None,
+        market: Optional[str] = None,
+        timestamp: Optional[datetime] = None,
     ) -> datetime:
         """Get next market open time."""
         market = market or self._config.default_market
@@ -625,8 +606,8 @@ class EventCalendar:
 
     def get_trading_session(
         self,
-        market: str | None = None,
-        timestamp: datetime | None = None,
+        market: Optional[str] = None,
+        timestamp: Optional[datetime] = None,
     ) -> str:
         """
         Get current trading session.
@@ -654,7 +635,7 @@ class EventCalendar:
         self,
         event_type: EventType,
         hours: float = 24,
-    ) -> list[EconomicEvent]:
+    ) -> List[EconomicEvent]:
         """Get events of a specific type."""
         filter = EventFilter(
             event_types=[event_type],
@@ -666,7 +647,7 @@ class EventCalendar:
     def get_event_surprises(
         self,
         days: int = 30,
-    ) -> list[tuple[EconomicEvent, float]]:
+    ) -> List[Tuple[EconomicEvent, float]]:
         """Get events with significant surprises."""
         end = datetime.now()
         start = end - timedelta(days=days)
@@ -689,7 +670,7 @@ class EventCalendar:
     def get_calendar_summary(
         self,
         days: int = 7,
-    ) -> dict:
+    ) -> Dict:
         """Get calendar summary for the next N days."""
         now = datetime.now()
         end = now + timedelta(days=days)
@@ -702,8 +683,8 @@ class EventCalendar:
         events = self.get_events(filter)
 
         by_day = defaultdict(list)
-        by_impact: defaultdict[str, int] = defaultdict(int)
-        by_type: defaultdict[str, int] = defaultdict(int)
+        by_impact = defaultdict(int)
+        by_type = defaultdict(int)
 
         for event in events:
             day = event.timestamp.strftime("%Y-%m-%d")
@@ -716,27 +697,22 @@ class EventCalendar:
             "by_day": {k: len(v) for k, v in by_day.items()},
             "by_impact": dict(by_impact),
             "by_type": dict(by_type),
-            "high_impact": len(
-                [
-                    e
-                    for e in events
-                    if e.impact in [EventImpact.HIGH, EventImpact.CRITICAL]
-                ]
-            ),
+            "high_impact": len([e for e in events if e.impact in [EventImpact.HIGH, EventImpact.CRITICAL]]),
         }
 
     def clear_past_events(self, days_old: int = 30):
         """Clear events older than specified days."""
         cutoff = datetime.now() - timedelta(days=days_old)
-        self._events = {k: v for k, v in self._events.items() if v.timestamp > cutoff}
+        self._events = {
+            k: v for k, v in self._events.items()
+            if v.timestamp > cutoff
+        }
 
-    def summary(self) -> dict:
+    def summary(self) -> Dict:
         """Get calendar summary."""
         return {
             "total_events": len(self._events),
-            "upcoming_events": len(
-                [e for e in self._events.values() if e.is_upcoming()]
-            ),
+            "upcoming_events": len([e for e in self._events.values() if e.is_upcoming()]),
             "markets": list(self._market_schedules.keys()),
             "config": {
                 "default_market": self._config.default_market,
@@ -745,7 +721,7 @@ class EventCalendar:
             },
         }
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict:
         """Convert to dictionary."""
         return {
             "summary": self.summary(),

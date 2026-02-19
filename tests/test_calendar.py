@@ -5,7 +5,6 @@ Tests for Event Calendar module.
 from datetime import datetime, time, timedelta
 
 import pytest
-from freezegun import freeze_time
 
 from src.calendar import (
     CalendarConfig,
@@ -16,10 +15,6 @@ from src.calendar import (
     EventType,
     MarketSchedule,
 )
-
-# Frozen time for deterministic event scheduling tests
-FROZEN_TIME = "2026-01-15 10:30:00"
-FROZEN_NOW = datetime(2026, 1, 15, 10, 30, 0)
 
 # =============================================================================
 # Fixtures
@@ -45,8 +40,8 @@ def configured_calendar():
 
 @pytest.fixture
 def calendar_with_events(calendar):
-    """Create calendar with sample events using fixed reference time."""
-    now = FROZEN_NOW
+    """Create calendar with sample events."""
+    now = datetime.now()
 
     # Add various events
     calendar.add_event(
@@ -98,14 +93,13 @@ class TestEconomicEvent:
             name="GDP Report",
             event_type=EventType.GDP,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW + timedelta(hours=1),
+            timestamp=datetime.now() + timedelta(hours=1),
         )
 
         assert event.name == "GDP Report"
         assert event.event_type == EventType.GDP
         assert event.impact == EventImpact.HIGH
 
-    @freeze_time(FROZEN_TIME)
     def test_event_is_upcoming(self):
         """Test upcoming check."""
         future_event = EconomicEvent(
@@ -113,7 +107,7 @@ class TestEconomicEvent:
             name="Test",
             event_type=EventType.OTHER,
             impact=EventImpact.LOW,
-            timestamp=FROZEN_NOW + timedelta(hours=1),
+            timestamp=datetime.now() + timedelta(hours=1),
         )
         assert future_event.is_upcoming()
 
@@ -122,11 +116,10 @@ class TestEconomicEvent:
             name="Test",
             event_type=EventType.OTHER,
             impact=EventImpact.LOW,
-            timestamp=FROZEN_NOW - timedelta(hours=1),
+            timestamp=datetime.now() - timedelta(hours=1),
         )
         assert not past_event.is_upcoming()
 
-    @freeze_time(FROZEN_TIME)
     def test_event_time_until(self):
         """Test time until event."""
         event = EconomicEvent(
@@ -134,11 +127,11 @@ class TestEconomicEvent:
             name="Test",
             event_type=EventType.OTHER,
             impact=EventImpact.LOW,
-            timestamp=FROZEN_NOW + timedelta(hours=2),
+            timestamp=datetime.now() + timedelta(hours=2),
         )
 
         hours = event.hours_until()
-        assert hours == pytest.approx(2.0, abs=0.01)
+        assert 1.9 <= hours <= 2.1
 
     def test_event_surprise(self):
         """Test surprise calculation."""
@@ -147,7 +140,7 @@ class TestEconomicEvent:
             name="Test",
             event_type=EventType.GDP,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW,
+            timestamp=datetime.now(),
             forecast=2.0,
             actual=2.5,
         )
@@ -162,13 +155,12 @@ class TestEconomicEvent:
             name="Test",
             event_type=EventType.GDP,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW,
+            timestamp=datetime.now(),
             forecast=2.0,
         )
 
         assert event.surprise() is None
 
-    @freeze_time(FROZEN_TIME)
     def test_event_to_dict(self):
         """Test converting to dictionary."""
         event = EconomicEvent(
@@ -176,7 +168,7 @@ class TestEconomicEvent:
             name="GDP Report",
             event_type=EventType.GDP,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW + timedelta(hours=1),
+            timestamp=datetime.now() + timedelta(hours=1),
             country="US",
         )
 
@@ -327,7 +319,7 @@ class TestEventManagement:
             name="GDP Report",
             event_type=EventType.GDP,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW + timedelta(hours=1),
+            timestamp=datetime.now() + timedelta(hours=1),
         )
 
         assert event is not None
@@ -339,7 +331,7 @@ class TestEventManagement:
             name="Employment Report",
             event_type=EventType.EMPLOYMENT,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW + timedelta(hours=2),
+            timestamp=datetime.now() + timedelta(hours=2),
             symbols=["SPY", "QQQ"],
             country="US",
             forecast=3.5,
@@ -356,7 +348,7 @@ class TestEventManagement:
             name="Test",
             event_type=EventType.OTHER,
             impact=EventImpact.LOW,
-            timestamp=FROZEN_NOW + timedelta(hours=1),
+            timestamp=datetime.now() + timedelta(hours=1),
         )
 
         retrieved = calendar.get_event(event.event_id)
@@ -368,7 +360,7 @@ class TestEventManagement:
             name="GDP",
             event_type=EventType.GDP,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW,
+            timestamp=datetime.now(),
             forecast=2.0,
         )
 
@@ -383,7 +375,7 @@ class TestEventManagement:
             name="Test",
             event_type=EventType.OTHER,
             impact=EventImpact.LOW,
-            timestamp=FROZEN_NOW,
+            timestamp=datetime.now(),
         )
 
         calendar.remove_event(event.event_id)
@@ -436,10 +428,9 @@ class TestEventQueries:
 
         assert len(events) >= 2
 
-    @freeze_time(FROZEN_TIME)
     def test_get_events_by_date_range(self, calendar):
         """Test filtering by date range."""
-        now = FROZEN_NOW
+        now = datetime.now()
 
         calendar.add_event(
             name="Event 1",
@@ -463,15 +454,13 @@ class TestEventQueries:
         assert len(events) == 1
         assert events[0].name == "Event 1"
 
-    @freeze_time(FROZEN_TIME)
     def test_get_upcoming_events(self, calendar_with_events):
         """Test getting upcoming events."""
-        events = calendar_with_events.get_upcoming_events(hours=49)
+        events = calendar_with_events.get_upcoming_events(hours=48)
 
         assert len(events) >= 2
         assert all(e.is_upcoming() for e in events)
 
-    @freeze_time(FROZEN_TIME)
     def test_get_events_for_symbol(self, calendar_with_events):
         """Test getting events for a symbol."""
         events = calendar_with_events.get_events_for_symbol("AAPL", hours=100)
@@ -479,7 +468,6 @@ class TestEventQueries:
         assert len(events) == 1
         assert events[0].name == "AAPL Earnings"
 
-    @freeze_time(FROZEN_TIME)
     def test_get_high_impact_events(self, calendar_with_events):
         """Test getting high impact events."""
         events = calendar_with_events.get_high_impact_events(hours=100)
@@ -496,7 +484,6 @@ class TestEventQueries:
 class TestBlackoutPeriods:
     """Tests for blackout periods."""
 
-    @freeze_time(FROZEN_TIME)
     def test_is_blackout_before_event(self, configured_calendar):
         """Test blackout before high impact event."""
         # Add event 20 minutes from now
@@ -504,7 +491,7 @@ class TestBlackoutPeriods:
             name="Test Event",
             event_type=EventType.FED_MEETING,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW + timedelta(minutes=20),
+            timestamp=datetime.now() + timedelta(minutes=20),
         )
 
         is_blackout, event = configured_calendar.is_blackout_period()
@@ -513,28 +500,26 @@ class TestBlackoutPeriods:
         assert event is not None
         assert event.name == "Test Event"
 
-    @freeze_time(FROZEN_TIME)
     def test_no_blackout_before_low_impact(self, configured_calendar):
         """Test no blackout before low impact event."""
         configured_calendar.add_event(
             name="Low Impact",
             event_type=EventType.OTHER,
             impact=EventImpact.LOW,
-            timestamp=FROZEN_NOW + timedelta(minutes=20),
+            timestamp=datetime.now() + timedelta(minutes=20),
         )
 
         is_blackout, event = configured_calendar.is_blackout_period()
 
         assert not is_blackout
 
-    @freeze_time(FROZEN_TIME)
     def test_blackout_for_symbol(self, configured_calendar):
         """Test blackout for specific symbol."""
         configured_calendar.add_event(
             name="AAPL Event",
             event_type=EventType.EARNINGS,
             impact=EventImpact.HIGH,
-            timestamp=FROZEN_NOW + timedelta(minutes=20),
+            timestamp=datetime.now() + timedelta(minutes=20),
             symbols=["AAPL"],
         )
 
@@ -553,14 +538,13 @@ class TestBlackoutPeriods:
 class TestExposureReduction:
     """Tests for exposure reduction recommendations."""
 
-    @freeze_time(FROZEN_TIME)
     def test_should_reduce_exposure(self, configured_calendar):
         """Test exposure reduction recommendation."""
         configured_calendar.add_event(
             name="Fed Meeting",
             event_type=EventType.FED_MEETING,
             impact=EventImpact.CRITICAL,
-            timestamp=FROZEN_NOW + timedelta(minutes=30),
+            timestamp=datetime.now() + timedelta(minutes=30),
         )
 
         should_reduce, events = configured_calendar.should_reduce_exposure(
@@ -570,7 +554,6 @@ class TestExposureReduction:
         assert should_reduce
         assert len(events) >= 1
 
-    @freeze_time(FROZEN_TIME)
     def test_no_reduction_when_no_events(self, configured_calendar):
         """Test no reduction when no upcoming events."""
         should_reduce, events = configured_calendar.should_reduce_exposure(
@@ -593,7 +576,7 @@ class TestConvenienceEventMethods:
         """Test adding earnings event."""
         event = calendar.add_earnings_event(
             symbol="AAPL",
-            timestamp=FROZEN_NOW + timedelta(days=1),
+            timestamp=datetime.now() + timedelta(days=1),
             eps_forecast=1.50,
         )
 
@@ -604,7 +587,7 @@ class TestConvenienceEventMethods:
     def test_add_fed_meeting(self, calendar):
         """Test adding Fed meeting."""
         event = calendar.add_fed_meeting(
-            timestamp=FROZEN_NOW + timedelta(days=7),
+            timestamp=datetime.now() + timedelta(days=7),
             rate_forecast=5.25,
         )
 
@@ -616,7 +599,7 @@ class TestConvenienceEventMethods:
         event = calendar.add_economic_release(
             name="CPI Report",
             event_type=EventType.INFLATION,
-            timestamp=FROZEN_NOW + timedelta(days=2),
+            timestamp=datetime.now() + timedelta(days=2),
             forecast=3.2,
             previous=3.0,
         )
@@ -624,10 +607,10 @@ class TestConvenienceEventMethods:
         assert event.event_type == EventType.INFLATION
         assert event.forecast == 3.2
 
-    @freeze_time(FROZEN_TIME)
     def test_add_holiday(self, calendar):
         """Test adding holiday."""
-        future_holiday = FROZEN_NOW + timedelta(days=30)
+        # Use future date for holiday
+        future_holiday = datetime.now() + timedelta(days=30)
 
         calendar.add_holiday(
             date=future_holiday,
@@ -685,10 +668,9 @@ class TestMarketScheduleIntegration:
 class TestEventSurprises:
     """Tests for event surprises."""
 
-    @freeze_time(FROZEN_TIME)
     def test_get_event_surprises(self, calendar):
         """Test getting event surprises."""
-        now = FROZEN_NOW
+        now = datetime.now()
 
         # Add past event with surprise
         event = calendar.add_event(
@@ -714,7 +696,6 @@ class TestEventSurprises:
 class TestCalendarSummary:
     """Tests for calendar summary."""
 
-    @freeze_time(FROZEN_TIME)
     def test_get_calendar_summary(self, calendar_with_events):
         """Test getting calendar summary."""
         summary = calendar_with_events.get_calendar_summary(days=7)
@@ -724,7 +705,6 @@ class TestCalendarSummary:
         assert "by_impact" in summary
         assert summary["total_events"] >= 3
 
-    @freeze_time(FROZEN_TIME)
     def test_summary(self, calendar_with_events):
         """Test engine summary."""
         summary = calendar_with_events.summary()
@@ -733,7 +713,6 @@ class TestCalendarSummary:
         assert "upcoming_events" in summary
         assert "markets" in summary
 
-    @freeze_time(FROZEN_TIME)
     def test_to_dict(self, calendar_with_events):
         """Test converting to dictionary."""
         d = calendar_with_events.to_dict()
@@ -751,10 +730,9 @@ class TestCalendarSummary:
 class TestCleanup:
     """Tests for cleanup operations."""
 
-    @freeze_time(FROZEN_TIME)
     def test_clear_past_events(self, calendar):
         """Test clearing past events."""
-        now = FROZEN_NOW
+        now = datetime.now()
 
         # Add past event
         calendar.add_event(
@@ -799,7 +777,7 @@ class TestCallbacks:
             name="Test",
             event_type=EventType.OTHER,
             impact=EventImpact.LOW,
-            timestamp=FROZEN_NOW + timedelta(hours=1),
+            timestamp=datetime.now() + timedelta(hours=1),
         )
 
         assert "event_added" in events_received
@@ -817,7 +795,7 @@ class TestCallbacks:
             name="Test",
             event_type=EventType.OTHER,
             impact=EventImpact.LOW,
-            timestamp=FROZEN_NOW + timedelta(hours=1),
+            timestamp=datetime.now() + timedelta(hours=1),
         )
 
         assert len(events_received) == 0
@@ -841,7 +819,7 @@ class TestEdgeCases:
 
     def test_many_events(self, calendar):
         """Test with many events."""
-        now = FROZEN_NOW
+        now = datetime.now()
 
         for i in range(100):
             calendar.add_event(
@@ -856,7 +834,7 @@ class TestEdgeCases:
 
     def test_same_timestamp_events(self, calendar):
         """Test events at same time."""
-        now = FROZEN_NOW + timedelta(hours=1)
+        now = datetime.now() + timedelta(hours=1)
 
         calendar.add_event(
             name="Event A",
@@ -883,7 +861,6 @@ class TestEdgeCases:
 class TestIntegration:
     """Integration tests."""
 
-    @freeze_time(FROZEN_TIME)
     def test_full_workflow(self):
         """Test complete calendar workflow."""
         config = CalendarConfig(
@@ -892,7 +869,7 @@ class TestIntegration:
         )
         calendar = EventCalendar(config=config)
 
-        now = FROZEN_NOW
+        now = datetime.now()
 
         # Add various events
         calendar.add_earnings_event("AAPL", now + timedelta(days=1))
@@ -916,10 +893,9 @@ class TestIntegration:
         summary = calendar.get_calendar_summary(days=60)
         assert summary["total_events"] >= 4
 
-    @freeze_time(FROZEN_TIME)
     def test_trading_decision_workflow(self, calendar):
         """Test workflow for trading decisions."""
-        now = FROZEN_NOW
+        now = datetime.now()
 
         # High impact event coming up
         calendar.add_event(

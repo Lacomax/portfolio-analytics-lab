@@ -3,17 +3,12 @@ Tradebot Source Package
 =======================
 Trading bot for paper trading with multiple portfolio strategies.
 
-Active Modules:
-- analytics: Trade analytics and alpha decay detection
-- calendar: Trading calendar with market hours
-- core: Position types, entry filters, exit engine, sizing
-- market_data: HybridFetcher (Yahoo/IBKR)
-- persistence: State persistence utilities
-- regime: Market and sector regime detection
-- risk: Risk management and circuit breakers
+Modules:
 - signals: Unified signal scoring system
-- telegram: Telegram bot formatters and utilities
-- utils: File I/O, notifications, price fetcher
+- regime: Market and sector regime detection
+- calendar: Trading calendar with market hours
+- risk: Risk management and circuit breakers
+- ensemble: Strategy ensemble for signal aggregation
 """
 
-__version__ = "3.59.0"
+__version__ = '3.0.0'

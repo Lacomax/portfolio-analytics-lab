@@ -86,7 +86,7 @@ def retry_with_backoff(
                             f"All {config.max_retries} retries exhausted for {func.__name__}: {e}"
                         )
 
-            raise last_exception  # type: ignore[misc]
+            raise last_exception
 
         return wrapper
 
@@ -175,7 +175,7 @@ class CircuitBreaker:
         def wrapper(*args, **kwargs):
             if not self.is_allowed():
                 raise CircuitOpenError(
-                    f"Circuit breaker is open. Try again in {self.config.timeout}s"
+                    f"Circuit breaker is open. Try again in " f"{self.config.timeout}s"
                 )
 
             try:
@@ -304,7 +304,7 @@ class APIClient:
                     )
                     time.sleep(delay)
 
-        raise last_exception  # type: ignore[misc]
+        raise last_exception
 
 
 if __name__ == "__main__":

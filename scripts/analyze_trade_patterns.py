@@ -15,12 +15,13 @@ import json
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Dict, List
 
 
-def load_decisions(days: int = 90) -> list[dict]:
-    """Load decisions from v4_decisions.jsonl."""
+def load_decisions(days: int = 90) -> List[Dict]:
+    """Load decisions from v3_decisions.jsonl."""
     decisions_path = (
-        Path(__file__).resolve().parent.parent / "data" / "v4_decisions.jsonl"
+        Path(__file__).resolve().parent.parent / "data" / "v3_decisions.jsonl"
     )
 
     if not decisions_path.exists():
@@ -50,10 +51,10 @@ def load_decisions(days: int = 90) -> list[dict]:
     return decisions
 
 
-def load_portfolio_state() -> dict:
-    """Load current portfolio state from paper_trading_v4.json."""
+def load_portfolio_state() -> Dict:
+    """Load current portfolio state from paper_trading_v3.json."""
     state_path = (
-        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
+        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v3.json"
     )
 
     if not state_path.exists():
@@ -63,34 +64,27 @@ def load_portfolio_state() -> dict:
         return json.load(f)
 
 
-def extract_trades(state: dict) -> list[dict]:
-    """Extract trades from portfolio state (V4 dict-keyed format)."""
+def extract_trades(state: Dict) -> List[Dict]:
+    """Extract trades from portfolio state."""
     trades = []
 
-    for pf_name in ["conservative", "hybrid", "smart", "carver", "max"]:
-        pf_data = state.get(pf_name, {})
-        if not isinstance(pf_data, dict):
-            continue
+    for portfolio in state.get("portfolios", []):
+        portfolio_name = portfolio.get("name", "UNKNOWN")
 
-        for trade in pf_data.get("trades_history", []):
-            trade_copy = trade.copy()
-            trade_copy["portfolio"] = pf_name.upper()
+        for trade in portfolio.get("trades_history", []):
+            trade["portfolio"] = portfolio_name
             # Parse entry/exit times
             try:
-                trade_copy["_entry_dt"] = datetime.fromisoformat(
-                    trade.get("entry_time", "")
-                )
-                trade_copy["_exit_dt"] = datetime.fromisoformat(
-                    trade.get("exit_time", "")
-                )
+                trade["_entry_dt"] = datetime.fromisoformat(trade.get("entry_time", ""))
+                trade["_exit_dt"] = datetime.fromisoformat(trade.get("exit_time", ""))
             except (ValueError, TypeError):
                 pass
-            trades.append(trade_copy)
+            trades.append(trade)
 
     return trades
 
 
-def analyze_by_hour(trades: list[dict]) -> dict:
+def analyze_by_hour(trades: List[Dict]) -> Dict:
     """Analyze win rate by hour of day."""
     by_hour = defaultdict(lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0})
 
@@ -125,7 +119,7 @@ def analyze_by_hour(trades: list[dict]) -> dict:
     return results
 
 
-def analyze_by_day_of_week(trades: list[dict]) -> dict:
+def analyze_by_day_of_week(trades: List[Dict]) -> Dict:
     """Analyze win rate by day of week."""
     days = [
         "Monday",
@@ -171,7 +165,7 @@ def analyze_by_day_of_week(trades: list[dict]) -> dict:
     return results
 
 
-def analyze_by_portfolio(trades: list[dict]) -> dict:
+def analyze_by_portfolio(trades: List[Dict]) -> Dict:
     """Analyze performance by portfolio."""
     by_portfolio = defaultdict(
         lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0, "trades": []}
@@ -218,7 +212,7 @@ def analyze_by_portfolio(trades: list[dict]) -> dict:
     return results
 
 
-def analyze_by_asset_type(trades: list[dict]) -> dict:
+def analyze_by_asset_type(trades: List[Dict]) -> Dict:
     """Analyze performance by asset type (crypto vs stocks)."""
     by_type = defaultdict(lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0})
 
@@ -250,7 +244,7 @@ def analyze_by_asset_type(trades: list[dict]) -> dict:
     return results
 
 
-def analyze_hold_time(trades: list[dict]) -> dict:
+def analyze_hold_time(trades: List[Dict]) -> Dict:
     """Analyze average hold time by outcome."""
     winners = []
     losers = []
@@ -279,7 +273,7 @@ def analyze_hold_time(trades: list[dict]) -> dict:
     }
 
 
-def analyze_exit_reasons(trades: list[dict]) -> dict:
+def analyze_exit_reasons(trades: List[Dict]) -> Dict:
     """Analyze distribution of exit reasons."""
     by_reason = defaultdict(lambda: {"count": 0, "total_pnl": 0.0, "wins": 0})
 
@@ -305,7 +299,7 @@ def analyze_exit_reasons(trades: list[dict]) -> dict:
     return results
 
 
-def save_results(results: dict, output_path: Path) -> None:
+def save_results(results: Dict, output_path: Path) -> None:
     """Save analysis results to markdown file."""
     with open(output_path, "w") as f:
         f.write("# Trade Pattern Analysis\n\n")

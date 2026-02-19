@@ -1,0 +1,86 @@
+================================================================================
+BATCH 02 VALIDATION SUMMARY - 7,590 US SYMBOLS
+================================================================================
+
+VALIDATION DATE: 2026-01-21
+FILE: data/validation_results/7k_batch_02_results.json
+SAMPLE SIZE: 100 symbols (first batch of 329)
+
+RESULTS:
+--------
+Total Symbols Validated:  100
+Passed (EXCELLENT/GOOD + Score >= 40):  19 (19.0%)
+Failed:  81 (81.0%)
+
+PASSED SYMBOLS (19):
+--------------------
+ 1. APLS    Score: +78.3  (STRONG_LONG)  - EXCELLENT
+ 2. APPF    Score: -70.8  (STRONG_SHORT) - EXCELLENT
+ 3. ANPA    Score: -65.3  (STRONG_SHORT) - EXCELLENT
+ 4. AOD     Score: +61.2  (STRONG_LONG)  - EXCELLENT
+ 5. AN      Score: +59.1  (STRONG_LONG)  - EXCELLENT
+ 6. APH     Score: +57.5  (STRONG_LONG)  - EXCELLENT
+ 7. ANVS    Score: +57.4  (STRONG_LONG)  - EXCELLENT
+ 8. AMT     Score: -57.2  (STRONG_SHORT) - EXCELLENT
+ 9. APM     Score: -55.6  (STRONG_SHORT) - EXCELLENT
+10. APRE    Score: -54.1  (STRONG_SHORT) - EXCELLENT
+11. AMWL    Score: -53.4  (STRONG_SHORT) - EXCELLENT
+12. AOS     Score: +52.8  (STRONG_LONG)  - EXCELLENT
+13. AMX     Score: +51.6  (STRONG_LONG)  - EXCELLENT
+14. AQN     Score: -49.2  (STRONG_SHORT) - EXCELLENT
+15. ANY     Score: -45.1  (STRONG_SHORT) - EXCELLENT
+16. AMWD    Score: -42.2  (STRONG_SHORT) - EXCELLENT
+17. APLE    Score: -41.6  (STRONG_SHORT) - EXCELLENT
+18. APPS    Score: +44.3  (STRONG_LONG)  - EXCELLENT
+19. AMRN    Score: +43.0  (STRONG_LONG)  - EXCELLENT
+
+FAILURE REASONS (81 symbols):
+-----------------------------
+Insufficient Data:          21 (25.9%)  - No/limited 5m bars
+Quality FAIR (Score <40):   58 (71.6%)  - Not strong enough
+Quality GOOD (Score <40):    2 (2.5%)   - Borderline, score threshold not met
+
+VALIDATION CRITERIA:
+-------------------
+Pass Criteria:
+  - Asset Type: US Stocks only
+  - Interval: 5-minute bars
+  - Quality: EXCELLENT or GOOD
+  - Score: |score| >= 40
+  - Data: Minimum 50 bars required
+
+Same criteria as batch_1_results.json (EXCELLENT/GOOD + Score >= 40)
+
+DISTRIBUTION (Passed):
+-----------------------
+Long Signals (STRONG_LONG):   9 (47.4%)  - avg score: +56.4
+Short Signals (STRONG_SHORT): 10 (52.6%) - avg score: -56.4
+
+RECOMMENDATIONS:
+----------------
+1. Batch 02 has a similar pass rate to batch 01 (19% vs 25.6%)
+2. All 19 passed symbols show EXCELLENT quality with strong scores
+3. Most failures due to insufficient 5m data (26%) - likely low liquidity
+4. Consider batch 02 for inclusion in watchlist validation
+
+FILE CONTENTS:
+--------------
+JSON structure includes:
+  - batch: 2
+  - timestamp: ISO format
+  - total: 100
+  - passed: 19
+  - failed: 81
+  - pass_rate: 19.0
+  - results: array of all 100 symbol results (with score/quality/direction)
+  - passed_symbols: array of 19 passing symbols
+  - passed_details: full details of 19 passed symbols
+
+NEXT STEPS:
+-----------
+1. Validate remaining batches (7k_batch_03 through 7k_batch_20)
+2. Aggregate results across all batches
+3. Merge passed symbols into validated_watchlist.json
+4. Compare performance across batches
+
+================================================================================

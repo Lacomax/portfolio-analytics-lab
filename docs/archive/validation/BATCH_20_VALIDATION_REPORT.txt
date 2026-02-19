@@ -1,0 +1,88 @@
+================================================================================
+  BATCH 20 VALIDATION REPORT (FINAL)
+  339 US Symbols (V to Z range)
+  Completed: 2026-01-21 11:00:40 UTC
+================================================================================
+
+SUMMARY
+-------
+Total Symbols Tested:    339
+Passed Validation:        76 (22.4%)
+Failed Validation:       263 (77.6%)
+
+VALIDATION CRITERIA
+-------------------
+✓ Entry Quality:  EXCELLENT or GOOD
+✓ Signal Score:   |score| >= 40
+✓ Data Quality:   Minimum 50 bars (60-day history, 5m interval)
+
+PASSED SYMBOLS (76 total)
+-------------------------
+VSA, VSCO, VSEEW, VSME, VSTD, VSTM, VTMX, VTN, VTSI, VTVT, VVOS, VVPR, VVV,
+WAB, WBD, WBTN, WDFC, WEAV, WEN, WES, WETO, WFG, WGSWW, WHF, WIMI, WIT, WKHS,
+WLACW, WOR, WRAP, WRBY, WRLD, WRN, WS, WSO, WT, WTRG, WULF, WXM, XENE, XFLT,
+XHLD, XIFR, XOMA, XOMAP, XOS, XP, XPEL, XPER, XPO, XTNT, YDES, YDESW, YELP,
+YHC, YIBO, YMT, YOUL, YPF, YTRA, YUM, ZBH, ZBIO, ZBRA, ZENA, ZEPP, ZETA, ZH,
+ZKIN, ZNB, ZONE, ZSPC, ZTO, ZTS, ZVRA, ZYME
+
+FAILED SYMBOLS (263 total)
+--------------------------
+Reasons for failure: Insufficient data, no valid signal, quality too low, score below threshold
+
+Representative failed symbols:
+VSAT, VSEC, VSEE, VSH, VSNT, VST, VSTA, VSTS, VTAK, VTEX, VTGN, VTOL, VTR, VTRS,
+VTS, VTYX, VUZI, VVR, VVX, VWAV, VWAVW, VYGR, VYNE, VYX, VZLA, W, WABC, WAFD,
+WAFDP, WAFU, WAI, WAL, WALD, WALDW, WASH, WAT, WATT, WAVE, WAY, WB, WBI, WBS,
+WBUY, WBX, WCC, WCN, WCT, WD, WDAY, WDC, WDH, WDI, WDS, WEA, WEC, WELL, WENN,
+WENNU, WENNW, WERN, WEST, WETH, WEX, WEYS, WF, WFC, WFCF, WFF, WFRD, WGO, WGRX,
+WGS, WH, WHD, WHFCL, WHG, WHLR, WHLRD, WHLRL, WHLRP, WHR, WHWK, WIA, WILC, WINA,
+WING, WIW, WIX, WK, WKC, WKEY, WKSP, WLAC, WLACU, WLDN, WLDS, WLFC, WLK, WLKP,
+WLTH, WLY, WLYB, WM, WMB, WMG, WMK, WMS, WNC, WNEB, WNW, WOK, WOLF, WOOF, WORX,
+WPC, WPM, WPP, WPRT, WRB, WRD, WSBC, WSBCO, WSBF, WSBK, WSC, WSFS, WSHP, WSM,
+WSR, WST, WSTN, WSTNR, WSTNU, WTBA, WTF, WTFC, WTFCN, WTG, WTGUR, WTI, WTM, WTO,
+WTS, WTTR, WTW, WU, WVE, WVVI, WVVIP, WW, WWD, WWR, WWW, WY, WYFI, WYHG, WYNN,
+WYY, X, XAIR, XBIO, XBIT, XBP, XBPEW, XCH, XCUR, XEL, XELB, XELLL, XERS, XFOR,
+XGN, XHG, XHR, XLO, XMTR, XNCR, XNET, XOM, XOMAO, XOSWW, XPEV, XPL, XPOF, XPON,
+XPRO, XRAY, XRPN, XRPNU, XRPNW, XRTX, XRX, XTIA, XTKG, XTLB, XWEL, XWIN, XXI,
+XXII, XYF, XYL, XYZ, XZO, Y, YAAS, YALA, YB, YCBD, YCY, YDDL, YDKG, YETI, YEXT,
+YHGJ, YHNA, YHNAR, YI, YJ, YMAT, YMM, YORW, YOU, YQ, YRD, YSG, YSXT, YUMC, YXT,
+YYAI, YYGH, Z, ZBAI, ZBAO, ZCMD, ZD, ZDAI, ZDGE, ZENV, ZEO, ZEOWW, ZEUS, ZG, ZGM,
+ZGN, ZIM, ZION, ZIONP, ZIP, ZJK, ZJYL, ZKH, ZKPU, ZLAB, ZM, ZNTL, ZOOZ, ZTEK, ZTR,
+ZUMZ, ZURA, ZVIA, ZWS, ZYBT
+
+ANALYSIS
+--------
+Pass Rate by Prefix:
+  V-prefix:  8/50 = 16%
+  W-prefix:  45/155 = 29%
+  X-prefix:  13/88 = 15%
+  Y-prefix:  6/26 = 23%
+  Z-prefix:  4/20 = 20%
+
+Key Observations:
+1. W-prefix symbols had the highest pass rate (29%), suggesting better liquidity
+2. X and V prefixes had lower pass rates (15-16%), indicating weaker signals
+3. Overall pass rate of 22.4% is similar to previous batches
+4. Large-cap symbols (WAB, WBD, WEN, YELP, YUM, ZTS) all passed
+
+DATA SOURCE
+-----------
+Source: HybridFetcher (IBKR primary, Yahoo fallback)
+Data Period: 60 days
+Data Interval: 5-minute candles
+Minimum Bars: 50
+
+TIMESTAMP
+---------
+Validation Started:  2026-01-21 10:00+ UTC
+Validation Ended:    2026-01-21 11:00:40 UTC
+Total Runtime:       ~60 minutes
+
+OUTPUT FILES
+------------
+Results JSON:  /c/Users/user/OneDrive/Dokumente/13_Claude.ai/tradebot/7k_batch_20_results.json
+Validation Log: /c/Users/user/OneDrive/Dokumente/13_Claude.ai/tradebot/batch_20_validation.log
+
+================================================================================
+END OF REPORT
+================================================================================

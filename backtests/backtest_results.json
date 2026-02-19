@@ -1,0 +1,155 @@
+[
+  {
+    "test": "A",
+    "results": [
+      {
+        "config": "A1_AllScore35",
+        "description": "ALL portfolios with score >= 35 (more trades)",
+        "AGGRESSIVE": {
+          "equity": 10801.079603879398,
+          "pnl": 801.0796038793976,
+          "pnl_pct": 8.010796038793975,
+          "trades": 115,
+          "wins": 62,
+          "losses": 53,
+          "win_rate": 53.91304347826087,
+          "profit_factor": 1.2766329528968374,
+          "max_drawdown": 10.339206269931495,
+          "avg_win": 59.62743431828284,
+          "avg_loss": -54.63813818592715,
+          "commissions": 670.7126649118322
+        },
+        "CONSERVATIVE": {
+          "equity": 10358.397681619577,
+          "pnl": 358.3976816195764,
+          "pnl_pct": 3.583976816195764,
+          "trades": 125,
+          "wins": 68,
+          "losses": 57,
+          "win_rate": 54.400000000000006,
+          "profit_factor": 1.1376773600197294,
+          "max_drawdown": 14.366570815396983,
+          "avg_win": 43.552477478090424,
+          "avg_loss": -45.66966292790479,
+          "commissions": 704.9279991215052
+        },
+        "HYBRID": {
+          "equity": 10305.851921802065,
+          "pnl": 305.851921802064,
+          "pnl_pct": 3.0585192180206398,
+          "trades": 187,
+          "wins": 120,
+          "losses": 67,
+          "win_rate": 64.1711229946524,
+          "profit_factor": 1.116410367790577,
+          "max_drawdown": 9.834161928437213,
+          "avg_win": 24.44343109847813,
+          "avg_loss": -39.21432552261658,
+          "commissions": 596.8583899130339
+        },
+        "SMART": {
+          "equity": 10305.851921802065,
+          "pnl": 305.851921802064,
+          "pnl_pct": 3.0585192180206398,
+          "trades": 187,
+          "wins": 120,
+          "losses": 67,
+          "win_rate": 64.1711229946524,
+          "profit_factor": 1.116410367790577,
+          "max_drawdown": 9.834161928437213,
+          "avg_win": 24.44343109847813,
+          "avg_loss": -39.21432552261658,
+          "commissions": 596.8583899130339
+        },
+        "CARVER": {
+          "equity": 10280.833481857791,
+          "pnl": 280.8334818577911,
+          "pnl_pct": 2.808334818577911,
+          "trades": 125,
+          "wins": 68,
+          "losses": 57,
+          "win_rate": 54.400000000000006,
+          "profit_factor": 1.1447388304899464,
+          "max_drawdown": 10.939563142585975,
+          "avg_win": 32.663395337259374,
+          "avg_loss": -34.03995440483941,
+          "commissions": 527.8413098061837
+        }
+      },
+      {
+        "config": "A2_AllScore40",
+        "description": "ALL portfolios with score >= 40 (stricter, fewer trades)",
+        "AGGRESSIVE": {
+          "equity": 10805.320402188272,
+          "pnl": 805.3204021882729,
+          "pnl_pct": 8.05320402188273,
+          "trades": 114,
+          "wins": 62,
+          "losses": 52,
+          "win_rate": 54.385964912280706,
+          "profit_factor": 1.2786817768780294,
+          "max_drawdown": 10.339206269931495,
+          "avg_win": 59.59789451761597,
+          "avg_loss": -55.57209726738303,
+          "commissions": 664.6429594316512
+        },
+        "CONSERVATIVE": {
+          "equity": 10525.440515492508,
+          "pnl": 525.4405154925071,
+          "pnl_pct": 5.254405154925071,
+          "trades": 116,
+          "wins": 64,
+          "losses": 52,
+          "win_rate": 55.172413793103445,
+          "profit_factor": 1.1795633588567302,
+          "max_drawdown": 15.342566391473877,
+          "avg_win": 53.932075779539886,
+          "avg_loss": -56.273314123039356,
+          "commissions": 667.7074416926187
+        },
+        "HYBRID": {
+          "equity": 10096.273588904704,
+          "pnl": 96.27358890470417,
+          "pnl_pct": 0.9627358890470417,
+          "trades": 177,
+          "wins": 116,
+          "losses": 61,
+          "win_rate": 65.5367231638418,
+          "profit_factor": 1.0355316900739404,
+          "max_drawdown": 12.102609236438344,
+          "avg_win": 24.18781851193416,
+          "avg_loss": -44.41825177835506,
+          "commissions": 567.3149254246464
+        },
+        "SMART": {
+          "equity": 10096.273588904704,
+          "pnl": 96.27358890470417,
+          "pnl_pct": 0.9627358890470417,
+          "trades": 177,
+          "wins": 116,
+          "losses": 61,
+          "win_rate": 65.5367231638418,
+          "profit_factor": 1.0355316900739404,
+          "max_drawdown": 12.102609236438344,
+          "avg_win": 24.18781851193416,
+          "avg_loss": -44.41825177835506,
+          "commissions": 567.3149254246464
+        },
+        "CARVER": {
+          "equity": 10405.352860606872,
+          "pnl": 405.3528606068726,
+          "pnl_pct": 4.053528606068726,
+          "trades": 116,
+          "wins": 64,
+          "losses": 52,
+          "win_rate": 55.172413793103445,
+          "profit_factor": 1.1867645148424306,
+          "max_drawdown": 11.703965366128724,
+          "avg_win": 40.24606796993508,
+          "avg_loss": -41.73837479748025,
+          "commissions": 497.4739735086554
+        }
+      }
+    ]
+  }
+]

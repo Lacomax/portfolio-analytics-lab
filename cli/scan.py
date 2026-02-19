@@ -87,7 +87,7 @@ except (FileNotFoundError, json.JSONDecodeError):
     VALIDATED_WATCHLIST = ["SOXS", "LABD", "TZA", "HOOD", "PLTR"]
     CORE_WATCHLIST = VALIDATED_WATCHLIST + ["SPY", "QQQ"]
     EXTENDED_WATCHLIST = CORE_WATCHLIST + ["TSLA", "NVDA", "AMD", "AAPL", "MSFT"]
-    CRYPTO_WATCHLIST = ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "LINK-USD"]
+    CRYPTO_WATCHLIST = ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "DOT-USD"]
 
 # H9 FIX: Use config-based thresholds for strategies
 STRATEGIES = {
@@ -154,9 +154,9 @@ def get_fetcher():
 
 
 def scan_market(
-    symbols: list[str] | None = None,
+    symbols: list[str] = None,
     strategy: str = "market",
-    min_score: float | None = None,
+    min_score: float = None,
     interval: str = "5m",
     as_json: bool = False,
 ) -> list[dict]:
@@ -249,7 +249,7 @@ def scan_market(
 
 
 def scan_simple(
-    symbols: list[str] | None = None,
+    symbols: list[str] = None,
     min_score: float = 15,
     show_quotes: bool = False,
     as_json: bool = False,
@@ -296,7 +296,7 @@ def scan_simple(
 
 
 def scan_gaps(
-    symbols: list[str] | None = None, min_gap: float = 0.3, as_json: bool = False
+    symbols: list[str] = None, min_gap: float = 0.3, as_json: bool = False
 ) -> list[dict]:
     """Scan for overnight gaps."""
     if not YFINANCE_AVAILABLE:
@@ -368,14 +368,9 @@ def scan_gaps(
     with ThreadPoolExecutor(max_workers=10) as executor:
         futures = {executor.submit(get_gap, s): s for s in symbols}
         for future in as_completed(futures):
-            # P1 FIX: Wrap future.result() to catch worker exceptions
-            try:
-                result = future.result()
-                if result:
-                    results.append(result)
-            except Exception as e:
-                symbol = futures[future]
-                logger.debug(f"Gap scan worker exception for {symbol}: {e}")
+            result = future.result()
+            if result:
+                results.append(result)
 
     results.sort(key=lambda x: abs(x["gap_pct"]), reverse=True)
 
@@ -430,7 +425,7 @@ def scan_gaps(
 
 
 def scan_movers(
-    symbols: list[str] | None = None,
+    symbols: list[str] = None,
     top_n: int = 5,
     crypto: bool = False,
     as_json: bool = False,
@@ -547,7 +542,7 @@ def scan_movers(
 
 
 def scan_scalp(
-    symbols: list[str] | None = None,
+    symbols: list[str] = None,
     interval: str = "1m",
     min_score: float = 20,
     as_json: bool = False,

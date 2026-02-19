@@ -15,9 +15,9 @@ import argparse
 import json
 import statistics
 import time
-from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Callable, Dict
 
 import numpy as np
 import pandas as pd
@@ -25,7 +25,7 @@ import pandas as pd
 # Only import what we need for profiling
 
 
-def timeit(func: Callable, iterations: int = 10, warmup: int = 2) -> dict:
+def timeit(func: Callable, iterations: int = 10, warmup: int = 2) -> Dict:
     """
     Time a function with warmup iterations.
 
@@ -66,7 +66,7 @@ def timeit(func: Callable, iterations: int = 10, warmup: int = 2) -> dict:
     }
 
 
-def profile_unified_scorer() -> dict:
+def profile_unified_scorer() -> Dict:
     """Profile UnifiedScorer signal generation."""
     print("\n" + "=" * 60)
     print("PROFILING: UnifiedScorer")
@@ -122,7 +122,7 @@ def profile_unified_scorer() -> dict:
     return results
 
 
-def profile_hybrid_fetcher() -> dict:
+def profile_hybrid_fetcher() -> Dict:
     """Profile HybridFetcher data fetching."""
     print("\n" + "=" * 60)
     print("PROFILING: HybridFetcher")
@@ -156,7 +156,7 @@ def profile_hybrid_fetcher() -> dict:
     return results
 
 
-def profile_file_io() -> dict:
+def profile_file_io() -> Dict:
     """Profile file I/O operations."""
     print("\n" + "=" * 60)
     print("PROFILING: File I/O")
@@ -167,8 +167,8 @@ def profile_file_io() -> dict:
 
     # Test JSON read
     test_files = [
-        base_path / "data" / "paper_trading_v4.json",
-        base_path / "data" / "v4_signals.json",
+        base_path / "data" / "paper_trading_v3.json",
+        base_path / "data" / "v3_signals.json",
         base_path / "config.yaml",
     ]
 
@@ -215,7 +215,7 @@ def profile_file_io() -> dict:
     return results
 
 
-def profile_correlation_calculation() -> dict:
+def profile_correlation_calculation() -> Dict:
     """Profile correlation calculations."""
     print("\n" + "=" * 60)
     print("PROFILING: Correlation Calculations")
@@ -258,7 +258,7 @@ def profile_correlation_calculation() -> dict:
     return results
 
 
-def save_results(results: dict, output_path: Path) -> None:
+def save_results(results: Dict, output_path: Path) -> None:
     """Save profiling results to markdown file."""
     with open(output_path, "w") as f:
         f.write("# Performance Profiling Results\n\n")

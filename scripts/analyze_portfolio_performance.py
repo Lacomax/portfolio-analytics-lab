@@ -2,16 +2,18 @@
 """
 Portfolio Performance Analysis Script
 =====================================
-Portfolio performance analysis across all 5 active portfolios.
-Compares performance and identifies strengths by asset type.
+Comprehensive analysis of AGG and REDDIT portfolios before elimination.
+Compares performance against other portfolios and identifies reusable techniques.
 
 Usage:
     python scripts/analyze_portfolio_performance.py              # Full analysis
     python scripts/analyze_portfolio_performance.py --export     # Export to CSV/JSON
+    python scripts/analyze_portfolio_performance.py --archive    # Archive AGG/REDDIT data
 
 Output:
     - Console: Detailed performance comparison
     - findings/PORTFOLIO_ANALYSIS.md: Markdown report
+    - data/archive/agg_reddit_backup_YYYY-MM-DD.json: Backup (with --archive)
 """
 
 import argparse
@@ -21,12 +23,13 @@ import sys
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+from typing import Dict
 
 
-def load_portfolio_data() -> dict:
+def load_portfolio_data() -> Dict:
     """Load portfolio state from paper_trading_v3.json."""
     state_path = (
-        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
+        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v3.json"
     )
 
     if not state_path.exists():
@@ -79,7 +82,7 @@ def get_asset_type(symbol: str) -> str:
         return "us_stock"
 
 
-def analyze_portfolio_trades(portfolio_name: str, data: dict) -> dict:
+def analyze_portfolio_trades(portfolio_name: str, data: Dict) -> Dict:
     """Analyze trades for a single portfolio."""
     trades = data.get("trades_history", [])
     positions = data.get("position_details", [])
@@ -197,22 +200,21 @@ def analyze_portfolio_trades(portfolio_name: str, data: dict) -> dict:
     }
 
 
-def compare_same_signals(data: dict) -> dict:
+def compare_same_signals(data: Dict) -> Dict:
     """Find trades where multiple portfolios traded the same symbol at similar times."""
     all_trades = []
 
     for pf_name, pf_data in data.items():
         if isinstance(pf_data, dict) and "trades_history" in pf_data:
             for trade in pf_data.get("trades_history", []):
-                trade_copy = trade.copy()
-                trade_copy["_portfolio"] = pf_name
+                trade["_portfolio"] = pf_name
                 try:
-                    trade_copy["_entry_dt"] = datetime.fromisoformat(
+                    trade["_entry_dt"] = datetime.fromisoformat(
                         trade.get("entry_time", "")
                     )
                 except (ValueError, TypeError):
                     continue
-                all_trades.append(trade_copy)
+                all_trades.append(trade)
 
     # Group by symbol and date
     by_symbol_date = defaultdict(list)
@@ -221,42 +223,121 @@ def compare_same_signals(data: dict) -> dict:
             key = (trade.get("symbol", ""), trade["_entry_dt"].date())
             by_symbol_date[key].append(trade)
 
-    # Find overlapping trades (multiple portfolios trading same symbol on same day)
+    # Find overlapping trades
     overlaps = []
     for (symbol, date), trades in by_symbol_date.items():
         if len(trades) > 1:
             portfolios = {t["_portfolio"] for t in trades}
-            overlaps.append(
-                {
-                    "symbol": symbol,
-                    "date": str(date),
-                    "portfolios": list(portfolios),
-                    "trades": [
-                        {
-                            "portfolio": t["_portfolio"],
-                            "pnl": t.get("pnl", 0),
-                            "direction": t.get("direction"),
-                            "exit_reason": t.get("exit_reason"),
-                        }
-                        for t in trades
-                    ],
-                }
-            )
+            if "aggressive" in portfolios or "reddit" in portfolios:
+                overlaps.append(
+                    {
+                        "symbol": symbol,
+                        "date": str(date),
+                        "portfolios": list(portfolios),
+                        "trades": [
+                            {
+                                "portfolio": t["_portfolio"],
+                                "pnl": t.get("pnl", 0),
+                                "direction": t.get("direction"),
+                                "exit_reason": t.get("exit_reason"),
+                            }
+                            for t in trades
+                        ],
+                    }
+                )
+
+    # Analyze AGG/REDDIT performance vs others on same signals
+    agg_better = 0
+    agg_worse = 0
+    reddit_better = 0
+    reddit_worse = 0
+
+    for overlap in overlaps:
+        trades_by_pf = {t["portfolio"]: t for t in overlap["trades"]}
+
+        if "aggressive" in trades_by_pf:
+            agg_pnl = trades_by_pf["aggressive"]["pnl"]
+            others = [t["pnl"] for p, t in trades_by_pf.items() if p != "aggressive"]
+            if others:
+                avg_other = statistics.mean(others)
+                if agg_pnl > avg_other:
+                    agg_better += 1
+                else:
+                    agg_worse += 1
+
+        if "reddit" in trades_by_pf:
+            reddit_pnl = trades_by_pf["reddit"]["pnl"]
+            others = [t["pnl"] for p, t in trades_by_pf.items() if p != "reddit"]
+            if others:
+                avg_other = statistics.mean(others)
+                if reddit_pnl > avg_other:
+                    reddit_better += 1
+                else:
+                    reddit_worse += 1
 
     return {
         "total_overlaps": len(overlaps),
+        "agg_outperformed": agg_better,
+        "agg_underperformed": agg_worse,
+        "reddit_outperformed": reddit_better,
+        "reddit_underperformed": reddit_worse,
         "examples": overlaps[:10],  # First 10 examples
     }
 
 
-def generate_report(analyses: dict, overlaps: dict) -> str:
+def analyze_reddit_techniques(data: Dict) -> Dict:
+    """Analyze which Reddit-specific techniques (ORB, SMA+MACD) contributed to trades."""
+    reddit_data = data.get("reddit", {})
+    trades = reddit_data.get("trades_history", [])
+
+    if not trades:
+        return {"message": "No Reddit trades found"}
+
+    # Try to categorize trades by technique (based on entry time and symbol characteristics)
+    orb_trades = []  # Trades entered in first 2 hours of market open
+    other_trades = []
+
+    for trade in trades:
+        try:
+            entry = datetime.fromisoformat(trade.get("entry_time", ""))
+            # ORB is typically first 2 hours
+            if entry.hour < 12:  # Rough approximation
+                orb_trades.append(trade)
+            else:
+                other_trades.append(trade)
+        except (ValueError, TypeError):
+            other_trades.append(trade)
+
+    orb_pnl = sum(t.get("pnl", 0) for t in orb_trades)
+    orb_wins = sum(1 for t in orb_trades if t.get("pnl", 0) > 0)
+
+    other_pnl = sum(t.get("pnl", 0) for t in other_trades)
+    other_wins = sum(1 for t in other_trades if t.get("pnl", 0) > 0)
+
+    return {
+        "total_trades": len(trades),
+        "orb_approximation": {
+            "count": len(orb_trades),
+            "pnl": orb_pnl,
+            "win_rate": (orb_wins / len(orb_trades) * 100) if orb_trades else 0,
+        },
+        "other_times": {
+            "count": len(other_trades),
+            "pnl": other_pnl,
+            "win_rate": (other_wins / len(other_trades) * 100) if other_trades else 0,
+        },
+        "recommendation": "Consider migrating ORB to SMART/CARVER if ORB shows positive edge",
+    }
+
+
+def generate_report(analyses: Dict, overlaps: Dict, reddit_tech: Dict) -> str:
     """Generate markdown report."""
     lines = [
         "# Portfolio Performance Analysis Report",
         f"\n**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         "\n---\n",
         "## Executive Summary\n",
-        "Performance comparison across all 5 active portfolios (CON/HYB/SMT/CVR/MAX).\n",
+        "This analysis compares AGGRESSIVE and REDDIT portfolios against CON/HYB/SMT/CVR to inform the decision to eliminate them.\n",
     ]
 
     # Ranking table
@@ -271,7 +352,7 @@ def generate_report(analyses: dict, overlaps: dict) -> str:
     )
 
     for i, pf in enumerate(sorted_portfolios, 1):
-        emoji = "🟢"
+        emoji = "🔴" if pf["name"] in ["aggressive", "reddit"] else "🟢"
         pf_value = pf["profit_factor"]
         pf_str = f"{pf_value:.2f}" if pf_value != float("inf") else "∞"
         lines.append(
@@ -280,21 +361,143 @@ def generate_report(analyses: dict, overlaps: dict) -> str:
 
     lines.append("")
 
-    # Same-Signal Comparison
-    if overlaps["total_overlaps"] > 0:
-        lines.append("\n## Same-Signal Comparison\n")
+    # AGGRESSIVE Analysis
+    if "aggressive" in analyses:
+        agg = analyses["aggressive"]
+        lines.append("\n## AGGRESSIVE Portfolio Deep Dive\n")
         lines.append(
-            f"Found **{overlaps['total_overlaps']}** instances where multiple portfolios traded the same symbol on the same day.\n"
+            f"- **Total P&L:** ${agg['total_pnl']:.2f} ({agg['pnl_pct']:.2f}%)"
         )
-        for example in overlaps.get("examples", [])[:5]:
-            portfolios = ", ".join(p.upper() for p in example["portfolios"])
-            lines.append(f"- **{example['symbol']}** ({example['date']}): {portfolios}")
-        lines.append("")
+        lines.append(
+            f"- **Win Rate:** {agg['win_rate']:.1f}% ({agg['wins']}W / {agg['losses']}L)"
+        )
+        lines.append(
+            f"- **Avg Win:** ${agg['avg_win']:.2f} | **Avg Loss:** ${agg['avg_loss']:.2f}"
+        )
+        lines.append(f"- **Win/Loss Ratio:** {agg['avg_win_loss_ratio']:.2f}")
+        lines.append(f"- **Max Drawdown:** {agg['max_drawdown']:.2f}%")
+        lines.append(f"- **Commissions:** ${agg['total_commissions']:.2f}")
+
+        if agg.get("best_trade"):
+            lines.append(
+                f"\n**Best Trade:** {agg['best_trade']['symbol']} → ${agg['best_trade']['pnl']:.2f}"
+            )
+        if agg.get("worst_trade"):
+            lines.append(
+                f"**Worst Trade:** {agg['worst_trade']['symbol']} → ${agg['worst_trade']['pnl']:.2f}"
+            )
+
+        lines.append("\n### By Asset Type")
+        lines.append("| Asset Type | Trades | P&L | Win Rate |")
+        lines.append("|------------|--------|-----|----------|")
+        for asset, data in agg.get("by_asset_type", {}).items():
+            wr = (data["wins"] / data["count"] * 100) if data["count"] > 0 else 0
+            lines.append(
+                f"| {asset} | {data['count']} | ${data['pnl']:.2f} | {wr:.1f}% |"
+            )
+
+    # REDDIT Analysis
+    if "reddit" in analyses:
+        reddit = analyses["reddit"]
+        lines.append("\n## REDDIT Portfolio Deep Dive\n")
+        lines.append(
+            f"- **Total P&L:** ${reddit['total_pnl']:.2f} ({reddit['pnl_pct']:.2f}%)"
+        )
+        lines.append(
+            f"- **Win Rate:** {reddit['win_rate']:.1f}% ({reddit['wins']}W / {reddit['losses']}L)"
+        )
+        lines.append(
+            f"- **Avg Win:** ${reddit['avg_win']:.2f} | **Avg Loss:** ${reddit['avg_loss']:.2f}"
+        )
+        lines.append(f"- **Win/Loss Ratio:** {reddit['avg_win_loss_ratio']:.2f}")
+
+        if reddit.get("best_trade"):
+            lines.append(
+                f"\n**Best Trade:** {reddit['best_trade']['symbol']} → ${reddit['best_trade']['pnl']:.2f}"
+            )
+        if reddit.get("worst_trade"):
+            lines.append(
+                f"**Worst Trade:** {reddit['worst_trade']['symbol']} → ${reddit['worst_trade']['pnl']:.2f}"
+            )
+
+    # Same-Signal Comparison
+    lines.append("\n## Same-Signal Comparison\n")
+    lines.append(
+        f"Found **{overlaps['total_overlaps']}** instances where AGG/REDDIT traded the same symbol as other portfolios.\n"
+    )
+    lines.append("| Portfolio | Outperformed Others | Underperformed |")
+    lines.append("|-----------|---------------------|----------------|")
+    lines.append(
+        f"| AGGRESSIVE | {overlaps['agg_outperformed']} | {overlaps['agg_underperformed']} |"
+    )
+    lines.append(
+        f"| REDDIT | {overlaps['reddit_outperformed']} | {overlaps['reddit_underperformed']} |"
+    )
+
+    # Reddit Techniques
+    lines.append("\n## Reddit Technique Analysis\n")
+    lines.append(
+        f"**ORB-like trades (morning entries):** {reddit_tech.get('orb_approximation', {}).get('count', 0)} trades, ${reddit_tech.get('orb_approximation', {}).get('pnl', 0):.2f} P&L"
+    )
+    lines.append(
+        f"**Other trades:** {reddit_tech.get('other_times', {}).get('count', 0)} trades, ${reddit_tech.get('other_times', {}).get('pnl', 0):.2f} P&L"
+    )
+
+    # Recommendations
+    lines.append("\n---\n")
+    lines.append("## Recommendations\n")
+
+    # Decision based on actual data
+    agg_data = analyses.get("aggressive", {})
+    reddit_data_analysis = analyses.get("reddit", {})
+
+    if reddit_data_analysis.get("total_pnl", 0) < 0:
+        lines.append(
+            "✅ **REDDIT removal recommended** - Only portfolio with negative P&L"
+        )
+    else:
+        lines.append("⚠️ **REDDIT removal debatable** - P&L is positive")
+
+    if agg_data.get("total_pnl", 0) > 0:
+        lines.append(
+            f"⚠️ **AGGRESSIVE removal debatable** - P&L is positive (${agg_data.get('total_pnl', 0):.2f})"
+        )
+    else:
+        lines.append("✅ **AGGRESSIVE removal recommended** - P&L is negative")
+
+    lines.append("\n### Techniques to Consider Migrating:")
+    lines.append(
+        "1. **ORB (Opening Range Breakout)** - Test adding to SMART/CARVER if ORB-specific trades show edge"
+    )
+    lines.append("2. **Market Structure (HH/HL)** - Already partially in UnifiedScorer")
+    lines.append("3. **SMA10+MACD** - Could complement existing momentum scoring")
 
     return "\n".join(lines)
 
 
-def export_to_csv(analyses: dict, output_dir: Path) -> str:
+def archive_portfolios(data: Dict, output_dir: Path) -> str:
+    """Archive AGG and REDDIT portfolio data."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    archive_file = output_dir / f"agg_reddit_backup_{timestamp}.json"
+
+    archive_data = {
+        "archived_at": datetime.now().isoformat(),
+        "reason": "Portfolio elimination analysis",
+        "portfolios": {
+            "aggressive": data.get("aggressive", {}),
+            "reddit": data.get("reddit", {}),
+        },
+    }
+
+    with open(archive_file, "w", encoding="utf-8") as f:
+        json.dump(archive_data, f, indent=2, default=str)
+
+    return str(archive_file)
+
+
+def export_to_csv(analyses: Dict, output_dir: Path) -> str:
     """Export analysis to CSV for external tools."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -344,12 +547,15 @@ def main():
     parser = argparse.ArgumentParser(description="Portfolio Performance Analysis")
     parser.add_argument("--export", action="store_true", help="Export to CSV")
     parser.add_argument(
+        "--archive", action="store_true", help="Archive AGG/REDDIT data"
+    )
+    parser.add_argument(
         "--json", action="store_true", help="Export full analysis as JSON"
     )
     args = parser.parse_args()
 
     print("=" * 70)
-    print("PORTFOLIO PERFORMANCE ANALYSIS")
+    print("PORTFOLIO PERFORMANCE ANALYSIS - Pre-Elimination Report")
     print("=" * 70)
     print(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print()
@@ -365,8 +571,8 @@ def main():
     # Analyze each portfolio
     print("Analyzing portfolios...")
     analyses = {}
-    # 5 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22, MAX added)
-    portfolio_names = ["conservative", "hybrid", "smart", "carver", "max"]
+    # C9 FIX: 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
+    portfolio_names = ["conservative", "hybrid", "smart", "carver"]
 
     for name in portfolio_names:
         if name in data:
@@ -378,9 +584,13 @@ def main():
     overlaps = compare_same_signals(data)
     print(f"  Found {overlaps['total_overlaps']} overlapping trade scenarios")
 
+    # Analyze Reddit-specific techniques
+    print("Analyzing Reddit techniques...")
+    reddit_tech = analyze_reddit_techniques(data)
+
     # Generate report
     print("\nGenerating report...")
-    report = generate_report(analyses, overlaps)
+    report = generate_report(analyses, overlaps, reddit_tech)
 
     # Save report
     output_dir = Path(__file__).resolve().parent.parent / "findings"
@@ -392,6 +602,12 @@ def main():
     print(f"  Report saved to: {report_file}")
 
     # Optional exports
+    archive_dir = Path(__file__).resolve().parent.parent / "data" / "archive"
+
+    if args.archive:
+        archive_file = archive_portfolios(data, archive_dir)
+        print(f"  Archive saved to: {archive_file}")
+
     if args.export:
         csv_file = export_to_csv(analyses, output_dir)
         print(f"  CSV exported to: {csv_file}")
@@ -399,13 +615,14 @@ def main():
     if args.json:
         json_file = (
             output_dir
-            / f"portfolio_analysis_{datetime.now().strftime('%Y-%m-%d')}.json"
+            / f'portfolio_analysis_{datetime.now().strftime("%Y-%m-%d")}.json'
         )
         with open(json_file, "w", encoding="utf-8") as f:
             json.dump(
                 {
                     "analyses": analyses,
                     "overlaps": overlaps,
+                    "reddit_techniques": reddit_tech,
                     "generated_at": datetime.now().isoformat(),
                 },
                 f,
@@ -432,10 +649,11 @@ def main():
 
     print("\nRanking by Total P&L:")
     for i, (name, analysis) in enumerate(sorted_pf, 1):
+        marker = " <-- ELIMINATE" if name in ["aggressive", "reddit"] else ""
         pnl = analysis.get("total_pnl", 0)
         sign = "+" if pnl >= 0 else ""
         print(
-            f"  {i}. {name.upper():12} ${sign}{pnl:>8.2f}  WR:{analysis.get('win_rate', 0):>5.1f}%  ({analysis.get('trades', 0)} trades)"
+            f"  {i}. {name.upper():12} ${sign}{pnl:>8.2f}  WR:{analysis.get('win_rate', 0):>5.1f}%  ({analysis.get('trades', 0)} trades){marker}"
         )
 
     print("\n" + "=" * 70)
@@ -443,6 +661,8 @@ def main():
     print("=" * 70)
     print("\nNext steps:")
     print("  1. Review findings/PORTFOLIO_ANALYSIS.md")
+    print("  2. Run with --archive to backup data before elimination")
+    print("  3. Proceed with portfolio removal if analysis supports decision")
 
     return 0
 

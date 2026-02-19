@@ -1,10 +1,7 @@
 """
-Analytics module for trading performance analysis.
+Trade Analytics Module - Learn from historical trades.
 """
 
-from src.analytics.alpha_decay import (
-    AlphaDecayMetrics,
-    detect_alpha_decay,
-)
+from .trade_analytics import TradeAnalytics
 
-__all__ = ["AlphaDecayMetrics", "detect_alpha_decay"]
+__all__ = ['TradeAnalytics']

@@ -23,46 +23,8 @@ try:
 
     YF_AVAILABLE = True
 except ImportError:
-    import types as _types
-
-    yf = _types.ModuleType("yfinance")  # stub for type checker
     YF_AVAILABLE = False
     logger.warning("yfinance not available")
-
-
-def _to_yahoo_ticker(symbol: str) -> str:
-    """Translate internal symbol to Yahoo Finance ticker.
-
-    Futures: MES-FUT → ES=F, MCL-FUT → MCL=F (via futures_registry)
-    Forex: EURUSD-FX → EURUSD=X (via futures_registry)
-    CFDs: IBUS500-CFD → ^GSPC (via futures_registry)
-    All other symbols pass through unchanged.
-    """
-    if symbol.endswith("-FUT"):
-        from src.core.futures_registry import get_contract_spec
-
-        spec = get_contract_spec(symbol)
-        if spec:
-            return spec.yahoo_ticker
-        return symbol
-
-    if symbol.endswith("-FX"):
-        from src.core.futures_registry import get_forex_spec
-
-        fx_spec = get_forex_spec(symbol)
-        if fx_spec:
-            return fx_spec.yahoo_ticker
-        return symbol
-
-    if symbol.endswith("-CFD"):
-        from src.core.futures_registry import get_cfd_spec
-
-        cfd_spec = get_cfd_spec(symbol)
-        if cfd_spec:
-            return cfd_spec.yahoo_ticker
-        return symbol
-
-    return symbol
 
 
 class PriceFetcher:
@@ -73,16 +35,12 @@ class PriceFetcher:
         - TTL-based cache to reduce API calls
         - Thread-safe cache access using locks
         - Graceful error handling for network/data errors
-        - Size-limited cache to prevent memory leaks
 
     Usage:
         fetcher = PriceFetcher(cache_ttl_seconds=30)
         price = fetcher.get_price("AAPL")
         prices = fetcher.get_prices(["AAPL", "MSFT", "GOOGL"])
     """
-
-    # Maximum cache entries (prevents memory leak)
-    MAX_CACHE_SIZE = 500
 
     def __init__(self, cache_ttl_seconds: int = 30):
         """
@@ -95,17 +53,6 @@ class PriceFetcher:
         self.cache_ttl = cache_ttl_seconds
         self._cache: dict[str, tuple[float, datetime]] = {}
         self._lock = threading.RLock()  # Reentrant lock for nested calls
-
-    def _enforce_cache_limit(self) -> None:
-        """Remove oldest cache entries if exceeds limit. Must be called with lock held."""
-        if len(self._cache) > self.MAX_CACHE_SIZE:
-            sorted_items = sorted(
-                self._cache.items(),
-                key=lambda x: x[1][1],  # Sort by timestamp (second element of tuple)
-            )
-            entries_to_remove = len(self._cache) - self.MAX_CACHE_SIZE
-            for symbol, _ in sorted_items[:entries_to_remove]:
-                del self._cache[symbol]
 
     def get_price(self, symbol: str) -> float | None:
         """
@@ -127,15 +74,12 @@ class PriceFetcher:
                 if (datetime.now() - cached_time).total_seconds() < self.cache_ttl:
                     return cached_price
 
-        # Translate internal symbols to Yahoo tickers (MCL-FUT → MCL=F, etc.)
-        yahoo_symbol = _to_yahoo_ticker(symbol)
-
         # Fetch from yfinance (outside lock to allow concurrent fetches)
         # HIGH-2 FIX (2026-01-20): Add timeout using ThreadPoolExecutor
         try:
 
             def fetch_with_timeout():
-                ticker = yf.Ticker(yahoo_symbol)
+                ticker = yf.Ticker(symbol)
                 return ticker.history(period="1d", interval="1m")
 
             with ThreadPoolExecutor(max_workers=1) as executor:
@@ -149,23 +93,10 @@ class PriceFetcher:
                     return None
 
             if not hist.empty:
-                # Reject non-current data (holiday/closed market returns previous session)
-                last_data_date = hist.index[-1].date()  # pyright: ignore[reportAttributeAccessIssue]
-                today = datetime.now().date()
-                if last_data_date < today:
-                    logger.debug(
-                        "Non-current 1m data for %s: from %s (today=%s)",
-                        symbol,
-                        last_data_date,
-                        today,
-                    )
-                    return None
-
                 price = float(hist["Close"].iloc[-1])
                 # Update cache (thread-safe)
                 with self._lock:
                     self._cache[symbol] = (price, datetime.now())
-                    self._enforce_cache_limit()
                 return price
         except ConnectionError as e:
             logger.warning(f"Network error fetching {symbol}: {e}")

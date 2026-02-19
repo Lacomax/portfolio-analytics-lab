@@ -359,5 +359,6 @@ async def cmd_alpha(self, update, context):
 
 ## Related Documentation
 
+- `docs/EXAMPLES.md` - Sample analytics outputs
 - `docs/configuration.md` - Analytics config reference
 - `CLAUDE.md` - Quick command reference
