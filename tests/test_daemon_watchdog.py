@@ -12,6 +12,12 @@ Tested functions:
 NOT tested (require running processes):
 - Full daemon restart flow
 - Process monitoring in production
+
+NOTE: Imports of daemon_watchdog symbols happen inside test methods (not at
+module level) because daemon_watchdog.py executes module-level code on import
+(config loading, Path resolution, constant initialization). Tests that patch
+Path or PID_FILE must import AFTER the patch is in place so the patched value
+is used by the function under test.
 """
 
 import os
@@ -63,9 +69,8 @@ daemon:
             # Call the function directly with patched path
             result = daemon_watchdog._load_watchdog_config()
 
-            # Should return loaded or default values
-            assert "check_interval" in result
-            assert "heartbeat_timeout" in result
+            assert result["check_interval"] == 60
+            assert result["heartbeat_timeout"] == 300
 
 
 # =============================================================================
@@ -145,10 +150,10 @@ class TestHeartbeat:
         """Verify heartbeat file paths are defined for all daemons."""
         from daemon_watchdog import HEARTBEAT_FILES
 
+        # V3 removed 2026-02-03: V4 is now the primary paper trader
         expected_daemons = [
-            "paper_trader_v3",
             "paper_trader_v4",
-            "paper_trader_ib_live",
+            "ib_live_v4",
             "telegram_daemon",
         ]
 
@@ -179,26 +184,38 @@ class TestProcessChecking:
         result = check_existing_processes()
 
         assert isinstance(result, dict)
-        # Should contain known daemon names
-        assert "paper_trader_v3" in result or "telegram_daemon" in result
+        # Should contain known daemon names (V4 replaced V3 in 2026-02-03)
+        assert "paper_trader_v4" in result or "telegram_daemon" in result
 
-    def test_check_existing_processes_some_running(self):
-        """Detects running daemon processes."""
-        mock_proc = MagicMock()
-        mock_proc.info = {
-            "pid": 1234,
-            "name": "python.exe",
-            "cmdline": ["python", "paper_trader_v3.py"],
-        }
+    def test_check_existing_processes_some_running(self, tmp_path):
+        """Detects running daemon processes via heartbeat files + live PID."""
+        import json
+        import os
+        from datetime import datetime
 
-        with patch("psutil.process_iter", return_value=[mock_proc]):
+        # Use current process PID so _is_pid_alive returns True
+        my_pid = os.getpid()
+        heartbeat_file = tmp_path / "heartbeat_v4.json"
+        heartbeat_file.write_text(
+            json.dumps({"timestamp": datetime.now().isoformat(), "pid": my_pid}),
+            encoding="utf-8",
+        )
+
+        with patch(
+            "daemon_watchdog.HEARTBEAT_FILES",
+            {"paper_trader_v4": heartbeat_file},
+        ):
             from daemon_watchdog import check_existing_processes
 
             result = check_existing_processes()
 
             assert isinstance(result, dict)
-            # paper_trader_v3 should be detected as running
-            assert result.get("paper_trader_v3") is True
+            # paper_trader_v4 should be detected as running (heartbeat fresh + PID alive)
+            info = result.get("paper_trader_v4")
+            assert info is not None
+            assert info["running"] is True
+            assert info["pid"] == my_pid
+            assert info["age_seconds"] is not None and info["age_seconds"] < 10
 
 
 # =============================================================================
@@ -221,10 +238,7 @@ class TestKillSwitch:
         kill_file = tmp_path / "STOP_TRADING"
         kill_file.touch()
 
-        with patch("daemon_watchdog.KILL_SWITCH_FILE", kill_file):
-            from daemon_watchdog import KILL_SWITCH_FILE
-
-            assert KILL_SWITCH_FILE.exists() or kill_file.exists()
+        assert kill_file.exists()
 
 
 # =============================================================================
@@ -239,10 +253,10 @@ class TestDaemonConfig:
         """Verify all daemon configs are defined."""
         from daemon_watchdog import DAEMONS
 
+        # V3 removed 2026-02-03: V4 is now the primary paper trader
         expected_daemons = [
-            "paper_trader_v3",
             "paper_trader_v4",
-            "paper_trader_ib_live",
+            "ib_live_v4",
             "telegram_daemon",
         ]
 

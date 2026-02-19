@@ -11,28 +11,22 @@ from src.core.exit_engine import (
     check_smart_partial_exit,
     evaluate_exit,
 )
-from src.core.trading_config import CryptoConfig, ExitConfig, SmartConfig, TradingConfig
+from src.core.trading_config import CryptoConfig, ExitConfig, SmartConfig
 from src.core.types import Position
-
-
-def make_config(**overrides) -> TradingConfig:
-    """Create a TradingConfig with sensible defaults for testing."""
-    return TradingConfig.from_overrides(**overrides)
+from tests.conftest import make_config
+from tests.conftest import make_position as _make_position_base
 
 
 def make_position(**kwargs) -> Position:
-    """Create a Position with sensible defaults for testing."""
+    """Create a Position with exit-engine test defaults (entry=100, stop=90, target=130)."""
     defaults = {
-        "symbol": "AAPL",
-        "direction": "long",
         "entry_price": 100.0,
-        "shares": 10,
         "stop_loss": 90.0,
         "target": 130.0,
         "atr": 5.0,
     }
     defaults.update(kwargs)
-    return Position(**defaults)
+    return _make_position_base(**defaults)
 
 
 # =============================================================================
@@ -529,17 +523,17 @@ class TestSmartPartialExit:
 
 
 class TestATRMultiplierBugFix:
-    """Verify the correct ATR multipliers are used (not the inverted ones)."""
+    """Verify the correct ATR multipliers are used (CPCV 2026-02-13 defaults)."""
 
     def test_stock_gets_2x_atr(self):
         config = make_config()
         mult = config.get_atr_trail_multiplier("AAPL")
         assert mult == 2.0
 
-    def test_crypto_gets_1_5x_atr(self):
+    def test_crypto_gets_2_0x_atr(self):
         config = make_config()
         mult = config.get_atr_trail_multiplier("BTC-USD")
-        assert mult == 1.5
+        assert mult == 2.0  # CPCV 2026-02-13: 4/5 portfolios converged to 2.0
 
     def test_leveraged_gets_3x_atr(self):
         config = make_config()
@@ -613,3 +607,45 @@ class TestExitProperties:
         assert result.should_exit
         assert result.exit_price is not None
         assert result.exit_price > 0
+
+
+# =============================================================================
+# Error path tests
+# =============================================================================
+
+
+class TestErrorPaths:
+    """Error handling and edge cases for evaluate_exit and check_smart_partial_exit."""
+
+    def test_zero_price_returns_no_exit(self):
+        """evaluate_exit with price=0 is rejected as invalid data."""
+        p = make_position(stop_loss=95.0)
+        config = make_config()
+        result = evaluate_exit(p, 0.0, config)
+        assert not result.should_exit
+
+    def test_negative_price_returns_no_exit(self):
+        """evaluate_exit with price=-1 is rejected as invalid data."""
+        p = make_position(stop_loss=95.0)
+        config = make_config()
+        result = evaluate_exit(p, -10.0, config)
+        assert not result.should_exit
+
+    def test_zero_entry_price_breakeven_uses_base_pct(self):
+        """Position with entry_price=0 returns base breakeven (no division error)."""
+        p = make_position(entry_price=0.0, stop_loss=0.0, target=0.0)
+        config = make_config()
+        # get_pnl_pct guards against entry_price <= 0 → returns 0.0
+        result = evaluate_exit(p, 50.0, config)
+        # Should not crash; no exit because P&L% is 0.0
+        assert not result.should_exit
+
+    def test_partial_exit_with_zero_shares_skipped(self):
+        """Partial exit with shares below minimum is rejected."""
+        p = make_position(entry_price=100.0, shares=0.001)
+        config = make_config(
+            smart=SmartConfig(partial_exit_pct=1.0, min_partial_exit_shares=0.01)
+        )
+        result = check_smart_partial_exit(p, 105.0, config)
+        # Half of 0.001 = 0.0005 < min 0.01 → no partial
+        assert not result.should_exit

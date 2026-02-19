@@ -1,7 +1,7 @@
 [project]
 name = "tradebot"
-version = "2.56.0"
-description = "Python trading bot with autonomous capabilities via Claude Code + MCP servers"
+version = "3.55.2"
+description = "Multi-portfolio algorithmic trading bot with paper trading, IB Live execution, and Telegram monitoring"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
@@ -14,11 +14,6 @@ dependencies = [
     # Core data processing
     "numpy>=2.0.0",
     "pandas>=2.0.0",
-    "polars>=1.0.0",
-    "scipy>=1.14.0",
-    # Visualization
-    "matplotlib>=3.9.0",
-    "seaborn>=0.13.0",
     # Data provider
     "yfinance>=0.2.40",
     # Configuration
@@ -36,12 +31,29 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+visualization = [
+    "matplotlib>=3.9.0",
+    "seaborn>=0.13.0",
+    "scipy>=1.14.0",
+]
+backtesting = [
+    "polars>=1.0.0",
+    "pyarrow>=14.0.0",
+    "pymoo>=0.6.0",
+]
+gpu = [
+    "cupy-cuda12x>=13.0.0",
+    "nvidia-cuda-nvrtc-cu12",
+    "nvidia-cuda-runtime-cu12",
+    "nvidia-cuda-cccl-cu12",
+]
 dev = [
-    "pytest>=6.0.0",
-    "pytest-asyncio>=0.21.0",
-    "pytest-cov>=4.0.0",
-    "ruff>=0.1.0",
-    "mypy>=1.0.0",
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "freezegun>=1.5.0",
+    "ruff>=0.3.0",
+    "mypy>=1.8.0",
 ]
 
 [build-system]
@@ -50,12 +62,13 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["src*", "strategies*", "engine*", "ibkr*", "notifications*", "optimization*", "metrics*", "utils*", "cli*", "backtests*", "validation*", "scripts*"]
+include = ["src*", "cli*", "backtests*"]
 
 # Ruff configuration (replaces black, isort, flake8)
 [tool.ruff]
 line-length = 88
 target-version = "py310"
+exclude = ["archive"]
 
 [tool.ruff.lint]
 select = [
@@ -84,24 +97,16 @@ ignore = [
 "scripts/*" = ["E402", "SIM"]
 "validation/*" = ["E402"]
 "docs/archive/*" = ["E402", "F823", "SIM"]
-"strategies/*" = ["SIM"]
 # E402: Files with try/except conditional imports (pytz, filelock, dotenv)
-"paper_trader_ib_live.py" = ["E402"]
 "telegram_daemon.py" = ["E402"]
 "src/market_data/hybrid_fetcher.py" = ["E402"]
-# SIM102: Allow nested ifs in non-critical modules (can be cleaned up later)
-"src/alerts/*" = ["SIM102"]
-"src/builder/*" = ["SIM102"]
-"src/drawdown/*" = ["SIM102"]
-"src/ensemble/*" = ["SIM102"]
-"src/order_flow/*" = ["SIM102"]
-"src/orders/*" = ["SIM102"]
-"src/patterns/*" = ["SIM102"]
-"src/rebalance/*" = ["SIM102"]
-"src/strategy/*" = ["SIM102"]
+"src/telegram/commands_market.py" = ["E402"]
+# SIM102: Allow nested ifs in certain modules
+# Note: src/alerts, builder, drawdown, ensemble, order_flow, orders, patterns,
+# rebalance, strategy directories were removed/archived. Rules cleaned up.
 
 [tool.ruff.lint.isort]
-known-first-party = ["src", "strategies", "engine", "ibkr", "notifications", "cli", "backtests", "validation"]
+known-first-party = ["src", "ibkr", "cli", "backtests", "validation"]
 
 [tool.ruff.lint.pylint]
 max-args = 8           # Allow up to 8 function arguments
@@ -134,9 +139,32 @@ module = [
     "seaborn.*",
     "yfinance.*",
     "ib_insync.*",
+    "ib_async.*",
     "telegram.*",
 ]
 ignore_missing_imports = true
+
+# Strict type checking for src/core/ (pure business logic)
+# These modules have 0 mypy errors and must stay clean.
+# Catches: wrong kwargs, missing args, type mismatches, None safety.
+[[tool.mypy.overrides]]
+module = [
+    "src.core.symbol_classifier",
+    "src.core.position_sizer",
+    "src.core.kelly",
+    "src.core.constants",
+    "src.core.entry_filters",
+    "src.core.exit_engine",
+    "src.core.commission",
+    "src.core.futures_registry",
+    "src.core.futures_roll",
+    "src.core.trading_config",
+    "src.core.types",
+]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+warn_return_any = true
+warn_unreachable = true
 
 # Pytest configuration
 [tool.pytest.ini_options]
@@ -150,6 +178,13 @@ asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",
+]
+markers = [
+    "unit: Pure unit tests (no I/O, no network)",
+    "integration: Tests that read real project files (config.yaml, watchlist.json)",
+    "network: Tests that make live HTTP/API calls (yfinance, etc.)",
+    "slow: Tests that take >5s (threading, large data)",
+    "benchmark: Performance benchmark tests with timing assertions",
 ]
 
 # Coverage configuration

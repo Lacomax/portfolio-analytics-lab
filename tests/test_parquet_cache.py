@@ -7,17 +7,23 @@ Tests cover:
 - Incremental updates
 - Cache statistics
 - Edge cases (empty data, missing symbols)
+- File locking for concurrent access (P2-14 fix)
+- Atomic write pattern (P2-13 fix)
 
 Created: 2026-02-01
+Updated: 2026-02-05 - Added tests for P2-13 and P2-14 race condition fixes
 """
 
 import shutil
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from filelock import FileLock
 
 from src.persistence import ParquetCache
 
@@ -265,6 +271,196 @@ class TestParquetCacheIntegration:
         # Should know about freshness
         ts = cache2.get_last_bar_timestamp("BTC-USD", "4h")
         assert ts is not None
+
+
+class TestParquetCacheLocking:
+    """Test file locking for concurrent access (P2-14 fix)."""
+
+    def test_lock_file_created_during_write(self, cache, sample_ohlcv_df):
+        """Test that lock files are created during write operations."""
+        cache.store_ohlcv("BTC-USD", "4h", sample_ohlcv_df)
+
+        # Lock file should exist (may be cleaned up by OS, but path should be valid)
+        lock_path = cache._get_lock_path("BTC-USD", "4h")
+        # Just verify the path is constructed correctly
+        assert lock_path.suffix == ".lock"
+        assert "BTC_USD_4h" in str(lock_path)
+
+    @pytest.mark.slow
+    def test_concurrent_writes_same_symbol(self, temp_cache_dir, sample_ohlcv_df):
+        """Test that concurrent writes to same symbol are serialized by lock."""
+        results = []
+        errors = []
+
+        def write_data(thread_id):
+            try:
+                # Each thread uses its own cache instance (simulating different processes)
+                cache = ParquetCache(cache_dir=temp_cache_dir)
+                df = sample_ohlcv_df.copy()
+                # Modify data slightly per thread to verify which write wins
+                df["close"] = df["close"] + thread_id
+                rows = cache.store_ohlcv("BTC-USD", "4h", df)
+                results.append((thread_id, rows))
+            except Exception as e:
+                errors.append((thread_id, str(e)))
+
+        # Run 5 concurrent writes
+        threads = []
+        for i in range(5):
+            t = threading.Thread(target=write_data, args=(i,))
+            threads.append(t)
+            t.start()
+
+        for t in threads:
+            t.join(timeout=30)
+
+        # All writes should succeed (serialized by lock)
+        assert len(errors) == 0, f"Errors occurred: {errors}"
+        assert len(results) == 5
+
+        # Data should be consistent (last write wins, but all should complete)
+        cache = ParquetCache(cache_dir=temp_cache_dir)
+        df = cache.get_ohlcv("BTC-USD", "4h")
+        assert df is not None
+        assert len(df) == 100
+
+    @pytest.mark.slow
+    def test_concurrent_writes_different_symbols(self, temp_cache_dir, sample_ohlcv_df):
+        """Test that concurrent writes to different symbols don't block each other."""
+        results = []
+        errors = []
+        symbols = ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "LINK-USD"]
+
+        def write_data(symbol):
+            try:
+                cache = ParquetCache(cache_dir=temp_cache_dir)
+                rows = cache.store_ohlcv(symbol, "4h", sample_ohlcv_df)
+                results.append((symbol, rows))
+            except Exception as e:
+                errors.append((symbol, str(e)))
+
+        # Run concurrent writes to different symbols
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            futures = [executor.submit(write_data, sym) for sym in symbols]
+            for future in as_completed(futures, timeout=30):
+                future.result()  # Raise any exceptions
+
+        # All writes should succeed
+        assert len(errors) == 0, f"Errors occurred: {errors}"
+        assert len(results) == 5
+
+        # All symbols should be readable
+        cache = ParquetCache(cache_dir=temp_cache_dir)
+        for sym in symbols:
+            df = cache.get_ohlcv(sym, "4h")
+            assert df is not None, f"Missing data for {sym}"
+
+    def test_lock_timeout_handled_gracefully(self, temp_cache_dir, sample_ohlcv_df):
+        """Test that lock timeout is handled without crashing."""
+        cache = ParquetCache(cache_dir=temp_cache_dir)
+
+        # Pre-acquire the lock externally
+        lock_path = cache._get_lock_path("BTC-USD", "4h")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        external_lock = FileLock(str(lock_path), timeout=0)
+
+        with external_lock:
+            # Create a second cache with very short timeout
+            # We need to modify the lock timeout for this test
+            import src.persistence.parquet_cache as cache_module
+
+            original_timeout = cache_module.LOCK_TIMEOUT_SECONDS
+            cache_module.LOCK_TIMEOUT_SECONDS = 1  # 1 second timeout
+
+            try:
+                cache2 = ParquetCache(cache_dir=temp_cache_dir)
+                # This should timeout and return 0 (not crash)
+                rows = cache2.store_ohlcv("BTC-USD", "4h", sample_ohlcv_df)
+                assert rows == 0  # Should fail gracefully
+            finally:
+                cache_module.LOCK_TIMEOUT_SECONDS = original_timeout
+
+
+class TestParquetCacheAtomicWrite:
+    """Test atomic write pattern (P2-13 fix)."""
+
+    def test_no_partial_writes_on_disk(self, temp_cache_dir, sample_ohlcv_df):
+        """Test that .tmp files are cleaned up after successful write."""
+        cache = ParquetCache(cache_dir=temp_cache_dir)
+        cache.store_ohlcv("BTC-USD", "4h", sample_ohlcv_df)
+
+        # No .tmp files should remain
+        tmp_files = list(cache.ohlcv_dir.glob("*.tmp"))
+        assert len(tmp_files) == 0, f"Temp files remain: {tmp_files}"
+
+        # Final parquet file should exist
+        parquet_files = list(cache.ohlcv_dir.glob("*.parquet"))
+        assert len(parquet_files) == 1
+
+    def test_metadata_consistent_with_data(self, temp_cache_dir, sample_ohlcv_df):
+        """Test that metadata matches the actual parquet data."""
+        cache = ParquetCache(cache_dir=temp_cache_dir)
+        cache.store_ohlcv("BTC-USD", "4h", sample_ohlcv_df)
+
+        # Get metadata
+        key = cache._get_cache_key("BTC-USD", "4h")
+        meta = cache._freshness.get(key)
+        assert meta is not None
+
+        # Get actual data
+        df = cache.get_ohlcv("BTC-USD", "4h")
+        assert df is not None
+
+        # Metadata should match
+        assert meta["bar_count"] == len(df)
+
+        # Last bar timestamp should match
+        last_bar_meta = datetime.fromisoformat(meta["last_bar_timestamp"])
+        last_bar_data = df.index.max()
+        # Compare date parts (timezone handling may differ)
+        assert last_bar_meta.date() == pd.Timestamp(last_bar_data).date()
+
+    def test_clear_all_removes_lock_files(self, cache, sample_ohlcv_df):
+        """Test that clear_all removes lock files."""
+        cache.store_ohlcv("BTC-USD", "4h", sample_ohlcv_df)
+        cache.store_ohlcv("ETH-USD", "4h", sample_ohlcv_df)
+
+        # Clear all
+        deleted = cache.clear_all()
+        assert deleted == 2
+
+        # No parquet files should remain
+        parquet_files = list(cache.ohlcv_dir.glob("*.parquet"))
+        assert len(parquet_files) == 0
+
+    def test_clear_symbol_with_locking(self, cache, sample_ohlcv_df):
+        """Test that clear_symbol uses locking."""
+        cache.store_ohlcv("BTC-USD", "4h", sample_ohlcv_df)
+        cache.store_ohlcv("BTC-USD", "1d", sample_ohlcv_df)
+        cache.store_ohlcv("ETH-USD", "4h", sample_ohlcv_df)
+
+        # Clear specific interval
+        deleted = cache.clear_symbol("BTC-USD", "4h")
+        assert deleted == 1
+
+        # BTC-USD 4h should be gone
+        df = cache.get_ohlcv("BTC-USD", "4h")
+        assert df is None
+
+        # BTC-USD 1d should still exist
+        df = cache.get_ohlcv("BTC-USD", "1d")
+        assert df is not None
+
+        # ETH-USD should still exist
+        df = cache.get_ohlcv("ETH-USD", "4h")
+        assert df is not None
+
+        # Clear all intervals for a symbol
+        deleted = cache.clear_symbol("BTC-USD")
+        assert deleted == 1  # Only 1d remains
+
+        df = cache.get_ohlcv("BTC-USD", "1d")
+        assert df is None
 
 
 if __name__ == "__main__":

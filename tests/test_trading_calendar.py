@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""
+Tests for src/calendar/trading_calendar.py - Trading calendar utilities.
+
+Covers:
+- get_market_for_symbol: symbol-to-market classification
+- MARKET_HOURS definitions completeness
+- TradingCalendar.should_close_for_eod
+- TradingCalendar.is_fomc_day
+"""
+
+from __future__ import annotations
+
+from datetime import time
+
+import pytest
+
+from src.calendar.trading_calendar import (
+    MARKET_HOURS,
+    SYMBOL_MARKET_MAP,
+    TradingCalendar,
+    get_market_for_symbol,
+)
+
+# =============================================================================
+# Fixtures
+# =============================================================================
+
+
+@pytest.fixture
+def calendar():
+    """Create a TradingCalendar instance."""
+    return TradingCalendar()
+
+
+# =============================================================================
+# get_market_for_symbol - symbol classification
+# =============================================================================
+
+
+class TestGetMarketForSymbol:
+    """Tests for get_market_for_symbol() in trading_calendar.py."""
+
+    # -- Crypto --
+
+    @pytest.mark.parametrize(
+        "symbol",
+        ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "DOGE-USD", "SUI-USD"],
+    )
+    def test_crypto_symbols(self, symbol):
+        assert get_market_for_symbol(symbol) == "CRYPTO"
+
+    # -- UK --
+
+    @pytest.mark.parametrize("symbol", ["BA.L", "RIO.L", "BARC.L", "HSBA.L"])
+    def test_uk_symbols(self, symbol):
+        assert get_market_for_symbol(symbol) == "UK"
+
+    # -- Europe --
+
+    @pytest.mark.parametrize(
+        "symbol,expected",
+        [
+            ("BNP.PA", "EU"),
+            ("SAP.DE", "EU"),
+            ("ENEL.MI", "EU"),
+            ("TEF.MC", "EU"),
+            ("ASML.AS", "EU"),
+            ("NESN.SW", "EU"),
+        ],
+    )
+    def test_european_symbols(self, symbol, expected):
+        assert get_market_for_symbol(symbol) == expected
+
+    # -- Asia --
+
+    @pytest.mark.parametrize(
+        "symbol,expected",
+        [
+            ("9984.T", "JP"),
+            ("9432.T", "JP"),
+            ("D05.SI", "SG"),
+            ("U11.SI", "SG"),
+            ("1810.HK", "HK"),
+            ("0700.HK", "HK"),
+        ],
+    )
+    def test_asian_symbols(self, symbol, expected):
+        assert get_market_for_symbol(symbol) == expected
+
+    # -- Emerging markets --
+
+    @pytest.mark.parametrize(
+        "symbol,expected",
+        [
+            ("TCS.NS", "IN"),
+            ("RELIANCE.BO", "IN"),
+            ("005930.KS", "KR"),
+            ("BHP.AX", "AU"),
+            ("NPN.JO", "ZA"),
+            ("YPF.BA", "AR"),
+            ("BSAC.SN", "CL"),
+        ],
+    )
+    def test_emerging_market_symbols(self, symbol, expected):
+        assert get_market_for_symbol(symbol) == expected
+
+    # -- US (default) --
+
+    @pytest.mark.parametrize(
+        "symbol", ["AAPL", "MSFT", "GOOGL", "PLTR", "SOXS", "LABD", "HOOD"]
+    )
+    def test_us_symbols(self, symbol):
+        assert get_market_for_symbol(symbol) == "US"
+
+
+# =============================================================================
+# MARKET_HOURS definitions completeness
+# =============================================================================
+
+
+class TestMarketHoursDefinitions:
+    """Verify that MARKET_HOURS has entries for all markets in SYMBOL_MARKET_MAP."""
+
+    def test_all_mapped_markets_have_hours(self):
+        """Every market code in SYMBOL_MARKET_MAP should have an entry in MARKET_HOURS."""
+        unique_markets = set(SYMBOL_MARKET_MAP.values())
+        # CRYPTO and US always handled, check the rest
+        for market in unique_markets:
+            if market == "CRYPTO":
+                continue  # Crypto is 24/7, handled separately
+            assert (
+                market in MARKET_HOURS
+            ), f"Market '{market}' from SYMBOL_MARKET_MAP has no entry in MARKET_HOURS."
+
+    def test_us_market_hours(self):
+        """US market should open at 9:30 and close at 16:00."""
+        us = MARKET_HOURS["US"]
+        assert us.open_time == time(9, 30)
+        assert us.close_time == time(16, 0)
+
+    def test_uk_market_hours(self):
+        """UK market should open at 8:00 and close at 16:30."""
+        uk = MARKET_HOURS["UK"]
+        assert uk.open_time == time(8, 0)
+        assert uk.close_time == time(16, 30)
+
+    def test_eu_market_hours(self):
+        """EU market should have reasonable hours."""
+        eu = MARKET_HOURS["EU"]
+        assert eu.open_time.hour >= 7
+        assert eu.close_time.hour <= 18
+
+    def test_japan_market_hours(self):
+        """Japan market should have lunch break."""
+        jp = MARKET_HOURS["JP"]
+        assert jp.open_time == time(9, 0)
+        assert jp.lunch_start is not None
+        assert jp.lunch_end is not None
+
+    def test_india_market_hours(self):
+        """India market should have hours defined."""
+        assert "IN" in MARKET_HOURS
+        india = MARKET_HOURS["IN"]
+        assert india.open_time is not None
+        assert india.close_time is not None
+
+
+# =============================================================================
+# TradingCalendar.should_close_for_eod
+# =============================================================================
+
+
+class TestShouldCloseForEod:
+    """Tests for TradingCalendar.should_close_for_eod()."""
+
+    def test_crypto_never_closes(self, calendar):
+        should_close, reason = calendar.should_close_for_eod("BTC-USD")
+        assert should_close is False
+        assert "24/7" in reason
+
+    @pytest.mark.parametrize("symbol", ["ETH-USD", "SOL-USD", "DOGE-USD"])
+    def test_various_crypto_never_close(self, calendar, symbol):
+        should_close, _ = calendar.should_close_for_eod(symbol)
+        assert should_close is False
+
+
+# =============================================================================
+# TradingCalendar.is_fomc_day
+# =============================================================================
+
+
+class TestFomcDay:
+    """Tests for TradingCalendar.is_fomc_day()."""
+
+    def test_non_fomc_day(self, calendar):
+        """Regular day should not be FOMC."""
+        from datetime import datetime
+
+        # Pick a day unlikely to be FOMC
+        date = datetime(2026, 2, 2)
+        assert calendar.is_fomc_day(date) is False
+
+    def test_returns_boolean(self, calendar):
+        from datetime import datetime
+
+        result = calendar.is_fomc_day(datetime(2025, 6, 18))
+        assert isinstance(result, bool)

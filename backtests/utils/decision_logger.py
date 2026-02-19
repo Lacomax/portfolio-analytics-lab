@@ -58,7 +58,7 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +174,7 @@ class BacktestDecisionLogger:
         symbol: str,
         bar_idx: int,
         reason: str,
-        details: Optional[str] = None,
+        details: str | None = None,
         **kwargs,
     ):
         """
@@ -312,7 +312,7 @@ class BacktestDecisionLogger:
             **kwargs,
         )
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """
         Get statistics from logged decisions.
 
@@ -353,7 +353,7 @@ class BacktestDecisionLogger:
 # =============================================================================
 
 
-def analyze_decisions(log_path: str) -> Dict[str, Any]:
+def analyze_decisions(log_path: str) -> dict[str, Any]:
     """
     Analyze decisions from a backtest log.
 

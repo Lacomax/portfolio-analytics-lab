@@ -33,29 +33,7 @@ from src.core.trading_config import (
     TradingConfig,
 )
 from src.core.types import PortfolioSnapshot
-
-
-def make_config(**kwargs) -> TradingConfig:
-    return TradingConfig.from_overrides(**kwargs)
-
-
-def make_snapshot(**kwargs) -> PortfolioSnapshot:
-    defaults = {"name": "CON", "equity": 10000.0, "cash": 8000.0, "num_positions": 2}
-    defaults.update(kwargs)
-    return PortfolioSnapshot(**defaults)
-
-
-def make_signal(**kwargs) -> dict:
-    defaults = {
-        "symbol": "SAP.DE",
-        "score": 65,
-        "entry_quality": "EXCELLENT",
-        "risk_reward": 2.0,
-        "efficiency_ratio": 0.30,
-    }
-    defaults.update(kwargs)
-    return defaults
-
+from tests.conftest import make_config, make_signal, make_snapshot
 
 # =============================================================================
 # Individual Filter Functions
@@ -209,10 +187,11 @@ class TestCheckRiskReward:
         assert not ok
         assert "R:R" in reason
 
-    def test_zero_rr_passes(self):
-        """Zero R:R passes (unavailable data)."""
-        ok, _ = check_risk_reward({"risk_reward": 0}, 1.2)
-        assert ok
+    def test_zero_rr_rejected(self):
+        """Zero R:R is rejected (invalid data guard)."""
+        ok, msg = check_risk_reward({"risk_reward": 0}, 1.2)
+        assert not ok
+        assert "Invalid" in msg
 
     def test_crypto_relaxed_threshold(self):
         """Crypto uses crypto_min_rr (lower threshold)."""
@@ -477,7 +456,7 @@ class TestCanEnterHybrid:
         """HYBRID: crypto uses SMART entry criteria (momentum + volume)."""
         signal = make_signal(symbol="BTC-USD", score=65)
         snap = make_snapshot()
-        config = make_config()
+        config = make_config(positions=PositionLimits(max_crypto=4))
         # No df → momentum/volume pass automatically
         result = can_enter_hybrid(signal, snap, config)
         assert result.can_enter
@@ -486,7 +465,10 @@ class TestCanEnterHybrid:
         """HYBRID crypto with low volume is rejected."""
         signal = make_signal(symbol="BTC-USD", score=65)
         snap = make_snapshot()
-        config = make_config(crypto=CryptoConfig(volume_multiplier=1.3))
+        config = make_config(
+            positions=PositionLimits(max_crypto=4),
+            crypto=CryptoConfig(volume_multiplier=1.3),
+        )
         volumes = [1000] * 20 + [500]
         df = pd.DataFrame(
             {
@@ -582,3 +564,58 @@ class TestEntryFilterProperties:
         assert not can_enter_smart(signal, snap, config).can_enter
         assert not can_enter_hybrid(signal, snap, config).can_enter
         assert not can_enter_carver(signal, snap, config).can_enter
+
+
+# =============================================================================
+# Crypto Futures Pool Reclassification (MET-FUT → futures pool)
+# =============================================================================
+
+
+class TestCryptoFuturesPool:
+    """MET-FUT should count against the futures pool, not the crypto pool."""
+
+    def test_crypto_futures_uses_futures_pool(self):
+        """MET-FUT should count against futures pool, not crypto pool."""
+        snapshot = PortfolioSnapshot(
+            name="CARVER",
+            equity=10000,
+            cash=5000,
+            num_positions=3,
+            num_crypto=0,
+            num_futures=3,
+        )
+        config = TradingConfig()
+
+        ok, reason = check_position_limits("MET-FUT", snapshot, config)
+        assert ok, f"MET-FUT should be allowed in futures pool (3 < 4), got: {reason}"
+
+    def test_crypto_futures_blocked_when_futures_full(self):
+        """MET-FUT blocked when futures pool is full."""
+        snapshot = PortfolioSnapshot(
+            name="CARVER",
+            equity=10000,
+            cash=5000,
+            num_positions=4,
+            num_crypto=0,
+            num_futures=4,
+        )
+        config = TradingConfig()
+
+        ok, reason = check_position_limits("MET-FUT", snapshot, config)
+        assert not ok, "MET-FUT should be blocked when futures pool full"
+        assert "futures" in reason.lower()
+
+    def test_spot_crypto_blocked_with_max_zero(self):
+        """Spot crypto blocked when max_crypto=0."""
+        snapshot = PortfolioSnapshot(
+            name="CARVER",
+            equity=10000,
+            cash=5000,
+            num_positions=0,
+            num_crypto=0,
+        )
+        config = TradingConfig()  # max_crypto=0
+
+        ok, reason = check_position_limits("BTC-USD", snapshot, config)
+        assert not ok, "Spot crypto should be blocked with max_crypto=0"
+        assert "crypto" in reason.lower()

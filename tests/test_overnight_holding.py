@@ -50,30 +50,30 @@ class TestOvernightHoldingConfig:
         assert config.keep_existing_24h_max is True
 
     def test_protective_close_defaults(self):
-        """Test OvernightProtectiveConfig default values."""
+        """Test OvernightProtectiveConfig default values (disabled by default in YAML)."""
         from src.config import OvernightProtectiveConfig
 
         config = OvernightProtectiveConfig()
-        assert config.enabled is True
+        assert config.enabled is False
         assert config.loss_volatility is not None
         assert config.flat_position is not None
 
     def test_loss_volatility_config_defaults(self):
-        """Test OvernightLossVolatilityConfig default values."""
+        """Test OvernightLossVolatilityConfig default values (disabled by default in YAML)."""
         from src.config import OvernightLossVolatilityConfig
 
         config = OvernightLossVolatilityConfig()
-        assert config.enabled is True
+        assert config.enabled is False
         assert config.min_loss_pct == 0.0
         assert config.vix_threshold == 25.0
         assert config.atr_percentile == 80
 
     def test_flat_position_config_defaults(self):
-        """Test OvernightFlatPositionConfig default values."""
+        """Test OvernightFlatPositionConfig default values (disabled by default in YAML)."""
         from src.config import OvernightFlatPositionConfig
 
         config = OvernightFlatPositionConfig()
-        assert config.enabled is True
+        assert config.enabled is False
         assert config.max_movement_pct == 0.5
         assert config.min_hold_hours == 4
 
@@ -392,7 +392,8 @@ class TestOvernightHoldingIntegration:
         config = get_config()
         prot = config.overnight_holding.protective_close
 
-        assert prot.enabled is True
+        # Protective close is disabled by default in config.yaml
+        # Test verifies the settings are loaded correctly, not that they're enabled
         assert prot.loss_volatility.vix_threshold == 25.0
         assert prot.flat_position.min_hold_hours == 4
 

@@ -1,0 +1,383 @@
+"""
+Tests for tick size lookup and rounding functions in src/ibkr/orders.py.
+
+Coverage: get_tick_size(), round_to_tick_size(), _tick_decimals(),
+          cache_ib_tick_table(), _ib_tick_cache
+"""
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from src.ibkr.orders import (
+    _ib_tick_cache,
+    _tick_decimals,
+    cache_ib_tick_table,
+    get_tick_size,
+    round_to_tick_size,
+)
+
+# =============================================================================
+# _tick_decimals tests
+# =============================================================================
+
+
+class TestTickDecimals:
+    """Tests for _tick_decimals helper."""
+
+    def test_standard_two_decimals(self):
+        assert _tick_decimals(0.01) == 2
+
+    def test_three_decimals(self):
+        assert _tick_decimals(0.001) == 3
+        assert _tick_decimals(0.005) == 3
+
+    def test_four_decimals(self):
+        assert _tick_decimals(0.0001) == 4
+        assert _tick_decimals(0.0005) == 4
+
+    def test_six_decimals_bonds(self):
+        # 10Y futures tick = 1/64 = 0.015625
+        assert _tick_decimals(0.015625) == 6
+
+    def test_quarter_tick(self):
+        assert _tick_decimals(0.25) == 2
+
+    def test_half_tick(self):
+        assert _tick_decimals(0.50) == 1
+
+    def test_whole_tick(self):
+        assert _tick_decimals(1.0) == 0
+        assert _tick_decimals(5.0) == 0
+
+
+# =============================================================================
+# get_tick_size tests
+# =============================================================================
+
+
+class TestGetTickSize:
+    """Tests for exchange-aware tick size lookup."""
+
+    # --- US stocks (default) ---
+    def test_us_stock_default(self):
+        assert get_tick_size("AAPL") == 0.01
+
+    def test_us_stock_with_price(self):
+        assert get_tick_size("AAPL", 150.0) == 0.01
+
+    # --- LSE banded (.L) ---
+    def test_lse_low_price(self):
+        """Below 0.50p: tick = 0.0001"""
+        assert get_tick_size("ABC.L", 0.30) == 0.0001
+
+    def test_lse_penny_stock(self):
+        """0.50-0.9995p: tick = 0.0005"""
+        assert get_tick_size("ABC.L", 0.75) == 0.0005
+
+    def test_lse_under_5(self):
+        """1-4.999p: tick = 0.001"""
+        assert get_tick_size("MKS.L", 3.50) == 0.001
+
+    def test_lse_5_to_10(self):
+        """5-9.995p: tick = 0.005"""
+        assert get_tick_size("MKS.L", 7.0) == 0.005
+
+    def test_lse_10_to_50(self):
+        """10-49.95p: tick = 0.05"""
+        assert get_tick_size("MKS.L", 25.0) == 0.05
+
+    def test_lse_50_to_100(self):
+        """50-99.95p: tick = 0.05"""
+        assert get_tick_size("MKS.L", 80.0) == 0.05
+
+    def test_lse_100_to_500(self):
+        """100-499.5p: tick = 0.50"""
+        assert get_tick_size("MKS.L", 280.0) == 0.50
+
+    def test_lse_500_to_1000(self):
+        """500-999p: tick = 1.00"""
+        assert get_tick_size("AZN.L", 700.0) == 1.00
+
+    def test_lse_above_1000(self):
+        """1000+p: tick = 1.00"""
+        assert get_tick_size("AZN.L", 1500.0) == 1.00
+
+    # --- Futures ---
+    def test_futures_mes(self):
+        assert get_tick_size("MES-FUT") == 0.25
+
+    def test_futures_mnq(self):
+        assert get_tick_size("MNQ-FUT") == 0.25
+
+    def test_futures_m2k(self):
+        assert get_tick_size("M2K-FUT") == 0.10
+
+    def test_futures_mgc(self):
+        assert get_tick_size("MGC-FUT") == 0.10
+
+    def test_futures_mcl(self):
+        assert get_tick_size("MCL-FUT") == 0.01
+
+    def test_futures_sil(self):
+        assert get_tick_size("SIL-FUT") == 0.005
+
+    def test_futures_ng(self):
+        assert get_tick_size("NG-FUT") == 0.001
+
+    def test_futures_vx(self):
+        assert get_tick_size("VX-FUT") == 0.05
+
+    def test_futures_fesx(self):
+        assert get_tick_size("FESX-FUT") == 1.0
+
+    def test_futures_10y(self):
+        assert get_tick_size("10Y-FUT") == 0.015625
+
+    def test_futures_met(self):
+        assert get_tick_size("MET-FUT") == 0.05
+
+    # --- Tokyo (.T) ---
+    def test_tse_under_1000(self):
+        assert get_tick_size("7203.T", 500.0) == 0.1
+
+    def test_tse_1000_to_3000(self):
+        assert get_tick_size("7203.T", 2000.0) == 0.5
+
+    def test_tse_3000_to_5000(self):
+        assert get_tick_size("7203.T", 4000.0) == 1.0
+
+    def test_tse_above_50000(self):
+        assert get_tick_size("7203.T", 60000.0) == 50.0
+
+    # --- Hong Kong (.HK) ---
+    def test_hk_under_025(self):
+        assert get_tick_size("9988.HK", 0.10) == 0.001
+
+    def test_hk_10_to_20(self):
+        assert get_tick_size("9988.HK", 15.0) == 0.02
+
+    def test_hk_100_to_200(self):
+        assert get_tick_size("9988.HK", 150.0) == 0.10
+
+    # --- Forex ---
+    def test_forex_eurusd(self):
+        assert get_tick_size("EURUSD-FX") == 0.0001
+
+    def test_forex_usdjpy(self):
+        assert get_tick_size("USDJPY-FX") == 0.01
+
+    # --- Other exchanges (default 0.01) ---
+    def test_milan(self):
+        assert get_tick_size("INW.MI", 9.50) == 0.01
+
+    def test_madrid(self):
+        assert get_tick_size("CLNX.MC", 30.0) == 0.01
+
+    def test_paris(self):
+        assert get_tick_size("AIR.PA", 140.0) == 0.01
+
+    def test_cfd(self):
+        assert get_tick_size("IBUS500-CFD", 5000.0) == 0.01
+
+    # --- Case insensitivity ---
+    def test_case_insensitive(self):
+        assert get_tick_size("mes-fut") == 0.25
+        assert get_tick_size("mks.l", 280.0) == 0.50
+
+
+# =============================================================================
+# round_to_tick_size tests
+# =============================================================================
+
+
+class TestRoundToTickSize:
+    """Tests for price rounding to tick size."""
+
+    def test_none_returns_none(self):
+        assert round_to_tick_size(None) is None
+
+    def test_default_tick_001(self):
+        assert round_to_tick_size(150.037) == 150.04
+        assert round_to_tick_size(150.034) == 150.03
+
+    # --- LSE banded ticks ---
+    def test_lse_half_penny_tick(self):
+        """MKS.L at 280p: tick=0.50 → round to nearest 0.50"""
+        assert round_to_tick_size(280.30, tick_size=0.50) == 280.5
+        assert round_to_tick_size(280.10, tick_size=0.50) == 280.0
+        assert round_to_tick_size(280.75, tick_size=0.50) == 281.0
+
+    def test_lse_whole_penny_tick(self):
+        """AZN.L at 700p: tick=1.00 → round to nearest 1.00"""
+        assert round_to_tick_size(699.6, tick_size=1.0) == 700
+        assert round_to_tick_size(700.4, tick_size=1.0) == 700
+        assert round_to_tick_size(700.5, tick_size=1.0) == 700  # round-half-even
+
+    def test_lse_five_hundredths_tick(self):
+        """Stock at 25p: tick=0.05"""
+        assert round_to_tick_size(25.03, tick_size=0.05) == 25.05
+        assert round_to_tick_size(25.02, tick_size=0.05) == 25.00
+
+    # --- Futures ticks ---
+    def test_futures_quarter_tick(self):
+        """MES at 5000: tick=0.25"""
+        assert round_to_tick_size(5000.60, tick_size=0.25) == 5000.50
+        assert round_to_tick_size(5000.63, tick_size=0.25) == 5000.75
+        assert round_to_tick_size(5000.00, tick_size=0.25) == 5000.00
+
+    def test_futures_three_decimal_tick(self):
+        """NG at 2.5: tick=0.001 — needs 3 decimal places (not 2!)"""
+        assert round_to_tick_size(2.5456, tick_size=0.001) == 2.546
+        assert round_to_tick_size(2.5454, tick_size=0.001) == 2.545
+
+    def test_futures_five_thousandths_tick(self):
+        """SIL at 23.5: tick=0.005 — needs 3 decimal places"""
+        assert round_to_tick_size(23.456, tick_size=0.005) == 23.455
+        assert round_to_tick_size(23.458, tick_size=0.005) == 23.460
+
+    def test_futures_bonds_tick(self):
+        """10Y at 112: tick=0.015625 (1/64) — needs 6 decimal places"""
+        result = round_to_tick_size(112.234, tick_size=0.015625)
+        assert result is not None
+        # 112.234 / 0.015625 = 7183.04 → 7183 * 0.015625 = 112.234375
+        assert result == pytest.approx(112.234375)
+
+    # --- Forex ticks ---
+    def test_forex_four_decimal_tick(self):
+        """EURUSD: tick=0.0001"""
+        assert round_to_tick_size(1.08567, tick_size=0.0001) == 1.0857
+
+    # --- Numpy precision edge case (original bug) ---
+    def test_numpy_float_precision(self):
+        """Ensure numpy float64 noise is cleaned up."""
+        import numpy as np
+
+        price = np.float64(150.03000000000001)
+        result = round_to_tick_size(price)
+        assert result == 150.03
+
+    # --- Edge: very small price with small tick ---
+    def test_very_small_price(self):
+        result = round_to_tick_size(0.3456, tick_size=0.0001)
+        assert result == 0.3456
+
+    # --- Zero price ---
+    def test_zero_price(self):
+        assert round_to_tick_size(0.0) == 0.0
+
+
+# =============================================================================
+# IB tick cache tests (v3.59.2)
+# =============================================================================
+
+
+class TestIBTickCache:
+    """Tests for IB-sourced tick table cache via reqMarketRule."""
+
+    def setup_method(self):
+        """Clear IB tick cache before each test."""
+        _ib_tick_cache.clear()
+
+    def teardown_method(self):
+        """Clean up IB tick cache after each test."""
+        _ib_tick_cache.clear()
+
+    def test_ib_cache_takes_priority_over_hardcoded(self):
+        """IB-sourced tick table overrides hardcoded LSE table."""
+        # Simulate MiFID II tick table for AZN.L (high-ADNT liquid stock)
+        _ib_tick_cache["AZN.L"] = [
+            (0.0, 0.0001),
+            (1.0, 0.0005),
+            (5.0, 0.001),
+            (10.0, 0.005),
+            (50.0, 0.05),
+            (100.0, 0.05),
+            (500.0, 0.50),
+            (1000.0, 1.00),
+            (10000.0, 2.00),  # MiFID II: tick=2 for 10000-20000 GBp
+            (20000.0, 5.00),
+        ]
+        # The bug: hardcoded table returned 1.0 here, MiFID II requires 2.0
+        assert get_tick_size("AZN.L", 15187.0) == 2.0
+        # Still correct for lower prices
+        assert get_tick_size("AZN.L", 700.0) == 0.50
+
+    def test_ib_cache_case_insensitive(self):
+        """Cache lookup is case-insensitive (symbol uppercased)."""
+        _ib_tick_cache["AZN.L"] = [(0.0, 0.5), (1000.0, 2.0)]
+        assert get_tick_size("azn.l", 1500.0) == 2.0
+
+    def test_fallback_to_hardcoded_when_no_cache(self):
+        """Without cache, hardcoded table is used."""
+        assert "AZN.L" not in _ib_tick_cache
+        assert get_tick_size("AZN.L", 15187.0) == 1.0  # hardcoded
+
+    def test_ib_cache_single_band(self):
+        """Cache with a single band works."""
+        _ib_tick_cache["TEST.L"] = [(0.0, 0.01)]
+        assert get_tick_size("TEST.L", 500.0) == 0.01
+
+    def test_cache_ib_tick_table_success(self):
+        """cache_ib_tick_table() correctly parses IB response."""
+        # Mock IB objects
+        mock_ib = MagicMock()
+        mock_contract = MagicMock()
+
+        # Mock reqContractDetails
+        mock_details = MagicMock()
+        mock_details.marketRuleIds = "42,99"
+        mock_ib.reqContractDetails.return_value = [mock_details]
+
+        # Mock reqMarketRule with PriceIncrement-like objects
+        rule1 = MagicMock()
+        rule1.lowEdge = 0.0
+        rule1.increment = 0.5
+        rule2 = MagicMock()
+        rule2.lowEdge = 1000.0
+        rule2.increment = 2.0
+        mock_ib.reqMarketRule.return_value = [rule1, rule2]
+
+        result = cache_ib_tick_table("AZN.L", mock_contract, mock_ib)
+        assert result is True
+        assert "AZN.L" in _ib_tick_cache
+        assert _ib_tick_cache["AZN.L"] == [(0.0, 0.5), (1000.0, 2.0)]
+
+        # Verify reqMarketRule called with first rule ID
+        mock_ib.reqMarketRule.assert_called_once_with(42)
+
+    def test_cache_ib_tick_table_no_details(self):
+        """Returns False when reqContractDetails returns empty."""
+        mock_ib = MagicMock()
+        mock_ib.reqContractDetails.return_value = []
+        result = cache_ib_tick_table("FOO", MagicMock(), mock_ib)
+        assert result is False
+
+    def test_cache_ib_tick_table_no_market_rule_ids(self):
+        """Returns False when contract has no marketRuleIds."""
+        mock_ib = MagicMock()
+        mock_details = MagicMock()
+        mock_details.marketRuleIds = ""
+        mock_ib.reqContractDetails.return_value = [mock_details]
+        result = cache_ib_tick_table("FOO", MagicMock(), mock_ib)
+        assert result is False
+
+    def test_cache_ib_tick_table_exception_handled(self):
+        """Exceptions are caught and return False."""
+        mock_ib = MagicMock()
+        mock_ib.reqContractDetails.side_effect = RuntimeError("Disconnected")
+        result = cache_ib_tick_table("FOO", MagicMock(), mock_ib)
+        assert result is False
+
+    def test_round_to_tick_with_ib_cache(self):
+        """End-to-end: AZN.L at 15187 rounded with MiFID II tick=2."""
+        _ib_tick_cache["AZN.L"] = [
+            (0.0, 0.5),
+            (1000.0, 1.0),
+            (10000.0, 2.0),
+        ]
+        tick = get_tick_size("AZN.L", 15187.0)
+        assert tick == 2.0
+        # 15187 is odd → round to nearest even (15186 or 15188)
+        result = round_to_tick_size(15187.0, tick_size=tick)
+        assert result == 15188.0  # 15187/2 = 7593.5 → rounds to 7594 → 15188

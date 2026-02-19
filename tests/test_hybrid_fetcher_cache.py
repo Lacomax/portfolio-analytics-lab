@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from src.market_data.hybrid_fetcher import HybridFetcher
+from src.market_data.ohlcv_cache import OHLCVCache
 
 
 @pytest.fixture
@@ -51,6 +52,34 @@ def mock_config(temp_cache_db):
     return config
 
 
+@pytest.fixture
+def cached_fetcher(mock_config, temp_cache_db, tmp_path):
+    """Create a HybridFetcher with cache enabled and all config attributes mocked."""
+    with patch("src.config.get_config") as mock_get_config:
+        mock_cfg = MagicMock()
+        mock_cfg._raw = mock_config
+        mock_cfg.data_source.primary = "yahoo"
+        mock_cfg.data_source.ibkr.host = "127.0.0.1"
+        mock_cfg.data_source.ibkr.port = 4002
+        mock_cfg.data_source.ibkr.client_id = 1
+        mock_cfg.data_source.ibkr.timeout = 30
+        mock_cfg.data_source.ibkr.auto_reconnect = True
+        mock_cfg.data_source.ibkr.max_reconnect_attempts = 5
+        mock_cfg.data_source.ibkr.readonly = False
+        mock_cfg.data_source.fallback_enabled = True
+        mock_cfg.data_source.fallback_log = True
+        mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 30
+        mock_cfg.data_source.rate_limit.backoff_base_seconds = 1.0
+
+        mock_get_config.return_value = mock_cfg
+
+        fetcher = HybridFetcher(use_config=True)
+        # Use temp dir for parquet cache to avoid cross-test contamination
+        fetcher._ohlcv_cache = OHLCVCache(cache_dir=tmp_path / "ohlcv_cache")
+
+    yield fetcher
+
+
 def test_cache_disabled_by_default():
     """Test that cache is disabled by default (backward compatible)."""
     fetcher = HybridFetcher(use_config=False)
@@ -58,142 +87,81 @@ def test_cache_disabled_by_default():
     assert fetcher.cache_store is None
 
 
-def test_cache_enabled_with_config(mock_config, temp_cache_db):
+def test_cache_enabled_with_config(cached_fetcher, temp_cache_db):
     """Test that cache is enabled when configured."""
-    with patch("src.config.get_config") as mock_get_config:
-        # Create mock config object
-        mock_cfg = MagicMock()
-        mock_cfg._raw = mock_config
-        mock_cfg.data_source.primary = "yahoo"
-        mock_cfg.data_source.ibkr.host = "127.0.0.1"
-        mock_cfg.data_source.ibkr.port = 4002
-        mock_cfg.data_source.ibkr.client_id = 1
-        mock_cfg.data_source.ibkr.timeout = 30
-        mock_cfg.data_source.ibkr.auto_reconnect = True
-        mock_cfg.data_source.ibkr.max_reconnect_attempts = 5
-        mock_cfg.data_source.ibkr.readonly = False
-        mock_cfg.data_source.fallback_enabled = True
-        mock_cfg.data_source.fallback_log = True
-        mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 30
-        mock_cfg.data_source.rate_limit.backoff_base_seconds = 1.0
-
-        mock_get_config.return_value = mock_cfg
-
-        fetcher = HybridFetcher(use_config=True)
-
-        assert fetcher.cache_enabled is True
-        assert fetcher.cache_store is not None
-        assert fetcher.cache_store.db_path == Path(temp_cache_db)
+    assert cached_fetcher.cache_enabled is True
+    assert cached_fetcher.cache_store is not None
+    assert cached_fetcher.cache_store.db_path == Path(temp_cache_db)
 
 
-def test_cache_stores_fetched_data(mock_config, temp_cache_db):
+def test_cache_stores_fetched_data(cached_fetcher):
     """Test that fetched data is stored in cache."""
-    with patch("src.config.get_config") as mock_get_config:
-        # Setup mock config
-        mock_cfg = MagicMock()
-        mock_cfg._raw = mock_config
-        mock_cfg.data_source.primary = "yahoo"
-        mock_cfg.data_source.ibkr.host = "127.0.0.1"
-        mock_cfg.data_source.ibkr.port = 4002
-        mock_cfg.data_source.ibkr.client_id = 1
-        mock_cfg.data_source.ibkr.timeout = 30
-        mock_cfg.data_source.ibkr.auto_reconnect = True
-        mock_cfg.data_source.ibkr.max_reconnect_attempts = 5
-        mock_cfg.data_source.ibkr.readonly = False
-        mock_cfg.data_source.fallback_enabled = True
-        mock_cfg.data_source.fallback_log = True
-        mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 30
-        mock_cfg.data_source.rate_limit.backoff_base_seconds = 1.0
+    # Create sample data with recent timestamps (within 7-day retention)
+    dates = pd.date_range(end=datetime.now(), periods=10, freq="5min")
+    sample_df = pd.DataFrame(
+        {
+            "open": 100.0,
+            "high": 101.0,
+            "low": 99.0,
+            "close": 100.5,
+            "volume": 1000000,
+        },
+        index=dates,
+    )
+    sample_df.index.name = "timestamp"
 
-        mock_get_config.return_value = mock_cfg
+    # Mock _fetch_yahoo to return our sample data
+    with patch.object(cached_fetcher, "_fetch_yahoo", return_value=sample_df):
+        # First fetch - should store in cache
+        df1 = cached_fetcher.fetch("AAPL", "5m", "1d")
+        assert df1 is not None
+        assert len(df1) == 10
 
-        fetcher = HybridFetcher(use_config=True)
-
-        # Create sample data with recent timestamps (within 7-day retention)
-        dates = pd.date_range(end=datetime.now(), periods=10, freq="5min")
-        sample_df = pd.DataFrame(
-            {
-                "open": 100.0,
-                "high": 101.0,
-                "low": 99.0,
-                "close": 100.5,
-                "volume": 1000000,
-            },
-            index=dates,
-        )
-        sample_df.index.name = "timestamp"
-
-        # Mock _fetch_yahoo to return our sample data
-        with patch.object(fetcher, "_fetch_yahoo", return_value=sample_df):
-            # First fetch - should store in cache
-            df1 = fetcher.fetch("AAPL", "5m", "1d")
-            assert df1 is not None
-            assert len(df1) == 10
-
-            # Verify data was stored in cache
-            cached = fetcher.cache_store.get_ohlcv("AAPL", "5m")
-            assert cached is not None
-            assert len(cached) == 10
+        # Verify data was stored in cache
+        cached = cached_fetcher.cache_store.get_ohlcv("AAPL", "5m")
+        assert cached is not None
+        assert len(cached) == 10
 
 
-def test_cache_returns_fresh_data(mock_config, temp_cache_db):
+def test_cache_returns_fresh_data(cached_fetcher):
     """Test that fresh cached data is returned without API call."""
-    with patch("src.config.get_config") as mock_get_config:
-        # Setup mock config
-        mock_cfg = MagicMock()
-        mock_cfg._raw = mock_config
-        mock_cfg.data_source.primary = "yahoo"
-        mock_cfg.data_source.ibkr.host = "127.0.0.1"
-        mock_cfg.data_source.ibkr.port = 4002
-        mock_cfg.data_source.ibkr.client_id = 1
-        mock_cfg.data_source.ibkr.timeout = 30
-        mock_cfg.data_source.ibkr.auto_reconnect = True
-        mock_cfg.data_source.ibkr.max_reconnect_attempts = 5
-        mock_cfg.data_source.ibkr.readonly = False
-        mock_cfg.data_source.fallback_enabled = True
-        mock_cfg.data_source.fallback_log = True
-        mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 30
-        mock_cfg.data_source.rate_limit.backoff_base_seconds = 1.0
+    # Create sample data with recent timestamps (within 7-day retention)
+    dates = pd.date_range(end=datetime.now(), periods=10, freq="5min")
+    sample_df = pd.DataFrame(
+        {
+            "open": 100.0,
+            "high": 101.0,
+            "low": 99.0,
+            "close": 100.5,
+            "volume": 1000000,
+        },
+        index=dates,
+    )
+    sample_df.index.name = "timestamp"
 
-        mock_get_config.return_value = mock_cfg
+    # Mock _fetch_yahoo
+    mock_fetch = MagicMock(return_value=sample_df)
 
-        fetcher = HybridFetcher(use_config=True)
+    with patch.object(cached_fetcher, "_fetch_yahoo", mock_fetch):
+        # First fetch - calls API and stores in cache
+        df1 = cached_fetcher.fetch("AAPL", "5m", "1d")
+        assert df1 is not None
+        assert mock_fetch.call_count == 1
 
-        # Create sample data with recent timestamps (within 7-day retention)
-        dates = pd.date_range(end=datetime.now(), periods=10, freq="5min")
-        sample_df = pd.DataFrame(
-            {
-                "open": 100.0,
-                "high": 101.0,
-                "low": 99.0,
-                "close": 100.5,
-                "volume": 1000000,
-            },
-            index=dates,
-        )
-        sample_df.index.name = "timestamp"
-
-        # Mock _fetch_yahoo
-        mock_fetch = MagicMock(return_value=sample_df)
-
-        with patch.object(fetcher, "_fetch_yahoo", mock_fetch):
-            # First fetch - calls API and stores in cache
-            df1 = fetcher.fetch("AAPL", "5m", "1d")
-            assert df1 is not None
-            assert mock_fetch.call_count == 1
-
-            # Mock cache to return fresh data on second fetch
-            # This simulates the cache having fresh data available
-            with patch.object(fetcher.cache_store, "is_data_fresh", return_value=True):
-                with patch.object(
-                    fetcher.cache_store, "get_ohlcv", return_value=sample_df
-                ):
-                    # Second fetch - should use cache, not call API
-                    df2 = fetcher.fetch("AAPL", "5m", "1d")
-                    assert df2 is not None
-                    assert len(df2) == 10
-                    # Verify API was NOT called again (still 1 call)
-                    assert mock_fetch.call_count == 1
+        # Mock cache to return fresh data on second fetch
+        # This simulates the cache having fresh data available
+        with patch.object(
+            cached_fetcher.cache_store, "is_data_fresh", return_value=True
+        ):
+            with patch.object(
+                cached_fetcher.cache_store, "get_ohlcv", return_value=sample_df
+            ):
+                # Second fetch - should use cache, not call API
+                df2 = cached_fetcher.fetch("AAPL", "5m", "1d")
+                assert df2 is not None
+                assert len(df2) == 10
+                # Verify API was NOT called again (still 1 call)
+                assert mock_fetch.call_count == 1
 
 
 def test_cache_can_be_disabled_per_call():
@@ -208,7 +176,10 @@ def test_cache_can_be_disabled_per_call():
     )
     sample_df.index.name = "timestamp"
 
-    with patch.object(fetcher, "_fetch_yahoo", return_value=sample_df):
+    with (
+        patch.object(fetcher, "_fetch_ibkr", return_value=None),
+        patch.object(fetcher, "_fetch_yahoo", return_value=sample_df),
+    ):
         # Fetch with cache explicitly disabled
         df = fetcher.fetch("AAPL", "5m", "1d", use_cache=False)
         assert df is not None

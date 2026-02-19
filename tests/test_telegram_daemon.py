@@ -14,13 +14,35 @@ NOT tested (require live Telegram API):
 - Telegram bot initialization
 """
 
+import importlib
 import json
 import os
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _ensure_real_telegram_daemon():
+    """Ensure the real telegram_daemon module is loaded, not a MagicMock.
+
+    Other test files (test_telegram_commands_*.py) inject a MagicMock into
+    sys.modules["telegram_daemon"] at import time. This fixture removes
+    that mock and forces a reimport of the real module for these tests.
+    """
+    td = sys.modules.get("telegram_daemon")
+    if td is not None and isinstance(td, MagicMock):
+        del sys.modules["telegram_daemon"]
+    # Force (re)import of the real module
+    import telegram_daemon  # noqa: F401
+
+    importlib.reload(telegram_daemon)
+    yield
+    # No cleanup needed -- the command test files re-inject if they run after
+
 
 # =============================================================================
 # Alert State Tests
