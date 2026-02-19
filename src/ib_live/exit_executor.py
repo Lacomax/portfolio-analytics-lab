@@ -498,6 +498,16 @@ def update_position(
                 symbol, minutes_before_close=eod_minutes
             )
             if should_close:
+                # Don't send close orders to already-closed markets.
+                # Branch 2 of should_close_for_eod() fires when t >= close_time,
+                # but DAY MKT orders can't fill on a closed exchange.  The IB stop
+                # still protects the position; EOD will retry next session.
+                if "Market closed" in eod_reason:
+                    _log.debug(
+                        "[EOD] %s: market already closed, deferring to next session",
+                        symbol,
+                    )
+                    return
                 # Fetch price; use entry_price as fallback if Yahoo fails
                 eod_price = 0.0
                 if get_current_price is not None:

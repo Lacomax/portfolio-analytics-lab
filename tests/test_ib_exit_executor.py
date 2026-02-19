@@ -1937,9 +1937,9 @@ class TestUpdatePositionEOD:
         positions = {"INW.MI": bridge}
         config = TradingConfig()
 
-        # Calendar says: should close (near EOD)
+        # Calendar says: should close (near EOD, normal pre-close window)
         calendar = MagicMock()
-        calendar.should_close_for_eod.return_value = (True, "Market closed (EU)")
+        calendar.should_close_for_eod.return_value = (True, "EU closes 17:30")
 
         # Price fetch returns 0 (Yahoo failure near close)
         get_price = MagicMock(return_value=0.0)
@@ -1975,7 +1975,7 @@ class TestUpdatePositionEOD:
         config = TradingConfig()
 
         calendar = MagicMock()
-        calendar.should_close_for_eod.return_value = (True, "Market closed (EU)")
+        calendar.should_close_for_eod.return_value = (True, "EU closes 17:30")
 
         # Price fetch succeeds
         get_price = MagicMock(return_value=6.90)
@@ -2145,3 +2145,92 @@ class TestClosingOrderNotFound:
 
         assert bridge.orders.state == "OPEN"
         save_state.assert_called()
+
+
+# =============================================================================
+# TestEodMarketClosedGuard
+# =============================================================================
+
+
+class TestEodMarketClosedGuard:
+    """Tests for EOD guard: skip close when market already closed (Bug fix v3.65.0).
+
+    When should_close_for_eod() returns reason containing "Market closed",
+    the position should NOT be sent a close order — the DAY MKT order
+    cannot fill on a closed exchange.  The IB stop still protects it.
+    """
+
+    @patch("src.ib_live.exit_executor.get_price_in_usd", side_effect=lambda p, s: p)
+    @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
+    def test_eod_market_closed_skips_close(self, mock_fx, mock_usd):
+        """EOD reason 'Market closed (...)' → position NOT closed, returns early."""
+        bridge = _make_bridge(symbol="AUTO.OL", entry_price=200.0, shares=5.0)
+        positions = {"AUTO.OL": bridge}
+        trades: list[Trade] = []
+        recently_closed: dict[str, datetime] = {}
+        state = _make_exit_state()
+        config = _make_config()
+
+        calendar = MagicMock()
+        calendar.should_close_for_eod.return_value = (True, "Market closed (OSE)")
+
+        app_cfg = SimpleNamespace(
+            market_hours=SimpleNamespace(eod_close_minutes=15),
+        )
+
+        order_mgr = _make_order_manager()
+
+        update_position(
+            bridge=bridge,
+            positions=positions,
+            config=config,
+            portfolio_name="CARVER",
+            trades=trades,
+            recently_closed=recently_closed,
+            state=state,
+            calendar=calendar,
+            app_cfg=app_cfg,
+            order_manager=order_mgr,
+            get_current_price=lambda s: 210.0,
+        )
+
+        # Position must still be open — no close order sent
+        assert "AUTO.OL" in positions
+        assert bridge.orders.state == "OPEN"
+        assert len(trades) == 0
+        order_mgr.create_order.assert_not_called()
+
+    @patch("src.ib_live.exit_executor.execute_full_exit", return_value=True)
+    @patch("src.ib_live.exit_executor.get_price_in_usd", side_effect=lambda p, s: p)
+    @patch("src.ib_live.exit_executor.get_fx_rate", return_value=1.0)
+    def test_eod_normal_window_proceeds_with_close(self, mock_fx, mock_usd, mock_exit):
+        """EOD reason '{market} closes {time}' → normal close proceeds."""
+        bridge = _make_bridge(symbol="AUTO.OL", entry_price=200.0, shares=5.0)
+        positions = {"AUTO.OL": bridge}
+        trades: list[Trade] = []
+        recently_closed: dict[str, datetime] = {}
+        state = _make_exit_state()
+        config = _make_config()
+
+        calendar = MagicMock()
+        calendar.should_close_for_eod.return_value = (True, "OSE closes 17:30")
+
+        app_cfg = SimpleNamespace(
+            market_hours=SimpleNamespace(eod_close_minutes=15),
+        )
+
+        update_position(
+            bridge=bridge,
+            positions=positions,
+            config=config,
+            portfolio_name="CARVER",
+            trades=trades,
+            recently_closed=recently_closed,
+            state=state,
+            calendar=calendar,
+            app_cfg=app_cfg,
+            get_current_price=lambda s: 210.0,
+        )
+
+        # execute_full_exit should have been called (normal EOD close)
+        mock_exit.assert_called_once()

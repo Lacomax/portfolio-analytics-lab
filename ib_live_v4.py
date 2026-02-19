@@ -522,6 +522,71 @@ class IBLiveTraderV4:
         self.save_state()
 
     # =========================================================================
+    # TRADING — AUTO-HEAL IMPORTED POSITIONS
+    # =========================================================================
+
+    def _heal_imported_positions(self) -> None:
+        """Back-fill ATR and target for imported positions missing them.
+
+        Runs before exit evaluation each cycle. Idempotent: positions with
+        ``atr > 0`` or ``target > 0`` are skipped (zero overhead in steady
+        state). The fallback path sets target without ATR, so checking
+        target > 0 prevents repeated heal attempts when ATR is unavailable.
+        """
+        if not self.data_fetcher:
+            return
+
+        for sym, bridge in list(self.positions.items()):
+            pos = bridge.position
+            if pos.signal_quality != "IMPORTED":
+                continue
+            if pos.atr > 0 or pos.target > 0:
+                continue
+
+            try:
+                from src.ib_live.reconciliation import (
+                    IMPORT_FALLBACK_PCT,
+                    IMPORT_TARGET_ATR_MULT,
+                )
+                from src.utils.currency import get_fx_rate
+
+                tf = helpers.get_timeframe(sym, self.validated_symbols)
+                period = "60d" if tf in ("4h", "1h") else "5d"
+                batch = self.data_fetcher.fetch_batch([sym], interval=tf, period=period)
+                df = batch.get(sym)
+                atr_native = helpers.calculate_atr(df)
+                fx = get_fx_rate(sym)
+                atr = atr_native * fx if atr_native > 0 else 0.0
+
+                if atr > 0:
+                    pos.atr = atr
+                    if pos.direction == "long":
+                        pos.target = pos.entry_price + IMPORT_TARGET_ATR_MULT * atr
+                    else:
+                        pos.target = pos.entry_price - IMPORT_TARGET_ATR_MULT * atr
+                    self.logger.info(
+                        "[HEAL] %s: ATR=$%.4f, target=$%.2f (was 0)",
+                        sym,
+                        atr,
+                        pos.target,
+                    )
+                else:
+                    # Fallback: set target from percentage
+                    if pos.direction == "long":
+                        pos.target = pos.entry_price * (1 + IMPORT_FALLBACK_PCT)
+                    else:
+                        pos.target = pos.entry_price * (1 - IMPORT_FALLBACK_PCT)
+                    self.logger.info(
+                        "[HEAL] %s: ATR unavailable, fallback target=$%.2f",
+                        sym,
+                        pos.target,
+                    )
+
+                self.save_state()
+            except Exception:
+                self.logger.debug("[HEAL] Failed to heal %s", sym, exc_info=True)
+
+    # =========================================================================
     # TRADING — EXIT (src.ib_live.exit_executor)
     # =========================================================================
 
@@ -928,6 +993,14 @@ class IBLiveTraderV4:
                 except Exception:
                     self.logger.error("[CYCLE] Close request error", exc_info=True)
 
+                # ── Auto-heal imported positions (ATR/target) ────────
+                try:
+                    self._heal_imported_positions()
+                except Exception:
+                    self.logger.error(
+                        "[CYCLE] Error healing imported positions", exc_info=True
+                    )
+
                 # ── Update positions (trailing stops) ────────────────
                 if now - last_trailing >= self.trailing_update_interval:
                     try:
@@ -1035,9 +1108,11 @@ class IBLiveTraderV4:
                 for sym in sorted(imported):
                     bridge = self.positions[sym]
                     p = bridge.position
+                    atr_str = f"ATR=${p.atr:.4f}" if p.atr > 0 else "ATR=fallback"
                     print(
                         f"  {sym}: {p.direction.upper()} x{p.shares:.4f} "
-                        f"@ ${p.entry_price:.2f} (SL=${p.stop_loss:.2f})"
+                        f"@ ${p.entry_price:.2f} (SL=${p.stop_loss:.2f} "
+                        f"TP=${p.target:.2f} {atr_str})"
                     )
             else:
                 print("\nNo new positions to import (state already in sync).")

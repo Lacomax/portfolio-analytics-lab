@@ -64,6 +64,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# ── Import position defaults (ATR-based stop/target) ────────────────────
+IMPORT_STOP_ATR_MULT = 2.0  # Stop = 2x ATR from entry
+IMPORT_TARGET_ATR_MULT = 3.0  # Target = 3x ATR from entry (matches NORMAL_VOL)
+IMPORT_FALLBACK_PCT = 0.05  # 5% fallback when ATR unavailable
+
 
 # =========================================================================
 # PLACE PROTECTIVE STOP (internal helper)
@@ -299,11 +304,9 @@ def import_ib_position(
         )
         return equity, cash, total_commissions
 
-    # Calculate a conservative stop loss (5% below entry, or 2x ATR if available)
-    stop_loss = avg_cost * 0.95 if direction == "long" else avg_cost * 1.05
-
-    # Try to get ATR for a better stop.
+    # Calculate stop loss and target using ATR if available, else 5% fallback.
     # ATR comes from Yahoo OHLCV (native currency), so convert to USD.
+    atr = 0.0
     try:
         if data_fetcher:
             tf = get_timeframe(yahoo_sym, validated_symbols)
@@ -313,12 +316,23 @@ def import_ib_position(
             atr_native = calculate_atr(df)
             if atr_native > 0:
                 atr = atr_native * fx_rate  # Convert ATR to USD
-                if direction == "long":
-                    stop_loss = avg_cost - 2.0 * atr
-                else:
-                    stop_loss = avg_cost + 2.0 * atr
     except Exception as e:
         _log.debug("[IMPORT] ATR fetch failed for %s: %s", yahoo_sym, e)
+
+    if atr > 0:
+        if direction == "long":
+            stop_loss = avg_cost - IMPORT_STOP_ATR_MULT * atr
+            target = avg_cost + IMPORT_TARGET_ATR_MULT * atr
+        else:
+            stop_loss = avg_cost + IMPORT_STOP_ATR_MULT * atr
+            target = avg_cost - IMPORT_TARGET_ATR_MULT * atr
+    else:
+        if direction == "long":
+            stop_loss = avg_cost * (1 - IMPORT_FALLBACK_PCT)
+            target = avg_cost * (1 + IMPORT_FALLBACK_PCT)
+        else:
+            stop_loss = avg_cost * (1 + IMPORT_FALLBACK_PCT)
+            target = avg_cost * (1 - IMPORT_FALLBACK_PCT)
 
     # Commission estimate
     commission = calculate_commission(
@@ -368,8 +382,22 @@ def import_ib_position(
             avg_cost / multiplier,
         )
         avg_cost /= multiplier
-        # Recalculate stop_loss with corrected price
-        stop_loss = avg_cost * 0.95 if direction == "long" else avg_cost * 1.05
+        # Recalculate stop_loss + target with corrected per-unit price.
+        # ATR is already per-unit (Yahoo OHLCV), no ATR division needed.
+        if atr > 0:
+            if direction == "long":
+                stop_loss = avg_cost - IMPORT_STOP_ATR_MULT * atr
+                target = avg_cost + IMPORT_TARGET_ATR_MULT * atr
+            else:
+                stop_loss = avg_cost + IMPORT_STOP_ATR_MULT * atr
+                target = avg_cost - IMPORT_TARGET_ATR_MULT * atr
+        else:
+            if direction == "long":
+                stop_loss = avg_cost * (1 - IMPORT_FALLBACK_PCT)
+                target = avg_cost * (1 + IMPORT_FALLBACK_PCT)
+            else:
+                stop_loss = avg_cost * (1 + IMPORT_FALLBACK_PCT)
+                target = avg_cost * (1 - IMPORT_FALLBACK_PCT)
 
     position = Position(
         symbol=yahoo_sym,
@@ -377,10 +405,10 @@ def import_ib_position(
         entry_price=avg_cost,
         shares=shares,
         stop_loss=stop_loss,
-        target=0,
+        target=target,
         entry_time=datetime.now(),
         entry_commission=commission,
-        atr=0,
+        atr=atr,
         signal_quality="IMPORTED",
         signal_score=0,
         multiplier=multiplier,
@@ -432,19 +460,22 @@ def import_ib_position(
     if order_monitor and sl_order_id:
         order_monitor.track(sl_order_id, yahoo_sym)
 
+    atr_info = f"ATR=${atr:.4f}" if atr > 0 else "ATR=fallback"
     _log.info(
-        "[IMPORT] %s: %s x%.4f @ $%.2f (SL=$%.2f, IB stop=%s)",
+        "[IMPORT] %s: %s x%.4f @ $%.2f (SL=$%.2f, TP=$%.2f, %s, IB stop=%s)",
         yahoo_sym,
         direction.upper(),
         shares,
         avg_cost,
         stop_loss,
+        target,
+        atr_info,
         sl_order_id or "SOFTWARE",
     )
     try:
         notify_fn(
             f"IMPORTED {yahoo_sym} {direction.upper()} x{shares:.4f} "
-            f"@ ${avg_cost:.2f} (SL=${stop_loss:.2f})"
+            f"@ ${avg_cost:.2f} (SL=${stop_loss:.2f} TP=${target:.2f})"
         )
     except Exception:
         _log.debug("Notification error during import", exc_info=True)
