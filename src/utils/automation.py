@@ -20,38 +20,57 @@ logger = logging.getLogger(__name__)
 # F1: ADAPTIVE ATR MULTIPLIER
 # =============================================================================
 
-def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
+
+def get_adaptive_atr_multiplier(
+    symbol: str,
+    base_multiplier: float,
+    recent_window: int = 5,
+    historical_window: int = 20,
+    high_vol_ratio: float = 1.5,
+    high_vol_adjustment: float = 1.3,
+    low_vol_ratio: float = 0.7,
+    low_vol_adjustment: float = 0.85,
+) -> float:
     """
     Adjust ATR multiplier based on recent volatility (F1 feature).
 
-    Compares recent volatility (last 5 days) to historical volatility (last 20 days).
+    Compares recent volatility to historical volatility.
     - If recent volatility is significantly higher, widen the stop to avoid premature exits.
     - If recent volatility is lower, tighten the stop to lock in more profits.
+
+    All thresholds are configurable via config.yaml exit.trailing_stop.adaptive.
 
     Args:
         symbol: The trading symbol
         base_multiplier: The base ATR multiplier from config
+        recent_window: Days for recent volatility (default: 5)
+        historical_window: Days for historical volatility (default: 20)
+        high_vol_ratio: Ratio above which we widen stop (default: 1.5)
+        high_vol_adjustment: Multiplier for widening (default: 1.3)
+        low_vol_ratio: Ratio below which we tighten stop (default: 0.7)
+        low_vol_adjustment: Multiplier for tightening (default: 0.85)
 
     Returns:
         Adjusted ATR multiplier
     """
     try:
         # Get recent volatility data
-        data = yf.download(symbol, period='1mo', progress=False)
-        if data.empty or len(data) < 20:
+        data = yf.download(symbol, period="1mo", progress=False)
+        if data is None or data.empty or len(data) < historical_window:
             return base_multiplier
 
         # Handle MultiIndex columns if present
-        if hasattr(data.columns, 'nlevels') and data.columns.nlevels > 1:
+        if hasattr(data.columns, "nlevels") and data.columns.nlevels > 1:
             data.columns = data.columns.droplevel(1)
 
         # Calculate recent vs historical volatility
-        pct_change = data['Close'].pct_change().dropna()
-        if len(pct_change) < 20:
+        close_col = "close" if "close" in data.columns else "Close"
+        pct_change = data[close_col].pct_change().dropna()
+        if len(pct_change) < historical_window:
             return base_multiplier
 
-        recent_vol = pct_change.iloc[-5:].std()
-        hist_vol = pct_change.iloc[-20:].std()
+        recent_vol = pct_change.iloc[-recent_window:].std()
+        hist_vol = pct_change.iloc[-historical_window:].std()
 
         if hist_vol == 0 or pd.isna(hist_vol) or pd.isna(recent_vol):
             return base_multiplier
@@ -59,13 +78,17 @@ def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
         vol_ratio = recent_vol / hist_vol
 
         # If recent volatility is higher, widen the stop
-        if vol_ratio > 1.5:
-            adjusted = base_multiplier * 1.3
-            logger.info(f"{symbol}: High vol ({vol_ratio:.2f}x) - widening stop to {adjusted:.2f}x ATR")
+        if vol_ratio > high_vol_ratio:
+            adjusted = base_multiplier * high_vol_adjustment
+            logger.info(
+                f"{symbol}: High vol ({vol_ratio:.2f}x) - widening stop to {adjusted:.2f}x ATR"
+            )
             return adjusted
-        elif vol_ratio < 0.7:
-            adjusted = base_multiplier * 0.85
-            logger.info(f"{symbol}: Low vol ({vol_ratio:.2f}x) - tightening stop to {adjusted:.2f}x ATR")
+        elif vol_ratio < low_vol_ratio:
+            adjusted = base_multiplier * low_vol_adjustment
+            logger.info(
+                f"{symbol}: Low vol ({vol_ratio:.2f}x) - tightening stop to {adjusted:.2f}x ATR"
+            )
             return adjusted
 
         return base_multiplier
@@ -78,6 +101,7 @@ def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
 # =============================================================================
 # F2: CONFIG HOT-RELOAD
 # =============================================================================
+
 
 class ConfigWatcher:
     """
@@ -92,7 +116,7 @@ class ConfigWatcher:
             pass
     """
 
-    def __init__(self, config_path: str = 'config.yaml'):
+    def __init__(self, config_path: str = "config.yaml"):
         self.config_path = Path(config_path)
         self._last_hash = self._get_hash()
         # MEDIUM-5 FIX (2026-01-20): Add thread lock for multi-threaded environments
@@ -141,12 +165,3 @@ class ConfigWatcher:
 
         except Exception as e:
             logger.error(f"Failed to reload config: {e}")
-
-
-# =============================================================================
-# HELPER FUNCTIONS
-# =============================================================================
-
-def create_config_watcher(config_path: str = 'config.yaml') -> ConfigWatcher:
-    """Factory function to create a ConfigWatcher instance."""
-    return ConfigWatcher(config_path)

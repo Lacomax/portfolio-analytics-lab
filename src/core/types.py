@@ -14,9 +14,32 @@ Design decisions:
       which optional fields are populated.
 """
 
+import dataclasses
+import functools
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+from typing import Any
+
+
+def _parse_datetime(value: object) -> datetime | None:
+    """Parse datetime from string or return as-is if already datetime.
+
+    Pure function (no I/O, no logging). Returns None on failure.
+    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value))
+    except (ValueError, TypeError):
+        return None
+
+
+# Fields that should be parsed as datetime in from_dict()
+_POSITION_DATETIME_FIELDS = {"entry_time", "last_reset_time"}
+_TRADE_DATETIME_FIELDS = {"entry_time", "exit_time"}
 
 
 class ExitReason(str, Enum):
@@ -92,12 +115,15 @@ class Position:
     # --- Signal info ---
     signal_quality: str = ""
     signal_score: float = 0.0
+    signal_price: float = 0.0  # Price at signal generation (before live update)
 
     # --- SMART portfolio (A1, A3) ---
     partial_exit_done: bool = False
     entry_volume_ratio: float = 1.0
     original_shares: float = 0.0
-    initial_shares: float = 0.0  # alias used by some backtests
+    # NOTE: initial_shares removed as field (was always == original_shares).
+    # Now a property alias. Constructor still accepts initial_shares= kwarg
+    # via _patch_position_init() wrapper for backward compatibility.
 
     # --- MAE/MFE tracking (Ralph Vince) ---
     mae: float = 0.0  # Maximum Adverse Excursion (%)
@@ -114,6 +140,45 @@ class Position:
     is_crypto: bool = False  # pre-classified asset type
     region: str = ""  # regional classification
 
+    # --- Futures metadata ---
+    contract_month: str = ""  # CME contract month (e.g. "202603" for Mar 2026)
+    multiplier: float = (
+        1.0  # Contract multiplier (e.g. 0.1 MET-FUT, 5.0 MES, 1.0 stocks/crypto)
+    )
+    margin_cost: float = 0.0  # Per-contract margin (CFD/futures; 0 = use notional)
+
+    # --- Signal component analysis (for score optimizer backtest) ---
+    components: dict[str, float] | None = None  # Individual component scores
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Position":
+        """Create Position from dict, filtering unknown fields and parsing datetimes.
+
+        Handles JSON deserialization gracefully:
+        - Unknown keys are silently dropped (forward compatibility)
+        - Datetime strings are parsed via fromisoformat()
+        - Missing optional fields use dataclass defaults
+        """
+        valid_fields = {f.name for f in dataclasses.fields(cls)}
+        filtered = {}
+        for k, v in data.items():
+            if k not in valid_fields:
+                continue
+            if k in _POSITION_DATETIME_FIELDS:
+                filtered[k] = _parse_datetime(v)
+            else:
+                filtered[k] = v
+        return cls(**filtered)  # type: ignore[arg-type]
+
+    @property
+    def initial_shares(self) -> float:
+        """Deprecated alias for original_shares (kept for backward compatibility)."""
+        return self.original_shares
+
+    @initial_shares.setter
+    def initial_shares(self, value: float) -> None:
+        self.original_shares = value
+
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
         if self.lowest_price <= 0:
@@ -122,8 +187,6 @@ class Position:
             self.highest_price = self.entry_price
         if self.current_price <= 0:
             self.current_price = self.entry_price
-        if self.initial_shares <= 0 and self.shares > 0:
-            self.initial_shares = self.shares
         if self.original_shares <= 0 and self.shares > 0:
             self.original_shares = self.shares
 
@@ -145,18 +208,37 @@ class Position:
         self.mae = min(self.mae, current_pct)
 
     def get_pnl(self, price: float) -> float:
-        """Calculate P&L for given price."""
+        """Calculate P&L for given price (multiplier-aware for futures)."""
         if self.direction == "long":
-            return (price - self.entry_price) * self.shares
-        return (self.entry_price - price) * self.shares
+            return (price - self.entry_price) * self.shares * self.multiplier
+        return (self.entry_price - price) * self.shares * self.multiplier
 
     def get_pnl_pct(self, price: float) -> float:
-        """Calculate P&L percentage for given price."""
+        """Calculate P&L percentage for given price (price-based, not margin-aware).
+
+        For margin-aware ROI on invested capital, use :meth:`get_roi_pct`.
+        """
         if self.entry_price <= 0:
             return 0.0
         if self.direction == "long":
             return ((price - self.entry_price) / self.entry_price) * 100
         return ((self.entry_price - price) / self.entry_price) * 100
+
+    def get_roi_pct(self, price: float) -> float:
+        """Calculate return on invested capital (margin-aware).
+
+        For standard instruments (margin_cost == 0), returns same as
+        :meth:`get_pnl_pct`.  For margin instruments (futures/CFDs),
+        returns P&L as percentage of margin deposited, which reflects
+        actual leverage.  E.g. 1% price move on 5% margin = 20% ROI.
+        """
+        if self.margin_cost > 0 and self.shares > 0:
+            total_margin = self.margin_cost * self.shares
+            if total_margin <= 0:
+                return 0.0
+            pnl = self.get_pnl(price)
+            return (pnl / total_margin) * 100
+        return self.get_pnl_pct(price)
 
     def update_price_tracking(self, price: float) -> None:
         """Update current, highest, lowest prices and MAE/MFE."""
@@ -166,6 +248,24 @@ class Position:
         if price < self.lowest_price:
             self.lowest_price = price
         self.update_mae_mfe(price)
+
+
+# Patch Position.__init__ to accept initial_shares= kwarg for backward
+# compatibility (backtests/unified_engine.py passes it as a constructor arg).
+# Routes it to original_shares so the property alias works.
+_position_original_init = Position.__init__
+
+
+@functools.wraps(_position_original_init)
+def _position_patched_init(
+    self: Position, *args: Any, initial_shares: float = 0.0, **kwargs: Any
+) -> None:
+    _position_original_init(self, *args, **kwargs)
+    if initial_shares > 0 and self.original_shares <= 0:
+        self.original_shares = initial_shares
+
+
+Position.__init__ = _position_patched_init  # type: ignore[method-assign]
 
 
 @dataclass
@@ -201,6 +301,7 @@ class Trade:
     # --- Signal info ---
     signal_quality: str = ""
     signal_score: float = 0.0
+    signal_price: float = 0.0  # Price at signal generation (for slippage analysis)
 
     # --- MAE/MFE tracking ---
     mae: float = 0.0
@@ -210,6 +311,55 @@ class Trade:
     portfolio: str = ""
     is_crypto: bool = False
     region: str = ""
+
+    # --- Futures metadata ---
+    contract_month: str = ""  # CME contract month (e.g. "202603" for Mar 2026)
+    multiplier: float = (
+        1.0  # Contract multiplier (preserved from Position for P&L verification)
+    )
+
+    # --- Partial exit tracking (FIX: combine for accurate WR) ---
+    is_partial: bool = False  # True if this is a partial exit (not final)
+    position_id: str = ""  # Links partial + final exits for same position
+
+    # --- Signal component analysis (for score optimizer backtest) ---
+    components: dict[str, float] | None = None  # Individual component scores
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Trade":
+        """Create Trade from dict, filtering unknown fields and parsing datetimes.
+
+        Handles JSON deserialization gracefully:
+        - Unknown keys are silently dropped (forward compatibility)
+        - Datetime strings are parsed via fromisoformat()
+        - Missing optional fields use dataclass defaults
+        """
+        valid_fields = {f.name for f in dataclasses.fields(cls)}
+        filtered = {}
+        for k, v in data.items():
+            if k not in valid_fields:
+                continue
+            if k in _TRADE_DATETIME_FIELDS:
+                filtered[k] = _parse_datetime(v)
+            else:
+                filtered[k] = v
+        return cls(**filtered)  # type: ignore[arg-type]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize Trade to a JSON-safe dict.
+
+        Datetime fields are converted to ISO format strings.
+        """
+        d: dict[str, Any] = {}
+        for f in dataclasses.fields(self):
+            val = getattr(self, f.name)
+            if isinstance(val, datetime):
+                d[f.name] = val.isoformat()
+            elif val is None and f.name in _TRADE_DATETIME_FIELDS:
+                d[f.name] = None
+            else:
+                d[f.name] = val
+        return d
 
 
 @dataclass
@@ -230,6 +380,9 @@ class PortfolioSnapshot:
     num_us_stocks: int = 0
     num_international: int = 0
     num_leveraged: int = 0
+    num_futures: int = 0
+    num_forex: int = 0
+    num_cfds: int = 0
     open_symbols: list[str] = field(default_factory=list)
     recent_trades: list["Trade"] = field(default_factory=list)  # For Kelly calc
     recently_closed_symbols: dict[str, datetime] = field(

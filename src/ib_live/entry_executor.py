@@ -1,0 +1,687 @@
+"""
+IB Live V4 Entry Executor — Standalone Function
+=================================================
+
+Extracted from ``IBLiveTraderV4._execute_entry()`` (ib_live_v4.py lines
+1002-1377).  Places IB bracket orders, waits for fill confirmation, creates
+``IBPositionBridge``, and mutates the caller's positions / trades / scalars.
+
+Key behaviours preserved:
+    - Spot crypto: IOC + cashQty, no bracket orders (IB Error 10292)
+    - Stocks/ETFs/futures/forex/CFDs: bracket orders (parent BUY + child STP
+      + optional LMT target)
+    - Currency conversion: USD prices -> native currency for IB (bug #28)
+    - ``wait_for_fill()`` before writing state (bug #10)
+    - Error 399 repricing: extra wait (bug #25)
+    - Integer shares for non-crypto (bug #21)
+    - Margin cost calculation for futures/forex/CFD
+    - Auto-disable spot crypto on account-level rejection
+
+Created: 2026-02-11
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Protocol
+
+from src.core.commission import calculate_commission
+from src.core.futures_registry import (
+    get_cfd_spec,
+    get_contract_spec,
+    get_forex_spec,
+)
+from src.core.futures_roll import get_front_month
+from src.core.symbol_classifier import (
+    is_cfd_index,
+    is_crypto,
+    is_crypto_futures,
+    is_forex,
+    is_futures,
+)
+from src.core.types import Position
+from src.ib_live.helpers import get_contract, whatif_check
+from src.ibkr.orders import (
+    OrderRequest,
+    OrderType,
+    TimeInForce,
+    get_tick_size,
+    round_to_tick_size,
+)
+from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
+from src.utils.currency import get_fx_rate, get_usd_to_native
+
+if TYPE_CHECKING:
+    from src.core.trading_config import TradingConfig
+    from src.ibkr.connector import IBKRConnector
+    from src.ibkr.order_monitor import OrderMonitor
+    from src.ibkr.orders import OrderManager
+    from src.utils.price_fetcher import PriceFetcher
+
+
+# ---------------------------------------------------------------------------
+# Type aliases for callback signatures
+# ---------------------------------------------------------------------------
+
+NotifyEntryFn = Callable[..., None]
+"""``(symbol, price, shares, direction, stop_loss, target, score,
+risk_reward, quality, multiplier, margin_cost) -> None``"""
+
+LogDecisionFn = Callable[[str, str, str, dict[str, Any] | None], None]
+"""``(dtype, symbol, reason, details=None) -> None``"""
+
+SaveStateFn = Callable[[], None]
+"""``() -> None``  — persists full state to disk."""
+
+RecalcEquityFn = Callable[[], None]
+"""``() -> None``  — recalculates equity from cash + open positions."""
+
+
+class ContractCacheProto(Protocol):
+    """Minimal protocol for a contract-cache mapping."""
+
+    def __contains__(self, key: str) -> bool: ...
+    def __getitem__(self, key: str) -> Any: ...
+    def __setitem__(self, key: str, value: Any) -> None: ...
+
+
+def _place_protective_stop(
+    symbol: str,
+    direction: str,
+    shares: float,
+    stop_price: float,
+    dry_run: bool,
+    order_manager: OrderManager | None,
+    connector: IBKRConnector | None,
+    contract_cache: dict[str, Any],
+    logger: logging.Logger,
+) -> int | None:
+    """Place a standalone protective stop order (recovery).
+
+    Returns the new order ID, or ``None`` on failure.
+    """
+    if dry_run or not order_manager:
+        return None
+
+    contract = get_contract(symbol, contract_cache, connector, logger)
+    if not contract:
+        return None
+
+    action = "SELL" if direction == "long" else "BUY"
+    is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
+    tif = TimeInForce.GTC if is_spot else TimeInForce.DAY
+
+    # IB spot crypto: max 8 decimal places (Error 10286 prevention)
+    qty = round(shares, 8) if is_spot else shares
+
+    # Convert USD stop to native currency for IB (Bug Prevention #28)
+    ib_stop = get_usd_to_native(stop_price, symbol)
+
+    order_req = OrderRequest(
+        contract=contract,
+        action=action,
+        quantity=qty,
+        order_type=OrderType.STOP,
+        stop_price=ib_stop,
+        time_in_force=tif,
+    )
+
+    order_id = order_manager.create_order(order_req)
+    if order_id:
+        logger.info(
+            "[PROTECT] Placed protective stop for %s: ID=%s @ $%.2f",
+            symbol,
+            order_id,
+            stop_price,
+        )
+    else:
+        logger.error("[PROTECT] FAILED to place stop for %s", symbol)
+    return order_id
+
+
+# ---------------------------------------------------------------------------
+# Main entry executor
+# ---------------------------------------------------------------------------
+
+
+def execute_entry(
+    symbol: str,
+    signal: dict[str, Any],
+    shares: float,
+    positions: dict[str, IBPositionBridge],
+    trades: list,
+    equity: float,
+    cash: float,
+    total_commissions: float,
+    config: TradingConfig,
+    connector: IBKRConnector | None,
+    order_manager: OrderManager | None,
+    order_monitor: OrderMonitor | None,
+    contract_cache: dict[str, Any],
+    portfolio_name: str,
+    dry_run: bool,
+    positions_lock: threading.Lock | None,
+    recently_closed: dict[str, datetime],
+    price_fetcher: PriceFetcher | None,
+    bracket_order_timeout: int,
+    crypto_disabled_info: tuple[bool, str],
+    notify_entry_fn: NotifyEntryFn | None,
+    notify_fn: Callable[[str], None] | None,
+    log_decision_fn: LogDecisionFn,
+    save_state_fn: SaveStateFn,
+    recalculate_equity_fn: RecalcEquityFn,
+    logger: logging.Logger,
+) -> tuple[bool, float, float, float, tuple[bool, str] | None]:
+    """Execute an entry: size, place IB bracket order, create bridge.
+
+    This is a standalone equivalent of ``IBLiveTraderV4._execute_entry()``.
+    It mutates *positions* in place (adds the new bridge) and returns
+    updated scalar values so the caller can write them back.
+
+    Parameters
+    ----------
+    symbol:
+        Trading symbol (e.g. ``"AAPL"``, ``"BTC"``, ``"MES"``).
+    signal:
+        Signal dict with keys: ``entry_price``/``price``, ``score``,
+        ``stop_loss``, ``target``, ``atr``, ``entry_quality``,
+        ``signal_price``, ``risk_reward``.
+    shares:
+        Pre-calculated position size (from ``_calculate_shares``).
+    positions:
+        Mutable dict of open positions (symbol -> IBPositionBridge).
+    trades:
+        Mutable list of completed trades (unused here, reserved for
+        future roll-in).
+    equity:
+        Current equity value.
+    cash:
+        Current cash value.
+    total_commissions:
+        Cumulative commissions paid.
+    config:
+        Frozen ``TradingConfig`` instance.
+    connector:
+        IB connector (``None`` in dry-run mode).
+    order_manager:
+        IB order manager (``None`` in dry-run mode).
+    order_monitor:
+        IB order monitor for stop health tracking (``None`` in dry-run).
+    contract_cache:
+        Mutable dict for caching IB contracts.
+    portfolio_name:
+        E.g. ``"CARVER"``.
+    dry_run:
+        If ``True``, log decisions but skip IB order placement.
+    positions_lock:
+        Threading lock protecting ``positions`` dict (``None`` if
+        single-threaded).
+    recently_closed:
+        Recently closed symbols (informational, unused here).
+    price_fetcher:
+        Optional ``PriceFetcher`` instance (unused in entry, reserved).
+    bracket_order_timeout:
+        Seconds to wait for IB fill confirmation.
+    crypto_disabled_info:
+        Tuple ``(is_disabled, reason)`` — current crypto disable state.
+    notify_entry_fn:
+        Callback to send Telegram entry notification, or ``None``.
+    notify_fn:
+        General system notification callback ``(message) -> None``,
+        used for IB error alerts.  ``None`` to skip.
+    log_decision_fn:
+        Callback ``(dtype, symbol, reason, details)`` to append to
+        decisions JSONL.
+    save_state_fn:
+        Callback ``()`` to persist state to disk.
+    recalculate_equity_fn:
+        Callback ``()`` to recalculate equity from cash + positions.
+    logger:
+        Logger instance.
+
+    Returns
+    -------
+    tuple of:
+        - **success** (``bool``): ``True`` if entry was placed and filled.
+        - **new_equity** (``float``): Unchanged equity (caller should
+          recalculate via ``recalculate_equity_fn`` after return).
+        - **new_cash** (``float``): Updated cash after deducting cost.
+        - **new_commissions** (``float``): Updated cumulative commissions.
+        - **crypto_disabled_update** (``tuple[bool, str] | None``):
+          If spot crypto was auto-disabled during this call, returns
+          ``(True, reason)``.  ``None`` means no change.
+    """
+    crypto_disabled, crypto_disable_reason = crypto_disabled_info
+    crypto_update: tuple[bool, str] | None = None
+
+    # ── Validate entry price ──────────────────────────────────────────
+    entry_price = signal.get("entry_price", signal.get("price", 0))
+    if entry_price <= 0:
+        return False, equity, cash, total_commissions, None
+
+    # Sanity check: detect unconverted local-currency prices
+    # Nikkei ~38000 JPY, KOSPI ~2800 KRW — USD price should be < $150K
+    # Most expensive: BTC ~$100K
+    MAX_SANE_USD_PRICE = 150_000
+    if entry_price > MAX_SANE_USD_PRICE:
+        logger.error(
+            "[ENTRY] %s price $%.2f exceeds sanity limit $%d — "
+            "possible unconverted local currency price. Skipping entry.",
+            symbol,
+            entry_price,
+            MAX_SANE_USD_PRICE,
+        )
+        return False, equity, cash, total_commissions, None
+
+    # Sanity check: detect double-converted prices (bug #61 prevention)
+    # signal_price is captured BEFORE live price override, so if live
+    # override has a currency bug, signal_price stays correct.
+    signal_price = signal.get("signal_price", 0)
+    if signal_price > 0:
+        ratio = entry_price / signal_price
+        if ratio < 0.2 or ratio > 5.0:
+            logger.error(
+                "[ENTRY] %s entry $%.4f diverges from signal $%.4f "
+                "(ratio %.3f) — possible double currency conversion. "
+                "Skipping entry.",
+                symbol,
+                entry_price,
+                signal_price,
+                ratio,
+            )
+            return False, equity, cash, total_commissions, None
+
+    direction = "long" if signal.get("score", 0) > 0 else "short"
+
+    if shares <= 0:
+        log_decision_fn("SKIP", symbol, "Shares = 0", None)
+        return False, equity, cash, total_commissions, None
+
+    # IB spot crypto: max 8 decimal places (Error 10286 prevention)
+    # All others (stocks, ETFs, futures): integer (Error 10243 prevention)
+    is_spot_crypto = is_crypto(symbol) and not is_crypto_futures(symbol)
+    shares = round(shares, 8) if is_spot_crypto else int(shares)
+
+    stop_loss = signal.get("stop_loss", 0)
+    target = signal.get("target", 0)
+    atr = signal.get("atr", 0)
+
+    # ── Determine multiplier for notional value calculations ──────────
+    multiplier = 1.0
+    if is_crypto_futures(symbol):
+        multiplier = config.met_futures.multiplier
+    elif is_futures(symbol):
+        spec = get_contract_spec(symbol)
+        multiplier = spec.multiplier if spec else 1.0
+    elif is_cfd_index(symbol):
+        cfd_spec = get_cfd_spec(symbol)
+        multiplier = cfd_spec.multiplier if cfd_spec else 1.0
+    elif is_forex(symbol):
+        fx_spec = get_forex_spec(symbol)
+        multiplier = fx_spec.multiplier if fx_spec else 1.0
+
+    # ── Commission estimate ───────────────────────────────────────────
+    commission = calculate_commission(
+        shares=shares,
+        price=entry_price,
+        symbol=symbol,
+        schedule=config.commissions,
+        leveraged_set=set(config.leveraged_etfs),
+    )
+
+    # ── Check cash (margin-based for derivatives, notional for stocks) ─
+    margin_cost_unit = 0.0
+    if is_cfd_index(symbol):
+        _cfd = get_cfd_spec(symbol)
+        _mpct = _cfd.margin_pct if _cfd else 5.0
+        margin_cost_unit = entry_price * multiplier * (_mpct / 100)
+        cost = shares * margin_cost_unit + commission
+    elif is_futures(symbol):
+        if is_crypto_futures(symbol):
+            margin_cost_unit = config.met_futures.margin_per_contract
+        else:
+            _fs = get_contract_spec(symbol)
+            margin_cost_unit = (
+                _fs.margin_per_contract if _fs else entry_price * multiplier
+            )
+        cost = shares * margin_cost_unit + commission
+    else:
+        cost = shares * entry_price * multiplier + commission
+
+    if cost > cash:
+        log_decision_fn(
+            "SKIP", symbol, f"Insufficient cash: ${cost:.2f} > ${cash:.2f}", None
+        )
+        return False, equity, cash, total_commissions, None
+
+    # ── Reject positions too small to overcome fees ───────────────────
+    position_value = shares * entry_price * multiplier
+    min_val = config.positions.min_position_value
+    if position_value < min_val:
+        log_decision_fn(
+            "SKIP",
+            symbol,
+            f"Position too small: ${position_value:.0f} < ${min_val:.0f}",
+            None,
+        )
+        return False, equity, cash, total_commissions, None
+
+    # ── Create core Position ──────────────────────────────────────────
+    position = Position(
+        symbol=symbol,
+        direction=direction,
+        entry_price=entry_price,
+        shares=shares,
+        stop_loss=stop_loss,
+        target=target,
+        entry_time=datetime.now(),
+        entry_commission=commission,
+        atr=atr,
+        signal_quality=signal.get("entry_quality", ""),
+        signal_score=signal.get("score", 0),
+        signal_price=signal.get("signal_price", entry_price),
+        contract_month=(
+            get_front_month(datetime.now().date())
+            if is_crypto_futures(symbol) or is_futures(symbol)
+            else ""
+        ),
+        multiplier=multiplier,
+        margin_cost=margin_cost_unit,
+    )
+
+    # ── Place IB Bracket Order ────────────────────────────────────────
+    parent_order_id: int | None = 0
+    sl_order_id: int | None = None
+    tp_order_id: int | None = None
+
+    if not dry_run and order_manager:
+        contract = get_contract(symbol, contract_cache, connector, logger)
+        if contract is None:
+            log_decision_fn("SKIP", symbol, "Failed to create IB contract", None)
+            return False, equity, cash, total_commissions, None
+
+        action = "BUY" if direction == "long" else "SELL"
+        # Crypto futures use DAY TIF (like stocks), spot crypto uses GTC
+        tif = TimeInForce.GTC if is_spot_crypto else TimeInForce.DAY
+
+        # Pre-validate via whatIf (catches margin/account issues)
+        whatif_ok, whatif_reason = whatif_check(
+            connector, contract, action, shares, tif.value, logger, dry_run=dry_run
+        )
+        if not whatif_ok:
+            log_decision_fn("SKIP", symbol, f"whatIf rejected: {whatif_reason}", None)
+            if is_spot_crypto and not crypto_disabled:
+                crypto_update = (True, whatif_reason)
+                logger.warning(
+                    "[CRYPTO] DISABLED for session (whatIf): %s", whatif_reason
+                )
+                # Notification is caller's responsibility; we signal via return
+            return False, equity, cash, total_commissions, crypto_update
+
+        # IB spot crypto BUY MKT requires cashQty (USD amount to spend)
+        # Crypto futures use totalQuantity (integer contracts)
+        cash_qty = None
+        if is_spot_crypto and action == "BUY":
+            # Round to 2 decimals — IB Error 10317: cashQty 0.01 min variation
+            cash_qty = round(shares * entry_price, 2)
+
+        # ── Convert USD prices to contract's native currency ──────────
+        # Signal prices are in USD (converted by scanner via
+        # get_price_in_usd). IB API interprets bracket order prices
+        # in the contract's trading currency (EUR for .MC/.MI/.PA,
+        # GBP for .L, JPY for .T, etc.). We must convert back.
+        ib_stop_loss = get_usd_to_native(stop_loss, symbol)
+        ib_target = get_usd_to_native(target, symbol)
+        fx_rate = get_fx_rate(symbol)
+        if fx_rate != 1.0:
+            logger.debug(
+                "[FX] %s entry: USD stop=%.4f → native=%.4f, "
+                "USD target=%.4f → native=%.4f (fx=%.6f)",
+                symbol,
+                stop_loss,
+                ib_stop_loss,
+                target,
+                ib_target,
+                fx_rate,
+            )
+        # Round to tick size to avoid Error 110 (min price variation)
+        tick = get_tick_size(symbol, ib_stop_loss or 0)
+        ib_stop_loss = round_to_tick_size(ib_stop_loss, tick_size=tick) or ib_stop_loss
+        tick_tp = get_tick_size(symbol, ib_target or 0)
+        ib_target = round_to_tick_size(ib_target, tick_size=tick_tp) or ib_target
+
+        # Spot crypto: no bracket order (IB Error 10292)
+        # Crypto futures: USE bracket orders (CME regulated, hardware stops)
+        if is_spot_crypto:
+            order_req = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares,
+                order_type=OrderType.MARKET,
+                time_in_force=tif,
+                cash_qty=cash_qty,
+                symbol=symbol,
+            )
+        else:
+            order_req = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares,
+                order_type=OrderType.MARKET,
+                stop_loss=ib_stop_loss,
+                take_profit=ib_target,
+                time_in_force=tif,
+                cash_qty=cash_qty,
+                symbol=symbol,
+            )
+
+        parent_order_id = order_manager.create_order(order_req)
+        if not parent_order_id:
+            # Retry once after 3s — handles brief IB disconnections
+            import time as _time_mod
+
+            logger.warning("[ENTRY] %s: Order failed, retrying in 3s...", symbol)
+            _time_mod.sleep(3)
+            parent_order_id = order_manager.create_order(order_req)
+        if not parent_order_id:
+            log_decision_fn(
+                "SKIP", symbol, "Order placement failed (after retry)", None
+            )
+            if notify_fn:
+                notify_fn(
+                    f"ENTRY ORDER FAILED: {symbol} — order placement "
+                    f"failed after retry (IB may be disconnected)"
+                )
+            return False, equity, cash, total_commissions, crypto_update
+
+        # ── Wait for fill confirmation ────────────────────────────────
+        # IB validates orders asynchronously (50-140ms). placeOrder()
+        # returns an ID immediately but the order may be rejected.
+        # We MUST confirm the parent is Filled before recording state.
+        fill_ok = order_manager.wait_for_fill(
+            parent_order_id, timeout=bracket_order_timeout
+        )
+
+        # If not filled yet, check if order is still alive (repricing, etc.)
+        # IB Error 399 = exchange repriced the order (still live, may fill).
+        # Give it one more timeout period before giving up.
+        if not fill_ok:
+            status_info = order_manager.get_order_status(parent_order_id)
+            status_str = status_info.status if status_info else "Unknown"
+
+            # "Submitted" / "PreSubmitted" = order still live at exchange
+            if status_str in ("Submitted", "PreSubmitted"):
+                logger.warning(
+                    "ENTRY WAIT: %s order %s still %s — "
+                    "waiting %ds more (repricing/slow fill)",
+                    symbol,
+                    parent_order_id,
+                    status_str,
+                    bracket_order_timeout,
+                )
+                fill_ok = order_manager.wait_for_fill(
+                    parent_order_id, timeout=bracket_order_timeout
+                )
+
+        if not fill_ok:
+            status_info = order_manager.get_order_status(parent_order_id)
+            status_str = status_info.status if status_info else "Unknown"
+
+            # Check for partial fill before cancelling
+            if status_str == "PartiallyFilled":
+                filled_qty = status_info.filled_quantity if status_info else 0
+                logger.warning(
+                    "[ENTRY] %s: Partial fill %s/%s -- cancelling remainder, "
+                    "reconciliation will import partial position",
+                    symbol,
+                    filled_qty,
+                    shares,
+                )
+
+            reject_reason = order_manager.get_last_error(parent_order_id)
+            logger.error(
+                "ENTRY REJECTED: %s parent order %s status=%s reason=%s "
+                "(not filled — aborting entry)",
+                symbol,
+                parent_order_id,
+                status_str,
+                reject_reason or "unknown",
+            )
+            log_decision_fn(
+                "SKIP",
+                symbol,
+                f"Order not filled: status={status_str}, reason={reject_reason}",
+                None,
+            )
+            # Cancel any lingering bracket orders
+            try:
+                order_manager.cancel_order(parent_order_id)
+            except Exception:
+                logger.warning(
+                    "Failed to cancel lingering order %s for %s",
+                    parent_order_id,
+                    symbol,
+                    exc_info=True,
+                )
+
+            # Auto-disable spot crypto if account-level rejection
+            # (Crypto futures trade on CME -- not affected by spot restrictions)
+            if is_spot_crypto and not crypto_disabled:
+                reject_upper = (reject_reason or "").upper()
+                if any(
+                    k in reject_upper
+                    for k in (
+                        "UNAVAILABLE",
+                        "INVALID ACCOUNT",
+                        "MARGIN CALCULATION",
+                    )
+                ):
+                    crypto_update = (True, reject_reason or status_str)
+                    logger.warning(
+                        "[CRYPTO] DISABLED for session: %s",
+                        reject_reason or status_str,
+                    )
+
+            return False, equity, cash, total_commissions, crypto_update
+
+        # Bracket child IDs (stocks + crypto futures -- spot crypto uses software stops)
+        if not is_spot_crypto:
+            bracket = order_manager.wait_for_bracket_ids(
+                parent_order_id, timeout=bracket_order_timeout
+            )
+            sl_order_id = bracket.get("sl_order_id")
+            tp_order_id = bracket.get("tp_order_id")
+
+            if sl_order_id is None:
+                logger.warning(
+                    "SL order ID null for %s — placing protective stop",
+                    symbol,
+                )
+                sl_order_id = _place_protective_stop(
+                    symbol,
+                    direction,
+                    shares,
+                    stop_loss,
+                    dry_run,
+                    order_manager,
+                    connector,
+                    contract_cache,
+                    logger,
+                )
+
+            # Track in order monitor
+            if order_monitor and sl_order_id:
+                order_monitor.track(sl_order_id, symbol)
+        else:
+            logger.info(
+                "[ENTRY] %s: Software-managed stop @ $%.4f "
+                "(no IB bracket for spot crypto)",
+                symbol,
+                stop_loss,
+            )
+
+    # ── Create Bridge ─────────────────────────────────────────────────
+    bridge = IBPositionBridge(
+        position=position,
+        orders=IBOrderState(
+            parent_order_id=parent_order_id,  # type: ignore[arg-type]
+            sl_order_id=sl_order_id,
+            tp_order_id=tp_order_id,
+            state="OPEN",
+        ),
+        last_ib_stop_price=stop_loss,
+    )
+
+    if positions_lock is not None:
+        with positions_lock:
+            positions[symbol] = bridge
+    else:
+        positions[symbol] = bridge
+    new_cash = cash - cost
+    new_commissions = total_commissions + commission
+
+    log_decision_fn(
+        "ENTER",
+        symbol,
+        f"{direction} @ ${entry_price:.2f}",
+        {
+            "shares": round(shares, 4),
+            "stop_loss": round(stop_loss, 2),
+            "target": round(target, 2),
+            "commission": round(commission, 2),
+            "score": signal.get("score", 0),
+            "quality": signal.get("entry_quality", ""),
+        },
+    )
+
+    logger.info(
+        "ENTRY: %s %s x%.4f @ $%.2f (SL=$%.2f, TP=$%.2f)",
+        symbol,
+        direction.upper(),
+        shares,
+        entry_price,
+        stop_loss,
+        target,
+    )
+
+    # Telegram notification
+    if notify_entry_fn is not None:
+        notify_entry_fn(
+            symbol=symbol,
+            price=entry_price,
+            shares=shares,
+            direction=direction,
+            stop_loss=stop_loss,
+            target=target,
+            score=signal.get("score", 0),
+            risk_reward=signal.get("risk_reward", 0),
+            quality=signal.get("entry_quality", ""),
+            multiplier=multiplier,
+            margin_cost=margin_cost_unit,
+        )
+
+    save_state_fn()
+    return True, equity, new_cash, new_commissions, crypto_update

@@ -1,0 +1,906 @@
+"""
+Basic command handlers for the Telegram trading bot.
+
+Extracted from telegram_daemon.py (Phase 2 of 7-phase refactor).
+
+Commands:
+- cmd_help / cmd_start: Show help text
+- cmd_status: Portfolio status overview
+- cmd_positions: Open positions with P&L
+- cmd_trades: Trade history
+- handle_unknown: Catch-all for unrecognized messages
+
+All functions are async and receive (update, context, bot) where bot is the
+TradingTelegramBot instance that holds state, config, and helper methods.
+"""
+
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from src.paper_trading.constants import STATE_FILE
+from src.telegram.formatters import (
+    extract_portfolios as _extract_portfolios,
+)
+from src.telegram.formatters import (
+    format_duration,
+    format_entry_time,
+    format_shares,
+    get_market_prefix,
+    market_sort_key,
+    short_exit_reason,
+)
+from telegram import ReplyKeyboardMarkup, Update
+from telegram.ext import ContextTypes
+
+if TYPE_CHECKING:
+    from telegram_daemon import TradingTelegramBot
+
+logger = logging.getLogger(__name__)
+
+# Telegram config constants - imported at module level to avoid circular imports
+# These are set once when telegram_daemon.py loads its config
+_TG_MAX_TRADES_DISPLAY = 8
+_TG_MAX_POSITIONS_PER_PORTFOLIO = 5
+
+
+def _set_config(max_trades: int, max_positions: int) -> None:
+    """Set module-level config values (called once from telegram_daemon.py)."""
+    global _TG_MAX_TRADES_DISPLAY, _TG_MAX_POSITIONS_PER_PORTFOLIO
+    _TG_MAX_TRADES_DISPLAY = max_trades
+    _TG_MAX_POSITIONS_PER_PORTFOLIO = max_positions
+
+
+# Persistent reply keyboard — shown below text input after /start
+MAIN_KEYBOARD = ReplyKeyboardMarkup(
+    [
+        ["Status", "Signals", "Positions"],
+        ["Trades", "Daily", "Help"],
+    ],
+    resize_keyboard=True,
+    is_persistent=True,
+)
+
+# Map button text → command name (used by handle_unknown to route)
+BUTTON_COMMANDS: dict[str, str] = {
+    "Status": "status",
+    "Signals": "signals",
+    "Positions": "positions",
+    "Trades": "trades",
+    "Daily": "daily",
+    "Help": "help",
+}
+
+
+# =========================================================================
+# /start and /help
+# =========================================================================
+
+
+async def cmd_start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Show compact command list and activate persistent keyboard."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    msg = (
+        "<b>Trading Bot V4</b>\n\n"
+        "<b>Status:</b>\n"
+        "/status - 6 portfolios (incl IB Live)\n"
+        "/positions - Posiciones abiertas\n"
+        "/trades - Historial de trades\n"
+        "/signals - Senales real-time\n"
+        "/regime - Regimen + sectores\n"
+        "/calendar - Horarios y eventos\n\n"
+        "<b>Analisis:</b>\n"
+        "/analyze SYM - Analizar simbolo\n"
+        "/metrics - Metricas unificadas\n"
+        "/daily [N] - P&L diario (trades cerrados)\n"
+        "/slippage - Calidad de ejecucion (TCA)\n\n"
+        "<b>Control:</b>\n"
+        "/close SYM [PORT] - Cerrar pos\n"
+        "/close SYM IB - Cerrar pos IB\n"
+        "/close ALL PORT - Cerrar portfolio\n"
+        "/pause /resume - Pausar/reanudar\n\n"
+        "/help full - Ver detalles\n"
+    )
+    await update.message.reply_text(  # type: ignore[union-attr]
+        msg, parse_mode="HTML", reply_markup=MAIN_KEYBOARD
+    )
+
+
+async def cmd_help(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Show help. /help full shows detailed explanations."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+
+    # Check for /help full
+    msg_text = update.message.text if update.message else ""
+    show_full = "full" in (msg_text or "").lower()
+
+    if not show_full:
+        await cmd_start(update, context, bot)
+        return
+
+    # Detailed help message (2026-02-07: updated for 6 portfolios incl IB)
+    msg = """<b>AYUDA DETALLADA</b>
+
+<b>/status</b>
+Muestra 6 portfolios comparados (incl IB Live):
+\u2022 CON: Conservative (filtros estrictos)
+\u2022 HYB: Hybrid (CARVER stocks, SMART crypto)
+\u2022 SMT: SMART (A1-A5 features activos)
+\u2022 CVR: CARVER (Volatility targeting)
+\u2022 MAX: Maximum (all features enabled)
+\u2022 IB: IB Live V4 (real broker)
+
+<b>/positions</b>
+Posiciones abiertas con:
+\u2022 Qty: Shares/coins compacto
+\u2022 P&L y % cambio
+\u2022 Status: SEC=secured, BE=breakeven
+
+<b>/signals</b>
+Senales por mercado (US, Crypto, Europa...)
+\u2022 Score, R:R, ER (Efficiency Ratio)
+\u2022 Flags: c=CON h=HYB s=SMART k=CARVER m=MAX
+\u2022 letter=would enter/holding -=no !=corr
+
+<b>/regime</b> o <b>/regime SYMBOL</b>
+Sin simbolo: Regimen global (SPY/BTC) + sectores
+Con simbolo: Info especifica del simbolo
+\u2022 Region y sector proxy
+\u2022 Global + sector regime
+\u2022 Decision (allowed/blocked)
+\u2022 Mapping tier (override/built-in/auto)
+
+<b>/analyze SYMBOL</b>
+Analisis completo de un simbolo:
+\u2022 Mercado, nombre completo
+\u2022 Score, R:R, componentes
+\u2022 Filtros entry (ER, Vol, R:R)
+\u2022 Posiciones abiertas en portfolios
+
+<b>/metrics</b>
+Tabla unificada de metricas (columnas=portfolios):
+\u2022 Trades, W/L, WR%, P&L, Profit Factor
+\u2022 Expectancy: $ promedio por trade
+\u2022 Kelly%: Optimal position sizing
+\u2022 Avg R: Risk-adjusted return
+\u2022 MaxLoss: Racha maxima de perdidas
+\u2022 Alpha Decay: Sharpe/WR 30d vs 6m
+Muestra alerta si hay degradacion
+Incluye IB Live si tiene trades
+
+<b>/daily [N]</b>
+P&amp;L diario de trades CERRADOS (ultimos N dias).
+Nota: /status incluye P&amp;L no realizado (posiciones
+abiertas), por eso los totales pueden diferir.
+
+<b>/close SYMBOL [PORT]</b>
+<b>/close ALL PORT</b>
+Cerrar posiciones manualmente:
+\u2022 /close AAPL - de todos (paper)
+\u2022 /close AAPL CON - solo CON
+\u2022 /close AAPL IB - posicion IB Live
+\u2022 /close ALL IB - todo IB Live
+\u2022 /close ALL CON - todo CON
+
+<b>/pause /resume</b>
+Kill switch - para trading
+"""
+
+    await bot._safe_reply(update, msg)
+
+
+async def handle_unknown(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Handle non-command messages: route keyboard buttons or show help."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    msg_text = (update.message.text or "").strip() if update.message else ""
+
+    # Route persistent keyboard button presses to their handlers
+    if msg_text in BUTTON_COMMANDS:
+        cmd = BUTTON_COMMANDS[msg_text]
+        handler = getattr(bot, f"cmd_{cmd}", None)
+        if handler:
+            logger.debug(f"Keyboard button routed: '{msg_text}' -> cmd_{cmd}")
+            await handler(update, context)
+            return
+
+    logger.info(f"handle_unknown caught: '{msg_text}'")
+    # If this looks like a command that wasn't matched, log it
+    if msg_text and msg_text.startswith("/"):
+        logger.warning(f"Command not matched by handlers: {msg_text}")
+        await bot._safe_reply(update, f"Comando no reconocido: {msg_text.split()[0]}")
+        return
+    await cmd_start(update, context, bot)
+
+
+# =========================================================================
+# /status
+# =========================================================================
+
+
+async def cmd_status(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Show V4 portfolio status with full stats (6 portfolios incl IB)."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    if not await bot._check_rate_limit(update):
+        return
+    try:
+        # B1 FIX: Use cached state for performance
+        state = await bot._get_cached_state()
+
+        if state is None:
+            await bot._safe_reply(
+                update, "V4 no ha iniciado aun. Ejecuta: python paper_trader_v4.py"
+            )
+            return
+
+        # Generate full status
+        msg = await format_full_status(state, bot)
+        # FIX (2026-02-01): Truncate to 4096 chars to prevent BadRequest
+        msg = bot._truncate_message(msg)
+
+        await bot._safe_reply(update, msg)
+    except Exception as e:
+        logger.exception(f"Error in cmd_status: {e}")
+        await bot._safe_reply(update, bot._format_error("obtener status"))
+
+
+async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
+    """Format full status with all stats and open positions table (6 portfolios incl IB)."""
+    import random
+
+    portfolios = _extract_portfolios(state)
+    con = portfolios.get("conservative", {})
+    hybrid = portfolios.get("hybrid", {})
+    smart = portfolios.get("smart", {})
+    carver = portfolios.get("carver", {})
+    max_portfolio = portfolios.get("max", {})
+
+    # Load IB Live V4 state (6th portfolio)
+    ib_state = await bot._read_ib_live_v4_state()
+    ib_pdata = bot._build_ib_portfolio_data(ib_state) if ib_state else None
+    has_ib = ib_pdata is not None
+
+    # Column names — IB always shown (dots if offline)
+    col_names = ["CON", "HYB", "SMT", "CVR", "MAX", "IB"]
+
+    # Collect all symbols from all portfolios
+    all_positions: dict[str, dict] = {}
+    paper_portfolios = [
+        ("CON", con),
+        ("HYB", hybrid),
+        ("SMT", smart),
+        ("CVR", carver),
+        ("MAX", max_portfolio),
+    ]
+    if has_ib:
+        paper_portfolios.append(("IB", ib_pdata))
+
+    for pname, pdata in paper_portfolios:
+        for pos in pdata.get("position_details", []):
+            symbol = pos["symbol"]
+            if symbol not in all_positions:
+                all_positions[symbol] = {}
+            all_positions[symbol][pname] = pos
+
+    # Fetch live prices with timeout (D3)
+    all_symbols = list(all_positions.keys())
+    live_prices = (
+        await bot._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
+    )
+
+    # E1 FIX: Use extracted class method instead of nested function
+    stats = {
+        "CON": bot._calc_portfolio_stats(con, live_prices),
+        "HYB": bot._calc_portfolio_stats(hybrid, live_prices),
+        "SMT": bot._calc_portfolio_stats(smart, live_prices),
+        "CVR": bot._calc_portfolio_stats(carver, live_prices),
+        "MAX": bot._calc_portfolio_stats(max_portfolio, live_prices),
+    }
+    if has_ib:
+        stats["IB"] = bot._calc_portfolio_stats(ib_pdata, live_prices)  # type: ignore[arg-type]
+
+    # Helper for money formatting with proper spacing
+    def fmt_eq(val):
+        return f"{val:>5.0f}"
+
+    def fmt_pnl(val):
+        return f"{val:>+5.0f}"
+
+    def fmt_fees(val):
+        return f"{-val:>+5.0f}"  # Show as negative
+
+    _dot = "\u00b7"
+    dot5 = f"{_dot:>5}"  # Dot placeholder for missing IB
+
+    def _col(key, formatter):
+        """Build one row of values across all 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(formatter(stats[name][key]))
+            else:
+                parts.append(dot5)
+        return " ".join(parts)
+
+    def _col_pct(key):
+        """Build one row of percentage values (4.0f%) across 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(f"{stats[name][key]:>4.0f}%")
+            else:
+                parts.append(dot5)
+        return " ".join(parts)
+
+    def _col_pct1(key):
+        """Build one row of percentage values (4.1f%) across 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(f"{stats[name][key]:>4.1f}%")
+            else:
+                parts.append(dot5)
+        return " ".join(parts)
+
+    def _col_int(key):
+        """Build one row of integer values across 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(f"{stats[name][key]:>5}")
+            else:
+                parts.append(dot5)
+        return " ".join(parts)
+
+    def _col_float1(key):
+        """Build one row of float values (5.1f) across 6 columns."""
+        parts = []
+        for name in col_names:
+            if name in stats:
+                parts.append(f"{stats[name][key]:>5.1f}")
+            else:
+                parts.append(dot5)
+        return " ".join(parts)
+
+    # Build message - 6 columns (5 chars each + spaces)
+    header_cols = " ".join(f"{n:>5}" for n in col_names)
+    sep_width = 6 + len(header_cols)  # label + columns
+    msg = "<b>\U0001f4ca PORTFOLIO STATUS</b>\n\n<pre>"
+    msg += f"{'':6}{header_cols}\n"
+    msg += "\u2550" * sep_width + "\n"
+
+    # Main stats
+    msg += f"{'Eq':<6}{_col('equity', fmt_eq)}\n"
+    msg += f"{'Cash':<6}{_col('cash', fmt_eq)}\n"
+    msg += "\u2500" * sep_width + "\n"
+    msg += f"{'Real':<6}{_col('realized', fmt_pnl)}\n"
+    msg += f"{'Unrl':<6}{_col('unrealized', fmt_pnl)}\n"
+    msg += f"{'Fees':<6}{_col('fees', fmt_fees)}\n"
+    msg += f"{'Tot':<6}{_col('total', fmt_pnl)}\n"
+    msg += "\u2500" * sep_width + "\n"
+    msg += f"{'Pos':<6}{_col_int('positions')}\n"
+    msg += f"{'Trd':<6}{_col_int('trades')}\n"
+    msg += f"{'WR%':<6}{_col_pct('win_rate')}\n"
+    msg += f"{'Heat':<6}{_col_pct1('heat')}\n"
+    msg += f"{'Shrp':<6}{_col_float1('sharpe')}\n"
+
+    # Open positions table (if any)
+    closing_symbols: list[str] = []
+    if all_positions:
+        msg += "\n"
+        msg += f"{'':6}{header_cols}\n"
+        msg += "\u2550" * sep_width + "\n"
+
+        for symbol in sorted(all_positions.keys(), key=market_sort_key):
+            pos_data = all_positions[symbol]
+            # Track IB CLOSING positions for footnote
+            ib_pos = pos_data.get("IB")
+            if ib_pos and ib_pos.get("ib_state") == "CLOSING":
+                closing_symbols.append(symbol)
+            sym_short = symbol[:6].ljust(6)
+            row = f"{sym_short}"
+            for pname in col_names:
+                if pname in pos_data:
+                    pos = pos_data[pname]
+                    price = live_prices.get(
+                        symbol, pos.get("current_price", pos.get("entry_price", 0))
+                    )
+                    pnl_val = bot._calc_position_pnl(pos, float(price or 0.0))
+                    row += f"{pnl_val:>+5.0f} "
+                else:
+                    row += f"{_dot:>5} "
+            msg += row.rstrip() + "\n"
+
+    if closing_symbols:
+        syms = ", ".join(closing_symbols)
+        msg += f"\n\u23f3 CLOSING: {syms}\n"
+
+    msg += "</pre>\n"
+
+    # System status indicators
+    stop_file = Path(__file__).parent.parent.parent / "STOP_TRADING"
+    is_paused = stop_file.exists()
+
+    # Check IB Live V4 trader status
+    ib_running, ib_hb = bot._check_ib_v4_heartbeat()
+
+    status_line = ""
+    if is_paused:
+        status_line += "\u23f8\ufe0f PAUSED"
+    else:
+        status_line += "\u25b6\ufe0f Running"
+
+    if ib_running:
+        ib_dry = " DRY" if (ib_hb and ib_hb.get("dry_run")) else ""
+        ib_alert = ""
+        if ib_hb:
+            if ib_hb.get("circuit_breaker"):
+                ib_alert = " CB"
+            elif ib_hb.get("cooling_minutes"):
+                ib_alert = f" COOL {ib_hb['cooling_minutes']}m"
+        status_line += f" | \U0001f7e2 IB{ib_dry}{ib_alert}"
+    else:
+        status_line += " | \u26ab IB off"
+
+    msg += f"\n{status_line}"
+
+    # Quote of the day
+    quotes = [
+        "The market doesn't owe you anything.",
+        "In trading, the impossible happens about twice a year.",
+        "Risk comes from not knowing what you're doing.",
+        "The trend is your friend until the end.",
+        "Cut your losses short, let your winners run.",
+    ]
+    msg += f"\n\n\U0001f4a1 {random.choice(quotes)}"
+
+    return msg
+
+
+# =========================================================================
+# /positions
+# =========================================================================
+
+
+async def cmd_positions(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Show V4 positions for all portfolios."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    if not await bot._check_rate_limit(update):
+        return
+    try:
+        from telegram_daemon import async_read_json
+
+        state = await async_read_json(STATE_FILE)
+
+        if state is None:
+            await bot._safe_reply(update, "V4 no ha iniciado aun")
+            return
+
+        portfolios = _extract_portfolios(state)
+        con = portfolios.get("conservative", {})
+        hybrid = portfolios.get("hybrid", {})
+        smart = portfolios.get("smart", {})
+        carver = portfolios.get("carver", {})
+        max_portfolio = portfolios.get("max", {})
+
+        con_positions = con.get("position_details", [])
+        hybrid_positions = hybrid.get("position_details", [])
+        smart_positions = smart.get("position_details", [])
+        carver_positions = carver.get("position_details", [])
+        max_positions = max_portfolio.get("position_details", [])
+
+        # IB Live V4 positions
+        ib_state = await bot._read_ib_live_v4_state()
+        ib_positions = bot._extract_ib_positions(ib_state) if ib_state else []
+
+        if (
+            not con_positions
+            and not hybrid_positions
+            and not smart_positions
+            and not carver_positions
+            and not max_positions
+            and not ib_positions
+        ):
+            await bot._safe_reply(update, "No hay posiciones abiertas")
+            return
+
+        # Fetch live prices (run in thread to avoid blocking)
+        all_symbols = [
+            p["symbol"]
+            for p in con_positions
+            + hybrid_positions
+            + smart_positions
+            + carver_positions
+            + max_positions
+            + ib_positions
+        ]
+        live_prices = await bot._fetch_prices_with_timeout(list(set(all_symbols)))
+
+        def format_positions(positions: list, portfolio_name: str) -> str:
+            if not positions:
+                return ""
+
+            total_pnl = 0.0
+            pos_rows = []
+
+            for pos in positions:
+                symbol = pos["symbol"]
+                direction = pos["direction"].upper()
+                entry_price = float(pos.get("entry_price", 0))
+                current = float(
+                    live_prices.get(symbol, pos.get("current_price", entry_price))
+                    or 0.0
+                )
+                shares = float(pos.get("shares", 0))
+                at_breakeven = pos.get("at_breakeven", False)
+                trailing_stop = pos.get("trailing_stop")
+                stop_loss = pos.get("stop_loss")
+                target = pos.get("target", 0)
+                partial_exit_done = pos.get("partial_exit_done", False)
+                entry_time_str = pos.get("entry_time", "")
+                mult = float(pos.get("multiplier", 1.0) or 1.0)
+
+                if entry_price <= 0:
+                    continue
+
+                # Calculate P&L (unified calculator, multiplier-aware)
+                from src.utils.pnl_calculator import calc_position_pnl as _calc_pnl
+
+                pnl = _calc_pnl(
+                    entry_price=entry_price,
+                    current_price=current,
+                    shares=shares,
+                    direction=direction,
+                    multiplier=mult,
+                )
+                total_pnl += pnl
+
+                # Effective stop (trailing or fixed)
+                effective_stop = trailing_stop if trailing_stop else stop_loss
+
+                # P&L at Stop Loss (multiplier-aware)
+                pnl_sl = 0
+                if effective_stop and effective_stop > 0:
+                    if direction == "LONG":
+                        pnl_sl = (effective_stop - entry_price) * shares * mult
+                    else:
+                        pnl_sl = (entry_price - effective_stop) * shares * mult
+
+                # P&L at Partial TP (1.5% gain, multiplier-aware)
+                partial_tp_pct = 0.015
+                if direction == "LONG":
+                    pnl_pt = entry_price * partial_tp_pct * shares * mult
+                else:
+                    pnl_pt = entry_price * partial_tp_pct * shares * mult
+
+                # P&L at Target (multiplier-aware)
+                pnl_tp = 0
+                if target and target > 0:
+                    if direction == "LONG":
+                        pnl_tp = (target - entry_price) * shares * mult
+                    else:
+                        pnl_tp = (entry_price - target) * shares * mult
+
+                # Entry datetime and duration (uses extracted formatter)
+                entry_display, dur_str = format_entry_time(entry_time_str)
+
+                # Indicator: shield=protected/secured, half=partial done,
+                # hourglass=CLOSING (close order pending fill)
+                indicator = ""
+                if pos.get("ib_state") == "CLOSING":
+                    indicator = "\u23f3"
+                elif at_breakeven:
+                    indicator = "\U0001f6e1"
+                if partial_exit_done:
+                    indicator = "\u00bd"
+
+                # Format two-row layout
+                mkt = get_market_prefix(symbol)
+                # Show contract month for futures (e.g. MET-FUT → MET Mar26)
+                contract_month = pos.get("contract_month", "")
+                if contract_month and symbol.endswith("-FUT"):
+                    try:
+                        cm_year = contract_month[:4]
+                        cm_month = int(contract_month[4:6])
+                        month_names = [
+                            "",
+                            "Jan",
+                            "Feb",
+                            "Mar",
+                            "Apr",
+                            "May",
+                            "Jun",
+                            "Jul",
+                            "Aug",
+                            "Sep",
+                            "Oct",
+                            "Nov",
+                            "Dec",
+                        ]
+                        sym_short = f"{symbol.replace('-FUT', '')} {month_names[cm_month]}{cm_year[2:]}"
+                    except (ValueError, IndexError):
+                        sym_short = symbol[:6]
+                else:
+                    sym_short = symbol[:6]
+                dir_s = "L" if direction == "LONG" else "S"
+                qty_s = format_shares(shares)
+                pnl_s = f"{pnl:+.0f}"
+
+                # Row 1: time + symbol + qty + P&L
+                row1 = f"{entry_display} {dur_str:>3} {mkt} {sym_short:<6} {dir_s} {qty_s:<5} {pnl_s:>5}{indicator}"
+                # Row 2: entry price + SL/PT/TP bracket
+                entry_s = (
+                    f"@{entry_price:.2f}"
+                    if entry_price < 100
+                    else f"@{entry_price:.0f}"
+                )
+                row2 = (
+                    f"{'':>14}{entry_s:>8} [{pnl_sl:+.0f},{pnl_pt:+.0f},{pnl_tp:+.0f}]"
+                )
+
+                pos_rows.append(
+                    {
+                        "entry_dt": entry_time_str,
+                        "line": f"{row1}\n{row2}",
+                    }
+                )
+
+            if not pos_rows:
+                return ""
+
+            # Sort by entry time (oldest first)
+            pos_rows.sort(key=lambda x: x["entry_dt"])
+
+            msg = f"\n<b>{portfolio_name} ({len(pos_rows)})</b> ${total_pnl:+,.0f}\n"
+            msg += "<pre>DATE  TIME  DUR MK SYMBOL D QTY     PNL\n"
+            msg += "\u2500" * 42 + "\n"
+            for row in pos_rows:
+                msg += row["line"] + "\n"
+            msg += "</pre>"
+            return msg
+
+        msg = "<b>POSICIONES</b>"
+        msg += format_positions(con_positions, "CON")
+        msg += format_positions(hybrid_positions, "HYB")
+        msg += format_positions(smart_positions, "SMT")
+        msg += format_positions(carver_positions, "CVR")
+        msg += format_positions(max_positions, "MAX")
+
+        # IB Live V4 positions (already loaded above)
+        if ib_positions:
+            ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"  # type: ignore[union-attr]
+            msg += format_positions(ib_positions, ib_label)
+
+        await bot._safe_reply(update, bot._truncate_message(msg))
+    except Exception as e:
+        logger.exception(f"Error in cmd_positions: {e}")
+        await bot._safe_reply(update, bot._format_error("obtener posiciones"))
+
+
+# =========================================================================
+# /trades
+# =========================================================================
+
+
+async def cmd_trades(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    bot: "TradingTelegramBot",
+) -> None:
+    """Show V4 trade history for all portfolios."""
+    if not bot._has_message(update):
+        return
+    if not bot._is_authorized(update):
+        return
+    if not await bot._check_rate_limit(update):
+        return
+    try:
+        from telegram_daemon import async_read_json
+
+        state = await async_read_json(STATE_FILE)
+
+        if state is None:
+            await bot._safe_reply(update, "V4 no ha iniciado aun")
+            return
+
+        portfolios = _extract_portfolios(state)
+        con = portfolios.get("conservative", {})
+        hybrid = portfolios.get("hybrid", {})
+        smart = portfolios.get("smart", {})
+        carver = portfolios.get("carver", {})
+        max_portfolio = portfolios.get("max", {})
+
+        con_trades = con.get("trades_history", [])
+        hybrid_trades = hybrid.get("trades_history", [])
+        smart_trades = smart.get("trades_history", [])
+        carver_trades = carver.get("trades_history", [])
+        max_trades = max_portfolio.get("trades_history", [])
+
+        if (
+            not con_trades
+            and not hybrid_trades
+            and not smart_trades
+            and not carver_trades
+            and not max_trades
+        ):
+            await bot._safe_reply(update, "No hay trades en historial")
+            return
+
+        def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
+            total = portfolio_data.get("total_trades", 0)
+            wins = portfolio_data.get("wins", 0)
+            losses = portfolio_data.get("losses", 0)
+            wr = portfolio_data.get("win_rate", 0)
+            # Calculate GROSS realized P&L
+            realized_gross = sum(
+                t.get("pnl", 0)
+                + t.get("entry_commission", 0)
+                + t.get("exit_commission", 0)
+                for t in trades
+            )
+            return f"<b>{name}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
+
+        def format_trades_list(trades: list, max_trades_count: int = 8) -> str:
+            if not trades:
+                return "<pre>  Sin trades\n</pre>"
+
+            msg = "<pre>"
+            for trade in trades[-max_trades_count:]:
+                symbol = trade["symbol"]
+                pnl = trade.get("pnl", 0)
+                direction = "L" if trade["direction"].lower() == "long" else "S"
+                exit_reason = short_exit_reason(trade.get("exit_reason", ""))
+                shares = trade.get("shares", 0)
+                entry_price = trade.get("entry_price", 0)
+                mae_pct = trade.get("mae", 0)
+                mfe_pct = trade.get("mfe", 0)
+
+                # Convert MAE/MFE from % to $ values
+                mae_dollars = (
+                    (mae_pct / 100) * entry_price * shares if entry_price > 0 else 0
+                )
+                mfe_dollars = (
+                    (mfe_pct / 100) * entry_price * shares if entry_price > 0 else 0
+                )
+
+                # Exit time and duration
+                exit_time_str = trade.get("exit_time", "")
+                entry_time_str = trade.get("entry_time", "")
+                time_str = ""
+                dur_str = ""
+                if exit_time_str:
+                    try:
+                        et = datetime.fromisoformat(
+                            exit_time_str.replace("Z", "+00:00")
+                        )
+                        time_str = et.strftime("%d/%m %H:%M")
+                        if entry_time_str:
+                            entry_dt = datetime.fromisoformat(
+                                entry_time_str.replace("Z", "+00:00")
+                            )
+                            dur_mins = int((et - entry_dt).total_seconds() // 60)
+                            dur_str = format_duration(dur_mins)
+                    except (ValueError, TypeError):
+                        pass
+
+                mkt = get_market_prefix(symbol)
+                sym_short = symbol[:6]
+                qty_s = format_shares(shares)
+                pnl_s = f"{pnl:+.0f}"
+
+                # Row 1: time + symbol + qty + P&L + exit reason
+                row1 = f"{time_str} {dur_str:>3} {mkt} {sym_short:<6} {direction} {qty_s:<5} {pnl_s:>5} {exit_reason}"
+                # Row 2: entry price + MAE/MFE bracket
+                entry_s = (
+                    f"@{entry_price:.2f}"
+                    if entry_price < 100
+                    else f"@{entry_price:.0f}"
+                )
+                row2 = f"{'':>14}{entry_s:>8} [MAE:{mae_dollars:+.0f} MFE:{mfe_dollars:+.0f}]"
+                msg += f"{row1}\n{row2}\n"
+            msg += "</pre>"
+            return msg
+
+        # Build per-portfolio sections
+        sections: list[str] = []
+
+        # Paper portfolios
+        for name, pdata, trades in [
+            ("CON", con, con_trades),
+            ("HYB", hybrid, hybrid_trades),
+            ("SMT", smart, smart_trades),
+            ("CVR", carver, carver_trades),
+            ("MAX", max_portfolio, max_trades),
+        ]:
+            if trades:
+                s = format_summary(pdata, name, trades)
+                s += format_trades_list(trades)
+                sections.append(s)
+
+        # IB Live V4 trades
+        ib_state = await bot._read_ib_live_v4_state()
+        if ib_state:
+            ib_trades_list = ib_state.get("trades", [])
+            if ib_trades_list:
+                ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
+                from src.utils.trade_stats import calc_closed_trades_stats
+
+                ib_stats = calc_closed_trades_stats(ib_trades_list)
+                wins = ib_stats.get("wins", 0)
+                losses = ib_stats.get("losses", 0)
+                total = ib_stats.get("total_trades", len(ib_trades_list))
+                wr = ib_stats.get("win_rate", 0)
+                # Show GROSS P&L (consistent with paper portfolios)
+                realized_gross = sum(
+                    t.get("pnl", 0)
+                    + t.get("entry_commission", 0)
+                    + t.get("exit_commission", 0)
+                    for t in ib_trades_list
+                )
+                s = f"<b>{ib_label}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
+                s += format_trades_list(ib_trades_list)
+                sections.append(s)
+
+        # Pack sections into messages that fit Telegram's 4096 char limit
+        legend = "\n<i>[MAE,MFE] = worst/best $ during trade</i>"
+        header = "<b>\U0001f4dc TRADES RECIENTES</b>\n\n"
+        messages: list[str] = []
+        current = header
+
+        for section in sections:
+            # Check if adding this section would exceed limit
+            if len(current) + len(section) + len(legend) + 2 > 4000:
+                # Send current message, start new one
+                if current.strip() and current != header:
+                    messages.append(current)
+                current = ""
+            current += section + "\n"
+
+        # Add legend to last message
+        if current.strip():
+            current += legend
+            messages.append(current)
+
+        if not messages:
+            messages = [header + "<i>No hay trades</i>"]
+
+        for msg in messages:
+            await bot._safe_reply(update, bot._truncate_message(msg))
+    except Exception as e:
+        logger.exception(f"Error in cmd_trades: {e}")
+        await bot._safe_reply(update, bot._format_error("obtener trades"))

@@ -56,7 +56,7 @@ class DataFreshness:
 class MarketDataStore:
     """SQLite-based market data cache with TTL."""
 
-    def __init__(self, db_path: str | None = None, config: dict | None = None):
+    def __init__(self, db_path: str | Path | None = None, config: dict | None = None):
         """
         Initialize market data store.
 
@@ -65,9 +65,11 @@ class MarketDataStore:
             config: Configuration dict with TTL and retention settings
         """
         if db_path is None:
-            db_path = Path(__file__).parent.parent.parent / "data" / "market_data.db"
-
-        self.db_path = Path(db_path)
+            self.db_path = (
+                Path(__file__).parent.parent.parent / "data" / "market_data.db"
+            )
+        else:
+            self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
         # Load config or use defaults
@@ -166,7 +168,7 @@ class MarketDataStore:
             """)
 
             conn.commit()
-            logger.debug(f"✅ MarketDataStore initialized at {self.db_path}")
+            logger.debug(f"[OK] MarketDataStore initialized at {self.db_path}")
 
     def store_ohlcv(self, symbol: str, interval: str, df: pd.DataFrame) -> int:
         """
@@ -181,16 +183,16 @@ class MarketDataStore:
             Number of rows inserted (duplicates are skipped)
         """
         if df is None or df.empty:
-            logger.warning(f"⚠️ Empty DataFrame for {symbol} {interval}")
+            logger.warning(f"[WARN] Empty DataFrame for {symbol} {interval}")
             return 0
 
         # Ensure timestamp column exists
         if "timestamp" not in df.columns:
             if df.index.name in ["Date", "Datetime", "timestamp"]:
                 df = df.reset_index()
-                df.rename(columns={df.columns[0]: "timestamp"}, inplace=True)
+                df.rename(columns={str(df.columns[0]): "timestamp"}, inplace=True)
             else:
-                logger.error(f"❌ No timestamp column in DataFrame for {symbol}")
+                logger.error(f"[ERR] No timestamp column in DataFrame for {symbol}")
                 return 0
 
         # Convert timestamp to Unix epoch (seconds)
@@ -203,29 +205,51 @@ class MarketDataStore:
 
         rows_inserted = 0
         with sqlite3.connect(self.db_path) as conn:
-            for _, row in df.iterrows():
-                try:
-                    conn.execute(
-                        """
-                        INSERT OR IGNORE INTO ohlcv
-                        (symbol, interval, timestamp, open, high, low, close, volume)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                        (
-                            symbol,
-                            interval,
-                            int(row["timestamp"]),
-                            float(row["open"]),
-                            float(row["high"]),
-                            float(row["low"]),
-                            float(row["close"]),
-                            float(row["volume"]),
-                        ),
+            # Prepare batch data as list of tuples (100x faster than row-by-row)
+            try:
+                batch_data = list(
+                    zip(
+                        [symbol] * len(df),
+                        [interval] * len(df),
+                        df["timestamp"].astype(int).tolist(),
+                        df["open"].astype(float).tolist(),
+                        df["high"].astype(float).tolist(),
+                        df["low"].astype(float).tolist(),
+                        df["close"].astype(float).tolist(),
+                        df["volume"].astype(float).tolist(),
+                        strict=True,
                     )
-                    if conn.total_changes > rows_inserted:
-                        rows_inserted += 1
-                except Exception as e:
-                    logger.warning(f"⚠️ Failed to insert bar for {symbol}: {e}")
+                )
+            except Exception as e:
+                logger.warning(f"[WARN] Failed to prepare batch data for {symbol}: {e}")
+                return 0
+
+            # Get row count before insert
+            before_count = conn.execute(
+                "SELECT COUNT(*) FROM ohlcv WHERE symbol = ? AND interval = ?",
+                (symbol, interval),
+            ).fetchone()[0]
+
+            # Batch insert with executemany (transaction is automatic with 'with conn:')
+            try:
+                conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO ohlcv
+                    (symbol, interval, timestamp, open, high, low, close, volume)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    batch_data,
+                )
+            except Exception as e:
+                logger.warning(f"[WARN] Failed to batch insert for {symbol}: {e}")
+                return 0
+
+            # Calculate actual rows inserted (after - before)
+            after_count = conn.execute(
+                "SELECT COUNT(*) FROM ohlcv WHERE symbol = ? AND interval = ?",
+                (symbol, interval),
+            ).fetchone()[0]
+            rows_inserted = after_count - before_count
 
             # Update freshness tracking
             if rows_inserted > 0:
@@ -252,9 +276,9 @@ class MarketDataStore:
             conn.commit()
 
         if rows_inserted > 0:
-            logger.debug(f"✅ Stored {rows_inserted} bars for {symbol} {interval}")
+            logger.debug(f"[OK] Stored {rows_inserted} bars for {symbol} {interval}")
 
-        return rows_inserted
+        return rows_inserted  # type: ignore[no-any-return]
 
     def get_ohlcv(
         self,
@@ -282,7 +306,7 @@ class MarketDataStore:
             FROM ohlcv
             WHERE symbol = ? AND interval = ?
         """
-        params = [symbol, interval]
+        params: list[str | int] = [symbol, interval]
 
         if period_days:
             cutoff = int((datetime.now() - timedelta(days=period_days)).timestamp())
@@ -336,9 +360,9 @@ class MarketDataStore:
         else:
             ttl = self.config["ttl_seconds"]["ohlcv_intraday"]
 
-        is_fresh = freshness.age_seconds < ttl
+        is_fresh: bool = freshness.age_seconds < ttl
         logger.debug(
-            f"{'✅' if is_fresh else '❌'} {symbol} {interval} - "
+            f"{'[OK]' if is_fresh else '[ERR]'} {symbol} {interval} - "
             f"Age: {freshness.age_seconds:.0f}s / TTL: {ttl}s"
         )
 
@@ -414,10 +438,10 @@ class MarketDataStore:
                     ),
                 )
                 conn.commit()
-                logger.debug(f"✅ Stored market indicators for {date}")
+                logger.debug(f"[OK] Stored market indicators for {date}")
                 return True
         except Exception as e:
-            logger.error(f"❌ Failed to store market indicators: {e}")
+            logger.error(f"[ERR] Failed to store market indicators: {e}")
             return False
 
     def get_market_indicators(
@@ -514,7 +538,7 @@ class MarketDataStore:
 
         if intraday_deleted > 0 or daily_deleted > 0:
             logger.info(
-                f"🧹 Cleanup: {intraday_deleted} intraday bars, "
+                f"[CLEAN] Cleanup: {intraday_deleted} intraday bars, "
                 f"{daily_deleted} daily bars deleted"
             )
 
@@ -571,6 +595,6 @@ class MarketDataStore:
     def vacuum(self):
         """Reclaim space after deletions."""
         with sqlite3.connect(self.db_path) as conn:
-            logger.info("🧹 Running VACUUM to reclaim space...")
+            logger.info("[CLEAN] Running VACUUM to reclaim space...")
             conn.execute("VACUUM")
-        logger.info(f"✅ VACUUM complete. DB size: {self.get_db_size_mb():.2f} MB")
+        logger.info(f"[OK] VACUUM complete. DB size: {self.get_db_size_mb():.2f} MB")

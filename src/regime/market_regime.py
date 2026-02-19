@@ -17,6 +17,9 @@ import numpy as np
 import pandas as pd
 
 from src.config import get_config
+from src.paper_trading.constants import (
+    get_vix_elevated_position_mult as _get_vix_elevated_mult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +50,6 @@ VIX_LOW = _vix_cfg.get("low", 15)
 VIX_MODERATE = _vix_cfg.get("moderate", 20)
 VIX_ELEVATED = _vix_cfg.get("elevated", 25)
 VIX_HIGH = _vix_cfg.get("high", 30)
-VIX_ELEVATED_MULT = _vix_cfg.get("elevated_position_mult", 0.50)
-VIX_HIGH_MULT = _vix_cfg.get("high_position_mult", 0.25)
 
 
 class TrendRegime(Enum):
@@ -99,7 +100,7 @@ class MarketRegimeDetector:
         self.cache = {}
         self.cache_duration = timedelta(minutes=GLOBAL_CACHE_MINUTES)
 
-    def _get_spy_data(self, days: int = None) -> pd.DataFrame | None:
+    def _get_spy_data(self, days: int | None = None) -> pd.DataFrame | None:
         """Fetch SPY data for regime analysis."""
         if days is None:
             days = SPY_DATA_DAYS
@@ -108,7 +109,7 @@ class MarketRegimeDetector:
 
             spy = yf.Ticker("SPY")
             df = spy.history(period=f"{days}d")
-            if df.empty:
+            if df is None or df.empty:
                 return None
             df.columns = df.columns.str.lower()
             return df
@@ -123,12 +124,12 @@ class MarketRegimeDetector:
 
             vix = yf.Ticker("^VIX")
             data = vix.history(period=VIX_FETCH_PERIOD)
-            if not data.empty and len(data) >= 1:
-                return data["Close"].iloc[-1]
-            return DEFAULT_VIX_LEVEL
+            if data is not None and not data.empty and len(data) >= 1:
+                return float(data["Close"].iloc[-1])
+            return float(DEFAULT_VIX_LEVEL)
         except Exception as e:
             logger.error(f"Error fetching VIX: {e}")
-            return DEFAULT_VIX_LEVEL
+            return float(DEFAULT_VIX_LEVEL)
 
     def _get_btc_volatility(self) -> float:
         """Get BTC volatility as percentage (ATR/Price * 100)."""
@@ -138,8 +139,8 @@ class MarketRegimeDetector:
             btc = yf.Ticker("BTC-USD")
             df = btc.history(period=BTC_VOLATILITY_PERIOD)
             # Need at least 15 rows for rolling(14) to produce a valid last value
-            if df.empty or len(df) < 15:
-                return DEFAULT_BTC_VOLATILITY
+            if df is None or df.empty or len(df) < 15:
+                return float(DEFAULT_BTC_VOLATILITY)
 
             df.columns = df.columns.str.lower()
             high_low = df["high"] - df["low"]
@@ -149,19 +150,19 @@ class MarketRegimeDetector:
             atr_series = tr.rolling(14).mean()
 
             # Safe access: check that we have valid data at the end
-            if len(atr_series) < 1 or pd.isna(atr_series.iloc[-1]):
-                return DEFAULT_BTC_VOLATILITY
+            if len(atr_series) < 1 or pd.isna(atr_series.iloc[-1]):  # pyright: ignore[reportAttributeAccessIssue]
+                return float(DEFAULT_BTC_VOLATILITY)
 
-            atr = atr_series.iloc[-1]
+            atr = atr_series.iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
             close_price = df["close"].iloc[-1]
 
             if pd.isna(close_price) or abs(close_price) < 1e-9:
-                return DEFAULT_BTC_VOLATILITY
+                return float(DEFAULT_BTC_VOLATILITY)
 
-            return (atr / close_price) * 100
+            return float((atr / close_price) * 100)
         except Exception as e:
             logger.error(f"Error calculating BTC volatility: {e}")
-            return DEFAULT_BTC_VOLATILITY
+            return float(DEFAULT_BTC_VOLATILITY)
 
     def _calculate_market_breadth(self) -> float:
         """Calculate % of major stocks above their 50-day SMA."""
@@ -201,6 +202,8 @@ class MarketRegimeDetector:
                 data = yf.download(
                     symbols, period="60d", progress=False, group_by="ticker"
                 )
+                if data is None:
+                    raise ValueError("yf.download returned None")
                 above_sma50 = 0
                 total = 0
 
@@ -208,11 +211,11 @@ class MarketRegimeDetector:
                     try:
                         # Access the symbol's Close prices from multi-index DataFrame
                         if symbol in data.columns.get_level_values(0):
-                            close = data[symbol]["Close"].dropna()
+                            close = data[symbol]["Close"].dropna()  # pyright: ignore[reportAttributeAccessIssue]
                             # Need at least 51 rows for rolling(50) to have valid last value
                             if len(close) >= 51:
                                 sma50_series = close.rolling(50).mean()
-                                sma50 = sma50_series.iloc[-1]
+                                sma50 = sma50_series.iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
                                 # Check for valid SMA value
                                 if not pd.isna(sma50) and close.iloc[-1] > sma50:
                                     above_sma50 += 1
@@ -236,7 +239,7 @@ class MarketRegimeDetector:
                         # Need at least 51 rows for rolling(50) to have valid last value
                         if len(df) >= 51:
                             sma50_series = df["Close"].rolling(50).mean()
-                            sma50 = sma50_series.iloc[-1]
+                            sma50 = sma50_series.iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
                             # Check for valid SMA value
                             if not pd.isna(sma50) and df["Close"].iloc[-1] > sma50:
                                 above_sma50 += 1
@@ -249,7 +252,9 @@ class MarketRegimeDetector:
             logger.error(f"Error calculating breadth: {e}")
             return 50.0
 
-    def get_trend_regime(self, df: pd.DataFrame = None) -> tuple[TrendRegime, dict]:
+    def get_trend_regime(
+        self, df: pd.DataFrame | None = None
+    ) -> tuple[TrendRegime, dict]:
         """Determine trend regime from SPY data."""
         if df is None:
             df = self._get_spy_data()
@@ -297,11 +302,14 @@ class MarketRegimeDetector:
         details["reason"] = "SIDEWAYS: Mixed signals"
         return TrendRegime.SIDEWAYS, details
 
-    def get_volatility_regime(self) -> tuple[VolatilityRegime, dict]:
+    def get_volatility_regime(self) -> tuple[VolatilityRegime, dict[str, object]]:
         """Determine volatility regime from VIX."""
         vix = self._get_vix_level()
         btc_vol = self._get_btc_volatility()
-        details = {"vix": round(vix, 2), "btc_volatility_pct": round(btc_vol, 2)}
+        details: dict[str, object] = {
+            "vix": round(vix, 2),
+            "btc_volatility_pct": round(btc_vol, 2),
+        }
 
         if vix > VIX_HIGH:
             details["reason"] = f"EXTREME volatility (VIX={vix:.1f}) - NO TRADING"
@@ -316,10 +324,12 @@ class MarketRegimeDetector:
             details["reason"] = f"LOW volatility (VIX={vix:.1f})"
             return VolatilityRegime.LOW, details
 
-    def get_crypto_volatility_regime(self) -> tuple[VolatilityRegime, dict]:
+    def get_crypto_volatility_regime(
+        self,
+    ) -> tuple[VolatilityRegime, dict[str, object]]:
         """Determine volatility regime for crypto using BTC ATR%."""
         btc_vol = self._get_btc_volatility()
-        details = {"btc_volatility_pct": round(btc_vol, 2)}
+        details: dict[str, object] = {"btc_volatility_pct": round(btc_vol, 2)}
 
         if btc_vol > BTC_VOL_EXTREME:
             details["reason"] = f"EXTREME crypto volatility ({btc_vol:.1f}%)"
@@ -341,7 +351,7 @@ class MarketRegimeDetector:
         if cached:
             cached_time, cached_state = cached
             if datetime.now() - cached_time < self.cache_duration:
-                return cached_state
+                return cached_state  # type: ignore[no-any-return]
 
         trend_regime, trend_details = self.get_trend_regime()
         if asset_type == "crypto":
@@ -359,10 +369,9 @@ class MarketRegimeDetector:
             position_multiplier = 0.0
             reason_parts.append("EXTREME volatility - NO TRADING")
         elif vol_regime == VolatilityRegime.HIGH:
-            position_multiplier = VIX_ELEVATED_MULT
-            reason_parts.append(
-                f"HIGH volatility - {int(VIX_ELEVATED_MULT * 100)}% size"
-            )
+            vix_elev_mult = _get_vix_elevated_mult()
+            position_multiplier = vix_elev_mult
+            reason_parts.append(f"HIGH volatility - {int(vix_elev_mult * 100)}% size")
 
         if should_trade:
             if trend_regime == TrendRegime.BULL:
@@ -383,8 +392,8 @@ class MarketRegimeDetector:
             spy_above_sma50=trend_details.get("spy_above_sma50", False),
             sma50_above_sma200=trend_details.get("sma50_above_sma200", False),
             breadth_pct=trend_details.get("breadth_pct", 50.0),
-            vix_level=vol_details.get("vix", 20.0),
-            btc_volatility_pct=vol_details.get("btc_volatility_pct", 3.0),
+            vix_level=float(vol_details.get("vix", 20.0)),  # type: ignore[arg-type]
+            btc_volatility_pct=float(vol_details.get("btc_volatility_pct", 3.0)),  # type: ignore[arg-type]
             should_trade=should_trade,
             allowed_directions=allowed_directions,
             position_size_multiplier=position_multiplier,
@@ -439,6 +448,7 @@ class SectorRegimeDetector:
     def __init__(self):
         self.cache = {}
         self.cache_duration = timedelta(minutes=10)
+        self._global_detector: MarketRegimeDetector | None = None
 
     def _get_proxy_data(self, proxy: str, days: int = 250) -> pd.DataFrame | None:
         """Fetch data for a sector proxy."""
@@ -447,7 +457,7 @@ class SectorRegimeDetector:
 
             ticker = yf.Ticker(proxy)
             df = ticker.history(period=f"{days}d")
-            if df.empty:
+            if df is None or df.empty:
                 return None
             df.columns = df.columns.str.lower()
             return df
@@ -466,7 +476,7 @@ class SectorRegimeDetector:
         if cached:
             cached_time, cached_result = cached
             if datetime.now() - cached_time < self.cache_duration:
-                return cached_result
+                return cached_result  # type: ignore[no-any-return]
 
         df = self._get_proxy_data(proxy)
 
@@ -601,8 +611,10 @@ class SectorRegimeDetector:
             # Use regional index as global (SPY for US, STOXX50E for EU, N225 for Asia)
             if global_proxy == "SPY":
                 # For US, use MarketRegimeDetector which has extra breadth calculation
-                global_detector = MarketRegimeDetector()
-                global_regime, _ = global_detector.get_trend_regime()
+                # Cache the detector instance to avoid re-fetching SPY/VIX for each symbol
+                if self._global_detector is None:
+                    self._global_detector = MarketRegimeDetector()
+                global_regime, _ = self._global_detector.get_trend_regime()
             else:
                 # For EU/Asia, use sector regime detector with regional index
                 global_regime, _ = self.get_sector_regime(global_proxy)
@@ -612,8 +624,7 @@ class SectorRegimeDetector:
             proxy = get_sector_proxy(symbol)
             sector_regime, _ = self.get_sector_regime(proxy)
 
-            # Log sector proxy assignment (INFO level for visibility)
-            logger.info(
+            logger.debug(
                 f"[REGIME] {symbol}: region={region}, global={global_proxy}({global_regime.value}), sector={proxy}({sector_regime.value})"
             )
 
@@ -672,14 +683,14 @@ class SectorRegimeDetector:
 
         # Log decision outcome (especially important for veto/blocked cases)
         if abs(size_mult) < 1e-9:
-            logger.info(f"[REGIME VETO] {symbol}: {reason} → BLOCKED")
+            logger.debug(f"[REGIME VETO] {symbol}: {reason} -> BLOCKED")
         elif can_long or can_short:
             action = "LONG" if can_long else "SHORT"
-            logger.info(
-                f"[REGIME OK] {symbol}: {reason} → {action} allowed at {size_mult:.0%} size"
+            logger.debug(
+                f"[REGIME OK] {symbol}: {reason} -> {action} allowed at {size_mult:.0%} size"
             )
         else:
-            logger.warning(f"[REGIME UNKNOWN] {symbol}: {reason} → No action allowed")
+            logger.debug(f"[REGIME UNKNOWN] {symbol}: {reason} -> No action allowed")
 
         return CombinedRegimeState(
             symbol=symbol,

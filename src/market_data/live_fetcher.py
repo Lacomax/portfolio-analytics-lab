@@ -65,6 +65,10 @@ class LiveMarketFetcher:
         "1mo",
     ]
 
+    # Cache size limits (prevents memory leaks)
+    MAX_QUOTE_CACHE_SIZE = 500  # Max quote entries
+    MAX_DATA_CACHE_SIZE = 200  # Max OHLCV data entries
+
     def __init__(self, cache_seconds: int = 60):
         """
         Initialize the fetcher.
@@ -75,6 +79,28 @@ class LiveMarketFetcher:
         self.cache_seconds = cache_seconds
         self._quote_cache: dict[str, tuple[datetime, MarketQuote]] = {}
         self._data_cache: dict[str, tuple[datetime, pd.DataFrame]] = {}
+
+    def _enforce_quote_cache_limit(self) -> None:
+        """Remove oldest quote cache entries if exceeds limit."""
+        if len(self._quote_cache) > self.MAX_QUOTE_CACHE_SIZE:
+            sorted_items = sorted(
+                self._quote_cache.items(),
+                key=lambda x: x[1][0],  # Sort by timestamp
+            )
+            entries_to_remove = len(self._quote_cache) - self.MAX_QUOTE_CACHE_SIZE
+            for symbol, _ in sorted_items[:entries_to_remove]:
+                del self._quote_cache[symbol]
+
+    def _enforce_data_cache_limit(self) -> None:
+        """Remove oldest data cache entries if exceeds limit."""
+        if len(self._data_cache) > self.MAX_DATA_CACHE_SIZE:
+            sorted_items = sorted(
+                self._data_cache.items(),
+                key=lambda x: x[1][0],  # Sort by timestamp
+            )
+            entries_to_remove = len(self._data_cache) - self.MAX_DATA_CACHE_SIZE
+            for cache_key, _ in sorted_items[:entries_to_remove]:
+                del self._data_cache[cache_key]
 
     def get_intraday_data(
         self, symbol: str, interval: str = "5m", days: int = 5
@@ -133,10 +159,11 @@ class LiveMarketFetcher:
             df = df.reset_index(drop=True)
 
             # Cache the result
-            self._data_cache[cache_key] = (datetime.now(), df.copy())
+            self._data_cache[cache_key] = (datetime.now(), df.copy())  # pyright: ignore[reportArgumentType]
+            self._enforce_data_cache_limit()
 
             logger.info(f"Fetched {len(df)} bars for {symbol} ({interval})")
-            return df
+            return df  # pyright: ignore[reportReturnType]
 
         except Exception as e:
             logger.error(f"Error fetching data for {symbol}: {e}")
@@ -192,13 +219,13 @@ class LiveMarketFetcher:
 
             quote = MarketQuote(
                 symbol=symbol,
-                price=float(current_price),
+                price=float(current_price),  # pyright: ignore[reportArgumentType]
                 change=float(current_price - prev_close),
                 change_pct=float((current_price - prev_close) / prev_close * 100)
                 if prev_close
                 else 0,
                 volume=int(hist["Volume"].iloc[-1]),
-                avg_volume=int(info.average_volume)
+                avg_volume=int(info.average_volume)  # pyright: ignore[reportAttributeAccessIssue]
                 if hasattr(info, "average_volume")
                 else 0,
                 high=float(hist["High"].iloc[-1]),
@@ -206,20 +233,21 @@ class LiveMarketFetcher:
                 open=float(hist["Open"].iloc[-1]),
                 prev_close=float(prev_close),
                 timestamp=datetime.now(),
-                bid=float(info.bid)
-                if hasattr(info, "bid") and info.bid
+                bid=float(info.bid)  # pyright: ignore[reportAttributeAccessIssue, reportArgumentType]
+                if hasattr(info, "bid") and info.bid  # pyright: ignore[reportAttributeAccessIssue]
                 else current_price,
-                ask=float(info.ask)
-                if hasattr(info, "ask") and info.ask
+                ask=float(info.ask)  # pyright: ignore[reportAttributeAccessIssue, reportArgumentType]
+                if hasattr(info, "ask") and info.ask  # pyright: ignore[reportAttributeAccessIssue]
                 else current_price,
             )
 
-            # Calculate spread
-            if quote.bid > 0 and quote.ask > 0:
+            # Calculate spread (guard against zero price)
+            if quote.bid > 0 and quote.ask > 0 and quote.price > 0:
                 quote.spread_pct = (quote.ask - quote.bid) / quote.price * 100
 
             # Cache
             self._quote_cache[symbol] = (datetime.now(), quote)
+            self._enforce_quote_cache_limit()
 
             return quote
 
@@ -262,8 +290,11 @@ class LiveMarketFetcher:
 
         close = df["close"].values
 
-        # Calculate metrics
-        returns = np.diff(close) / close[:-1]
+        # Calculate metrics (guard against zero prices)
+        close_shifted = close[:-1]
+        close_shifted = np.where(close_shifted == 0, np.nan, close_shifted)  # pyright: ignore[reportCallIssue, reportArgumentType]
+        returns = np.diff(close) / close_shifted  # pyright: ignore[reportCallIssue, reportArgumentType]
+        returns = np.nan_to_num(returns, nan=0.0)  # Replace NaN with 0
         recent_returns = returns[-lookback:]
 
         # Momentum score (-100 to +100)
@@ -292,7 +323,7 @@ class LiveMarketFetcher:
 
         # Volume trend
         volume = df["volume"].values[-lookback:]
-        volume_avg = np.mean(volume)
+        volume_avg = np.mean(volume)  # pyright: ignore[reportCallIssue, reportArgumentType]
         volume_latest = volume[-1]
         volume_ratio = volume_latest / volume_avg if volume_avg > 0 else 1.0
 

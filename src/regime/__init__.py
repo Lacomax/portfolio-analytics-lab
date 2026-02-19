@@ -1,14 +1,18 @@
-"""Market Regime Detection Module"""
-from .detector import (
-    MarketPhase,
-    Regime,
-    RegimeChange,
-    RegimeDetector,
-    RegimeType,
+"""Market Regime Detection Module
+
+Production uses MarketRegimeDetector (global SPY/VIX based) and SectorRegimeDetector
+(per-symbol sector proxies). The per-symbol streaming RegimeDetector was archived
+on 2026-02-05 as it was not used in production.
+"""
+
+from .market_regime import (
+    CombinedRegimeState,
+    MarketRegimeDetector,
+    MarketRegimeState,
+    SectorRegimeDetector,
     TrendRegime,
     VolatilityRegime,
 )
-from .market_regime import MarketRegimeDetector, MarketRegimeState
 from .sector_ranking import (
     SECTOR_CATEGORY_MAP,
     SECTOR_ETFS,

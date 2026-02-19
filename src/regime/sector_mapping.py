@@ -9,6 +9,13 @@ Solution: Map each symbol to its sector proxy and check BOTH global (SPY)
 and sector regime before entering trades.
 """
 
+# Canonical symbol classification functions from the single source of truth.
+# sector_mapping enhances these with sector-config lookups (SECTOR_CONFIG)
+# before falling back to the canonical suffix/set-based checks.
+from src.utils.symbol_utils import is_asian as _base_is_asian
+from src.utils.symbol_utils import is_crypto as _base_is_crypto
+from src.utils.symbol_utils import is_european as _base_is_european
+
 # Sector definitions with proxy ETFs/indices
 SECTOR_CONFIG = {
     # US STOCKS
@@ -66,30 +73,21 @@ SECTOR_CONFIG = {
             "SOL-USD",
             "ADA-USD",
             "AVAX-USD",
-            "DOT-USD",
-            "ATOM-USD",
-            "NEAR-USD",
-            "BNB-USD",
             "XRP-USD",
             "BCH-USD",
-            "MATIC-USD",
+            "SUI-USD",
         ],
-        "description": "Layer 1 blockchains",
-    },
-    "crypto_gaming": {
-        "proxy": "BTC-USD",
-        "symbols": ["AXS-USD", "SAND-USD", "MANA-USD", "RENDER-USD"],
-        "description": "Gaming/metaverse tokens",
+        "description": "Layer 1 blockchains (IB-tradeable only)",
     },
     "crypto_defi": {
         "proxy": "BTC-USD",
-        "symbols": ["AAVE-USD", "LINK-USD", "FET-USD", "UNI-USD"],
-        "description": "DeFi/AI tokens",
+        "symbols": ["AAVE-USD", "LINK-USD"],
+        "description": "DeFi tokens (IB-tradeable only)",
     },
     "crypto_meme": {
         "proxy": "BTC-USD",
-        "symbols": ["DOGE-USD", "SHIB-USD"],
-        "description": "Meme coins (high correlation with BTC sentiment)",
+        "symbols": ["DOGE-USD"],
+        "description": "Meme coins (IB-tradeable only)",
     },
     "crypto_legacy": {
         "proxy": "BTC-USD",
@@ -231,7 +229,7 @@ def get_sector_proxy(symbol: str) -> str:
         # Check manual overrides
         overrides = sector_regime_cfg.get("overrides", {})
         if symbol in overrides:
-            return overrides[symbol]
+            return overrides[symbol]  # type: ignore[no-any-return]
 
     except Exception as e:
         import logging
@@ -242,7 +240,8 @@ def get_sector_proxy(symbol: str) -> str:
     # Tier 2: Built-in SECTOR_CONFIG mapping (87 symbols)
     sector = get_sector(symbol)
     if sector and sector in SECTOR_CONFIG:
-        return SECTOR_CONFIG[sector]["proxy"]
+        proxy: str = SECTOR_CONFIG[sector]["proxy"]  # type: ignore[assignment]
+        return proxy
 
     # Tier 3: Auto-map via yfinance (NEW - for unmapped symbols)
     try:
@@ -290,30 +289,45 @@ def get_sector_info(symbol: str) -> dict:
 
 
 def is_crypto(symbol: str) -> bool:
-    """Check if symbol is a cryptocurrency."""
+    """Check if symbol is a cryptocurrency.
+
+    Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
+    to a crypto sector, returns True immediately. Otherwise delegates to the
+    canonical is_crypto() from src.utils.symbol_utils.
+    """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("crypto")
-    # Fallback: check suffix for unmapped crypto symbols
-    return symbol.endswith("-USD") or symbol.endswith("-USDT")
+    # Fallback: canonical suffix/set check from symbol_utils
+    return _base_is_crypto(symbol)
 
 
 def is_european(symbol: str) -> bool:
-    """Check if symbol is a European stock."""
+    """Check if symbol is a European stock.
+
+    Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
+    to a eu_ sector, returns True immediately. Otherwise delegates to the
+    canonical is_european() from src.utils.symbol_utils.
+    """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("eu_")
-    # Fallback: check suffix for unmapped European symbols
-    return any(symbol.endswith(suffix) for suffix in [".L", ".MC", ".PA", ".MI", ".DE"])
+    # Fallback: canonical set/suffix check from symbol_utils
+    return _base_is_european(symbol)
 
 
 def is_asian(symbol: str) -> bool:
-    """Check if symbol is an Asian stock."""
+    """Check if symbol is an Asian stock.
+
+    Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
+    to an asia_ sector, returns True immediately. Otherwise delegates to the
+    canonical is_asian() from src.utils.symbol_utils.
+    """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("asia_")
-    # Fallback: check suffix for unmapped Asian symbols
-    return any(symbol.endswith(suffix) for suffix in [".T", ".HK", ".SI", ".NS"])
+    # Fallback: canonical set/suffix check from symbol_utils
+    return _base_is_asian(symbol)
 
 
 def get_region(symbol: str) -> str:
@@ -348,11 +362,11 @@ def get_global_proxy_for_region(region: str) -> str:
 
 def get_all_proxies() -> dict[str, str]:
     """Get all unique sector proxies for batch fetching."""
-    proxies = {}
+    proxies: dict[str, str] = {}
     for sector, config in SECTOR_CONFIG.items():
-        proxy = config["proxy"]
-        if proxy not in proxies:
-            proxies[proxy] = sector
+        proxy_val: str = config["proxy"]  # type: ignore[assignment]
+        if proxy_val not in proxies:
+            proxies[proxy_val] = sector
     return proxies
 
 

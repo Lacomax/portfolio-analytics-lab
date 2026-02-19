@@ -11,7 +11,9 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-import pytz
+import pytz  # type: ignore[import-untyped]
+
+from src.utils.file_io import atomic_write_json
 
 # File locking for safe concurrent access
 try:
@@ -19,6 +21,9 @@ try:
 
     FILE_LOCK_AVAILABLE = True
 except ImportError:
+    import types as _types
+
+    filelock = _types.ModuleType("filelock")  # stub for type checker
     FILE_LOCK_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
@@ -47,7 +52,7 @@ def add_notification(notification: dict) -> bool:
     Args:
         notification: Dict with keys like:
             - type: "ENTRY" or "EXIT"
-            - portfolio: "AGGRESSIVE", "CONSERVATIVE", "HYBRID", "SMART", or "CARVER"
+            - portfolio: "CONSERVATIVE", "HYBRID", "SMART", "CARVER", or "MAX"
             - symbol: Stock/crypto symbol
             - price: Entry/exit price
             - shares: Number of shares
@@ -66,7 +71,7 @@ def add_notification(notification: dict) -> bool:
 
         with _get_lock():
             # Read existing notifications
-            data = {"pending": [], "sent": []}
+            data: dict = {"pending": [], "sent": []}
             if NOTIFICATION_FILE.exists():
                 try:
                     with open(NOTIFICATION_FILE, encoding="utf-8") as f:
@@ -85,10 +90,9 @@ def add_notification(notification: dict) -> bool:
             if "sent" in data:
                 data["sent"] = data["sent"][-100:]
 
-            # Write back
+            # Write back (atomic via temp-file + rename)
             NOTIFICATION_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with open(NOTIFICATION_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, default=str)
+            atomic_write_json(str(NOTIFICATION_FILE), data)
 
         return True
 
@@ -113,9 +117,9 @@ def get_pending_notifications() -> list[dict]:
                 return []
 
             with open(NOTIFICATION_FILE, encoding="utf-8") as f:
-                data = json.load(f)
+                data: dict = json.load(f)
 
-            pending = data.get("pending", [])
+            pending: list[dict] = data.get("pending", [])
             if not pending:
                 return []
 
@@ -128,8 +132,7 @@ def get_pending_notifications() -> list[dict]:
             # Keep only last 100 sent
             data["sent"] = data["sent"][-100:]
 
-            with open(NOTIFICATION_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, default=str)
+            atomic_write_json(str(NOTIFICATION_FILE), data)
 
             return pending
 
@@ -151,11 +154,19 @@ def add_entry_notification(
     target: float = 0,
     score: float = 0,
     risk_reward: float = 0,
+    quality: str = "",  # 2026-02-04: Added quality parameter
+    multiplier: float = 1.0,  # Contract multiplier for futures/forex
+    margin_cost: float = 0.0,  # Per-unit margin for CFDs/futures (0 = notional)
 ) -> bool:
     """Helper to add an entry notification with extended info."""
-    # Calculate risk amount in dollars
+    # Calculate risk/target amounts in dollars (multiplier-aware for futures)
     risk_per_share = abs(price - stop_loss)
-    risk_amount = risk_per_share * shares
+    risk_amount = risk_per_share * shares * multiplier
+    target_amount = abs(target - price) * shares * multiplier if target > 0 else 0.0
+
+    # Position value: margin cost for derivatives, notional for stocks/crypto
+    notional = price * shares * multiplier
+    position_value = margin_cost * shares if margin_cost > 0 else notional
 
     return add_notification(
         {
@@ -170,7 +181,9 @@ def add_entry_notification(
             "score": score,
             "risk_reward": risk_reward,
             "risk_amount": risk_amount,
-            "position_value": price * shares,
+            "target_amount": target_amount,
+            "position_value": position_value,
+            "quality": quality,
         }
     )
 
@@ -204,9 +217,21 @@ def add_exit_notification(
 
 
 def add_partial_exit_notification(
-    portfolio: str, symbol: str, pnl_pct: float, shares_closed_pct: float = 50.0
+    portfolio: str,
+    symbol: str,
+    pnl_pct: float,
+    shares_closed_pct: float = 50.0,
+    pnl: float = 0,
 ) -> bool:
-    """Helper to add a partial exit notification (A1 feature - 50% profit taking)."""
+    """Helper to add a partial exit notification (A1 feature - 50% profit taking).
+
+    Args:
+        portfolio: Portfolio name (e.g., "SMART")
+        symbol: Stock/crypto symbol
+        pnl_pct: P&L percentage for the closed portion
+        shares_closed_pct: Percentage of position closed (default 50%)
+        pnl: Actual P&L dollar amount for the closed portion
+    """
     return add_notification(
         {
             "type": "PARTIAL_EXIT",
@@ -214,6 +239,7 @@ def add_partial_exit_notification(
             "symbol": symbol,
             "pnl_pct": pnl_pct,
             "shares_closed_pct": shares_closed_pct,
+            "pnl": pnl,
         }
     )
 
@@ -280,15 +306,31 @@ def format_notification_message(notif: dict) -> str:
     # Smart shares formatting (for crypto can be < 1)
     def fmt_shares(s):
         if s >= 1000000:
-            return f"{s/1000000:.1f}M"
+            return f"{s / 1000000:.1f}M"
         elif s >= 1000:
-            return f"{s/1000:.1f}K"
+            return f"{s / 1000:.1f}K"
         elif s >= 1:
             return f"{s:.0f}"
         elif s >= 0.01:
             return f"{s:.2f}"
         else:
             return f"{s:.6f}"
+
+    # Determine market prefix from symbol (2026-02-04)
+    def get_market_prefix(sym: str) -> str:
+        if sym.endswith("-USD"):
+            return "CR"
+        if any(
+            sym.endswith(s) for s in [".L", ".PA", ".DE", ".MI", ".MC", ".AS", ".SW"]
+        ):
+            return "EU"
+        if any(sym.endswith(s) for s in [".T", ".HK", ".SI"]):
+            return "AS"
+        if any(sym.endswith(s) for s in [".NS", ".KS", ".AX", ".JO", ".SN", ".BA"]):
+            return "EM"
+        return "US"
+
+    market = get_market_prefix(symbol)
 
     if notif_type == "ENTRY":
         price = notif.get("price", 0)
@@ -300,17 +342,22 @@ def format_notification_message(notif: dict) -> str:
         risk_reward = notif.get("risk_reward", 0)
         risk_amount = notif.get("risk_amount", 0)
         position_value = notif.get("position_value", 0)
+        quality = notif.get("quality", "")
 
         # Calculate stop distance percentage
         stop_pct = ((stop_loss - price) / price * 100) if price else 0
         if direction == "SHORT":
             stop_pct = -stop_pct
 
-        # Build message with emoji based on direction
-        emoji = "🟢"
-        msg = f"{emoji} <b>ENTRY {direction}</b> | {portfolio}\n"
+        # Quality short code: E/G/F/P
+        quality_code = {"EXCELLENT": "E", "GOOD": "G", "FAIR": "F", "POOR": "P"}.get(
+            quality, ""
+        )
+
+        # Build message - removed green emoji per user request (2026-02-04)
+        msg = f"<b>ENTRY {direction}</b> | {portfolio}\n"
         msg += "━━━━━━━━━━━━━━━━━━\n"
-        msg += f"<b>{symbol}</b> @ {fmt_price(price)}\n"
+        msg += f"<b>[{market}] {symbol}</b> @ {fmt_price(price)}\n"
         msg += f"📊 {fmt_shares(shares)} shares (${position_value:,.0f})\n"
         msg += f"🛑 Stop: {fmt_price(stop_loss)} ({stop_pct:+.1f}% | -${risk_amount:.0f})\n"
 
@@ -318,15 +365,17 @@ def format_notification_message(notif: dict) -> str:
             target_pct = ((target - price) / price * 100) if price else 0
             if direction == "SHORT":
                 target_pct = -target_pct
-            target_profit = abs(target - price) * shares
+            target_profit = notif.get("target_amount", abs(target - price) * shares)
             msg += f"🎯 Target: {fmt_price(target)} ({target_pct:+.1f}% | +${target_profit:.0f})\n"
 
-        # Score and R:R info
+        # Score, R:R, and Quality info
         info_parts = []
         if score != 0:
-            info_parts.append(f"Score: {score:.0f}")
+            info_parts.append(f"Scr:{score:+.0f}")
         if risk_reward > 0:
             info_parts.append(f"R:R {risk_reward:.1f}")
+        if quality_code:
+            info_parts.append(f"Q:{quality_code}")
         if info_parts:
             msg += f"📈 {' | '.join(info_parts)}"
 
@@ -415,7 +464,7 @@ def format_notification_message(notif: dict) -> str:
         emoji = "🔴" if pnl < 0 else "🟢" if pnl > 0 else "⚪"
         msg = f"{emoji} <b>EXIT {direction}</b> | {portfolio}\n"
         msg += "━━━━━━━━━━━━━━━━━━\n"
-        msg += f"<b>{symbol}</b>\n"
+        msg += f"<b>[{market}] {symbol}</b>\n"
         msg += f"💰 P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)\n"
 
         if duration_str:
@@ -444,25 +493,44 @@ def format_notification_message(notif: dict) -> str:
         )
 
     elif notif_type == "COOLING_EXPIRED":
-        return f"<b>COOLING EXPIRED</b> | {portfolio}\n" f"Puede operar de nuevo"
+        return f"<b>COOLING EXPIRED</b> | {portfolio}\nPuede operar de nuevo"
 
     elif notif_type == "PARTIAL_EXIT":
         pnl_pct = notif.get("pnl_pct", 0)
         shares_pct = notif.get("shares_closed_pct", 50)
+        pnl = notif.get("pnl", 0)
+
+        # Show PnL with appropriate sign and formatting
+        pnl_str = f"${pnl:+.2f}" if pnl != 0 else ""
+        pnl_display = f" ({pnl_str})" if pnl_str else ""
         return (
             f"🟡 <b>PARTIAL EXIT</b> | {portfolio}\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"<b>{symbol}</b> +{pnl_pct:.1f}%\n"
+            f"<b>[{market}] {symbol}</b> +{pnl_pct:.1f}%{pnl_display}\n"
             f"✅ {shares_pct:.0f}% cerrado | 🛡️ Stop → BE\n"
             f"Runner activo"
         )
 
     elif notif_type == "MANUAL_CLOSE":
         pnl = notif.get("pnl", 0)
-        return f"<b>MANUAL CLOSE</b> | {portfolio}\n" f"<b>{symbol}</b> ${pnl:+.2f}"
+        return (
+            f"<b>MANUAL CLOSE</b> | {portfolio}\n<b>[{market}] {symbol}</b> ${pnl:+.2f}"
+        )
+
+    elif notif_type == "WARNING":
+        message = notif.get("message", "")
+        sym_part = f" <b>{symbol}</b>" if symbol else ""
+        return f"⚠️ <b>WARNING</b> | {portfolio}{sym_part}\n{message}"
+
+    elif notif_type == "SYSTEM":
+        message = notif.get("message", "")
+        return f"<b>{portfolio}</b>\n{message}"
 
     else:
-        return f"[{notif_type}] {portfolio}: {symbol}"
+        message = notif.get("message", "")
+        msg_part = f"\n{message}" if message else ""
+        sym_part = f" {symbol}" if symbol else ""
+        return f"[{notif_type}] {portfolio}:{sym_part}{msg_part}"
 
 
 def get_daily_summary_data(state_file: Path) -> dict | None:
@@ -481,11 +549,14 @@ def get_daily_summary_data(state_file: Path) -> dict | None:
 
         summary = {}
 
+        # V4 nests portfolios under "portfolios" key; V3 had them at top level
+        portfolios = state.get("portfolios", state)
+
         # 5 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22, MAX added 2026-01-27)
         all_portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
 
         for portfolio_key in all_portfolios:
-            portfolio_data = state.get(portfolio_key, {})
+            portfolio_data = portfolios.get(portfolio_key, {})
             if not portfolio_data:
                 continue  # Skip if portfolio doesn't exist in state
 

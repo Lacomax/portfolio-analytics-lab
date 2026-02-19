@@ -22,13 +22,12 @@ import sys
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
 
 
-def load_portfolio_data() -> Dict:
+def load_portfolio_data() -> dict:
     """Load portfolio state from paper_trading_v3.json."""
     state_path = (
-        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v3.json"
+        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
     )
 
     if not state_path.exists():
@@ -86,13 +85,11 @@ def get_day_type(dt: datetime) -> str:
     return "weekend" if dt.weekday() >= 5 else "weekday"
 
 
-def extract_all_trades(
-    data: Dict, portfolio_filter: Optional[str] = None
-) -> List[Dict]:
+def extract_all_trades(data: dict, portfolio_filter: str | None = None) -> list[dict]:
     """Extract all trades from portfolio data."""
     all_trades = []
-    # C9 FIX: 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
-    portfolio_names = ["conservative", "hybrid", "smart", "carver"]
+    # 5 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22, MAX added)
+    portfolio_names = ["conservative", "hybrid", "smart", "carver", "max"]
 
     for pf_name in portfolio_names:
         if portfolio_filter and pf_name.upper() != portfolio_filter.upper():
@@ -130,7 +127,7 @@ def extract_all_trades(
     return all_trades
 
 
-def analyze_by_asset_type(trades: List[Dict]) -> Dict:
+def analyze_by_asset_type(trades: list[dict]) -> dict:
     """Detailed analysis by asset type."""
     by_type = defaultdict(
         lambda: {
@@ -201,14 +198,14 @@ def analyze_by_asset_type(trades: List[Dict]) -> Dict:
     return results
 
 
-def analyze_weekend_crypto(trades: List[Dict]) -> Dict:
+def analyze_weekend_crypto(trades: list[dict]) -> dict:
     """Analyze crypto performance on weekends vs weekdays."""
     crypto_trades = [t for t in trades if t.get("_asset_type") == "crypto"]
 
     weekend_trades = [t for t in crypto_trades if t.get("_entry_day_type") == "weekend"]
     weekday_trades = [t for t in crypto_trades if t.get("_entry_day_type") == "weekday"]
 
-    def calc_stats(trade_list: List[Dict]) -> Dict:
+    def calc_stats(trade_list: list[dict]) -> dict:
         if not trade_list:
             return {"count": 0, "pnl": 0, "win_rate": 0, "avg_pnl": 0}
 
@@ -226,10 +223,14 @@ def analyze_weekend_crypto(trades: List[Dict]) -> Dict:
     spanning_weekend = [
         t
         for t in crypto_trades
-        if t.get("_entry_day_type") == "weekday"
-        and t.get("_exit_day_type") == "weekend"
-        or t.get("_entry_day_type") == "weekend"
-        and t.get("_exit_day_type") == "weekday"
+        if (
+            t.get("_entry_day_type") == "weekday"
+            and t.get("_exit_day_type") == "weekend"
+        )
+        or (
+            t.get("_entry_day_type") == "weekend"
+            and t.get("_exit_day_type") == "weekday"
+        )
     ]
 
     return {
@@ -246,7 +247,7 @@ def analyze_weekend_crypto(trades: List[Dict]) -> Dict:
     }
 
 
-def analyze_by_portfolio_and_type(trades: List[Dict]) -> Dict:
+def analyze_by_portfolio_and_type(trades: list[dict]) -> dict:
     """Cross-analyze by portfolio and asset type."""
     results = defaultdict(
         lambda: defaultdict(lambda: {"count": 0, "pnl": 0, "wins": 0})
@@ -276,8 +277,8 @@ def analyze_by_portfolio_and_type(trades: List[Dict]) -> Dict:
 
 
 def analyze_contribution_to_daily_target(
-    trades: List[Dict], target_pct: float = 0.3
-) -> Dict:
+    trades: list[dict], target_pct: float = 0.3
+) -> dict:
     """Analyze contribution of each asset type to the 0.3% daily target."""
     # Group trades by date
     by_date = defaultdict(lambda: defaultdict(list))
@@ -323,7 +324,7 @@ def analyze_contribution_to_daily_target(
     return summary
 
 
-def analyze_time_distribution(trades: List[Dict]) -> Dict:
+def analyze_time_distribution(trades: list[dict]) -> dict:
     """Analyze hold time distribution by asset type."""
     crypto_times = []
     stock_times = []
@@ -338,7 +339,7 @@ def analyze_time_distribution(trades: List[Dict]) -> Dict:
         elif trade.get("_asset_type") in ["us_stock", "international"]:
             stock_times.append(hold)
 
-    def calc_distribution(times: List[float], label: str) -> Dict:
+    def calc_distribution(times: list[float], label: str) -> dict:
         if not times:
             return {"label": label, "count": 0}
 
@@ -365,7 +366,7 @@ def analyze_time_distribution(trades: List[Dict]) -> Dict:
 
 
 def generate_report(
-    by_type: Dict, weekend: Dict, by_pf_type: Dict, contribution: Dict, time_dist: Dict
+    by_type: dict, weekend: dict, by_pf_type: dict, contribution: dict, time_dist: dict
 ) -> str:
     """Generate markdown report."""
     lines = [
@@ -468,18 +469,18 @@ def generate_report(
     lines.append("## Recommendations\n")
 
     # Compare crypto vs stocks
-    by_type.get("crypto", {}).get("win_rate", 0)
-    by_type.get("us_stock", {}).get("win_rate", 0)
+    crypto_wr = by_type.get("crypto", {}).get("win_rate", 0)
+    stock_wr = by_type.get("us_stock", {}).get("win_rate", 0)
     crypto_pnl = by_type.get("crypto", {}).get("total_pnl", 0)
     stock_pnl = by_type.get("us_stock", {}).get("total_pnl", 0)
 
     if crypto_pnl > stock_pnl:
         lines.append(
-            f"1. **Crypto outperforming stocks** (${crypto_pnl:.2f} vs ${stock_pnl:.2f}) - consider increasing crypto allocation"
+            f"1. **Crypto outperforming stocks** (${crypto_pnl:.2f} vs ${stock_pnl:.2f}, WR {crypto_wr:.1f}% vs {stock_wr:.1f}%) - consider increasing crypto allocation"
         )
     else:
         lines.append(
-            f"1. **Stocks outperforming crypto** (${stock_pnl:.2f} vs ${crypto_pnl:.2f}) - maintain current limits"
+            f"1. **Stocks outperforming crypto** (${stock_pnl:.2f} vs ${crypto_pnl:.2f}, WR {stock_wr:.1f}% vs {crypto_wr:.1f}%) - maintain current limits"
         )
 
     weekend_pnl = weekend.get("weekend_entries", {}).get("avg_pnl", 0)
@@ -502,12 +503,12 @@ def generate_report(
     return "\n".join(lines)
 
 
-def export_to_csv(by_type: Dict, output_dir: Path) -> str:
+def export_to_csv(by_type: dict, output_dir: Path) -> str:
     """Export comparison to CSV."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
     csv_file = (
-        output_dir / f'crypto_vs_stocks_{datetime.now().strftime("%Y-%m-%d")}.csv'
+        output_dir / f"crypto_vs_stocks_{datetime.now().strftime('%Y-%m-%d')}.csv"
     )
 
     headers = [
@@ -524,26 +525,30 @@ def export_to_csv(by_type: Dict, output_dir: Path) -> str:
         "Avg_Hold_Hours",
     ]
 
-    with open(csv_file, "w", encoding="utf-8") as f:
-        f.write(",".join(headers) + "\n")
+    import csv
+
+    with open(csv_file, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
 
         for asset, data in by_type.items():
             pf = data.get("profit_factor", 0)
             pf_str = f"{pf:.4f}" if pf != float("inf") else "999999"
-            row = [
-                asset,
-                str(data.get("count", 0)),
-                str(data.get("wins", 0)),
-                str(data.get("losses", 0)),
-                f"{data.get('win_rate', 0):.2f}",
-                f"{data.get('total_pnl', 0):.2f}",
-                f"{data.get('avg_pnl', 0):.2f}",
-                f"{data.get('avg_win', 0):.2f}",
-                f"{data.get('avg_loss', 0):.2f}",
-                pf_str,
-                f"{data.get('hold_time_avg', 0):.2f}",
-            ]
-            f.write(",".join(row) + "\n")
+            writer.writerow(
+                [
+                    asset,
+                    data.get("count", 0),
+                    data.get("wins", 0),
+                    data.get("losses", 0),
+                    f"{data.get('win_rate', 0):.2f}",
+                    f"{data.get('total_pnl', 0):.2f}",
+                    f"{data.get('avg_pnl', 0):.2f}",
+                    f"{data.get('avg_win', 0):.2f}",
+                    f"{data.get('avg_loss', 0):.2f}",
+                    pf_str,
+                    f"{data.get('hold_time_avg', 0):.2f}",
+                ]
+            )
 
     return str(csv_file)
 

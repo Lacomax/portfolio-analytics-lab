@@ -7,18 +7,18 @@ All functions accept either pandas Series or numpy arrays.
 Returns are always numpy arrays for consistency and performance.
 """
 
-from typing import Tuple, Union
+from typing import TypeAlias
 
 import numpy as np
 import pandas as pd
 
-ArrayLike = Union[np.ndarray, pd.Series]
+ArrayLike: TypeAlias = np.ndarray | pd.Series
 
 
 def _to_numpy(data: ArrayLike) -> np.ndarray:
     """Convert to numpy array"""
     if isinstance(data, pd.Series):
-        return data.values
+        return data.values  # type: ignore[no-any-return]
     return np.asarray(data)
 
 
@@ -44,22 +44,28 @@ def sma(data: ArrayLike, period: int) -> np.ndarray:
     if len(arr) < period:
         return result
 
-    # Use cumsum for efficiency
-    cumsum = np.cumsum(arr)
-    cumsum[period:] = cumsum[period:] - cumsum[:-period]
-    result[period - 1 :] = cumsum[period - 1 :] / period
+    # NaN-safe: cumsum propagates NaN silently, use fallback for dirty data
+    if np.any(np.isnan(arr)):
+        for i in range(period - 1, len(arr)):
+            window = arr[i - period + 1 : i + 1]
+            if not np.any(np.isnan(window)):
+                result[i] = np.mean(window)
+    else:
+        # Fast path: cumsum for clean data
+        cumsum = np.cumsum(arr)
+        cumsum[period:] = cumsum[period:] - cumsum[:-period]
+        result[period - 1 :] = cumsum[period - 1 :] / period
 
     return result
 
 
-def ema(data: ArrayLike, period: int, adjust: bool = True) -> np.ndarray:
+def ema(data: ArrayLike, period: int) -> np.ndarray:
     """
     Exponential Moving Average.
 
     Args:
         data: Price data
         period: Lookback period
-        adjust: Whether to use adjusted weights (default True)
 
     Returns:
         EMA values
@@ -141,7 +147,7 @@ def stochastic(
     close: ArrayLike,
     k_period: int = 14,
     d_period: int = 3,
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """
     Stochastic Oscillator.
 
@@ -258,7 +264,7 @@ def macd(
     fast_period: int = 12,
     slow_period: int = 26,
     signal_period: int = 9,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Moving Average Convergence Divergence.
 
@@ -303,7 +309,7 @@ def macd(
 
 def adx(
     high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Average Directional Index.
 
@@ -397,7 +403,7 @@ def adx(
 
 def bollinger_bands(
     data: ArrayLike, period: int = 20, num_std: float = 2.0
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Bollinger Bands.
 
@@ -504,7 +510,9 @@ def efficiency_ratio(
     volatility = np.sum(np.abs(np.diff(close)))
 
     if volatility == 0:
-        return 1.0  # Perfect efficiency (no volatility)
+        # direction=0 AND volatility=0 → flat market (0/0 undefined) → neutral
+        # direction>0 AND volatility=0 → impossible (direction ≤ volatility)
+        return 0.5
 
     er = direction / volatility
 
@@ -625,3 +633,55 @@ def roc(data: ArrayLike, period: int = 10) -> np.ndarray:
             result[i] = ((arr[i] - arr[i - period]) / arr[i - period]) * 100
 
     return result
+
+
+# =============================================================================
+# DataFrame-Friendly Wrappers
+# =============================================================================
+
+
+def atr_scalar(df: pd.DataFrame, period: int = 14) -> float:
+    """ATR scalar from a DataFrame with high/low/close columns.
+
+    Case-insensitive column lookup. Returns last non-NaN ATR value
+    or 0.0 if data is insufficient.
+
+    Args:
+        df: OHLCV DataFrame
+        period: ATR period (default 14)
+
+    Returns:
+        Last ATR value as float, or 0.0 on error.
+    """
+    if df is None or len(df) < period + 1:
+        return 0.0
+    try:
+        high = df["high"] if "high" in df.columns else df["High"]
+        low = df["low"] if "low" in df.columns else df["Low"]
+        close = df["close"] if "close" in df.columns else df["Close"]
+        arr = atr(high, low, close, period)  # pyright: ignore[reportArgumentType]
+        last = arr[~np.isnan(arr)]
+        return float(last[-1]) if len(last) > 0 else 0.0
+    except Exception:
+        return 0.0
+
+
+def efficiency_ratio_from_df(df: pd.DataFrame, period: int = 10) -> float:
+    """Efficiency Ratio from a DataFrame with close column.
+
+    Case-insensitive column lookup. Delegates to efficiency_ratio().
+
+    Args:
+        df: OHLCV DataFrame
+        period: ER period (default 10)
+
+    Returns:
+        Efficiency Ratio between 0.05 and 1.0, or 0.5 on error.
+    """
+    if df is None or len(df) < period + 1:
+        return 0.5
+    try:
+        close = df["close"] if "close" in df.columns else df["Close"]
+        return efficiency_ratio(close, period)  # pyright: ignore[reportArgumentType]
+    except Exception:
+        return 0.5

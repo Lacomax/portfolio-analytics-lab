@@ -22,6 +22,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, TypedDict
 
+from src.risk.var_calculator import (
+    calculate_cvar,
+    calculate_dynamic_threshold,
+    calculate_historical_var,
+)
 from src.utils.file_io import safe_read_json, safe_write_json
 
 # =============================================================================
@@ -39,6 +44,7 @@ class PositionDict(TypedDict, total=False):
     entry_price: float
     stop_loss: float
     shares: float
+    multiplier: float
 
 
 class CheckResult(TypedDict):
@@ -112,7 +118,6 @@ class BreakerState(Enum):
     """Circuit breaker states."""
 
     OK = "ok"  # All clear, trading allowed
-    WARNING = "warning"  # Approaching limit
     TRIPPED = "tripped"  # Limit exceeded, trading halted
 
 
@@ -227,6 +232,7 @@ class CircuitBreakerManager:
         vix: float,
         positions: dict[str, PositionDict],
         current_time: datetime | None = None,
+        portfolio_returns: list[float] | None = None,
     ) -> tuple[bool, str]:
         """
         Master check - evaluates all circuit breakers.
@@ -236,6 +242,7 @@ class CircuitBreakerManager:
             vix: Current VIX level
             positions: Dict of symbol -> PositionDict with entry_price, stop_loss, shares
             current_time: Optional override for current time (for testing)
+            portfolio_returns: Optional list of recent portfolio returns for dynamic VaR thresholds
 
         Returns:
             Tuple of (can_trade: bool, reason: str)
@@ -262,7 +269,7 @@ class CircuitBreakerManager:
             self.state.peak_equity = equity
 
         # Check for daily/weekly reset
-        self._check_reset(now)
+        self._check_reset(now, equity)
 
         # 1. Daily loss check (disabled by default - B4 handles per-portfolio)
         if (
@@ -272,11 +279,27 @@ class CircuitBreakerManager:
             daily_loss_pct = (
                 (self.state.day_start_equity - equity) / self.state.day_start_equity
             ) * 100
-            if daily_loss_pct >= self.config.daily_loss_pct:
+
+            # Dynamic threshold via VaR
+            threshold = self.config.daily_loss_pct
+            mode = "static"
+            if getattr(self.config, "dynamic_var_mode", False) and portfolio_returns:
+                threshold, mode = calculate_dynamic_threshold(
+                    returns=portfolio_returns,
+                    static_threshold=self.config.daily_loss_pct,
+                    confidence=getattr(self.config, "var_confidence", 0.95),
+                    var_multiplier=getattr(self.config, "var_multiplier", 2.0),
+                )
+                if mode == "dynamic":
+                    logger.info(
+                        f"Dynamic daily threshold: {threshold:.2f}% (VaR-based)"
+                    )
+
+            if daily_loss_pct >= threshold:
                 return self._trip_breaker(
                     BreakerType.DAILY_LOSS,
                     daily_loss_pct,
-                    self.config.daily_loss_pct,
+                    threshold,
                     self._get_next_daily_reset(now),
                 )
 
@@ -359,7 +382,8 @@ class CircuitBreakerManager:
 
             if entry_price > 0 and stop_loss > 0 and shares > 0:
                 risk_per_share = abs(entry_price - stop_loss)
-                total_risk += risk_per_share * shares
+                multiplier = pos.get("multiplier", 1.0)
+                total_risk += risk_per_share * shares * float(multiplier)  # type: ignore[arg-type]
 
         return (total_risk / equity) * 100
 
@@ -424,17 +448,28 @@ class CircuitBreakerManager:
         self.state.halt_reason = ""
         self.state.halt_breaker = None
 
-    def _check_reset(self, now: datetime) -> None:
+    def _check_reset(self, now: datetime, equity: float = 0.0) -> None:
         """Check and perform daily/weekly resets."""
-        # Daily reset
+        # Daily reset: at configured hour OR if stale (multi-day outage).
+        # Bug fix v3.48.9: after multi-day outage, day_start_equity was stale
+        # and daily loss checks compared against old values.
         if self.state.day_start_timestamp:
             reset_hour = self.config.daily_reset_hour_utc
-            if (
-                now.hour == reset_hour
-                and now.date() > self.state.day_start_timestamp.date()
-            ):
-                logger.info(f"Daily reset triggered at {now}")
-                # Don't reset day_start_equity here - it should be done with current equity
+            days_stale = (now.date() - self.state.day_start_timestamp.date()).days
+            if days_stale > 0 and (now.hour == reset_hour or days_stale > 1):
+                if days_stale > 1:
+                    logger.warning(
+                        "Daily reset: stale by %d days (last=%s), forcing reset",
+                        days_stale,
+                        self.state.day_start_timestamp.date(),
+                    )
+                else:
+                    logger.info(
+                        f"Daily reset triggered at {now}, equity=${equity:,.2f}"
+                    )
+                if equity > 0:
+                    self.state.day_start_equity = equity
+                    self.state.day_start_timestamp = now
 
         # Weekly reset (on configured day)
         reset_day = self.config.weekly_reset_day
@@ -444,8 +479,10 @@ class CircuitBreakerManager:
         ):
             week_diff = (now.date() - self.state.week_start_timestamp.date()).days
             if week_diff >= 7:
-                logger.info(f"Weekly reset triggered at {now}")
-                # Don't reset week_start_equity here - it should be done with current equity
+                logger.info(f"Weekly reset triggered at {now}, equity=${equity:,.2f}")
+                if equity > 0:
+                    self.state.week_start_equity = equity
+                    self.state.week_start_timestamp = now
 
     def _get_next_daily_reset(self, now: datetime) -> datetime:
         """Calculate next daily reset time."""
@@ -570,6 +607,31 @@ class CircuitBreakerManager:
             "trip_count": len(self.state.trip_history),
         }
 
+    def get_var_metrics(self, portfolio_returns: list[float] | None = None) -> dict:
+        """Get VaR/CVaR metrics for display."""
+        if not portfolio_returns or len(portfolio_returns) < 10:
+            return {"var_95": 0.0, "cvar_95": 0.0, "dynamic_threshold": None}
+
+        confidence = getattr(self.config, "var_confidence", 0.95)
+        var = calculate_historical_var(portfolio_returns, confidence)
+        cvar = calculate_cvar(portfolio_returns, confidence)
+
+        dynamic_threshold = None
+        if getattr(self.config, "dynamic_var_mode", False):
+            threshold, mode = calculate_dynamic_threshold(
+                portfolio_returns,
+                self.config.daily_loss_pct,
+                confidence,
+                getattr(self.config, "var_multiplier", 2.0),
+            )
+            dynamic_threshold = {"threshold": threshold, "mode": mode}
+
+        return {
+            "var_95": var,
+            "cvar_95": cvar,
+            "dynamic_threshold": dynamic_threshold,
+        }
+
     def _load_state(self) -> None:
         """Load state from file with file locking to prevent race conditions."""
         if not self.state_file or not self.state_file.exists():
@@ -692,9 +754,9 @@ if __name__ == "__main__":
         "GOOGL": {"entry_price": 150, "stop_loss": 145.5, "shares": 33},
         "MSFT": {"entry_price": 400, "stop_loss": 388, "shares": 13},
     }
-    heat = cb._calculate_portfolio_heat(10000, positions)
+    heat = cb._calculate_portfolio_heat(10000, positions)  # type: ignore[arg-type]
     print(f"4. Portfolio heat: {heat:.2f}%")
 
     # Test 5: Status
-    status = cb.get_status(equity=9800, vix=25.0, positions=positions)
+    status = cb.get_status(equity=9800, vix=25.0, positions=positions)  # type: ignore[arg-type]
     print(f"5. Status: {status['checks']}")

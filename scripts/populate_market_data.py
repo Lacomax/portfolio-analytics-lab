@@ -40,7 +40,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
 
 from src.config import get_config
 from src.market_data.hybrid_fetcher import HybridFetcher
@@ -122,13 +121,13 @@ class ProgressTracker:
         print(
             f"\r{bar} {pct:5.1f}% | "
             f"OK:{self.completed} Err:{self.failed} Skip:{self.skipped} | "
-            f"Rate:{rate:.1f}/s ETA:{eta/60:.1f}m",
+            f"Rate:{rate:.1f}/s ETA:{eta / 60:.1f}m",
             end="",
             flush=True,
         )
 
 
-def load_validated_symbols() -> Dict[str, List[str]]:
+def load_validated_symbols() -> dict[str, list[str]]:
     """Load validated symbols from watchlist."""
     watchlist_path = Path("data/validated_watchlist.json")
 
@@ -148,7 +147,7 @@ def load_validated_symbols() -> Dict[str, List[str]]:
     }
 
 
-def load_checkpoint() -> Set[str]:
+def load_checkpoint() -> set[str]:
     """Load completed tasks from checkpoint."""
     if not CHECKPOINT_FILE.exists():
         return set()
@@ -162,7 +161,7 @@ def load_checkpoint() -> Set[str]:
         return set()
 
 
-def save_checkpoint(completed: Set[str]):
+def save_checkpoint(completed: set[str]):
     """Save progress checkpoint."""
     try:
         CHECKPOINT_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -186,7 +185,7 @@ def fetch_and_store(
     fetcher: HybridFetcher,
     store: MarketDataStore,
     dry_run: bool = False,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """
     Fetch data for a symbol and store in cache.
 
@@ -228,16 +227,16 @@ def fetch_and_store(
 
 
 def populate_cache(
-    symbols_by_type: Dict[str, List[str]],
+    symbols_by_type: dict[str, list[str]],
     fetcher: HybridFetcher,
     store: MarketDataStore,
     max_workers: int = 3,
     dry_run: bool = False,
     resume: bool = False,
-    filter_symbols: Optional[List[str]] = None,
-    filter_interval: Optional[str] = None,
-    filter_type: Optional[str] = None,
-) -> Dict[str, int]:
+    filter_symbols: list[str] | None = None,
+    filter_interval: str | None = None,
+    filter_type: str | None = None,
+) -> dict[str, int]:
     """
     Populate cache with historical data.
 
@@ -274,7 +273,7 @@ def populate_cache(
             if filter_symbols and symbol not in filter_symbols:
                 continue
 
-            for interval, period in zip(intervals, periods):
+            for interval, period in zip(intervals, periods, strict=False):
                 # Apply interval filter
                 if filter_interval and interval != filter_interval:
                     continue
@@ -480,7 +479,7 @@ def main():
     logger.info("\n" + "=" * 60)
     logger.info("📊 POPULATION COMPLETE")
     logger.info("=" * 60)
-    logger.info(f"⏱️  Time: {elapsed/60:.1f} minutes")
+    logger.info(f"⏱️  Time: {elapsed / 60:.1f} minutes")
     logger.info(f"✅ Completed: {stats['completed']}/{stats['total']}")
     logger.info(f"❌ Failed: {stats['failed']}")
     logger.info(f"📦 Already cached: {stats['cached']}")

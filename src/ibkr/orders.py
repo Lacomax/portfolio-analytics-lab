@@ -16,52 +16,257 @@ Requires:
     pip install ib-async
 """
 
+from __future__ import annotations
+
 import logging
+import time as _time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 try:
     from ib_async import (
-        IB,
+        IB,  # noqa: F401 - Used in OrderManager methods
         Contract,  # noqa: F401 - Used for type hints
         LimitOrder,
         MarketOrder,
         Order,
         OrderStatus,  # noqa: F401 - Used for status checking
         StopOrder,
-        Trade,
+        Trade,  # noqa: F401 - Used in OrderManager return types
     )
 
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
+    # Fallback: use Any so pyright doesn't report possibly unbound
+    MarketOrder: Any = object  # type: ignore[no-redef]
+    LimitOrder: Any = object  # type: ignore[no-redef]
+    StopOrder: Any = object  # type: ignore[no-redef]
+    Order: Any = object  # type: ignore[no-redef]
 
 
 logger = logging.getLogger(__name__)
 
 
-def round_to_tick_size(price: float, tick_size: float = 0.01) -> float:
+# =============================================================================
+# TICK SIZE TABLES — Exchange-specific minimum price increments
+# =============================================================================
+
+# LSE (London Stock Exchange) — SETS tick size bands (prices in GBp / pence)
+_LSE_TICK_BANDS: list[tuple[float, float]] = [
+    (0.50, 0.0001),
+    (1.00, 0.0005),
+    (5.00, 0.001),
+    (10.00, 0.005),
+    (50.00, 0.05),
+    (100.00, 0.05),
+    (500.00, 0.50),
+    (1000.00, 1.00),
+    (float("inf"), 1.00),
+]
+
+# TSE (Tokyo Stock Exchange) — prices in JPY
+_TSE_TICK_BANDS: list[tuple[float, float]] = [
+    (1000.0, 0.1),
+    (3000.0, 0.5),
+    (5000.0, 1.0),
+    (10000.0, 1.0),
+    (30000.0, 5.0),
+    (50000.0, 10.0),
+    (100000.0, 50.0),
+    (float("inf"), 100.0),
+]
+
+# HKEX (Hong Kong Exchange) — prices in HKD
+_HK_TICK_BANDS: list[tuple[float, float]] = [
+    (0.25, 0.001),
+    (0.50, 0.005),
+    (10.0, 0.01),
+    (20.0, 0.02),
+    (100.0, 0.05),
+    (200.0, 0.10),
+    (500.0, 0.20),
+    (1000.0, 0.50),
+    (2000.0, 1.00),
+    (5000.0, 2.00),
+    (float("inf"), 5.00),
+]
+
+# Futures tick sizes — per contract (IB-specific)
+_FUTURES_TICK_SIZES: dict[str, float] = {
+    "MET-FUT": 0.05,
+    "MES-FUT": 0.25,
+    "MNQ-FUT": 0.25,
+    "M2K-FUT": 0.10,
+    "MGC-FUT": 0.10,
+    "MCL-FUT": 0.01,
+    "SIL-FUT": 0.005,
+    "NG-FUT": 0.001,
+    "VX-FUT": 0.05,
+    "FESX-FUT": 1.0,
+    "10Y-FUT": 0.015625,  # 1/64
+}
+
+
+# IB-sourced tick tables: per-contract, queried via reqMarketRule().
+# These take priority over the hardcoded tables above because they
+# account for MiFID II RTS 11 liquidity-dependent tick regimes.
+# Format: symbol -> list of (lowEdge, increment) sorted ascending by lowEdge.
+_ib_tick_cache: dict[str, list[tuple[float, float]]] = {}
+
+
+def cache_ib_tick_table(symbol: str, contract: object, ib: object) -> bool:
+    """Fetch and cache the real tick table from IB for a qualified contract.
+
+    Uses ``reqContractDetails()`` → ``marketRuleIds`` → ``reqMarketRule()``
+    to get the exchange-specific tick size bands.  This correctly handles
+    MiFID II RTS 11 liquidity-dependent tick regimes (e.g. LSE stocks where
+    tick size depends on both price AND Average Daily Number of Transactions).
+
+    Args:
+        symbol: Internal trading symbol (e.g., ``"AZN.L"``).
+        contract: A qualified IB ``Contract`` (must have ``conId``).
+        ib: Connected ``IB`` instance with ``reqContractDetails`` and
+            ``reqMarketRule`` methods.
+
+    Returns:
+        True if the tick table was cached successfully.
+    """
+    try:
+        details_list = ib.reqContractDetails(contract)  # type: ignore[union-attr]
+        if not details_list:
+            logger.debug("No contract details for %s", symbol)
+            return False
+
+        rule_ids_str = getattr(details_list[0], "marketRuleIds", "")
+        if not rule_ids_str:
+            logger.debug("No marketRuleIds for %s", symbol)
+            return False
+
+        # Take the first rule ID (primary exchange)
+        rule_id = int(rule_ids_str.split(",")[0])
+        rules = ib.reqMarketRule(rule_id)  # type: ignore[union-attr]
+        if not rules:
+            logger.debug("Empty market rule %d for %s", rule_id, symbol)
+            return False
+
+        # Convert to sorted (lowEdge, increment) bands
+        bands = sorted(
+            [(float(r.lowEdge), float(r.increment)) for r in rules],
+            key=lambda x: x[0],
+        )
+        _ib_tick_cache[symbol.upper()] = bands
+        logger.info(
+            "Cached IB tick table for %s: %d bands (rule %d)",
+            symbol,
+            len(bands),
+            rule_id,
+        )
+        return True
+    except Exception as e:
+        logger.debug("Failed to cache IB tick table for %s: %s", symbol, e)
+        return False
+
+
+def _tick_decimals(tick_size: float) -> int:
+    """Get number of decimal places needed for a tick size.
+
+    Examples: 0.01 → 2, 0.001 → 3, 0.25 → 2, 0.015625 → 6, 1.0 → 0
+    """
+    if tick_size >= 1.0:
+        return 0
+    s = f"{tick_size:.10f}".rstrip("0")
+    return len(s.split(".")[1]) if "." in s else 2
+
+
+def get_tick_size(symbol: str, price: float = 0.0) -> float:
+    """Determine the minimum tick size for a symbol.
+
+    Uses exchange-specific tick size tables for correct IB order submission.
+    Prevents Error 110 ("Price does not conform to minimum price variation").
+
+    Priority:
+        1. IB-sourced cache (from ``cache_ib_tick_table()``) — per-contract,
+           accounts for MiFID II RTS 11 liquidity-dependent regimes.
+        2. Hardcoded tables below (fallback when IB cache not populated).
+
+    Args:
+        symbol: Internal trading symbol (e.g., "MKS.L", "AAPL", "MES-FUT")
+        price: Current price (needed for banded tick sizes like LSE)
+
+    Returns:
+        Minimum tick size for the exchange/instrument
+    """
+    sym_upper = symbol.upper()
+
+    # IB-sourced cache — per-contract, highest priority
+    if sym_upper in _ib_tick_cache:
+        bands = _ib_tick_cache[sym_upper]
+        tick = bands[0][1]  # default: first band
+        for low_edge, increment in bands:
+            if price >= low_edge:
+                tick = increment
+            else:
+                break
+        return tick
+
+    # Futures — specific tick per contract
+    if sym_upper in _FUTURES_TICK_SIZES:
+        return _FUTURES_TICK_SIZES[sym_upper]
+
+    # LSE — banded tick sizes (prices in GBp)
+    if sym_upper.endswith(".L"):
+        for threshold, tick in _LSE_TICK_BANDS:
+            if price < threshold:
+                return tick
+        return 1.0
+
+    # TSE — banded tick sizes (prices in JPY)
+    if sym_upper.endswith(".T"):
+        for threshold, tick in _TSE_TICK_BANDS:
+            if price < threshold:
+                return tick
+        return 100.0
+
+    # HKEX — banded tick sizes (prices in HKD)
+    if sym_upper.endswith(".HK"):
+        for threshold, tick in _HK_TICK_BANDS:
+            if price < threshold:
+                return tick
+        return 5.0
+
+    # Forex — 4 decimal places for most pairs, 2 for JPY
+    if sym_upper.endswith("-FX"):
+        return 0.01 if "JPY" in sym_upper else 0.0001
+
+    # Default (US stocks, .MI, .MC, .PA, .DE, .SI, .NS, CFDs)
+    return 0.01
+
+
+def round_to_tick_size(price: float | None, tick_size: float = 0.01) -> float | None:
     """
     Round price to valid tick size for the exchange.
 
-    Most exchanges use 0.01 tick size for stocks > $1.
-    This ensures numpy float64 noise doesn't cause Error 110.
+    Ensures prices conform to exchange minimum price variation (Error 110).
+    Decimal places are derived from tick_size (not hardcoded to 2).
 
     Args:
         price: The price to round
         tick_size: Minimum price increment (default 0.01)
 
     Returns:
-        Price rounded to tick size
+        Price rounded to tick size, or None if input is None
     """
     if price is None:
         return None
     # Convert to Python float first to avoid numpy precision issues
     price = float(price)
-    # Round to tick size
-    return round(round(price / tick_size) * tick_size, 2)
+    # Round to tick size, then round to correct decimal places
+    decimals = _tick_decimals(tick_size)
+    return round(round(price / tick_size) * tick_size, decimals)
 
 
 class OrderType(Enum):
@@ -108,7 +313,7 @@ class OrderRequest:
         )
     """
 
-    contract: any  # Contract object
+    contract: Any  # Contract object
     action: str  # 'BUY' o 'SELL'
     quantity: float
     order_type: OrderType = OrderType.MARKET
@@ -125,6 +330,8 @@ class OrderRequest:
     outside_rth: bool = False  # Permitir fuera de horario regular
     transmit: bool = True  # Transmitir inmediatamente
     parent_id: int | None = None  # Para órdenes bracket
+    cash_qty: float | None = None  # For crypto BUY MKT: spend this USD amount
+    symbol: str = ""  # Internal symbol for tick size lookup (e.g., "MKS.L")
 
 
 @dataclass
@@ -132,7 +339,7 @@ class OrderInfo:
     """Información de una orden"""
 
     order_id: int
-    contract: any
+    contract: Any
     action: str
     quantity: float
     order_type: str
@@ -181,7 +388,7 @@ class OrderManager:
     - Cancelación
     """
 
-    def __init__(self, ib: IB, account_id: str):
+    def __init__(self, ib: Any, account_id: str):
         """
         Inicializa Order Manager
 
@@ -196,13 +403,19 @@ class OrderManager:
         self.account_id = account_id
 
         # Tracking de órdenes
-        self.active_orders: dict[int, Trade] = {}  # order_id -> Trade
-        self.completed_orders: list[Trade] = []
+        self.active_orders: dict[int, Any] = {}  # order_id -> Trade
+        self.completed_orders: list[Any] = []
 
         # Callbacks
         self.on_order_filled: Callable | None = None
         self.on_order_cancelled: Callable | None = None
         self.on_order_error: Callable | None = None
+
+        # Error message tracking (reqId -> error string), bounded to 500 entries
+        self._last_error_messages: dict[int, str] = {}
+        self._MAX_ERROR_MESSAGES = 500
+        self.ib.errorEvent += self._on_order_error
+        self.ib.orderStatusEvent += self._on_order_status
 
         logger.info(f"OrderManager initialized for account {account_id}")
 
@@ -217,16 +430,34 @@ class OrderManager:
             Order ID si exitoso, None si falla
         """
         try:
-            # Validar request
-            if not self._validate_order_request(order_request):
-                logger.error("Order request validation failed")
-                return None
+            # Validar request (raises on failure)
+            self._validate_order_request(order_request)
 
-            # Crear orden según tipo
+            # Detect crypto contracts
+            is_crypto_contract = (
+                hasattr(order_request.contract, "secType")
+                and order_request.contract.secType == "CRYPTO"
+            )
+
+            # Crear orden segun tipo
+            order: Any
             if order_request.order_type == OrderType.MARKET:
-                order = MarketOrder(
-                    action=order_request.action, totalQuantity=order_request.quantity
-                )
+                if is_crypto_contract and order_request.action == "BUY":
+                    # IB crypto BUY MKT requires cashQty (USD amount), not totalQuantity
+                    cash_amount = order_request.cash_qty or (
+                        order_request.quantity * 100  # fallback: estimate from qty
+                    )
+                    order = MarketOrder(action="BUY", totalQuantity=0)
+                    order.cashQty = cash_amount
+                    logger.info(
+                        f"Crypto BUY MKT: cashQty=${cash_amount:.2f} "
+                        f"(instead of qty={order_request.quantity})"
+                    )
+                else:
+                    order = MarketOrder(
+                        action=order_request.action,
+                        totalQuantity=order_request.quantity,
+                    )
 
             elif order_request.order_type == OrderType.LIMIT:
                 if order_request.limit_price is None:
@@ -268,7 +499,11 @@ class OrderManager:
                 return None
 
             # Configurar opciones comunes
-            order.tif = order_request.time_in_force.value
+            # IB crypto MKT orders MUST use IOC (Immediate or Cancel)
+            if is_crypto_contract and order_request.order_type == OrderType.MARKET:
+                order.tif = "IOC"
+            else:
+                order.tif = order_request.time_in_force.value
             order.outsideRth = order_request.outside_rth
 
             # IBKR Bracket Order Flow:
@@ -298,6 +533,8 @@ class OrderManager:
                     # Last bracket order triggers transmission of all orders
                     is_last = i == len(bracket_orders) - 1
                     bracket_order.transmit = is_last
+                    # TWS API: 50ms delay between bracket submissions prevents Error 10006
+                    _time.sleep(0.05)
                     bracket_trade = self.ib.placeOrder(
                         order_request.contract, bracket_order
                     )
@@ -310,7 +547,7 @@ class OrderManager:
                 f"Order complete: ID={parent_order_id}, {order_request.action} {order_request.quantity} {order_request.contract.symbol}"
             )
 
-            return parent_order_id
+            return int(parent_order_id)
 
         except Exception as e:
             logger.error(f"❌ Error placing order: {e}")
@@ -318,7 +555,7 @@ class OrderManager:
 
     def _create_bracket_orders(
         self, order_request: OrderRequest, parent_order_id: int
-    ) -> list[Order]:
+    ) -> list[Any]:
         """
         Crea órdenes bracket (Stop Loss y Take Profit)
 
@@ -329,18 +566,28 @@ class OrderManager:
         Returns:
             Lista de órdenes bracket
         """
-        bracket_orders = []
+        bracket_orders: list[Any] = []
 
-        # Determinar acción opuesta
+        # Determinar accion opuesta
         opposite_action = "SELL" if order_request.action == "BUY" else "BUY"
 
         # Determine TIF for bracket orders (inherit from parent request)
         # CRITICAL: Crypto requires GTC, DAY is invalid for crypto exchanges
         bracket_tif = order_request.time_in_force.value
 
+        # Determine tick size from symbol (if provided) for Error 110 prevention
+        tick = (
+            get_tick_size(order_request.symbol, order_request.stop_loss or 0)
+            if order_request.symbol
+            else 0.01
+        )
+
         # Stop Loss (with tick size rounding to avoid Error 110)
         if order_request.stop_loss:
-            sl_price = round_to_tick_size(order_request.stop_loss)
+            sl_price = (
+                round_to_tick_size(order_request.stop_loss, tick)
+                or order_request.stop_loss
+            )
             sl_order = StopOrder(
                 action=opposite_action,
                 totalQuantity=order_request.quantity,
@@ -356,7 +603,15 @@ class OrderManager:
 
         # Take Profit (with tick size rounding to avoid Error 110)
         if order_request.take_profit:
-            tp_price = round_to_tick_size(order_request.take_profit)
+            tp_tick = (
+                get_tick_size(order_request.symbol, order_request.take_profit)
+                if order_request.symbol
+                else tick
+            )
+            tp_price = (
+                round_to_tick_size(order_request.take_profit, tp_tick)
+                or order_request.take_profit
+            )
             tp_order = LimitOrder(
                 action=opposite_action,
                 totalQuantity=order_request.quantity,
@@ -372,23 +627,18 @@ class OrderManager:
 
         return bracket_orders
 
-    def _validate_order_request(self, order_request: OrderRequest) -> bool:
+    def _validate_order_request(self, order_request: OrderRequest) -> None:
         """
         Validate order request before submission.
 
-        Improvement (2026-01-20):
-            - Buying power validation
-            - Price validation (positive, reasonable)
-            - Symbol format validation
-            - Better error messages with custom exceptions
-
-        Returns:
-            True if valid, False if invalid
-
         Raises:
-            IBKROrderValidationError: If validation fails with details
+            IBKROrderValidationError: If validation fails with details.
+            IBKRInsufficientFundsError: If buying power check fails.
         """
-        from ibkr.exceptions import IBKRInsufficientFundsError, IBKROrderValidationError
+        from src.ibkr.exceptions import (
+            IBKRInsufficientFundsError,
+            IBKROrderValidationError,
+        )
 
         validation_errors = []
 
@@ -491,7 +741,31 @@ class OrderManager:
                 symbol=getattr(order_request.contract, "symbol", "Unknown"),
             )
 
-        return True
+    def _on_order_error(
+        self, reqId: int, errorCode: int, errorString: str, *args
+    ) -> None:
+        """IB errorEvent callback — capture rejection reasons per order."""
+        if reqId > 0:
+            self._last_error_messages[reqId] = f"Error {errorCode}: {errorString}"
+            # Evict oldest entries if over limit
+            if len(self._last_error_messages) > self._MAX_ERROR_MESSAGES:
+                oldest_key = next(iter(self._last_error_messages))
+                del self._last_error_messages[oldest_key]
+
+    def _on_order_status(self, trade: Any) -> None:
+        """IB orderStatusEvent callback — move terminal orders to completed."""
+        _TERMINAL = {"Filled", "Cancelled", "Inactive", "ApiCancelled"}
+        try:
+            oid = trade.order.orderId
+            status = trade.orderStatus.status
+            if status in _TERMINAL and oid in self.active_orders:
+                self.completed_orders.append(self.active_orders.pop(oid))
+        except Exception:
+            pass  # Never crash on status event
+
+    def get_last_error(self, order_id: int) -> str:
+        """Get the last IB error message for an order, or empty string."""
+        return self._last_error_messages.get(order_id, "")
 
     def cancel_order(self, order_id: int) -> bool:
         """
@@ -524,6 +798,7 @@ class OrderManager:
         new_quantity: float | None = None,
         new_limit_price: float | None = None,
         new_stop_price: float | None = None,
+        tick_size: float = 0.01,
     ) -> bool:
         """
         Modifica una orden existente
@@ -550,15 +825,29 @@ class OrderManager:
                 order.totalQuantity = new_quantity
 
             if new_limit_price is not None:
-                order.lmtPrice = new_limit_price
+                order.lmtPrice = (
+                    round_to_tick_size(new_limit_price, tick_size) or new_limit_price
+                )
 
             if new_stop_price is not None:
-                order.auxPrice = new_stop_price
+                order.auxPrice = (
+                    round_to_tick_size(new_stop_price, tick_size) or new_stop_price
+                )
 
             # Re-enviar orden modificada
             self.ib.placeOrder(trade.contract, order)
 
-            logger.info(f"✅ Order {order_id} modified")
+            # Brief wait for IB async validation
+            self.ib.sleep(0.3)
+
+            # Verify modification was accepted
+            if trade.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled"):
+                logger.warning(
+                    f"Order {order_id} modify rejected (status={trade.orderStatus.status})"
+                )
+                return False
+
+            logger.info(f"Order {order_id} modified")
             return True
 
         except Exception as e:
@@ -575,7 +864,7 @@ class OrderManager:
         Returns:
             Dict with keys 'sl_order_id' and 'tp_order_id', values may be None
         """
-        result = {"sl_order_id": None, "tp_order_id": None}
+        result: dict[str, int | None] = {"sl_order_id": None, "tp_order_id": None}
 
         for order_id, trade in self.active_orders.items():
             order = trade.order
@@ -587,6 +876,108 @@ class OrderManager:
                     result["tp_order_id"] = order_id
 
         return result
+
+    def wait_for_bracket_ids(
+        self,
+        parent_order_id: int,
+        timeout: float = 10.0,
+        poll_interval: float = 0.5,
+    ) -> dict[str, int | None]:
+        """
+        Poll for bracket child order IDs until found or timeout.
+
+        After placing a bracket order, IB may take a moment to register
+        the child SL/TP orders. This method polls until at least the SL
+        order ID is available, or the timeout expires.
+
+        Args:
+            parent_order_id: Parent order ID from create_order().
+            timeout: Maximum seconds to wait.
+            poll_interval: Seconds between polls.
+
+        Returns:
+            Dict with 'sl_order_id' and 'tp_order_id' (may be None on timeout).
+        """
+        start = _time.time()
+
+        while _time.time() - start < timeout:
+            result = self.get_bracket_order_ids(parent_order_id)
+
+            # Return as soon as we find the SL order (critical for protection)
+            if result["sl_order_id"] is not None:
+                elapsed = _time.time() - start
+                logger.info(
+                    f"Bracket IDs found in {elapsed:.1f}s: "
+                    f"SL={result['sl_order_id']}, TP={result['tp_order_id']}"
+                )
+                return result
+
+            # Process IB events to let new orders register
+            try:
+                self.ib.sleep(poll_interval)
+            except Exception:
+                _time.sleep(poll_interval)  # Fallback when IB event loop unavailable
+
+        # Timeout
+        logger.warning(
+            f"Bracket IDs not found for parent {parent_order_id} "
+            f"after {timeout}s timeout"
+        )
+        return self.get_bracket_order_ids(parent_order_id)
+
+    def wait_for_fill(
+        self,
+        order_id: int,
+        timeout: float = 10.0,
+        poll_interval: float = 0.2,
+    ) -> bool:
+        """Wait for a parent order to be filled or detect rejection.
+
+        IB validates orders asynchronously — placeOrder() returns an ID
+        immediately, but the order may be rejected 50-200ms later.
+        This polls the order status until it reaches a terminal state.
+
+        Args:
+            order_id: Parent order ID from create_order().
+            timeout: Maximum seconds to wait.
+            poll_interval: Seconds between polls.
+
+        Returns:
+            True if the order was filled, False if rejected/cancelled/timeout.
+        """
+        start = _time.time()
+        trade = self.active_orders.get(order_id)
+        if not trade:
+            logger.error(f"wait_for_fill: order {order_id} not found")
+            return False
+
+        while _time.time() - start < timeout:
+            # Process IB events to receive status updates
+            try:
+                self.ib.sleep(poll_interval)
+            except Exception:
+                _time.sleep(poll_interval)  # Fallback when IB event loop unavailable
+
+            status = trade.orderStatus.status
+            if status == "Filled":
+                logger.info(f"Order {order_id} filled in {_time.time() - start:.1f}s")
+                return True
+
+            # Terminal failure states
+            if status in ("Cancelled", "Inactive", "ApiCancelled"):
+                logger.warning(
+                    f"Order {order_id} rejected: status={status} "
+                    f"after {_time.time() - start:.1f}s"
+                )
+                return False
+
+        # Timeout — check one more time
+        status = trade.orderStatus.status
+        if status == "Filled":
+            return True
+
+        logger.warning(f"Order {order_id} fill timeout ({timeout}s): status={status}")
+        return False
 
     def get_order_status(self, order_id: int) -> OrderInfo | None:
         """
@@ -695,7 +1086,7 @@ class OrderManager:
         logger.info(f"✅ Cancelled {count} orders")
         return count
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"OrderManager(account={self.account_id}, active_orders={len(self.active_orders)})"
 
 
@@ -719,8 +1110,8 @@ if __name__ == "__main__":
 
     print("\n📝 OrderRequest example:")
     print("""
-    from ibkr.connector import IBKRConnector
-    from ibkr.orders import OrderManager, OrderRequest, OrderType
+    from src.ibkr.connector import IBKRConnector
+    from src.ibkr.orders import OrderManager, OrderRequest, OrderType
 
     # Connect to IB
     connector = IBKRConnector(host='127.0.0.1', port=7497)

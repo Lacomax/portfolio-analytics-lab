@@ -12,9 +12,21 @@ with a single canonical function.
 Pure function: no I/O, no config access. All parameters passed in.
 """
 
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from typing import Any
 
-from src.core.symbol_classifier import is_crypto, is_leveraged_etf
+from src.core.futures_registry import get_cfd_spec, get_contract_spec, get_forex_spec
+from src.core.symbol_classifier import (
+    is_cfd_index,
+    is_crypto,
+    is_forex,
+    is_futures,
+    is_leveraged_etf,
+)
+
+# NOTE: trading_config imports commission (circular), so MetFuturesLimits
+# must stay as a lazy import inside calculate_commission().
 
 
 @dataclass(frozen=True)
@@ -79,7 +91,7 @@ class CommissionSchedule:
         )
 
     @classmethod
-    def from_config_dict(cls, raw: dict) -> "CommissionSchedule":
+    def from_config_dict(cls, raw: dict[str, Any]) -> "CommissionSchedule":
         """Build from config.yaml 'commissions' section dict.
 
         Args:
@@ -131,7 +143,7 @@ def calculate_commission(
     price: float,
     symbol: str,
     schedule: CommissionSchedule | None = None,
-    leveraged_set: set[str] | None = None,
+    leveraged_set: AbstractSet[str] | None = None,
 ) -> float:
     """Calculate realistic commission including spread and non-linear slippage.
 
@@ -160,6 +172,32 @@ def calculate_commission(
         size_ratio = 1.0
     else:
         size_ratio = value / schedule.typical_trade_size
+
+    if is_futures(symbol):
+        # All futures: flat per-contract commission from registry
+        spec = get_contract_spec(symbol)
+        if spec:
+            return max(spec.commission_per_side, shares * spec.commission_per_side)
+        # Fallback for unknown futures (shouldn't happen with registry)
+        from src.core.trading_config import MetFuturesLimits
+
+        met = MetFuturesLimits()
+        return max(met.commission_min, shares * met.commission_per_contract)
+
+    if is_forex(symbol):
+        # Forex: basis-point commission on notional value
+        forex_spec = get_forex_spec(symbol)
+        if forex_spec:
+            comm = value * (forex_spec.commission_bps / 10000)
+            return max(forex_spec.commission_min, comm)
+        return max(2.00, value * 0.00002)  # fallback: 0.20 bps, $2 min
+
+    if is_cfd_index(symbol):
+        # CFD indices: spread-based cost (no explicit IBKR commission)
+        cfd_spec = get_cfd_spec(symbol)
+        if cfd_spec:
+            return value * (cfd_spec.spread_bps / 10000)
+        return value * 0.0001  # fallback: 1 bps
 
     if is_crypto(symbol):
         # Crypto: flat percentage
@@ -200,7 +238,7 @@ def calculate_roundtrip_commission(
     exit_price: float,
     symbol: str,
     schedule: CommissionSchedule | None = None,
-    leveraged_set: set[str] | None = None,
+    leveraged_set: AbstractSet[str] | None = None,
 ) -> float:
     """Calculate total round-trip commission (entry + exit).
 
@@ -231,7 +269,7 @@ def calculate_dynamic_breakeven_pct(
     entry_price: float,
     shares: float,
     schedule: CommissionSchedule | None = None,
-    leveraged_set: set[str] | None = None,
+    leveraged_set: AbstractSet[str] | None = None,
     buffer_multiplier: float = 1.2,
     ceiling_pct: float = 2.0,
 ) -> float:

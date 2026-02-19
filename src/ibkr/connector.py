@@ -16,7 +16,7 @@ Requirements:
     pip install ib-async
 
 Usage:
-    from ibkr.connector import IBKRConnector
+    from src.ibkr.connector import IBKRConnector
 
     connector = IBKRConnector(
         host='127.0.0.1',
@@ -29,12 +29,16 @@ Usage:
         print(f"Net Liquidation: ${account_info['NetLiquidation']}")
 """
 
+from __future__ import annotations
+
+import atexit
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Dict, List, Optional
+from typing import Any
 
 try:
     from ib_async import (
@@ -53,36 +57,20 @@ try:
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
-    # Create dummy classes for type hints
+    # Fallback: use Any so pyright doesn't complain about attribute access
+    IB: Any = object  # type: ignore[no-redef]
+    Contract: Any = object  # type: ignore[no-redef]
+    Stock: Any = object  # type: ignore[no-redef]
+    Future: Any = object  # type: ignore[no-redef]
+    Crypto: Any = object  # type: ignore[no-redef]
+    Order: Any = object  # type: ignore[no-redef]
+    MarketOrder: Any = object  # type: ignore[no-redef]
+    LimitOrder: Any = object  # type: ignore[no-redef]
+    StopOrder: Any = object  # type: ignore[no-redef]
 
-    class IB:
-        pass
-
-    class Contract:
-        pass
-
-    class Stock:
-        pass
-
-    class Future:
-        pass
-
-    class Crypto:
-        pass
-
-    class Order:
-        pass
-
-    class MarketOrder:
-        pass
-
-    class LimitOrder:
-        pass
-
-    class StopOrder:
-        pass
-
-    print("WARNING: ib-async not installed. Install with: pip install ib-async")
+    logging.getLogger(__name__).warning(
+        "ib-async not installed. Install with: pip install ib-async"
+    )
 
 
 # Setup logging
@@ -112,7 +100,7 @@ class AccountInfo:
     available_funds: float
     excess_liquidity: float
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "account_id": self.account_id,
             "net_liquidation": self.net_liquidation,
@@ -141,7 +129,7 @@ class IBKRConnector:
         auto_reconnect: bool = True,
         max_reconnect_attempts: int = 5,
         readonly: bool = False,
-        account_id: Optional[str] = None,
+        account_id: str | None = None,
     ):
         """
         Inicializa el conector IBKR
@@ -163,7 +151,11 @@ class IBKRConnector:
 
         self.host = host
         self.port = port
-        self.client_id = client_id
+        self.base_client_id = client_id  # Preferred client ID
+        self.client_id = (
+            client_id  # Actual connected client ID (may differ after fallback)
+        )
+        self.max_client_id_offset = 5  # Try base_id through base_id+5
         self.timeout = timeout
         self.auto_reconnect = auto_reconnect
         self.max_reconnect_attempts = max_reconnect_attempts
@@ -171,17 +163,31 @@ class IBKRConnector:
         self.account_id = account_id
 
         # IB object
-        self.ib: Optional[IB] = None
+        self.ib: Any = None
         self.status = ConnectionStatus.DISCONNECTED
         self.reconnect_attempts = 0
         self._reconnecting = False  # Prevents recursive reconnect loops
 
         # Callbacks
-        self.on_connected_callback: Optional[Callable] = None
-        self.on_disconnected_callback: Optional[Callable] = None
-        self.on_error_callback: Optional[Callable] = None
+        self.on_connected_callback: Callable | None = None
+        self.on_disconnected_callback: Callable | None = None
+        self.on_error_callback: Callable | None = None
 
-        # Note: self.account_id already set from constructor parameter (line 134)
+        # Farm status tracking (set by IB info codes 2104/2108)
+        self.market_data_farm_ok: bool = False
+
+        # Error 326 tracking: set by _on_error callback, checked by connect() loop
+        self._error_326_seen: bool = False
+        # Suppress auto-reconnect during initial connect() loop
+        self._initial_connecting: bool = False
+        # Deferred reconnect flag: set by _on_error() for critical errors,
+        # checked by ensure_connected() on the next scan cycle. This avoids
+        # calling blocking reconnect() from within the ib_async event loop
+        # callback, which causes "This event loop is already running" (v3.59.2).
+        self._needs_reconnect: bool = False
+
+        # Register cleanup on process exit
+        self._register_cleanup()
 
         logger.info(f"IBKRConnector initialized: {host}:{port} (client_id={client_id})")
 
@@ -193,102 +199,214 @@ class IBKRConnector:
             self.account_type = "LIVE"
             logger.warning("💰 LIVE TRADING MODE - Real money at risk!")
 
-    def connect(self, max_retries: Optional[int] = None) -> bool:
+    def _clear_stale_session(self, cid: int) -> None:
+        """Try to clear a stale IB session by quick connect+disconnect.
+
+        When a previous instance crashed without disconnecting, the IB Gateway
+        holds the client ID for ~30-60s. A quick connect+disconnect forces
+        the stale session to release sooner.
+
+        Args:
+            cid: Client ID to clear
         """
-        Connect to TWS/IB Gateway with exponential backoff retry.
+        try:
+            temp_ib = IB()
+            temp_ib.connect(
+                host=self.host,
+                port=self.port,
+                clientId=cid,
+                timeout=5,
+                readonly=True,
+            )
+            temp_ib.disconnect()
+            time.sleep(1)  # Brief pause for Gateway to process disconnect
+            logger.info(f"[STALE] Cleared stale session for client_id={cid}")
+        except Exception:
+            pass  # Stale session might already be gone, or connect failed
+
+    def _try_connect_with_id(
+        self, cid: int, connect_timeout: int | None = None
+    ) -> bool:
+        """Attempt connection with a specific client ID.
+
+        Args:
+            cid: Client ID to use
+            connect_timeout: Override timeout for this attempt (uses self.timeout if None)
+
+        Returns:
+            True if connected successfully
+        """
+        timeout = connect_timeout if connect_timeout is not None else self.timeout
+
+        # Create fresh IB instance
+        if self.ib is None:
+            self.ib = IB()
+            self.ib.connectedEvent += self._on_connected
+            self.ib.disconnectedEvent += self._on_disconnected
+            self.ib.errorEvent += self._on_error
+
+        self.ib.connect(
+            host=self.host,
+            port=self.port,
+            clientId=cid,
+            timeout=timeout,
+            readonly=self.readonly,
+        )
+
+        if self.ib.isConnected():
+            self.client_id = cid
+            self.status = ConnectionStatus.CONNECTED
+            self.reconnect_attempts = 0
+
+            accounts = self.ib.managedAccounts()
+            if accounts:
+                self.account_id = accounts[0]
+                logger.info(
+                    f"[OK] Connected to account: {self.account_id} (client_id={cid})"
+                )
+            else:
+                logger.warning("[WARN] No managed accounts found")
+            return True
+
+        return False
+
+    def _register_cleanup(self) -> None:
+        """Register atexit handler to ensure IB disconnects on process exit."""
+
+        def _cleanup() -> None:
+            if self.ib and self.ib.isConnected():
+                try:
+                    self.ib.disconnect()
+                    logger.info("IB disconnected (atexit cleanup)")
+                except Exception:
+                    pass  # Best-effort cleanup
+
+        atexit.register(_cleanup)
+
+    def connect(
+        self,
+        max_retries: int | None = None,
+        zombie_wait_seconds: int = 30,
+    ) -> bool:
+        """
+        Connect to TWS/IB Gateway with stale session clearing and ID fallback.
+
+        Connection strategy (per retry attempt):
+        1. Clear stale session on base_client_id (quick connect+disconnect)
+        2. Try base_client_id
+        3. If Error 326 (ID in use), try base_id+1, +2, ..., +5
+        4. If all IDs exhausted, wait and retry the whole sequence
 
         Args:
             max_retries: Override max attempts (uses self.max_reconnect_attempts if None)
+            zombie_wait_seconds: Wait time between retry rounds when all IDs fail
 
         Returns:
             True if connection successful, False if failed
 
-        Improvement (2026-01-20):
-            - Exponential backoff: 1s, 2s, 4s, 8s, 16s
-            - 90% of socket errors resolve with retry
-            - Better error messages with custom exceptions
+        Improvement (2026-02-06):
+            - Stale session clearing (quick connect+disconnect)
+            - Client ID fallback: base_id through base_id+5
+            - atexit cleanup to prevent future zombie sessions
+            - Exponential backoff between retry rounds
         """
-        from ibkr.exceptions import IBKRConnectionError
+        from src.ibkr.exceptions import IBKRConnectionError
 
         max_attempts = (
             max_retries if max_retries is not None else self.max_reconnect_attempts
         )
 
-        for attempt in range(max_attempts):
-            try:
+        self._initial_connecting = True
+        try:
+            for attempt in range(max_attempts):
                 if attempt > 0:
-                    # Exponential backoff: 1s, 2s, 4s, 8s, 16s (max 16s)
-                    wait_time = min(2**attempt, 16)
+                    # Exponential backoff between retry rounds: 5s, 10s, 20s, 30s (max)
+                    wait_time = min(5 * (2 ** (attempt - 1)), zombie_wait_seconds)
                     logger.info(
-                        f"Retry attempt {attempt + 1}/{max_attempts} in {wait_time}s..."
+                        f"Retry round {attempt + 1}/{max_attempts} in {wait_time}s..."
                     )
                     time.sleep(wait_time)
 
-                logger.info(
-                    f"Connecting to IB at {self.host}:{self.port} (attempt {attempt + 1}/{max_attempts})..."
-                )
                 self.status = ConnectionStatus.CONNECTING
 
-                # Create IB instance if needed
-                if self.ib is None:
-                    self.ib = IB()
+                # Step 1: Try to clear stale session on base ID
+                self._clear_stale_session(self.base_client_id)
 
-                    # Event handlers
-                    self.ib.connectedEvent += self._on_connected
-                    self.ib.disconnectedEvent += self._on_disconnected
-                    self.ib.errorEvent += self._on_error
+                # Step 2: Try base_client_id, then fallback IDs
+                for offset in range(self.max_client_id_offset + 1):
+                    cid = self.base_client_id + offset
 
-                # Connect
-                self.ib.connect(
-                    host=self.host,
-                    port=self.port,
-                    clientId=self.client_id,
-                    timeout=self.timeout,
-                    readonly=self.readonly,
-                )
+                    # Reset Error 326 flag before each ID attempt
+                    self._error_326_seen = False
 
-                # Verify connection
-                if self.ib.isConnected():
-                    self.status = ConnectionStatus.CONNECTED
-                    self.reconnect_attempts = 0
+                    try:
+                        # Reset IB instance for each ID attempt
+                        self.ib = None
 
-                    # Get managed accounts
-                    accounts = self.ib.managedAccounts()
-                    if accounts:
-                        self.account_id = accounts[0]
+                        # Use shorter timeout for fallback IDs (Error 326 comes in <2s)
+                        connect_timeout = self.timeout if offset == 0 else 10
+
                         logger.info(
-                            f"[OK] Connected to account: {self.account_id} (attempt {attempt + 1})"
+                            f"Connecting to IB at {self.host}:{self.port} "
+                            f"(client_id={cid}, round {attempt + 1}/{max_attempts})..."
                         )
-                    else:
-                        logger.warning("[WARN] No managed accounts found")
 
-                    return True
-                else:
-                    logger.warning(f"[WARN] Connection failed on attempt {attempt + 1}")
-                    if attempt < max_attempts - 1:
-                        continue  # Try again
-                    else:
-                        self.status = ConnectionStatus.ERROR
-                        return False
+                        if self._try_connect_with_id(
+                            cid, connect_timeout=connect_timeout
+                        ):
+                            return True
 
-            except Exception as e:
-                logger.error(f"[ERR] Connection error (attempt {attempt + 1}): {e}")
+                        # Connected but isConnected() returned False
+                        logger.warning(
+                            f"[WARN] Connection to client_id={cid} did not verify"
+                        )
 
-                if attempt < max_attempts - 1:
-                    continue  # Try again
-                else:
-                    # Final attempt failed
+                    except Exception as e:
+                        # Check Error 326 flag (set by _on_error callback)
+                        # This is the primary detection: ib_async fires Error 326 via
+                        # callback, then the blocking connect() eventually times out
+                        # with an empty TimeoutError — so string matching doesn't work.
+                        if self._error_326_seen:
+                            logger.warning(
+                                f"[ZOMBIE] client_id={cid} in use, trying next..."
+                            )
+                            self.ib = None
+                            continue  # Try next client ID
+
+                        # Fallback: also check exception string
+                        error_msg = str(e).lower()
+                        if "clientid" in error_msg or "already in use" in error_msg:
+                            logger.warning(
+                                f"[ZOMBIE] client_id={cid} in use, trying next..."
+                            )
+                            self.ib = None
+                            continue  # Try next client ID
+
+                        # Other connection error — don't try more IDs, go to next retry round
+                        logger.error(
+                            f"[ERR] Connection error with client_id={cid}: {e}"
+                        )
+                        self.ib = None
+                        break  # Exit ID loop, go to next retry round
+
+                # All IDs exhausted for this round
+                if attempt >= max_attempts - 1:
                     self.status = ConnectionStatus.ERROR
                     raise IBKRConnectionError(
-                        f"Failed to connect after {max_attempts} attempts",
+                        f"Failed to connect after {max_attempts} rounds "
+                        f"(tried client_ids {self.base_client_id}-"
+                        f"{self.base_client_id + self.max_client_id_offset}). "
+                        f"Restart IB Gateway or check config.",
                         host=self.host,
                         port=self.port,
-                        last_error=str(e),
-                    ) from e
+                    )
+        finally:
+            self._initial_connecting = False
 
+        self.status = ConnectionStatus.ERROR
         return False
 
-    def disconnect(self):
+    def disconnect(self) -> None:
         """Desconecta de IB"""
         if self.ib and self.ib.isConnected():
             logger.info("Disconnecting from IB...")
@@ -319,7 +437,6 @@ class IBKRConnector:
             # Test connection with lightweight request
             # reqCurrentTime() is fast and doesn't require subscriptions
             current_time = self.ib.reqCurrentTime()
-
             if current_time:
                 logger.debug(
                     f"[OK] Heartbeat check passed (server time: {current_time})"
@@ -337,18 +454,26 @@ class IBKRConnector:
         """
         Ensure connection is alive, reconnect if needed.
 
-        Improvement (2026-01-20):
-            - Auto-reconnect on stale connections
-            - Prevents manual intervention
-            - Critical for unattended trading
+        Also checks the ``_needs_reconnect`` flag set by ``_on_error()``
+        when a critical IB error (504/1100/1101) occurs inside the
+        ib_async event loop callback (where blocking reconnect is not
+        possible).
 
         Returns:
             True if connected (or reconnected successfully)
         """
-        from ibkr.exceptions import IBKRConnectionError
+        from src.ibkr.exceptions import IBKRConnectionError
+
+        # Check deferred reconnect flag from _on_error() callback
+        if self._needs_reconnect:
+            logger.warning(
+                "[RECONNECT] Deferred reconnect flag set — " "forcing reconnection..."
+            )
+            self._needs_reconnect = False
+            # Fall through to the reconnect logic below
 
         # First check if connection is alive
-        if self.is_connection_alive():
+        elif self.is_connection_alive():
             return True
 
         logger.warning("[WARN] Connection not alive, attempting reconnect...")
@@ -411,7 +536,7 @@ class IBKRConnector:
         finally:
             self._reconnecting = False
 
-    def get_account_summary(self) -> Optional[AccountInfo]:
+    def get_account_summary(self) -> AccountInfo | None:
         """
         Obtiene resumen de cuenta
 
@@ -424,8 +549,7 @@ class IBKRConnector:
 
         try:
             # Solicitar resumen de cuenta
-            account_values = self.ib.accountSummary(self.account_id)
-
+            account_values = self.ib.accountSummary(self.account_id or "")
             # Parsear valores (skip non-numeric values like 'INDIVIDUAL')
             values = {}
             for av in account_values:
@@ -437,7 +561,7 @@ class IBKRConnector:
 
             # Crear AccountInfo
             account_info = AccountInfo(
-                account_id=self.account_id,
+                account_id=self.account_id or "",
                 net_liquidation=values.get("NetLiquidation", 0.0),
                 total_cash=values.get("TotalCashValue", 0.0),
                 buying_power=values.get("BuyingPower", 0.0),
@@ -453,7 +577,7 @@ class IBKRConnector:
             logger.error(f"Error getting account summary: {e}")
             return None
 
-    def get_positions(self) -> List[Dict]:
+    def get_positions(self) -> list[dict]:
         """
         Obtiene todas las posiciones abiertas
 
@@ -465,30 +589,21 @@ class IBKRConnector:
             return []
 
         try:
-            positions = self.ib.positions(self.account_id)
-
+            positions = self.ib.positions(self.account_id or "")
             result = []
             for pos in positions:
-                result.append(
-                    {
-                        "contract": pos.contract,
-                        "symbol": pos.contract.symbol,
-                        "position": pos.position,
-                        "avg_cost": pos.avgCost,
-                        "market_price": pos.marketPrice
-                        if hasattr(pos, "marketPrice")
-                        else None,
-                        "market_value": pos.marketValue
-                        if hasattr(pos, "marketValue")
-                        else None,
-                        "unrealized_pnl": pos.unrealizedPNL
-                        if hasattr(pos, "unrealizedPNL")
-                        else None,
-                        "realized_pnl": pos.realizedPNL
-                        if hasattr(pos, "realizedPNL")
-                        else None,
-                    }
-                )
+                pos_data: dict[str, Any] = {
+                    "contract": pos.contract,
+                    "symbol": pos.contract.symbol,
+                    "currency": getattr(pos.contract, "currency", ""),
+                    "position": pos.position,
+                    "avg_cost": pos.avgCost,
+                    "market_price": getattr(pos, "marketPrice", None),
+                    "market_value": getattr(pos, "marketValue", None),
+                    "unrealized_pnl": getattr(pos, "unrealizedPNL", None),
+                    "realized_pnl": getattr(pos, "realizedPNL", None),
+                }
+                result.append(pos_data)
 
             return result
 
@@ -502,28 +617,53 @@ class IBKRConnector:
         security_type: str = "STK",
         exchange: str = "SMART",
         currency: str = "USD",
-    ) -> Contract:
+        last_trade_date: str = "",
+        trading_class: str = "",
+    ) -> Any:
         """
-        Crea un contrato para operar
+        Create a contract for trading.
 
         Args:
-            symbol: Símbolo del instrumento (e.g., 'FDAX', 'AAPL')
-            security_type: Tipo (STK, FUT, OPT, etc.)
-            exchange: Exchange (SMART, DTB, EUREX, etc.)
-            currency: Moneda (USD, EUR, etc.)
+            symbol: Instrument symbol (e.g., 'FDAX', 'AAPL', 'MET')
+            security_type: Type (STK, FUT, OPT, CRYPTO, etc.)
+            exchange: Exchange (SMART, DTB, CME, etc.)
+            currency: Currency (USD, EUR, etc.)
+            last_trade_date: Contract month for futures ("YYYYMM")
 
         Returns:
-            Contract object
+            Contract object, or None if qualification fails
         """
+        contract: Any
         if security_type == "STK":
-            contract = Stock(symbol, exchange, currency)
+            # International stocks: use SMART routing + primaryExchange
+            # Setting exchange directly (e.g. 'TSEJ') fails on paper accounts
+            # that lack direct exchange routing permissions (Error 200).
+            if exchange != "SMART":
+                contract = Stock(symbol, "SMART", currency, primaryExchange=exchange)
+            else:
+                contract = Stock(symbol, exchange, currency)
         elif security_type == "FUT":
-            contract = Future(symbol, exchange=exchange, currency=currency)
+            contract = Future(
+                symbol,
+                exchange=exchange,
+                currency=currency,
+                lastTradeDateOrContractMonth=last_trade_date,
+            )
+            if trading_class:
+                contract.tradingClass = trading_class
         elif security_type == "CRYPTO":
             # Crypto contracts require specific exchange (PAXOS or ZEROHASH)
-            from ib_async import Crypto
-
             contract = Crypto(symbol, exchange, currency)
+        elif security_type == "CFD":
+            # CFD index contracts (IBUS500, IBDE40, etc.)
+            from ib_async import CFD as IbCFD
+
+            contract = IbCFD(symbol, exchange, currency)
+        elif security_type == "CASH":
+            # Forex pairs (EURUSD, GBPUSD, etc.)
+            from ib_async import Forex
+
+            contract = Forex(symbol, exchange, currency)
         else:
             # Contrato genérico
             contract = Contract()
@@ -532,9 +672,20 @@ class IBKRConnector:
             contract.exchange = exchange
             contract.currency = currency
 
-        # Cualificar contrato
+        # Cualificar contrato — verify IB recognizes it
         if self.is_connected():
-            self.ib.qualifyContracts(contract)
+            qualified = self.ib.qualifyContracts(contract)
+            if (
+                not qualified
+                or not hasattr(qualified[0], "conId")
+                or qualified[0].conId == 0
+            ):
+                logger.error(
+                    f"Contract qualification failed for {symbol} "
+                    f"({security_type}/{exchange}/{currency}) — "
+                    "not available on IB"
+                )
+                return None
 
         return contract
 
@@ -544,7 +695,7 @@ class IBKRConnector:
         security_type: str = "STK",
         exchange: str = "SMART",
         currency: str = "USD",
-    ) -> Optional[Dict]:
+    ) -> dict | None:
         """
         Obtiene datos de mercado en tiempo real
 
@@ -555,16 +706,15 @@ class IBKRConnector:
             logger.error("Not connected to IB")
             return None
 
+        contract = None
         try:
             # Crear contrato
             contract = self.create_contract(symbol, security_type, exchange, currency)
 
             # Solicitar datos de mercado
             ticker = self.ib.reqMktData(contract, snapshot=False)
-
             # Esperar un poco para recibir datos
             self.ib.sleep(1)
-
             # Extraer datos
             market_data = {
                 "symbol": symbol,
@@ -583,6 +733,12 @@ class IBKRConnector:
         except Exception as e:
             logger.error(f"Error getting market data: {e}")
             return None
+        finally:
+            if contract is not None:
+                try:
+                    self.ib.cancelMktData(contract)
+                except Exception:
+                    pass
 
     def get_historical_data(
         self,
@@ -593,8 +749,8 @@ class IBKRConnector:
         exchange: str = "SMART",
         currency: str = "USD",
         use_rth: bool = True,
-        what_to_show: Optional[str] = None,
-    ) -> Optional[List[Dict]]:
+        what_to_show: str | None = None,
+    ) -> list[dict] | None:
         """
         Obtiene datos históricos
 
@@ -660,14 +816,14 @@ class IBKRConnector:
             logger.error(f"Error getting historical data: {e}")
             return None
 
-    def check_connection_health(self) -> Dict:
+    def check_connection_health(self) -> dict[str, Any]:
         """
         Verifica el estado de la conexión
 
         Returns:
             Dict con información de salud de la conexión
         """
-        health = {
+        health: dict[str, Any] = {
             "connected": self.is_connected(),
             "status": self.status.value,
             "account_id": self.account_id,
@@ -694,13 +850,13 @@ class IBKRConnector:
     # EVENT HANDLERS
     # ===========================================================================
 
-    def _on_connected(self):
+    def _on_connected(self) -> None:
         """Handler cuando se conecta"""
         logger.info("✅ IB Connected event")
         if self.on_connected_callback:
             self.on_connected_callback()
 
-    def _on_disconnected(self):
+    def _on_disconnected(self) -> None:
         """Handler cuando se desconecta"""
         logger.warning("IB Disconnected event")
         self.status = ConnectionStatus.DISCONNECTED
@@ -708,21 +864,74 @@ class IBKRConnector:
         if self.on_disconnected_callback:
             self.on_disconnected_callback()
 
-        # Auto-reconectar si está habilitado (but not if we're already reconnecting)
-        if self.auto_reconnect and not self._reconnecting:
-            logger.info("Auto-reconnect enabled, attempting to reconnect...")
-            self.reconnect()
+        # Auto-reconectar si está habilitado (but not during initial connect or reconnect)
+        # Use deferred flag — this callback runs inside ib_async's event loop.
+        if (
+            self.auto_reconnect
+            and not self._reconnecting
+            and not self._initial_connecting
+        ):
+            self._needs_reconnect = True
+            logger.info(
+                "Auto-reconnect: deferred flag set "
+                "(will reconnect on next ensure_connected())"
+            )
 
-    def _on_error(self, reqId, errorCode, errorString, contract):
-        """Handler de errores"""
+    def _on_error(
+        self, reqId: int, errorCode: int, errorString: str, contract: Any
+    ) -> None:
+        """Handler de errores.
+
+        IB sends many informational "error" codes that are really just farm
+        status updates (e.g., 2108 = "inactive:ushmds"). These are logged at
+        INFO level and do NOT trigger reconnection or error callbacks.
+        """
+        # Informational farm status messages (not real errors)
+        # 1102: Connectivity between IB and TWS has been restored (NOT critical)
+        # 2103: Market data farm connection is broken
+        # 2104: Market data farm connection is OK
+        # 2105: HMDS data farm connection is broken
+        # 2106: HMDS data farm connection is OK
+        # 2107: HMDS data farm connection is inactive
+        # 2108: Market data farm connection is inactive (e.g., ushmds)
+        # 2119: Market data farm is connecting
+        # 2158: Sec-def data farm connection is OK
+        info_codes = {1102, 2103, 2104, 2105, 2106, 2107, 2108, 2119, 2158}
+        if errorCode in info_codes:
+            logger.info(f"IB Farm Status {errorCode}: {errorString}")
+            # Track farm health for main loop awareness
+            if errorCode in (2104, 2106, 2158):
+                self.market_data_farm_ok = True
+            elif errorCode in (2103, 2105, 2107, 2108):
+                self.market_data_farm_ok = False
+            return
+
+        # Error 326: client ID already in use — set flag for connect() loop
+        if errorCode == 326:
+            self._error_326_seen = True
+            logger.warning(f"IB Error 326: Client ID already in use (reqId={reqId})")
+            return  # Not a real error, handled by connect() fallback
+
         logger.error(f"IB Error {errorCode}: {errorString} (reqId={reqId})")
 
-        # Errores críticos que requieren reconexión
-        critical_errors = [504, 1100, 1101, 1102]
-        if errorCode in critical_errors:
-            logger.error("Critical error detected, attempting reconnection...")
-            if self.auto_reconnect and not self._reconnecting:
-                self.reconnect()
+        # Errores críticos que requieren reconexión.
+        # Set deferred flag instead of calling reconnect() directly — this
+        # callback runs inside ib_async's event loop, and blocking
+        # reconnect() → connect() → ib.connect() uses run_until_complete()
+        # which raises "This event loop is already running" (v3.59.2 fix).
+        # ensure_connected() checks _needs_reconnect on the next scan cycle.
+        critical_errors = [504, 1100, 1101]
+        if (
+            errorCode in critical_errors
+            and self.auto_reconnect
+            and not self._reconnecting
+        ):
+            self._needs_reconnect = True
+            logger.error(
+                "Critical error %d detected — deferred reconnect "
+                "flag set (will reconnect on next ensure_connected())",
+                errorCode,
+            )
 
         if self.on_error_callback:
             self.on_error_callback(reqId, errorCode, errorString)
@@ -731,17 +940,17 @@ class IBKRConnector:
     # CONTEXT MANAGER
     # ===========================================================================
 
-    def __enter__(self):
+    def __enter__(self) -> IBKRConnector:
         """Soporte para 'with' statement"""
         self.connect()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         """Cleanup cuando sale del 'with' statement"""
         self.disconnect()
 
-    def __repr__(self):
-        status_emoji = "✅" if self.is_connected() else "❌"
+    def __repr__(self) -> str:
+        status_emoji = "\u2705" if self.is_connected() else "\u274c"
         return f"IBKRConnector({status_emoji} {self.host}:{self.port}, {self.account_type})"
 
 

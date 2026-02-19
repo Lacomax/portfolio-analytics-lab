@@ -45,13 +45,16 @@ class AlphaDecayMetrics:
     message: str
 
 
-def calculate_sharpe(trades: list[dict], risk_free_rate: float = 0.05) -> float:
+def calculate_sharpe(
+    trades: list[dict], risk_free_rate: float = 0.05, is_crypto: bool = False
+) -> float:
     """
     Calculate Sharpe ratio from trade list.
 
     Args:
         trades: List of trades with 'pnl_pct' field
         risk_free_rate: Annual risk-free rate (default 5%)
+        is_crypto: If True, annualize with 365 days instead of 250
 
     Returns:
         Sharpe ratio (annualized)
@@ -70,10 +73,10 @@ def calculate_sharpe(trades: list[dict], risk_free_rate: float = 0.05) -> float:
     if std_return == 0:
         return 0.0
 
-    # Annualize assuming ~250 trading days
-    # Daily Sharpe * sqrt(250)
-    sharpe = (mean_return - (risk_free_rate / 250)) / std_return
-    sharpe_annualized = sharpe * np.sqrt(250)
+    # Annualize: 365 for crypto (24/7 market), 250 for stocks
+    trading_days = 365 if is_crypto else 250
+    sharpe = (mean_return - (risk_free_rate / trading_days)) / std_return
+    sharpe_annualized = sharpe * np.sqrt(trading_days)
 
     return float(sharpe_annualized)
 
@@ -110,7 +113,7 @@ def calculate_profit_factor(trades: list[dict]) -> float:
     if gross_loss == 0:
         return float("inf") if gross_profit > 0 else 0.0
 
-    return gross_profit / gross_loss
+    return float(gross_profit / gross_loss)
 
 
 def filter_trades_by_days(trades: list[dict], days: int) -> list[dict]:
@@ -220,7 +223,7 @@ def detect_alpha_decay(
         is_degrading = True
         alert_level = "CRITICAL" if sharpe_ratio < 0.5 else "WARNING"
         messages.append(
-            f"Sharpe degraded {(1-sharpe_ratio)*100:.1f}% (30d={sharpe_30d:.2f} vs 6m={sharpe_6m:.2f})"
+            f"Sharpe degraded {(1 - sharpe_ratio) * 100:.1f}% (30d={sharpe_30d:.2f} vs 6m={sharpe_6m:.2f})"
         )
 
     # Win rate comparison
@@ -268,8 +271,8 @@ def check_all_portfolios(state: dict) -> dict[str, AlphaDecayMetrics]:
     """
     results = {}
 
-    # 4 active portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    # 5 active portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
 
     for pf_name in portfolios:
         pf_data = state.get(pf_name, {})

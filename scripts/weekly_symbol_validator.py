@@ -935,15 +935,17 @@ def validate_batch(symbols: list[dict], workers: int = 1) -> list[ValidationResu
 
 
 def update_candidate_file(filepath: Path, results: list[ValidationResult]) -> int:
-    """Update a candidate file with validation results. Returns count of updates."""
+    """Update a candidate file with validation results. Returns count of updates.
+
+    P2-3 FIX: Use safe_read_json/safe_write_json for FileLock protection.
+    """
     if not filepath.exists():
         return 0
 
-    try:
-        with open(filepath, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception as e:
-        print(f"[Error] Reading {filepath}: {e}")
+    # P2-3 FIX: Use safe_read_json with FileLock
+    data = safe_read_json(filepath, timeout=10.0, default=None)
+    if data is None:
+        print(f"[Error] Reading {filepath}: could not read or parse file")
         return 0
 
     # Create lookup of results
@@ -981,11 +983,9 @@ def update_candidate_file(filepath: Path, results: list[ValidationResult]) -> in
     update_candidates(data)
 
     if updates > 0:
-        try:
-            with open(filepath, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            print(f"[Error] Writing {filepath}: {e}")
+        # P2-3 FIX: Use safe_write_json with FileLock
+        if not safe_write_json(filepath, data, timeout=10.0, indent=2):
+            print(f"[Error] Writing {filepath}: failed to acquire lock or write error")
             return 0
 
     return updates
@@ -1313,7 +1313,7 @@ def print_portfolio_summary() -> None:
             passed = len(data.get("passed", []))
             failed = len(data.get("failed", []))
             total = passed + failed
-            rate = f"{passed/total*100:.1f}%" if total > 0 else "N/A"
+            rate = f"{passed / total * 100:.1f}%" if total > 0 else "N/A"
             print(f"{portfolio:<14} {passed:>8} {failed:>8} {rate:>10}")
 
     print("=" * 70)

@@ -10,7 +10,7 @@ Benefits:
 - Improved logging and debugging
 
 Usage:
-    from ibkr.exceptions import IBKRConnectionError, IBKROrderRejectedError
+    from src.ibkr.exceptions import IBKRConnectionError, IBKROrderRejectedError
 
     try:
         connector.connect()
@@ -53,7 +53,9 @@ class IBKRError(Exception):
 class IBKRConnectionError(IBKRError):
     """Connection to TWS/Gateway failed or lost."""
 
-    def __init__(self, message: str, host: str = None, port: int = None, **context):
+    def __init__(
+        self, message: str, host: str | None = None, port: int | None = None, **context
+    ):
         """
         Initialize connection error.
 
@@ -71,7 +73,7 @@ class IBKRConnectionError(IBKRError):
 class IBKRAuthenticationError(IBKRError):
     """Authentication failed (invalid credentials, account locked, etc.)."""
 
-    def __init__(self, message: str, account_id: str = None, **context):
+    def __init__(self, message: str, account_id: str | None = None, **context):
         """
         Initialize authentication error.
 
@@ -87,7 +89,13 @@ class IBKRAuthenticationError(IBKRError):
 class IBKROrderError(IBKRError):
     """Base class for order-related errors."""
 
-    def __init__(self, message: str, order_id: int = None, symbol: str = None, **context):
+    def __init__(
+        self,
+        message: str,
+        order_id: int | None = None,
+        symbol: str | None = None,
+        **context,
+    ):
         """
         Initialize order error.
 
@@ -108,10 +116,10 @@ class IBKROrderRejectedError(IBKROrderError):
     def __init__(
         self,
         message: str,
-        reason: str = None,
-        order_id: int = None,
-        symbol: str = None,
-        **context
+        reason: str | None = None,
+        order_id: int | None = None,
+        symbol: str | None = None,
+        **context,
     ):
         """
         Initialize order rejected error.
@@ -123,7 +131,9 @@ class IBKROrderRejectedError(IBKROrderError):
             symbol: Symbol
             **context: Additional context
         """
-        super().__init__(message, order_id=order_id, symbol=symbol, reason=reason, **context)
+        super().__init__(
+            message, order_id=order_id, symbol=symbol, reason=reason, **context
+        )
         self.reason = reason
 
 
@@ -133,11 +143,11 @@ class IBKRInsufficientFundsError(IBKROrderError):
     def __init__(
         self,
         message: str,
-        required: float = None,
-        available: float = None,
-        order_id: int = None,
-        symbol: str = None,
-        **context
+        required: float | None = None,
+        available: float | None = None,
+        order_id: int | None = None,
+        symbol: str | None = None,
+        **context,
     ):
         """
         Initialize insufficient funds error.
@@ -156,7 +166,7 @@ class IBKRInsufficientFundsError(IBKROrderError):
             symbol=symbol,
             required=required,
             available=available,
-            **context
+            **context,
         )
         self.required = required
         self.available = available
@@ -168,10 +178,10 @@ class IBKROrderValidationError(IBKROrderError):
     def __init__(
         self,
         message: str,
-        validation_errors: list = None,
-        order_id: int = None,
-        symbol: str = None,
-        **context
+        validation_errors: list | None = None,
+        order_id: int | None = None,
+        symbol: str | None = None,
+        **context,
     ):
         """
         Initialize order validation error.
@@ -188,7 +198,7 @@ class IBKROrderValidationError(IBKROrderError):
             order_id=order_id,
             symbol=symbol,
             validation_errors=validation_errors or [],
-            **context
+            **context,
         )
         self.validation_errors = validation_errors or []
 
@@ -196,7 +206,13 @@ class IBKROrderValidationError(IBKROrderError):
 class IBKRDataError(IBKRError):
     """Data request failed or returned invalid data."""
 
-    def __init__(self, message: str, symbol: str = None, interval: str = None, **context):
+    def __init__(
+        self,
+        message: str,
+        symbol: str | None = None,
+        interval: str | None = None,
+        **context,
+    ):
         """
         Initialize data error.
 
@@ -214,7 +230,13 @@ class IBKRDataError(IBKRError):
 class IBKRTimeoutError(IBKRError):
     """Operation timed out."""
 
-    def __init__(self, message: str, timeout: float = None, operation: str = None, **context):
+    def __init__(
+        self,
+        message: str,
+        timeout: float | None = None,
+        operation: str | None = None,
+        **context,
+    ):
         """
         Initialize timeout error.
 
@@ -232,7 +254,7 @@ class IBKRTimeoutError(IBKRError):
 class IBKRMarketClosedError(IBKRError):
     """Market is closed, operation not allowed."""
 
-    def __init__(self, message: str, symbol: str = None, **context):
+    def __init__(self, message: str, symbol: str | None = None, **context):
         """
         Initialize market closed error.
 
@@ -248,7 +270,7 @@ class IBKRMarketClosedError(IBKRError):
 class IBKRPermissionError(IBKRError):
     """Insufficient permissions for operation."""
 
-    def __init__(self, message: str, operation: str = None, **context):
+    def __init__(self, message: str, operation: str | None = None, **context):
         """
         Initialize permission error.
 
@@ -264,7 +286,7 @@ class IBKRPermissionError(IBKRError):
 class IBKRContractError(IBKRError):
     """Contract/symbol not found or invalid."""
 
-    def __init__(self, message: str, symbol: str = None, **context):
+    def __init__(self, message: str, symbol: str | None = None, **context):
         """
         Initialize contract error.
 
@@ -290,10 +312,8 @@ ERROR_CODE_MAP = {
     1102: (IBKRConnectionError, "Connectivity restored"),
     2103: (IBKRDataError, "Market data farm connection broken"),
     2105: (IBKRDataError, "Market data farm connection restored"),
-
     # Authentication errors
     505: (IBKRAuthenticationError, "Fatal error during login"),
-
     # Order errors
     103: (IBKROrderRejectedError, "Duplicate order ID"),
     104: (IBKROrderRejectedError, "Can't modify filled order"),
@@ -302,20 +322,16 @@ ERROR_CODE_MAP = {
     110: (IBKROrderRejectedError, "Price violates limit"),
     201: (IBKROrderRejectedError, "Order cancelled"),
     202: (IBKROrderRejectedError, "Order cancelled by system"),
-
     # Insufficient funds
     101: (IBKRInsufficientFundsError, "Max order size exceeded"),
     2109: (IBKRInsufficientFundsError, "Order size exceeds available cash"),
-
     # Market data errors
     162: (IBKRDataError, "Historical data error"),
     165: (IBKRDataError, "Historical data service query message"),
     200: (IBKRContractError, "No security definition found"),
     321: (IBKRDataError, "Server validation error"),
-
     # Permission errors
     354: (IBKRPermissionError, "Requested market data not subscribed"),
-
     # Market hours
     399: (IBKRMarketClosedError, "Order message error: market closed"),
 }
@@ -334,18 +350,18 @@ def get_exception_for_code(error_code: int, default_message: str = "") -> IBKREr
     """
     if error_code in ERROR_CODE_MAP:
         exception_class, message = ERROR_CODE_MAP[error_code]
-        return exception_class(message, error_code=error_code)
+        exc: IBKRError = exception_class(message, error_code=error_code)
+        return exc
     else:
         # Unknown error code, return generic error
         return IBKRError(
-            default_message or f"IBKR error {error_code}",
-            error_code=error_code
+            default_message or f"IBKR error {error_code}", error_code=error_code
         )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     # Example usage
-    print("IBKR Custom Exceptions Example\n" + "="*50)
+    print("IBKR Custom Exceptions Example\n" + "=" * 50)
 
     # Connection error
     try:
@@ -353,13 +369,13 @@ if __name__ == '__main__':
             "Failed to connect to IB Gateway",
             host="127.0.0.1",
             port=4002,
-            reason="Connection refused"
+            reason="Connection refused",
         )
     except IBKRConnectionError as e:
         print(f"Connection Error: {e}")
         print(f"  Host: {e.host}")
         print(f"  Port: {e.port}")
-        print(f"  Reason: {e.reason}")
+        print(f"  Reason: {getattr(e, 'reason', '')}")
 
     print()
 
@@ -371,7 +387,7 @@ if __name__ == '__main__':
             order_id=12345,
             symbol="AAPL",
             required=10000,
-            available=5000
+            available=5000,
         )
     except IBKROrderRejectedError as e:
         print(f"Order Rejected: {e}")

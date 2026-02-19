@@ -22,6 +22,7 @@ Usage:
 """
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -29,14 +30,20 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from enum import Enum
 from functools import wraps
+from threading import Lock
 from typing import Any, TypeVar
 
 import pandas as pd
 
+from src.core.symbol_classifier import is_cfd_index, is_forex, is_futures
+from src.market_data.ohlcv_cache import OHLCVCache
 from src.utils.retry import RetryConfig, retry_with_backoff
 
 # HIGH-2 FIX (2026-01-20): Timeout for yfinance calls to prevent infinite hangs
 YAHOO_FETCH_TIMEOUT = 30  # seconds
+
+# Pre-compiled regex pattern for parsing period strings (e.g., "5d", "1mo")
+_RE_PERIOD_FORMAT = re.compile(r"(\d+)([a-z]+)")
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +163,9 @@ class HybridFetcher:
         self.cache_enabled = False
         self.cache_store = None
 
+        # Parquet-based OHLCV disk cache with TTL per timeframe
+        self._ohlcv_cache = OHLCVCache()
+
         if use_config:
             try:
                 from src.config import get_config
@@ -192,9 +202,9 @@ class HybridFetcher:
                         self.cache_store = MarketDataStore(
                             db_path=cache_cfg.get("db_path"), config=cache_cfg
                         )
-                        logger.info("✅ Market data cache enabled")
+                        logger.info("Market data cache enabled")
                     except Exception as cache_err:
-                        logger.warning(f"⚠️ Failed to initialize cache: {cache_err}")
+                        logger.warning(f"Failed to initialize cache: {cache_err}")
                         self.cache_enabled = False
 
                 # Use source from config if not overridden
@@ -231,7 +241,10 @@ class HybridFetcher:
 
         # Check IBKR
         try:
-            from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector  # noqa: F401
+            from src.ibkr.connector import (  # noqa: F401
+                IB_ASYNC_AVAILABLE,
+                IBKRConnector,
+            )
 
             self.sources_available["ibkr"] = IB_ASYNC_AVAILABLE
             if not IB_ASYNC_AVAILABLE:
@@ -291,7 +304,7 @@ class HybridFetcher:
 
         # Try to connect
         try:
-            from ibkr.connector import IBKRConnector
+            from src.ibkr.connector import IBKRConnector
 
             self._ibkr_connector = IBKRConnector(
                 host=str(self.ibkr_config.get("host", "127.0.0.1")),
@@ -310,7 +323,7 @@ class HybridFetcher:
                 return False
 
         except Exception as e:
-            logger.debug(f"IBKR connection check failed: {e}")
+            logger.warning(f"IBKR connection check failed: {e}")
             self._ibkr_connected = False
             return False
 
@@ -338,7 +351,13 @@ class HybridFetcher:
         # Determine if cache should be used
         cache_enabled = self.cache_enabled if use_cache is None else use_cache
 
-        # Try cache first if enabled
+        # Try parquet disk cache first (fast, TTL-based)
+        cached = self._ohlcv_cache.get(symbol, interval)
+        if cached is not None:
+            logger.debug("OHLCV cache hit: %s %s", symbol, interval)
+            return cached
+
+        # Try SQLite cache if enabled
         if cache_enabled and self.cache_store:
             try:
                 # Check if cached data is fresh
@@ -351,15 +370,13 @@ class HybridFetcher:
                         symbol, interval, period_days=period_days
                     )
                     if df is not None and not df.empty:
-                        logger.debug(
-                            f"📦 CACHE HIT: {symbol} {interval} (saved API call)"
-                        )
+                        logger.debug(f"CACHE HIT: {symbol} {interval} (saved API call)")
                         return df
-                    logger.debug(f"💾 Cache hit but empty: {symbol} {interval}")
+                    logger.debug(f"Cache hit but empty: {symbol} {interval}")
                 else:
-                    logger.debug(f"⏰ Cache stale: {symbol} {interval}")
+                    logger.debug(f"Cache stale: {symbol} {interval}")
             except Exception as e:
-                logger.warning(f"⚠️ Cache read error for {symbol}: {e}")
+                logger.warning(f"Cache read error for {symbol}: {e}")
 
         # Determine source
         use_source = source or self.source.value
@@ -383,18 +400,17 @@ class HybridFetcher:
         if df is not None and not df.empty and cache_enabled and self.cache_store:
             try:
                 self.cache_store.store_ohlcv(symbol, interval, df)
-                logger.debug(f"💾 Cached: {symbol} {interval} ({len(df)} bars)")
+                logger.debug(f"Cached: {symbol} {interval} ({len(df)} bars)")
             except Exception as e:
-                logger.warning(f"⚠️ Cache write error for {symbol}: {e}")
+                logger.warning(f"Cache write error for {symbol}: {e}")
+
+        # Write to parquet disk cache for next fetch
+        if df is not None and not df.empty:
+            self._ohlcv_cache.put(symbol, interval, df)
 
         return df
 
-    def _is_crypto(self, symbol: str) -> bool:
-        """Check if symbol is a cryptocurrency."""
-        # HIGH-6 FIX (2026-01-20): Use centralized utility
-        from src.utils.symbol_utils import is_crypto
-
-        return is_crypto(symbol)
+    # _is_crypto removed: use is_crypto() from src.utils.symbol_utils directly
 
     def _period_to_days(self, period: str) -> int:
         """
@@ -408,10 +424,8 @@ class HybridFetcher:
         """
         period = period.lower().strip()
 
-        # Parse the number and unit
-        import re
-
-        match = re.match(r"(\d+)([a-z]+)", period)
+        # Parse the number and unit using module-level compiled regex
+        match = _RE_PERIOD_FORMAT.match(period)
         if not match:
             logger.warning(f"Invalid period format: {period}, defaulting to 1 day")
             return 1
@@ -454,10 +468,51 @@ class HybridFetcher:
         if not symbols:
             return {}
 
-        logger.info(f"Batch fetching {len(symbols)} symbols ({interval})")
+        # Check parquet cache first — only fetch uncached symbols
+        results: dict[str, pd.DataFrame | None] = {}
+        uncached_symbols: list[str] = []
+        for sym in symbols:
+            cached = self._ohlcv_cache.get(sym, interval)
+            if cached is not None:
+                results[sym] = cached
+            else:
+                uncached_symbols.append(sym)
+
+        if not uncached_symbols:
+            logger.info(
+                f"Batch cache hit: all {len(symbols)} symbols served from OHLCV cache"
+            )
+            return results
+
+        logger.info(
+            f"Batch fetching {len(uncached_symbols)} symbols "
+            f"({len(symbols) - len(uncached_symbols)} cached) ({interval})"
+        )
 
         try:
             import yfinance as yf
+
+            # Filter out IB-only symbols that Yahoo doesn't support.
+            # Futures/forex/CFDs in the batch cause HTTP 404 errors AND
+            # contaminate the entire yf.download() batch, making valid
+            # symbols (AAPL, etc.) fail too with NoneType subscripting.
+            yahoo_compatible = [
+                s
+                for s in uncached_symbols
+                if not (is_futures(s) or is_forex(s) or is_cfd_index(s))
+            ]
+            skipped = len(uncached_symbols) - len(yahoo_compatible)
+            if skipped:
+                logger.debug("Skipped %d IB-only symbols from Yahoo batch", skipped)
+                for s in uncached_symbols:
+                    if is_futures(s) or is_forex(s) or is_cfd_index(s):
+                        results.setdefault(s, None)
+            if not yahoo_compatible:
+                return results
+            uncached_symbols = yahoo_compatible
+
+            # Translate internal symbols to Yahoo tickers (MET-FUT → MET=F)
+            yahoo_symbols = [self._to_yahoo_ticker(s) for s in uncached_symbols]
 
             # Apply rate limiting (one call for entire batch)
             self.yahoo_limiter.wait_if_needed()
@@ -468,7 +523,7 @@ class HybridFetcher:
             # Sequential requests stay within Yahoo's ~360 requests/hour limit
             def fetch_batch_with_timeout():
                 return yf.download(
-                    tickers=symbols,
+                    tickers=yahoo_symbols,
                     period=period,
                     interval=interval,
                     group_by="ticker",
@@ -476,50 +531,62 @@ class HybridFetcher:
                     progress=False,
                 )
 
+            batch_timeout = min(60 + (len(uncached_symbols) * 2), 90)
             with ThreadPoolExecutor(max_workers=1) as executor:
                 future = executor.submit(fetch_batch_with_timeout)
                 try:
                     # FIX (2026-01-23): Timeout scales with number of symbols
                     # For bulk queries: 60s + 2s per symbol (up to 90s total)
                     # This prevents hanging on large batches
-                    batch_timeout = min(60 + (len(symbols) * 2), 90)
                     logger.debug(
-                        f"Batch fetch timeout: {batch_timeout}s for {len(symbols)} symbols"
+                        f"Batch fetch timeout: {batch_timeout}s for {len(uncached_symbols)} symbols"
                     )
                     df_batch = future.result(timeout=batch_timeout)
                 except FuturesTimeoutError:
                     logger.warning(
-                        f"Batch fetch TIMEOUT ({batch_timeout}s) for {len(symbols)} symbols - returning partial data"
+                        f"Batch fetch TIMEOUT ({batch_timeout}s) for {len(uncached_symbols)} symbols - returning partial data"
                     )
                     self.yahoo_limiter.backoff_wait()
-                    # Don't return empty - let partial results through
-                    return dict.fromkeys(symbols)
+                    # Return cached results + None for uncached
+                    for sym in uncached_symbols:
+                        results.setdefault(sym, None)
+                    return results
                 except Exception as e:
                     logger.warning(
-                        f"Batch fetch ERROR: {type(e).__name__} for {len(symbols)} symbols: {str(e)[:100]}"
+                        f"Batch fetch ERROR: {type(e).__name__} for {len(uncached_symbols)} symbols: {str(e)[:100]}"
                     )
                     self.yahoo_limiter.backoff_wait()
-                    return dict.fromkeys(symbols)
+                    for sym in uncached_symbols:
+                        results.setdefault(sym, None)
+                    return results
 
             if df_batch is None:
-                logger.warning(f"Batch fetch returned None for {len(symbols)} symbols")
-                return dict.fromkeys(symbols)
+                logger.warning(
+                    f"Batch fetch returned None for {len(uncached_symbols)} symbols"
+                )
+                for sym in uncached_symbols:
+                    results.setdefault(sym, None)
+                return results
 
             if df_batch.empty:
                 logger.warning(
-                    f"Batch fetch returned EMPTY DataFrame for {len(symbols)} symbols"
+                    f"Batch fetch returned EMPTY DataFrame for {len(uncached_symbols)} symbols"
                 )
-                return dict.fromkeys(symbols)
+                for sym in uncached_symbols:
+                    results.setdefault(sym, None)
+                return results
 
             # Parse results per symbol with timeout protection (2026-01-23)
-            results: dict[str, pd.DataFrame | None] = {}
             successful: int = 0
             failed: int = 0
 
-            for symbol in symbols:
+            for symbol in uncached_symbols:
                 try:
+                    # Use Yahoo ticker for column lookup, internal name for results
+                    yahoo_ticker = self._to_yahoo_ticker(symbol)
+
                     # Handle single vs multiple symbols
-                    if len(symbols) == 1:
+                    if len(uncached_symbols) == 1:
                         df = df_batch.copy()
                         # FIX (2026-01-23): Handle MultiIndex columns for single symbol fetch
                         # yfinance returns columns like [('BP.L', 'Open'), ('BP.L', 'Close'), ...]
@@ -532,21 +599,24 @@ class HybridFetcher:
                                 f"Flattened MultiIndex columns for single symbol {symbol}: {list(df.columns)}"
                             )
                     else:
-                        # Multi-ticker format: df[(symbol, 'Close')]
+                        # Multi-ticker format: df[(ticker, 'Close')]
                         try:
                             if hasattr(df_batch.columns, "get_level_values"):
-                                if symbol not in df_batch.columns.get_level_values(0):
+                                if (
+                                    yahoo_ticker
+                                    not in df_batch.columns.get_level_values(0)
+                                ):
                                     results[symbol] = None
                                     failed += 1
                                     continue
-                                df = df_batch[symbol]
+                                df = df_batch[yahoo_ticker]
                             else:
                                 # Fallback for single-level columns
-                                if symbol not in df_batch.columns:
+                                if yahoo_ticker not in df_batch.columns:
                                     results[symbol] = None
                                     failed += 1
                                     continue
-                                df = df_batch[symbol]
+                                df = df_batch[yahoo_ticker]
                         except Exception as e:
                             logger.debug(f"Column access error for {symbol}: {e}")
                             results[symbol] = None
@@ -603,16 +673,17 @@ class HybridFetcher:
                     # symbols that don't trade at certain times (e.g., UK stocks during
                     # US-only hours, or crypto during weekends for stocks-only index).
                     # Dropping NaN ensures each symbol only has valid trading bars.
-                    df = df.dropna()
+                    df = df.dropna()  # pyright: ignore[reportAttributeAccessIssue]
 
                     # Clean bad ticks
-                    df = self._clean_bad_ticks(df, symbol)
+                    df = self._clean_bad_ticks(df, symbol)  # pyright: ignore[reportArgumentType]
 
                     if df.empty:
                         results[symbol] = None
                         failed += 1
                     else:
                         results[symbol] = df
+                        self._ohlcv_cache.put(symbol, interval, df)
                         successful += 1
                         # FIX (2026-01-23): Better logging for debugging data issues
                         bar_count = len(df)
@@ -632,16 +703,53 @@ class HybridFetcher:
 
             self.yahoo_limiter.reset_errors()
             logger.info(
-                f"Batch fetch completed: {successful}/{len(symbols)} successful, {failed} failed"
+                f"Batch fetch completed: {successful}/{len(uncached_symbols)} fetched, {failed} failed, "
+                f"{len(symbols) - len(uncached_symbols)} cached"
             )
             return results
 
         except Exception as e:
             self.yahoo_limiter.backoff_wait()
             logger.error(
-                f"Batch fetch CRITICAL error for {len(symbols)} symbols: {type(e).__name__}: {str(e)[:150]}"
+                f"Batch fetch CRITICAL error for {len(uncached_symbols)} symbols: {type(e).__name__}: {str(e)[:150]}"
             )
-            return dict.fromkeys(symbols)
+            for sym in uncached_symbols:
+                results.setdefault(sym, None)
+            return results
+
+    @staticmethod
+    def _to_yahoo_ticker(symbol: str) -> str:
+        """Translate internal symbol to Yahoo Finance ticker.
+
+        Futures: uses FUTURES_REGISTRY (e.g., MES-FUT → ES=F, MET-FUT → MET=F)
+        Forex: uses FOREX_REGISTRY (e.g., EURUSD-FX → EURUSD=X)
+        All other symbols pass through unchanged.
+        """
+        if symbol.endswith("-FUT"):
+            from src.core.futures_registry import get_contract_spec
+
+            spec = get_contract_spec(symbol)
+            if spec:
+                return spec.yahoo_ticker
+            return symbol
+
+        if symbol.endswith("-FX"):
+            from src.core.futures_registry import get_forex_spec
+
+            fx_spec = get_forex_spec(symbol)
+            if fx_spec:
+                return fx_spec.yahoo_ticker
+            return symbol
+
+        if symbol.endswith("-CFD"):
+            from src.core.futures_registry import get_cfd_spec
+
+            cfd_spec = get_cfd_spec(symbol)
+            if cfd_spec:
+                return cfd_spec.yahoo_ticker
+            return symbol
+
+        return symbol
 
     def _fetch_yahoo(
         self, symbol: str, interval: str, period: str
@@ -649,6 +757,9 @@ class HybridFetcher:
         """Fetch from Yahoo Finance with rate limiting and timeout."""
         try:
             import yfinance as yf
+
+            # Translate internal symbol to Yahoo ticker
+            symbol = self._to_yahoo_ticker(symbol)
 
             # Apply rate limiting
             self.yahoo_limiter.wait_if_needed()
@@ -688,7 +799,7 @@ class HybridFetcher:
             df = df[available_cols]
 
             # Clean bad ticks before returning
-            df = self._clean_bad_ticks(df, symbol)
+            df = self._clean_bad_ticks(df, symbol)  # pyright: ignore[reportArgumentType]
 
             self.yahoo_limiter.reset_errors()
             logger.debug(f"Yahoo: {len(df)} bars for {symbol} ({interval})")
@@ -835,7 +946,7 @@ class HybridFetcher:
             df = df[["open", "high", "low", "close", "volume"]]
 
             # Clean bad ticks before returning
-            df = self._clean_bad_ticks(df, symbol)
+            df = self._clean_bad_ticks(df, symbol)  # pyright: ignore[reportArgumentType]
 
             logger.debug(f"IBKR: {len(df)} bars for {symbol} ({interval})")
             return df
@@ -888,7 +999,7 @@ class HybridFetcher:
                 )
                 # Only remove if it's a small fraction (after-hours data, gaps)
                 if num_zero_vol / len(df) < 0.30:
-                    df = df[~zero_volume].copy()
+                    df = df[~zero_volume].copy()  # pyright: ignore[reportAssignmentType]
                     logger.debug(
                         f"Removed {num_zero_vol} zero-volume bars from {symbol}"
                     )
@@ -910,7 +1021,7 @@ class HybridFetcher:
         if num_outliers > 0:
             logger.warning(
                 f"Bad tick detection: Removed {num_outliers} outlier(s) from {symbol} "
-                f"({num_outliers/len(df)*100:.1f}% of data)"
+                f"({num_outliers / len(df) * 100:.1f}% of data)"
             )
 
             # Remove outlier rows
@@ -919,12 +1030,12 @@ class HybridFetcher:
             # If we removed >20% of data, return original (likely not bad ticks but real volatility)
             if num_outliers / len(df) > 0.20:
                 logger.warning(
-                    f"Too many outliers ({num_outliers/len(df)*100:.1f}%) - "
+                    f"Too many outliers ({num_outliers / len(df) * 100:.1f}%) - "
                     f"likely real volatility, keeping original data"
                 )
                 return df
 
-            return df_clean
+            return df_clean  # pyright: ignore[reportReturnType]
 
         return df
 
@@ -958,8 +1069,6 @@ class HybridFetcher:
 
 # Singleton for shared use (thread-safe)
 # FIX (2026-01-23): Added thread lock to prevent race conditions
-from threading import Lock
-
 _fetcher: HybridFetcher | None = None
 _fetcher_lock = Lock()
 
@@ -1038,7 +1147,7 @@ if __name__ == "__main__":
 
     # Show available sources
     for _name, info in fetcher.get_source_info().items():
-        status = "✅" if info.available else "❌"
+        status = "[OK]" if info.available else "[--]"
         print(f"{status} {info.name}: {info.delay} ({info.cost})")
 
     print("\n" + "-" * 70)
