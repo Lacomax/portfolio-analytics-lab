@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **EOD close + orphan recovery race condition (Bug #69)**: `execute_full_exit()` now sets `CLOSING` state immediately after placing the close order (before `wait_for_fill()`), preventing the orphan monitor from placing a replacement stop during the wait window. Added explicit CLOSING guard in `on_orphaned_order()` as defense-in-depth. Root cause of TIT.MI phantom LONG on 2026-02-19: two BUY orders (close + orphan replacement) both filled at market open, creating an unwanted +8490 position.
+- **Yahoo batch download contamination**: Filter futures/forex/CFDs from `yf.download()` batch in `hybrid_fetcher.py`. IB-only symbols caused 4,334+ HTTP 404 errors/day AND contaminated the batch, making valid symbols fail with NoneType subscripting (246 errors/day).
+- **IB partial exit fractional shares (Error 10243)**: Apply `int()` to partial_shares for non-crypto in `exit_executor.py`. `exit_engine` returns `shares * fraction` as float (e.g. 489*0.5=244.5), which IB rejects.
 
 ## [3.59.2] - 2026-02-19
 
