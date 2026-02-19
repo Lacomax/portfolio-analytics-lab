@@ -1582,6 +1582,15 @@ def execute_partial_exit(
     if partial_shares <= 0:
         return
 
+    # Bug Prevention #21: IB requires integer totalQuantity for non-crypto.
+    # exit_engine calculates shares * fraction → float (e.g. 489*0.5=244.5).
+    # Only spot crypto keeps decimals.
+    is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
+    if not is_spot:
+        partial_shares = int(partial_shares)
+        if partial_shares <= 0:
+            return
+
     exit_price = decision.exit_price or current_price
 
     # Place partial close order
@@ -1590,7 +1599,6 @@ def execute_partial_exit(
         if contract:
             close_action = "SELL" if pos.direction == "long" else "BUY"
             # IB spot crypto BUY MKT requires cashQty (closing short)
-            is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
             cash_qty = None
             if is_spot and close_action == "BUY":
                 cash_qty = round(

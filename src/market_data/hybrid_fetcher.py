@@ -35,6 +35,7 @@ from typing import Any, TypeVar
 
 import pandas as pd
 
+from src.core.symbol_classifier import is_cfd_index, is_forex, is_futures
 from src.market_data.ohlcv_cache import OHLCVCache
 from src.utils.retry import RetryConfig, retry_with_backoff
 
@@ -490,6 +491,25 @@ class HybridFetcher:
 
         try:
             import yfinance as yf
+
+            # Filter out IB-only symbols that Yahoo doesn't support.
+            # Futures/forex/CFDs in the batch cause HTTP 404 errors AND
+            # contaminate the entire yf.download() batch, making valid
+            # symbols (AAPL, etc.) fail too with NoneType subscripting.
+            yahoo_compatible = [
+                s
+                for s in uncached_symbols
+                if not (is_futures(s) or is_forex(s) or is_cfd_index(s))
+            ]
+            skipped = len(uncached_symbols) - len(yahoo_compatible)
+            if skipped:
+                logger.debug("Skipped %d IB-only symbols from Yahoo batch", skipped)
+                for s in uncached_symbols:
+                    if is_futures(s) or is_forex(s) or is_cfd_index(s):
+                        results.setdefault(s, None)
+            if not yahoo_compatible:
+                return results
+            uncached_symbols = yahoo_compatible
 
             # Translate internal symbols to Yahoo tickers (MET-FUT → MET=F)
             yahoo_symbols = [self._to_yahoo_ticker(s) for s in uncached_symbols]
