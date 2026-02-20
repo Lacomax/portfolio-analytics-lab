@@ -706,6 +706,42 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Files affected**: `src/telegram/commands_market.py` (build `/signals` response), any CLI that displays effective entry criteria
 - **Rule**: When multiple thresholds apply to one filter (stock-specific, crypto-specific), always display the most restrictive one (`max` for ≥ constraints, `min` for ≤ constraints). Document which category each signal belongs to so the user understands which threshold applies.
 
+## 83. Silent Crash from Unprotected Main Loop Operations (v3.72.0)
+
+- **Pattern**: In long-running daemons, ALL operations in the main loop must be wrapped in try/except — not just the main cycle. Auxiliary operations such as `cleanup_old_data()`, emergency halt checks, and shutdown handlers in `finally` blocks can all crash independently. If any crashes without a catch, the process dies with no traceback, no heartbeat update, and the watchdog may not detect it for up to 120s.
+- **v3.72.0 bug**: Three unprotected paths in the daemon main loop:
+  1. `cleanup_old_data()` called before the main try/except — an I/O error or unexpected state silently killed the process.
+  2. Emergency halt check logic outside the guarded cycle block — a config read error propagated uncaught.
+  3. `finally` block shutdown handler raised an exception — suppressed the real exit reason and left state files in mid-write.
+- **Prevention**: Wrap every distinct operation in the main loop with its own try/except:
+  ```python
+  # CORRECT — each auxiliary operation is independently guarded
+  try:
+      cleanup_old_data()
+  except Exception:
+      logger.warning("cleanup_old_data failed", exc_info=True)
+
+  try:
+      run_main_cycle()
+  except Exception:
+      logger.error("Main cycle error", exc_info=True)
+
+  # CORRECT — finally block is also guarded
+  try:
+      shutdown()
+  except Exception:
+      logger.warning("Shutdown handler failed", exc_info=True)
+
+  # WRONG — single outer try/except leaves auxiliary ops unguarded
+  try:
+      cleanup_old_data()   # unprotected
+      run_main_cycle()
+  except Exception:
+      logger.error("Cycle error", exc_info=True)
+  ```
+- **Also fixed**: Added a global `FATAL` catch at the outermost level of `main()` so any completely unexpected exception is logged with a full traceback before the process exits. Without it, some Python-level errors (e.g. `SystemExit` from a badly-caught signal) left no log entry.
+- **Rule**: A daemon's liveness depends on its heartbeat being updated each cycle. Any uncaught exception anywhere in the loop body prevents the heartbeat write. Guard every top-level operation independently so one failing component cannot take down the entire process.
+
 ---
 
 ## Quick Checklist Before PR

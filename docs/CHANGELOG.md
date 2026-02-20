@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.72.0 (2026-02-20)
+### Fixed
+- **Silent crash prevention in paper_trader_v4.py main loop** — Three unprotected code paths could kill the daemon process without any traceback: (1) `cleanup_old_data()` call, (2) emergency halt check, (3) `scanner.shutdown()` in the `finally` block. Wrapped all three in try/except with error logging. Added a global `FATAL` exception catch in `main()` so any unhandled exception is logged before the process exits.
+- **MCL-FUT Yahoo ticker unreliable** — `MCL=F` (Micro Crude Light) was frequently returning empty or stale data from Yahoo Finance. Changed to `CL=F` (WTI Crude, same underlying, highly liquid). Updated `data/symbol_registry.json` and `src/core/futures_registry.py`.
+- **Indicator optimizer skipping US stocks** — `load_market_groups()` in `backtests/indicator_optimizer_config.py` iterated keys with `startswith("validated_")` but the US stocks key is `"validated"` (no suffix), so all 110 US stocks were silently excluded. Also excluded the crypto market group from optimization (crypto signals use different scoring). Optimizer now sees 444 symbols across 7 markets (was 342 across 7 + crypto).
+
+### Added
+- **`skip_crypto` parameter in `load_validated_symbols()`** — `src/utils/watchlist.py` now accepts `skip_crypto=True` to exclude the 8 spot crypto symbols from the returned watchlist. Paper trader passes this flag since crypto trading is disabled, reducing the scan universe from 452 to 444 symbols and avoiding unnecessary fetch attempts.
+
+### Improved
+- **yfinance log noise suppression** — `hybrid_fetcher.py` sets the `yfinance` logger to `CRITICAL` level at import time. Eliminates ~5,800 `ERROR "possibly delisted"` messages per log rotation that accounted for roughly 15% of all log output.
+
 ## v3.71.1 (2026-02-20)
 ### Fixed
 - **4h batch fetch timeout — futures/forex/CFDs invisible in scanner** — Individual Yahoo fallback for 94 IB-only symbols ran sequentially (~188s), exceeding `BATCH_TIMEOUT=180s`. All 4h symbols (crypto, futures, forex, CFDs, European, Asian) returned zero data. Fix: concurrent `ThreadPoolExecutor(max_workers=5)` runs IB-only individual fetches and Yahoo batch download in parallel. Total time = max(IB, Yahoo) ≈ 90s instead of sum ≈ 173s. Also fixed: df_batch processing loop was iterating `uncached_symbols` (overwriting IB-only results) instead of `yahoo_compatible`; unconditional `return results` after try/except block discarded successful batch data.

@@ -191,9 +191,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (452 Total)
+## Validated Symbols (452 Total, 444 Active)
 
-US Stocks (111), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European (154: .L/.MC/.PA/.MI/.DE/.AS/.SW/.OL/.AT/.LS/.HE/.CO/.ST), Asian (73: .T/.SI/.HK/.NS/.AX/.TW/.KS), Emerging (3: .BA/.JO). **Full list**: `data/validated_watchlist.json`
+US Stocks (111), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European (154: .L/.MC/.PA/.MI/.DE/.AS/.SW/.OL/.AT/.LS/.HE/.CO/.ST), Asian (73: .T/.SI/.HK/.NS/.AX/.TW/.KS), Emerging (3: .BA/.JO). **Full list**: `data/validated_watchlist.json` (444 active, 8 crypto excluded from paper trader scan)
 
 ---
 
@@ -220,9 +220,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-20**: v3.72.0 — Silent crash prevention (3 unprotected paths wrapped), crypto scan skip (444 symbols), MCL-FUT Yahoo CL=F fix, yfinance log noise suppressed, optimizer US stocks fix (110 symbols were invisible).
 **2026-02-20**: v3.71.0 — Centralized Symbol Registry: replaced 7 scattered modules with `data/symbol_registry.json` (452 symbols) + `src/core/symbol_registry.py` (~730 LOC). SymbolEntry frozen dataclass. ~50 files migrated. 4,741 parity tests. 8,021 total tests.
 **2026-02-20**: v3.70.4 — Dashboard symbol names (456 entries) + Friday Close reason redundancy fix.
-**2026-02-20**: v3.70.2 — Futures/CFDs invisible in scanner: batch fetch individual Yahoo fallback. CFDs bypass stock market hours. Scanned count shows actual fetched. 3,270 tests.
 
 ---
 
