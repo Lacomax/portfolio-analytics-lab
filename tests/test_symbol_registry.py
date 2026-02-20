@@ -1,6 +1,8 @@
 """Parity tests: verify symbol_registry matches old scattered modules exactly.
 
 Tests every function for all 452 symbols to guarantee zero regression.
+Uses bulk-loop pattern: one test per function iterates all symbols, collects
+failures, and reports them in a single assertion for fast execution.
 """
 
 from __future__ import annotations
@@ -48,75 +50,112 @@ for _cat in _CATEGORIES:
     ALL_SYMBOLS.extend(_WL.get(_cat, []))
 
 # =============================================================================
-# CLASSIFICATION PARITY
+# CLASSIFICATION PARITY (bulk: 8 tests cover all 452 symbols each)
 # =============================================================================
 
 
 class TestClassificationParity:
     """Every is_*() and get_*() must match old module output for all 452 symbols."""
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_is_crypto(self, sym: str) -> None:
-        assert reg.is_crypto(sym) == old_is_crypto(sym), f"is_crypto({sym})"
+    def test_is_crypto_all(self) -> None:
+        failures = [s for s in ALL_SYMBOLS if reg.is_crypto(s) != old_is_crypto(s)]
+        assert (
+            not failures
+        ), f"is_crypto mismatch for {len(failures)} symbols: {failures}"
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_is_futures(self, sym: str) -> None:
-        assert reg.is_futures(sym) == old_is_futures(sym), f"is_futures({sym})"
+    def test_is_futures_all(self) -> None:
+        failures = [s for s in ALL_SYMBOLS if reg.is_futures(s) != old_is_futures(s)]
+        assert (
+            not failures
+        ), f"is_futures mismatch for {len(failures)} symbols: {failures}"
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_is_forex(self, sym: str) -> None:
-        assert reg.is_forex(sym) == old_is_forex(sym), f"is_forex({sym})"
+    def test_is_forex_all(self) -> None:
+        failures = [s for s in ALL_SYMBOLS if reg.is_forex(s) != old_is_forex(s)]
+        assert (
+            not failures
+        ), f"is_forex mismatch for {len(failures)} symbols: {failures}"
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_is_cfd_index(self, sym: str) -> None:
-        assert reg.is_cfd_index(sym) == old_is_cfd_index(sym), f"is_cfd_index({sym})"
+    def test_is_cfd_index_all(self) -> None:
+        failures = [
+            s for s in ALL_SYMBOLS if reg.is_cfd_index(s) != old_is_cfd_index(s)
+        ]
+        assert (
+            not failures
+        ), f"is_cfd_index mismatch for {len(failures)} symbols: {failures}"
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_is_crypto_futures(self, sym: str) -> None:
-        assert reg.is_crypto_futures(sym) == old_is_crypto_futures(
-            sym
-        ), f"is_crypto_futures({sym})"
+    def test_is_crypto_futures_all(self) -> None:
+        failures = [
+            s
+            for s in ALL_SYMBOLS
+            if reg.is_crypto_futures(s) != old_is_crypto_futures(s)
+        ]
+        assert (
+            not failures
+        ), f"is_crypto_futures mismatch for {len(failures)} symbols: {failures}"
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_get_region(self, sym: str) -> None:
-        assert reg.get_region(sym) == old_get_region(sym), f"get_region({sym})"
+    def test_get_region_all(self) -> None:
+        failures = [
+            f"{s}: new={reg.get_region(s)} old={old_get_region(s)}"
+            for s in ALL_SYMBOLS
+            if reg.get_region(s) != old_get_region(s)
+        ]
+        assert not failures, (
+            f"get_region mismatch for {len(failures)} symbols:\n" + "\n".join(failures)
+        )
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_get_market_group(self, sym: str) -> None:
-        assert reg.get_market_group(sym) == old_get_market_group(
-            sym
-        ), f"get_market_group({sym})"
+    def test_get_market_group_all(self) -> None:
+        failures = [
+            f"{s}: new={reg.get_market_group(s)} old={old_get_market_group(s)}"
+            for s in ALL_SYMBOLS
+            if reg.get_market_group(s) != old_get_market_group(s)
+        ]
+        assert not failures, (
+            f"get_market_group mismatch for {len(failures)} symbols:\n"
+            + "\n".join(failures)
+        )
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_classify_asset(self, sym: str) -> None:
-        old_val = old_classify_asset(sym)
-        new_val = reg.classify_asset(sym)
-        assert str(new_val.value) == str(
-            old_val.value
-        ), f"classify_asset({sym}): {old_val} vs {new_val}"
+    def test_classify_asset_all(self) -> None:
+        failures = []
+        for s in ALL_SYMBOLS:
+            old_val = old_classify_asset(s)
+            new_val = reg.classify_asset(s)
+            if str(new_val.value) != str(old_val.value):
+                failures.append(f"{s}: new={new_val} old={old_val}")
+        assert not failures, (
+            f"classify_asset mismatch for {len(failures)} symbols:\n"
+            + "\n".join(failures)
+        )
 
 
 # =============================================================================
-# CURRENCY PARITY
+# CURRENCY PARITY (bulk: 2 tests cover all 452 symbols each)
 # =============================================================================
 
 
 class TestCurrencyParity:
     """Currency functions must match old currency.py for all 452 symbols."""
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_get_currency_for_symbol(self, sym: str) -> None:
-        assert reg.get_currency_for_symbol(sym) == old_get_currency(
-            sym
-        ), f"get_currency_for_symbol({sym})"
+    def test_get_currency_for_symbol_all(self) -> None:
+        failures = [
+            f"{s}: new={reg.get_currency_for_symbol(s)} old={old_get_currency(s)}"
+            for s in ALL_SYMBOLS
+            if reg.get_currency_for_symbol(s) != old_get_currency(s)
+        ]
+        assert not failures, (
+            f"get_currency_for_symbol mismatch for {len(failures)} symbols:\n"
+            + "\n".join(failures)
+        )
 
-    @pytest.mark.parametrize("sym", ALL_SYMBOLS)
-    def test_get_fx_rate(self, sym: str) -> None:
-        old_val = old_get_fx_rate(sym)
-        new_val = reg.get_fx_rate(sym)
-        assert (
-            abs(old_val - new_val) < 0.0001
-        ), f"get_fx_rate({sym}): {old_val} vs {new_val}"
+    def test_get_fx_rate_all(self) -> None:
+        failures = []
+        for s in ALL_SYMBOLS:
+            old_val = old_get_fx_rate(s)
+            new_val = reg.get_fx_rate(s)
+            if abs(old_val - new_val) >= 0.0001:
+                failures.append(f"{s}: new={new_val} old={old_val}")
+        assert not failures, (
+            f"get_fx_rate mismatch for {len(failures)} symbols:\n" + "\n".join(failures)
+        )
 
     def test_get_price_in_usd_samples(self) -> None:
         """Verify price conversion matches for sample symbols."""
@@ -152,59 +191,82 @@ class TestCurrencyParity:
 
 
 # =============================================================================
-# CONTRACT SPEC PARITY
+# CONTRACT SPEC PARITY (bulk: 3 tests cover all registries)
 # =============================================================================
 
 
 class TestContractSpecParity:
     """Contract spec lookups must match old futures_registry.py."""
 
-    @pytest.mark.parametrize("sym", list(OLD_FUTURES_REG.keys()))
-    def test_futures_spec_fields(self, sym: str) -> None:
+    def test_futures_spec_fields_all(self) -> None:
         """Every futures spec field must match the old registry."""
-        old_spec = OLD_FUTURES_REG[sym]
-        new_spec = reg.get_contract_spec(sym)
-        assert new_spec is not None, f"get_contract_spec({sym}) returned None"
-        assert new_spec.multiplier == old_spec.multiplier, f"{sym} multiplier"
-        assert (
-            new_spec.margin_per_contract == old_spec.margin_per_contract
-        ), f"{sym} margin_per_contract"
-        assert (
-            new_spec.commission_per_side == old_spec.commission_per_side
-        ), f"{sym} commission_per_side"
-        assert new_spec.cycle == old_spec.cycle, f"{sym} cycle"
-        assert new_spec.expiry_rule == old_spec.expiry_rule, f"{sym} expiry_rule"
-        assert new_spec.roll_days == old_spec.roll_days, f"{sym} roll_days"
-        assert new_spec.yahoo_ticker == old_spec.yahoo_ticker, f"{sym} yahoo"
+        failures = []
+        for sym in OLD_FUTURES_REG:
+            old_spec = OLD_FUTURES_REG[sym]
+            new_spec = reg.get_contract_spec(sym)
+            if new_spec is None:
+                failures.append(f"{sym}: get_contract_spec returned None")
+                continue
+            for field in [
+                "multiplier",
+                "margin_per_contract",
+                "commission_per_side",
+                "cycle",
+                "expiry_rule",
+                "roll_days",
+                "yahoo_ticker",
+            ]:
+                old_val = getattr(old_spec, field)
+                new_val = getattr(new_spec, field)
+                if old_val != new_val:
+                    failures.append(f"{sym}.{field}: new={new_val} old={old_val}")
+        assert not failures, (
+            f"Futures spec mismatches ({len(failures)}):\n" + "\n".join(failures)
+        )
 
-    @pytest.mark.parametrize("sym", list(OLD_FOREX_REG.keys()))
-    def test_forex_spec_fields(self, sym: str) -> None:
+    def test_forex_spec_fields_all(self) -> None:
         """Every forex spec field must match the old registry."""
-        old_spec = OLD_FOREX_REG[sym]
-        new_spec = reg.get_forex_spec(sym)
-        assert new_spec is not None, f"get_forex_spec({sym}) returned None"
-        assert new_spec.ib_base == old_spec.ib_base, f"{sym} ib_base"
-        assert new_spec.ib_quote == old_spec.ib_quote, f"{sym} ib_quote"
-        assert new_spec.pip_size == old_spec.pip_size, f"{sym} pip_size"
-        assert new_spec.min_lot == old_spec.min_lot, f"{sym} min_lot"
-        assert (
-            new_spec.commission_bps == old_spec.commission_bps
-        ), f"{sym} commission_bps"
-        assert (
-            new_spec.commission_min == old_spec.commission_min
-        ), f"{sym} commission_min"
-        assert new_spec.yahoo_ticker == old_spec.yahoo_ticker, f"{sym} yahoo"
+        failures = []
+        for sym in OLD_FOREX_REG:
+            old_spec = OLD_FOREX_REG[sym]
+            new_spec = reg.get_forex_spec(sym)
+            if new_spec is None:
+                failures.append(f"{sym}: get_forex_spec returned None")
+                continue
+            for field in [
+                "ib_base",
+                "ib_quote",
+                "pip_size",
+                "min_lot",
+                "commission_bps",
+                "commission_min",
+                "yahoo_ticker",
+            ]:
+                old_val = getattr(old_spec, field)
+                new_val = getattr(new_spec, field)
+                if old_val != new_val:
+                    failures.append(f"{sym}.{field}: new={new_val} old={old_val}")
+        assert not failures, f"Forex spec mismatches ({len(failures)}):\n" + "\n".join(
+            failures
+        )
 
-    @pytest.mark.parametrize("sym", list(OLD_CFD_REG.keys()))
-    def test_cfd_spec_fields(self, sym: str) -> None:
+    def test_cfd_spec_fields_all(self) -> None:
         """Every CFD spec field must match the old registry."""
-        old_spec = OLD_CFD_REG[sym]
-        new_spec = reg.get_cfd_spec(sym)
-        assert new_spec is not None, f"get_cfd_spec({sym}) returned None"
-        assert new_spec.multiplier == old_spec.multiplier, f"{sym} multiplier"
-        assert new_spec.margin_pct == old_spec.margin_pct, f"{sym} margin_pct"
-        assert new_spec.spread_bps == old_spec.spread_bps, f"{sym} spread_bps"
-        assert new_spec.yahoo_ticker == old_spec.yahoo_ticker, f"{sym} yahoo"
+        failures = []
+        for sym in OLD_CFD_REG:
+            old_spec = OLD_CFD_REG[sym]
+            new_spec = reg.get_cfd_spec(sym)
+            if new_spec is None:
+                failures.append(f"{sym}: get_cfd_spec returned None")
+                continue
+            for field in ["multiplier", "margin_pct", "spread_bps", "yahoo_ticker"]:
+                old_val = getattr(old_spec, field)
+                new_val = getattr(new_spec, field)
+                if old_val != new_val:
+                    failures.append(f"{sym}.{field}: new={new_val} old={old_val}")
+        assert not failures, f"CFD spec mismatches ({len(failures)}):\n" + "\n".join(
+            failures
+        )
 
     def test_futures_registry_count(self) -> None:
         assert len(reg.FUTURES_REGISTRY) == len(OLD_FUTURES_REG)
@@ -334,24 +396,42 @@ class TestRegistryStructure:
 
 
 # =============================================================================
-# YAHOO TICKER PARITY
+# YAHOO TICKER PARITY (bulk: 3 tests cover all registries)
 # =============================================================================
 
 
 class TestYahooTickerParity:
     """to_yahoo_ticker must match old registry lookups."""
 
-    @pytest.mark.parametrize("sym", list(OLD_FUTURES_REG.keys()))
-    def test_futures_yahoo(self, sym: str) -> None:
-        assert reg.to_yahoo_ticker(sym) == OLD_FUTURES_REG[sym].yahoo_ticker
+    def test_futures_yahoo_all(self) -> None:
+        failures = [
+            f"{s}: new={reg.to_yahoo_ticker(s)} old={OLD_FUTURES_REG[s].yahoo_ticker}"
+            for s in OLD_FUTURES_REG
+            if reg.to_yahoo_ticker(s) != OLD_FUTURES_REG[s].yahoo_ticker
+        ]
+        assert not failures, (
+            f"Futures Yahoo mismatches ({len(failures)}):\n" + "\n".join(failures)
+        )
 
-    @pytest.mark.parametrize("sym", list(OLD_FOREX_REG.keys()))
-    def test_forex_yahoo(self, sym: str) -> None:
-        assert reg.to_yahoo_ticker(sym) == OLD_FOREX_REG[sym].yahoo_ticker
+    def test_forex_yahoo_all(self) -> None:
+        failures = [
+            f"{s}: new={reg.to_yahoo_ticker(s)} old={OLD_FOREX_REG[s].yahoo_ticker}"
+            for s in OLD_FOREX_REG
+            if reg.to_yahoo_ticker(s) != OLD_FOREX_REG[s].yahoo_ticker
+        ]
+        assert not failures, f"Forex Yahoo mismatches ({len(failures)}):\n" + "\n".join(
+            failures
+        )
 
-    @pytest.mark.parametrize("sym", list(OLD_CFD_REG.keys()))
-    def test_cfd_yahoo(self, sym: str) -> None:
-        assert reg.to_yahoo_ticker(sym) == OLD_CFD_REG[sym].yahoo_ticker
+    def test_cfd_yahoo_all(self) -> None:
+        failures = [
+            f"{s}: new={reg.to_yahoo_ticker(s)} old={OLD_CFD_REG[s].yahoo_ticker}"
+            for s in OLD_CFD_REG
+            if reg.to_yahoo_ticker(s) != OLD_CFD_REG[s].yahoo_ticker
+        ]
+        assert not failures, f"CFD Yahoo mismatches ({len(failures)}):\n" + "\n".join(
+            failures
+        )
 
     def test_stock_yahoo_is_passthrough(self) -> None:
         assert reg.to_yahoo_ticker("AAPL") == "AAPL"
@@ -406,7 +486,7 @@ class TestParseSymbolParity:
     def test_lse_period_symbols(self) -> None:
         """LSE symbols with periods should have trailing dot in ib_symbol."""
         result = reg.parse_symbol("BA.L")
-        # BA.L → IB symbol "BA." (period-separated on LSE)
+        # BA.L -> IB symbol "BA." (period-separated on LSE)
         assert result["sec_type"] == "STK"
         assert result["exchange"] == "SMART"  # European exchanges route via SMART
         assert result["currency"] == "GBP"

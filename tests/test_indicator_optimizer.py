@@ -582,6 +582,7 @@ class TestEvaluateParamsFast:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 class TestBatchOptimization:
     """Test that BatchIndicatorProblem produces same results as ElementwiseProblem."""
 
@@ -645,6 +646,8 @@ class TestBatchOptimization:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
+@pytest.mark.benchmark
 class TestPerformanceBenchmark:
     """Benchmark: fast path should be at least 5x faster than reference."""
 
@@ -808,6 +811,7 @@ class TestPrintSummary:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 class TestSmokeMiniOptimization:
     """Run a minimal NSGA-II optimization on synthetic data to verify integration."""
 

@@ -55,6 +55,13 @@ python backtests/cpcv_multi_portfolio.py --skip-download --skip-precompute  # Re
 python backtests/cpcv_multi_portfolio.py --skip-crypto               # Skip crypto symbols (~54 min saved)
 python scripts/weekly_symbol_validator.py      # Validate symbols
 
+# TESTING
+pytest                                         # Dev loop (<30s, skips slow)
+pytest -m ""                                   # Full suite (~186s)
+pytest -m slow                                 # Only NSGA-II optimizer tests
+pytest -m "" -n auto                           # Full suite parallel (xdist)
+python -m pytest tests/test_foo.py -x -q       # Single file
+
 # WINDOWS DAEMON MANAGEMENT
 # Start: Start-Process python -ArgumentList 'paper_trader_v4.py' -WindowStyle Hidden
 # Stop:  python daemon_watchdog.py --stop-all
