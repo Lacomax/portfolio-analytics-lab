@@ -4,11 +4,11 @@
 
 ---
 
-## Current State (v3.67.0)
+## Current State (v3.68.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.67.0 |
+| **Version** | v3.68.0 |
 | **Tests** | 3,270 passing (ruff 0, mypy 0, pyright 0) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
@@ -55,6 +55,12 @@ Completed 2026-02-19. TraderState migration (dict→dataclass), typed IBDataSour
 ## ~~Phase 1: v3.67 — Deep Audit~~ DONE
 
 Completed 2026-02-20. 39 fixes across all src/ modules (9 CRIT, 12 HIGH, 18 MED). Key fixes: Wilder's ATR consistency, CORRELATED_PAIRS symmetric, IB tick-size/int-shares, parquet tz_convert, sector_move /100. 3,270 tests.
+
+---
+
+## ~~Phase 1: v3.68 — Log Audit~~ DONE
+
+Completed 2026-02-20. 18 production fixes from 24h log analysis (3 CRIT, 5 HIGH, 5 MED, 5 LOW). Software-stop fallback for IB Error 201, equity sanity check, entry rejection cache, TSE/HKEX board lots, bimonthly_even futures roll, notification persistence, sector cache. 3,270 tests.
 
 ---
 
@@ -163,14 +169,14 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,270 v3.67.0) | Done |
+| **Tests Passing** | 100% | 100% (3,270 v3.68.0) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | CARVER active | Done |
-| **Bug Patterns** | 30+ | 71 in `docs/BUG_PREVENTION.md` | Done |
+| **Bug Patterns** | 30+ | 80 in `docs/BUG_PREVENTION.md` | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
 | **v4.0.0: Multi-IB** | 2-3 portfolios | 1 portfolio | Planned (July 2026) |
@@ -188,6 +194,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.64 (cleanup: dead code, safe JSON, test coverage)~~ DONE
 - ~~Ship v3.66 (IB Live V4 hygiene: TraderState, IBDataSourceConfig, _try_init)~~ DONE
 - ~~Ship v3.67 (deep audit: 39 fixes, Wilder ATR, CORRELATED_PAIRS symmetric, IB tick-size)~~ DONE
+- ~~Ship v3.68 (log audit: 18 production fixes, software-stop fallback, equity sanity, board lots)~~ DONE
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 

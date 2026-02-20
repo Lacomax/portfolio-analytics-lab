@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **71 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **80 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -218,9 +218,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-20**: v3.68.0 — Log audit: 18 production fixes (3 CRIT, 5 HIGH, 5 MED, 5 LOW). Software-stop fallback for Error 201, equity sanity check, entry rejection cache, TSE/HKEX board lots, bimonthly_even futures roll, notification persistence, sector cache. 3,270 tests.
 **2026-02-20**: v3.67.0 — Deep audit: 39 fixes across all src/ (9 CRIT, 12 HIGH, 18 MED). Wilder's ATR, CORRELATED_PAIRS symmetric, IB tick-size/int-shares, parquet tz_convert, sector_move /100. 3,270 tests.
 **2026-02-19**: v3.66.0 — IB Live V4 hygiene: TraderState migration in entry_executor, typed IBDataSourceConfig, force constructor param, _try_init() helper, batched heal save. VIX penalty test fixes. 3,270 tests.
-**2026-02-19**: v3.65.0 — EOD closed-market guard (skip close on already-shut exchanges), import ATR/target in reconciliation, auto-heal imported positions, +97 tests. 3,355 tests.
 
 ---
 
@@ -301,7 +301,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 76-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 80-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

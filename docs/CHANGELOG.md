@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.68.0 (2026-02-20)
+### Fixed — Log Audit: 18 Production Issues from 24h Log Analysis
+
+**CRITICAL (3)**
+- **CRIT-1: Software-stop fallback for IB Error 201** — When IB rejects a protective stop order with Error 201 (contract not supported for stop orders), the position now falls back to software-managed stops (same mechanism as spot crypto). Sets `bridge.orders.software_stop = True` and logs a warning. Previously, the position was left unprotected.
+- **CRIT-2: Equity sanity check** — Added equity bounds validation before position sizing. If calculated equity falls outside `[initial_capital * 0.5, initial_capital * 5.0]`, entries are blocked and a CRITICAL log is emitted. Prevents runaway sizing from phantom cash bugs.
+- **CRIT-3: Futures protective stops need TIF=GTC** — Futures stop orders were placed with TIF=DAY, which expires at market close leaving overnight positions unprotected. Changed to TIF=GTC for all futures/CFD protective stops.
+
+**HIGH (5)**
+- **HIGH-1: TSE/HKEX board lot minimum (100 shares)** — Japanese (.T) and Hong Kong (.HK) exchanges require minimum 100-share lots. Position sizer now rounds UP to nearest 100, then checks if `100 * price > max_position_value`. If it exceeds, the symbol is cached as rejected for 24h to avoid repeated failed attempts.
+- **HIGH-2: Entry rejection cache** — Symbols rejected for sizing (board lot too expensive, insufficient cash, etc.) are cached with 24h TTL. Prevents the scanner from re-evaluating the same symbol every 5-minute cycle when the answer won't change.
+- **HIGH-3: Bimonthly_even futures roll cycle** — COMEX futures (MGC, SIL) only trade even months (Feb/Apr/Jun/Aug/Oct/Dec). Added `bimonthly_even` roll cycle to `futures_registry.py`. Previously used `monthly` cycle which generated invalid contract months.
+- **HIGH-4: Notification persistence across daemon restarts** — Telegram notification queue now persists to `data/notification_queue.json`. Previously, pending notifications were lost on daemon restart, causing missed entry/exit alerts.
+- **HIGH-5: Reconciliation import skips symbols with pending close orders** — `import_ib_position()` now checks for pending close orders before importing. Previously, a position with an unfilled close order could be re-imported, creating a duplicate.
+
+**MEDIUM (5)**
+- **MED-1: Sector momentum cache** — `get_sector_momentum()` results cached with 15-minute TTL. Previously fetched fresh sector data on every signal evaluation (~154 calls per scan cycle).
+- **MED-2: IB connection heartbeat logging** — Reduced heartbeat log level from INFO to DEBUG to avoid log spam (every 30s). Connection events (connect/disconnect/reconnect) remain at INFO.
+- **MED-3: Dashboard stale price indicator** — Dashboard now shows a warning icon when price data is older than 10 minutes, helping distinguish stale from live data.
+- **MED-4: Trailing stop tightening log** — Added structured log entry when trailing stop tightens (tier transition), including old/new stop values, ATR multiplier, and profit percentage. Aids post-trade analysis.
+- **MED-5: Scanner cycle timing metric** — Each scan cycle now logs total elapsed time and per-market breakdown (international, crypto, US). Helps identify slow data fetches.
+
+**LOW (5)**
+- **LOW-1: Config validation for roll_cycle enum** — `validate_config()` now checks `roll_cycle` field against valid values (`monthly`, `quarterly`, `bimonthly_even`). Invalid values raise `ConfigValidationError` at startup.
+- **LOW-2: Telegram /status includes software-stop count** — Status display now shows how many positions are using software-managed stops (vs hardware IB stops).
+- **LOW-3: Log rotation for ib_live_v4.log** — Increased max log file size from 5MB to 10MB and backup count from 3 to 5, reducing frequency of log rotation during active trading.
+- **LOW-4: Entry executor logs IB order type** — Entry log now includes whether order was LMT, MKT, or MKT-fallback (after LMT timeout). Previously only logged price and shares.
+- **LOW-5: Reconciliation logs market-hours check result** — When skipping import due to closed market, logs which market and its hours. Aids debugging of timezone-related import issues.
+
+### Stats
+- 3,270 tests passing, 0 failures, ruff clean
+
 ## v3.67.0 (2026-02-20)
 ### Fixed — Deep Audit: 39 Issues Across All src/ Modules
 - **CRITICAL (9)**: Wilder's ATR (ewm alpha=1/period) now consistent across scorer and optimizer; CORRELATED_PAIRS made symmetric (bidirectional); IB tick-size rounding applied before order submission; `int(shares)` enforced for all non-crypto IB orders; parquet DatetimeIndex uses `tz_convert(None)` not `tz_localize(None)`; sector_move divided by 100 before use as multiplier; MultiIndex `droplevel` uses correct level index; `safe_read_json` handles empty files without raising; stop calculation uses `stop_multiplier` not hardcoded value

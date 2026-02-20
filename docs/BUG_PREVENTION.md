@@ -648,6 +648,34 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   - General: When a test asserts a SPECIFIC rejection reason, ensure the test input passes ALL earlier filters. If a new filter is added upstream, tests asserting downstream rejections will break silently.
 - **Rule**: Score modifiers are global — they affect every test that uses scores near thresholds. When adding a new modifier, the blast radius is ALL tests with scores in the `[threshold, threshold + max_penalty]` range.
 
+## 77. TSE/HKEX Board Lot Minimum — 100 Shares (v3.68.0)
+
+- **Pattern**: Japanese (.T) and Hong Kong (.HK) exchanges enforce a minimum board lot of 100 shares. Position sizer returns e.g. 37 shares, but exchange rejects any order < 100.
+- **Prevention**: After calculating shares, check `is_board_lot_market(symbol)`. If true, round UP to 100: `shares = max(100, math.ceil(shares / 100) * 100)`. Then verify `100 * price <= max_position_value`. If 100 shares exceeds the max position value, cache the rejection for 24h (the price won't change enough to make it viable within one scan cycle).
+- **v3.68.0 bug**: Scanner repeatedly attempted entry on 7203.T (Toyota, ~$25 USD) every 5-minute cycle, calculating 37 shares each time, getting rejected by sizing, wasting ~2s per attempt.
+- **Rule**: Always check minimum lot size AFTER `int(shares)` but BEFORE submitting to IB. Board lot markets: `.T` (TSE, 100), `.HK` (HKEX, 100).
+
+## 78. IB Error 201 = Stop Order Not Supported — Fall Back to Software Stops (v3.68.0)
+
+- **Pattern**: IB Error 201 on a protective stop order means the contract does not support stop orders at the exchange level. The entry order filled, but the bracket stop was rejected.
+- **Prevention**: In the error handler for protective stop placement, check for Error 201. If detected, set `bridge.orders.software_stop = True` and let the exit engine manage stops in software (same polling mechanism as spot crypto). Log at WARNING level.
+- **v3.68.0 context**: Same root cause as spot crypto (Error 10292 for bracket orders) but different error code. Affects some international stock exchanges that don't support native stop orders.
+- **Rule**: Any instrument that triggers Error 201 or 10292 on stop placement must fall back to software-managed stops. The position is unprotected if the daemon crashes — same trade-off as spot crypto.
+
+## 79. Futures Protective Stops Need TIF=GTC, Not DAY (v3.68.0)
+
+- **Pattern**: Futures/CFD protective stop orders placed with `TIF=DAY` expire at market close. If the position is held overnight (common for swing trading), it becomes unprotected until the next cycle places a new stop at market open.
+- **Prevention**: Always use `TIF=GTC` (Good Till Cancelled) for protective stop orders on futures and CFDs. DAY is only appropriate for entry orders where you want automatic cancellation.
+- **v3.68.0 bug**: MGC (Micro Gold) position held overnight had its protective stop expire at 17:00 ET (COMEX close). Position was unprotected from 17:00 to 18:00 (COMEX reopen). A gap move during that window would have been unmitigated.
+- **Rule**: Entry orders = DAY or IOC. Protective stops = GTC. Trailing stop modifications preserve GTC.
+
+## 80. Bimonthly Roll Cycle — COMEX MGC/SIL Only Trade Even Months (v3.68.0)
+
+- **Pattern**: Most futures trade every month (`monthly`) or every quarter (`quarterly`). COMEX Micro Gold (MGC) and Silver (SIL) only trade even months: Feb, Apr, Jun, Aug, Oct, Dec.
+- **Prevention**: Use `roll_cycle="bimonthly_even"` in the futures registry for MGC and SIL. The roll logic must skip odd months when calculating the next contract expiry. `get_next_expiry(bimonthly_even)` returns the next even month's expiry.
+- **v3.68.0 bug**: MGC was configured as `monthly`, so the roll calculator generated a March contract (MGCJ26) which doesn't exist. IB rejected the contract qualification, and the scanner silently skipped MGC every cycle.
+- **Rule**: When adding a new futures contract to the registry, verify its delivery/expiry months on the exchange website. Common patterns: `monthly` (most), `quarterly` (index futures), `bimonthly_even` (COMEX metals).
+
 ---
 
 ## Quick Checklist Before PR
@@ -683,3 +711,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] Notification function signatures accept what callers actually send (keyword args)?
 - [ ] Stop order "Filled" status NOT treated as orphan/unhealthy (auto-untrack, no replacement)?
 - [ ] IB futures `avgCost` divided by multiplier before storing as `entry_price`?
+- [ ] Board lot markets (.T, .HK): shares rounded UP to 100, then checked against max position value?
+- [ ] IB protective stop orders use TIF=GTC (not DAY)?
+- [ ] Futures registry `roll_cycle` matches actual exchange delivery months (monthly/quarterly/bimonthly_even)?
+- [ ] IB Error 201 on stop placement triggers software-stop fallback?
