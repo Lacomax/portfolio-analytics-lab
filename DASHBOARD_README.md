@@ -1,96 +1,231 @@
 # Trading Dashboard - Real-Time Web UI
 
-Web-based HTML dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
+Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.67.0
+**Current Version**: v3.74.0
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Launch Dashboard
 
 ```bash
 python scripts/serve_dashboard.py
+python scripts/serve_dashboard.py --port 9000   # custom port
+python scripts/serve_dashboard.py --no-browser   # don't auto-open browser
 ```
 
 **Access**: http://localhost:8050
 
-The dashboard serves static HTML with JavaScript that polls the data JSON files every 5 seconds for real-time updates.
+## Architecture
 
-## 📊 Features
+### Client-Side Rendering (v3.74.0)
 
-**Single Page Dashboard** with portfolio filtering and interactive charts.
+The dashboard uses a **client-side rendering** architecture. The server sends a static HTML shell on page load, then JavaScript fetches `/api/data` (JSON) and renders all sections in the browser.
 
-### Portfolio Overview
-- Side-by-side comparison of 6 portfolios (CON, HYBRID, SMART, CARVER, MAX, IB Live)
+**Data flow**:
+1. Browser loads `index.html` (static shell with empty `<section>` containers)
+2. `app.js` calls `GET /api/data` on load and every 60 seconds
+3. Server reads state files, fetches live Yahoo prices, returns JSON (~15-50 KB)
+4. JavaScript renders all 9 dashboard sections from the JSON payload
+
+**Previous architecture** (pre-v3.74.0): Server generated full HTML on every request (~556 KB per refresh). The rewrite reduced per-refresh payload by 90%+ and moved rendering logic to the browser.
+
+### File Structure
+
+```
+tradebot/
+  scripts/
+    serve_dashboard.py                  # HTTP server + /api/data endpoint (638 LOC)
+    dashboard_static/
+      index.html                        # Static HTML shell (60 LOC, semantic HTML, CSP, ARIA)
+      app.js                            # Client-side renderer (1,740 LOC)
+      style.css                         # Styles: dynamic classes, pagination, a11y (147 LOC)
+  data/
+    paper_trading_v4.json               # V4 portfolio state
+    ib_live_v4.json                     # IB Live portfolio state
+    v4_signals.json                     # Real-time scanned signals
+    v4_ohlcv_cache.json                 # (legacy, now fetched live by server)
+    symbol_names.json                   # Human-readable symbol names
+```
+
+### Technology Stack
+
+| Layer | Technology | Purpose |
+|-------|-----------|---------|
+| Server | Python `http.server` | Static files + JSON API (port 8050) |
+| Charts | Chart.js 4.x | Equity curves, analytics (donut, bar) |
+| Candlesticks | Lightweight Charts 4.x | OHLCV candlestick charts per position |
+| Rendering | Vanilla JavaScript | No framework dependencies |
+| Data | JSON API (`/api/data`) | 60-second polling via `fetch()` |
+
+## API Endpoint
+
+### `GET /api/data`
+
+Returns a JSON object with all dashboard data. Called on page load and every 60 seconds.
+
+**Response fields**:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `portfolios` | object | Per-portfolio state (equity, positions, trades, metrics) |
+| `all_positions` | array | Aggregated open positions with computed P&L |
+| `all_trades` | array | Aggregated trade history across all portfolios |
+| `signals` | object | Real-time signal scanner results |
+| `ohlcv` | object | OHLCV candle data per open-position symbol (5-min cache) |
+| `symbol_names` | object | Human-readable names for symbols |
+| `version` | string | Git version tag |
+| `config_meta` | object | Config values needed by JS (heat threshold) |
+| `tz_offset` | number | Local timezone offset in seconds (for chart labels) |
+| `metadata` | object | State file metadata (last scan time, etc.) |
+| `now` | string | Server timestamp |
+
+## Dashboard Sections
+
+The dashboard renders 9 sections, each in its own `<section>` element with ARIA labels:
+
+### 1. Portfolio Overview
+- Side-by-side cards for 6 portfolios (CON, HYBRID, SMART, CARVER, MAX, IB Live)
 - Key metrics: Equity, Total P&L, Win Rate, Sharpe Ratio, Max Drawdown
 - Color-coded performance (green = profit, red = loss)
-- Portfolio filter buttons to show/hide specific portfolios
+- Portfolio heat percentage
 
-### Open Positions Table
-- All positions across portfolios
-- Real-time P&L updates
-- Entry time, entry price, current price
-- Stop loss levels, target price, R:R ratio
-- Signal quality and score
-- Unrealized P&L and % gain
-- Sortable by any column
-
-### Interactive Candlestick Charts
-- Individual chart per position
-- 4-hour OHLCV data
-- Entry price horizontal line
-- Stop loss and target price markers
-- Trailing stop indicator
-- Hover tooltips with exact values
-- Zoom and pan controls
-
-### Equity Curves
-- Interactive time-series chart (Plotly)
+### 2. Equity Curves
+- Interactive time-series chart (Chart.js)
 - All 6 portfolio curves overlaid
-- Zoom, pan, toggle portfolios
-- Hover tooltips with exact values
 - $10K initial capital reference line
+- Toggle portfolios on/off via legend
 
-### Trade History
-- Complete trade log with filters
-- Columns: Portfolio, Symbol, Entry, Exit, P&L, P&L %, Duration, Exit Reason
-- Stats Summary: Total trades, Win rate, Total P&L, Avg P&L
-- Sortable by any column
-- Multi-value column filters with localStorage persistence (click filter icon on header)
-- Column sum totals in table footer for numeric columns (P&L, fees, etc.)
+### 3. Candlestick Charts
+- Individual chart per open position (Lightweight Charts)
+- 15-minute OHLCV candles (5-day lookback, 5-min server cache)
+- Entry price, stop loss, and target price markers
+- Portfolio filter with localStorage persistence
 
-## 🔄 Auto-Refresh
+### 4. Open Positions Table
+- PaginatedTable with 50 rows per page
+- Columns: Portfolio, Symbol, Direction, Entry Price, Current Price, Shares, P&L, P&L %, Stop, Target, Quality, Score, Duration
+- Sortable by any column, filterable by portfolio/region/quality
+- Real-time P&L updates
 
-The dashboard automatically polls for updates every **5 seconds** to show the latest:
-- Portfolio equity
-- Open positions
-- Current prices
-- Trade history
-- Equity curves
+### 5. Trade History
+- PaginatedTable with 50 rows per page
+- Columns: Portfolio, Symbol, Entry, Exit, P&L, P&L %, Fees, Duration, Exit Reason
+- Multi-value column filters with localStorage persistence
+- Column sum totals in table footer for numeric columns
 
-**Refresh Method**: JavaScript `fetch()` polls the data files without full page reload.
+### 6. Signal Scanner
+- PaginatedTable showing current scanned signals
+- Columns: Symbol, Region, Score, Quality, Signal, R:R
+- Color-coded quality badges
 
-## 📁 Data Sources
+### 7. Risk Dashboard
+- Portfolio heat gauge (percentage of equity at risk)
+- Heat threshold from config (default 6%)
+- Per-portfolio risk breakdown
+
+### 8. Daily P&L Heatmap
+- Calendar-style P&L visualization
+- Portfolio filter dropdown
+- Color intensity proportional to daily P&L
+
+### 9. Analytics
+- Win rate by exit reason (bar chart)
+- Exit reason distribution (donut chart)
+- Portfolio heat comparison (bar chart)
+
+## Features
+
+### PaginatedTable
+
+Reusable table component used by Positions, Trades, and Signals sections.
+
+- **50 rows per page** with page navigation
+- **Data-level filter**: Click column header filter icon to select/deselect values
+- **Data-level sort**: Click column header to sort ascending/descending
+- **localStorage persistence**: Filter selections survive page refreshes
+- **Column sum totals**: Footer row for numeric columns (P&L, fees)
+- **ARIA attributes**: `aria-sort`, `aria-rowcount` for screen readers
+
+### Auto-Refresh
+
+- **60-second interval**: JSON fetch (~15-50 KB), no full page reload
+- **Countdown badge**: Shows seconds until next refresh in the header
+- **Pause/Resume**: Click pause button or press `P` to toggle
+- **Manual refresh**: Click refresh button or press `R`
+- **Connection loss**: Red banner with timestamp of last successful data
+
+### Error Handling
+
+- **Red banner** (`role="alert"`, `aria-live="assertive"`) on connection loss
+- **Full-screen retry**: If initial load fails, shows centered error with Retry button
+- **Graceful degradation**: On refresh failure, keeps showing last successful data
+
+### Keyboard Shortcuts
+
+| Key | Action |
+|-----|--------|
+| `R` | Manual refresh |
+| `P` | Pause / resume auto-refresh |
+| `Escape` | Close open filter dropdowns |
+
+### Accessibility (ARIA)
+
+- `aria-sort` on sorted table columns
+- `aria-rowcount` on paginated tables
+- `role="alert"` + `aria-live="assertive"` on error banner
+- `role="img"` + `aria-label` on Chart.js canvases
+- `aria-label` on all `<section>` and `<nav>` elements
+- Semantic HTML: `<header>`, `<nav>`, `<main>`, `<section>`, `<footer>`
+
+### Navigation
+
+- **Sticky nav bar** with section links (Portfolios, Equity, Charts, Positions, Trades, Signals, Risk, Heatmap, Analytics)
+- **Scroll spy**: Highlights active section in nav as user scrolls (IntersectionObserver)
+- **Back-to-top button**: Appears after scrolling 400px down
+- **Smooth scroll**: Section links scroll smoothly to target
+
+### Security Headers
+
+- **Content Security Policy (CSP)**: Restricts script/style/connect sources (both HTML meta tag and server header)
+- **X-Content-Type-Options**: `nosniff` on all responses
+- **Path traversal protection**: Static file handler rejects `..` in paths
+- **Localhost only**: Server binds to `127.0.0.1`
+
+## Color Scheme
+
+| Portfolio | Color | Hex |
+|-----------|-------|-----|
+| CONSERVATIVE | Blue | `#3b82f6` |
+| HYBRID | Purple | `#8b5cf6` |
+| SMART | Cyan | `#06b6d4` |
+| CARVER | Amber | `#f59e0b` |
+| MAX | Red | `#ef4444` |
+| IB Live | Green | `#10b981` |
+
+## Data Sources
 
 The dashboard reads from:
 - `data/paper_trading_v4.json` - V4 portfolio state (equity, positions, trades)
 - `data/ib_live_v4.json` - IB Live portfolio state
-- `data/v4_ohlcv_cache.json` - 4-hour OHLCV data for candlestick charts
+- `data/v4_signals.json` - Real-time signal scanner results
+- `data/symbol_names.json` - Human-readable symbol names
+
+Live OHLCV candles are fetched from Yahoo Finance by the server (15-min interval, 5-day lookback, 5-min cache per symbol).
 
 **Note**: The trading bot (`paper_trader_v4.py` or `ib_live_v4.py`) must be running to generate data.
 
-## 🎨 Color Scheme
+## Performance
 
-| Portfolio | Color | Description |
-|-----------|-------|-------------|
-| CONSERVATIVE | Blue | Defensive, all filters |
-| HYBRID | Purple | CARVER stocks + SMART crypto |
-| SMART | Orange | CON filters + A1-A5 enhancements |
-| CARVER | Red | ATR sizing + Half-Kelly + Regime |
-| MAX | Green | CPCV-optimized, crypto-focused |
-| IB Live | Dark Gray | Interactive Brokers live trading |
+| Metric | Value |
+|--------|-------|
+| Initial page load | < 1 second (static HTML shell) |
+| Refresh payload | ~15-50 KB JSON (was ~556 KB HTML) |
+| Refresh interval | 60 seconds |
+| OHLCV cache TTL | 5 minutes (server-side, per symbol) |
+| Data sources | JSON files (no database) |
 
-## 🛠️ Troubleshooting
+## Troubleshooting
 
 ### Dashboard won't start
 ```bash
@@ -102,14 +237,19 @@ python scripts/serve_dashboard.py
 ```
 
 ### No data showing
-- **Error**: "No portfolio data found"
+- **Error**: "Failed to load dashboard data"
 - **Fix**: Make sure `paper_trader_v4.py` or `ib_live_v4.py` is running
 - **Check**: `cat data/paper_trading_v4.json`
 
 ### Stale data (not refreshing)
-- Hard refresh browser: `Ctrl+Shift+R` (Windows) or `Cmd+Shift+R` (Mac)
+- Check the countdown badge in the header (should count down from 60)
+- Press `R` to force a manual refresh
 - Check browser console (F12) for JavaScript errors
 - Verify data files are updating: `ls -lh data/*.json`
+
+### Connection lost banner
+- Server may have stopped. Restart: `python scripts/serve_dashboard.py`
+- The dashboard will keep displaying the last successful data until reconnected
 
 ### Port already in use
 ```bash
@@ -122,57 +262,15 @@ python daemon_watchdog.py --stop-all
 # Linux/Mac: lsof -i :8050
 ```
 
-## 📈 Future Enhancements (Optional)
-
-- [ ] Alert banners (kill switch, circuit breakers)
-- [ ] Configuration display (read-only config.yaml)
-- [ ] Date range selector for equity curves
-- [ ] Mobile responsive layout optimization
-- [ ] WebSocket for push updates (instead of polling)
-
-## 🧑‍💻 Technical Details
-
-### File Structure
-```
-tradebot/
-├── scripts/
-│   └── serve_dashboard.py              # HTTP server (port 8050)
-├── templates/
-│   └── dashboard.html                  # Static HTML + embedded JavaScript
-└── data/
-    ├── paper_trading_v4.json           # V4 portfolio state
-    ├── ib_live_v4.json                 # IB Live portfolio state
-    └── v4_ohlcv_cache.json             # 4H candlestick data
-```
-
-### Technology Stack
-- **Python HTTP Server** - Serves static HTML
-- **Plotly.js** - Interactive charts (CDN)
-- **Vanilla JavaScript** - No framework dependencies
-- **Fetch API** - Polls JSON files every 5 seconds
-
-### Performance
-- **Page load**: < 1 second
-- **Update interval**: 5 seconds
-- **Data sources**: JSON files (no database needed)
-- **Network overhead**: Minimal (only JSON diffs)
-
-## 📝 Notes
+## Notes
 
 - Dashboard is **read-only** - does not modify trading bot state
 - Runs independently of trading bot (can restart dashboard without affecting trades)
 - Safe to run during active trading
-- No authentication required (localhost only)
-- Uses manual refresh (F5) to reload HTML, automatic polling for data updates
-
-## 🆘 Support
-
-For issues or feature requests:
-1. Check `logs/paper_trader_v4.log` for trading bot errors
-2. Check browser console (F12) for JavaScript errors
-3. Restart dashboard: `Ctrl+C` then `python scripts/serve_dashboard.py`
+- No authentication required (localhost only, binds to 127.0.0.1)
+- Heartbeat file written every 30s for `daemon_watchdog.py` detection
 
 ---
 
-**Version**: v3.67.0
+**Version**: v3.74.0
 **Last Updated**: 2026-02-20

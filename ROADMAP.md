@@ -4,17 +4,17 @@
 
 ---
 
-## Current State (v3.73.0)
+## Current State (v3.74.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.73.0 |
+| **Version** | v3.74.0 |
 | **Tests** | 3,321 passing / 51s dev loop (ruff 0, mypy 0, pyright 0 project-wide) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
 | **CPCV** | Last run 2026-02-15, all 5 portfolios ROBUST, OOS Sharpe positive |
-| **Dashboard** | `scripts/serve_dashboard.py` (port 8050, AJAX refresh) |
+| **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, 15-50KB JSON refresh) |
 | **Telegram** | 16 commands, file-based IPC, per-strategy overrides |
 | **Architecture** | God files decomposed, 22 typed config dataclasses, registry pattern |
 
@@ -29,7 +29,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 97% | IB Live V4 fully operational + limit orders. Missing: multi-portfolio |
 | Code Optimization | 75% | Indicator optimizer 750x, dead code removed (v3.64), test suite 3.6x faster (v3.73). Async scanner pending |
-| Future Roadmap | 60% | Dashboard + Telegram done. CI/CD pending. Cloud deferred. |
+| Future Roadmap | 65% | Dashboard client-side rewrite (v3.74) + Telegram done. CI/CD pending. Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
 
 ---
@@ -79,6 +79,12 @@ Completed 2026-02-20. Fixed watchdog WMI memory spike on Windows (async subproce
 ## ~~Phase 1: v3.73 — Test Suite Optimization~~ DONE
 
 Completed 2026-02-20. Dev loop 186s → 51s (3.6x faster). 4,741 parametrized parity tests collapsed to 49 bulk-loop tests (same coverage). 6 NSGA-II optimizer tests marked `@pytest.mark.slow`. pytest-xdist added for opt-in parallel execution. Non-test scripts moved from `tests/` to `scripts/`. pyright 0 errors project-wide (60+ files fixed). 3,321 tests.
+
+---
+
+## ~~Phase 1: v3.74 — Dashboard Client-Side Rendering Rewrite~~ DONE
+
+Completed 2026-02-20. Full dashboard overhaul from server-rendered HTML to client-side rendering. 556KB monolithic HTML responses replaced with 15-50KB JSON API refresh. PaginatedTable component with 50 rows/page pagination. Content Security Policy (CSP) headers and ARIA accessibility attributes added. Charts, tables, and portfolio cards all render client-side via vanilla JS. Eliminates full-page reloads on every AJAX refresh cycle.
 
 ---
 
@@ -167,7 +173,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | QuantConnect Migration | IB Live V4 is the live trading platform (direct IB API, no intermediary needed) |
 | Walk-Forward Validation | CPCV with staged cross-symbol engine provides equivalent validation |
 | CSCV Validation | CPCV already implements combinatorial purged cross-validation |
-| Streamlit Dashboard | Deleted — replaced by static HTML dashboard with AJAX |
+| Streamlit Dashboard | Deleted — replaced by client-side rendering dashboard (v3.74: 15-50KB JSON, CSP, ARIA) |
 | VWAP/TWAP Execution | Overkill for $10K portfolio with micro positions |
 | Sentiment / Reddit Analysis | Research activity, not a code feature. Edge eroded by HFT. |
 | Funding Rate Arbitrage | Requires separate exchange accounts (Binance/Bybit), not IB-compatible |
@@ -187,7 +193,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,321 v3.73.0, 51s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,321 v3.74.0, 51s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 (project-wide, 60+ files) | Done |
@@ -195,6 +201,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | CARVER active | Done |
 | **Bug Patterns** | 30+ | 80 in `docs/BUG_PREVENTION.md` | Done |
+| **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
 | **v4.0.0: Multi-IB** | 2-3 portfolios | 1 portfolio | Planned (July 2026) |

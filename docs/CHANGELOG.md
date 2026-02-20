@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.74.0 (2026-02-20)
+### v3.74.0 — Dashboard Full Overhaul: Client-Side Rendering Rewrite (2026-02-20)
+- **Replaced 556KB server-rendered HTML with lightweight JSON API + JS renderer** — `serve_dashboard.py` no longer generates HTML strings. The server returns ~15-50KB JSON from `/api/data`, and a client-side renderer builds the DOM. 60s auto-refresh sends JSON instead of a full HTML page.
+- **NEW: `index.html` (60 LOC static shell)** — Semantic HTML with CSP meta tag, ARIA landmarks, and minimal structure. Serves as the entry point for the client-side renderer.
+- **NEW: `app.js` (1,740 LOC client-side renderer)** — Replaces both the 13 Python HTML generation functions and the old `script.js` (682 LOC, deleted). Handles all rendering, pagination, sorting, filtering, and keyboard navigation.
+- **`serve_dashboard.py` reduced from 1,578 to 638 LOC** — Stripped 13 HTML generation functions (`_build_header`, `_build_portfolio_cards`, `_build_positions_table`, etc.). Now serves static files + JSON API only.
+- **Old `script.js` (682 LOC) deleted** — All functionality absorbed into `app.js` with cleaner architecture.
+- **`style.css` expanded** — Added pagination controls, error banner, back-to-top button, portfolio color classes, sort indicators, and `a11y` focus-visible styles.
+- **PaginatedTable class** — 50 rows/page with data-level filter/sort/pagination, localStorage persistence for page state, and column sum footers.
+- **Error handling** — Red banner on connection loss during refresh, full-screen retry UI on initial load failure.
+- **Keyboard navigation** — `R` = refresh, `P` = pause auto-refresh, `Escape` = close dropdowns.
+- **ARIA accessibility** — `aria-sort` on sortable columns, `aria-rowcount` on tables, `role="alert"` on error banners, `role="img"` on heatmap, `aria-live` regions for dynamic content.
+- **Heatmap numeric legend scale** — Replaces old "Less/More" text labels with a numeric gradient scale.
+- **Security hardening** — CSP headers, `X-Content-Type-Options: nosniff`, path traversal protection on static file serving.
+- **`/api/data` enriched** — Response now includes `symbol_names`, `version`, `config_meta`, and `tz_offset` fields for client-side rendering.
+
+### Stats
+- serve_dashboard.py: 1,578 → 638 LOC (-60%), app.js: 1,740 LOC (new), index.html: 60 LOC (new), script.js: 682 LOC (deleted)
+
 ## v3.73.0 (2026-02-20)
 ### v3.73.0 — Test Suite Optimization (2026-02-20)
 - **Dev loop: 8,021 tests/186s → 3,321 tests/51s** — Reorganized test suite for fast iteration without losing coverage. Full suite still available via `pytest -m ""`.

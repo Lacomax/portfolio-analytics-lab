@@ -41,7 +41,7 @@ python telegram_daemon.py                      # Start Telegram bot
 python daemon_watchdog.py                      # Auto-restart daemons
 python daemon_watchdog.py --restart-all        # Restart all (after code changes)
 python daemon_watchdog.py --kill-zombies       # Kill zombies (after battery loss)
-python scripts/serve_dashboard.py               # Live HTML dashboard (http://localhost:8050)
+python scripts/serve_dashboard.py               # Dashboard server (http://localhost:8050)
 
 # ANALYSIS & BACKTEST
 python cli/scan.py simple                      # Quick signal scan
@@ -125,7 +125,9 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `ib_live_v4.py` | IB Live V4: 3-layer stop protection |
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
-| `scripts/serve_dashboard.py` | Live HTML dashboard (F5 refresh, port 8050) |
+| `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
+| `scripts/dashboard_static/index.html` | Static HTML shell (client-side rendering) |
+| `scripts/dashboard_static/app.js` | Client-side dashboard renderer (1,740 LOC) |
 | `config.yaml` | **Single source of truth** - all constants |
 | `src/config/` | Config package (78 dataclasses + loader + validation) |
 | `data/paper_trading_v4.json` | V4 portfolio state |
@@ -227,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-20**: v3.74.0 — Dashboard full overhaul: client-side rendering rewrite. 556KB HTML → 15-50KB JSON refresh. NEW app.js (1,740 LOC) replaces Python HTML gen + old script.js. serve_dashboard.py 1,578→638 LOC. PaginatedTable (50 rows/page), CSP headers, ARIA a11y, error handling, keyboard nav.
 **2026-02-20**: v3.73.0 — Test suite optimization (8,021→3,329 tests, 186s→51s via bulk-loop collapse + @pytest.mark.slow). Pyright 0 errors project-wide (61 fixed), ruff 0 errors (6 import sort fixed).
 **2026-02-20**: v3.72.0 — Silent crash prevention (3 unprotected paths wrapped), crypto scan skip (444 symbols), MCL-FUT Yahoo CL=F fix, yfinance log noise suppressed, optimizer US stocks fix (110 symbols were invisible).
-**2026-02-20**: v3.71.0 — Centralized Symbol Registry: replaced 7 scattered modules with `data/symbol_registry.json` (452 symbols) + `src/core/symbol_registry.py` (~730 LOC). SymbolEntry frozen dataclass. ~50 files migrated. 4,741 parity tests. 8,021 total tests.
 
 ---
 

@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-20 — v3.73.0
+**Updated**: 2026-02-20 — v3.74.0
 
 ---
 
@@ -15,7 +15,7 @@ The original 7-area brainstorming list from early in the project has been reconc
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
 | 4 | Integración IB TWS (live trading) | **97% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto, limit orders). Missing: multi-portfolio. → **IB-3** |
 | 5 | Optimización Código (indicators, profiling) | **75% done** | Indicator optimizer 750x speedup (v3.62.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Async scanner pending. → **V4-ASYNC** |
-| 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **60% done** | Dashboard + Telegram exist. CI/CD pending. Cloud deferred, REST API not needed. → **V4-CICD** |
+| 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **75% done** | Dashboard fully rewritten (v3.74.0 client-side rendering). CI/CD pending. Cloud deferred, REST API not needed. → **V4-CICD** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
 ---
@@ -61,7 +61,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | BT-2 | **Enhanced ORB + Fair Value Gap** — Add FVG detection to signal scoring + volume profile confirmation. Impact: +3-5% win rate. |
 | BT-3 | **Multi-Timeframe Activation** — Currently disabled in config.yaml. Validate reduces false entries (-15-20%). |
 | IB-3 | **Regime-Based Portfolio Rotation** — Auto-select IB portfolio based on market regime (CARVER in bear, MAX in bull). Requires V4-MULTI. |
-| DASH-1 | **Chart X-axis CET Timestamps** — Dashboard charts show UTC. Convert to CET for European user. |
+| ~~DASH-1~~ | ~~**Chart X-axis CET Timestamps**~~ — **DONE** (v3.74.0): Dashboard client-side rendering rewrite includes CET timestamp handling. |
 
 ---
 
@@ -80,6 +80,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| DASH-1 | v3.74.0 dashboard client-side rendering rewrite: server sends raw JSON, browser renders all HTML via JS. Fixes: HTML payload size (90%+ reduction), DOM node explosion, pagination for trades/positions, accessibility (ARIA labels, keyboard nav, screen reader), CSP headers (nonce-based), structured error handling, chart CET timestamps. Replaces server-side Jinja-style string concatenation. | v3.74.0 |
 | — | v3.70 watchdog stability: WMI memory spike fix (async subprocess monitoring), daemon load balancing improvement, HYBRID/MAX R:R tuning refinement | v3.70.0 |
 | — | v3.69 forex scoring + IB derivative data: Forex volume filtering (min 500M daily avg), signal stability via IB real-time ticks vs stale quote snapshots, improved HYBRID R:R tuning | v3.69.0 |
 | — | v3.68 log audit: 18 production fixes (3 CRIT, 5 HIGH, 5 MED, 5 LOW). Software-stop fallback for Error 201, equity sanity check, entry rejection cache, TSE/HKEX board lots, bimonthly_even futures roll | v3.68.0 |
