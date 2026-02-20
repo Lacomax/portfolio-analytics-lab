@@ -84,8 +84,11 @@ smi_*.txt
 *.csv
 OHLC*.csv
 
-# Trade memory database
-data/
+# Trade memory database (ignore all data/ except reference files)
+data/*
+!data/symbol_names.json
+!data/validated_watchlist.json
+!data/trading_quotes.json
 *.db
 
 # =============================================================================

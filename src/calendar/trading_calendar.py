@@ -1131,7 +1131,7 @@ class TradingCalendar:
         tz_abbr = now.strftime("%Z") if hasattr(now, "strftime") else market
 
         if current_minutes >= close_minutes:
-            return True, f"Friday close window ({market} after {close_time} {tz_abbr})"
+            return True, f"{market} after {close_time} {tz_abbr}"
 
         return False, f"Friday before {close_time} {tz_abbr} ({market})"
 

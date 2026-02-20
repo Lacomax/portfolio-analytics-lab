@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.70.4 (2026-02-20)
+### Fixed
+- **Dashboard: symbol names missing for ~288 symbols** — `data/symbol_names.json` had 165 entries for 452 validated symbols. Symbols like IBTM.L, all new EU/Asia/futures/forex from v3.69.0 expansion showed raw tickers instead of "Company Name (TICKER)". Now 456 entries covering all 452 validated symbols + 4 extra crypto.
+- **Dashboard: redundant Friday Close reason** — Trade history showed "Friday Close (Friday Close Window (Sg After 15:30 +08))" — "Friday" appeared twice. Root cause: `trading_calendar.is_friday_close_window()` returned "Friday close window (...)" and `exit_pipeline` wrapped it as "FRIDAY_CLOSE (Friday close window (...))". Fixed source + added regex cleanup for legacy trade records.
+
 ## v3.70.3 (2026-02-20)
 ### Fixed
 - **IB Error 110 for .L stocks (BA.L)** — LSE tick size fallback table had 9 bands with `tick=1.0` for all prices >= 1000 GBp. MiFID II RTS 11 requires `tick=2.0` (1000-2000), `tick=5.0` (2000-5000), etc. BA.L at 2054 GBp was rounded to 2054.0 (invalid, not a multiple of 5.0), causing Error 110 repeated 6x, orphan recovery loop, and premature exit. Updated to full 19-band MiFID II RTS 11 Table 2.

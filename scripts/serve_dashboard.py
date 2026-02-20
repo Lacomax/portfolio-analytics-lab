@@ -118,13 +118,21 @@ except (FileNotFoundError, json.JSONDecodeError):
 
 
 def _clean_exit_reason(rsn: str) -> str:
-    """Clean legacy double-wrapped EOD reasons.
+    """Clean legacy double-wrapped exit reasons.
 
     Before v3.55.2, should_close_for_eod() returned 'EOD close (US closes 22:00)'
     and exit_pipeline wrapped it as 'EOD_CLOSE (EOD close (US closes 22:00))'.
-    This strips the inner 'EOD close (...)' wrapper.
+    Before v3.70.4, is_friday_close_window() returned 'Friday close window (SG after 15:30 +08)'
+    and exit_pipeline wrapped it as 'FRIDAY_CLOSE (Friday close window (...))'.
+    This strips the inner duplicate wrappers.
     """
-    return re.sub(r"EOD_CLOSE \(EOD close \((.+?)\)\)", r"EOD_CLOSE (\1)", rsn)
+    rsn = re.sub(r"EOD_CLOSE \(EOD close \((.+?)\)\)", r"EOD_CLOSE (\1)", rsn)
+    rsn = re.sub(
+        r"FRIDAY_CLOSE \(Friday close window \((.+?)\)\)",
+        r"FRIDAY_CLOSE (\1)",
+        rsn,
+    )
+    return rsn
 
 
 def _exit_reason_color(rsn: str) -> str:
