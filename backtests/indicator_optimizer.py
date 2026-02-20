@@ -40,12 +40,16 @@ from backtests.indicator_optimizer_config import (
     check_constraints,
     load_market_groups,
 )
+from src.signals.macro_scorer import MacroScorer
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = PROJECT_ROOT / "data" / "indicator_opt"
+
+# Module-level singleton so 15-min cache persists across _score_at_bar() calls
+_macro_scorer = MacroScorer()
 
 
 # ---------------------------------------------------------------------------
@@ -487,7 +491,6 @@ def _score_at_bar(
         Composite score in [-100, 100].
     """
     from src.core.symbol_classifier import is_forex
-    from src.signals.macro_scorer import MacroScorer
     from src.signals.unified_scorer import (
         ADX_TREND_THRESHOLD,
         CHOPPY_MARKET_MULT,
@@ -779,7 +782,8 @@ def _score_at_bar(
             composite *= TRENDING_MARKET_MULT
 
     # Macro scorer (only affects AUDUSD-FX, returns 0 for everything else)
-    macro = MacroScorer().get_macro_score(symbol)
+    # Use module-level singleton so 15-min cache persists across calls
+    macro = _macro_scorer.get_macro_score(symbol)
 
     return float(np.clip(composite + macro, -100, 100))
 
@@ -1532,9 +1536,14 @@ def main() -> None:
             )
         report.markets[market] = result
 
+        # Incremental save — preserves completed markets if killed mid-run
+        report.total_elapsed = time.time() - start_total
+        results_path = save_results(report)
+        print(f"  [Saved incremental results to: {results_path}]")
+
     report.total_elapsed = time.time() - start_total
 
-    # Save and print
+    # Final save and print
     results_path = save_results(report)
     print_summary(report)
     print(f"Results saved to: {results_path}")
