@@ -43,10 +43,11 @@ from src.core.commission import calculate_commission
 # Lazy imports moved to module level (were inside function bodies)
 from src.core.entry_filters import check_position_limits
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
-from src.core.futures_registry import get_cfd_spec, get_contract_spec
 from src.core.position_sizer import calculate_cfd_size, calculate_forex_size
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     CORRELATED_PAIRS,
+    get_cfd_spec,
+    get_contract_spec,
     is_asian,
     is_cfd_index,
     is_crypto,

@@ -9,12 +9,10 @@ from __future__ import annotations
 
 import logging
 
-from src.core.futures_registry import (
+from src.core.symbol_registry import (
     CFD_REGISTRY,
     FOREX_REGISTRY,
     FUTURES_REGISTRY,
-)
-from src.core.symbol_classifier import (
     is_cfd_index,
     is_crypto,
     is_crypto_futures,

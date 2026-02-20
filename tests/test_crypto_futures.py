@@ -30,33 +30,31 @@ from src.core.futures_roll import (
     should_roll,
 )
 from src.core.position_sizer import calculate_futures_size
-from src.core.symbol_classifier import (
-    CORRELATED_PAIRS as CLASSIFIER_CORRELATED_PAIRS,
-)
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
+    CORRELATED_PAIRS,
     CRYPTO_FUTURES_SYMBOLS,
     AssetType,
     classify_asset,
+    get_region,
+    is_crypto,
+    is_crypto_futures,
+    is_us_stock,
+    parse_symbol,
 )
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
+    CORRELATED_PAIRS as CLASSIFIER_CORRELATED_PAIRS,
+)
+from src.core.symbol_registry import (
     is_crypto_futures as classifier_is_crypto_futures,
 )
 from src.core.trading_config import MetFuturesLimits, TradingConfig
 from src.core.types import Position, Trade
-from src.ibkr.symbol_router import parse_symbol
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.telegram.formatters import (
     get_market,
     get_market_prefix,
     market_sort_key,
     short_exit_reason,
-)
-from src.utils.symbol_utils import (
-    CORRELATED_PAIRS,
-    get_region,
-    is_crypto,
-    is_crypto_futures,
-    is_us_stock,
 )
 
 # =============================================================================

@@ -31,11 +31,17 @@ from typing import TYPE_CHECKING, Any
 
 from src.calendar.trading_calendar import TradingCalendar
 from src.core.commission import calculate_commission
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
+    get_cfd_spec,
+    get_contract_spec,
+    get_fx_rate,
+    get_price_in_usd,
+    get_usd_to_native,
     is_cfd_index,
     is_crypto,
     is_crypto_futures,
     is_futures,
+    parse_symbol,
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import Position, Trade
@@ -48,8 +54,6 @@ from src.ibkr.orders import (
     round_to_tick_size,
 )
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
-from src.ibkr.symbol_router import parse_symbol
-from src.utils.currency import get_fx_rate, get_price_in_usd, get_usd_to_native
 
 from .helpers import (
     calculate_atr,
@@ -353,9 +357,7 @@ def import_ib_position(
     margin_cost_unit = 0.0
     multiplier = 1.0
     if is_cfd_index(yahoo_sym):
-        from src.core.futures_registry import get_cfd_spec as _gcfd_imp
-
-        _cfd_imp = _gcfd_imp(yahoo_sym)
+        _cfd_imp = get_cfd_spec(yahoo_sym)
         if _cfd_imp:
             margin_cost_unit = (
                 avg_cost * _cfd_imp.multiplier * (_cfd_imp.margin_pct / 100)
@@ -366,9 +368,7 @@ def import_ib_position(
             margin_cost_unit = config.met_futures.margin_per_contract
             multiplier = config.met_futures.multiplier
         else:
-            from src.core.futures_registry import get_contract_spec as _gfut_imp
-
-            _fs_imp = _gfut_imp(yahoo_sym)
+            _fs_imp = get_contract_spec(yahoo_sym)
             if _fs_imp:
                 margin_cost_unit = _fs_imp.margin_per_contract
                 multiplier = _fs_imp.multiplier

@@ -87,6 +87,7 @@ OHLC*.csv
 # Trade memory database (ignore all data/ except reference files)
 data/*
 !data/symbol_names.json
+!data/symbol_registry.json
 !data/validated_watchlist.json
 !data/trading_quotes.json
 *.db

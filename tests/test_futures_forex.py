@@ -31,14 +31,6 @@ from src.calendar.trading_calendar import (
 )
 from src.config import ForexConfig, PositionConfig
 from src.core.commission import CommissionSchedule, calculate_commission
-from src.core.futures_registry import (
-    FOREX_REGISTRY,
-    FUTURES_REGISTRY,
-    get_all_forex_symbols,
-    get_all_futures_symbols,
-    get_contract_spec,
-    get_forex_spec,
-)
 from src.core.futures_roll import (
     get_expiry_date,
     get_front_month,
@@ -46,19 +38,26 @@ from src.core.futures_roll import (
     should_roll,
 )
 from src.core.position_sizer import calculate_forex_size, calculate_futures_size
-from src.core.symbol_classifier import AssetType, classify_asset
-from src.core.trading_config import ForexLimits, TradingConfig
-from src.core.types import PortfolioSnapshot
-from src.ibkr.symbol_router import parse_symbol
-from src.market_data.hybrid_fetcher import HybridFetcher
-from src.telegram.formatters import get_market, get_market_prefix, market_sort_key
-from src.utils.symbol_utils import (
+from src.core.symbol_registry import (
     CORRELATED_PAIRS,
+    FOREX_REGISTRY,
+    FUTURES_REGISTRY,
+    AssetType,
+    classify_asset,
+    get_all_forex_symbols,
+    get_all_futures_symbols,
+    get_contract_spec,
+    get_forex_spec,
     get_region,
     is_forex,
     is_futures,
     is_us_stock,
+    parse_symbol,
 )
+from src.core.trading_config import ForexLimits, TradingConfig
+from src.core.types import PortfolioSnapshot
+from src.market_data.hybrid_fetcher import HybridFetcher
+from src.telegram.formatters import get_market, get_market_prefix, market_sort_key
 
 # =============================================================================
 # Futures Registry
@@ -431,11 +430,11 @@ class TestFuturesRollGeneralized:
         assert spec is not None
         assert spec.trading_class == "FESX"
 
-    def test_trading_class_default_empty(self):
-        """Most contracts should have empty trading_class."""
+    def test_trading_class_default_none(self):
+        """Most contracts should have no trading_class (None)."""
         spec = get_contract_spec("MES-FUT")
         assert spec is not None
-        assert spec.trading_class == ""
+        assert not spec.trading_class  # None or empty string
 
 
 # =============================================================================

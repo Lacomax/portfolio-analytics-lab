@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.core.symbol_classifier import get_market_group
+from src.core.symbol_registry import get_market_group
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 

@@ -35,9 +35,10 @@ from src.core import (
     is_leveraged_etf,
 )
 from src.core.entry_filters import get_dynamic_rr, get_hybrid_dynamic_rr
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     CORRELATED_PAIRS,
     get_market_group,
+    get_price_in_usd,
     is_cfd_index,
     is_crypto_futures,
     is_forex,
@@ -58,7 +59,6 @@ from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.state_manager import StateManager
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.signals.validation import is_valid_signal, validate_signal
-from src.utils.currency import get_price_in_usd
 from src.utils.price_fetcher import PriceFetcher
 from src.utils.timeframe import (
     _is_international as _is_international_shared,

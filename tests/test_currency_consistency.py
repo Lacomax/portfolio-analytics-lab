@@ -19,8 +19,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.core.symbol_registry import get_price_in_usd, get_usd_to_native
 from src.ib_live.trader_state import TraderState
-from src.utils.currency import get_price_in_usd, get_usd_to_native
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Test 1: CLOSING fallback uses USD current_price (no double-conversion)
@@ -117,20 +117,20 @@ def test_closing_fill_converts_native_to_usd():
 
 
 def test_cfd_fx_rate_import_error_logs_error(caplog):
-    """When futures_registry can't be imported, _get_cfd_fx_rate should
+    """When symbol_registry can't be imported, _get_cfd_fx_rate should
     log an error and return 1.0 (not silently swallow the failure)."""
     from src.utils.currency import _get_cfd_fx_rate
 
     # Setting sys.modules entry to None causes 'from ... import' to raise
     # ImportError even if the module was previously imported.
-    with patch.dict("sys.modules", {"src.core.futures_registry": None}):
+    with patch.dict("sys.modules", {"src.core.symbol_registry": None}):
         with caplog.at_level(logging.ERROR, logger="src.utils.currency"):
             result = _get_cfd_fx_rate("IBJP225-CFD")
 
     assert result == 1.0, "Should return 1.0 as fallback on ImportError"
     error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(error_records) >= 1, "Should log an ERROR on ImportError"
-    assert "futures_registry" in error_records[0].message
+    assert "registry" in error_records[0].message.lower()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -522,15 +522,15 @@ def test_scanner_live_price_no_double_conversion():
 
 
 def test_get_currency_for_symbol_import_error_logs_error(caplog):
-    """get_currency_for_symbol should log an error when futures_registry
+    """get_currency_for_symbol should log an error when symbol_registry
     import fails for CFD symbols, and fall back to 'USD'."""
     from src.utils.currency import get_currency_for_symbol
 
-    with patch.dict("sys.modules", {"src.core.futures_registry": None}):
+    with patch.dict("sys.modules", {"src.core.symbol_registry": None}):
         with caplog.at_level(logging.ERROR, logger="src.utils.currency"):
             result = get_currency_for_symbol("IBJP225-CFD")
 
     assert result == "USD", "Should fall back to 'USD' on ImportError"
     error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(error_records) >= 1, "Should log an ERROR on ImportError"
-    assert "futures_registry" in error_records[0].message
+    assert "registry" in error_records[0].message.lower()

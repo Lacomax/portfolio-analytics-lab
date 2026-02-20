@@ -14,8 +14,8 @@ Usage:
 
 import logging
 
-# Re-export everything from the pure symbol_classifier (canonical source)
-from src.core.symbol_classifier import (  # noqa: F401
+# Re-export all from symbol_registry (canonical source)
+from src.core.symbol_registry import (  # noqa: F401
     ASIAN_SYMBOLS,
     CORRELATED_PAIRS,
     CRYPTO_BASE_SYMBOLS,

@@ -174,13 +174,13 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
         if symbol.endswith("-USD"):
             ticker = symbol  # BTC-USD works directly
         elif symbol.endswith("-FUT"):
-            from src.core.futures_registry import get_contract_spec
+            from src.core.symbol_registry import get_contract_spec
 
             spec = get_contract_spec(symbol)
             if spec:
                 ticker = spec.yahoo_ticker
         elif symbol.endswith("-CFD"):
-            from src.core.futures_registry import get_cfd_spec
+            from src.core.symbol_registry import get_cfd_spec
 
             spec = get_cfd_spec(symbol)
             if spec:
@@ -497,7 +497,7 @@ def _refresh_live_prices(portfolios: dict, ib_positions: list) -> None:
         return
 
     try:
-        from src.utils.currency import get_price_in_usd
+        from src.core.symbol_registry import get_price_in_usd
         from src.utils.price_fetcher import fetch_live_prices
 
         raw = fetch_live_prices(list(syms))

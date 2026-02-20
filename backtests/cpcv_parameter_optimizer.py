@@ -116,7 +116,7 @@ def _init_gpu() -> bool:
 
 from src.core.commission import CommissionSchedule, calculate_commission
 from src.core.constants import SECTOR_MAP
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     CORRELATED_PAIRS,
     is_asian,
     is_cfd_index,
@@ -1091,7 +1091,7 @@ class ParameterizedSimulator:
         fx_rate = 1.0
         if not is_crypto:
             try:
-                from src.utils.currency import get_fx_rate
+                from src.core.symbol_registry import get_fx_rate
 
                 fx_rate = get_fx_rate(symbol)
             except Exception:
@@ -1312,7 +1312,7 @@ def _vectorized_comm(
     value = shares_arr * usd_price
 
     if is_futures(symbol):
-        from src.core.futures_registry import get_contract_spec
+        from src.core.symbol_registry import get_contract_spec
 
         spec = get_contract_spec(symbol)
         if spec:
@@ -1325,7 +1325,7 @@ def _vectorized_comm(
         return (shares_arr * 1.25) / fx
 
     if is_forex(symbol):
-        from src.core.futures_registry import get_forex_spec
+        from src.core.symbol_registry import get_forex_spec
 
         forex_spec = get_forex_spec(symbol)
         if forex_spec:
@@ -1339,7 +1339,7 @@ def _vectorized_comm(
         return np.maximum(2.0, value * 0.00002) / fx
 
     if is_cfd_index(symbol):
-        from src.core.futures_registry import get_cfd_spec
+        from src.core.symbol_registry import get_cfd_spec
 
         cfd_spec = get_cfd_spec(symbol)
         if cfd_spec:
@@ -2034,7 +2034,7 @@ def batch_simulate_portfolio(
     futures_margin = None
     if _is_futures_non_crypto:
         try:
-            from src.core.futures_registry import get_contract_spec
+            from src.core.symbol_registry import get_contract_spec
 
             spec = get_contract_spec(symbol)
             if spec:

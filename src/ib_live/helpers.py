@@ -32,10 +32,10 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from src.core.symbol_registry import get_price_in_usd, parse_symbol
 from src.ibkr.orders import cache_ib_tick_table
-from src.ibkr.symbol_router import create_ib_contract, parse_symbol
+from src.ibkr.symbol_router import create_ib_contract
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
-from src.utils.currency import get_price_in_usd
 from src.utils.timeframe import get_timeframe as _get_timeframe_shared
 from src.utils.watchlist import load_validated_symbols
 
@@ -61,7 +61,7 @@ def load_validated_symbols_for_ib() -> dict[str, str]:
         Dict mapping symbol -> timeframe (e.g., {"AAPL": "5m", "BTC-USD": "4h"}).
     """
     from src.config import get_config
-    from src.core.symbol_classifier import is_crypto, is_crypto_futures
+    from src.core.symbol_registry import is_crypto, is_crypto_futures
 
     symbols = load_validated_symbols()
     total = len(symbols)

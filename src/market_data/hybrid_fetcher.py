@@ -35,7 +35,7 @@ from typing import Any, TypeVar
 
 import pandas as pd
 
-from src.core.symbol_classifier import is_cfd_index, is_forex, is_futures
+from src.core.symbol_registry import is_cfd_index, is_forex, is_futures
 from src.market_data.ohlcv_cache import OHLCVCache
 from src.utils.retry import RetryConfig, retry_with_backoff
 
@@ -696,7 +696,7 @@ class HybridFetcher:
         All other symbols pass through unchanged.
         """
         if symbol.endswith("-FUT"):
-            from src.core.futures_registry import get_contract_spec
+            from src.core.symbol_registry import get_contract_spec
 
             spec = get_contract_spec(symbol)
             if spec:
@@ -704,7 +704,7 @@ class HybridFetcher:
             return symbol
 
         if symbol.endswith("-FX"):
-            from src.core.futures_registry import get_forex_spec
+            from src.core.symbol_registry import get_forex_spec
 
             fx_spec = get_forex_spec(symbol)
             if fx_spec:
@@ -712,7 +712,7 @@ class HybridFetcher:
             return symbol
 
         if symbol.endswith("-CFD"):
-            from src.core.futures_registry import get_cfd_spec
+            from src.core.symbol_registry import get_cfd_spec
 
             cfd_spec = get_cfd_spec(symbol)
             if cfd_spec:
@@ -843,7 +843,7 @@ class HybridFetcher:
             # Determine security type and exchange
             if symbol.endswith("-FX"):
                 # Forex pair via IB CASH on IDEALPRO
-                from src.core.futures_registry import get_forex_spec
+                from src.core.symbol_registry import get_forex_spec
 
                 fx_spec = get_forex_spec(symbol)
                 if not fx_spec:
@@ -856,7 +856,7 @@ class HybridFetcher:
 
             elif symbol.endswith("-FUT"):
                 # Futures via IB
-                from src.core.futures_registry import get_contract_spec
+                from src.core.symbol_registry import get_contract_spec
 
                 fut_spec = get_contract_spec(symbol)
                 if not fut_spec:
@@ -869,7 +869,7 @@ class HybridFetcher:
 
             elif symbol.endswith("-CFD"):
                 # CFD via IB
-                from src.core.futures_registry import get_cfd_spec
+                from src.core.symbol_registry import get_cfd_spec
 
                 cfd_spec = get_cfd_spec(symbol)
                 if not cfd_spec:

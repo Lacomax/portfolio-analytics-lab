@@ -539,11 +539,11 @@ class IBLiveTraderV4:
         if not self.data_fetcher:
             return
 
+        from src.core.symbol_registry import get_fx_rate
         from src.ib_live.reconciliation import (
             IMPORT_FALLBACK_PCT,
             IMPORT_TARGET_ATR_MULT,
         )
-        from src.utils.currency import get_fx_rate
 
         healed_any = False
         for sym, bridge in list(self.positions.items()):

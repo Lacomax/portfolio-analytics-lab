@@ -26,11 +26,11 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from src.config import get_config
+from src.core.symbol_registry import get_fx_rate, get_usd_to_native
 from src.ibkr.connector import IBKRConnector
 from src.ibkr.order_monitor import OrderMonitor
 from src.ibkr.orders import OrderManager, get_tick_size, round_to_tick_size
 from src.ibkr.position_bridge import IBPositionBridge
-from src.utils.currency import get_fx_rate, get_usd_to_native
 
 logger = logging.getLogger(__name__)
 

@@ -48,7 +48,7 @@ from src.core import (
     evaluate_exit,
     is_crypto,
 )
-from src.core.symbol_classifier import is_forex, is_futures
+from src.core.symbol_registry import get_price_in_usd, is_forex, is_futures
 from src.paper_trading.constants import (
     MAX_CRYPTO_HOLD_HOURS,
     MAX_PARTIAL_CRYPTO,
@@ -59,7 +59,6 @@ from src.paper_trading.constants import (
 from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.state_manager import StateManager
 from src.utils.automation import get_adaptive_atr_multiplier
-from src.utils.currency import get_price_in_usd
 from src.utils.notification_queue import (
     add_exit_notification,
     add_partial_exit_notification,
@@ -844,8 +843,8 @@ class ExitPipeline:
                 try:
                     # Auto-roll futures positions before expiry
                     if is_futures(symbol) and position.contract_month:
-                        from src.core.futures_registry import get_contract_spec
                         from src.core.futures_roll import should_roll
+                        from src.core.symbol_registry import get_contract_spec
 
                         spec = get_contract_spec(symbol)
                         roll_days = (
@@ -1048,7 +1047,7 @@ class ExitPipeline:
                 try:
                     raw_price = self.scanner.get_current_price(symbol)
                     if raw_price and raw_price > 0:
-                        from src.utils.currency import get_price_in_usd
+                        from src.core.symbol_registry import get_price_in_usd
 
                         exit_price = get_price_in_usd(raw_price, symbol)
                 except Exception as e:

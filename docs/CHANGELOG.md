@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.71.0 (2026-02-20)
+### Added
+- **Centralized Symbol Registry** — Replaced 7 scattered symbol metadata modules (~5,093 LOC across `symbol_classifier.py`, `currency.py`, `futures_registry.py`, `symbol_router.py`, `contract_mapper.py`, `symbol_names.json`) with a single JSON file (`data/symbol_registry.json`, 452 symbols) and loader module (`src/core/symbol_registry.py`, ~730 LOC).
+- **SymbolEntry frozen dataclass** — Universal type replacing `FuturesContractSpec`, `ForexPairSpec`, `CfdIndexSpec` with `slots=True` for memory efficiency. All 452 symbols have complete metadata: classification, IB routing, Yahoo ticker, FX rates, contract specs, correlations.
+- **4,741 parity tests** (`tests/test_symbol_registry.py`) — Exhaustive comparison of every function (452 symbols x 9 functions) ensuring zero behavioral differences between old modules and new registry.
+- **Generation script** (`scripts/generate_symbol_registry.py`) — Reads all existing source-of-truth modules to assemble the JSON registry. Run once to regenerate after adding symbols.
+
+### Changed
+- **~50 production files migrated** — All imports across `src/core/`, `src/ib_live/`, `src/paper_trading/`, `src/utils/`, `src/signals/`, `src/calendar/`, `src/market_data/`, `backtests/`, and `tests/` now import from `src/core/symbol_registry` instead of scattered modules.
+- **CFD regions normalized** — `"eu"` → `"european"`, `"asia"` → `"asian"` for consistency with stock region naming.
+- **CORRELATED_PAIRS symmetry enforced** — Partners not in the registry (e.g. ETH-USD) now get reverse mappings automatically.
+- **ZEROHASH crypto routing in fallback** — Non-watchlist cryptos (DOGE, ADA, SUI, XRP) correctly route to ZEROHASH exchange in `parse_symbol()` fallback path.
+
+### Stats
+- 8,021 tests passing (+4,741 new parity tests), 0 failures, ruff clean
+
 ## v3.70.4 (2026-02-20)
 ### Fixed
 - **Dashboard: symbol names missing for ~288 symbols** — `data/symbol_names.json` had 165 entries for 452 validated symbols. Symbols like IBTM.L, all new EU/Asia/futures/forex from v3.69.0 expansion showed raw tickers instead of "Company Name (TICKER)". Now 456 entries covering all 452 validated symbols + 4 extra crypto.

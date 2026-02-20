@@ -16,8 +16,10 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 
-from src.core.futures_registry import get_cfd_spec, get_contract_spec, get_forex_spec
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
+    get_cfd_spec,
+    get_contract_spec,
+    get_forex_spec,
     is_cfd_index,
     is_crypto,
     is_forex,
@@ -176,7 +178,7 @@ def calculate_commission(
     if is_futures(symbol):
         # All futures: flat per-contract commission from registry
         spec = get_contract_spec(symbol)
-        if spec:
+        if spec and spec.commission_per_side is not None:
             return max(spec.commission_per_side, shares * spec.commission_per_side)
         # Fallback for unknown futures (shouldn't happen with registry)
         from src.core.trading_config import MetFuturesLimits
@@ -187,7 +189,11 @@ def calculate_commission(
     if is_forex(symbol):
         # Forex: basis-point commission on notional value
         forex_spec = get_forex_spec(symbol)
-        if forex_spec:
+        if (
+            forex_spec
+            and forex_spec.commission_bps is not None
+            and forex_spec.commission_min is not None
+        ):
             comm = value * (forex_spec.commission_bps / 10000)
             return max(forex_spec.commission_min, comm)
         return max(2.00, value * 0.00002)  # fallback: 0.20 bps, $2 min
@@ -195,7 +201,7 @@ def calculate_commission(
     if is_cfd_index(symbol):
         # CFD indices: spread-based cost (no explicit IBKR commission)
         cfd_spec = get_cfd_spec(symbol)
-        if cfd_spec:
+        if cfd_spec and cfd_spec.spread_bps is not None:
             return value * (cfd_spec.spread_bps / 10000)
         return value * 0.0001  # fallback: 1 bps
 

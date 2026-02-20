@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.core.symbol_classifier import get_market_group
+from src.core.symbol_registry import get_market_group
 
 
 class TestGetMarketGroup:

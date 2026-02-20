@@ -116,14 +116,14 @@ def get_currency_for_symbol(symbol: str) -> str:
     # CFD indices: look up currency from registry
     if symbol.upper().endswith("-CFD"):
         try:
-            from src.core.futures_registry import get_cfd_spec
+            from src.core.symbol_registry import get_cfd_spec
 
             spec = get_cfd_spec(symbol)
             if spec:
                 return spec.currency
         except ImportError:
             logger.error(
-                "CRITICAL: Cannot import futures_registry for %s currency lookup. "
+                "CRITICAL: Cannot import symbol_registry for %s currency lookup. "
                 "Returning 'USD' — currency may be wrong!",
                 symbol,
             )
@@ -145,7 +145,7 @@ def _get_cfd_fx_rate(symbol: str) -> float:
     Returns 1.0 for USD-denominated CFDs (IBUS500, IBUS30, IBUST100).
     """
     try:
-        from src.core.futures_registry import get_cfd_spec
+        from src.core.symbol_registry import get_cfd_spec
 
         spec = get_cfd_spec(symbol)
         if not spec or spec.currency == "USD":
@@ -170,7 +170,7 @@ def _get_cfd_fx_rate(symbol: str) -> float:
             return rate
     except ImportError:
         logger.error(
-            "CRITICAL: Cannot import futures_registry for %s FX rate. "
+            "CRITICAL: Cannot import symbol_registry for %s FX rate. "
             "Returning 1.0 — prices may be in wrong currency!",
             symbol,
         )

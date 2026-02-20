@@ -490,7 +490,7 @@ def _score_at_bar(
     Returns:
         Composite score in [-100, 100].
     """
-    from src.core.symbol_classifier import is_forex
+    from src.core.symbol_registry import is_forex
     from src.signals.unified_scorer import (
         ADX_TREND_THRESHOLD,
         CHOPPY_MARKET_MULT,

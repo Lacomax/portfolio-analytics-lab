@@ -36,7 +36,10 @@ from typing import Any, Protocol
 from src.core.commission import calculate_commission
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
 from src.core.futures_roll import should_roll
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
+    get_fx_rate,
+    get_price_in_usd,
+    get_usd_to_native,
     is_crypto,
     is_crypto_futures,
     is_forex,
@@ -57,7 +60,6 @@ from src.ibkr.orders import (
 )
 from src.ibkr.position_bridge import IBPositionBridge
 from src.ibkr.symbol_router import create_ib_contract
-from src.utils.currency import get_fx_rate, get_price_in_usd, get_usd_to_native
 
 logger = logging.getLogger(__name__)
 
@@ -444,7 +446,7 @@ def update_position(
         if is_crypto_futures(symbol):
             _roll_days = config.met_futures.roll_days_before_expiry
         else:
-            from src.core.futures_registry import get_contract_spec as _gcs
+            from src.core.symbol_registry import get_contract_spec as _gcs
 
             _fspec = _gcs(symbol)
             _roll_days = _fspec.roll_days if _fspec else 5

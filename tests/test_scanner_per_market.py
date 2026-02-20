@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from src.core.symbol_classifier import get_market_group
+from src.core.symbol_registry import get_market_group
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 # =========================================================================

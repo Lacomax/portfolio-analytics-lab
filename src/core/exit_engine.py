@@ -28,7 +28,7 @@ Design:
 from datetime import datetime
 
 from src.core.commission import calculate_commission
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     is_crypto,
     is_crypto_futures,
     is_forex,

@@ -39,7 +39,7 @@ def _to_yahoo_ticker(symbol: str) -> str:
     All other symbols pass through unchanged.
     """
     if symbol.endswith("-FUT"):
-        from src.core.futures_registry import get_contract_spec
+        from src.core.symbol_registry import get_contract_spec
 
         spec = get_contract_spec(symbol)
         if spec:
@@ -47,7 +47,7 @@ def _to_yahoo_ticker(symbol: str) -> str:
         return symbol
 
     if symbol.endswith("-FX"):
-        from src.core.futures_registry import get_forex_spec
+        from src.core.symbol_registry import get_forex_spec
 
         fx_spec = get_forex_spec(symbol)
         if fx_spec:
@@ -55,7 +55,7 @@ def _to_yahoo_ticker(symbol: str) -> str:
         return symbol
 
     if symbol.endswith("-CFD"):
-        from src.core.futures_registry import get_cfd_spec
+        from src.core.symbol_registry import get_cfd_spec
 
         cfd_spec = get_cfd_spec(symbol)
         if cfd_spec:

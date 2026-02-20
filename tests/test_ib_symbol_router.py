@@ -1,6 +1,6 @@
 """Tests for ibkr/symbol_router.py — Yahoo → IB symbol translation."""
 
-from src.ibkr.symbol_router import parse_symbol
+from src.core.symbol_registry import parse_symbol
 
 
 class TestParseSymbolUS:

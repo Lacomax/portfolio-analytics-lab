@@ -20,7 +20,7 @@ from datetime import datetime
 from enum import Enum
 
 from src.core.constants import SECTOR_MAP
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     ASIAN_SYMBOLS,
     EMERGING_SYMBOLS,
     EUROPEAN_SYMBOLS,

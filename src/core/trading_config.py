@@ -404,7 +404,7 @@ def _classify_market(symbol: str, leveraged_set: frozenset[str] | None = None) -
     """
     if not symbol:
         return ""
-    from src.core.symbol_classifier import (
+    from src.core.symbol_registry import (
         is_cfd_index,
         is_crypto,
         is_crypto_futures,
@@ -572,7 +572,7 @@ class TradingConfig:
             symbol: Trading symbol.
             portfolio_name: Portfolio for per-portfolio overrides. Empty = global.
         """
-        from src.core.symbol_classifier import (
+        from src.core.symbol_registry import (
             is_cfd_index,
             is_crypto,
             is_crypto_futures,
@@ -622,7 +622,7 @@ class TradingConfig:
         pf = portfolio_name.lower() if portfolio_name else ""
         if pf == "max":
             # MAX uses per-asset breakeven: crypto vs stock
-            from src.core.symbol_classifier import is_crypto, is_crypto_futures
+            from src.core.symbol_registry import is_crypto, is_crypto_futures
 
             if symbol and (is_crypto(symbol) or is_crypto_futures(symbol)):
                 return self.max_portfolio.breakeven_crypto_pct

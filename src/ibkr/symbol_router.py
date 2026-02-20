@@ -117,7 +117,7 @@ def parse_symbol(symbol: str) -> dict[str, str]:
     """
     # CFD indices (IBUS500-CFD, IBDE40-CFD, etc. → CFD/exchange from registry)
     if symbol.endswith("-CFD"):
-        from src.core.futures_registry import get_cfd_spec
+        from src.core.symbol_registry import get_cfd_spec
 
         spec = get_cfd_spec(symbol)
         if spec:
@@ -140,8 +140,8 @@ def parse_symbol(symbol: str) -> dict[str, str]:
     if symbol.endswith("-FUT"):
         from datetime import date
 
-        from src.core.futures_registry import get_contract_spec
         from src.core.futures_roll import get_front_month
+        from src.core.symbol_registry import get_contract_spec
 
         futures_spec = get_contract_spec(symbol)
         if futures_spec:
@@ -174,7 +174,7 @@ def parse_symbol(symbol: str) -> dict[str, str]:
 
     # Forex (EURUSD-FX -> CASH/IDEALPRO)
     if symbol.endswith("-FX"):
-        from src.core.futures_registry import get_forex_spec
+        from src.core.symbol_registry import get_forex_spec
 
         forex_spec = get_forex_spec(symbol)
         if forex_spec:

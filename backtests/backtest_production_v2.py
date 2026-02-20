@@ -78,12 +78,10 @@ from src.core import (
 from src.core import (
     is_crypto as is_crypto_symbol,
 )
-from src.core.futures_registry import (
+from src.core.symbol_registry import (
     get_cfd_spec,
     get_contract_spec,
     get_forex_spec,
-)
-from src.core.symbol_classifier import (
     get_market_group,
     get_region,
     is_asian,
@@ -208,7 +206,7 @@ def _get_market_for_symbol(symbol: str) -> str:
                 "HK": "HKEX",
                 "AU": "ASX",
             }
-            return market_map.get(cfd_spec.market, "NYSE")
+            return market_map.get(cfd_spec.market_hours, "NYSE")
         return "NYSE"
     if "-USD" in symbol:
         return "CRYPTO"  # No EOD for crypto
@@ -513,7 +511,7 @@ def _precompute_symbol_data(
     fx_rate = 1.0
     if not is_crypto:
         try:
-            from src.utils.currency import get_fx_rate
+            from src.core.symbol_registry import get_fx_rate
 
             fx_rate = get_fx_rate(symbol)
         except Exception:

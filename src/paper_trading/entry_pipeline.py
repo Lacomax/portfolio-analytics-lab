@@ -47,13 +47,17 @@ from src.core import (
     is_leveraged_etf,
 )
 from src.core.entry_filters import EntryDecision
-from src.core.futures_registry import get_cfd_spec, get_contract_spec, get_forex_spec
 from src.core.position_sizer import (
     calculate_cfd_size,
     calculate_forex_size,
     calculate_futures_size,
 )
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
+    get_cfd_spec,
+    get_contract_spec,
+    get_forex_spec,
+    get_fx_rate,
+    get_price_in_usd,
     is_cfd_index,
     is_crypto_futures,
     is_forex,
@@ -77,7 +81,6 @@ from src.paper_trading.constants import (
 )
 from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.state_manager import StateManager
-from src.utils.currency import get_fx_rate, get_price_in_usd
 from src.utils.notification_queue import (
     add_cooling_expired_notification,
     add_cooling_notification,
@@ -346,7 +349,7 @@ class EntryPipeline:
         # entry also checks is_market_open() and live price availability.
         # CFDs are NOT exempt: they follow underlying exchange hours
         # (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST). Bug fix v3.55.2.
-        from src.core.symbol_classifier import is_forex, is_futures
+        from src.core.symbol_registry import is_forex, is_futures
 
         _eod_exempt = (
             is_crypto(symbol)

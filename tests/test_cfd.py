@@ -24,25 +24,24 @@ import pytest
 from src.config import CfdConfig
 from src.core import Position
 from src.core.commission import calculate_commission
-from src.core.futures_registry import (
+from src.core.position_sizer import calculate_cfd_size, calculate_futures_size
+from src.core.symbol_registry import (
     CFD_REGISTRY,
+    CORRELATED_PAIRS,
+    AssetType,
+    classify_asset,
     get_all_cfd_symbols,
     get_cfd_spec,
     get_contract_spec,
-)
-from src.core.position_sizer import calculate_cfd_size, calculate_futures_size
-from src.core.symbol_classifier import AssetType, classify_asset
-from src.core.trading_config import CfdLimits, PositionLimits, TradingConfig
-from src.core.types import PortfolioSnapshot
-from src.ibkr.symbol_router import parse_symbol
-from src.market_data.hybrid_fetcher import HybridFetcher
-from src.telegram.formatters import get_market, get_market_prefix
-from src.utils.symbol_utils import (
-    CORRELATED_PAIRS,
     get_region,
     is_cfd_index,
     is_us_stock,
+    parse_symbol,
 )
+from src.core.trading_config import CfdLimits, PositionLimits, TradingConfig
+from src.core.types import PortfolioSnapshot
+from src.market_data.hybrid_fetcher import HybridFetcher
+from src.telegram.formatters import get_market, get_market_prefix
 
 # =============================================================================
 # CFD Registry
@@ -85,14 +84,14 @@ class TestCfdRegistry:
         assert spec.ib_symbol == "IBDE40"
         assert spec.currency == "EUR"
         assert spec.yahoo_ticker == "^GDAXI"
-        assert spec.region == "eu"
+        assert spec.region == "european"
 
     def test_get_cfd_spec_ibjp225(self):
         spec = get_cfd_spec("IBJP225-CFD")
         assert spec is not None
         assert spec.currency == "JPY"
         assert spec.yahoo_ticker == "^N225"
-        assert spec.region == "asia"
+        assert spec.region == "asian"
 
     def test_get_cfd_spec_not_found(self):
         """Non-CFD or unknown CFD symbol -> None."""
@@ -468,7 +467,7 @@ class TestCfdWatchlist:
         with open(watchlist_path) as f:
             data = json.load(f)
         watchlist_cfds = set(data["validated_cfds_4h"])
-        registry_cfds = get_all_cfd_symbols()
+        registry_cfds = set(get_all_cfd_symbols())
         assert watchlist_cfds == registry_cfds
 
 

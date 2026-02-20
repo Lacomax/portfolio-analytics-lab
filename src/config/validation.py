@@ -464,7 +464,7 @@ def validate_config(config: dict[str, Any]) -> None:
     # =========================================================================
     # CORRELATED PAIRS SYMMETRY CHECK (non-fatal warning)
     # =========================================================================
-    from src.core.symbol_classifier import validate_correlated_pairs
+    from src.core.symbol_registry import validate_correlated_pairs
 
     issues = validate_correlated_pairs()
     if issues:

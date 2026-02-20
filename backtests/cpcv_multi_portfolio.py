@@ -76,12 +76,10 @@ from backtests.cpcv_portfolio_grids import (
 )
 
 # Import futures/forex registry for symbol universe
-from src.core.futures_registry import (
+from src.core.symbol_registry import (
     get_cfd_spec,
     get_contract_spec,
     get_forex_spec,
-)
-from src.core.symbol_classifier import (
     is_cfd_index,
     is_crypto,
     is_crypto_futures,
@@ -1336,7 +1334,7 @@ def run_staged_cpcv(
 
 def _get_category_for_symbol(symbol: str) -> str:
     """Determine category for staged CPCV symbol data."""
-    from src.core.symbol_classifier import is_asian, is_emerging
+    from src.core.symbol_registry import is_asian, is_emerging
 
     if is_crypto(symbol) or is_crypto_futures(symbol):
         return "crypto"

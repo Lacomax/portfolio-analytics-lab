@@ -29,7 +29,7 @@ import itertools
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     is_cfd_index,
     is_crypto,
     is_crypto_futures,
@@ -185,7 +185,7 @@ class SimConfig:
         if is_emerging(symbol):
             return self.emerging
         # Asian uses same params as european by default
-        from src.core.symbol_classifier import is_asian
+        from src.core.symbol_registry import is_asian
 
         if is_asian(symbol):
             return self.asian

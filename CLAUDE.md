@@ -126,9 +126,11 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
 | `data/validated_watchlist.json` | Validated symbols (452 total) |
+| `data/symbol_registry.json` | **Centralized symbol metadata** (452 symbols, all fields) |
+| `src/core/symbol_registry.py` | **Symbol registry loader** (~730 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (11 modules) |
-| `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) |
+| `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
 | `src/analytics/tca.py` | Transaction cost analysis |
@@ -218,9 +220,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-20**: v3.70.2 — Futures/CFDs invisible in scanner: batch fetch now falls back to individual Yahoo fetch for IB-only symbols. CFDs bypass stock market hours. Scanned count shows actual fetched (not 452). `/signals` always shows CFDs. 3,270 tests.
-**2026-02-20**: v3.70.1 — Dashboard UX: equity curve day filter (3/5/7/14d/All), full symbol names (CSS wrap fix), portfolio pills (L)/(S), better price lines (colored axis labels, 0.70 opacity), exit reasons sorted by category, heat threshold line at 6%. 3,270 tests.
-**2026-02-20**: v3.70.0 — Forex volume neutralization (Yahoo volume meaningless → score 0), IB derivative fetch (FX/FUT/CFD routing + 4h resample), watchdog basename WMI fix, HYBRID stock R:R 1.9→1.7, /signals R:R display fix. 3,270 tests.
+**2026-02-20**: v3.71.0 — Centralized Symbol Registry: replaced 7 scattered modules with `data/symbol_registry.json` (452 symbols) + `src/core/symbol_registry.py` (~730 LOC). SymbolEntry frozen dataclass. ~50 files migrated. 4,741 parity tests. 8,021 total tests.
+**2026-02-20**: v3.70.4 — Dashboard symbol names (456 entries) + Friday Close reason redundancy fix.
+**2026-02-20**: v3.70.2 — Futures/CFDs invisible in scanner: batch fetch individual Yahoo fallback. CFDs bypass stock market hours. Scanned count shows actual fetched. 3,270 tests.
 
 ---
 

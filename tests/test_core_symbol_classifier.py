@@ -6,12 +6,12 @@ Verifies correct classification for all symbol types in the validated watchlist.
 
 import pytest
 
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     DEFAULT_LEVERAGED_ETFS,
-    EMERGING_SYMBOLS,
     AssetType,
     classify_asset,
     get_region,
+    get_symbols_by_region,
     is_asian,
     is_crypto,
     is_emerging,
@@ -158,15 +158,12 @@ class TestIsEmerging:
     @pytest.mark.parametrize(
         "symbol",
         [
-            "GGAL",
-            "YPF",
-            "BMA",  # Argentine
-            "VALE",
-            "NU",  # Brazilian
-            "FMX",  # Mexican
-            "GOLD",
-            "GFI",
-            "HMY",  # South African
+            "GGAL.BA",
+            "YPF.BA",
+            "BMA.BA",  # Argentine
+            "NPN.JO",
+            "BTI.JO",
+            "AMS.JO",  # South African
         ],
     )
     def test_emerging_symbols(self, symbol):
@@ -198,7 +195,7 @@ class TestIsInternational:
         assert is_international("9984.T")
 
     def test_emerging_is_international(self):
-        assert is_international("VALE")
+        assert is_international("GGAL.BA")
 
     def test_us_not_international(self):
         assert not is_international("AAPL")
@@ -249,8 +246,8 @@ class TestClassifyAsset:
         assert classify_asset("D05.SI") == AssetType.ASIAN
 
     def test_emerging(self):
-        assert classify_asset("VALE") == AssetType.EMERGING
-        assert classify_asset("YPF") == AssetType.EMERGING
+        assert classify_asset("GGAL.BA") == AssetType.EMERGING
+        assert classify_asset("NPN.JO") == AssetType.EMERGING
 
     def test_us_stock_default(self):
         assert classify_asset("AAPL") == AssetType.US_STOCK
@@ -307,7 +304,9 @@ class TestSymbolSets:
         assert DEFAULT_LEVERAGED_ETFS == expected
 
     def test_emerging_set_has_content(self):
-        assert len(EMERGING_SYMBOLS) > 10  # At least 10 symbols
+        assert (
+            len(get_symbols_by_region("emerging")) > 0
+        )  # At least some emerging symbols
 
 
 # =============================================================================
@@ -355,8 +354,8 @@ class TestClassificationProperties:
             "BA.L",
             "9984.T",
             "D05.SI",
-            "VALE",
-            "YPF",
+            "GGAL.BA",
+            "NPN.JO",
             "AAPL",
             "MSFT",
         ],

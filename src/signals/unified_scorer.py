@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import get_config
-from src.core.symbol_classifier import is_forex
+from src.core.symbol_registry import is_forex
 from src.signals.macro_scorer import MacroScorer
 
 logger = logging.getLogger(__name__)

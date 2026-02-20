@@ -30,13 +30,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.core.commission import calculate_commission
-from src.core.futures_registry import (
+from src.core.futures_roll import get_front_month
+from src.core.symbol_registry import (
     get_cfd_spec,
     get_contract_spec,
     get_forex_spec,
-)
-from src.core.futures_roll import get_front_month
-from src.core.symbol_classifier import (
+    get_fx_rate,
+    get_usd_to_native,
     is_cfd_index,
     is_crypto,
     is_crypto_futures,
@@ -54,7 +54,6 @@ from src.ibkr.orders import (
     round_to_tick_size,
 )
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
-from src.utils.currency import get_fx_rate, get_usd_to_native
 
 if TYPE_CHECKING:
     from src.core.trading_config import TradingConfig

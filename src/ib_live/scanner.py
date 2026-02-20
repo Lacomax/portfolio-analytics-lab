@@ -47,9 +47,10 @@ from src.core.position_sizer import (
     calculate_standard_size,
     get_transition_multiplier,
 )
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     CORRELATED_PAIRS,
     get_market_group,
+    get_price_in_usd,
     is_cfd_index,
     is_crypto,
     is_crypto_futures,
@@ -61,7 +62,6 @@ from src.core.trading_config import TradingConfig
 from src.core.types import Trade
 from src.ibkr.position_bridge import IBPositionBridge
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
-from src.utils.currency import get_price_in_usd
 
 try:
     from src.signals.validation import validate_signal
@@ -763,7 +763,7 @@ def calculate_shares(
 
     # CFD indices: margin-percentage sizing with notional cap
     if is_cfd_index(symbol):
-        from src.core.futures_registry import get_cfd_spec
+        from src.core.symbol_registry import get_cfd_spec
 
         cfd_spec = get_cfd_spec(symbol)
         if cfd_spec:
@@ -778,7 +778,7 @@ def calculate_shares(
 
     # CME futures: margin-based sizing from registry
     if is_futures(symbol) and not is_crypto_futures(symbol):
-        from src.core.futures_registry import get_contract_spec
+        from src.core.symbol_registry import get_contract_spec
 
         fut_spec = get_contract_spec(symbol)
         if fut_spec:
@@ -793,8 +793,8 @@ def calculate_shares(
 
     # Forex: ATR-based pip sizing from registry
     if is_forex(symbol):
-        from src.core.futures_registry import get_forex_spec
         from src.core.position_sizer import calculate_forex_size
+        from src.core.symbol_registry import get_forex_spec
 
         fx_spec = get_forex_spec(symbol)
         if fx_spec and atr > 0:

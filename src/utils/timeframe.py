@@ -13,7 +13,7 @@ Usage:
 
 from __future__ import annotations
 
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     is_asian,
     is_cfd_index,
     is_crypto,

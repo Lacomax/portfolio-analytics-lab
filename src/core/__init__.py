@@ -54,9 +54,10 @@ from src.core.position_sizer import (
     calculate_standard_size,
     get_transition_multiplier,
 )
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     AssetType,
     classify_asset,
+    get_price_in_usd,
     get_region,
     is_asian,
     is_crypto,
@@ -67,7 +68,6 @@ from src.core.symbol_classifier import (
 )
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
-from src.utils.currency import get_price_in_usd
 
 __all__ = [
     # Types

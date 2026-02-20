@@ -470,16 +470,16 @@ def get_market_for_symbol(symbol: str) -> str:
     """
     # CFD indices: map to underlying market hours
     if symbol.endswith("-CFD"):
-        from src.core.futures_registry import get_cfd_spec
+        from src.core.symbol_registry import get_cfd_spec
 
         spec = get_cfd_spec(symbol)
         if spec:
-            return spec.market
+            return spec.market_hours
         return "US"  # safe fallback for unknown CFDs
 
     # Futures: look up exchange from registry
     if symbol.endswith("-FUT"):
-        from src.core.futures_registry import get_contract_spec
+        from src.core.symbol_registry import get_contract_spec
 
         spec = get_contract_spec(symbol)
         if spec:

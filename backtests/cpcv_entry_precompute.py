@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
     is_crypto,
     is_crypto_futures,
 )

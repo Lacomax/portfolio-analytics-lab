@@ -37,7 +37,8 @@ try:
 except ImportError:
     _FILE_LOCK_AVAILABLE = False
 
-from src.core.symbol_classifier import (
+from src.core.symbol_registry import (
+    get_fx_rate,
     is_asian,
     is_cfd_index,
     is_crypto,
@@ -50,7 +51,6 @@ from src.core.symbol_classifier import (
 )
 from src.core.types import PortfolioSnapshot, Trade
 from src.ibkr.position_bridge import IBPositionBridge
-from src.utils.currency import get_fx_rate
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
 
 logger = logging.getLogger(__name__)

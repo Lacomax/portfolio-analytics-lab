@@ -581,7 +581,7 @@ class TradingTelegramBot:
                 asyncio.to_thread(fetch_live_prices, symbols), timeout=timeout
             )
             # Convert international stock prices to USD
-            from src.utils.currency import get_price_in_usd
+            from src.core.symbol_registry import get_price_in_usd
 
             return {
                 sym: get_price_in_usd(price, sym) for sym, price in raw_prices.items()
