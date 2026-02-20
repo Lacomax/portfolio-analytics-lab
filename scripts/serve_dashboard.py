@@ -868,12 +868,20 @@ def _equity_curve_section(portfolios: dict) -> str:
 
     return f"""<div class="section" id="equity"><div class="section-hdr">
 <h2>Equity Curves <span class="cnt">{len(datasets)} portfolios</span></h2></div>
-<div class="cc"><div class="eq-chart"><canvas id="ch-equity"></canvas></div></div>
+<div class="cc"><div class="filter-row" id="eq-filter">
+<span class="filter-btn active" onclick="eqFilter(this,'all')">All</span>
+<span class="filter-btn" onclick="eqFilter(this,14)">14d</span>
+<span class="filter-btn" onclick="eqFilter(this,7)">7d</span>
+<span class="filter-btn" onclick="eqFilter(this,5)">5d</span>
+<span class="filter-btn" onclick="eqFilter(this,3)">3d</span>
+</div><div class="eq-chart"><canvas id="ch-equity"></canvas></div></div>
 <script>
 setTimeout(function(){{
-const _cv=document.getElementById('ch-equity');if(_cv){{const _ex=Chart.getChart(_cv);if(_ex)_ex.destroy();
+window._eqFull={{labels:{json.dumps(sorted_dates)},datasets:{json.dumps(datasets)}}};
+window._eqBuildChart=function(labels,datasets){{
+const _cv=document.getElementById('ch-equity');if(!_cv)return;const _ex=Chart.getChart(_cv);if(_ex)_ex.destroy();
 new Chart(_cv,{{type:'line',
-data:{{labels:{json.dumps(sorted_dates)},datasets:{json.dumps(datasets)}}},
+data:{{labels:labels,datasets:datasets}},
 options:{{responsive:true,maintainAspectRatio:false,
 layout:{{padding:{{right:72}}}},
 plugins:{{legend:{{position:'top',labels:{{boxWidth:10,padding:12,font:{{size:11}}}}}}}},
@@ -893,7 +901,9 @@ for(var i=1;i<labs.length;i++){{if(labs[i].y-labs[i-1].y<13)labs[i].y=labs[i-1].
 labs.forEach(function(l){{ctx.save();ctx.fillStyle=l.color;ctx.font='bold 10px monospace';
 ctx.textBaseline='middle';ctx.textAlign='left';ctx.fillText(l.text,area.right+6,l.y);ctx.restore()}})
 }}}}]
-}});}}}},20);
+}});}};
+window._eqBuildChart(window._eqFull.labels,window._eqFull.datasets);
+}},20);
 </script></div>"""
 
 
@@ -986,11 +996,12 @@ def _candlestick_section(d: dict) -> str:
             pnl = m["pnl"]
             pnl_sign = "pos" if pnl >= 0 else "neg"
             pnl_str = f"+${pnl:,.0f}" if pnl >= 0 else f"-${abs(pnl):,.0f}"
+            dir_label = "(L)" if m["direction"] == "long" else "(S)"
             pf_btns += (
                 f'<span class="pf-btn" data-pf="{m["pf"]}" '
                 f'style="color:{m["color"]};border-color:{m["color"]}" '
                 f"onclick=\"togglePf('{chart_id}',this,'{m['pf']}')\">"
-                f'<span>{m["pf"]}</span>'
+                f'<span>{m["pf"]} {dir_label}</span>'
                 f'<span class="pf-pnl {pnl_sign}">{pnl_str}</span>'
                 f"</span>"
             )
@@ -1368,13 +1379,43 @@ def _risk_section(portfolios: dict) -> str:
 
 
 def _analytics_section(portfolios: dict, trades: list) -> str:
-    # Exit reasons
+    # Exit reasons — sorted by category
+    _EXIT_ORDER = [
+        "TARGET",
+        "PARTIAL_PROFIT",
+        "SMART_PARTIAL",
+        "CARVER_PARTIAL",
+        "STOP_LOSS",
+        "TRAILING_STOP",
+        "PROTECTIVE_CLOSE",
+        "TIME_EXIT",
+        "EOD_CLOSE",
+        "FRIDAY_CLOSE",
+        "SIGNAL_EXIT",
+        "MANUAL",
+        "MANUAL_TELEGRAM",
+        "ROLL",
+    ]
     ec: dict[str, int] = {}
     for t in trades:
         r = t.get("exit_reason", "UNKNOWN")
         ec[r] = ec.get(r, 0) + 1
-    el = list(ec.keys())
-    ev = list(ec.values())
+    # Sort by category order
+    ordered: list[tuple[str, int]] = []
+    seen: set[str] = set()
+    for key in _EXIT_ORDER:
+        for rsn, count in ec.items():
+            if rsn in seen:
+                continue
+            base = _clean_exit_reason(rsn).split("(")[0].strip()
+            if base == key:
+                ordered.append((rsn, count))
+                seen.add(rsn)
+    for rsn, count in ec.items():
+        if rsn not in seen:
+            ordered.append((rsn, count))
+    el = [r for r, _ in ordered]
+    ev = [v for _, v in ordered]
     ecl = [_exit_reason_color(r) for r in el]
     eld = [_clean_exit_reason(r).replace("_", " ").title() for r in el]
 
@@ -1389,17 +1430,28 @@ def _analytics_section(portfolios: dict, trades: list) -> str:
             hv.append(round(h, 2))
             hc.append("#3fb950" if h < 4 else ("#d29922" if h < 6 else "#f85149"))
 
+    # Heat threshold from config (fallback 6.0)
+    try:
+        from src.config import get_config
+
+        heat_threshold = get_config().circuit_breakers.get(
+            "portfolio_heat_max_pct", 6.0
+        )
+    except Exception:
+        heat_threshold = 6.0
+
     return f"""<div class="section" id="analytics"><div class="section-hdr"><h2>Analytics</h2></div>
 <div class="ag"><div class="cc"><h3>Exit Reasons</h3><div class="ch"><canvas id="ch-exit"></canvas></div></div>
 <div class="cc"><h3>Portfolio Heat</h3><div class="ch"><canvas id="ch-heat"></canvas></div></div></div></div>
 <script>
 /* setTimeout ensures DOM reflow after AJAX innerHTML replacement */
 setTimeout(function(){{
+var HEAT_THRESHOLD={heat_threshold};
 function _mkChart(id,cfg){{const cv=document.getElementById(id);if(!cv)return;const ex=Chart.getChart(cv);if(ex)ex.destroy();return new Chart(cv,cfg)}}
 Chart.defaults.color='#8b949e';Chart.defaults.borderColor='#30363d';
 if({json.dumps(el)}.length>0)_mkChart('ch-exit',{{type:'doughnut',data:{{labels:{json.dumps(eld)},datasets:[{{data:{json.dumps(ev)},backgroundColor:{json.dumps(ecl)},borderWidth:0,hoverOffset:8}}]}},options:{{responsive:true,maintainAspectRatio:false,cutout:'60%',plugins:{{legend:{{position:'right',labels:{{boxWidth:10,padding:10,font:{{size:10}}}}}}}}}}}});
 else{{const _el=document.getElementById('ch-exit');if(_el)_el.parentElement.innerHTML='<p style="text-align:center;color:#6e7681;padding-top:100px">No trades yet</p>'}};
-_mkChart('ch-heat',{{type:'bar',data:{{labels:{json.dumps(hl)},datasets:[{{data:{json.dumps(hv)},backgroundColor:{json.dumps(hc)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{{legend:{{display:false}}}},scales:{{x:{{max:10,grid:{{color:'#21262d'}},ticks:{{callback:v=>v+'%'}}}},y:{{grid:{{display:false}}}}}}}}}});
+_mkChart('ch-heat',{{type:'bar',data:{{labels:{json.dumps(hl)},datasets:[{{data:{json.dumps(hv)},backgroundColor:{json.dumps(hc)},borderRadius:4}}]}},options:{{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{{legend:{{display:false}}}},scales:{{x:{{max:10,grid:{{color:'#21262d'}},ticks:{{callback:v=>v+'%'}}}},y:{{grid:{{display:false}}}}}}}},plugins:[{{id:'heatThreshold',afterDraw:function(chart){{var xScale=chart.scales.x;var x=xScale.getPixelForValue(HEAT_THRESHOLD);var ctx=chart.ctx;ctx.save();ctx.beginPath();ctx.setLineDash([4,3]);ctx.strokeStyle='#f85149';ctx.lineWidth=2;ctx.moveTo(x,chart.chartArea.top);ctx.lineTo(x,chart.chartArea.bottom);ctx.stroke();ctx.fillStyle='#f85149';ctx.font='bold 9px monospace';ctx.textAlign='center';ctx.fillText(HEAT_THRESHOLD+'%',x,chart.chartArea.top-4);ctx.restore()}}}}]}});
 }},20);
 </script>"""
 

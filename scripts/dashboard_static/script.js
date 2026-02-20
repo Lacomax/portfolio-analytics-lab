@@ -381,10 +381,10 @@ return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parse
 
 function _addPriceLines(bg,m){
 var lines=[];
-if(m.entry>0)lines.push(bg.createPriceLine({price:m.entry,color:_dimC(m.color,0.20),lineWidth:1,lineStyle:0,axisLabelVisible:true,title:''}));
-if(m.stop>0)lines.push(bg.createPriceLine({price:m.stop,color:'rgba(248,81,73,0.15)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}));
-if(m.target>0)lines.push(bg.createPriceLine({price:m.target,color:'rgba(63,185,80,0.15)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}));
-if(m.trailing>0&&m.trailing!==m.stop)lines.push(bg.createPriceLine({price:m.trailing,color:'rgba(210,153,34,0.15)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}));
+if(m.entry>0)lines.push(bg.createPriceLine({price:m.entry,color:'rgba(88,166,255,0.70)',lineWidth:2,lineStyle:0,axisLabelVisible:true,title:'Entry',axisLabelColor:'#58a6ff',axisLabelTextColor:'#ffffff'}));
+if(m.stop>0)lines.push(bg.createPriceLine({price:m.stop,color:'rgba(248,81,73,0.70)',lineWidth:2,lineStyle:2,axisLabelVisible:true,title:'Stop',axisLabelColor:'#f85149',axisLabelTextColor:'#ffffff'}));
+if(m.target>0)lines.push(bg.createPriceLine({price:m.target,color:'rgba(63,185,80,0.70)',lineWidth:2,lineStyle:2,axisLabelVisible:true,title:'TP',axisLabelColor:'#3fb950',axisLabelTextColor:'#ffffff'}));
+if(m.trailing>0&&m.trailing!==m.stop)lines.push(bg.createPriceLine({price:m.trailing,color:'rgba(210,153,34,0.60)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:'Trail',axisLabelColor:'#d29922',axisLabelTextColor:'#ffffff'}));
 return lines}
 
 function _buildArrows(allMarkers,pfState){
@@ -659,5 +659,23 @@ var t=document.getElementById(id);
 if(t)updateSumRow(t);
 };
 window.filterSig=filterSig;
+
+/* ── Equity curve day filter ────────────────────────────────────────────── */
+function eqFilter(btn,days){
+var row=btn.parentElement;row.querySelectorAll('.filter-btn').forEach(function(b){b.classList.remove('active')});
+btn.classList.add('active');
+if(!window._eqFull||!window._eqBuildChart)return;
+var full=window._eqFull;
+if(days==='all'){window._eqBuildChart(full.labels,full.datasets);return}
+var n=parseInt(days);if(isNaN(n)||n<=0){window._eqBuildChart(full.labels,full.datasets);return}
+var sliceIdx=Math.max(0,full.labels.length-n);
+var slicedLabels=full.labels.slice(sliceIdx);
+var slicedDatasets=full.datasets.map(function(ds){
+var nd=JSON.parse(JSON.stringify(ds));
+nd.data=ds.data.slice(sliceIdx);
+nd.pointRadius=ds.pointRadius?ds.pointRadius.slice(sliceIdx):[1];
+return nd});
+window._eqBuildChart(slicedLabels,slicedDatasets)}
+window.eqFilter=eqFilter;
 
 document.addEventListener('DOMContentLoaded',initTableFeatures);

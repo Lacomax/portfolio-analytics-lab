@@ -67,7 +67,7 @@ tbody tr{transition:background .1s}tbody tr:hover{background:rgba(88,166,255,.04
 .candle-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:14px}
 .candle-card{background:var(--bg1);border:1px solid var(--bd);border-radius:8px;padding:14px}
 .candle-card h3{font-size:.78rem;color:var(--t2);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
-.candle-card h3 .sym{color:var(--t1);font-size:.9rem;font-weight:700}
+.candle-card h3 .sym{color:var(--t1);font-size:.9rem;font-weight:700;white-space:normal;word-break:break-word}
 .candle-card h3 .info{font-size:.72rem}
 .candle-chart{height:300px;width:100%}
 @media(max-width:1024px){.ag{grid-template-columns:1fr}}

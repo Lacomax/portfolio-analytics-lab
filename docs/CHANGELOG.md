@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.70.1 (2026-02-20)
+### Improved — Dashboard UX (5 changes)
+- **Equity curve day filter** — 3d/5d/7d/14d/All buttons above chart, client-side slicing
+- **Full symbol names** — CSS fix: long names (e.g. "Samsung Electronics (005930.KS)") no longer truncated in candlestick cards
+- **Portfolio pills (L)/(S)** — Direction indicator on candlestick chart pills (e.g. "CON (L)", "CVR (S)")
+- **Better price lines** — Entry=blue solid, Stop=red dashed, Target=green dashed, Trail=orange dotted, all with colored axis labels and 0.60-0.70 opacity (was 0.15)
+- **Exit reasons grouping** — Doughnut chart sorted by category: profitable → protective → timed → signal/other
+- **Heat threshold line** — Red dashed vertical line at 6% (configurable) on portfolio heat bar chart
+
+### Stats
+- 3,270 tests passing, 0 failures, ruff clean
+
 ## v3.70.0 (2026-02-20)
 ### Fixed
 - **Forex scoring: neutralize volume component** — Yahoo forex volume is meaningless OTC noise, was penalizing all forex signals with -20. Set FOREX_WEIGHTS volume 0.05→0.00, redistributed to reversion 0.60→0.65.
