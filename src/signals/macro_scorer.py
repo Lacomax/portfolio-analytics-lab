@@ -90,10 +90,16 @@ def _fetch_ticker_data(ticker: str, days: int = HISTORY_DAYS) -> pd.DataFrame | 
             auto_adjust=True,
             threads=False,  # Sequential — avoids Yahoo 429 rate limit
         )
+        if df is None or df.empty:
+            logger.warning(
+                "No data returned for %s",
+                ticker,
+            )
+            return None
         # yfinance may return MultiIndex columns for single ticker
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = df.columns.get_level_values(0)
-        if df is None or df.empty or len(df) < ZSCORE_WINDOW:
+        if len(df) < ZSCORE_WINDOW:
             logger.warning(
                 "Insufficient data for %s: got %d rows, need %d",
                 ticker,
@@ -163,7 +169,8 @@ class MacroScorer:
         # --- BHP z-score (returns-based, positive = AUD bullish) ---
         if bhp_df is not None:
             col = "Close" if "Close" in bhp_df.columns else "close"
-            bhp_ret = bhp_df[col].pct_change().dropna()
+            bhp_close: pd.Series = pd.Series(bhp_df[col])
+            bhp_ret = bhp_close.pct_change().dropna()
             if len(bhp_ret) >= ZSCORE_WINDOW:
                 bhp_z = _rolling_zscore(bhp_ret)
                 commodity_zscores.append(float(bhp_z.iloc[-1]))
@@ -171,7 +178,8 @@ class MacroScorer:
         # --- Copper z-score (returns-based, positive = AUD bullish) ---
         if copper_df is not None:
             col = "Close" if "Close" in copper_df.columns else "close"
-            copper_ret = copper_df[col].pct_change().dropna()
+            copper_close: pd.Series = pd.Series(copper_df[col])
+            copper_ret = copper_close.pct_change().dropna()
             if len(copper_ret) >= ZSCORE_WINDOW:
                 copper_z = _rolling_zscore(copper_ret)
                 commodity_zscores.append(float(copper_z.iloc[-1]))
@@ -180,7 +188,7 @@ class MacroScorer:
         vix_z_value: float | None = None
         if vix_df is not None:
             col = "Close" if "Close" in vix_df.columns else "close"
-            vix_series = vix_df[col]
+            vix_series: pd.Series = pd.Series(vix_df[col])
             if len(vix_series) >= ZSCORE_WINDOW:
                 vix_z = _rolling_zscore(vix_series)
                 vix_z_value = -float(vix_z.iloc[-1])  # negate

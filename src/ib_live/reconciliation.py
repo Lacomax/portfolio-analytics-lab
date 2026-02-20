@@ -358,7 +358,11 @@ def import_ib_position(
     multiplier = 1.0
     if is_cfd_index(yahoo_sym):
         _cfd_imp = get_cfd_spec(yahoo_sym)
-        if _cfd_imp:
+        if (
+            _cfd_imp
+            and _cfd_imp.multiplier is not None
+            and _cfd_imp.margin_pct is not None
+        ):
             margin_cost_unit = (
                 avg_cost * _cfd_imp.multiplier * (_cfd_imp.margin_pct / 100)
             )
@@ -369,7 +373,11 @@ def import_ib_position(
             multiplier = config.met_futures.multiplier
         else:
             _fs_imp = get_contract_spec(yahoo_sym)
-            if _fs_imp:
+            if (
+                _fs_imp
+                and _fs_imp.margin_per_contract is not None
+                and _fs_imp.multiplier is not None
+            ):
                 margin_cost_unit = _fs_imp.margin_per_contract
                 multiplier = _fs_imp.multiplier
 

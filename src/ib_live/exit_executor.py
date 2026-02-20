@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from src.core.commission import calculate_commission
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
@@ -563,19 +563,19 @@ def update_position(
 
     # ── Protective close: loss + high VIX for overnight stocks ────────
     if not is_crypto(symbol) and not is_crypto_futures(symbol):
-        _raw = app_cfg._raw if app_cfg else {}
-        oh_cfg = _raw.get("overnight_holding", {}) if isinstance(_raw, dict) else {}
+        _raw: dict[str, Any] = app_cfg._raw if app_cfg else {}
+        oh_cfg: dict[str, Any] = _raw.get("overnight_holding", {})
         if oh_cfg.get("enabled", False):
-            prot_cfg = oh_cfg.get("protective_close", {})
+            prot_cfg: dict[str, Any] = oh_cfg.get("protective_close", {})
             if prot_cfg.get("enabled", True):
                 pnl_pct = (
                     pos.get_pnl_pct(current_price) if hasattr(pos, "get_pnl_pct") else 0
                 )
                 # Rule 1: Loss + High VIX
-                lv_cfg = prot_cfg.get("loss_volatility", {})
+                lv_cfg: dict[str, Any] = prot_cfg.get("loss_volatility", {})
                 if lv_cfg.get("enabled", True):
-                    min_loss = lv_cfg.get("min_loss_pct", 0.0)
-                    vix_thr = lv_cfg.get("vix_threshold", 25.0)
+                    min_loss: float = lv_cfg.get("min_loss_pct", 0.0)
+                    vix_thr: float = lv_cfg.get("vix_threshold", 25.0)
                     if pnl_pct < min_loss and current_vix > vix_thr:
                         reason = f"PROTECTIVE_CLOSE (loss {pnl_pct:.2f}% + VIX={current_vix:.1f})"
                         _log.info("[PROTECT] %s: %s", symbol, reason)
@@ -603,11 +603,11 @@ def update_position(
                         )
                         return
                 # Rule 2: Flat position (held 4h+, < 0.5% move)
-                flat_cfg = prot_cfg.get("flat_position", {})
+                flat_cfg: dict[str, Any] = prot_cfg.get("flat_position", {})
                 if flat_cfg.get("enabled", True) and pos.entry_time:
                     hold_h = (datetime.now() - pos.entry_time).total_seconds() / 3600
-                    min_h = flat_cfg.get("min_hold_hours", 4)
-                    max_move = flat_cfg.get("max_movement_pct", 0.5)
+                    min_h: float = flat_cfg.get("min_hold_hours", 4)
+                    max_move: float = flat_cfg.get("max_movement_pct", 0.5)
                     if hold_h >= min_h and abs(pnl_pct) < max_move:
                         reason = (
                             f"PROTECTIVE_CLOSE (flat {hold_h:.1f}h, {pnl_pct:.2f}%)"
@@ -949,14 +949,15 @@ def try_signal_aware_reset(
         from src.signals.unified_scorer import UnifiedSignalScorer
 
         scorer = UnifiedSignalScorer()
-        result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
-        score = result.get("score", 0) if result else 0
+        _raw_result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
+        result = cast(dict[str, Any], _raw_result or {})
+        score: int = int(result.get("score", 0))
     except Exception:
         _log.debug(
             "Signal re-score failed for %s, skipping reset", pos.symbol, exc_info=True
         )
         return False
-    still_valid = (pos.direction == "long" and score > 0) or (
+    still_valid: bool = (pos.direction == "long" and score > 0) or (
         pos.direction == "short" and score < 0
     )
     if still_valid and abs(score) >= sa.v1_min_score:
@@ -1019,16 +1020,17 @@ def try_signal_aware_hold(
         from src.signals.unified_scorer import UnifiedSignalScorer
 
         scorer = UnifiedSignalScorer()
-        result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
-        score = result.get("score", 0) if result else 0
+        _raw_result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
+        result = cast(dict[str, Any], _raw_result or {})
+        score: int = int(result.get("score", 0))
     except Exception:
         _log.debug(
             "Signal re-score failed for %s, skipping hold", pos.symbol, exc_info=True
         )
         return False
-    is_opposing = (pos.direction == "long" and score < -sa.v2_min_opposing_score) or (
-        pos.direction == "short" and score > sa.v2_min_opposing_score
-    )
+    is_opposing: bool = (
+        pos.direction == "long" and score < -sa.v2_min_opposing_score
+    ) or (pos.direction == "short" and score > sa.v2_min_opposing_score)
     if not is_opposing:
         pos.trailing_holds += 1
         pos.last_reset_time = datetime.now()

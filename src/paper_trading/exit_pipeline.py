@@ -852,8 +852,12 @@ class ExitPipeline:
                             if spec
                             else self.config.met_futures.roll_days_before_expiry
                         )
-                        expiry_rule = spec.expiry_rule if spec else "last_friday"
-                        cycle = spec.cycle if spec else "monthly"
+                        expiry_rule = (
+                            (spec.expiry_rule or "last_friday")
+                            if spec
+                            else "last_friday"
+                        )
+                        cycle = (spec.cycle or "monthly") if spec else "monthly"
 
                         needs_roll, next_month = should_roll(
                             position.contract_month,

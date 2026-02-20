@@ -75,8 +75,8 @@ def _get_contract_front_month(symbol: str) -> str:
         return get_front_month(
             datetime.now().date(),
             roll_days=spec.roll_days,
-            cycle=spec.cycle,
-            expiry_rule=spec.expiry_rule,
+            cycle=spec.cycle or "quarterly",
+            expiry_rule=spec.expiry_rule or "third_friday",
         )
     # Fallback for unregistered symbols
     return get_front_month(datetime.now().date())
@@ -403,13 +403,17 @@ def execute_entry(
         multiplier = config.met_futures.multiplier
     elif is_futures(symbol):
         spec = get_contract_spec(symbol)
-        multiplier = spec.multiplier if spec else 1.0
+        multiplier = spec.multiplier if spec and spec.multiplier is not None else 1.0
     elif is_cfd_index(symbol):
         cfd_spec = get_cfd_spec(symbol)
-        multiplier = cfd_spec.multiplier if cfd_spec else 1.0
+        multiplier = (
+            cfd_spec.multiplier if cfd_spec and cfd_spec.multiplier is not None else 1.0
+        )
     elif is_forex(symbol):
         fx_spec = get_forex_spec(symbol)
-        multiplier = fx_spec.multiplier if fx_spec else 1.0
+        multiplier = (
+            fx_spec.multiplier if fx_spec and fx_spec.multiplier is not None else 1.0
+        )
 
     # ── Commission estimate ───────────────────────────────────────────
     commission = calculate_commission(
@@ -424,7 +428,7 @@ def execute_entry(
     margin_cost_unit = 0.0
     if is_cfd_index(symbol):
         _cfd = get_cfd_spec(symbol)
-        _mpct = _cfd.margin_pct if _cfd else 5.0
+        _mpct = _cfd.margin_pct if _cfd and _cfd.margin_pct is not None else 5.0
         margin_cost_unit = entry_price * multiplier * (_mpct / 100)
         cost = shares * margin_cost_unit + commission
     elif is_futures(symbol):
@@ -433,7 +437,9 @@ def execute_entry(
         else:
             _fs = get_contract_spec(symbol)
             margin_cost_unit = (
-                _fs.margin_per_contract if _fs else entry_price * multiplier
+                _fs.margin_per_contract
+                if _fs and _fs.margin_per_contract is not None
+                else entry_price * multiplier
             )
         cost = shares * margin_cost_unit + commission
     else:

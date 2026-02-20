@@ -191,11 +191,10 @@ def auto_map_sector(symbol: str) -> str | None:
                         break
 
         # Priority 2: Sector (broader)
-        if result is None:
-            sector = info.get("sector", "")
-            if sector and sector in YFINANCE_SECTOR_TO_ETF:
-                result = YFINANCE_SECTOR_TO_ETF[sector]
-                logger.debug(f"Auto-mapped {symbol} -> {result} (sector: {sector})")
+        sector = info.get("sector", "")
+        if result is None and sector and sector in YFINANCE_SECTOR_TO_ETF:
+            result = YFINANCE_SECTOR_TO_ETF[sector]
+            logger.debug(f"Auto-mapped {symbol} -> {result} (sector: {sector})")
 
         if result is not None:
             _sector_cache[symbol] = (result, now)

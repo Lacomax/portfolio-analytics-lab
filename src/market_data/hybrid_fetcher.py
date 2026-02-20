@@ -1019,7 +1019,7 @@ class HybridFetcher:
                             "volume": "sum",
                         }
                     )
-                    .dropna(subset=["close"])
+                    .dropna(subset=["close"])  # type: ignore[arg-type]
                 )
                 logger.debug(f"IBKR: resampled 1h→4h: {len(df)} bars for {symbol}")
 

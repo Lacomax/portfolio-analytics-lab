@@ -413,7 +413,9 @@ class EntryPipeline:
             if is_cfd_index(symbol):
                 # CFDs: only need margin deposit, not full notional
                 _cfd = get_cfd_spec(symbol)
-                margin_pct = _cfd.margin_pct if _cfd else 5.0
+                margin_pct = (
+                    _cfd.margin_pct if _cfd and _cfd.margin_pct is not None else 5.0
+                )
                 min_cost = price_usd * (margin_pct / 100)
             elif is_futures(symbol):
                 # Futures: fixed margin per contract
@@ -421,12 +423,16 @@ class EntryPipeline:
                     min_cost = self.config.met_futures.margin_per_contract
                 else:
                     _fspec = get_contract_spec(symbol)
-                    min_cost = _fspec.margin_per_contract if _fspec else price_usd
+                    min_cost = (
+                        _fspec.margin_per_contract
+                        if _fspec and _fspec.margin_per_contract is not None
+                        else price_usd
+                    )
             elif is_forex(symbol):
                 # Forex: min lot * price (typically ~$1K for 1000 units)
 
                 _fxs = get_forex_spec(symbol)
-                min_lot = _fxs.min_lot if _fxs else 1000
+                min_lot = _fxs.min_lot if _fxs and _fxs.min_lot is not None else 1000
                 min_cost = price_usd * min_lot
             else:
                 min_shares = 0.01 if is_crypto_sym else 1
@@ -803,7 +809,11 @@ class EntryPipeline:
             else:
                 # All other futures: use registry
                 spec = get_contract_spec(symbol)
-                if spec:
+                if (
+                    spec
+                    and spec.multiplier is not None
+                    and spec.margin_per_contract is not None
+                ):
                     multiplier = spec.multiplier
                     shares = calculate_futures_size(
                         equity=equity,
@@ -824,10 +834,15 @@ class EntryPipeline:
             # Forex: pip-based sizing
             equity = portfolio.get_equity()
             fx_spec = get_forex_spec(symbol)
-            if fx_spec:
+            if fx_spec and fx_spec.multiplier is not None:
                 multiplier = fx_spec.multiplier
             atr = signal.get("atr", 0)
-            if fx_spec and atr > 0:
+            if (
+                fx_spec
+                and fx_spec.pip_size is not None
+                and fx_spec.min_lot is not None
+                and atr > 0
+            ):
                 shares = calculate_forex_size(
                     equity=equity,
                     price=entry_price,
@@ -848,7 +863,11 @@ class EntryPipeline:
             # CFD indices: margin-percentage sizing
             equity = portfolio.get_equity()
             cfd_spec = get_cfd_spec(symbol)
-            if cfd_spec:
+            if (
+                cfd_spec
+                and cfd_spec.multiplier is not None
+                and cfd_spec.margin_pct is not None
+            ):
                 multiplier = cfd_spec.multiplier
                 shares = calculate_cfd_size(
                     equity=equity,
@@ -902,7 +921,7 @@ class EntryPipeline:
         margin_cost_unit = 0.0
         if is_cfd_sym:
             _cfd_spec = get_cfd_spec(symbol)
-            if _cfd_spec:
+            if _cfd_spec and _cfd_spec.margin_pct is not None:
                 margin_cost_unit = (
                     entry_price * multiplier * (_cfd_spec.margin_pct / 100)
                 )
@@ -911,7 +930,7 @@ class EntryPipeline:
                 margin_cost_unit = self.config.met_futures.margin_per_contract
             else:
                 _fspec = get_contract_spec(symbol)
-                if _fspec:
+                if _fspec and _fspec.margin_per_contract is not None:
                     margin_cost_unit = _fspec.margin_per_contract
 
         # Cash cost per unit: margin for derivatives, notional for stocks/crypto
@@ -1001,8 +1020,8 @@ class EntryPipeline:
                 contract_month = get_front_month(
                     datetime.now().date(),
                     roll_days=_spec.roll_days,
-                    cycle=_spec.cycle,
-                    expiry_rule=_spec.expiry_rule,
+                    cycle=_spec.cycle or "monthly",
+                    expiry_rule=_spec.expiry_rule or "last_friday",
                 )
             else:
                 contract_month = get_front_month(datetime.now().date())

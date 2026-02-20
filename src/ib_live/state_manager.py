@@ -462,7 +462,7 @@ def process_close_requests(
         # We use raw file I/O here (not safe_read_json/safe_write_json)
         # because those acquire their own locks internally -> deadlock.
         lock = (
-            filelock.FileLock(str(close_file) + ".lock", timeout=5)
+            filelock.FileLock(str(close_file) + ".lock", timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
             if _FILE_LOCK_AVAILABLE
             else nullcontext()
         )

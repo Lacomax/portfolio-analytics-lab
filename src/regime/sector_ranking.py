@@ -130,7 +130,7 @@ class SectorMomentumRanker:
         for sector, etf in SECTOR_ETFS.items():
             try:
                 # Extract per-ETF data from batch or fall back to individual download
-                if batch_ok and len(all_etfs) > 1:
+                if batch_ok and batch_data is not None and len(all_etfs) > 1:
                     try:
                         etf_data = batch_data[etf]
                     except (KeyError, TypeError):
@@ -154,13 +154,14 @@ class SectorMomentumRanker:
                     hasattr(etf_data.columns, "nlevels")
                     and etf_data.columns.nlevels > 1
                 ):
-                    close = (
-                        etf_data["Close"].iloc[:, 0]
-                        if isinstance(etf_data["Close"], pd.DataFrame)
-                        else etf_data["Close"]
+                    close_raw = etf_data["Close"]
+                    close: pd.Series = (
+                        pd.Series(close_raw.iloc[:, 0])
+                        if isinstance(close_raw, pd.DataFrame)
+                        else pd.Series(close_raw)
                     )
                 else:
-                    close = etf_data["Close"]
+                    close = pd.Series(etf_data["Close"])
 
                 if len(close) < 5:
                     logger.warning(f"Insufficient data for {etf}: {len(close)} rows")

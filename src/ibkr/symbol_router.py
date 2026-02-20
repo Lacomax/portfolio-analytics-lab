@@ -148,8 +148,8 @@ def parse_symbol(symbol: str) -> dict[str, str]:
             front_month = get_front_month(
                 date.today(),
                 roll_days=futures_spec.roll_days,
-                cycle=futures_spec.cycle,
-                expiry_rule=futures_spec.expiry_rule,
+                cycle=futures_spec.cycle or "quarterly",
+                expiry_rule=futures_spec.expiry_rule or "third_friday",
             )
             result = {
                 "symbol": futures_spec.ib_symbol,
@@ -176,16 +176,16 @@ def parse_symbol(symbol: str) -> dict[str, str]:
     if symbol.endswith("-FX"):
         from src.core.symbol_registry import get_forex_spec
 
+        pair = symbol.replace("-FX", "")
         forex_spec = get_forex_spec(symbol)
         if forex_spec:
             return {
-                "symbol": forex_spec.ib_base,
+                "symbol": forex_spec.ib_base or pair[:3],
                 "sec_type": "CASH",
                 "exchange": "IDEALPRO",
-                "currency": forex_spec.ib_quote,
+                "currency": forex_spec.ib_quote or pair[3:],
             }
         # Fallback: parse from symbol name
-        pair = symbol.replace("-FX", "")
         return {
             "symbol": pair[:3],
             "sec_type": "CASH",

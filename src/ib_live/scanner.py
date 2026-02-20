@@ -766,7 +766,7 @@ def calculate_shares(
         from src.core.symbol_registry import get_cfd_spec
 
         cfd_spec = get_cfd_spec(symbol)
-        if cfd_spec:
+        if cfd_spec and cfd_spec.margin_pct is not None:
             return calculate_cfd_size(
                 equity=equity,
                 price=entry_price,
@@ -781,7 +781,11 @@ def calculate_shares(
         from src.core.symbol_registry import get_contract_spec
 
         fut_spec = get_contract_spec(symbol)
-        if fut_spec:
+        if (
+            fut_spec
+            and fut_spec.multiplier is not None
+            and fut_spec.margin_per_contract is not None
+        ):
             return calculate_futures_size(
                 equity=equity,
                 price=entry_price,
@@ -797,7 +801,12 @@ def calculate_shares(
         from src.core.symbol_registry import get_forex_spec
 
         fx_spec = get_forex_spec(symbol)
-        if fx_spec and atr > 0:
+        if (
+            fx_spec
+            and atr > 0
+            and fx_spec.pip_size is not None
+            and fx_spec.min_lot is not None
+        ):
             return calculate_forex_size(
                 equity=equity,
                 price=entry_price,
