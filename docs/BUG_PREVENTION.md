@@ -676,6 +676,36 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **v3.68.0 bug**: MGC was configured as `monthly`, so the roll calculator generated a March contract (MGCJ26) which doesn't exist. IB rejected the contract qualification, and the scanner silently skipped MGC every cycle.
 - **Rule**: When adding a new futures contract to the registry, verify its delivery/expiry months on the exchange website. Common patterns: `monthly` (most), `quarterly` (index futures), `bimonthly_even` (COMEX metals).
 
+## 81. WQL/WMI Backslash Escape in Process Search (v3.70.0)
+
+- **Pattern**: WQL (Windows Management Language) uses `\` as an escape character. Searching for a process like `scripts/serve_dashboard.py` with forward slashes fails because WQL interprets `\s` as an escape sequence instead of a literal path separator.
+- **Example**: `scripts/serve_dashboard.py` becomes `scripts\serve_dashboard.py` (interpreted as `scripts[escaped-s]erve_dashboard.py`, invalid), causing process lookup to fail silently.
+- **Prevention**: In WMI queries or process searches, always use the **basename only** (e.g., `serve_dashboard.py`) rather than a full path. This avoids the backslash escape issue entirely.
+  ```python
+  # CORRECT — search by basename, avoids WQL escaping issues
+  for proc in wmi_obj.ExecQuery(f"select * from Win32_Process where name='{basename}'"):
+
+  # WRONG — path with backslashes triggers escape sequences
+  for proc in wmi_obj.ExecQuery(f"select * from Win32_Process where CommandLine like '%{script_path}%'"):
+  ```
+- **Rule**: Process searches via WMI/WQL must use basename only. Store the full path separately if needed for verification.
+
+## 82. Telegram /signals R:R Display Must Use max(), Not min() (v3.70.0)
+
+- **Pattern**: When a portfolio has different R:R thresholds for stocks vs crypto (e.g., `rr_stock=1.9`, `rr_crypto=1.7`), the `/signals` command displays the binding constraint. Using `min()` shows the crypto threshold while stocks are actually blocked at the higher value — misleading the user about what signals can enter.
+- **Example**: HYBRID portfolio with `rr_stock=1.9` and `rr_crypto=1.7`. `/signals` displays `rr=1.7`. User sees a stock with `rr=1.8` and asks "why didn't this enter?" The answer is the stock threshold of 1.9, but the display only mentioned 1.7.
+- **Prevention**: Always use `max(config.rr_stock, config.rr_crypto)` when displaying the "effective" or "minimum required" R:R to the user. This shows the most restrictive constraint.
+  ```python
+  # CORRECT — shows the binding constraint
+  effective_rr = max(config.entry.rr_stock, config.entry.rr_crypto)
+  f"Minimum R:R: {effective_rr:.2f}"
+
+  # WRONG — misleads user about stock constraint
+  effective_rr = min(config.entry.rr_stock, config.entry.rr_crypto)
+  ```
+- **Files affected**: `src/telegram/commands_market.py` (build `/signals` response), any CLI that displays effective entry criteria
+- **Rule**: When multiple thresholds apply to one filter (stock-specific, crypto-specific), always display the most restrictive one (`max` for ≥ constraints, `min` for ≤ constraints). Document which category each signal belongs to so the user understands which threshold applies.
+
 ---
 
 ## Quick Checklist Before PR

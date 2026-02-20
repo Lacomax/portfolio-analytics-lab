@@ -218,9 +218,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-20**: v3.70.0 — Forex volume neutralization (Yahoo volume meaningless → score 0), IB derivative fetch (FX/FUT/CFD routing + 4h resample), watchdog basename WMI fix, HYBRID stock R:R 1.9→1.7, /signals R:R display fix. 3,270 tests.
 **2026-02-20**: v3.69.0 — Massive symbol expansion: 154→452 symbols. +73 US stocks, +87 EU stocks, +53 Asian stocks, +11 UCITS ETFs, +35 forex pairs, +34 futures contracts. New exchanges: .CO (Copenhagen), .ST (Stockholm), .KS (Korea). 3,270 tests.
 **2026-02-20**: v3.68.0 — Log audit: 18 production fixes (3 CRIT, 5 HIGH, 5 MED, 5 LOW). Software-stop fallback for Error 201, equity sanity check, entry rejection cache, TSE/HKEX board lots, bimonthly_even futures roll, notification persistence, sector cache. 3,270 tests.
-**2026-02-20**: v3.67.0 — Deep audit: 39 fixes across all src/ (9 CRIT, 12 HIGH, 18 MED). Wilder's ATR, CORRELATED_PAIRS symmetric, IB tick-size/int-shares, parquet tz_convert, sector_move /100. 3,270 tests.
 
 ---
 

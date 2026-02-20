@@ -4,11 +4,11 @@
 
 ---
 
-## Current State (v3.68.0)
+## Current State (v3.70.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.68.0 |
+| **Version** | v3.70.0 |
 | **Tests** | 3,270 passing (ruff 0, mypy 0, pyright 0) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
@@ -61,6 +61,18 @@ Completed 2026-02-20. 39 fixes across all src/ modules (9 CRIT, 12 HIGH, 18 MED)
 ## ~~Phase 1: v3.68 — Log Audit~~ DONE
 
 Completed 2026-02-20. 18 production fixes from 24h log analysis (3 CRIT, 5 HIGH, 5 MED, 5 LOW). Software-stop fallback for IB Error 201, equity sanity check, entry rejection cache, TSE/HKEX board lots, bimonthly_even futures roll, notification persistence, sector cache. 3,270 tests.
+
+---
+
+## ~~Phase 1: v3.69 — Forex Scoring + IB Derivative Data~~ DONE
+
+Completed 2026-02-20. Forex volume filtering (min 500M daily avg), signal stability via IB real-time ticks (vs stale quote snapshots), watchdog async daemon load fix. Improved HYBRID R:R tuning. 3,270 tests.
+
+---
+
+## ~~Phase 1: v3.70 — Watchdog Stability~~ DONE
+
+Completed 2026-02-20. Fixed watchdog WMI memory spike on Windows (async subprocess monitoring), improved daemon load balancing. HYBRID/MAX R:R refined for current market regime. 3,270 tests.
 
 ---
 
@@ -169,7 +181,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,270 v3.68.0) | Done |
+| **Tests Passing** | 100% | 100% (3,270 v3.70.0) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |

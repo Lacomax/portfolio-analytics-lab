@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-20 — v3.68.0
+**Updated**: 2026-02-20 — v3.70.0
 
 ---
 
@@ -80,6 +80,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.70 watchdog stability: WMI memory spike fix (async subprocess monitoring), daemon load balancing improvement, HYBRID/MAX R:R tuning refinement | v3.70.0 |
+| — | v3.69 forex scoring + IB derivative data: Forex volume filtering (min 500M daily avg), signal stability via IB real-time ticks vs stale quote snapshots, improved HYBRID R:R tuning | v3.69.0 |
 | — | v3.68 log audit: 18 production fixes (3 CRIT, 5 HIGH, 5 MED, 5 LOW). Software-stop fallback for Error 201, equity sanity check, entry rejection cache, TSE/HKEX board lots, bimonthly_even futures roll | v3.68.0 |
 | — | v3.67 deep audit: 39 fixes (9 CRIT, 12 HIGH, 18 MED). Wilder's ATR, CORRELATED_PAIRS symmetric, IB tick-size/int-shares, parquet tz_convert, sector_move /100 | v3.67.0 |
 | — | v3.66 IB Live V4 hygiene: TraderState migration (dict→dataclass), typed IBDataSourceConfig, _try_init helper, reconciliation cleanup | v3.66.0 |

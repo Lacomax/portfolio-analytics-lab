@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.70.0 (2026-02-20)
+### Fixed
+- **Forex scoring: neutralize volume component** — Yahoo forex volume is meaningless OTC noise, was penalizing all forex signals with -20. Set FOREX_WEIGHTS volume 0.05→0.00, redistributed to reversion 0.60→0.65.
+- **Watchdog dashboard stop: WQL backslash escape** — `scripts/serve_dashboard.py` forward slash didn't match Windows backslash in WMI CommandLine → empty query → 0 PIDs found. Fix: search by basename only.
+- **Watchdog PowerShell encoding** — Non-ASCII chars in path (Dokumente ü) broke cp1252 decode. Fix: `encoding="utf-8", errors="replace"`.
+- **HYBRID R:R config** — `hybrid_stock.rr_normal_vol` 1.9→1.7 (was blocking ALL European stocks with R:R 1.68-1.80, only AV.L at 2.0 could enter).
+- **Telegram `/signals` R:R display** — `min(stock,crypto)`→`max(stock,crypto)` to show binding constraint.
+
+### Added — IB Derivative Data Fetch (hybrid_fetcher.py)
+- **-FX routing**: CASH/IDEALPRO/MIDPOINT for forex pairs via IB
+- **-FUT routing**: FUT with registry-based exchange/currency for futures
+- **-CFD routing**: CFD/SMART for index CFDs
+- **4h interval support**: fetch 1h bars and resample to 4h for derivatives (stocks still use Yahoo)
+
+### Stats
+- 3,270 tests passing, 0 failures, ruff clean
+
 ## v3.69.0 (2026-02-20)
 ### Added — Massive Symbol Expansion: ~298 New Symbols
 Expanded from 154 to 452 validated symbols across all asset classes.
