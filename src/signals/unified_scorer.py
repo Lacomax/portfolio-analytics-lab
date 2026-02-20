@@ -156,12 +156,13 @@ DEFAULT_WEIGHTS_RANGING = {
 }
 
 # Forex mean-reversion weights: heavy reversion bias for ranging FX pairs
+# Volume = 0 because Yahoo forex volume is meaningless (OTC market, no real volume)
 FOREX_WEIGHTS: dict[str, float] = {
     "trend": 0.10,
     "momentum": 0.15,
     "volatility": 0.10,
-    "volume": 0.05,
-    "reversion": 0.60,
+    "volume": 0.00,
+    "reversion": 0.65,
 }
 FOREX_STOP_MULT: float = 1.5
 FOREX_TARGET_MULT: float = 2.5
@@ -1009,6 +1010,11 @@ class UnifiedSignalScorer:
         volatility_score, volatility_details = self.score_volatility(df)
         volume_score, volume_details = self.score_volume(df)
         reversion_score, reversion_details = self.score_mean_reversion(df)
+
+        # Forex: neutralize volume (Yahoo forex volume is meaningless noise)
+        if is_forex(symbol):
+            volume_score = 0.0
+            volume_details["neutralized"] = True
 
         # Weighted composite score (M3: use configurable weights)
         # Note: Mean reversion is weighted less in trending markets

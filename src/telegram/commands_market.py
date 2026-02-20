@@ -361,8 +361,8 @@ def _get_current_rr(
         is_dynamic = hs.dynamic_rr or hc.dynamic_rr
         rr_stock = get_hybrid_dynamic_rr(hs, vix_level, vix_high, vix_low)
         rr_crypto = get_hybrid_dynamic_rr(hc, vix_level, vix_high, vix_low)
-        # Show the lower threshold (easier to pass) since either can trigger
-        rr_val = min(rr_stock, rr_crypto)
+        # Show the higher threshold (binding constraint for stocks)
+        rr_val = max(rr_stock, rr_crypto)
         return f"{rr_val:.1f}", is_dynamic
 
     if portfolio_key == "max":
@@ -376,7 +376,7 @@ def _get_current_rr(
         if mx_c:
             is_dynamic = is_dynamic or mx_c.dynamic_rr
             rr_vals.append(get_dynamic_rr(mx_c, vix_level, vix_high, vix_low))
-        rr_val = min(rr_vals) if rr_vals else cfg.risk.min_risk_reward
+        rr_val = max(rr_vals) if rr_vals else cfg.risk.min_risk_reward
         return f"{rr_val:.1f}", is_dynamic
 
     # Static R:R portfolios (CON, SMART, CARVER)

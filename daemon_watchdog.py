@@ -311,8 +311,11 @@ class DaemonWatchdog:
                 # NOTE: The PowerShell subprocess itself contains script_name in
                 # its CommandLine (as part of the WMI filter string), so we must
                 # run it via Popen to get its PID and exclude it from results.
+                # Use basename only — WQL backslash is an escape char, and
+                # paths in CommandLine use OS-specific separators
+                search_name = script_name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
                 ps_cmd = (
-                    f"Get-CimInstance Win32_Process -Filter \"CommandLine like '%{script_name}%'\" | "
+                    f"Get-CimInstance Win32_Process -Filter \"CommandLine like '%{search_name}%'\" | "
                     f"Where-Object {{ $_.ProcessId -ne {os.getpid()} }} | "
                     "Select-Object ProcessId, CommandLine"
                 )
@@ -321,6 +324,8 @@ class DaemonWatchdog:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 )
                 ps_helper_pid = ps_proc.pid
                 stdout, _ = ps_proc.communicate(timeout=10)

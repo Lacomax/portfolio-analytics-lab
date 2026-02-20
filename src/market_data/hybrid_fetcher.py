@@ -774,7 +774,8 @@ class HybridFetcher:
         try:
             # Convert interval to IBKR format
             # NOTE: IBKR does NOT support 4 hours bar size! Valid: 1h, 2h, 3h, 8h
-            # For 4h data, we fall back to Yahoo Finance
+            # For 4h data, fetch 1h bars and resample after
+            resample_to_4h = False
             interval_map = {
                 "1m": "1 min",
                 "5m": "5 mins",
@@ -786,10 +787,20 @@ class HybridFetcher:
             }
             ib_interval = interval_map.get(interval)
             if ib_interval is None:
-                logger.debug(
-                    f"IBKR does not support interval {interval}, falling back to Yahoo"
-                )
-                return None  # Fall back to Yahoo for unsupported intervals like 4h
+                if interval == "4h" and (
+                    symbol.endswith("-FX")
+                    or symbol.endswith("-FUT")
+                    or symbol.endswith("-CFD")
+                ):
+                    # Fetch 1h bars and resample to 4h after
+                    # Only for derivatives — stocks use Yahoo for 4h
+                    ib_interval = "1 hour"
+                    resample_to_4h = True
+                else:
+                    logger.debug(
+                        f"IBKR does not support interval {interval}, falling back to Yahoo"
+                    )
+                    return None
 
             # Convert period to IBKR format
             period_map = {
@@ -807,7 +818,46 @@ class HybridFetcher:
             ib_period = period_map.get(period, "5 D")  # Default to 5 days instead of 1
 
             # Determine security type and exchange
-            if symbol.endswith("-USD"):
+            if symbol.endswith("-FX"):
+                # Forex pair via IB CASH on IDEALPRO
+                from src.core.futures_registry import get_forex_spec
+
+                fx_spec = get_forex_spec(symbol)
+                if not fx_spec:
+                    logger.warning(f"No forex spec for {symbol}")
+                    return None
+                sec_type = "CASH"
+                exchange = "IDEALPRO"
+                base_symbol = fx_spec.ib_base
+                currency = fx_spec.ib_quote
+
+            elif symbol.endswith("-FUT"):
+                # Futures via IB
+                from src.core.futures_registry import get_contract_spec
+
+                fut_spec = get_contract_spec(symbol)
+                if not fut_spec:
+                    logger.warning(f"No futures spec for {symbol}")
+                    return None
+                sec_type = "FUT"
+                exchange = fut_spec.ib_exchange
+                base_symbol = fut_spec.ib_symbol
+                currency = fut_spec.currency
+
+            elif symbol.endswith("-CFD"):
+                # CFD via IB
+                from src.core.futures_registry import get_cfd_spec
+
+                cfd_spec = get_cfd_spec(symbol)
+                if not cfd_spec:
+                    logger.warning(f"No CFD spec for {symbol}")
+                    return None
+                sec_type = "CFD"
+                exchange = "SMART"
+                base_symbol = cfd_spec.ib_symbol
+                currency = cfd_spec.currency
+
+            elif symbol.endswith("-USD"):
                 # Crypto - determine exchange (PAXOS vs ZEROHASH)
                 sec_type = "CRYPTO"
                 currency = "USD"
@@ -873,6 +923,18 @@ class HybridFetcher:
                 currency = "USD"
                 base_symbol = symbol
 
+            # Forex uses MIDPOINT (no trades on OTC), 24/5 market
+            # Futures/CFDs use TRADES but trade outside RTH
+            if sec_type == "CASH":
+                what_to_show = "MIDPOINT"
+                use_rth = False
+            elif sec_type in ("FUT", "CFD"):
+                what_to_show = "TRADES"
+                use_rth = False
+            else:
+                what_to_show = None  # auto-detect in connector
+                use_rth = True
+
             bars = self._ibkr_connector.get_historical_data(
                 symbol=base_symbol,
                 duration=ib_period,
@@ -880,6 +942,8 @@ class HybridFetcher:
                 security_type=sec_type,
                 exchange=exchange,
                 currency=currency,
+                what_to_show=what_to_show,
+                use_rth=use_rth,
             )
 
             if not bars:
@@ -892,6 +956,23 @@ class HybridFetcher:
             if "datetime" in df.columns:
                 df.set_index("datetime", inplace=True)
             df = df[["open", "high", "low", "close", "volume"]]
+
+            # Resample 1h → 4h if needed (IB doesn't support 4h bar size)
+            if resample_to_4h and len(df) > 0:
+                df = (
+                    df.resample("4h")
+                    .agg(
+                        {
+                            "open": "first",
+                            "high": "max",
+                            "low": "min",
+                            "close": "last",
+                            "volume": "sum",
+                        }
+                    )
+                    .dropna(subset=["close"])
+                )
+                logger.debug(f"IBKR: resampled 1h→4h: {len(df)} bars for {symbol}")
 
             # Clean bad ticks before returning
             df = self._clean_bad_ticks(df, symbol)  # pyright: ignore[reportArgumentType]
