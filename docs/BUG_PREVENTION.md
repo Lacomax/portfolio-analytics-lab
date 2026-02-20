@@ -744,6 +744,39 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 ---
 
+## Test Conventions
+
+### Default Test Execution
+- `pytest` (no args) runs only fast tests (`-m 'not slow'` via `pyproject.toml` addopts).
+- **Full suite** (including slow tests): `pytest -m ""` — removes the marker filter.
+- **Parallel execution**: `pytest -n auto` (requires `pytest-xdist`).
+
+### `@pytest.mark.slow` Convention
+- Any test that takes **>5 seconds** must be marked `@pytest.mark.slow`.
+- Slow tests are skipped by default in CI and local development.
+- Examples: CPCV optimization tests, full indicator optimizer runs, large parametrized sweeps.
+- When adding new tests, time them first. If >5s, add the marker:
+  ```python
+  @pytest.mark.slow
+  def test_full_optimization_run():
+      ...
+  ```
+
+### Bulk-Loop Test Pattern (for Parity/Validation Tests)
+- When testing many items (e.g., 452 symbols in the registry), do NOT use `@pytest.mark.parametrize` with thousands of cases — it inflates collection time and test count.
+- Instead, use the **bulk-loop pattern**: iterate all items inside a single test, collect failures in a list, and assert at the end:
+  ```python
+  def test_all_symbols_have_valid_currency():
+      failures = []
+      for symbol, entry in registry.items():
+          if entry.currency not in VALID_CURRENCIES:
+              failures.append(f"{symbol}: currency={entry.currency}")
+      assert not failures, f"{len(failures)} failures:\n" + "\n".join(failures)
+  ```
+- This produces a single test that runs in <1s instead of 4,741 parametrized cases that take 30s+ to collect. On failure, the assertion message lists all failing items.
+
+---
+
 ## Quick Checklist Before PR
 
 - [ ] Function calls with 4+ args use keyword arguments?
@@ -781,3 +814,4 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] IB protective stop orders use TIF=GTC (not DAY)?
 - [ ] Futures registry `roll_cycle` matches actual exchange delivery months (monthly/quarterly/bimonthly_even)?
 - [ ] IB Error 201 on stop placement triggers software-stop fallback?
+- [ ] New slow tests (>5s) marked with `@pytest.mark.slow`?

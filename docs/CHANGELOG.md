@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.73.0 (2026-02-20)
+### v3.73.0 — Test Suite Optimization (2026-02-20)
+- **Dev loop: 8,021 tests/186s → 3,321 tests/51s** — Reorganized test suite for fast iteration without losing coverage. Full suite still available via `pytest -m ""`.
+- **Collapsed 4,741 parametrized parity tests → 49 bulk-loop tests** — Symbol registry parity tests now run as 49 bulk-loop functions (one per old-module function) instead of 4,741 individually parametrized cases. Same coverage, same assertions, 96% fewer test items collected.
+- **Moved non-test scripts out of `tests/`** — `test_strategies.py` and `test_asian_markets.py` were analysis scripts, not pytest tests. Moved to `scripts/` to avoid inflating test count.
+- **Marked 6 NSGA-II optimizer tests `@pytest.mark.slow`** — Heavy optimization tests (multi-minute each) excluded from default dev loop. Run with `pytest -m slow` or `pytest -m ""` for full suite.
+- **pytest config: `-v --tb=short` → `--tb=short -q -m 'not slow'`** — Default `addopts` in `pyproject.toml` now runs quiet mode with short tracebacks, skipping slow-marked tests. Verbose output available via `pytest -v`.
+- **Added `pytest-xdist>=3.5.0` to dev deps** — Opt-in parallel execution with `pytest -n auto` for CI or full-suite runs.
+- **Test commands added to CLAUDE.md Quick Commands** — `pytest` (dev loop), `pytest -m ""` (full suite), `pytest -m slow` (optimizer only), `pytest -n auto -m ""` (parallel full suite).
+
+### Stats
+- 3,321 tests in dev loop (51s), 8,021 tests full suite, 0 failures, ruff clean
+
 ## v3.72.0 (2026-02-20)
 ### Fixed
 - **Silent crash prevention in paper_trader_v4.py main loop** — Three unprotected code paths could kill the daemon process without any traceback: (1) `cleanup_old_data()` call, (2) emergency halt check, (3) `scanner.shutdown()` in the `finally` block. Wrapped all three in try/except with error logging. Added a global `FATAL` exception catch in `main()` so any unhandled exception is logged before the process exits.

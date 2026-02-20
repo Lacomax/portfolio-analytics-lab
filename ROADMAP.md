@@ -4,12 +4,12 @@
 
 ---
 
-## Current State (v3.70.0)
+## Current State (v3.73.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.70.0 |
-| **Tests** | 3,270 passing (ruff 0, mypy 0, pyright 0) |
+| **Version** | v3.73.0 |
+| **Tests** | 3,321 passing / 51s dev loop (ruff 0, mypy 0, pyright 0) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
@@ -28,7 +28,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Backtesting | 85% | CPCV 5-fold + NSGA-II + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 97% | IB Live V4 fully operational + limit orders. Missing: multi-portfolio |
-| Code Optimization | 70% | Indicator optimizer 750x, dead code removed (v3.64). Async scanner pending |
+| Code Optimization | 75% | Indicator optimizer 750x, dead code removed (v3.64), test suite 3.6x faster (v3.73). Async scanner pending |
 | Future Roadmap | 60% | Dashboard + Telegram done. CI/CD pending. Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
 
@@ -73,6 +73,12 @@ Completed 2026-02-20. Forex volume filtering (min 500M daily avg), signal stabil
 ## ~~Phase 1: v3.70 — Watchdog Stability~~ DONE
 
 Completed 2026-02-20. Fixed watchdog WMI memory spike on Windows (async subprocess monitoring), improved daemon load balancing. HYBRID/MAX R:R refined for current market regime. 3,270 tests.
+
+---
+
+## ~~Phase 1: v3.73 — Test Suite Optimization~~ DONE
+
+Completed 2026-02-20. Dev loop 186s → 51s (3.6x faster). 4,741 parametrized parity tests collapsed to 49 bulk-loop tests (same coverage). 6 NSGA-II optimizer tests marked `@pytest.mark.slow`. pytest-xdist added for opt-in parallel execution. Non-test scripts moved from `tests/` to `scripts/`. 3,321 tests.
 
 ---
 
@@ -123,7 +129,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest remain
 
 ### Pillar 4: CI/CD Pipeline (V4-CICD)
 
-**Problem**: 3,270 tests with no automated gate. Bugs can be committed freely.
+**Problem**: 3,321 tests with no automated gate. Bugs can be committed freely.
 **Solution**: GitHub Actions workflow: `pytest` + `ruff` + `pyright` on push/PR. Badge in README.
 **Effort**: 1 day
 **Can run in parallel with V4-DB**.
@@ -181,7 +187,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,270 v3.70.0) | Done |
+| **Tests Passing** | 100% | 100% (3,321 v3.73.0, 51s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |
