@@ -218,9 +218,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-20**: v3.70.2 — Futures/CFDs invisible in scanner: batch fetch now falls back to individual Yahoo fetch for IB-only symbols. CFDs bypass stock market hours. Scanned count shows actual fetched (not 452). `/signals` always shows CFDs. 3,270 tests.
 **2026-02-20**: v3.70.1 — Dashboard UX: equity curve day filter (3/5/7/14d/All), full symbol names (CSS wrap fix), portfolio pills (L)/(S), better price lines (colored axis labels, 0.70 opacity), exit reasons sorted by category, heat threshold line at 6%. 3,270 tests.
 **2026-02-20**: v3.70.0 — Forex volume neutralization (Yahoo volume meaningless → score 0), IB derivative fetch (FX/FUT/CFD routing + 4h resample), watchdog basename WMI fix, HYBRID stock R:R 1.9→1.7, /signals R:R display fix. 3,270 tests.
-**2026-02-20**: v3.69.0 — Massive symbol expansion: 154→452 symbols. +73 US stocks, +87 EU stocks, +53 Asian stocks, +11 UCITS ETFs, +35 forex pairs, +34 futures contracts. New exchanges: .CO (Copenhagen), .ST (Stockholm), .KS (Korea). 3,270 tests.
 
 ---
 

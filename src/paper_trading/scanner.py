@@ -553,6 +553,7 @@ class Scanner:
 
         # BATCH FETCH: Launch all timeframe fetches in parallel
         fetch_tasks = {}
+        actually_scanned = 0
 
         with ThreadPoolExecutor(max_workers=4) as executor:
             for timeframe, tf_symbols in by_timeframe.items():
@@ -561,11 +562,12 @@ class Scanner:
                 # Filter by market hours
                 symbols_to_fetch = []
                 for symbol in tf_symbols:
-                    # Crypto 24/7, CME/Forex ~23h/day — skip stock hours check
+                    # Crypto 24/7, CME/Forex/CFDs ~23h/day — skip stock hours check
                     if (
                         not is_crypto(symbol)
                         and not is_futures(symbol)
                         and not is_forex(symbol)
+                        and not is_cfd_index(symbol)
                         and not self.calendar.is_market_open(symbol)
                     ):
                         continue
@@ -573,6 +575,7 @@ class Scanner:
 
                 if not symbols_to_fetch:
                     continue
+                actually_scanned += len(symbols_to_fetch)
 
                 period = "60d" if timeframe in ["4h", "1h"] else "5d"
 
@@ -764,7 +767,7 @@ class Scanner:
             current_regime=current_regime,
             crypto_regime=crypto_regime,
             current_vix=current_vix,
-            total_scanned=len(symbols),
+            total_scanned=actually_scanned,
         )
 
         return signals

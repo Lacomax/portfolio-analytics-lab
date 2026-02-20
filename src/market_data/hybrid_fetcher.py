@@ -451,9 +451,12 @@ class HybridFetcher:
             skipped = len(uncached_symbols) - len(yahoo_compatible)
             if skipped:
                 logger.debug("Skipped %d IB-only symbols from Yahoo batch", skipped)
+                # Individual Yahoo fetch for skipped symbols (futures/forex/CFDs)
+                # _fetch_yahoo() handles ticker translation internally
                 for s in uncached_symbols:
                     if is_futures(s) or is_forex(s) or is_cfd_index(s):
-                        results.setdefault(s, None)
+                        df = self._fetch_yahoo(s, interval, period)
+                        results[s] = df
             if not yahoo_compatible:
                 return results
             uncached_symbols = yahoo_compatible

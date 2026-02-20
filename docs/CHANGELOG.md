@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.70.2 (2026-02-20)
+### Fixed
+- **Futures/CFDs invisible in scanner** — `fetch_batch()` excluded IB-only symbols (`-FUT`, `-FX`, `-CFD`) from `yf.download()` to prevent 404 contamination, but had no individual fallback. Now routes skipped symbols through `_fetch_yahoo()` which handles ticker translation (e.g. `MES-FUT`→`ES=F`, `IBUS500-CFD`→`^GSPC`).
+- **CFDs filtered by stock market hours** — Scanner bypassed market hours for crypto/futures/forex but not CFDs. Added `is_cfd_index()` to bypass condition (CFDs trade ~23h/day like CME futures).
+- **Scanned count misleading** — "Escaneados: 452" showed total watchlist instead of symbols that passed market-hours filter and were actually fetched. Now reports actual count (~200-300 depending on open markets).
+- **CFDs hidden in `/signals` on weekends** — `always_show` tuple was missing `"cfds"`, causing entire CFD section to be hidden when market state was CLOSED.
+
+### Stats
+- 3,270 tests passing, 0 failures, ruff clean
+
 ## v3.70.1 (2026-02-20)
 ### Improved — Dashboard UX (5 changes)
 - **Equity curve day filter** — 3d/5d/7d/14d/All buttons above chart, client-side slicing
