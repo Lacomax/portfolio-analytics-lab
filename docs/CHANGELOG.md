@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **pytest config: `-v --tb=short` → `--tb=short -q -m 'not slow'`** — Default `addopts` in `pyproject.toml` now runs quiet mode with short tracebacks, skipping slow-marked tests. Verbose output available via `pytest -v`.
 - **Added `pytest-xdist>=3.5.0` to dev deps** — Opt-in parallel execution with `pytest -n auto` for CI or full-suite runs.
 - **Test commands added to CLAUDE.md Quick Commands** — `pytest` (dev loop), `pytest -m ""` (full suite), `pytest -m slow` (optimizer only), `pytest -n auto -m ""` (parallel full suite).
+- **Pyright 0 errors**: Fixed all 61 pyright strict-mode errors across 12 files (was 0 in `src/core/`, now 0 everywhere)
+- **Ruff 0 errors**: Fixed 6 import sorting issues in `src/telegram/` and `telegram_daemon.py`
+- Files fixed: `ib_live/` (entry_executor, exit_executor, reconciliation, scanner, state_manager), `paper_trading/` (entry_pipeline, exit_pipeline), `ibkr/symbol_router`, `regime/` (auto_sector_mapper, sector_ranking), `signals/macro_scorer`, `market_data/hybrid_fetcher`
 
 ### Stats
 - 3,321 tests in dev loop (51s), 8,021 tests full suite, 0 failures, ruff clean

@@ -227,9 +227,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-20**: v3.73.0 — Test suite optimization (8,021→3,329 tests, 186s→51s via bulk-loop collapse + @pytest.mark.slow). Pyright 0 errors project-wide (61 fixed), ruff 0 errors (6 import sort fixed).
 **2026-02-20**: v3.72.0 — Silent crash prevention (3 unprotected paths wrapped), crypto scan skip (444 symbols), MCL-FUT Yahoo CL=F fix, yfinance log noise suppressed, optimizer US stocks fix (110 symbols were invisible).
 **2026-02-20**: v3.71.0 — Centralized Symbol Registry: replaced 7 scattered modules with `data/symbol_registry.json` (452 symbols) + `src/core/symbol_registry.py` (~730 LOC). SymbolEntry frozen dataclass. ~50 files migrated. 4,741 parity tests. 8,021 total tests.
-**2026-02-20**: v3.70.4 — Dashboard symbol names (456 entries) + Friday Close reason redundancy fix.
 
 ---
 

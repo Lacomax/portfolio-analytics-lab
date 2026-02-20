@@ -9,7 +9,7 @@
 | Metric | Value |
 |--------|-------|
 | **Version** | v3.73.0 |
-| **Tests** | 3,321 passing / 51s dev loop (ruff 0, mypy 0, pyright 0) |
+| **Tests** | 3,321 passing / 51s dev loop (ruff 0, mypy 0, pyright 0 project-wide) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
@@ -78,7 +78,7 @@ Completed 2026-02-20. Fixed watchdog WMI memory spike on Windows (async subproce
 
 ## ~~Phase 1: v3.73 — Test Suite Optimization~~ DONE
 
-Completed 2026-02-20. Dev loop 186s → 51s (3.6x faster). 4,741 parametrized parity tests collapsed to 49 bulk-loop tests (same coverage). 6 NSGA-II optimizer tests marked `@pytest.mark.slow`. pytest-xdist added for opt-in parallel execution. Non-test scripts moved from `tests/` to `scripts/`. 3,321 tests.
+Completed 2026-02-20. Dev loop 186s → 51s (3.6x faster). 4,741 parametrized parity tests collapsed to 49 bulk-loop tests (same coverage). 6 NSGA-II optimizer tests marked `@pytest.mark.slow`. pytest-xdist added for opt-in parallel execution. Non-test scripts moved from `tests/` to `scripts/`. pyright 0 errors project-wide (60+ files fixed). 3,321 tests.
 
 ---
 
@@ -190,7 +190,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | **Tests Passing** | 100% | 100% (3,321 v3.73.0, 51s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
-| **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 | Done |
+| **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 (project-wide, 60+ files) | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | CARVER active | Done |

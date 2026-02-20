@@ -98,7 +98,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | — | CPCV backtest engine (5-fold, 80K combos, incremental metrics) | v3.52-v3.54 |
 | — | IB Live V4: 3-layer stops, futures, CFDs, crypto software stops, fill confirmation | v3.39-v3.50 |
 | — | Test suite optimization: 8,021→3,321 tests/186s→51s dev loop (4,741 parity tests collapsed to 49 bulk-loop, pytest-xdist, @slow markers) | v3.73.0 |
-| — | 3,172 tests passing, ruff/mypy/pyright all zero errors | v3.62.0 |
+| — | 3,172 tests passing, ruff/mypy/pyright 0 errors (project-wide, 60+ files) | v3.62.0–v3.73.0 |
 
 ---
 
