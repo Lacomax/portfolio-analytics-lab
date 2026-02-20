@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.71.1 (2026-02-20)
+### Fixed
+- **4h batch fetch timeout — futures/forex/CFDs invisible in scanner** — Individual Yahoo fallback for 94 IB-only symbols ran sequentially (~188s), exceeding `BATCH_TIMEOUT=180s`. All 4h symbols (crypto, futures, forex, CFDs, European, Asian) returned zero data. Fix: parallel fetch with `ThreadPoolExecutor(max_workers=4)` reduces time from ~188s to ~47s. Both `paper_trader_v4` and `ib_live_v4` affected.
+
 ## v3.71.0 (2026-02-20)
 ### Added
 - **Centralized Symbol Registry** — Replaced 7 scattered symbol metadata modules (~5,093 LOC across `symbol_classifier.py`, `currency.py`, `futures_registry.py`, `symbol_router.py`, `contract_mapper.py`, `symbol_names.json`) with a single JSON file (`data/symbol_registry.json`, 452 symbols) and loader module (`src/core/symbol_registry.py`, ~730 LOC).

@@ -448,15 +448,26 @@ class HybridFetcher:
                 for s in uncached_symbols
                 if not (is_futures(s) or is_forex(s) or is_cfd_index(s))
             ]
-            skipped = len(uncached_symbols) - len(yahoo_compatible)
-            if skipped:
-                logger.debug("Skipped %d IB-only symbols from Yahoo batch", skipped)
-                # Individual Yahoo fetch for skipped symbols (futures/forex/CFDs)
-                # _fetch_yahoo() handles ticker translation internally
-                for s in uncached_symbols:
-                    if is_futures(s) or is_forex(s) or is_cfd_index(s):
-                        df = self._fetch_yahoo(s, interval, period)
-                        results[s] = df
+            ib_only = [
+                s
+                for s in uncached_symbols
+                if is_futures(s) or is_forex(s) or is_cfd_index(s)
+            ]
+            if ib_only:
+                logger.debug(
+                    "Fetching %d IB-only symbols individually (parallel)", len(ib_only)
+                )
+                # Parallel fetch: 94 symbols * ~2s each = 188s sequential → ~47s with 4 workers
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    futures_map = {
+                        s: pool.submit(self._fetch_yahoo, s, interval, period)
+                        for s in ib_only
+                    }
+                    for s, fut in futures_map.items():
+                        try:
+                            results[s] = fut.result(timeout=30)
+                        except Exception:
+                            results[s] = None
             if not yahoo_compatible:
                 return results
             uncached_symbols = yahoo_compatible
