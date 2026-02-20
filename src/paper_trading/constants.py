@@ -44,7 +44,7 @@ THREAD_TIMEOUT = _timing_cfg.get("thread_timeout", 10)
 CORRELATION_CACHE_TTL = _timing_cfg.get("correlation_cache_seconds", 300)
 
 _constants_cfg = _cfg._raw.get("constants", {})
-BATCH_TIMEOUT = _constants_cfg.get("batch_timeout_seconds", 180)
+BATCH_TIMEOUT = _constants_cfg.get("batch_timeout_seconds", 300)
 
 _indicators_cfg = _cfg._raw.get("indicators", {})
 VOLUME_AVG_BARS = _indicators_cfg.get("volume_avg_bars", 21)

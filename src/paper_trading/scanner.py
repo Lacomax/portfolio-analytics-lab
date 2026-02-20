@@ -599,7 +599,12 @@ class Scanner:
                         f"Batch complete ({timeframe}): {successful}/{len(symbols_to_fetch)} OK"
                     )
                 except Exception as e:
-                    self._logger.error(f"Batch fetch FAILED for {timeframe}: {e}")
+                    self._logger.error(
+                        "Batch fetch FAILED for %s: %s: %s",
+                        timeframe,
+                        type(e).__name__,
+                        str(e) or "(no message)",
+                    )
                     batch_data = dict.fromkeys(symbols_to_fetch)
 
                 for symbol in symbols_to_fetch:
