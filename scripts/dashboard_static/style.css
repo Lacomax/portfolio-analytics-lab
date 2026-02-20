@@ -112,3 +112,36 @@ tbody tr{transition:background .1s}tbody tr:hover{background:rgba(88,166,255,.04
 thead th{position:relative}
 /* Table footer sum row */
 tfoot .sum-row td{padding:8px 10px;border-top:2px solid var(--bd2);font-weight:700;font-size:.8rem;font-variant-numeric:tabular-nums;background:var(--bg2)}
+
+/* ── Portfolio color classes (replaces inline style="color:...") ────────── */
+.pf-conservative{color:#3b82f6}.pf-hybrid{color:#8b5cf6}.pf-smart{color:#06b6d4}
+.pf-carver{color:#f59e0b}.pf-max{color:#ef4444}.pf-ib_live{color:#10b981}
+/* Accent bars (solid background for card top accent) */
+.pf-accent-conservative{background:#3b82f6}.pf-accent-hybrid{background:#8b5cf6}
+.pf-accent-smart{background:#06b6d4}.pf-accent-carver{background:#f59e0b}
+.pf-accent-max{background:#ef4444}.pf-accent-ib_live{background:#10b981}
+
+/* ── Pagination controls ───────────────────────────────────────────────── */
+.pagination{display:flex;align-items:center;justify-content:center;gap:12px;padding:10px;border-top:1px solid var(--bd)}
+.pg-btn{background:var(--bg2);color:var(--t2);border:1px solid var(--bd);border-radius:4px;padding:4px 12px;font-size:.75rem;cursor:pointer;font-weight:500;transition:.15s}
+.pg-btn:hover:not(:disabled){color:var(--t1);border-color:var(--bd2)}
+.pg-btn:disabled{opacity:.35;cursor:default}
+.pg-info{color:var(--t3);font-size:.75rem;font-variant-numeric:tabular-nums}
+
+/* ── Error banner ──────────────────────────────────────────────────────── */
+.error-banner{position:fixed;top:0;left:0;right:0;z-index:2000;background:rgba(248,81,73,.15);color:var(--red);border-bottom:2px solid var(--red);padding:10px 24px;font-size:.82rem;font-weight:600;text-align:center;backdrop-filter:blur(4px)}
+
+/* ── Back to top ───────────────────────────────────────────────────────── */
+.back-to-top{position:fixed;bottom:24px;right:24px;z-index:1000;background:var(--bg1);color:var(--cyan);border:1px solid var(--cyan);border-radius:50%;width:40px;height:40px;font-size:1.2rem;cursor:pointer;box-shadow:var(--shadow);transition:.15s;display:flex;align-items:center;justify-content:center}
+.back-to-top:hover{background:var(--cyan);color:var(--bg0)}
+
+/* ── Empty state placeholder ───────────────────────────────────────────── */
+.empty-state{padding:20px;text-align:center;color:var(--t3)}
+
+/* ── Sort indicator on th ──────────────────────────────────────────────── */
+thead th.sorted-asc::after{content:" \25B2";font-size:.55rem;color:var(--cyan)}
+thead th.sorted-desc::after{content:" \25BC";font-size:.55rem;color:var(--cyan)}
+
+/* ── Accessibility ─────────────────────────────────────────────────────── */
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
