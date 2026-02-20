@@ -453,87 +453,98 @@ class HybridFetcher:
                 for s in uncached_symbols
                 if is_futures(s) or is_forex(s) or is_cfd_index(s)
             ]
-            if ib_only:
-                logger.debug(
-                    "Fetching %d IB-only symbols individually (parallel)", len(ib_only)
-                )
-                # Parallel fetch: 94 symbols * ~2s each = 188s sequential → ~47s with 4 workers
-                with ThreadPoolExecutor(max_workers=4) as pool:
-                    futures_map = {
-                        s: pool.submit(self._fetch_yahoo, s, interval, period)
-                        for s in ib_only
-                    }
-                    for s, fut in futures_map.items():
-                        try:
-                            results[s] = fut.result(timeout=30)
-                        except Exception:
-                            results[s] = None
-            if not yahoo_compatible:
-                return results
-            uncached_symbols = yahoo_compatible
 
-            # Translate internal symbols to Yahoo tickers (MET-FUT → MET=F)
-            yahoo_symbols = [self._to_yahoo_ticker(s) for s in uncached_symbols]
+            # ── CONCURRENT FETCH: IB-only + Yahoo batch in parallel ──
+            # IB-only: individual _fetch_yahoo() calls (4 parallel workers)
+            # Yahoo batch: yf.download() for stocks (1 worker)
+            # Running concurrently: total = max(IB, Yahoo) ≈ 90s instead of sum
+            yahoo_symbols = [self._to_yahoo_ticker(s) for s in yahoo_compatible]
+            batch_timeout = min(60 + (len(yahoo_compatible) * 2), 150)
+            df_batch = None
 
-            # Apply rate limiting (one call for entire batch)
-            self.yahoo_limiter.wait_if_needed()
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                # Submit Yahoo batch download (if any yahoo-compatible symbols)
+                yahoo_future = None
+                if yahoo_compatible:
+                    self.yahoo_limiter.wait_if_needed()
 
-            # HIGH-2 FIX: Use timeout for batch download
-            # FIX (2026-01-23): DISABLE threads=True to avoid Yahoo rate limit hits
-            # yfinance with threads=True sends simultaneous requests that trigger 429 errors
-            # Sequential requests stay within Yahoo's ~360 requests/hour limit
-            def fetch_batch_with_timeout():
-                return yf.download(
-                    tickers=yahoo_symbols,
-                    period=period,
-                    interval=interval,
-                    group_by="ticker",
-                    threads=False,  # FIXED: Sequential only (no parallel)
-                    progress=False,
-                )
+                    def fetch_batch_with_timeout():
+                        return yf.download(
+                            tickers=yahoo_symbols,
+                            period=period,
+                            interval=interval,
+                            group_by="ticker",
+                            threads=False,
+                            progress=False,
+                        )
 
-            batch_timeout = min(60 + (len(uncached_symbols) * 2), 90)
-            with ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(fetch_batch_with_timeout)
-                try:
-                    # FIX (2026-01-23): Timeout scales with number of symbols
-                    # For bulk queries: 60s + 2s per symbol (up to 90s total)
-                    # This prevents hanging on large batches
+                    yahoo_future = pool.submit(fetch_batch_with_timeout)
+
+                # Submit IB-only individual fetches (parallel)
+                ib_futures = {}
+                if ib_only:
                     logger.debug(
-                        f"Batch fetch timeout: {batch_timeout}s for {len(uncached_symbols)} symbols"
+                        "Fetching %d IB-only symbols individually (parallel)",
+                        len(ib_only),
                     )
-                    df_batch = future.result(timeout=batch_timeout)
-                except FuturesTimeoutError:
-                    logger.warning(
-                        f"Batch fetch TIMEOUT ({batch_timeout}s) for {len(uncached_symbols)} symbols - returning partial data"
-                    )
-                    self.yahoo_limiter.backoff_wait()
-                    # Return cached results + None for uncached
-                    for sym in uncached_symbols:
-                        results.setdefault(sym, None)
-                    return results
-                except Exception as e:
-                    logger.warning(
-                        f"Batch fetch ERROR: {type(e).__name__} for {len(uncached_symbols)} symbols: {str(e)[:100]}"
-                    )
-                    self.yahoo_limiter.backoff_wait()
-                    for sym in uncached_symbols:
-                        results.setdefault(sym, None)
-                    return results
+                    for s in ib_only:
+                        ib_futures[s] = pool.submit(
+                            self._fetch_yahoo, s, interval, period
+                        )
+
+                # Collect IB-only results (these finish fast, ~2s each)
+                for s, fut in ib_futures.items():
+                    try:
+                        results[s] = fut.result(timeout=30)
+                    except Exception:
+                        results[s] = None
+
+                # Collect Yahoo batch result
+                if yahoo_future:
+                    try:
+                        logger.debug(
+                            "Batch fetch timeout: %ds for %d symbols",
+                            batch_timeout,
+                            len(yahoo_compatible),
+                        )
+                        df_batch = yahoo_future.result(timeout=batch_timeout)
+                    except FuturesTimeoutError:
+                        logger.warning(
+                            "Batch fetch TIMEOUT (%ds) for %d symbols"
+                            " - returning partial data",
+                            batch_timeout,
+                            len(yahoo_compatible),
+                        )
+                        self.yahoo_limiter.backoff_wait()
+                        for sym in yahoo_compatible:
+                            results.setdefault(sym, None)
+                    except Exception as e:
+                        logger.warning(
+                            "Batch fetch ERROR: %s for %d symbols: %s",
+                            type(e).__name__,
+                            len(yahoo_compatible),
+                            str(e)[:100],
+                        )
+                        self.yahoo_limiter.backoff_wait()
+                        for sym in yahoo_compatible:
+                            results.setdefault(sym, None)
 
             if df_batch is None:
-                logger.warning(
-                    f"Batch fetch returned None for {len(uncached_symbols)} symbols"
-                )
-                for sym in uncached_symbols:
+                if yahoo_compatible:
+                    logger.warning(
+                        "Batch fetch returned None for %d Yahoo symbols",
+                        len(yahoo_compatible),
+                    )
+                for sym in yahoo_compatible:
                     results.setdefault(sym, None)
                 return results
 
             if df_batch.empty:
                 logger.warning(
-                    f"Batch fetch returned EMPTY DataFrame for {len(uncached_symbols)} symbols"
+                    "Batch fetch returned EMPTY DataFrame for %d Yahoo symbols",
+                    len(yahoo_compatible),
                 )
-                for sym in uncached_symbols:
+                for sym in yahoo_compatible:
                     results.setdefault(sym, None)
                 return results
 
@@ -541,13 +552,13 @@ class HybridFetcher:
             successful: int = 0
             failed: int = 0
 
-            for symbol in uncached_symbols:
+            for symbol in yahoo_compatible:
                 try:
                     # Use Yahoo ticker for column lookup, internal name for results
                     yahoo_ticker = self._to_yahoo_ticker(symbol)
 
                     # Handle single vs multiple symbols
-                    if len(uncached_symbols) == 1:
+                    if len(yahoo_compatible) == 1:
                         df = df_batch.copy()
                         # FIX (2026-01-23): Handle MultiIndex columns for single symbol fetch
                         # yfinance returns columns like [('BP.L', 'Open'), ('BP.L', 'Close'), ...]
@@ -664,7 +675,7 @@ class HybridFetcher:
 
             self.yahoo_limiter.reset_errors()
             logger.info(
-                f"Batch fetch completed: {successful}/{len(uncached_symbols)} fetched, {failed} failed, "
+                f"Batch fetch completed: {successful}/{len(yahoo_compatible)} fetched, {failed} failed, "
                 f"{len(symbols) - len(uncached_symbols)} cached"
             )
 
