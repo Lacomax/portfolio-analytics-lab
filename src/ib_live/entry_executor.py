@@ -337,15 +337,21 @@ def execute_entry(
     is_spot_crypto = is_crypto(symbol) and not is_crypto_futures(symbol)
     shares = round(shares, 8) if is_spot_crypto else int(shares)
 
-    # TSE (.T) and HKEX (.HK) require board lots of 100 shares minimum.
-    # Round UP to nearest 100; skip if 100 shares exceeds max position value.
-    if symbol.endswith(".T") or symbol.endswith(".HK"):
+    # TSE (.T) requires 100-share board lots (JPX standard since Oct 2018).
+    # HKEX (.HK) varies per stock but most use 1,000-share lots.
+    # Round UP to lot size; skip if one lot exceeds max position value.
+    board_lot = 0
+    if symbol.endswith(".T"):
+        board_lot = 100
+    elif symbol.endswith(".HK"):
+        board_lot = 1000  # most HKEX stocks; some are 100/200/2000
+
+    if board_lot > 0:
         original_shares = shares
         if shares > 0:
-            shares = max(100, (int(shares) // 100) * 100)
-            # If sizer gave < 100, round up to 100 (the minimum)
-            if original_shares < 100:
-                shares = 100
+            shares = max(board_lot, (int(shares) // board_lot) * board_lot)
+            if original_shares < board_lot:
+                shares = board_lot
             max_position_value = state.equity * (
                 config.positions.max_position_pct / 100
             )
@@ -353,8 +359,8 @@ def execute_entry(
                 log_decision_fn(
                     "SKIP",
                     symbol,
-                    f"Board lot 100 x ${entry_price:.2f} = "
-                    f"${100 * entry_price:.0f} > max ${max_position_value:.0f}",
+                    f"Board lot {board_lot} x ${entry_price:.2f} = "
+                    f"${board_lot * entry_price:.0f} > max ${max_position_value:.0f}",
                     None,
                 )
                 # Cache rejection — this will fail every cycle until price drops
@@ -368,10 +374,11 @@ def execute_entry(
                 return False, None
             if shares != original_shares:
                 logger.info(
-                    "[LOT_SIZE] %s: rounded %d -> %d (board lot 100)",
+                    "[LOT_SIZE] %s: rounded %d -> %d (board lot %d)",
                     symbol,
                     original_shares,
                     shares,
+                    board_lot,
                 )
 
     stop_loss = signal.get("stop_loss", 0)

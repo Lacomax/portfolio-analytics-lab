@@ -22,6 +22,10 @@ IB_EXCLUDE_SYMBOLS: frozenset[str] = frozenset(
     {
         "STLAM.MI",  # Stellantis Milan -- IB paper can't qualify
         "0020.HK",  # SenseTime -- HK listing issue on IB paper
+        "2007.HK",  # Country Garden -- distressed penny (HKD 0.42), unreliable data
+        "D05.SI",  # DBS Group -- paper account lacks SGX permissions (Error 200)
+        "O39.SI",  # OCBC Bank -- paper account lacks SGX permissions (Error 200)
+        "6861.T",  # Keyence -- ¥61K/share × 100 lot = ~$40K, unaffordable on $10K
         "EURUSD-FX",  # Forex pairs -- IB CASH/IDEALPRO needs different
         "GBPUSD-FX",  #   qualification flow; paper account rejects them
         "USDJPY-FX",  #   during startup batch qualification
