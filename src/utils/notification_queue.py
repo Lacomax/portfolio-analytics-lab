@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytz  # type: ignore[import-untyped]
 
+from src.telegram.formatters import get_market_prefix
 from src.utils.file_io import atomic_write_json, safe_read_json, safe_write_json
 
 # File locking for safe concurrent access
@@ -404,20 +405,6 @@ def format_notification_message(notif: dict) -> str:
             return f"{s:.2f}"
         else:
             return f"{s:.6f}"
-
-    # Determine market prefix from symbol (2026-02-04)
-    def get_market_prefix(sym: str) -> str:
-        if sym.endswith("-USD"):
-            return "CR"
-        if any(
-            sym.endswith(s) for s in [".L", ".PA", ".DE", ".MI", ".MC", ".AS", ".SW"]
-        ):
-            return "EU"
-        if any(sym.endswith(s) for s in [".T", ".HK", ".SI"]):
-            return "AS"
-        if any(sym.endswith(s) for s in [".NS", ".KS", ".AX", ".JO", ".SN", ".BA"]):
-            return "EM"
-        return "US"
 
     market = get_market_prefix(symbol)
 
