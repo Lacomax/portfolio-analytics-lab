@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-21**: v3.75.0 — Heat calculation fix: all 6 heat locations now use trailing_stop (current effective stop) instead of stale original stop_loss. Positions with breakeven shields show near-zero heat. Symbol renames: STM.PA→STMPA.PA, TATAMOTORS.NS→TMPV.NS. Fixed --skip-download in indicator_optimizer.py (was dead code).
 **2026-02-20**: v3.74.0 — Dashboard full overhaul: client-side rendering rewrite. 556KB HTML → 15-50KB JSON refresh. NEW app.js (1,740 LOC) replaces Python HTML gen + old script.js. serve_dashboard.py 1,578→638 LOC. PaginatedTable (50 rows/page), CSP headers, ARIA a11y, error handling, keyboard nav.
 **2026-02-20**: v3.73.0 — Test suite optimization (8,021→3,329 tests, 186s→51s via bulk-loop collapse + @pytest.mark.slow). Pyright 0 errors project-wide (61 fixed), ruff 0 errors (6 import sort fixed).
-**2026-02-20**: v3.72.0 — Silent crash prevention (3 unprotected paths wrapped), crypto scan skip (444 symbols), MCL-FUT Yahoo CL=F fix, yfinance log noise suppressed, optimizer US stocks fix (110 symbols were invisible).
 
 ---
 

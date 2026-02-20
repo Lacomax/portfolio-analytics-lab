@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.75.0 (2026-02-21) — Heat Fix + Symbol Maintenance
+### Bug Fixes
+- **Heat calculation uses trailing_stop** — All 6 heat calculation locations (circuit breaker, paper trader entry pipeline, IB live scanner, telegram daemon, dashboard server, dashboard JS client) now use `trailing_stop` (current effective stop) when available instead of stale `stop_loss` (original entry stop). Positions with breakeven shields now show near-zero heat instead of inflated initial risk. Example: IB CARVER positions went from 12.6% → 0.0% heat with breakeven active.
+- **`--skip-download` in indicator_optimizer.py was dead code** — The parameter was accepted but never used — function always called `fetcher.fetch()`. Now saves/loads pickle cache at `data/indicator_opt/ohlcv_cache.pkl`, matching the CPCV optimizer's caching pattern.
+
+### Symbol Maintenance
+- **STM.PA → STMPA.PA** — STMicroelectronics Euronext Paris ticker renamed March 2023 (Borsa Italiana migration conflict)
+- **TATAMOTORS.NS → TMPV.NS** — Tata Motors demerged Oct 2025 into Tata Motors PV (passenger vehicles + JLR) and TML Commercial Vehicles
+
+### Files Changed
+- `src/risk/circuit_breaker.py`: `PositionDict` gains `trailing_stop` field; `_calculate_portfolio_heat()` uses effective stop
+- `src/paper_trading/entry_pipeline.py`: Passes `trailing_stop` in positions dict to circuit breaker
+- `src/ib_live/scanner.py`: Passes `trailing_stop` in positions dict to circuit breaker
+- `telegram_daemon.py`: `/status` heat calculation uses `trailing_stop`
+- `scripts/serve_dashboard.py`: Dashboard `calc_heat()` uses `trailing_stop`
+- `scripts/dashboard_static/app.js`: Client-side `calcHeat()` uses `trailing_stop`
+- `backtests/indicator_optimizer.py`: `load_ohlcv_cache()` implements pickle caching for `--skip-download`
+- `data/symbol_registry.json`, `data/validated_watchlist.json`, `data/symbol_names.json`, `src/core/symbol_classifier.py`: Symbol renames
+
+### Stats
+- 6 heat calculation locations fixed, 2 symbol renames, pickle cache caching infrastructure added
+
 ## v3.74.0 (2026-02-20)
 ### v3.74.0 — Dashboard Full Overhaul: Client-Side Rendering Rewrite (2026-02-20)
 - **Replaced 556KB server-rendered HTML with lightweight JSON API + JS renderer** — `serve_dashboard.py` no longer generates HTML strings. The server returns ~15-50KB JSON from `/api/data`, and a client-side renderer builds the DOM. 60s auto-refresh sends JSON instead of a full HTML page.

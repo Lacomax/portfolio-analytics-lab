@@ -706,6 +706,30 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Files affected**: `src/telegram/commands_market.py` (build `/signals` response), any CLI that displays effective entry criteria
 - **Rule**: When multiple thresholds apply to one filter (stock-specific, crypto-specific), always display the most restrictive one (`max` for ≥ constraints, `min` for ≤ constraints). Document which category each signal belongs to so the user understands which threshold applies.
 
+## 84. Heat Calculation Must Use trailing_stop, Not stop_loss (v3.75.0)
+
+- **Pattern**: Portfolio heat calculation (risk-at-stop for all open positions) uses the original `stop_loss` price. But after entry, the stop is adjusted for breakeven shields (at +1% profit) and trailing adjustments (tightening tiers). Using stale `stop_loss` inflates heat by the difference between original stop and current trailing stop. A position with +2% profit and trailing stop at 0.5% distance shows 2.5% heat instead of 0.5% heat.
+- **Impact**: Circuit breaker (6% heat threshold) triggers prematurely, blocking legitimate entries. Or worse, heat calculation shows inflated risk, causing trader to manually close profitable positions thinking the portfolio is over-hedged.
+- **v3.75.0 bug**: MGC-FUT short at breakeven with trailing stop at 0.5% distance was reported as 12.6% heat (using original 2.5x ATR stop), preventing any new entries. Actual risk was 0.5%.
+- **Prevention**: Use `pos.get("trailing_stop") or pos.get("stop_loss", 0)` when calculating portfolio heat. The position dict structure always has one of these fields — use the trailing stop if available (current effective stop after breakeven/tiered adjustments), fallback to original stop_loss only if no trailing stop has been set.
+- **Files affected (6 locations)**:
+  1. `src/ib_live/circuit_breaker.py` — `_calculate_portfolio_heat()` (after entry, during pre-checks)
+  2. `src/paper_trading/entry_pipeline.py` — heat check for candidate position (before entry)
+  3. `src/paper_trading/scanner.py` — heat display in signals output
+  4. `src/telegram/commands_basic.py` or `commands_market.py` — `/positions` and `/status` heat display
+  5. `scripts/serve_dashboard.py` — HTML dashboard position risk display
+  6. `assets/app.js` — frontend JavaScript that computes heat client-side
+- **Pattern**:
+  ```python
+  # CORRECT — use trailing stop (current effective stop)
+  stop_price = pos.get("trailing_stop") or pos.get("stop_loss", 0)
+  risk_at_stop = abs(entry_price - stop_price) * shares * direction_sign
+
+  # WRONG — always uses original stop, inflates heat
+  risk_at_stop = abs(entry_price - pos.get("stop_loss", 0)) * shares * direction_sign
+  ```
+- **Rule**: After ANY exit engine adjustment (breakeven shield, trailing tier tightening), the position's effective stop changes but `stop_loss` field remains stale. ALL heat calculations must use the current effective stop. This applies to both pre-entry circuit breaker checks and post-entry display/monitoring.
+
 ## 83. Silent Crash from Unprotected Main Loop Operations (v3.72.0)
 
 - **Pattern**: In long-running daemons, ALL operations in the main loop must be wrapped in try/except — not just the main cycle. Auxiliary operations such as `cleanup_old_data()`, emergency halt checks, and shutdown handlers in `finally` blocks can all crash independently. If any crashes without a catch, the process dies with no traceback, no heartbeat update, and the watchdog may not detect it for up to 120s.

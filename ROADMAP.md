@@ -4,11 +4,11 @@
 
 ---
 
-## Current State (v3.74.0)
+## Current State (v3.75.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.74.0 |
+| **Version** | v3.75.0 |
 | **Tests** | 3,321 passing / 51s dev loop (ruff 0, mypy 0, pyright 0 project-wide) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
@@ -29,7 +29,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 97% | IB Live V4 fully operational + limit orders. Missing: multi-portfolio |
 | Code Optimization | 75% | Indicator optimizer 750x, dead code removed (v3.64), test suite 3.6x faster (v3.73). Async scanner pending |
-| Future Roadmap | 65% | Dashboard client-side rewrite (v3.74) + Telegram done. CI/CD pending. Cloud deferred. |
+| Future Roadmap | 65% | Dashboard client-side rewrite (v3.74) + Telegram done. CI/CD pending. Cloud deferred. v3.75 in progress. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
 
 ---
@@ -85,6 +85,14 @@ Completed 2026-02-20. Dev loop 186s → 51s (3.6x faster). 4,741 parametrized pa
 ## ~~Phase 1: v3.74 — Dashboard Client-Side Rendering Rewrite~~ DONE
 
 Completed 2026-02-20. Full dashboard overhaul from server-rendered HTML to client-side rendering. 556KB monolithic HTML responses replaced with 15-50KB JSON API refresh. PaginatedTable component with 50 rows/page pagination. Content Security Policy (CSP) headers and ARIA accessibility attributes added. Charts, tables, and portfolio cards all render client-side via vanilla JS. Eliminates full-page reloads on every AJAX refresh cycle.
+
+---
+
+## Phase 1: v3.75 — [In Progress]
+
+[To be filled with release notes upon completion]
+
+---
 
 ---
 
@@ -193,7 +201,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,321 v3.74.0, 51s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,321 v3.75.0, 51s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 (project-wide, 60+ files) | Done |
