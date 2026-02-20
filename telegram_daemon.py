@@ -620,19 +620,15 @@ class TradingTelegramBot:
         positions = pdata.get("position_details", [])
         trades = pdata.get("trades_history", [])
 
-        # Realized P&L GROSS — compute from entry/exit prices (robust for
-        # both old partial-NET and new partial-GROSS Trade.pnl formats)
-        realized_gross = 0.0
-        for t in trades:
-            shares = t.get("shares", 0)
-            entry_p = t.get("entry_price", 0)
-            exit_p = t.get("exit_price", 0)
-            mult = t.get("multiplier", 1)
-            d = t.get("direction", "long")
-            if d == "long":
-                realized_gross += (exit_p - entry_p) * shares * mult
-            else:
-                realized_gross += (entry_p - exit_p) * shares * mult
+        # Realized P&L GROSS — derive from state's running balance which is
+        # always correct (tracks actual cash flows on every entry/exit).
+        # Previous approach (exit_p - entry_p) * shares * mult had 2 bugs:
+        #   1. Futures trades missing multiplier field → 100x undercount
+        #   2. pnl field inconsistently net/gross → double-counted fees
+        committed_fees = pdata.get("total_commissions", 0)
+        state_total_pnl = pdata.get("total_pnl", 0)
+        # state_total_pnl = realized_gross - committed_fees, so:
+        realized_gross = state_total_pnl + committed_fees
 
         # Unrealized P&L GROSS = price diff only
         unrealized_gross = 0.0
@@ -645,10 +641,7 @@ class TradingTelegramBot:
             unrealized_gross += self._calc_position_pnl(pos, float(price or 0.0))
             open_entry_fees += pos.get("entry_commission", 0)
 
-        # Fees: use stored total_commissions (correctly tracked by entry/exit
-        # pipelines via cash flows). This avoids the partial-exit entry_commission
-        # double-counting bug that existed in per-trade fee summation.
-        committed_fees = pdata.get("total_commissions", 0)
+        # Fees: committed (entry+exit of closed) + estimated exit for open
         estimated_exit_fees = open_entry_fees  # estimate: exit comm ≈ entry comm
         total_fees = committed_fees + estimated_exit_fees
 
