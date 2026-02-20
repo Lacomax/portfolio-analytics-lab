@@ -66,42 +66,74 @@ class TestGetTickSize:
     def test_us_stock_with_price(self):
         assert get_tick_size("AAPL", 150.0) == 0.01
 
-    # --- LSE banded (.L) ---
+    # --- LSE banded (.L) — MiFID II RTS 11 Table 2 (prices in GBp) ---
+    def test_lse_very_low_price(self):
+        """Below 0.1p: tick = 0.0001"""
+        assert get_tick_size("ABC.L", 0.05) == 0.0001
+
     def test_lse_low_price(self):
-        """Below 0.50p: tick = 0.0001"""
-        assert get_tick_size("ABC.L", 0.30) == 0.0001
+        """0.1-0.2p: tick = 0.0002"""
+        assert get_tick_size("ABC.L", 0.15) == 0.0002
+
+    def test_lse_low_penny(self):
+        """0.2-0.5p: tick = 0.0005"""
+        assert get_tick_size("ABC.L", 0.30) == 0.0005
 
     def test_lse_penny_stock(self):
-        """0.50-0.9995p: tick = 0.0005"""
-        assert get_tick_size("ABC.L", 0.75) == 0.0005
+        """0.5-1.0p: tick = 0.001"""
+        assert get_tick_size("ABC.L", 0.75) == 0.001
+
+    def test_lse_1_to_2(self):
+        """1-2p: tick = 0.002"""
+        assert get_tick_size("ABC.L", 1.50) == 0.002
 
     def test_lse_under_5(self):
-        """1-4.999p: tick = 0.001"""
-        assert get_tick_size("MKS.L", 3.50) == 0.001
+        """2-5p: tick = 0.005"""
+        assert get_tick_size("MKS.L", 3.50) == 0.005
 
     def test_lse_5_to_10(self):
-        """5-9.995p: tick = 0.005"""
-        assert get_tick_size("MKS.L", 7.0) == 0.005
+        """5-10p: tick = 0.01"""
+        assert get_tick_size("MKS.L", 7.0) == 0.01
 
-    def test_lse_10_to_50(self):
-        """10-49.95p: tick = 0.05"""
+    def test_lse_10_to_20(self):
+        """10-20p: tick = 0.02"""
+        assert get_tick_size("MKS.L", 15.0) == 0.02
+
+    def test_lse_20_to_50(self):
+        """20-50p: tick = 0.05"""
         assert get_tick_size("MKS.L", 25.0) == 0.05
 
     def test_lse_50_to_100(self):
-        """50-99.95p: tick = 0.05"""
-        assert get_tick_size("MKS.L", 80.0) == 0.05
+        """50-100p: tick = 0.1"""
+        assert get_tick_size("MKS.L", 80.0) == 0.1
 
-    def test_lse_100_to_500(self):
-        """100-499.5p: tick = 0.50"""
-        assert get_tick_size("MKS.L", 280.0) == 0.50
+    def test_lse_100_to_200(self):
+        """100-200p: tick = 0.2"""
+        assert get_tick_size("MKS.L", 150.0) == 0.2
+
+    def test_lse_200_to_500(self):
+        """200-500p: tick = 0.5"""
+        assert get_tick_size("MKS.L", 280.0) == 0.5
 
     def test_lse_500_to_1000(self):
-        """500-999p: tick = 1.00"""
-        assert get_tick_size("AZN.L", 700.0) == 1.00
+        """500-1000p: tick = 1.0"""
+        assert get_tick_size("AZN.L", 700.0) == 1.0
 
-    def test_lse_above_1000(self):
-        """1000+p: tick = 1.00"""
-        assert get_tick_size("AZN.L", 1500.0) == 1.00
+    def test_lse_1000_to_2000(self):
+        """1000-2000p: tick = 2.0"""
+        assert get_tick_size("AZN.L", 1500.0) == 2.0
+
+    def test_lse_2000_to_5000(self):
+        """2000-5000p: tick = 5.0 (BA.L Error 110 fix)"""
+        assert get_tick_size("BA.L", 2054.0) == 5.0
+
+    def test_lse_5000_to_10000(self):
+        """5000-10000p: tick = 10.0"""
+        assert get_tick_size("AZN.L", 8000.0) == 10.0
+
+    def test_lse_above_50000(self):
+        """50000+p: tick = 100.0"""
+        assert get_tick_size("AZN.L", 60000.0) == 100.0
 
     # --- Futures ---
     def test_futures_mes(self):
@@ -180,10 +212,24 @@ class TestGetTickSize:
     def test_cfd(self):
         assert get_tick_size("IBUS500-CFD", 5000.0) == 0.01
 
+    # --- Korea (.KS) ---
+    def test_krx_under_2000(self):
+        assert get_tick_size("005930.KS", 500.0) == 1.0
+
+    def test_krx_2000_to_5000(self):
+        assert get_tick_size("005930.KS", 3000.0) == 5.0
+
+    def test_krx_50000_to_200000(self):
+        """Samsung at ~80,000 KRW"""
+        assert get_tick_size("005930.KS", 80000.0) == 100.0
+
+    def test_krx_above_500000(self):
+        assert get_tick_size("005930.KS", 600000.0) == 1000.0
+
     # --- Case insensitivity ---
     def test_case_insensitive(self):
         assert get_tick_size("mes-fut") == 0.25
-        assert get_tick_size("mks.l", 280.0) == 0.50
+        assert get_tick_size("mks.l", 280.0) == 0.5
 
 
 # =============================================================================
@@ -213,6 +259,19 @@ class TestRoundToTickSize:
         assert round_to_tick_size(699.6, tick_size=1.0) == 700
         assert round_to_tick_size(700.4, tick_size=1.0) == 700
         assert round_to_tick_size(700.5, tick_size=1.0) == 700  # round-half-even
+
+    def test_lse_ba_error_110_fix(self):
+        """BA.L at 2054 GBp: tick=5.0 → must round to valid multiple of 5.
+        Old fallback returned tick=1.0 → 2054.0 was NOT valid (2054/5=410.8).
+        New MiFID II table returns tick=5.0 → 2055.0 is valid (2055/5=411)."""
+        tick = get_tick_size("BA.L", 2054.33)
+        assert tick == 5.0
+        result = round_to_tick_size(2054.33, tick_size=tick)
+        assert result == 2055.0
+        # Verify the old wrong tick=1.0 would have produced an invalid price
+        wrong_result = round_to_tick_size(2054.33, tick_size=1.0)
+        assert wrong_result == 2054.0  # This is NOT a valid multiple of 5.0
+        assert wrong_result % 5.0 != 0  # Confirms it's invalid
 
     def test_lse_five_hundredths_tick(self):
         """Stock at 25p: tick=0.05"""
@@ -309,9 +368,11 @@ class TestIBTickCache:
         assert get_tick_size("azn.l", 1500.0) == 2.0
 
     def test_fallback_to_hardcoded_when_no_cache(self):
-        """Without cache, hardcoded table is used."""
+        """Without cache, MiFID II RTS 11 fallback table is used."""
         assert "AZN.L" not in _ib_tick_cache
-        assert get_tick_size("AZN.L", 15187.0) == 1.0  # hardcoded
+        assert (
+            get_tick_size("AZN.L", 15187.0) == 20.0
+        )  # MiFID II: 10000-20000 → tick 20.0
 
     def test_ib_cache_single_band(self):
         """Cache with a single band works."""

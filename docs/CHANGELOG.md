@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.70.3 (2026-02-20)
+### Fixed
+- **IB Error 110 for .L stocks (BA.L)** — LSE tick size fallback table had 9 bands with `tick=1.0` for all prices >= 1000 GBp. MiFID II RTS 11 requires `tick=2.0` (1000-2000), `tick=5.0` (2000-5000), etc. BA.L at 2054 GBp was rounded to 2054.0 (invalid, not a multiple of 5.0), causing Error 110 repeated 6x, orphan recovery loop, and premature exit. Updated to full 19-band MiFID II RTS 11 Table 2.
+- **Added KRX tick size table** — Korean exchange (.KS) stocks use KRW prices with banded ticks (1/5/10/50/100/500/1000 KRW). Without this, Samsung at 80,000 KRW would use the default 0.01 tick (wrong by 4 orders of magnitude).
+- **Missing diagnostic logging in entry protective stop** — `entry_executor.py`'s `_place_protective_stop()` only logged USD price, making Error 110 impossible to diagnose from logs. Now logs native price, FX rate, and tick size (matches `exit_executor.py` pattern).
+- **Missing `symbol` field on entry protective stop OrderRequest** — `entry_executor.py`'s `_place_protective_stop()` didn't pass `symbol=symbol` to `OrderRequest`, which meant bracket tick rounding in `_create_bracket_orders()` would fall back to 0.01 instead of looking up the correct exchange tick.
+
+### Stats
+- 3,283 tests passing (+13 new tick size tests), 0 failures, ruff clean
+
 ## v3.70.2 (2026-02-20)
 ### Fixed
 - **Futures/CFDs invisible in scanner** — `fetch_batch()` excluded IB-only symbols (`-FUT`, `-FX`, `-CFD`) from `yf.download()` to prevent 404 contamination, but had no individual fallback. Now routes skipped symbols through `_fetch_yahoo()` which handles ticker translation (e.g. `MES-FUT`→`ES=F`, `IBUS500-CFD`→`^GSPC`).

@@ -143,6 +143,15 @@ def _place_protective_stop(
     ib_stop = get_usd_to_native(stop_price, symbol)
     tick = get_tick_size(symbol, ib_stop)
     ib_stop = round_to_tick_size(ib_stop, tick_size=tick) or ib_stop
+    fx_rate = get_fx_rate(symbol)
+    logger.debug(
+        "[FX] %s: USD stop=%.4f → native=%.4f (fx=%.6f, tick=%.6f)",
+        symbol,
+        stop_price,
+        ib_stop,
+        fx_rate,
+        tick,
+    )
 
     order_req = OrderRequest(
         contract=contract,
@@ -151,15 +160,19 @@ def _place_protective_stop(
         order_type=OrderType.STOP,
         stop_price=ib_stop,
         time_in_force=tif,
+        symbol=symbol,
     )
 
     order_id = order_manager.create_order(order_req)
     if order_id:
         logger.info(
-            "[PROTECT] Placed protective stop for %s: ID=%s @ $%.2f",
+            "[PROTECT] Placed protective stop for %s: ID=%s @ $%.2f "
+            "(native=%.4f, tick=%.6f)",
             symbol,
             order_id,
             stop_price,
+            ib_stop,
+            tick,
         )
     else:
         logger.error("[PROTECT] FAILED to place stop for %s", symbol)
@@ -534,6 +547,15 @@ def execute_entry(
         ib_stop_loss = round_to_tick_size(ib_stop_loss, tick_size=tick) or ib_stop_loss
         tick_tp = get_tick_size(symbol, ib_target or 0)
         ib_target = round_to_tick_size(ib_target, tick_size=tick_tp) or ib_target
+        if fx_rate != 1.0:
+            logger.debug(
+                "[TICK] %s: SL tick=%.6f → native=%.4f, TP tick=%.6f → native=%.4f",
+                symbol,
+                tick,
+                ib_stop_loss,
+                tick_tp,
+                ib_target,
+            )
 
         # ── Build order request ───────────────────────────────────────
         # Spot crypto: no bracket order (IB Error 10292)

@@ -55,17 +55,32 @@ logger = logging.getLogger(__name__)
 # TICK SIZE TABLES — Exchange-specific minimum price increments
 # =============================================================================
 
-# LSE (London Stock Exchange) — SETS tick size bands (prices in GBp / pence)
+# LSE (London Stock Exchange) — MiFID II RTS 11 Table 2 (prices in GBp / pence)
+# This is a conservative fallback for liquid stocks (ADNT >= 2,000).
+# The IB tick cache (_ib_tick_cache) takes priority when populated and
+# accounts for the exact ADNT-dependent tick regime per contract.
+# v3.70.3 fix: Old 9-band SETS table had tick=1.0 for all prices >= 1000 GBp,
+# causing Error 110 for BA.L at 2054 GBp (correct tick = 5.0).
 _LSE_TICK_BANDS: list[tuple[float, float]] = [
-    (0.50, 0.0001),
-    (1.00, 0.0005),
-    (5.00, 0.001),
-    (10.00, 0.005),
-    (50.00, 0.05),
-    (100.00, 0.05),
-    (500.00, 0.50),
-    (1000.00, 1.00),
-    (float("inf"), 1.00),
+    (0.1, 0.0001),
+    (0.2, 0.0002),
+    (0.5, 0.0005),
+    (1.0, 0.001),
+    (2.0, 0.002),
+    (5.0, 0.005),
+    (10.0, 0.01),
+    (20.0, 0.02),
+    (50.0, 0.05),
+    (100.0, 0.1),
+    (200.0, 0.2),
+    (500.0, 0.5),
+    (1000.0, 1.0),
+    (2000.0, 2.0),
+    (5000.0, 5.0),
+    (10000.0, 10.0),
+    (20000.0, 20.0),
+    (50000.0, 50.0),
+    (float("inf"), 100.0),
 ]
 
 # TSE (Tokyo Stock Exchange) — prices in JPY
@@ -109,6 +124,17 @@ _FUTURES_TICK_SIZES: dict[str, float] = {
     "FESX-FUT": 1.0,
     "10Y-FUT": 0.015625,  # 1/64
 }
+
+# KRX (Korea Exchange) — prices in KRW
+_KRX_TICK_BANDS: list[tuple[float, float]] = [
+    (2000.0, 1.0),
+    (5000.0, 5.0),
+    (20000.0, 10.0),
+    (50000.0, 50.0),
+    (200000.0, 100.0),
+    (500000.0, 500.0),
+    (float("inf"), 1000.0),
+]
 
 
 # IB-sourced tick tables: per-contract, queried via reqMarketRule().
@@ -238,11 +264,20 @@ def get_tick_size(symbol: str, price: float = 0.0) -> float:
                 return tick
         return 5.0
 
+    # KRX — banded tick sizes (prices in KRW)
+    if sym_upper.endswith(".KS"):
+        for threshold, tick in _KRX_TICK_BANDS:
+            if price < threshold:
+                return tick
+        return 1000.0
+
     # Forex — 4 decimal places for most pairs, 2 for JPY
     if sym_upper.endswith("-FX"):
         return 0.01 if "JPY" in sym_upper else 0.0001
 
-    # Default (US stocks, .MI, .MC, .PA, .DE, .SI, .NS, CFDs)
+    # Default (US stocks, .MI, .MC, .PA, .DE, .SI, .NS, .OL, .HE, .CO, .ST, CFDs)
+    # MiFID II exchanges use IB tick cache when populated; this 0.01 fallback is
+    # conservative (may be too fine for high-priced EU stocks, but never too coarse).
     return 0.01
 
 
