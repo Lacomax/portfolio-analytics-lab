@@ -1,4 +1,4 @@
-# Trading Bot v3.67.0
+# Trading Bot v3.70.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
@@ -15,7 +15,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Alpha Decay Monitor** - Detect strategy degradation (30d vs 6m comparison)
 - **Telegram Bot** - 12 commands for mobile monitoring (/status, /positions, /alpha, etc.)
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
-- **154 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 11 CME Futures + 4 Forex + 10 CFD Indices
+- **452 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 11 CME Futures + 4 Forex + 10 CFD Indices
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
 - **3,270 Tests** - 100% pass rate, ~80% coverage
 
