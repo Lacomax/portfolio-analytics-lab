@@ -199,6 +199,26 @@ class IndicatorCache:
         return out
 
     @staticmethod
+    def _wilder_ema(x: np.ndarray, period: int) -> np.ndarray:
+        """Wilder's smoothing: ewm(alpha=1/period, min_periods=period, adjust=False).
+
+        Matches pd.Series.ewm(alpha=1.0/period, min_periods=period, adjust=False).mean()
+        used by UnifiedSignalScorer for ATR calculation.
+        """
+        alpha = 1.0 / period
+        n = len(x)
+        out = np.empty(n, dtype=float)
+        out[0] = x[0]
+        for i in range(1, n):
+            if np.isnan(x[i]):
+                out[i] = out[i - 1]
+            else:
+                out[i] = alpha * x[i] + (1 - alpha) * out[i - 1]
+        # Apply min_periods: NaN for first (period-1) bars
+        out[: period - 1] = np.nan
+        return out
+
+    @staticmethod
     def _kama(
         close: np.ndarray, er: np.ndarray, fast_p: int = 2, slow_p: int = 30
     ) -> np.ndarray:
@@ -261,7 +281,7 @@ class IndicatorCache:
             tr = np.fmax(
                 high - low, np.fmax(np.abs(high - prev_close), np.abs(low - prev_close))
             )
-            fixed["atr"] = self._rolling_mean(tr, 14)
+            fixed["atr"] = self._wilder_ema(tr, 14)
             fixed["atr_pct"] = np.where(close != 0, fixed["atr"] / close * 100, 0)
 
             # --- ADX(14), +DI, -DI ---

@@ -861,10 +861,11 @@ async def cmd_trades(
                 from src.utils.trade_stats import calc_closed_trades_stats
 
                 ib_stats = calc_closed_trades_stats(ib_trades_list)
-                wins = ib_stats.get("wins", 0)
-                losses = ib_stats.get("losses", 0)
-                total = ib_stats.get("total_trades", len(ib_trades_list))
-                wr = ib_stats.get("win_rate", 0)
+                wins = ib_stats["win_count"]
+                losses = ib_stats["loss_count"]
+                total = ib_stats["total_positions"]
+                decisive = wins + losses
+                wr = (wins / decisive * 100) if decisive > 0 else 0.0
                 # Show GROSS P&L (consistent with paper portfolios)
                 realized_gross = sum(
                     t.get("pnl", 0)

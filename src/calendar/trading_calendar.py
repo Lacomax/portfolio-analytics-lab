@@ -824,8 +824,15 @@ class TradingCalendar:
         next_open = None
         if not is_open:
             next_day = now
-            # If after close or weekend, find next trading day
-            if now.time() >= market_hours.close_time or now.weekday() >= 5:
+            if (
+                market_hours.overnight
+                and market_hours.close_time <= now.time() < market_hours.open_time
+            ):
+                # In daily maintenance break (e.g. CME 17:00-18:00 ET)
+                # Next open is later today, not tomorrow
+                pass
+            elif now.time() >= market_hours.close_time or now.weekday() >= 5:
+                # After close or weekend, find next trading day
                 next_day = now + timedelta(days=1)
             while next_day.weekday() >= 5:
                 next_day += timedelta(days=1)

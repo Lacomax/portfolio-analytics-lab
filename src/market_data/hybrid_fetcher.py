@@ -733,6 +733,7 @@ class HybridFetcher:
                 return None
 
             # Handle multi-index columns FIRST (Yahoo returns MultiIndex for some symbols)
+            # yf.Ticker().history() returns (PriceType, Ticker): level 0 = price, level 1 = ticker
             if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
                 df.columns = df.columns.droplevel(1)
 

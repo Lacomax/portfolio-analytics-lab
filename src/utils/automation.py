@@ -54,7 +54,8 @@ def get_adaptive_atr_multiplier(
         Adjusted ATR multiplier
     """
     try:
-        # Get recent volatility data
+        # NOTE: Direct yf.download() call -- bypasses HybridFetcher rate limiter/cache.
+        # Acceptable here as this is a one-off CLI utility, not used in daemon loops.
         data = yf.download(symbol, period="1mo", progress=False)
         if data is None or data.empty or len(data) < historical_window:
             return base_multiplier

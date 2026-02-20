@@ -4,9 +4,12 @@ Configuration validation.
 Fail-fast validation of raw config dictionaries loaded from YAML.
 """
 
+import logging
 from typing import Any
 
 from .exceptions import ConfigValidationError
+
+logger = logging.getLogger(__name__)
 
 
 def validate_config(config: dict[str, Any]) -> None:
@@ -457,6 +460,15 @@ def validate_config(config: dict[str, Any]) -> None:
         errors.append(
             f"data_source.ibkr.port must be between 1 and 65535, got {ibkr_port}"
         )
+
+    # =========================================================================
+    # CORRELATED PAIRS SYMMETRY CHECK (non-fatal warning)
+    # =========================================================================
+    from src.core.symbol_classifier import validate_correlated_pairs
+
+    issues = validate_correlated_pairs()
+    if issues:
+        logger.warning("CORRELATED_PAIRS asymmetry: %s", issues)
 
     # =========================================================================
     # RAISE IF ERRORS

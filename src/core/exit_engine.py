@@ -308,11 +308,11 @@ def _check_smart_time_exit(
     exceeded = False
     if now is not None and position.entry_time is not None:
         hold_hours = (now - position.entry_time).total_seconds() / 3600
-        exceeded = hold_hours > max_hold
+        exceeded = hold_hours >= max_hold
     elif current_bar is not None and position.entry_bar is not None:
         bars_held = current_bar - position.entry_bar
         approx_hours = bars_held * bar_size_hours
-        exceeded = approx_hours > max_hold
+        exceeded = approx_hours >= max_hold
 
     if exceeded:
         pnl_pct = position.get_pnl_pct(current_price)
@@ -366,15 +366,16 @@ def _move_to_breakeven(position: Position) -> None:
     """Move trailing stop to breakeven price (covers round-trip commissions)."""
     exit_commission_estimate = position.entry_commission
     total_commissions = position.entry_commission + exit_commission_estimate
-    commission_per_share = (
-        total_commissions / position.shares if position.shares > 0 else 0
+    effective_units = position.shares * getattr(position, "multiplier", 1.0)
+    commission_per_price_unit = (
+        total_commissions / effective_units if effective_units > 0 else 0
     )
 
     if position.direction == "long":
-        breakeven_price = position.entry_price + commission_per_share
+        breakeven_price = position.entry_price + commission_per_price_unit
         position.trailing_stop = max(position.trailing_stop or 0, breakeven_price)
     else:
-        breakeven_price = position.entry_price - commission_per_share
+        breakeven_price = position.entry_price - commission_per_price_unit
         current_stop = (
             position.trailing_stop if position.trailing_stop else position.entry_price
         )

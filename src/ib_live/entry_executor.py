@@ -119,7 +119,10 @@ def _place_protective_stop(
     qty = round(shares, 8) if is_spot else shares
 
     # Convert USD stop to native currency for IB (Bug Prevention #28)
+    # Round to tick size to avoid Error 110 (min price variation)
     ib_stop = get_usd_to_native(stop_price, symbol)
+    tick = get_tick_size(symbol, ib_stop)
+    ib_stop = round_to_tick_size(ib_stop, tick_size=tick) or ib_stop
 
     order_req = OrderRequest(
         contract=contract,

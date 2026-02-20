@@ -441,7 +441,7 @@ async def cmd_metrics(
             # Alpha decay (30d vs 6m)
             alpha_metrics = detect_alpha_decay(trades)
 
-            # Sortino Ratio
+            # NOTE: Dollar-based Sortino (not %-returns) — comparable within same portfolio only
             negative_returns = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) < 0]
             downside_std = (
                 (sum(r**2 for r in negative_returns) / len(negative_returns)) ** 0.5
@@ -860,10 +860,10 @@ async def cmd_daily(
                     )
                     trade_date = exit_dt.date()
                     days_ago = (today - trade_date).days
-                    if days_ago >= days:
+                    if days_ago > days:
                         continue
 
-                    date_key = trade_date.strftime("%d/%m")
+                    date_key = trade_date.strftime("%Y-%m-%d")
                     if date_key not in daily_data:
                         daily_data[date_key] = dict.fromkeys(pf_keys, (0.0, 0.0, 0))
 
@@ -887,9 +887,7 @@ async def cmd_daily(
             return
 
         # Sort dates chronologically
-        sorted_dates = sorted(
-            daily_data.keys(), key=lambda d: datetime.strptime(d, "%d/%m")
-        )
+        sorted_dates = sorted(daily_data.keys())
 
         # Build message — dynamic column width
         _dot = "\u00b7"
@@ -904,7 +902,8 @@ async def cmd_daily(
         totals_fees: dict[str, float] = dict.fromkeys(pf_keys, 0.0)
 
         for date_key in sorted_dates:
-            row = f"{date_key:<6}"
+            display_date = datetime.strptime(date_key, "%Y-%m-%d").strftime("%d/%m")
+            row = f"{display_date:<6}"
             for pf_name in pf_keys:
                 gross, fees, trades = daily_data[date_key].get(pf_name, (0.0, 0.0, 0))
                 totals_gross[pf_name] += gross

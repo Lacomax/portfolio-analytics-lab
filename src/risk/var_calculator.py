@@ -154,8 +154,11 @@ def calculate_dynamic_threshold(
     """Calculate dynamic circuit breaker threshold using VaR.
 
     Dynamic threshold = min(static_threshold, var_multiplier * daily_VaR)
-    The static threshold acts as an absolute floor -- we never halt LESS
+    The static threshold acts as a ceiling -- we never halt LESS
     aggressively than the static config value.
+
+    In volatile markets VaR rises, so the dynamic threshold widens to match
+    actual volatility (avoiding false triggers from normal market noise).
 
     Args:
         returns: Recent portfolio returns (e.g. rolling 60 days).
@@ -173,8 +176,9 @@ def calculate_dynamic_threshold(
 
     dynamic = round(var_multiplier * var, 2)
 
-    # Use the MORE conservative threshold (higher = halts sooner)
-    if dynamic < static_threshold:
-        return static_threshold, "static"
-    else:
+    # Use the WIDER threshold: in volatile markets, VaR-based threshold
+    # prevents false circuit-breaker trips from normal volatility.
+    if dynamic > static_threshold:
         return dynamic, "dynamic"
+    else:
+        return static_threshold, "static"

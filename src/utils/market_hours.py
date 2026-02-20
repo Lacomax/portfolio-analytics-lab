@@ -147,8 +147,12 @@ class MarketHours:
         self.timezone_offset = timezone_offset
 
     def _to_et(self, dt: datetime) -> datetime:
-        """Convert datetime to Eastern Time (simple offset)."""
-        # In production, use proper timezone handling with pytz
+        """Convert datetime to Eastern Time (simple offset).
+
+        DEPRECATED: This uses a fixed UTC offset and ignores DST.
+        Use TradingCalendar (src/calendar/trading_calendar.py) for
+        production market-hours checks with proper pytz handling.
+        """
         return dt + timedelta(hours=self.timezone_offset)
 
     def is_us_holiday(self, date: datetime) -> tuple[bool, str | None]:

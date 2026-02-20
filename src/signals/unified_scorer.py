@@ -430,7 +430,9 @@ class UnifiedSignalScorer:
         high_close = np.abs(df["high"] - df["close"].shift())
         low_close = np.abs(df["low"] - df["close"].shift())
         tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-        df["atr"] = tr.rolling(window=self.atr_period).mean()
+        df["atr"] = tr.ewm(
+            alpha=1.0 / self.atr_period, min_periods=self.atr_period, adjust=False
+        ).mean()
         df["atr_pct"] = df["atr"] / df["close"] * 100
 
         # Bollinger Bands
@@ -823,9 +825,10 @@ class UnifiedSignalScorer:
         vol_ratio = row["volume_ratio"] if not np.isnan(row["volume_ratio"]) else 1
         details["volume_ratio"] = round(vol_ratio, 2)
 
-        # Price direction (using last 5 bars, with length check)
-        if len(df) >= 6:
-            close_prev = df["close"].iloc[-6]
+        # Price direction (using roc_short bars, with length check)
+        lookback = self.roc_short + 1
+        if len(df) >= lookback:
+            close_prev = df["close"].iloc[-lookback]
             # Guard against zero or near-zero prices
             if abs(close_prev) > 1e-9:
                 price_change = (df["close"].iloc[-1] - close_prev) / close_prev * 100

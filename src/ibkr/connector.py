@@ -221,8 +221,8 @@ class IBKRConnector:
             temp_ib.disconnect()
             time.sleep(1)  # Brief pause for Gateway to process disconnect
             logger.info(f"[STALE] Cleared stale session for client_id={cid}")
-        except Exception:
-            pass  # Stale session might already be gone, or connect failed
+        except Exception as e:
+            logger.debug("[STALE] Clear failed for client_id=%d: %s", cid, e)
 
     def _try_connect_with_id(
         self, cid: int, connect_timeout: int | None = None

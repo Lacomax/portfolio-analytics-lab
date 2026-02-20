@@ -140,9 +140,9 @@ class MacroScorer:
         ):
             return self._cache_score
 
-        score = self._compute_score()
-        # Only cache non-zero results; allow retry on next cycle if all tickers failed
-        if score != 0.0:
+        score, has_data = self._compute_score()
+        # Cache if at least one component succeeded (even if score is 0.0)
+        if has_data:
             self._cache_score = score
             self._cache_time = now
         return score
@@ -150,7 +150,7 @@ class MacroScorer:
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
-    def _compute_score(self) -> float:  # noqa: C901
+    def _compute_score(self) -> tuple[float, bool]:  # noqa: C901
         """Fetch BHP, copper, VIX, HYG, LQD and compute composite z-score."""
         bhp_df = _fetch_ticker_data(TICKERS["bhp"])
         copper_df = _fetch_ticker_data(TICKERS["copper"])
@@ -215,7 +215,7 @@ class MacroScorer:
 
         if not components:
             logger.info("MacroScorer: all tickers failed, returning 0.0")
-            return 0.0
+            return 0.0, False
 
         # Renormalize weights so they sum to 1.0
         total_weight = sum(w for w, _ in components)
@@ -230,4 +230,4 @@ class MacroScorer:
             composite,
             score,
         )
-        return score
+        return score, True

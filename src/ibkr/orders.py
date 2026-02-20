@@ -761,7 +761,7 @@ class OrderManager:
             if status in _TERMINAL and oid in self.active_orders:
                 self.completed_orders.append(self.active_orders.pop(oid))
         except Exception:
-            pass  # Never crash on status event
+            logger.debug("Order status event error", exc_info=True)
 
     def get_last_error(self, order_id: int) -> str:
         """Get the last IB error message for an order, or empty string."""
@@ -837,8 +837,8 @@ class OrderManager:
             # Re-enviar orden modificada
             self.ib.placeOrder(trade.contract, order)
 
-            # Brief wait for IB async validation
-            self.ib.sleep(0.3)
+            # Allow time for IB async validation (50-200ms typical, up to 1s under load)
+            self.ib.sleep(1.0)
 
             # Verify modification was accepted
             if trade.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled"):

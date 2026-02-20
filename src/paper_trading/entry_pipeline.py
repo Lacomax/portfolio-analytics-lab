@@ -448,7 +448,12 @@ class EntryPipeline:
         """Sector regime + calendar checks (shared by all portfolios)."""
         direction = "long" if score > 0 else "short"
 
-        if not is_crypto(symbol):
+        if (
+            not is_crypto(symbol)
+            and not is_futures(symbol)
+            and not is_forex(symbol)
+            and not is_cfd_index(symbol)
+        ):
             try:
                 can_trade, _, sector_reason = (
                     self.sector_regime.should_trade_with_sector(symbol, direction)
@@ -458,7 +463,12 @@ class EntryPipeline:
             except Exception as e:
                 self._logger.debug(f"Sector regime check error for {symbol}: {e}")
 
-        if not is_crypto(symbol):
+        if (
+            not is_crypto(symbol)
+            and not is_futures(symbol)
+            and not is_forex(symbol)
+            and not is_cfd_index(symbol)
+        ):
             try:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:

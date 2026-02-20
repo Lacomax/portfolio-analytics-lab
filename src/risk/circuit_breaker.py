@@ -456,7 +456,7 @@ class CircuitBreakerManager:
         if self.state.day_start_timestamp:
             reset_hour = self.config.daily_reset_hour_utc
             days_stale = (now.date() - self.state.day_start_timestamp.date()).days
-            if days_stale > 0 and (now.hour == reset_hour or days_stale > 1):
+            if days_stale > 0 and (now.hour >= reset_hour or days_stale > 1):
                 if days_stale > 1:
                     logger.warning(
                         "Daily reset: stale by %d days (last=%s), forcing reset",

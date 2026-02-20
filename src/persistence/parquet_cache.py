@@ -267,23 +267,26 @@ class ParquetCache:
                 df["date"] = pd.to_datetime(df["date"])
                 # Make timezone-naive for consistency
                 if df["date"].dt.tz is not None:
-                    df["date"] = df["date"].dt.tz_localize(None)
+                    df["date"] = df["date"].dt.tz_convert(None)
                 df = df.set_index("date")
             elif not isinstance(df.index, pd.DatetimeIndex):
                 logger.warning(f"Cache data has unexpected format: {symbol}/{interval}")
                 return None
+            else:
+                if df.index.tz is not None:
+                    df.index = df.index.tz_convert(None)
 
             # Apply date filters
             if start is not None:
                 start_dt = pd.to_datetime(start)
                 if start_dt.tzinfo is not None:
-                    start_dt = start_dt.tz_localize(None)
+                    start_dt = start_dt.tz_convert(None)
                 df = df[df.index >= start_dt]
 
             if end is not None:
                 end_dt = pd.to_datetime(end)
                 if end_dt.tzinfo is not None:
-                    end_dt = end_dt.tz_localize(None)
+                    end_dt = end_dt.tz_convert(None)
                 df = df[df.index <= end_dt]
 
             logger.debug(f"Cache hit: {symbol}/{interval} ({len(df)} bars)")
@@ -342,7 +345,7 @@ class ParquetCache:
 
         # Make timezone-naive for consistent storage
         if df["date"].dt.tz is not None:
-            df["date"] = df["date"].dt.tz_localize(None)
+            df["date"] = df["date"].dt.tz_convert(None)
 
         # Merge with existing data if requested
         path = self._get_parquet_path(symbol, interval)
@@ -360,7 +363,7 @@ class ParquetCache:
                         if "date" in existing.columns:
                             existing["date"] = pd.to_datetime(existing["date"])
                             if existing["date"].dt.tz is not None:
-                                existing["date"] = existing["date"].dt.tz_localize(None)
+                                existing["date"] = existing["date"].dt.tz_convert(None)
                         else:
                             existing = existing.reset_index()
                             existing.columns = [c.lower() for c in existing.columns]

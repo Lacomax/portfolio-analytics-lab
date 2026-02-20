@@ -313,6 +313,11 @@ def import_ib_position(
             period = "60d" if tf in ("4h", "1h") else "5d"
             batch = data_fetcher.fetch_batch([yahoo_sym], interval=tf, period=period)
             df = batch.get(yahoo_sym)
+            if df is None or len(df) == 0:
+                _log.warning(
+                    "[IMPORT] %s: No OHLCV data for ATR — using fallback stop",
+                    yahoo_sym,
+                )
             atr_native = calculate_atr(df)
             if atr_native > 0:
                 atr = atr_native * fx_rate  # Convert ATR to USD

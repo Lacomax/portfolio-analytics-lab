@@ -76,7 +76,10 @@ def add_notification(notification: dict) -> bool:
                 try:
                     with open(NOTIFICATION_FILE, encoding="utf-8") as f:
                         data = json.load(f)
-                except (json.JSONDecodeError, OSError):
+                except (json.JSONDecodeError, OSError) as e:
+                    logger.warning(
+                        "Notification file corrupt, pending may be lost: %s", e
+                    )
                     data = {"pending": [], "sent": []}
 
             # Ensure structure

@@ -346,16 +346,28 @@ class StateManager:
         # Check 1: Cash must be non-negative
         if portfolio.cash < 0:
             self._logger.error(
-                f"[{portfolio.name}] INTEGRITY ERROR: Negative cash detected: "
-                f"${portfolio.cash:.2f}. Resetting to initial capital "
-                f"${portfolio.initial_capital:.2f}"
+                "%s: Negative cash detected ($%.2f) — resetting to $0 "
+                "(not initial_capital to avoid phantom equity)",
+                portfolio.name,
+                portfolio.cash,
             )
-            portfolio.cash = portfolio.initial_capital
+            portfolio.cash = 0.0
 
         # Check 2: Validate equity consistency
         position_value = 0.0
         for pos in portfolio.positions.values():
-            position_value += pos.entry_price * pos.shares
+            if getattr(pos, "margin_cost", 0) > 0:
+                d_sign = 1 if pos.direction == "long" else -1
+                pnl = (
+                    pos.shares
+                    * (pos.current_price - pos.entry_price)
+                    * getattr(pos, "multiplier", 1.0)
+                    * d_sign
+                )
+                position_value += pos.margin_cost * pos.shares + pnl
+            else:
+                d_sign = 1 if pos.direction == "long" else -1
+                position_value += pos.current_price * pos.shares * d_sign
 
         calculated_equity = portfolio.cash + position_value
         reported_equity = portfolio.get_equity()

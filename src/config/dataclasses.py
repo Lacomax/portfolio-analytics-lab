@@ -480,7 +480,7 @@ class HybridStockConfig:
     min_score: int = 45  # CPCV 2026-02-11: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = 1.9  # Staged CPCV 2026-02-16: raised from 1.7
+    rr_normal_vol: float = 1.7  # User override from CPCV 1.9 (kept at 1.7)
     rr_low_vol: float = 1.2  # CPCV 2026-02-11: lowered from 1.4
 
 

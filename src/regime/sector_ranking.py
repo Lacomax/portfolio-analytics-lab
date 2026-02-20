@@ -62,7 +62,6 @@ SECTOR_CATEGORY_MAP: dict[str, str] = {
     "crypto_stocks": "Crypto",
     # Crypto
     "crypto_layer1": "Crypto",
-    "crypto_gaming": "Crypto",
     "crypto_defi": "Crypto",
     "crypto_meme": "Crypto",
     "crypto_legacy": "Crypto",

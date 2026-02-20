@@ -979,7 +979,9 @@ class ExitPipeline:
                         ) / ul_data["close"].iloc[-5]
 
                         position = portfolio.positions[symbol]
-                        threshold = self._cfg.sector_move_threshold
+                        threshold = (
+                            self._cfg.sector_move_threshold / 100
+                        )  # convert pct to decimal
 
                         if position.direction == "long":
                             if corr > 0 and recent_change < -threshold:

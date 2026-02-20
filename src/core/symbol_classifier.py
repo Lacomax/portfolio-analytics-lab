@@ -30,12 +30,12 @@ CORRELATED_PAIRS: dict[str, set[str]] = {
     # Equity index cluster (highly correlated micro futures + Russell 2000)
     "MES-FUT": {"MNQ-FUT", "M2K-FUT", "IBUS500-CFD"},
     "MNQ-FUT": {"MES-FUT", "M2K-FUT", "IBUST100-CFD"},
-    "M2K-FUT": {"MES-FUT", "MNQ-FUT"},
+    "M2K-FUT": {"MES-FUT", "MNQ-FUT", "IBUS500-CFD"},
     # Precious metals cluster
     "MGC-FUT": {"SIL-FUT"},
     "SIL-FUT": {"MGC-FUT"},
     # CFD <-> Futures (same underlying index)
-    "IBUS500-CFD": {"MES-FUT"},
+    "IBUS500-CFD": {"MES-FUT", "M2K-FUT"},
     "IBUST100-CFD": {"MNQ-FUT"},
     "IBDE40-CFD": {"FESX-FUT"},
     "FESX-FUT": {"IBDE40-CFD"},
@@ -381,8 +381,12 @@ _EMERGING_SUFFIXES: frozenset[str] = frozenset(
 )
 
 
-def get_market_group(symbol: str) -> str:
+def get_market_group(symbol: str, leveraged_set: AbstractSet[str] | None = None) -> str:
     """Classify symbol into market group for per-market indicator routing.
+
+    Args:
+        symbol: Trading symbol.
+        leveraged_set: Set of leveraged ETF symbols. If None, uses default set.
 
     Returns one of: crypto, us_stock, european, asian, emerging,
     futures, forex, cfd, leveraged.
@@ -395,7 +399,7 @@ def get_market_group(symbol: str) -> str:
         return "cfd"
     if is_crypto(symbol):
         return "crypto"
-    if is_leveraged_etf(symbol):
+    if is_leveraged_etf(symbol, leveraged_set):
         return "leveraged"
 
     # Geographic classification by suffix

@@ -119,7 +119,12 @@ class IBPositionBridge:
         return abs(effective - self.last_ib_stop_price) > self.tick_size
 
     def stop_missing(self) -> bool:
-        """Return True if position has no stop loss order ID."""
+        """Return True if position has no stop loss order ID.
+
+        NOTE: Spot crypto uses software-managed stops (no IB bracket),
+        so this always returns True for them. Callers must check
+        is_spot_crypto before acting on this result.
+        """
         return self.orders.sl_order_id is None
 
     def record_stop_failure(self) -> int:

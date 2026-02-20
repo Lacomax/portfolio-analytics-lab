@@ -436,7 +436,7 @@ def _build_portfolio_summary_table(state_data: dict | None, vix_level: float) ->
             total_risk = 0.0
             for pos in positions:
                 entry = pos.get("entry_price", 0)
-                stop = pos.get("stop_loss", 0)
+                stop = pos.get("trailing_stop") or pos.get("stop_loss", 0)
                 shares = pos.get("shares", 0)
                 mult = pos.get("multiplier", 1.0) or 1.0
                 if entry and stop and shares:

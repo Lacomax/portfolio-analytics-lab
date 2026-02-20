@@ -41,6 +41,7 @@ from .dataclasses import (
     IBLiveV4Config,
     IndicatorsConfig,
     LoggingConfig,
+    MarketExitOverrides,
     MarketHoursConfig,
     MarketPriorityConfig,
     MaxBreakevenConfig,
@@ -950,6 +951,14 @@ class Config:
         result: dict[str, PortfolioExitOverrides] = {}
         for pf_name, pf_raw in raw.items():
             if isinstance(pf_raw, dict):
+                market_ov: dict[str, MarketExitOverrides] = {}
+                for mkt_name, mkt_vals in pf_raw.get("market_overrides", {}).items():
+                    if isinstance(mkt_vals, dict):
+                        market_ov[mkt_name] = MarketExitOverrides(
+                            breakeven_pct=mkt_vals.get("breakeven_pct"),
+                            stop_atr_minimum=mkt_vals.get("stop_atr_minimum"),
+                            partial_exit_pct=mkt_vals.get("partial_exit_pct"),
+                        )
                 result[pf_name] = PortfolioExitOverrides(
                     trailing_stock=pf_raw.get("trailing_stock"),
                     trailing_crypto=pf_raw.get("trailing_crypto"),
@@ -959,6 +968,7 @@ class Config:
                     er_stock=pf_raw.get("er_stock"),
                     er_crypto=pf_raw.get("er_crypto"),
                     stop_atr_minimum=pf_raw.get("stop_atr_minimum"),
+                    market_overrides=market_ov,
                 )
         return result
 
@@ -1022,7 +1032,7 @@ class Config:
             min_score=hs.get("min_score", 45),
             dynamic_rr=hs.get("dynamic_rr", True),
             rr_high_vol=hs.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
+            rr_normal_vol=hs.get("rr_normal_vol", 1.7),  # User override from CPCV 1.9
             rr_low_vol=hs.get("rr_low_vol", 1.2),
         )
 
@@ -1157,7 +1167,9 @@ class Config:
                 min_score=hs.get("min_score", 45),
                 dynamic_rr=hs.get("dynamic_rr", True),
                 rr_high_vol=hs.get("rr_high_vol", 2.0),
-                rr_normal_vol=hs.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
+                rr_normal_vol=hs.get(
+                    "rr_normal_vol", 1.7
+                ),  # User override from CPCV 1.9
                 rr_low_vol=hs.get("rr_low_vol", 1.2),
             ),
             us_stocks=USStocksEntryConfig(

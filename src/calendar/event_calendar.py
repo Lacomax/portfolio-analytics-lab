@@ -156,8 +156,12 @@ class MarketSchedule:
         if any(h.date() == dt.date() for h in self.holidays):
             return False
 
-        # Check hours
+        # Check hours (handle overnight sessions where open > close)
         current_time = dt.time()
+        if self.regular_open > self.regular_close:
+            return (
+                current_time >= self.regular_open or current_time < self.regular_close
+            )
         return self.regular_open <= current_time < self.regular_close
 
     def is_pre_market(self, dt: datetime | None = None) -> bool:
@@ -466,6 +470,10 @@ class EventCalendar:
     ) -> tuple[bool, EconomicEvent | None]:
         """
         Check if we're in a trading blackout period.
+
+        NOTE: The ``timestamp`` parameter is accepted but not fully propagated
+        to inner calls (get_high_impact_events uses datetime.now() internally).
+        For forward-looking checks, use get_upcoming_events() directly.
 
         Args:
             symbol: Check for specific symbol

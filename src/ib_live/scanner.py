@@ -445,13 +445,13 @@ def check_io_entry_criteria(
         return False, f"VIX {current_vix:.0f} > {vix_halt_level}", state_updates
 
     # EOD check: don't enter near market close
-    # Exempt: crypto, crypto futures, CME futures, forex (near-24h markets)
-    # CFDs are NOT exempt: they follow underlying exchange hours. Bug fix v3.55.2.
+    # Exempt: crypto, crypto futures, CME futures, forex, CFD indices (near-24h markets)
     _eod_exempt = (
         is_crypto(symbol)
         or is_crypto_futures(symbol)
         or is_futures(symbol)
         or is_forex(symbol)
+        or is_cfd_index(symbol)
     )
     if not _eod_exempt and calendar:
         try:
@@ -1125,7 +1125,11 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
         # Holiday detection: market should be open but no live price available
         # Parity with paper trader entry_pipeline.py:357
         _is_eod_exempt = (
-            is_crypto(sym) or is_crypto_futures(sym) or is_futures(sym) or is_forex(sym)
+            is_crypto(sym)
+            or is_crypto_futures(sym)
+            or is_futures(sym)
+            or is_forex(sym)
+            or is_cfd_index(sym)
         )
         if not _is_eod_exempt and get_current_price_fn:
             _live_price = get_current_price_fn(sym)

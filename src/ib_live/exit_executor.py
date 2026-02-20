@@ -1117,6 +1117,12 @@ def execute_full_exit(
 
         # Place market close order
         contract = get_contract(symbol) if get_contract else None
+        if contract is None:
+            _log.error(
+                "[EXIT] %s: No contract available — cannot place close order",
+                symbol,
+            )
+            return False
         if contract:
             close_action = "SELL" if pos.direction == "long" else "BUY"
             # IB spot crypto BUY MKT requires cashQty (closing short)
@@ -1126,6 +1132,10 @@ def execute_full_exit(
                 cash_qty = round(
                     pos.shares * exit_price * 1.05, 2
                 )  # 5% slippage buffer
+
+            # Bug Prevention #21: IB requires integer totalQuantity for
+            # non-spot-crypto. Only spot crypto keeps decimals.
+            close_qty = round(pos.shares, 8) if is_spot else int(pos.shares)
 
             # Manual/roll/crypto closes use GTC so orders survive
             # market close; automatic exits use DAY
@@ -1139,7 +1149,7 @@ def execute_full_exit(
             close_req = OrderRequest(
                 contract=contract,
                 action=close_action,
-                quantity=pos.shares,
+                quantity=close_qty,
                 order_type=OrderType.MARKET,
                 cash_qty=cash_qty,
                 time_in_force=tif,
@@ -1147,9 +1157,11 @@ def execute_full_exit(
             close_order_id = order_manager.create_order(close_req)
 
             if not close_order_id:
-                # Order placement failed entirely -- keep position
+                # Order placement failed entirely -- stay OPEN for
+                # immediate retry next cycle (don't enter CLOSING with
+                # no order to track, which wastes cycles).
                 _log.error(
-                    "[EXIT] %s close order placement failed -- position stays in state",
+                    "[EXIT] %s: close order placement failed — will retry next cycle",
                     symbol,
                 )
                 if notify:
@@ -1158,10 +1170,7 @@ def execute_full_exit(
                         f"placement failed (IB may be disconnected)",
                         symbol=symbol,
                     )
-                bridge.orders.state = "CLOSING"
-                bridge.orders.close_order_id = None  # No order to track
-                if save_state:
-                    save_state()
+                # Don't set CLOSING — stay OPEN for immediate retry
                 return False
 
             # ── Set CLOSING immediately (Bug Prevention #41) ────────
@@ -1882,10 +1891,12 @@ def roll_futures_position(
         contract = get_contract(symbol) if get_contract else None
         if contract:
             close_action = "SELL" if pos.direction == "long" else "BUY"
+            # Bug Prevention #21: futures always use integer contracts
+            roll_close_qty = int(pos.shares)
             close_req = OrderRequest(
                 contract=contract,
                 action=close_action,
-                quantity=pos.shares,
+                quantity=roll_close_qty,
                 order_type=OrderType.MARKET,
                 time_in_force=TimeInForce.DAY,
             )
@@ -1909,6 +1920,9 @@ def roll_futures_position(
                             symbol=symbol,
                         )
                     return
+        else:
+            _log.error("[ROLL] %s: No contract for close — aborting roll", symbol)
+            return
 
     # Step 2: Invalidate contract cache (new month = new contract)
     if contract_cache is not None:
@@ -1928,6 +1942,8 @@ def roll_futures_position(
             return
 
         action = "BUY" if pos.direction == "long" else "SELL"
+        # Bug Prevention #21: futures always use integer contracts
+        roll_reopen_qty = int(pos.shares)
         # Convert USD prices to native currency for IB bracket (Bug Prevention #28)
         # Round to tick size to avoid Error 110 (min price variation)
         ib_stop = get_usd_to_native(pos.stop_loss, symbol)
@@ -1939,7 +1955,7 @@ def roll_futures_position(
         order_req = OrderRequest(
             contract=contract,
             action=action,
-            quantity=pos.shares,
+            quantity=roll_reopen_qty,
             order_type=OrderType.MARKET,
             stop_loss=ib_stop,
             take_profit=ib_target,

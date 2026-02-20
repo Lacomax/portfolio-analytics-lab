@@ -291,6 +291,7 @@ def get_front_month(
         candidate_year = year
 
     candidate = f"{candidate_year:04d}{candidate_month:02d}"
+    initial_candidate = candidate
 
     # Keep rolling forward until we find a contract whose expiry is far enough away.
     # NYMEX crude/gas contracts expire in the month BEFORE the contract month,
@@ -301,5 +302,9 @@ def get_front_month(
             candidate = get_next_contract_month(candidate, cycle)
         else:
             break
+    else:
+        raise ValueError(
+            f"Could not find non-expired front month after 12 rolls from {initial_candidate}"
+        )
 
     return candidate
