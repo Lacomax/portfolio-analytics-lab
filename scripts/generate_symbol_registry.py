@@ -102,7 +102,7 @@ SUFFIX_TO_MARKET_HOURS: dict[str, str] = {
     "DE": "EU",
     "AS": "EU",
     "SW": "EU",
-    "OL": "EU",
+    "OL": "NO",  # Oslo closes 16:20, not 17:30
     "AT": "EU",
     "LS": "EU",
     "HE": "EU",

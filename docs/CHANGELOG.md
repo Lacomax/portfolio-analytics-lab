@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## v3.71.1 (2026-02-20)
 ### Fixed
 - **4h batch fetch timeout — futures/forex/CFDs invisible in scanner** — Individual Yahoo fallback for 94 IB-only symbols ran sequentially (~188s), exceeding `BATCH_TIMEOUT=180s`. All 4h symbols (crypto, futures, forex, CFDs, European, Asian) returned zero data. Fix: parallel fetch with `ThreadPoolExecutor(max_workers=4)` reduces time from ~188s to ~47s. Both `paper_trader_v4` and `ib_live_v4` affected.
+- **Oslo Børs (.OL) wrong market hours — AUTO.OL couldn't close** — `.OL` mapped to generic "EU" (17:30 CET close), but Oslo closes at 16:20 CET. EOD/FRIDAY_CLOSE triggered 55 min after market close, IB held orders in PreSubmitted. Added "NO" market hours entry (09:00-16:20 CET). 5 symbols updated.
 
 ## v3.71.0 (2026-02-20)
 ### Added

@@ -1440,7 +1440,7 @@
     "ib_exchange": "SMART",
     "ib_sec_type": "STK",
     "currency": "NOK",
-    "market_hours": "EU",
+    "market_hours": "NO",
     "timeframe": "4h",
     "fallback_fx_rate": 1.0,
     "exchange_suffix": ".OL"
@@ -2536,7 +2536,7 @@
     "ib_exchange": "SMART",
     "ib_sec_type": "STK",
     "currency": "NOK",
-    "market_hours": "EU",
+    "market_hours": "NO",
     "timeframe": "4h",
     "fallback_fx_rate": 1.0,
     "exchange_suffix": ".OL"
@@ -4836,7 +4836,7 @@
     "ib_exchange": "SMART",
     "ib_sec_type": "STK",
     "currency": "NOK",
-    "market_hours": "EU",
+    "market_hours": "NO",
     "timeframe": "4h",
     "fallback_fx_rate": 1.0,
     "exchange_suffix": ".OL"
@@ -4960,7 +4960,7 @@
     "ib_exchange": "SMART",
     "ib_sec_type": "STK",
     "currency": "NOK",
-    "market_hours": "EU",
+    "market_hours": "NO",
     "timeframe": "4h",
     "fallback_fx_rate": 1.0,
     "exchange_suffix": ".OL"
@@ -6899,7 +6899,7 @@
     "ib_exchange": "SMART",
     "ib_sec_type": "STK",
     "currency": "NOK",
-    "market_hours": "EU",
+    "market_hours": "NO",
     "timeframe": "4h",
     "fallback_fx_rate": 1.0,
     "exchange_suffix": ".OL"

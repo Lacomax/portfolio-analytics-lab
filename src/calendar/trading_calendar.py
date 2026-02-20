@@ -201,6 +201,15 @@ MARKET_HOURS: dict[str, MarketHours] = {
         lunch_end=None,
         name="Bolsa de Santiago",
     ),
+    # Norway (Oslo Børs) — closes 16:20, NOT 17:30 like EU generic
+    "NO": MarketHours(
+        open_time=time(9, 0),
+        close_time=time(16, 20),
+        timezone=CET,
+        lunch_start=None,
+        lunch_end=None,
+        name="Oslo Børs",
+    ),
     # Denmark (Copenhagen - CSE)
     "DK": MarketHours(
         open_time=time(9, 0),
@@ -347,7 +356,7 @@ SYMBOL_MARKET_MAP = {
     ".MC": "EU",  # Madrid
     ".DE": "EU",  # Frankfurt (Xetra)
     ".SW": "EU",  # Swiss (SIX)
-    ".OL": "EU",  # Oslo (Norway)
+    ".OL": "NO",  # Oslo (Norway) — closes 16:20 CET, not 17:30
     ".HE": "EU",  # Helsinki (Finland)
     ".LS": "EU",  # Lisbon (Portugal)
     ".AT": "EU",  # Athens (Greece)
