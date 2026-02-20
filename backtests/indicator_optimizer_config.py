@@ -74,19 +74,27 @@ def load_market_groups() -> dict[str, list[str]]:
     with open(watchlist_path) as f:
         watchlist = json.load(f)
 
-    # Collect all symbols from all validated_* keys
+    # Collect all symbols from validated keys
+    # Include both "validated" (US stocks) and "validated_*" keys
     all_symbols: list[str] = []
     for key, value in watchlist.items():
-        if key.startswith("validated_") and isinstance(value, list):
+        if (key == "validated" or key.startswith("validated_")) and isinstance(
+            value, list
+        ):
             all_symbols.extend(value)
 
     # Deduplicate
     all_symbols = sorted(set(all_symbols))
 
+    # Markets to skip (not used in live trading)
+    skip_markets = {"crypto"}
+
     # Group by market
     groups: dict[str, list[str]] = {}
     for sym in all_symbols:
         market = get_market_group(sym)
+        if market in skip_markets:
+            continue
         groups.setdefault(market, []).append(sym)
 
     return groups

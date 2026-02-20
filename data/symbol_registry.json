@@ -4477,7 +4477,7 @@
     "type": "future",
     "region": "global",
     "market_group": "futures",
-    "yahoo": "MCL=F",
+    "yahoo": "CL=F",
     "ib_symbol": "MCL",
     "ib_exchange": "NYMEX",
     "ib_sec_type": "FUT",
@@ -4494,7 +4494,8 @@
     "asset_subclass": "commodity",
     "correlated_with": [
       "CL-FUT"
-    ]
+    ],
+    "_yahoo_note": "Uses CL=F (full-size WTI) -- same price, MCL=F unreliable on Yahoo. Multiplier/margin from this registry, not Yahoo."
   },
   "MELI": {
     "name": "MercadoLibre",

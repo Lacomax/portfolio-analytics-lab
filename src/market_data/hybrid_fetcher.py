@@ -47,6 +47,10 @@ _RE_PERIOD_FORMAT = re.compile(r"(\d+)([a-z]+)")
 
 logger = logging.getLogger(__name__)
 
+# Suppress yfinance's noisy "possibly delisted" ERROR messages.
+# These are transient (rate limits, off-hours) and our code handles missing data gracefully.
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+
 
 class DataSource(Enum):
     YAHOO = "yahoo"  # Free, 15-min delay

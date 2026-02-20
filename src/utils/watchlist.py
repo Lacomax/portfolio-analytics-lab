@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from src.core.symbol_registry import is_crypto
 from src.utils.file_io import safe_read_json
 
 logger = logging.getLogger(__name__)
@@ -37,11 +38,16 @@ _WATCHLIST_KEYS: list[tuple[str, str]] = [
 ]
 
 
-def load_validated_symbols(path: Path | None = None) -> dict[str, str]:
+def load_validated_symbols(
+    path: Path | None = None,
+    *,
+    skip_crypto: bool = False,
+) -> dict[str, str]:
     """Load validated symbols with their timeframes from watchlist JSON.
 
     Args:
         path: Path to validated_watchlist.json. Uses default if None.
+        skip_crypto: If True, exclude crypto symbols (spot + crypto futures).
 
     Returns:
         Dict mapping symbol → timeframe (e.g., {"AAPL": "5m", "BTC-USD": "4h"}).
@@ -58,5 +64,7 @@ def load_validated_symbols(path: Path | None = None) -> dict[str, str]:
     symbols: dict[str, str] = {}
     for key, timeframe in _WATCHLIST_KEYS:
         for sym in data.get(key, []):
+            if skip_crypto and is_crypto(sym):
+                continue
             symbols[sym] = timeframe
     return symbols

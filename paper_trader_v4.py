@@ -366,8 +366,8 @@ class PaperTraderV4:
         )
 
     def _load_validated_symbols(self) -> dict[str, str]:
-        """Load validated symbols with their timeframes."""
-        return load_validated_symbols()
+        """Load validated symbols with their timeframes (crypto excluded)."""
+        return load_validated_symbols(skip_crypto=True)
 
     def _on_circuit_breaker_trip(self, trip: BreakerTrip) -> None:
         """Callback when a circuit breaker trips. Sends Telegram notification."""
@@ -747,25 +747,30 @@ class PaperTraderV4:
 
                 # Emergency drawdown halt check
                 if self.scan_count > 0:
-                    emergency_triggered = False
-                    for pname, portfolio in self.portfolios.items():
-                        ok, reason = self._entry_pipeline.check_emergency_halt(
-                            portfolio
+                    try:
+                        emergency_triggered = False
+                        for pname, portfolio in self.portfolios.items():
+                            ok, reason = self._entry_pipeline.check_emergency_halt(
+                                portfolio
+                            )
+                            if not ok:
+                                self._logger.warning(
+                                    "Emergency halt: %s - %s", pname, reason
+                                )
+                                KILL_SWITCH_FILE.write_text(
+                                    f"EMERGENCY HALT: {pname} - {reason}"
+                                )
+                                self.telegram.send(f"EMERGENCY HALT: {pname}\n{reason}")
+                                emergency_triggered = True
+                                break
+                        if emergency_triggered:
+                            self._write_heartbeat("emergency_halt")
+                            time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
+                            continue
+                    except Exception as e:
+                        self._logger.error(
+                            "Emergency halt check error: %s", e, exc_info=True
                         )
-                        if not ok:
-                            self._logger.warning(
-                                "Emergency halt: %s - %s", pname, reason
-                            )
-                            KILL_SWITCH_FILE.write_text(
-                                f"EMERGENCY HALT: {pname} - {reason}"
-                            )
-                            self.telegram.send(f"EMERGENCY HALT: {pname}\n{reason}")
-                            emergency_triggered = True
-                            break
-                    if emergency_triggered:
-                        self._write_heartbeat("emergency_halt")
-                        time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
-                        continue
 
                 # Config hot-reload
                 if time_module.time() - last_config_check >= CONFIG_CHECK_INTERVAL:
@@ -808,15 +813,18 @@ class PaperTraderV4:
                 # Periodic cleanup
                 cleanup_interval = _cfg.daemon.cleanup_interval_seconds
                 if time_module.time() - last_cleanup >= cleanup_interval:
-                    self._state_manager.cleanup_old_data(
-                        portfolios=self.portfolios,
-                        cleanup_hours=_cfg.daemon.cleanup_threshold_hours,
-                        correlation_cache=self._scanner._correlation_cache,
-                        correlation_cache_lock=self._scanner._correlation_cache_lock,
-                        correlation_cache_ttl=self._scanner._CORRELATION_CACHE_TTL,
-                        signal_cache=self._scanner._signal_cache,
-                        signal_cache_lock=self._scanner._signal_cache_lock,
-                    )
+                    try:
+                        self._state_manager.cleanup_old_data(
+                            portfolios=self.portfolios,
+                            cleanup_hours=_cfg.daemon.cleanup_threshold_hours,
+                            correlation_cache=self._scanner._correlation_cache,
+                            correlation_cache_lock=self._scanner._correlation_cache_lock,
+                            correlation_cache_ttl=self._scanner._CORRELATION_CACHE_TTL,
+                            signal_cache=self._scanner._signal_cache,
+                            signal_cache_lock=self._scanner._signal_cache_lock,
+                        )
+                    except Exception as e:
+                        self._logger.error("Cleanup error: %s", e, exc_info=True)
                     last_cleanup = time_module.time()
 
                 # Hourly log
@@ -840,8 +848,14 @@ class PaperTraderV4:
         finally:
             self._logger.info("Performing graceful shutdown...")
             self._cleanup_done = True
-            self.save_state()
-            self._scanner.shutdown()
+            try:
+                self.save_state()
+            except Exception as e:
+                self._logger.error("Shutdown save_state error: %s", e, exc_info=True)
+            try:
+                self._scanner.shutdown()
+            except Exception as e:
+                self._logger.error("Scanner shutdown error: %s", e, exc_info=True)
             self._write_heartbeat("stopped")
             self.telegram.send("<b>TRADEBOT V4 STOPPED</b>")
             self._logger.info("Shutdown complete")
@@ -933,10 +947,14 @@ def main():
         return
 
     # Create and run trader
-    trader = PaperTraderV4(initial_capital=args.capital)
-    # Uses _cfg for default scan interval
-    interval = args.interval or _cfg.timing.scan_interval_seconds
-    trader.run(interval=interval)
+    try:
+        trader = PaperTraderV4(initial_capital=args.capital)
+        # Uses _cfg for default scan interval
+        interval = args.interval or _cfg.timing.scan_interval_seconds
+        trader.run(interval=interval)
+    except Exception:
+        logger.critical("FATAL: Unhandled exception in paper_trader_v4", exc_info=True)
+        raise
 
 
 if __name__ == "__main__":

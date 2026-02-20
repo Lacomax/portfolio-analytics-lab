@@ -172,7 +172,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
     ),
     "MCL-FUT": FuturesContractSpec(
         symbol="MCL-FUT",
-        yahoo_ticker="MCL=F",
+        yahoo_ticker="CL=F",
         ib_symbol="MCL",
         ib_exchange="NYMEX",
         currency="USD",
