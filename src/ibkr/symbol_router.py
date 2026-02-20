@@ -52,6 +52,8 @@ _EXCHANGE_MAP = {
     "OL": "SMART",  # Oslo (EQNR.OL)
     "AT": "SMART",  # Athens (OTE.AT)
     "LS": "SMART",  # Lisbon (EDP.LS)
+    "CO": "CSE",  # Copenhagen
+    "ST": "SFB",  # Stockholm / Nasdaq Nordic
     "HK": "SEHK",
     "T": "TSEJ",
     "TW": "TWSE",  # Taiwan (MediaTek, Innolux, etc.)
@@ -74,6 +76,8 @@ _CURRENCY_MAP = {
     "OL": "NOK",  # Oslo
     "AT": "EUR",  # Athens
     "LS": "EUR",  # Lisbon
+    "CO": "DKK",  # Copenhagen
+    "ST": "SEK",  # Stockholm
     "HK": "HKD",
     "T": "JPY",
     "TW": "TWD",  # Taiwan
@@ -233,9 +237,10 @@ def parse_symbol(symbol: str) -> dict[str, str]:
         }
 
     else:
-        # US stock
+        # US stock — BRK-B → "BRK B" (IBKR uses space, Yahoo uses dash)
+        ib_symbol = symbol.replace("-", " ") if "-" in symbol else symbol
         return {
-            "symbol": symbol,
+            "symbol": ib_symbol,
             "sec_type": "STK",
             "exchange": "SMART",
             "currency": "USD",

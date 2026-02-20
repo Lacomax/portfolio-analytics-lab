@@ -32,10 +32,27 @@ def classify_symbol(symbol: str) -> str:
     if symbol.endswith("-USD"):
         return "CRYPTO"
     elif any(
-        symbol.endswith(s) for s in [".L", ".MC", ".PA", ".MI", ".DE", ".AS", ".SW"]
+        symbol.endswith(s)
+        for s in [
+            ".L",
+            ".MC",
+            ".PA",
+            ".MI",
+            ".DE",
+            ".AS",
+            ".SW",
+            ".CO",
+            ".ST",
+            ".OL",
+            ".HE",
+            ".LS",
+            ".AT",
+        ]
     ):
         return "EU"
-    elif any(symbol.endswith(s) for s in [".T", ".HK", ".SI", ".NS", ".KS"]):
+    elif any(
+        symbol.endswith(s) for s in [".T", ".HK", ".SI", ".NS", ".KS", ".AX", ".TW"]
+    ):
         return "ASIA"
     else:
         return "US"

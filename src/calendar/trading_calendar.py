@@ -201,6 +201,24 @@ MARKET_HOURS: dict[str, MarketHours] = {
         lunch_end=None,
         name="Bolsa de Santiago",
     ),
+    # Denmark (Copenhagen - CSE)
+    "DK": MarketHours(
+        open_time=time(9, 0),
+        close_time=time(17, 0),
+        timezone=CET,
+        lunch_start=None,
+        lunch_end=None,
+        name="Copenhagen Stock Exchange",
+    ),
+    # Sweden (Stockholm - Nasdaq Nordic)
+    "SE": MarketHours(
+        open_time=time(9, 0),
+        close_time=time(17, 30),
+        timezone=CET,
+        lunch_start=None,
+        lunch_end=None,
+        name="Nasdaq Stockholm",
+    ),
     # Taiwan
     "TW": MarketHours(
         open_time=time(9, 0),
@@ -292,6 +310,22 @@ MARKET_HOURS: dict[str, MarketHours] = {
         name="Forex",
         overnight=True,
     ),
+    # ICE Europe (Brent crude, etc.) — same hours as CME Globex
+    "ICEEU": MarketHours(
+        open_time=time(18, 0),
+        close_time=time(17, 0),
+        timezone=ET,
+        name="ICE Europe",
+        overnight=True,
+    ),
+    # NYBOT / ICE US (softs: coffee, sugar, cotton, cocoa)
+    "NYBOT": MarketHours(
+        open_time=time(18, 0),
+        close_time=time(17, 0),
+        timezone=ET,
+        name="NYBOT/ICE US",
+        overnight=True,
+    ),
     # Legacy alias for backward compat
     "CME_FUT": MarketHours(
         open_time=time(18, 0),
@@ -317,6 +351,8 @@ SYMBOL_MARKET_MAP = {
     ".HE": "EU",  # Helsinki (Finland)
     ".LS": "EU",  # Lisbon (Portugal)
     ".AT": "EU",  # Athens (Greece)
+    ".CO": "DK",  # Copenhagen (Denmark)
+    ".ST": "SE",  # Stockholm (Sweden/Nasdaq Nordic)
     # North America
     ".CA": "US",  # Canada/Toronto (same hours as US, ET timezone)
     # Asia

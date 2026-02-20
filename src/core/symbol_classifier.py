@@ -27,16 +27,37 @@ CORRELATED_PAIRS: dict[str, set[str]] = {
     # Crypto futures <-> spot
     "MET-FUT": {"ETH-USD"},
     "ETH-USD": {"MET-FUT"},
-    # Equity index cluster (highly correlated micro futures + Russell 2000)
-    "MES-FUT": {"MNQ-FUT", "M2K-FUT", "IBUS500-CFD"},
-    "MNQ-FUT": {"MES-FUT", "M2K-FUT", "IBUST100-CFD"},
-    "M2K-FUT": {"MES-FUT", "MNQ-FUT", "IBUS500-CFD"},
-    # Precious metals cluster
-    "MGC-FUT": {"SIL-FUT"},
-    "SIL-FUT": {"MGC-FUT"},
+    # Equity index cluster — full-size <-> micro <-> CFD (same underlying)
+    "ES-FUT": {"MES-FUT", "IBUS500-CFD"},
+    "MES-FUT": {"ES-FUT", "MNQ-FUT", "M2K-FUT", "IBUS500-CFD"},
+    "NQ-FUT": {"MNQ-FUT", "IBUST100-CFD"},
+    "MNQ-FUT": {"NQ-FUT", "MES-FUT", "M2K-FUT", "IBUST100-CFD"},
+    "YM-FUT": {"MYM-FUT", "IBUS30-CFD"},
+    "MYM-FUT": {"YM-FUT", "IBUS30-CFD"},
+    "RTY-FUT": {"M2K-FUT"},
+    "M2K-FUT": {"RTY-FUT", "MES-FUT", "MNQ-FUT", "IBUS500-CFD"},
+    # Precious metals cluster — full-size <-> micro
+    "GC-FUT": {"MGC-FUT"},
+    "MGC-FUT": {"GC-FUT", "SIL-FUT"},
+    "SI-FUT": {"SIL-FUT"},
+    "SIL-FUT": {"SI-FUT", "MGC-FUT"},
+    # Energy — full-size <-> micro
+    "CL-FUT": {"MCL-FUT"},
+    "MCL-FUT": {"CL-FUT"},
+    # FX futures <-> spot forex (same underlying)
+    "6E-FUT": {"M6E-FUT", "EURUSD-FX"},
+    "M6E-FUT": {"6E-FUT", "EURUSD-FX"},
+    "EURUSD-FX": {"6E-FUT", "M6E-FUT"},
+    "6J-FUT": {"USDJPY-FX"},
+    "USDJPY-FX": {"6J-FUT"},
+    "6B-FUT": {"GBPUSD-FX"},
+    "GBPUSD-FX": {"6B-FUT"},
+    "6A-FUT": {"AUDUSD-FX"},
+    "AUDUSD-FX": {"6A-FUT"},
     # CFD <-> Futures (same underlying index)
-    "IBUS500-CFD": {"MES-FUT", "M2K-FUT"},
-    "IBUST100-CFD": {"MNQ-FUT"},
+    "IBUS500-CFD": {"MES-FUT", "ES-FUT", "M2K-FUT"},
+    "IBUST100-CFD": {"MNQ-FUT", "NQ-FUT"},
+    "IBUS30-CFD": {"YM-FUT", "MYM-FUT"},
     "IBDE40-CFD": {"FESX-FUT"},
     "FESX-FUT": {"IBDE40-CFD"},
 }
@@ -214,6 +235,107 @@ EUROPEAN_SYMBOLS: set[str] = {
     "ALPHA.AT",
     # Finland (Helsinki)
     "NOKIA.HE",
+    # Denmark (Copenhagen)
+    "NOVO-B.CO",
+    "CARL-B.CO",
+    "MAERSK-B.CO",
+    "ORSTED.CO",
+    # Sweden (Stockholm / Nasdaq Nordic)
+    "ERIC-B.ST",
+    "VOLV-B.ST",
+    "ATCO-A.ST",
+    "ABB.ST",
+    "SAND.ST",
+    "HM-B.ST",
+    # New Germany additions
+    "ALV.DE",
+    "BAS.DE",
+    "BAYN.DE",
+    "MBG.DE",
+    "DBK.DE",
+    "IFX.DE",
+    "ADS.DE",
+    "MUV2.DE",
+    "DHL.DE",
+    "P911.DE",
+    "RHM.DE",
+    "HEN3.DE",
+    "CON.DE",
+    "FRE.DE",
+    "MTX.DE",
+    "SHL.DE",
+    "ENR.DE",
+    "HEI.DE",
+    "ZAL.DE",
+    "BEI.DE",
+    "SY1.DE",
+    "QIA.DE",
+    "AIR.DE",
+    "1COV.DE",
+    # UCITS ETFs on IBIS
+    "SXR8.DE",
+    "IS3N.DE",
+    "XDWD.DE",
+    "VGWL.DE",
+    # New France additions
+    "MC.PA",
+    "SU.PA",
+    "RMS.PA",
+    "CS.PA",
+    "DSY.PA",
+    "SAF.PA",
+    "KER.PA",
+    "BN.PA",
+    "GLE.PA",
+    "RNO.PA",
+    "RI.PA",
+    "VIV.PA",
+    "SGO.PA",
+    "STM.PA",
+    "CAP.PA",
+    # New UK additions
+    "ULVR.L",
+    "DGE.L",
+    "LSEG.L",
+    "AAL.L",
+    # UCITS ETFs on LSE
+    "CSPX.L",
+    "EQQQ.L",
+    "VWRL.L",
+    "IWDA.L",
+    "EIMI.L",
+    "IGLN.L",
+    "IBTM.L",
+    # New Netherlands additions
+    "ASML.AS",
+    "PHIA.AS",
+    "HEIA.AS",
+    "ADYEN.AS",
+    "WKL.AS",
+    "UNA.AS",
+    # New Spain additions
+    "REP.MC",
+    "AMS.MC",
+    "FER.MC",
+    "CLNX.MC",
+    "MAP.MC",
+    "ACS.MC",
+    # New Switzerland additions
+    "NESN.SW",
+    "NOVN.SW",
+    "ROG.SW",
+    "ABBN.SW",
+    "ZURN.SW",
+    "CFR.SW",
+    "SREN.SW",
+    "LONN.SW",
+    "GIVN.SW",
+    # New Italy additions
+    "RACE.MI",
+    "LDO.MI",
+    "G.MI",
+    # New Finland addition
+    "NESTE.HE",
 }
 
 # Asian symbols (Tokyo, Singapore, Hong Kong, India, Korea, Taiwan, China, Australia)
@@ -253,6 +375,55 @@ ASIAN_SYMBOLS: set[str] = {
     "3481.TW",
     # Australia
     "FMG.AX",
+    "BHP.AX",
+    "CBA.AX",
+    "CSL.AX",
+    "NAB.AX",
+    "WBC.AX",
+    "ANZ.AX",
+    "WDS.AX",
+    "RIO.AX",
+    # New Japan additions
+    "8035.T",
+    "7974.T",
+    "9983.T",
+    "7267.T",
+    "4063.T",
+    "6501.T",
+    "6367.T",
+    "8058.T",
+    "9433.T",
+    "6098.T",
+    "4519.T",
+    "6902.T",
+    "4661.T",
+    # New Hong Kong additions
+    "1299.HK",
+    "9618.HK",
+    "2015.HK",
+    "9999.HK",
+    "0941.HK",
+    "2318.HK",
+    "0388.HK",
+    "0883.HK",
+    "9888.HK",
+    # Korea (KSE)
+    "005930.KS",
+    "000660.KS",
+    "005380.KS",
+    "373220.KS",
+    "006400.KS",
+    "068270.KS",
+    "005490.KS",
+    "035420.KS",
+    "035720.KS",
+    # New India additions
+    "ICICIBANK.NS",
+    "WIPRO.NS",
+    "BHARTIARTL.NS",
+    "ITC.NS",
+    "TATAMOTORS.NS",
+    "ADANIENT.NS",
 }
 
 # Emerging market symbols (Brazil, Mexico, South Africa, Argentina, Indonesia, etc.)
@@ -373,9 +544,9 @@ def get_region(symbol: str) -> str:
 # =============================================================================
 
 _EUROPEAN_SUFFIXES: frozenset[str] = frozenset(
-    {"L", "MC", "PA", "MI", "DE", "AS", "SW", "OL", "AT", "LS", "HE"}
+    {"L", "MC", "PA", "MI", "DE", "AS", "SW", "OL", "AT", "LS", "HE", "CO", "ST"}
 )
-_ASIAN_SUFFIXES: frozenset[str] = frozenset({"T", "SI", "HK", "NS", "AX", "TW"})
+_ASIAN_SUFFIXES: frozenset[str] = frozenset({"T", "SI", "HK", "NS", "AX", "TW", "KS"})
 _EMERGING_SUFFIXES: frozenset[str] = frozenset(
     {"BA", "JO", "SA", "MX", "JK", "BK", "SN"}
 )

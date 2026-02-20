@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.69.0 (2026-02-20)
+### Added — Massive Symbol Expansion: ~298 New Symbols
+Expanded from 154 to 452 validated symbols across all asset classes.
+
+**US Stocks (+73)**: MSFT, GOOGL, META, BRK-B, LLY, V, JPM, UNH, MA, XOM, HD, PG, COST, AVGO, AMD, NFLX, ADBE, QCOM, COIN, MSTR, IONQ and 52 more mega-cap, semiconductor, cloud/SaaS, cybersecurity, fintech, and platform stocks.
+
+**EU Stocks (+87)**: SAP.DE, SIE.DE, ALV.DE, MC.PA, TTE.PA, SHEL.L, ASML.AS, NESN.SW, RACE.MI and 78 more across Germany (+28), France (+17), UK (+6), Netherlands (+6), Spain (+7), Switzerland (+9), Italy (+3), Nordics (+11 — new .CO/.ST exchanges).
+
+**Asian Stocks (+53)**: 7203.T, 6758.T, 0700.HK, 9988.HK, 005930.KS, RELIANCE.NS, BHP.AX and 46 more across Japan (+15), Hong Kong (+12), Korea (+9 — new .KS exchange), India (+9), Australia (+8).
+
+**UCITS ETFs (+11)**: CSPX.L, EQQQ.L, VWRL.L, SXR8.DE, IS3N.DE and 6 more EU-domiciled ETFs for MiFID II accounts.
+
+**Forex (+35 pairs)**: 3 majors (USDCHF, USDCAD, NZDUSD), 8 EUR crosses, 8 other crosses, 16 exotics (MXN, ZAR, TRY, SGD, HKD, CNH, PLN, CZK, HUF, SEK, NOK, DKK, ILS). Total: 39 forex pairs.
+
+**Futures (+34 contracts)**: 8 equity index (ES/MES/NQ/MNQ/YM/MYM/RTY/VX), 1 Asian index (NKD), 5 energy (CL/BZ/NG/RB/HO), 5 metals (GC/SI/PL/HG/SIL already existed), 7 agriculture (ZC/ZS/ZW/SB/KC/CT/CC), 2 livestock (LE/HE), 4 bonds (ZN/ZB/ZF/ZT), 7 FX futures (6E/6J/6B/6S/6A/6C/M6E). Total: 45 futures contracts.
+
+### Infrastructure
+- **Symbol classifier**: Added .CO (Copenhagen), .ST (Stockholm), .KS (Korea) exchange suffixes
+- **Trading calendar**: Added CSE (Copenhagen 09:00-17:00 CET) and SFB (Stockholm 09:00-17:30 CET) market hours; ICEEU and NYBOT exchange hours for energy/soft futures
+- **IB symbol router**: Added CO→CSE/DKK, ST→SFB/SEK mappings; BRK-B dash-to-space conversion; special IBKR mappings (BZ→BRN@ICEEU, VX→VIX@CFE, 6E→EUR@CME)
+- **Telegram formatters**: Added .CO, .ST to European suffix detection
+- **CLI stats**: Added .CO, .ST, .OL, .HE, .LS, .AT to EU grouping; .AX, .TW to Asia
+- **CORRELATED_PAIRS**: Expanded for full-size↔micro futures (ES↔MES, NQ↔MNQ, etc.), FX futures↔spot forex (6E↔EURUSD-FX, etc.)
+- **Watchlist metadata**: Updated market_hours_reference, around_the_clock schedule, trading_profiles, sector assignments (~40 sector groups)
+
+### Stats
+- 452 validated symbols (was 154), 3,270 tests passing, 0 failures, ruff clean
+
 ## v3.68.0 (2026-02-20)
 ### Fixed — Log Audit: 18 Production Issues from 24h Log Analysis
 

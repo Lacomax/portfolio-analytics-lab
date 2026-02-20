@@ -68,8 +68,9 @@ from src.utils.symbol_utils import (
 class TestFuturesRegistry:
     """Test FuturesContractSpec and registry lookups."""
 
-    def test_all_11_contracts_present(self):
-        expected = {
+    def test_all_contracts_present(self):
+        """Verify all 45 futures contracts registered (11 original + 34 new in v3.69.0)."""
+        original_11 = {
             "MET-FUT",
             "MES-FUT",
             "MNQ-FUT",
@@ -82,7 +83,8 @@ class TestFuturesRegistry:
             "FESX-FUT",
             "10Y-FUT",
         }
-        assert set(FUTURES_REGISTRY.keys()) == expected
+        assert original_11.issubset(set(FUTURES_REGISTRY.keys()))
+        assert len(FUTURES_REGISTRY) == 45
 
     def test_get_contract_spec_mes(self):
         spec = get_contract_spec("MES-FUT")
@@ -125,7 +127,7 @@ class TestFuturesRegistry:
 
     def test_get_all_futures_symbols(self):
         symbols = get_all_futures_symbols()
-        assert len(symbols) == 11
+        assert len(symbols) == 45
         assert "MES-FUT" in symbols
         assert "MET-FUT" in symbols
 
@@ -158,9 +160,11 @@ class TestFuturesRegistry:
 class TestForexRegistry:
     """Test ForexPairSpec and registry lookups."""
 
-    def test_all_4_pairs_present(self):
-        expected = {"EURUSD-FX", "GBPUSD-FX", "USDJPY-FX", "AUDUSD-FX"}
-        assert set(FOREX_REGISTRY.keys()) == expected
+    def test_all_pairs_present(self):
+        """Verify all 39 forex pairs registered (4 original + 35 new in v3.69.0)."""
+        original_4 = {"EURUSD-FX", "GBPUSD-FX", "USDJPY-FX", "AUDUSD-FX"}
+        assert original_4.issubset(set(FOREX_REGISTRY.keys()))
+        assert len(FOREX_REGISTRY) == 39
 
     def test_get_forex_spec_eurusd(self):
         spec = get_forex_spec("EURUSD-FX")
@@ -181,7 +185,7 @@ class TestForexRegistry:
 
     def test_get_all_forex_symbols(self):
         symbols = get_all_forex_symbols()
-        assert len(symbols) == 4
+        assert len(symbols) == 39
         assert "EURUSD-FX" in symbols
 
     def test_forex_yahoo_tickers(self):
@@ -735,13 +739,18 @@ class TestWatchlist:
     @pytest.mark.integration
     def test_futures_array_exists(self, watchlist):
         assert "validated_futures_4h" in watchlist
-        assert len(watchlist["validated_futures_4h"]) == 3
+        assert len(watchlist["validated_futures_4h"]) >= 44
+        # Verify original 3 are present
+        for sym in ["MES-FUT", "MGC-FUT", "MCL-FUT"]:
+            assert sym in watchlist["validated_futures_4h"]
 
     @pytest.mark.integration
     def test_forex_array_exists(self, watchlist):
         assert "validated_forex_4h" in watchlist
-        assert len(watchlist["validated_forex_4h"]) == 4
-        assert "EURUSD-FX" in watchlist["validated_forex_4h"]
+        assert len(watchlist["validated_forex_4h"]) >= 39
+        # Verify original 4 are present
+        for sym in ["EURUSD-FX", "GBPUSD-FX", "USDJPY-FX", "AUDUSD-FX"]:
+            assert sym in watchlist["validated_forex_4h"]
 
     @pytest.mark.integration
     def test_by_sector_futures(self, watchlist):

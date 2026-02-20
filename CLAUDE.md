@@ -125,10 +125,10 @@ python scripts/weekly_symbol_validator.py      # Validate symbols
 | `data/ib_live_v4.json` | IB Live V4 state |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
-| `data/validated_watchlist.json` | Validated symbols (154 total) |
+| `data/validated_watchlist.json` | Validated symbols (452 total) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (11 modules) |
-| `src/core/futures_registry.py` | Contract specs (11 futures + 4 forex + 10 CFDs) |
+| `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) |
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
 | `src/analytics/tca.py` | Transaction cost analysis |
@@ -189,9 +189,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (154 Total)
+## Validated Symbols (452 Total)
 
-US Stocks (38), Crypto (9), Crypto Futures (MET-FUT), CME Futures (M2K/MGC/MCL), Forex (EURUSD/GBPUSD/USDJPY/AUDUSD), CFD Indices (10), European (67: .L/.MC/.PA/.MI/.DE/.AS/.SW/.OL/.AT/.LS/.HE), Asian (20: .T/.SI/.HK/.NS/.AX/.TW), Emerging (3: .BA/.JO). **Full list**: `data/validated_watchlist.json`
+US Stocks (111), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European (154: .L/.MC/.PA/.MI/.DE/.AS/.SW/.OL/.AT/.LS/.HE/.CO/.ST), Asian (73: .T/.SI/.HK/.NS/.AX/.TW/.KS), Emerging (3: .BA/.JO). **Full list**: `data/validated_watchlist.json`
 
 ---
 
@@ -218,9 +218,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-20**: v3.69.0 — Massive symbol expansion: 154→452 symbols. +73 US stocks, +87 EU stocks, +53 Asian stocks, +11 UCITS ETFs, +35 forex pairs, +34 futures contracts. New exchanges: .CO (Copenhagen), .ST (Stockholm), .KS (Korea). 3,270 tests.
 **2026-02-20**: v3.68.0 — Log audit: 18 production fixes (3 CRIT, 5 HIGH, 5 MED, 5 LOW). Software-stop fallback for Error 201, equity sanity check, entry rejection cache, TSE/HKEX board lots, bimonthly_even futures roll, notification persistence, sector cache. 3,270 tests.
 **2026-02-20**: v3.67.0 — Deep audit: 39 fixes across all src/ (9 CRIT, 12 HIGH, 18 MED). Wilder's ATR, CORRELATED_PAIRS symmetric, IB tick-size/int-shares, parquet tz_convert, sector_move /100. 3,270 tests.
-**2026-02-19**: v3.66.0 — IB Live V4 hygiene: TraderState migration in entry_executor, typed IBDataSourceConfig, force constructor param, _try_init() helper, batched heal save. VIX penalty test fixes. 3,270 tests.
 
 ---
 

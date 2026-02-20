@@ -163,6 +163,8 @@ _EUROPE_SUFFIXES = (
     ".OL",
     ".HE",
     ".AT",
+    ".CO",
+    ".ST",
 )
 
 # Asian market suffixes
