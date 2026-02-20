@@ -653,6 +653,26 @@ class HybridFetcher:
                 f"Batch fetch completed: {successful}/{len(uncached_symbols)} fetched, {failed} failed, "
                 f"{len(symbols) - len(uncached_symbols)} cached"
             )
+
+            # Fetch IB-only symbols individually (forex/futures/CFDs skipped by Yahoo batch)
+            ib_only = [
+                s
+                for s in symbols
+                if results.get(s) is None
+                and (is_futures(s) or is_forex(s) or is_cfd_index(s))
+            ]
+            if ib_only:
+                ib_fetched = 0
+                for sym in ib_only:
+                    try:
+                        df = self.fetch(sym, interval=interval, period=period)
+                        if df is not None and not df.empty:
+                            results[sym] = df
+                            ib_fetched += 1
+                    except Exception as e:
+                        logger.debug(f"IB fetch failed for {sym}: {e}")
+                logger.info(f"IB-only fetch: {ib_fetched}/{len(ib_only)} symbols")
+
             return results
 
         except Exception as e:
