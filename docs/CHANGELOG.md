@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.67.0 (2026-02-20)
+### Fixed — Deep Audit: 39 Issues Across All src/ Modules
+- **CRITICAL (9)**: Wilder's ATR (ewm alpha=1/period) now consistent across scorer and optimizer; CORRELATED_PAIRS made symmetric (bidirectional); IB tick-size rounding applied before order submission; `int(shares)` enforced for all non-crypto IB orders; parquet DatetimeIndex uses `tz_convert(None)` not `tz_localize(None)`; sector_move divided by 100 before use as multiplier; MultiIndex `droplevel` uses correct level index; `safe_read_json` handles empty files without raising; stop calculation uses `stop_multiplier` not hardcoded value
+- **HIGH (12)**: Config fallback defaults synced across loader/dataclasses/trading_config; IB bracket child orders use native currency; margin equity recalculation fixed for partial exits; reconciliation guard prevents double-entry; circuit breaker heat uses USD for candidate positions; CORRELATED_PAIRS cluster detection (3-way); EOD close skips already-shut markets; phantom removal cash matches import deduction; notification signatures accept keyword args; IB CLOSING state persists close_order_id; scanner live price override avoids double conversion; partial exit reduces entry_commission proportionally
+- **MEDIUM (18)**: Logger handler deduplication guards; dashboard staleness handling; Telegram display P&L includes multiplier; YAML key typo detection; misc type annotation fixes; ATR consistency in backtests
+### Stats
+- 3,270 tests passing, 0 failures, ruff clean
+
 ## v3.66.0 (2026-02-19)
 ### Refactoring
 - **ib_live_v4.py**: 6 code hygiene fixes reducing coupling and improving maintainability

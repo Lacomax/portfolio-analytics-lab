@@ -619,6 +619,24 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Rule**: When an EOD close order fails and state resets to OPEN, the "Market closed" branch MUST NOT immediately retry. Distinguish between "market closed, position needs closing" (first detection, pre-close window missed) and "market closed, close order already attempted and failed" (subsequent cycles). Use the hardware stop for overnight protection; retry only when Branch 1 can fire in the next session.
 
+## 74. droplevel vs get_level_values for MultiIndex (v3.67.0)
+
+- **Pattern**: When dropping a level from a MultiIndex, `df.droplevel(0)` drops the first level but the correct level depends on the index structure. Using the wrong integer or name silently produces a wrong index (no error) or discards the wanted level.
+- **Prevention**: Always confirm MultiIndex level order with `df.index.names` before calling `droplevel`. Prefer the named form `droplevel("date")` over positional `droplevel(0)`. If the intended result is to extract values from one level, use `df.index.get_level_values("date")` instead.
+- **Rule**: Positional `droplevel(N)` is fragile — confirm level names first or use the named form.
+
+## 75. tz_convert(None) Not tz_localize(None) for tz-aware DatetimeIndex (v3.67.0)
+
+- **Pattern**: Calling `index.tz_localize(None)` on a tz-aware DatetimeIndex raises `TypeError: Already tz-aware, use tz_convert to convert`. The correct method to strip timezone info from a tz-aware index is `tz_convert(None)`. `tz_localize(None)` is only valid for tz-naive indexes (to assert they have no timezone or to remove a mistaken annotation).
+- **Prevention**: Use `tz_convert(None)` to strip an existing timezone. Use `tz_localize("UTC")` to assign a timezone to a naive index.
+- **Rule**: `tz_localize(None)` = remove annotation from naive index. `tz_convert(None)` = strip timezone from aware index.
+
+## 76. Wilder's ATR (ewm alpha=1/period) vs Simple Rolling Mean — Must Match Across Codebase (v3.67.0)
+
+- **Pattern**: Wilder's ATR uses an exponential moving average with `alpha = 1 / period` (not `span = period`). Using `df["tr"].rolling(period).mean()` computes a simple average ATR, which produces different values. If the scorer uses Wilder's EWM and the optimizer uses simple rolling (or vice versa), backtested parameter values are not comparable to live values and the CPCV-optimized `atr_period` cannot be trusted.
+- **Prevention**: Standardize on one formula project-wide. The project standard is Wilder's: `tr.ewm(alpha=1/period, min_periods=period, adjust=False).mean()`. When adding any ATR computation, search for other ATR sites and verify they use the same formula.
+- **Rule**: `ewm(alpha=1/period)` ≠ `rolling(period).mean()`. If both exist, the optimizer and scorer disagree on what ATR means.
+
 ## 73. VIX Penalty Test Pattern: Score Modifiers Can Break Unrelated Tests (v3.66.0)
 
 - **Pattern**: When adding or modifying score modifiers (like VIX graduated penalty -10/-20), always grep tests for the VIX level that triggers the penalty (e.g. `vix_level=30`). Tests that assert rejection "for R:R" or other non-score reasons may now be rejected for score first if the penalty drops the effective score below threshold. Fix: bump test score so `score - penalty >= threshold`.

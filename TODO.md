@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-19 — v3.66.0
+**Updated**: 2026-02-20 — v3.67.0
 
 ---
 
@@ -80,6 +80,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.67 deep audit: 39 fixes (9 CRIT, 12 HIGH, 18 MED). Wilder's ATR, CORRELATED_PAIRS symmetric, IB tick-size/int-shares, parquet tz_convert, sector_move /100 | v3.67.0 |
 | — | v3.66 IB Live V4 hygiene: TraderState migration (dict→dataclass), typed IBDataSourceConfig, _try_init helper, reconciliation cleanup | v3.66.0 |
 | — | v3.64 cleanup: deleted dead SQLite store (-2,508 LOC), json.load→safe_read_json (7 sites), hybrid_fetcher coverage 53%→91% (+78 tests) | v3.64.0 |
 | — | v3.63 sprint: IB limit orders (LMT→60s→MKT fallback), IBS indicator (±10), VIX graduated penalty (-10/-20), HYG-LQD credit spreads in macro scorer, reconciliation market-hours guard, forex JPY coverage | v3.63.0 |

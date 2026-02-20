@@ -1,8 +1,8 @@
 # Trading Bot Architecture
 
-**Last Updated**: 2026-02-19
+**Last Updated**: 2026-02-20
 **Architecture Grade**: A++ (verified by 18-agent audit)
-**Version**: v3.66.0
+**Version**: v3.67.0
 **Tests**: 3,270 passing
 
 ## System Overview
@@ -316,7 +316,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 3,270 tests passing (100% pass rate)
+4. **Testability**: 3,270 tests passing (100% pass rate, v3.67.0)
 
 ---
 
@@ -357,5 +357,5 @@ PaperTraderV4(
 
 ---
 
-*Last Updated: 2026-02-19*
+*Last Updated: 2026-02-20*
 *Architecture Grade: A++*

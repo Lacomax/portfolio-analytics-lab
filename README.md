@@ -1,4 +1,4 @@
-# Trading Bot v3.66.0
+# Trading Bot v3.67.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 

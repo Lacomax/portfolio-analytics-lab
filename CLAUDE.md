@@ -218,9 +218,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-20**: v3.67.0 — Deep audit: 39 fixes across all src/ (9 CRIT, 12 HIGH, 18 MED). Wilder's ATR, CORRELATED_PAIRS symmetric, IB tick-size/int-shares, parquet tz_convert, sector_move /100. 3,270 tests.
 **2026-02-19**: v3.66.0 — IB Live V4 hygiene: TraderState migration in entry_executor, typed IBDataSourceConfig, force constructor param, _try_init() helper, batched heal save. VIX penalty test fixes. 3,270 tests.
 **2026-02-19**: v3.65.0 — EOD closed-market guard (skip close on already-shut exchanges), import ATR/target in reconciliation, auto-heal imported positions, +97 tests. 3,355 tests.
-**2026-02-19**: v3.64.0 — Cleanup sprint: deleted dead SQLite OHLCV store (-2,508 LOC), migrated 7 json.load→safe_read_json, hybrid_fetcher coverage 53%→91% (+78 tests). 3,258 tests.
 
 ---
 
@@ -301,7 +301,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 71-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 76-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
