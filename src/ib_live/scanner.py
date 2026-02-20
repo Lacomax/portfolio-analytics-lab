@@ -19,6 +19,7 @@ Created: 2026-02-11
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -88,6 +89,13 @@ logger = logging.getLogger(__name__)
 
 # Per-market scorer cache: market group -> ScorerLike instance
 _ib_scorer_cache: dict[str, ScorerLike] = {}
+
+# Entry rejection cache: symbol -> rejection timestamp (epoch seconds).
+# Symbols that fail IB contract creation (Error 200) or lot-size validation
+# (Error 388) are cached here to avoid re-attempting every 5-min cycle.
+# TTL: 24 hours (86400 seconds).
+ENTRY_REJECTION_TTL = 86400.0
+entry_rejection_cache: dict[str, float] = {}
 
 
 def _get_scorer_for_symbol(
@@ -1083,6 +1091,20 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
         # Skip symbols we already hold
         if sym in positions:
             continue
+
+        # Skip symbols recently rejected by IB (Error 200/388) — 24h cooldown
+        cached_ts = entry_rejection_cache.get(sym)
+        if cached_ts is not None:
+            if time.time() - cached_ts < ENTRY_REJECTION_TTL:
+                _log.debug(
+                    "[REJECT_CACHE] %s: skipping (rejected %.0fh ago, TTL=24h)",
+                    sym,
+                    (time.time() - cached_ts) / 3600,
+                )
+                continue
+            else:
+                # TTL expired — remove from cache and allow retry
+                del entry_rejection_cache[sym]
 
         # Stage 1: I/O checks (circuit breakers, calendar, VIX, cooldown)
         ok, reason, state_updates = check_io_entry_criteria(

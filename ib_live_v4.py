@@ -1215,6 +1215,10 @@ def main():
         ],
     )
 
+    # Suppress ib_async.Decoder ERROR-level noise (stale reqId KeyErrors
+    # during reconnection — library race condition, not a bot bug)
+    logging.getLogger("ib_async.Decoder").setLevel(logging.CRITICAL)
+
     # ── Config ──────────────────────────────────────────────────────────
     app_cfg = get_config()
     ib_cfg = app_cfg.ib_live_v4

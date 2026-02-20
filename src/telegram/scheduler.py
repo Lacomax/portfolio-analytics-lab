@@ -63,11 +63,27 @@ async def check_notifications(
         from src.utils.notification_queue import (
             format_notification_message,
             get_pending_notifications,
+            get_unsent_notifications,
+            persist_unsent_notification,
         )
 
         # Update heartbeat first
         bot._update_heartbeat()
 
+        # Retry previously failed (unsent) notifications first
+        unsent = await asyncio.to_thread(get_unsent_notifications)
+        for entry in unsent:
+            msg = entry.get("message", "")
+            if not msg:
+                continue
+            success = await bot._send_with_retry(context, msg)
+            if success:
+                logger.info("Sent previously unsent notification (retried)")
+            else:
+                # Still can't send -- re-persist for next cycle
+                await asyncio.to_thread(persist_unsent_notification, msg)
+
+        # Process new pending notifications
         pending = await asyncio.to_thread(get_pending_notifications)
         if not pending:
             return
@@ -83,6 +99,8 @@ async def check_notifications(
                 logger.warning(
                     f"Failed to send notification: {notif.get('type')} {notif.get('symbol')}"
                 )
+                # Persist for retry on next cycle
+                await asyncio.to_thread(persist_unsent_notification, msg)
 
     except Exception as e:
         logger.exception(f"Error in check_notifications: {e}")

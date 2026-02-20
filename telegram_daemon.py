@@ -1371,8 +1371,13 @@ class TradingTelegramBot:
 
     async def _format_analytics_nav(self) -> str:
         """Format trade analytics for navigation callback."""
-        # TradeAnalytics module removed — use /metrics for analytics
-        return "Trade analytics not available. Use /metrics instead."
+        # TradeAnalytics module removed — use /metrics and /slippage commands
+        return (
+            "Trade analytics moved to dedicated commands:\n"
+            "- /metrics — Full metrics table (WR, PF, Sortino, Kelly, VaR)\n"
+            "- /slippage — Execution quality (TCA)\n"
+            "- /daily — Daily P&L breakdown"
+        )
 
     async def _format_portfolio_detail(self, portfolio_name: str) -> str:
         """Format detailed view of a single portfolio."""

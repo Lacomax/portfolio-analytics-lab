@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time as _time_mod_global
 from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
@@ -61,6 +62,25 @@ if TYPE_CHECKING:
     from src.ibkr.order_monitor import OrderMonitor
     from src.ibkr.orders import OrderManager
     from src.utils.price_fetcher import PriceFetcher
+
+
+def _get_contract_front_month(symbol: str) -> str:
+    """Get the front month for a futures contract using its registry parameters.
+
+    Unlike a bare ``get_front_month(date.today())`` call (which uses default
+    cycle/expiry_rule), this looks up the contract spec from the futures
+    registry so MGC-FUT gets ``bimonthly_even`` / ``third_last_biz_day``, etc.
+    """
+    spec = get_contract_spec(symbol)
+    if spec:
+        return get_front_month(
+            datetime.now().date(),
+            roll_days=spec.roll_days,
+            cycle=spec.cycle,
+            expiry_rule=spec.expiry_rule,
+        )
+    # Fallback for unregistered symbols
+    return get_front_month(datetime.now().date())
 
 
 # ---------------------------------------------------------------------------
@@ -317,6 +337,43 @@ def execute_entry(
     is_spot_crypto = is_crypto(symbol) and not is_crypto_futures(symbol)
     shares = round(shares, 8) if is_spot_crypto else int(shares)
 
+    # TSE (.T) and HKEX (.HK) require board lots of 100 shares minimum.
+    # Round UP to nearest 100; skip if 100 shares exceeds max position value.
+    if symbol.endswith(".T") or symbol.endswith(".HK"):
+        original_shares = shares
+        if shares > 0:
+            shares = max(100, (int(shares) // 100) * 100)
+            # If sizer gave < 100, round up to 100 (the minimum)
+            if original_shares < 100:
+                shares = 100
+            max_position_value = state.equity * (
+                config.positions.max_position_pct / 100
+            )
+            if shares * entry_price > max_position_value:
+                log_decision_fn(
+                    "SKIP",
+                    symbol,
+                    f"Board lot 100 x ${entry_price:.2f} = "
+                    f"${100 * entry_price:.0f} > max ${max_position_value:.0f}",
+                    None,
+                )
+                # Cache rejection — this will fail every cycle until price drops
+                from src.ib_live.scanner import entry_rejection_cache
+
+                entry_rejection_cache[symbol] = _time_mod_global.time()
+                logger.info(
+                    "[REJECT_CACHE] %s: board lot too expensive, cached for 24h",
+                    symbol,
+                )
+                return False, None
+            if shares != original_shares:
+                logger.info(
+                    "[LOT_SIZE] %s: rounded %d -> %d (board lot 100)",
+                    symbol,
+                    original_shares,
+                    shares,
+                )
+
     stop_loss = signal.get("stop_loss", 0)
     target = signal.get("target", 0)
     atr = signal.get("atr", 0)
@@ -396,7 +453,7 @@ def execute_entry(
         signal_score=signal.get("score", 0),
         signal_price=signal.get("signal_price", entry_price),
         contract_month=(
-            get_front_month(datetime.now().date())
+            _get_contract_front_month(symbol)
             if is_crypto_futures(symbol) or is_futures(symbol)
             else ""
         ),
@@ -413,6 +470,12 @@ def execute_entry(
         contract = get_contract(symbol, contract_cache, connector, logger)
         if contract is None:
             log_decision_fn("SKIP", symbol, "Failed to create IB contract", None)
+            # Cache rejection (likely Error 200: no security definition)
+            # so scanner skips this symbol for 24h instead of retrying every cycle
+            from src.ib_live.scanner import entry_rejection_cache
+
+            entry_rejection_cache[symbol] = _time_mod_global.time()
+            logger.info("[REJECT_CACHE] %s: cached contract failure for 24h", symbol)
             return False, None
 
         action = "BUY" if direction == "long" else "SELL"
@@ -679,6 +742,23 @@ def execute_entry(
                 f"Order not filled: status={status_str}, reason={reject_reason}",
                 None,
             )
+
+            # Cache persistent rejections (Error 200/388) for 24h cooldown
+            # so the scanner doesn't re-attempt every 5-min cycle.
+            _reject_str = (reject_reason or "").upper()
+            if any(
+                code in _reject_str
+                for code in ("200", "388", "LOT SIZE", "NO SECURITY DEF")
+            ):
+                from src.ib_live.scanner import entry_rejection_cache
+
+                entry_rejection_cache[symbol] = _time_mod_global.time()
+                logger.info(
+                    "[REJECT_CACHE] %s: cached IB rejection for 24h (%s)",
+                    symbol,
+                    reject_reason,
+                )
+
             # Cancel any lingering bracket orders
             try:
                 order_manager.cancel_order(parent_order_id)

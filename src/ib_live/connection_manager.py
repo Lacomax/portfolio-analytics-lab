@@ -28,8 +28,9 @@ from typing import TYPE_CHECKING, Any
 from src.config import get_config
 from src.ibkr.connector import IBKRConnector
 from src.ibkr.order_monitor import OrderMonitor
-from src.ibkr.orders import OrderManager
+from src.ibkr.orders import OrderManager, get_tick_size, round_to_tick_size
 from src.ibkr.position_bridge import IBPositionBridge
+from src.utils.currency import get_fx_rate, get_usd_to_native
 
 logger = logging.getLogger(__name__)
 
@@ -390,6 +391,25 @@ def on_orphaned_order(
                 save_state_fn()
             return
 
+        # C2 fix: Error 201 = IB paper account restriction for certain
+        # exchanges (e.g. Oslo .OL). Stop orders will NEVER work here.
+        # Fall back to software-managed stops (same as spot crypto).
+        if "error 201" in reason.lower():
+            _log.warning(
+                "[ORPHAN] %s: Error 201 — falling back to software-managed "
+                "stop (exchange does not support hardware stops)",
+                symbol,
+            )
+            with positions_lock:
+                if order_monitor:
+                    order_monitor.untrack(order_id)
+                bridge.orders.software_stop = True
+                bridge.orders.sl_order_id = None
+                bridge.last_ib_stop_price = bridge.effective_stop()
+                bridge.reset_stop_failures()
+                save_state_fn()
+            return
+
         # Check retry limit
         failures = bridge.record_stop_failure()
         if failures > max_retries:
@@ -434,12 +454,27 @@ def on_orphaned_order(
             except Exception:
                 _log.debug("Old stop %s cancel failed (may already be gone)", order_id)
 
+        # Round stop price to contract tick size before placement (C1 fix).
+        # place_protective_stop() also rounds internally, but hardcoded tick
+        # bands may not match IB's actual MiFID II bands (e.g. BA.L Error 110
+        # repeated 6 times). Rounding here in native currency ensures the
+        # price is on a valid tick boundary before the second conversion.
+        raw_stop_usd = bridge.effective_stop()
+        native_stop = get_usd_to_native(raw_stop_usd, symbol)
+        tick = get_tick_size(symbol, native_stop)
+        rounded_native = round_to_tick_size(native_stop, tick_size=tick)
+        if rounded_native and rounded_native > 0:
+            fx = get_fx_rate(symbol)
+            stop_usd = rounded_native * fx if fx > 0 else raw_stop_usd
+        else:
+            stop_usd = raw_stop_usd
+
         # Place replacement stop
         new_id = place_protective_stop_fn(
             symbol,
             bridge.position.direction,
             bridge.position.shares,
-            bridge.effective_stop(),
+            stop_usd,
         )
 
         if new_id:

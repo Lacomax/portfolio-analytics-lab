@@ -354,20 +354,28 @@ class StateManager:
             portfolio.cash = 0.0
 
         # Check 2: Validate equity consistency
+        # Must use IDENTICAL formula as Portfolio.get_equity() to avoid false warnings
         position_value = 0.0
         for pos in portfolio.positions.values():
-            if getattr(pos, "margin_cost", 0) > 0:
+            if pos.margin_cost > 0:
+                # Margin instrument (futures/CFDs): locked margin + P&L
                 d_sign = 1 if pos.direction == "long" else -1
                 pnl = (
                     pos.shares
                     * (pos.current_price - pos.entry_price)
-                    * getattr(pos, "multiplier", 1.0)
+                    * pos.multiplier
                     * d_sign
                 )
                 position_value += pos.margin_cost * pos.shares + pnl
+            elif pos.direction == "long":
+                position_value += pos.shares * pos.current_price * pos.multiplier
             else:
-                d_sign = 1 if pos.direction == "long" else -1
-                position_value += pos.current_price * pos.shares * d_sign
+                # Short: value = shares * (2*entry - current) * multiplier
+                position_value += (
+                    pos.shares
+                    * (2 * pos.entry_price - pos.current_price)
+                    * pos.multiplier
+                )
 
         calculated_equity = portfolio.cash + position_value
         reported_equity = portfolio.get_equity()

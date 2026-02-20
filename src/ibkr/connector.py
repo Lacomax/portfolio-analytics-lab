@@ -406,13 +406,50 @@ class IBKRConnector:
         self.status = ConnectionStatus.ERROR
         return False
 
+    def _cancel_active_subscriptions(self) -> None:
+        """Cancel active IB subscriptions before disconnect/reconnect.
+
+        Prevents IB Error 322 (duplicate ticker ID) when reconnecting,
+        which occurs because old account summary subscriptions linger on
+        TWS/Gateway if not explicitly cancelled.
+        """
+        if not self.ib:
+            return
+        try:
+            # Cancel account summary subscription via the low-level client.
+            # ib_async's reqAccountSummary() uses an auto-incremented reqId
+            # stored in wrapper._futures.  We cancel all known reqIds that
+            # look like account summary requests.  The safest approach is
+            # to use reqGlobalCancel() which cancels all open orders AND
+            # subscriptions — but that is too aggressive (kills stop orders).
+            # Instead, iterate wrapper pending requests and cancel summaries.
+            client = getattr(self.ib, "client", None)
+            wrapper = getattr(self.ib, "wrapper", None)
+            if client and wrapper:
+                # Cancel all pending futures (account summary, etc.)
+                # The wrapper._futures dict holds reqId -> Future for active requests
+                pending_req_ids = list(getattr(wrapper, "_futures", {}).keys())
+                for req_id in pending_req_ids:
+                    try:
+                        client.cancelAccountSummary(req_id)
+                    except Exception:
+                        pass  # Best-effort cleanup
+                if pending_req_ids:
+                    logger.debug(
+                        "[DISCONNECT] Cancelled %d pending subscriptions",
+                        len(pending_req_ids),
+                    )
+        except Exception as e:
+            logger.debug("[DISCONNECT] Subscription cleanup error: %s", e)
+
     def disconnect(self) -> None:
         """Desconecta de IB"""
         if self.ib and self.ib.isConnected():
             logger.info("Disconnecting from IB...")
+            self._cancel_active_subscriptions()
             self.ib.disconnect()
             self.status = ConnectionStatus.DISCONNECTED
-            logger.info("✅ Disconnected")
+            logger.info("Disconnected")
 
     def is_connected(self) -> bool:
         """Verifica si está conectado"""
@@ -467,7 +504,7 @@ class IBKRConnector:
         # Check deferred reconnect flag from _on_error() callback
         if self._needs_reconnect:
             logger.warning(
-                "[RECONNECT] Deferred reconnect flag set — " "forcing reconnection..."
+                "[RECONNECT] Deferred reconnect flag set — forcing reconnection..."
             )
             self._needs_reconnect = False
             # Fall through to the reconnect logic below
@@ -478,9 +515,10 @@ class IBKRConnector:
 
         logger.warning("[WARN] Connection not alive, attempting reconnect...")
 
-        # Disconnect cleanly first
+        # Disconnect cleanly first (cancel subscriptions to avoid Error 322)
         try:
             if self.ib:
+                self._cancel_active_subscriptions()
                 self.ib.disconnect()
         except Exception:
             pass  # Ignore disconnect errors during reconnect

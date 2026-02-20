@@ -190,24 +190,34 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
 
         t = yf.Ticker(ticker)
         df = t.history(period="5d", interval=_OHLCV_INTERVAL, timeout=10)
-        if df is None or df.empty:
+        if df is None or not hasattr(df, "empty") or df.empty:
             with _ohlcv_lock:
                 _ohlcv_cache[symbol] = (now, [])
             return []
 
         # Handle multi-level columns from yfinance
         if hasattr(df.columns, "levels") and len(df.columns.levels) > 1:
-            df.columns = df.columns.droplevel(1)
+            try:
+                df.columns = df.columns.droplevel(1)
+            except Exception:
+                with _ohlcv_lock:
+                    _ohlcv_cache[symbol] = (now, [])
+                return []
 
         candles = []
         for idx, row in df.iterrows():
-            ts_val = (
-                (int(idx.timestamp()) + _TZ_OFFSET) if hasattr(idx, "timestamp") else 0
-            )
-            o = float(row.get("Open", row.get("open", 0)))
-            h = float(row.get("High", row.get("high", 0)))
-            lo = float(row.get("Low", row.get("low", 0)))
-            c = float(row.get("Close", row.get("close", 0)))
+            try:
+                ts_val = (
+                    (int(idx.timestamp()) + _TZ_OFFSET)
+                    if hasattr(idx, "timestamp")
+                    else 0
+                )
+                o = float(row.get("Open", row.get("open", 0)) or 0)
+                h = float(row.get("High", row.get("high", 0)) or 0)
+                lo = float(row.get("Low", row.get("low", 0)) or 0)
+                c = float(row.get("Close", row.get("close", 0)) or 0)
+            except (TypeError, ValueError):
+                continue
             if o > 0 and h > 0:
                 candles.append(
                     {"time": ts_val, "open": o, "high": h, "low": lo, "close": c}

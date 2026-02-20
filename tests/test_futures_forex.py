@@ -98,7 +98,7 @@ class TestFuturesRegistry:
         spec = get_contract_spec("MGC-FUT")
         assert spec is not None
         assert spec.ib_exchange == "COMEX"
-        assert spec.cycle == "monthly"
+        assert spec.cycle == "bimonthly_even"  # COMEX gold: Feb/Apr/Jun/Aug/Oct/Dec
         assert spec.expiry_rule == "third_last_biz_day"
 
     def test_get_contract_spec_vx(self):

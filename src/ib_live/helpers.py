@@ -107,6 +107,19 @@ def prequalify_contracts(
 
     import time as _time_mod
 
+    from src.ib_live.constants import IB_EXCLUDE_SYMBOLS
+
+    # Remove permanently excluded symbols before qualification
+    excluded = [s for s in validated_symbols if s in IB_EXCLUDE_SYMBOLS]
+    for sym in excluded:
+        del validated_symbols[sym]
+    if excluded:
+        _log.info(
+            "[STARTUP] Skipped %d IB-excluded symbols: %s",
+            len(excluded),
+            ", ".join(excluded),
+        )
+
     symbols = list(validated_symbols.keys())
     failed: list[str] = []
     tick_cached = 0

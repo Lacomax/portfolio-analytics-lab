@@ -28,6 +28,10 @@ from datetime import date, timedelta
 # Quarterly cycle months: March, June, September, December
 _QUARTERLY_MONTHS = {3, 6, 9, 12}
 
+# Even-month (bi-monthly) cycle: February, April, June, August, October, December
+# Used by COMEX gold (GC/MGC) and silver (SIL) futures
+_BIMONTHLY_EVEN_MONTHS = {2, 4, 6, 8, 10, 12}
+
 
 def _validate_contract_month(contract_month: str) -> tuple[int, int]:
     """Validate and parse contract month string.
@@ -213,6 +217,23 @@ def get_next_contract_month(
             month = 6
         else:
             month = 3
+    elif cycle == "bimonthly_even":
+        # Jump to next even month (Feb/Apr/Jun/Aug/Oct/Dec)
+        if month >= 12:
+            year += 1
+            month = 2
+        elif month >= 10:
+            month = 12
+        elif month >= 8:
+            month = 10
+        elif month >= 6:
+            month = 8
+        elif month >= 4:
+            month = 6
+        elif month >= 2:
+            month = 4
+        else:
+            month = 2
     else:
         raise ValueError(f"Unknown cycle: {cycle!r}")
 
@@ -260,11 +281,12 @@ def get_front_month(
     use the next contract instead.
 
     For quarterly contracts, finds the nearest HMUZ month first.
+    For bimonthly_even contracts, finds the nearest even month first.
 
     Args:
         current_date: Today's date
         roll_days: Days before expiry to prefer next contract
-        cycle: Contract cycle ("monthly" or "quarterly")
+        cycle: Contract cycle ("monthly", "quarterly", or "bimonthly_even")
         expiry_rule: Expiry rule for the contract
 
     Returns:
@@ -285,6 +307,19 @@ def get_front_month(
         if candidate_month is None:
             # Current month is past December's contract → next year March
             candidate_month = 3
+            candidate_year = year + 1
+    elif cycle == "bimonthly_even":
+        # Find the nearest even month >= current month
+        even_months = [2, 4, 6, 8, 10, 12]
+        candidate_month = None
+        candidate_year = year
+        for em in even_months:
+            if em >= month:
+                candidate_month = em
+                break
+        if candidate_month is None:
+            # Current month is past December → next year February
+            candidate_month = 2
             candidate_year = year + 1
     else:
         candidate_month = month

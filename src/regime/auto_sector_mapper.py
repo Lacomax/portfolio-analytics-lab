@@ -10,12 +10,19 @@ Purpose: Extend sector-aware regime detection to all 408 symbols
 
 import logging
 import time
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 # TTL cache: {symbol: (result, timestamp)} — only caches non-None results
 _sector_cache: dict[str, tuple[str, float]] = {}
 _SECTOR_CACHE_TTL = 86400  # 24 hours (sector mappings are stable)
+
+# Persistent disk cache file
+_DISK_CACHE_FILE = Path(__file__).parent.parent.parent / "data" / "sector_cache.json"
+
+# IB-format suffixes that will never have Yahoo sector data
+_IB_ONLY_SUFFIXES = ("-FUT", "-FX", "-CFD")
 
 # Sector mapping table: yfinance sector → sector ETF proxy
 YFINANCE_SECTOR_TO_ETF = {
@@ -66,12 +73,70 @@ YFINANCE_INDUSTRY_TO_ETF = {
 }
 
 
+def _load_disk_cache() -> None:
+    """Load persistent disk cache into memory on startup.
+
+    Reads ``data/sector_cache.json`` and populates the in-memory
+    ``_sector_cache`` dict. Entries older than ``_SECTOR_CACHE_TTL``
+    are silently discarded.
+    """
+    from src.utils.file_io import safe_read_json
+
+    try:
+        data: dict | None = safe_read_json(str(_DISK_CACHE_FILE), default=None)
+        if not data or not isinstance(data, dict):
+            return
+
+        now = time.time()
+        loaded = 0
+        for sym, entry in data.items():
+            if not isinstance(entry, dict):
+                continue
+            etf = entry.get("etf", "")
+            ts = entry.get("timestamp", 0.0)
+            if etf and (now - ts) < _SECTOR_CACHE_TTL:
+                _sector_cache[sym] = (etf, ts)
+                loaded += 1
+
+        if loaded:
+            logger.info(
+                "Loaded %d sector mappings from disk cache (%d expired/skipped)",
+                loaded,
+                len(data) - loaded,
+            )
+    except Exception as e:
+        logger.debug("Failed to load sector disk cache: %s", e)
+
+
+def _save_to_disk_cache(symbol: str, etf: str, timestamp: float) -> None:
+    """Persist a single sector mapping to disk cache.
+
+    Merges the new entry into the existing disk file. Thread-safe
+    via ``safe_write_json`` file locking.
+    """
+    from src.utils.file_io import safe_read_json, safe_write_json
+
+    try:
+        data: dict = safe_read_json(str(_DISK_CACHE_FILE), default={}) or {}
+        data[symbol] = {"etf": etf, "timestamp": timestamp}
+        safe_write_json(str(_DISK_CACHE_FILE), data)
+    except Exception as e:
+        logger.debug("Failed to save sector disk cache entry: %s", e)
+
+
+# Load disk cache on module import (startup)
+_load_disk_cache()
+
+
 def auto_map_sector(symbol: str) -> str | None:
     """
     Auto-map symbol to sector proxy ETF using yfinance metadata.
 
     Uses TTL cache (24h) to avoid repeated API calls. Only caches
     successful lookups — failed lookups retry on next call.
+
+    Skips IB-format tickers (-FUT, -FX, -CFD) that will never
+    have Yahoo sector data.
 
     Lookup priority:
     1. Industry (more specific) - e.g., "Semiconductors" -> SOXX
@@ -83,6 +148,10 @@ def auto_map_sector(symbol: str) -> str | None:
     Returns:
         ETF proxy symbol (e.g., "SOXX", "XLV") or None if mapping fails
     """
+    # Skip IB-format tickers that will never have Yahoo sector data
+    if any(symbol.endswith(suffix) for suffix in _IB_ONLY_SUFFIXES):
+        return None
+
     # Check TTL cache first
     now = time.time()
     if symbol in _sector_cache:
@@ -130,6 +199,7 @@ def auto_map_sector(symbol: str) -> str | None:
 
         if result is not None:
             _sector_cache[symbol] = (result, now)
+            _save_to_disk_cache(symbol, result, now)
             return result
 
         # No mapping found
@@ -149,19 +219,27 @@ def auto_map_sector(symbol: str) -> str | None:
 
 def clear_cache():
     """
-    Clear the LRU cache (useful for testing or forcing refresh).
+    Clear both in-memory and disk caches (useful for testing or forcing refresh).
 
     Usage:
         >>> from src.regime.auto_sector_mapper import clear_cache
         >>> clear_cache()
     """
     _sector_cache.clear()
-    logger.info("Auto-mapper TTL cache cleared")
+    # Also clear disk cache
+    if _DISK_CACHE_FILE.exists():
+        try:
+            from src.utils.file_io import safe_write_json
+
+            safe_write_json(str(_DISK_CACHE_FILE), {})
+        except Exception as e:
+            logger.debug("Failed to clear disk cache: %s", e)
+    logger.info("Auto-mapper TTL cache cleared (memory + disk)")
 
 
 def get_cache_info() -> dict:
     """
-    Get TTL cache statistics.
+    Get TTL cache statistics (memory + disk).
 
     Returns:
         Dictionary with cache size and TTL
@@ -170,10 +248,20 @@ def get_cache_info() -> dict:
     valid = sum(
         1 for _, (__, ts) in _sector_cache.items() if now - ts < _SECTOR_CACHE_TTL
     )
+    disk_size = 0
+    if _DISK_CACHE_FILE.exists():
+        try:
+            from src.utils.file_io import safe_read_json
+
+            disk_data = safe_read_json(str(_DISK_CACHE_FILE), default={}) or {}
+            disk_size = len(disk_data)
+        except Exception:
+            pass
     return {
         "size": len(_sector_cache),
         "valid": valid,
         "expired": len(_sector_cache) - valid,
+        "disk_size": disk_size,
         "ttl_hours": _SECTOR_CACHE_TTL / 3600,
     }
 

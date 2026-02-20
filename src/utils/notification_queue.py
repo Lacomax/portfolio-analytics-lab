@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytz  # type: ignore[import-untyped]
 
-from src.utils.file_io import atomic_write_json
+from src.utils.file_io import atomic_write_json, safe_read_json, safe_write_json
 
 # File locking for safe concurrent access
 try:
@@ -33,6 +33,12 @@ NOTIFICATION_FILE = (
     Path(__file__).parent.parent.parent / "data" / "telegram_notifications.json"
 )
 
+# Unsent notifications persistence file (retry after reconnect)
+UNSENT_FILE = Path(__file__).parent.parent.parent / "data" / "unsent_notifications.json"
+
+# Max age for retrying unsent notifications (1 hour)
+_UNSENT_MAX_AGE_SECONDS = 3600
+
 
 def _get_lock():
     """Get file lock for notification file."""
@@ -43,6 +49,86 @@ def _get_lock():
         from contextlib import nullcontext
 
         return nullcontext()
+
+
+def persist_unsent_notification(message_text: str) -> bool:
+    """Persist a failed notification for retry on the next check cycle.
+
+    Called by the Telegram scheduler when ``_send_with_retry`` fails
+    (e.g. network outage). The notification is stored with a timestamp
+    so stale messages (>1 hour) can be discarded.
+
+    Args:
+        message_text: The formatted HTML message that failed to send.
+
+    Returns:
+        True if persisted successfully.
+    """
+    try:
+        data: list[dict] = safe_read_json(str(UNSENT_FILE), default=[]) or []
+        data.append(
+            {
+                "message": message_text,
+                "failed_at": datetime.now().isoformat(),
+            }
+        )
+        return safe_write_json(str(UNSENT_FILE), data)
+    except Exception as e:
+        logger.error("Failed to persist unsent notification: %s", e)
+        return False
+
+
+def get_unsent_notifications() -> list[dict]:
+    """Retrieve unsent notifications that are still within the max age window.
+
+    Reads ``data/unsent_notifications.json``, filters out entries older
+    than ``_UNSENT_MAX_AGE_SECONDS``, and clears the file.  The caller
+    is responsible for attempting to send each message and calling
+    ``persist_unsent_notification`` again for any that still fail.
+
+    Returns:
+        List of dicts with ``message`` and ``failed_at`` keys.
+    """
+    try:
+        data: list[dict] = safe_read_json(str(UNSENT_FILE), default=[]) or []
+        if not data:
+            return []
+
+        # Clear the file immediately (caller will re-persist any that fail again)
+        safe_write_json(str(UNSENT_FILE), [])
+
+        # Filter out stale notifications (older than 1 hour)
+        now = datetime.now()
+        valid: list[dict] = []
+        for entry in data:
+            failed_at_str = entry.get("failed_at", "")
+            if not failed_at_str:
+                continue
+            try:
+                failed_at = datetime.fromisoformat(failed_at_str)
+                age_seconds = (now - failed_at).total_seconds()
+                if age_seconds <= _UNSENT_MAX_AGE_SECONDS:
+                    valid.append(entry)
+                else:
+                    logger.debug(
+                        "Discarding stale unsent notification (age=%.0fs): %s",
+                        age_seconds,
+                        entry.get("message", "")[:80],
+                    )
+            except (ValueError, TypeError):
+                logger.debug("Skipping unsent entry with invalid timestamp")
+                continue
+
+        if len(data) != len(valid):
+            logger.info(
+                "Unsent notifications: %d valid, %d expired/invalid (discarded)",
+                len(valid),
+                len(data) - len(valid),
+            )
+        return valid
+    except Exception as e:
+        logger.error("Failed to read unsent notifications: %s", e)
+        return []
 
 
 def add_notification(notification: dict) -> bool:

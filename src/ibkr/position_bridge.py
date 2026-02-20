@@ -57,6 +57,13 @@ class IBOrderState:
     # CLOSING = close order submitted but not yet filled (market closed)
     state: str = "PENDING"
 
+    # Software-managed stop flag (C2 fix): when IB rejects hardware stops
+    # (e.g. Error 201 on certain exchanges), fall back to software-managed
+    # stops like spot crypto — the exit engine polls and checks stop
+    # conditions in software every cycle. Set by orphan recovery or
+    # place_protective_stop() on Error 201.
+    software_stop: bool = False
+
     # Stop order health tracking
     consecutive_failures: int = 0
     last_stop_check: datetime | None = None

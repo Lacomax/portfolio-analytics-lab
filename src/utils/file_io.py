@@ -97,7 +97,7 @@ def safe_read_json(
             content = path.read_text(encoding=encoding)
             return json.loads(content)
     except json.JSONDecodeError as e:
-        logger.error(f"Invalid JSON in {path}: {e}")
+        logger.warning(f"Invalid JSON in {path}: {e}")
         return default
     except Exception as e:
         if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):

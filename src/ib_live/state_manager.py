@@ -19,13 +19,23 @@ Created: 2026-02-11
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+# File locking for safe concurrent access with Telegram daemon
+try:
+    import filelock
+
+    _FILE_LOCK_AVAILABLE = True
+except ImportError:
+    _FILE_LOCK_AVAILABLE = False
 
 from src.core.symbol_classifier import (
     is_asian,
@@ -154,6 +164,35 @@ def load_state(
                     ep,
                     fx,
                 )
+
+        # Equity sanity check: detect corrupted state (e.g. $663K vs real $9.5K)
+        # Initial capital is ~$10K, so >$100K or <$0 is almost certainly corrupt.
+        loaded_equity = result["equity"]
+        if loaded_equity > 100_000 or loaded_equity < 0:
+            recalc = result["cash"]
+            for bridge in positions.values():
+                pos = bridge.position
+                d_sign = 1 if pos.direction == "long" else -1
+                if pos.margin_cost > 0:
+                    pnl = (
+                        pos.shares
+                        * (pos.current_price - pos.entry_price)
+                        * pos.multiplier
+                        * d_sign
+                    )
+                    recalc += pos.margin_cost * pos.shares + pnl
+                else:
+                    recalc += pos.shares * pos.current_price * pos.multiplier * d_sign
+            _log.warning(
+                "[STATE] Equity $%.2f looks corrupted (>$100K or <$0) "
+                "-- recalculating from cash + positions = $%.2f",
+                loaded_equity,
+                recalc,
+            )
+            result["equity"] = recalc
+            # Also fix peak_equity if it was similarly corrupted
+            if result["peak_equity"] > 100_000 or result["peak_equity"] < 0:
+                result["peak_equity"] = max(recalc, initial_capital)
 
         # Restore trades (Trade.from_dict handles unknown fields + datetimes)
         for trade_data in state.get("trades", []):
@@ -417,12 +456,29 @@ def process_close_requests(
         return
 
     try:
-        requests = safe_read_json(str(close_file))
-        if not requests:
-            return
+        # Use file lock to prevent race with Telegram _locked_json_update.
+        # Read + clear inside a SINGLE lock acquisition so Telegram cannot
+        # insert a request between read and clear (which would be lost).
+        # We use raw file I/O here (not safe_read_json/safe_write_json)
+        # because those acquire their own locks internally -> deadlock.
+        lock = (
+            filelock.FileLock(str(close_file) + ".lock", timeout=5)
+            if _FILE_LOCK_AVAILABLE
+            else nullcontext()
+        )
 
-        # Clear file immediately to prevent re-processing
-        safe_write_json(str(close_file), [])
+        with lock:
+            try:
+                raw = close_file.read_text(encoding="utf-8").strip()
+                requests = json.loads(raw) if raw else []
+            except (json.JSONDecodeError, OSError):
+                requests = []
+
+            if not requests:
+                return
+
+            # Clear file immediately to prevent re-processing
+            close_file.write_text("[]", encoding="utf-8")
 
         for req in requests:
             symbol = req.get("symbol", "")

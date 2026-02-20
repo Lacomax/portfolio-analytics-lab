@@ -183,6 +183,9 @@ class TestSharesRounding:
         spec = MagicMock()
         spec.multiplier = 5.0
         spec.margin_per_contract = 1500.0
+        spec.roll_days = 5
+        spec.cycle = "quarterly"
+        spec.expiry_rule = "third_friday"
         mock_spec.return_value = spec
         kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=2.9)
         kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
@@ -254,6 +257,9 @@ class TestMarginCost:
         spec = MagicMock()
         spec.multiplier = 5.0
         spec.margin_per_contract = 1500.0
+        spec.roll_days = 5
+        spec.cycle = "quarterly"
+        spec.expiry_rule = "third_friday"
         mock_spec.return_value = spec
         kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=2.0)
         kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
@@ -362,6 +368,9 @@ class TestCashValidation:
         spec = MagicMock()
         spec.multiplier = 5.0
         spec.margin_per_contract = 1500.0
+        spec.roll_days = 5
+        spec.cycle = "quarterly"
+        spec.expiry_rule = "third_friday"
         mock_spec.return_value = spec
         kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=2.0, cash=8000.0)
         kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
@@ -422,7 +431,8 @@ class TestFXConversion:
     )
     def test_jpy_stock_conversion(self, _rts, _fx, _comm):
         """9984.T (JPY) prices should be converted: USD / fx_rate = JPY."""
-        kwargs = _base_entry_kwargs(symbol="9984.T", shares=100.0)
+        # equity=50000 so 100 shares * $55 = $5500 fits within 15% max ($7500)
+        kwargs = _base_entry_kwargs(symbol="9984.T", shares=100.0, equity=50000.0)
         kwargs["signal"] = _make_signal(price=55.0, stop_loss=50.0, target=65.0)
         kwargs["contract_cache"]["9984.T"] = MagicMock()
         om = kwargs["order_manager"]
@@ -510,6 +520,9 @@ class TestBracketOrders:
         spec = MagicMock()
         spec.multiplier = 5.0
         spec.margin_per_contract = 1500.0
+        spec.roll_days = 5
+        spec.cycle = "quarterly"
+        spec.expiry_rule = "third_friday"
         mock_spec.return_value = spec
         kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=1.0)
         kwargs["signal"] = _make_signal(price=5000.0, stop_loss=4950.0, target=5150.0)
@@ -1209,6 +1222,9 @@ class TestLimitOrderFeature:
         spec = MagicMock()
         spec.multiplier = 5.0
         spec.margin_per_contract = 1500.0
+        spec.roll_days = 5
+        spec.cycle = "quarterly"
+        spec.expiry_rule = "third_friday"
         mock_spec.return_value = spec
         om = _make_order_manager()
         kwargs = _base_entry_kwargs(symbol="MES-FUT", shares=1.0, order_manager=om)

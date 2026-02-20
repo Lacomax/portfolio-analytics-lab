@@ -759,7 +759,11 @@ def update_position(
     # ── Sync trailing stop to IB ────────────────────────────────────
     if bridge.stop_needs_update():
         is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
-        if is_spot:
+        # C2 fix: positions flagged software_stop (e.g. Error 201 on .OL)
+        # use software-managed stops like spot crypto — exit engine polls
+        # and checks stop conditions each cycle.
+        use_software_stop = is_spot or bridge.orders.software_stop
+        if use_software_stop:
             # Software-managed: track locally (exit_engine checks each cycle)
             bridge.last_ib_stop_price = bridge.effective_stop()
         else:
@@ -2072,7 +2076,9 @@ def place_protective_stop(
 
     action = "SELL" if direction == "long" else "BUY"
     is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
-    tif = TimeInForce.GTC if is_spot else TimeInForce.DAY
+    # GTC for spot crypto (no brackets) and futures (stops must survive sessions;
+    # DAY stops rejected after pit close — M5 fix for MCL-FUT Error 110).
+    tif = TimeInForce.GTC if is_spot or is_futures(symbol) else TimeInForce.DAY
 
     # IB spot crypto: max 8 decimal places (Error 10286 prevention)
     qty = round(shares, 8) if is_spot else shares
