@@ -270,25 +270,20 @@ class EntryPipeline:
     ) -> tuple[bool, str]:
         """Check circuit breakers using check_all API.
 
-        Includes candidate position risk in heat calculation so that
-        a single high-risk entry (e.g. CFD with $1K+ stop distance)
-        can't push heat over the threshold after entry.
+        Uses trailing_stop (current effective stop) for existing positions
+        so breakeven/trailing adjustments are reflected in heat.
         """
         try:
             positions_dict = {
                 sym: {
                     "entry_price": p.entry_price,
                     "stop_loss": p.stop_loss,
+                    "trailing_stop": p.trailing_stop,
                     "shares": p.shares,
                     "multiplier": p.multiplier,
                 }
                 for sym, p in portfolio.positions.items()
             }
-            # Check EXISTING positions only (no candidate). Adding a candidate
-            # with shares=1 distorts heat for high-priced instruments: BTC ($97K,
-            # risk=$2,930/share) shows 29.7% heat when actual sized position
-            # (0.02 BTC) adds only 0.6%. Position sizer constrains actual entries;
-            # next cycle's CB check catches real overexposure.
             can_trade, reason = self.circuit_breaker.check_all(
                 equity=portfolio.get_equity(),
                 vix=self._get_current_vix(),
@@ -323,7 +318,7 @@ class EntryPipeline:
         """
         symbol = signal.get("symbol", "")
 
-        # Circuit breakers (includes candidate position in heat check)
+        # Circuit breakers (existing positions, trailing-stop-based heat)
         ok, reason = self._check_circuit_breakers(portfolio, signal=signal)
         if not ok:
             return False, reason

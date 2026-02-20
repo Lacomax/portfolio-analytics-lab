@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import pickle
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -47,6 +48,7 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = PROJECT_ROOT / "data" / "indicator_opt"
+OHLCV_CACHE_PATH = RESULTS_DIR / "ohlcv_cache.pkl"
 
 # Module-level singleton so 15-min cache persists across _score_at_bar() calls
 _macro_scorer = MacroScorer()
@@ -1302,10 +1304,32 @@ def load_ohlcv_cache(
     symbols: list[str],
     skip_download: bool = False,
 ) -> dict[str, pd.DataFrame]:
-    """Load OHLCV data for all symbols via HybridFetcher."""
+    """Load OHLCV data for all symbols via HybridFetcher.
+
+    When *skip_download* is True, loads from a pickle cache file instead
+    of re-fetching from Yahoo/IBKR.  The cache is written after every
+    fresh download so subsequent runs with --skip-download are fast.
+    """
+    # --- Try loading from cache ---
+    if skip_download and OHLCV_CACHE_PATH.exists():
+        cache_mtime = datetime.fromtimestamp(OHLCV_CACHE_PATH.stat().st_mtime)
+        cache_age = datetime.now() - cache_mtime
+        hours_ago = cache_age.total_seconds() / 3600
+        print(
+            f"  Loading OHLCV cache from {OHLCV_CACHE_PATH.name} "
+            f"({hours_ago:.1f}h old)"
+        )
+        with open(OHLCV_CACHE_PATH, "rb") as f:
+            cache: dict[str, pd.DataFrame] = pickle.load(f)
+        print(f"  Loaded {len(cache)} symbols from cache")
+        return cache
+    elif skip_download:
+        print(f"  Cache not found at {OHLCV_CACHE_PATH}, falling back to download")
+
+    # --- Fresh download ---
     from src.market_data.hybrid_fetcher import HybridFetcher
 
-    cache: dict[str, pd.DataFrame] = {}
+    cache = {}
     fetcher = HybridFetcher()
 
     for sym in symbols:
@@ -1317,6 +1341,13 @@ def load_ohlcv_cache(
                 cache[sym] = df
         except Exception as e:
             logger.warning("Failed to fetch %s: %s", sym, e)
+
+    # --- Save cache for next --skip-download run ---
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    with open(OHLCV_CACHE_PATH, "wb") as f:
+        pickle.dump(cache, f, protocol=pickle.HIGHEST_PROTOCOL)
+    size_mb = OHLCV_CACHE_PATH.stat().st_size / (1024 * 1024)
+    print(f"  Saved OHLCV cache ({size_mb:.1f} MB, {len(cache)} symbols)")
 
     return cache
 

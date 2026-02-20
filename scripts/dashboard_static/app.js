@@ -136,7 +136,8 @@ function calcHeat(positions, equity) {
   if (equity <= 0) return 0;
   let risk = 0;
   for (const p of positions) {
-    risk += Math.abs(n(p.entry_price) - n(p.stop_loss)) * Math.abs(n(p.shares)) * n(p.multiplier, 1);
+    const stop = n(p.trailing_stop) || n(p.stop_loss);
+    risk += Math.abs(n(p.entry_price) - stop) * Math.abs(n(p.shares)) * n(p.multiplier, 1);
   }
   return (risk / equity) * 100;
 }

@@ -313,7 +313,7 @@
   "RI.PA": "Pernod Ricard",
   "VIV.PA": "Vivendi",
   "SGO.PA": "Saint-Gobain",
-  "STM.PA": "STMicroelectronics",
+  "STMPA.PA": "STMicroelectronics",
   "CAP.PA": "Capgemini",
 
   "INGA.AS": "ING",
@@ -460,7 +460,7 @@
   "WIPRO.NS": "Wipro",
   "BHARTIARTL.NS": "Bharti Airtel",
   "ITC.NS": "ITC",
-  "TATAMOTORS.NS": "Tata Motors",
+  "TMPV.NS": "Tata Motors PV",
   "ADANIENT.NS": "Adani Enterprises",
 
   "FMG.AX": "Fortescue",

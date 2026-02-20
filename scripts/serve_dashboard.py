@@ -264,7 +264,10 @@ def calc_heat(positions: list, equity: float) -> float:
     if equity <= 0:
         return 0.0
     risk = sum(
-        abs(_n(p.get("entry_price"), 0) - _n(p.get("stop_loss"), 0))
+        abs(
+            _n(p.get("entry_price"), 0)
+            - (_n(p.get("trailing_stop"), 0) or _n(p.get("stop_loss"), 0))
+        )
         * abs(_n(p.get("shares"), 0))
         * _n(p.get("multiplier"), 1.0)
         for p in positions

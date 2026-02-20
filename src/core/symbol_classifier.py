@@ -291,7 +291,7 @@ EUROPEAN_SYMBOLS: set[str] = {
     "RI.PA",
     "VIV.PA",
     "SGO.PA",
-    "STM.PA",
+    "STMPA.PA",
     "CAP.PA",
     # New UK additions
     "ULVR.L",
@@ -422,7 +422,7 @@ ASIAN_SYMBOLS: set[str] = {
     "WIPRO.NS",
     "BHARTIARTL.NS",
     "ITC.NS",
-    "TATAMOTORS.NS",
+    "TMPV.NS",
     "ADANIENT.NS",
 }
 

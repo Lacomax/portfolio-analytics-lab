@@ -668,10 +668,11 @@ class TradingTelegramBot:
         equity = initial_cap + total_pnl
 
         # Portfolio Heat = Total $ at risk if ALL stops hit / equity * 100
+        # Use trailing_stop (current effective stop) when available
         total_risk = 0.0
         for pos in positions:
             entry = pos.get("entry_price", 0)
-            stop = pos.get("stop_loss", entry)
+            stop = pos.get("trailing_stop") or pos.get("stop_loss", entry)
             shares = pos.get("shares", 0)
             multiplier = pos.get("multiplier", 1.0)
             risk_per_share = abs(entry - stop)

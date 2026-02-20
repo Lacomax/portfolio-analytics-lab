@@ -6184,12 +6184,12 @@
     "fallback_fx_rate": 1.08,
     "exchange_suffix": ".MI"
   },
-  "STM.PA": {
+  "STMPA.PA": {
     "name": "STMicroelectronics",
     "type": "stock",
     "region": "european",
     "market_group": "european",
-    "yahoo": "STM.PA",
+    "yahoo": "STMPA.PA",
     "ib_symbol": "STM",
     "ib_exchange": "SMART",
     "ib_sec_type": "STK",
@@ -6244,13 +6244,13 @@
     "fallback_fx_rate": 1.08,
     "exchange_suffix": ".DE"
   },
-  "TATAMOTORS.NS": {
-    "name": "Tata Motors",
+  "TMPV.NS": {
+    "name": "Tata Motors PV",
     "type": "stock",
     "region": "asian",
     "market_group": "asian",
-    "yahoo": "TATAMOTORS.NS",
-    "ib_symbol": "TATAMOTORS",
+    "yahoo": "TMPV.NS",
+    "ib_symbol": "TMPV",
     "ib_exchange": "NSE",
     "ib_sec_type": "STK",
     "currency": "INR",

@@ -43,6 +43,7 @@ class PositionDict(TypedDict, total=False):
 
     entry_price: float
     stop_loss: float
+    trailing_stop: float  # Current effective stop (breakeven/trailing)
     shares: float
     multiplier: float
 
@@ -366,10 +367,12 @@ class CircuitBreakerManager:
         Calculate total portfolio heat.
 
         Portfolio Heat = Total $ at risk if ALL stops hit simultaneously.
-        Formula: Sum(|entry - stop| * shares) / equity * 100
+        Formula: Sum(|entry - effective_stop| * shares * multiplier) / equity * 100
 
-        This measures correlation risk - if market crashes, all positions
-        may hit stop loss at once.
+        Uses trailing_stop (current breakeven/trailing level) when available,
+        falling back to stop_loss (original entry stop). This ensures that
+        positions with breakeven shields show near-zero heat instead of the
+        stale initial stop distance.
         """
         if not positions or equity <= 0:
             return 0.0
@@ -377,11 +380,12 @@ class CircuitBreakerManager:
         total_risk = 0.0
         for _symbol, pos in positions.items():
             entry_price = pos.get("entry_price", 0)
-            stop_loss = pos.get("stop_loss", 0)
+            # Use trailing_stop (current effective stop) if available
+            effective_stop = pos.get("trailing_stop") or pos.get("stop_loss", 0)
             shares = pos.get("shares", 0)
 
-            if entry_price > 0 and stop_loss > 0 and shares > 0:
-                risk_per_share = abs(entry_price - stop_loss)
+            if entry_price > 0 and effective_stop > 0 and shares > 0:
+                risk_per_share = abs(entry_price - effective_stop)
                 multiplier = pos.get("multiplier", 1.0)
                 total_risk += risk_per_share * shares * float(multiplier)  # type: ignore[arg-type]
 
