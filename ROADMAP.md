@@ -4,13 +4,13 @@
 
 ---
 
-## Current State (v3.76.0)
+## Current State (v3.77.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.76.0 |
+| **Version** | v3.77.0 |
 | **Tests** | 3,321 passing / 51s dev loop (ruff 0, mypy 0, pyright 0 project-wide) |
-| **Symbols** | 154 across 8 instrument types |
+| **Symbols** | 452 validated (444 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
 | **CPCV** | Last run 2026-02-15, all 5 portfolios ROBUST, OOS Sharpe positive |
@@ -93,6 +93,10 @@ Completed 2026-02-20. Full dashboard overhaul from server-rendered HTML to clien
 Completed 2026-02-21. v3.75.0: Heat calculation fix (trailing_stop instead of stale stop_loss in 6 locations), symbol renames (STM.PA, TATAMOTORS.NS), --skip-download fix in optimizer. v3.76.0: Dashboard v2 (wider layout, donut groups, gzip compression, ETag caching), SQ->XYZ rename, documentation drift fix (config.yaml sync across all docs).
 
 ---
+
+## ~~Phase 1: v3.77.0 — Deep Audit v6~~ [Done]
+
+Completed 2026-02-21. 10-agent parallel audit of full 68K LOC codebase. 5 CRITs + 22 HIGHs + 29 MEDs + 22 LOWs fixed across 48 files. 13 obsolete files deleted (3,759 LOC). NEW `src/utils/timeout.py` (yfinance timeout wrapper, 11 call sites). Scorer cache in IB exit_executor. .CO/.ST contract mapper. 63 doc fixes. Findings: `findings/AUDIT_2026-02-21.md`.
 
 ---
 
@@ -201,14 +205,14 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,321 v3.76.0, 51s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,321 v3.77.0, 51s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 (project-wide, 60+ files) | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | CARVER active | Done |
-| **Bug Patterns** | 30+ | 80 in `docs/BUG_PREVENTION.md` | Done |
+| **Bug Patterns** | 30+ | 80+ in `docs/BUG_PREVENTION.md` | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
@@ -228,6 +232,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.66 (IB Live V4 hygiene: TraderState, IBDataSourceConfig, _try_init)~~ DONE
 - ~~Ship v3.67 (deep audit: 39 fixes, Wilder ATR, CORRELATED_PAIRS symmetric, IB tick-size)~~ DONE
 - ~~Ship v3.68 (log audit: 18 production fixes, software-stop fallback, equity sanity, board lots)~~ DONE
+- ~~Ship v3.77 (deep audit v6: 5 CRITs + 22 HIGHs + 29 MEDs + 22 LOWs, 13 files deleted)~~ DONE
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 

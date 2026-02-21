@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-21 — v3.76.0
+**Updated**: 2026-02-21 — v3.77.0
 
 ---
 
@@ -80,6 +80,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.77.0 deep audit v6: 5 CRITs + 22 HIGHs + 29 MEDs + 22 LOWs fixed across 48 files. NEW `src/utils/timeout.py`. Scorer cache in IB exit_executor. .CO/.ST contract mapper. 63 doc fixes. 13 obsolete files deleted (3,759 LOC). | v3.77.0 |
 | DASH-1 | v3.75.0 dashboard client-side rendering rewrite: server sends raw JSON, browser renders all HTML via JS. Fixes: HTML payload size (90%+ reduction), DOM node explosion, pagination for trades/positions, accessibility (ARIA labels, keyboard nav, screen reader), CSP headers (nonce-based), structured error handling, chart CET timestamps. Replaces server-side Jinja-style string concatenation. | v3.75.0 |
 | — | v3.70 watchdog stability: WMI memory spike fix (async subprocess monitoring), daemon load balancing improvement, HYBRID/MAX R:R tuning refinement | v3.70.0 |
 | — | v3.69 forex scoring + IB derivative data: Forex volume filtering (min 500M daily avg), signal stability via IB real-time ticks vs stale quote snapshots, improved HYBRID R:R tuning | v3.69.0 |

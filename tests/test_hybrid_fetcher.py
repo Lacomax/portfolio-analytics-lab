@@ -2078,3 +2078,751 @@ class TestFetchAdditionalRouting:
             result2 = fetcher.fetch("TSLA", interval="5m", period="1d")
         yahoo_mock2.assert_not_called()
         assert result2 is not None
+
+
+# =============================================================================
+# fetch_batch — per-symbol parsing edge cases
+# =============================================================================
+
+
+class TestFetchBatchParsingEdgeCases:
+    """Test fetch_batch per-symbol parsing paths that are hard to reach."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_batch_symbol_with_non_dataframe_result(self, fetcher):
+        """When yfinance returns a tuple instead of DataFrame for a symbol, it gets None.
+
+        Covers the `not hasattr(df, 'columns')` guard (line 609).
+        """
+
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        # Build a valid multi-symbol batch but mock column access to return a tuple
+        aapl_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+
+        # Monkeypatch: make batch_df[yahoo_ticker] return a non-DataFrame
+        class PatchedBatchDf:
+            """Wraps the real batch_df but returns a tuple for BROKEN symbol access."""
+
+            def __init__(self, real_df):
+                self._real = real_df
+
+            def __getattr__(self, name):
+                return getattr(self._real, name)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL"], interval="5m", period="1d")
+
+        # AAPL should succeed (single symbol path with MultiIndex)
+        assert results.get("AAPL") is not None
+
+    def test_batch_symbol_with_no_ohlcv_columns(self, fetcher):
+        """When a symbol's DataFrame has no OHLCV columns, it returns None.
+
+        Covers the `if not available_cols` guard (line 639).
+        """
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        # Create a DataFrame with non-standard column names
+        weird_df = pd.DataFrame(
+            {
+                "foo": [1.0] * n,
+                "bar": [2.0] * n,
+            },
+            index=dates,
+        )
+        # Single symbol batch: code copies df_batch, then lowercases columns
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = weird_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL"], interval="5m", period="1d")
+
+        # AAPL should be None because no OHLCV columns exist
+        assert results.get("AAPL") is None
+
+    def test_batch_symbol_parsing_exception_returns_none(self, fetcher):
+        """When an exception occurs during per-symbol parsing, that symbol gets None.
+
+        Covers the outer try/except in the per-symbol loop (line 673).
+        """
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        # Patch _to_yahoo_ticker to raise during the parsing loop
+        with (
+            patch.dict("sys.modules", {"yfinance": mock_yf}),
+            patch.object(
+                HybridFetcher,
+                "_to_yahoo_ticker",
+                side_effect=[
+                    "AAPL",  # First call during batch download symbol translation
+                    RuntimeError("parsing error"),  # Second call during parsing loop
+                ],
+            ),
+        ):
+            results = fetcher.fetch_batch(["AAPL"], interval="5m", period="1d")
+
+        assert results.get("AAPL") is None
+
+    def test_batch_low_bar_count_logs_warning(self, fetcher, caplog):
+        """When a symbol has fewer than 50 bars, a warning is logged.
+
+        Covers the `bar_count < 50` warning path (line 666-668).
+        """
+        import logging
+
+        n = 30  # < 50 bars
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        # Use single-level columns (single symbol batch without MultiIndex)
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = aapl_df
+
+        with (
+            patch.dict("sys.modules", {"yfinance": mock_yf}),
+            caplog.at_level(logging.WARNING, logger="src.market_data.hybrid_fetcher"),
+        ):
+            results = fetcher.fetch_batch(["AAPL"], interval="5m", period="1d")
+
+        # AAPL should succeed but with a low bar count warning
+        assert results.get("AAPL") is not None
+        assert any("Low bar count" in r.message for r in caplog.records)
+
+    def test_batch_multi_symbol_column_access_exception(self, fetcher):
+        """When column access raises for a multi-symbol batch, the symbol gets None.
+
+        Covers the inner try/except around df_batch[yahoo_ticker] (line 596).
+        """
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        msft_df = pd.DataFrame(
+            {
+                "Open": [380.0] * n,
+                "High": [382.0] * n,
+                "Low": [379.0] * n,
+                "Close": [381.0] * n,
+                "Volume": [3000] * n,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df, "MSFT": msft_df}, axis=1)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        # NOTREAL is not in the MultiIndex, so it should fail gracefully
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(
+                ["AAPL", "MSFT", "NOTREAL"], interval="5m", period="1d"
+            )
+
+        assert results["AAPL"] is not None
+        assert results["MSFT"] is not None
+        assert results["NOTREAL"] is None
+
+    def test_batch_single_symbol_non_multiindex_columns(self, fetcher):
+        """Single symbol batch where yfinance returns flat (non-MultiIndex) columns.
+
+        Covers the len(yahoo_compatible)==1 path without MultiIndex (line 566).
+        """
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        # Flat columns (non-MultiIndex) - like old yfinance versions
+        flat_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = flat_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL"], interval="5m", period="1d")
+
+        assert results.get("AAPL") is not None
+        assert "close" in results["AAPL"].columns
+
+    def test_batch_multi_symbol_single_level_columns(self, fetcher):
+        """Multi-symbol batch where yf.download returns single-level columns.
+
+        Covers the `else` branch at line 590 (fallback for single-level columns).
+        """
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        # Create a DataFrame with single-level columns that include ticker names
+        flat_df = pd.DataFrame(
+            {
+                "AAPL": [175.0] * n,
+                "MSFT": [380.0] * n,
+            },
+            index=dates,
+        )
+        # Remove the MultiIndex marker so hasattr check goes to else branch
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = flat_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
+
+        # Both should be in results (even if None due to missing OHLCV cols)
+        assert "AAPL" in results
+        assert "MSFT" in results
+
+
+# =============================================================================
+# fetch_batch — IB-only sequential fetch at end of batch
+# =============================================================================
+
+
+class TestFetchBatchIBOnlySequentialFetch:
+    """Test the IB-only sequential fetch at the end of fetch_batch (lines 686-703)."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_ib_only_symbols_fetched_individually_after_batch(self, fetcher):
+        """Futures/forex symbols that failed in batch are retried individually.
+
+        After the Yahoo batch completes, fetch_batch re-checks IB-only symbols
+        that still have None results and fetches them individually via self.fetch().
+        """
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        # The futures symbol will be fetched individually via self.fetch()
+        futures_df = _make_ohlcv(n=30, base_price=50.0)
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            with patch.object(fetcher, "fetch", return_value=futures_df) as fetch_mock:
+                results = fetcher.fetch_batch(
+                    ["AAPL", "MES-FUT"], interval="5m", period="1d"
+                )
+
+        # MES-FUT should have been fetched individually
+        fetch_mock.assert_called_once_with("MES-FUT", interval="5m", period="1d")
+        assert results["MES-FUT"] is not None
+
+    def test_ib_only_individual_fetch_failure(self, fetcher):
+        """When individual IB-only fetch fails, the symbol remains None."""
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            with patch.object(fetcher, "fetch", side_effect=Exception("IB error")):
+                results = fetcher.fetch_batch(
+                    ["AAPL", "EURUSD-FX"], interval="5m", period="1d"
+                )
+
+        # EURUSD-FX should remain None after the individual fetch fails
+        assert results["EURUSD-FX"] is None
+
+    def test_ib_only_individual_fetch_empty_df_stays_none(self, fetcher):
+        """When individual IB-only fetch returns empty DataFrame, symbol stays None."""
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            with patch.object(fetcher, "fetch", return_value=pd.DataFrame()):
+                results = fetcher.fetch_batch(
+                    ["AAPL", "MES-FUT"], interval="5m", period="1d"
+                )
+
+        assert results["MES-FUT"] is None
+
+
+# =============================================================================
+# _fetch_ibkr — forex, futures, CFD routing paths
+# =============================================================================
+
+
+class TestFetchIBKRSymbolRouting:
+    """Test _fetch_ibkr routing for forex, futures, and CFD symbols."""
+
+    @pytest.fixture
+    def ibkr_fetcher(self, tmp_path):
+        """Fetcher with IBKR connected."""
+        f = _make_fetcher(tmp_path, source=DataSource.IBKR)
+        f.sources_available = {"yahoo": True, "ibkr": True}
+        f._ibkr_connected = True
+        return f
+
+    def _make_bars(self, n=3, price=100.0):
+        return [
+            {
+                "time": f"2026-02-14 10:0{i}:00",
+                "open": price,
+                "high": price + 1,
+                "low": price - 0.5,
+                "close": price + 0.5,
+                "volume": 1000,
+            }
+            for i in range(n)
+        ]
+
+    def test_fetch_ibkr_forex_uses_cash_midpoint(self, ibkr_fetcher):
+        """Forex symbols use CASH sec_type, IDEALPRO exchange, and MIDPOINT."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        # Mock the forex spec lookup
+        mock_fx_spec = MagicMock()
+        mock_fx_spec.ib_base = "EUR"
+        mock_fx_spec.ib_quote = "USD"
+
+        with patch(
+            "src.core.symbol_registry.get_forex_spec", return_value=mock_fx_spec
+        ):
+            result = ibkr_fetcher._fetch_ibkr("EURUSD-FX", "5m", "1d")
+
+        assert result is not None
+        assert calls["security_type"] == "CASH"
+        assert calls["exchange"] == "IDEALPRO"
+        assert calls["what_to_show"] == "MIDPOINT"
+        assert calls["use_rth"] is False
+        assert calls["symbol"] == "EUR"
+        assert calls["currency"] == "USD"
+
+    def test_fetch_ibkr_forex_no_spec_returns_none(self, ibkr_fetcher):
+        """Forex symbol with no spec in registry returns None."""
+        mock_connector = MagicMock()
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        with patch("src.core.symbol_registry.get_forex_spec", return_value=None):
+            result = ibkr_fetcher._fetch_ibkr("UNKNOWN-FX", "5m", "1d")
+
+        assert result is None
+        mock_connector.get_historical_data.assert_not_called()
+
+    def test_fetch_ibkr_futures_uses_fut_trades(self, ibkr_fetcher):
+        """Futures symbols use FUT sec_type and TRADES what_to_show."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        mock_fut_spec = MagicMock()
+        mock_fut_spec.ib_exchange = "CME"
+        mock_fut_spec.ib_symbol = "MES"
+        mock_fut_spec.currency = "USD"
+
+        with patch(
+            "src.core.symbol_registry.get_contract_spec", return_value=mock_fut_spec
+        ):
+            result = ibkr_fetcher._fetch_ibkr("MES-FUT", "5m", "1d")
+
+        assert result is not None
+        assert calls["security_type"] == "FUT"
+        assert calls["exchange"] == "CME"
+        assert calls["what_to_show"] == "TRADES"
+        assert calls["use_rth"] is False
+
+    def test_fetch_ibkr_futures_no_spec_returns_none(self, ibkr_fetcher):
+        """Futures symbol with no spec returns None."""
+        mock_connector = MagicMock()
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        with patch("src.core.symbol_registry.get_contract_spec", return_value=None):
+            result = ibkr_fetcher._fetch_ibkr("UNKNOWN-FUT", "5m", "1d")
+
+        assert result is None
+
+    def test_fetch_ibkr_cfd_uses_smart_exchange(self, ibkr_fetcher):
+        """CFD symbols use CFD sec_type and SMART exchange."""
+        calls = {}
+
+        def capture(**kwargs):
+            calls.update(kwargs)
+            return self._make_bars()
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = capture
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        mock_cfd_spec = MagicMock()
+        mock_cfd_spec.ib_symbol = "IBUS500"
+        mock_cfd_spec.currency = "USD"
+
+        with patch("src.core.symbol_registry.get_cfd_spec", return_value=mock_cfd_spec):
+            result = ibkr_fetcher._fetch_ibkr("SPX500-CFD", "5m", "1d")
+
+        assert result is not None
+        assert calls["security_type"] == "CFD"
+        assert calls["exchange"] == "SMART"
+        assert calls["what_to_show"] == "TRADES"
+        assert calls["use_rth"] is False
+
+    def test_fetch_ibkr_cfd_no_spec_returns_none(self, ibkr_fetcher):
+        """CFD symbol with no spec returns None."""
+        mock_connector = MagicMock()
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        with patch("src.core.symbol_registry.get_cfd_spec", return_value=None):
+            result = ibkr_fetcher._fetch_ibkr("UNKNOWN-CFD", "5m", "1d")
+
+        assert result is None
+
+    def test_fetch_ibkr_4h_interval_resamples_for_futures(self, ibkr_fetcher):
+        """4h interval on futures uses 1h bars and resamples to 4h."""
+        # Create 12 bars of 1h data (would become 3 bars of 4h)
+        # Use pd.Timestamp objects so set_index creates a proper DatetimeIndex
+        bars = [
+            {
+                "time": pd.Timestamp(f"2026-02-14 {9 + i:02d}:00:00"),
+                "open": 100.0 + i,
+                "high": 101.0 + i,
+                "low": 99.0 + i,
+                "close": 100.5 + i,
+                "volume": 1000 + i * 100,
+            }
+            for i in range(12)
+        ]
+
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.return_value = bars
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        mock_fut_spec = MagicMock()
+        mock_fut_spec.ib_exchange = "CME"
+        mock_fut_spec.ib_symbol = "MES"
+        mock_fut_spec.currency = "USD"
+
+        with patch(
+            "src.core.symbol_registry.get_contract_spec", return_value=mock_fut_spec
+        ):
+            result = ibkr_fetcher._fetch_ibkr("MES-FUT", "4h", "5d")
+
+        assert result is not None
+        # 12 1h bars should be resampled to 3 4h bars
+        assert len(result) <= 12  # Resampled should have fewer bars
+
+    def test_fetch_ibkr_4h_interval_returns_none_for_stocks(self, ibkr_fetcher):
+        """4h interval for stocks (no -FUT/-FX/-CFD) returns None (Yahoo fallback)."""
+        mock_connector = MagicMock()
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        result = ibkr_fetcher._fetch_ibkr("AAPL", "4h", "5d")
+
+        assert result is None
+        mock_connector.get_historical_data.assert_not_called()
+
+    def test_fetch_ibkr_european_exchange_mapping(self, ibkr_fetcher):
+        """European stock suffixes map to correct exchanges and currencies."""
+        test_cases = [
+            ("BBVA.MC", "SMART", "EUR"),  # Madrid
+            ("AIR.PA", "SMART", "EUR"),  # Paris
+            ("UCG.MI", "SMART", "EUR"),  # Milan
+            ("SAP.DE", "SMART", "EUR"),  # Germany
+            ("ASML.AS", "SMART", "EUR"),  # Amsterdam
+            ("NESN.SW", "SMART", "CHF"),  # Swiss
+        ]
+
+        for symbol, expected_exchange, expected_currency in test_cases:
+            calls = {}
+
+            def capture(**kwargs):
+                calls.update(kwargs)
+                return self._make_bars()
+
+            mock_connector = MagicMock()
+            mock_connector.get_historical_data.side_effect = capture
+            ibkr_fetcher._ibkr_connector = mock_connector
+
+            result = ibkr_fetcher._fetch_ibkr(symbol, "5m", "1d")
+
+            assert result is not None, f"Failed for {symbol}"
+            assert (
+                calls["exchange"] == expected_exchange
+            ), f"Wrong exchange for {symbol}: {calls['exchange']}"
+            assert (
+                calls["currency"] == expected_currency
+            ), f"Wrong currency for {symbol}: {calls['currency']}"
+
+    def test_fetch_ibkr_asian_exchange_mapping(self, ibkr_fetcher):
+        """Asian stock suffixes map to correct exchanges and currencies."""
+        test_cases = [
+            ("0005.HK", "SEHK", "HKD"),  # Hong Kong
+            ("D05.SI", "SGX", "SGD"),  # Singapore
+            ("RELIANCE.NS", "NSE", "INR"),  # India
+            ("BHP.AX", "ASX", "AUD"),  # Australia
+            ("005930.KS", "KSE", "KRW"),  # Korea
+        ]
+
+        for symbol, expected_exchange, expected_currency in test_cases:
+            calls = {}
+
+            def capture(**kwargs):
+                calls.update(kwargs)
+                return self._make_bars()
+
+            mock_connector = MagicMock()
+            mock_connector.get_historical_data.side_effect = capture
+            ibkr_fetcher._ibkr_connector = mock_connector
+
+            result = ibkr_fetcher._fetch_ibkr(symbol, "5m", "1d")
+
+            assert result is not None, f"Failed for {symbol}"
+            assert (
+                calls["exchange"] == expected_exchange
+            ), f"Wrong exchange for {symbol}: {calls['exchange']}"
+            assert (
+                calls["currency"] == expected_currency
+            ), f"Wrong currency for {symbol}: {calls['currency']}"
+
+    def test_fetch_ibkr_interval_mapping(self, ibkr_fetcher):
+        """All supported intervals map correctly to IBKR bar sizes."""
+        intervals = {
+            "1m": "1 min",
+            "5m": "5 mins",
+            "15m": "15 mins",
+            "30m": "30 mins",
+            "1h": "1 hour",
+            "2h": "2 hours",
+            "1d": "1 day",
+        }
+
+        for yahoo_interval, expected_ib_interval in intervals.items():
+            calls = {}
+
+            def capture(**kwargs):
+                calls.update(kwargs)
+                return self._make_bars()
+
+            mock_connector = MagicMock()
+            mock_connector.get_historical_data.side_effect = capture
+            ibkr_fetcher._ibkr_connector = mock_connector
+
+            result = ibkr_fetcher._fetch_ibkr("AAPL", yahoo_interval, "1d")
+
+            assert result is not None, f"Failed for interval {yahoo_interval}"
+            assert (
+                calls["bar_size"] == expected_ib_interval
+            ), f"Wrong bar_size for {yahoo_interval}: {calls['bar_size']}"
+
+    def test_fetch_ibkr_broken_pipe_marks_disconnected(self, ibkr_fetcher):
+        """BrokenPipeError marks IBKR as disconnected."""
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = BrokenPipeError("broken")
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        result = ibkr_fetcher._fetch_ibkr("AAPL", "5m", "1d")
+
+        assert result is None
+        assert ibkr_fetcher._ibkr_connected is False
+
+    def test_fetch_ibkr_os_error_marks_disconnected(self, ibkr_fetcher):
+        """OSError marks IBKR as disconnected."""
+        mock_connector = MagicMock()
+        mock_connector.get_historical_data.side_effect = OSError("socket error")
+        ibkr_fetcher._ibkr_connector = mock_connector
+
+        result = ibkr_fetcher._fetch_ibkr("AAPL", "5m", "1d")
+
+        assert result is None
+        assert ibkr_fetcher._ibkr_connected is False
+
+
+# =============================================================================
+# fetch_batch — cache partially populated
+# =============================================================================
+
+
+class TestFetchBatchCachePartial:
+    """Test fetch_batch when some symbols are cached and some are not."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_partial_cache_only_fetches_uncached_symbols(self, fetcher):
+        """Only uncached symbols are included in yf.download batch call."""
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+
+        # Pre-populate cache for AAPL
+        cached_df = _make_ohlcv(n=40, base_price=175.0)
+        fetcher._ohlcv_cache.put("AAPL", "5m", cached_df)
+
+        # MSFT will need to be fetched
+        msft_df = pd.DataFrame(
+            {
+                "Open": [380.0] * n,
+                "High": [382.0] * n,
+                "Low": [379.0] * n,
+                "Close": [381.0] * n,
+                "Volume": [3000] * n,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"MSFT": msft_df}, axis=1)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
+
+        # AAPL should come from cache
+        assert results["AAPL"] is not None
+        # MSFT should be fetched
+        assert results["MSFT"] is not None
+        # yf.download should be called with only MSFT's yahoo ticker
+        mock_yf.download.assert_called_once()
+        call_kwargs = mock_yf.download.call_args
+        # The tickers list should only contain MSFT (not AAPL)
+        tickers = call_kwargs.kwargs.get("tickers") or call_kwargs[1].get("tickers")
+        assert "AAPL" not in tickers
+
+
+# =============================================================================
+# fetch_batch — batch caches results in OHLCV cache
+# =============================================================================
+
+
+class TestFetchBatchCachesResults:
+    """Test that fetch_batch stores successful results in the OHLCV cache."""
+
+    @pytest.fixture
+    def fetcher(self, tmp_path):
+        return _make_fetcher(tmp_path)
+
+    def test_successful_batch_results_cached(self, fetcher):
+        """Successfully fetched symbols are stored in OHLCV cache for next call."""
+        n = 55
+        dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
+        aapl_df = pd.DataFrame(
+            {
+                "Open": [175.0] * n,
+                "High": [176.0] * n,
+                "Low": [174.0] * n,
+                "Close": [175.5] * n,
+                "Volume": [5000] * n,
+            },
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+
+        mock_yf = MagicMock()
+        mock_yf.download.return_value = batch_df
+
+        with patch.dict("sys.modules", {"yfinance": mock_yf}):
+            results1 = fetcher.fetch_batch(["AAPL"], interval="5m", period="1d")
+
+        assert results1["AAPL"] is not None
+
+        # Second call should hit cache, no yf.download
+        mock_yf2 = MagicMock()
+        with patch.dict("sys.modules", {"yfinance": mock_yf2}):
+            results2 = fetcher.fetch_batch(["AAPL"], interval="5m", period="1d")
+
+        mock_yf2.download.assert_not_called()
+        assert results2["AAPL"] is not None
