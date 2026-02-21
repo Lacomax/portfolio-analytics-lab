@@ -35,6 +35,19 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m mypy src/core/ --follow-imports=silent --no-error-summary
 
+  typecheck-pyright:
+    name: Type Check (pyright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev,backtesting]"
+      - run: pip install pyright
+      - run: pyright src/
+
   test:
     name: Tests (pytest)
     runs-on: ubuntu-latest
@@ -45,7 +58,12 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -e ".[dev,backtesting]"
-      - run: python -m pytest tests/ -q --tb=short -m "not slow"
+      - run: pip install pytest-cov
+      - run: python -m pytest tests/ -q --tb=short -m "not slow" --cov=src --cov-report=xml --cov-fail-under=75
         env:
-          # Prevent yfinance/IB from making real network calls in CI
           CI: "true"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage.xml
