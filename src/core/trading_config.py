@@ -773,6 +773,9 @@ class TradingConfig:
             "kama_slow": 30,
             "kama_slope_bars": 5,
         }
+        # NOTE: _per_market_indicators is only populated in tests via object.__setattr__().
+        # In production, this always returns global_params. Per-market overrides are a
+        # planned feature — remove this comment when _from_raw_dict() populates it.
         per_market = getattr(self, "_per_market_indicators", {})
         overrides = per_market.get(market, None)
         if overrides is not None:

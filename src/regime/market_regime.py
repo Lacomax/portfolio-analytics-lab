@@ -20,6 +20,7 @@ from src.config import get_config
 from src.paper_trading.constants import (
     get_vix_elevated_position_mult as _get_vix_elevated_mult,
 )
+from src.utils.timeout import run_with_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,35 @@ VIX_LOW = _vix_cfg.get("low", 15)
 VIX_MODERATE = _vix_cfg.get("moderate", 20)
 VIX_ELEVATED = _vix_cfg.get("elevated", 25)
 VIX_HIGH = _vix_cfg.get("high", 30)
+
+# Major US stocks used for market breadth calculation (% above 50-day SMA).
+# Covers Tech, Financials, Healthcare, Energy, Consumer, Industrials.
+_BREADTH_SYMBOLS: list[str] = [
+    "AAPL",
+    "MSFT",
+    "GOOGL",
+    "AMZN",
+    "NVDA",
+    "META",  # Tech
+    "TSLA",  # Consumer Disc
+    "JPM",
+    "BAC",
+    "WFC",
+    "GS",  # Financials
+    "JNJ",
+    "PFE",
+    "UNH",
+    "MRK",  # Healthcare
+    "XOM",
+    "CVX",
+    "COP",  # Energy
+    "HD",
+    "WMT",
+    "COST",  # Consumer
+    "CAT",
+    "DE",
+    "BA",  # Industrials
+]
 
 
 class TrendRegime(Enum):
@@ -107,8 +137,12 @@ class MarketRegimeDetector:
         try:
             import yfinance as yf
 
-            spy = yf.Ticker("SPY")
-            df = spy.history(period=f"{days}d")
+            period = f"{days}d"
+            df = run_with_timeout(
+                lambda: yf.Ticker("SPY").history(period=period),
+                timeout=30.0,
+                label="SPY history",
+            )
             if df is None or df.empty:
                 return None
             df.columns = df.columns.str.lower()
@@ -122,8 +156,11 @@ class MarketRegimeDetector:
         try:
             import yfinance as yf
 
-            vix = yf.Ticker("^VIX")
-            data = vix.history(period=VIX_FETCH_PERIOD)
+            data = run_with_timeout(
+                lambda: yf.Ticker("^VIX").history(period=VIX_FETCH_PERIOD),
+                timeout=30.0,
+                label="VIX history",
+            )
             if data is not None and not data.empty and len(data) >= 1:
                 return float(data["Close"].iloc[-1])
             return float(DEFAULT_VIX_LEVEL)
@@ -136,8 +173,11 @@ class MarketRegimeDetector:
         try:
             import yfinance as yf
 
-            btc = yf.Ticker("BTC-USD")
-            df = btc.history(period=BTC_VOLATILITY_PERIOD)
+            df = run_with_timeout(
+                lambda: yf.Ticker("BTC-USD").history(period=BTC_VOLATILITY_PERIOD),
+                timeout=30.0,
+                label="BTC-USD history",
+            )
             # Need at least 15 rows for rolling(14) to produce a valid last value
             if df is None or df.empty or len(df) < 15:
                 return float(DEFAULT_BTC_VOLATILITY)
@@ -169,38 +209,17 @@ class MarketRegimeDetector:
         try:
             import yfinance as yf
 
-            symbols = [
-                "AAPL",
-                "MSFT",
-                "GOOGL",
-                "AMZN",
-                "NVDA",
-                "META",
-                "TSLA",
-                "JPM",
-                "BAC",
-                "WFC",
-                "GS",
-                "JNJ",
-                "PFE",
-                "UNH",
-                "MRK",
-                "XOM",
-                "CVX",
-                "COP",
-                "HD",
-                "WMT",
-                "COST",
-                "CAT",
-                "DE",
-                "BA",
-            ]
+            symbols = _BREADTH_SYMBOLS
 
             # PERF FIX: Batch download all symbols at once instead of sequential calls
             # This reduces ~24 API calls to 1 batch call (~10x faster)
             try:
-                data = yf.download(
-                    symbols, period="60d", progress=False, group_by="ticker"
+                data = run_with_timeout(
+                    lambda: yf.download(
+                        symbols, period="60d", progress=False, group_by="ticker"
+                    ),
+                    timeout=45.0,
+                    label="breadth batch download",
                 )
                 if data is None:
                     raise ValueError("yf.download returned None")
@@ -234,10 +253,13 @@ class MarketRegimeDetector:
                 total = 0
                 for symbol in symbols:
                     try:
-                        ticker = yf.Ticker(symbol)
-                        df = ticker.history(period="60d")
+                        df = run_with_timeout(
+                            lambda s=symbol: yf.Ticker(s).history(period="60d"),
+                            timeout=30.0,
+                            label=f"breadth {symbol}",
+                        )
                         # Need at least 51 rows for rolling(50) to have valid last value
-                        if len(df) >= 51:
+                        if df is not None and len(df) >= 51:
                             sma50_series = df["Close"].rolling(50).mean()
                             sma50 = sma50_series.iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
                             # Check for valid SMA value
@@ -455,8 +477,12 @@ class SectorRegimeDetector:
         try:
             import yfinance as yf
 
-            ticker = yf.Ticker(proxy)
-            df = ticker.history(period=f"{days}d")
+            period = f"{days}d"
+            df = run_with_timeout(
+                lambda: yf.Ticker(proxy).history(period=period),
+                timeout=30.0,
+                label=f"{proxy} history",
+            )
             if df is None or df.empty:
                 return None
             df.columns = df.columns.str.lower()

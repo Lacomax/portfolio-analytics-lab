@@ -19,7 +19,9 @@ from __future__ import annotations
 from datetime import datetime
 
 
-def _get_field(trade, field: str, default=None):
+def _get_field(
+    trade: object, field: str, default: float | str | None = None
+) -> float | str | None:
     """Get field from Trade object or dict."""
     if isinstance(trade, dict):
         return trade.get(field, default)

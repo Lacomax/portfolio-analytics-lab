@@ -27,6 +27,8 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
 
+from src.utils.timeout import run_with_timeout
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -82,13 +84,19 @@ def _fetch_ticker_data(ticker: str, days: int = HISTORY_DAYS) -> pd.DataFrame | 
 
         end = datetime.now(tz=timezone.utc)
         start = end - timedelta(days=days)
-        df = yf.download(
-            ticker,
-            start=start.strftime("%Y-%m-%d"),
-            end=end.strftime("%Y-%m-%d"),
-            progress=False,
-            auto_adjust=True,
-            threads=False,  # Sequential — avoids Yahoo 429 rate limit
+        start_str = start.strftime("%Y-%m-%d")
+        end_str = end.strftime("%Y-%m-%d")
+        df = run_with_timeout(
+            lambda: yf.download(
+                ticker,
+                start=start_str,
+                end=end_str,
+                progress=False,
+                auto_adjust=True,
+                threads=False,  # Sequential — avoids Yahoo 429 rate limit
+            ),
+            timeout=30.0,
+            label=f"macro {ticker}",
         )
         if df is None or df.empty:
             logger.warning(

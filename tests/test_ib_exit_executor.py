@@ -1445,12 +1445,12 @@ class TestSyncStopToIB:
 class TestSignalAwareReset:
     """Tests for try_signal_aware_reset: V1 trailing stop reset logic."""
 
-    @patch("src.signals.unified_scorer.UnifiedSignalScorer")
-    def test_reset_eligibility(self, mock_scorer_cls):
+    @patch("src.ib_live.exit_executor._get_cached_scorer")
+    def test_reset_eligibility(self, mock_get_scorer):
         """Valid signal with resets remaining should reset trailing stop."""
         scorer = MagicMock()
         scorer.score.return_value = {"score": 45}
-        mock_scorer_cls.return_value = scorer
+        mock_get_scorer.return_value = scorer
 
         pos = _make_position(
             direction="long",
@@ -1506,12 +1506,12 @@ class TestSignalAwareReset:
 
         assert result is False
 
-    @patch("src.signals.unified_scorer.UnifiedSignalScorer")
-    def test_opposing_signal_no_reset(self, mock_scorer_cls):
+    @patch("src.ib_live.exit_executor._get_cached_scorer")
+    def test_opposing_signal_no_reset(self, mock_get_scorer):
         """Opposing signal (negative score for long) should not reset."""
         scorer = MagicMock()
         scorer.score.return_value = {"score": -30}
-        mock_scorer_cls.return_value = scorer
+        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_resets=0)
         config = _make_config(
@@ -1527,12 +1527,12 @@ class TestSignalAwareReset:
         assert result is False
         assert pos.trailing_resets == 0
 
-    @patch("src.signals.unified_scorer.UnifiedSignalScorer")
-    def test_score_below_min_no_reset(self, mock_scorer_cls):
+    @patch("src.ib_live.exit_executor._get_cached_scorer")
+    def test_score_below_min_no_reset(self, mock_get_scorer):
         """Score below v1_min_score should not trigger reset."""
         scorer = MagicMock()
         scorer.score.return_value = {"score": 10}
-        mock_scorer_cls.return_value = scorer
+        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_resets=0)
         config = _make_config(
@@ -1556,12 +1556,12 @@ class TestSignalAwareReset:
 class TestSignalAwareHold:
     """Tests for try_signal_aware_hold: V2 hold-unless-opposing logic."""
 
-    @patch("src.signals.unified_scorer.UnifiedSignalScorer")
-    def test_hold_eligibility(self, mock_scorer_cls):
+    @patch("src.ib_live.exit_executor._get_cached_scorer")
+    def test_hold_eligibility(self, mock_get_scorer):
         """No opposing signal should result in hold (skip exit)."""
         scorer = MagicMock()
         scorer.score.return_value = {"score": 10}  # Neutral, not opposing
-        mock_scorer_cls.return_value = scorer
+        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_holds=0)
         config = _make_config(
@@ -1579,12 +1579,12 @@ class TestSignalAwareHold:
         assert pos.trailing_holds == 1
         assert pos.last_reset_time is not None
 
-    @patch("src.signals.unified_scorer.UnifiedSignalScorer")
-    def test_opposing_signal_forces_exit(self, mock_scorer_cls):
+    @patch("src.ib_live.exit_executor._get_cached_scorer")
+    def test_opposing_signal_forces_exit(self, mock_get_scorer):
         """Strong opposing signal should return False (allow exit)."""
         scorer = MagicMock()
         scorer.score.return_value = {"score": -30}  # Opposing for long
-        mock_scorer_cls.return_value = scorer
+        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_holds=0)
         config = _make_config(
@@ -1600,12 +1600,12 @@ class TestSignalAwareHold:
         assert result is False
         assert pos.trailing_holds == 0
 
-    @patch("src.signals.unified_scorer.UnifiedSignalScorer")
-    def test_score_threshold(self, mock_scorer_cls):
+    @patch("src.ib_live.exit_executor._get_cached_scorer")
+    def test_score_threshold(self, mock_get_scorer):
         """Score must exceed v2_min_opposing_score to be considered opposing."""
         scorer = MagicMock()
         scorer.score.return_value = {"score": -20}  # Below 25 threshold
-        mock_scorer_cls.return_value = scorer
+        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_holds=0)
         config = _make_config(

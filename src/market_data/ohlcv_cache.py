@@ -37,7 +37,7 @@ class OHLCVCache:
 
     def _cache_path(self, symbol: str, timeframe: str) -> Path:
         """Build the parquet file path for a symbol/timeframe pair."""
-        safe_sym = symbol.replace("/", "_").replace("=", "_")
+        safe_sym = symbol.replace("/", "_").replace("=", "_").replace("^", "_")
         return self._dir / f"{safe_sym}_{timeframe}.parquet"
 
     def get(self, symbol: str, timeframe: str) -> pd.DataFrame | None:
@@ -88,7 +88,7 @@ class OHLCVCache:
             for f in self._dir.glob("*.parquet"):
                 f.unlink(missing_ok=True)
         else:
-            safe_sym = symbol.replace("/", "_").replace("=", "_")
+            safe_sym = symbol.replace("/", "_").replace("=", "_").replace("^", "_")
             for f in self._dir.glob(f"{safe_sym}_*.parquet"):
                 f.unlink(missing_ok=True)
 

@@ -21,30 +21,8 @@ from src.core.symbol_registry import (
     is_european,
     is_forex,
     is_futures,
+    is_international,
 )
-
-
-def _is_international(symbol: str) -> bool:
-    """Check if symbol is an international (non-US) stock."""
-    intl_suffixes = (
-        ".L",
-        ".PA",
-        ".DE",
-        ".MI",
-        ".MC",
-        ".AS",
-        ".SW",  # European
-        ".T",
-        ".HK",
-        ".SI",
-        ".NS",
-        ".KS",  # Asian
-        ".BA",
-        ".SN",
-        ".JO",
-        ".AX",  # Other
-    )
-    return any(symbol.endswith(s) for s in intl_suffixes)
 
 
 def get_timeframe(symbol: str, validated_symbols: dict[str, str]) -> str:
@@ -75,6 +53,6 @@ def get_timeframe(symbol: str, validated_symbols: dict[str, str]) -> str:
         return "4h"
     if is_asian(symbol):
         return "1h"
-    if _is_international(symbol):
+    if is_international(symbol):
         return "4h"
     return "5m"

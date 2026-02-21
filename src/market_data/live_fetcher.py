@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from src.utils.timeout import run_with_timeout
+
 logger = logging.getLogger(__name__)
 
 
@@ -135,9 +137,13 @@ class LiveMarketFetcher:
             else:
                 period = f"{days}d"
 
-            df = ticker.history(period=period, interval=interval)
+            df = run_with_timeout(
+                lambda: ticker.history(period=period, interval=interval),
+                timeout=30.0,
+                label=f"{symbol} intraday",
+            )
 
-            if df.empty:
+            if df is None or df.empty:
                 logger.warning(f"No data returned for {symbol}")
                 return pd.DataFrame()
 
@@ -203,9 +209,13 @@ class LiveMarketFetcher:
             info = ticker.fast_info
 
             # Get intraday data for more details
-            hist = ticker.history(period="2d", interval="1d")
+            hist = run_with_timeout(
+                lambda: ticker.history(period="2d", interval="1d"),
+                timeout=30.0,
+                label=f"{symbol} quote",
+            )
 
-            if hist.empty:
+            if hist is None or hist.empty:
                 return None
 
             current_price = (

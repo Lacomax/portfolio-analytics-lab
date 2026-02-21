@@ -166,6 +166,8 @@ def calculate_futures_size(
     Returns:
         Number of contracts (integer, >= 0)
     """
+    # NOTE: price is not used in margin-based sizing (we use margin_per_contract),
+    # but the price > 0 guard validates that market data is available.
     if equity <= 0 or price <= 0:
         return 0
 

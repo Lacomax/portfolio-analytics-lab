@@ -43,6 +43,7 @@ from src.core.symbol_registry import (
     is_crypto_futures,
     is_forex,
     is_futures,
+    is_international,
 )
 from src.core.trading_config import HybridCryptoConfig, HybridStockConfig
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
@@ -60,12 +61,7 @@ from src.paper_trading.state_manager import StateManager
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.signals.validation import is_valid_signal, validate_signal
 from src.utils.price_fetcher import PriceFetcher
-from src.utils.timeframe import (
-    _is_international as _is_international_shared,
-)
-from src.utils.timeframe import (
-    get_timeframe as _get_timeframe_shared,
-)
+from src.utils.timeframe import get_timeframe as _get_timeframe_shared
 from src.utils.validation import OHLCVValidator
 
 logger = logging.getLogger(__name__)
@@ -354,7 +350,7 @@ class Scanner:
     @staticmethod
     def _is_international(symbol: str) -> bool:
         """Check if symbol is an international (non-US) stock."""
-        return _is_international_shared(symbol)
+        return is_international(symbol)
 
     def sort_symbols_by_priority(self, symbols: list[str]) -> list[str]:
         """Sort symbols by market priority: international > leveraged > crypto > US."""

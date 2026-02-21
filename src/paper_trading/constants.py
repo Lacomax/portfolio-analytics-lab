@@ -59,6 +59,7 @@ TRADING_DAYS_PER_YEAR = _cfg.constants.trading_days_per_year
 
 # VIX position multipliers (operational, not entry logic)
 # Lazy-loaded to avoid module-level config reads (LOW-A3)
+# Depends on get_config() singleton — returns empty defaults if called before config is loaded.
 _VIX_ELEVATED_POSITION_MULT: float | None = None
 _VIX_HIGH_POSITION_MULT: float | None = None
 

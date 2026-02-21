@@ -88,6 +88,8 @@ def make_historical_contract(symbol: str) -> object | None:
             "SW": ("EBS", "CHF"),
             "LS": ("BVL", "EUR"),
             "OL": ("OSE", "NOK"),
+            "CO": ("CSE", "DKK"),
+            "ST": ("SFB", "SEK"),
             "HE": ("HEX", "EUR"),
             "AT": ("ATH", "EUR"),
             "AX": ("ASX", "AUD"),

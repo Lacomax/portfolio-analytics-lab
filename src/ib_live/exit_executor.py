@@ -38,6 +38,7 @@ from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
 from src.core.futures_roll import should_roll
 from src.core.symbol_registry import (
     get_fx_rate,
+    get_market_group,
     get_price_in_usd,
     get_usd_to_native,
     is_crypto,
@@ -62,6 +63,31 @@ from src.ibkr.position_bridge import IBPositionBridge
 from src.ibkr.symbol_router import create_ib_contract
 
 logger = logging.getLogger(__name__)
+
+# Per-market scorer cache: market group -> UnifiedSignalScorer instance.
+# Same pattern as src/paper_trading/scanner.py._scorer_cache.
+_scorer_cache: dict[str, Any] = {}
+
+
+def _get_cached_scorer(symbol: str, config: TradingConfig) -> Any:
+    """Return a cached UnifiedSignalScorer for the symbol's market group.
+
+    Uses per-market CPCV-optimized indicator params from config when available,
+    falling back to default scorer params.
+    """
+    from src.signals.unified_scorer import UnifiedSignalScorer
+
+    market = get_market_group(symbol) if symbol else "us_stock"
+    if market not in _scorer_cache:
+        try:
+            indicator_params = config.get_indicator_params(market)
+        except (AttributeError, TypeError):
+            indicator_params = {}
+        if indicator_params:
+            _scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
+        else:
+            _scorer_cache[market] = UnifiedSignalScorer()
+    return _scorer_cache[market]
 
 
 # ── Type alias for callbacks the caller must supply ──────────────────────────
@@ -944,11 +970,9 @@ def try_signal_aware_reset(
         elapsed = (datetime.now() - pos.last_reset_time).total_seconds() / 60
         if elapsed < sa.v1_cooldown_minutes:
             return False
-    # Re-evaluate signal
+    # Re-evaluate signal using per-market cached scorer
     try:
-        from src.signals.unified_scorer import UnifiedSignalScorer
-
-        scorer = UnifiedSignalScorer()
+        scorer = _get_cached_scorer(pos.symbol, config)
         _raw_result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
         result = cast(dict[str, Any], _raw_result or {})
         score: int = int(result.get("score", 0))
@@ -1016,10 +1040,9 @@ def try_signal_aware_hold(
         elapsed = (datetime.now() - pos.last_reset_time).total_seconds() / 60
         if elapsed < sa.v2_cooldown_minutes:
             return False
+    # Re-evaluate signal using per-market cached scorer
     try:
-        from src.signals.unified_scorer import UnifiedSignalScorer
-
-        scorer = UnifiedSignalScorer()
+        scorer = _get_cached_scorer(pos.symbol, config)
         _raw_result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
         result = cast(dict[str, Any], _raw_result or {})
         score: int = int(result.get("score", 0))

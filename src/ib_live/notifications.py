@@ -23,7 +23,7 @@ try:
 except ImportError:
     _NOTIFICATIONS_AVAILABLE = False
 
-    # Fallback stubs so pyright doesn't report possibly unbound
+    # Stub: matches real signature loosely to avoid crashes when telegram unavailable
     def add_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
         return False
 

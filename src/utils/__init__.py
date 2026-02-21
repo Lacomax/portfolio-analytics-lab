@@ -42,6 +42,7 @@ from .retry import (
     retry_with_backoff,
 )
 from .symbol_utils import get_market_prefix
+from .timeout import run_with_timeout
 from .trade_stats import (
     TradeStatsResult,
     calc_closed_trades_stats,
@@ -89,4 +90,6 @@ __all__ = [
     "calc_profit_factor",
     # Symbol display
     "get_market_prefix",
+    # Timeout
+    "run_with_timeout",
 ]

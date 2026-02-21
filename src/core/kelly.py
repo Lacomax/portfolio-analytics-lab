@@ -16,8 +16,6 @@ only reducing geometric growth rate slightly).
 
 from __future__ import annotations
 
-from typing import Any
-
 
 def calculate_kelly_fraction(
     trades_pnl: list[float],
@@ -75,7 +73,7 @@ def calculate_kelly_fraction(
 
 
 def calculate_kelly_from_trades(
-    trades: list[Any],
+    trades: list[dict[str, float] | object],
     min_trades: int = 20,
     default_fraction: float = 0.02,
     max_fraction: float = 0.10,

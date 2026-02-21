@@ -20,6 +20,7 @@ import pandas as pd
 import yfinance as yf
 
 from src.regime.sector_mapping import get_sector
+from src.utils.timeout import run_with_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -116,8 +117,12 @@ class SectorMomentumRanker:
         all_etfs = list(SECTOR_ETFS.values())
 
         try:
-            batch_data = yf.download(
-                all_etfs, period="1mo", progress=False, group_by="ticker"
+            batch_data = run_with_timeout(
+                lambda: yf.download(
+                    all_etfs, period="1mo", progress=False, group_by="ticker"
+                ),
+                timeout=45.0,
+                label="sector ETF batch download",
             )
             batch_ok = batch_data is not None and not batch_data.empty
         except Exception as e:
@@ -142,7 +147,11 @@ class SectorMomentumRanker:
 
                 if etf_data is None or etf_data.empty:
                     # Sequential fallback for missing ETFs
-                    etf_data = yf.download(etf, period="1mo", progress=False)
+                    etf_data = run_with_timeout(
+                        lambda e=etf: yf.download(e, period="1mo", progress=False),
+                        timeout=30.0,
+                        label=f"sector ETF {etf}",
+                    )
 
                 if etf_data is None or etf_data.empty:
                     logger.warning(f"No data returned for sector ETF {etf}")
@@ -311,6 +320,9 @@ def get_sector_ranker(lookback_days: int = 20) -> SectorMomentumRanker:
     """
     Get the singleton SectorMomentumRanker instance.
 
+    Recreates the instance if the requested lookback_days differs from
+    the cached ranker's value.
+
     Args:
         lookback_days: Lookback period for momentum calculation
 
@@ -318,7 +330,7 @@ def get_sector_ranker(lookback_days: int = 20) -> SectorMomentumRanker:
         SectorMomentumRanker instance
     """
     global _ranker
-    if _ranker is None:
+    if _ranker is None or _ranker.lookback_days != lookback_days:
         _ranker = SectorMomentumRanker(lookback_days=lookback_days)
     return _ranker
 

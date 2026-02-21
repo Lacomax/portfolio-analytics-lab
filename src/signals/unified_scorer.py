@@ -23,9 +23,10 @@ Output:
 
 from __future__ import annotations
 
+import inspect
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -154,6 +155,19 @@ DEFAULT_WEIGHTS_RANGING = {
     "volume": _wr.get("volume", 0.15),
     "reversion": _wr.get("reversion", 0.20),
 }
+
+# Validate weight sums — scores may be scaled incorrectly if they don't sum to 1.0
+for _name, _weights in [
+    ("trending", DEFAULT_WEIGHTS_TRENDING),
+    ("ranging", DEFAULT_WEIGHTS_RANGING),
+]:
+    _total = sum(_weights.values())
+    if abs(_total - 1.0) > 0.01:
+        logging.getLogger(__name__).warning(
+            "Scoring weights_%s sum to %.3f (expected 1.0) — scores may be scaled incorrectly",
+            _name,
+            _total,
+        )
 
 # Forex mean-reversion weights: heavy reversion bias for ranging FX pairs
 # Volume = 0 because Yahoo forex volume is meaningless (OTC market, no real volume)
@@ -307,8 +321,6 @@ class UnifiedSignalScorer:
             mapped[name_map.get(k, k)] = v
 
         # Filter to only valid __init__ kwargs
-        import inspect
-
         valid_keys = set(inspect.signature(cls.__init__).parameters.keys()) - {"self"}
         filtered = {k: v for k, v in mapped.items() if k in valid_keys}
         return cls(**filtered)
@@ -966,7 +978,7 @@ class UnifiedSignalScorer:
                 stop_loss=0,
                 target=0,
                 risk_reward=0,
-                timestamp=datetime.now(),
+                timestamp=datetime.now(tz=timezone.utc),
             )
 
         # Calculate all indicators (pass symbol for unique cache key)
@@ -1018,7 +1030,6 @@ class UnifiedSignalScorer:
 
         # Weighted composite score (M3: use configurable weights)
         # Note: Mean reversion is weighted less in trending markets
-        adx = row["adx"] if not np.isnan(row["adx"]) else 20
         if is_forex(symbol):  # Forex: mean-reversion weights
             weights = FOREX_WEIGHTS
         elif adx > ADX_TREND_THRESHOLD:  # Strong trend - use trending weights
@@ -1232,7 +1243,7 @@ class UnifiedSignalScorer:
             stop_loss=stop_loss,
             target=target,
             risk_reward=risk_reward,
-            timestamp=datetime.now(),
+            timestamp=datetime.now(tz=timezone.utc),
             volatility_regime=volatility_regime,
             volatility_pct=atr_pct,
             position_size_mult=position_size_mult,
