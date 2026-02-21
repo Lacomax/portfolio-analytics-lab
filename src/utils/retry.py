@@ -32,7 +32,7 @@ class RetryConfig:
 def retry_with_backoff(
     config: RetryConfig | None = None,
     on_retry: Callable[[int, Exception], None] | None = None,
-) -> Callable:
+) -> Callable[..., Any]:
     """
     Decorator for retrying functions with exponential backoff.
 
@@ -48,9 +48,9 @@ def retry_with_backoff(
     if config is None:
         config = RetryConfig()
 
-    def decorator(func: Callable) -> Callable:
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
             last_exception = None
 
             for attempt in range(config.max_retries + 1):
@@ -168,11 +168,11 @@ class CircuitBreaker:
         """Check if operation is allowed."""
         return self.state != CircuitBreakerState.OPEN
 
-    def __call__(self, func: Callable) -> Callable:
+    def __call__(self, func: Callable[..., Any]) -> Callable[..., Any]:
         """Use as decorator."""
 
         @wraps(func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
             if not self.is_allowed():
                 raise CircuitOpenError(
                     f"Circuit breaker is open. Try again in {self.config.timeout}s"
@@ -239,11 +239,11 @@ class RateLimiter:
             time.sleep(0.1)
         return False
 
-    def __call__(self, func: Callable) -> Callable:
+    def __call__(self, func: Callable[..., Any]) -> Callable[..., Any]:
         """Use as decorator."""
 
         @wraps(func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
             if not self.wait_for_token():
                 raise RateLimitError("Rate limit exceeded")
             return func(*args, **kwargs)
@@ -273,7 +273,7 @@ class APIClient:
         self.circuit_breaker = CircuitBreaker(circuit_config or CircuitBreakerConfig())
         self.rate_limiter = RateLimiter(rate_limit, rate_burst)
 
-    def execute(self, func: Callable, *args, **kwargs) -> Any:
+    def execute(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """
         Execute a function with full protection.
         """
@@ -312,7 +312,7 @@ if __name__ == "__main__":
 
     # Test retry
     @retry_with_backoff(RetryConfig(max_retries=3, base_delay=0.1))
-    def flaky_function():
+    def flaky_function() -> str:
         import random
 
         if random.random() < 0.7:
@@ -329,7 +329,7 @@ if __name__ == "__main__":
     cb = CircuitBreaker(CircuitBreakerConfig(failure_threshold=2, timeout=1.0))
 
     @cb
-    def failing_function():
+    def failing_function() -> None:
         raise ConnectionError("Service unavailable")
 
     for _i in range(5):

@@ -472,7 +472,7 @@ class HybridFetcher:
                 if yahoo_compatible:
                     self.yahoo_limiter.wait_if_needed()
 
-                    def fetch_batch_with_timeout():
+                    def fetch_batch_with_timeout() -> Any:
                         return yf.download(
                             tickers=yahoo_symbols,
                             period=period,
@@ -762,7 +762,7 @@ class HybridFetcher:
 
             # HIGH-2 FIX (2026-01-20): Add timeout using ThreadPoolExecutor
             # yfinance can hang indefinitely on network issues
-            def fetch_with_timeout():
+            def fetch_with_timeout() -> Any:
                 ticker = yf.Ticker(symbol)
                 return ticker.history(period=period, interval=interval)
 
@@ -1019,7 +1019,7 @@ class HybridFetcher:
                             "volume": "sum",
                         }
                     )
-                    .dropna(subset=["close"])  # type: ignore[arg-type]
+                    .dropna(subset=["close"])
                 )
                 logger.debug(f"IBKR: resampled 1h→4h: {len(df)} bars for {symbol}")
 

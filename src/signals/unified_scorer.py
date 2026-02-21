@@ -27,6 +27,7 @@ import inspect
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -304,7 +305,7 @@ class UnifiedSignalScorer:
         self._macro_scorer = MacroScorer()
 
     @classmethod
-    def from_params(cls, params: dict) -> UnifiedSignalScorer:
+    def from_params(cls, params: dict[str, Any]) -> UnifiedSignalScorer:
         """Factory method: create scorer from a flat dict of param overrides.
 
         Maps optimizer-friendly param names to constructor kwargs.
@@ -316,7 +317,7 @@ class UnifiedSignalScorer:
             "bollinger_period": "bb_period",
             "bollinger_std": "bb_std",
         }
-        mapped: dict = {}
+        mapped: dict[str, Any] = {}
         for k, v in params.items():
             mapped[name_map.get(k, k)] = v
 
@@ -1259,8 +1260,8 @@ class UnifiedSignalScorer:
         entry_quality: str,
         confidence: float,
         score: float,
-        trend_details: dict,
-        momentum_details: dict,
+        trend_details: dict[str, Any],
+        momentum_details: dict[str, Any],
     ) -> str:
         """Generate human-readable recommendation."""
         if direction == "NEUTRAL":

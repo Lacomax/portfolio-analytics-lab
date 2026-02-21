@@ -46,6 +46,7 @@ from typing import Any
 
 import pandas as pd
 
+from src.core.commission import calculate_commission
 from src.core.symbol_registry import (
     is_asian,
     is_cfd_index,
@@ -338,8 +339,6 @@ def check_commission_viable(
         return True, "OK"
 
     shares = position_value / price
-    from src.core.commission import calculate_commission
-
     entry_comm = calculate_commission(
         shares, price, symbol, config.commissions, config.leveraged_etfs
     )

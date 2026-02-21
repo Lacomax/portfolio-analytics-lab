@@ -15,6 +15,7 @@ Usage:
 
 import logging
 from datetime import datetime, timedelta
+from typing import Any
 
 import pandas as pd
 import yfinance as yf
@@ -283,7 +284,7 @@ class SectorMomentumRanker:
             if self.get_symbol_sector_category(sym) in hot_sectors
         ]
 
-    def prioritize_signals(self, signals: list[dict]) -> list[dict]:
+    def prioritize_signals(self, signals: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
         Sort signals by sector momentum (hot sectors first).
 

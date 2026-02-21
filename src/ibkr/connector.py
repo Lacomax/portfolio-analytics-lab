@@ -100,7 +100,7 @@ class AccountInfo:
     available_funds: float
     excess_liquidity: float
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, object]:
         return {
             "account_id": self.account_id,
             "net_liquidation": self.net_liquidation,
@@ -169,9 +169,9 @@ class IBKRConnector:
         self._reconnecting = False  # Prevents recursive reconnect loops
 
         # Callbacks
-        self.on_connected_callback: Callable | None = None
-        self.on_disconnected_callback: Callable | None = None
-        self.on_error_callback: Callable | None = None
+        self.on_connected_callback: Callable[[], None] | None = None
+        self.on_disconnected_callback: Callable[[], None] | None = None
+        self.on_error_callback: Callable[[int, int, str], None] | None = None
 
         # Farm status tracking (set by IB info codes 2104/2108)
         self.market_data_farm_ok: bool = False
@@ -615,7 +615,7 @@ class IBKRConnector:
             logger.error(f"Error getting account summary: {e}")
             return None
 
-    def get_positions(self) -> list[dict]:
+    def get_positions(self) -> list[dict[str, Any]]:
         """
         Obtiene todas las posiciones abiertas
 
@@ -733,7 +733,7 @@ class IBKRConnector:
         security_type: str = "STK",
         exchange: str = "SMART",
         currency: str = "USD",
-    ) -> dict | None:
+    ) -> dict[str, Any] | None:
         """
         Obtiene datos de mercado en tiempo real
 
@@ -788,7 +788,7 @@ class IBKRConnector:
         currency: str = "USD",
         use_rth: bool = True,
         what_to_show: str | None = None,
-    ) -> list[dict] | None:
+    ) -> list[dict[str, Any]] | None:
         """
         Obtiene datos históricos
 

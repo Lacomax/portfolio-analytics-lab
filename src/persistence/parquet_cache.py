@@ -125,7 +125,7 @@ class ParquetCache:
         self._ensure_directories()
 
         # Load freshness metadata
-        self._freshness: dict[str, dict] = self._load_freshness()
+        self._freshness: dict[str, dict[str, str | int]] = self._load_freshness()
 
     def _ensure_directories(self) -> None:
         """Create cache directories if they don't exist."""
@@ -145,7 +145,7 @@ class ParquetCache:
         lock_path = self._get_freshness_path().with_suffix(".json.lock")
         return FileLock(str(lock_path), timeout=LOCK_TIMEOUT_SECONDS)
 
-    def _load_freshness(self) -> dict[str, dict]:
+    def _load_freshness(self) -> dict[str, dict[str, str | int]]:
         """Load freshness metadata from disk with file locking."""
         path = self._get_freshness_path()
         if path.exists():
@@ -453,7 +453,7 @@ class ParquetCache:
 
         if meta and "last_bar_timestamp" in meta:
             try:
-                return datetime.fromisoformat(meta["last_bar_timestamp"])
+                return datetime.fromisoformat(str(meta["last_bar_timestamp"]))
             except (ValueError, TypeError):
                 pass
 
@@ -488,7 +488,7 @@ class ParquetCache:
             return True
 
         try:
-            last_update = datetime.fromisoformat(last_update_str)
+            last_update = datetime.fromisoformat(str(last_update_str))
         except (ValueError, TypeError):
             return True
 
@@ -553,7 +553,7 @@ class ParquetCache:
             # Return existing cache on error
             return self.get_ohlcv(symbol, interval)
 
-    def get_cache_stats(self) -> dict:
+    def get_cache_stats(self) -> dict[str, object]:
         """Get cache statistics.
 
         Returns:
@@ -593,7 +593,7 @@ class ParquetCache:
         newest = None
         for meta in self._freshness.values():
             try:
-                bar_dt = datetime.fromisoformat(meta.get("last_bar_timestamp", ""))
+                bar_dt = datetime.fromisoformat(str(meta.get("last_bar_timestamp", "")))
                 if oldest is None or bar_dt < oldest:
                     oldest = bar_dt
                 if newest is None or bar_dt > newest:

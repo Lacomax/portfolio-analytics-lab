@@ -786,6 +786,11 @@ class Config:
                 friday_close_times=stocks_cfg.get(
                     "friday_close_times", {"default": "15:30"}
                 ),
+                allow_overnight_stocks=stocks_cfg.get("allow_overnight_stocks", True),
+                protective_close_loss_pct=stocks_cfg.get(
+                    "protective_close_loss_pct", -2.0
+                ),
+                protective_close_vix=stocks_cfg.get("protective_close_vix", 30.0),
             ),
             crypto=OvernightCryptoConfig(
                 ignore_day_of_week=crypto_cfg.get("ignore_day_of_week", True),
@@ -896,11 +901,13 @@ class Config:
                 leveraged=trailing.get("leveraged", 3.0),
             ),
             breakeven=MaxBreakevenConfig(
-                crypto_pct=breakeven.get("crypto_pct", 0.75),  # CPCV 2026-02-13 rerun
+                crypto_pct=breakeven.get("crypto_pct", 1.25),  # Staged CPCV 2026-02-16
                 stock_pct=breakeven.get("stock_pct", 0.5),  # CPCV 2026-02-16
             ),
             partial_exit=MaxPartialExitConfig(
-                crypto_pct=partial_exit.get("crypto_pct", 2.0),  # CPCV 2026-02-13 rerun
+                crypto_pct=partial_exit.get(
+                    "crypto_pct", 1.5
+                ),  # Staged CPCV 2026-02-16
                 stock_pct=partial_exit.get("stock_pct", 2.0),  # CPCV 2026-02-13 rerun
                 exit_fraction=partial_exit.get("exit_fraction", 0.5),
             ),
@@ -1336,7 +1343,7 @@ class Config:
             leveraged_etfs=raw.get("leveraged_etfs", True),
         )
 
-    def get_indicator_params_for_market(self, market: str) -> dict:
+    def get_indicator_params_for_market(self, market: str) -> dict[str, Any]:
         """Return merged indicator params for a specific market.
 
         Per-market overrides from config.yaml indicators.per_market section

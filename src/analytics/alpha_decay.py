@@ -21,6 +21,7 @@ Early detection allows rebalancing before major losses.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 import numpy as np
 
@@ -46,7 +47,7 @@ class AlphaDecayMetrics:
 
 
 def calculate_sharpe(
-    trades: list[dict], risk_free_rate: float = 0.05, is_crypto: bool = False
+    trades: list[dict[str, Any]], risk_free_rate: float = 0.05, is_crypto: bool = False
 ) -> float:
     """
     Calculate Sharpe ratio from trade list.
@@ -81,7 +82,7 @@ def calculate_sharpe(
     return float(sharpe_annualized)
 
 
-def calculate_win_rate(trades: list[dict]) -> float:
+def calculate_win_rate(trades: list[dict[str, Any]]) -> float:
     """Calculate win rate from trades.
 
     FIX (2026-02-02): Use > 1 threshold to exclude breakevens (±$1).
@@ -98,7 +99,7 @@ def calculate_win_rate(trades: list[dict]) -> float:
     return (wins / decisive_trades * 100) if decisive_trades > 0 else 0.0
 
 
-def calculate_profit_factor(trades: list[dict]) -> float:
+def calculate_profit_factor(trades: list[dict[str, Any]]) -> float:
     """Calculate profit factor from trades.
 
     FIX (2026-02-02): Use > 1 threshold to exclude breakevens.
@@ -116,7 +117,9 @@ def calculate_profit_factor(trades: list[dict]) -> float:
     return float(gross_profit / gross_loss)
 
 
-def filter_trades_by_days(trades: list[dict], days: int) -> list[dict]:
+def filter_trades_by_days(
+    trades: list[dict[str, Any]], days: int
+) -> list[dict[str, Any]]:
     """Filter trades to last N days."""
     if not trades:
         return []
@@ -146,7 +149,7 @@ def filter_trades_by_days(trades: list[dict], days: int) -> list[dict]:
 
 
 def detect_alpha_decay(
-    trades: list[dict],
+    trades: list[dict[str, Any]],
     min_trades_30d: int = 10,
     min_trades_6m: int = 30,
     sharpe_threshold: float = 0.7,
@@ -259,7 +262,7 @@ def detect_alpha_decay(
     )
 
 
-def check_all_portfolios(state: dict) -> dict[str, AlphaDecayMetrics]:
+def check_all_portfolios(state: dict[str, Any]) -> dict[str, AlphaDecayMetrics]:
     """
     Check alpha decay for all portfolios.
 

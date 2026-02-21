@@ -17,6 +17,29 @@ Usage:
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
+
+
+def _get_float(trade: object, field: str, default: float = 0.0) -> float:
+    """Get a numeric field from a Trade object or dict, returning float."""
+    if isinstance(trade, dict):
+        val = trade.get(field, default)
+    else:
+        val = getattr(trade, field, default)
+    if isinstance(val, (int, float)):
+        return float(val)
+    return default
+
+
+def _get_str(trade: object, field: str, default: str = "") -> str:
+    """Get a string field from a Trade object or dict, returning str."""
+    if isinstance(trade, dict):
+        val = trade.get(field, default)
+    else:
+        val = getattr(trade, field, default)
+    if isinstance(val, str):
+        return val
+    return default
 
 
 def _get_field(
@@ -28,7 +51,7 @@ def _get_field(
     return getattr(trade, field, default)
 
 
-def calculate_slippage(trades: list) -> dict:
+def calculate_slippage(trades: list[object]) -> dict[str, Any]:
     """Calculate per-trade arrival price slippage.
 
     Slippage = (entry_price - signal_price) / signal_price * 100
@@ -39,15 +62,15 @@ def calculate_slippage(trades: list) -> dict:
         Dict with avg_slippage_pct, median_slippage_pct, total_slippage_usd,
         num_trades_with_signal_price, trades (list of per-trade slippage dicts)
     """
-    results = []
+    results: list[dict[str, Any]] = []
     total_slippage_usd = 0.0
 
     for trade in trades:
-        signal_price = _get_field(trade, "signal_price", 0)
-        entry_price = _get_field(trade, "entry_price", 0)
-        shares = _get_field(trade, "shares", 0)
-        direction = _get_field(trade, "direction", "long")
-        symbol = _get_field(trade, "symbol", "")
+        signal_price = _get_float(trade, "signal_price")
+        entry_price = _get_float(trade, "entry_price")
+        shares = _get_float(trade, "shares")
+        direction = _get_str(trade, "direction", "long")
+        symbol = _get_str(trade, "symbol")
 
         if signal_price <= 0 or entry_price <= 0:
             continue
@@ -83,7 +106,7 @@ def calculate_slippage(trades: list) -> dict:
             "trades": [],
         }
 
-    slippages = [r["slippage_pct"] for r in results]
+    slippages: list[float] = [float(r["slippage_pct"]) for r in results]
     slippages_sorted = sorted(slippages)
     n = len(slippages_sorted)
     median = (
@@ -101,19 +124,19 @@ def calculate_slippage(trades: list) -> dict:
     }
 
 
-def slippage_by_symbol(trades: list) -> dict[str, dict]:
+def slippage_by_symbol(trades: list[object]) -> dict[str, dict[str, Any]]:
     """Average slippage grouped by symbol.
 
     Returns dict of symbol -> {avg_slippage_pct, count, total_slippage_usd}
     """
-    by_symbol: dict[str, list] = {}
+    by_symbol: dict[str, list[dict[str, float]]] = {}
 
     for trade in trades:
-        signal_price = _get_field(trade, "signal_price", 0)
-        entry_price = _get_field(trade, "entry_price", 0)
-        shares = _get_field(trade, "shares", 0)
-        direction = _get_field(trade, "direction", "long")
-        symbol = _get_field(trade, "symbol", "")
+        signal_price = _get_float(trade, "signal_price")
+        entry_price = _get_float(trade, "entry_price")
+        shares = _get_float(trade, "shares")
+        direction = _get_str(trade, "direction", "long")
+        symbol = _get_str(trade, "symbol")
 
         if signal_price <= 0 or entry_price <= 0:
             continue
@@ -127,7 +150,7 @@ def slippage_by_symbol(trades: list) -> dict[str, dict]:
 
         by_symbol.setdefault(symbol, []).append({"pct": slip_pct, "usd": slip_usd})
 
-    result = {}
+    result: dict[str, dict[str, Any]] = {}
     for sym, slips in by_symbol.items():
         pcts = [s["pct"] for s in slips]
         usds = [s["usd"] for s in slips]
@@ -144,19 +167,19 @@ def slippage_by_symbol(trades: list) -> dict[str, dict]:
     )
 
 
-def slippage_by_portfolio(trades: list) -> dict[str, dict]:
+def slippage_by_portfolio(trades: list[object]) -> dict[str, dict[str, Any]]:
     """Average slippage grouped by portfolio.
 
     Returns dict of portfolio -> {avg_slippage_pct, count, total_slippage_usd}
     """
-    by_portfolio: dict[str, list] = {}
+    by_portfolio: dict[str, list[dict[str, float]]] = {}
 
     for trade in trades:
-        signal_price = _get_field(trade, "signal_price", 0)
-        entry_price = _get_field(trade, "entry_price", 0)
-        shares = _get_field(trade, "shares", 0)
-        direction = _get_field(trade, "direction", "long")
-        portfolio = _get_field(trade, "portfolio", "unknown")
+        signal_price = _get_float(trade, "signal_price")
+        entry_price = _get_float(trade, "entry_price")
+        shares = _get_float(trade, "shares")
+        direction = _get_str(trade, "direction", "long")
+        portfolio = _get_str(trade, "portfolio", "unknown")
 
         if signal_price <= 0 or entry_price <= 0:
             continue
@@ -172,7 +195,7 @@ def slippage_by_portfolio(trades: list) -> dict[str, dict]:
             {"pct": slip_pct, "usd": slip_usd}
         )
 
-    result = {}
+    result: dict[str, dict[str, Any]] = {}
     for pf, slips in by_portfolio.items():
         pcts = [s["pct"] for s in slips]
         usds = [s["usd"] for s in slips]
@@ -185,26 +208,26 @@ def slippage_by_portfolio(trades: list) -> dict[str, dict]:
     return result
 
 
-def slippage_by_hour(trades: list) -> dict[int, dict]:
+def slippage_by_hour(trades: list[object]) -> dict[int, dict[str, Any]]:
     """Average slippage grouped by hour-of-day (0-23).
 
     Helps identify bad execution windows (e.g. market open/close).
 
     Returns dict of hour -> {avg_slippage_pct, count}
     """
-    by_hour: dict[int, list] = {}
+    by_hour: dict[int, list[float]] = {}
 
     for trade in trades:
-        signal_price = _get_field(trade, "signal_price", 0)
-        entry_price = _get_field(trade, "entry_price", 0)
-        direction = _get_field(trade, "direction", "long")
+        signal_price = _get_float(trade, "signal_price")
+        entry_price = _get_float(trade, "entry_price")
+        direction = _get_str(trade, "direction", "long")
         entry_time = _get_field(trade, "entry_time")
 
         if signal_price <= 0 or entry_price <= 0:
             continue
 
         # Parse entry_time
-        hour = None
+        hour: int | None = None
         if isinstance(entry_time, datetime):
             hour = entry_time.hour
         elif isinstance(entry_time, str) and entry_time:
@@ -224,7 +247,7 @@ def slippage_by_hour(trades: list) -> dict[int, dict]:
 
         by_hour.setdefault(hour, []).append(slip_pct)
 
-    result = {}
+    result: dict[int, dict[str, Any]] = {}
     for h in sorted(by_hour.keys()):
         pcts = by_hour[h]
         result[h] = {
@@ -235,7 +258,7 @@ def slippage_by_hour(trades: list) -> dict[int, dict]:
     return result
 
 
-def implementation_shortfall(trades: list) -> float:
+def implementation_shortfall(trades: list[object]) -> float:
     """Calculate total implementation shortfall in USD.
 
     Implementation shortfall = sum of (actual fill price - signal price) * shares
@@ -243,10 +266,10 @@ def implementation_shortfall(trades: list) -> float:
     """
     total = 0.0
     for trade in trades:
-        signal_price = _get_field(trade, "signal_price", 0)
-        entry_price = _get_field(trade, "entry_price", 0)
-        shares = _get_field(trade, "shares", 0)
-        direction = _get_field(trade, "direction", "long")
+        signal_price = _get_float(trade, "signal_price")
+        entry_price = _get_float(trade, "entry_price")
+        shares = _get_float(trade, "shares")
+        direction = _get_str(trade, "direction", "long")
 
         if signal_price <= 0 or entry_price <= 0:
             continue

@@ -26,6 +26,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from typing import Any
 
 import pandas as pd
 
@@ -124,8 +125,8 @@ class Scanner:
         strategy: UnifiedSignalScorer,
         data_fetcher: HybridFetcher,
         price_fetcher: PriceFetcher,
-        calendar,
-        sector_regime,
+        calendar: Any,
+        sector_regime: Any,
         validated_symbols: dict[str, str],
         portfolios: dict[str, Portfolio],
         state_manager: StateManager,
@@ -153,7 +154,7 @@ class Scanner:
         self._price_cache_lock = threading.RLock()
 
         # Thread-safe signal cache
-        self._signal_cache: dict[str, dict] = {}
+        self._signal_cache: dict[str, dict[str, Any]] = {}
         self._signal_cache_lock = threading.RLock()
 
         # Thread-safe correlation cache
@@ -256,7 +257,7 @@ class Scanner:
 
     def evaluate_signal(
         self, symbol: str, df: pd.DataFrame | None = None
-    ) -> dict | None:
+    ) -> dict[str, Any] | None:
         """Evaluate trading signal for a symbol."""
         try:
             if df is None:
@@ -289,7 +290,7 @@ class Scanner:
             self._logger.warning(f"Signal evaluation failed for {symbol}: {e}")
         return None
 
-    def get_signal_smart(self, symbol: str) -> dict | None:
+    def get_signal_smart(self, symbol: str) -> dict[str, Any] | None:
         """Get signal with smart caching (thread-safe)."""
         cache_key = symbol
         now = time.time()
@@ -321,7 +322,7 @@ class Scanner:
 
         return signal
 
-    def generate_fresh_signal(self, symbol: str) -> dict | None:
+    def generate_fresh_signal(self, symbol: str) -> dict[str, Any] | None:
         """Generate a fresh signal (bypass cache)."""
         return self.evaluate_signal(symbol)
 
@@ -356,7 +357,7 @@ class Scanner:
         """Sort symbols by market priority: international > leveraged > crypto > US."""
         leveraged_etfs = self.config.leveraged_etfs
 
-        def priority(s):
+        def priority(s: str) -> int:
             if self._is_international(s):
                 return 0
             if is_leveraged_etf(s, leveraged_etfs):
@@ -519,7 +520,7 @@ class Scanner:
         current_vix: float,
         scan_count: int,
         get_vix_adjustment: Callable[[], float],
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         """Scan all symbols for trading signals using batch fetching.
 
         Args:
@@ -775,7 +776,7 @@ class Scanner:
 
     def _build_portfolio_flags(
         self,
-        signals: list[dict],
+        signals: list[dict[str, Any]],
         current_regime: str,
         crypto_regime: str,
         current_vix: float,

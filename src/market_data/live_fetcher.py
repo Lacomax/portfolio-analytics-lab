@@ -15,6 +15,7 @@ Features:
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -282,7 +283,7 @@ class LiveMarketFetcher:
                 results[symbol] = quote
         return results
 
-    def get_market_momentum(self, symbol: str, lookback: int = 20) -> dict:
+    def get_market_momentum(self, symbol: str, lookback: int = 20) -> dict[str, Any]:
         """
         Calculate quick market momentum metrics.
 
@@ -356,7 +357,7 @@ class LiveMarketFetcher:
 
     def scan_momentum(
         self, symbols: list[str], min_momentum: float = 10.0
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         """
         Scan multiple symbols for momentum signals.
 
@@ -386,7 +387,9 @@ class LiveMarketFetcher:
         return results
 
 
-def scan_live_market(symbols: list[str] | None = None, min_momentum: float = 5.0):
+def scan_live_market(
+    symbols: list[str] | None = None, min_momentum: float = 5.0
+) -> list[dict[str, Any]] | None:
     """
     Quick utility to scan the market for momentum.
 
@@ -423,7 +426,7 @@ def scan_live_market(symbols: list[str] | None = None, min_momentum: float = 5.0
     if not results:
         print("\nNo symbols meet the momentum threshold.")
         print("Try reducing min_momentum parameter.")
-        return
+        return None
 
     print(f"\nFound {len(results)} symbols with momentum >= {min_momentum}:")
     print("-" * 70)

@@ -18,7 +18,7 @@ import logging
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
@@ -43,7 +43,9 @@ except ImportError:
     FILE_LOCK_AVAILABLE = False
 
 
-def _locked_json_update(filepath: Path, updater_fn: "Callable[[list], list]") -> None:
+def _locked_json_update(
+    filepath: Path, updater_fn: "Callable[[list[Any]], list[Any]]"
+) -> None:
     """Read a JSON list file, apply updater_fn, and write back -- with file locking.
 
     Args:
@@ -51,15 +53,16 @@ def _locked_json_update(filepath: Path, updater_fn: "Callable[[list], list]") ->
         updater_fn: Function that receives the current list and returns the updated list.
     """
 
-    def _read_existing() -> list:
+    def _read_existing() -> list[Any]:
         if filepath.exists():
             try:
-                return json.loads(filepath.read_text(encoding="utf-8"))
+                result: list[Any] = json.loads(filepath.read_text(encoding="utf-8"))
+                return result
             except json.JSONDecodeError:
                 return []
         return []
 
-    def _write(data: list) -> None:
+    def _write(data: list[Any]) -> None:
         filepath.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     if FILE_LOCK_AVAILABLE:

@@ -15,7 +15,7 @@ from typing import Any
 # =========================================================================
 
 
-def extract_portfolios(state: dict) -> dict:
+def extract_portfolios(state: dict[str, Any]) -> dict[str, Any]:
     """Extract portfolios dict from V4 state (V4 has nested 'portfolios' key).
 
     V4 structure: {"portfolios": {"conservative": {...}, ...}, "metadata": {...}}
@@ -26,7 +26,11 @@ def extract_portfolios(state: dict) -> dict:
     return dict(state.get("portfolios", state))
 
 
-def unpack_portfolios(state: dict) -> tuple[dict, dict, dict, dict, dict]:
+def unpack_portfolios(
+    state: dict[str, Any],
+) -> tuple[
+    dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]
+]:
     """Extract and unpack all 5 portfolios from state.
 
     Returns: (conservative, hybrid, smart, carver, max) dicts.
@@ -84,7 +88,7 @@ def calc_position_pnl(pos: dict[str, Any], live_price: float) -> float:
 
 
 def calc_open_positions_pnl(
-    positions: list[dict], live_prices: dict[str, float]
+    positions: list[dict[str, Any]], live_prices: dict[str, float]
 ) -> tuple[float, float, float]:
     """Calculate gross P&L and fees for open positions (multiplier-aware).
 
@@ -285,7 +289,7 @@ def truncate_message(msg: str, max_length: int = 4096) -> str:
     return truncated + suffix
 
 
-def format_signal_detail(signal: dict) -> str:
+def format_signal_detail(signal: dict[str, Any]) -> str:
     """Format detailed signal info for expanded view.
 
     Args:

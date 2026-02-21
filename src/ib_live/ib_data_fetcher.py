@@ -229,7 +229,7 @@ class IBDataFetcher:
             self._log.debug("IB historical failed for %s: %s", symbol, e)
             return None
 
-    def _bars_to_df(self, bars: list) -> pd.DataFrame:
+    def _bars_to_df(self, bars: list[Any]) -> pd.DataFrame:
         """Convert IB BarData list to pandas DataFrame matching Yahoo format."""
         data = [
             {

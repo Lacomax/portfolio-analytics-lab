@@ -20,7 +20,7 @@ Usage:
     print(f"Win rate: {stats['win_count']}/{stats['total_positions']}")
 """
 
-from typing import TypedDict
+from typing import Any, TypedDict
 
 
 class TradeStatsResult(TypedDict):
@@ -35,7 +35,7 @@ class TradeStatsResult(TypedDict):
     breakeven_count: int  # Number of positions with exactly 0 P&L
 
 
-def calc_closed_trades_stats(trades: list[dict]) -> TradeStatsResult:
+def calc_closed_trades_stats(trades: list[dict[str, Any]]) -> TradeStatsResult:
     """
     Calculate statistics for closed trades, properly combining partial exits.
 
@@ -112,7 +112,7 @@ def calc_closed_trades_stats(trades: list[dict]) -> TradeStatsResult:
     )
 
 
-def calc_win_rate(trades: list[dict]) -> float:
+def calc_win_rate(trades: list[dict[str, Any]]) -> float:
     """
     Calculate win rate as percentage, properly handling partial exits.
 
@@ -134,7 +134,7 @@ def calc_win_rate(trades: list[dict]) -> float:
 
 
 def calc_sharpe_ratio(
-    trades: list[dict],
+    trades: list[dict[str, Any]],
     risk_free_rate: float = 0.05,
     trading_days: int = 250,
 ) -> float:
@@ -186,7 +186,7 @@ def calc_sharpe_ratio(
     return float(round(sharpe, 2))
 
 
-def calc_profit_factor(trades: list[dict]) -> float:
+def calc_profit_factor(trades: list[dict[str, Any]]) -> float:
     """
     Calculate profit factor (gross profits / gross losses).
 

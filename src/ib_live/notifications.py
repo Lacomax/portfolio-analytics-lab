@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import time as _time
+from typing import Any
 
 # ── Telegram Notifications (optional — never crash trader) ───────────────────
 try:
@@ -24,16 +25,16 @@ except ImportError:
     _NOTIFICATIONS_AVAILABLE = False
 
     # Stub: matches real signature loosely to avoid crashes when telegram unavailable
-    def add_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
+    def add_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]  # noqa: E302
         return False
 
-    def add_entry_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
+    def add_entry_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]  # noqa: E302
         return False
 
-    def add_exit_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
+    def add_exit_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]  # noqa: E302
         return False
 
-    def add_partial_exit_notification(*_args, **_kwargs) -> bool:  # type: ignore[misc]  # noqa: E302
+    def add_partial_exit_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]  # noqa: E302
         return False
 
 

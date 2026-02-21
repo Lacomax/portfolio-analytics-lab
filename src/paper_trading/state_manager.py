@@ -22,9 +22,11 @@ import json
 import logging
 import os
 import shutil
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from src.core.types import Position, Trade
 from src.paper_trading.constants import (
@@ -82,7 +84,7 @@ class StateManager:
     # =========================================================================
 
     @staticmethod
-    def parse_datetime(value) -> datetime | None:
+    def parse_datetime(value: Any) -> datetime | None:
         """Parse datetime from string or return None."""
         if value is None:
             return None
@@ -94,7 +96,7 @@ class StateManager:
             return None
 
     @staticmethod
-    def safe_float(value, default: float = 0.0) -> float:
+    def safe_float(value: Any, default: float = 0.0) -> float:
         """Safely convert value to float."""
         try:
             return float(value) if value is not None else default
@@ -109,7 +111,7 @@ class StateManager:
         self,
         portfolios: dict[str, Portfolio],
         initial_capital: float,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Load state from JSON file into portfolios.
 
         Args:
@@ -216,7 +218,9 @@ class StateManager:
 
         return metadata
 
-    def _migrate_state(self, state: dict, from_version: int) -> dict:
+    def _migrate_state(
+        self, state: dict[str, Any], from_version: int
+    ) -> dict[str, Any]:
         """Apply state schema migrations from from_version to CURRENT_SCHEMA_VERSION.
 
         Each migration function transforms the state dict in place.
@@ -240,7 +244,7 @@ class StateManager:
         )
         return state
 
-    def _load_positions(self, portfolio: Portfolio, positions_data: list) -> None:
+    def _load_positions(self, portfolio: Portfolio, positions_data: list[Any]) -> None:
         """Load positions from list into portfolio using core Position type.
 
         Matches v3 JSON schema: position_details is a list of dicts.
@@ -302,7 +306,7 @@ class StateManager:
             except (ValueError, TypeError, KeyError) as e:
                 self._logger.warning(f"Error loading position: {e}")
 
-    def _load_trades(self, portfolio: Portfolio, trades_data: list) -> None:
+    def _load_trades(self, portfolio: Portfolio, trades_data: list[Any]) -> None:
         """Load trades from list into portfolio using core Trade type.
 
         Matches v3 JSON schema: trades_history is a list of dicts.
@@ -327,7 +331,7 @@ class StateManager:
                 self._logger.warning(f"Error loading trade: {e}")
 
     def _load_recently_closed(
-        self, portfolio: Portfolio, recently_closed_data: dict
+        self, portfolio: Portfolio, recently_closed_data: dict[str, Any]
     ) -> None:
         """Load recently closed symbols."""
         for symbol, dt_str in recently_closed_data.items():
@@ -537,7 +541,7 @@ class StateManager:
 
     def save_signals(
         self,
-        signals: list[dict],
+        signals: list[dict[str, Any]],
         scan_count: int,
         current_regime: str,
         crypto_regime: str,
@@ -565,7 +569,7 @@ class StateManager:
         portfolio_name: str,
         symbol: str,
         reason: str = "",
-        details: dict | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         """Log a trading decision to JSONL file."""
         try:
@@ -646,11 +650,11 @@ class StateManager:
         self,
         portfolios: dict[str, Portfolio],
         cleanup_hours: float,
-        correlation_cache: dict,
-        correlation_cache_lock,
+        correlation_cache: dict[str, Any],
+        correlation_cache_lock: threading.Lock,
         correlation_cache_ttl: float,
-        signal_cache: dict,
-        signal_cache_lock,
+        signal_cache: dict[str, Any],
+        signal_cache_lock: threading.RLock,
     ) -> None:
         """Clean up old data to prevent memory leaks.
 

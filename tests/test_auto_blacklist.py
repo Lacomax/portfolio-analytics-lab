@@ -136,6 +136,20 @@ class TestCheckSymbolPerformance:
         ok, _ = check_symbol_performance("AAPL", snapshot, config)
         assert ok is True
 
+    def test_breakeven_trade_breaks_streak(self) -> None:
+        """A breakeven trade (pnl=0.0) should break the consecutive loss streak."""
+        config = _make_config(consecutive_losses=4)
+        trades = [
+            _make_trade("AAPL", -20.0, hours_ago=5),
+            _make_trade("AAPL", -15.0, hours_ago=4),
+            _make_trade("AAPL", 0.0, hours_ago=3),  # breakeven breaks streak
+            _make_trade("AAPL", -10.0, hours_ago=2),
+            _make_trade("AAPL", -10.0, hours_ago=1),  # only 2 consecutive, not 4
+        ]
+        snapshot = _make_snapshot(trades)
+        ok, _ = check_symbol_performance("AAPL", snapshot, config)
+        assert ok is True
+
     def test_mixed_symbols_only_checks_target(self) -> None:
         config = _make_config(consecutive_losses=3)
         trades = [

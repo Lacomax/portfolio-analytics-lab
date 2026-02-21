@@ -298,7 +298,7 @@ def get_contract(
     contract = create_ib_contract(symbol, connector)
     if contract:
         contract_cache[symbol] = contract
-    return contract  # type: ignore[no-any-return]
+    return contract
 
 
 def get_current_price(

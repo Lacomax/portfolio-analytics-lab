@@ -18,6 +18,9 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
+MUNICH_TZ: Any = None
+ET_TZ: Any = None
+PYTZ_AVAILABLE = False
 try:
     import pytz  # type: ignore[import-untyped,unused-ignore]
 
@@ -25,8 +28,7 @@ try:
     ET_TZ = pytz.timezone("US/Eastern")
     PYTZ_AVAILABLE = True
 except ImportError:
-    MUNICH_TZ = ET_TZ = None
-    PYTZ_AVAILABLE = False
+    pass
 
 # File locking for safe concurrent access
 try:
@@ -244,7 +246,7 @@ except ImportError:
 ALERT_STATE_FILE = Path(__file__).parent / "data" / "telegram_alerts.json"
 
 
-def _load_alert_state() -> dict:
+def _load_alert_state() -> dict[str, Any]:
     """Load persisted alert state from file with locking (M1)."""
     if ALERT_STATE_FILE.exists():
         data = safe_read_json(ALERT_STATE_FILE)
@@ -254,7 +256,7 @@ def _load_alert_state() -> dict:
     return {}
 
 
-def _save_alert_state(state: dict):
+def _save_alert_state(state: dict[str, Any]) -> None:
     """Save alert state to file using atomic write (D1).
 
     LOW FIX: Also cleans up entries older than 30 days to prevent memory leak.
@@ -309,10 +311,10 @@ def check_ib_gateway() -> dict[str, Any]:
         return {"status": "error", "reason": str(e)[:30]}
 
 
-async def async_read_json(file_path: Path) -> dict | None:
+async def async_read_json(file_path: Path) -> dict[str, Any] | None:
     """Read JSON file asynchronously with file locking to prevent race conditions."""
 
-    def _read():
+    def _read() -> dict[str, Any] | None:
         if not file_path.exists():
             return None
 
@@ -323,11 +325,13 @@ async def async_read_json(file_path: Path) -> dict | None:
             if FILE_LOCK_AVAILABLE:
                 lock = filelock.FileLock(lock_file, timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
                 with lock, open(file_path, encoding="utf-8") as f:
-                    return json.load(f)
+                    result: dict[str, Any] = json.load(f)
+                    return result
             else:
                 # Fallback without locking
                 with open(file_path, encoding="utf-8") as f:
-                    return json.load(f)
+                    result_fallback: dict[str, Any] = json.load(f)
+                    return result_fallback
         except Exception as lock_err:
             # A1 FIX: Don't read without lock - could get corrupted data
             if FILE_LOCK_AVAILABLE and isinstance(lock_err, filelock.Timeout):  # pyright: ignore[reportPossiblyUnboundVariable]
@@ -346,7 +350,7 @@ async def async_read_json(file_path: Path) -> dict | None:
         return None
 
 
-def atomic_write_json(file_path: Path, data: dict) -> bool:
+def atomic_write_json(file_path: Path, data: dict[str, Any]) -> bool:
     """Write JSON file atomically. Delegates to safe_write_json from file_io."""
     return safe_write_json(str(file_path), data)
 
@@ -439,13 +443,13 @@ class TradingTelegramBot:
             self._trading_calendar = TradingCalendar()
         return self._trading_calendar
 
-    def _get_regime_detector(self):
+    def _get_regime_detector(self) -> Any:
         """Get or create MarketRegimeDetector singleton."""
         if self._regime_detector is None and REGIME_AVAILABLE:
             self._regime_detector = MarketRegimeDetector()  # pyright: ignore[reportPossiblyUnboundVariable]
         return self._regime_detector
 
-    def _get_sector_detector(self):
+    def _get_sector_detector(self) -> Any:
         """Get or create SectorRegimeDetector singleton."""
         if self._sector_detector is None and REGIME_AVAILABLE:
             self._sector_detector = SectorRegimeDetector()  # pyright: ignore[reportPossiblyUnboundVariable]
@@ -485,12 +489,12 @@ class TradingTelegramBot:
     # IB Live V4 Helpers
     # =========================================================================
 
-    async def _read_ib_live_v4_state(self) -> dict | None:
+    async def _read_ib_live_v4_state(self) -> dict[str, Any] | None:
         """Read IB Live V4 state file."""
         ib_state_file = Path(__file__).parent / "data" / "ib_live_v4.json"
         return await async_read_json(ib_state_file)
 
-    def _check_ib_v4_heartbeat(self) -> tuple[bool, dict | None]:
+    def _check_ib_v4_heartbeat(self) -> tuple[bool, dict[str, Any] | None]:
         """Check if IB Live V4 is running.
 
         Returns:
@@ -512,7 +516,7 @@ class TradingTelegramBot:
             logger.debug(f"Could not parse IB V4 heartbeat: {e}")
             return False, None
 
-    def _extract_ib_positions(self, state: dict) -> list[dict]:
+    def _extract_ib_positions(self, state: dict[str, Any]) -> list[dict[str, Any]]:
         """Extract positions from IB Live V4 state (IBPositionBridge format -> flat list).
 
         Converts the dict-of-bridges format used by ib_live_v4.py into a flat
@@ -538,7 +542,7 @@ class TradingTelegramBot:
             positions.append(pos)
         return positions
 
-    def _build_ib_portfolio_data(self, ib_state: dict) -> dict:
+    def _build_ib_portfolio_data(self, ib_state: dict[str, Any]) -> dict[str, Any]:
         """Convert IB Live V4 state to paper-portfolio-compatible pdata dict.
 
         This adapter allows reusing _calc_portfolio_stats() for IB data.
@@ -883,7 +887,7 @@ class TradingTelegramBot:
             logger.exception(f"Unexpected error sending message: {e}")
             return False
 
-    def _register_handlers(self, app) -> None:
+    def _register_handlers(self, app: Application) -> None:  # type: ignore[type-arg]
         """Register all command and callback handlers (E2 refactor).
 
         Args:
@@ -930,7 +934,7 @@ class TradingTelegramBot:
             MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_unknown)
         )
 
-    def _schedule_jobs(self, app) -> None:
+    def _schedule_jobs(self, app: Application) -> None:  # type: ignore[type-arg]
         """Schedule background jobs for alerts and notifications (E2 refactor).
 
         Args:
@@ -1047,27 +1051,37 @@ class TradingTelegramBot:
         finally:
             logger.info("Telegram bot polling stopped - process exiting")
 
-    async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_start(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show quick-start menu. Delegates to commands_basic."""
         await _cmd_basic.cmd_start(update, context, self)
 
-    async def cmd_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_help(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show help. Delegates to commands_basic."""
         await _cmd_basic.cmd_help(update, context, self)
 
-    async def handle_unknown(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def handle_unknown(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle non-command messages. Delegates to commands_basic."""
         await _cmd_basic.handle_unknown(update, context, self)
 
-    async def cmd_analyze(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_analyze(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Analyze a symbol. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_analyze(update, context, self)
 
-    async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_status(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show V4 portfolio status. Delegates to commands_basic."""
         await _cmd_basic.cmd_status(update, context, self)
 
-    async def _format_status_summary(self, state: dict) -> str:
+    async def _format_status_summary(self, state: dict[str, Any]) -> str:
         """Format a quick status summary for the main status command."""
         con, hybrid, smart, carver, max_portfolio = _unpack_portfolios(state)
 
@@ -1089,7 +1103,7 @@ class TradingTelegramBot:
         }
 
         # Helper for consistent money formatting
-        def fmt_money(val):
+        def fmt_money(val: float) -> str:
             return f"${val:>+5,.0f}"
 
         # Format comparison (5 portfolios)
@@ -1122,7 +1136,7 @@ class TradingTelegramBot:
 
         return msg
 
-    async def _format_full_status(self, state: dict) -> str:
+    async def _format_full_status(self, state: dict[str, Any]) -> str:
         """Format full status with all stats and open positions table."""
         con, hybrid, smart, carver, max_portfolio = _unpack_portfolios(state)
 
@@ -1162,10 +1176,10 @@ class TradingTelegramBot:
         msg += "═" * 44 + "\n"
 
         # Helper for formatting (5 portfolios) with proper spacing
-        def fmt_eq5(val):
+        def fmt_eq5(val: float) -> str:
             return f"{val:>7,.0f}"
 
-        def fmt_pnl5(val):
+        def fmt_pnl5(val: float) -> str:
             return f"{val:>+7,.0f}"
 
         # Main stats - $ in row labels
@@ -1176,7 +1190,7 @@ class TradingTelegramBot:
         msg += f"{'Unrl $':<8}{fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['HYB']['unrealized'])} {fmt_pnl5(stats['SMT']['unrealized'])} {fmt_pnl5(stats['CVR']['unrealized'])} {fmt_pnl5(stats['MAX']['unrealized'])}\n"
 
         # All broker fees (shown as negative)
-        def fmt_fees(val):
+        def fmt_fees(val: float) -> str:
             return f"{-val:>+7,.0f}"  # Show as negative
 
         msg += f"{'Fees $':<8}{fmt_fees(stats['CON']['fees'])} {fmt_fees(stats['HYB']['fees'])} {fmt_fees(stats['SMT']['fees'])} {fmt_fees(stats['CVR']['fees'])} {fmt_fees(stats['MAX']['fees'])}\n"
@@ -1344,7 +1358,7 @@ class TradingTelegramBot:
         """Format sector ranking for navigation callback."""
         try:
             # H2 FIX: Use to_thread for blocking sector ranking
-            def _get_ranking():
+            def _get_ranking() -> list[tuple[str, float]]:
                 from src.regime.sector_ranking import get_sector_ranker
 
                 ranker = get_sector_ranker()
@@ -1476,7 +1490,7 @@ class TradingTelegramBot:
         }
 
         # Helper for consistent money formatting (5 portfolios - narrower)
-        def fmt_money(val):
+        def fmt_money(val: float) -> str:
             return f"${val:>+5,.0f}"
 
         # Format comparison (5 portfolios)
@@ -1546,7 +1560,9 @@ class TradingTelegramBot:
         ]
         live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
-        def format_positions(positions: list, portfolio_name: str) -> str:
+        def format_positions(
+            positions: list[dict[str, Any]], portfolio_name: str
+        ) -> str:
             if not positions:
                 return f"<b>{portfolio_name}</b>: -\n"
 
@@ -1596,7 +1612,9 @@ class TradingTelegramBot:
         ):
             return "No hay trades en historial"
 
-        def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
+        def format_summary(
+            portfolio_data: dict[str, Any], name: str, trades: list[dict[str, Any]]
+        ) -> str:
             total = portfolio_data.get("total_trades", 0)
             wins = portfolio_data.get("wins", 0)
             losses = portfolio_data.get("losses", 0)
@@ -1604,7 +1622,7 @@ class TradingTelegramBot:
             realized_pnl = sum(t.get("pnl", 0) for t in trades)
             return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | ${realized_pnl:>+,.0f}\n"
 
-        def format_trades(trades: list, max_trades: int = 3) -> str:
+        def format_trades(trades: list[dict[str, Any]], max_trades: int = 3) -> str:
             if not trades:
                 return "  No trades yet\n"
 
@@ -1630,7 +1648,9 @@ class TradingTelegramBot:
 
         return msg
 
-    async def button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def button_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle inline keyboard button clicks (C6)."""
         query = update.callback_query
         # FIX (2026-02-03): Check for None before accessing query attributes
@@ -1690,55 +1710,77 @@ class TradingTelegramBot:
             return await handler()
         return "Accion desconocida"
 
-    async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_positions(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show V4 positions. Delegates to commands_basic."""
         await _cmd_basic.cmd_positions(update, context, self)
 
-    async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_trades(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show V4 trade history. Delegates to commands_basic."""
         await _cmd_basic.cmd_trades(update, context, self)
 
-    async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_signals(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show real-time signals. Delegates to commands_market."""
         await _cmd_market.cmd_signals(update, context, self)
 
-    async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_regime(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show market regime. Delegates to commands_market."""
         await _cmd_market.cmd_regime(update, context, self)
 
-    async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_calendar(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show market calendar. Delegates to commands_market."""
         await _cmd_market.cmd_calendar(update, context, self)
 
-    async def cmd_metrics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_metrics(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show unified trading metrics. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_metrics(update, context, self)
 
-    async def cmd_daily(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_daily(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show daily P&L breakdown. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_daily(update, context, self)
 
-    async def cmd_slippage(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_slippage(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Show execution quality (TCA). Delegates to commands_analytics."""
         await _cmd_analytics.cmd_slippage(update, context, self)
 
-    async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_close(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Close positions. Delegates to commands_actions."""
         await _cmd_actions.cmd_close(update, context, self)
 
-    async def cmd_pause(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_pause(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Pause trading. Delegates to commands_actions."""
         await _cmd_actions.cmd_pause(update, context, self)
 
-    async def cmd_resume(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def cmd_resume(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Resume trading. Delegates to commands_actions."""
         await _cmd_actions.cmd_resume(update, context, self)
 
-    async def send_startup_status(self, context: ContextTypes.DEFAULT_TYPE):
+    async def send_startup_status(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Send startup status. Delegates to scheduler."""
         await _scheduler.send_startup_status(context, self)
 
-    def _update_heartbeat(self, status: str = "running"):
+    def _update_heartbeat(self, status: str = "running") -> None:
         """Update heartbeat file so watchdog knows daemon is alive."""
         try:
             heartbeat_file = Path(__file__).parent / "data" / "heartbeat_telegram.json"
@@ -1777,7 +1819,7 @@ class TradingTelegramBot:
                 await context.bot.send_message(
                     chat_id=self.chat_id,
                     text=text,
-                    parse_mode=parse_mode,  # type: ignore[arg-type]
+                    parse_mode=parse_mode,
                 )
                 self._log_sent_message(text, source="send")
                 return True
@@ -1791,7 +1833,7 @@ class TradingTelegramBot:
                     plain_text = _RE_HTML_TAGS.sub("", text)
                     await context.bot.send_message(
                         chat_id=self.chat_id,
-                        text=plain_text[: self.MAX_MESSAGE_LENGTH],  # type: ignore[arg-type]
+                        text=plain_text[: self.MAX_MESSAGE_LENGTH],
                     )
                     self._log_sent_message(text, source="send-plain")
                     return True
@@ -1817,16 +1859,16 @@ class TradingTelegramBot:
                 return False
         return False
 
-    async def check_notifications(self, context: ContextTypes.DEFAULT_TYPE):
+    async def check_notifications(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Check pending notifications. Delegates to scheduler."""
         await _scheduler.check_notifications(context, self)
 
-    async def send_daily_summary(self, context: ContextTypes.DEFAULT_TYPE):
+    async def send_daily_summary(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Send daily summary. Delegates to scheduler."""
         await _scheduler.send_daily_summary(context, self)
 
 
-def main():
+def main() -> None:
     print("=" * 50)
     print("TELEGRAM BOT V4")
     print("=" * 50)
@@ -1837,7 +1879,7 @@ def main():
     # C3 FIX: Signal handlers for graceful shutdown
     shutdown_requested = False
 
-    def signal_handler(signum, frame):
+    def signal_handler(signum: int, frame: Any) -> None:
         nonlocal shutdown_requested
         sig_name = signal.Signals(signum).name
         if not shutdown_requested:

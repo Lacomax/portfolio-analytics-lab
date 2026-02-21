@@ -16,7 +16,7 @@ import asyncio
 import logging
 from datetime import datetime, time, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.config import get_config
 from src.paper_trading.constants import STATE_FILE
@@ -31,6 +31,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
+    from src.calendar.trading_calendar import MarketHours
     from src.core.trading_config import TradingConfig
     from telegram_daemon import TradingTelegramBot
 
@@ -62,6 +63,9 @@ def _set_config(
 
 
 # Timezone and calendar imports (optional)
+MUNICH_TZ: Any = None
+ET_TZ: Any = None
+PYTZ_AVAILABLE = False
 try:
     import pytz  # type: ignore[import-untyped,unused-ignore]
 
@@ -69,8 +73,7 @@ try:
     ET_TZ = pytz.timezone("US/Eastern")
     PYTZ_AVAILABLE = True
 except ImportError:
-    MUNICH_TZ = ET_TZ = None
-    PYTZ_AVAILABLE = False
+    pass
 
 try:
     from src.regime.market_regime import (  # noqa: F401
@@ -89,7 +92,7 @@ from src.calendar.trading_calendar import FOMC_DATES, MARKET_HOURS
 # =========================================================================
 
 
-def _get_market_hours(market: str, symbol: str = ""):
+def _get_market_hours(market: str, symbol: str = "") -> "MarketHours | None":
     """Get MarketHours object for a market code.
 
     For emerging markets, we need the symbol to determine the specific
@@ -153,7 +156,7 @@ def _get_market_hours(market: str, symbol: str = ""):
     return MARKET_HOURS.get(market_upper)
 
 
-def _get_market_state_for_signal(symbol: str) -> tuple:
+def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
     """Get market state and next event for symbol used in /signals display.
 
     Returns: (state, next_event_desc, mins_until_next)
@@ -316,7 +319,7 @@ def _get_market_state_for_signal(symbol: str) -> tuple:
 # =========================================================================
 
 
-def _get_pause_reason(pdata: dict, heat_pct: float) -> str:
+def _get_pause_reason(pdata: dict[str, Any], heat_pct: float) -> str:
     """Determine the pause reason for a portfolio from its state data.
 
     Returns a short code: '-' (none), 'COOL' (cooling), 'CB' (circuit breaker),
@@ -383,7 +386,9 @@ def _get_current_rr(
     return f"{cfg.risk.min_risk_reward:.1f}", False
 
 
-def _build_portfolio_summary_table(state_data: dict | None, vix_level: float) -> str:
+def _build_portfolio_summary_table(
+    state_data: dict[str, Any] | None, vix_level: float
+) -> str:
     """Build a compact merged portfolio table for /signals.
 
     Combines live status (positions, cash, heat, pause reason) with entry
@@ -526,7 +531,7 @@ async def cmd_signals(
         # Load actual positions to override flags + direction
         try:
             state_data = await async_read_json(STATE_FILE)
-            actual_positions: dict[str, set] = {}
+            actual_positions: dict[str, set[str]] = {}
             actual_directions: dict[str, str] = {}
             if state_data:
                 portfolios_data = _extract_portfolios(state_data)
@@ -559,7 +564,7 @@ async def cmd_signals(
             actual_positions = {}
             actual_directions = {}
 
-        def format_signal_row(s: dict) -> str:
+        def format_signal_row(s: dict[str, Any]) -> str:
             """Format a single signal row with full entry criteria."""
             symbol = s["symbol"]
             score = s.get("score", 0)
@@ -688,7 +693,7 @@ async def cmd_signals(
             msg += "<i>V4 no ha escaneado aun</i>"
         else:
             all_signals = data.get("signals", [])
-            markets: dict[str, list[dict]] = {
+            markets: dict[str, list[dict[str, Any]]] = {
                 "us": [],
                 "crypto": [],
                 "futures": [],
@@ -848,7 +853,7 @@ async def cmd_regime(
             ("XLK", "Technology"),
         ]
 
-        def _get_all_regimes():
+        def _get_all_regimes() -> tuple[str, float, str, list[tuple[str, str]]]:
             """Fetch all regime data in one blocking call."""
             global_state = detector.get_full_regime()
             global_regime = global_state.trend_regime.value
@@ -943,7 +948,7 @@ async def cmd_regime(
         # Sector momentum ranking
         try:
 
-            def _get_sector_ranking():
+            def _get_sector_ranking() -> list[tuple[str, float]]:
                 from src.regime.sector_ranking import get_sector_ranker
 
                 ranker = get_sector_ranker()
@@ -969,8 +974,12 @@ async def cmd_regime(
 
 
 async def _show_symbol_regime(
-    update: Update, symbol: str, detector, sector_detector, bot: "TradingTelegramBot"
-):
+    update: Update,
+    symbol: str,
+    detector: Any,
+    sector_detector: Any,
+    bot: "TradingTelegramBot",
+) -> None:
     """Show regime information for a specific symbol."""
     try:
         from src.regime.sector_mapping import (
@@ -980,7 +989,7 @@ async def _show_symbol_regime(
             get_sector_proxy,
         )
 
-        def _get_symbol_regime_data():
+        def _get_symbol_regime_data() -> dict[str, Any]:
             region = get_region(symbol)
             global_proxy = get_global_proxy_for_region(region)
             sector_proxy = get_sector_proxy(symbol)
@@ -1147,7 +1156,7 @@ async def cmd_calendar(
             munich_dt = dt.astimezone(MUNICH_TZ)
             return str(munich_dt.strftime("%H:%M"))
 
-        def get_market_times(market_code: str) -> dict:
+        def get_market_times(market_code: str) -> dict[str, str]:
             if market_code == "CRYPTO":
                 return {
                     "open": "24/7",
@@ -1179,7 +1188,7 @@ async def cmd_calendar(
                 "close": time_to_munich(market_code, close_t),
             }
 
-        def get_market_state_cal(symbol: str, market_code: str) -> tuple:
+        def get_market_state_cal(symbol: str, market_code: str) -> tuple[str, str, int]:
             if market_code == "CRYPTO":
                 return ("OPEN", "--", 999999)
 
@@ -1307,7 +1316,7 @@ async def cmd_calendar(
             return ("CLOSED", f"open {format_countdown(mins)}", mins)
 
         # Build market data
-        market_rows = []
+        market_rows: list[dict[str, Any]] = []
         for name, symbol, market_code in markets_info:
             state, next_event, mins = get_market_state_cal(symbol, market_code)
             times = get_market_times(market_code)

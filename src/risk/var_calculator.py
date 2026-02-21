@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import math
+from typing import Any
 
 
 def calculate_historical_var(
@@ -90,7 +91,7 @@ def calculate_cvar(
 
 
 def calculate_portfolio_var(
-    positions: list[dict],
+    positions: list[dict[str, Any]],
     returns_data: dict[str, list[float]],
     confidence: float = 0.95,
     equity: float = 10000.0,

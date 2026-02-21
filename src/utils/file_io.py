@@ -19,6 +19,7 @@ Usage:
 import json
 import logging
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -39,7 +40,7 @@ except ImportError:
 
 
 @contextmanager
-def safe_file_lock(path: str | Path, timeout: float = 10.0):
+def safe_file_lock(path: str | Path, timeout: float = 10.0) -> Iterator[Any]:
     """
     Context manager for safe file locking with timeout.
 
@@ -287,7 +288,7 @@ def append_jsonl(
 
 def read_jsonl(
     path: str | Path, timeout: float = 10.0, encoding: str = "utf-8"
-) -> list:
+) -> list[Any]:
     """
     Read all records from a JSONL (JSON Lines) file.
 

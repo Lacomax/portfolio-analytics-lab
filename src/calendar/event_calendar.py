@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from enum import Enum
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class EconomicEvent:
     previous: float | None = None
     description: str | None = None
     source: str | None = None
-    metadata: dict = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def _now(self) -> datetime:
         """Get current time, timezone-aware if self.timestamp is aware."""
@@ -99,7 +100,7 @@ class EconomicEvent:
             return self.actual - self.forecast
         return None
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "event_id": self.event_id,
@@ -205,7 +206,7 @@ class MarketSchedule:
 
         return next_dt
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "market": self.market,
@@ -248,13 +249,13 @@ class EventCalendar:
         self._config = config or CalendarConfig()
         self._events: dict[str, EconomicEvent] = {}
         self._market_schedules: dict[str, MarketSchedule] = {}
-        self._callbacks: list[Callable] = []
+        self._callbacks: list[Callable[[str, dict[str, Any]], None]] = []
         self._event_counter = 0
 
         # Initialize default market schedules
         self._init_default_schedules()
 
-    def _init_default_schedules(self):
+    def _init_default_schedules(self) -> None:
         """Initialize default market schedules."""
         self._market_schedules["NYSE"] = MarketSchedule(
             market="NYSE",
@@ -288,16 +289,16 @@ class EventCalendar:
             regular_close=time(15, 0),
         )
 
-    def add_callback(self, callback: Callable):
+    def add_callback(self, callback: Callable[[str, dict[str, Any]], None]) -> None:
         """Add callback for calendar events."""
         self._callbacks.append(callback)
 
-    def remove_callback(self, callback: Callable):
+    def remove_callback(self, callback: Callable[[str, dict[str, Any]], None]) -> None:
         """Remove a callback."""
         if callback in self._callbacks:
             self._callbacks.remove(callback)
 
-    def _notify_callbacks(self, event: str, data: dict):
+    def _notify_callbacks(self, event: str, data: dict[str, Any]) -> None:
         """Notify callbacks."""
         for callback in self._callbacks:
             try:
@@ -356,13 +357,13 @@ class EventCalendar:
 
         return event
 
-    def update_event_actual(self, event_id: str, actual: float):
+    def update_event_actual(self, event_id: str, actual: float) -> None:
         """Update event with actual value."""
         if event_id in self._events:
             self._events[event_id].actual = actual
             self._notify_callbacks("event_updated", self._events[event_id].to_dict())
 
-    def remove_event(self, event_id: str):
+    def remove_event(self, event_id: str) -> None:
         """Remove an event."""
         self._events.pop(event_id, None)
 
@@ -582,7 +583,7 @@ class EventCalendar:
         date: datetime,
         market: str = "NYSE",
         name: str = "Market Holiday",
-    ):
+    ) -> None:
         """Add a market holiday."""
         if market in self._market_schedules:
             self._market_schedules[market].holidays.append(date)
@@ -599,7 +600,7 @@ class EventCalendar:
         """Get market schedule."""
         return self._market_schedules.get(market)
 
-    def set_market_schedule(self, schedule: MarketSchedule):
+    def set_market_schedule(self, schedule: MarketSchedule) -> None:
         """Set market schedule."""
         self._market_schedules[schedule.market] = schedule
 
@@ -697,7 +698,7 @@ class EventCalendar:
     def get_calendar_summary(
         self,
         days: int = 7,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Get calendar summary for the next N days."""
         now = datetime.now()
         end = now + timedelta(days=days)
@@ -733,12 +734,12 @@ class EventCalendar:
             ),
         }
 
-    def clear_past_events(self, days_old: int = 30):
+    def clear_past_events(self, days_old: int = 30) -> None:
         """Clear events older than specified days."""
         cutoff = datetime.now() - timedelta(days=days_old)
         self._events = {k: v for k, v in self._events.items() if v.timestamp > cutoff}
 
-    def summary(self) -> dict:
+    def summary(self) -> dict[str, Any]:
         """Get calendar summary."""
         return {
             "total_events": len(self._events),
@@ -753,7 +754,7 @@ class EventCalendar:
             },
         }
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "summary": self.summary(),

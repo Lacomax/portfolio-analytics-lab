@@ -249,7 +249,7 @@ class MaxConfig:
     # Entry thresholds per asset class (default_factory avoids frozen __post_init__)
     entry_crypto: MaxEntryConfig = field(
         default_factory=lambda: MaxEntryConfig(
-            min_score=50,  # CPCV 2026-02-13 rerun: raised to 50
+            min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
             rr_high_vol=2.0,
             rr_normal_vol=1.5,
             rr_low_vol=1.2,
@@ -257,7 +257,7 @@ class MaxConfig:
     )
     entry_stock: MaxEntryConfig = field(
         default_factory=lambda: MaxEntryConfig(
-            min_score=55,  # CPCV 2026-02-12: raised from 45 (quality filter stocks)
+            min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
             rr_high_vol=2.5,
             rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
             rr_low_vol=1.5,
@@ -270,11 +270,11 @@ class MaxConfig:
     trailing_leveraged: float = 3.0
 
     # Breakeven thresholds
-    breakeven_crypto_pct: float = 0.75  # CPCV 2026-02-13 rerun
+    breakeven_crypto_pct: float = 1.25  # Staged CPCV 2026-02-16
     breakeven_stock_pct: float = 0.5  # CPCV 2026-02-16: lowered (5/7 markets)
 
     # Partial exit settings
-    partial_exit_crypto_pct: float = 2.0  # CPCV 2026-02-13 rerun
+    partial_exit_crypto_pct: float = 1.5  # Staged CPCV 2026-02-16
     partial_exit_stock_pct: float = 2.0  # CPCV 2026-02-13 converged
     partial_exit_fraction: float = 0.5
 
@@ -786,7 +786,7 @@ class TradingConfig:
             return self.vix.elevated_position_mult
         return 1.0
 
-    def get_indicator_params(self, market: str) -> dict:
+    def get_indicator_params(self, market: str) -> dict[str, Any]:
         """Return merged indicator params for a market, using per-market overrides."""
         global_params = {
             "ema_fast": 9,
@@ -1047,7 +1047,7 @@ class TradingConfig:
         if max_crypto_raw:
             max_entry_kwargs["entry_crypto"] = MaxEntryConfig(
                 min_quality=max_crypto_raw.get("min_quality", "GOOD"),
-                min_score=max_crypto_raw.get("min_score", 50),  # CPCV 2026-02-13 rerun
+                min_score=max_crypto_raw.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=max_crypto_raw.get("dynamic_rr", True),
                 rr_high_vol=max_crypto_raw.get("rr_high_vol", 2.0),
                 rr_normal_vol=max_crypto_raw.get(
@@ -1059,7 +1059,7 @@ class TradingConfig:
         if max_stock_raw:
             max_entry_kwargs["entry_stock"] = MaxEntryConfig(
                 min_quality=max_stock_raw.get("min_quality", "GOOD"),
-                min_score=max_stock_raw.get("min_score", 55),  # CPCV 2026-02-12
+                min_score=max_stock_raw.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=max_stock_raw.get("dynamic_rr", True),
                 rr_high_vol=max_stock_raw.get("rr_high_vol", 2.5),
                 rr_normal_vol=max_stock_raw.get("rr_normal_vol", 1.7),
@@ -1078,12 +1078,12 @@ class TradingConfig:
             ),  # CPCV 2026-02-14: widened from 2.0
             trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
             breakeven_crypto_pct=max_be_raw.get(
-                "crypto_pct", 0.75
-            ),  # CPCV 2026-02-13 rerun
+                "crypto_pct", 1.25
+            ),  # Staged CPCV 2026-02-16
             breakeven_stock_pct=max_be_raw.get("stock_pct", 0.5),  # CPCV 2026-02-16
             partial_exit_crypto_pct=max_pe_raw.get(
-                "crypto_pct", 2.0
-            ),  # CPCV 2026-02-13 rerun
+                "crypto_pct", 1.5
+            ),  # Staged CPCV 2026-02-16
             partial_exit_stock_pct=max_pe_raw.get(
                 "stock_pct", 2.0
             ),  # CPCV 2026-02-13 rerun

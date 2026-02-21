@@ -162,7 +162,7 @@ def cache_ib_tick_table(symbol: str, contract: object, ib: object) -> bool:
         True if the tick table was cached successfully.
     """
     try:
-        details_list = ib.reqContractDetails(contract)  # type: ignore[union-attr]
+        details_list = ib.reqContractDetails(contract)  # type: ignore[attr-defined]
         if not details_list:
             logger.debug("No contract details for %s", symbol)
             return False
@@ -174,7 +174,7 @@ def cache_ib_tick_table(symbol: str, contract: object, ib: object) -> bool:
 
         # Take the first rule ID (primary exchange)
         rule_id = int(rule_ids_str.split(",")[0])
-        rules = ib.reqMarketRule(rule_id)  # type: ignore[union-attr]
+        rules = ib.reqMarketRule(rule_id)  # type: ignore[attr-defined]
         if not rules:
             logger.debug("Empty market rule %d for %s", rule_id, symbol)
             return False
@@ -389,7 +389,7 @@ class OrderInfo:
     submit_time: datetime | None
     fill_time: datetime | None
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "order_id": self.order_id,
             "symbol": self.contract.symbol
@@ -442,9 +442,9 @@ class OrderManager:
         self.completed_orders: list[Any] = []
 
         # Callbacks
-        self.on_order_filled: Callable | None = None
-        self.on_order_cancelled: Callable | None = None
-        self.on_order_error: Callable | None = None
+        self.on_order_filled: Callable[..., Any] | None = None
+        self.on_order_cancelled: Callable[..., Any] | None = None
+        self.on_order_error: Callable[..., Any] | None = None
 
         # Error message tracking (reqId -> error string), bounded to 500 entries
         self._last_error_messages: dict[int, str] = {}
@@ -777,7 +777,7 @@ class OrderManager:
             )
 
     def _on_order_error(
-        self, reqId: int, errorCode: int, errorString: str, *args
+        self, reqId: int, errorCode: int, errorString: str, *args: Any
     ) -> None:
         """IB errorEvent callback — capture rejection reasons per order."""
         if reqId > 0:

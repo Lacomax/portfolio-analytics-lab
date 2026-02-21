@@ -9,12 +9,14 @@ Solution: Map each symbol to its sector proxy and check BOTH global (SPY)
 and sector regime before entering trades.
 """
 
+from typing import Any
+
 # Canonical symbol classification functions from the single source of truth.
 # sector_mapping enhances these with sector-config lookups (SECTOR_CONFIG)
 # before falling back to the canonical suffix/set-based checks.
-from src.utils.symbol_utils import is_asian as _base_is_asian
-from src.utils.symbol_utils import is_crypto as _base_is_crypto
-from src.utils.symbol_utils import is_european as _base_is_european
+from src.core.symbol_registry import is_asian as _base_is_asian
+from src.core.symbol_registry import is_crypto as _base_is_crypto
+from src.core.symbol_registry import is_european as _base_is_european
 
 # Sector definitions with proxy ETFs/indices
 SECTOR_CONFIG = {
@@ -268,7 +270,7 @@ def get_sector_proxy(symbol: str) -> str:
     return get_global_proxy_for_region(region)
 
 
-def get_sector_info(symbol: str) -> dict:
+def get_sector_info(symbol: str) -> dict[str, Any]:
     """Get full sector info for a symbol."""
     sector = get_sector(symbol)
     if sector and sector in SECTOR_CONFIG:
@@ -369,7 +371,7 @@ def get_all_proxies() -> dict[str, str]:
     return proxies
 
 
-def print_sector_mapping():
+def print_sector_mapping() -> None:
     """Print the full sector mapping for debugging."""
     print("\n" + "=" * 70)
     print("SECTOR MAPPING")

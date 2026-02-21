@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 try:
     import filelock
@@ -86,13 +88,13 @@ class ExitPipeline:
     def __init__(
         self,
         config: TradingConfig,
-        scanner,
-        calendar,
-        entry_pipeline,
+        scanner: Any,
+        calendar: Any,
+        entry_pipeline: Any,
         state_manager: StateManager,
         portfolios: dict[str, Portfolio],
         logger_instance: logging.Logger | None = None,
-        current_vix_getter: callable | None = None,
+        current_vix_getter: Callable[[], float] | None = None,
     ):
         self.config = config
         self.scanner = scanner
@@ -409,7 +411,7 @@ class ExitPipeline:
 
         All conditions must be true:
         1. overnight_holding.enabled = true
-        2. overnight_holding.stocks.allow_overnight_international = true
+        2. overnight_holding.stocks.allow_overnight_stocks = true
         3. Day is Mon-Thu (configurable per day)
         4. Position P&L > protective_close_loss_pct (default -2%)
         5. VIX < protective_close_vix (default 30)
@@ -419,7 +421,7 @@ class ExitPipeline:
             return False
 
         stocks_cfg = oh_cfg.get("stocks", {})
-        if not stocks_cfg.get("allow_overnight_international", False):
+        if not stocks_cfg.get("allow_overnight_stocks", False):
             return False
 
         # Check day of week (0=Mon, 4=Fri)
@@ -436,7 +438,7 @@ class ExitPipeline:
 
         # Protective close: loss too large
         loss_threshold = stocks_cfg.get("protective_close_loss_pct", -2.0)
-        if position.entry_price > 0:
+        if position.entry_price > 0 and position.current_price is not None:
             pnl_pct = (
                 (position.current_price - position.entry_price)
                 / position.entry_price
@@ -448,7 +450,7 @@ class ExitPipeline:
                 return False
 
         # Protective close: VIX too high
-        vix_threshold = stocks_cfg.get("protective_close_vix", 30.0)
+        vix_threshold: float = stocks_cfg.get("protective_close_vix", 30.0)
         if current_vix is None:
             try:
                 if self._current_vix_getter:
@@ -484,7 +486,13 @@ class ExitPipeline:
             # Check if we should hold overnight instead of EOD close
             should_hold = self._should_hold_overnight(symbol, position)
 
-            if not should_hold:
+            if should_hold:
+                pnl_pct = position.get_pnl_pct(price) if position.current_price else 0.0
+                self._logger.info(
+                    f"Overnight hold: {symbol} "
+                    f"(day={datetime.now().strftime('%A')}, pnl={pnl_pct:+.1f}%)"
+                )
+            else:
                 try:
                     eod_minutes = self._cfg.market_hours.eod_close_minutes
                     should_close, eod_reason = self.calendar.should_close_for_eod(

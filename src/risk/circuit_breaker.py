@@ -387,7 +387,7 @@ class CircuitBreakerManager:
             if entry_price > 0 and effective_stop > 0 and shares > 0:
                 risk_per_share = abs(entry_price - effective_stop)
                 multiplier = pos.get("multiplier", 1.0)
-                total_risk += risk_per_share * shares * float(multiplier)  # type: ignore[arg-type]
+                total_risk += risk_per_share * shares * float(multiplier)
 
         return (total_risk / equity) * 100
 
@@ -611,7 +611,9 @@ class CircuitBreakerManager:
             "trip_count": len(self.state.trip_history),
         }
 
-    def get_var_metrics(self, portfolio_returns: list[float] | None = None) -> dict:
+    def get_var_metrics(
+        self, portfolio_returns: list[float] | None = None
+    ) -> dict[str, Any]:
         """Get VaR/CVaR metrics for display."""
         if not portfolio_returns or len(portfolio_returns) < 10:
             return {"var_95": 0.0, "cvar_95": 0.0, "dynamic_threshold": None}

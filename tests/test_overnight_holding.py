@@ -407,7 +407,7 @@ class TestOvernightHoldingIntegration:
 
 def _make_exit_pipeline(
     overnight_enabled: bool = True,
-    allow_overnight_international: bool = True,
+    allow_overnight_stocks: bool = True,
     protective_close_loss_pct: float = -2.0,
     protective_close_vix: float = 30.0,
     hold_days: dict | None = None,
@@ -418,7 +418,7 @@ def _make_exit_pipeline(
 
     # Build raw config structure that _should_hold_overnight reads
     stocks_cfg: dict = {
-        "allow_overnight_international": allow_overnight_international,
+        "allow_overnight_stocks": allow_overnight_stocks,
         "protective_close_loss_pct": protective_close_loss_pct,
         "protective_close_vix": protective_close_vix,
     }
@@ -483,7 +483,7 @@ class TestShouldHoldOvernight:
         assert result is False
 
     def test_no_hold_when_allow_overnight_false(self) -> None:
-        pipeline = _make_exit_pipeline(allow_overnight_international=False)
+        pipeline = _make_exit_pipeline(allow_overnight_stocks=False)
         pos = _make_position()
         result = pipeline._should_hold_overnight("AZN.L", pos)
         assert result is False

@@ -192,6 +192,9 @@ class OvernightStockConfig:
     friday_close_times: dict[str, str] = field(
         default_factory=lambda: {"default": "15:30"}
     )
+    allow_overnight_stocks: bool = True  # Skip EOD close Mon-Thu for stocks
+    protective_close_loss_pct: float = -2.0  # Force EOD close if unrealized loss > 2%
+    protective_close_vix: float = 30.0  # Force EOD close if VIX > 30
 
 
 @dataclass
@@ -340,7 +343,7 @@ class MaxTrailingConfig:
 class MaxBreakevenConfig:
     """MAX portfolio breakeven thresholds by asset class."""
 
-    crypto_pct: float = 0.75  # CPCV 2026-02-13 rerun
+    crypto_pct: float = 1.25  # Staged CPCV 2026-02-16: raised from 0.75
     stock_pct: float = 0.5  # CPCV 2026-02-16
 
 
@@ -348,7 +351,7 @@ class MaxBreakevenConfig:
 class MaxPartialExitConfig:
     """MAX portfolio partial exit settings."""
 
-    crypto_pct: float = 2.0  # CPCV 2026-02-13 rerun: lowered from 2.5
+    crypto_pct: float = 1.5  # Staged CPCV 2026-02-16: lowered from 2.0
     stock_pct: float = 2.0  # CPCV 2026-02-13 rerun
     exit_fraction: float = 0.5
 

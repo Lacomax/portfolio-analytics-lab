@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Any
 
 import pandas as pd
 
@@ -33,6 +34,7 @@ from src.core import (
     INVERSE_ETFS,
     SECTOR_MAP,
     Position,
+    Trade,
     TradingConfig,
     calculate_carver_size,
     calculate_commission,
@@ -113,10 +115,10 @@ class EntryPipeline:
     def __init__(
         self,
         config: TradingConfig,
-        scanner,
-        calendar,
-        sector_regime,
-        circuit_breaker,
+        scanner: Any,
+        calendar: Any,
+        sector_regime: Any,
+        circuit_breaker: Any,
         state_manager: StateManager,
         get_vix_adjustment: Callable[[], float],
         get_transition_state: Callable[[], str],
@@ -164,7 +166,7 @@ class EntryPipeline:
                     self._logger.warning(f"Cooling expired notification error: {e}")
         return True, "OK"
 
-    def update_cooling_period(self, portfolio: Portfolio, trade) -> None:
+    def update_cooling_period(self, portfolio: Portfolio, trade: Trade) -> None:
         """Update cooling period state after a trade closes.
 
         Uses a time-windowed approach: only losses within the last
@@ -266,7 +268,7 @@ class EntryPipeline:
         return self._check_emergency_halt(portfolio)
 
     def _check_circuit_breakers(
-        self, portfolio: Portfolio, signal: dict | None = None
+        self, portfolio: Portfolio, signal: dict[str, Any] | None = None
     ) -> tuple[bool, str]:
         """Check circuit breakers using check_all API.
 
@@ -304,7 +306,7 @@ class EntryPipeline:
 
     def check_base_entry_criteria(
         self,
-        signal: dict,
+        signal: dict[str, Any],
         portfolio: Portfolio,
         cycle_entries: list[str] | None = None,
     ) -> tuple[bool, str]:
@@ -496,7 +498,7 @@ class EntryPipeline:
 
     def can_enter_conservative(
         self,
-        signal: dict,
+        signal: dict[str, Any],
         portfolio: Portfolio,
         cycle_entries: list[str] | None = None,
     ) -> EntryDecision:
@@ -528,9 +530,9 @@ class EntryPipeline:
 
     def can_enter_hybrid(
         self,
-        signal: dict,
+        signal: dict[str, Any],
         portfolio: Portfolio,
-        df=None,
+        df: pd.DataFrame | None = None,
         cycle_entries: list[str] | None = None,
     ) -> EntryDecision:
         """HYBRID entry: I/O checks + core filter."""
@@ -566,9 +568,9 @@ class EntryPipeline:
 
     def can_enter_smart(
         self,
-        signal: dict,
+        signal: dict[str, Any],
         portfolio: Portfolio,
-        df=None,
+        df: pd.DataFrame | None = None,
         cycle_entries: list[str] | None = None,
     ) -> EntryDecision:
         """SMART entry: I/O checks + core filter."""
@@ -601,7 +603,7 @@ class EntryPipeline:
 
     def can_enter_carver(
         self,
-        signal: dict,
+        signal: dict[str, Any],
         portfolio: Portfolio,
         cycle_entries: list[str] | None = None,
     ) -> EntryDecision:
@@ -633,7 +635,7 @@ class EntryPipeline:
 
     def can_enter_max(
         self,
-        signal: dict,
+        signal: dict[str, Any],
         portfolio: Portfolio,
         df: pd.DataFrame | None = None,
         cycle_entries: list[str] | None = None,
@@ -678,7 +680,9 @@ class EntryPipeline:
     # DYNAMIC R:R (MAX portfolio)
     # =========================================================================
 
-    def get_dynamic_rr_threshold(self, signal: dict, is_crypto_sym: bool) -> float:
+    def get_dynamic_rr_threshold(
+        self, signal: dict[str, Any], is_crypto_sym: bool
+    ) -> float:
         """Calculate dynamic R:R threshold based on volatility regime."""
         vol_regime = signal.get("volatility_regime", "NORMAL")
 
@@ -712,7 +716,7 @@ class EntryPipeline:
     def enter_position(
         self,
         portfolio: Portfolio,
-        signal: dict,
+        signal: dict[str, Any],
         use_smart_sizing: bool = False,
         use_carver_sizing: bool = False,
         df: pd.DataFrame | None = None,

@@ -254,7 +254,7 @@ class OrderMonitor:
 
         logger.debug("[MONITOR] Thread exiting")
 
-    def get_summary(self) -> dict:
+    def get_summary(self) -> dict[str, object]:
         """Get summary of tracked order health."""
         with self._lock:
             total = len(self._tracked)

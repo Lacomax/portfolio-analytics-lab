@@ -8,10 +8,12 @@ paper_trader_v3 writes notifications, telegram_daemon reads and sends them.
 
 import json
 import logging
+from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-import pytz  # type: ignore[import-untyped]
+import pytz
 
 from src.utils.file_io import atomic_write_json, safe_read_json, safe_write_json
 from src.utils.symbol_utils import get_market_prefix
@@ -41,7 +43,7 @@ UNSENT_FILE = Path(__file__).parent.parent.parent / "data" / "unsent_notificatio
 _UNSENT_MAX_AGE_SECONDS = 3600
 
 
-def _get_lock():
+def _get_lock() -> AbstractContextManager[Any]:
     """Get file lock for notification file."""
     if FILE_LOCK_AVAILABLE:
         lock_file = NOTIFICATION_FILE.with_suffix(".json.lock")
@@ -66,7 +68,7 @@ def persist_unsent_notification(message_text: str) -> bool:
         True if persisted successfully.
     """
     try:
-        data: list[dict] = safe_read_json(str(UNSENT_FILE), default=[]) or []
+        data: list[dict[str, Any]] = safe_read_json(str(UNSENT_FILE), default=[]) or []
         data.append(
             {
                 "message": message_text,
@@ -79,7 +81,7 @@ def persist_unsent_notification(message_text: str) -> bool:
         return False
 
 
-def get_unsent_notifications() -> list[dict]:
+def get_unsent_notifications() -> list[dict[str, Any]]:
     """Retrieve unsent notifications that are still within the max age window.
 
     Reads ``data/unsent_notifications.json``, filters out entries older
@@ -91,7 +93,7 @@ def get_unsent_notifications() -> list[dict]:
         List of dicts with ``message`` and ``failed_at`` keys.
     """
     try:
-        data: list[dict] = safe_read_json(str(UNSENT_FILE), default=[]) or []
+        data: list[dict[str, Any]] = safe_read_json(str(UNSENT_FILE), default=[]) or []
         if not data:
             return []
 
@@ -100,7 +102,7 @@ def get_unsent_notifications() -> list[dict]:
 
         # Filter out stale notifications (older than 1 hour)
         now = datetime.now()
-        valid: list[dict] = []
+        valid: list[dict[str, Any]] = []
         for entry in data:
             failed_at_str = entry.get("failed_at", "")
             if not failed_at_str:
@@ -132,7 +134,7 @@ def get_unsent_notifications() -> list[dict]:
         return []
 
 
-def add_notification(notification: dict) -> bool:
+def add_notification(notification: dict[str, Any]) -> bool:
     """
     Add a notification to the queue.
 
@@ -158,7 +160,7 @@ def add_notification(notification: dict) -> bool:
 
         with _get_lock():
             # Read existing notifications
-            data: dict = {"pending": [], "sent": []}
+            data: dict[str, Any] = {"pending": [], "sent": []}
             if NOTIFICATION_FILE.exists():
                 try:
                     with open(NOTIFICATION_FILE, encoding="utf-8") as f:
@@ -194,7 +196,7 @@ def add_notification(notification: dict) -> bool:
         return False
 
 
-def get_pending_notifications() -> list[dict]:
+def get_pending_notifications() -> list[dict[str, Any]]:
     """
     Get all pending notifications and clear them from the queue.
 
@@ -207,9 +209,9 @@ def get_pending_notifications() -> list[dict]:
                 return []
 
             with open(NOTIFICATION_FILE, encoding="utf-8") as f:
-                data: dict = json.load(f)
+                data: dict[str, Any] = json.load(f)
 
-            pending: list[dict] = data.get("pending", [])
+            pending: list[dict[str, Any]] = data.get("pending", [])
             if not pending:
                 return []
 
@@ -370,7 +372,7 @@ def add_manual_close_notification(portfolio: str, symbol: str, pnl: float) -> bo
     )
 
 
-def format_notification_message(notif: dict) -> str:
+def format_notification_message(notif: dict[str, Any]) -> str:
     """
     Format a notification for Telegram display.
 
@@ -385,7 +387,7 @@ def format_notification_message(notif: dict) -> str:
     symbol = notif.get("symbol", "UNKNOWN")
 
     # Smart price formatting for small prices (crypto like SHIB)
-    def fmt_price(p):
+    def fmt_price(p: float) -> str:
         if p < 0.01:
             return f"${p:.8f}"
         elif p < 1:
@@ -394,7 +396,7 @@ def format_notification_message(notif: dict) -> str:
             return f"${p:.2f}"
 
     # Smart shares formatting (for crypto can be < 1)
-    def fmt_shares(s):
+    def fmt_shares(s: float) -> str:
         if s >= 1000000:
             return f"{s / 1000000:.1f}M"
         elif s >= 1000:
@@ -609,7 +611,7 @@ def format_notification_message(notif: dict) -> str:
         return f"[{notif_type}] {portfolio}:{sym_part}{msg_part}"
 
 
-def get_daily_summary_data(state_file: Path) -> dict | None:
+def get_daily_summary_data(state_file: Path) -> dict[str, Any] | None:
     """
     Get data for daily summary from state file.
 
@@ -682,7 +684,7 @@ def get_daily_summary_data(state_file: Path) -> dict | None:
         return None
 
 
-def format_daily_summary(summary: dict) -> str:
+def format_daily_summary(summary: dict[str, Any]) -> str:
     """
     Format daily summary for Telegram in tabular format.
 

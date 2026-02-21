@@ -12,6 +12,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -126,8 +127,8 @@ class MarketRegimeDetector:
     VIX 20-30 → Reduce size 50%
     """
 
-    def __init__(self):
-        self.cache = {}
+    def __init__(self) -> None:
+        self.cache: dict[str, Any] = {}
         self.cache_duration = timedelta(minutes=GLOBAL_CACHE_MINUTES)
 
     def _get_spy_data(self, days: int | None = None) -> pd.DataFrame | None:
@@ -276,7 +277,7 @@ class MarketRegimeDetector:
 
     def get_trend_regime(
         self, df: pd.DataFrame | None = None
-    ) -> tuple[TrendRegime, dict]:
+    ) -> tuple[TrendRegime, dict[str, Any]]:
         """Determine trend regime from SPY data."""
         if df is None:
             df = self._get_spy_data()
@@ -467,8 +468,8 @@ class SectorRegimeDetector:
     sector diverges from market.
     """
 
-    def __init__(self):
-        self.cache = {}
+    def __init__(self) -> None:
+        self.cache: dict[str, Any] = {}
         self.cache_duration = timedelta(minutes=10)
         self._global_detector: MarketRegimeDetector | None = None
 
@@ -491,7 +492,7 @@ class SectorRegimeDetector:
             logger.error(f"Error fetching {proxy} data: {e}")
             return None
 
-    def get_sector_regime(self, proxy: str) -> tuple[TrendRegime, dict]:
+    def get_sector_regime(self, proxy: str) -> tuple[TrendRegime, dict[str, Any]]:
         """
         Calculate regime for a sector proxy.
         Uses same SMA logic as SPY but applied to the sector ETF.
@@ -747,7 +748,7 @@ class SectorRegimeDetector:
         return True, combined.size_multiplier, combined.reason
 
 
-def print_regime_status():
+def print_regime_status() -> None:
     """Print current market regime."""
     detector = MarketRegimeDetector()
     print("\n" + "=" * 60)

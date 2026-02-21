@@ -17,7 +17,7 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
@@ -201,7 +201,7 @@ async def cmd_analyze(
                 days = 5
 
         # Fetch data, signal, and stock info
-        def _fetch_and_score():
+        def _fetch_and_score() -> tuple[Any, Any, Any]:
             fetcher = LiveMarketFetcher()  # pyright: ignore[reportPossiblyUnboundVariable]
             df = fetcher.get_intraday_data(symbol, interval=interval, days=days)
             if df.empty or len(df) < _TG_MIN_BARS_ANALYSIS:
@@ -381,7 +381,7 @@ async def cmd_metrics(
                 portfolios_data["ib_live"] = bot._build_ib_portfolio_data(ib_state)
 
         # Calculate all metrics for each portfolio
-        all_metrics = {}
+        all_metrics: dict[str, dict[str, Any]] = {}
         for pf_key, pf_short in zip(portfolio_keys, pf_names, strict=False):
             pdata = portfolios_data.get(pf_key, {})
             trades = pdata.get("trades_history", [])
@@ -560,25 +560,25 @@ async def cmd_metrics(
         msg += f"{'':6}{header_cols}\n"
         msg += "\u2550" * sep_width + "\n"
 
-        def fmt_int(v):
+        def fmt_int(v: int | float) -> str:
             return f"{v:>6}" if v else "     -"
 
-        def fmt_pct(v):
+        def fmt_pct(v: float) -> str:
             return f"{v:>5.0f}%" if v else "     -"
 
-        def fmt_pnl(v):
+        def fmt_pnl(v: float) -> str:
             return f"{v:>+6.0f}" if v else "     -"
 
-        def fmt_pf(v):
+        def fmt_pf(v: float) -> str:
             return f"{v:>6.2f}" if v and v > 0 else "     -"
 
-        def fmt_exp(v):
+        def fmt_exp(v: float) -> str:
             return f"{v:>+6.1f}" if v else "     -"
 
-        def fmt_r(v):
+        def fmt_r(v: float) -> str:
             return f"{v:>+5.1f}R" if v else "     -"
 
-        def fmt_sharpe(v):
+        def fmt_sharpe(v: float) -> str:
             return f"{v:>6.2f}" if v else "     -"
 
         # Row: Trades
@@ -985,7 +985,7 @@ async def cmd_slippage(
             return
 
         portfolios_data = _extract_portfolios(state)
-        all_trades = []
+        all_trades: list[dict[str, Any]] = []
 
         for pf_key in ["conservative", "hybrid", "smart", "carver", "max"]:
             pdata = portfolios_data.get(pf_key, {})
@@ -1010,9 +1010,10 @@ async def cmd_slippage(
             )
             return
 
-        by_pf = slippage_by_portfolio(trades_with_sp)
-        by_sym = slippage_by_symbol(trades_with_sp)
-        by_hr = slippage_by_hour(trades_with_sp)
+        trades_as_objects = cast(list[object], trades_with_sp)
+        by_pf = slippage_by_portfolio(trades_as_objects)
+        by_sym = slippage_by_symbol(trades_as_objects)
+        by_hr = slippage_by_hour(trades_as_objects)
 
         msg = "<b>EXECUTION QUALITY (TCA)</b>\n\n"
 

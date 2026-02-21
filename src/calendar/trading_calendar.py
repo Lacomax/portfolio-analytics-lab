@@ -41,7 +41,7 @@ except Exception as e:
     CLOSING_VOLATILITY_MINUTES = 30
 
 try:
-    import pytz  # type: ignore[import-untyped]
+    import pytz
 
     ET = pytz.timezone("US/Eastern")
     CET = pytz.timezone("Europe/Paris")  # Also covers Frankfurt, Milan, Madrid
@@ -64,8 +64,8 @@ try:
     USER_TZ = pytz.timezone("Europe/Berlin")
     PYTZ_AVAILABLE = True
 except ImportError:
-    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = CLT = None
-    ICT = WIB = CST_CN = TWN = USER_TZ = None
+    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = CLT = None  # type: ignore[assignment]
+    ICT = WIB = CST_CN = TWN = USER_TZ = None  # type: ignore[assignment]
     PYTZ_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
@@ -522,8 +522,8 @@ class TradingCalendar:
     # Maximum number of earnings cache entries (prevents memory leak)
     MAX_EARNINGS_CACHE_SIZE = 100
 
-    def __init__(self):
-        self.earnings_cache = {}
+    def __init__(self) -> None:
+        self.earnings_cache: dict[str, tuple[datetime, datetime | None]] = {}
         self.cache_duration = timedelta(hours=24)
 
     def _enforce_cache_limit(self) -> None:
@@ -560,7 +560,7 @@ class TradingCalendar:
         if symbol in self.earnings_cache:
             cache_time, earnings = self.earnings_cache[symbol]
             if datetime.now() - cache_time < self.cache_duration:
-                return earnings  # type: ignore[no-any-return]
+                return earnings
 
         try:
             import yfinance as yf
@@ -841,7 +841,7 @@ class TradingCalendar:
 
         return False, "Market open"
 
-    def get_market_status(self, symbol: str) -> dict:
+    def get_market_status(self, symbol: str) -> dict[str, Any]:
         """
         Get detailed market status for a symbol.
 
@@ -1030,7 +1030,9 @@ class TradingCalendar:
             warnings=warnings,
         )
 
-    def should_hold_overnight(self, symbol: str, config=None) -> tuple[bool, str]:
+    def should_hold_overnight(
+        self, symbol: str, config: Any = None
+    ) -> tuple[bool, str]:
         """
         Determine if position should be held overnight.
 
@@ -1071,7 +1073,10 @@ class TradingCalendar:
         return True, f"{day_names[weekday]} - overnight holding enabled"
 
     def is_friday_close_window(
-        self, symbol: str, close_time: str | None = None, config: dict | None = None
+        self,
+        symbol: str,
+        close_time: str | None = None,
+        config: dict[str, Any] | None = None,
     ) -> tuple[bool, str]:
         """
         Check if we're in the Friday close window for stocks.
@@ -1144,7 +1149,7 @@ class TradingCalendar:
 
         return False, f"Friday before {close_time} {tz_abbr} ({market})"
 
-    def get_upcoming_events(self, days: int = 7) -> list[dict]:
+    def get_upcoming_events(self, days: int = 7) -> list[dict[str, Any]]:
         """Get list of upcoming macro events."""
         events = []
         now = datetime.now()
@@ -1171,7 +1176,7 @@ class TradingCalendar:
         return events
 
 
-def print_calendar_status():
+def print_calendar_status() -> None:
     """Print current calendar status for all markets."""
     cal = TradingCalendar()
     now = datetime.now()

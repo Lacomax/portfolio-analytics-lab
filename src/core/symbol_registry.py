@@ -19,6 +19,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 # =============================================================================
 # PROJECT ROOT (same pattern as src/config/loader.py)
@@ -117,7 +118,7 @@ def _load_registry() -> dict[str, SymbolEntry]:
         )
     try:
         with open(_REGISTRY_PATH, encoding="utf-8") as f:
-            raw: dict[str, dict] = json.load(f)
+            raw: dict[str, dict[str, Any]] = json.load(f)
     except json.JSONDecodeError as e:
         raise ValueError(
             f"Malformed symbol_registry.json: {e}. "

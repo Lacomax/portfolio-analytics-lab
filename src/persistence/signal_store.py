@@ -53,7 +53,7 @@ class SignalStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
-    def _init_db(self):
+    def _init_db(self) -> None:
         """Initialize database schema."""
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("""
@@ -334,7 +334,9 @@ class SignalStore:
         signals = self.get_signals(symbol=symbol, limit=1)
         return signals[0] if signals else None
 
-    def update_status(self, signal_id: int, status: str, notes: str | None = None):
+    def update_status(
+        self, signal_id: int, status: str, notes: str | None = None
+    ) -> None:
         """Update signal status."""
         with sqlite3.connect(self.db_path) as conn:
             if notes:
@@ -348,7 +350,9 @@ class SignalStore:
                 )
             conn.commit()
 
-    def record_trade_result(self, signal_id: int, pnl: float, notes: str | None = None):
+    def record_trade_result(
+        self, signal_id: int, pnl: float, notes: str | None = None
+    ) -> None:
         """Record the result of a trade."""
         with sqlite3.connect(self.db_path) as conn:
             # Get signal info
@@ -426,7 +430,7 @@ class SignalStore:
             ).fetchall()
             return [dict(row) for row in rows]
 
-    def expire_old_signals(self, hours: int = 24):
+    def expire_old_signals(self, hours: int = 24) -> None:
         """Mark old unreviewed signals as expired."""
         cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
         with sqlite3.connect(self.db_path) as conn:
@@ -446,9 +450,9 @@ class SignalStore:
         scan_count: int | None = None,
         signal_count: int | None = None,
         symbols: list[str] | None = None,
-        config: dict | None = None,
+        config: dict[str, Any] | None = None,
         error: bool = False,
-    ):
+    ) -> None:
         """Update daemon status for monitoring."""
         with sqlite3.connect(self.db_path) as conn:
             # Ensure row exists
@@ -503,7 +507,7 @@ class SignalStore:
                 return result
             return None
 
-    def cleanup(self, days: int = 30):
+    def cleanup(self, days: int = 30) -> None:
         """Remove old signals to keep database small."""
         cutoff = (datetime.now() - timedelta(days=days)).isoformat()
         with sqlite3.connect(self.db_path) as conn:

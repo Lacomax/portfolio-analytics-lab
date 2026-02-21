@@ -23,7 +23,7 @@ Usage:
 class IBKRError(Exception):
     """Base exception for all IBKR errors."""
 
-    def __init__(self, message: str, **context):
+    def __init__(self, message: str, **context: object) -> None:
         """
         Initialize IBKR error.
 
@@ -39,7 +39,7 @@ class IBKRError(Exception):
         for key, value in context.items():
             setattr(self, key, value)
 
-    def __str__(self):
+    def __str__(self) -> str:
         """String representation with context."""
         parts = [self.message]
 
@@ -54,8 +54,12 @@ class IBKRConnectionError(IBKRError):
     """Connection to TWS/Gateway failed or lost."""
 
     def __init__(
-        self, message: str, host: str | None = None, port: int | None = None, **context
-    ):
+        self,
+        message: str,
+        host: str | None = None,
+        port: int | None = None,
+        **context: object,
+    ) -> None:
         """
         Initialize connection error.
 
@@ -73,7 +77,9 @@ class IBKRConnectionError(IBKRError):
 class IBKRAuthenticationError(IBKRError):
     """Authentication failed (invalid credentials, account locked, etc.)."""
 
-    def __init__(self, message: str, account_id: str | None = None, **context):
+    def __init__(
+        self, message: str, account_id: str | None = None, **context: object
+    ) -> None:
         """
         Initialize authentication error.
 
@@ -94,8 +100,8 @@ class IBKROrderError(IBKRError):
         message: str,
         order_id: int | None = None,
         symbol: str | None = None,
-        **context,
-    ):
+        **context: object,
+    ) -> None:
         """
         Initialize order error.
 
@@ -119,8 +125,8 @@ class IBKROrderRejectedError(IBKROrderError):
         reason: str | None = None,
         order_id: int | None = None,
         symbol: str | None = None,
-        **context,
-    ):
+        **context: object,
+    ) -> None:
         """
         Initialize order rejected error.
 
@@ -147,8 +153,8 @@ class IBKRInsufficientFundsError(IBKROrderError):
         available: float | None = None,
         order_id: int | None = None,
         symbol: str | None = None,
-        **context,
-    ):
+        **context: object,
+    ) -> None:
         """
         Initialize insufficient funds error.
 
@@ -178,11 +184,11 @@ class IBKROrderValidationError(IBKROrderError):
     def __init__(
         self,
         message: str,
-        validation_errors: list | None = None,
+        validation_errors: list[str] | None = None,
         order_id: int | None = None,
         symbol: str | None = None,
-        **context,
-    ):
+        **context: object,
+    ) -> None:
         """
         Initialize order validation error.
 
@@ -211,8 +217,8 @@ class IBKRDataError(IBKRError):
         message: str,
         symbol: str | None = None,
         interval: str | None = None,
-        **context,
-    ):
+        **context: object,
+    ) -> None:
         """
         Initialize data error.
 
@@ -235,8 +241,8 @@ class IBKRTimeoutError(IBKRError):
         message: str,
         timeout: float | None = None,
         operation: str | None = None,
-        **context,
-    ):
+        **context: object,
+    ) -> None:
         """
         Initialize timeout error.
 
@@ -254,7 +260,9 @@ class IBKRTimeoutError(IBKRError):
 class IBKRMarketClosedError(IBKRError):
     """Market is closed, operation not allowed."""
 
-    def __init__(self, message: str, symbol: str | None = None, **context):
+    def __init__(
+        self, message: str, symbol: str | None = None, **context: object
+    ) -> None:
         """
         Initialize market closed error.
 
@@ -270,7 +278,9 @@ class IBKRMarketClosedError(IBKRError):
 class IBKRPermissionError(IBKRError):
     """Insufficient permissions for operation."""
 
-    def __init__(self, message: str, operation: str | None = None, **context):
+    def __init__(
+        self, message: str, operation: str | None = None, **context: object
+    ) -> None:
         """
         Initialize permission error.
 
@@ -286,7 +296,9 @@ class IBKRPermissionError(IBKRError):
 class IBKRContractError(IBKRError):
     """Contract/symbol not found or invalid."""
 
-    def __init__(self, message: str, symbol: str | None = None, **context):
+    def __init__(
+        self, message: str, symbol: str | None = None, **context: object
+    ) -> None:
         """
         Initialize contract error.
 

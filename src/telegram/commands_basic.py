@@ -15,9 +15,10 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 """
 
 import logging
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
@@ -27,10 +28,10 @@ from src.telegram.formatters import (
     format_duration,
     format_entry_time,
     format_shares,
-    get_market_prefix,
     market_sort_key,
     short_exit_reason,
 )
+from src.utils.symbol_utils import get_market_prefix
 from telegram import ReplyKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
@@ -272,7 +273,7 @@ async def cmd_status(
         await bot._safe_reply(update, bot._format_error("obtener status"))
 
 
-async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
+async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -> str:
     """Format full status with all stats and open positions table (6 portfolios incl IB)."""
     import random
 
@@ -292,7 +293,7 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
     col_names = ["CON", "HYB", "SMT", "CVR", "MAX", "IB"]
 
     # Collect all symbols from all portfolios
-    all_positions: dict[str, dict] = {}
+    all_positions: dict[str, dict[str, Any]] = {}
     paper_portfolios = [
         ("CON", con),
         ("HYB", hybrid),
@@ -328,21 +329,21 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
         stats["IB"] = bot._calc_portfolio_stats(ib_pdata, live_prices)  # type: ignore[arg-type]
 
     # Helper for money formatting with proper spacing
-    def fmt_eq(val):
+    def fmt_eq(val: float) -> str:
         return f"{val:>5.0f}"
 
-    def fmt_pnl(val):
+    def fmt_pnl(val: float) -> str:
         return f"{val:>+5.0f}"
 
-    def fmt_fees(val):
+    def fmt_fees(val: float) -> str:
         return f"{-val:>+5.0f}"  # Show as negative
 
     _dot = "\u00b7"
     dot5 = f"{_dot:>5}"  # Dot placeholder for missing IB
 
-    def _col(key, formatter):
+    def _col(key: str, formatter: Callable[[float], str]) -> str:
         """Build one row of values across all 6 columns."""
-        parts = []
+        parts: list[str] = []
         for name in col_names:
             if name in stats:
                 parts.append(formatter(stats[name][key]))
@@ -350,9 +351,9 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
                 parts.append(dot5)
         return " ".join(parts)
 
-    def _col_pct(key):
+    def _col_pct(key: str) -> str:
         """Build one row of percentage values (4.0f%) across 6 columns."""
-        parts = []
+        parts: list[str] = []
         for name in col_names:
             if name in stats:
                 parts.append(f"{stats[name][key]:>4.0f}%")
@@ -360,9 +361,9 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
                 parts.append(dot5)
         return " ".join(parts)
 
-    def _col_pct1(key):
+    def _col_pct1(key: str) -> str:
         """Build one row of percentage values (4.1f%) across 6 columns."""
-        parts = []
+        parts: list[str] = []
         for name in col_names:
             if name in stats:
                 parts.append(f"{stats[name][key]:>4.1f}%")
@@ -370,9 +371,9 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
                 parts.append(dot5)
         return " ".join(parts)
 
-    def _col_int(key):
+    def _col_int(key: str) -> str:
         """Build one row of integer values across 6 columns."""
-        parts = []
+        parts: list[str] = []
         for name in col_names:
             if name in stats:
                 parts.append(f"{stats[name][key]:>5}")
@@ -380,9 +381,9 @@ async def format_full_status(state: dict, bot: "TradingTelegramBot") -> str:
                 parts.append(dot5)
         return " ".join(parts)
 
-    def _col_float1(key):
+    def _col_float1(key: str) -> str:
         """Build one row of float values (5.1f) across 6 columns."""
-        parts = []
+        parts: list[str] = []
         for name in col_names:
             if name in stats:
                 parts.append(f"{stats[name][key]:>5.1f}")
@@ -551,7 +552,9 @@ async def cmd_positions(
         ]
         live_prices = await bot._fetch_prices_with_timeout(list(set(all_symbols)))
 
-        def format_positions(positions: list, portfolio_name: str) -> str:
+        def format_positions(
+            positions: list[dict[str, Any]], portfolio_name: str
+        ) -> str:
             if not positions:
                 return ""
 
@@ -761,7 +764,9 @@ async def cmd_trades(
             await bot._safe_reply(update, "No hay trades en historial")
             return
 
-        def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
+        def format_summary(
+            portfolio_data: dict[str, Any], name: str, trades: list[dict[str, Any]]
+        ) -> str:
             total = portfolio_data.get("total_trades", 0)
             wins = portfolio_data.get("wins", 0)
             losses = portfolio_data.get("losses", 0)
@@ -775,7 +780,9 @@ async def cmd_trades(
             )
             return f"<b>{name}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
 
-        def format_trades_list(trades: list, max_trades_count: int = 8) -> str:
+        def format_trades_list(
+            trades: list[dict[str, Any]], max_trades_count: int = 8
+        ) -> str:
             if not trades:
                 return "<pre>  Sin trades\n</pre>"
 

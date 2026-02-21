@@ -36,6 +36,7 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from typing import Any
 
 from src.core.types import Position
 
@@ -151,7 +152,7 @@ class IBPositionBridge:
     # Serialization (for JSON state file)
     # =========================================================================
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         """Serialize for state file persistence.
 
         Converts both the core Position and IB order state to a dict
@@ -176,7 +177,7 @@ class IBPositionBridge:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> IBPositionBridge:
+    def from_dict(cls, data: dict[str, Any]) -> IBPositionBridge:
         """Deserialize from state file.
 
         Args:

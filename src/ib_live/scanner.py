@@ -155,7 +155,7 @@ class CircuitBreakerLike(Protocol):
     """Protocol for circuit breaker manager (optional dependency)."""
 
     def check_all(
-        self, equity: float, vix: float, positions: dict
+        self, equity: float, vix: float, positions: dict[str, Any]
     ) -> tuple[bool, str]: ...
 
 
@@ -243,7 +243,7 @@ class ScanContext:
     log_decision_fn: Callable[[str, str, str], None] | None = None
 
     # Entry execution callback (avoids circular import)
-    execute_entry_fn: Callable[[str, dict], bool] | None = None
+    execute_entry_fn: Callable[[str, dict[str, Any]], bool] | None = None
 
     # Concurrency
     fetch_executor: ThreadPoolExecutor | None = None
@@ -314,7 +314,7 @@ def update_regime(
 
 
 def check_io_entry_criteria(
-    signal: dict,
+    signal: dict[str, Any],
     positions: dict[str, IBPositionBridge],
     config: TradingConfig,
     circuit_breaker: CircuitBreakerLike | None,
@@ -607,7 +607,7 @@ def check_intra_cycle_correlation(
 
 
 def can_enter(
-    signal: dict,
+    signal: dict[str, Any],
     portfolio_name: str,
     config: TradingConfig,
     positions: dict[str, IBPositionBridge],
@@ -676,7 +676,7 @@ def can_enter(
         if is_leveraged_etf(b.symbol, leveraged_set=leveraged_set)
     )
 
-    common_kw: dict = {
+    common_kw: dict[str, Any] = {
         "current_regime": current_regime,
         "inverse_etfs": frozenset(INVERSE_ETFS),
         "bull_etfs": frozenset(BULL_ETFS),
@@ -716,7 +716,7 @@ def can_enter(
 
 
 def calculate_shares(
-    signal: dict,
+    signal: dict[str, Any],
     equity: float,
     portfolio_name: str,
     config: TradingConfig,
@@ -973,15 +973,15 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
         return result
 
     # ── Batch fetch & score (parallel per timeframe) ──────────────────
-    signals: list[dict] = []
+    signals: list[dict[str, Any]] = []
     # ib_async is NOT thread-safe — reqHistoricalData must run on the
     # IB event loop thread.  When the fetcher wraps IB, call directly
     # from the main thread instead of dispatching to a ThreadPoolExecutor.
     use_executor = getattr(data_fetcher, "thread_safe", True)
     executor = fetch_executor or ThreadPoolExecutor(max_workers=4)
     _executor_owned = fetch_executor is None  # Track if we created it
-    fetch_tasks: dict[str, tuple] = {}
-    fetch_results: dict[str, dict] = {}  # For direct (non-executor) calls
+    fetch_tasks: dict[str, tuple[Any, list[str]]] = {}
+    fetch_results: dict[str, dict[str, Any]] = {}  # For direct (non-executor) calls
     for tf, tf_symbols in by_timeframe.items():
         period = "60d" if tf in ("4h", "1h") else "5d"
         _log.info("Batch fetching %s symbols (%s)", len(tf_symbols), tf)

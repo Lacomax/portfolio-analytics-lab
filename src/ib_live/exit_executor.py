@@ -973,7 +973,7 @@ def try_signal_aware_reset(
     # Re-evaluate signal using per-market cached scorer
     try:
         scorer = _get_cached_scorer(pos.symbol, config)
-        _raw_result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
+        _raw_result = scorer.score(pos.symbol)
         result = cast(dict[str, Any], _raw_result or {})
         score: int = int(result.get("score", 0))
     except Exception:
@@ -1043,7 +1043,7 @@ def try_signal_aware_hold(
     # Re-evaluate signal using per-market cached scorer
     try:
         scorer = _get_cached_scorer(pos.symbol, config)
-        _raw_result = scorer.score(pos.symbol)  # type: ignore[attr-defined]
+        _raw_result = scorer.score(pos.symbol)
         result = cast(dict[str, Any], _raw_result or {})
         score: int = int(result.get("score", 0))
     except Exception:

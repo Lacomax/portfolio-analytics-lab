@@ -11,6 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +135,7 @@ class PriceFetcher:
         # HIGH-2 FIX (2026-01-20): Add timeout using ThreadPoolExecutor
         try:
 
-            def fetch_with_timeout():
+            def fetch_with_timeout() -> Any:
                 ticker = yf.Ticker(yahoo_symbol)
                 return ticker.history(period="1d", interval="1m")
 
@@ -216,7 +217,7 @@ class PriceFetcher:
         with self._lock:
             self._cache.clear()
 
-    def get_cache_stats(self) -> dict:
+    def get_cache_stats(self) -> dict[str, Any]:
         """
         Get cache statistics.
 

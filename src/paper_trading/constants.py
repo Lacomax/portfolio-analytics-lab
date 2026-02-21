@@ -187,7 +187,7 @@ MAX_BREAKEVEN_CRYPTO = _max_be.get("crypto_pct", 1.25) / 100.0
 MAX_BREAKEVEN_STOCK = _max_be.get("stock_pct", 1.25) / 100.0
 
 _max_pe = _max_cfg.get("partial_exit", {})
-MAX_PARTIAL_CRYPTO = _max_pe.get("crypto_pct", 2.0) / 100.0
+MAX_PARTIAL_CRYPTO = _max_pe.get("crypto_pct", 1.5) / 100.0
 MAX_PARTIAL_STOCK = _max_pe.get("stock_pct", 1.5) / 100.0
 MAX_PARTIAL_FRACTION = _max_pe.get("exit_fraction", 0.5)
 

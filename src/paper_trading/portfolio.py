@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Set as AbstractSet
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 from src.core.constants import SECTOR_MAP
 from src.core.symbol_registry import (
@@ -179,7 +180,7 @@ class Portfolio:
             counts[sector] = counts.get(sector, 0) + 1
         return counts
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dict - IDENTICAL JSON schema as v3 for compatibility."""
         equity = self.get_equity()
         total_pnl = equity - self.initial_capital

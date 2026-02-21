@@ -1125,7 +1125,7 @@ overnight_holding:
     hold_friday: false                # NEVER hold over weekend (gap risk)
 
     # EOD overnight hold override: skip same-day close for Mon-Thu intl stocks
-    allow_overnight_international: true   # Skip EOD close Mon-Thu (let intl stocks run overnight)
+    allow_overnight_stocks: true        # Skip EOD close Mon-Thu (let stocks run overnight)
     protective_close_loss_pct: -2.0       # Force EOD close if unrealized loss > 2%
     protective_close_vix: 30              # Force EOD close if VIX > 30
 

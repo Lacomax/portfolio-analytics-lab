@@ -83,7 +83,9 @@ def _load_disk_cache() -> None:
     from src.utils.file_io import safe_read_json
 
     try:
-        data: dict | None = safe_read_json(str(_DISK_CACHE_FILE), default=None)
+        data: dict[str, object] | None = safe_read_json(
+            str(_DISK_CACHE_FILE), default=None
+        )
         if not data or not isinstance(data, dict):
             return
 
@@ -117,7 +119,9 @@ def _save_to_disk_cache(symbol: str, etf: str, timestamp: float) -> None:
     from src.utils.file_io import safe_read_json, safe_write_json
 
     try:
-        data: dict = safe_read_json(str(_DISK_CACHE_FILE), default={}) or {}
+        data: dict[str, object] = (
+            safe_read_json(str(_DISK_CACHE_FILE), default={}) or {}
+        )
         data[symbol] = {"etf": etf, "timestamp": timestamp}
         safe_write_json(str(_DISK_CACHE_FILE), data)
     except Exception as e:
@@ -216,7 +220,7 @@ def auto_map_sector(symbol: str) -> str | None:
         return None
 
 
-def clear_cache():
+def clear_cache() -> None:
     """
     Clear both in-memory and disk caches (useful for testing or forcing refresh).
 
@@ -236,7 +240,7 @@ def clear_cache():
     logger.info("Auto-mapper TTL cache cleared (memory + disk)")
 
 
-def get_cache_info() -> dict:
+def get_cache_info() -> dict[str, int | float]:
     """
     Get TTL cache statistics (memory + disk).
 

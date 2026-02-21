@@ -188,7 +188,7 @@ def execute_entry(
     signal: dict[str, Any],
     shares: float,
     positions: dict[str, IBPositionBridge],
-    trades: list,
+    trades: list[Any],
     state: TraderState,
     config: TradingConfig,
     connector: IBKRConnector | None,

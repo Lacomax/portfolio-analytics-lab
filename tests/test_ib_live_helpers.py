@@ -1094,9 +1094,9 @@ class TestBuildSnapshot:
         assert snap.num_crypto == 0
         assert snap.daily_pnl == 0.0
 
-    def test_recent_trades_limited_to_20(self):
-        """Only last 20 trades should appear in snapshot."""
-        trades = [_make_trade(symbol=f"SYM{i}") for i in range(50)]
+    def test_recent_trades_limited_to_50(self):
+        """Only last 50 trades should appear in snapshot."""
+        trades = [_make_trade(symbol=f"SYM{i}") for i in range(80)]
         snap = build_snapshot(
             portfolio_name="CARVER",
             equity=10000.0,
@@ -1108,7 +1108,7 @@ class TestBuildSnapshot:
             day_start_equity=10000.0,
             consecutive_losses=0,
         )
-        assert len(snap.recent_trades) == 20
+        assert len(snap.recent_trades) == 50
 
     def test_position_counts_propagated(self):
         """count_positions results should map to snapshot fields."""
