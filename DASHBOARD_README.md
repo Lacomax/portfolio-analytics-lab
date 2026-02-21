@@ -2,7 +2,7 @@
 
 Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.76.0
+**Current Version**: v3.79.0
 
 ## Quick Start
 
@@ -221,9 +221,16 @@ Live OHLCV candles are fetched from Yahoo Finance by the server (15-min interval
 |--------|-------|
 | Initial page load | < 1 second (static HTML shell) |
 | Refresh payload | ~15-50 KB JSON (was ~556 KB HTML) |
+| Gzip compressed | ~90 KB total (was 472 KB uncompressed) |
 | Refresh interval | 60 seconds |
 | OHLCV cache TTL | 5 minutes (server-side, per symbol) |
 | Data sources | JSON files (no database) |
+
+### Compression & Caching (v3.76.0)
+
+- **Gzip**: Static files (.html, .js, .css) and `/api/data` JSON are gzip-compressed (compresslevel=6) when `Accept-Encoding: gzip` is present
+- **ETag**: `/api/data` responses include an ETag header (MD5 hash of JSON content). Subsequent requests with matching `If-None-Match` receive HTTP 304 (Not Modified) with no body
+- **Cache-Control**: `no-cache` on `/api/data` (forces revalidation via ETag, no stale data)
 
 ## Troubleshooting
 
@@ -272,5 +279,5 @@ python daemon_watchdog.py --stop-all
 
 ---
 
-**Version**: v3.76.0
+**Version**: v3.79.0
 **Last Updated**: 2026-02-21

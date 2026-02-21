@@ -51,6 +51,61 @@ tail -50 logs/telegram_daemon.log
 # - "KILL SWITCH ACTIVE" → Delete STOP_TRADING file or /resume
 ```
 
+### Entries blocked by new filters (v3.78.0)?
+```bash
+# Check which filter is blocking entries
+grep '"type":"SKIP"' data/v4_decisions.jsonl | tail -20
+
+# Commission filter blocking?
+# Look for: "Commission X% > threshold Y%"
+grep "Commission.*threshold" data/v4_decisions.jsonl | tail -5
+
+# Auto-blacklist blocking?
+# Look for: "auto-blacklist" or "consecutive losses"
+grep "blacklist\|consecutive.losses" data/v4_decisions.jsonl | tail -5
+
+# Check which symbols are currently blacklisted
+python -c "
+import json
+state = json.loads(open('data/paper_trading_v4.json').read())
+for pf, data in state.get('portfolios', {}).items():
+    bl = data.get('auto_blacklist', {})
+    if bl:
+        for sym, info in bl.items():
+            print(f'{pf}/{sym}: blocked until {info.get(\"blocked_until\", \"?\")} ({info.get(\"reason\", \"?\")})')
+"
+
+# Daily entry limit reached?
+# Look for: "daily entry limit" or "entries today"
+grep "daily.entry.limit\|entries.today" data/v4_decisions.jsonl | tail -5
+
+# Check current config thresholds
+grep -A 3 "commission_threshold_pct\|auto_blacklist\|max_entries_per_day" config.yaml
+```
+
+### Overnight hold not working / unexpected EOD close?
+```bash
+# Check if overnight holding is enabled
+grep -A 6 "overnight_holding" config.yaml
+
+# Look for overnight hold decisions in logs
+grep "Overnight hold\|_should_hold_overnight\|hold overnight" logs/paper_trader_v4.log | tail -10
+
+# Common reasons overnight hold is skipped:
+# 1. overnight_holding.enabled = false
+# 2. Day is Friday (only Mon-Thu by default)
+# 3. Position loss > protective_close_loss_pct (-2%)
+# 4. VIX > protective_close_vix (30)
+# 5. Symbol is crypto/futures/forex (not applicable)
+
+# Check VIX level (affects overnight hold decision)
+python -c "
+import yfinance as yf
+vix = yf.Ticker('^VIX').info.get('regularMarketPrice', 'N/A')
+print(f'Current VIX: {vix}')
+"
+```
+
 ### Signals stale (old scan time)?
 ```bash
 # Check V4 logs for errors
@@ -58,7 +113,7 @@ tail -50 logs/paper_trader_v4.log
 
 # Common causes:
 # - "KILL SWITCH ACTIVE" → /resume or delete STOP_TRADING
-# - "AttributeError" → Check src/config.py dataclass matches config.yaml
+# - "AttributeError" → Check src/config/dataclasses.py matches config.yaml
 # - "CRITICAL: consecutive cycle errors" → Bot halted, needs restart
 ```
 
@@ -931,8 +986,92 @@ pytest tests/test_reddit_strategy.py::test_orb_breakout --showlocals
 # After fix, run all tests
 pytest
 
-# Expected: 3560 passed in ~2-5 minutes
+# Expected: ~3,411 passed in ~60s
 ```
+
+---
+
+### Issue #16b: Pre-Commit Hook Failures (v3.79.0 Strict Linting)
+
+**Symptoms**:
+```
+ruff.....................................................................Failed
+mypy strict (src/)......................................................Failed
+pyright strict (src/)...................................................Failed
+```
+
+**Context**: v3.79.0 added 12 pre-commit hooks with strict enforcement:
+- **ruff**: 28 rule groups (E,W,F,I,UP,B,SIM,RUF,C4,PTH,DTZ,PERF,N,...)
+- **mypy**: `--strict` on full `src/`
+- **pyright**: strict mode on `src/`
+- **pytest**: Quick subset check
+
+**Common Fixes**:
+
+**Ruff DTZ (datetime timezone)**:
+```python
+# WRONG — DTZ001: datetime.now() without tz
+now = datetime.now()
+
+# CORRECT
+from datetime import UTC
+now = datetime.now(tz=UTC)
+
+# If comparing with tz-naive state file datetimes:
+now = datetime.now(tz=UTC).replace(tzinfo=None)
+```
+
+**Ruff I001 (import sort)**:
+```bash
+# Auto-fix: ruff will sort imports automatically
+ruff check --fix src/
+```
+
+**Mypy strict errors**:
+```python
+# WRONG — mypy strict requires explicit types
+def calculate(value):
+    return value * 2
+
+# CORRECT
+def calculate(value: float) -> float:
+    return value * 2
+
+# For Optional fields, check before use:
+if entry.commission is not None:
+    total += entry.commission
+```
+
+**Pyright strict errors**:
+```python
+# WRONG — pyright strict flags implicit Any
+data = json.loads(text)  # type is Any
+
+# CORRECT
+data: dict[str, Any] = json.loads(text)
+```
+
+**Quick resolution**:
+```bash
+# Auto-fix what ruff can fix
+ruff check --fix src/
+ruff format src/
+
+# Check mypy
+python -m mypy src/ --strict --no-error-summary
+
+# Check pyright
+npx pyright src/
+
+# Run all pre-commit hooks
+pre-commit run --all-files
+
+# If blocked on commit and fixes are trivial:
+# (with user permission only)
+git commit --no-verify -m "message"
+```
+
+**Per-file ignores**: Tests, backtests, and scripts have relaxed rules. See `pyproject.toml` `[tool.ruff.lint.per-file-ignores]` for the full list. Only `src/` enforces strict linting.
 
 ---
 

@@ -181,6 +181,24 @@ IBKR offers crypto through two exchanges:
 
 ---
 
+## Symbol Registry & Contract Resolution
+
+Since v3.71.0, all symbol metadata (exchange, currency, IB contract details, Yahoo tickers) is centralized in the **Symbol Registry**:
+
+- **`data/symbol_registry.json`** — 452 symbols (444 active), single source of truth
+- **`src/core/symbol_registry.py`** — Registry loader (~790 LOC), replaces the old `symbol_classifier.py`, `currency.py`, and `futures_registry.py`
+
+HybridFetcher imports from `src.core.symbol_registry` for contract resolution (futures, forex, CFDs). The old `symbol_classifier.py` is kept for backwards compatibility but is deprecated.
+
+### Timeout Protection (v3.77.0+)
+
+Yahoo Finance calls can hang indefinitely. Two timeout mechanisms protect against this:
+
+1. **`src/utils/timeout.py`** — `run_with_timeout()` wraps blocking calls in a `ThreadPoolExecutor` with a configurable deadline. Used by `LiveMarketFetcher`, `market_regime.py`, `sector_ranking.py`, and `macro_scorer.py`.
+2. **HybridFetcher** — Has its own inline timeout via `ThreadPoolExecutor` for batch/single Yahoo fetches (default 30s per symbol, 60-150s for batch).
+
+---
+
 ## Market Data Subscriptions
 
 ### Required Subscriptions by Market
@@ -204,7 +222,7 @@ IBKR offers crypto through two exchanges:
 - Crypto ZEROHASH: $1/month
 - **Total**: ~$12/month
 
-**For full watchlist (58 symbols)**:
+**For full watchlist (452 symbols)**:
 - US: $10
 - UK: £4 (~$5)
 - Japan: $5
@@ -472,7 +490,7 @@ HybridFetcher validates all returned data:
 ```
 Yahoo Finance (free)
   ↓
-Paper Trading V3 (6 portfolios)
+Paper Trading V4 (5 portfolios: CON/HYBRID/SMART/CARVER/MAX)
   ↓
 Monitor 1-3 months
   ↓
@@ -483,7 +501,7 @@ Select best portfolio
 ```
 QuantConnect ($40/month)
   ↓
-1 portfolio live (REDDIT or SMART)
+1 portfolio live (CARVER or SMART)
   ↓
 Use QuantConnect market data (included)
   ↓

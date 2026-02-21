@@ -766,6 +766,63 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Also fixed**: Added a global `FATAL` catch at the outermost level of `main()` so any completely unexpected exception is logged with a full traceback before the process exits. Without it, some Python-level errors (e.g. `SystemExit` from a badly-caught signal) left no log entry.
 - **Rule**: A daemon's liveness depends on its heartbeat being updated each cycle. Any uncaught exception anywhere in the loop body prevents the heartbeat write. Guard every top-level operation independently so one failing component cannot take down the entire process.
 
+## 85. DTZ Cascade: tz-aware datetime.now() vs tz-naive State File Datetimes (v3.79.0)
+
+- **Pattern**: Making `datetime.now()` tz-aware (`datetime.now(tz=UTC)`) for DTZ compliance causes comparison failures (`TypeError: can't compare offset-naive and offset-aware datetimes`) when comparing against datetimes loaded from state files. State files store ISO strings without timezone info, which deserialize as tz-naive.
+- **v3.79.0 cascade**: DTZ linting required `datetime.now()` → `datetime.now(tz=UTC)` across 41 files (311 fixes). Each fix required normalization guards at comparison points in 8 production files + 15 test files.
+- **Prevention**: At every datetime comparison site, normalize both sides:
+  ```python
+  # CORRECT — strip tz before comparing with state file timestamps
+  now = datetime.now(tz=UTC).replace(tzinfo=None)
+  if now > entry_time:  # entry_time from state file (tz-naive)
+
+  # ALSO CORRECT — make state timestamp tz-aware before comparing
+  entry_time_aware = entry_time.replace(tzinfo=UTC)
+  if datetime.now(tz=UTC) > entry_time_aware:
+
+  # WRONG — mixed comparison crashes at runtime
+  if datetime.now(tz=UTC) > entry_time:  # TypeError
+  ```
+- **Rule**: When adding `tz=UTC` to any `datetime.now()` or `datetime.utcnow()` call, trace ALL comparison sites where the result is used. If the other operand comes from JSON/state deserialization, add a normalization guard. The DTZ fix is not complete until all downstream comparisons are patched.
+- **Testing**: Run `pytest -x` after every DTZ change — the cascade is non-local and will surface as runtime TypeErrors.
+
+## 86. Agent/Automated Code Output Must Be Verified to Compile (v3.79.0)
+
+- **Pattern**: Automated code agents (linting fixers, refactoring agents) may add references without importing them. The code passes the agent's own validation (e.g., the linting rule is satisfied) but fails at runtime because a required import is missing.
+- **v3.79.0 bug**: DTZ agent added `tz=UTC` to `datetime.now()` calls across 41 files but did NOT add `from datetime import UTC` (or `from datetime import timezone; UTC = timezone.utc`) imports. Code passed ruff DTZ checks but failed at runtime with `NameError: name 'UTC' is not defined`.
+- **Prevention**:
+  - After ANY automated code transformation, run `python -c "import module"` on every changed file to verify it compiles
+  - Better: run `pytest -x` or `python -m py_compile <file>` as a post-step
+  - For DTZ specifically: `from datetime import UTC` requires Python 3.11+. For 3.10 compat: `from datetime import timezone; UTC = timezone.utc`
+- **Rule**: Automated refactoring tools fix what they're told to fix. They do NOT verify imports, type compatibility, or runtime behavior. Human verification (or a test suite) is mandatory after every automated batch change.
+
+## 87. Commission Filter: Round-Trip Commission vs Position Value (v3.78.0)
+
+- **Pattern**: New `check_commission_viable()` filter rejects entries where round-trip commission exceeds a threshold percentage of position value. This prevents micro-positions where fees dominate P&L.
+- **Config**: `positions.commission_threshold_pct: 1.5` (default, 0 = disabled)
+- **Formula**: `round_trip_commission / position_value > threshold_pct / 100` → reject
+- **Debugging**: If entries are blocked with reason "Commission X% > threshold Y%", check:
+  - Is the position value too small? (min_position_value in config)
+  - Is the commission model correct for the instrument type? (per-share vs percentage)
+  - Is the threshold too tight? (1.5% is conservative; 2-3% for small accounts)
+- **Rule**: Commission filter runs AFTER position sizing but BEFORE other entry checks. It uses estimated position value from `equity * max_position_pct`, not actual shares * price.
+
+## 88. Auto-Blacklist State Persists in Portfolio State (v3.78.0)
+
+- **Pattern**: `check_symbol_performance()` tracks per-symbol consecutive losses and cumulative P&L in the portfolio's `auto_blacklist` dict (persisted in `paper_trading_v4.json`). After 4 consecutive losses or -$100 cumulative loss, the symbol is blocked for 168 hours.
+- **Config**: `auto_blacklist.enabled`, `consecutive_losses: 4`, `loss_threshold: -100`, `lookback_trades: 20`, `cooldown_hours: 168`
+- **State format**: `portfolio.auto_blacklist[symbol] = {"blocked_until": "2026-02-28T12:00:00", "reason": "4 consecutive losses"}`
+- **Debugging**: If a symbol is unexpectedly blocked:
+  ```python
+  import json
+  state = json.loads(open("data/paper_trading_v4.json").read())
+  for pf_name, pf in state.get("portfolios", {}).items():
+      bl = pf.get("auto_blacklist", {})
+      if bl:
+          print(f"{pf_name}: {json.dumps(bl, indent=2)}")
+  ```
+- **Rule**: Auto-blacklist cooldowns survive daemon restarts (persisted). To manually unblock a symbol, edit the state file and remove its entry from `auto_blacklist`. Or wait for the cooldown to expire.
+
 ---
 
 ## Test Conventions
@@ -839,3 +896,9 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] Futures registry `roll_cycle` matches actual exchange delivery months (monthly/quarterly/bimonthly_even)?
 - [ ] IB Error 201 on stop placement triggers software-stop fallback?
 - [ ] New slow tests (>5s) marked with `@pytest.mark.slow`?
+- [ ] DTZ changes: all downstream datetime comparisons have tz normalization guards?
+- [ ] Automated refactoring: verified all changed files compile (`python -m py_compile`)?
+- [ ] New entry filter: wired into `_common_entry_checks()` in entry_filters.py?
+- [ ] Commission filter: position value estimation uses correct sizing formula?
+- [ ] Auto-blacklist state: serialized/deserialized correctly in state manager?
+- [ ] Pre-commit hooks pass: `pre-commit run --all-files` (ruff, mypy, pyright, pytest)?

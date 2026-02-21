@@ -1,10 +1,10 @@
-# Trading Bot v3.70.0
+# Trading Bot v3.79.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3270](https://img.shields.io/badge/tests-3270%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 3411](https://img.shields.io/badge/tests-3411%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -17,7 +17,9 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
 - **452 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 11 CME Futures + 4 Forex + 10 CFD Indices
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
-- **3,270 Tests** - 100% pass rate, ~80% coverage
+- **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
+- **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%)
+- **3,411 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -173,17 +175,21 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed documentation.
 
 ---
 
-## Validated Symbols (79 Total)
+## Validated Symbols (452 Total, 444 Active)
 
 | Category | Count | Examples |
 |----------|-------|----------|
-| US Stocks (5m) | 16 | BA, GE, MRNA, HUBS, TZA |
-| Crypto (4H) | 12 | BTC-USD, ETH-USD, SOL-USD |
-| European (4H) | 22 | BA.L, RIO.L, TEF.MC, ENEL.MI |
-| Asian (1H) | 14 | 9984.T, D05.SI, 1810.HK |
-| Emerging (1H) | 3 | GGAL.BA, BMA.BA, MTN.JO |
+| US Stocks | 110 | BA, GE, MRNA, HUBS, TZA |
+| Crypto | 9 | BTC-USD, ETH-USD, SOL-USD |
+| European | 154 | BA.L, RIO.L, TEF.MC, ENEL.MI |
+| Asian | 73 | 9984.T, D05.SI, 1810.HK |
+| Emerging | 3 | GGAL.BA, BMA.BA, MTN.JO |
+| Futures | 44 | MES, MNQ, MCL, MGC |
+| Forex | 39 | EURUSD, GBPUSD, USDJPY |
+| CFD Indices | 10 | IBUS500, IBDE40, IBJP225 |
+| UCITS ETFs | 11 | VUSA.L, EQQQ.DE |
 
-Full list: See [CLAUDE.md](CLAUDE.md#validated-symbols)
+Full list: `data/validated_watchlist.json` and `data/symbol_registry.json`
 
 ---
 
@@ -195,7 +201,7 @@ All parameters in `config.yaml`:
 positions:
   max_total: 10          # Max 10 positions per portfolio
   max_stocks: 9          # Max 9 stock positions
-  max_crypto: 4          # Max 4 crypto positions
+  max_crypto: 0          # Max 0 crypto (EU IB: no spot crypto)
   max_position_pct: 0.20 # Max 20% per position
 
 exit:
@@ -218,23 +224,33 @@ TELEGRAM_CHAT_ID=000000000
 
 ---
 
-## Testing
+## Testing & Code Quality
 
 ```bash
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Run all tests (3,270 tests)
-pytest tests/ -v
+# Dev loop (3,411 tests, ~57s, skips @pytest.mark.slow)
+pytest
 
-# With coverage
-pytest tests/ --cov=src --cov-report=html
+# Full suite including slow tests
+pytest -m ""
 
-# Linting
+# Parallel execution
+pytest -m "" -n auto
+
+# With coverage (75% minimum enforced)
+pytest --cov=src --cov-report=html --cov-fail-under=75
+
+# Linting (28 rule groups)
 ruff check .
 
-# Type checking
-mypy src/
+# Type checking (strict mode, full project)
+mypy --strict src/
+pyright src/
+
+# Pre-commit hooks (12 checks: ruff, mypy, pyright, pytest, formatting)
+pre-commit run --all-files
 ```
 
 ---
@@ -246,7 +262,12 @@ mypy src/
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System architecture, data flow, modules |
 | [CLAUDE.md](CLAUDE.md) | Complete guidelines, trading rules, config reference |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | Version history |
-| [docs/TODO_EXHAUSTIVO_STATUS.md](docs/TODO_EXHAUSTIVO_STATUS.md) | Implementation status |
+| [TODO.md](TODO.md) | Backlog and sprint priorities |
+| [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
+| [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
+| [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 80+ recurring bug patterns |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
 
@@ -269,9 +290,11 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
-- **v3.38.0** (2026-02-07): V4 architecture, 5-portfolio system (CON/HYB/SMART/CARVER/MAX), IB Live V4
+- **v3.79.0** (2026-02-21): Full strict linting (ruff 28 rules, mypy strict, pyright strict, pre-commit 12 hooks, 3,411 tests)
+- **v3.78.0** (2026-02-21): Improvement Day (6 performance fixes, CI/CD pipeline, +52 tests)
+- **v3.77.0** (2026-02-21): Deep Audit v6 (5 CRITs + 18 HIGHs fixed, 13 files deleted)
+- **v3.76.0** (2026-02-21): Dashboard v2 (gzip, ETag caching, wider layout)
+- **v3.38.0** (2026-02-07): V4 architecture, 5-portfolio system, IB Live V4
 - **v3.0.0** (2026-01-13): V3 architecture, IBKR HybridFetcher, 4-portfolio system
-- **v2.59.0** (2026-01-08): FASES 1-6 implementation
-- **v2.57.0** (2026-01-07): Major cleanup - removed deprecated files
 
 Full history in [docs/CHANGELOG.md](docs/CHANGELOG.md).

@@ -2,7 +2,13 @@
 
 ## Overview
 
-The trading bot includes comprehensive analytics for trade performance analysis, alpha decay detection, and risk metrics.
+The trading bot includes comprehensive analytics for trade performance analysis, alpha decay detection, transaction cost analysis, and risk metrics.
+
+**Current modules**:
+- `src/analytics/alpha_decay.py` -- Strategy degradation detection
+- `src/analytics/tca.py` -- Transaction Cost Analysis (slippage measurement)
+- `src/risk/var_calculator.py` -- VaR/CVaR risk calculator
+- `src/utils/trade_stats.py` -- Trade statistics (win rate, profit factor, expectancy)
 
 ---
 
@@ -70,107 +76,96 @@ if sharpe_ratio < sharpe_threshold:  # < 70%
 - `wr_drop_threshold: 15.0` - Alert if win rate drops > 15 percentage points
 - `min_trades_30d: 10` - Minimum trades in 30d for valid analysis
 
-**Output**:
+**Output** (AlphaDecayMetrics dataclass):
 ```python
-{
-    'sharpe_30d': 1.45,
-    'sharpe_6m': 2.10,
-    'sharpe_ratio': 0.69,  # 69% < 70% threshold
-    'is_degrading': True,
-    'severity': 'WARNING',
-    'recommendation': 'Investigate recent performance, consider parameter adjustment'
-}
+AlphaDecayMetrics(
+    sharpe_30d=1.45,
+    sharpe_6m=2.10,
+    sharpe_ratio=0.69,      # 69% < 70% threshold
+    win_rate_30d=0.55,
+    win_rate_6m=0.62,
+    wr_delta=-7.0,
+    profit_factor_30d=1.3,
+    profit_factor_6m=1.8,
+    is_degrading=True,
+    alert_level='WARNING',
+    message='Investigate recent performance, consider parameter adjustment'
+)
 ```
 
 ---
 
-#### check_all_portfolios(state)
-
-Runs alpha decay check for all 5 portfolios:
-
-```python
-results = {}
-for portfolio in ['conservative', 'hybrid', 'smart', 'carver', 'max']:
-    trades = state[portfolio]['closed_trades']
-    results[portfolio] = detect_alpha_decay(trades)
-
-return results
-```
-
-**Usage** (via Telegram):
-```
-/alpha
-
-# Output:
-# CON: ✅ NO DEGRADATION (92%)
-# HYB: ✅ NO DEGRADATION (85%)
-# SMART: ⚠️ WARNING (67%)
-# CVR: ✅ NO DEGRADATION (78%)
-# MAX: ✅ NO DEGRADATION (91%)
-```
-
----
-
-## src/analytics/trade_analytics.py
+## src/analytics/tca.py
 
 ### Purpose
 
-Comprehensive trade performance analysis powering `/analytics` Telegram command.
+**Transaction Cost Analysis** measures execution quality by comparing signal prices to actual fill prices. Powers the `/slippage` Telegram command.
 
 ### Key Functions
 
-#### calculate_win_rate_by_dimension(trades, dimension)
+#### calculate_slippage(trades)
 
-Analyzes win rate by:
-- **symbol**: Which symbols perform best?
-- **hour**: Which trading hours are best?
-- **day**: Monday vs Friday performance?
-- **direction**: LONG vs SHORT performance?
-- **exit_reason**: Target hit vs Stop hit vs Trailing?
-- **quality**: EXCELLENT vs GOOD vs FAIR signals?
+Calculates average arrival price slippage across trades:
 
-**Example Output**:
 ```python
-# By hour
-{
-    9: {'trades': 15, 'wins': 7, 'win_rate': 0.47},
-    10: {'trades': 28, 'wins': 20, 'win_rate': 0.71},  # Best hour
-    11: {'trades': 22, 'wins': 14, 'win_rate': 0.64},
-    ...
-}
+from src.analytics.tca import calculate_slippage
+avg_slip = calculate_slippage(trades)
+```
+
+#### slippage_by_symbol(trades)
+
+Groups slippage by symbol to identify which instruments have the worst execution quality.
+
+#### slippage_by_portfolio(trades)
+
+Groups slippage by portfolio to compare execution across strategies.
+
+---
+
+## src/risk/var_calculator.py
+
+### Purpose
+
+**Value at Risk (VaR)** and **Conditional VaR (CVaR / Expected Shortfall)** calculator. Used by dynamic circuit breakers and the `/metrics` Telegram command.
+
+### Key Functions
+
+#### calculate_historical_var(returns, confidence=0.95)
+
+Uses historical simulation (non-parametric) -- no distribution assumptions.
+
+```python
+from src.risk.var_calculator import calculate_historical_var
+
+returns = [0.01, -0.02, 0.005, -0.03, ...]
+var_95 = calculate_historical_var(returns, confidence=0.95)
+# Returns: 2.5 (meaning 95% confident portfolio won't lose > 2.5% in one period)
+```
+
+#### calculate_cvar(returns, confidence=0.95)
+
+CVaR (Expected Shortfall) answers: "If we exceed VaR, what is the average loss?"
+
+```python
+from src.risk.var_calculator import calculate_cvar
+cvar_95 = calculate_cvar(returns, confidence=0.95)
 ```
 
 ---
 
-#### calculate_sharpe_sortino(trades, risk_free_rate=0.05)
+## src/utils/trade_stats.py
 
-**Sharpe Ratio**: Measures risk-adjusted return
-```python
-sharpe = (mean_return - risk_free / 250) / std_return * sqrt(250)
-```
+### Purpose
 
-**Sortino Ratio**: Only penalizes downside volatility
-```python
-downside_returns = [r for r in returns if r < 0]
-downside_std = np.std(downside_returns)
-sortino = (mean_return - risk_free / 250) / downside_std * sqrt(250)
-```
+Centralized trade statistics used by multiple modules (Telegram `/metrics`, dashboard, CLI).
 
-**Why Sortino?**: Upside volatility is good, Sortino only counts downside risk.
+### Key Function
 
----
+#### calc_closed_trades_stats(trades)
 
-#### analyze_profit_factor(trades)
+Computes win rate, profit factor, expectancy, max drawdown, and related metrics from a list of closed trades.
 
-**Formula**:
-```python
-total_wins = sum(t['pnl'] for t in trades if t['pnl'] > 0)
-total_losses = abs(sum(t['pnl'] for t in trades if t['pnl'] < 0))
-
-profit_factor = total_wins / total_losses if total_losses > 0 else float('inf')
-```
-
-**Interpretation**:
+**Profit Factor Interpretation**:
 | Profit Factor | Rating | Meaning |
 |---------------|--------|---------|
 | > 2.0 | Excellent | Win $2 for every $1 lost |
@@ -178,96 +173,13 @@ profit_factor = total_wins / total_losses if total_losses > 0 else float('inf')
 | 1.0 - 1.5 | Fair | Marginally profitable |
 | < 1.0 | Poor | Losing strategy |
 
-**Cap**: Limited to 100.0 to prevent infinity from zero losses.
-
----
-
-#### find_best_worst_trades(trades, n=5)
-
-Returns top N and bottom N trades by P&L:
-
-```python
-# Sort by P&L
-sorted_trades = sorted(trades, key=lambda t: t['pnl'], reverse=True)
-
-best = sorted_trades[:n]
-worst = sorted_trades[-n:]
-
-return {
-    'best': best,
-    'worst': worst
-}
+**Expectancy Formula**:
 ```
+Expectancy = (win_rate * avg_win) - ((1 - win_rate) * abs(avg_loss))
 
-**Used in**:  `/analytics` command to show:
-```
-🏆 BEST TRADES:
-  1. BTC-USD LONG +$350 (Jan 19, 16:45)
-  2. ETH-USD LONG +$280 (Jan 18, 14:20)
-
-😢 WORST TRADES:
-  1. TSLA LONG -$150 (Jan 20, 10:15)
-  2. AAPL SHORT -$120 (Jan 19, 13:45)
-```
-
----
-
-## src/analytics/performance.py
-
-### Purpose
-
-General performance metrics for analysis scripts.
-
-### Key Functions
-
-#### calculate_max_drawdown(equity_curve)
-
-**Formula**:
-```python
-# Track running maximum
-running_max = np.maximum.accumulate(equity_curve)
-
-# Drawdown at each point
-drawdown = (equity_curve - running_max) / running_max
-
-# Maximum drawdown
-max_dd = drawdown.min()
-```
-
-**Example**:
-```
-Equity curve: [10000, 10500, 10200, 9800, 10100]
-Running max:  [10000, 10500, 10500, 10500, 10500]
-Drawdown:     [0%, 0%, -2.86%, -6.67%, -3.81%]
-Max DD: -6.67%
-```
-
----
-
-#### calculate_expectancy(trades)
-
-**Formula**:
-```python
-win_rate = wins / total_trades
-avg_win = mean([t['pnl'] for t in trades if t['pnl'] > 0])
-avg_loss = mean([t['pnl'] for t in trades if t['pnl'] < 0])
-
-expectancy = (win_rate * avg_win) - ((1 - win_rate) * abs(avg_loss))
-```
-
-**Interpretation**:
-- Expectancy > 0: Profitable on average
-- Expectancy = $50: Expect to make $50 per trade long-term
-
-**Example**:
-```
-Win rate: 60%
-Avg win: $100
-Avg loss: $60
-
-Expectancy = (0.60 × 100) - (0.40 × 60)
-           = 60 - 24
-           = $36 per trade
+Example:
+Win rate: 60%, Avg win: $100, Avg loss: $60
+Expectancy = (0.60 x 100) - (0.40 x 60) = $36 per trade
 ```
 
 ---
@@ -284,7 +196,7 @@ analytics:
   lookback_days: 30              # Default lookback window
 ```
 
-### alpha_decay Section (Recommended to Add)
+### alpha_decay Section
 
 ```yaml
 alpha_decay:
@@ -299,65 +211,44 @@ alpha_decay:
 
 ## Telegram Commands Using Analytics
 
-### /analytics
+### /metrics
 
-**Powered by**: `src/analytics/trade_analytics.py`
+**Powered by**: `src/analytics/alpha_decay.py` + `src/utils/trade_stats.py` + `src/risk/var_calculator.py`
 
-**Shows**:
-- P&L by direction (LONG vs SHORT)
-- Top 5 symbols by P&L
-- Best/worst trades
-- Win rate by hour
-- Exit reason distribution
+**Shows** (unified metrics table for all 5 portfolios):
+- Win rate, Sharpe ratio, profit factor
+- Alpha decay status (30d vs 6m comparison)
+- VaR/CVaR at 95% confidence
+- Total trades, net P&L
 
-**Implementation**:
+**Implementation** (in `src/telegram/commands_analytics.py`):
 ```python
-# telegram_daemon.py
-async def cmd_analytics(self, update, context):
-    from src.analytics.trade_analytics import TradeAnalytics
+async def cmd_metrics(update, context, bot):
+    from src.analytics.alpha_decay import detect_alpha_decay
+    from src.risk.var_calculator import calculate_historical_var, calculate_cvar
 
-    state = self.load_state()
-    portfolio = context.args[0] if context.args else 'reddit'
-
-    analyzer = TradeAnalytics(state[portfolio]['closed_trades'])
-
-    # Win rate by symbol
-    by_symbol = analyzer.calculate_win_rate_by_dimension('symbol')
-
-    # Format and send
-    msg = format_analytics(by_symbol, ...)
-    await context.bot.send_message(chat_id, msg)
+    state = bot.load_state()
+    for portfolio_name in ['conservative', 'hybrid', 'smart', 'carver', 'max']:
+        trades = state[portfolio_name]['closed_trades']
+        alpha_metrics = detect_alpha_decay(trades)
+        # ... format and send
 ```
 
 ---
 
-### /alpha
+### /slippage
 
-**Powered by**: `src/analytics/alpha_decay.py`
+**Powered by**: `src/analytics/tca.py`
 
 **Shows**:
-- 30-day vs 6-month Sharpe ratio
-- Win rate change
-- Profit factor change
-- Degradation status (OK/WARNING/CRITICAL)
-
-**Implementation**:
-```python
-# telegram_daemon.py
-async def cmd_alpha(self, update, context):
-    from src.analytics.alpha_decay import check_all_portfolios
-
-    state = self.load_state()
-    results = check_all_portfolios(state)
-
-    # Format results
-    msg = format_alpha_results(results)
-    await context.bot.send_message(chat_id, msg)
-```
+- Average slippage per symbol
+- Slippage by portfolio
+- Implementation shortfall analysis
 
 ---
 
 ## Related Documentation
 
 - `docs/configuration.md` - Analytics config reference
+- `docs/portfolios.md` - Portfolio strategy documentation
 - `CLAUDE.md` - Quick command reference

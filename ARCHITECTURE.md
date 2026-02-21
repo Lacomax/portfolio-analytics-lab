@@ -1,9 +1,11 @@
 # Trading Bot Architecture
 
-**Last Updated**: 2026-02-20
+**Last Updated**: 2026-02-21
 **Architecture Grade**: A++ (verified by 18-agent audit)
-**Version**: v3.70.0
-**Tests**: 3,270 passing
+**Version**: v3.79.0
+**Tests**: 3,411 passing (dev loop), 8 slow-deselected
+**Type Checking**: ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0
+**Pre-commit**: 12 hooks | **CI/CD**: 4 jobs (ruff, mypy, pyright, pytest+coverage>=75%)
 
 ## System Overview
 
@@ -54,7 +56,7 @@
 | Daemon | Purpose | Portfolios | State File |
 |--------|---------|------------|------------|
 | `paper_trader_v4.py` | **PRIMARY** paper trader | CON, HYBRID, SMART, CARVER, MAX | `data/paper_trading_v4.json` |
-| `paper_trader_ib_live.py` | IB bracket orders | Independent | `data/paper_trading_ib_live.json` |
+| `ib_live_v4.py` | IB Live V4 (3-layer stops) | Configurable (--portfolio) | `data/ib_live_v4.json` |
 | `telegram_daemon.py` | Bot interface | N/A (monitoring) | N/A |
 | `daemon_watchdog.py` | Process manager | N/A | `data/heartbeat_*.json` |
 
@@ -74,19 +76,28 @@
 | `kelly.py` | Half-Kelly fraction calculation |
 | `commission.py` | Commission + spread + non-linear slippage model |
 | `symbol_classifier.py` | Asset type classification (crypto, leveraged, regional) |
+| `symbol_registry.py` | Centralized symbol metadata (452 symbols) |
+| `futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) |
+| `futures_roll.py` | Auto-roll logic (4 expiry rules) |
+| `constants.py` | Shared constants (never duplicate locally) |
 
 ### Supporting Modules (src/)
 
 | Module | Purpose | Used By |
 |--------|---------|---------|
-| `src/signals/` | UnifiedSignalScorer (-100 to +100) | All traders |
+| `src/signals/` | UnifiedSignalScorer (-100 to +100) + macro_scorer | All traders |
 | `src/market_data/` | HybridFetcher (Yahoo primary, IBKR fallback) | All traders |
 | `src/regime/` | Market regime detection (VIX, breadth) | Entry filters |
-| `src/risk/` | CircuitBreaker (daily/weekly loss limits) | All traders |
+| `src/risk/` | CircuitBreaker + VaR/CVaR calculator | All traders |
 | `src/calendar/` | Trading hours, market holidays | All traders |
-| `src/config/` | Config loader + dataclass definitions | All modules |
-| `src/utils/` | File I/O, notifications, retry logic | All modules |
-| `scripts/serve_dashboard.py` | HTML dashboard (port 8050) | Browser |
+| `src/config/` | Config loader + 78 dataclass definitions | All modules |
+| `src/utils/` | File I/O, notifications, retry, timeout wrapper | All modules |
+| `src/analytics/` | Transaction cost analysis (TCA) | Backtests, Telegram |
+| `src/paper_trading/` | V4 paper trading extracted modules (6 modules) | paper_trader_v4.py |
+| `src/ib_live/` | IB Live V4 extracted modules (11 modules) | ib_live_v4.py |
+| `src/telegram/` | Telegram bot extracted modules (7 modules) | telegram_daemon.py |
+| `src/dashboard/` | Dashboard data generation | serve_dashboard.py |
+| `scripts/serve_dashboard.py` | Dashboard server (port 8050, static + JSON API) | Browser |
 
 ---
 
@@ -95,7 +106,7 @@
 ### Signal to Entry
 
 ```
-Watchlist (58 symbols)
+Watchlist (444 active symbols)
         |
         v
 +------------------+
@@ -248,10 +259,11 @@ sys.path.insert(0, ...)  # PROHIBITED
 | File | Purpose | Persistence |
 |------|---------|-------------|
 | `paper_trading_v4.json` | V4 portfolio state (5 portfolios: CON, HYB, SMART, CARVER, MAX) | FileLock protected |
-| `paper_trading_ib_live.json` | IB Live state | FileLock protected |
-| `v3_signals.json` | Cached signal scan results | Refreshed every 5 min |
-| `v3_decisions.jsonl` | Decision audit log (ENTER/SKIP/EXIT) | Append-only, rotated |
-| `validated_watchlist.json` | 58 validated tradeable symbols | Weekly refresh |
+| `ib_live_v4.json` | IB Live V4 state | FileLock protected |
+| `v4_signals.json` | Cached signal scan results | Refreshed every 5 min |
+| `v4_decisions.jsonl` | Decision audit log (ENTER/SKIP/EXIT) | Append-only, rotated |
+| `validated_watchlist.json` | 452 validated tradeable symbols (444 active) | Weekly refresh |
+| `symbol_registry.json` | Centralized symbol metadata (all fields) | Regenerated on change |
 | `heartbeat_v4.json` | Daemon health check | Updated every cycle |
 | `circuit_breaker_state.json` | Risk limits state | Per circuit breaker |
 
@@ -267,7 +279,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 |------|---------|----------|
 | `paper_trader_v4.log` | V4 trading activity | RotatingFileHandler (10MB, 5 backups) |
 | `telegram_daemon.log` | Bot interactions | RotatingFileHandler |
-| `paper_trader_ib_live.log` | IB execution logs | RotatingFileHandler (10MB, 5 backups) |
+| `ib_live_v4.log` | IB Live V4 execution logs | RotatingFileHandler (10MB, 5 backups) |
 
 ---
 
@@ -316,7 +328,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 3,270 tests passing (100% pass rate, v3.67.0)
+4. **Testability**: 3,411 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
 
 ---
 
@@ -350,12 +362,20 @@ PaperTraderV4(
 - Added 354 new tests (circuit_breaker, drawdown_protector, market_hours, position_validator, utils_validation)
 - Risk modules now at 95%+ coverage
 
-### Future Refactoring Plans
-- `paper_trader_v4.py` (4,330 LOC): 8-phase plan to split into `src/paper_trading/`
-- `telegram_daemon.py` (5,003 LOC): 7-phase plan to split into `src/telegram/`
-- See agent outputs a1d6b4f and ad776ef for detailed plans
+### God File Decomposition (DONE)
+- `paper_trader_v4.py`: 4,100 -> 961 LOC, extracted to `src/paper_trading/` (6 modules)
+- `telegram_daemon.py`: 5,100 -> 2,098 LOC, extracted to `src/telegram/` (7 modules)
+- `ib_live_v4.py`: 4,003 -> 1,155 LOC, extracted to `src/ib_live/` (11 modules)
+- `src/config.py`: 2,747 LOC -> `src/config/` package (6 modules)
+
+### Code Quality (v3.79.0)
+- **Pre-commit hooks**: 12 checks (ruff check+format, trailing-whitespace, end-of-file, check-yaml, check-json, large-files, merge-conflicts, private-key, mypy strict, pyright strict, pytest)
+- **CI/CD**: GitHub Actions with 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%)
+- **Ruff**: 28 rule groups, line-length 100, target py3.11
+- **Mypy**: strict=true for full project (100 source files clean)
+- **Pyright**: strict mode, 0 errors
 
 ---
 
-*Last Updated: 2026-02-20*
+*Last Updated: 2026-02-21*
 *Architecture Grade: A++*

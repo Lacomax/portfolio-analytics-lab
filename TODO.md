@@ -1,12 +1,12 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-21 — v3.78.0
+**Updated**: 2026-02-21 — v3.79.0
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.62.0, 3,172 tests, 154 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.79.0, 3,411 tests, 452 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
@@ -14,8 +14,8 @@ The original 7-area brainstorming list from early in the project has been reconc
 | 2 | Mejoras Backtesting (walk-forward, VectorBT) | **85% done** | CPCV 5-fold + NSGA-II optimizer + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
 | 4 | Integración IB TWS (live trading) | **97% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto, limit orders). Missing: multi-portfolio. → **IB-3** |
-| 5 | Optimización Código (indicators, profiling) | **75% done** | Indicator optimizer 750x speedup (v3.62.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Async scanner pending. → **V4-ASYNC** |
-| 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **90% done** | Dashboard (v3.75.0), CI/CD pipeline (v3.78.0: ruff+mypy+pyright+pytest+coverage). Cloud deferred. → **V4-CICD** |
+| 5 | Optimización Código (indicators, profiling) | **80% done** | Indicator optimizer 750x speedup (v3.62.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Full strict linting (v3.79.0). Async scanner pending. → **V4-ASYNC** |
+| 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **95% done** | Dashboard v2 (v3.76.0), CI/CD pipeline + strict linting (v3.78+v3.79: ruff 28 rules, mypy strict, pyright strict, pre-commit 12 hooks). Cloud deferred. **V4-CICD DONE.** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
 ---
@@ -42,12 +42,13 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | V4-DB | **SQLite Trade Database** | Replace JSON state files with SQLite. JSON is fragile, un-queryable, causes backup file spam. Follow `signal_store.py` pattern (already uses SQLite). Schema: positions, trades, snapshots, decisions. Migration script for existing JSON data. | 2-3 days | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
 | V4-MULTI | **Multi-Portfolio IB Live** | Currently runs 1 of 5 portfolios, wasting 80% of validated signals. Run 2-3 portfolios concurrently with shared IB connection. Requires trade database (V4-DB) for cross-portfolio position tracking. | 3-4 days | V4-DB |
-| V4-CICD | **CI/CD Pipeline** | 3,321 tests with no automated gate. GitHub Actions: run `pytest` + `ruff` + `pyright` on push/PR. Badge in README. Can run in parallel with V4-DB. | 1 day | — |
+| ~~V4-CICD~~ | ~~**CI/CD Pipeline**~~ | **DONE** (v3.78.0 + v3.79.0): GitHub Actions 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%). Pre-commit 12 hooks. Ruff 28 rule groups. | — | — |
 
 ### Execution Order
-1. **V4-DB** + **V4-CICD** (parallel, week 1-2)
-2. **V4-ASYNC** (week 3-4)
-3. **V4-MULTI** (week 5-6, depends on V4-DB)
+1. ~~**V4-CICD**~~ DONE (v3.78.0 + v3.79.0)
+2. **V4-DB** (week 1-2)
+3. **V4-ASYNC** (week 3-4)
+4. **V4-MULTI** (week 5-6, depends on V4-DB)
 
 ---
 
@@ -80,6 +81,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| V4-CICD | v3.79.0 full strict linting: ruff 8->28 rule groups (line-length 100, target py3.11). Mypy strict=true full project. Pyright strict. Pre-commit 12 hooks. CI/CD 4 jobs updated. 574 fixes across 104 files. 3,411 tests. | v3.79.0 |
+| — | v3.78.0 improvement day: 6 performance fixes (trailing stops relaxed, UK exclusions, commission filter, auto-blacklist, daily entry limit, EOD overnight hold). CI/CD (pyright + coverage>=75%). +52 tests. | v3.78.0 |
 | — | v3.77.0 deep audit v6: 5 CRITs + 22 HIGHs + 29 MEDs + 22 LOWs fixed across 48 files. NEW `src/utils/timeout.py`. Scorer cache in IB exit_executor. .CO/.ST contract mapper. 63 doc fixes. 13 obsolete files deleted (3,759 LOC). | v3.77.0 |
 | DASH-1 | v3.75.0 dashboard client-side rendering rewrite: server sends raw JSON, browser renders all HTML via JS. Fixes: HTML payload size (90%+ reduction), DOM node explosion, pagination for trades/positions, accessibility (ARIA labels, keyboard nav, screen reader), CSP headers (nonce-based), structured error handling, chart CET timestamps. Replaces server-side Jinja-style string concatenation. | v3.75.0 |
 | — | v3.70 watchdog stability: WMI memory spike fix (async subprocess monitoring), daemon load balancing improvement, HYBRID/MAX R:R tuning refinement | v3.70.0 |
@@ -100,7 +103,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | — | CPCV backtest engine (5-fold, 80K combos, incremental metrics) | v3.52-v3.54 |
 | — | IB Live V4: 3-layer stops, futures, CFDs, crypto software stops, fill confirmation | v3.39-v3.50 |
 | — | Test suite optimization: 8,021→3,321 tests/186s→51s dev loop (4,741 parity tests collapsed to 49 bulk-loop, pytest-xdist, @slow markers) | v3.73.0 |
-| — | 3,172 tests passing, ruff/mypy/pyright 0 errors (project-wide, 60+ files) | v3.62.0–v3.73.0 |
+| — | 3,411 tests passing, ruff 0 (28 rules), mypy --strict 0, pyright strict 0 (full project, 100+ files) | v3.62.0–v3.79.0 |
 
 ---
 

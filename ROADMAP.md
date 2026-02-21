@@ -1,22 +1,25 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-02-20
+**Last Updated:** 2026-02-21
 
 ---
 
-## Current State (v3.77.0)
+## Current State (v3.79.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.77.0 |
-| **Tests** | 3,321 passing / 51s dev loop (ruff 0, mypy 0, pyright 0 project-wide) |
+| **Version** | v3.79.0 |
+| **Tests** | 3,411 passing / ~57s dev loop (8 slow-deselected) |
+| **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
+| **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
+| **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%) |
 | **Symbols** | 452 validated (444 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
 | **CPCV** | Last run 2026-02-15, all 5 portfolios ROBUST, OOS Sharpe positive |
-| **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, 15-50KB JSON refresh) |
+| **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, gzip, ETag) |
 | **Telegram** | 16 commands, file-based IPC, per-strategy overrides |
-| **Architecture** | God files decomposed, 22 typed config dataclasses, registry pattern |
+| **Architecture** | God files decomposed, 78 typed config dataclasses, registry pattern |
 
 ### Origin: 7-Area Brainstorming → Today
 
@@ -28,8 +31,8 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Backtesting | 85% | CPCV 5-fold + NSGA-II + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 97% | IB Live V4 fully operational + limit orders. Missing: multi-portfolio |
-| Code Optimization | 75% | Indicator optimizer 750x, dead code removed (v3.64), test suite 3.6x faster (v3.73). Async scanner pending |
-| Future Roadmap | 65% | Dashboard client-side rewrite (v3.74) + Telegram done. CI/CD pending. Cloud deferred. v3.75 in progress. |
+| Code Optimization | 80% | Indicator optimizer 750x, dead code removed (v3.64), test suite 3.6x faster (v3.73), strict linting (v3.79). Async scanner pending |
+| Future Roadmap | 90% | Dashboard v2 (v3.76), CI/CD pipeline (v3.78), pre-commit + strict linting (v3.79). Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
 
 ---
@@ -100,6 +103,18 @@ Completed 2026-02-21. 10-agent parallel audit of full 68K LOC codebase. 5 CRITs 
 
 ---
 
+## ~~Phase 1: v3.78.0 — Improvement Day~~ [Done]
+
+Completed 2026-02-21. 6 performance fixes from 356-trade analysis (trailing stops relaxed, UK exclusions, commission filter, auto-blacklist, daily entry limit, EOD overnight hold). CI/CD pipeline (pyright + coverage>=75%). +52 tests (3,369 total).
+
+---
+
+## ~~Phase 1: v3.79.0 — Full Strict Linting~~ [Done]
+
+Completed 2026-02-21. Ruff 8->28 rule groups (line-length 100, target py3.11). Mypy strict=true for full project (was src/core/ only). Pyright standard->strict. Pre-commit hooks with 12 checks. 574 fixes across 104 files (311 DTZ, 246 ruff, 17 pyright). CI/CD all 4 jobs updated. 3,411 tests.
+
+---
+
 ## Phase 2: Data Collection (March — April 2026)
 
 **Goal**: Accumulate 3 months of IB Live trading data for validation.
@@ -145,17 +160,15 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest remain
 **Depends on**: V4-DB (cross-portfolio queries)
 **Approach**: Single `ib_api_next` connection, multiple portfolio state machines, shared order router with portfolio tagging.
 
-### Pillar 4: CI/CD Pipeline (V4-CICD)
+### ~~Pillar 4: CI/CD Pipeline (V4-CICD)~~ DONE (v3.78.0 + v3.79.0)
 
-**Problem**: 3,321 tests with no automated gate. Bugs can be committed freely.
-**Solution**: GitHub Actions workflow: `pytest` + `ruff` + `pyright` on push/PR. Badge in README.
-**Effort**: 1 day
-**Can run in parallel with V4-DB**.
+**Completed**: GitHub Actions with 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%). Pre-commit hooks with 12 checks. Ruff 28 rule groups. Full strict type checking across entire project.
 
 ### Execution Timeline
 
 ```
-May 2026    V4-DB ████████████████  V4-CICD ████
+Feb 2026    V4-CICD ████████████████ DONE (v3.78+v3.79)
+May 2026    V4-DB ████████████████
 June 2026   V4-ASYNC ████████████
 July 2026   V4-MULTI ████████████████████
 August 2026 Integration testing + stabilization
@@ -205,10 +218,10 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,321 v3.77.0, 51s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,411 v3.79.0, ~57s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
-| **Test Coverage** | 80%+ | ~78% | Close |
-| **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 (project-wide, 60+ files) | Done |
+| **Test Coverage** | 80%+ | ~78% (75% enforced in CI) | Close |
+| **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | CARVER active | Done |
@@ -217,7 +230,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
 | **v4.0.0: Multi-IB** | 2-3 portfolios | 1 portfolio | Planned (July 2026) |
-| **v4.0.0: CI/CD** | Automated gate | Manual only | Planned (May 2026) |
+| **v4.0.0: CI/CD** | Automated gate | 4 CI jobs + 12 pre-commit hooks (v3.78+v3.79) | **Done** |
 
 ---
 
@@ -233,15 +246,17 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.67 (deep audit: 39 fixes, Wilder ATR, CORRELATED_PAIRS symmetric, IB tick-size)~~ DONE
 - ~~Ship v3.68 (log audit: 18 production fixes, software-stop fallback, equity sanity, board lots)~~ DONE
 - ~~Ship v3.77 (deep audit v6: 5 CRITs + 22 HIGHs + 29 MEDs + 22 LOWs, 13 files deleted)~~ DONE
+- ~~Ship v3.78 (improvement day: 6 performance fixes, CI/CD pipeline, +52 tests)~~ DONE
+- ~~Ship v3.79 (full strict linting: ruff 28 rules, mypy strict, pyright strict, pre-commit 12 hooks)~~ DONE
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 
 ### 6-Month Goal (August 2026) — v4.0.0
-- Ship all 4 architectural pillars (DB, async, multi-IB, CI/CD)
+- ~~Ship CI/CD pillar~~ DONE (v3.78+v3.79: 4 CI jobs + 12 pre-commit hooks)
+- Ship remaining 3 pillars (DB, async, multi-IB)
 - Run 2-3 IB portfolios concurrently
 - Scale to $25K if IB Live profitable
 - Scan time < 1 minute
-- All PRs gated by CI/CD
 
 ### 12-Month Goal (February 2027) — Scale
 - Scale to $50K+ across 2-3 IB portfolios

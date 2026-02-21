@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-02-21**: Reflects v3.76.0 CPCV-optimized parameters and multi-asset-class support (452 validated symbols).
+**Updated 2026-02-21**: Reflects v3.79.0 CPCV-optimized parameters and multi-asset-class support (452 validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches:
@@ -26,6 +26,10 @@ All portfolios share:
 - B2 Smart Cooldown (3 consecutive losses > $3 = 30min pause)
 - B5 Risk:Reward filter (no entry if R:R < 1.2)
 - Crypto time exit: 96h global (MAX 24h)
+- Commission-aware entry filter: skip if round-trip commission > 1.5% of position value
+- Auto-blacklist: block symbols after 4 consecutive losses or -$100 cumulative (1-week cooldown)
+- Overnight hold override: international stocks hold Mon-Thu unless loss > 2% or VIX > 30
+- Excluded symbols: quantum stocks, poor-performing cryptos, 5 UK stocks (BP.L, GSK.L, IAG.L, MKS.L, MRO.L)
 
 ### Position Limits (Per Asset Class)
 
@@ -64,7 +68,7 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 |------|---------|-------------|
 | **Breakeven** | +1.0% profit | Stop moves to entry price |
 | **Trailing Stop** | 2.0x ATR (stock), 2.0x ATR (crypto) | ATR-based trailing |
-| **Tiered Trailing** | Tier 1 at +1.5% (1.0x ATR), Tier 2 at +3% (0.75x ATR) | Tightens as profit grows |
+| **Tiered Trailing** | Tier 1 at +2.0% (1.2x ATR), Tier 2 at +4.0% (0.85x ATR) | Tightens as profit grows |
 | **Target** | 3x ATR from entry | Profit target |
 | **Time Exit** | Crypto 96h (MAX 24h), stocks 720h (SMART 48h) | Auto-exit stale positions |
 
@@ -75,7 +79,10 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 | **Breakeven** | 0.75% | 0.5% | 0.75% | 0.75% | 1.25% (crypto) / 0.5% (stock) |
 | **Trailing stock** | 2.0x (global) | 1.5x | 2.5x | 2.5x | 2.5x |
 | **Trailing crypto** | 2.0x (global) | 2.0x (global) | 1.0x | 2.0x (global) | 2.0x |
-| **Tier1 trigger** | 2.0% | 2.0% | 1.5% (global) | 1.5% (global) | 2.0% (crypto), 2.0% (stock) |
+| **Tier1 trigger** | 2.0% (global) | 2.0% (global) | 2.0% (global) | 2.0% (global) | 2.0% (crypto), 2.0% (stock) |
+| **Partial exit** | 1.5% | 2.0% | 1.5% (global) | 2.0% | 1.5% (crypto) / 2.0% (stock) |
+| **Stop ATR min** | 4.5 | 3.0 | 3.0 | 4.5 | 3.0 |
+| **Max entries/day** | - | - | 6 | 6 | - |
 
 ### Signal-Aware Trailing Stop V2
 
@@ -133,7 +140,7 @@ Named after Rob Carver's systematic trading approach. Uses volatility-adjusted p
 |---------|-------------|--------|
 | **ATR Risk** | Risk 1% of equity per trade | `atr_risk_pct: 1.0` |
 | **ATR Stop** | Stop at 1.5x ATR distance | `atr_multiplier: 1.5` |
-| **Max Position** | Max 15% of equity | `max_position_pct: 0.15` |
+| **Max Position** | Max 20% of equity | `max_position_pct: 0.20` |
 | **Half-Kelly** | Kelly criterion with 0.5x multiplier | `kelly_max_fraction: 0.10` |
 | **Regime Transitions** | Adjust size based on market phase | See multipliers below |
 
@@ -234,8 +241,8 @@ Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on C
 | **Trailing Stop** | 2.0x ATR | 2.5x ATR |
 | **Breakeven** | +1.25% | +0.5% |
 | **Partial Exit** | 50% at +1.5% | 50% at +2.0% |
-| **Tiered Tier1** | +1.5% (1.0x ATR) | +1.5% (1.0x ATR) |
-| **Tiered Tier2** | +4.0% (0.75x ATR) | +3.0% (0.75x ATR) |
+| **Tiered Tier1** | +2.0% (1.2x ATR) | +2.0% (1.2x ATR) |
+| **Tiered Tier2** | +4.0% (0.85x ATR) | +4.0% (0.85x ATR) |
 | **Time Exit** | 24h max hold | 48h max hold |
 
 ### Key Differentiators
@@ -243,6 +250,61 @@ Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on C
 - **Asset-class differentiation**: Separate parameters for crypto vs stocks (unlike other portfolios)
 - **Dynamic R:R**: Risk:Reward adapts to current volatility regime (High/Normal/Low)
 - **Carver-style sizing**: Uses ATR-based position sizing with Kelly criterion
+
+---
+
+## Entry Filters (All Portfolios)
+
+### Commission-Aware Entry Filter (v3.78.0)
+
+Skips entries where broker commission would eat too much of the position value. Configured via `positions.commission_threshold_pct: 1.5` (skip if round-trip commission > 1.5% of position value).
+
+**Why this matters**: Small positions (near the $200 minimum) on international stocks with high per-share commissions can have 3-5% round-trip costs, making profitable exits nearly impossible.
+
+### Auto-Blacklist (v3.78.0)
+
+Per-symbol rolling performance filter that temporarily blocks consistently losing symbols:
+
+| Parameter | Value | Description |
+|-----------|-------|-------------|
+| `consecutive_losses` | 4 | Block after 4 consecutive losses on same symbol |
+| `loss_threshold` | -$100 | Block if cumulative loss exceeds $100 in lookback |
+| `lookback_trades` | 20 | Only look at last 20 trades per symbol |
+| `cooldown_hours` | 168 | Block for 1 week, then retry |
+
+### Daily Entry Limit (v3.78.0)
+
+SMART and CARVER portfolios are capped at **6 entries per day** via `max_entries_per_day: 6`. Performance analysis showed these portfolios were making 11 entries/day, causing $279-$292 in commission drag. Other portfolios (CON, HYBRID, MAX) have no daily cap.
+
+---
+
+## Overnight Holding Override (v3.78.0)
+
+International stocks are allowed to hold overnight Mon-Thu to capture overnight gaps:
+
+| Parameter | Value | Description |
+|-----------|-------|-------------|
+| `allow_overnight_stocks` | true | Skip EOD close Mon-Thu for stocks |
+| `protective_close_loss_pct` | -2.0% | Force EOD close if unrealized loss > 2% |
+| `protective_close_vix` | 30 | Force EOD close if VIX > 30 |
+
+**Protective conditions**: Even when overnight holding is enabled, positions are force-closed at EOD if:
+- The position has an unrealized loss exceeding 2%
+- Market fear is elevated (VIX > 30)
+- It is Friday (weekend gap risk always triggers close)
+
+---
+
+## Excluded Symbols
+
+### Quantum Stocks (All Portfolios)
+IONQ, RGTI, QBTS, ARQQ, QUBT -- high volatility, low win rate, high inter-correlation.
+
+### Poor-Performing Cryptos
+DOGE-USD, GALA-USD, ETC-USD -- 0% win rate in backtest.
+
+### UK Stocks (v3.78.0)
+BP.L, GSK.L, IAG.L, MKS.L, MRO.L -- 43% WR, -$235 total across 90 trades. Performance analysis showed these 5 symbols dragged down the otherwise profitable UK/European stock pool.
 
 ---
 

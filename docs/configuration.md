@@ -34,9 +34,15 @@ value = _section_cfg.get('param_name', default_value)
 positions:
   max_total: 10               # Max total positions per portfolio
   max_stocks: 9               # Max stock positions
+  max_us_stocks: 2            # Max US stock positions (23.5% WR - limited)
+  max_international: 7        # Max international stock positions (55.8% WR - prioritized)
   max_crypto: 0               # Max crypto positions (EU IB: no spot crypto)
+  max_futures: 4              # Max non-crypto futures positions (separate pool)
+  max_forex: 3                # Max forex positions (separate pool)
+  max_cfds: 3                 # Max CFD index positions (separate pool)
   max_position_pct: 0.15      # Max 15% equity per position
   min_position_value: 200     # Skip entries with position value < $200
+  commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
 ```
 
 ### Scan Markets
@@ -60,12 +66,15 @@ scan_markets:
 
 ```yaml
 risk:
+  daily_loss_limit_pct: -3.0            # Halt trading if daily loss exceeds -3% (B4)
+  emergency_drawdown_pct: 10.0          # Create STOP_TRADING if DD exceeds 10% (B5)
+  correlation_threshold_stock: 0.70     # Max correlation between stock positions (B1)
   min_correlation_data_points: 20       # Minimum bars for correlation calc
   min_correlation_combined: 10          # Minimum combined data points
-  correlation_threshold: 0.70           # Max correlation for entry (B1)
-  crypto_correlation_threshold: 0.90    # Higher threshold for crypto (B1b)
-  min_rr_ratio: 1.2                     # Minimum Risk:Reward (relaxed from 1.5)
-  max_rr_ratio: 10.0                    # Cap R:R to prevent unrealistic targets
+  cooling_consecutive_losses: 3         # Number of consecutive losses to trigger cooling (B2)
+  cooling_period_seconds: 7200          # 2 hours cooling period (legacy)
+# Note: crypto correlation threshold (0.90) is in the crypto: section
+# Note: min R:R (1.2) is in the entry: section as min_risk_reward
 ```
 
 ### Commission Structure
@@ -113,12 +122,20 @@ Example $10,000 trade:
 
 ```yaml
 circuit_breakers:
-  daily_loss_pct: -0.02       # -2% daily loss halts entries
-  weekly_loss_pct: -0.05      # -5% weekly loss halts entries
-  max_drawdown_pct: -0.10     # -10% drawdown halts indefinitely
-  vix_halt_threshold: 35      # No entries when VIX > 35
-  portfolio_heat_pct: 0.06    # Max 6% total risk (all stops)
-  cooling_period_hours: 2     # After 3 consecutive losses
+  enabled: true
+  check_daily_loss: false       # DISABLED - B4 handles this per-portfolio (-3%)
+  check_weekly_loss: false      # DISABLED - redundant with B4 daily checks
+  check_max_drawdown: false     # DISABLED - B5 handles this per-portfolio (10%)
+  check_vix: true               # ENABLED - VIX halt is global
+  check_heat: true              # ENABLED - Portfolio heat per-portfolio
+  daily_loss_pct: 2.0           # -2% daily loss halts entries (used if check_daily_loss=true)
+  weekly_loss_pct: 5.0          # -5% weekly loss halts entries
+  max_drawdown_pct: 10.0        # -10% drawdown halts indefinitely
+  vix_halt_level: 35.0          # No entries when VIX > 35
+  portfolio_heat_max_pct: 6.0   # Max 6% total risk (all stops)
+  daily_reset_hour_utc: 14      # 14:00 UTC = 9:00 AM ET
+  weekly_reset_day: 0           # Monday
+  persist_state: true           # Survive restarts
 ```
 
 **Portfolio Heat** = `Sum(|entry - stop| * shares) / equity * 100`
@@ -138,10 +155,10 @@ trailing_stop:
   # Tiered trailing (tightens as profit grows)
   tiered:
     enabled: true
-    tier1_profit_pct: 1.5     # At +1.5% profit, use tier1
-    tier1_multiplier: 1.0     # 1.0x ATR (tighter)
-    tier2_profit_pct: 3.0     # At +3% profit, use tier2
-    tier2_multiplier: 0.75    # 0.75x ATR (tightest)
+    tier1_profit_pct: 2.0     # At +2.0% profit, use tier1 (relaxed from 1.5%)
+    tier1_multiplier: 1.2     # 1.2x ATR (relaxed from 1.0x — let winners run)
+    tier2_profit_pct: 4.0     # At +4% profit, use tier2 (relaxed from 3.0%)
+    tier2_multiplier: 0.85    # 0.85x ATR (relaxed from 0.75x — protect gains)
 ```
 
 ### Signal-Aware Trailing
@@ -158,10 +175,12 @@ signal_aware_trailing:
 ### Stop Loss & Targets
 
 ```yaml
-stops:
-  initial_stop_atr_multiplier: 2.0     # Initial stop at 2x ATR
-  target_atr_multiplier: 3.0           # Target at 3x ATR
-  breakeven_profit_pct: 0.0075         # Move to breakeven at +0.75%
+exit:
+  breakeven_pct: 1.0                   # Move to breakeven at +1.0% profit (global default)
+  breakeven_buffer_multiplier: 1.2     # Buffer for dynamic breakeven (roundtrip_cost * 1.2)
+  breakeven_ceiling_pct: 2.0           # Max breakeven threshold (cap at 2%)
+  # Target: 3x ATR from entry (in unified scorer, not config)
+  # Initial stop: 1.5-2.5x ATR (volatility-adaptive)
 ```
 
 ---
@@ -291,9 +310,9 @@ smart:
 
 ```yaml
 carver:
-  atr_risk_pct: 0.01          # Risk 1% equity per trade
+  atr_risk_pct: 1.0            # Risk 1% equity per trade
   atr_multiplier: 1.5         # Stop at 1.5x ATR (was 2.0 - tighter initial stops)
-  max_position_pct: 0.20      # Max 20% of equity per position (same as default)
+  max_position_pct: 0.2       # Max 20% of equity per position (same as default)
 
   # Half-Kelly sizing
   kelly_enabled: true
@@ -513,18 +532,51 @@ leveraged_etfs:
 
 ---
 
-## Quantum Stocks Exclusion (CONSERVATIVE only)
+## Excluded Symbols (ALL portfolios)
 
 ```yaml
-quantum_stocks:
-  # Excluded due to poor backtest results (49% WR vs 64% without)
-  excluded_symbols:
+excluded_symbols:
+  # Quantum stocks: High volatility, low win rate, high correlation
+  quantum:
     - IONQ
     - RGTI
     - QBTS
     - ARQQ
     - QUBT
+  # Poor performing cryptos (0% WR in backtest)
+  crypto:
+    - DOGE-USD
+    - GALA-USD
+    - ETC-USD
+  # Poor performing UK stocks (43% WR, -$235 total in 90 trades)
+  stocks:
+    - BP.L        # -$86 in 3 trades
+    - GSK.L       # -$72 in 4 trades
+    - IAG.L       # -$41 in 5 trades
+    - MKS.L       # -$30 in 5 trades
+    - MRO.L       # -$35 in 10 trades
 ```
+
+---
+
+## Auto-Blacklist (Per-Symbol Rolling Performance Filter)
+
+Automatically blocks symbols that consistently lose money. Uses a rolling lookback window per symbol and temporarily blacklists after consecutive losses or cumulative loss thresholds.
+
+```yaml
+auto_blacklist:
+  enabled: true
+  consecutive_losses: 4       # Block after 4 consecutive losses on same symbol
+  loss_threshold: -100.0      # Block if cumulative loss > $100 on symbol in lookback
+  lookback_trades: 20         # Only look at last 20 trades per symbol
+  cooldown_hours: 168         # Block for 1 week (168h), then retry
+```
+
+**How it works:**
+1. After each trade closes, check the symbol's recent history (last 20 trades)
+2. If 4 consecutive losses on that symbol, or cumulative loss exceeds -$100, add to blacklist
+3. Blacklisted symbols are skipped during signal scanning for 168 hours (1 week)
+4. After cooldown expires, the symbol is retried. If it fails again, it re-enters blacklist
 
 ---
 
@@ -534,11 +586,10 @@ quantum_stocks:
 european_symbols:
   # Get +1 position slot (max 6 vs 5)
   symbols:
-    # UK (LSE)
+    # UK (LSE) — 5 UK stocks excluded: BP.L, GSK.L, IAG.L, MKS.L, MRO.L
     - BA.L      # BAE Systems
     - RIO.L     # Rio Tinto
     - BARC.L    # Barclays
-    - BP.L      # BP
     - HSBA.L    # HSBC
     # Spain (MC)
     - TEF.MC    # Telefonica
@@ -554,6 +605,8 @@ european_symbols:
 ```
 
 **Rationale**: Backtest showed 70% WR, 1.5% max drawdown, 8.6+ profit factor for European stocks.
+
+> **Note**: BP.L, GSK.L, IAG.L, MKS.L, MRO.L are excluded via `excluded_symbols.stocks` due to poor performance (43% WR, -$235 total in 90 trades).
 
 ---
 
@@ -656,26 +709,68 @@ exit:
     stock: 2.0                   # Global default
     crypto: 2.0                  # Global default
     tiered:
-      tier1_profit_pct: 1.5      # Global default
+      tier1_profit_pct: 2.0      # Global default (relaxed from 1.5%)
+      tier1_multiplier: 1.2      # Relaxed from 1.0x ATR
+      tier2_profit_pct: 4.0      # Global default (relaxed from 3.0%)
+      tier2_multiplier: 0.85     # Relaxed from 0.75x ATR
 
 # Per-portfolio overrides (only non-default values listed)
 portfolio_exit_overrides:
   conservative:
     breakeven_pct: 0.75          # CPCV: CON optimal (tighter than 1.0)
-    tier1_profit_pct: 2.0        # CPCV: CON tier1 at +2.0% (vs 1.5% global)
+    partial_exit_pct: 1.5        # CPCV 2026-02-16: confirmed
+    stop_atr_minimum: 4.5        # CPCV 2026-02-16: confirmed (us_stock/futures optimal)
+    market_overrides:
+      crypto:
+        stop_atr_minimum: 3.0    # CPCV 2026-02-16: crypto wants tighter floor
+      cfd:
+        stop_atr_minimum: 6.0    # CPCV 2026-02-16: CFDs want widest stops
 
   hybrid:
     trailing_stock: 1.5          # CPCV 2026-02-16: tighter stock trail
     breakeven_pct: 0.5           # CPCV 2026-02-16: confirmed (eu/futures/forex/cfd optimal)
+    partial_exit_pct: 2.0        # CPCV 2026-02-16: confirmed (us/european optimal)
+    stop_atr_minimum: 3.0        # CPCV 2026-02-16: confirmed
+    market_overrides:
+      us_stock:
+        breakeven_pct: 0.75      # CPCV 2026-02-16: US stocks want later breakeven
+      crypto:
+        breakeven_pct: 1.25      # CPCV 2026-02-16: crypto wants latest breakeven
+      futures:
+        partial_exit_pct: 1.5    # CPCV 2026-02-16: earlier partials for futures
 
   smart:
     trailing_stock: 2.5          # CPCV: SMART wants wider stock trail
     trailing_crypto: 1.0         # CPCV: SMART wants tighter crypto trail
     breakeven_pct: 0.75          # CPCV: SMART optimal
+    stop_atr_minimum: 3.0        # CPCV 2026-02-16: lowered from 4.5
+    max_entries_per_day: 6       # Perf analysis: was 11/day, commission drag $279
+    market_overrides:
+      futures:
+        stop_atr_minimum: 4.5    # CPCV 2026-02-16: futures needs wider floor
+      us_stock:
+        stop_atr_minimum: 4.5    # CPCV 2026-02-18: us_stock needs wider floor
 
   carver:
     breakeven_pct: 0.75          # CPCV 2026-02-16: confirmed (crypto/european optimal)
-    # No trailing override = uses global defaults
+    partial_exit_pct: 2.0        # CPCV 2026-02-16: confirmed (us/eu/futures/cfd optimal)
+    stop_atr_minimum: 4.5        # CPCV 2026-02-16: confirmed (us/futures/cfd optimal)
+    max_entries_per_day: 6       # Perf analysis: was 11/day, commission drag $292
+    market_overrides:
+      crypto:
+        partial_exit_pct: 3.0    # CPCV 2026-02-16: crypto wants later partials
+        stop_atr_minimum: 6.0    # CPCV 2026-02-16: crypto wants widest stops
+      us_stock:
+        breakeven_pct: 1.0       # CPCV 2026-02-16: US stocks want later breakeven
+      european:
+        stop_atr_minimum: 3.0    # CPCV 2026-02-16: European wants tighter floor
+
+  max:
+    breakeven_pct: 0.5           # CPCV 2026-02-16: lowered from 0.75
+    stop_atr_minimum: 3.0        # CPCV 2026-02-16: confirmed
+    market_overrides:
+      cfd:
+        stop_atr_minimum: 6.0    # CPCV 2026-02-16: CFDs want widest stops
 ```
 
 **Override resolution order** (implemented in `TradingConfig.get_atr_trail_multiplier()`, `get_breakeven_pct()`, `get_tier1_profit_pct()`):
@@ -694,6 +789,12 @@ class PortfolioExitOverrides:
     trailing_crypto: float | None = None
     breakeven_pct: float | None = None
     tier1_profit_pct: float | None = None
+    partial_exit_pct: float | None = None
+    stop_atr_minimum: float | None = None
+    er_stock: float | None = None
+    er_crypto: float | None = None
+    max_entries_per_day: int | None = None   # Daily entry cap (v3.78.0)
+    market_overrides: dict | None = None     # Per-market overrides (v3.78.0)
 ```
 
 **Accessing in Python**:
@@ -709,9 +810,9 @@ trail = config.get_atr_trail_multiplier("AAPL", portfolio_name="smart")
 be = config.get_breakeven_pct(portfolio_name="conservative")
 # Returns 0.75 (override), not 1.0 (global)
 
-# Get tier1 profit threshold for HYBRID
-t1 = config.get_tier1_profit_pct(portfolio_name="hybrid")
-# Returns 2.0 (override), not 1.5 (global)
+# Get daily entry cap for SMART portfolio
+max_entries = config.get_max_entries_per_day(portfolio_name="smart")
+# Returns 6 (override), or None if uncapped
 ```
 
 **Config sync warning**: When adding a new override field, update ALL FOUR sync points: `config.yaml`, `src/config/dataclasses.py` (`PortfolioExitOverrides`), `src/config/loader.py`, and `src/core/trading_config.py` (`PortfolioExitOverrides` + `_from_raw_dict()`).
@@ -1083,6 +1184,55 @@ class AdaptiveAtrConfig:
 
 ---
 
+## Overnight Holding Strategy
+
+Controls whether positions are held overnight or closed at end-of-day.
+
+```yaml
+overnight_holding:
+  enabled: true
+
+  stocks:
+    hold_monday: true                # Hold Mon night -> Tue open
+    hold_tuesday: true               # Hold Tue night -> Wed open
+    hold_wednesday: true             # Hold Wed night -> Thu open
+    hold_thursday: true              # Hold Thu night -> Fri open
+    hold_friday: false               # NEVER hold over weekend (gap risk)
+
+    # EOD overnight hold override (v3.78.0)
+    allow_overnight_stocks: true     # Skip EOD close Mon-Thu (let stocks run overnight)
+    protective_close_loss_pct: -2.0  # Force EOD close if unrealized loss > 2%
+    protective_close_vix: 30         # Force EOD close if VIX > 30
+
+    friday_close_minutes_before: 30  # Close 30 min before each market's close
+    friday_close_times:
+      US: "15:30"                    # NYSE/NASDAQ
+      UK: "16:00"                    # LSE
+      EU: "17:00"                    # Euronext
+      JP: "14:30"                    # TSE
+      HK: "15:30"                    # HKEX
+      SG: "16:30"                    # SGX
+      IN: "15:00"                    # NSE
+      AU: "15:30"                    # ASX
+
+  crypto:
+    ignore_day_of_week: true         # 24/7 market, no day rules
+    keep_existing_24h_max: true      # Keep existing max hold time
+
+  protective_close:
+    enabled: false                   # DISABLED — backtest showed -$4,607 impact
+```
+
+**EOD Overnight Override Logic** (v3.78.0):
+- Mon-Thu: International stocks are allowed to hold overnight (`allow_overnight_stocks: true`)
+- Protective conditions force same-day close even when overnight holding is allowed:
+  - Position has unrealized loss > 2% (`protective_close_loss_pct: -2.0`)
+  - VIX is above 30 (`protective_close_vix: 30`)
+- Friday: All stock positions close regardless (weekend gap risk)
+- Crypto: Unaffected (24/7 market with separate max hold rules)
+
+---
+
 ## CARVER-Specific Settings
 
 CARVER uses Robert Carver's volatility-targeting methodology combined with Half-Kelly position sizing and market regime awareness. It is the most sophisticated position sizing strategy in the system.
@@ -1224,15 +1374,15 @@ max:
   tiered:
     enabled: true
     crypto:
-      tier1_profit_pct: 1.5      # Staged CPCV 2026-02-16: lowered from 2.0 (matches global)
-      tier1_multiplier: 1.0
-      tier2_profit_pct: 4.0      # At +4% profit, tighten to 0.75x ATR
-      tier2_multiplier: 0.75
+      tier1_profit_pct: 2.0      # Relaxed from 1.5 — let winners run longer
+      tier1_multiplier: 1.2
+      tier2_profit_pct: 4.0      # At +4% profit, tighten to 0.85x ATR
+      tier2_multiplier: 0.85
     stock:
-      tier1_profit_pct: 1.5      # Staged CPCV 2026-02-16: lowered from 2.0 (matches global)
-      tier1_multiplier: 1.0
-      tier2_profit_pct: 3.0      # At +3% profit, tighten to 0.75x ATR
-      tier2_multiplier: 0.75
+      tier1_profit_pct: 2.0      # Relaxed from 1.5 — let winners run longer
+      tier1_multiplier: 1.2
+      tier2_profit_pct: 4.0      # At +4% profit, tighten to 0.85x ATR
+      tier2_multiplier: 0.85
 
   # Position sizing (uses CARVER methodology)
   sizing:
@@ -1257,7 +1407,7 @@ max:
 | R:R requirement | Static `min_rr_ratio: 1.2` | Dynamic VIX-based (1.2-2.5) |
 | Breakeven | Global default | Per-asset (crypto 1.25%, stock 0.5%) |
 | Partial exit | Single threshold | Per-asset (crypto 1.5%, stock 2.0%) |
-| Tiered trailing | Global tier1/tier2 | Per-asset (crypto 1.5%/4%, stock 1.5%/3%) |
+| Tiered trailing | Global tier1/tier2 | Per-asset (crypto 2.0%/4%, stock 2.0%/4%) |
 | Sizing | Varies by portfolio | CARVER methodology with Kelly |
 
 ### Dataclass Hierarchy

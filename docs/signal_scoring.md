@@ -327,14 +327,10 @@ else:
 
 **vs config.yaml Quality Thresholds**:
 
-Note: UnifiedScorer uses hybrid logic (confidence + score), while config.yaml defines score-only thresholds for REDDIT:
-
 | Context | EXCELLENT | GOOD | FAIR | POOR |
 |---------|-----------|------|------|------|
 | **UnifiedScorer** | Conf>=0.8 + Score>=40 | Conf>=0.6 + Score>=25 | Conf>=0.4 or Score>=15 | Below thresholds |
-| **REDDIT (config)** | Score >= 60 | Score >= 40 | Score >= 20 | Score < 20 |
-
-This is intentional - different scoring contexts.
+| **config.yaml** | Score >= 60 | Score >= 40 | Score >= 20 | Score < 20 |
 
 ---
 
@@ -357,74 +353,64 @@ else:
 
 ## Portfolio-Specific Entry Criteria
 
-### AGGRESSIVE
-- Quality: **EXCELLENT only**
-- Score: > 35
-- Filters: Basic + B1 correlation
-
-**Entry Logic**:
-```python
-if signal.quality != 'EXCELLENT':
-    return False, "Quality not EXCELLENT"
-if abs(signal.score) <= 35:
-    return False, "Score <= 35"
-# ... B1 correlation check
-return True, "Entry OK"
-```
-
----
+All 5 portfolios (CON/HYBRID/SMART/CARVER/MAX) use the UnifiedSignalScorer. AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22.
 
 ### CONSERVATIVE
 - Quality: EXCELLENT or GOOD
-- Score: > 40
-- Filters: All (regime, calendar, sector, no quantum)
+- Score: > 45
+- Filters: All defensive (regime, calendar, sector, no quantum)
 
-**Entry Logic**:
-```python
-if signal.quality not in ['EXCELLENT', 'GOOD']:
-    return False, "Quality not GOOD+"
-if abs(signal.score) <= 40:
-    return False, "Score <= 40"
-# ... regime filter
-# ... calendar filter (FOMC, earnings)
-# ... sector regime filter
-# ... quantum exclusion
-return True, "Entry OK"
-```
+### HYBRID
+- Quality: EXCELLENT or GOOD
+- Score: >= 45
+- Uses: CARVER filters for stocks, SMART filters for crypto
+
+### SMART
+- Quality: EXCELLENT or GOOD
+- Score: > 45
+- Uses: CON filters + A1-A5 enhancements
+
+### CARVER
+- Quality: EXCELLENT or GOOD
+- Score: > 45
+- Uses: ATR sizing + Half-Kelly + Regime filter
+
+### MAX
+- Quality: EXCELLENT or GOOD
+- Score: >= 45
+- Uses: CPCV-optimized params, 22 symbols, crypto-focused
+
+### Shared Entry Filters (all portfolios)
+
+All portfolios share these filters (applied in `src/core/entry_filters.py`):
+
+| Filter | Purpose |
+|--------|---------|
+| `check_quality()` | EXCELLENT or GOOD required |
+| `check_score()` | Score > threshold (40-45 by portfolio) |
+| `check_neutral_guard()` | Block NEUTRAL signals |
+| `check_risk_reward()` | R:R >= 1.2 |
+| `check_efficiency_ratio()` | Perry Kaufman ER filter |
+| `check_position_limits()` | Max 10 total, 9 stocks, 4 futures, etc. |
+| `check_existing_position()` | No duplicate positions |
+| `check_correlation()` | 0.70 stocks, 0.90 crypto |
+| `check_commission_viable()` | Commission < threshold % of target (v3.78.0) |
+| `check_symbol_performance()` | Auto-blacklist losing symbols (v3.78.0) |
+| `check_daily_entry_limit()` | Max entries per day per portfolio (v3.78.0) |
+| `check_leveraged_limit()` | Max leveraged ETF positions |
+| `check_sector_limit()` | Max positions per sector |
 
 ---
 
-### REDDIT (Separate Scoring)
+## Macro Scorer (AUDUSD-FX)
 
-REDDIT uses **completely different evaluation** - does NOT use UnifiedScorer.
+The cross-asset macro scorer (`src/signals/macro_scorer.py`) applies a +/-20 additive modifier to the AUDUSD-FX signal score based on a composite z-score of:
 
-**Scoring Breakdown**:
+- BHP Group price momentum (mining/commodities proxy)
+- Copper futures momentum (global growth proxy)
+- VIX level (risk sentiment)
 
-| Component | Max Points | Conditions |
-|-----------|------------|------------|
-| **ORB Breakout** | 80 | Extension (40) + Volume (20) + Range size (20) |
-| **SMA10+MACD** | 60 | Price vs SMA (±15) + Crossover (±15) + MACD hist (±15) + Hist turn (±15) |
-| **Market Structure** | 75 | Base (-50 to +50) + Consecutive bonus (±25) |
-
-**Priority**:
-1. ORB (if within 2h window, stocks only)
-2. SMA10+MACD (always available)
-3. Market Structure (fallback if no signal)
-
-**Example Calculation**:
-
-```
-ORB Signal (LONG):
-  Extension: 30 (price 2% above range)
-  Volume: 20 (1.5x average)
-  Range: 20 (range > 1% of price)
-  ──────────
-  Subtotal: 70
-
-Market Structure (confirms):
-  Bias: BULLISH (structure multiplier 1.3)
-  Final: 70 × 1.3 = 91 points ✅ EXCELLENT
-```
+This macro modifier is **only applied to AUDUSD-FX**, not to other symbols. It uses `run_with_timeout()` from `src/utils/timeout.py` to protect against yfinance hangs.
 
 ---
 
@@ -581,12 +567,12 @@ scoring:
     reversion: 0.20  # Higher in ranging
     volatility: 0.35  # Much higher
 
-  quality_excellent: 60  # Score >= 60 (REDDIT context)
+  quality_excellent: 60  # Score >= 60
   quality_good: 40
   quality_fair: 20
 ```
 
-**Note**: UnifiedScorer uses hybrid confidence+score logic, REDDIT uses score-only thresholds.
+**Note**: UnifiedScorer uses hybrid confidence+score logic internally. Config thresholds are score-only.
 
 ---
 

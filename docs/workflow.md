@@ -69,7 +69,7 @@ Yahoo Finance API
     |
     v
 HybridFetcher (src/market_data/hybrid_fetcher.py)
-    |  - Fetches OHLCV data for all 101 validated symbols
+    |  - Fetches OHLCV data for all 444 active symbols (452 validated)
     |  - Automatic retry with exponential backoff
     |  - Thread-pool batch fetching (parallel downloads)
     |
@@ -191,7 +191,7 @@ The exit engine polls every ~60 seconds and manages stops in-process.
    - (Scan below takes 1-3 min, would delay final save)
 
 5. SCAN FOR SIGNALS
-   - Batch-fetch OHLCV for all 101 symbols via HybridFetcher
+   - Batch-fetch OHLCV for all 444 symbols via HybridFetcher
    - Score each symbol with UnifiedSignalScorer
    - Build signal flags per portfolio (for Telegram /signals)
    - Write data/v4_signals.json
@@ -206,6 +206,9 @@ The exit engine polls every ~60 seconds and manages stops in-process.
    - Regime filter (CONSERVATIVE skips bear markets)
    - Correlation filter (0.70 stocks, 0.90 crypto)
    - Intra-cycle correlation (no BTC+ETH same cycle)
+   - Commission viability filter (v3.78.0)
+   - Auto-blacklist check (block losing symbols, v3.78.0)
+   - Daily entry limit per portfolio (v3.78.0)
    - Circuit breaker check (daily/weekly/drawdown limits)
    - Position sizing (equity %, ATR, Kelly, margin)
    - Execute entry, record decision
@@ -354,7 +357,7 @@ tail -50 data/telegram_sent.log
 ### Single Backtest
 
 ```bash
-# Full backtest (all 101 symbols, 4 portfolios)
+# Full backtest (all 444 symbols, 4 portfolios)
 python backtests/backtest_production_v2.py
 
 # Skip crypto symbols (~54 min saved)
@@ -392,7 +395,7 @@ python backtests/cpcv_multi_portfolio.py --skip-crypto
 
 | Aspect | Production | Backtest |
 |--------|-----------|----------|
-| Symbol processing | All 101 symbols simultaneously per 5-min cycle | All bars of symbol A, then all bars of symbol B (sequential) |
+| Symbol processing | All 444 symbols simultaneously per 5-min cycle | All bars of symbol A, then all bars of symbol B (sequential) |
 | State resets | Continuous across symbols | Per-symbol (cooldown, consecutive losses, peak equity) |
 | Data source | Live Yahoo/IB API | Cached OHLCV files |
 | Circuit breakers | Cross-symbol drawdown tracking | Per-symbol only (known limitation) |
@@ -451,8 +454,9 @@ tradebot/
 |   |   +-- position_sizer.py   # Equity %, ATR, Kelly, margin sizing
 |   |   +-- commission.py       # Fee calculations
 |   |   +-- trading_config.py   # Frozen config (TradingConfig)
-|   |   +-- symbol_classifier.py # is_crypto(), is_futures(), etc.
-|   |   +-- futures_registry.py # Contract specs (futures/forex/CFDs)
+|   |   +-- symbol_registry.py  # Symbol registry loader (452 symbols, replaces old modules)
+|   |   +-- symbol_classifier.py # is_crypto(), is_futures() (deprecated, kept for compat)
+|   |   +-- futures_registry.py # Contract specs (deprecated, kept for generation script)
 |   |   +-- futures_roll.py     # Auto-roll logic
 |   |
 |   +-- config/                 # Config loading + validation
@@ -484,9 +488,11 @@ tradebot/
 |   |
 |   +-- signals/                # Signal scoring
 |   |   +-- unified_scorer.py   # UnifiedSignalScorer (-100 to +100)
+|   |   +-- macro_scorer.py     # Cross-asset macro scorer (AUDUSD-FX, +/-20)
 |   |
 |   +-- market_data/            # Data fetching
 |   |   +-- hybrid_fetcher.py   # Yahoo + IB with retry/fallback
+|   |   +-- live_fetcher.py     # LiveMarketFetcher (uses run_with_timeout)
 |   |   +-- ohlcv_cache.py      # TTL disk cache
 |   |
 |   +-- regime/                 # Market regime detection
@@ -501,12 +507,15 @@ tradebot/
 |       +-- file_io.py          # safe_write_json / safe_read_json
 |       +-- timeframe.py        # Timeframe utilities
 |       +-- watchlist.py        # Watchlist loading
+|       +-- timeout.py          # run_with_timeout() for blocking calls
+|       +-- trade_stats.py      # Trade statistics (win rate, PF, etc.)
+|       +-- market_hours.py     # Market hours utilities
 |
 +-- config.yaml                 # Single source of truth
 +-- data/                       # Runtime state (JSON files)
 +-- logs/                       # Rotating log files
 +-- backtests/                  # Backtest scripts
-+-- tests/                      # 3,000 tests
++-- tests/                      # 3,411 tests
 +-- docs/                       # Documentation
 ```
 
@@ -528,9 +537,9 @@ tradebot/
 | `docs/configuration.md` | Complete config.yaml parameter reference |
 | `docs/portfolios.md` | Detailed portfolio strategy documentation |
 | `docs/data_sources.md` | IBKR + Yahoo setup guide |
-| `docs/BUG_PREVENTION.md` | 68 recurring bug patterns + PR checklist |
+| `docs/BUG_PREVENTION.md` | 80 recurring bug patterns + PR checklist |
 | `docs/TROUBLESHOOTING.md` | Quick diagnostics + IB troubleshooting |
 | `docs/signal_scoring.md` | Signal scoring methodology |
-| `docs/analytics.md` | TCA + VaR/CVaR documentation |
+| `docs/analytics.md` | Alpha decay + TCA + VaR/CVaR documentation |
 | `DASHBOARD_README.md` | Real-time web dashboard docs |
 | `CLAUDE.md` | Development guidelines + golden rules |
