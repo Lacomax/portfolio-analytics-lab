@@ -345,10 +345,10 @@ class MaxPartialExitConfig:
 class MaxTieredAssetConfig:
     """MAX portfolio tiered trailing for a single asset class."""
 
-    tier1_profit_pct: float = 1.5
-    tier1_multiplier: float = 1.0
-    tier2_profit_pct: float = 3.0
-    tier2_multiplier: float = 0.75
+    tier1_profit_pct: float = 2.0
+    tier1_multiplier: float = 1.2
+    tier2_profit_pct: float = 4.0
+    tier2_multiplier: float = 0.85
 
 
 @dataclass
@@ -356,16 +356,8 @@ class MaxTieredConfig:
     """MAX portfolio tiered trailing settings."""
 
     enabled: bool = True
-    crypto: MaxTieredAssetConfig = field(
-        default_factory=lambda: MaxTieredAssetConfig(
-            tier1_profit_pct=2.0, tier2_profit_pct=4.0
-        )
-    )
-    stock: MaxTieredAssetConfig = field(
-        default_factory=lambda: MaxTieredAssetConfig(
-            tier1_profit_pct=2.0  # CPCV 2026-02-13 rerun: raised from 1.5
-        )
-    )
+    crypto: MaxTieredAssetConfig = field(default_factory=MaxTieredAssetConfig)
+    stock: MaxTieredAssetConfig = field(default_factory=MaxTieredAssetConfig)
 
 
 @dataclass
@@ -1073,11 +1065,14 @@ class ExcludedSymbolsConfig:
     crypto: list[str] = field(
         default_factory=lambda: ["DOGE-USD", "GALA-USD", "ETC-USD"]
     )
+    stocks: list[str] = field(
+        default_factory=lambda: ["BP.L", "GSK.L", "IAG.L", "MKS.L", "MRO.L"]
+    )
 
     @property
     def all_excluded(self) -> list[str]:
         """Return all excluded symbols as a flat list."""
-        return list(self.quantum) + list(self.crypto)
+        return list(self.quantum) + list(self.crypto) + list(self.stocks)
 
 
 # =============================================================================

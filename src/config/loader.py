@@ -905,15 +905,15 @@ class Config:
                 enabled=tiered.get("enabled", True),
                 crypto=MaxTieredAssetConfig(
                     tier1_profit_pct=tiered_crypto.get("tier1_profit_pct", 2.0),
-                    tier1_multiplier=tiered_crypto.get("tier1_multiplier", 1.0),
+                    tier1_multiplier=tiered_crypto.get("tier1_multiplier", 1.2),
                     tier2_profit_pct=tiered_crypto.get("tier2_profit_pct", 4.0),
-                    tier2_multiplier=tiered_crypto.get("tier2_multiplier", 0.75),
+                    tier2_multiplier=tiered_crypto.get("tier2_multiplier", 0.85),
                 ),
                 stock=MaxTieredAssetConfig(
                     tier1_profit_pct=tiered_stock.get("tier1_profit_pct", 2.0),
-                    tier1_multiplier=tiered_stock.get("tier1_multiplier", 1.0),
-                    tier2_profit_pct=tiered_stock.get("tier2_profit_pct", 3.0),
-                    tier2_multiplier=tiered_stock.get("tier2_multiplier", 0.75),
+                    tier1_multiplier=tiered_stock.get("tier1_multiplier", 1.2),
+                    tier2_profit_pct=tiered_stock.get("tier2_profit_pct", 4.0),
+                    tier2_multiplier=tiered_stock.get("tier2_multiplier", 0.85),
                 ),
             ),
             sizing=MaxSizingConfig(
@@ -1198,6 +1198,7 @@ class Config:
         return ExcludedSymbolsConfig(
             quantum=es.get("quantum", ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]),
             crypto=es.get("crypto", ["DOGE-USD", "GALA-USD", "ETC-USD"]),
+            stocks=es.get("stocks", ["BP.L", "GSK.L", "IAG.L", "MKS.L", "MRO.L"]),
         )
 
     @property

@@ -44,8 +44,10 @@ class TestTradingConfigDefaults:
         assert config.exit.atr_trail_leveraged == 3.0
         assert config.exit.breakeven_pct == 1.0  # CPCV 2026-02-13 converged
         assert config.exit.tiered_enabled is True
-        assert config.exit.tier1_profit_pct == 1.5
-        assert config.exit.tier2_profit_pct == 3.0
+        assert config.exit.tier1_profit_pct == 2.0
+        assert config.exit.tier1_multiplier == 1.2
+        assert config.exit.tier2_profit_pct == 4.0
+        assert config.exit.tier2_multiplier == 0.85
 
     def test_default_smart_config(self):
         config = TradingConfig()

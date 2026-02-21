@@ -78,10 +78,10 @@ class ExitConfig:
     breakeven_ceiling_pct: float = 2.0
     # Tiered trailing
     tiered_enabled: bool = True
-    tier1_profit_pct: float = 1.5
-    tier1_multiplier: float = 1.0
-    tier2_profit_pct: float = 3.0
-    tier2_multiplier: float = 0.75
+    tier1_profit_pct: float = 2.0
+    tier1_multiplier: float = 1.2
+    tier2_profit_pct: float = 4.0
+    tier2_multiplier: float = 0.85
 
 
 @dataclass(frozen=True)
@@ -550,6 +550,11 @@ class TradingConfig:
             "DOGE-USD",
             "GALA-USD",
             "ETC-USD",  # Poor crypto
+            "BP.L",
+            "GSK.L",
+            "IAG.L",
+            "MKS.L",
+            "MRO.L",  # Poor UK stocks
         }
     )
 
@@ -835,10 +840,10 @@ class TradingConfig:
             ),
             breakeven_ceiling_pct=exit_raw.get("breakeven_ceiling_pct", 2.0),
             tiered_enabled=tiered_raw.get("enabled", True),
-            tier1_profit_pct=tiered_raw.get("tier1_profit_pct", 1.5),
-            tier1_multiplier=tiered_raw.get("tier1_multiplier", 1.0),
-            tier2_profit_pct=tiered_raw.get("tier2_profit_pct", 3.0),
-            tier2_multiplier=tiered_raw.get("tier2_multiplier", 0.75),
+            tier1_profit_pct=tiered_raw.get("tier1_profit_pct", 2.0),
+            tier1_multiplier=tiered_raw.get("tier1_multiplier", 1.2),
+            tier2_profit_pct=tiered_raw.get("tier2_profit_pct", 4.0),
+            tier2_multiplier=tiered_raw.get("tier2_multiplier", 0.85),
         )
 
         # SMART
@@ -995,7 +1000,9 @@ class TradingConfig:
         )
         excluded_raw = raw.get("excluded_symbols", {})
         excluded = frozenset(
-            excluded_raw.get("quantum", []) + excluded_raw.get("crypto", [])
+            excluded_raw.get("quantum", [])
+            + excluded_raw.get("crypto", [])
+            + excluded_raw.get("stocks", [])
         )
 
         # MAX portfolio

@@ -160,10 +160,10 @@ exit:
     # Tiered trailing - tightens as profit grows (protects gains)
     tiered:
       enabled: true
-      tier1_profit_pct: 1.5   # At +1.5% profit, use tier1 multiplier
-      tier1_multiplier: 1.0   # Tighter: 1.0x ATR instead of 1.5x
-      tier2_profit_pct: 3.0   # At +3% profit, use tier2 multiplier
-      tier2_multiplier: 0.75  # Even tighter: 0.75x ATR to protect gains
+      tier1_profit_pct: 2.0   # At +2.0% profit, use tier1 multiplier
+      tier1_multiplier: 1.2   # Tighter: 1.2x ATR instead of 1.5x
+      tier2_profit_pct: 4.0   # At +4% profit, use tier2 multiplier
+      tier2_multiplier: 0.85  # Even tighter: 0.85x ATR to protect gains
 
 # =============================================================================
 # PER-STRATEGY OVERRIDES (CPCV 2026-02-14)
@@ -248,6 +248,13 @@ excluded_symbols:
     - DOGE-USD   # Removed from priority list already
     - GALA-USD   # Removed from priority list already
     - ETC-USD    # Removed from priority list already
+  # Poor performing UK stocks (perf analysis: 43% WR, -$235 total in 90 trades)
+  stocks:
+    - BP.L       # -$86 in 3 trades
+    - GSK.L      # -$72 in 4 trades
+    - IAG.L      # -$41 in 5 trades
+    - MKS.L      # -$30 in 5 trades
+    - MRO.L      # -$35 in 10 trades
 
 # =============================================================================
 # SECTOR REGIME PROXY (CRITICAL: Use sector-specific proxies, not SPY for all)
@@ -1255,15 +1262,15 @@ max:
   tiered:
     enabled: true
     crypto:
-      tier1_profit_pct: 1.5           # Staged CPCV 2026-02-16: lowered from 2.0 (matches global)
-      tier1_multiplier: 1.0
+      tier1_profit_pct: 2.0           # Relaxed from 1.5 — let winners run longer
+      tier1_multiplier: 1.2
       tier2_profit_pct: 4.0
-      tier2_multiplier: 0.75
+      tier2_multiplier: 0.85
     stock:
-      tier1_profit_pct: 1.5           # Staged CPCV 2026-02-16: lowered from 2.0 (matches global)
-      tier1_multiplier: 1.0
-      tier2_profit_pct: 3.0
-      tier2_multiplier: 0.75
+      tier1_profit_pct: 2.0           # Relaxed from 1.5 — let winners run longer
+      tier1_multiplier: 1.2
+      tier2_profit_pct: 4.0
+      tier2_multiplier: 0.85
 
   # Position sizing (same as CARVER for consistency)
   sizing:
