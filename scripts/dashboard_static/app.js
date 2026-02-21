@@ -880,15 +880,46 @@ function _dimC(hex, alpha) {
   return "rgba(" + parseInt(hex.slice(0,2),16) + "," + parseInt(hex.slice(2,4),16) + "," + parseInt(hex.slice(4,6),16) + "," + alpha + ")";
 }
 
-function _addPriceLines(bg, m) {
+function _priceBucket(price, tag) {
+  // Round to 0.5% bucket for dedup of near-identical prices
+  return tag + "_" + (Math.round(price * 200) / 200).toFixed(2);
+}
+
+function _registerPrices(m, labeledPrices) {
+  // Pre-register price buckets for visible portfolios (no lines created)
+  if (m.entry > 0) labeledPrices.add(_priceBucket(m.entry, "E"));
+  if (m.stop > 0) labeledPrices.add(_priceBucket(m.stop, "S"));
+  if (m.target > 0) labeledPrices.add(_priceBucket(m.target, "T"));
+  if (m.trailing > 0 && m.trailing !== m.stop) labeledPrices.add(_priceBucket(m.trailing, "R"));
+}
+
+function _addPriceLines(bg, m, labeledPrices) {
+  // labeledPrices: Set of price keys already labeled — suppresses duplicate axis labels
   const lines = [];
-  if (m.entry > 0) lines.push(bg.createPriceLine({ price: m.entry, color: "rgba(88,166,255,0.70)", lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: "Entry", axisLabelColor: "#58a6ff", axisLabelTextColor: "#ffffff" }));
-  if (m.stop > 0) lines.push(bg.createPriceLine({ price: m.stop, color: "rgba(248,81,73,0.70)", lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: "Stop", axisLabelColor: "#f85149", axisLabelTextColor: "#ffffff" }));
-  if (m.target > 0) lines.push(bg.createPriceLine({ price: m.target, color: "rgba(63,185,80,0.70)", lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: "TP", axisLabelColor: "#3fb950", axisLabelTextColor: "#ffffff" }));
+  function _shouldLabel(price, tag) {
+    if (!labeledPrices) return true;
+    const bucket = _priceBucket(price, tag);
+    if (labeledPrices.has(bucket)) return false;
+    labeledPrices.add(bucket);
+    return true;
+  }
+  if (m.entry > 0) {
+    const show = _shouldLabel(m.entry, "E");
+    lines.push(bg.createPriceLine({ price: m.entry, color: "rgba(88,166,255,0.70)", lineWidth: 2, lineStyle: 0, axisLabelVisible: show, title: show ? "Entry" : "", axisLabelColor: "#58a6ff", axisLabelTextColor: "#ffffff" }));
+  }
+  if (m.stop > 0) {
+    const show = _shouldLabel(m.stop, "S");
+    lines.push(bg.createPriceLine({ price: m.stop, color: "rgba(248,81,73,0.70)", lineWidth: 2, lineStyle: 2, axisLabelVisible: show, title: show ? "Stop" : "", axisLabelColor: "#f85149", axisLabelTextColor: "#ffffff" }));
+  }
+  if (m.target > 0) {
+    const show = _shouldLabel(m.target, "T");
+    lines.push(bg.createPriceLine({ price: m.target, color: "rgba(63,185,80,0.70)", lineWidth: 2, lineStyle: 2, axisLabelVisible: show, title: show ? "TP" : "", axisLabelColor: "#3fb950", axisLabelTextColor: "#ffffff" }));
+  }
   if (m.trailing > 0 && m.trailing !== m.stop) {
-    // Hide axis label if trailing is within 0.3% of entry (would overlap)
+    const show = _shouldLabel(m.trailing, "R");
+    // Also hide if within 0.3% of entry (vertical overlap)
     const tooClose = m.entry > 0 && Math.abs(m.trailing - m.entry) / m.entry < 0.003;
-    lines.push(bg.createPriceLine({ price: m.trailing, color: "rgba(210,153,34,0.60)", lineWidth: 1, lineStyle: 1, axisLabelVisible: !tooClose, title: "Trail", axisLabelColor: "#d29922", axisLabelTextColor: "#ffffff" }));
+    lines.push(bg.createPriceLine({ price: m.trailing, color: "rgba(210,153,34,0.60)", lineWidth: 1, lineStyle: 1, axisLabelVisible: show && !tooClose, title: (show && !tooClose) ? "Trail" : "", axisLabelColor: "#d29922", axisLabelTextColor: "#ffffff" }));
   }
   return lines;
 }
@@ -923,8 +954,8 @@ function _initCandleCharts(chartDataStore) {
         layout: { background: { color: "#161b22" }, textColor: "#8b949e" },
         grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
         crosshair: { mode: 0 },
-        timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 8 },
-        rightPriceScale: { autoScale: true, scaleMargins: { top: 0.10, bottom: 0.10 }, minimumWidth: 75 }
+        timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 20 },
+        rightPriceScale: { autoScale: true, scaleMargins: { top: 0.10, bottom: 0.10 }, minimumWidth: 80 }
       });
 
       // Invisible line series for price lines (so Y-axis auto-fits to candles)
@@ -935,8 +966,9 @@ function _initCandleCharts(chartDataStore) {
       cs.setData(candles);
 
       const pfState = {};
+      const labeledPrices = new Set();
       for (const m of allMarkers) {
-        pfState[m.pf] = { visible: true, lines: _addPriceLines(bg, m), data: m };
+        pfState[m.pf] = { visible: true, lines: _addPriceLines(bg, m, labeledPrices), data: m };
       }
 
       // Entry arrows
@@ -1016,7 +1048,10 @@ function _initCandleCharts(chartDataStore) {
         s.visible = false;
         btn.classList.add("off");
       } else {
-        s.lines = _addPriceLines(bg, s.data);
+        // Rebuild dedup set from currently visible portfolios
+        const lp = new Set();
+        for (const k in pfState) { if (pfState[k].visible && k !== pf) _registerPrices(pfState[k].data, lp); }
+        s.lines = _addPriceLines(bg, s.data, lp);
         s.visible = true;
         btn.classList.remove("off");
       }
