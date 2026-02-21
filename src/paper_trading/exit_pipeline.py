@@ -399,6 +399,67 @@ class ExitPipeline:
         return True
 
     # =========================================================================
+    # OVERNIGHT HOLD OVERRIDE
+    # =========================================================================
+
+    def _should_hold_overnight(
+        self, symbol: str, position: Position, current_vix: float | None = None
+    ) -> bool:
+        """Check if position should hold overnight instead of EOD close.
+
+        All conditions must be true:
+        1. overnight_holding.enabled = true
+        2. overnight_holding.stocks.allow_overnight_international = true
+        3. Day is Mon-Thu (configurable per day)
+        4. Position P&L > protective_close_loss_pct (default -2%)
+        5. VIX < protective_close_vix (default 30)
+        """
+        oh_cfg = self._cfg._raw.get("overnight_holding", {})
+        if not oh_cfg.get("enabled", False):
+            return False
+
+        stocks_cfg = oh_cfg.get("stocks", {})
+        if not stocks_cfg.get("allow_overnight_international", False):
+            return False
+
+        # Check day of week (0=Mon, 4=Fri)
+        weekday = datetime.now().weekday()
+        day_keys = [
+            "hold_monday",
+            "hold_tuesday",
+            "hold_wednesday",
+            "hold_thursday",
+            "hold_friday",
+        ]
+        if weekday > 4 or not stocks_cfg.get(day_keys[weekday], False):
+            return False
+
+        # Protective close: loss too large
+        loss_threshold = stocks_cfg.get("protective_close_loss_pct", -2.0)
+        if position.entry_price > 0:
+            pnl_pct = (
+                (position.current_price - position.entry_price)
+                / position.entry_price
+                * 100
+            )
+            if position.direction == "short":
+                pnl_pct = -pnl_pct
+            if pnl_pct < loss_threshold:
+                return False
+
+        # Protective close: VIX too high
+        vix_threshold = stocks_cfg.get("protective_close_vix", 30.0)
+        if current_vix is None:
+            try:
+                if self._current_vix_getter:
+                    current_vix = self._current_vix_getter()
+                else:
+                    current_vix = 35.0  # fail-close: no getter = assume high
+            except Exception:
+                current_vix = 35.0  # fail-close: getter error = assume high
+        return current_vix <= vix_threshold
+
+    # =========================================================================
     # POSITION UPDATE (core exit delegation)
     # =========================================================================
 
@@ -420,17 +481,21 @@ class ExitPipeline:
         # exchange hours (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST).
         # Note: is_futures() catches MET-FUT (crypto futures) via -FUT suffix.
         if not is_crypto(symbol) and not is_futures(symbol) and not is_forex(symbol):
-            try:
-                eod_minutes = self._cfg.market_hours.eod_close_minutes
-                should_close, eod_reason = self.calendar.should_close_for_eod(
-                    symbol, minutes_before_close=eod_minutes
-                )
-                if should_close:
-                    return f"EOD_CLOSE ({eod_reason})", price
-            except Exception as e:
-                self._logger.warning(f"EOD check error for {symbol}: {e}")
+            # Check if we should hold overnight instead of EOD close
+            should_hold = self._should_hold_overnight(symbol, position)
 
-            # Friday pre-weekend close check
+            if not should_hold:
+                try:
+                    eod_minutes = self._cfg.market_hours.eod_close_minutes
+                    should_close, eod_reason = self.calendar.should_close_for_eod(
+                        symbol, minutes_before_close=eod_minutes
+                    )
+                    if should_close:
+                        return f"EOD_CLOSE ({eod_reason})", price
+                except Exception as e:
+                    self._logger.warning(f"EOD check error for {symbol}: {e}")
+
+            # Friday pre-weekend close check (ALWAYS runs regardless of overnight hold)
             try:
                 oh_cfg = self._cfg._raw.get("overnight_holding", {})
                 friday_config = oh_cfg.get("stocks", {})

@@ -10,9 +10,11 @@ Tests:
 """
 
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+
+from src.paper_trading.exit_pipeline import ExitPipeline
 
 
 # Test configuration loading
@@ -396,6 +398,191 @@ class TestOvernightHoldingIntegration:
         # Test verifies the settings are loaded correctly, not that they're enabled
         assert prot.loss_volatility.vix_threshold == 25.0
         assert prot.flat_position.min_hold_hours == 4
+
+
+# =========================================================================
+# EOD OVERNIGHT HOLD OVERRIDE TESTS (_should_hold_overnight)
+# =========================================================================
+
+
+def _make_exit_pipeline(
+    overnight_enabled: bool = True,
+    allow_overnight_international: bool = True,
+    protective_close_loss_pct: float = -2.0,
+    protective_close_vix: float = 30.0,
+    hold_days: dict | None = None,
+    current_vix: float = 20.0,
+) -> ExitPipeline:
+    """Create a minimal ExitPipeline for testing _should_hold_overnight."""
+    config = MagicMock()
+
+    # Build raw config structure that _should_hold_overnight reads
+    stocks_cfg: dict = {
+        "allow_overnight_international": allow_overnight_international,
+        "protective_close_loss_pct": protective_close_loss_pct,
+        "protective_close_vix": protective_close_vix,
+    }
+    if hold_days:
+        stocks_cfg.update(hold_days)
+    else:
+        # Default: Mon-Thu hold, Friday no hold
+        stocks_cfg.update(
+            {
+                "hold_monday": True,
+                "hold_tuesday": True,
+                "hold_wednesday": True,
+                "hold_thursday": True,
+                "hold_friday": False,
+            }
+        )
+
+    config._raw = {
+        "overnight_holding": {
+            "enabled": overnight_enabled,
+            "stocks": stocks_cfg,
+        }
+    }
+
+    pipeline = ExitPipeline.__new__(ExitPipeline)
+    pipeline._cfg = config
+    pipeline._current_vix_getter = lambda: current_vix
+    pipeline._logger = MagicMock()
+
+    return pipeline
+
+
+def _make_position(
+    entry_price: float = 100.0,
+    current_price: float = 99.0,
+    direction: str = "long",
+) -> MagicMock:
+    pos = MagicMock()
+    pos.entry_price = entry_price
+    pos.current_price = current_price
+    pos.direction = direction
+    return pos
+
+
+class TestShouldHoldOvernight:
+    """Tests for ExitPipeline._should_hold_overnight EOD override."""
+
+    def test_holds_when_all_conditions_met(self) -> None:
+        """Mon-Thu, low loss, low VIX -> hold overnight."""
+        pipeline = _make_exit_pipeline()
+        pos = _make_position(entry_price=100.0, current_price=99.5)  # -0.5% loss
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 17, 16, 0)  # Tuesday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("AZN.L", pos)
+        assert result is True
+
+    def test_no_hold_when_disabled(self) -> None:
+        pipeline = _make_exit_pipeline(overnight_enabled=False)
+        pos = _make_position()
+        result = pipeline._should_hold_overnight("AZN.L", pos)
+        assert result is False
+
+    def test_no_hold_when_allow_overnight_false(self) -> None:
+        pipeline = _make_exit_pipeline(allow_overnight_international=False)
+        pos = _make_position()
+        result = pipeline._should_hold_overnight("AZN.L", pos)
+        assert result is False
+
+    def test_no_hold_on_friday(self) -> None:
+        pipeline = _make_exit_pipeline()
+        pos = _make_position()
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 20, 16, 0)  # Friday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("AZN.L", pos)
+        assert result is False
+
+    def test_no_hold_when_big_loss(self) -> None:
+        """Loss > 2% -> protective close."""
+        pipeline = _make_exit_pipeline(protective_close_loss_pct=-2.0)
+        pos = _make_position(entry_price=100.0, current_price=97.0)  # -3% loss
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 17, 16, 0)  # Tuesday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("AZN.L", pos)
+        assert result is False
+
+    def test_no_hold_when_vix_high(self) -> None:
+        """VIX > 30 -> protective close."""
+        pipeline = _make_exit_pipeline(current_vix=35.0, protective_close_vix=30.0)
+        pos = _make_position()
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 17, 16, 0)  # Tuesday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("AZN.L", pos)
+        assert result is False
+
+    def test_no_hold_for_crypto_still_runs(self) -> None:
+        """Crypto is skipped by caller, but method should not crash."""
+        pipeline = _make_exit_pipeline()
+        pos = _make_position()
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 17, 16, 0)
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            # Should not raise -- caller handles crypto exclusion
+            pipeline._should_hold_overnight("BTC-USD", pos)
+
+    def test_short_position_pnl_calculation(self) -> None:
+        """Short position: PnL is inverted."""
+        pipeline = _make_exit_pipeline(protective_close_loss_pct=-2.0)
+        # Short: entry 100, current 103 = -3% loss
+        pos = _make_position(entry_price=100.0, current_price=103.0, direction="short")
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 17, 16, 0)  # Tuesday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("AZN.L", pos)
+        assert result is False  # -3% loss on short
+
+    def test_vix_getter_failure_falls_back_safe(self) -> None:
+        """If VIX getter fails, use fail-close default (high VIX)."""
+        pipeline = _make_exit_pipeline(protective_close_vix=30.0)
+        pipeline._current_vix_getter = lambda: (_ for _ in ()).throw(
+            Exception("timeout")
+        )
+        pos = _make_position()
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 17, 16, 0)
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("AZN.L", pos)
+        # Fail-close: VIX getter fails -> assume high VIX -> don't hold
+        assert result is False
+
+    def test_no_hold_on_saturday(self) -> None:
+        """Weekend days should never hold."""
+        pipeline = _make_exit_pipeline()
+        pos = _make_position()
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 21, 12, 0)  # Saturday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("AZN.L", pos)
+        assert result is False
+
+    def test_holds_with_small_profit(self) -> None:
+        """Position in profit should hold (well above loss threshold)."""
+        pipeline = _make_exit_pipeline()
+        pos = _make_position(entry_price=100.0, current_price=102.0)  # +2% profit
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 18, 16, 0)  # Wednesday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("VOD.L", pos)
+        assert result is True
+
+    def test_no_vix_getter_uses_fail_close(self) -> None:
+        """If _current_vix_getter is None, use fail-close default."""
+        pipeline = _make_exit_pipeline()
+        pipeline._current_vix_getter = None
+        pos = _make_position()
+        with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 17, 16, 0)  # Tuesday
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = pipeline._should_hold_overnight("AZN.L", pos)
+        # No VIX getter -> assume VIX=35 -> exceeds 30 threshold -> no hold
+        assert result is False
 
 
 if __name__ == "__main__":
