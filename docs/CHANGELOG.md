@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.78.0 (2026-02-21) — Improvement Day: 6 Performance Fixes + CI/CD + 52 Tests
+
+### Performance Fixes (from Feb 12-20 analysis: 356 trades, -$1,378 net)
+- **Trailing stop tiers relaxed** — tier1 1.5%→2.0% (multiplier 1.0→1.2x ATR), tier2 3.0%→4.0% (0.75→0.85x ATR). Addresses $6.32 avg trailing winner vs $49.48 avg stop loss.
+- **UK stock exclusions** — BP.L, GSK.L, IAG.L, MKS.L, MRO.L added to excluded_symbols (43% WR, -$235 in 90 trades)
+- **Commission-aware entry filter** — New `check_commission_viable()` skips trades where round-trip commission > 1.5% of position value. Addresses $1,170 commission drag.
+- **Per-symbol auto-blacklist** — New `check_symbol_performance()` blocks symbols after 4 consecutive losses or -$100 cumulative loss (168h cooldown). Addresses LEO-USD -$713 pattern.
+- **Daily entry limit per portfolio** — New `check_daily_entry_limit()` caps SMART/CARVER at 6 entries/day (was 11/day). Halves commission drag.
+- **EOD overnight hold override** — New `_should_hold_overnight()` skips same-day EOD close for Mon-Thu stocks when loss < 2% and VIX < 30. Addresses 200 forced exits (56% of trades), UK -$184, Japan -$241.
+
+### New Config Fields
+- `positions.commission_threshold_pct: 1.5` — Commission filter threshold (0=disabled)
+- `auto_blacklist.enabled/consecutive_losses/loss_threshold/lookback_trades/cooldown_hours` — Rolling performance filter
+- `portfolio_exit_overrides.smart/carver.max_entries_per_day: 6` — Per-portfolio daily cap
+- `overnight_holding.stocks.allow_overnight_international: true` — Mon-Thu overnight hold
+- `overnight_holding.stocks.protective_close_loss_pct: -2.0` — Force close if loss > 2%
+- `overnight_holding.stocks.protective_close_vix: 30` — Force close if VIX > 30
+
+### CI/CD
+- **Pyright job added** — Full `src/` type checking in CI
+- **Coverage reporting** — `--cov-fail-under=75` threshold + XML artifact upload
+- **4 CI jobs**: ruff, mypy (src/core/), pyright (src/), pytest + coverage
+
+### Tests
+- **+52 new tests** (3,317→3,369): commission filter (10), auto-blacklist (10), daily limit (6), overnight holding (12), plus config parity tests
+- **75 test files**, all passing
+
+### Files Changed
+- 4 new features in `src/core/entry_filters.py`: `check_commission_viable`, `check_symbol_performance`, `check_daily_entry_limit` (wired into `_common_entry_checks`)
+- 1 new feature in `src/paper_trading/exit_pipeline.py`: `_should_hold_overnight`
+- New dataclass `AutoBlacklistConfig` in `src/config/dataclasses.py`
+- 4-file sync across config.yaml, dataclasses.py, loader.py, trading_config.py
+- 5 ruff import sort fixes in `src/telegram/` modules
+- `.github/workflows/ci.yml` expanded (pyright + coverage)
+
+---
+
 ## v3.77.0 (2026-02-21) — Deep Audit v6: 5 CRITs + 18 HIGHs + 63 Doc Fixes
 
 ### Critical Fixes

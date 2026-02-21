@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-21 — v3.77.0
+**Updated**: 2026-02-21 — v3.78.0
 
 ---
 
@@ -15,7 +15,7 @@ The original 7-area brainstorming list from early in the project has been reconc
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
 | 4 | Integración IB TWS (live trading) | **97% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto, limit orders). Missing: multi-portfolio. → **IB-3** |
 | 5 | Optimización Código (indicators, profiling) | **75% done** | Indicator optimizer 750x speedup (v3.62.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Async scanner pending. → **V4-ASYNC** |
-| 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **75% done** | Dashboard fully rewritten (v3.75.0 client-side rendering). CI/CD pending. Cloud deferred, REST API not needed. → **V4-CICD** |
+| 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **90% done** | Dashboard (v3.75.0), CI/CD pipeline (v3.78.0: ruff+mypy+pyright+pytest+coverage). Cloud deferred. → **V4-CICD** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
 ---
