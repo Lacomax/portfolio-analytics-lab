@@ -199,6 +199,7 @@ portfolio_exit_overrides:
     trailing_crypto: 1.0            # CPCV 2026-02-16: confirmed tighter crypto trail
     breakeven_pct: 0.75             # CPCV 2026-02-16: lowered from 1.0 (crypto/us/futures optimal)
     stop_atr_minimum: 3.0           # CPCV 2026-02-16: lowered from 4.5 (crypto/us/cfd optimal)
+    max_entries_per_day: 6          # Perf analysis: was 11/day, commission drag $279
     market_overrides:
       futures:
         stop_atr_minimum: 4.5       # CPCV 2026-02-16: futures needs wider floor
@@ -208,6 +209,7 @@ portfolio_exit_overrides:
     breakeven_pct: 0.75             # CPCV 2026-02-16: confirmed (crypto/european optimal)
     partial_exit_pct: 2.0           # CPCV 2026-02-16: confirmed (us/eu/futures/cfd optimal)
     stop_atr_minimum: 4.5           # CPCV 2026-02-16: confirmed (us/futures/cfd optimal)
+    max_entries_per_day: 6          # Perf analysis: was 11/day, commission drag $292
     market_overrides:
       crypto:
         partial_exit_pct: 3.0       # CPCV 2026-02-16: crypto wants later partials

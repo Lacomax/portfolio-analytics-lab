@@ -971,6 +971,7 @@ class Config:
                     er_stock=pf_raw.get("er_stock"),
                     er_crypto=pf_raw.get("er_crypto"),
                     stop_atr_minimum=pf_raw.get("stop_atr_minimum"),
+                    max_entries_per_day=pf_raw.get("max_entries_per_day"),
                     market_overrides=market_ov,
                 )
         return result

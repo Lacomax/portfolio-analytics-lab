@@ -113,6 +113,7 @@ class PortfolioExitOverrides:
     er_stock: float | None = None
     er_crypto: float | None = None
     stop_atr_minimum: float | None = None  # Floor on stop ATR mult (v3.56.0)
+    max_entries_per_day: int | None = None  # None = no limit
     market_overrides: dict[str, MarketExitOverrides] = field(default_factory=dict)
 
 
@@ -755,6 +756,14 @@ class TradingConfig:
                     return overrides.stop_atr_minimum
         return 0.0
 
+    def get_max_entries_per_day(self, portfolio_name: str = "") -> int | None:
+        """Get max entries per day for portfolio. None = no limit."""
+        if portfolio_name:
+            overrides = self.portfolio_exit_overrides.get(portfolio_name.lower())
+            if overrides and overrides.max_entries_per_day is not None:
+                return overrides.max_entries_per_day
+        return None
+
     def get_vix_position_multiplier(self, vix_level: float) -> float:
         """Get position size multiplier based on current VIX level.
 
@@ -1196,6 +1205,7 @@ class TradingConfig:
                     er_stock=pf_vals.get("er_stock"),
                     er_crypto=pf_vals.get("er_crypto"),
                     stop_atr_minimum=pf_vals.get("stop_atr_minimum"),
+                    max_entries_per_day=pf_vals.get("max_entries_per_day"),
                     market_overrides=market_ov,
                 )
 

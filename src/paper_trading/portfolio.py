@@ -296,6 +296,7 @@ class Portfolio:
             num_forex=counts.get("forex", 0),
             num_cfds=counts.get("cfds", 0),
             open_symbols=list(self.positions.keys()),
+            open_positions=list(self.positions.values()),
             recent_trades=list(self.trades),
             recently_closed_symbols=dict(self.recently_closed.items()),
             peak_equity=self.peak_equity,

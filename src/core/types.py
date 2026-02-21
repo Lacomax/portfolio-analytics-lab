@@ -383,6 +383,7 @@ class PortfolioSnapshot:
     num_forex: int = 0
     num_cfds: int = 0
     open_symbols: list[str] = field(default_factory=list)
+    open_positions: list["Position"] = field(default_factory=list)  # For daily limit
     recent_trades: list["Trade"] = field(default_factory=list)  # For Kelly calc
     recently_closed_symbols: dict[str, datetime] = field(
         default_factory=dict

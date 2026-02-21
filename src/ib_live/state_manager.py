@@ -646,6 +646,7 @@ def build_snapshot(
         num_forex=counts["forex"],
         num_cfds=counts["cfds"],
         open_symbols=list(positions.keys()),
+        open_positions=[b.position for b in positions.values()],
         recent_trades=trades[-20:],
         recently_closed_symbols=recently_closed,
         peak_equity=peak_equity,

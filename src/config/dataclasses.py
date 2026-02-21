@@ -458,6 +458,7 @@ class PortfolioExitOverrides:
     er_stock: float | None = None
     er_crypto: float | None = None
     stop_atr_minimum: float | None = None  # Floor on stop ATR mult (v3.56.0)
+    max_entries_per_day: int | None = None  # None = no limit
     market_overrides: dict[str, MarketExitOverrides] = field(default_factory=dict)
 
 

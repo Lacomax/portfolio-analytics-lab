@@ -404,6 +404,38 @@ def check_symbol_performance(
     return True, "OK"
 
 
+def check_daily_entry_limit(
+    portfolio: PortfolioSnapshot,
+    config: TradingConfig,
+    portfolio_name: str,
+) -> tuple[bool, str]:
+    """Block entries if portfolio exceeded daily limit.
+
+    Counts both closed trades entered today AND open positions entered today.
+    """
+    from datetime import datetime
+
+    limit = config.get_max_entries_per_day(portfolio_name)
+    if limit is None:
+        return True, "OK"
+
+    today = datetime.now().date()
+    today_entries = sum(
+        1
+        for t in portfolio.recent_trades
+        if t.entry_time and t.entry_time.date() == today
+    )
+    today_entries += sum(
+        1
+        for p in portfolio.open_positions
+        if p.entry_time and p.entry_time.date() == today
+    )
+
+    if today_entries >= limit:
+        return False, f"DAILY_LIMIT ({today_entries}/{limit})"
+    return True, "OK"
+
+
 def check_regime_etf(
     symbol: str,
     direction: str,
@@ -568,6 +600,11 @@ def _common_entry_checks(
         ok, reason = check_symbol_performance(symbol, snapshot, config)
         if not ok:
             return EntryDecision(False, _fmt(label, reason))
+
+    # Daily entry limit check (use snapshot.name for portfolio, label may be empty)
+    ok, reason = check_daily_entry_limit(snapshot, config, snapshot.name)
+    if not ok:
+        return EntryDecision(False, _fmt(label, reason))
 
     ok, reason = check_excluded(symbol, config.excluded_symbols, label)
     if not ok:
