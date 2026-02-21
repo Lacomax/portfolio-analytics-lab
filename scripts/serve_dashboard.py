@@ -15,6 +15,8 @@ Usage:
 """
 
 import argparse
+import gzip
+import hashlib
 import json
 import logging
 import re
@@ -531,15 +533,24 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.end_headers()
 
     def _serve_static_file(self, filepath: Path, content_type: str) -> None:
-        """Serve a static file with security headers."""
+        """Serve a static file with security headers and optional gzip."""
         try:
-            content = filepath.read_bytes()
+            body = filepath.read_bytes()
+            accept_enc = self.headers.get("Accept-Encoding", "")
+            if "gzip" in accept_enc and filepath.suffix in (".html", ".css", ".js"):
+                body = gzip.compress(body, compresslevel=6)
+                encoding = "gzip"
+            else:
+                encoding = None
             self.send_response(200)
             self.send_header("Content-Type", f"{content_type}; charset=utf-8")
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
+            self.send_header("Content-Length", str(len(body)))
             self._add_security_headers()
             self.end_headers()
-            self.wfile.write(content)
+            self.wfile.write(body)
         except FileNotFoundError:
             self.send_response(404)
             self.end_headers()
@@ -565,16 +576,38 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         self._serve_static_file(filepath, content_type)
 
     def _serve_api_data(self) -> None:
-        """Serve /api/data JSON endpoint."""
+        """Serve /api/data JSON endpoint with gzip + ETag support."""
         try:
             data = collect_data()
             json_bytes = json.dumps(data, default=str).encode("utf-8")
+
+            # ETag from MD5 of JSON content
+            etag = '"' + hashlib.md5(json_bytes).hexdigest()[:16] + '"'
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.end_headers()
+                return
+
+            # Gzip if client supports it
+            accept_enc = self.headers.get("Accept-Encoding", "")
+            if "gzip" in accept_enc:
+                body = gzip.compress(json_bytes, compresslevel=6)
+                encoding = "gzip"
+            else:
+                body = json_bytes
+                encoding = None
+
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-cache")
+            self.send_header("ETag", etag)
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
+            self.send_header("Content-Length", str(len(body)))
             self._add_security_headers()
             self.end_headers()
-            self.wfile.write(json_bytes)
+            self.wfile.write(body)
         except Exception as e:
             logging.getLogger(__name__).error("API data error: %s", e, exc_info=True)
             self.send_response(500)

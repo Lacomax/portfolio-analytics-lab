@@ -526,10 +526,12 @@ function renderHeader(data) {
       '<span class="badge ' + cryptoCls + '">Crypto: ' + sanitize(String(cryptoR)) + '</span>' +
       '<span class="badge bg-vix ' + vixCls + '">VIX ' + vix.toFixed(1) + '</span>' +
       '<div class="refresh-wrap">' +
-        '<span class="badge bg-active"><span class="pulse">&#9679;</span> Live</span>' +
-        '<span class="badge refresh-cd" id="refresh-cd" aria-live="polite" title="Auto-refresh countdown">60s</span>' +
-        '<button class="refresh-btn" id="refresh-btn" title="Pause/Resume auto-refresh">&#10074;&#10074;</button>' +
-        '<button class="refresh-btn" id="refresh-manual" title="Refresh now">&#8635;</button>' +
+        (_refreshPaused
+          ? '<span class="badge paused-state">PAUSED</span>'
+          : '<span class="badge bg-active"><span class="pulse">&#9679;</span> Live</span>') +
+        '<span class="badge refresh-cd" id="refresh-cd" aria-live="polite" title="Auto-refresh countdown">' + (_refreshPaused ? "paused" : "60s") + '</span>' +
+        '<button class="refresh-btn pause-btn" id="refresh-btn" title="Pause/Resume auto-refresh">' + (_refreshPaused ? "&#9654; Resume" : "&#10074;&#10074; Pause") + '</button>' +
+        '<button class="refresh-btn manual-btn" id="refresh-manual" title="Refresh now">&#8635;</button>' +
       '</div>';
     // Bind refresh buttons
     const btnPause = document.getElementById("refresh-btn");
@@ -883,7 +885,11 @@ function _addPriceLines(bg, m) {
   if (m.entry > 0) lines.push(bg.createPriceLine({ price: m.entry, color: "rgba(88,166,255,0.70)", lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: "Entry", axisLabelColor: "#58a6ff", axisLabelTextColor: "#ffffff" }));
   if (m.stop > 0) lines.push(bg.createPriceLine({ price: m.stop, color: "rgba(248,81,73,0.70)", lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: "Stop", axisLabelColor: "#f85149", axisLabelTextColor: "#ffffff" }));
   if (m.target > 0) lines.push(bg.createPriceLine({ price: m.target, color: "rgba(63,185,80,0.70)", lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: "TP", axisLabelColor: "#3fb950", axisLabelTextColor: "#ffffff" }));
-  if (m.trailing > 0 && m.trailing !== m.stop) lines.push(bg.createPriceLine({ price: m.trailing, color: "rgba(210,153,34,0.60)", lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: "Trail", axisLabelColor: "#d29922", axisLabelTextColor: "#ffffff" }));
+  if (m.trailing > 0 && m.trailing !== m.stop) {
+    // Hide axis label if trailing is within 0.3% of entry (would overlap)
+    const tooClose = m.entry > 0 && Math.abs(m.trailing - m.entry) / m.entry < 0.003;
+    lines.push(bg.createPriceLine({ price: m.trailing, color: "rgba(210,153,34,0.60)", lineWidth: 1, lineStyle: 1, axisLabelVisible: !tooClose, title: "Trail", axisLabelColor: "#d29922", axisLabelTextColor: "#ffffff" }));
+  }
   return lines;
 }
 
@@ -917,8 +923,8 @@ function _initCandleCharts(chartDataStore) {
         layout: { background: { color: "#161b22" }, textColor: "#8b949e" },
         grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
         crosshair: { mode: 0 },
-        timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 2 },
-        rightPriceScale: { autoScale: true, scaleMargins: { top: 0.05, bottom: 0.05 } }
+        timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 8 },
+        rightPriceScale: { autoScale: true, scaleMargins: { top: 0.10, bottom: 0.10 }, minimumWidth: 75 }
       });
 
       // Invisible line series for price lines (so Y-axis auto-fits to candles)
@@ -1186,8 +1192,17 @@ function renderSignalsTable(data) {
     '<div id="sig-table-container"></div>';
 
   if (!sigs.length) {
+    const now = new Date();
+    const day = now.getUTCDay();
+    const hour = now.getUTCHours();
+    const isClosed = (day === 0 && hour < 22) || day === 6 || (day === 5 && hour >= 22);
+    const reason = scanned === 0
+      ? "Scanner not running or no symbols configured"
+      : isClosed
+        ? "Markets closed (forex/futures resume Sunday 22:00 UTC)"
+        : "0 of " + scanned + " symbols passed quality filters";
     document.getElementById("sig-table-container").innerHTML =
-      '<div class="tw"><p class="empty-state">No signals</p></div>';
+      '<div class="tw"><p class="empty-state">' + reason + '</p></div>';
     return;
   }
 
@@ -1476,9 +1491,29 @@ function renderAnalytics(data) {
   }
   for (const rsn in ec) { if (!seen.has(rsn)) ordered.push([rsn, ec[rsn]]); }
 
-  const exitLabels = ordered.map(([r]) => cleanExitReason(r).replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase()));
-  const exitValues = ordered.map(([, v]) => v);
-  const exitColors = ordered.map(([r]) => exitReasonColor(r));
+  const rawLabels = ordered.map(([r]) => cleanExitReason(r).replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase()));
+  const rawValues = ordered.map(([, v]) => v);
+  const rawColors = ordered.map(([r]) => exitReasonColor(r));
+
+  // Merge small categories (<3% of total) into "Other"
+  const totalExits = rawValues.reduce((a, b) => a + b, 0);
+  const threshold = totalExits * 0.03;
+  const exitLabels = [], exitValues = [], exitColors = [];
+  let otherCount = 0;
+  for (let i = 0; i < rawValues.length; i++) {
+    if (rawValues[i] >= threshold) {
+      exitLabels.push(rawLabels[i]);
+      exitValues.push(rawValues[i]);
+      exitColors.push(rawColors[i]);
+    } else {
+      otherCount += rawValues[i];
+    }
+  }
+  if (otherCount > 0) {
+    exitLabels.push("Other");
+    exitValues.push(otherCount);
+    exitColors.push("#6e7681");
+  }
 
   // Portfolio heat
   const hl = [], hv = [], hc = [];
@@ -1579,10 +1614,15 @@ let _refreshPaused = false;
 let _refreshing = false;
 let _lastData = null;
 let _refreshInterval = null;
+let _lastEtag = null;
 
 async function fetchData() {
-  const res = await fetch("/api/data");
+  const headers = {};
+  if (_lastEtag) headers["If-None-Match"] = _lastEtag;
+  const res = await fetch("/api/data", { headers });
+  if (res.status === 304) return _lastData;
   if (!res.ok) throw new Error("HTTP " + res.status);
+  _lastEtag = res.headers.get("ETag");
   return res.json();
 }
 
@@ -1637,10 +1677,8 @@ async function refreshNow() {
 
 function toggleRefresh() {
   _refreshPaused = !_refreshPaused;
-  const btn = document.getElementById("refresh-btn");
-  const cd = document.getElementById("refresh-cd");
-  if (btn) btn.innerHTML = _refreshPaused ? "&#9654;" : "&#10074;&#10074;";
-  if (cd) cd.textContent = _refreshPaused ? "paused" : _refreshSecs + "s";
+  // Re-render header to show PAUSED/Live state
+  if (_lastData) renderHeader(_lastData);
 }
 
 function startRefreshLoop() {

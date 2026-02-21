@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-21**: v3.75.0 — Heat calculation fix: all 6 heat locations now use trailing_stop (current effective stop) instead of stale original stop_loss. Positions with breakeven shields show near-zero heat. Symbol renames: STM.PA→STMPA.PA, TATAMOTORS.NS→TMPV.NS. Fixed --skip-download in indicator_optimizer.py (was dead code).
-**2026-02-20**: v3.74.0 — Dashboard full overhaul: client-side rendering rewrite. 556KB HTML → 15-50KB JSON refresh. NEW app.js (1,740 LOC) replaces Python HTML gen + old script.js. serve_dashboard.py 1,578→638 LOC. PaginatedTable (50 rows/page), CSP headers, ARIA a11y, error handling, keyboard nav.
-**2026-02-20**: v3.73.0 — Test suite optimization (8,021→3,329 tests, 186s→51s via bulk-loop collapse + @pytest.mark.slow). Pyright 0 errors project-wide (61 fixed), ruff 0 errors (6 import sort fixed).
+**2026-02-21**: v3.76.0 — Dashboard v2: wider layout, "No signals" shows reason, donut groups small categories, bigger pause button, candlestick label spacing (rightOffset:8 + scaleMargins:0.10), price line deconfliction, gzip compression (472KB→~90KB), ETag+304 caching. SQ→XYZ ticker rename (Block Inc NYSE change Jan 2025).
+**2026-02-21**: v3.75.0 — Heat calculation fix: all 6 heat locations now use trailing_stop instead of stale stop_loss. Symbol renames: STM.PA→STMPA.PA, TATAMOTORS.NS→TMPV.NS. Fixed --skip-download in indicator_optimizer.py.
+**2026-02-20**: v3.74.0 — Dashboard full overhaul: client-side rendering rewrite. 556KB HTML → 15-50KB JSON refresh. NEW app.js (1,740 LOC) replaces Python HTML gen + old script.js. serve_dashboard.py 1,578→638 LOC.
 
 ---
 

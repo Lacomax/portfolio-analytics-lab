@@ -6125,13 +6125,13 @@
     "fallback_fx_rate": 1.08,
     "exchange_suffix": ".MI"
   },
-  "SQ": {
+  "XYZ": {
     "name": "Block",
     "type": "stock",
     "region": "us",
     "market_group": "us_stock",
-    "yahoo": "SQ",
-    "ib_symbol": "SQ",
+    "yahoo": "XYZ",
+    "ib_symbol": "XYZ",
     "ib_exchange": "SMART",
     "ib_sec_type": "STK",
     "currency": "USD",

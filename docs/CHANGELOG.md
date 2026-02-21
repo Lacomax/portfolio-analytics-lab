@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.76.0 (2026-02-21) — Dashboard v2: UX + Performance + SQ→XYZ
+
+### Dashboard Improvements
+- **Wider layout on large screens** — Removed `max-width: 1600px` constraint; dashboard now fills available width with fluid padding
+- **"No signals" shows reason** — Instead of bare "No signals", shows market hours status, scanner state, or filter count
+- **Exit reasons donut groups small categories** — Categories <3% of total merged into "Other" to reduce visual clutter
+- **Bigger pause/refresh buttons** — Clear "PAUSED" badge state, labeled pause/resume button text, larger manual refresh
+- **Candlestick labels don't overlap candles** — `rightOffset: 8` + `scaleMargins: 0.10` + `minimumWidth: 75` on price axis
+- **Price line label deconfliction** — Trailing stop axis label hidden when within 0.3% of entry price (line still draws)
+
+### Performance
+- **Gzip compression** — API responses and static files (.js/.css/.html) gzip-compressed (~5.3x reduction, 472KB → ~90KB)
+- **ETag + 304 Not Modified** — Server sends ETag header; client sends `If-None-Match`; unchanged data returns 304 (zero body transfer)
+
+### Symbol Maintenance
+- **SQ → XYZ** — Block Inc renamed NYSE ticker from SQ to XYZ on Jan 21, 2025. Yahoo Finance returns "No data" for SQ.
+
+### Files Changed
+- `scripts/dashboard_static/app.js`: Chart fixes (rightOffset, scaleMargins, price line deconfliction), UX (signals reason, donut grouping, pause button, ETag client)
+- `scripts/dashboard_static/style.css`: Wider layout, pause button styling
+- `scripts/serve_dashboard.py`: Gzip compression + ETag/304 support
+- `data/symbol_registry.json`, `data/validated_watchlist.json`, `data/symbol_names.json`: SQ→XYZ rename
+- `data/ibkr_research/consolidated_ibkr_universe.json`, `data/ibkr_research/us_stocks.json`, `data/ibkr_research/QUICK_START.md`: SQ→XYZ rename
+
 ## v3.75.0 (2026-02-21) — Heat Fix + Symbol Maintenance
 ### Bug Fixes
 - **Heat calculation uses trailing_stop** — All 6 heat calculation locations (circuit breaker, paper trader entry pipeline, IB live scanner, telegram daemon, dashboard server, dashboard JS client) now use `trailing_stop` (current effective stop) when available instead of stale `stop_loss` (original entry stop). Positions with breakeven shields now show near-zero heat instead of inflated initial risk. Example: IB CARVER positions went from 12.6% → 0.0% heat with breakeven active.
