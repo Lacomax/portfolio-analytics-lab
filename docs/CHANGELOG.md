@@ -43,6 +43,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 5 background agent fixes: `state_manager.py`, `core.py`, `scanner.py`, `weekly_symbol_validator.py`, `__init__.py`
 - 7 doc files updated, 13 files deleted, findings consolidated in `findings/AUDIT_2026-02-21.md`
 
+### MED+LOW Fixes (commit 9a5048a)
+- **18x logger.debug()→warning()** across 7 files (trading-critical operations now visible in production logs)
+- **exit_engine.py** — `if stop and stop > 0` → `if stop is not None and stop > 0` (0.0 stop was truthy-skipped)
+- **commission.py** — Futures commission uses `commission_min` as floor
+- **unified_scorer.py** — ATR pct division-by-zero guard (`.replace(0, np.nan)`)
+- **futures_roll.py** — `while True` → `for _ in range(30)` + `raise ValueError` (bounded loop)
+- **trading_config.py** — `__dataclass_fields__` → `fields()` public API
+
+### Remaining Audit Fixes (commit 2fa41ca)
+- **NEW `src/utils/timeout.py`** — Reusable `run_with_timeout()` wrapper (shared ThreadPoolExecutor, 30s default)
+- **11 yfinance calls wrapped** in `market_regime.py` (6), `sector_ranking.py` (2), `live_fetcher.py` (2), `macro_scorer.py` (1)
+- **IB exit_executor scorer cache** — `_get_cached_scorer()` per market (avoids creating new UnifiedSignalScorer per call)
+- **contract_mapper.py** — Added .CO (Copenhagen/CSE) and .ST (Stockholm/SFB) exchange mappings
+- **scanner.py** — Replaced private `_is_international` with public `symbol_registry.is_international`
+- **sector_ranking.py** — Singleton now respects `lookback_days` changes
+- **ohlcv_cache.py** — Added `^` sanitization to cache paths (^VIX, ^STOXX50E)
+- **unified_scorer.py** — Weight sum validation, timezone-aware datetime, top-level `import inspect`
+- **Type annotations** — `tca._get_field()`, `kelly.calculate_kelly_from_trades()` narrowed from `Any`
+- **Dead code documented** — `trading_config.py` per_market, `position_sizer.py` price param
+
 ## v3.76.0 (2026-02-21) — Dashboard v2: UX + Performance + SQ→XYZ
 
 ### Dashboard Improvements

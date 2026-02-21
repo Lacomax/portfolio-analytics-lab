@@ -229,7 +229,7 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-21**: v3.77.0 — Deep Audit v6: 5 CRITs fixed (circuit breaker peak_equity corruption, dashboard FileLock, IB Live error halt, VIX exit pipeline timeout, cli/scan watchlist keys). 18 HIGHs fixed (short equity calc, ATR on None, missing Asian/Emerging regions, correlation fail-close, entry_filters case sensitivity). 63 doc fixes. 13 obsolete files deleted (3,759 LOC).
+**2026-02-21**: v3.77.0 — Deep Audit v6: 5 CRITs + 18 HIGHs + 29 MEDs + 22 LOWs fixed across 48 files. NEW `src/utils/timeout.py` (yfinance timeout wrapper). Scorer cache in IB exit_executor. .CO/.ST contract mapper. 63 doc fixes. 13 obsolete files deleted (3,759 LOC).
 **2026-02-21**: v3.76.0 — Dashboard v2: wider layout, "No signals" shows reason, donut groups small categories, bigger pause button, candlestick label spacing, price line deconfliction, gzip compression (472KB→~90KB), ETag+304 caching. SQ→XYZ ticker rename.
 **2026-02-21**: v3.75.0 — Heat calculation fix: all 6 heat locations now use trailing_stop instead of stale stop_loss. Symbol renames: STM.PA→STMPA.PA, TATAMOTORS.NS→TMPV.NS. Fixed --skip-download in indicator_optimizer.py.
 
