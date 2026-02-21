@@ -405,9 +405,11 @@ def _classify_market(symbol: str, leveraged_set: frozenset[str] | None = None) -
     if not symbol:
         return ""
     from src.core.symbol_registry import (
+        is_asian,
         is_cfd_index,
         is_crypto,
         is_crypto_futures,
+        is_emerging,
         is_european,
         is_forex,
         is_futures,
@@ -426,6 +428,10 @@ def _classify_market(symbol: str, leveraged_set: frozenset[str] | None = None) -
         return "leveraged"
     if is_european(symbol):
         return "european"
+    if is_asian(symbol):
+        return "asian"
+    if is_emerging(symbol):
+        return "emerging"
     return "us_stock"
 
 

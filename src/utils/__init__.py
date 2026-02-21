@@ -41,6 +41,7 @@ from .retry import (
     RetryConfig,
     retry_with_backoff,
 )
+from .symbol_utils import get_market_prefix
 from .trade_stats import (
     TradeStatsResult,
     calc_closed_trades_stats,
@@ -86,4 +87,6 @@ __all__ = [
     "calc_closed_trades_stats",
     "calc_win_rate",
     "calc_profit_factor",
+    # Symbol display
+    "get_market_prefix",
 ]

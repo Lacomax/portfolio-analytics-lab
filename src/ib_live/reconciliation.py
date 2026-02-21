@@ -322,9 +322,10 @@ def import_ib_position(
                     "[IMPORT] %s: No OHLCV data for ATR — using fallback stop",
                     yahoo_sym,
                 )
-            atr_native = calculate_atr(df)
-            if atr_native > 0:
-                atr = atr_native * fx_rate  # Convert ATR to USD
+            else:
+                atr_native = calculate_atr(df)
+                if atr_native > 0:
+                    atr = atr_native * fx_rate  # Convert ATR to USD
     except Exception as e:
         _log.debug("[IMPORT] ATR fetch failed for %s: %s", yahoo_sym, e)
 

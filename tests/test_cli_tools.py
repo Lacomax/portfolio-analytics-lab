@@ -4,7 +4,6 @@ Tests for CLI tool pure functions.
 Tests pure functions from:
     - cli/stats.py — classify_symbol, calc_stats, calc_region_stats
     - cli/status.py — get_market_status (mocked)
-    - cli/all_tools.py — TOOLS dictionary structure
 """
 
 import pytest
@@ -153,50 +152,3 @@ class TestCalcRegionStats:
         assert result["losses"] == 1
         assert result["longs"] == 1
         assert result["shorts"] == 1
-
-
-# =============================================================================
-# TOOLS dictionary (all_tools.py)
-# =============================================================================
-
-
-class TestAllToolsStructure:
-    def test_tools_import(self):
-        from cli.all_tools import TOOLS
-
-        assert isinstance(TOOLS, dict)
-        assert len(TOOLS) > 0
-
-    def test_categories_exist(self):
-        from cli.all_tools import TOOLS
-
-        expected = {
-            "Signal Generation",
-            "Trade Execution",
-            "Portfolio & Status",
-            "Analysis & Reports",
-            "Risk Management",
-            "Backtesting & Validation",
-            "Daemon & Automation",
-            "Utilities",
-        }
-        assert expected == set(TOOLS.keys())
-
-    def test_each_tool_has_3_fields(self):
-        """Each tool entry is (name, description, example) tuple."""
-        from cli.all_tools import TOOLS
-
-        for category, tools in TOOLS.items():
-            for tool in tools:
-                assert len(tool) == 3, f"Tool in {category} has {len(tool)} fields"
-                name, desc, example = tool
-                assert isinstance(name, str)
-                assert isinstance(desc, str)
-                assert isinstance(example, str)
-
-    def test_total_tools_count(self):
-        """Verify total tools count is reasonable."""
-        from cli.all_tools import TOOLS
-
-        total = sum(len(t) for t in TOOLS.values())
-        assert total >= 20  # Should have at least 20 tools

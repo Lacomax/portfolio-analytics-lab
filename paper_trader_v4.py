@@ -349,6 +349,7 @@ class PaperTraderV4:
             state_manager=self._state_manager,
             portfolios=self.portfolios,
             logger_instance=self._logger,
+            current_vix_getter=lambda: self.current_vix,
         )
 
         cb_enabled = (

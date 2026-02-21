@@ -2,7 +2,7 @@
 
 Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.74.0
+**Current Version**: v3.76.0
 
 ## Quick Start
 
@@ -38,7 +38,7 @@ tradebot/
     serve_dashboard.py                  # HTTP server + /api/data endpoint (638 LOC)
     dashboard_static/
       index.html                        # Static HTML shell (60 LOC, semantic HTML, CSP, ARIA)
-      app.js                            # Client-side renderer (1,740 LOC)
+      app.js                            # Client-side renderer (~1,800 LOC)
       style.css                         # Styles: dynamic classes, pagination, a11y (147 LOC)
   data/
     paper_trading_v4.json               # V4 portfolio state
@@ -272,5 +272,5 @@ python daemon_watchdog.py --stop-all
 
 ---
 
-**Version**: v3.74.0
-**Last Updated**: 2026-02-20
+**Version**: v3.76.0
+**Last Updated**: 2026-02-21

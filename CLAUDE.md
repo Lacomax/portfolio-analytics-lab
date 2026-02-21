@@ -74,10 +74,10 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | Portfolio | Quality | Score | Key Feature |
 |-----------|---------|-------|-------------|
 | **CONSERVATIVE** | EXCELLENT/GOOD | > 45 | All defensive filters, no quantum |
-| **HYBRID** | EXCELLENT/GOOD | >= 40 | CARVER (stocks) + SMART (crypto) |
+| **HYBRID** | EXCELLENT/GOOD | >= 45 | CARVER (stocks) + SMART (crypto) |
 | **SMART** | EXCELLENT/GOOD | > 45 | CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 45 | ATR sizing + Half-Kelly + Regime |
-| **MAX** | EXCELLENT/GOOD | >= 40 | CPCV-optimized, 22 symbols, crypto-focused |
+| **MAX** | EXCELLENT/GOOD | >= 45 | CPCV-optimized, 22 symbols, crypto-focused |
 
 **Shared features**: $10K capital, same fees, ATR trailing stops, correlation filter (0.70 stocks, 0.90 crypto), smart cooldown (3 losses > $3 = 30min pause), R:R >= 1.2. **Details**: `docs/portfolios.md`
 
@@ -88,7 +88,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 ### Position Limits (Updated 2026-02-14)
 - **Max total**: 10 positions per portfolio
 - **Max stocks**: 9 (US: 2, International: 7)
-- **Max crypto**: 4 (spot + crypto futures share same pool)
+- **Max crypto**: 0 (EU IB: no spot crypto trading)
 - **Max futures**: 4 (CME, separate pool)
 - **Max forex**: 3 (major pairs, separate pool)
 - **Max CFDs**: 3 (index CFDs, separate pool)
@@ -103,10 +103,10 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 ### Exit Rules
 - **Stop Loss**: 1.5-2.5x ATR (volatility-adaptive)
 - **Breakeven**: +1.0% profit -> stop moves to entry
-- **Trailing Stop**: 2.0x ATR (stocks), 1.5x ATR (crypto), 3.0x ATR (leveraged ETFs)
+- **Trailing Stop**: 2.0x ATR (stocks), 2.0x ATR (crypto), 3.0x ATR (leveraged ETFs)
 - **Tiered Trailing**: Tightens at +1.5% (1.0x ATR) and +3% (0.75x ATR)
 - **Target**: 3x ATR from entry
-- **Time Exit**: Crypto 24h, SMART stocks 48h
+- **Time Exit**: Crypto 96h (MAX 24h), stocks 720h (SMART 48h)
 - **Signal-Aware** (HYBRID/SMART/CARVER): Re-evaluates signal before exit, max 2 resets
 
 ### Circuit Breakers
@@ -127,7 +127,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
 | `scripts/dashboard_static/index.html` | Static HTML shell (client-side rendering) |
-| `scripts/dashboard_static/app.js` | Client-side dashboard renderer (1,740 LOC) |
+| `scripts/dashboard_static/app.js` | Client-side dashboard renderer (~1,800 LOC) |
 | `config.yaml` | **Single source of truth** - all constants |
 | `src/config/` | Config package (78 dataclasses + loader + validation) |
 | `data/paper_trading_v4.json` | V4 portfolio state |
@@ -136,7 +136,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `data/v4_decisions.jsonl` | V4 decisions log |
 | `data/validated_watchlist.json` | Validated symbols (452 total) |
 | `data/symbol_registry.json` | **Centralized symbol metadata** (452 symbols, all fields) |
-| `src/core/symbol_registry.py` | **Symbol registry loader** (~730 LOC, replaces 7 old modules) |
+| `src/core/symbol_registry.py` | **Symbol registry loader** (~790 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (11 modules) |
 | `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
@@ -202,7 +202,7 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ## Validated Symbols (452 Total, 444 Active)
 
-US Stocks (111), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European (154: .L/.MC/.PA/.MI/.DE/.AS/.SW/.OL/.AT/.LS/.HE/.CO/.ST), Asian (73: .T/.SI/.HK/.NS/.AX/.TW/.KS), Emerging (3: .BA/.JO). **Full list**: `data/validated_watchlist.json` (444 active, 8 crypto excluded from paper trader scan)
+US Stocks (110), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European (154: .L/.MC/.PA/.MI/.DE/.AS/.SW/.OL/.AT/.LS/.HE/.CO/.ST), Asian (73: .T/.SI/.HK/.NS/.AX/.TW/.KS), Emerging (3: .BA/.JO). **Full list**: `data/validated_watchlist.json` (444 active, 8 crypto excluded from paper trader scan)
 
 ---
 
@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-21**: v3.76.0 — Dashboard v2: wider layout, "No signals" shows reason, donut groups small categories, bigger pause button, candlestick label spacing (rightOffset:8 + scaleMargins:0.10), price line deconfliction, gzip compression (472KB→~90KB), ETag+304 caching. SQ→XYZ ticker rename (Block Inc NYSE change Jan 2025).
+**2026-02-21**: v3.77.0 — Deep Audit v6: 5 CRITs fixed (circuit breaker peak_equity corruption, dashboard FileLock, IB Live error halt, VIX exit pipeline timeout, cli/scan watchlist keys). 18 HIGHs fixed (short equity calc, ATR on None, missing Asian/Emerging regions, correlation fail-close, entry_filters case sensitivity). 63 doc fixes. 13 obsolete files deleted (3,759 LOC).
+**2026-02-21**: v3.76.0 — Dashboard v2: wider layout, "No signals" shows reason, donut groups small categories, bigger pause button, candlestick label spacing, price line deconfliction, gzip compression (472KB→~90KB), ETag+304 caching. SQ→XYZ ticker rename.
 **2026-02-21**: v3.75.0 — Heat calculation fix: all 6 heat locations now use trailing_stop instead of stale stop_loss. Symbol renames: STM.PA→STMPA.PA, TATAMOTORS.NS→TMPV.NS. Fixed --skip-download in indicator_optimizer.py.
-**2026-02-20**: v3.74.0 — Dashboard full overhaul: client-side rendering rewrite. 556KB HTML → 15-50KB JSON refresh. NEW app.js (1,740 LOC) replaces Python HTML gen + old script.js. serve_dashboard.py 1,578→638 LOC.
 
 ---
 

@@ -182,7 +182,15 @@ def load_state(
                     )
                     recalc += pos.margin_cost * pos.shares + pnl
                 else:
-                    recalc += pos.shares * pos.current_price * pos.multiplier * d_sign
+                    # For shorts: value = shares * (2*entry - current) * multiplier
+                    if pos.direction == "short":
+                        recalc += (
+                            pos.shares
+                            * (2 * pos.entry_price - pos.current_price)
+                            * pos.multiplier
+                        )
+                    else:
+                        recalc += pos.shares * pos.current_price * pos.multiplier
             _log.warning(
                 "[STATE] Equity $%.2f looks corrupted (>$100K or <$0) "
                 "-- recalculating from cash + positions = $%.2f",
@@ -291,7 +299,7 @@ def save_state(
             "day_start_equity": day_start_equity,
             "day_start_date": day_start_date,
             "positions": {sym: bridge.to_dict() for sym, bridge in positions.items()},
-            "trades": [t.to_dict() for t in trades[-100:]],
+            "trades": [t.to_dict() for t in trades[-500:]],
             "recently_closed": {
                 sym: ts.isoformat() for sym, ts in recently_closed.items()
             },

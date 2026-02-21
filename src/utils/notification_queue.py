@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytz  # type: ignore[import-untyped]
 
-from src.telegram.formatters import get_market_prefix
 from src.utils.file_io import atomic_write_json, safe_read_json, safe_write_json
+from src.utils.symbol_utils import get_market_prefix
 
 # File locking for safe concurrent access
 try:

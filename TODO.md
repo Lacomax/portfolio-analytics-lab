@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-20 — v3.75.0
+**Updated**: 2026-02-21 — v3.76.0
 
 ---
 

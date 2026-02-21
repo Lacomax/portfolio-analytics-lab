@@ -32,6 +32,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.utils.file_io import safe_read_json
+
 DATA_DIR = PROJECT_ROOT / "data"
 STATE_FILE = DATA_DIR / "paper_trading_v4.json"
 SIGNALS_FILE = DATA_DIR / "v4_signals.json"
@@ -208,15 +210,11 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
 
 
 def load_json(path: Path) -> dict:
-    """Read JSON file with error handling for truncated/corrupt files."""
+    """Read JSON file with FileLock to avoid races with writer daemons."""
     if not path.exists():
         return {}
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError) as e:
-        logging.getLogger(__name__).warning("Failed to read %s: %s", path.name, e)
-        return {}
+    result = safe_read_json(path, timeout=5.0, default={})
+    return result if isinstance(result, dict) else {}
 
 
 def classify_symbol(sym: str) -> str:

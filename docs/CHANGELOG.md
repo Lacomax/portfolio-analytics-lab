@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.77.0 (2026-02-21) — Deep Audit v6: 5 CRITs + 18 HIGHs + 63 Doc Fixes
+
+### Critical Fixes
+- **Circuit breaker peak_equity corruption** — Loaded value not sanity-checked; production had $666K (vs $10K real). Now capped at 3x initial_capital.
+- **Dashboard reads state without FileLock** — Race condition with paper_trader writes. Now uses `safe_read_json()` with 5s timeout.
+- **IB Live no consecutive error halt** — Unlike paper_trader, IB Live had no error escalation. Now activates kill switch after 10 consecutive failures.
+- **VIX fetch blocking exit pipeline** — Inline yfinance call could hang, blocking all exit processing. Now uses cached VIX from main cycle.
+- **cli/scan.py wrong watchlist keys** — Scanned 10 instead of 444 symbols. Fixed all key names.
+
+### Bug Fixes
+- **IB state_manager short equity formula** — Recalculation for shorts used `price * d_sign` instead of `2*entry - current`
+- **reconciliation.py ATR on None DataFrame** — `calculate_atr(df)` called even when df was None
+- **_classify_market() missing Asian/Emerging** — Asian (.T/.HK) and Emerging (.JO/.BA) stocks classified as "us_stock"
+- **entry_filters.py DataFrame column case** — `df["close"]` crashed if Yahoo returned "Close"
+- **exit_pipeline operator precedence** — `and`/`or` without parentheses (fragile, now explicit)
+- **exit_engine.py unnecessary getattr** — Masked potential rename bugs
+- **symbol_registry.py no error handling** — Missing/malformed JSON crashed at import with no actionable message
+- **IB trades truncated to 100** — Changed to 500 (matching paper trading)
+- **atr_scalar() silent exception** — Added `logger.warning()` before returning 0.0
+- **Correlation check fail-open** — Changed to fail-close (block entry on error)
+- **weekly_symbol_validator missing MAX** — Added MAX portfolio to validation
+
+### Architecture
+- **Circular dependency fix** — Moved `get_market_prefix()` from `src/telegram/formatters.py` to `src/utils/symbol_utils.py`
+- **10 obsolete files deleted** (3,759 LOC): generate_html_dashboard.py, reddit_cdp.py, param_sweep.py, all_tools.py, etc.
+- **3 stale files deleted**: `_ul` temp, 2x `.jsonl.bak` (21MB total)
+
+### Documentation
+- **63 doc fixes** across config.yaml, CLAUDE.md, configuration.md, portfolios.md, TODO.md, ROADMAP.md, DASHBOARD_README.md
+- **Root cause**: CPCV optimization runs (2026-02-16, 2026-02-18) updated config.yaml without propagating to docs
+- **Key corrections**: scoring weights_ranging (all 5 wrong), max_hold_hours (48→720), min_score (40→45), R:R values, breakeven values
+
+### Files Changed
+- 5 CRIT fixes: `circuit_breaker.py`, `serve_dashboard.py`, `ib_live_v4.py`, `exit_pipeline.py` + `paper_trader_v4.py`, `cli/scan.py`
+- 7 HIGH code fixes: `state_manager.py`, `reconciliation.py`, `trading_config.py`, `entry_filters.py`, `exit_engine.py`, `symbol_registry.py`, `scanner.py`
+- 5 background agent fixes: `state_manager.py`, `core.py`, `scanner.py`, `weekly_symbol_validator.py`, `__init__.py`
+- 7 doc files updated, 13 files deleted, findings consolidated in `findings/AUDIT_2026-02-21.md`
+
 ## v3.76.0 (2026-02-21) — Dashboard v2: UX + Performance + SQ→XYZ
 
 ### Dashboard Improvements

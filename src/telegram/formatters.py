@@ -202,30 +202,8 @@ def get_market(symbol: str) -> str:
         return "us"
 
 
-def get_market_prefix(symbol: str) -> str:
-    """Get 2-char market prefix for symbol display.
-
-    Args:
-        symbol: Trading symbol
-
-    Returns: 2-char prefix: 'CF', 'FU', 'FX', 'CR', 'EU', 'AS', 'EM', or 'US'
-    """
-    if symbol.endswith("-CFD"):
-        return "CF"
-    if symbol.endswith("-FUT"):
-        return "FU"
-    if symbol.endswith("-FX"):
-        return "FX"
-    if symbol.endswith("-USD"):
-        return "CR"
-    if any(symbol.endswith(s) for s in _EUROPE_SUFFIXES):
-        return "EU"
-    if any(symbol.endswith(s) for s in (".T", ".HK", ".SI")):
-        return "AS"
-    if any(symbol.endswith(s) for s in (".NS", ".KS", ".AX", ".JO", ".SN", ".BA")):
-        return "EM"
-    return "US"
-
+# Re-export from canonical location (moved to fix utils<->telegram circular dep)
+from src.utils.symbol_utils import get_market_prefix  # noqa: F401, E402
 
 # =========================================================================
 # Exit Reason Formatting

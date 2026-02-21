@@ -921,6 +921,8 @@ class IBLiveTraderV4:
         last_regime: float = 0
         cycle_count = 0
         kill_switch_notified = False
+        consecutive_trailing_errors = 0
+        MAX_CONSECUTIVE_ERRORS = 10
 
         try:
             while not self._shutdown_requested:
@@ -1005,10 +1007,28 @@ class IBLiveTraderV4:
                 if now - last_trailing >= self.trailing_update_interval:
                     try:
                         self._update_all_positions()
+                        consecutive_trailing_errors = 0
                     except Exception:
+                        consecutive_trailing_errors += 1
                         self.logger.error(
-                            "[CYCLE] Error updating positions", exc_info=True
+                            "[CYCLE] Error updating positions (%d/%d)",
+                            consecutive_trailing_errors,
+                            MAX_CONSECUTIVE_ERRORS,
+                            exc_info=True,
                         )
+                        if consecutive_trailing_errors >= MAX_CONSECUTIVE_ERRORS:
+                            self._notify(
+                                f"CRITICAL: Position updates failed "
+                                f"{MAX_CONSECUTIVE_ERRORS}x consecutively — "
+                                f"activating kill switch. "
+                                f"Crypto positions may be UNPROTECTED."
+                            )
+                            KILL_SWITCH_FILE.touch()
+                            self.logger.critical(
+                                "[HEALTH] Kill switch activated after %d "
+                                "consecutive trailing stop failures",
+                                MAX_CONSECUTIVE_ERRORS,
+                            )
                     last_trailing = now
 
                 # ── Scan for signals (skip if kill switch active) ────

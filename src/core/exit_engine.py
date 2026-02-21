@@ -337,9 +337,7 @@ def _calculate_dynamic_breakeven_pct(
     if position.entry_price <= 0 or position.shares <= 0:
         return base_pct
 
-    value = (
-        position.shares * position.entry_price * getattr(position, "multiplier", 1.0)
-    )
+    value = position.shares * position.entry_price * position.multiplier
     if value <= 0:
         return base_pct
 
@@ -366,7 +364,7 @@ def _move_to_breakeven(position: Position) -> None:
     """Move trailing stop to breakeven price (covers round-trip commissions)."""
     exit_commission_estimate = position.entry_commission
     total_commissions = position.entry_commission + exit_commission_estimate
-    effective_units = position.shares * getattr(position, "multiplier", 1.0)
+    effective_units = position.shares * position.multiplier
     commission_per_price_unit = (
         total_commissions / effective_units if effective_units > 0 else 0
     )

@@ -7,10 +7,13 @@ All functions accept either pandas Series or numpy arrays.
 Returns are always numpy arrays for consistency and performance.
 """
 
+import logging
 from typing import TypeAlias
 
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 ArrayLike: TypeAlias = np.ndarray | pd.Series
 
@@ -662,7 +665,10 @@ def atr_scalar(df: pd.DataFrame, period: int = 14) -> float:
         arr = atr(high, low, close, period)  # pyright: ignore[reportArgumentType]
         last = arr[~np.isnan(arr)]
         return float(last[-1]) if len(last) > 0 else 0.0
-    except Exception:
+    except Exception as e:
+        logger.warning(
+            "atr_scalar(%s, %d) failed: %s", getattr(df, "name", "?"), period, e
+        )
         return 0.0
 
 
@@ -683,5 +689,8 @@ def efficiency_ratio_from_df(df: pd.DataFrame, period: int = 10) -> float:
     try:
         close = df["close"] if "close" in df.columns else df["Close"]
         return efficiency_ratio(close, period)  # pyright: ignore[reportArgumentType]
-    except Exception:
+    except Exception as e:
+        logger.warning(
+            "efficiency_ratio_from_df(%s) failed: %s", getattr(df, "name", "?"), e
+        )
         return 0.5

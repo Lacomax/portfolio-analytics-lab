@@ -14,7 +14,7 @@ positions:
   max_futures: 4             # Maximum non-crypto futures positions (separate pool)
   max_forex: 3               # Maximum forex positions (separate pool)
   max_cfds: 3                # Maximum CFD index positions (separate pool)
-  max_position_pct: 0.15     # Maximum % of equity per position (20%)
+  max_position_pct: 0.15     # Maximum % of equity per position (15%)
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
 
 # =============================================================================

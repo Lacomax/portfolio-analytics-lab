@@ -447,7 +447,7 @@ class Scanner:
 
         except Exception as e:
             self._logger.debug(f"Correlation check error for {symbol}: {e}")
-            return True, "Correlation check failed, allowing entry"
+            return False, "Correlation check error (fail-close)"
 
     def check_correlation_cached_only(
         self, symbol: str, portfolio: Portfolio
@@ -510,7 +510,7 @@ class Scanner:
 
         except Exception as e:
             self._logger.debug(f"Correlation batch check error: {e}", exc_info=True)
-            return True, "Correlation check error (fail-open)"
+            return False, "Correlation check error (fail-close)"
 
     # =========================================================================
     # MAIN SCAN

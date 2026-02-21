@@ -657,7 +657,20 @@ class CircuitBreakerManager:
             self.state.week_start_equity = data.get(
                 "week_start_equity", self.state.week_start_equity
             )
-            self.state.peak_equity = data.get("peak_equity", self.state.peak_equity)
+            loaded_peak = data.get("peak_equity", self.state.peak_equity)
+            # Sanity check: cap peak_equity at 3x initial capital to prevent
+            # corrupted values from permanently breaking drawdown calculations
+            max_sane_peak = self.state.peak_equity * 3  # initial_capital * 3
+            if loaded_peak > max_sane_peak:
+                logger.warning(
+                    "peak_equity from disk ($%.2f) exceeds 3x initial ($%.2f) "
+                    "— capping to initial. Likely corrupted state file.",
+                    loaded_peak,
+                    self.state.peak_equity,
+                )
+                # Reset to initial_capital (set before _load_state is called)
+                loaded_peak = self.state.peak_equity
+            self.state.peak_equity = loaded_peak
 
             if data.get("day_start_timestamp"):
                 self.state.day_start_timestamp = datetime.fromisoformat(

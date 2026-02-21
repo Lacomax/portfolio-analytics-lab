@@ -75,7 +75,7 @@ MIN_TRADES = _validation_cfg.get("min_trades", 10)
 MAX_DRAWDOWN = _validation_cfg.get("max_drawdown", 25.0)
 
 # Portfolio names for per-portfolio validation (AGGRESSIVE eliminated 2026-01-22)
-PORTFOLIOS = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER"]
+PORTFOLIOS = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]
 
 # Quantum stocks excluded from CONSERVATIVE/SMART/CARVER/HYBRID
 QUANTUM_STOCKS = ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]
@@ -85,7 +85,7 @@ QUANTUM_STOCKS = ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]
 def _build_portfolio_thresholds():
     """Build portfolio thresholds from config.yaml to ensure parity with paper_trader_v3."""
     thresholds = {}
-    for portfolio in ["conservative", "hybrid", "smart", "carver"]:
+    for portfolio in ["conservative", "hybrid", "smart", "carver", "max"]:
         min_quality, min_score = _cfg.get_entry_threshold(portfolio)
         # Map quality string to list (GOOD includes both EXCELLENT and GOOD)
         quality_list = ["EXCELLENT", "GOOD"] if min_quality == "GOOD" else ["EXCELLENT"]

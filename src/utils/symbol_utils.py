@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """
-Symbol Classification Utilities (Compatibility Layer)
-=====================================================
-Re-exports pure classification functions from src.core.symbol_classifier.
-Adds config-aware is_leveraged_etf() that loads from config.yaml.
-
-All pure symbol sets and functions are now defined in src.core.symbol_classifier.
-This module re-exports them for backward compatibility with existing importers.
+Symbol Classification Utilities
+================================
+Re-exports pure classification functions from src.core.symbol_registry.
+Adds config-aware is_leveraged_etf() and display helpers (get_market_prefix).
 
 Usage:
-    from src.utils.symbol_utils import is_crypto, is_leveraged_etf
+    from src.utils.symbol_utils import is_crypto, is_leveraged_etf, get_market_prefix
 """
 
 import logging
@@ -91,3 +88,50 @@ def is_leveraged_etf(symbol: str) -> bool:
             "SVXY",
         }
     return symbol.upper() in leveraged_etfs
+
+
+# =============================================================================
+# MARKET PREFIX FOR DISPLAY (moved from src/telegram/formatters.py to fix
+# circular dependency: utils -> telegram -> utils)
+# =============================================================================
+
+_EUROPE_SUFFIXES_SHORT = (
+    ".L",
+    ".MC",
+    ".PA",
+    ".DE",
+    ".MI",
+    ".AS",
+    ".SW",
+    ".LS",
+    ".OL",
+    ".HE",
+    ".AT",
+    ".CO",
+    ".ST",
+)
+
+
+def get_market_prefix(symbol: str) -> str:
+    """Get 2-char market prefix for symbol display.
+
+    Args:
+        symbol: Trading symbol
+
+    Returns: 2-char prefix: 'CF', 'FU', 'FX', 'CR', 'EU', 'AS', 'EM', or 'US'
+    """
+    if symbol.endswith("-CFD"):
+        return "CF"
+    if symbol.endswith("-FUT"):
+        return "FU"
+    if symbol.endswith("-FX"):
+        return "FX"
+    if symbol.endswith("-USD"):
+        return "CR"
+    if any(symbol.endswith(s) for s in _EUROPE_SUFFIXES_SHORT):
+        return "EU"
+    if any(symbol.endswith(s) for s in (".T", ".HK", ".SI")):
+        return "AS"
+    if any(symbol.endswith(s) for s in (".NS", ".KS", ".AX", ".JO", ".SN", ".BA")):
+        return "EM"
+    return "US"

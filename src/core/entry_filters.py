@@ -363,7 +363,8 @@ def check_momentum(
     if df is None or len(df) < momentum_bars + 1:
         return True, "OK"  # Not enough data, don't filter
 
-    closes = df["close"].iloc[-(momentum_bars + 1) :].values
+    close_col = "close" if "close" in df.columns else "Close"
+    closes = df[close_col].iloc[-(momentum_bars + 1) :].values
 
     if direction == "long":
         momentum_ok = all(closes[i] > closes[i - 1] for i in range(1, len(closes)))
@@ -393,8 +394,9 @@ def check_volume(
     if df is None or len(df) < volume_avg_bars:
         return True, 1.0  # Not enough data, don't filter
 
-    avg_volume = df["volume"].iloc[-volume_avg_bars:-1].mean()
-    current_volume = df["volume"].iloc[-1]
+    vol_col = "volume" if "volume" in df.columns else "Volume"
+    avg_volume = df[vol_col].iloc[-volume_avg_bars:-1].mean()
+    current_volume = df[vol_col].iloc[-1]
     volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
 
     # Guard: NaN volume_ratio (from NaN data) should fail filter, not pass

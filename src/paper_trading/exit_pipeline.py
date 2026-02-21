@@ -92,6 +92,7 @@ class ExitPipeline:
         state_manager: StateManager,
         portfolios: dict[str, Portfolio],
         logger_instance: logging.Logger | None = None,
+        current_vix_getter: callable | None = None,
     ):
         self.config = config
         self.scanner = scanner
@@ -100,6 +101,7 @@ class ExitPipeline:
         self.state_manager = state_manager
         self.portfolios = portfolios
         self._logger = logger_instance or logger
+        self._current_vix_getter = current_vix_getter
 
         self._cfg = get_config()
 
@@ -652,8 +654,6 @@ class ExitPipeline:
         if is_crypto(position.symbol):
             return (None, None)
 
-        import yfinance as yf
-
         oh_cfg = self._cfg._raw.get("overnight_holding", {})
         if not oh_cfg.get("enabled", False):
             return (None, None)
@@ -671,18 +671,13 @@ class ExitPipeline:
             vix_threshold = loss_vol_cfg.get("vix_threshold", 25.0)
 
             is_losing = pnl_pct < min_loss_pct
-            # Use VIX from cache (populated by main cycle)
-            try:
-                vix_data = yf.Ticker("^VIX").history(period="1d")
-                current_vix = (
-                    float(vix_data["Close"].iloc[-1]) if not vix_data.empty else 30.0
-                )
-            except Exception:
-                self._logger.debug(
-                    "VIX fetch failed for protective close, using fail-close 30.0",
-                    exc_info=True,
-                )
-                current_vix = 30.0
+            # Use VIX from main cycle cache (avoids blocking network call)
+            if self._current_vix_getter:
+                current_vix = self._current_vix_getter()
+                if current_vix <= 0:
+                    current_vix = 30.0  # fail-close default
+            else:
+                current_vix = 30.0  # fail-close if getter not provided
             is_high_vol = current_vix > vix_threshold
 
             if is_losing and is_high_vol:
@@ -810,14 +805,9 @@ class ExitPipeline:
 
         _, score = self._check_signal_still_valid(symbol, position.direction)
 
-        is_opposing = False
-        if (
-            position.direction == "long"
-            and score < -sa.v2_min_opposing_score
-            or position.direction == "short"
-            and score > sa.v2_min_opposing_score
-        ):
-            is_opposing = True
+        is_opposing = (
+            position.direction == "long" and score < -sa.v2_min_opposing_score
+        ) or (position.direction == "short" and score > sa.v2_min_opposing_score)
 
         if not is_opposing:
             position.trailing_holds += 1

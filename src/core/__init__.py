@@ -8,7 +8,7 @@ All state is passed in via parameters; all config via TradingConfig.
 Modules:
     types           - Position, Trade, PortfolioSnapshot dataclasses
     constants       - INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD
-    symbol_classifier - Asset type classification (crypto, leveraged, regional)
+    symbol_registry  - Asset type classification (crypto, leveraged, regional)
     commission      - Commission + spread + slippage calculation
     trading_config  - TradingConfig frozen dataclass with factory methods
     exit_engine     - Trailing stop, breakeven, tiered, target, time exits

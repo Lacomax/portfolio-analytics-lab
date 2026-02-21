@@ -34,8 +34,8 @@ value = _section_cfg.get('param_name', default_value)
 positions:
   max_total: 10               # Max total positions per portfolio
   max_stocks: 9               # Max stock positions
-  max_crypto: 4               # Max crypto positions
-  max_position_pct: 0.20      # Max 20% equity per position
+  max_crypto: 0               # Max crypto positions (EU IB: no spot crypto)
+  max_position_pct: 0.15      # Max 15% equity per position
   min_position_value: 200     # Skip entries with position value < $200
 ```
 
@@ -132,7 +132,7 @@ circuit_breakers:
 ```yaml
 trailing_stop:
   stock: 2.0                  # 2.0x ATR for stocks (was 1.5 - wider to avoid whipsaws)
-  crypto: 1.5                 # 1.5x ATR for crypto (was 2.0 - tighter based on analysis)
+  crypto: 2.0                 # 2.0x ATR for crypto (CPCV 2026-02-13: 4/5 portfolios converge)
   leveraged: 3.0              # 3.0x ATR for leveraged ETFs
 
   # Tiered trailing (tightens as profit grows)
@@ -255,11 +255,11 @@ scoring:
 
   # Ranging Market Weights
   weights_ranging:
-    trend: 0.10               # Less important in range
-    momentum: 0.20
-    volume: 0.15
-    reversion: 0.20           # Higher in ranging markets
-    volatility: 0.35          # Very important in choppy markets
+    trend: 0.25               # Trend component weight (25%)
+    momentum: 0.25            # Momentum component weight (25%)
+    volatility: 0.15          # Volatility component weight (15%)
+    volume: 0.15              # Volume component weight (15%)
+    reversion: 0.20           # Mean reversion weight (20% - increased for ranges)
 
   # Quality Thresholds
   quality_excellent: 60       # Score >= 60 = EXCELLENT
@@ -279,7 +279,7 @@ smart:
   partial_exit_pct: 1.5       # A1: Exit 50% at +1.5% profit (CPCV 2026-02-18: lowered from 2.5)
   momentum_bars: 0            # A2: DISABLED (backtest showed -$426)
   volume_multiplier: 1.3      # A3: Volume > 1.3x average
-  max_hold_hours: 48          # A4: Max hold time before forced exit
+  max_hold_hours: 720         # A4: Extended (was 48h). Backtest: 720h needed for SMART profit
 
   # A5: Dynamic position sizing by score
   score_size_excellent: 80    # Score >= 80 → 100% size
@@ -357,7 +357,7 @@ reddit:
 
 ```yaml
 data_source:
-  primary: "auto"             # 'ibkr', 'yahoo', or 'auto'
+  primary: "yahoo"            # 'ibkr', 'yahoo', or 'auto'
 
   ibkr:
     host: "127.0.0.1"
@@ -393,11 +393,11 @@ data_cleaning:
 telegram:
   max_signals_display: 10     # Max signals shown in /signals
   max_signals_nav: 10         # Max signals for navigation buttons
-  max_trades_display: 20      # Max trades in /trades
+  max_trades_display: 8       # Max trades in /trades
   command_cooldown: 2.0       # Seconds between commands (rate limit)
 
   # Daily Summary
-  daily_summary_hour: 22      # 22:00 Munich time
+  daily_summary_hour: 18      # 18:00 Munich time
   daily_summary_minute: 0
 
   # Analytics
@@ -593,22 +593,22 @@ entry:
   # CONSERVATIVE: Defensive filters, no quantum stocks
   conservative:
     min_quality: "GOOD"          # EXCELLENT or GOOD required
-    min_score: 40                # CPCV 2026-02-11: lowered from 45
+    min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
 
   # HYBRID: CARVER (stocks) + SMART (crypto)
   hybrid:
     min_quality: "GOOD"
-    min_score: 40                # Keeps flexibility for hybrid approach
+    min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
 
   # SMART: CON filters + A1-A5 enhancements
   smart:
     min_quality: "GOOD"
-    min_score: 40                # CPCV 2026-02-11: lowered from 45
+    min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
 
   # CARVER: ATR sizing + Half-Kelly + Regime
   carver:
     min_quality: "GOOD"
-    min_score: 40                # CPCV 2026-02-11: lowered from 45
+    min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
 
   # Common filter for all portfolios
   min_risk_reward: 1.2           # Minimum Risk:Reward ratio (was 1.1, then 1.0)
@@ -632,7 +632,7 @@ config = TradingConfig.from_config_yaml()
 
 # Get thresholds for any portfolio
 thresholds = config.get_entry_thresholds("conservative")
-print(thresholds.min_score)    # 40
+print(thresholds.min_score)    # 45
 print(thresholds.min_quality)  # "GOOD"
 
 # US stocks stricter filters
@@ -665,8 +665,8 @@ portfolio_exit_overrides:
     tier1_profit_pct: 2.0        # CPCV: CON tier1 at +2.0% (vs 1.5% global)
 
   hybrid:
-    breakeven_pct: 1.25          # CPCV: HYBRID optimal (wider than 1.0)
-    tier1_profit_pct: 2.0        # CPCV: HYBRID tier1 at +2.0% (vs 1.5% global)
+    trailing_stock: 1.5          # CPCV 2026-02-16: tighter stock trail
+    breakeven_pct: 0.5           # CPCV 2026-02-16: confirmed (eu/futures/forex/cfd optimal)
 
   smart:
     trailing_stock: 2.5          # CPCV: SMART wants wider stock trail
@@ -674,8 +674,8 @@ portfolio_exit_overrides:
     breakeven_pct: 0.75          # CPCV: SMART optimal
 
   carver:
-    trailing_stock: 2.5          # CPCV: CARVER wants wider stock trail
-    # No breakeven/tiered override = uses global defaults
+    breakeven_pct: 0.75          # CPCV 2026-02-16: confirmed (crypto/european optimal)
+    # No trailing override = uses global defaults
 ```
 
 **Override resolution order** (implemented in `TradingConfig.get_atr_trail_multiplier()`, `get_breakeven_pct()`, `get_tier1_profit_pct()`):
@@ -748,10 +748,10 @@ HYBRID uses separate configs for crypto and stock paths:
 entry:
   # HYBRID crypto path (same strategy as MAX crypto)
   hybrid_crypto:
-    min_score: 45                # CPCV 2026-02-13 rerun
+    min_score: 45                # Staged CPCV 2026-02-16
     dynamic_rr: true             # VIX-based dynamic R:R
     rr_high_vol: 2.0             # VIX > 25: tighter R:R
-    rr_normal_vol: 1.3           # CPCV 2026-02-11: lowered from 1.5
+    rr_normal_vol: 1.7           # CPCV 2026-02-14: raised from 1.3
     rr_low_vol: 1.2              # VIX < 15: relaxed R:R
 
   # HYBRID stock path (CARVER filters + dynamic R:R)
@@ -759,7 +759,7 @@ entry:
     min_score: 45                # CPCV 2026-02-11: raised from 40
     dynamic_rr: true             # VIX-based dynamic R:R
     rr_high_vol: 2.0             # VIX > 25
-    rr_normal_vol: 1.5           # CPCV 2026-02-11: lowered from 1.6
+    rr_normal_vol: 1.7           # 2026-02-20: lowered from 1.9 (was blocking EU stocks)
     rr_low_vol: 1.2              # VIX < 15
 ```
 
@@ -773,14 +773,14 @@ max:
     crypto:
       dynamic_rr: true
       rr_high_vol: 2.0           # VIX > 25
-      rr_normal_vol: 1.5         # Normal conditions
+      rr_normal_vol: 1.7         # CPCV 2026-02-14: raised from 1.5
       rr_low_vol: 1.2            # VIX < 15
       min_rr_ratio: 1.2          # Absolute minimum (fallback)
 
     stock:
       dynamic_rr: true
       rr_high_vol: 2.5           # VIX > 25 (stricter for stocks)
-      rr_normal_vol: 1.7         # CPCV 2026-02-11
+      rr_normal_vol: 1.9         # Staged CPCV 2026-02-16: confirmed optimal
       rr_low_vol: 1.5            # VIX < 15 (still higher than crypto)
       min_rr_ratio: 1.5          # Absolute minimum (fallback)
 ```
@@ -793,7 +793,7 @@ class HybridCryptoConfig:
     min_score: int = 45
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0
-    rr_normal_vol: float = 1.3
+    rr_normal_vol: float = 1.7
     rr_low_vol: float = 1.2
 
 @dataclass(frozen=True)
@@ -801,7 +801,7 @@ class HybridStockConfig:
     min_score: int = 45
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0
-    rr_normal_vol: float = 1.5
+    rr_normal_vol: float = 1.7
     rr_low_vol: float = 1.2
 ```
 
@@ -861,7 +861,7 @@ futures:
     commission_per_contract: 0.25 # CME MET commission per side
     commission_min: 0.50          # Minimum commission per order
     roll_days_before_expiry: 5    # Auto-roll N days before expiry
-  max_hold_hours: 48              # Time exit for non-crypto futures
+  max_hold_hours: 720             # Extended (was 48h). Premature time exits destroy futures profits
 ```
 
 ### Sizing: Margin-Based (Not Notional)
@@ -917,7 +917,7 @@ forex:
   mode: "paper"                   # "paper" or "live"
   commission_bps: 0.20            # Basis points on notional value
   commission_min: 2.00            # Minimum commission per order ($2)
-  max_hold_hours: 48              # Time exit for forex positions
+  max_hold_hours: 720             # Extended (was 48h). Premature time exits destroy forex profits
   trailing_atr_multiplier: 2.0    # ATR trailing stop multiplier
 ```
 
@@ -977,7 +977,7 @@ Ten global index CFDs provide broad market exposure with no expiry/roll complexi
 ```yaml
 cfd:
   mode: "paper"                   # "paper" or "live"
-  max_hold_hours: 48              # Time exit for CFD positions
+  max_hold_hours: 720             # Extended (was 48h). Premature time exits destroy CFD profits
   margin_buffer: 1.2              # Buffer multiplier for margin calculations
   trailing_atr_multiplier: 2.0    # ATR trailing stop multiplier for CFDs
   max_notional_pct: 100.0         # Cap notional exposure at 100% of equity
@@ -1188,48 +1188,48 @@ max:
   entry:
     crypto:
       min_quality: "GOOD"
-      min_score: 50              # CPCV 2026-02-13 rerun
+      min_score: 45              # Staged CPCV 2026-02-16: all markets converge on 45
       dynamic_rr: true           # VIX-based dynamic R:R
       rr_high_vol: 2.0           # VIX > 25
-      rr_normal_vol: 1.5         # Normal conditions
+      rr_normal_vol: 1.7         # CPCV 2026-02-14: raised from 1.5
       rr_low_vol: 1.2            # VIX < 15
       min_rr_ratio: 1.2          # Absolute minimum (fallback)
     stock:
       min_quality: "GOOD"
-      min_score: 55              # CPCV 2026-02-12: raised from 45
+      min_score: 45              # Staged CPCV 2026-02-16: all markets converge on 45
       dynamic_rr: true
       rr_high_vol: 2.5           # Stricter for stocks
-      rr_normal_vol: 1.7         # CPCV 2026-02-11
+      rr_normal_vol: 1.9         # Staged CPCV 2026-02-16: confirmed optimal
       rr_low_vol: 1.5            # Higher floor than crypto
       min_rr_ratio: 1.5          # Absolute minimum (fallback)
 
   # Trailing stops (ATR multipliers)
   trailing:
-    crypto: 2.0                  # CPCV 2026-02-13 rerun
-    stock: 2.0                   # CPCV 2026-02-13 converged
+    crypto: 2.0                  # CPCV 2026-02-14: matches global 2.0
+    stock: 2.5                   # CPCV 2026-02-14: wider stock trail (was 2.0)
     leveraged: 3.0               # Same as default
 
   # Breakeven thresholds (per asset class)
   breakeven:
-    crypto_pct: 0.75             # CPCV 2026-02-13 rerun
-    stock_pct: 0.75              # CPCV 2026-02-13 rerun
+    crypto_pct: 1.25             # Staged CPCV 2026-02-16: raised from 0.75 (let crypto run)
+    stock_pct: 0.5               # CPCV 2026-02-16: lowered from 0.75 (5/7 markets agree)
 
   # Partial exit settings
   partial_exit:
-    crypto_pct: 2.0              # CPCV 2026-02-13 rerun: earlier partials
-    stock_pct: 2.0               # CPCV 2026-02-13 converged
+    crypto_pct: 1.5              # Staged CPCV 2026-02-16: lowered from 2.0
+    stock_pct: 2.0               # Staged CPCV 2026-02-16: confirmed
     exit_fraction: 0.5           # Exit 50% of position
 
   # Tiered trailing (per asset class)
   tiered:
     enabled: true
     crypto:
-      tier1_profit_pct: 2.0      # At +2% profit, tighten to 1.0x ATR
+      tier1_profit_pct: 1.5      # Staged CPCV 2026-02-16: lowered from 2.0 (matches global)
       tier1_multiplier: 1.0
       tier2_profit_pct: 4.0      # At +4% profit, tighten to 0.75x ATR
       tier2_multiplier: 0.75
     stock:
-      tier1_profit_pct: 2.0      # CPCV 2026-02-13 rerun: raised from 1.5
+      tier1_profit_pct: 1.5      # Staged CPCV 2026-02-16: lowered from 2.0 (matches global)
       tier1_multiplier: 1.0
       tier2_profit_pct: 3.0      # At +3% profit, tighten to 0.75x ATR
       tier2_multiplier: 0.75
@@ -1253,11 +1253,11 @@ max:
 
 | Feature | CON/SMART/CARVER | MAX |
 |---------|-----------------|-----|
-| Entry thresholds | Single `min_score` | Per-asset (crypto 50, stock 55) |
+| Entry thresholds | Single `min_score` | Per-asset (crypto 45, stock 45) |
 | R:R requirement | Static `min_rr_ratio: 1.2` | Dynamic VIX-based (1.2-2.5) |
-| Breakeven | Global default | Per-asset (crypto 0.75%, stock 0.75%) |
-| Partial exit | Single threshold | Per-asset (crypto 2.0%, stock 2.0%) |
-| Tiered trailing | Global tier1/tier2 | Per-asset (crypto 2%/4%, stock 2%/3%) |
+| Breakeven | Global default | Per-asset (crypto 1.25%, stock 0.5%) |
+| Partial exit | Single threshold | Per-asset (crypto 1.5%, stock 2.0%) |
+| Tiered trailing | Global tier1/tier2 | Per-asset (crypto 1.5%/4%, stock 1.5%/3%) |
 | Sizing | Varies by portfolio | CARVER methodology with Kelly |
 
 ### Dataclass Hierarchy
@@ -1269,10 +1269,10 @@ MAX uses a rich dataclass hierarchy to support per-asset differentiation:
 @dataclass(frozen=True)
 class MaxEntryConfig:
     min_quality: str = "GOOD"
-    min_score: int = 50
+    min_score: int = 45
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0
-    rr_normal_vol: float = 1.5
+    rr_normal_vol: float = 1.7
     rr_low_vol: float = 1.2
     min_rr_ratio: float = 1.2
 
@@ -1282,11 +1282,11 @@ class MaxConfig:
     entry_crypto: MaxEntryConfig | None = None   # Defaults in __post_init__
     entry_stock: MaxEntryConfig | None = None     # Defaults in __post_init__
     trailing_crypto: float = 2.0
-    trailing_stock: float = 2.0
+    trailing_stock: float = 2.5
     trailing_leveraged: float = 3.0
-    breakeven_crypto_pct: float = 0.75
-    breakeven_stock_pct: float = 0.75
-    partial_exit_crypto_pct: float = 2.0
+    breakeven_crypto_pct: float = 1.25
+    breakeven_stock_pct: float = 0.5
+    partial_exit_crypto_pct: float = 1.5
     partial_exit_stock_pct: float = 2.0
     partial_exit_fraction: float = 0.5
     crypto_max_hold_hours: int = 24

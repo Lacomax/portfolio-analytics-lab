@@ -2,18 +2,18 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-02-14**: Reflects v3.54.0 CPCV-optimized parameters and multi-asset-class support (101 validated symbols).
+**Updated 2026-02-21**: Reflects v3.76.0 CPCV-optimized parameters and multi-asset-class support (452 validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches:
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
-| **HYBRID** | EXCELLENT/GOOD | >= 40 | Uses CARVER for stocks, SMART/MAX for crypto |
-| **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
-| **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
-| **MAX** | EXCELLENT/GOOD | >= 40 | CPCV-optimized, crypto-focused, per-asset-class parameters |
+| **CONSERVATIVE** | EXCELLENT/GOOD | > 45 | + Regime + Calendar + Sector limits + No Quantum |
+| **HYBRID** | EXCELLENT/GOOD | >= 45 | Uses CARVER for stocks, SMART/MAX for crypto |
+| **SMART** | EXCELLENT/GOOD | > 45 | All CON filters + A1-A5 enhancements |
+| **CARVER** | EXCELLENT/GOOD | > 45 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
+| **MAX** | EXCELLENT/GOOD | >= 45 | CPCV-optimized, crypto-focused, per-asset-class parameters |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -25,7 +25,7 @@ All portfolios share:
 - B1b Crypto correlation uses 0.90 threshold
 - B2 Smart Cooldown (3 consecutive losses > $3 = 30min pause)
 - B5 Risk:Reward filter (no entry if R:R < 1.2)
-- Crypto time exit: 24h max hold (longer holds = larger losses)
+- Crypto time exit: 96h global (MAX 24h)
 
 ### Position Limits (Per Asset Class)
 
@@ -35,7 +35,7 @@ All portfolios share:
 | **Stocks (total)** | 9 | US + International combined |
 | **US Stocks** | 2 | 23.5% WR - limited |
 | **International** | 7 | 55.8% WR - prioritized |
-| **Crypto** | 4 | Spot + crypto futures share same pool |
+| **Crypto** | 0 | EU IB: no spot crypto trading |
 | **Futures (CME)** | 4 | Separate pool, margin-based sizing |
 | **Forex** | 3 | Major pairs, separate pool |
 | **CFDs** | 3 | Index CFDs, separate pool |
@@ -66,14 +66,14 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 | **Trailing Stop** | 2.0x ATR (stock), 2.0x ATR (crypto) | ATR-based trailing |
 | **Tiered Trailing** | Tier 1 at +1.5% (1.0x ATR), Tier 2 at +3% (0.75x ATR) | Tightens as profit grows |
 | **Target** | 3x ATR from entry | Profit target |
-| **Time Exit** | Crypto 24h, SMART stocks 48h | Auto-exit stale positions |
+| **Time Exit** | Crypto 96h (MAX 24h), stocks 720h (SMART 48h) | Auto-exit stale positions |
 
 ### Per-Portfolio Exit Overrides (CPCV 2026-02-13)
 
 | Parameter | CON | HYBRID | SMART | CARVER | MAX |
 |-----------|-----|--------|-------|--------|-----|
-| **Breakeven** | 0.75% | 1.25% | 0.75% | 1.0% (global) | 0.75% (crypto/stock) |
-| **Trailing stock** | 2.0x (global) | 2.0x (global) | 2.5x | 2.5x | 2.0x |
+| **Breakeven** | 0.75% | 0.5% | 0.75% | 0.75% | 1.25% (crypto) / 0.5% (stock) |
+| **Trailing stock** | 2.0x (global) | 1.5x | 2.5x | 2.5x | 2.5x |
 | **Trailing crypto** | 2.0x (global) | 2.0x (global) | 1.0x | 2.0x (global) | 2.0x |
 | **Tier1 trigger** | 2.0% | 2.0% | 1.5% (global) | 1.5% (global) | 2.0% (crypto), 2.0% (stock) |
 
@@ -89,14 +89,14 @@ SMART includes ALL Conservative defensive filters plus these enhancements:
 
 | Feature | Description | Config |
 |---------|-------------|--------|
-| **A1** | Partial exits - Take 50% profit at threshold | `partial_exit_pct: 2.5%` |
+| **A1** | Partial exits - Take 50% profit at threshold | `partial_exit_pct: 1.5%` |
 | **A2** | Momentum confirmation - DISABLED | `momentum_bars: 0` |
 | **A3** | Volume filter - Volume > Nx average | `volume_multiplier: 1.3` |
-| **A4** | Time-based exit - Exit after N hours | `max_hold_hours: 48` |
+| **A4** | Time-based exit - Exit after N hours | `max_hold_hours: 720` |
 | **A5** | Dynamic sizing - Larger positions on strong signals | Score-based |
 
 ### A1: Partial Exits
-When unrealized profit reaches 2.5%, close 50% of the position:
+When unrealized profit reaches 1.5%, close 50% of the position:
 - Locks in profits early
 - Reduces risk while keeping upside potential
 - Only applies to crypto (high volatility)
@@ -111,7 +111,7 @@ Entry requires volume > 1.3x 20-bar average:
 - Improves execution quality
 
 ### A4: Time-Based Exit
-Automatically exit positions held > 48 hours:
+Automatically exit positions held > 720 hours (30 days):
 - Prevents stale positions
 - Forces capital recycling
 - Reduces overnight/weekend risk
@@ -203,9 +203,9 @@ Uses CARVER's regime-aware filters with VIX-based dynamic Risk:Reward:
 | Parameter | Value |
 |-----------|-------|
 | **Min score** | 45 |
-| **Dynamic R:R** | 2.0 (VIX > 25) / 1.5 (normal) / 1.2 (VIX < 15) |
-| **Trailing stop** | 2.0x ATR (global default) |
-| **Breakeven** | 1.25% (override) |
+| **Dynamic R:R** | 2.0 (VIX > 25) / 1.7 (normal) / 1.2 (VIX < 15) |
+| **Trailing stop** | 1.5x ATR (override) |
+| **Breakeven** | 0.5% (override) |
 | **Tier1 trigger** | 2.0% (override) |
 
 ### Crypto: Same as MAX Crypto
@@ -215,10 +215,10 @@ Uses MAX-style dynamic R:R and enhanced filters for crypto:
 | Parameter | Value |
 |-----------|-------|
 | **Min score** | 45 |
-| **Dynamic R:R** | 2.0 (high vol) / 1.3 (normal) / 1.2 (low vol) |
+| **Dynamic R:R** | 2.0 (high vol) / 1.7 (normal) / 1.2 (low vol) |
 | **A2 momentum** | 1 bar confirmation |
 | **A3 volume** | 1.3x multiplier |
-| **Time exit** | 24h max hold |
+| **Time exit** | 96h max hold |
 
 ---
 
@@ -228,13 +228,13 @@ Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on C
 
 | Feature | Crypto | Stocks |
 |---------|--------|--------|
-| **Min Score** | 50 | 55 |
-| **R:R Ratio** | Dynamic 2.0/1.5/1.2 | Dynamic 2.5/1.7/1.5 |
+| **Min Score** | 45 | 45 |
+| **R:R Ratio** | Dynamic 2.0/1.7/1.2 | Dynamic 2.5/1.9/1.5 |
 | **Min R:R** | 1.2 | 1.5 |
-| **Trailing Stop** | 2.0x ATR | 2.0x ATR |
-| **Breakeven** | +0.75% | +0.75% |
-| **Partial Exit** | 50% at +2.0% | 50% at +2.0% |
-| **Tiered Tier1** | +2.0% (1.0x ATR) | +2.0% (1.0x ATR) |
+| **Trailing Stop** | 2.0x ATR | 2.5x ATR |
+| **Breakeven** | +1.25% | +0.5% |
+| **Partial Exit** | 50% at +1.5% | 50% at +2.0% |
+| **Tiered Tier1** | +1.5% (1.0x ATR) | +1.5% (1.0x ATR) |
 | **Tiered Tier2** | +4.0% (0.75x ATR) | +3.0% (0.75x ATR) |
 | **Time Exit** | 24h max hold | 48h max hold |
 
@@ -292,8 +292,8 @@ This prevents low-quality memecoins from blocking high-quality majors.
 |--------|-----|-----|-----|-----|-----|
 | **Philosophy** | Safety | Best-of | Enhanced CON | Volatility | CPCV-Optimized |
 | **Filters** | Maximum | Hybrid | CON + A1-A5 | Regime + Kelly | Per-asset-class |
-| **Score Threshold** | 40 | 40 | 40 | 40 | 50 (crypto) / 55 (stock) |
-| **Breakeven** | 0.75% | 1.25% | 0.75% | 1.0% | 0.75% |
+| **Score Threshold** | 45 | 45 | 45 | 45 | 45 |
+| **Breakeven** | 0.75% | 0.5% | 0.75% | 0.75% | 1.25% (crypto) / 0.5% (stock) |
 | **Best For** | Choppy | Diversified | Balanced | Pro | Crypto-focused |
 | **Trade Frequency** | Low | Medium | Low | Medium | Medium |
 | **Risk Level** | Low | Medium | Low-Medium | Medium | Medium |

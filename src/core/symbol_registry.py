@@ -110,8 +110,19 @@ _REGISTRY_PATH = _PROJECT_ROOT / "data" / "symbol_registry.json"
 
 def _load_registry() -> dict[str, SymbolEntry]:
     """Load symbol_registry.json and build SymbolEntry instances."""
-    with open(_REGISTRY_PATH, encoding="utf-8") as f:
-        raw: dict[str, dict] = json.load(f)
+    if not _REGISTRY_PATH.exists():
+        raise FileNotFoundError(
+            f"Symbol registry not found: {_REGISTRY_PATH}. "
+            f"Run: python scripts/generate_symbol_registry.py"
+        )
+    try:
+        with open(_REGISTRY_PATH, encoding="utf-8") as f:
+            raw: dict[str, dict] = json.load(f)
+    except json.JSONDecodeError as e:
+        raise ValueError(
+            f"Malformed symbol_registry.json: {e}. "
+            f"Regenerate with: python scripts/generate_symbol_registry.py"
+        ) from e
 
     registry: dict[str, SymbolEntry] = {}
     for sym, data in raw.items():

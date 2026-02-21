@@ -71,18 +71,24 @@ except ImportError:
 _WATCHLIST_FILE = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
 _watchlist_data = safe_read_json(_WATCHLIST_FILE)
 if _watchlist_data:
-    # Extract symbols by category
-    _us_stocks = _watchlist_data.get("us_stocks", [])
-    _crypto = _watchlist_data.get("crypto", [])
-    _european = _watchlist_data.get("european", [])
-    _asian = _watchlist_data.get("asian", [])
+    # Extract symbols using actual watchlist keys
+    _us_stocks = _watchlist_data.get("validated", [])
+    _us_4h = _watchlist_data.get("validated_4h", [])
+    _european = _watchlist_data.get("validated_europe_4h", [])
+    _asian = _watchlist_data.get("validated_asia_1h", [])
+    _emerging = _watchlist_data.get("validated_emerging_1h", [])
+    _futures = _watchlist_data.get("validated_futures_4h", [])
+    _forex = _watchlist_data.get("validated_forex_4h", [])
+    _cfds = _watchlist_data.get("validated_cfds_4h", [])
+    # Crypto: filter from validated list (symbols ending in -USD)
+    _crypto = [s for s in _us_stocks + _us_4h if s.endswith("-USD")]
+    if not _crypto:
+        _crypto = ["BTC-USD", "ETH-USD", "SOL-USD"]
     # Build watchlists
-    VALIDATED_WATCHLIST = _us_stocks[:15] if _us_stocks else []  # Top 15 US stocks
-    CORE_WATCHLIST = VALIDATED_WATCHLIST + ["SPY", "QQQ"]
-    EXTENDED_WATCHLIST = (
-        CORE_WATCHLIST + _european[:5] + _asian[:5]
-    )  # Add international
-    CRYPTO_WATCHLIST = _crypto if _crypto else ["BTC-USD", "ETH-USD", "SOL-USD"]
+    VALIDATED_WATCHLIST = _us_stocks + _us_4h
+    CORE_WATCHLIST = VALIDATED_WATCHLIST + _european[:10] + _asian[:10]
+    EXTENDED_WATCHLIST = CORE_WATCHLIST + _emerging + _futures + _forex + _cfds
+    CRYPTO_WATCHLIST = _crypto
 else:
     # Fallback to minimal watchlists
     VALIDATED_WATCHLIST = ["SOXS", "LABD", "TZA", "HOOD", "PLTR"]

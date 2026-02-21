@@ -740,10 +740,10 @@ class TestSaveState:
         backups = list(tmp_path.glob("ib_live_v4.*.backup"))
         assert len(backups) >= 1
 
-    def test_trades_truncated_to_100(self, tmp_path):
-        """Only last 100 trades should be serialized."""
+    def test_trades_truncated_to_500(self, tmp_path):
+        """Only last 500 trades should be serialized (matches paper trading MAX_TRADES_HISTORY)."""
         state_file = tmp_path / "state.json"
-        many_trades = [_make_trade(symbol=f"SYM{i}") for i in range(150)]
+        many_trades = [_make_trade(symbol=f"SYM{i}") for i in range(600)]
         save_state(
             state_file=state_file,
             portfolio_name="CARVER",
@@ -759,7 +759,7 @@ class TestSaveState:
             recently_closed={},
         )
         data = json.loads(state_file.read_text())
-        assert len(data["trades"]) == 100
+        assert len(data["trades"]) == 500
 
     def test_loss_times_serialized(self, tmp_path):
         """loss_times datetimes should serialize as ISO strings."""

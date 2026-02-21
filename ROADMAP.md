@@ -4,11 +4,11 @@
 
 ---
 
-## Current State (v3.75.0)
+## Current State (v3.76.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.75.0 |
+| **Version** | v3.76.0 |
 | **Tests** | 3,321 passing / 51s dev loop (ruff 0, mypy 0, pyright 0 project-wide) |
 | **Symbols** | 154 across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
@@ -88,9 +88,9 @@ Completed 2026-02-20. Full dashboard overhaul from server-rendered HTML to clien
 
 ---
 
-## Phase 1: v3.75 — [In Progress]
+## ~~Phase 1: v3.75-v3.76 — Heat Fix + Dashboard v2 + Doc Sync~~ [Done]
 
-[To be filled with release notes upon completion]
+Completed 2026-02-21. v3.75.0: Heat calculation fix (trailing_stop instead of stale stop_loss in 6 locations), symbol renames (STM.PA, TATAMOTORS.NS), --skip-download fix in optimizer. v3.76.0: Dashboard v2 (wider layout, donut groups, gzip compression, ETag caching), SQ->XYZ rename, documentation drift fix (config.yaml sync across all docs).
 
 ---
 
@@ -201,7 +201,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,321 v3.75.0, 51s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,321 v3.76.0, 51s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Test Coverage** | 80%+ | ~78% | Close |
 | **Type Checking** | 0 errors | ruff 0, mypy 0, pyright 0 (project-wide, 60+ files) | Done |
