@@ -800,11 +800,16 @@ class TestNewTypedDataclasses:
         assert "DOGE-USD" in cfg.excluded_symbols.crypto
         assert len(cfg.excluded_symbols.crypto) == 3
 
+    def test_excluded_symbols_stocks(self, cfg):
+        assert "BP.L" in cfg.excluded_symbols.stocks
+        assert len(cfg.excluded_symbols.stocks) == 5
+
     def test_excluded_symbols_all_excluded(self, cfg):
         all_excl = cfg.excluded_symbols.all_excluded
-        assert len(all_excl) == 8  # 5 quantum + 3 crypto
+        assert len(all_excl) == 13  # 5 quantum + 3 crypto + 5 stocks
         assert "IONQ" in all_excl
         assert "DOGE-USD" in all_excl
+        assert "BP.L" in all_excl
 
     def test_excluded_symbols_frozen(self, cfg):
         with pytest.raises((dataclasses.FrozenInstanceError, AttributeError)):
