@@ -15,6 +15,7 @@ Architecture:
         - check_excluded()        - symbol not in excluded set
         - check_leveraged_limit() - leveraged ETF count < max
         - check_sector_limit()    - sector count < max per sector
+        - check_commission_viable() - round-trip fees < threshold % of value
         - check_momentum()        - A2: N consecutive bars
         - check_volume()          - A3: volume > Nx average
 
@@ -321,6 +322,37 @@ def check_sector_limit(
     return True, "OK"
 
 
+def check_commission_viable(
+    signal: dict[str, Any],
+    position_value: float,
+    symbol: str,
+    config: TradingConfig,
+) -> tuple[bool, str]:
+    """Skip entry if round-trip commission exceeds threshold % of position value."""
+    threshold_pct = config.commission_threshold_pct
+    if threshold_pct <= 0:
+        return True, "OK"
+
+    price = signal.get("price", 0)
+    if price <= 0 or position_value <= 0:
+        return True, "OK"
+
+    shares = position_value / price
+    from src.core.commission import calculate_commission
+
+    entry_comm = calculate_commission(
+        shares, price, symbol, config.commissions, config.leveraged_etfs
+    )
+    roundtrip = entry_comm * 2
+
+    threshold = threshold_pct / 100
+    comm_pct = roundtrip / position_value
+    if comm_pct > threshold:
+        return False, f"COMMISSION_HIGH ({comm_pct:.1%} > {threshold:.1%})"
+
+    return True, "OK"
+
+
 def check_regime_etf(
     symbol: str,
     direction: str,
@@ -468,6 +500,17 @@ def _common_entry_checks(
     ok, reason = check_position_limits(symbol, snapshot, config)
     if not ok:
         return EntryDecision(False, reason)
+
+    # Commission viability check
+    if (
+        hasattr(config, "commission_threshold_pct")
+        and config.commission_threshold_pct > 0
+    ):
+        max_pct = config.positions.max_position_pct / 100  # stored as 15.0 = 15%
+        estimated_value = snapshot.equity * max_pct
+        ok, reason = check_commission_viable(signal, estimated_value, symbol, config)
+        if not ok:
+            return EntryDecision(False, _fmt(label, reason))
 
     ok, reason = check_excluded(symbol, config.excluded_symbols, label)
     if not ok:

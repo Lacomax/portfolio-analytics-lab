@@ -50,6 +50,7 @@ class PositionLimits:
     max_cfds: int = 3
     max_position_pct: float = 20.0  # percentage (20 = 20%)
     min_position_value: float = 200.0  # reject positions below this USD value
+    commission_threshold_pct: float = 1.5  # skip if round-trip commission > X% of value
 
 
 @dataclass(frozen=True)
@@ -565,6 +566,11 @@ class TradingConfig:
     initial_capital: float = 10000.0
     float_epsilon: float = 0.0001
 
+    @property
+    def commission_threshold_pct(self) -> float:
+        """Commission viability threshold (% of position value)."""
+        return self.positions.commission_threshold_pct
+
     def get_entry_thresholds(self, portfolio: str) -> EntryThresholds:
         """Get entry thresholds for a specific portfolio."""
         mapping = {
@@ -824,6 +830,7 @@ class TradingConfig:
             max_cfds=pos_raw.get("max_cfds", 3),
             max_position_pct=_safe_pct_convert(pos_raw.get("max_position_pct", 0.20)),
             min_position_value=pos_raw.get("min_position_value", 200.0),
+            commission_threshold_pct=pos_raw.get("commission_threshold_pct", 1.5),
         )
 
         # Exit config

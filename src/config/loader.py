@@ -294,6 +294,7 @@ class Config:
             max_forex=p.get("max_forex", 3),
             max_cfds=p.get("max_cfds", 3),
             min_position_value=p.get("min_position_value", 200.0),
+            commission_threshold_pct=p.get("commission_threshold_pct", 1.5),
         )
 
     @property

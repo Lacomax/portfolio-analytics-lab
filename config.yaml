@@ -16,6 +16,7 @@ positions:
   max_cfds: 3                # Maximum CFD index positions (separate pool)
   max_position_pct: 0.15     # Maximum % of equity per position (15%)
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
+  commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
 
 # =============================================================================
 # SCAN MARKETS (which markets to scan for signals)
