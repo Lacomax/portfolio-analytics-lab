@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.79.0 (2026-02-21) — Full Strict Linting: mypy + pyright + ruff 28 rules
+
+### Linting Infrastructure
+- **Ruff**: 8→28 rule groups (E,W,F,I,UP,B,SIM,RUF,C4,PTH,RET,TCH,PIE,T20,PLC,PLE,PLW,PLR,PERF,FBT,A,COM,DTZ,ISC,ICN,LOG,G,INP,PT,RSE,S,TID,ARG,ERA,FLY,N,YTT,FURB,TRY), line-length 88→100, target py3.11
+- **Mypy**: strict=true for full project (was src/core/ only), 100 source files clean
+- **Pyright**: standard→strict, noisy stub categories (pandas/numpy) demoted to warnings, 0 errors
+- **Pre-commit**: Local hooks for ruff check+format, mypy strict, pyright strict, pytest quick check
+- **CI/CD**: All 4 jobs updated (ruff full rules, mypy --strict full src/, pyright strict, pytest+coverage)
+
+### Code Fixes (574 total)
+- 311 DTZ fixes: `datetime.now()`→`datetime.now(tz=datetime.UTC)` across 41 files, with cascading tz-aware normalization guards in 8 production files + 15 test files
+- 246 ruff fixes: ARG unused params, TC type-checking imports, PTH pathlib, misc
+- 17 pyright strict fixes: float() casts, type annotations, pyright:ignore pragmas
+
+### Per-File Ignores Strategy
+- Tests: 25 rule categories suppressed (SIM, TRY, PERF, RUF, PTH, etc.)
+- Backtests: 19 rule categories (PTH, N, RUF, PLR, SIM, B, etc.)
+- Scripts: 19 rule categories (PTH, N, RUF, FURB, DTZ, etc.)
+- Global ignores: 28 rules with >50 false positives (G004=455, T201=232, PLC0415=145, etc.)
+
+---
+
 ## v3.78.0 (2026-02-21) — Improvement Day: 6 Performance Fixes + CI/CD + 52 Tests
 
 ### Performance Fixes (from Feb 12-20 analysis: 356 trades, -$1,378 net)
