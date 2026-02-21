@@ -555,8 +555,30 @@ indicators:
   # ADX threshold for trending vs ranging market detection
   adx_trend_threshold: 30         # ADX > 30 = trending, use trending weights
 
-  # Per-market overrides (populated by backtests/indicator_optimizer.py)
-  per_market: {}
+  # Per-market overrides (from NSGA-II optimizer run 2026-02-21)
+  # Only applied to markets with positive correlation (predictive edge).
+  # Asian (-0.011), European (-0.010), Futures (-0.023), CFD (-0.016) = no edge found, use globals.
+  per_market:
+    forex:        # corr=+0.069, hit=52.5%, noise=0.056 (best overall)
+      ema_fast: 14
+      ema_medium: 31
+      ema_trend: 35
+      macd_fast: 11
+      macd_slow: 19
+      macd_signal: 10
+      rsi_period: 12
+      bollinger_period: 10
+      bollinger_std: 1.534
+    us_stock:     # corr=+0.025, hit=51.4%, noise=0.074 (modest edge)
+      ema_fast: 12
+      ema_medium: 22
+      ema_trend: 38
+      macd_fast: 6
+      macd_slow: 18
+      macd_signal: 5
+      rsi_period: 26
+      bollinger_period: 11
+      bollinger_std: 2.352
 
 # =============================================================================
 # SCORING WEIGHTS (UnifiedSignalScorer component weights)

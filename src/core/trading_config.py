@@ -575,6 +575,9 @@ class TradingConfig:
     # Timing
     cooldown_minutes: int = 30  # Reopen cooldown after closing
 
+    # Per-market indicator overrides (from optimizer)
+    per_market_indicators: dict[str, dict[str, Any]] = field(default_factory=dict)
+
     # Constants
     initial_capital: float = 10000.0
     float_epsilon: float = 0.0001
@@ -805,11 +808,7 @@ class TradingConfig:
             "kama_slow": 30,
             "kama_slope_bars": 5,
         }
-        # NOTE: _per_market_indicators is only populated in tests via object.__setattr__().
-        # In production, this always returns global_params. Per-market overrides are a
-        # planned feature — remove this comment when _from_raw_dict() populates it.
-        per_market = getattr(self, "_per_market_indicators", {})
-        overrides = per_market.get(market, None)
+        overrides = self.per_market_indicators.get(market, None)
         if overrides is not None:
             from src.config.dataclasses import PerMarketIndicatorParams
 
@@ -1209,6 +1208,16 @@ class TradingConfig:
                     market_overrides=market_ov,
                 )
 
+        # Per-market indicator overrides (from optimizer)
+        ind_raw = raw.get("indicators", {})
+        pm_raw = ind_raw.get("per_market", {})
+        per_market_ind: dict[str, dict[str, Any]] = {}
+        for mkt, mkt_params in pm_raw.items():
+            if isinstance(mkt_params, dict):
+                per_market_ind[mkt] = {
+                    k: v for k, v in mkt_params.items() if v is not None
+                }
+
         # Timing and defaults
         timing_raw = raw.get("timing", {})
         defaults_raw = raw.get("defaults", {})
@@ -1245,6 +1254,7 @@ class TradingConfig:
             excluded_symbols=excluded,
             cooldown_minutes=timing_raw.get("cooldown_minutes", 30),
             initial_capital=defaults_raw.get("initial_capital", 10000),
+            per_market_indicators=per_market_ind,
         )
 
     @classmethod
