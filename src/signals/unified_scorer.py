@@ -434,7 +434,7 @@ class UnifiedSignalScorer:
         df["atr"] = tr.ewm(
             alpha=1.0 / self.atr_period, min_periods=self.atr_period, adjust=False
         ).mean()
-        df["atr_pct"] = df["atr"] / df["close"] * 100
+        df["atr_pct"] = df["atr"] / df["close"].replace(0, np.nan) * 100
 
         # Bollinger Bands
         df["bb_middle"] = df["close"].rolling(window=self.bb_period).mean()

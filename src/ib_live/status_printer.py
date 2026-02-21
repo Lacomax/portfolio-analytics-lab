@@ -18,7 +18,7 @@ from src.utils.file_io import safe_write_json
 
 from .constants import PROJECT_ROOT
 
-logger = logging.getLogger("ib_live_v4.close_all")
+logger = logging.getLogger(__name__)
 
 
 # =============================================================================

@@ -371,7 +371,7 @@ def log_decision(
 
         append_jsonl(str(decisions_file), record)
     except Exception as e:
-        _log.debug("Failed to log decision: %s", e)
+        _log.warning("Failed to log decision: %s", e)
 
 
 # =========================================================================
@@ -428,7 +428,7 @@ def write_heartbeat(
             hb_data["cooling_minutes"] = max(0, round(remaining))
         safe_write_json(str(heartbeat_file), hb_data)
     except Exception as e:
-        _log.debug("Failed to write heartbeat: %s", e)
+        _log.warning("Failed to write heartbeat: %s", e)
 
 
 # =========================================================================

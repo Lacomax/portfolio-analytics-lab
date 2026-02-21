@@ -235,7 +235,6 @@ def get_sector_proxy(symbol: str) -> str:
         import logging
 
         logging.getLogger(__name__).debug(f"Config unavailable for sector_proxy: {e}")
-        pass  # Config not available, continue with other tiers
 
     # Tier 2: Built-in SECTOR_CONFIG mapping (87 symbols)
     sector = get_sector(symbol)

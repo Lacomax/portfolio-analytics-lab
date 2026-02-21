@@ -293,7 +293,7 @@ def update_regime(
             if regime_state:
                 regime = regime_state.trend_regime.value
         except Exception as e:
-            _log.debug("Regime update error: %s", e)
+            _log.warning("Regime update error: %s", e)
 
     # VIX update via price fetcher
     if price_fetcher:

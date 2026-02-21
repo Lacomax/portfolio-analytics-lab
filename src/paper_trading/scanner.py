@@ -290,7 +290,7 @@ class Scanner:
             signal["atr"] = atr
             return signal
         except Exception as e:
-            self._logger.debug(f"Signal evaluation failed for {symbol}: {e}")
+            self._logger.warning(f"Signal evaluation failed for {symbol}: {e}")
         return None
 
     def get_signal_smart(self, symbol: str) -> dict | None:

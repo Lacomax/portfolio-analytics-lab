@@ -492,7 +492,7 @@ def import_ib_position(
             f"@ ${avg_cost:.2f} (SL=${stop_loss:.2f} TP=${target:.2f})"
         )
     except Exception:
-        _log.debug("Notification error during import", exc_info=True)
+        _log.warning("Notification error during import", exc_info=True)
 
     if log_decision_fn:
         try:
@@ -502,13 +502,13 @@ def import_ib_position(
                 f"Untracked IB position imported: {direction} x{shares:.4f} @ ${avg_cost:.2f}",
             )
         except Exception:
-            _log.debug("Decision log error during import", exc_info=True)
+            _log.warning("Decision log error during import", exc_info=True)
 
     if save_state_fn:
         try:
             save_state_fn()
         except Exception:
-            _log.debug("Save state error during import", exc_info=True)
+            _log.warning("Save state error during import", exc_info=True)
 
     return equity, cash, total_commissions
 

@@ -14,9 +14,8 @@ Design decisions:
       which optional fields are populated.
 """
 
-import dataclasses
 import functools
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -159,7 +158,7 @@ class Position:
         - Datetime strings are parsed via fromisoformat()
         - Missing optional fields use dataclass defaults
         """
-        valid_fields = {f.name for f in dataclasses.fields(cls)}
+        valid_fields = {f.name for f in fields(cls)}
         filtered = {}
         for k, v in data.items():
             if k not in valid_fields:
@@ -334,7 +333,7 @@ class Trade:
         - Datetime strings are parsed via fromisoformat()
         - Missing optional fields use dataclass defaults
         """
-        valid_fields = {f.name for f in dataclasses.fields(cls)}
+        valid_fields = {f.name for f in fields(cls)}
         filtered = {}
         for k, v in data.items():
             if k not in valid_fields:
@@ -351,7 +350,7 @@ class Trade:
         Datetime fields are converted to ISO format strings.
         """
         d: dict[str, Any] = {}
-        for f in dataclasses.fields(self):
+        for f in fields(self):
             val = getattr(self, f.name)
             if isinstance(val, datetime):
                 d[f.name] = val.isoformat()

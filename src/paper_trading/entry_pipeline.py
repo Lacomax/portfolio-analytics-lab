@@ -161,7 +161,7 @@ class EntryPipeline:
                 try:
                     add_cooling_expired_notification(portfolio.name)
                 except Exception as e:
-                    self._logger.debug(f"Cooling expired notification error: {e}")
+                    self._logger.warning(f"Cooling expired notification error: {e}")
         return True, "OK"
 
     def update_cooling_period(self, portfolio: Portfolio, trade) -> None:
@@ -214,7 +214,7 @@ class EntryPipeline:
                         portfolio.cooling_until.isoformat(),
                     )
                 except Exception as e:
-                    self._logger.debug(f"Cooling notification error: {e}")
+                    self._logger.warning(f"Cooling notification error: {e}")
                 # Clear loss_times after triggering cooling to avoid re-trigger
                 portfolio.loss_times = []
         # Wins don't clear loss_times — time window handles expiration
@@ -368,7 +368,7 @@ class EntryPipeline:
                 if should_close:
                     return False, f"EOD: {eod_reason}"
             except Exception as e:
-                self._logger.debug(f"EOD entry check error: {e}")
+                self._logger.warning(f"EOD entry check error: {e}")
 
         # Cooldown after recent close
         if symbol in portfolio.recently_closed:
@@ -465,7 +465,7 @@ class EntryPipeline:
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
             except Exception as e:
-                self._logger.debug(f"Sector regime check error for {symbol}: {e}")
+                self._logger.warning(f"Sector regime check error for {symbol}: {e}")
 
         if (
             not is_crypto(symbol)
@@ -478,7 +478,7 @@ class EntryPipeline:
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
             except Exception as e:
-                self._logger.debug(f"Calendar check error for {symbol}: {e}")
+                self._logger.warning(f"Calendar check error for {symbol}: {e}")
 
         return True, "OK"
 

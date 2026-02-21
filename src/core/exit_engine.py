@@ -97,7 +97,7 @@ def evaluate_exit(
         else position.stop_loss
     )
     # Guard: only check stop if we have a valid stop price (> 0)
-    if stop and stop > 0:
+    if stop is not None and stop > 0:
         stop_result = _check_stop_hit(position, current_price, stop)
         if stop_result:
             return stop_result

@@ -25,13 +25,6 @@ from __future__ import annotations
 import calendar
 from datetime import date, timedelta
 
-# Quarterly cycle months: March, June, September, December
-_QUARTERLY_MONTHS = {3, 6, 9, 12}
-
-# Even-month (bi-monthly) cycle: February, April, June, August, October, December
-# Used by COMEX gold (GC/MGC) and silver (SIL) futures
-_BIMONTHLY_EVEN_MONTHS = {2, 4, 6, 8, 10, 12}
-
 
 def _validate_contract_month(contract_month: str) -> tuple[int, int]:
     """Validate and parse contract month string.
@@ -128,12 +121,16 @@ def get_expiry_date(
         _, last_day = calendar.monthrange(year, month)
         d = date(year, month, last_day)
         biz_count = 0
-        while True:
+        for _ in range(30):
             if d.weekday() < 5:
                 biz_count += 1
                 if biz_count == 3:
                     return d
             d -= timedelta(days=1)
+        raise ValueError(
+            f"third_last_biz_day: could not find 3rd-to-last business day "
+            f"for {year}-{month:02d} within 30 iterations"
+        )
 
     elif expiry_rule == "three_biz_before_25th_prior":
         # 3 business days before the 25th of the month PRIOR to contract month
@@ -172,12 +169,16 @@ def get_expiry_date(
         _, last_day = calendar.monthrange(year, month)
         d = date(year, month, last_day)
         biz_count = 0
-        while True:
+        for _ in range(30):
             if d.weekday() < 5:
                 biz_count += 1
                 if biz_count == 7:
                     return d
             d -= timedelta(days=1)
+        raise ValueError(
+            f"seventh_last_biz_day: could not find 7th-to-last business day "
+            f"for {year}-{month:02d} within 30 iterations"
+        )
 
     else:
         raise ValueError(f"Unknown expiry_rule: {expiry_rule!r}")

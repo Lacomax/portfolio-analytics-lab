@@ -953,7 +953,7 @@ def try_signal_aware_reset(
         result = cast(dict[str, Any], _raw_result or {})
         score: int = int(result.get("score", 0))
     except Exception:
-        _log.debug(
+        _log.warning(
             "Signal re-score failed for %s, skipping reset", pos.symbol, exc_info=True
         )
         return False
@@ -1024,7 +1024,7 @@ def try_signal_aware_hold(
         result = cast(dict[str, Any], _raw_result or {})
         score: int = int(result.get("score", 0))
     except Exception:
-        _log.debug(
+        _log.warning(
             "Signal re-score failed for %s, skipping hold", pos.symbol, exc_info=True
         )
         return False

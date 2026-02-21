@@ -179,7 +179,13 @@ def calculate_commission(
         # All futures: flat per-contract commission from registry
         spec = get_contract_spec(symbol)
         if spec and spec.commission_per_side is not None:
-            return max(spec.commission_per_side, shares * spec.commission_per_side)
+            comm = shares * spec.commission_per_side
+            comm_floor = (
+                spec.commission_min
+                if spec.commission_min is not None
+                else spec.commission_per_side
+            )
+            return max(comm_floor, comm)
         # Fallback for unknown futures (shouldn't happen with registry)
         from src.core.trading_config import MetFuturesLimits
 

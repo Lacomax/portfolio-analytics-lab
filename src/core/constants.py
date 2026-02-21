@@ -18,8 +18,6 @@ Created: 2026-02-07
 Purpose: Eliminate duplicated constants across 5-8 files (Task #18).
 """
 
-from __future__ import annotations
-
 # =============================================================================
 # LEVERAGED ETF SETS
 # =============================================================================

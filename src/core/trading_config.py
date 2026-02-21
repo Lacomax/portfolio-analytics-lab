@@ -16,7 +16,7 @@ Design:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
 from src.config.dataclasses import ScanMarkets
@@ -378,12 +378,15 @@ class VixThresholdsConfig:
 
 
 def _safe_pct_convert(value: float) -> float:
-    """Convert a fractional percentage (0.20) to whole (20.0), capped at 100.
+    """Convert a percentage value to whole-number form, capped at 100.
 
-    Config YAML stores max_position_pct as a fraction (e.g. 0.20 = 20%).
-    If someone accidentally writes 20 (already whole), the * 100 would
-    produce 2000%. This guard detects values > 1.0 (already percentages)
-    and skips the multiplication, then caps the result at 100.
+    Handles two input conventions from config YAML:
+    - Values <= 1.0 are treated as fractions (e.g. 0.15 = 15%) and
+      multiplied by 100.
+    - Values > 1.0 are treated as already-whole percentages (e.g. 15.0 = 15%)
+      and returned as-is.
+
+    In both cases the result is capped at 100.0.
     """
     if value > 1.0:
         # Already a percentage (e.g. 20 meaning 20%), don't multiply
@@ -776,7 +779,7 @@ class TradingConfig:
             from src.config.dataclasses import PerMarketIndicatorParams
 
             if isinstance(overrides, PerMarketIndicatorParams):
-                for field_name in overrides.__dataclass_fields__:
+                for field_name in [f.name for f in fields(overrides)]:
                     val = getattr(overrides, field_name)
                     if val is not None:
                         global_params[field_name] = val

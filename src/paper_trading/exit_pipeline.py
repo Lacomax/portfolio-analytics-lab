@@ -252,7 +252,7 @@ class ExitPipeline:
                 else "",
             )
         except Exception as e:
-            self._logger.debug(f"Exit notification error: {e}")
+            self._logger.warning(f"Exit notification error: {e}")
 
         return True
 
@@ -394,7 +394,7 @@ class ExitPipeline:
                 portfolio.name, symbol, pnl_pct, shares_closed_pct, pnl
             )
         except Exception as e:
-            self._logger.debug(f"Partial exit notification error: {e}")
+            self._logger.warning(f"Partial exit notification error: {e}")
 
         return True
 
@@ -428,7 +428,7 @@ class ExitPipeline:
                 if should_close:
                     return f"EOD_CLOSE ({eod_reason})", price
             except Exception as e:
-                self._logger.debug(f"EOD check error for {symbol}: {e}")
+                self._logger.warning(f"EOD check error for {symbol}: {e}")
 
             # Friday pre-weekend close check
             try:
@@ -440,7 +440,7 @@ class ExitPipeline:
                 if is_friday:
                     return f"FRIDAY_CLOSE ({friday_reason})", price
             except Exception as e:
-                self._logger.debug(f"Friday close check error for {symbol}: {e}")
+                self._logger.warning(f"Friday close check error for {symbol}: {e}")
 
         # Get adaptive ATR multiplier (MED-02: config-driven, portfolio-aware)
         atr_mult = 1.0
