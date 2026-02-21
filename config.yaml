@@ -258,6 +258,16 @@ excluded_symbols:
     - MRO.L      # -$35 in 10 trades
 
 # =============================================================================
+# AUTO-BLACKLIST (Per-Symbol Rolling Performance Filter)
+# =============================================================================
+auto_blacklist:
+  enabled: true
+  consecutive_losses: 4       # Block after 4 consecutive losses on same symbol
+  loss_threshold: -100.0      # Block if cumulative loss > $100 on symbol in lookback
+  lookback_trades: 20          # Only look at last 20 trades per symbol
+  cooldown_hours: 168          # Block for 1 week (168h), then retry
+
+# =============================================================================
 # SECTOR REGIME PROXY (CRITICAL: Use sector-specific proxies, not SPY for all)
 # =============================================================================
 # Each asset class follows its own market, not SPY

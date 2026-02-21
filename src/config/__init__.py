@@ -17,6 +17,7 @@ from .dataclasses import (
     AdaptiveAtrConfig,
     # API & Defaults
     ApiConfig,
+    AutoBlacklistConfig,
     BacktestConfig,
     # Backtest
     BacktestDecisionLoggingConfig,
@@ -138,6 +139,7 @@ __all__ = [
     "ConfigValidationError",
     "validate_config",
     # Dataclasses
+    "AutoBlacklistConfig",
     "PositionConfig",
     "EntryThresholds",
     "SectorLimitsConfig",

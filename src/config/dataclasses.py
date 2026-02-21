@@ -29,6 +29,17 @@ class PositionConfig:
 
 
 @dataclass
+class AutoBlacklistConfig:
+    """Auto-blacklist symbols with poor rolling performance."""
+
+    enabled: bool = True
+    consecutive_losses: int = 4
+    loss_threshold: float = -100.0
+    lookback_trades: int = 20
+    cooldown_hours: float = 168.0  # 1 week
+
+
+@dataclass
 class EntryThresholds:
     min_quality: str
     min_score: int

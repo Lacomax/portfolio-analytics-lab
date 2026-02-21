@@ -378,6 +378,17 @@ class VixThresholdsConfig:
     high_position_mult: float = 0.25  # 25% size when VIX > high
 
 
+@dataclass(frozen=True)
+class AutoBlacklistConfig:
+    """Auto-blacklist symbols with poor rolling performance."""
+
+    enabled: bool = True
+    consecutive_losses: int = 4
+    loss_threshold: float = -100.0
+    lookback_trades: int = 20
+    cooldown_hours: float = 168.0  # 1 week
+
+
 def _safe_pct_convert(value: float) -> float:
     """Convert a percentage value to whole-number form, capped at 100.
 
@@ -492,6 +503,7 @@ class TradingConfig:
     us_stocks: USStocksConfig = field(default_factory=USStocksConfig)
     futures_mode: str = "paper"  # "paper" or "live"
     scan_markets: ScanMarkets = field(default_factory=ScanMarkets)
+    auto_blacklist: AutoBlacklistConfig = field(default_factory=AutoBlacklistConfig)
 
     # Per-portfolio exit overrides (CPCV 2026-02-13)
     portfolio_exit_overrides: dict[str, PortfolioExitOverrides] = field(
@@ -1143,6 +1155,16 @@ class TradingConfig:
             leveraged_etfs=scan_raw.get("leveraged_etfs", True),
         )
 
+        # Auto-blacklist
+        ab_raw = raw.get("auto_blacklist", {})
+        auto_blacklist_cfg = AutoBlacklistConfig(
+            enabled=ab_raw.get("enabled", True),
+            consecutive_losses=ab_raw.get("consecutive_losses", 4),
+            loss_threshold=ab_raw.get("loss_threshold", -100.0),
+            lookback_trades=ab_raw.get("lookback_trades", 20),
+            cooldown_hours=ab_raw.get("cooldown_hours", 168.0),
+        )
+
         # US stocks stricter filters
         us_stocks_raw = entry_raw.get("us_stocks", {})
         us_stocks_cfg = USStocksConfig(
@@ -1202,6 +1224,7 @@ class TradingConfig:
             us_stocks=us_stocks_cfg,
             futures_mode=futures_mode,
             scan_markets=scan_markets_cfg,
+            auto_blacklist=auto_blacklist_cfg,
             portfolio_exit_overrides=peo,
             entry_conservative=_et("conservative"),
             entry_hybrid=_et("hybrid"),

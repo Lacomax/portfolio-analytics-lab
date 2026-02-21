@@ -353,6 +353,57 @@ def check_commission_viable(
     return True, "OK"
 
 
+def check_symbol_performance(
+    symbol: str,
+    portfolio: PortfolioSnapshot,
+    config: TradingConfig,
+) -> tuple[bool, str]:
+    """Auto-blacklist symbols with poor rolling performance.
+
+    Checks:
+    1. Consecutive losses >= threshold -> block (with cooldown expiry)
+    2. Cumulative P&L < loss_threshold -> block
+    """
+    ab = config.auto_blacklist
+    if not ab.enabled:
+        return True, "OK"
+
+    recent = [
+        t for t in portfolio.recent_trades[-ab.lookback_trades :] if t.symbol == symbol
+    ]
+    if not recent:
+        return True, "OK"
+
+    # Check consecutive losses (from most recent backward)
+    consecutive = 0
+    for t in reversed(recent):
+        if t.pnl < 0:
+            consecutive += 1
+        else:
+            break
+
+    if consecutive >= ab.consecutive_losses:
+        last_trade = recent[-1]
+        if last_trade.exit_time is not None:
+            from datetime import datetime
+
+            hours_since = (datetime.now() - last_trade.exit_time).total_seconds() / 3600
+            if hours_since < ab.cooldown_hours:
+                return False, (
+                    f"AUTO_BLACKLIST ({consecutive} consecutive losses, "
+                    f"{hours_since:.0f}h/{ab.cooldown_hours:.0f}h cooldown)"
+                )
+
+    # Check cumulative loss
+    cum_pnl = sum(t.pnl for t in recent)
+    if cum_pnl < ab.loss_threshold:
+        return False, (
+            f"AUTO_BLACKLIST (cum loss ${cum_pnl:.0f} < ${ab.loss_threshold:.0f})"
+        )
+
+    return True, "OK"
+
+
 def check_regime_etf(
     symbol: str,
     direction: str,
@@ -509,6 +560,12 @@ def _common_entry_checks(
         max_pct = config.positions.max_position_pct / 100  # stored as 15.0 = 15%
         estimated_value = snapshot.equity * max_pct
         ok, reason = check_commission_viable(signal, estimated_value, symbol, config)
+        if not ok:
+            return EntryDecision(False, _fmt(label, reason))
+
+    # Per-symbol auto-blacklist check
+    if hasattr(config, "auto_blacklist") and config.auto_blacklist.enabled:
+        ok, reason = check_symbol_performance(symbol, snapshot, config)
         if not ok:
             return EntryDecision(False, _fmt(label, reason))
 

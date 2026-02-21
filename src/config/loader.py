@@ -11,6 +11,7 @@ import yaml
 from .dataclasses import (
     AdaptiveAtrConfig,
     ApiConfig,
+    AutoBlacklistConfig,
     BacktestConfig,
     BacktestDecisionLoggingConfig,
     BacktestMonteCarloConfig,
@@ -230,6 +231,7 @@ class Config:
             "cfd",  # 2026-02-09: CFD index trading (10 global indices, v3.45.0)
             "portfolio_exit_overrides",  # 2026-02-13: Per-portfolio exit param overrides (v3.52.0)
             "scan_markets",  # 2026-02-18: Which markets to scan for signals (v3.59.0)
+            "auto_blacklist",  # 2026-02-21: Per-symbol rolling performance filter
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -1200,6 +1202,18 @@ class Config:
             quantum=es.get("quantum", ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]),
             crypto=es.get("crypto", ["DOGE-USD", "GALA-USD", "ETC-USD"]),
             stocks=es.get("stocks", ["BP.L", "GSK.L", "IAG.L", "MKS.L", "MRO.L"]),
+        )
+
+    @property
+    def auto_blacklist(self) -> AutoBlacklistConfig:
+        """Per-symbol auto-blacklist rolling performance filter."""
+        ab = self._raw.get("auto_blacklist", {})
+        return AutoBlacklistConfig(
+            enabled=ab.get("enabled", True),
+            consecutive_losses=ab.get("consecutive_losses", 4),
+            loss_threshold=ab.get("loss_threshold", -100.0),
+            lookback_trades=ab.get("lookback_trades", 20),
+            cooldown_hours=ab.get("cooldown_hours", 168.0),
         )
 
     @property
