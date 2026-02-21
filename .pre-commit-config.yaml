@@ -3,13 +3,19 @@
 # Run manually: pre-commit run --all-files
 
 repos:
-  # Ruff - Fast Python linter and formatter
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.6
+  # Ruff - Fast Python linter and formatter (full strict rules)
+  - repo: local
     hooks:
       - id: ruff
-        args: [--fix]
+        name: ruff
+        entry: ruff check --fix
+        language: system
+        types: [python]
       - id: ruff-format
+        name: ruff-format
+        entry: ruff format
+        language: system
+        types: [python]
 
   # Basic file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -27,10 +33,18 @@ repos:
   # Local hooks
   - repo: local
     hooks:
-      # Mypy type check on src/core/ (catches wrong kwargs, type mismatches, None safety)
-      - id: mypy-core
-        name: mypy strict (src/core/)
-        entry: python -m mypy src/core/ --follow-imports=silent --no-error-summary
+      # Mypy strict type check on full src/
+      - id: mypy-strict
+        name: mypy strict (src/)
+        entry: python -m mypy src/ --strict --no-error-summary
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-commit]
+      # Pyright strict type check on src/
+      - id: pyright-strict
+        name: pyright strict (src/)
+        entry: npx pyright src/
         language: system
         types: [python]
         pass_filenames: false

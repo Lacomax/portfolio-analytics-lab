@@ -15,11 +15,13 @@ Only reads the JSON file once at import time.
 from __future__ import annotations
 
 import json
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Set as AbstractSet
 
 # =============================================================================
 # PROJECT ROOT (same pattern as src/config/loader.py)
@@ -41,9 +43,7 @@ class SymbolEntry:
     type: str  # "stock" / "future" / "forex" / "cfd" / "crypto"
     region: str  # "us" / "european" / "asian" / "emerging" / "global"
     market_group: str
-    yahoo_ticker: (
-        str  # Yahoo Finance ticker (kept as yahoo_ticker for backwards compat)
-    )
+    yahoo_ticker: str  # Yahoo Finance ticker (kept as yahoo_ticker for backwards compat)
     ib_symbol: str
     ib_exchange: str
     ib_sec_type: str  # "STK" / "FUT" / "CASH" / "CRYPTO" / "CFD"
@@ -117,7 +117,7 @@ def _load_registry() -> dict[str, SymbolEntry]:
             f"Run: python scripts/generate_symbol_registry.py"
         )
     try:
-        with open(_REGISTRY_PATH, encoding="utf-8") as f:
+        with _REGISTRY_PATH.open(encoding="utf-8") as f:
             raw: dict[str, dict[str, Any]] = json.load(f)
     except json.JSONDecodeError as e:
         raise ValueError(
@@ -145,9 +145,7 @@ def _load_registry() -> dict[str, SymbolEntry]:
             exchange_suffix=data.get("exchange_suffix"),
             leveraged_etf=data.get("leveraged_etf", False),
             multiplier=data.get("multiplier"),
-            margin_per_contract=data.get(
-                "margin"
-            ),  # JSON "margin" → field "margin_per_contract"
+            margin_per_contract=data.get("margin"),  # JSON "margin" → field "margin_per_contract"
             margin_pct=data.get("margin_pct"),
             commission_per_side=data.get(
                 "commission"
@@ -211,8 +209,7 @@ def validate_correlated_pairs() -> list[str]:
                 issues.append(f"{partner} in {sym}'s correlated set but has no entry")
             elif sym not in CORRELATED_PAIRS[partner]:
                 issues.append(
-                    f"{sym} <-> {partner} asymmetry: "
-                    f"{sym} lists {partner} but not vice versa"
+                    f"{sym} <-> {partner} asymmetry: {sym} lists {partner} but not vice versa"
                 )
     return issues
 
@@ -375,9 +372,7 @@ def is_us_stock(symbol: str) -> bool:
     return not is_emerging(symbol)
 
 
-def is_leveraged_etf(
-    symbol: str, leveraged_set: AbstractSet[str] | None = None
-) -> bool:
+def is_leveraged_etf(symbol: str, leveraged_set: AbstractSet[str] | None = None) -> bool:
     """Check if symbol is a leveraged ETF."""
     entry = get(symbol)
     if entry and entry.leveraged_etf:
@@ -435,9 +430,7 @@ _EUROPEAN_SUFFIXES: frozenset[str] = frozenset(
     {"L", "MC", "PA", "MI", "DE", "AS", "SW", "OL", "AT", "LS", "HE", "CO", "ST"}
 )
 _ASIAN_SUFFIXES: frozenset[str] = frozenset({"T", "SI", "HK", "NS", "AX", "TW", "KS"})
-_EMERGING_SUFFIXES: frozenset[str] = frozenset(
-    {"BA", "JO", "SA", "MX", "JK", "BK", "SN"}
-)
+_EMERGING_SUFFIXES: frozenset[str] = frozenset({"BA", "JO", "SA", "MX", "JK", "BK", "SN"})
 
 
 def get_market_group(symbol: str, leveraged_set: AbstractSet[str] | None = None) -> str:
@@ -471,9 +464,7 @@ def get_market_group(symbol: str, leveraged_set: AbstractSet[str] | None = None)
     return "us_stock"
 
 
-def classify_asset(
-    symbol: str, leveraged_set: AbstractSet[str] | None = None
-) -> AssetType:
+def classify_asset(symbol: str, leveraged_set: AbstractSet[str] | None = None) -> AssetType:
     """Classify a symbol into its asset type.
 
     Priority order matches production scanning order.
@@ -661,9 +652,7 @@ FUTURES_REGISTRY: dict[str, SymbolEntry] = {
 FOREX_REGISTRY: dict[str, SymbolEntry] = {
     sym: e for sym, e in REGISTRY.items() if e.type == "forex"
 }
-CFD_REGISTRY: dict[str, SymbolEntry] = {
-    sym: e for sym, e in REGISTRY.items() if e.type == "cfd"
-}
+CFD_REGISTRY: dict[str, SymbolEntry] = {sym: e for sym, e in REGISTRY.items() if e.type == "cfd"}
 
 
 # =============================================================================
@@ -694,12 +683,12 @@ def parse_symbol(symbol: str) -> dict[str, str]:
             "currency": entry.currency,
         }
         if entry.type == "future":
-            from datetime import date
+            from datetime import UTC, datetime
 
             from src.core.futures_roll import get_front_month
 
             front_month = get_front_month(
-                date.today(),
+                datetime.now(tz=UTC).date(),
                 roll_days=entry.roll_days,
                 cycle=entry.cycle or "quarterly",
                 expiry_rule=entry.expiry_rule or "third_friday",
@@ -782,19 +771,13 @@ def get_symbols_by_timeframe(tf: str) -> list[str]:
 # These sets contain UPPER-CASED symbols matching the old symbol_classifier.py format.
 # The old sets had 164/73/6 entries; ours are computed from the registry.
 EUROPEAN_SYMBOLS: set[str] = {
-    sym.upper()
-    for sym, e in REGISTRY.items()
-    if e.region == "european" and e.type == "stock"
+    sym.upper() for sym, e in REGISTRY.items() if e.region == "european" and e.type == "stock"
 }
 ASIAN_SYMBOLS: set[str] = {
-    sym.upper()
-    for sym, e in REGISTRY.items()
-    if e.region == "asian" and e.type == "stock"
+    sym.upper() for sym, e in REGISTRY.items() if e.region == "asian" and e.type == "stock"
 }
 EMERGING_SYMBOLS: set[str] = {
-    sym.upper()
-    for sym, e in REGISTRY.items()
-    if e.region == "emerging" and e.type == "stock"
+    sym.upper() for sym, e in REGISTRY.items() if e.region == "emerging" and e.type == "stock"
 }
 
 # Alias used in symbol_utils.py

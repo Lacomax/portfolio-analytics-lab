@@ -23,10 +23,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -46,9 +45,7 @@ from src.core.symbol_registry import (
     is_futures,
     is_international,
 )
-from src.core.trading_config import HybridCryptoConfig, HybridStockConfig
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
-from src.market_data.hybrid_fetcher import HybridFetcher
 from src.paper_trading.constants import (
     BATCH_TIMEOUT,
     CORRELATION_CACHE_TTL,
@@ -57,13 +54,19 @@ from src.paper_trading.constants import (
     MIN_TREND_BARS,
     PRICE_CACHE_TTL,
 )
-from src.paper_trading.portfolio import Portfolio
-from src.paper_trading.state_manager import StateManager
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.signals.validation import is_valid_signal, validate_signal
-from src.utils.price_fetcher import PriceFetcher
 from src.utils.timeframe import get_timeframe as _get_timeframe_shared
 from src.utils.validation import OHLCVValidator
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from src.core.trading_config import HybridCryptoConfig, HybridStockConfig
+    from src.market_data.hybrid_fetcher import HybridFetcher
+    from src.paper_trading.portfolio import Portfolio
+    from src.paper_trading.state_manager import StateManager
+    from src.utils.price_fetcher import PriceFetcher
 
 logger = logging.getLogger(__name__)
 
@@ -163,9 +166,7 @@ class Scanner:
         self._CORRELATION_CACHE_TTL = CORRELATION_CACHE_TTL
 
         # Persistent ThreadPoolExecutor to avoid thread churn
-        self._scan_executor = ThreadPoolExecutor(
-            max_workers=8, thread_name_prefix="scan"
-        )
+        self._scan_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="scan")
 
         # OHLCV data validator (catches bad data before scoring)
         self._ohlcv_validator = OHLCVValidator()
@@ -243,9 +244,7 @@ class Scanner:
             if df is not None and not df.empty:
                 with self._correlation_cache_lock:
                     self._correlation_cache[cache_key] = (df, now)
-                    self._logger.debug(
-                        f"CORR_CACHE STORED: {cache_key} ({len(df)} rows)"
-                    )
+                    self._logger.debug(f"CORR_CACHE STORED: {cache_key} ({len(df)} rows)")
             return df
         except Exception as e:
             self._logger.debug(f"Price data fetch error for {symbol}: {e}")
@@ -255,9 +254,7 @@ class Scanner:
     # SIGNAL EVALUATION
     # =========================================================================
 
-    def evaluate_signal(
-        self, symbol: str, df: pd.DataFrame | None = None
-    ) -> dict[str, Any] | None:
+    def evaluate_signal(self, symbol: str, df: pd.DataFrame | None = None) -> dict[str, Any] | None:
         """Evaluate trading signal for a symbol."""
         try:
             if df is None:
@@ -302,11 +299,10 @@ class Scanner:
                 if now - cache_time < PRICE_CACHE_TTL * 2:
                     if is_valid_signal(cached, log_rejections=False):
                         return cached
-                    else:
-                        self._logger.warning(
-                            f"[CACHE_INVALID] {symbol} - Cached signal failed validation, regenerating"
-                        )
-                        del self._signal_cache[cache_key]
+                    self._logger.warning(
+                        f"[CACHE_INVALID] {symbol} - Cached signal failed validation, regenerating"
+                    )
+                    del self._signal_cache[cache_key]
 
         signal = self.evaluate_signal(symbol)
         if signal:
@@ -414,10 +410,7 @@ class Scanner:
             for existing_symbol in symbols_to_check:
                 try:
                     existing_data = self.get_cached_price_data(existing_symbol)
-                    if (
-                        existing_data is None
-                        or len(existing_data) < MIN_CORRELATION_DATA_POINTS
-                    ):
+                    if existing_data is None or len(existing_data) < MIN_CORRELATION_DATA_POINTS:
                         continue
 
                     combined = pd.DataFrame(
@@ -482,10 +475,7 @@ class Scanner:
                         continue
                     existing_data, _ = self._correlation_cache[pos_cache_key]
 
-                if (
-                    existing_data is None
-                    or len(existing_data) < MIN_CORRELATION_DATA_POINTS
-                ):
+                if existing_data is None or len(existing_data) < MIN_CORRELATION_DATA_POINTS:
                     continue
 
                 try:
@@ -498,9 +488,7 @@ class Scanner:
                     if abs(corr) >= threshold:
                         return False, f"Correlation with {existing_symbol} ({corr:.2f})"
                 except Exception as e:
-                    self._logger.debug(
-                        f"Correlation calc error for {existing_symbol}: {e}"
-                    )
+                    self._logger.debug(f"Correlation calc error for {existing_symbol}: {e}")
                     continue
 
             return True, "OK"
@@ -554,11 +542,11 @@ class Scanner:
 
         with ThreadPoolExecutor(max_workers=4) as executor:
             for timeframe, tf_symbols in by_timeframe.items():
-                tf_symbols = self.sort_symbols_by_priority(tf_symbols)
+                sorted_symbols = self.sort_symbols_by_priority(tf_symbols)
 
                 # Filter by market hours
                 symbols_to_fetch = []
-                for symbol in tf_symbols:
+                for symbol in sorted_symbols:
                     # Crypto 24/7, CME/Forex/CFDs ~23h/day — skip stock hours check
                     if (
                         not is_crypto(symbol)
@@ -576,9 +564,7 @@ class Scanner:
 
                 period = "60d" if timeframe in ["4h", "1h"] else "5d"
 
-                self._logger.info(
-                    f"Batch fetching {len(symbols_to_fetch)} symbols ({timeframe})"
-                )
+                self._logger.info(f"Batch fetching {len(symbols_to_fetch)} symbols ({timeframe})")
                 future = executor.submit(
                     self._data_fetcher.fetch_batch,
                     symbols_to_fetch,
@@ -613,14 +599,10 @@ class Scanner:
                         # Validate OHLCV data quality before scoring
                         validation = self._ohlcv_validator.validate(df, symbol)
                         if not validation.is_valid:
-                            self._logger.warning(
-                                "[OHLCV_REJECT] %s: %s", symbol, validation.errors
-                            )
+                            self._logger.warning("[OHLCV_REJECT] %s: %s", symbol, validation.errors)
                             continue
 
-                        scorer = _get_scorer_for_symbol(
-                            symbol, self.config, self.strategy
-                        )
+                        scorer = _get_scorer_for_symbol(symbol, self.config, self.strategy)
                         signal_obj = scorer.generate_signal(df, symbol)
                         if signal_obj is None or signal_obj.score == 0:
                             continue
@@ -660,22 +642,14 @@ class Scanner:
                         # Calculate shares (max_position_pct is stored as 20.0 = 20%)
                         # Futures/forex/CFDs use margin-based sizing in entry_pipeline,
                         # so scanner provides placeholder shares=1 to pass the early check.
-                        if (
-                            is_futures(symbol)
-                            or is_forex(symbol)
-                            or is_cfd_index(symbol)
-                        ):
+                        if is_futures(symbol) or is_forex(symbol) or is_cfd_index(symbol):
                             # Margin instruments: entry_pipeline recalculates proper size
                             signal["shares"] = 1
                         else:
-                            equity = min(
-                                p.get_equity() for p in self.portfolios.values()
-                            )
+                            equity = min(p.get_equity() for p in self.portfolios.values())
                             max_position_pct = self.config.positions.max_position_pct
                             vix_adjustment = get_vix_adjustment()
-                            max_position = (
-                                equity * (max_position_pct / 100) * vix_adjustment
-                            )
+                            max_position = equity * (max_position_pct / 100) * vix_adjustment
                             signal_price = price if price else signal_obj.price
                             if signal_price > 0:
                                 price_usd = get_price_in_usd(signal_price, symbol)
@@ -684,9 +658,7 @@ class Scanner:
                                 if not is_crypto_sym:
                                     shares = int(shares)
                                 signal["shares"] = (
-                                    shares
-                                    if shares >= (0.01 if is_crypto_sym else 1)
-                                    else 0
+                                    shares if shares >= (0.01 if is_crypto_sym else 1) else 0
                                 )
                             else:
                                 signal["shares"] = 0
@@ -727,12 +699,7 @@ class Scanner:
                 else:
                     regime_ok = regime in ["BEAR", "SIDEWAYS"]
 
-            if (
-                regime_ok
-                and quality in ("EXCELLENT", "GOOD")
-                and score >= 40
-                and rr >= 1.1
-            ):
+            if regime_ok and quality in ("EXCELLENT", "GOOD") and score >= 40 and rr >= 1.1:
                 symbols_to_prefetch.add(str(sym))
 
         symbols_to_prefetch.discard("")
@@ -805,11 +772,7 @@ class Scanner:
 
             # Sector regime check — skip for crypto only (matches entry_pipeline)
             sector_regime_ok = True
-            if (
-                direction != "NEUTRAL"
-                and self.sector_regime is not None
-                and not is_crypto_sym
-            ):
+            if direction != "NEUTRAL" and self.sector_regime is not None and not is_crypto_sym:
                 try:
                     can_trade, _, _ = self.sector_regime.should_trade_with_sector(
                         sym, "long" if is_long else "short"
@@ -837,11 +800,10 @@ class Scanner:
                                 momentum_bars_count += 1
                             else:
                                 break
+                        elif closes[-i] < closes[-i - 1]:
+                            momentum_bars_count += 1
                         else:
-                            if closes[-i] < closes[-i - 1]:
-                                momentum_bars_count += 1
-                            else:
-                                break
+                            break
                     momentum_ok = momentum_bars_count >= 2
 
                     vol_col = "volume" if "volume" in df.columns else "Volume"
@@ -896,9 +858,7 @@ class Scanner:
                     continue
                 if _pn == "max":
                     max_cfg = self.config.max_portfolio
-                    entry_cfg = (
-                        max_cfg.entry_crypto if is_crypto_sym else max_cfg.entry_stock
-                    )
+                    entry_cfg = max_cfg.entry_crypto if is_crypto_sym else max_cfg.entry_stock
                     if entry_cfg is None:
                         _portfolio_criteria[_pn] = False
                         continue
@@ -940,7 +900,7 @@ class Scanner:
                 _portfolio_criteria[_pn] = True
 
             # Timestamps and thresholds for halt/cooling flags
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
             vix_halt_level = 35.0
             try:
                 vix_halt_level = self.config.circuit_breakers.vix_halt_level  # type: ignore[attr-defined]
@@ -1010,9 +970,7 @@ class Scanner:
                                 flags.append("~")
                                 continue
                         except Exception:
-                            self._logger.debug(
-                                "EOD check error for %s", sym, exc_info=True
-                            )
+                            self._logger.debug("EOD check error for %s", sym, exc_info=True)
 
                     can = False
                     reason = ""
@@ -1035,10 +993,7 @@ class Scanner:
                             and snapshot.num_crypto >= limits.max_crypto
                         ):
                             reason = "Max crypto positions"
-                        elif (
-                            is_crypto_futures(sym)
-                            and snapshot.num_futures >= limits.max_futures
-                        ):
+                        elif is_crypto_futures(sym) and snapshot.num_futures >= limits.max_futures:
                             reason = "Max futures positions"
                         elif is_cfd_index(sym) and snapshot.num_cfds >= limits.max_cfds:
                             reason = "Max CFD positions"

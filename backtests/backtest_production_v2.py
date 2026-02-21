@@ -55,7 +55,7 @@ import time
 import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # M6 FIX: Filter only relevant warning categories instead of suppressing all
@@ -103,12 +103,7 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 
 _CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "backtest_cache"
 _CACHE_FILE = _CACHE_DIR / "production_v2_ohlcv.pkl"
-_CPCV_CACHE = (
-    Path(__file__).resolve().parent.parent
-    / "data"
-    / "cpcv_results"
-    / "cache_phase0.pkl"
-)
+_CPCV_CACHE = Path(__file__).resolve().parent.parent / "data" / "cpcv_results" / "cache_phase0.pkl"
 
 # =============================================================================
 # SYMBOL LOADING FROM VALIDATED WATCHLIST
@@ -210,36 +205,35 @@ def _get_market_for_symbol(symbol: str) -> str:
         return "NYSE"
     if "-USD" in symbol:
         return "CRYPTO"  # No EOD for crypto
-    elif symbol.endswith(".L"):
+    if symbol.endswith(".L"):
         return "LSE"
-    elif symbol.endswith(".DE"):
+    if symbol.endswith(".DE"):
         return "XETRA"
-    elif symbol.endswith(".PA"):
+    if symbol.endswith(".PA"):
         return "EPA"
-    elif symbol.endswith(".AS"):
+    if symbol.endswith(".AS"):
         return "AMS"
-    elif symbol.endswith(".MC"):
+    if symbol.endswith(".MC"):
         return "BME"
-    elif symbol.endswith(".MI"):
+    if symbol.endswith(".MI"):
         return "MIL"
-    elif symbol.endswith(".SW"):
+    if symbol.endswith(".SW"):
         return "SWX"
-    elif symbol.endswith(".T"):
+    if symbol.endswith(".T"):
         return "TSE"
-    elif symbol.endswith(".HK"):
+    if symbol.endswith(".HK"):
         return "HKEX"
-    elif symbol.endswith(".SI"):
+    if symbol.endswith(".SI"):
         return "SGX"
-    elif symbol.endswith(".NS"):
+    if symbol.endswith(".NS"):
         return "NSE"
-    elif symbol.endswith(".AX"):
+    if symbol.endswith(".AX"):
         return "ASX"
-    elif symbol.endswith(".KS"):
+    if symbol.endswith(".KS"):
         return "KRX"
-    elif symbol.endswith((".BA", ".JO", ".SN")):
+    if symbol.endswith((".BA", ".JO", ".SN")):
         return "EMERGING"
-    else:
-        return "NYSE"  # Default US
+    return "NYSE"  # Default US
 
 
 # Fallback symbol lists (used if watchlist not found)
@@ -368,9 +362,7 @@ def _build_snapshot(
         and not is_cfd_index(s)
     )
     num_us = sum(1 for s in open_syms if is_us_stock(s))
-    num_intl = sum(
-        1 for s in open_syms if is_european(s) or is_asian(s) or is_emerging(s)
-    )
+    num_intl = sum(1 for s in open_syms if is_european(s) or is_asian(s) or is_emerging(s))
     num_lev = sum(1 for s in open_syms if is_leveraged_etf(s, config.leveraged_etfs))
     num_futures = sum(1 for s in open_syms if is_futures(s))
     num_forex = sum(1 for s in open_syms if is_forex(s))
@@ -426,9 +418,7 @@ def _precompute_symbol_data(
     region = _get_region_for_symbol(symbol)
 
     # Compute ATR for all bars
-    atr_values = calculate_atr(
-        df["high"].values, df["low"].values, df["close"].values, 14
-    )
+    atr_values = calculate_atr(df["high"].values, df["low"].values, df["close"].values, 14)
 
     # Normalize timestamps to naive UTC for cross-symbol timeline comparison
     if hasattr(df.index, "tz") and df.index.tz is not None:
@@ -545,7 +535,7 @@ def _download_vix_daily(months: int = 3) -> dict[str, float]:
     if download fails.
     """
     try:
-        end = datetime.now()
+        end = datetime.now(tz=UTC)
         start = end - timedelta(days=months * 30 + 10)
         ticker = yf.Ticker("^VIX")
         df = ticker.history(start=start, end=end, interval="1d")
@@ -553,9 +543,7 @@ def _download_vix_daily(months: int = 3) -> dict[str, float]:
             return {}
         vix_daily: dict[str, float] = {}
         for idx, row in df.iterrows():
-            date_str = (
-                idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
-            )
+            date_str = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
             close_col = "Close" if "Close" in df.columns else "close"
             vix_daily[date_str] = float(row[close_col])
         return vix_daily
@@ -613,8 +601,7 @@ class ProductionBacktesterV2:
 
         initial_capital = self.config.initial_capital
         self.results = {
-            name: PortfolioResult(name=name, equity=initial_capital)
-            for name in self.PORTFOLIOS
+            name: PortfolioResult(name=name, equity=initial_capital) for name in self.PORTFOLIOS
         }
 
     @staticmethod
@@ -647,11 +634,9 @@ class ProductionBacktesterV2:
 
         yahoo_ticker = self._get_yahoo_ticker(symbol)
         try:
-            end = datetime.now()
+            end = datetime.now(tz=UTC)
             start = end - timedelta(days=self.months * 30 + 10)
-            df = yf.Ticker(yahoo_ticker).history(
-                start=start, end=end, interval=interval
-            )
+            df = yf.Ticker(yahoo_ticker).history(start=start, end=end, interval=interval)
             if df.empty or len(df) < 60:
                 self._data_cache[cache_key] = None
                 return None
@@ -694,7 +679,8 @@ class ProductionBacktesterV2:
             # Try production cache first
             if _CACHE_FILE.exists():
                 age_h = (
-                    datetime.now() - datetime.fromtimestamp(_CACHE_FILE.stat().st_mtime)
+                    datetime.now(tz=UTC)
+                    - datetime.fromtimestamp(_CACHE_FILE.stat().st_mtime, tz=UTC)
                 ).total_seconds() / 3600
                 print(f"  Loading production cache ({age_h:.1f}h old)...")
                 with open(_CACHE_FILE, "rb") as f:
@@ -704,7 +690,8 @@ class ProductionBacktesterV2:
             # Try CPCV cache as fallback
             if _CPCV_CACHE.exists():
                 age_h = (
-                    datetime.now() - datetime.fromtimestamp(_CPCV_CACHE.stat().st_mtime)
+                    datetime.now(tz=UTC)
+                    - datetime.fromtimestamp(_CPCV_CACHE.stat().st_mtime, tz=UTC)
                 ).total_seconds() / 3600
                 print(f"  CPCV cache found ({age_h:.1f}h old), converting...")
                 with open(_CPCV_CACHE, "rb") as f:
@@ -816,9 +803,7 @@ class ProductionBacktesterV2:
         print(f"{len(vix_daily)} daily values" if vix_daily else "FALLBACK (20.0)")
 
         # Phase 1: Precompute signals for all symbols
-        print(
-            f"--- Phase 1: Precomputing signals for {len(work_items)} symbols ({mode}) ---"
-        )
+        print(f"--- Phase 1: Precomputing signals for {len(work_items)} symbols ({mode}) ---")
         t0 = time.time()
 
         symbol_data_list: list[SymbolData] = []
@@ -829,9 +814,7 @@ class ProductionBacktesterV2:
                 if sd is not None:
                     symbol_data_list.append(sd)
                     if len(symbol_data_list) % 10 == 0:
-                        print(
-                            f"  [{len(symbol_data_list)}/{len(work_items)}] precomputed"
-                        )
+                        print(f"  [{len(symbol_data_list)}/{len(work_items)}] precomputed")
         else:
             completed = 0
             with ProcessPoolExecutor(max_workers=self.workers) as pool:
@@ -855,10 +838,7 @@ class ProductionBacktesterV2:
                         completed += 1
                         if completed % 10 == 0 or completed == len(futures):
                             elapsed = time.time() - t0
-                            print(
-                                f"  [{completed}/{len(futures)}] "
-                                f"{elapsed:.0f}s elapsed"
-                            )
+                            print(f"  [{completed}/{len(futures)}] {elapsed:.0f}s elapsed")
                     except Exception as e:
                         print(f"  ERROR precomputing {sym}: {e}")
 
@@ -896,17 +876,12 @@ class ProductionBacktesterV2:
 
         elapsed2 = time.time() - t1
         total_elapsed = time.time() - t0
-        print(
-            f"\n--- Phase 2 complete: {elapsed2:.1f}s ---"
-            f"\n--- Total: {total_elapsed:.1f}s ---\n"
-        )
+        print(f"\n--- Phase 2 complete: {elapsed2:.1f}s ---\n--- Total: {total_elapsed:.1f}s ---\n")
 
     def print_results(self):
         total_symbols = sum(len(v) for v in self.symbols.values())
         print(f"\n{'=' * 130}")
-        print(
-            f"COMBINED RESULTS - ALL 5 PORTFOLIOS ({total_symbols} Symbols, 8 Instrument Types)"
-        )
+        print(f"COMBINED RESULTS - ALL 5 PORTFOLIOS ({total_symbols} Symbols, 8 Instrument Types)")
         print(f"{'=' * 130}\n")
 
         header = (
@@ -917,9 +892,7 @@ class ProductionBacktesterV2:
         print(header)
         print("-" * 130)
 
-        sorted_results = sorted(
-            self.results.values(), key=lambda x: x.total_pnl, reverse=True
-        )
+        sorted_results = sorted(self.results.values(), key=lambda x: x.total_pnl, reverse=True)
 
         for r in sorted_results:
             ct = len(r.crypto_trades)
@@ -964,9 +937,7 @@ class ProductionBacktesterV2:
             for reason, count in r.exit_reason_counts().items():
                 all_exit_counts[reason] = all_exit_counts.get(reason, 0) + count
 
-        for reason, count in sorted(
-            all_exit_counts.items(), key=lambda x: x[1], reverse=True
-        ):
+        for reason, count in sorted(all_exit_counts.items(), key=lambda x: x[1], reverse=True):
             print(f"  {reason:<25} {count:>6} trades")
 
         # Verification: HYBRID crypto should match SMART crypto
@@ -980,26 +951,14 @@ class ProductionBacktesterV2:
         max_pf = self.results["MAX"]
 
         print("\nCRYPTO comparison (HYBRID should use SMART logic):")
-        print(
-            f"  HYBRID crypto: {len(hybrid.crypto_trades)} trades, ${hybrid.crypto_pnl:,.0f} P&L"
-        )
-        print(
-            f"  SMART crypto:  {len(smart.crypto_trades)} trades, ${smart.crypto_pnl:,.0f} P&L"
-        )
-        print(
-            f"  MAX crypto:    {len(max_pf.crypto_trades)} trades, ${max_pf.crypto_pnl:,.0f} P&L"
-        )
+        print(f"  HYBRID crypto: {len(hybrid.crypto_trades)} trades, ${hybrid.crypto_pnl:,.0f} P&L")
+        print(f"  SMART crypto:  {len(smart.crypto_trades)} trades, ${smart.crypto_pnl:,.0f} P&L")
+        print(f"  MAX crypto:    {len(max_pf.crypto_trades)} trades, ${max_pf.crypto_pnl:,.0f} P&L")
 
         print("\nSTOCKS comparison (HYBRID should use CARVER logic):")
-        print(
-            f"  HYBRID stocks: {len(hybrid.stock_trades)} trades, ${hybrid.stock_pnl:,.0f} P&L"
-        )
-        print(
-            f"  CARVER stocks: {len(carver.stock_trades)} trades, ${carver.stock_pnl:,.0f} P&L"
-        )
-        print(
-            f"  MAX stocks:    {len(max_pf.stock_trades)} trades, ${max_pf.stock_pnl:,.0f} P&L"
-        )
+        print(f"  HYBRID stocks: {len(hybrid.stock_trades)} trades, ${hybrid.stock_pnl:,.0f} P&L")
+        print(f"  CARVER stocks: {len(carver.stock_trades)} trades, ${carver.stock_pnl:,.0f} P&L")
+        print(f"  MAX stocks:    {len(max_pf.stock_trades)} trades, ${max_pf.stock_pnl:,.0f} P&L")
 
         print(f"\n{'=' * 110}")
         winner = sorted_results[0]
@@ -1042,15 +1001,11 @@ class ProductionBacktesterV2:
             )
 
         # Sort by P&L
-        sorted_symbols = sorted(
-            symbol_stats.items(), key=lambda x: x[1]["pnl"], reverse=True
-        )
+        sorted_symbols = sorted(symbol_stats.items(), key=lambda x: x[1]["pnl"], reverse=True)
 
         # Top performers
         print("TOP 15 SYMBOLS (by P&L):")
-        print(
-            f"{'Symbol':<12} {'Region':<8} {'Trades':>6} {'WR%':>6} {'PF':>6} {'P&L':>10}"
-        )
+        print(f"{'Symbol':<12} {'Region':<8} {'Trades':>6} {'WR%':>6} {'PF':>6} {'P&L':>10}")
         print("-" * 60)
         for symbol, stats in sorted_symbols[:15]:
             wr = stats["wins"] / stats["trades"] * 100 if stats["trades"] > 0 else 0
@@ -1067,9 +1022,7 @@ class ProductionBacktesterV2:
 
         # Bottom performers
         print("\nBOTTOM 15 SYMBOLS (by P&L):")
-        print(
-            f"{'Symbol':<12} {'Region':<8} {'Trades':>6} {'WR%':>6} {'PF':>6} {'P&L':>10}"
-        )
+        print(f"{'Symbol':<12} {'Region':<8} {'Trades':>6} {'WR%':>6} {'PF':>6} {'P&L':>10}")
         print("-" * 60)
         for symbol, stats in sorted_symbols[-15:]:
             wr = stats["wins"] / stats["trades"] * 100 if stats["trades"] > 0 else 0
@@ -1099,13 +1052,9 @@ class ProductionBacktesterV2:
             if trade.pnl > 0:
                 exit_stats[reason]["wins"] += 1
 
-        print(
-            f"{'Exit Reason':<25} {'Trades':>7} {'WR%':>7} {'Avg P&L':>10} {'Total P&L':>12}"
-        )
+        print(f"{'Exit Reason':<25} {'Trades':>7} {'WR%':>7} {'Avg P&L':>10} {'Total P&L':>12}")
         print("-" * 70)
-        for reason, stats in sorted(
-            exit_stats.items(), key=lambda x: x[1]["pnl"], reverse=True
-        ):
+        for reason, stats in sorted(exit_stats.items(), key=lambda x: x[1]["pnl"], reverse=True):
             wr = stats["wins"] / stats["trades"] * 100 if stats["trades"] > 0 else 0
             avg = stats["pnl"] / stats["trades"] if stats["trades"] > 0 else 0
             print(
@@ -1122,9 +1071,7 @@ class ProductionBacktesterV2:
         )
         print("-" * 80)
 
-        for pf in sorted(
-            self.results.values(), key=lambda x: x.total_pnl, reverse=True
-        ):
+        for pf in sorted(self.results.values(), key=lambda x: x.total_pnl, reverse=True):
             trades = pf.trades
             if not trades:
                 continue
@@ -1162,9 +1109,7 @@ class ProductionBacktesterV2:
 
         print(f"{'Region':<12} {'Trades':>8} {'WR%':>8} {'P&L':>12} {'Avg P&L':>10}")
         print("-" * 55)
-        for region, stats in sorted(
-            region_stats.items(), key=lambda x: x[1]["pnl"], reverse=True
-        ):
+        for region, stats in sorted(region_stats.items(), key=lambda x: x[1]["pnl"], reverse=True):
             wr = stats["wins"] / stats["trades"] * 100 if stats["trades"] > 0 else 0
             avg = stats["pnl"] / stats["trades"] if stats["trades"] > 0 else 0
             print(
@@ -1177,9 +1122,7 @@ class ProductionBacktesterV2:
         print(f"{'=' * 110}\n")
 
         # Find symbols to potentially remove (consistent losers)
-        losers = [
-            s for s, st in sorted_symbols if st["pnl"] < -100 and st["trades"] >= 3
-        ]
+        losers = [s for s, st in sorted_symbols if st["pnl"] < -100 and st["trades"] >= 3]
         if losers:
             print(f"[!] Consider REMOVING ({len(losers)} symbols with P&L < -$100):")
             for sym in losers[:10]:
@@ -1187,9 +1130,7 @@ class ProductionBacktesterV2:
                 print(f"    {sym}: ${stats['pnl']:.0f} ({stats['trades']} trades)")
 
         # Find top performers to potentially increase allocation
-        winners = [
-            s for s, st in sorted_symbols if st["pnl"] > 100 and st["trades"] >= 3
-        ]
+        winners = [s for s, st in sorted_symbols if st["pnl"] > 100 and st["trades"] >= 3]
         if winners:
             print(
                 f"\n[+] Consider INCREASING allocation ({len(winners)} symbols with P&L > +$100):"
@@ -1197,9 +1138,7 @@ class ProductionBacktesterV2:
             for sym in winners[:10]:
                 stats = symbol_stats[sym]
                 wr = stats["wins"] / stats["trades"] * 100
-                print(
-                    f"    {sym}: ${stats['pnl']:.0f} ({stats['trades']} trades, {wr:.0f}% WR)"
-                )
+                print(f"    {sym}: ${stats['pnl']:.0f} ({stats['trades']} trades, {wr:.0f}% WR)")
 
         # Exit strategy recommendations
         print("\n[*] Exit Strategy Analysis:")
@@ -1229,9 +1168,7 @@ class ProductionBacktesterV2:
                     f"\n    {time_exit_key}: {time_exit.get('trades', 0)} trades, avg ${avg_time:.2f}"
                 )
                 if avg_time < -5:
-                    print(
-                        "    --> TIME_EXIT hurting crypto, consider extending to 36h or 48h"
-                    )
+                    print("    --> TIME_EXIT hurting crypto, consider extending to 36h or 48h")
 
         print(f"\n{'=' * 110}\n")
 
@@ -1240,9 +1177,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--months", type=int, default=3)
     parser.add_argument("--quick", action="store_true")
-    parser.add_argument(
-        "--analyze", action="store_true", help="Include detailed analysis"
-    )
+    parser.add_argument("--analyze", action="store_true", help="Include detailed analysis")
     parser.add_argument(
         "--skip-download",
         action="store_true",

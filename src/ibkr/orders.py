@@ -19,12 +19,15 @@ Requires:
 from __future__ import annotations
 
 import logging
+import sys
 import time as _time
-from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
 
 try:
     from ib_async import (
@@ -392,9 +395,7 @@ class OrderInfo:
     def to_dict(self) -> dict[str, Any]:
         return {
             "order_id": self.order_id,
-            "symbol": self.contract.symbol
-            if hasattr(self.contract, "symbol")
-            else "Unknown",
+            "symbol": self.contract.symbol if hasattr(self.contract, "symbol") else "Unknown",
             "action": self.action,
             "quantity": self.quantity,
             "order_type": self.order_type,
@@ -561,18 +562,14 @@ class OrderManager:
 
             # Now create and submit bracket orders with correct parentId
             if has_brackets:
-                bracket_orders = self._create_bracket_orders(
-                    order_request, parent_order_id
-                )
+                bracket_orders = self._create_bracket_orders(order_request, parent_order_id)
                 for i, bracket_order in enumerate(bracket_orders):
                     # Last bracket order triggers transmission of all orders
                     is_last = i == len(bracket_orders) - 1
                     bracket_order.transmit = is_last
                     # TWS API: 50ms delay between bracket submissions prevents Error 10006
                     _time.sleep(0.05)
-                    bracket_trade = self.ib.placeOrder(
-                        order_request.contract, bracket_order
-                    )
+                    bracket_trade = self.ib.placeOrder(order_request.contract, bracket_order)
                     self.active_orders[bracket_trade.order.orderId] = bracket_trade
                     logger.info(
                         f"Bracket order placed: ID={bracket_trade.order.orderId}, transmit={is_last}"
@@ -619,10 +616,7 @@ class OrderManager:
 
         # Stop Loss (with tick size rounding to avoid Error 110)
         if order_request.stop_loss:
-            sl_price = (
-                round_to_tick_size(order_request.stop_loss, tick)
-                or order_request.stop_loss
-            )
+            sl_price = round_to_tick_size(order_request.stop_loss, tick) or order_request.stop_loss
             sl_order = StopOrder(
                 action=opposite_action,
                 totalQuantity=order_request.quantity,
@@ -644,8 +638,7 @@ class OrderManager:
                 else tick
             )
             tp_price = (
-                round_to_tick_size(order_request.take_profit, tp_tick)
-                or order_request.take_profit
+                round_to_tick_size(order_request.take_profit, tp_tick) or order_request.take_profit
             )
             tp_order = LimitOrder(
                 action=opposite_action,
@@ -679,9 +672,7 @@ class OrderManager:
 
         # Validate quantity
         if order_request.quantity <= 0:
-            validation_errors.append(
-                f"Quantity must be positive: {order_request.quantity}"
-            )
+            validation_errors.append(f"Quantity must be positive: {order_request.quantity}")
 
         # Validate action
         if order_request.action not in ["BUY", "SELL"]:
@@ -701,9 +692,7 @@ class OrderManager:
             if not order_request.stop_price:
                 validation_errors.append("Stop price required for STOP order")
             elif order_request.stop_price <= 0:
-                validation_errors.append(
-                    f"Stop price must be positive: {order_request.stop_price}"
-                )
+                validation_errors.append(f"Stop price must be positive: {order_request.stop_price}")
 
         # Validate trailing amount for TRAILING_STOP
         if order_request.order_type == OrderType.TRAILING_STOP:
@@ -755,9 +744,7 @@ class OrderManager:
                                 "Insufficient buying power",
                                 required=estimated_cost,
                                 available=buying_power,
-                                symbol=getattr(
-                                    order_request.contract, "symbol", "Unknown"
-                                ),
+                                symbol=getattr(order_request.contract, "symbol", "Unknown"),
                             )
 
             except IBKRInsufficientFundsError:
@@ -776,9 +763,7 @@ class OrderManager:
                 symbol=getattr(order_request.contract, "symbol", "Unknown"),
             )
 
-    def _on_order_error(
-        self, reqId: int, errorCode: int, errorString: str, *args: Any
-    ) -> None:
+    def _on_order_error(self, reqId: int, errorCode: int, errorString: str, *args: Any) -> None:
         """IB errorEvent callback — capture rejection reasons per order."""
         if reqId > 0:
             self._last_error_messages[reqId] = f"Error {errorCode}: {errorString}"
@@ -789,11 +774,11 @@ class OrderManager:
 
     def _on_order_status(self, trade: Any) -> None:
         """IB orderStatusEvent callback — move terminal orders to completed."""
-        _TERMINAL = {"Filled", "Cancelled", "Inactive", "ApiCancelled"}
+        _terminal = {"Filled", "Cancelled", "Inactive", "ApiCancelled"}
         try:
             oid = trade.order.orderId
             status = trade.orderStatus.status
-            if status in _TERMINAL and oid in self.active_orders:
+            if status in _terminal and oid in self.active_orders:
                 self.completed_orders.append(self.active_orders.pop(oid))
         except Exception:
             logger.debug("Order status event error", exc_info=True)
@@ -860,14 +845,10 @@ class OrderManager:
                 order.totalQuantity = new_quantity
 
             if new_limit_price is not None:
-                order.lmtPrice = (
-                    round_to_tick_size(new_limit_price, tick_size) or new_limit_price
-                )
+                order.lmtPrice = round_to_tick_size(new_limit_price, tick_size) or new_limit_price
 
             if new_stop_price is not None:
-                order.auxPrice = (
-                    round_to_tick_size(new_stop_price, tick_size) or new_stop_price
-                )
+                order.auxPrice = round_to_tick_size(new_stop_price, tick_size) or new_stop_price
 
             # Re-enviar orden modificada
             self.ib.placeOrder(trade.contract, order)
@@ -955,8 +936,7 @@ class OrderManager:
 
         # Timeout
         logger.warning(
-            f"Bracket IDs not found for parent {parent_order_id} "
-            f"after {timeout}s timeout"
+            f"Bracket IDs not found for parent {parent_order_id} after {timeout}s timeout"
         )
         return self.get_bracket_order_ids(parent_order_id)
 
@@ -1001,8 +981,7 @@ class OrderManager:
             # Terminal failure states
             if status in ("Cancelled", "Inactive", "ApiCancelled"):
                 logger.warning(
-                    f"Order {order_id} rejected: status={status} "
-                    f"after {_time.time() - start:.1f}s"
+                    f"Order {order_id} rejected: status={status} after {_time.time() - start:.1f}s"
                 )
                 return False
 
@@ -1050,9 +1029,7 @@ class OrderManager:
                     break
         # Fallback: use fills timestamp if available
         if fill_time is None and trade.fills:
-            fill_time = (
-                trade.fills[-1].time if hasattr(trade.fills[-1], "time") else None
-            )
+            fill_time = trade.fills[-1].time if hasattr(trade.fills[-1], "time") else None
 
         # Crear OrderInfo
         order_info = OrderInfo(
@@ -1061,12 +1038,8 @@ class OrderManager:
             action=trade.order.action,
             quantity=trade.order.totalQuantity,
             order_type=trade.order.orderType,
-            limit_price=trade.order.lmtPrice
-            if hasattr(trade.order, "lmtPrice")
-            else None,
-            stop_price=trade.order.auxPrice
-            if hasattr(trade.order, "auxPrice")
-            else None,
+            limit_price=trade.order.lmtPrice if hasattr(trade.order, "lmtPrice") else None,
+            stop_price=trade.order.auxPrice if hasattr(trade.order, "auxPrice") else None,
             status=trade.orderStatus.status,
             filled_quantity=trade.orderStatus.filled,
             remaining_quantity=trade.orderStatus.remaining,
@@ -1077,11 +1050,7 @@ class OrderManager:
             if hasattr(trade.orderStatus, "lastFillPrice")
             else None,
             commission=sum(
-                [
-                    fill.commissionReport.commission
-                    for fill in trade.fills
-                    if fill.commissionReport
-                ]
+                [fill.commissionReport.commission for fill in trade.fills if fill.commissionReport]
             )
             if trade.fills
             else None,
@@ -1130,9 +1099,7 @@ class OrderManager:
 # ==============================================================================
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(message)s"
-    )
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(message)s")
 
     print("=" * 70)
     print("ORDER MANAGER - Example")
@@ -1141,7 +1108,7 @@ if __name__ == "__main__":
     if not IB_ASYNC_AVAILABLE:
         print("\n❌ ib-async not installed")
         print("   Install with: pip install ib-async")
-        exit(1)
+        sys.exit(1)
 
     print("\n📝 OrderRequest example:")
     print("""

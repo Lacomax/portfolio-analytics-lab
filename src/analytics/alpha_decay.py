@@ -20,7 +20,7 @@ Early detection allows rebalancing before major losses.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -117,14 +117,12 @@ def calculate_profit_factor(trades: list[dict[str, Any]]) -> float:
     return float(gross_profit / gross_loss)
 
 
-def filter_trades_by_days(
-    trades: list[dict[str, Any]], days: int
-) -> list[dict[str, Any]]:
+def filter_trades_by_days(trades: list[dict[str, Any]], days: int) -> list[dict[str, Any]]:
     """Filter trades to last N days."""
     if not trades:
         return []
 
-    cutoff = datetime.now() - timedelta(days=days)
+    cutoff = datetime.now(tz=UTC) - timedelta(days=days)
 
     filtered = []
     for t in trades:
@@ -132,13 +130,13 @@ def filter_trades_by_days(
         if exit_time:
             try:
                 if isinstance(exit_time, str):
-                    exit_dt = datetime.fromisoformat(exit_time.replace("Z", "+00:00"))
+                    exit_dt = datetime.fromisoformat(exit_time)
                 else:
                     exit_dt = exit_time
 
-                # Remove timezone for comparison
-                if hasattr(exit_dt, "tzinfo") and exit_dt.tzinfo:
-                    exit_dt = exit_dt.replace(tzinfo=None)
+                # Ensure tz-aware for comparison with UTC cutoff
+                if hasattr(exit_dt, "tzinfo") and exit_dt.tzinfo is None:
+                    exit_dt = exit_dt.replace(tzinfo=UTC)
 
                 if exit_dt >= cutoff:
                     filtered.append(t)
@@ -173,9 +171,7 @@ def detect_alpha_decay(
     trades_6m = filter_trades_by_days(trades, 180)
 
     # Calculate 30-day metrics
-    sharpe_30d = (
-        calculate_sharpe(trades_30d) if len(trades_30d) >= min_trades_30d else 0.0
-    )
+    sharpe_30d = calculate_sharpe(trades_30d) if len(trades_30d) >= min_trades_30d else 0.0
     wr_30d = calculate_win_rate(trades_30d) if trades_30d else 0.0
     pf_30d = calculate_profit_factor(trades_30d) if trades_30d else 0.0
 
@@ -289,7 +285,7 @@ def check_all_portfolios(state: dict[str, Any]) -> dict[str, AlphaDecayMetrics]:
 
 def format_decay_alert(portfolio: str, metrics: AlphaDecayMetrics) -> str:
     """Format alpha decay alert for Telegram."""
-    emoji = {"OK": "✅", "WARNING": "⚠️", "CRITICAL": "🚨", "INSUFFICIENT_DATA": "ℹ️"}
+    emoji = {"OK": "✅", "WARNING": "⚠️", "CRITICAL": "🚨", "INSUFFICIENT_DATA": "ℹ️"}  # noqa: RUF001
 
     msg = f"{emoji.get(metrics.alert_level, '?')} <b>{portfolio.upper()}</b>\n"
 
@@ -298,9 +294,7 @@ def format_decay_alert(portfolio: str, metrics: AlphaDecayMetrics) -> str:
         return msg
 
     msg += "<pre>"
-    msg += (
-        f"Sharpe:  {metrics.sharpe_30d:>5.2f} (30d) vs {metrics.sharpe_6m:>5.2f} (6m)\n"
-    )
+    msg += f"Sharpe:  {metrics.sharpe_30d:>5.2f} (30d) vs {metrics.sharpe_6m:>5.2f} (6m)\n"
     msg += f"Win Rate: {metrics.win_rate_30d:>4.1f}% (30d) vs {metrics.win_rate_6m:>4.1f}% (6m)\n"
     msg += f"PF:      {metrics.profit_factor_30d:>5.2f} (30d) vs {metrics.profit_factor_6m:>5.2f} (6m)\n"
     msg += "</pre>"

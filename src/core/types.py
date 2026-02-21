@@ -141,9 +141,7 @@ class Position:
 
     # --- Futures metadata ---
     contract_month: str = ""  # CME contract month (e.g. "202603" for Mar 2026)
-    multiplier: float = (
-        1.0  # Contract multiplier (e.g. 0.1 MET-FUT, 5.0 MES, 1.0 stocks/crypto)
-    )
+    multiplier: float = 1.0  # Contract multiplier (e.g. 0.1 MET-FUT, 5.0 MES, 1.0 stocks/crypto)
     margin_cost: float = 0.0  # Per-contract margin (CFD/futures; 0 = use notional)
 
     # --- Signal component analysis (for score optimizer backtest) ---
@@ -242,10 +240,8 @@ class Position:
     def update_price_tracking(self, price: float) -> None:
         """Update current, highest, lowest prices and MAE/MFE."""
         self.current_price = price
-        if price > self.highest_price:
-            self.highest_price = price
-        if price < self.lowest_price:
-            self.lowest_price = price
+        self.highest_price = max(self.highest_price, price)
+        self.lowest_price = min(self.lowest_price, price)
         self.update_mae_mfe(price)
 
 
@@ -313,9 +309,7 @@ class Trade:
 
     # --- Futures metadata ---
     contract_month: str = ""  # CME contract month (e.g. "202603" for Mar 2026)
-    multiplier: float = (
-        1.0  # Contract multiplier (preserved from Position for P&L verification)
-    )
+    multiplier: float = 1.0  # Contract multiplier (preserved from Position for P&L verification)
 
     # --- Partial exit tracking (FIX: combine for accurate WR) ---
     is_partial: bool = False  # True if this is a partial exit (not final)

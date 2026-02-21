@@ -36,9 +36,7 @@ def _validate_contract_month(contract_month: str) -> tuple[int, int]:
         ValueError: If format is invalid
     """
     if len(contract_month) != 6 or not contract_month.isdigit():
-        raise ValueError(
-            f"Invalid contract_month format: {contract_month!r} (expected YYYYMM)"
-        )
+        raise ValueError(f"Invalid contract_month format: {contract_month!r} (expected YYYYMM)")
 
     year = int(contract_month[:4])
     month = int(contract_month[4:6])
@@ -102,13 +100,13 @@ def get_expiry_date(
         days_since_friday = (last_date.weekday() - 4) % 7
         return last_date - timedelta(days=days_since_friday)
 
-    elif expiry_rule == "third_friday":
+    if expiry_rule == "third_friday":
         return _nth_weekday(year, month, 4, 3)  # weekday 4 = Friday
 
-    elif expiry_rule == "third_wednesday":
+    if expiry_rule == "third_wednesday":
         return _nth_weekday(year, month, 2, 3)  # weekday 2 = Wednesday
 
-    elif expiry_rule == "last_business_day":
+    if expiry_rule == "last_business_day":
         _, last_day = calendar.monthrange(year, month)
         last_date = date(year, month, last_day)
         # Walk backward from last day to find a weekday (Mon-Fri)
@@ -116,7 +114,7 @@ def get_expiry_date(
             last_date -= timedelta(days=1)
         return last_date
 
-    elif expiry_rule == "third_last_biz_day":
+    if expiry_rule == "third_last_biz_day":
         # 3rd-to-last business day of contract month (COMEX: MGC, SIL)
         _, last_day = calendar.monthrange(year, month)
         d = date(year, month, last_day)
@@ -132,7 +130,7 @@ def get_expiry_date(
             f"for {year}-{month:02d} within 30 iterations"
         )
 
-    elif expiry_rule == "three_biz_before_25th_prior":
+    if expiry_rule == "three_biz_before_25th_prior":
         # 3 business days before the 25th of the month PRIOR to contract month
         # (NYMEX crude oil: MCL)
         if month == 1:
@@ -152,7 +150,7 @@ def get_expiry_date(
                 count += 1
         return d
 
-    elif expiry_rule == "three_biz_before_first":
+    if expiry_rule == "three_biz_before_first":
         # 3 business days before the 1st of the contract month
         # (NYMEX natural gas: NG — this puts expiry in the prior month)
         first_of_month = date(year, month, 1)
@@ -164,7 +162,7 @@ def get_expiry_date(
                 count += 1
         return d
 
-    elif expiry_rule == "seventh_last_biz_day":
+    if expiry_rule == "seventh_last_biz_day":
         # 7th-to-last business day of contract month (CBOT: 10Y/ZN T-Notes)
         _, last_day = calendar.monthrange(year, month)
         d = date(year, month, last_day)
@@ -180,8 +178,7 @@ def get_expiry_date(
             f"for {year}-{month:02d} within 30 iterations"
         )
 
-    else:
-        raise ValueError(f"Unknown expiry_rule: {expiry_rule!r}")
+    raise ValueError(f"Unknown expiry_rule: {expiry_rule!r}")
 
 
 def get_next_contract_month(

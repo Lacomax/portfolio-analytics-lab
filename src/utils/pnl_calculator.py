@@ -42,8 +42,7 @@ def calc_position_pnl(
     """
     if direction.lower() == "long":
         return (current_price - entry_price) * shares * multiplier
-    else:
-        return (entry_price - current_price) * shares * multiplier
+    return (entry_price - current_price) * shares * multiplier
 
 
 def calc_position_pnl_from_dict(pos: dict[str, Any], live_price: float) -> float:

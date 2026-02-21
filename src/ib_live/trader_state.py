@@ -20,7 +20,10 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 
 @dataclass
@@ -43,6 +46,4 @@ class TraderState:
     day_start_date: str = ""
 
     # Thread safety: acquire around batch reads (save_state) or writes
-    lock: threading.Lock = field(
-        default_factory=threading.Lock, repr=False, compare=False
-    )
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)

@@ -23,11 +23,9 @@ import json
 import logging
 import os
 import shutil
-from collections.abc import Callable
 from contextlib import nullcontext
-from datetime import datetime
-from pathlib import Path
-from typing import Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 # File locking for safe concurrent access with Telegram daemon
 try:
@@ -52,6 +50,10 @@ from src.core.symbol_registry import (
 from src.core.types import PortfolioSnapshot, Trade
 from src.ibkr.position_bridge import IBPositionBridge
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +109,7 @@ def load_state(
         "peak_equity": initial_capital,
         "consecutive_losses": 0,
         "day_start_equity": initial_capital,
-        "day_start_date": datetime.now().strftime("%Y-%m-%d"),
+        "day_start_date": datetime.now(tz=UTC).strftime("%Y-%m-%d"),
     }
 
     if not state_file.exists():
@@ -124,20 +126,16 @@ def load_state(
             "equity": state.get("equity", initial_capital),
             "cash": state.get("cash", state.get("equity", initial_capital)),
             "total_commissions": state.get("total_commissions", 0.0),
-            "peak_equity": state.get(
-                "peak_equity", state.get("equity", initial_capital)
-            ),
+            "peak_equity": state.get("peak_equity", state.get("equity", initial_capital)),
             "consecutive_losses": state.get("consecutive_losses", 0),
             "loss_times": [
-                datetime.fromisoformat(ts)
+                dt if (dt := datetime.fromisoformat(ts)).tzinfo else dt.replace(tzinfo=UTC)
                 for ts in state.get("loss_times", [])
                 if isinstance(ts, str)
             ],
-            "day_start_equity": state.get(
-                "day_start_equity", state.get("equity", initial_capital)
-            ),
+            "day_start_equity": state.get("day_start_equity", state.get("equity", initial_capital)),
             "day_start_date": state.get(
-                "day_start_date", datetime.now().strftime("%Y-%m-%d")
+                "day_start_date", datetime.now(tz=UTC).strftime("%Y-%m-%d")
             ),
             "state_portfolio": state.get("portfolio", ""),
         }
@@ -167,30 +165,24 @@ def load_state(
 
         # Equity sanity check: detect corrupted state (e.g. $663K vs real $9.5K)
         # Initial capital is ~$10K, so >$100K or <$0 is almost certainly corrupt.
-        loaded_equity = result["equity"]
+        loaded_equity: float = float(result["equity"])  # pyright: ignore[reportArgumentType]
         if loaded_equity > 100_000 or loaded_equity < 0:
-            recalc = result["cash"]
+            recalc: float = float(result["cash"])  # pyright: ignore[reportArgumentType]
             for bridge in positions.values():
                 pos = bridge.position
                 d_sign = 1 if pos.direction == "long" else -1
                 if pos.margin_cost > 0:
                     pnl = (
-                        pos.shares
-                        * (pos.current_price - pos.entry_price)
-                        * pos.multiplier
-                        * d_sign
+                        pos.shares * (pos.current_price - pos.entry_price) * pos.multiplier * d_sign
                     )
                     recalc += pos.margin_cost * pos.shares + pnl
+                # For shorts: value = shares * (2*entry - current) * multiplier
+                elif pos.direction == "short":
+                    recalc += (
+                        pos.shares * (2 * pos.entry_price - pos.current_price) * pos.multiplier
+                    )
                 else:
-                    # For shorts: value = shares * (2*entry - current) * multiplier
-                    if pos.direction == "short":
-                        recalc += (
-                            pos.shares
-                            * (2 * pos.entry_price - pos.current_price)
-                            * pos.multiplier
-                        )
-                    else:
-                        recalc += pos.shares * pos.current_price * pos.multiplier
+                    recalc += pos.shares * pos.current_price * pos.multiplier
             _log.warning(
                 "[STATE] Equity $%.2f looks corrupted (>$100K or <$0) "
                 "-- recalculating from cash + positions = $%.2f",
@@ -199,7 +191,8 @@ def load_state(
             )
             result["equity"] = recalc
             # Also fix peak_equity if it was similarly corrupted
-            if result["peak_equity"] > 100_000 or result["peak_equity"] < 0:
+            peak_eq = float(result["peak_equity"])  # pyright: ignore[reportArgumentType]
+            if peak_eq > 100_000 or peak_eq < 0:
                 result["peak_equity"] = max(recalc, initial_capital)
 
         # Restore trades (Trade.from_dict handles unknown fields + datetimes)
@@ -212,7 +205,8 @@ def load_state(
         # Restore recently closed
         for sym, ts in state.get("recently_closed", {}).items():
             try:
-                recently_closed[sym] = datetime.fromisoformat(ts)
+                dt = datetime.fromisoformat(ts)
+                recently_closed[sym] = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
             except (ValueError, TypeError):
                 _log.debug("Invalid recently_closed timestamp for %s: %s", sym, ts)
 
@@ -288,7 +282,7 @@ def save_state(
             "schema_version": 1,
             "version": "ib_live_v4",
             "portfolio": portfolio_name,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(tz=UTC).isoformat(),
             "initial_capital": _existing_initial,
             "equity": equity,
             "cash": cash,
@@ -300,15 +294,13 @@ def save_state(
             "day_start_date": day_start_date,
             "positions": {sym: bridge.to_dict() for sym, bridge in positions.items()},
             "trades": [t.to_dict() for t in trades[-500:]],
-            "recently_closed": {
-                sym: ts.isoformat() for sym, ts in recently_closed.items()
-            },
+            "recently_closed": {sym: ts.isoformat() for sym, ts in recently_closed.items()},
         }
 
         # Create timestamped backup (keep last 5)
         if state_file.exists():
             try:
-                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                ts = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
                 backup = state_file.parent / f"ib_live_v4.{ts}.backup"
                 shutil.copy2(state_file, backup)
                 backups = sorted(state_file.parent.glob("ib_live_v4.*.backup"))
@@ -352,7 +344,7 @@ def log_decision(
     _log = log or logger
 
     record: dict[str, object] = {
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(tz=UTC).isoformat(),
         "type": dtype,
         "portfolio": portfolio_name,
         "symbol": symbol,
@@ -412,7 +404,7 @@ def write_heartbeat(
 
     try:
         hb_data: dict[str, Any] = {
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(tz=UTC).isoformat(),
             "portfolio": portfolio_name,
             "positions": len(positions),
             "equity": round(equity, 2),
@@ -424,7 +416,8 @@ def write_heartbeat(
         if cb_notified:
             hb_data["circuit_breaker"] = cb_reason
         if cooling_notified and cooling_until:
-            remaining = (cooling_until - datetime.now()).total_seconds() / 60
+            _cu = cooling_until if cooling_until.tzinfo else cooling_until.replace(tzinfo=UTC)
+            remaining = (_cu - datetime.now(tz=UTC)).total_seconds() / 60
             hb_data["cooling_minutes"] = max(0, round(remaining))
         safe_write_json(str(heartbeat_file), hb_data)
     except Exception as e:
@@ -524,8 +517,7 @@ def process_close_requests(
                 )
                 if not closed:
                     _log.info(
-                        "[MANUAL CLOSE] %s close order pending "
-                        "(GTC — will fill when market opens)",
+                        "[MANUAL CLOSE] %s close order pending (GTC — will fill when market opens)",
                         symbol,
                     )
             except Exception as e:

@@ -25,7 +25,7 @@ import sys
 import threading
 import time
 import webbrowser
-from datetime import datetime
+from datetime import UTC, datetime
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
@@ -96,9 +96,7 @@ PORTFOLIO_SHORT = {
 # Loaded from data/symbol_names.json
 _SYMBOL_NAMES_FILE = DATA_DIR / "symbol_names.json"
 try:
-    SYMBOL_NAMES: dict[str, str] = json.loads(
-        _SYMBOL_NAMES_FILE.read_text(encoding="utf-8")
-    )
+    SYMBOL_NAMES: dict[str, str] = json.loads(_SYMBOL_NAMES_FILE.read_text(encoding="utf-8"))
 except (FileNotFoundError, json.JSONDecodeError):
     SYMBOL_NAMES = {}
 
@@ -179,11 +177,7 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
         candles = []
         for idx, row in df.iterrows():
             try:
-                ts_val = (
-                    (int(idx.timestamp()) + _TZ_OFFSET)
-                    if hasattr(idx, "timestamp")
-                    else 0
-                )
+                ts_val = (int(idx.timestamp()) + _TZ_OFFSET) if hasattr(idx, "timestamp") else 0
                 o = float(row.get("Open", row.get("open", 0)) or 0)
                 h = float(row.get("High", row.get("high", 0)) or 0)
                 lo = float(row.get("Low", row.get("low", 0)) or 0)
@@ -191,9 +185,7 @@ def _fetch_ohlcv(symbol: str) -> list[dict]:
             except (TypeError, ValueError):
                 continue
             if o > 0 and h > 0:
-                candles.append(
-                    {"time": ts_val, "open": o, "high": h, "low": lo, "close": c}
-                )
+                candles.append({"time": ts_val, "open": o, "high": h, "low": lo, "close": c})
 
         candles = candles[-200:]
         with _ohlcv_lock:
@@ -222,11 +214,7 @@ def classify_symbol(sym: str) -> str:
     if s.endswith("-USD"):
         return "CRYPTO"
     if s.endswith("-FUT"):
-        return (
-            "CRYPTO"
-            if any(s.startswith(c) for c in ("MET", "BTC", "ETH"))
-            else "FUTURES"
-        )
+        return "CRYPTO" if any(s.startswith(c) for c in ("MET", "BTC", "ETH")) else "FUTURES"
     if s.endswith("-FX"):
         return "FOREX"
     if s.endswith("-CFD"):
@@ -296,11 +284,7 @@ def _calc_position_value(positions: list) -> float:
         mult = _n(p.get("multiplier"), 1)
         direction = p.get("direction", "long")
         if margin > 0:
-            pnl = (
-                ((entry - current) if direction == "short" else (current - entry))
-                * shares
-                * mult
-            )
+            pnl = ((entry - current) if direction == "short" else (current - entry)) * shares * mult
             value += margin * shares + pnl
         elif direction == "long":
             value += shares * current * mult
@@ -333,9 +317,7 @@ def _refresh_live_prices(portfolios: dict, ib_positions: list) -> None:
         raw = fetch_live_prices(list(syms))
         live = {s: get_price_in_usd(p, s) for s, p in raw.items()}
     except Exception as e:
-        logging.getLogger(__name__).warning(
-            "Live price refresh failed: %s", e, exc_info=True
-        )
+        logging.getLogger(__name__).warning("Live price refresh failed: %s", e, exc_info=True)
         return
 
     if not live:
@@ -405,9 +387,7 @@ def collect_data() -> dict:
         ib_pnl = ib_equity - ib_initial
         ib_wins = sum(1 for t in ib_trades if t.get("pnl", 0) > 0)
         ib_losses = sum(1 for t in ib_trades if t.get("pnl", 0) <= 0)
-        ib_wr = (
-            (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0
-        )
+        ib_wr = (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0
 
         portfolios["ib_live"] = {
             "name": f"IB LIVE ({ib_state.get('portfolio', 'CARVER')})",
@@ -470,9 +450,7 @@ def collect_data() -> dict:
     all_trades.sort(key=lambda t: t.get("exit_time", ""), reverse=True)
 
     # OHLCV for unique open position symbols
-    unique_syms = sorted(
-        {p.get("symbol", "") for p in all_positions if p.get("symbol")}
-    )
+    unique_syms = sorted({p.get("symbol", "") for p in all_positions if p.get("symbol")})
     ohlcv_data = {}
     for sym in unique_syms:
         candles = _fetch_ohlcv(sym)
@@ -497,7 +475,7 @@ def collect_data() -> dict:
         "all_positions": all_positions,
         "all_trades": all_trades,
         "ohlcv": ohlcv_data,
-        "now": datetime.now(),
+        "now": datetime.now(tz=UTC),
         # Enriched fields for client-side rendering
         "symbol_names": SYMBOL_NAMES,
         "version": _VERSION,
@@ -632,7 +610,7 @@ def _heartbeat_loop(port: int) -> None:
             data = {
                 "daemon": "dashboard",
                 "status": "running",
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": datetime.now(tz=UTC).isoformat(),
                 "pid": os.getpid(),
                 "port": port,
             }

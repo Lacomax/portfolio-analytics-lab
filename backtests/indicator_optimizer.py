@@ -20,7 +20,7 @@ import logging
 import pickle
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -106,9 +106,7 @@ def precompute_forward_returns(
         valid = close[:-forward_bars]
         nonzero = valid != 0
         fwd_slice = fwd[: len(valid)]
-        fwd_slice[nonzero] = (close[forward_bars:][nonzero] - valid[nonzero]) / valid[
-            nonzero
-        ]
+        fwd_slice[nonzero] = (close[forward_bars:][nonzero] - valid[nonzero]) / valid[nonzero]
         fwd_returns[symbol] = fwd
     return fwd_returns
 
@@ -191,9 +189,7 @@ class IndicatorCache:
         out = np.full_like(x, np.nan, dtype=float)
         x_filled = np.where(np.isnan(x), 0.0, x)
         cumsum = np.cumsum(x_filled)
-        out[window - 1 :] = cumsum[window - 1 :] - np.concatenate(
-            [[0], cumsum[:-window]]
-        )
+        out[window - 1 :] = cumsum[window - 1 :] - np.concatenate([[0], cumsum[:-window]])
         # Build NaN mask
         nan_mask = np.isnan(x).astype(float)
         nan_cumsum = np.cumsum(nan_mask)
@@ -225,9 +221,7 @@ class IndicatorCache:
         return out
 
     @staticmethod
-    def _kama(
-        close: np.ndarray, er: np.ndarray, fast_p: int = 2, slow_p: int = 30
-    ) -> np.ndarray:
+    def _kama(close: np.ndarray, er: np.ndarray, fast_p: int = 2, slow_p: int = 30) -> np.ndarray:
         """KAMA matching UnifiedSignalScorer._calculate_kama()."""
         fast_sc = 2.0 / (fast_p + 1)
         slow_sc = 2.0 / (slow_p + 1)
@@ -284,9 +278,7 @@ class IndicatorCache:
             prev_close[0] = np.nan
             prev_close[1:] = close[:-1]
             # Use fmax (NaN-ignoring) to match pandas .max(axis=1, skipna=True)
-            tr = np.fmax(
-                high - low, np.fmax(np.abs(high - prev_close), np.abs(low - prev_close))
-            )
+            tr = np.fmax(high - low, np.fmax(np.abs(high - prev_close), np.abs(low - prev_close)))
             fixed["atr"] = self._wilder_ema(tr, 14)
             fixed["atr_pct"] = np.where(close != 0, fixed["atr"] / close * 100, 0)
 
@@ -347,9 +339,7 @@ class IndicatorCache:
             kama_prev = np.empty(n)
             kama_prev[:5] = np.nan
             kama_prev[5:] = fixed["kama"][:-5]
-            kama_prev_safe = np.where(
-                (kama_prev == 0) | np.isnan(kama_prev), np.nan, kama_prev
-            )
+            kama_prev_safe = np.where((kama_prev == 0) | np.isnan(kama_prev), np.nan, kama_prev)
             fixed["kama_slope"] = np.where(
                 np.isnan(kama_prev_safe),
                 0.0,
@@ -390,9 +380,7 @@ class IndicatorCache:
         """Get L1 fixed indicator arrays."""
         return self._fixed[symbol]
 
-    def get_variable(
-        self, symbol: str, param_name: str, param_value: int
-    ) -> np.ndarray:
+    def get_variable(self, symbol: str, param_name: str, param_value: int) -> np.ndarray:
         """Get L2 pre-computed EMA or RSI variant."""
         return self._variable[(symbol, param_name, param_value)]
 
@@ -447,9 +435,7 @@ class IndicatorCache:
             bb_mid = self._rolling_mean(close, period)
             # Rolling std with Bessel correction (ddof=1) to match pandas default
             sq_mean = self._rolling_mean(close**2, period)
-            bb_std_arr = np.sqrt(
-                np.maximum(sq_mean - bb_mid**2, 0) * period / (period - 1)
-            )
+            bb_std_arr = np.sqrt(np.maximum(sq_mean - bb_mid**2, 0) * period / (period - 1))
             bb_upper = bb_mid + std * bb_std_arr
             bb_lower = bb_mid - std * bb_std_arr
             bb_mid_safe = np.where(bb_mid == 0, np.nan, bb_mid)
@@ -583,9 +569,7 @@ def _score_at_bar(
         trend_score -= 12
 
     # KAMA (25 pts)
-    kama_position = (
-        (close - kama) / kama * 100 if kama > 0 and not np.isnan(kama) else 0
-    )
+    kama_position = (close - kama) / kama * 100 if kama > 0 and not np.isnan(kama) else 0
     trend_score += float(np.clip(kama_position * 5, -15, 15))
     trend_score += float(np.clip(kama_slope * 5, -10, 10))
 
@@ -663,9 +647,7 @@ def _score_at_bar(
     # (df.iloc[:bar_idx+1] has length bar_idx+1, iloc[-6] = index bar_idx+1-6 = bar_idx-5)
     if bar_idx >= 5:
         prev_close = close_arr[bar_idx - 5]
-        price_change = (
-            (close - prev_close) / prev_close * 100 if abs(prev_close) > 1e-9 else 0
-        )
+        price_change = (close - prev_close) / prev_close * 100 if abs(prev_close) > 1e-9 else 0
     else:
         price_change = 0.0
 
@@ -763,15 +745,11 @@ def _score_at_bar(
 
         # Counter-trend penalty
         if major_trend_strength > 0.1:
-            if major_trend_up and composite < 0:
-                composite *= COUNTER_TREND_PENALTY
-            elif not major_trend_up and composite > 0:
+            if (major_trend_up and composite < 0) or (not major_trend_up and composite > 0):
                 composite *= COUNTER_TREND_PENALTY
 
         # Trend-aligned boost
-        trend_aligned = (major_trend_up and composite > 0) or (
-            not major_trend_up and composite < 0
-        )
+        trend_aligned = (major_trend_up and composite > 0) or (not major_trend_up and composite < 0)
         if major_trend_strength > 0.2 and trend_aligned:
             composite *= TREND_ALIGNED_BOOST
 
@@ -979,9 +957,7 @@ def run_market_optimization_fast(
 
     if verbose:
         print(f"\n{'=' * 60}")
-        print(
-            f"  FAST Optimizing: {market} ({len(symbols)} symbols, {n_workers} workers)"
-        )
+        print(f"  FAST Optimizing: {market} ({len(symbols)} symbols, {n_workers} workers)")
         print(f"  Pop: {pop_size}, Gen: {n_gen}")
         print(f"{'=' * 60}")
 
@@ -1002,9 +978,7 @@ def run_market_optimization_fast(
             isinstance(x_array, np.ndarray) and x_array.ndim == 0
         ):
             x_array = [x_array.item() if isinstance(x_array, np.ndarray) else x_array]
-            f_array = (
-                f_array.reshape(1, -1) if isinstance(f_array, np.ndarray) else [f_array]
-            )
+            f_array = f_array.reshape(1, -1) if isinstance(f_array, np.ndarray) else [f_array]
         for x_row, f_row in zip(x_array, f_array, strict=False):
             sol_params = _decode_pymoo_solution(x_row)
             obj_tuple = tuple(float(v) for v in f_row)
@@ -1197,9 +1171,7 @@ def run_market_optimization(
                 out["G"] = [max(0.0, g1), max(0.0, g2)]
                 return
 
-            objectives = evaluate_params_reference(
-                params, symbols, ohlcv_cache, fwd_returns
-            )
+            objectives = evaluate_params_reference(params, symbols, ohlcv_cache, fwd_returns)
             out["F"] = list(objectives)
             out["G"] = [max(0.0, g1), max(0.0, g2)]
 
@@ -1245,9 +1217,7 @@ def run_market_optimization(
             isinstance(x_array, np.ndarray) and x_array.ndim == 0
         ):
             x_array = [x_array.item() if isinstance(x_array, np.ndarray) else x_array]
-            f_array = (
-                f_array.reshape(1, -1) if isinstance(f_array, np.ndarray) else [f_array]
-            )
+            f_array = f_array.reshape(1, -1) if isinstance(f_array, np.ndarray) else [f_array]
 
         for x_row, f_row in zip(x_array, f_array, strict=False):
             sol_params = _decode_pymoo_solution(x_row)
@@ -1312,18 +1282,15 @@ def load_ohlcv_cache(
     """
     # --- Try loading from cache ---
     if skip_download and OHLCV_CACHE_PATH.exists():
-        cache_mtime = datetime.fromtimestamp(OHLCV_CACHE_PATH.stat().st_mtime)
-        cache_age = datetime.now() - cache_mtime
+        cache_mtime = datetime.fromtimestamp(OHLCV_CACHE_PATH.stat().st_mtime, tz=UTC)
+        cache_age = datetime.now(tz=UTC) - cache_mtime
         hours_ago = cache_age.total_seconds() / 3600
-        print(
-            f"  Loading OHLCV cache from {OHLCV_CACHE_PATH.name} "
-            f"({hours_ago:.1f}h old)"
-        )
+        print(f"  Loading OHLCV cache from {OHLCV_CACHE_PATH.name} ({hours_ago:.1f}h old)")
         with open(OHLCV_CACHE_PATH, "rb") as f:
             cache: dict[str, pd.DataFrame] = pickle.load(f)
         print(f"  Loaded {len(cache)} symbols from cache")
         return cache
-    elif skip_download:
+    if skip_download:
         print(f"  Cache not found at {OHLCV_CACHE_PATH}, falling back to download")
 
     # --- Fresh download ---
@@ -1360,7 +1327,7 @@ def load_ohlcv_cache(
 def save_results(report: OptimizationReport) -> Path:
     """Save optimization results to JSON."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    date_str = datetime.now().strftime("%Y-%m-%d")
+    date_str = datetime.now(tz=UTC).strftime("%Y-%m-%d")
     path = RESULTS_DIR / f"results_{date_str}.json"
 
     data: dict = {
@@ -1410,9 +1377,7 @@ def print_summary(report: OptimizationReport) -> None:
         # Show params that differ from defaults
         defaults = {p.name: p.default for p in INDICATOR_PARAMS}
         changes = {
-            k: v
-            for k, v in result.best_params.items()
-            if k in defaults and v != defaults[k]
+            k: v for k, v in result.best_params.items() if k in defaults and v != defaults[k]
         }
         if changes:
             changes_str = ", ".join(f"{k}={v}" for k, v in changes.items())
@@ -1430,9 +1395,7 @@ def print_summary(report: OptimizationReport) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="NSGA-II Indicator Parameter Optimizer"
-    )
+    parser = argparse.ArgumentParser(description="NSGA-II Indicator Parameter Optimizer")
     parser.add_argument(
         "--market",
         type=str,
@@ -1485,23 +1448,18 @@ def main() -> None:
     )
 
     start_total = time.time()
-    report = OptimizationReport(timestamp=datetime.now().isoformat())
+    report = OptimizationReport(timestamp=datetime.now(tz=UTC).isoformat())
 
     # Load market groups from validated watchlist
     all_groups = load_market_groups()
     if not all_groups:
-        print(
-            "ERROR: No market groups found. Run scripts/weekly_symbol_validator.py first."
-        )
+        print("ERROR: No market groups found. Run scripts/weekly_symbol_validator.py first.")
         return
 
     # Filter to requested market
     if args.market:
         if args.market not in all_groups:
-            print(
-                f"ERROR: Unknown market '{args.market}'. "
-                f"Available: {list(all_groups.keys())}"
-            )
+            print(f"ERROR: Unknown market '{args.market}'. Available: {list(all_groups.keys())}")
             return
         groups = {args.market: all_groups[args.market]}
     else:
@@ -1513,9 +1471,7 @@ def main() -> None:
         all_symbols.extend(syms)
     all_symbols = sorted(set(all_symbols))
 
-    print(
-        f"Loading OHLCV for {len(all_symbols)} symbols across {len(groups)} markets..."
-    )
+    print(f"Loading OHLCV for {len(all_symbols)} symbols across {len(groups)} markets...")
     ohlcv_cache = load_ohlcv_cache(all_symbols, skip_download=args.skip_download)
     print(f"Loaded {len(ohlcv_cache)} symbols successfully.")
 
@@ -1537,9 +1493,7 @@ def main() -> None:
     for market, symbols in groups.items():
         valid_symbols = [s for s in symbols if s in ohlcv_cache and s in fwd_returns]
         if len(valid_symbols) < 2:
-            print(
-                f"Skipping {market}: only {len(valid_symbols)} valid symbols (need >= 2)"
-            )
+            print(f"Skipping {market}: only {len(valid_symbols)} valid symbols (need >= 2)")
             continue
 
         if use_fast:

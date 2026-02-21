@@ -77,9 +77,7 @@ class IBKRConnectionError(IBKRError):
 class IBKRAuthenticationError(IBKRError):
     """Authentication failed (invalid credentials, account locked, etc.)."""
 
-    def __init__(
-        self, message: str, account_id: str | None = None, **context: object
-    ) -> None:
+    def __init__(self, message: str, account_id: str | None = None, **context: object) -> None:
         """
         Initialize authentication error.
 
@@ -137,9 +135,7 @@ class IBKROrderRejectedError(IBKROrderError):
             symbol: Symbol
             **context: Additional context
         """
-        super().__init__(
-            message, order_id=order_id, symbol=symbol, reason=reason, **context
-        )
+        super().__init__(message, order_id=order_id, symbol=symbol, reason=reason, **context)
         self.reason = reason
 
 
@@ -260,9 +256,7 @@ class IBKRTimeoutError(IBKRError):
 class IBKRMarketClosedError(IBKRError):
     """Market is closed, operation not allowed."""
 
-    def __init__(
-        self, message: str, symbol: str | None = None, **context: object
-    ) -> None:
+    def __init__(self, message: str, symbol: str | None = None, **context: object) -> None:
         """
         Initialize market closed error.
 
@@ -278,9 +272,7 @@ class IBKRMarketClosedError(IBKRError):
 class IBKRPermissionError(IBKRError):
     """Insufficient permissions for operation."""
 
-    def __init__(
-        self, message: str, operation: str | None = None, **context: object
-    ) -> None:
+    def __init__(self, message: str, operation: str | None = None, **context: object) -> None:
         """
         Initialize permission error.
 
@@ -296,9 +288,7 @@ class IBKRPermissionError(IBKRError):
 class IBKRContractError(IBKRError):
     """Contract/symbol not found or invalid."""
 
-    def __init__(
-        self, message: str, symbol: str | None = None, **context: object
-    ) -> None:
+    def __init__(self, message: str, symbol: str | None = None, **context: object) -> None:
         """
         Initialize contract error.
 
@@ -364,11 +354,8 @@ def get_exception_for_code(error_code: int, default_message: str = "") -> IBKREr
         exception_class, message = ERROR_CODE_MAP[error_code]
         exc: IBKRError = exception_class(message, error_code=error_code)
         return exc
-    else:
-        # Unknown error code, return generic error
-        return IBKRError(
-            default_message or f"IBKR error {error_code}", error_code=error_code
-        )
+    # Unknown error code, return generic error
+    return IBKRError(default_message or f"IBKR error {error_code}", error_code=error_code)
 
 
 if __name__ == "__main__":

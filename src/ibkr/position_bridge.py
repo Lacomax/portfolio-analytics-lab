@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from src.core.types import Position
@@ -146,7 +146,7 @@ class IBPositionBridge:
     def reset_stop_failures(self) -> None:
         """Reset failure counter after successful stop update."""
         self.orders.consecutive_failures = 0
-        self.orders.last_stop_check = datetime.now()
+        self.orders.last_stop_check = datetime.now(tz=UTC)
 
     # =========================================================================
     # Serialization (for JSON state file)
@@ -188,12 +188,13 @@ class IBPositionBridge:
         """
         pos_data = dict(data["position"])
 
-        # Parse datetime fields
+        # Parse datetime fields (ensure tz-aware for UTC comparison)
         for key in ("entry_time", "last_reset_time"):
             val = pos_data.get(key)
             if val is not None and isinstance(val, str):
                 try:
-                    pos_data[key] = datetime.fromisoformat(val)
+                    dt = datetime.fromisoformat(val)
+                    pos_data[key] = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
                 except (ValueError, TypeError):
                     pos_data[key] = None
 
@@ -213,7 +214,8 @@ class IBPositionBridge:
         last_check = orders_data.get("last_stop_check")
         if last_check is not None and isinstance(last_check, str):
             try:
-                orders_data["last_stop_check"] = datetime.fromisoformat(last_check)
+                dt = datetime.fromisoformat(last_check)
+                orders_data["last_stop_check"] = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
             except (ValueError, TypeError):
                 orders_data["last_stop_check"] = None
 

@@ -19,18 +19,21 @@ Created: 2026-02-11
 from __future__ import annotations
 
 import logging
-import threading
 import time
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from src.config import get_config
 from src.core.symbol_registry import get_fx_rate, get_usd_to_native
-from src.ibkr.connector import IBKRConnector
 from src.ibkr.order_monitor import OrderMonitor
 from src.ibkr.orders import OrderManager, get_tick_size, round_to_tick_size
-from src.ibkr.position_bridge import IBPositionBridge
+
+if TYPE_CHECKING:
+    import threading
+    from collections.abc import Callable
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src.ibkr.connector import IBKRConnector
+    from src.ibkr.position_bridge import IBPositionBridge
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +43,6 @@ MAX_ORPHAN_RETRIES = 5
 # Rate-limit orphan warnings: symbol → last_warning_time
 _orphan_warn_times: dict[str, float] = {}
 _ORPHAN_WARN_INTERVAL = 3600  # Log WARNING at most once per hour per symbol
-
-if TYPE_CHECKING:
-    # Avoid circular imports; these are only needed for type annotations.
-    pass
 
 
 # =========================================================================
@@ -226,8 +225,8 @@ def start_order_monitor(
         # Immediate verification: pre-set consecutive_missing=1 for re-tracked
         # orders so the FIRST check_all() miss triggers orphan recovery instead
         # of requiring 2 misses (~120s unprotected window). Bug fix v3.48.9.
-        with order_monitor._lock:  # noqa: SLF001
-            for tracked in order_monitor._tracked.values():  # noqa: SLF001
+        with order_monitor._lock:
+            for tracked in order_monitor._tracked.values():
                 tracked.consecutive_missing = 1
         _log.info(
             "[MONITOR] Pre-set consecutive_missing=1 for %d re-tracked orders "
@@ -252,7 +251,7 @@ def on_ib_error(
     positions: dict[str, IBPositionBridge],
     on_orphan_fn: Callable[[int, str, str], None],
     log: logging.Logger | None = None,
-    contract: Any = None,
+    _contract: Any = None,
 ) -> None:
     """IB error event handler -- detect stop order cancellations.
 

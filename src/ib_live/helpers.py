@@ -30,8 +30,6 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-import pandas as pd
-
 from src.core.symbol_registry import get_price_in_usd, parse_symbol
 from src.ibkr.orders import cache_ib_tick_table
 from src.ibkr.symbol_router import create_ib_contract
@@ -40,6 +38,8 @@ from src.utils.timeframe import get_timeframe as _get_timeframe_shared
 from src.utils.watchlist import load_validated_symbols
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from src.ibkr.connector import IBKRConnector
 
 logger = logging.getLogger(__name__)
@@ -127,11 +127,7 @@ def prequalify_contracts(
         contract = get_contract(symbol, contract_cache, connector, _log)
         if contract is None:
             failed.append(symbol)
-        elif (
-            connector
-            and connector.ib
-            and cache_ib_tick_table(symbol, contract, connector.ib)
-        ):
+        elif connector and connector.ib and cache_ib_tick_table(symbol, contract, connector.ib):
             tick_cached += 1
 
     # Retry failed symbols once after 2s (handles transient IB timeouts)
@@ -272,7 +268,7 @@ def get_contract(
     symbol: str,
     contract_cache: dict[str, Any],
     connector: IBKRConnector | None,
-    log: logging.Logger | None = None,
+    _log: logging.Logger | None = None,
 ) -> Any | None:
     """Get or create an IB contract (cached).
 
@@ -338,9 +334,9 @@ def get_current_price(
 def recalculate_equity(
     positions: dict[str, Any],
     cash: float,
-    total_commissions: float,
-    initial_capital: float,
-    log: logging.Logger | None = None,
+    total_commissions: float,  # noqa: ARG001
+    initial_capital: float,  # noqa: ARG001
+    log: logging.Logger | None = None,  # noqa: ARG001
 ) -> tuple[float, float]:
     """Recalculate equity from cash + open position values (multiplier-aware).
 
@@ -381,14 +377,11 @@ def recalculate_equity(
             else:
                 pnl = (p.entry_price - p.current_price) * p.shares * p.multiplier
             positions_value += p.margin_cost * p.shares + pnl
+        # Stock/crypto: full notional (cash was reduced by notional)
+        elif p.direction == "long":
+            positions_value += p.shares * p.current_price * p.multiplier
         else:
-            # Stock/crypto: full notional (cash was reduced by notional)
-            if p.direction == "long":
-                positions_value += p.shares * p.current_price * p.multiplier
-            else:
-                positions_value += (
-                    p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
-                )
+            positions_value += p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
 
     equity = cash + positions_value
     return equity, equity
@@ -401,9 +394,9 @@ def recalculate_equity(
 
 def ib_symbol_to_yahoo(
     ib_sym: str,
-    pos_data: dict[str, Any],
+    _pos_data: dict[str, Any],
     validated_symbols: dict[str, str],
-    log: logging.Logger | None = None,
+    _log: logging.Logger | None = None,
 ) -> str | None:
     """Map an IB symbol back to its Yahoo-format equivalent.
 

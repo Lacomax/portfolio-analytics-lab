@@ -15,12 +15,10 @@ All thresholds configured in config.yaml under circuit_breakers section.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import Enum
-from pathlib import Path
-from typing import Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from src.risk.var_calculator import (
     calculate_cvar,
@@ -28,6 +26,10 @@ from src.risk.var_calculator import (
     calculate_historical_var,
 )
 from src.utils.file_io import safe_read_json, safe_write_json
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
 
 # =============================================================================
 # TypedDicts for Type Safety
@@ -204,8 +206,8 @@ class CircuitBreakerManager:
             day_start_equity=initial_capital,
             week_start_equity=initial_capital,
             peak_equity=initial_capital,
-            day_start_timestamp=datetime.now(),
-            week_start_timestamp=datetime.now(),
+            day_start_timestamp=datetime.now(tz=UTC),
+            week_start_timestamp=datetime.now(tz=UTC),
         )
 
         if config.persist_state and state_file:
@@ -251,7 +253,7 @@ class CircuitBreakerManager:
         if not self.config.enabled:
             return True, "Circuit breakers disabled"
 
-        now = current_time or datetime.now()
+        now = current_time or datetime.now(tz=UTC)
 
         # Check for timed halt expiry
         if self.state.halted_until:
@@ -266,17 +268,13 @@ class CircuitBreakerManager:
                 )
 
         # Update peak equity
-        if equity > self.state.peak_equity:
-            self.state.peak_equity = equity
+        self.state.peak_equity = max(self.state.peak_equity, equity)
 
         # Check for daily/weekly reset
         self._check_reset(now, equity)
 
         # 1. Daily loss check (disabled by default - B4 handles per-portfolio)
-        if (
-            getattr(self.config, "check_daily_loss", False)
-            and self.state.day_start_equity > 0
-        ):
+        if getattr(self.config, "check_daily_loss", False) and self.state.day_start_equity > 0:
             daily_loss_pct = (
                 (self.state.day_start_equity - equity) / self.state.day_start_equity
             ) * 100
@@ -292,9 +290,7 @@ class CircuitBreakerManager:
                     var_multiplier=getattr(self.config, "var_multiplier", 2.0),
                 )
                 if mode == "dynamic":
-                    logger.info(
-                        f"Dynamic daily threshold: {threshold:.2f}% (VaR-based)"
-                    )
+                    logger.info(f"Dynamic daily threshold: {threshold:.2f}% (VaR-based)")
 
             if daily_loss_pct >= threshold:
                 return self._trip_breaker(
@@ -305,10 +301,7 @@ class CircuitBreakerManager:
                 )
 
         # 2. Weekly loss check (disabled by default - redundant with B4)
-        if (
-            getattr(self.config, "check_weekly_loss", False)
-            and self.state.week_start_equity > 0
-        ):
+        if getattr(self.config, "check_weekly_loss", False) and self.state.week_start_equity > 0:
             weekly_loss_pct = (
                 (self.state.week_start_equity - equity) / self.state.week_start_equity
             ) * 100
@@ -321,13 +314,8 @@ class CircuitBreakerManager:
                 )
 
         # 3. Max drawdown check (disabled by default - B5 handles per-portfolio)
-        if (
-            getattr(self.config, "check_max_drawdown", False)
-            and self.state.peak_equity > 0
-        ):
-            drawdown_pct = (
-                (self.state.peak_equity - equity) / self.state.peak_equity
-            ) * 100
+        if getattr(self.config, "check_max_drawdown", False) and self.state.peak_equity > 0:
+            drawdown_pct = ((self.state.peak_equity - equity) / self.state.peak_equity) * 100
             if drawdown_pct >= self.config.max_drawdown_pct:
                 return self._trip_breaker(
                     BreakerType.MAX_DRAWDOWN,
@@ -337,10 +325,7 @@ class CircuitBreakerManager:
                 )
 
         # 4. VIX check (enabled by default - global halt is useful)
-        if (
-            getattr(self.config, "check_vix", True)
-            and vix >= self.config.vix_halt_level
-        ):
+        if getattr(self.config, "check_vix", True) and vix >= self.config.vix_halt_level:
             # VIX halt is temporary - rechecked each cycle
             return False, f"VIX halt: {vix:.1f} >= {self.config.vix_halt_level}"
 
@@ -360,9 +345,7 @@ class CircuitBreakerManager:
 
         return True, "OK"
 
-    def _calculate_portfolio_heat(
-        self, equity: float, positions: dict[str, PositionDict]
-    ) -> float:
+    def _calculate_portfolio_heat(self, equity: float, positions: dict[str, PositionDict]) -> float:
         """
         Calculate total portfolio heat.
 
@@ -378,7 +361,7 @@ class CircuitBreakerManager:
             return 0.0
 
         total_risk = 0.0
-        for _symbol, pos in positions.items():
+        for pos in positions.values():
             entry_price = pos.get("entry_price", 0)
             # Use trailing_stop (current effective stop) if available
             effective_stop = pos.get("trailing_stop") or pos.get("stop_loss", 0)
@@ -405,7 +388,7 @@ class CircuitBreakerManager:
             breaker_type=breaker_type,
             value=value,
             threshold=threshold,
-            timestamp=datetime.now(),
+            timestamp=datetime.now(tz=UTC),
             message=message,
             resume_time=resume_time,
         )
@@ -420,7 +403,7 @@ class CircuitBreakerManager:
             "type": breaker_type.value,
             "value": value,
             "threshold": threshold,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(tz=UTC).isoformat(),
             "resume_time": resume_time.isoformat() if resume_time else None,
         }
         self.state.trip_history.append(trip_record)
@@ -441,10 +424,9 @@ class CircuitBreakerManager:
                 logger.error(f"Error in on_trip callback: {e}")
 
         if resume_time:
-            remaining = resume_time - datetime.now()
+            remaining = resume_time - datetime.now(tz=UTC)
             return False, f"{message} (resumes in {remaining})"
-        else:
-            return False, f"{message} (manual reset required)"
+        return False, f"{message} (manual reset required)"
 
     def _clear_halt(self) -> None:
         """Clear the current halt state."""
@@ -468,9 +450,7 @@ class CircuitBreakerManager:
                         self.state.day_start_timestamp.date(),
                     )
                 else:
-                    logger.info(
-                        f"Daily reset triggered at {now}, equity=${equity:,.2f}"
-                    )
+                    logger.info(f"Daily reset triggered at {now}, equity=${equity:,.2f}")
                 if equity > 0:
                     self.state.day_start_equity = equity
                     self.state.day_start_timestamp = now
@@ -478,8 +458,7 @@ class CircuitBreakerManager:
         # Weekly reset (on configured day)
         reset_day = self.config.weekly_reset_day
         if self.state.week_start_timestamp and (
-            now.weekday() == reset_day
-            and now.date() > self.state.week_start_timestamp.date()
+            now.weekday() == reset_day and now.date() > self.state.week_start_timestamp.date()
         ):
             week_diff = (now.date() - self.state.week_start_timestamp.date()).days
             if week_diff >= 7:
@@ -492,7 +471,7 @@ class CircuitBreakerManager:
         """Calculate next daily reset time."""
         reset_hour = self.config.daily_reset_hour_utc
         tomorrow = now.date() + timedelta(days=1)
-        return datetime.combine(tomorrow, datetime.min.time().replace(hour=reset_hour))
+        return datetime.combine(tomorrow, datetime.min.time().replace(hour=reset_hour), tzinfo=UTC)
 
     def _get_next_weekly_reset(self, now: datetime) -> datetime:
         """Calculate next weekly reset time (Monday)."""
@@ -505,13 +484,13 @@ class CircuitBreakerManager:
 
         reset_date = now.date() + timedelta(days=days_until_reset)
         return datetime.combine(
-            reset_date, datetime.min.time().replace(hour=reset_hour)
+            reset_date, datetime.min.time().replace(hour=reset_hour), tzinfo=UTC
         )
 
     def update_day_start(self, equity: float) -> None:
         """Update day start equity (call at market open)."""
         self.state.day_start_equity = equity
-        self.state.day_start_timestamp = datetime.now()
+        self.state.day_start_timestamp = datetime.now(tz=UTC)
         logger.info(f"Day start equity updated: ${equity:.2f}")
 
         if self.config.persist_state:
@@ -520,7 +499,7 @@ class CircuitBreakerManager:
     def update_week_start(self, equity: float) -> None:
         """Update week start equity (call on Monday)."""
         self.state.week_start_equity = equity
-        self.state.week_start_timestamp = datetime.now()
+        self.state.week_start_timestamp = datetime.now(tz=UTC)
         logger.info(f"Week start equity updated: ${equity:.2f}")
 
         if self.config.persist_state:
@@ -535,8 +514,8 @@ class CircuitBreakerManager:
         self.state.day_start_equity = equity
         self.state.week_start_equity = equity
         self.state.peak_equity = equity
-        self.state.day_start_timestamp = datetime.now()
-        self.state.week_start_timestamp = datetime.now()
+        self.state.day_start_timestamp = datetime.now(tz=UTC)
+        self.state.week_start_timestamp = datetime.now(tz=UTC)
         self._clear_halt()
 
         logger.warning(f"Manual circuit breaker reset at equity ${equity:.2f}")
@@ -562,9 +541,7 @@ class CircuitBreakerManager:
 
         drawdown = 0.0
         if self.state.peak_equity > 0:
-            drawdown = (
-                (self.state.peak_equity - equity) / self.state.peak_equity
-            ) * 100
+            drawdown = ((self.state.peak_equity - equity) / self.state.peak_equity) * 100
 
         heat = self._calculate_portfolio_heat(equity, positions)
 
@@ -611,9 +588,7 @@ class CircuitBreakerManager:
             "trip_count": len(self.state.trip_history),
         }
 
-    def get_var_metrics(
-        self, portfolio_returns: list[float] | None = None
-    ) -> dict[str, Any]:
+    def get_var_metrics(self, portfolio_returns: list[float] | None = None) -> dict[str, Any]:
         """Get VaR/CVaR metrics for display."""
         if not portfolio_returns or len(portfolio_returns) < 10:
             return {"var_95": 0.0, "cvar_95": 0.0, "dynamic_threshold": None}
@@ -648,14 +623,10 @@ class CircuitBreakerManager:
             data = safe_read_json(self.state_file, timeout=10.0, default=None)
 
             if data is None:
-                logger.warning(
-                    f"Could not read circuit breaker state from {self.state_file}"
-                )
+                logger.warning(f"Could not read circuit breaker state from {self.state_file}")
                 return
 
-            self.state.day_start_equity = data.get(
-                "day_start_equity", self.state.day_start_equity
-            )
+            self.state.day_start_equity = data.get("day_start_equity", self.state.day_start_equity)
             self.state.week_start_equity = data.get(
                 "week_start_equity", self.state.week_start_equity
             )
@@ -675,15 +646,14 @@ class CircuitBreakerManager:
             self.state.peak_equity = loaded_peak
 
             if data.get("day_start_timestamp"):
-                self.state.day_start_timestamp = datetime.fromisoformat(
-                    data["day_start_timestamp"]
-                )
+                dt = datetime.fromisoformat(data["day_start_timestamp"])
+                self.state.day_start_timestamp = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
             if data.get("week_start_timestamp"):
-                self.state.week_start_timestamp = datetime.fromisoformat(
-                    data["week_start_timestamp"]
-                )
+                dt = datetime.fromisoformat(data["week_start_timestamp"])
+                self.state.week_start_timestamp = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
             if data.get("halted_until"):
-                self.state.halted_until = datetime.fromisoformat(data["halted_until"])
+                dt = datetime.fromisoformat(data["halted_until"])
+                self.state.halted_until = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
             self.state.halt_reason = data.get("halt_reason", "")
             self.state.halt_breaker = data.get("halt_breaker")
@@ -719,15 +689,13 @@ class CircuitBreakerManager:
                 "halt_reason": self.state.halt_reason,
                 "halt_breaker": self.state.halt_breaker,
                 "trip_history": self.state.trip_history,
-                "saved_at": datetime.now().isoformat(),
+                "saved_at": datetime.now(tz=UTC).isoformat(),
             }
 
             # Use safe_write_json with file locking to prevent race conditions
             success = safe_write_json(self.state_file, data, timeout=10.0, indent=2)
             if not success:
-                logger.error(
-                    f"Failed to save circuit breaker state to {self.state_file}"
-                )
+                logger.error(f"Failed to save circuit breaker state to {self.state_file}")
 
         except Exception as e:
             logger.error(f"Failed to save circuit breaker state: {e}")

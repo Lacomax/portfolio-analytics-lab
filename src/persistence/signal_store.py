@@ -13,7 +13,7 @@ import logging
 import math
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -124,9 +124,7 @@ class SignalStore:
 
             conn.commit()
 
-    def save_signal(
-        self, signal: Any, components: dict[str, float] | None = None
-    ) -> int:
+    def save_signal(self, signal: Any, components: dict[str, float] | None = None) -> int:
         """
         Save a signal from UnifiedSignalScorer.
 
@@ -152,15 +150,11 @@ class SignalStore:
         # 1. Validate score (CRITICAL)
         score = getattr(signal, "score", None)
         if _is_nan_or_none(score):
-            logger.warning(
-                f"[STORE_REJECT] {sym} - Score is NaN/None, refusing to save"
-            )
+            logger.warning(f"[STORE_REJECT] {sym} - Score is NaN/None, refusing to save")
             return -1
 
         if not (-100 <= float(score) <= 100):  # type: ignore[arg-type]
-            logger.warning(
-                f"[STORE_REJECT] {sym} - Score {score} out of range [-100, 100]"
-            )
+            logger.warning(f"[STORE_REJECT] {sym} - Score {score} out of range [-100, 100]")
             return -1
 
         # 2. Validate direction
@@ -278,9 +272,9 @@ class SignalStore:
                 (
                     signal.symbol,
                     signal.score,
-                    datetime.now().isoformat(),
+                    datetime.now(tz=UTC).isoformat(),
                     signal.score,
-                    datetime.now().isoformat(),
+                    datetime.now(tz=UTC).isoformat(),
                 ),
             )
 
@@ -317,7 +311,7 @@ class SignalStore:
             params.append(f"%{direction}%")
 
         if hours:
-            cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
+            cutoff = (datetime.now(tz=UTC) - timedelta(hours=hours)).isoformat()
             query += " AND timestamp >= ?"
             params.append(cutoff)
 
@@ -334,9 +328,7 @@ class SignalStore:
         signals = self.get_signals(symbol=symbol, limit=1)
         return signals[0] if signals else None
 
-    def update_status(
-        self, signal_id: int, status: str, notes: str | None = None
-    ) -> None:
+    def update_status(self, signal_id: int, status: str, notes: str | None = None) -> None:
         """Update signal status."""
         with sqlite3.connect(self.db_path) as conn:
             if notes:
@@ -345,20 +337,14 @@ class SignalStore:
                     (status, notes, signal_id),
                 )
             else:
-                conn.execute(
-                    "UPDATE signals SET status = ? WHERE id = ?", (status, signal_id)
-                )
+                conn.execute("UPDATE signals SET status = ? WHERE id = ?", (status, signal_id))
             conn.commit()
 
-    def record_trade_result(
-        self, signal_id: int, pnl: float, notes: str | None = None
-    ) -> None:
+    def record_trade_result(self, signal_id: int, pnl: float, notes: str | None = None) -> None:
         """Record the result of a trade."""
         with sqlite3.connect(self.db_path) as conn:
             # Get signal info
-            row = conn.execute(
-                "SELECT symbol FROM signals WHERE id = ?", (signal_id,)
-            ).fetchone()
+            row = conn.execute("SELECT symbol FROM signals WHERE id = ?", (signal_id,)).fetchone()
 
             if row:
                 symbol = row[0]
@@ -426,13 +412,13 @@ class SignalStore:
                     END,
                     ABS(score) DESC
             """,
-                (min_score, (datetime.now() - timedelta(hours=4)).isoformat()),
+                (min_score, (datetime.now(tz=UTC) - timedelta(hours=4)).isoformat()),
             ).fetchall()
             return [dict(row) for row in rows]
 
     def expire_old_signals(self, hours: int = 24) -> None:
         """Mark old unreviewed signals as expired."""
-        cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
+        cutoff = (datetime.now(tz=UTC) - timedelta(hours=hours)).isoformat()
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
                 """
@@ -461,7 +447,7 @@ class SignalStore:
             """)
 
             updates = ["is_running = ?", "last_scan = ?"]
-            params = [1 if is_running else 0, datetime.now().isoformat()]
+            params = [1 if is_running else 0, datetime.now(tz=UTC).isoformat()]
 
             if scan_count is not None:
                 updates.append("scan_count = ?")
@@ -484,12 +470,13 @@ class SignalStore:
 
             if is_running:
                 updates.append("started_at = COALESCE(started_at, ?)")
-                params.append(datetime.now().isoformat())
+                params.append(datetime.now(tz=UTC).isoformat())
 
             params.append(1)  # WHERE id = 1
 
             conn.execute(
-                f"UPDATE daemon_status SET {', '.join(updates)} WHERE id = ?", params
+                f"UPDATE daemon_status SET {', '.join(updates)} WHERE id = ?",  # noqa: S608
+                params,
             )
             conn.commit()
 
@@ -509,7 +496,7 @@ class SignalStore:
 
     def cleanup(self, days: int = 30) -> None:
         """Remove old signals to keep database small."""
-        cutoff = (datetime.now() - timedelta(days=days)).isoformat()
+        cutoff = (datetime.now(tz=UTC) - timedelta(days=days)).isoformat()
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
                 """

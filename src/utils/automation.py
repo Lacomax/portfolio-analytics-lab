@@ -85,7 +85,7 @@ def get_adaptive_atr_multiplier(
                 f"{symbol}: High vol ({vol_ratio:.2f}x) - widening stop to {adjusted:.2f}x ATR"
             )
             return adjusted
-        elif vol_ratio < low_vol_ratio:
+        if vol_ratio < low_vol_ratio:
             adjusted = base_multiplier * low_vol_adjustment
             logger.info(
                 f"{symbol}: Low vol ({vol_ratio:.2f}x) - tightening stop to {adjusted:.2f}x ATR"
@@ -128,7 +128,7 @@ class ConfigWatcher:
         """Calculate MD5 hash of config file."""
         if self.config_path.exists():
             try:
-                return hashlib.md5(self.config_path.read_bytes()).hexdigest()
+                return hashlib.md5(self.config_path.read_bytes()).hexdigest()  # noqa: S324
             except Exception as e:
                 logger.debug(f"Error hashing config file: {e}")
         return ""

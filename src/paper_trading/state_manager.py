@@ -22,19 +22,22 @@ import json
 import logging
 import os
 import shutil
-import threading
 import time
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from src.core.types import Position, Trade
 from src.paper_trading.constants import (
     CURRENT_SCHEMA_VERSION,
     FILE_LOCK_TIMEOUT,
 )
-from src.paper_trading.portfolio import Portfolio
 from src.utils.file_io import append_jsonl, atomic_write_json, safe_write_json
+
+if TYPE_CHECKING:
+    import threading
+    from pathlib import Path
+
+    from src.paper_trading.portfolio import Portfolio
 
 # File locking for state file (REQUIRED for safe concurrent access)
 try:
@@ -137,14 +140,12 @@ class StateManager:
             from contextlib import nullcontext
 
             lock = (
-                filelock.FileLock(
-                    str(self.state_file) + ".lock", timeout=FILE_LOCK_TIMEOUT
-                )
+                filelock.FileLock(str(self.state_file) + ".lock", timeout=FILE_LOCK_TIMEOUT)
                 if FILE_LOCK_AVAILABLE
                 else nullcontext()
             )
 
-            with lock, open(self.state_file, encoding="utf-8") as f:
+            with lock, self.state_file.open(encoding="utf-8") as f:
                 state = json.load(f)
 
             # P3-6: Check schema version and migrate if needed
@@ -167,16 +168,10 @@ class StateManager:
                 portfolio.initial_capital = self.safe_float(
                     pdata.get("initial_capital"), initial_capital
                 )
-                portfolio.peak_equity = self.safe_float(
-                    pdata.get("peak_equity"), initial_capital
-                )
-                portfolio.total_commissions = self.safe_float(
-                    pdata.get("total_commissions")
-                )
+                portfolio.peak_equity = self.safe_float(pdata.get("peak_equity"), initial_capital)
+                portfolio.total_commissions = self.safe_float(pdata.get("total_commissions"))
                 portfolio.consecutive_losses = int(pdata.get("consecutive_losses", 0))
-                portfolio.cooling_until = self.parse_datetime(
-                    pdata.get("cooling_until")
-                )
+                portfolio.cooling_until = self.parse_datetime(pdata.get("cooling_until"))
                 # Restore time-windowed loss timestamps
                 portfolio.loss_times = [
                     dt
@@ -187,7 +182,7 @@ class StateManager:
                     pdata.get("day_start_equity"), initial_capital
                 )
                 portfolio.day_start_date = pdata.get(
-                    "day_start_date", datetime.now().strftime("%Y-%m-%d")
+                    "day_start_date", datetime.now(tz=UTC).strftime("%Y-%m-%d")
                 )
 
                 # Load positions using core Position type
@@ -218,9 +213,7 @@ class StateManager:
 
         return metadata
 
-    def _migrate_state(
-        self, state: dict[str, Any], from_version: int
-    ) -> dict[str, Any]:
+    def _migrate_state(self, state: dict[str, Any], from_version: int) -> dict[str, Any]:
         """Apply state schema migrations from from_version to CURRENT_SCHEMA_VERSION.
 
         Each migration function transforms the state dict in place.
@@ -239,9 +232,7 @@ class StateManager:
         #     ...
         #     state["schema_version"] = 3
 
-        self._logger.info(
-            f"State migrated from v{from_version} to v{CURRENT_SCHEMA_VERSION}"
-        )
+        self._logger.info(f"State migrated from v{from_version} to v{CURRENT_SCHEMA_VERSION}")
         return state
 
     def _load_positions(self, portfolio: Portfolio, positions_data: list[Any]) -> None:
@@ -250,9 +241,7 @@ class StateManager:
         Matches v3 JSON schema: position_details is a list of dicts.
         """
         if not isinstance(positions_data, list):
-            self._logger.warning(
-                f"Invalid positions data for {portfolio.name}: not a list"
-            )
+            self._logger.warning(f"Invalid positions data for {portfolio.name}: not a list")
             return
 
         for pdata in positions_data:
@@ -297,9 +286,7 @@ class StateManager:
                 symbol = str(pdata["symbol"])
                 position = Position.from_dict(pdata)
                 # trailing_stop defaults to stop_loss if absent/null
-                position.trailing_stop = float(
-                    pdata.get("trailing_stop") or position.stop_loss
-                )
+                position.trailing_stop = float(pdata.get("trailing_stop") or position.stop_loss)
                 position.at_breakeven = bool(pdata.get("at_breakeven", False))
                 portfolio.positions[symbol] = position
 
@@ -364,21 +351,14 @@ class StateManager:
             if pos.margin_cost > 0:
                 # Margin instrument (futures/CFDs): locked margin + P&L
                 d_sign = 1 if pos.direction == "long" else -1
-                pnl = (
-                    pos.shares
-                    * (pos.current_price - pos.entry_price)
-                    * pos.multiplier
-                    * d_sign
-                )
+                pnl = pos.shares * (pos.current_price - pos.entry_price) * pos.multiplier * d_sign
                 position_value += pos.margin_cost * pos.shares + pnl
             elif pos.direction == "long":
                 position_value += pos.shares * pos.current_price * pos.multiplier
             else:
                 # Short: value = shares * (2*entry - current) * multiplier
                 position_value += (
-                    pos.shares
-                    * (2 * pos.entry_price - pos.current_price)
-                    * pos.multiplier
+                    pos.shares * (2 * pos.entry_price - pos.current_price) * pos.multiplier
                 )
 
         calculated_equity = portfolio.cash + position_value
@@ -451,9 +431,7 @@ class StateManager:
                     )
                     time.sleep(wait_time)
                 else:
-                    self._logger.error(
-                        f"State save failed after {max_retries} attempts: {e}"
-                    )
+                    self._logger.error(f"State save failed after {max_retries} attempts: {e}")
                     return False
             except Exception as e:
                 # Handle filelock.Timeout specifically if available
@@ -471,9 +449,7 @@ class StateManager:
                         )
                         return False
                 else:
-                    self._logger.error(
-                        f"Unexpected error saving state: {type(e).__name__}: {e}"
-                    )
+                    self._logger.error(f"Unexpected error saving state: {type(e).__name__}: {e}")
                     return False
         return False
 
@@ -490,18 +466,14 @@ class StateManager:
         state = {
             "schema_version": CURRENT_SCHEMA_VERSION,
             "version": "v4",
-            "timestamp": datetime.now().isoformat(),
-            "portfolios": {
-                key: portfolio.to_dict() for key, portfolio in portfolios.items()
-            },
+            "timestamp": datetime.now(tz=UTC).isoformat(),
+            "portfolios": {key: portfolio.to_dict() for key, portfolio in portfolios.items()},
             "metadata": {
                 "scan_count": scan_count,
                 "current_regime": current_regime,
                 "crypto_regime": crypto_regime,
                 "current_vix": current_vix,
-                "last_scan_time": last_scan_time.isoformat()
-                if last_scan_time
-                else None,
+                "last_scan_time": last_scan_time.isoformat() if last_scan_time else None,
             },
         }
 
@@ -517,16 +489,12 @@ class StateManager:
         with lock:
             # Create timestamped backup of existing state (keep last 5)
             if self.state_file.exists():
-                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                backup_file = (
-                    self.state_file.parent / f"paper_trading_v4.{timestamp}.backup"
-                )
+                timestamp = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
+                backup_file = self.state_file.parent / f"paper_trading_v4.{timestamp}.backup"
                 shutil.copy2(self.state_file, backup_file)
 
                 # Clean old backups (keep last 5)
-                backups = sorted(
-                    self.state_file.parent.glob("paper_trading_v4.*.backup")
-                )
+                backups = sorted(self.state_file.parent.glob("paper_trading_v4.*.backup"))
                 for old_backup in backups[:-5]:
                     try:
                         old_backup.unlink()
@@ -551,7 +519,7 @@ class StateManager:
         """Save scanned signals to JSON file (v4 separate file)."""
         try:
             data = {
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": datetime.now(tz=UTC).isoformat(),
                 "scan_count": scan_count,
                 "total_scanned": total_scanned,
                 "regime": current_regime,
@@ -577,7 +545,7 @@ class StateManager:
             self._rotate_decisions_file()
 
             entry = {
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": datetime.now(tz=UTC).isoformat(),
                 "type": decision_type,
                 "portfolio": portfolio_name,
                 "symbol": symbol,
@@ -630,7 +598,7 @@ class StateManager:
             data: dict[str, object] = {
                 "daemon": "paper_trader_v4",
                 "status": status,
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": datetime.now(tz=UTC).isoformat(),
                 "pid": os.getpid(),
             }
             for name, portfolio in portfolios.items():
@@ -667,7 +635,7 @@ class StateManager:
             signal_cache: The signal cache dict.
             signal_cache_lock: Lock for signal cache.
         """
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         cleanup_threshold = timedelta(hours=cleanup_hours)
 
         total_cleaned = 0
@@ -685,18 +653,18 @@ class StateManager:
             self._logger.info(f"Cleaned up {total_cleaned} old recently_closed entries")
 
         # FIX (2026-02-01): H1 - Trim trades_history to prevent unbounded growth
-        MAX_TRADES_HISTORY = 500
+        max_trades_history = 500
         trades_trimmed = 0
         for portfolio in portfolios.values():
-            if len(portfolio.trades) > MAX_TRADES_HISTORY:
-                excess = len(portfolio.trades) - MAX_TRADES_HISTORY
-                portfolio.trades = portfolio.trades[-MAX_TRADES_HISTORY:]
+            if len(portfolio.trades) > max_trades_history:
+                excess = len(portfolio.trades) - max_trades_history
+                portfolio.trades = portfolio.trades[-max_trades_history:]
                 trades_trimmed += excess
 
         if trades_trimmed > 0:
             self._logger.info(
                 f"Trimmed {trades_trimmed} old trades from history "
-                f"(keeping last {MAX_TRADES_HISTORY} per portfolio)"
+                f"(keeping last {max_trades_history} per portfolio)"
             )
 
         # FIX (2026-02-01): Clean up stale correlation cache entries
@@ -713,18 +681,16 @@ class StateManager:
                 cache_cleaned += 1
 
         if cache_cleaned > 0:
-            self._logger.info(
-                f"Cleaned up {cache_cleaned} stale correlation cache entries"
-            )
+            self._logger.info(f"Cleaned up {cache_cleaned} stale correlation cache entries")
 
         # Also clean signal cache (stale signals after 10 minutes)
-        SIGNAL_CACHE_MAX_AGE = 600  # 10 minutes
+        signal_cache_max_age = 600  # 10 minutes
         signal_cleaned = 0
         with signal_cache_lock:
             stale_signals = [
                 key
                 for key, sig in signal_cache.items()
-                if current_time - sig.get("_cache_time", 0) > SIGNAL_CACHE_MAX_AGE
+                if current_time - sig.get("_cache_time", 0) > signal_cache_max_age
             ]
             for key in stale_signals:
                 del signal_cache[key]

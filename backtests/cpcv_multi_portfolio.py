@@ -40,7 +40,7 @@ import time
 import traceback
 import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # M6 FIX: Filter only relevant warning categories instead of suppressing all
@@ -199,7 +199,7 @@ def download_universe(
     Returns dict of symbol -> (DataFrame, is_crypto)
     """
     data = {}
-    end = datetime.now()
+    end = datetime.now(tz=UTC)
     start = end - timedelta(days=months * 30 + 10)
 
     # Group by interval for efficient downloading
@@ -241,9 +241,7 @@ def extract_vix_daily_values(vix_df: pd.DataFrame | None) -> dict[str, float]:
         return {}
     vix_daily = {}
     for idx, row in vix_df.iterrows():
-        date_str = (
-            idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
-        )
+        date_str = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
         vix_daily[date_str] = float(row["Close"])
     return vix_daily
 
@@ -261,13 +259,9 @@ def _precompute_symbol_worker(args_tuple):
     """
     # Support 7-tuple (legacy) or 8-tuple (with signal_every_n)
     if len(args_tuple) == 8:
-        symbol, df, is_crypto, n_folds, regime_map, vix_daily, compute_flags, sig_n = (
-            args_tuple
-        )
+        symbol, df, is_crypto, n_folds, regime_map, vix_daily, compute_flags, sig_n = args_tuple
     else:
-        symbol, df, is_crypto, n_folds, regime_map, vix_daily, compute_flags = (
-            args_tuple
-        )
+        symbol, df, is_crypto, n_folds, regime_map, vix_daily, compute_flags = args_tuple
         sig_n = 6
 
     from backtests.cpcv_parameter_optimizer import (
@@ -331,9 +325,7 @@ def _simulate_fold_worker(args_tuple):
     # Each worker lazily initializes GPU if available.
     # The fused CUDA kernel eliminates the Python bar loop entirely.
     _init_gpu()
-    trades_per_combo = batch_simulate_portfolio(
-        fold_data, grid, portfolio_name, use_gpu=True
-    )
+    trades_per_combo = batch_simulate_portfolio(fold_data, grid, portfolio_name, use_gpu=True)
 
     # Compute metrics inline (avoid sending Trade objects back via IPC)
     _N_METRICS = 11
@@ -383,21 +375,17 @@ def run_portfolio_cpcv(
     """
     grid = get_grid(portfolio_name, quick=quick)
     n_params = len(grid)
-    log.info(
-        f"  {portfolio_name.upper()}: {n_params} parameter combinations, {n_workers} workers"
-    )
+    log.info(f"  {portfolio_name.upper()}: {n_params} parameter combinations, {n_workers} workers")
 
     start_time = time.time()
 
     # Phase 2: Batch simulate with portfolio-specific logic (PARALLEL)
     # MEMORY FIX v2: Store metrics as numpy arrays instead of FoldResult objects.
-    _SHARPE, _PF, _WR, _DD, _PNL, _COUNT = range(6)  # noqa: F841 — _PNL/_DD used in aggregation
+    _SHARPE, _PF, _WR, _DD, _PNL, _COUNT = range(6)
     batch_metrics: dict[tuple, np.ndarray] = {}
     total_folds = len(precomputed)
 
-    fold_args = [
-        (fold_data, grid, portfolio_name) for fold_data in precomputed.values()
-    ]
+    fold_args = [(fold_data, grid, portfolio_name) for fold_data in precomputed.values()]
     fold_keys = list(precomputed.keys())
 
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
@@ -524,9 +512,7 @@ def run_portfolio_cpcv(
             # Store path-level FoldResults for consistency (net_pnl-based)
             result.fold_results = [
                 FoldResult(fold_id=i, net_pnl=pnl, sharpe=s)
-                for i, (pnl, s) in enumerate(
-                    zip(path_oos_pnls, path_oos_sharpes, strict=False)
-                )
+                for i, (pnl, s) in enumerate(zip(path_oos_pnls, path_oos_sharpes, strict=False))
             ]
 
         if path_is_sharpes:
@@ -574,12 +560,10 @@ def run_portfolio_cpcv(
 # =============================================================================
 
 
-def save_portfolio_results(
-    portfolio_name: str, results: list[ParamResult], grid_size: int
-) -> Path:
+def save_portfolio_results(portfolio_name: str, results: list[ParamResult], grid_size: int) -> Path:
     """Save single portfolio CPCV results to JSON."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    date_str = datetime.now().strftime("%Y-%m-%d")
+    date_str = datetime.now(tz=UTC).strftime("%Y-%m-%d")
     output_path = RESULTS_DIR / f"{portfolio_name}_{date_str}.json"
 
     sorted_results = sorted(results, key=lambda r: r.oos_sharpe, reverse=True)
@@ -621,7 +605,7 @@ def save_portfolio_results(
 
     output = {
         "portfolio": portfolio_name,
-        "optimization_date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "optimization_date": datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M"),
         "method": "CPCV (Combinatorial Purged Cross-Validation)",
         "grid_size": grid_size,
         "total_results": len(results),
@@ -637,9 +621,7 @@ def save_portfolio_results(
     return output_path
 
 
-def print_portfolio_results(
-    portfolio_name: str, results: list[ParamResult], top_n: int = 10
-):
+def print_portfolio_results(portfolio_name: str, results: list[ParamResult], top_n: int = 10):
     """Print ranked table for one portfolio."""
     sorted_r = sorted(results, key=lambda r: r.oos_sharpe, reverse=True)
 
@@ -742,12 +724,12 @@ def _bootstrap_sharpe_ci(
 def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Path:
     """Generate markdown comparison report across all portfolios."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    date_str = datetime.now().strftime("%Y-%m-%d")
+    date_str = datetime.now(tz=UTC).strftime("%Y-%m-%d")
     report_path = RESULTS_DIR / f"comparison_{date_str}.md"
 
     lines = [
         "# Multi-Portfolio CPCV Comparison Report",
-        f"**Date**: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        f"**Date**: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M')}",
         "**Method**: CPCV 5-fold (Combinatorial Purged Cross-Validation)",
         "**Data**: 91 symbols, 12 months",
         "",
@@ -761,9 +743,7 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
     for name in PORTFOLIO_NAMES:
         results = all_results.get(name, [])
         if not results:
-            lines.append(
-                f"| {name.upper()} | - | - | - | - | - | - | - | - | NO DATA |"
-            )
+            lines.append(f"| {name.upper()} | - | - | - | - | - | - | - | - | NO DATA |")
             continue
 
         sorted_r = sorted(results, key=lambda r: r.oos_sharpe, reverse=True)
@@ -805,15 +785,13 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
             for k, v in best.params.to_dict().items():
                 lines.append(f"  {k}: {v}")
         else:
-            lines.append(f"  {repr(best.params)}")
+            lines.append(f"  {best.params!r}")
         lines.append("```")
         lines.append("")
 
     # Bootstrap confidence intervals for OOS Sharpe
     lines.extend(["## OOS Sharpe — Bootstrap 95% Confidence Intervals", ""])
-    lines.append(
-        "| Portfolio | OOS Sharpe | 95% CI Lower | 95% CI Upper | Significant? |"
-    )
+    lines.append("| Portfolio | OOS Sharpe | 95% CI Lower | 95% CI Upper | Significant? |")
     lines.append("|-----------|-----------|-------------|-------------|--------------|")
     for name, best in best_per_portfolio.items():
         # Extract path-level Sharpes from fold_results
@@ -830,9 +808,7 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
                 f"{ci_lo:.3f} | {ci_hi:.3f} | {sig} |"
             )
         else:
-            lines.append(
-                f"| **{name.upper()}** | {best.oos_sharpe:.3f} | N/A | N/A | N/A |"
-            )
+            lines.append(f"| **{name.upper()}** | {best.oos_sharpe:.3f} | N/A | N/A | N/A |")
 
     # Per-path trade counts
     lines.extend(["", "## Per-Path Trade Counts (Best Robust Parameters)", ""])
@@ -855,9 +831,7 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
         overfit_count = sum(1 for r in results if r.is_overfit)
         total = len(results)
         pct = overfit_count / total * 100 if total > 0 else 0
-        lines.append(
-            f"- **{name.upper()}**: {overfit_count}/{total} ({pct:.0f}%) overfit"
-        )
+        lines.append(f"- **{name.upper()}**: {overfit_count}/{total} ({pct:.0f}%) overfit")
 
     # Per-asset-class breakdown (if we tracked it)
     lines.extend(
@@ -871,7 +845,7 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
             "4. Deploy via `daemon_watchdog.py --restart-all`",
             "",
             "---",
-            f"Generated by `cpcv_multi_portfolio.py` on {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+            f"Generated by `cpcv_multi_portfolio.py` on {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M')}",
         ]
     )
 
@@ -924,9 +898,7 @@ def _staged_precompute_worker(args_tuple):
     low_col = "low" if "low" in df.columns else "Low"
     vol_col = "volume" if "volume" in df.columns else "Volume"
 
-    atr_values = calculate_atr(
-        df[high_col].values, df[low_col].values, df[close_col].values, 14
-    )
+    atr_values = calculate_atr(df[high_col].values, df[low_col].values, df[close_col].values, 14)
 
     # Normalize timestamps to naive UTC
     if hasattr(df.index, "tz") and df.index.tz is not None:
@@ -1003,9 +975,7 @@ def _staged_precompute_worker(args_tuple):
     )
 
 
-def create_calendar_folds(
-    symbol_data_list: list, n_folds: int
-) -> list[tuple[datetime, datetime]]:
+def create_calendar_folds(symbol_data_list: list, n_folds: int) -> list[tuple[datetime, datetime]]:
     """Create N equal-duration time windows covering the full data period.
 
     All symbols share the same fold boundaries (calendar-time, not bar-index).
@@ -1013,9 +983,7 @@ def create_calendar_folds(
     min_ts = min(sd.timestamps[0] for sd in symbol_data_list if sd.timestamps)
     max_ts = max(sd.timestamps[-1] for sd in symbol_data_list if sd.timestamps)
     duration = (max_ts - min_ts) / n_folds
-    return [
-        (min_ts + i * duration, min_ts + (i + 1) * duration) for i in range(n_folds)
-    ]
+    return [(min_ts + i * duration, min_ts + (i + 1) * duration) for i in range(n_folds)]
 
 
 def _filter_symbol_data_to_window(sym_data, start: datetime, end: datetime):
@@ -1063,9 +1031,7 @@ def _staged_fold_worker(args_tuple):
     Top-level function for Windows multiprocessing.
     Returns list of (Sharpe, net_pnl, trade_count) per combo.
     """
-    fold_symbol_data_pkl, combos_pkl, market, portfolio_name, base_config_pkl = (
-        args_tuple
-    )
+    fold_symbol_data_pkl, combos_pkl, market, portfolio_name, base_config_pkl = args_tuple
 
     import pickle
 
@@ -1186,20 +1152,14 @@ def run_staged_cpcv(
             log.info(f"  {market}: skipping (only {n_combos} combos)")
             continue
 
-        log.info(
-            f"  {market}: {n_combos} combos x {n_folds} folds = {n_combos * n_folds} runs"
-        )
+        log.info(f"  {market}: {n_combos} combos x {n_folds} folds = {n_combos * n_folds} runs")
         stage_start = time.time()
 
         # Build all SimConfig variants for this market
-        test_configs = [
-            best_config.with_market_override(market, combo) for combo in combos
-        ]
+        test_configs = [best_config.with_market_override(market, combo) for combo in combos]
 
         # Track per-combo results across folds: combo_idx -> list of (sharpe, pnl, tc)
-        combo_fold_results: list[list[tuple[float, float, int]]] = [
-            [] for _ in range(n_combos)
-        ]
+        combo_fold_results: list[list[tuple[float, float, int]]] = [[] for _ in range(n_combos)]
         # Active combos (not pruned by early termination)
         active_mask = [True] * n_combos
         total_pruned = 0
@@ -1213,9 +1173,7 @@ def run_staged_cpcv(
                 break
 
             # simulate_batch: builds timeline once, runs all active configs
-            fold_results = simulator.simulate_batch(
-                fold_data, active_configs, portfolio_name
-            )
+            fold_results = simulator.simulate_batch(fold_data, active_configs, portfolio_name)
 
             # Store results back into combo_fold_results
             for result_idx, combo_idx in enumerate(active_indices):
@@ -1300,9 +1258,7 @@ def run_staged_cpcv(
             [] for _ in range(len(global_combos))
         ]
         for _fold_idx, fold_data in enumerate(fold_data_list):
-            fold_results = simulator.simulate_batch(
-                fold_data, global_combos, portfolio_name
-            )
+            fold_results = simulator.simulate_batch(fold_data, global_combos, portfolio_name)
             for combo_idx, result in enumerate(fold_results):
                 global_fold_results[combo_idx].append(result)
 
@@ -1360,8 +1316,7 @@ def _get_category_for_symbol(symbol: str) -> str:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Multi-Portfolio CPCV Optimizer — "
-        "Find optimal parameters for all 5 portfolios"
+        description="Multi-Portfolio CPCV Optimizer — Find optimal parameters for all 5 portfolios"
     )
     parser.add_argument(
         "--portfolio",
@@ -1447,9 +1402,7 @@ def main():
         name_map = {"con": "conservative", "cons": "conservative"}
         name = name_map.get(name, name)
         if name not in PORTFOLIO_NAMES:
-            print(
-                f"  ERROR: Unknown portfolio '{args.portfolio}'. Valid: {PORTFOLIO_NAMES}"
-            )
+            print(f"  ERROR: Unknown portfolio '{args.portfolio}'. Valid: {PORTFOLIO_NAMES}")
             return
         portfolios = [name]
     else:
@@ -1499,9 +1452,7 @@ def main():
                 log.warning(f"  No results found for {name}")
 
         # Generate report from JSON files
-        report_path = (
-            RESULTS_DIR / f"comparison_{datetime.now().strftime('%Y-%m-%d')}.md"
-        )
+        report_path = RESULTS_DIR / f"comparison_{datetime.now(tz=UTC).strftime('%Y-%m-%d')}.md"
         print(f"\n  Report would be at: {report_path}")
         return
 
@@ -1510,8 +1461,8 @@ def main():
     phase0_start = time.time()
 
     if args.skip_download and CACHE_PHASE0.exists():
-        cache_mtime = datetime.fromtimestamp(CACHE_PHASE0.stat().st_mtime)
-        cache_age = datetime.now() - cache_mtime
+        cache_mtime = datetime.fromtimestamp(CACHE_PHASE0.stat().st_mtime, tz=UTC)
+        cache_age = datetime.now(tz=UTC) - cache_mtime
         hours_ago = cache_age.total_seconds() / 3600
         log.info(
             f"Loading cached Phase 0 data from {cache_mtime.strftime('%Y-%m-%d %H:%M')} "
@@ -1550,9 +1501,7 @@ def main():
         # Save cache for future --skip-download runs
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)
         with open(CACHE_PHASE0, "wb") as f:
-            pickle.dump(
-                (data, regime_map, vix_daily), f, protocol=pickle.HIGHEST_PROTOCOL
-            )
+            pickle.dump((data, regime_map, vix_daily), f, protocol=pickle.HIGHEST_PROTOCOL)
         log.info(f"Phase 0 cache saved: {CACHE_PHASE0}")
 
     phase0_time = time.time() - phase0_start
@@ -1574,9 +1523,7 @@ def main():
         # Phase 1-S: Precompute SymbolData for all symbols
         phase1s_start = time.time()
         phase1s_workers = min(n_workers, 8)
-        print(
-            f"\n--- Phase 1-S: Precomputing SymbolData ({phase1s_workers} workers) ---"
-        )
+        print(f"\n--- Phase 1-S: Precomputing SymbolData ({phase1s_workers} workers) ---")
 
         staged_cache = RESULTS_DIR / "cache_staged_phase1.pkl"
 
@@ -1606,9 +1553,7 @@ def main():
                 info = universe_info.get(sym, {})
                 interval = info.get("interval", "4h" if is_crypto_flag else "1h")
                 category = _get_category_for_symbol(sym)
-                args_list.append(
-                    (sym, df, is_crypto_flag, interval, category, staged_signal_n)
-                )
+                args_list.append((sym, df, is_crypto_flag, interval, category, staged_signal_n))
 
             all_symbol_data = []
             completed = 0
@@ -1616,9 +1561,7 @@ def main():
             for batch_start in range(0, len(args_list), BATCH_SIZE):
                 batch = args_list[batch_start : batch_start + BATCH_SIZE]
                 with ProcessPoolExecutor(max_workers=phase1s_workers) as pool:
-                    future_map = {
-                        pool.submit(_staged_precompute_worker, a): a[0] for a in batch
-                    }
+                    future_map = {pool.submit(_staged_precompute_worker, a): a[0] for a in batch}
                     for future in as_completed(future_map):
                         sym = future_map[future]
                         try:
@@ -1627,9 +1570,7 @@ def main():
                                 all_symbol_data.append(result)
                             completed += 1
                             if completed % 20 == 0:
-                                log.info(
-                                    f"  [{completed}/{len(args_list)}] symbols precomputed"
-                                )
+                                log.info(f"  [{completed}/{len(args_list)}] symbols precomputed")
                         except Exception as e:
                             completed += 1
                             log.error(f"  {sym}: precompute failed: {e}")
@@ -1642,8 +1583,7 @@ def main():
 
         phase1s_time = time.time() - phase1s_start
         log.info(
-            f"Phase 1-S complete: {phase1s_time:.0f}s, "
-            f"{len(all_symbol_data)} symbols with signals"
+            f"Phase 1-S complete: {phase1s_time:.0f}s, {len(all_symbol_data)} symbols with signals"
         )
 
         if not all_symbol_data:
@@ -1667,9 +1607,7 @@ def main():
 
             # Print summary table
             print(f"\n  {portfolio_name.upper()} — Per-Market Results:")
-            print(
-                f"  {'Market':>12} | {'Sharpe':>7} | {'Trades':>6} | {'Combos':>6} | {'Time':>5}"
-            )
+            print(f"  {'Market':>12} | {'Sharpe':>7} | {'Trades':>6} | {'Combos':>6} | {'Time':>5}")
             print(f"  {'-' * 50}")
             for market, mdata in result["market_results"].items():
                 sharpe = mdata.get("best_sharpe", 0)
@@ -1694,7 +1632,7 @@ def main():
                     print(f"    {k}: {v}")
 
             # Save results with params
-            date_str = datetime.now().strftime("%Y-%m-%d")
+            date_str = datetime.now(tz=UTC).strftime("%Y-%m-%d")
             result_path = RESULTS_DIR / f"{portfolio_name}_staged_{date_str}.json"
             RESULTS_DIR.mkdir(parents=True, exist_ok=True)
             save_data = {
@@ -1726,11 +1664,7 @@ def main():
         for pf_name, result in all_staged_results.items():
             markets = result["market_results"]
             best_market = max(
-                (
-                    (m, d["best_sharpe"])
-                    for m, d in markets.items()
-                    if "best_sharpe" in d
-                ),
+                ((m, d["best_sharpe"]) for m, d in markets.items() if "best_sharpe" in d),
                 key=lambda x: x[1],
                 default=("?", 0),
             )
@@ -1750,9 +1684,7 @@ def main():
     # and each worker is a full Python process (~300-400 MB on Windows spawn).
     # Too many workers caused silent OOM kills at symbol ~81/102.
     phase1_workers = min(n_workers, 8)
-    print(
-        f"\n--- Phase 1: Precomputing Signals + Portfolio Flags ({phase1_workers} workers) ---"
-    )
+    print(f"\n--- Phase 1: Precomputing Signals + Portfolio Flags ({phase1_workers} workers) ---")
     phase1_start = time.time()
 
     # Memory monitoring helper
@@ -1763,15 +1695,13 @@ def main():
             proc = psutil.Process()
             rss_mb = proc.memory_info().rss / (1024 * 1024)
             avail_gb = psutil.virtual_memory().available / (1024**3)
-            log.info(
-                f"  [MEM] {label}: RSS={rss_mb:.0f} MB, Available={avail_gb:.1f} GB"
-            )
+            log.info(f"  [MEM] {label}: RSS={rss_mb:.0f} MB, Available={avail_gb:.1f} GB")
         except ImportError:
             pass
 
     if args.skip_precompute and CACHE_PHASE1.exists():
-        cache_mtime = datetime.fromtimestamp(CACHE_PHASE1.stat().st_mtime)
-        cache_age = datetime.now() - cache_mtime
+        cache_mtime = datetime.fromtimestamp(CACHE_PHASE1.stat().st_mtime, tz=UTC)
+        cache_age = datetime.now(tz=UTC) - cache_mtime
         hours_ago = cache_age.total_seconds() / 3600
         log.info(
             f"Loading cached Phase 1 signals from {cache_mtime.strftime('%Y-%m-%d %H:%M')} "
@@ -1803,9 +1733,7 @@ def main():
             batch_label = f"batch {batch_start // BATCH_SIZE + 1}/{(len(args_list) + BATCH_SIZE - 1) // BATCH_SIZE}"
 
             with ProcessPoolExecutor(max_workers=phase1_workers) as pool:
-                futures = {
-                    pool.submit(_precompute_symbol_worker, a): a[0] for a in batch
-                }
+                futures = {pool.submit(_precompute_symbol_worker, a): a[0] for a in batch}
                 for future in as_completed(futures):
                     sym = futures[future]
                     try:
@@ -1849,9 +1777,7 @@ def main():
             portfolio_name, precomputed, data, quick=args.quick, n_workers=n_workers
         )
         all_results[portfolio_name] = results
-        log.info(
-            f"  {portfolio_name.upper()} complete: {len(results)} combos in {elapsed:.0f}s"
-        )
+        log.info(f"  {portfolio_name.upper()} complete: {len(results)} combos in {elapsed:.0f}s")
 
         # Print and save results
         print_portfolio_results(portfolio_name, results)

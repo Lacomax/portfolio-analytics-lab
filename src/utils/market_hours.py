@@ -7,8 +7,9 @@ Tracks market hours, trading sessions, and holiday schedules.
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from enum import Enum
+from typing import ClassVar
 
 logger = logging.getLogger(__name__)
 
@@ -69,72 +70,62 @@ class MarketHours:
     """
 
     # US Market holidays (2024-2026)
-    US_HOLIDAYS = {
+    US_HOLIDAYS: ClassVar[dict[datetime, str]] = {
         # 2024
-        datetime(2024, 1, 1): "New Year's Day",
-        datetime(2024, 1, 15): "MLK Day",
-        datetime(2024, 2, 19): "Presidents Day",
-        datetime(2024, 3, 29): "Good Friday",
-        datetime(2024, 5, 27): "Memorial Day",
-        datetime(2024, 6, 19): "Juneteenth",
-        datetime(2024, 7, 4): "Independence Day",
-        datetime(2024, 9, 2): "Labor Day",
-        datetime(2024, 11, 28): "Thanksgiving",
-        datetime(2024, 12, 25): "Christmas",
+        datetime(2024, 1, 1, tzinfo=UTC): "New Year's Day",
+        datetime(2024, 1, 15, tzinfo=UTC): "MLK Day",
+        datetime(2024, 2, 19, tzinfo=UTC): "Presidents Day",
+        datetime(2024, 3, 29, tzinfo=UTC): "Good Friday",
+        datetime(2024, 5, 27, tzinfo=UTC): "Memorial Day",
+        datetime(2024, 6, 19, tzinfo=UTC): "Juneteenth",
+        datetime(2024, 7, 4, tzinfo=UTC): "Independence Day",
+        datetime(2024, 9, 2, tzinfo=UTC): "Labor Day",
+        datetime(2024, 11, 28, tzinfo=UTC): "Thanksgiving",
+        datetime(2024, 12, 25, tzinfo=UTC): "Christmas",
         # 2025
-        datetime(2025, 1, 1): "New Year's Day",
-        datetime(2025, 1, 20): "MLK Day",
-        datetime(2025, 2, 17): "Presidents Day",
-        datetime(2025, 4, 18): "Good Friday",
-        datetime(2025, 5, 26): "Memorial Day",
-        datetime(2025, 6, 19): "Juneteenth",
-        datetime(2025, 7, 4): "Independence Day",
-        datetime(2025, 9, 1): "Labor Day",
-        datetime(2025, 11, 27): "Thanksgiving",
-        datetime(2025, 12, 25): "Christmas",
+        datetime(2025, 1, 1, tzinfo=UTC): "New Year's Day",
+        datetime(2025, 1, 20, tzinfo=UTC): "MLK Day",
+        datetime(2025, 2, 17, tzinfo=UTC): "Presidents Day",
+        datetime(2025, 4, 18, tzinfo=UTC): "Good Friday",
+        datetime(2025, 5, 26, tzinfo=UTC): "Memorial Day",
+        datetime(2025, 6, 19, tzinfo=UTC): "Juneteenth",
+        datetime(2025, 7, 4, tzinfo=UTC): "Independence Day",
+        datetime(2025, 9, 1, tzinfo=UTC): "Labor Day",
+        datetime(2025, 11, 27, tzinfo=UTC): "Thanksgiving",
+        datetime(2025, 12, 25, tzinfo=UTC): "Christmas",
         # 2026
-        datetime(2026, 1, 1): "New Year's Day",
-        datetime(2026, 1, 19): "MLK Day",
-        datetime(2026, 2, 16): "Presidents Day",
-        datetime(2026, 4, 3): "Good Friday",
-        datetime(2026, 5, 25): "Memorial Day",
-        datetime(2026, 6, 19): "Juneteenth",
-        datetime(2026, 7, 3): "Independence Day (observed)",  # July 4 is Saturday
-        datetime(2026, 9, 7): "Labor Day",
-        datetime(2026, 11, 26): "Thanksgiving",
-        datetime(2026, 12, 25): "Christmas",
+        datetime(2026, 1, 1, tzinfo=UTC): "New Year's Day",
+        datetime(2026, 1, 19, tzinfo=UTC): "MLK Day",
+        datetime(2026, 2, 16, tzinfo=UTC): "Presidents Day",
+        datetime(2026, 4, 3, tzinfo=UTC): "Good Friday",
+        datetime(2026, 5, 25, tzinfo=UTC): "Memorial Day",
+        datetime(2026, 6, 19, tzinfo=UTC): "Juneteenth",
+        datetime(2026, 7, 3, tzinfo=UTC): "Independence Day (observed)",  # July 4 is Saturday
+        datetime(2026, 9, 7, tzinfo=UTC): "Labor Day",
+        datetime(2026, 11, 26, tzinfo=UTC): "Thanksgiving",
+        datetime(2026, 12, 25, tzinfo=UTC): "Christmas",
     }
 
     # Early close days (1:00 PM ET close)
-    US_EARLY_CLOSE = {
-        datetime(2024, 7, 3): "Day before Independence Day",
-        datetime(2024, 11, 29): "Day after Thanksgiving",
-        datetime(2024, 12, 24): "Christmas Eve",
-        datetime(2025, 7, 3): "Day before Independence Day",
-        datetime(2025, 11, 28): "Day after Thanksgiving",
-        datetime(2025, 12, 24): "Christmas Eve",
+    US_EARLY_CLOSE: ClassVar[dict[datetime, str]] = {
+        datetime(2024, 7, 3, tzinfo=UTC): "Day before Independence Day",
+        datetime(2024, 11, 29, tzinfo=UTC): "Day after Thanksgiving",
+        datetime(2024, 12, 24, tzinfo=UTC): "Christmas Eve",
+        datetime(2025, 7, 3, tzinfo=UTC): "Day before Independence Day",
+        datetime(2025, 11, 28, tzinfo=UTC): "Day after Thanksgiving",
+        datetime(2025, 12, 24, tzinfo=UTC): "Christmas Eve",
         # 2026: July 4 is Saturday, so July 3 is a full holiday (see above)
-        datetime(2026, 11, 27): "Day after Thanksgiving",
-        datetime(2026, 12, 24): "Christmas Eve",
+        datetime(2026, 11, 27, tzinfo=UTC): "Day after Thanksgiving",
+        datetime(2026, 12, 24, tzinfo=UTC): "Christmas Eve",
     }
 
     # US Equity sessions
-    US_SESSIONS = [
-        TradingSession(
-            MarketSession.PRE_MARKET, time(4, 0), time(9, 30), True, "low", 2.0
-        ),
-        TradingSession(
-            MarketSession.MARKET_OPEN, time(9, 30), time(9, 45), False, "high", 1.5
-        ),
-        TradingSession(
-            MarketSession.REGULAR, time(9, 45), time(15, 45), True, "high", 1.0
-        ),
-        TradingSession(
-            MarketSession.MARKET_CLOSE, time(15, 45), time(16, 0), False, "high", 1.5
-        ),
-        TradingSession(
-            MarketSession.AFTER_HOURS, time(16, 0), time(20, 0), True, "low", 2.0
-        ),
+    US_SESSIONS: ClassVar[list[TradingSession]] = [
+        TradingSession(MarketSession.PRE_MARKET, time(4, 0), time(9, 30), True, "low", 2.0),
+        TradingSession(MarketSession.MARKET_OPEN, time(9, 30), time(9, 45), False, "high", 1.5),
+        TradingSession(MarketSession.REGULAR, time(9, 45), time(15, 45), True, "high", 1.0),
+        TradingSession(MarketSession.MARKET_CLOSE, time(15, 45), time(16, 0), False, "high", 1.5),
+        TradingSession(MarketSession.AFTER_HOURS, time(16, 0), time(20, 0), True, "low", 2.0),
     ]
 
     def __init__(self, timezone_offset: int = -5):
@@ -157,21 +148,21 @@ class MarketHours:
 
     def is_us_holiday(self, date: datetime) -> tuple[bool, str | None]:
         """Check if date is a US market holiday."""
-        date_only = datetime(date.year, date.month, date.day)
+        date_only = datetime(date.year, date.month, date.day, tzinfo=UTC)
         if date_only in self.US_HOLIDAYS:
             return True, self.US_HOLIDAYS[date_only]
         return False, None
 
     def is_early_close(self, date: datetime) -> tuple[bool, str | None]:
         """Check if date is an early close day."""
-        date_only = datetime(date.year, date.month, date.day)
+        date_only = datetime(date.year, date.month, date.day, tzinfo=UTC)
         if date_only in self.US_EARLY_CLOSE:
             return True, self.US_EARLY_CLOSE[date_only]
         return False, None
 
     def get_current_session(
         self,
-        market_type: MarketType = MarketType.US_EQUITY,
+        _market_type: MarketType = MarketType.US_EQUITY,
         now: datetime | None = None,
     ) -> TradingSession:
         """
@@ -185,7 +176,7 @@ class MarketHours:
             Current TradingSession
         """
         if now is None:
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
 
         current_time = now.time()
 
@@ -194,9 +185,7 @@ class MarketHours:
                 return session
 
         # Outside all sessions
-        return TradingSession(
-            MarketSession.CLOSED, time(0, 0), time(0, 0), False, "none", 0
-        )
+        return TradingSession(MarketSession.CLOSED, time(0, 0), time(0, 0), False, "none", 0)
 
     def get_market_status(
         self,
@@ -214,7 +203,7 @@ class MarketHours:
             MarketStatus with all relevant info
         """
         if now is None:
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
 
         # Handle 24/7 markets
         if market_type == MarketType.CRYPTO:
@@ -237,7 +226,7 @@ class MarketHours:
             # Calculate next Monday
             days_until_monday = 7 - now.weekday()
             next_monday = now + timedelta(days=days_until_monday)
-            next_open = datetime.combine(next_monday.date(), time(9, 30))
+            next_open = datetime.combine(next_monday.date(), time(9, 30), tzinfo=UTC)
             return MarketStatus(
                 market_type=market_type,
                 is_open=False,
@@ -259,7 +248,7 @@ class MarketHours:
             next_day = now + timedelta(days=1)
             while next_day.weekday() >= 5 or self.is_us_holiday(next_day)[0]:
                 next_day += timedelta(days=1)
-            next_open = datetime.combine(next_day.date(), time(9, 30))
+            next_open = datetime.combine(next_day.date(), time(9, 30), tzinfo=UTC)
 
             return MarketStatus(
                 market_type=market_type,
@@ -279,7 +268,7 @@ class MarketHours:
         session = self.get_current_session(market_type, now)
 
         # Check early close
-        is_early, early_reason = self.is_early_close(now)
+        is_early, _early_reason = self.is_early_close(now)
         close_time = time(13, 0) if is_early else time(16, 0)
 
         # Calculate next open/close
@@ -288,15 +277,15 @@ class MarketHours:
         if session.session_type == MarketSession.CLOSED:
             if now.time() < time(4, 0):
                 # Before pre-market
-                next_open_val = datetime.combine(now.date(), time(4, 0))
+                next_open_val = datetime.combine(now.date(), time(4, 0), tzinfo=UTC)
             else:
                 # After hours ended
                 next_day = now + timedelta(days=1)
                 while next_day.weekday() >= 5 or self.is_us_holiday(next_day)[0]:
                     next_day += timedelta(days=1)
-                next_open_val = datetime.combine(next_day.date(), time(4, 0))
+                next_open_val = datetime.combine(next_day.date(), time(4, 0), tzinfo=UTC)
         else:
-            next_close = datetime.combine(now.date(), close_time)
+            next_close = datetime.combine(now.date(), close_time, tzinfo=UTC)
 
         is_open = session.session_type not in [MarketSession.CLOSED]
 
@@ -325,9 +314,7 @@ class MarketHours:
             spread_multiplier=session.spread_multiplier,
         )
 
-    def should_trade(
-        self, symbol: str, now: datetime | None = None
-    ) -> tuple[bool, str]:
+    def should_trade(self, symbol: str, now: datetime | None = None) -> tuple[bool, str]:
         """
         Quick check if trading is allowed for a symbol.
 
@@ -341,11 +328,7 @@ class MarketHours:
         # Determine market type from symbol
         if symbol.endswith("-USD") or symbol in ["BTC", "ETH", "SOL"]:
             market_type = MarketType.CRYPTO
-        elif (
-            symbol.startswith("EUR")
-            or symbol.startswith("USD")
-            or symbol.endswith("JPY")
-        ):
+        elif symbol.startswith(("EUR", "USD")) or symbol.endswith("JPY"):
             market_type = MarketType.FOREX
         else:
             market_type = MarketType.US_EQUITY
@@ -369,7 +352,7 @@ class MarketHours:
             Tuple of (window_start, window_end)
         """
         if now is None:
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
 
         if market_type == MarketType.CRYPTO:
             # Always in a trading window
@@ -425,7 +408,9 @@ class MarketHours:
             return None
         if status.next_open:
             if now is None:
-                now = datetime.now()
+                now = datetime.now(tz=UTC)
+            elif now.tzinfo is None:
+                now = now.replace(tzinfo=UTC)
             return status.next_open - now
         return None
 

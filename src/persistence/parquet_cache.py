@@ -48,9 +48,8 @@ Updated: 2026-02-05 - P2-13/P2-14 race condition fixes
 
 import json
 import logging
-import os
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -150,7 +149,7 @@ class ParquetCache:
         path = self._get_freshness_path()
         if path.exists():
             try:
-                with self._get_freshness_lock(), open(path) as f:
+                with self._get_freshness_lock(), path.open() as f:
                     return json.load(f)  # type: ignore[no-any-return]
             except Timeout:
                 logger.warning("Timeout acquiring freshness lock, using empty metadata")
@@ -168,10 +167,10 @@ class ParquetCache:
         temp_path = path.with_suffix(".tmp")
 
         try:
-            with self._get_freshness_lock(), open(temp_path, "w") as f:
+            with self._get_freshness_lock(), temp_path.open("w") as f:
                 json.dump(self._freshness, f, indent=2, default=str)
-            # Atomic rename (works on Windows with os.replace)
-            os.replace(temp_path, path)
+            # Atomic rename (works on Windows with Path.replace)
+            temp_path.replace(path)
         except Timeout:
             logger.error(f"Timeout acquiring freshness lock for {path}")
         except OSError as e:
@@ -217,19 +216,11 @@ class ParquetCache:
 
     def get_staleness_threshold(self, interval: str) -> int:
         """Get max staleness in seconds for given interval."""
-        return (
-            self.staleness_intraday
-            if self._is_intraday(interval)
-            else self.staleness_daily
-        )
+        return self.staleness_intraday if self._is_intraday(interval) else self.staleness_daily
 
     def get_retention_days(self, interval: str) -> int:
         """Get retention period in days for given interval."""
-        return (
-            self.retention_intraday
-            if self._is_intraday(interval)
-            else self.retention_daily
-        )
+        return self.retention_intraday if self._is_intraday(interval) else self.retention_daily
 
     # =========================================================================
     # PUBLIC API
@@ -272,9 +263,8 @@ class ParquetCache:
             elif not isinstance(df.index, pd.DatetimeIndex):
                 logger.warning(f"Cache data has unexpected format: {symbol}/{interval}")
                 return None
-            else:
-                if df.index.tz is not None:
-                    df.index = df.index.tz_convert(None)
+            elif df.index.tz is not None:
+                df.index = df.index.tz_convert(None)
 
             # Apply date filters
             if start is not None:
@@ -332,9 +322,7 @@ class ParquetCache:
                 elif str(df.columns[0]) != "date":
                     df = df.rename(columns={str(df.columns[0]): "date"})
             else:
-                logger.error(
-                    f"DataFrame has no date column or DatetimeIndex: {symbol}/{interval}"
-                )
+                logger.error(f"DataFrame has no date column or DatetimeIndex: {symbol}/{interval}")
                 return 0
 
         # Ensure lowercase column names
@@ -380,8 +368,10 @@ class ParquetCache:
 
                 # Apply retention policy
                 retention = self.get_retention_days(interval)
-                cutoff = datetime.now() - timedelta(days=retention)
-                df = pd.DataFrame(df[df["date"] >= cutoff])
+                cutoff = datetime.now(tz=UTC) - timedelta(days=retention)
+                # Compare with tz-naive pandas datetime64 column
+                cutoff_naive = cutoff.replace(tzinfo=None)
+                df = pd.DataFrame(df[df["date"] >= cutoff_naive])
 
                 # P2-13 FIX: Atomic write pattern
                 # 1. Write parquet to temp file
@@ -404,12 +394,12 @@ class ParquetCache:
                     last_bar = df["date"].max()
                     metadata = {
                         "last_bar_timestamp": last_bar.isoformat(),
-                        "last_update": datetime.now().isoformat(),
+                        "last_update": datetime.now(tz=UTC).isoformat(),
                         "bar_count": len(df),
                     }
 
                     # Step 3: Atomic rename parquet (makes data visible)
-                    os.replace(temp_path, path)
+                    temp_path.replace(path)
 
                     # Step 4: Update freshness metadata
                     # Note: If this fails after parquet rename, the parquet file exists
@@ -429,8 +419,7 @@ class ParquetCache:
 
         except Timeout:
             logger.error(
-                f"Timeout acquiring lock for {symbol}/{interval} "
-                f"(another process may be writing)"
+                f"Timeout acquiring lock for {symbol}/{interval} (another process may be writing)"
             )
             return 0
 
@@ -489,12 +478,14 @@ class ParquetCache:
 
         try:
             last_update = datetime.fromisoformat(str(last_update_str))
+            if last_update.tzinfo is None:
+                last_update = last_update.replace(tzinfo=UTC)
         except (ValueError, TypeError):
             return True
 
         # Compare against staleness threshold
         threshold = max_staleness or self.get_staleness_threshold(interval)
-        age = (datetime.now() - last_update).total_seconds()
+        age = (datetime.now(tz=UTC) - last_update).total_seconds()
 
         return age > threshold
 
@@ -641,24 +632,21 @@ class ParquetCache:
                         logger.warning(
                             f"Timeout acquiring lock for {symbol}/{interval} during clear"
                         )
-            else:
-                if name.startswith(f"{safe_symbol}_"):
-                    # Extract interval from key for lock
-                    parts = name.rsplit("_", 1)
-                    file_interval = parts[1] if len(parts) == 2 else "unknown"
-                    lock = self._acquire_lock(symbol, file_interval)
-                    try:
-                        with lock:
-                            if path.exists():  # Re-check after acquiring lock
-                                path.unlink()
-                                deleted += 1
-                            key = name
-                            if key in self._freshness:
-                                del self._freshness[key]
-                    except Timeout:
-                        logger.warning(
-                            f"Timeout acquiring lock for {name} during clear"
-                        )
+            elif name.startswith(f"{safe_symbol}_"):
+                # Extract interval from key for lock
+                parts = name.rsplit("_", 1)
+                file_interval = parts[1] if len(parts) == 2 else "unknown"
+                lock = self._acquire_lock(symbol, file_interval)
+                try:
+                    with lock:
+                        if path.exists():  # Re-check after acquiring lock
+                            path.unlink()
+                            deleted += 1
+                        key = name
+                        if key in self._freshness:
+                            del self._freshness[key]
+                except Timeout:
+                    logger.warning(f"Timeout acquiring lock for {name} during clear")
 
         if deleted > 0:
             self._save_freshness()

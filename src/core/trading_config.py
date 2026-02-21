@@ -66,15 +66,11 @@ class ExitConfig:
     """ATR trailing stop multipliers and breakeven settings."""
 
     # ATR trailing multipliers
-    atr_trail_stock: float = (
-        2.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
-    )
+    atr_trail_stock: float = 2.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
     atr_trail_crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
     atr_trail_leveraged: float = 3.0
     # Breakeven
-    breakeven_pct: float = (
-        1.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
-    )
+    breakeven_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
     breakeven_buffer_multiplier: float = 1.2
     breakeven_ceiling_pct: float = 2.0
     # Tiered trailing
@@ -215,9 +211,7 @@ class HybridStockConfig:
     min_score: int = 45  # CPCV 2026-02-11: raised from 40
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = (
-        1.7  # CPCV 2026-02-14: raised from 1.5 (user override from CPCV 1.9)
-    )
+    rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.5 (user override from CPCV 1.9)
     rr_low_vol: float = 1.2  # CPCV 2026-02-11: lowered from 1.4
 
 
@@ -480,9 +474,7 @@ class TradingConfig:
     exit: ExitConfig = field(default_factory=ExitConfig)
     smart: SmartConfig = field(default_factory=SmartConfig)
     carver: CarverConfig = field(default_factory=CarverConfig)
-    max_portfolio: MaxConfig = field(
-        default_factory=MaxConfig
-    )  # MAX portfolio settings
+    max_portfolio: MaxConfig = field(default_factory=MaxConfig)  # MAX portfolio settings
     hybrid_crypto: HybridCryptoConfig = field(
         default_factory=HybridCryptoConfig
     )  # HYBRID crypto path dynamic R:R
@@ -495,9 +487,7 @@ class TradingConfig:
     risk: RiskConfig = field(default_factory=RiskConfig)
     sector_limits: SectorLimitsConfig = field(default_factory=SectorLimitsConfig)
     vix: VixThresholdsConfig = field(default_factory=VixThresholdsConfig)
-    commissions: CommissionSchedule = field(
-        default_factory=CommissionSchedule.from_production
-    )
+    commissions: CommissionSchedule = field(default_factory=CommissionSchedule.from_production)
     met_futures: MetFuturesLimits = field(default_factory=MetFuturesLimits)
     forex: ForexLimits = field(default_factory=ForexLimits)
     cfd: CfdLimits = field(default_factory=CfdLimits)
@@ -507,9 +497,7 @@ class TradingConfig:
     auto_blacklist: AutoBlacklistConfig = field(default_factory=AutoBlacklistConfig)
 
     # Per-portfolio exit overrides (CPCV 2026-02-13)
-    portfolio_exit_overrides: dict[str, PortfolioExitOverrides] = field(
-        default_factory=dict
-    )
+    portfolio_exit_overrides: dict[str, PortfolioExitOverrides] = field(default_factory=dict)
 
     # Entry thresholds per portfolio
     entry_conservative: EntryThresholds = field(
@@ -818,9 +806,7 @@ class TradingConfig:
                     if val is not None:
                         global_params[field_name] = val
             elif isinstance(overrides, dict):
-                for k, v in overrides.items():
-                    if v is not None:
-                        global_params[k] = v
+                global_params.update({k: v for k, v in overrides.items() if v is not None})
         return global_params
 
     @classmethod
@@ -862,9 +848,7 @@ class TradingConfig:
             atr_trail_crypto=ts_raw.get("crypto", 2.0),  # CPCV 2026-02-13 rerun
             atr_trail_leveraged=ts_raw.get("leveraged", 3.0),
             breakeven_pct=exit_raw.get("breakeven_pct", 1.0),
-            breakeven_buffer_multiplier=exit_raw.get(
-                "breakeven_buffer_multiplier", 1.2
-            ),
+            breakeven_buffer_multiplier=exit_raw.get("breakeven_buffer_multiplier", 1.2),
             breakeven_ceiling_pct=exit_raw.get("breakeven_ceiling_pct", 2.0),
             tiered_enabled=tiered_raw.get("enabled", True),
             tier1_profit_pct=tiered_raw.get("tier1_profit_pct", 2.0),
@@ -894,9 +878,7 @@ class TradingConfig:
         carver_cfg = CarverConfig(
             atr_risk_pct=carver_raw.get("atr_risk_pct", 1.0),
             atr_multiplier=carver_raw.get("atr_multiplier", 1.5),
-            max_position_pct=_safe_pct_convert(
-                carver_raw.get("max_position_pct", 0.20)
-            ),
+            max_position_pct=_safe_pct_convert(carver_raw.get("max_position_pct", 0.20)),
             kelly_min_trades=carver_raw.get("kelly_min_trades", 20),
             kelly_default_fraction=carver_raw.get("kelly_default_fraction", 0.02),
             kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.10),
@@ -963,9 +945,7 @@ class TradingConfig:
         risk_cfg = RiskConfig(
             min_risk_reward=entry_raw.get("min_risk_reward", 1.2),
             min_efficiency_ratio=entry_raw.get("min_efficiency_ratio", 0.2),
-            correlation_threshold_stock=risk_raw.get(
-                "correlation_threshold_stock", 0.70
-            ),
+            correlation_threshold_stock=risk_raw.get("correlation_threshold_stock", 0.70),
             daily_loss_limit_pct=risk_raw.get("daily_loss_limit_pct", -3.0),
             emergency_drawdown_pct=risk_raw.get("emergency_drawdown_pct", 10.0),
             min_correlation_data_points=risk_raw.get("min_correlation_data_points", 20),
@@ -1050,9 +1030,7 @@ class TradingConfig:
                 min_score=max_crypto_raw.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=max_crypto_raw.get("dynamic_rr", True),
                 rr_high_vol=max_crypto_raw.get("rr_high_vol", 2.0),
-                rr_normal_vol=max_crypto_raw.get(
-                    "rr_normal_vol", 1.7
-                ),  # CPCV 2026-02-14
+                rr_normal_vol=max_crypto_raw.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
                 rr_low_vol=max_crypto_raw.get("rr_low_vol", 1.2),
                 min_rr_ratio=max_crypto_raw.get("min_rr_ratio", 1.2),
             )
@@ -1070,30 +1048,16 @@ class TradingConfig:
         max_cfg = MaxConfig(
             enabled=max_raw.get("enabled", True),
             **max_entry_kwargs,
-            trailing_crypto=max_trailing_raw.get(
-                "crypto", 2.0
-            ),  # CPCV 2026-02-13 rerun
-            trailing_stock=max_trailing_raw.get(
-                "stock", 2.5
-            ),  # CPCV 2026-02-14: widened from 2.0
+            trailing_crypto=max_trailing_raw.get("crypto", 2.0),  # CPCV 2026-02-13 rerun
+            trailing_stock=max_trailing_raw.get("stock", 2.5),  # CPCV 2026-02-14: widened from 2.0
             trailing_leveraged=max_trailing_raw.get("leveraged", 3.0),
-            breakeven_crypto_pct=max_be_raw.get(
-                "crypto_pct", 1.25
-            ),  # Staged CPCV 2026-02-16
+            breakeven_crypto_pct=max_be_raw.get("crypto_pct", 1.25),  # Staged CPCV 2026-02-16
             breakeven_stock_pct=max_be_raw.get("stock_pct", 0.5),  # CPCV 2026-02-16
-            partial_exit_crypto_pct=max_pe_raw.get(
-                "crypto_pct", 1.5
-            ),  # Staged CPCV 2026-02-16
-            partial_exit_stock_pct=max_pe_raw.get(
-                "stock_pct", 2.0
-            ),  # CPCV 2026-02-13 rerun
+            partial_exit_crypto_pct=max_pe_raw.get("crypto_pct", 1.5),  # Staged CPCV 2026-02-16
+            partial_exit_stock_pct=max_pe_raw.get("stock_pct", 2.0),  # CPCV 2026-02-13 rerun
             partial_exit_fraction=max_pe_raw.get("exit_fraction", 0.5),
-            crypto_max_hold_hours=max_raw.get("time_exits", {}).get(
-                "crypto_max_hold_hours", 24
-            ),
-            stock_max_hold_hours=max_raw.get("time_exits", {}).get(
-                "stock_max_hold_hours", 48
-            ),
+            crypto_max_hold_hours=max_raw.get("time_exits", {}).get("crypto_max_hold_hours", 24),
+            stock_max_hold_hours=max_raw.get("time_exits", {}).get("stock_max_hold_hours", 48),
             use_carver_sizing=max_raw.get("sizing", {}).get("use_carver", True),
         )
 
@@ -1214,9 +1178,7 @@ class TradingConfig:
         per_market_ind: dict[str, dict[str, Any]] = {}
         for mkt, mkt_params in pm_raw.items():
             if isinstance(mkt_params, dict):
-                per_market_ind[mkt] = {
-                    k: v for k, v in mkt_params.items() if v is not None
-                }
+                per_market_ind[mkt] = {k: v for k, v in mkt_params.items() if v is not None}
 
         # Timing and defaults
         timing_raw = raw.get("timing", {})
@@ -1258,7 +1220,7 @@ class TradingConfig:
         )
 
     @classmethod
-    def from_config_yaml(cls, config_path: str | None = None) -> TradingConfig:
+    def from_config_yaml(cls, _config_path: str | None = None) -> TradingConfig:
         """Load TradingConfig from config.yaml via src.config.
 
         This is the production factory method. It reads the existing

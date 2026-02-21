@@ -14,7 +14,7 @@ Usage:
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pandas as pd
@@ -109,7 +109,7 @@ class SectorMomentumRanker:
             Dict mapping sector name to momentum score (weighted % change)
         """
         # Check cache
-        if self._cache_time and datetime.now() - self._cache_time < self._cache_ttl:
+        if self._cache_time and datetime.now(tz=UTC) - self._cache_time < self._cache_ttl:
             return self._cache.copy()
 
         momentum: dict[str, float] = {}
@@ -119,17 +119,13 @@ class SectorMomentumRanker:
 
         try:
             batch_data = run_with_timeout(
-                lambda: yf.download(
-                    all_etfs, period="1mo", progress=False, group_by="ticker"
-                ),
+                lambda: yf.download(all_etfs, period="1mo", progress=False, group_by="ticker"),
                 timeout=45.0,
                 label="sector ETF batch download",
             )
             batch_ok = batch_data is not None and not batch_data.empty
         except Exception as e:
-            logger.warning(
-                f"Batch sector download failed, falling back to sequential: {e}"
-            )
+            logger.warning(f"Batch sector download failed, falling back to sequential: {e}")
             batch_ok = False
             batch_data = None
 
@@ -160,10 +156,7 @@ class SectorMomentumRanker:
                     continue
 
                 # Handle MultiIndex columns from yfinance
-                if (
-                    hasattr(etf_data.columns, "nlevels")
-                    and etf_data.columns.nlevels > 1
-                ):
+                if hasattr(etf_data.columns, "nlevels") and etf_data.columns.nlevels > 1:
                     close_raw = etf_data["Close"]
                     close: pd.Series = (
                         pd.Series(close_raw.iloc[:, 0])
@@ -213,7 +206,7 @@ class SectorMomentumRanker:
                 momentum[sector] = 0.0
 
         self._cache = momentum.copy()
-        self._cache_time = datetime.now()
+        self._cache_time = datetime.now(tz=UTC)
         return momentum
 
     def get_sector_ranking(self) -> list[tuple[str, float]]:
@@ -278,11 +271,7 @@ class SectorMomentumRanker:
         ranking = self.get_sector_ranking()
         hot_sectors = {sector for sector, _ in ranking[:top_n]}
 
-        return [
-            sym
-            for sym in symbols
-            if self.get_symbol_sector_category(sym) in hot_sectors
-        ]
+        return [sym for sym in symbols if self.get_symbol_sector_category(sym) in hot_sectors]
 
     def prioritize_signals(self, signals: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
@@ -300,9 +289,7 @@ class SectorMomentumRanker:
         for signal in signals:
             symbol = signal.get("symbol", "")
             signal["_sector_rank"] = self.get_sector_rank(symbol)
-            signal["_sector_category"] = (
-                self.get_symbol_sector_category(symbol) or "Unknown"
-            )
+            signal["_sector_category"] = self.get_symbol_sector_category(symbol) or "Unknown"
 
         return sorted(signals, key=lambda x: x.get("_sector_rank", 999))
 
@@ -352,7 +339,7 @@ def print_sector_ranking() -> None:
         print(f"{i:<6}{sector:<25}{score:>+8.2f}%  ({trend})")
 
     print("=" * 60)
-    print(f"Updated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"Updated: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}")
     print("=" * 60)
 
 

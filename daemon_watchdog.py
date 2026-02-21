@@ -29,7 +29,7 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -85,7 +85,7 @@ def _load_watchdog_config():
         try:
             import yaml
 
-            with open(config_file, encoding="utf-8") as f:
+            with config_file.open(encoding="utf-8") as f:
                 config = yaml.safe_load(f)
             daemon_cfg = config.get("daemon", {})
             return {
@@ -103,9 +103,7 @@ _watchdog_cfg = _load_watchdog_config()
 CHECK_INTERVAL = _watchdog_cfg["check_interval"]
 
 # Heartbeat monitoring
-HEARTBEAT_TIMEOUT = _watchdog_cfg[
-    "heartbeat_timeout"
-]  # From config.yaml, default 2 minutes
+HEARTBEAT_TIMEOUT = _watchdog_cfg["heartbeat_timeout"]  # From config.yaml, default 2 minutes
 HEARTBEAT_FILES = {
     "paper_trader_v4": Path(__file__).parent / "data" / "heartbeat_v4.json",
     "ib_live_v4": Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json",
@@ -132,7 +130,7 @@ def _acquire_singleton_lock() -> bool:
 
     if PID_FILE.exists():
         try:
-            with open(PID_FILE, encoding="utf-8") as f:
+            with PID_FILE.open(encoding="utf-8") as f:
                 old_pid = int(f.read().strip())
 
             # Check if that process is still running
@@ -144,9 +142,7 @@ def _acquire_singleton_lock() -> bool:
                     proc = psutil.Process(old_pid)
                     cmdline = " ".join(proc.cmdline()).lower()
                     if "daemon_watchdog" in cmdline or "watchdog" in cmdline:
-                        logger.error(
-                            f"Another watchdog instance is running (PID {old_pid})"
-                        )
+                        logger.error(f"Another watchdog instance is running (PID {old_pid})")
                         return False
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     pass  # Process died or we can't access it, stale PID file
@@ -158,7 +154,7 @@ def _acquire_singleton_lock() -> bool:
 
     # Write our PID
     try:
-        with open(PID_FILE, "w", encoding="utf-8") as f:
+        with PID_FILE.open("w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
         logger.debug(f"Acquired singleton lock (PID {os.getpid()})")
         return True
@@ -190,12 +186,12 @@ def _parse_ciminstance_csv(stdout: str) -> list[tuple[int, str]]:
     """
     results: list[tuple[int, str]] = []
     lines = stdout.strip().split("\n")
-    for line in lines[1:]:  # Skip header row
-        if not line.strip():
+    for raw_line in lines[1:]:  # Skip header row
+        if not raw_line.strip():
             continue
         # CSV format: "ProcessId","CommandLine"
         # Parse carefully - CommandLine may contain quotes and commas
-        line = line.strip()
+        line = raw_line.strip()
         if line.startswith('"'):
             # Find first field (ProcessId)
             first_quote_end = line.find('","')
@@ -250,7 +246,7 @@ class DaemonWatchdog:
             # Unix: SIGTERM works correctly
             signal.signal(signal.SIGTERM, self._signal_handler)
 
-    def _signal_handler(self, signum, frame):
+    def _signal_handler(self, _signum, _frame):
         """Handle shutdown signals (once only — re-entrant safe)."""
         if self._shutdown_started:
             return  # Already shutting down, ignore repeated signals
@@ -277,7 +273,7 @@ class DaemonWatchdog:
         max_restarts = config["max_restarts"]
 
         # Clean old restart records (older than 1 hour)
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         self.restart_counts[name] = [
             t for t in self.restart_counts[name] if (now - t).total_seconds() < 3600
         ]
@@ -350,28 +346,28 @@ class DaemonWatchdog:
                             ["taskkill", "/F", "/T", "/PID", pid],
                             capture_output=True,
                             timeout=3,
+                            check=False,
                         )
                         # Only count as killed if taskkill succeeded (rc=0).
                         # Already-dead processes return non-zero.
                         if tk_result.returncode == 0:
-                            logger.info(
-                                f"Killed existing instance of {script_name} (PID: {pid})"
-                            )
+                            logger.info(f"Killed existing instance of {script_name} (PID: {pid})")
                             killed += 1
                     except subprocess.TimeoutExpired:
                         logger.warning(f"Timeout killing PID {pid}")
                     except Exception as e:
                         logger.debug(f"Could not kill PID {pid}: {e}")
             except subprocess.TimeoutExpired:
-                logger.warning(
-                    f"Timeout checking for existing instances of {script_name}"
-                )
+                logger.warning(f"Timeout checking for existing instances of {script_name}")
             except Exception as e:
                 logger.warning(f"Error checking for existing instances: {e}")
         else:
             try:
                 pkill_result = subprocess.run(
-                    ["pkill", "-f", script_name], capture_output=True, timeout=5
+                    ["pkill", "-f", script_name],
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
                 )
                 if pkill_result.returncode == 0:
                     killed += 1
@@ -410,6 +406,7 @@ class DaemonWatchdog:
                     capture_output=True,
                     text=True,
                     timeout=15,
+                    check=False,
                 )
 
                 pids_to_kill = []
@@ -440,6 +437,7 @@ class DaemonWatchdog:
                             ["taskkill", "/F", "/T", "/PID", str(pid)],
                             capture_output=True,
                             timeout=5,
+                            check=False,
                         )
                         logger.info(f"Killed {script} (PID {pid})")
                         killed += 1
@@ -455,7 +453,10 @@ class DaemonWatchdog:
             for pattern in script_patterns:
                 try:
                     pkill_res = subprocess.run(
-                        ["pkill", "-f", str(pattern)], capture_output=True, timeout=5
+                        ["pkill", "-f", str(pattern)],
+                        capture_output=True,
+                        timeout=5,
+                        check=False,
                     )
                     if pkill_res.returncode == 0:
                         killed += 1
@@ -464,7 +465,10 @@ class DaemonWatchdog:
                     logger.debug(f"pkill failed for pattern {pattern}: {e}")
             try:
                 subprocess.run(
-                    ["pkill", "-f", "tradebot"], capture_output=True, timeout=5
+                    ["pkill", "-f", "tradebot"],
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
                 )
             except Exception as e:
                 # P1 FIX: Log pkill failures
@@ -500,6 +504,7 @@ class DaemonWatchdog:
                     capture_output=True,
                     text=True,
                     timeout=10,
+                    check=False,
                 )
 
                 for pid, cmdline in _parse_ciminstance_csv(result.stdout):
@@ -527,7 +532,9 @@ class DaemonWatchdog:
         else:
             for pattern in script_patterns:
                 pgrep_res = subprocess.run(
-                    ["pgrep", "-f", str(pattern)], capture_output=True
+                    ["pgrep", "-f", str(pattern)],
+                    capture_output=True,
+                    check=False,
                 )
                 if pgrep_res.returncode == 0:
                     return False
@@ -577,15 +584,13 @@ class DaemonWatchdog:
                 except OSError:
                     pass  # Race or permission — proceed with append
 
-            stderr_file = open(stderr_path, "a", encoding="utf-8")  # noqa: SIM115
+            stderr_file = stderr_path.open("a", encoding="utf-8")
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(self.base_path),
                 stdout=subprocess.DEVNULL,
                 stderr=stderr_file,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
-                if os.name == "nt"
-                else 0,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
             )
             # Close our copy of the file descriptor — the child process
             # inherited it and holds its own reference.  Bug: leaked FDs.
@@ -600,11 +605,11 @@ class DaemonWatchdog:
             if heartbeat_file:
                 try:
                     seed = {
-                        "timestamp": datetime.now().isoformat(),
+                        "timestamp": datetime.now(tz=UTC).isoformat(),
                         "pid": proc.pid,
                         "status": "starting",
                     }
-                    with open(heartbeat_file, "w", encoding="utf-8") as hf:
+                    with heartbeat_file.open("w", encoding="utf-8") as hf:
                         json.dump(seed, hf, indent=2)
                 except Exception as e:
                     logger.debug(f"Could not seed heartbeat for {name}: {e}")
@@ -655,7 +660,7 @@ class DaemonWatchdog:
         time.sleep(config["restart_delay"])
 
         if self.start_daemon(name):
-            self.restart_counts[name].append(datetime.now())
+            self.restart_counts[name].append(datetime.now(tz=UTC))
             return True
         return False
 
@@ -693,10 +698,10 @@ class DaemonWatchdog:
 
         try:
             last_beat = datetime.fromisoformat(data["timestamp"])
-            # Handle timezone-aware datetimes by stripping tzinfo for comparison
-            if last_beat.tzinfo is not None:
-                last_beat = last_beat.replace(tzinfo=None)
-            age_seconds = (datetime.now() - last_beat).total_seconds()
+            # Ensure tz-aware for comparison with datetime.now(tz=UTC)
+            if last_beat.tzinfo is None:
+                last_beat = last_beat.replace(tzinfo=UTC)
+            age_seconds = (datetime.now(tz=UTC) - last_beat).total_seconds()
 
             # Status-aware timeout: allow longer for connecting/reconnecting
             status = data.get("status", "running")
@@ -796,8 +801,7 @@ class DaemonWatchdog:
         issues = []
 
         # Check heartbeat age for each daemon
-        for name in HEARTBEAT_FILES:
-            heartbeat_file = HEARTBEAT_FILES[name]
+        for name, heartbeat_file in HEARTBEAT_FILES.items():
             if not heartbeat_file.exists():
                 issues.append(f"{name}: heartbeat file missing")
                 continue
@@ -814,15 +818,13 @@ class DaemonWatchdog:
                     continue
 
                 ts = datetime.fromisoformat(timestamp_str)
-                # Handle timezone-aware datetimes by stripping tzinfo for comparison
-                if ts.tzinfo is not None:
-                    ts = ts.replace(tzinfo=None)
-                age_minutes = (datetime.now() - ts).total_seconds() / 60
+                # Ensure tz-aware for comparison with datetime.now(tz=UTC)
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=UTC)
+                age_minutes = (datetime.now(tz=UTC) - ts).total_seconds() / 60
 
                 if age_minutes > 10:
-                    issues.append(
-                        f"{name} no responde (ultimo heartbeat: {age_minutes:.0f} min)"
-                    )
+                    issues.append(f"{name} no responde (ultimo heartbeat: {age_minutes:.0f} min)")
 
                 # Check status
                 status = data.get("status", "unknown")
@@ -843,7 +845,7 @@ class DaemonWatchdog:
             alert = "<b>ALERTA SISTEMA</b>\n\n"
             for issue in issues:
                 alert += f"- {issue}\n"
-            alert += f"\nTimestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            alert += f"\nTimestamp: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}"
             self.send_telegram_alert(alert)
             logger.warning(f"Health check found {len(issues)} issues")
             return False
@@ -867,8 +869,7 @@ class DaemonWatchdog:
                 "description": config["description"],
                 "restarts_last_hour": restarts,
                 "heartbeat": heartbeat,
-                "healthy": running
-                and (heartbeat is not None or name not in HEARTBEAT_FILES),
+                "healthy": running and (heartbeat is not None or name not in HEARTBEAT_FILES),
             }
         return status
 
@@ -928,7 +929,7 @@ class DaemonWatchdog:
         self.start_all()
 
         # F3: Health check interval (every 5 minutes = 300 seconds)
-        HEALTH_CHECK_INTERVAL = 300
+        health_check_interval = 300
         last_health_check = time.time()
         check_count = 0
 
@@ -940,7 +941,7 @@ class DaemonWatchdog:
                 self.check_and_restart()
 
                 # F3: Run health check every 5 minutes
-                if time.time() - last_health_check >= HEALTH_CHECK_INTERVAL:
+                if time.time() - last_health_check >= health_check_interval:
                     logger.info(f"Running health check #{check_count}...")
                     healthy = self.check_daemon_health()
                     if healthy:
@@ -968,6 +969,7 @@ def _is_pid_alive(pid: int) -> bool:
                     capture_output=True,
                     text=True,
                     timeout=5,
+                    check=False,
                 )
                 return str(pid) in result.stdout
             except Exception:
@@ -991,16 +993,16 @@ def check_existing_processes() -> dict[str, dict]:
     status = {}
 
     # Primary check: use heartbeat files + verify PID is alive
-    for name, _config in DAEMONS.items():
+    for name in DAEMONS:
         heartbeat_file = HEARTBEAT_FILES.get(name)
         if heartbeat_file and heartbeat_file.exists():
             try:
                 data = safe_read_json(heartbeat_file) or {}
                 last_beat = datetime.fromisoformat(data["timestamp"])
-                # Handle timezone-aware datetimes
-                if last_beat.tzinfo is not None:
-                    last_beat = last_beat.replace(tzinfo=None)
-                age = (datetime.now() - last_beat).total_seconds()
+                # Ensure tz-aware for comparison with datetime.now(tz=UTC)
+                if last_beat.tzinfo is None:
+                    last_beat = last_beat.replace(tzinfo=UTC)
+                age = (datetime.now(tz=UTC) - last_beat).total_seconds()
                 pid = data.get("pid")
 
                 # Heartbeat fresh but process might be dead (e.g. after --stop-all)
@@ -1029,9 +1031,7 @@ def main():
     )
     parser.add_argument("--status", action="store_true", help="Check daemon status")
     parser.add_argument("--stop-all", action="store_true", help="Stop all daemons")
-    parser.add_argument(
-        "--restart-all", action="store_true", help="Restart all daemons"
-    )
+    parser.add_argument("--restart-all", action="store_true", help="Restart all daemons")
     parser.add_argument("--start", type=str, help="Start specific daemon")
     parser.add_argument("--stop", type=str, help="Stop specific daemon")
     parser.add_argument("--restart", type=str, help="Restart specific daemon")
@@ -1079,13 +1079,9 @@ def main():
         # Verify all stopped
         time.sleep(2)
         if watchdog._verify_all_stopped():
-            print(
-                f"SUCCESS: Killed {killed} process(es), all trading processes stopped"
-            )
+            print(f"SUCCESS: Killed {killed} process(es), all trading processes stopped")
         else:
-            print(
-                f"WARNING: Killed {killed} process(es), but some may still be running"
-            )
+            print(f"WARNING: Killed {killed} process(es), but some may still be running")
             print("Try running again or manually kill with: taskkill /F /IM python.exe")
         return
 
@@ -1102,7 +1098,7 @@ def main():
         try:
             import shutil
 
-            total, used, free = shutil.disk_usage(".")
+            _total, _used, free = shutil.disk_usage(".")
             free_gb = free / (1024**3)
             print(f"\n[DISK] Free space: {free_gb:.1f} GB")
             if free_gb < 1.0:
@@ -1139,9 +1135,9 @@ def main():
                     ts_str = data.get("timestamp", "")
                     if ts_str:
                         ts = datetime.fromisoformat(ts_str)
-                        if ts.tzinfo:
-                            ts = ts.replace(tzinfo=None)
-                        age_min = (datetime.now() - ts).total_seconds() / 60
+                        if ts.tzinfo is None:
+                            ts = ts.replace(tzinfo=UTC)
+                        age_min = (datetime.now(tz=UTC) - ts).total_seconds() / 60
                         if age_min > 10:
                             issues.append(f"{name} heartbeat stale ({age_min:.0f} min)")
                             print(f"  {name}: STALE ({age_min:.0f} min old)")
@@ -1191,11 +1187,7 @@ def main():
             running = info["running"]
             pid = info["pid"]
             proc_status = (
-                f"Running (PID {pid})"
-                if running and pid
-                else "Running"
-                if running
-                else "Stopped"
+                f"Running (PID {pid})" if running and pid else "Running" if running else "Stopped"
             )
             print(f"  {name}: {proc_status}")
             if not running and DAEMONS[name].get("required", True):

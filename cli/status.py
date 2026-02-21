@@ -16,9 +16,8 @@ Usage:
 import argparse
 import json
 import logging
-import os
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -79,8 +78,8 @@ def get_database_status() -> dict[str, Any]:
     }
 
     for name, path in db_files.items():
-        if os.path.exists(path):
-            size = os.path.getsize(path)
+        if Path(path).exists():
+            size = Path(path).stat().st_size
             result[name] = {"ok": True, "size": f"{size / 1024:.1f} KB"}
         else:
             result[name] = {"ok": False, "size": None}
@@ -141,9 +140,7 @@ def get_signals_status() -> dict[str, Any]:
         return {
             "total_24h": len(signals),
             "actionable": len(actionable),
-            "best": {"symbol": best.get("symbol"), "score": best.get("score")}
-            if best
-            else None,
+            "best": {"symbol": best.get("symbol"), "score": best.get("score")} if best else None,
         }
     except Exception as e:
         return {"error": str(e)}
@@ -157,7 +154,7 @@ def get_signals_status() -> dict[str, Any]:
 def quick_status(as_json: bool = False) -> dict[str, Any]:
     """Quick system overview."""
     result = {
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(tz=UTC).isoformat(),
         "market": get_market_status(),
         "databases": get_database_status(),
         "paper_trading": get_paper_trading_status(),
@@ -227,13 +224,13 @@ def quick_status(as_json: bool = False) -> dict[str, Any]:
     return result
 
 
-def full_status(as_json: bool = False, refresh: int = 0) -> dict[str, Any]:
+def full_status(as_json: bool = False, _refresh: int = 0) -> dict[str, Any]:
     """Full cockpit view with all details."""
     result = quick_status(as_json=True)
 
     # Add more details
     pt = result.get("paper_trading", {})
-    if "open_positions" in pt and pt["open_positions"]:
+    if pt.get("open_positions"):
         result["positions_detail"] = pt["open_positions"]
 
     if as_json:
@@ -293,7 +290,7 @@ def full_status(as_json: bool = False, refresh: int = 0) -> dict[str, Any]:
 
 def health_check(as_json: bool = False, fix: bool = False) -> dict[str, Any]:
     """System health check."""
-    checks = {"timestamp": datetime.now().isoformat(), "checks": [], "all_ok": True}
+    checks = {"timestamp": datetime.now(tz=UTC).isoformat(), "checks": [], "all_ok": True}
 
     # Database checks
     db_status = get_database_status()
@@ -319,13 +316,9 @@ def health_check(as_json: bool = False, fix: bool = False) -> dict[str, Any]:
         try:
             mod = __import__(module, fromlist=[cls])
             getattr(mod, cls)
-            checks["checks"].append(
-                {"name": f"Import: {cls}", "ok": True, "detail": "Available"}
-            )
+            checks["checks"].append({"name": f"Import: {cls}", "ok": True, "detail": "Available"})
         except Exception as e:
-            checks["checks"].append(
-                {"name": f"Import: {cls}", "ok": False, "detail": str(e)}
-            )
+            checks["checks"].append({"name": f"Import: {cls}", "ok": False, "detail": str(e)})
             checks["all_ok"] = False
 
     # Data directory check
@@ -339,9 +332,7 @@ def health_check(as_json: bool = False, fix: bool = False) -> dict[str, Any]:
             }
         )
     else:
-        checks["checks"].append(
-            {"name": "Data directory", "ok": False, "detail": "Missing"}
-        )
+        checks["checks"].append({"name": "Data directory", "ok": False, "detail": "Missing"})
         checks["all_ok"] = False
         if fix:
             data_dir.mkdir(exist_ok=True)
@@ -366,7 +357,7 @@ def health_check(as_json: bool = False, fix: bool = False) -> dict[str, Any]:
 
 def market_conditions(as_json: bool = False) -> dict[str, Any]:
     """Market conditions analysis."""
-    result = {"timestamp": datetime.now().isoformat(), "market": get_market_status()}
+    result = {"timestamp": datetime.now(tz=UTC).isoformat(), "market": get_market_status()}
 
     try:
         import yfinance as yf
@@ -399,19 +390,11 @@ def market_conditions(as_json: bool = False) -> dict[str, Any]:
         spy = yf.Ticker("SPY")
         hist = spy.history(period="5d")
         if len(hist) >= 2:
-            change = (
-                (hist["Close"].iloc[-1] - hist["Close"].iloc[0])
-                / hist["Close"].iloc[0]
-                * 100
-            )
+            change = (hist["Close"].iloc[-1] - hist["Close"].iloc[0]) / hist["Close"].iloc[0] * 100
             result["spy"] = {
                 "price": hist["Close"].iloc[-1],
                 "change_5d": change,
-                "trend": "BULLISH"
-                if change > 1
-                else "BEARISH"
-                if change < -1
-                else "NEUTRAL",
+                "trend": "BULLISH" if change > 1 else "BEARISH" if change < -1 else "NEUTRAL",
             }
     except Exception as e:
         logger.debug(f"Failed to fetch SPY: {e}")
@@ -441,9 +424,7 @@ def market_conditions(as_json: bool = False) -> dict[str, Any]:
     if "error" not in m:
         us = m.get("us_equity", {})
         print("\nMARKET STATUS:")
-        print(
-            f"  US: {'OPEN' if us.get('open') else 'CLOSED'} ({us.get('session', '')})"
-        )
+        print(f"  US: {'OPEN' if us.get('open') else 'CLOSED'} ({us.get('session', '')})")
         print(f"  Crypto: {'OPEN' if m.get('crypto', {}).get('open') else 'CLOSED'}")
 
     if "error" not in result.get("vix", {}):
@@ -463,35 +444,33 @@ def market_conditions(as_json: bool = False) -> dict[str, Any]:
 
 def live_ready_check(as_json: bool = False) -> dict[str, Any]:
     """Check if ready for live trading."""
-    result = {"timestamp": datetime.now().isoformat(), "ready": False, "checks": []}
+    result = {"timestamp": datetime.now(tz=UTC).isoformat(), "ready": False, "checks": []}
 
     # Minimum requirements for live trading readiness
-    MIN_TRADES = 50
-    MIN_WIN_RATE = 55.0
+    min_trades = 50
+    min_win_rate = 55.0
 
     pt = get_paper_trading_status()
 
     if "error" in pt:
-        result["checks"].append(
-            {"name": "Paper Trading Data", "ok": False, "detail": pt["error"]}
-        )
+        result["checks"].append({"name": "Paper Trading Data", "ok": False, "detail": pt["error"]})
         return result
 
     # Check trades
-    trades_ok = pt["total_trades"] >= MIN_TRADES
+    trades_ok = pt["total_trades"] >= min_trades
     result["checks"].append(
         {
-            "name": f"Minimum Trades (>={MIN_TRADES})",
+            "name": f"Minimum Trades (>={min_trades})",
             "ok": trades_ok,
             "detail": f"{pt['total_trades']} trades",
         }
     )
 
     # Check win rate
-    wr_ok = pt["win_rate"] >= MIN_WIN_RATE
+    wr_ok = pt["win_rate"] >= min_win_rate
     result["checks"].append(
         {
-            "name": f"Win Rate (>={MIN_WIN_RATE}%)",
+            "name": f"Win Rate (>={min_win_rate}%)",
             "ok": wr_ok,
             "detail": f"{pt['win_rate']:.1f}%",
         }
@@ -499,9 +478,7 @@ def live_ready_check(as_json: bool = False) -> dict[str, Any]:
 
     # Check P&L
     pnl_ok = pt["pnl"] > 0
-    result["checks"].append(
-        {"name": "Positive P&L", "ok": pnl_ok, "detail": f"${pt['pnl']:,.2f}"}
-    )
+    result["checks"].append({"name": "Positive P&L", "ok": pnl_ok, "detail": f"${pt['pnl']:,.2f}"})
 
     # Overall
     result["ready"] = all(c["ok"] for c in result["checks"])
@@ -518,9 +495,7 @@ def live_ready_check(as_json: bool = False) -> dict[str, Any]:
         print(f"[{status:4}] {check['name']:35} {check['detail']}")
 
     print("=" * 60)
-    print(
-        f"VERDICT: {'READY FOR LIVE' if result['ready'] else 'NOT READY - Keep paper trading'}"
-    )
+    print(f"VERDICT: {'READY FOR LIVE' if result['ready'] else 'NOT READY - Keep paper trading'}")
     print("=" * 60)
 
     return result
@@ -554,17 +529,11 @@ Examples:
     )
 
     parser.add_argument("--full", "-f", action="store_true", help="Full cockpit view")
-    parser.add_argument(
-        "--health", "-H", action="store_true", help="System health check"
-    )
+    parser.add_argument("--health", "-H", action="store_true", help="System health check")
     parser.add_argument("--market", "-m", action="store_true", help="Market conditions")
-    parser.add_argument(
-        "--ready", "-r", action="store_true", help="Live trading readiness"
-    )
+    parser.add_argument("--ready", "-r", action="store_true", help="Live trading readiness")
     parser.add_argument("--json", "-j", action="store_true", help="JSON output")
-    parser.add_argument(
-        "--fix", action="store_true", help="Auto-fix issues (with --health)"
-    )
+    parser.add_argument("--fix", action="store_true", help="Auto-fix issues (with --health)")
 
     args = parser.parse_args()
 

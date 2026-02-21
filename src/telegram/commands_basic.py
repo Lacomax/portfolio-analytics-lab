@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from telegram.ext import ContextTypes
+
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
@@ -33,7 +35,6 @@ from src.telegram.formatters import (
 )
 from src.utils.symbol_utils import get_market_prefix
 from telegram import ReplyKeyboardMarkup, Update
-from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
     from telegram_daemon import TradingTelegramBot
@@ -46,7 +47,7 @@ _TG_MAX_TRADES_DISPLAY = 8
 _TG_MAX_POSITIONS_PER_PORTFOLIO = 5
 
 
-def _set_config(max_trades: int, max_positions: int) -> None:
+def _set_config(max_trades: int, max_positions: int) -> None:  # pyright: ignore[reportUnusedFunction]
     """Set module-level config values (called once from telegram_daemon.py)."""
     global _TG_MAX_TRADES_DISPLAY, _TG_MAX_POSITIONS_PER_PORTFOLIO
     _TG_MAX_TRADES_DISPLAY = max_trades
@@ -81,7 +82,7 @@ BUTTON_COMMANDS: dict[str, str] = {
 
 async def cmd_start(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Show compact command list and activate persistent keyboard."""
@@ -242,7 +243,7 @@ async def handle_unknown(
 
 async def cmd_status(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Show V4 portfolio status with full stats (6 portfolios incl IB)."""
@@ -313,9 +314,7 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
     # Fetch live prices with timeout (D3)
     all_symbols = list(all_positions.keys())
-    live_prices = (
-        await bot._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
-    )
+    live_prices = await bot._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
 
     # E1 FIX: Use extracted class method instead of nested function
     stats = {
@@ -481,7 +480,7 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         "The trend is your friend until the end.",
         "Cut your losses short, let your winners run.",
     ]
-    msg += f"\n\n\U0001f4a1 {random.choice(quotes)}"
+    msg += f"\n\n\U0001f4a1 {random.choice(quotes)}"  # noqa: S311
 
     return msg
 
@@ -493,7 +492,7 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
 async def cmd_positions(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Show V4 positions for all portfolios."""
@@ -552,9 +551,7 @@ async def cmd_positions(
         ]
         live_prices = await bot._fetch_prices_with_timeout(list(set(all_symbols)))
 
-        def format_positions(
-            positions: list[dict[str, Any]], portfolio_name: str
-        ) -> str:
+        def format_positions(positions: list[dict[str, Any]], portfolio_name: str) -> str:
             if not positions:
                 return ""
 
@@ -566,8 +563,7 @@ async def cmd_positions(
                 direction = pos["direction"].upper()
                 entry_price = float(pos.get("entry_price", 0))
                 current = float(
-                    live_prices.get(symbol, pos.get("current_price", entry_price))
-                    or 0.0
+                    live_prices.get(symbol, pos.get("current_price", entry_price)) or 0.0
                 )
                 shares = float(pos.get("shares", 0))
                 at_breakeven = pos.get("at_breakeven", False)
@@ -655,7 +651,9 @@ async def cmd_positions(
                             "Nov",
                             "Dec",
                         ]
-                        sym_short = f"{symbol.replace('-FUT', '')} {month_names[cm_month]}{cm_year[2:]}"
+                        sym_short = (
+                            f"{symbol.replace('-FUT', '')} {month_names[cm_month]}{cm_year[2:]}"
+                        )
                     except (ValueError, IndexError):
                         sym_short = symbol[:6]
                 else:
@@ -667,14 +665,8 @@ async def cmd_positions(
                 # Row 1: time + symbol + qty + P&L
                 row1 = f"{entry_display} {dur_str:>3} {mkt} {sym_short:<6} {dir_s} {qty_s:<5} {pnl_s:>5}{indicator}"
                 # Row 2: entry price + SL/PT/TP bracket
-                entry_s = (
-                    f"@{entry_price:.2f}"
-                    if entry_price < 100
-                    else f"@{entry_price:.0f}"
-                )
-                row2 = (
-                    f"{'':>14}{entry_s:>8} [{pnl_sl:+.0f},{pnl_pt:+.0f},{pnl_tp:+.0f}]"
-                )
+                entry_s = f"@{entry_price:.2f}" if entry_price < 100 else f"@{entry_price:.0f}"
+                row2 = f"{'':>14}{entry_s:>8} [{pnl_sl:+.0f},{pnl_pt:+.0f},{pnl_tp:+.0f}]"
 
                 pos_rows.append(
                     {
@@ -722,7 +714,7 @@ async def cmd_positions(
 
 async def cmd_trades(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Show V4 trade history for all portfolios."""
@@ -773,16 +765,12 @@ async def cmd_trades(
             wr = portfolio_data.get("win_rate", 0)
             # Calculate GROSS realized P&L
             realized_gross = sum(
-                t.get("pnl", 0)
-                + t.get("entry_commission", 0)
-                + t.get("exit_commission", 0)
+                t.get("pnl", 0) + t.get("entry_commission", 0) + t.get("exit_commission", 0)
                 for t in trades
             )
             return f"<b>{name}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
 
-        def format_trades_list(
-            trades: list[dict[str, Any]], max_trades_count: int = 8
-        ) -> str:
+        def format_trades_list(trades: list[dict[str, Any]], max_trades_count: int = 8) -> str:
             if not trades:
                 return "<pre>  Sin trades\n</pre>"
 
@@ -798,12 +786,8 @@ async def cmd_trades(
                 mfe_pct = trade.get("mfe", 0)
 
                 # Convert MAE/MFE from % to $ values
-                mae_dollars = (
-                    (mae_pct / 100) * entry_price * shares if entry_price > 0 else 0
-                )
-                mfe_dollars = (
-                    (mfe_pct / 100) * entry_price * shares if entry_price > 0 else 0
-                )
+                mae_dollars = (mae_pct / 100) * entry_price * shares if entry_price > 0 else 0
+                mfe_dollars = (mfe_pct / 100) * entry_price * shares if entry_price > 0 else 0
 
                 # Exit time and duration
                 exit_time_str = trade.get("exit_time", "")
@@ -812,14 +796,10 @@ async def cmd_trades(
                 dur_str = ""
                 if exit_time_str:
                     try:
-                        et = datetime.fromisoformat(
-                            exit_time_str.replace("Z", "+00:00")
-                        )
+                        et = datetime.fromisoformat(exit_time_str)
                         time_str = et.strftime("%d/%m %H:%M")
                         if entry_time_str:
-                            entry_dt = datetime.fromisoformat(
-                                entry_time_str.replace("Z", "+00:00")
-                            )
+                            entry_dt = datetime.fromisoformat(entry_time_str)
                             dur_mins = int((et - entry_dt).total_seconds() // 60)
                             dur_str = format_duration(dur_mins)
                     except (ValueError, TypeError):
@@ -833,11 +813,7 @@ async def cmd_trades(
                 # Row 1: time + symbol + qty + P&L + exit reason
                 row1 = f"{time_str} {dur_str:>3} {mkt} {sym_short:<6} {direction} {qty_s:<5} {pnl_s:>5} {exit_reason}"
                 # Row 2: entry price + MAE/MFE bracket
-                entry_s = (
-                    f"@{entry_price:.2f}"
-                    if entry_price < 100
-                    else f"@{entry_price:.0f}"
-                )
+                entry_s = f"@{entry_price:.2f}" if entry_price < 100 else f"@{entry_price:.0f}"
                 row2 = f"{'':>14}{entry_s:>8} [MAE:{mae_dollars:+.0f} MFE:{mfe_dollars:+.0f}]"
                 msg += f"{row1}\n{row2}\n"
             msg += "</pre>"
@@ -875,9 +851,7 @@ async def cmd_trades(
                 wr = (wins / decisive * 100) if decisive > 0 else 0.0
                 # Show GROSS P&L (consistent with paper portfolios)
                 realized_gross = sum(
-                    t.get("pnl", 0)
-                    + t.get("entry_commission", 0)
-                    + t.get("exit_commission", 0)
+                    t.get("pnl", 0) + t.get("entry_commission", 0) + t.get("exit_commission", 0)
                     for t in ib_trades_list
                 )
                 s = f"<b>{ib_label}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"

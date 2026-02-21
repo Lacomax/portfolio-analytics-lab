@@ -22,11 +22,9 @@ Created: 2026-02-11
 
 from __future__ import annotations
 
-import logging
-import threading
 import time as _time_mod_global
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.core.commission import calculate_commission
@@ -45,7 +43,6 @@ from src.core.symbol_registry import (
 )
 from src.core.types import Position
 from src.ib_live.helpers import get_contract, whatif_check
-from src.ib_live.trader_state import TraderState
 from src.ibkr.orders import (
     OrderRequest,
     OrderType,
@@ -56,7 +53,11 @@ from src.ibkr.orders import (
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 
 if TYPE_CHECKING:
+    import logging
+    import threading
+
     from src.core.trading_config import TradingConfig
+    from src.ib_live.trader_state import TraderState
     from src.ibkr.connector import IBKRConnector
     from src.ibkr.order_monitor import OrderMonitor
     from src.ibkr.orders import OrderManager
@@ -66,20 +67,20 @@ if TYPE_CHECKING:
 def _get_contract_front_month(symbol: str) -> str:
     """Get the front month for a futures contract using its registry parameters.
 
-    Unlike a bare ``get_front_month(date.today())`` call (which uses default
+    Unlike a bare ``get_front_month(datetime.now(tz=UTC).date())`` call (which uses default
     cycle/expiry_rule), this looks up the contract spec from the futures
     registry so MGC-FUT gets ``bimonthly_even`` / ``third_last_biz_day``, etc.
     """
     spec = get_contract_spec(symbol)
     if spec:
         return get_front_month(
-            datetime.now().date(),
+            datetime.now(tz=UTC).date(),
             roll_days=spec.roll_days,
             cycle=spec.cycle or "quarterly",
             expiry_rule=spec.expiry_rule or "third_friday",
         )
     # Fallback for unregistered symbols
-    return get_front_month(datetime.now().date())
+    return get_front_month(datetime.now(tz=UTC).date())
 
 
 # ---------------------------------------------------------------------------
@@ -165,8 +166,7 @@ def _place_protective_stop(
     order_id = order_manager.create_order(order_req)
     if order_id:
         logger.info(
-            "[PROTECT] Placed protective stop for %s: ID=%s @ $%.2f "
-            "(native=%.4f, tick=%.6f)",
+            "[PROTECT] Placed protective stop for %s: ID=%s @ $%.2f (native=%.4f, tick=%.6f)",
             symbol,
             order_id,
             stop_price,
@@ -188,25 +188,25 @@ def execute_entry(
     signal: dict[str, Any],
     shares: float,
     positions: dict[str, IBPositionBridge],
-    trades: list[Any],
+    trades: list[Any],  # noqa: ARG001
     state: TraderState,
     config: TradingConfig,
     connector: IBKRConnector | None,
     order_manager: OrderManager | None,
     order_monitor: OrderMonitor | None,
     contract_cache: dict[str, Any],
-    portfolio_name: str,
+    portfolio_name: str,  # noqa: ARG001
     dry_run: bool,
     positions_lock: threading.Lock | None,
-    recently_closed: dict[str, datetime],
-    price_fetcher: PriceFetcher | None,
+    recently_closed: dict[str, datetime],  # noqa: ARG001
+    price_fetcher: PriceFetcher | None,  # noqa: ARG001
     bracket_order_timeout: int,
     crypto_disabled_info: tuple[bool, str],
     notify_entry_fn: NotifyEntryFn | None,
     notify_fn: Callable[[str], None] | None,
     log_decision_fn: LogDecisionFn,
     save_state_fn: SaveStateFn,
-    recalculate_equity_fn: RecalcEquityFn,
+    recalculate_equity_fn: RecalcEquityFn,  # noqa: ARG001
     logger: logging.Logger,
     use_limit_orders: bool = True,
     limit_order_timeout: int = 60,
@@ -294,7 +294,7 @@ def execute_entry(
           If spot crypto was auto-disabled during this call, returns
           ``(True, reason)``.  ``None`` means no change.
     """
-    crypto_disabled, crypto_disable_reason = crypto_disabled_info
+    crypto_disabled, _crypto_disable_reason = crypto_disabled_info
     crypto_update: tuple[bool, str] | None = None
 
     # Local aliases for readability (state is mutated only on success)
@@ -309,14 +309,14 @@ def execute_entry(
     # Sanity check: detect unconverted local-currency prices
     # Nikkei ~38000 JPY, KOSPI ~2800 KRW — USD price should be < $150K
     # Most expensive: BTC ~$100K
-    MAX_SANE_USD_PRICE = 150_000
-    if entry_price > MAX_SANE_USD_PRICE:
+    max_sane_usd_price = 150_000
+    if entry_price > max_sane_usd_price:
         logger.error(
             "[ENTRY] %s price $%.2f exceeds sanity limit $%d — "
             "possible unconverted local currency price. Skipping entry.",
             symbol,
             entry_price,
-            MAX_SANE_USD_PRICE,
+            max_sane_usd_price,
         )
         return False, None
 
@@ -364,9 +364,7 @@ def execute_entry(
             shares = max(board_lot, (int(shares) // board_lot) * board_lot)
             if original_shares < board_lot:
                 shares = board_lot
-            max_position_value = state.equity * (
-                config.positions.max_position_pct / 100
-            )
+            max_position_value = state.equity * (config.positions.max_position_pct / 100)
             if shares * entry_price > max_position_value:
                 log_decision_fn(
                     "SKIP",
@@ -406,14 +404,10 @@ def execute_entry(
         multiplier = spec.multiplier if spec and spec.multiplier is not None else 1.0
     elif is_cfd_index(symbol):
         cfd_spec = get_cfd_spec(symbol)
-        multiplier = (
-            cfd_spec.multiplier if cfd_spec and cfd_spec.multiplier is not None else 1.0
-        )
+        multiplier = cfd_spec.multiplier if cfd_spec and cfd_spec.multiplier is not None else 1.0
     elif is_forex(symbol):
         fx_spec = get_forex_spec(symbol)
-        multiplier = (
-            fx_spec.multiplier if fx_spec and fx_spec.multiplier is not None else 1.0
-        )
+        multiplier = fx_spec.multiplier if fx_spec and fx_spec.multiplier is not None else 1.0
 
     # ── Commission estimate ───────────────────────────────────────────
     commission = calculate_commission(
@@ -446,9 +440,7 @@ def execute_entry(
         cost = shares * entry_price * multiplier + commission
 
     if cost > cash:
-        log_decision_fn(
-            "SKIP", symbol, f"Insufficient cash: ${cost:.2f} > ${cash:.2f}", None
-        )
+        log_decision_fn("SKIP", symbol, f"Insufficient cash: ${cost:.2f} > ${cash:.2f}", None)
         return False, None
 
     # ── Reject positions too small to overcome fees ───────────────────
@@ -471,7 +463,7 @@ def execute_entry(
         shares=shares,
         stop_loss=stop_loss,
         target=target,
-        entry_time=datetime.now(),
+        entry_time=datetime.now(tz=UTC),
         entry_commission=commission,
         atr=atr,
         signal_quality=signal.get("entry_quality", ""),
@@ -515,9 +507,7 @@ def execute_entry(
             log_decision_fn("SKIP", symbol, f"whatIf rejected: {whatif_reason}", None)
             if is_spot_crypto and not crypto_disabled:
                 crypto_update = (True, whatif_reason)
-                logger.warning(
-                    "[CRYPTO] DISABLED for session (whatIf): %s", whatif_reason
-                )
+                logger.warning("[CRYPTO] DISABLED for session (whatIf): %s", whatif_reason)
                 # Notification is caller's responsibility; we signal via return
             return False, crypto_update
 
@@ -574,9 +564,7 @@ def execute_entry(
         # closely approximates mid during normal market conditions.
         ib_entry_price = get_usd_to_native(entry_price, symbol)
         tick_entry = get_tick_size(symbol, ib_entry_price or 0)
-        ib_lmt_price = (
-            round_to_tick_size(ib_entry_price, tick_size=tick_entry) or ib_entry_price
-        )
+        ib_lmt_price = round_to_tick_size(ib_entry_price, tick_size=tick_entry) or ib_entry_price
 
         if is_spot_crypto:
             order_req = OrderRequest(
@@ -588,31 +576,30 @@ def execute_entry(
                 cash_qty=cash_qty,
                 symbol=symbol,
             )
+        # For stocks/ETFs/futures/CFDs: use LMT first if enabled
+        elif use_limit_orders:
+            order_req = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares,
+                order_type=OrderType.LIMIT,
+                limit_price=ib_lmt_price,
+                stop_loss=ib_stop_loss,
+                take_profit=ib_target,
+                time_in_force=tif,
+                symbol=symbol,
+            )
         else:
-            # For stocks/ETFs/futures/CFDs: use LMT first if enabled
-            if use_limit_orders:
-                order_req = OrderRequest(
-                    contract=contract,
-                    action=action,
-                    quantity=shares,
-                    order_type=OrderType.LIMIT,
-                    limit_price=ib_lmt_price,
-                    stop_loss=ib_stop_loss,
-                    take_profit=ib_target,
-                    time_in_force=tif,
-                    symbol=symbol,
-                )
-            else:
-                order_req = OrderRequest(
-                    contract=contract,
-                    action=action,
-                    quantity=shares,
-                    order_type=OrderType.MARKET,
-                    stop_loss=ib_stop_loss,
-                    take_profit=ib_target,
-                    time_in_force=tif,
-                    symbol=symbol,
-                )
+            order_req = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares,
+                order_type=OrderType.MARKET,
+                stop_loss=ib_stop_loss,
+                take_profit=ib_target,
+                time_in_force=tif,
+                symbol=symbol,
+            )
 
         def _place_and_retry(req: OrderRequest) -> int | None:
             """Place order, retry once after 3s on None return."""
@@ -627,9 +614,7 @@ def execute_entry(
 
         parent_order_id = _place_and_retry(order_req)
         if not parent_order_id:
-            log_decision_fn(
-                "SKIP", symbol, "Order placement failed (after retry)", None
-            )
+            log_decision_fn("SKIP", symbol, "Order placement failed (after retry)", None)
             if notify_fn:
                 notify_fn(
                     f"ENTRY ORDER FAILED: {symbol} — order placement "
@@ -651,9 +636,7 @@ def execute_entry(
                 ib_lmt_price,
                 limit_order_timeout,
             )
-            fill_ok = order_manager.wait_for_fill(
-                parent_order_id, timeout=limit_order_timeout
-            )
+            fill_ok = order_manager.wait_for_fill(parent_order_id, timeout=limit_order_timeout)
 
             if fill_ok:
                 logger.info(
@@ -721,9 +704,7 @@ def execute_entry(
                 )
         else:
             # MKT path (crypto or use_limit_orders=False)
-            fill_ok = order_manager.wait_for_fill(
-                parent_order_id, timeout=bracket_order_timeout
-            )
+            fill_ok = order_manager.wait_for_fill(parent_order_id, timeout=bracket_order_timeout)
 
         # If not filled yet, check if order is still alive (repricing, etc.)
         # IB Error 399 = exchange repriced the order (still live, may fill).
@@ -735,8 +716,7 @@ def execute_entry(
             # "Submitted" / "PreSubmitted" = order still live at exchange
             if status_str in ("Submitted", "PreSubmitted"):
                 logger.warning(
-                    "ENTRY WAIT: %s order %s still %s — "
-                    "waiting %ds more (repricing/slow fill)",
+                    "ENTRY WAIT: %s order %s still %s — waiting %ds more (repricing/slow fill)",
                     symbol,
                     parent_order_id,
                     status_str,
@@ -780,10 +760,7 @@ def execute_entry(
             # Cache persistent rejections (Error 200/388) for 24h cooldown
             # so the scanner doesn't re-attempt every 5-min cycle.
             _reject_str = (reject_reason or "").upper()
-            if any(
-                code in _reject_str
-                for code in ("200", "388", "LOT SIZE", "NO SECURITY DEF")
-            ):
+            if any(code in _reject_str for code in ("200", "388", "LOT SIZE", "NO SECURITY DEF")):
                 from src.ib_live.scanner import entry_rejection_cache
 
                 entry_rejection_cache[symbol] = _time_mod_global.time()
@@ -854,8 +831,7 @@ def execute_entry(
                 order_monitor.track(sl_order_id, symbol)
         else:
             logger.info(
-                "[ENTRY] %s: Software-managed stop @ $%.4f "
-                "(no IB bracket for spot crypto)",
+                "[ENTRY] %s: Software-managed stop @ $%.4f (no IB bracket for spot crypto)",
                 symbol,
                 stop_loss,
             )

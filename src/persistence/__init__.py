@@ -3,4 +3,4 @@
 from .parquet_cache import ParquetCache
 from .signal_store import SignalStore, StoredSignal
 
-__all__ = ["SignalStore", "StoredSignal", "ParquetCache"]
+__all__ = ["ParquetCache", "SignalStore", "StoredSignal"]

@@ -13,7 +13,7 @@ import re
 import signal
 import socket
 import sys
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
@@ -39,7 +39,7 @@ except ImportError:
     FILE_LOCK_AVAILABLE = False
     import logging as _log
 
-    _log.critical(
+    _log.critical(  # noqa: LOG015
         "filelock not installed - state file access will NOT be atomic! Run: pip install filelock"
     )
 
@@ -53,9 +53,9 @@ except ImportError:
     env_path = Path(__file__).parent / ".env"
     if env_path.exists():
         try:
-            with open(env_path, encoding="utf-8") as f:
-                for _line_num, line in enumerate(f, 1):
-                    line = line.strip()
+            with env_path.open(encoding="utf-8") as f:
+                for _line_num, raw_line in enumerate(f, 1):
+                    line = raw_line.strip()
                     if not line or line.startswith("#"):
                         continue
                     if "=" not in line:
@@ -70,7 +70,6 @@ except ImportError:
             print(f"Warning: Could not read .env file: {e}")
 
 try:
-    from telegram import Update
     from telegram.error import BadRequest, Forbidden, NetworkError, TimedOut
     from telegram.ext import (
         Application,
@@ -80,6 +79,8 @@ try:
         MessageHandler,
         filters,
     )
+
+    from telegram import Update
 
 except ImportError:
     print("ERROR: pip install python-telegram-bot")
@@ -119,9 +120,7 @@ if _cfg is None:
 
 # Entry thresholds from config
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Load R:R threshold from config
-MIN_VOLUME_MULT = _cfg._raw.get("smart", {}).get(
-    "volume_multiplier", 1.3
-)  # A3 volume filter
+MIN_VOLUME_MULT = _cfg._raw.get("smart", {}).get("volume_multiplier", 1.3)  # A3 volume filter
 MIN_EFFICIENCY_RATIO = _cfg._raw.get("entry", {}).get(
     "min_efficiency_ratio", 0.15
 )  # Perry Kaufman ER
@@ -211,9 +210,7 @@ file_handler = RotatingFileHandler(
 )
 file_handler.setLevel(logging.INFO)
 file_handler.setFormatter(
-    logging.Formatter(
-        "%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
-    )
+    logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
 )
 logger.addHandler(file_handler)
 
@@ -265,12 +262,12 @@ def _save_alert_state(state: dict[str, Any]) -> None:
         ALERT_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
 
         # LOW FIX: Cleanup old entries (older than 30 days)
-        today = datetime.now().date()
+        today = datetime.now(tz=UTC).date()
         cleaned_state = {}
         for key, date_str in state.items():
             try:
                 if isinstance(date_str, str):
-                    entry_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+                    entry_date = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC).date()
                     if (today - entry_date).days <= 30:
                         cleaned_state[key] = date_str
             except (ValueError, TypeError):
@@ -305,8 +302,7 @@ def check_ib_gateway() -> dict[str, Any]:
                     "port": port,
                     "type": "PAPER" if port in PAPER_TRADING_PORTS else "LIVE",
                 }
-            else:
-                return {"status": "disconnected", "host": host, "port": port}
+            return {"status": "disconnected", "host": host, "port": port}
     except Exception as e:
         return {"status": "error", "reason": str(e)[:30]}
 
@@ -324,20 +320,18 @@ async def async_read_json(file_path: Path) -> dict[str, Any] | None:
         try:
             if FILE_LOCK_AVAILABLE:
                 lock = filelock.FileLock(lock_file, timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
-                with lock, open(file_path, encoding="utf-8") as f:
+                with lock, file_path.open(encoding="utf-8") as f:
                     result: dict[str, Any] = json.load(f)
                     return result
             else:
                 # Fallback without locking
-                with open(file_path, encoding="utf-8") as f:
+                with file_path.open(encoding="utf-8") as f:
                     result_fallback: dict[str, Any] = json.load(f)
                     return result_fallback
         except Exception as lock_err:
             # A1 FIX: Don't read without lock - could get corrupted data
             if FILE_LOCK_AVAILABLE and isinstance(lock_err, filelock.Timeout):  # pyright: ignore[reportPossiblyUnboundVariable]
-                logger.warning(
-                    f"Could not acquire lock for {file_path}, returning None"
-                )
+                logger.warning(f"Could not acquire lock for {file_path}, returning None")
                 return None
             # For non-timeout errors, log and return None
             logger.error(f"Lock error for {file_path}: {lock_err}")
@@ -413,12 +407,11 @@ class TradingTelegramBot:
     async def _get_cached_state(self) -> dict[str, Any] | None:
         """Get state from cache if fresh, otherwise read from file (thread-safe)."""
         async with self._state_cache_lock:
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
             if (
                 self._state_cache is not None
                 and self._state_cache_time is not None
-                and (now - self._state_cache_time).total_seconds()
-                < self.STATE_CACHE_TTL
+                and (now - self._state_cache_time).total_seconds() < self.STATE_CACHE_TTL
             ):
                 return self._state_cache
 
@@ -474,9 +467,7 @@ class TradingTelegramBot:
                     crypto_regime = signals_data.get("crypto_regime", spy_regime)
                     if crypto_regime == "UNKNOWN":
                         crypto_regime = "N/A"
-                    logger.debug(
-                        f"Regime from signals: SPY={spy_regime}, Crypto={crypto_regime}"
-                    )
+                    logger.debug(f"Regime from signals: SPY={spy_regime}, Crypto={crypto_regime}")
                 else:
                     logger.warning("v4_signals.json exists but could not be parsed")
             else:
@@ -505,12 +496,10 @@ class TradingTelegramBot:
             return False, None
         try:
             hb_data = json.loads(hb_path.read_text(encoding="utf-8"))
-            last_hb = datetime.fromisoformat(
-                hb_data.get("timestamp", "").replace("Z", "+00:00")
-            )
-            if last_hb.tzinfo:
-                last_hb = last_hb.replace(tzinfo=None)
-            age_secs = (datetime.now() - last_hb).total_seconds()
+            last_hb = datetime.fromisoformat(hb_data.get("timestamp", ""))
+            if last_hb.tzinfo is None:
+                last_hb = last_hb.replace(tzinfo=UTC)
+            age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
             return age_secs < 120, hb_data
         except Exception as e:
             logger.debug(f"Could not parse IB V4 heartbeat: {e}")
@@ -587,13 +576,9 @@ class TradingTelegramBot:
             # Convert international stock prices to USD
             from src.core.symbol_registry import get_price_in_usd
 
-            return {
-                sym: get_price_in_usd(price, sym) for sym, price in raw_prices.items()
-            }
-        except asyncio.TimeoutError:
-            logger.warning(
-                f"Timeout fetching prices for {len(symbols)} symbols after {timeout}s"
-            )
+            return {sym: get_price_in_usd(price, sym) for sym, price in raw_prices.items()}
+        except TimeoutError:
+            logger.warning(f"Timeout fetching prices for {len(symbols)} symbols after {timeout}s")
             return {}
         except Exception as e:
             logger.error(f"Error fetching prices: {e}")
@@ -639,9 +624,7 @@ class TradingTelegramBot:
         open_entry_fees = 0.0
         for pos in positions:
             symbol = pos.get("symbol", "")
-            price = live_prices.get(
-                symbol, pos.get("current_price", pos.get("entry_price", 0))
-            )
+            price = live_prices.get(symbol, pos.get("current_price", pos.get("entry_price", 0)))
             unrealized_gross += self._calc_position_pnl(pos, float(price or 0.0))
             open_entry_fees += pos.get("entry_commission", 0)
 
@@ -713,27 +696,23 @@ class TradingTelegramBot:
 
     async def _heartbeat_job(
         self,
-        context: ContextTypes.DEFAULT_TYPE,  # noqa: ARG002
+        context: ContextTypes.DEFAULT_TYPE,
     ) -> None:
         """Periodic heartbeat so watchdog can monitor telegram daemon."""
         self._update_heartbeat("running")
 
-    async def _cleanup_rate_limit_cache(
-        self, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def _cleanup_rate_limit_cache(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Remove old entries from rate limit cache to prevent memory leak.
 
         Scheduled job handler - must be async with context parameter.
         """
         # FIX (2026-02-01): Use lock to prevent race condition with _is_rate_limited
         async with self._rate_limit_lock:
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
             cutoff = now - timedelta(seconds=self.RATE_LIMIT_CLEANUP_SECONDS)
             # Create list of keys to remove (can't modify dict while iterating)
             old_users = [
-                uid
-                for uid, last_time in self._last_command_time.items()
-                if last_time < cutoff
+                uid for uid, last_time in self._last_command_time.items() if last_time < cutoff
             ]
             for uid in old_users:
                 del self._last_command_time[uid]
@@ -754,12 +733,9 @@ class TradingTelegramBot:
         HIGH-7 FIX (2026-01-20): Made async with lock for thread-safe access.
         """
         async with self._rate_limit_lock:
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
             last_time = self._last_command_time.get(user_id)
-            if (
-                last_time
-                and (now - last_time).total_seconds() < self.RATE_LIMIT_SECONDS
-            ):
+            if last_time and (now - last_time).total_seconds() < self.RATE_LIMIT_SECONDS:
                 return True
             self._last_command_time[user_id] = now
             return False
@@ -816,9 +792,7 @@ class TradingTelegramBot:
             user_info = ""
             if update.effective_user:
                 user_info = f" (user: {update.effective_user.username or update.effective_user.id})"
-            logger.warning(
-                f"Unauthorized access attempt from chat_id={chat_id}{user_info}"
-            )
+            logger.warning(f"Unauthorized access attempt from chat_id={chat_id}{user_info}")
             return False
         return True
 
@@ -834,7 +808,7 @@ class TradingTelegramBot:
             text: The raw message text (HTML or plain)
             source: Origin tag — 'reply' (command response) or 'send' (scheduled/proactive)
         """
-        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now = datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M:%S")
         separator = "=" * 60
         # Strip HTML for readability in the log
         plain = _RE_HTML_TAGS.sub("", text)
@@ -844,9 +818,7 @@ class TradingTelegramBot:
     # C2: Safe Telegram Reply with Error Handling
     # =========================================================================
 
-    async def _safe_reply(
-        self, update: Update, text: str, parse_mode: str = "HTML"
-    ) -> bool:
+    async def _safe_reply(self, update: Update, text: str, parse_mode: str = "HTML") -> bool:
         """Send reply with proper Telegram API error handling (C2).
 
         Handles BadRequest (invalid message format), NetworkError, and other
@@ -875,9 +847,7 @@ class TradingTelegramBot:
                 return False
         except Forbidden as e:
             # User blocked the bot or chat not found
-            logger.warning(
-                f"Forbidden sending message (user may have blocked bot): {e}"
-            )
+            logger.warning(f"Forbidden sending message (user may have blocked bot): {e}")
             return False
         except (NetworkError, TimedOut) as e:
             # Network issues - log but don't crash
@@ -902,9 +872,7 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("positions", self.cmd_positions))
         app.add_handler(CommandHandler("trades", self.cmd_trades))
         app.add_handler(CommandHandler("signals", self.cmd_signals))
-        app.add_handler(
-            CommandHandler("regime", self.cmd_regime)
-        )  # includes sector momentum
+        app.add_handler(CommandHandler("regime", self.cmd_regime))  # includes sector momentum
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))
         # 2026-02-03: Unified /analytics + /alpha into /metrics
@@ -930,9 +898,7 @@ class TradingTelegramBot:
         app.add_handler(CallbackQueryHandler(self.button_callback))
 
         # Handle non-command messages with /help
-        app.add_handler(
-            MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_unknown)
-        )
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_unknown))
 
     def _schedule_jobs(self, app: Application) -> None:  # type: ignore[type-arg]
         """Schedule background jobs for alerts and notifications (E2 refactor).
@@ -952,9 +918,7 @@ class TradingTelegramBot:
             first=TG_NOTIFICATION_FIRST_CHECK,
             name="notifications",
         )
-        logger.info(
-            f"Notification checker scheduled (every {TG_NOTIFICATION_INTERVAL}s)"
-        )
+        logger.info(f"Notification checker scheduled (every {TG_NOTIFICATION_INTERVAL}s)")
 
         # Startup status (after 3 seconds)
         job_queue.run_once(self.send_startup_status, when=3, name="startup_status")
@@ -963,12 +927,8 @@ class TradingTelegramBot:
         # Daily summary at configured hour (Munich time)
         if PYTZ_AVAILABLE and MUNICH_TZ:
             daily_time = time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
-            job_queue.run_daily(
-                self.send_daily_summary, time=daily_time, name="daily_summary"
-            )
-            logger.info(
-                f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time"
-            )
+            job_queue.run_daily(self.send_daily_summary, time=daily_time, name="daily_summary")
+            logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
 
         # Heartbeat (every 60 seconds so watchdog can monitor)
         job_queue.run_repeating(
@@ -1051,33 +1011,23 @@ class TradingTelegramBot:
         finally:
             logger.info("Telegram bot polling stopped - process exiting")
 
-    async def cmd_start(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show quick-start menu. Delegates to commands_basic."""
         await _cmd_basic.cmd_start(update, context, self)
 
-    async def cmd_help(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show help. Delegates to commands_basic."""
         await _cmd_basic.cmd_help(update, context, self)
 
-    async def handle_unknown(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def handle_unknown(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle non-command messages. Delegates to commands_basic."""
         await _cmd_basic.handle_unknown(update, context, self)
 
-    async def cmd_analyze(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_analyze(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Analyze a symbol. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_analyze(update, context, self)
 
-    async def cmd_status(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show V4 portfolio status. Delegates to commands_basic."""
         await _cmd_basic.cmd_status(update, context, self)
 
@@ -1110,7 +1060,7 @@ class TradingTelegramBot:
         msg = "<b>V4 PORTFOLIO (5)</b>\n\n"
         msg += "<pre>"
         msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}{'MAX':>7}\n"
-        msg += f"{'='*41}\n"
+        msg += f"{'=' * 41}\n"
         msg += f"{'Eq':<6}{fmt_money(stats['CON']['equity']):>7}{fmt_money(stats['HYB']['equity']):>7}{fmt_money(stats['SMT']['equity']):>7}{fmt_money(stats['CVR']['equity']):>7}{fmt_money(stats['MAX']['equity']):>7}\n"
         msg += f"{'PnL':<6}{fmt_money(stats['CON']['total']):>7}{fmt_money(stats['HYB']['total']):>7}{fmt_money(stats['SMT']['total']):>7}{fmt_money(stats['CVR']['total']):>7}{fmt_money(stats['MAX']['total']):>7}\n"
         msg += f"{'Pos':<6}{stats['CON']['positions']:>7}{stats['HYB']['positions']:>7}{stats['SMT']['positions']:>7}{stats['CVR']['positions']:>7}{stats['MAX']['positions']:>7}\n"
@@ -1118,9 +1068,7 @@ class TradingTelegramBot:
         msg += "</pre>"
 
         # Winner
-        pnls = [
-            (name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]
-        ]
+        pnls = [(name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
         if winner[1] > pnls[1][1]:
@@ -1157,9 +1105,7 @@ class TradingTelegramBot:
 
         # Fetch live prices with timeout (D3)
         all_symbols = list(all_positions.keys())
-        live_prices = (
-            await self._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
-        )
+        live_prices = await self._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
 
         # E1 FIX: Use extracted class method instead of nested function
         stats = {
@@ -1236,9 +1182,7 @@ class TradingTelegramBot:
         msg += "</pre>\n"
 
         # Leader and regime with percentage
-        totals = [
-            (name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]
-        ]
+        totals = [(name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]]
         totals.sort(key=lambda x: x[1], reverse=True)
         winner = totals[0]
         # C2 FIX: Read initial_capital from stats instead of hardcoding
@@ -1266,16 +1210,8 @@ class TradingTelegramBot:
         # Regime with semantic emojis
         # FIX (2026-02-04): Use centralized helper to read regime from v4_signals.json
         spy_regime, crypto_regime = await self._get_regime_from_signals()
-        spy_emoji = (
-            "🐂" if spy_regime == "BULL" else "🐻" if spy_regime == "BEAR" else "➡️"
-        )
-        crypto_emoji = (
-            "🐂"
-            if crypto_regime == "BULL"
-            else "🐻"
-            if crypto_regime == "BEAR"
-            else "➡️"
-        )
+        spy_emoji = "🐂" if spy_regime == "BULL" else "🐻" if spy_regime == "BEAR" else "➡️"
+        crypto_emoji = "🐂" if crypto_regime == "BULL" else "🐻" if crypto_regime == "BEAR" else "➡️"
         msg += f"{leader_str}\n{spy_emoji} SPY: {spy_regime} | {crypto_emoji} Crypto: {crypto_regime}\n"
 
         # System status indicators
@@ -1303,7 +1239,7 @@ class TradingTelegramBot:
         msg += f"\n{status_line}"
 
         # Quote of the day
-        msg += f"\n\n💡 {random.choice(_TRADING_QUOTES)}"
+        msg += f"\n\n💡 {random.choice(_TRADING_QUOTES)}"  # noqa: S311
 
         return msg
 
@@ -1497,7 +1433,7 @@ class TradingTelegramBot:
         msg = "<b>V4 PORTFOLIO (5)</b>\n\n"
         msg += "<pre>"
         msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}{'MAX':>7}\n"
-        msg += f"{'='*41}\n"
+        msg += f"{'=' * 41}\n"
         msg += f"{'Eq':<6}{fmt_money(stats['CON']['equity']):>7}{fmt_money(stats['HYB']['equity']):>7}{fmt_money(stats['SMT']['equity']):>7}{fmt_money(stats['CVR']['equity']):>7}{fmt_money(stats['MAX']['equity']):>7}\n"
         msg += f"{'Cash':<6}{fmt_money(stats['CON']['cash']):>7}{fmt_money(stats['HYB']['cash']):>7}{fmt_money(stats['SMT']['cash']):>7}{fmt_money(stats['CVR']['cash']):>7}{fmt_money(stats['MAX']['cash']):>7}\n"
         msg += f"{'Real':<6}{fmt_money(stats['CON']['realized']):>7}{fmt_money(stats['HYB']['realized']):>7}{fmt_money(stats['SMT']['realized']):>7}{fmt_money(stats['CVR']['realized']):>7}{fmt_money(stats['MAX']['realized']):>7}\n"
@@ -1509,9 +1445,7 @@ class TradingTelegramBot:
         msg += "</pre>"
 
         # Winner
-        pnls = [
-            (name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]
-        ]
+        pnls = [(name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
         if winner[1] > pnls[1][1]:
@@ -1560,9 +1494,7 @@ class TradingTelegramBot:
         ]
         live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
-        def format_positions(
-            positions: list[dict[str, Any]], portfolio_name: str
-        ) -> str:
+        def format_positions(positions: list[dict[str, Any]], portfolio_name: str) -> str:
             if not positions:
                 return f"<b>{portfolio_name}</b>: -\n"
 
@@ -1577,7 +1509,9 @@ class TradingTelegramBot:
                 total_pnl += pnl
                 msg += f"  {symbol[:8]:<8} ${pnl:>+6.0f}\n"
 
-            return f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n<pre>{msg}</pre>"
+            return (
+                f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n<pre>{msg}</pre>"
+            )
 
         msg = "<b>POSICIONES</b>\n\n"
         msg += format_positions(con_positions, "CON")
@@ -1648,9 +1582,7 @@ class TradingTelegramBot:
 
         return msg
 
-    async def button_callback(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle inline keyboard button clicks (C6)."""
         query = update.callback_query
         # FIX (2026-02-03): Check for None before accessing query attributes
@@ -1670,7 +1602,7 @@ class TradingTelegramBot:
                 self._process_button_action(data), timeout=TG_BUTTON_CALLBACK_TIMEOUT
             )
             await query.edit_message_text(text=msg, parse_mode="HTML")
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning(f"Button callback timed out for action: {data}")
             try:
                 await query.edit_message_text(text="Timeout procesando solicitud.")
@@ -1710,69 +1642,47 @@ class TradingTelegramBot:
             return await handler()
         return "Accion desconocida"
 
-    async def cmd_positions(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show V4 positions. Delegates to commands_basic."""
         await _cmd_basic.cmd_positions(update, context, self)
 
-    async def cmd_trades(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show V4 trade history. Delegates to commands_basic."""
         await _cmd_basic.cmd_trades(update, context, self)
 
-    async def cmd_signals(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show real-time signals. Delegates to commands_market."""
         await _cmd_market.cmd_signals(update, context, self)
 
-    async def cmd_regime(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show market regime. Delegates to commands_market."""
         await _cmd_market.cmd_regime(update, context, self)
 
-    async def cmd_calendar(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show market calendar. Delegates to commands_market."""
         await _cmd_market.cmd_calendar(update, context, self)
 
-    async def cmd_metrics(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_metrics(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show unified trading metrics. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_metrics(update, context, self)
 
-    async def cmd_daily(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_daily(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show daily P&L breakdown. Delegates to commands_analytics."""
         await _cmd_analytics.cmd_daily(update, context, self)
 
-    async def cmd_slippage(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_slippage(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Show execution quality (TCA). Delegates to commands_analytics."""
         await _cmd_analytics.cmd_slippage(update, context, self)
 
-    async def cmd_close(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Close positions. Delegates to commands_actions."""
         await _cmd_actions.cmd_close(update, context, self)
 
-    async def cmd_pause(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_pause(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Pause trading. Delegates to commands_actions."""
         await _cmd_actions.cmd_pause(update, context, self)
 
-    async def cmd_resume(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
+    async def cmd_resume(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Resume trading. Delegates to commands_actions."""
         await _cmd_actions.cmd_resume(update, context, self)
 
@@ -1786,7 +1696,7 @@ class TradingTelegramBot:
             heartbeat_file = Path(__file__).parent / "data" / "heartbeat_telegram.json"
             heartbeat_file.parent.mkdir(parents=True, exist_ok=True)
             data = {
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": datetime.now(tz=UTC).isoformat(),
                 "status": status,
                 "daemon": "telegram_daemon",
                 "pid": os.getpid(),
@@ -1825,9 +1735,7 @@ class TradingTelegramBot:
                 return True
             except BadRequest as e:
                 # BadRequest often means malformed HTML - try without parse_mode
-                logger.warning(
-                    f"BadRequest (attempt {attempt + 1}), trying plain text: {e}"
-                )
+                logger.warning(f"BadRequest (attempt {attempt + 1}), trying plain text: {e}")
                 try:
                     # Strip HTML tags for fallback (use module-level compiled regex)
                     plain_text = _RE_HTML_TAGS.sub("", text)
@@ -1879,7 +1787,7 @@ def main() -> None:
     # C3 FIX: Signal handlers for graceful shutdown
     shutdown_requested = False
 
-    def signal_handler(signum: int, frame: Any) -> None:
+    def signal_handler(signum: int, _frame: Any) -> None:
         nonlocal shutdown_requested
         sig_name = signal.Signals(signum).name
         if not shutdown_requested:

@@ -14,9 +14,12 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 
 import asyncio
 import logging
-from datetime import datetime, time, timedelta
+import math
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from telegram.ext import ContextTypes
 
 from src.config import get_config
 from src.paper_trading.constants import STATE_FILE
@@ -28,7 +31,6 @@ from src.telegram.formatters import (
     get_market,
 )
 from telegram import Update
-from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
     from src.calendar.trading_calendar import MarketHours
@@ -45,7 +47,7 @@ _TG_MAX_SIGNALS_NAV = 10
 _TG_MAX_SECTORS_DISPLAY = 10
 
 
-def _set_config(
+def _set_config(  # pyright: ignore[reportUnusedFunction]  # called from telegram_daemon.py
     min_rr: float,
     min_vol: float,
     min_er: float,
@@ -115,7 +117,7 @@ def _get_market_hours(market: str, symbol: str = "") -> "MarketHours | None":
             market_upper = "ID"
         elif symbol.endswith(".BK"):
             market_upper = "TH"
-        elif symbol.endswith(".SS") or symbol.endswith(".SZ"):
+        elif symbol.endswith((".SS", ".SZ")):
             market_upper = "CN"
         elif symbol.endswith(".TW"):
             market_upper = "TW"
@@ -132,13 +134,13 @@ def _get_market_hours(market: str, symbol: str = "") -> "MarketHours | None":
             market_upper = "HK"
         elif symbol.endswith(".SI"):
             market_upper = "SG"
-        elif symbol.endswith(".NS") or symbol.endswith(".BO"):
+        elif symbol.endswith((".NS", ".BO")):
             market_upper = "IN"
         elif symbol.endswith(".KS"):
             market_upper = "KR"
         elif symbol.endswith(".TW"):
             market_upper = "TW"
-        elif symbol.endswith(".SS") or symbol.endswith(".SZ"):
+        elif symbol.endswith((".SS", ".SZ")):
             market_upper = "CN"
         elif symbol.endswith(".BK"):
             market_upper = "TH"
@@ -206,17 +208,13 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
                 # Calculate next open time
                 if weekday == 5:
                     # Saturday -> Sunday evening
-                    next_open = datetime.combine(
-                        local_now.date() + timedelta(days=1), open_t
-                    )
+                    next_open = datetime.combine(local_now.date() + timedelta(days=1), open_t)
                 elif weekday == 6 and t < open_t:
                     # Sunday before session start -> tonight
                     next_open = datetime.combine(local_now.date(), open_t)
                 elif weekday == 4:
                     # Friday after close -> Sunday evening
-                    next_open = datetime.combine(
-                        local_now.date() + timedelta(days=2), open_t
-                    )
+                    next_open = datetime.combine(local_now.date() + timedelta(days=2), open_t)
                 else:
                     # Weekday during the daily break (close_t <= t < open_t)
                     next_open = datetime.combine(local_now.date(), open_t)
@@ -227,9 +225,7 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
             # In session — calculate time until close
             if t >= open_t:
                 # Evening side: close is tomorrow
-                close_dt = datetime.combine(
-                    local_now.date() + timedelta(days=1), close_t
-                )
+                close_dt = datetime.combine(local_now.date() + timedelta(days=1), close_t)
             else:
                 # Morning side (after midnight): close is today
                 close_dt = datetime.combine(local_now.date(), close_t)
@@ -330,9 +326,9 @@ def _get_pause_reason(pdata: dict[str, Any], heat_pct: float) -> str:
     if cooling_until:
         try:
             cool_dt = datetime.fromisoformat(cooling_until)
-            if cool_dt.tzinfo is not None:
-                cool_dt = cool_dt.replace(tzinfo=None)
-            if datetime.now() < cool_dt:
+            if cool_dt.tzinfo is None:
+                cool_dt = cool_dt.replace(tzinfo=UTC)
+            if datetime.now(tz=UTC) < cool_dt:
                 return "COOL"
         except (ValueError, TypeError):
             pass
@@ -344,9 +340,7 @@ def _get_pause_reason(pdata: dict[str, Any], heat_pct: float) -> str:
     return "-"
 
 
-def _get_current_rr(
-    portfolio_key: str, cfg: "TradingConfig", vix_level: float
-) -> tuple[str, bool]:
+def _get_current_rr(portfolio_key: str, cfg: "TradingConfig", vix_level: float) -> tuple[str, bool]:
     """Get the current R:R threshold for a portfolio given current VIX.
 
     Returns (rr_value_str, is_dynamic) where rr_value_str is formatted like '1.7'.
@@ -386,9 +380,7 @@ def _get_current_rr(
     return f"{cfg.risk.min_risk_reward:.1f}", False
 
 
-def _build_portfolio_summary_table(
-    state_data: dict[str, Any] | None, vix_level: float
-) -> str:
+def _build_portfolio_summary_table(state_data: dict[str, Any] | None, vix_level: float) -> str:
     """Build a compact merged portfolio table for /signals.
 
     Combines live status (positions, cash, heat, pause reason) with entry
@@ -481,7 +473,7 @@ def _build_portfolio_summary_table(
 
 async def cmd_signals(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Show V4 real-time scanned signals grouped by market (filters closed markets)."""
@@ -498,9 +490,7 @@ async def cmd_signals(
         data = await async_read_json(signals_file)
 
         if data is None:
-            await bot._safe_reply(
-                update, "V4 no ha escaneado aun. Espera al proximo ciclo."
-            )
+            await bot._safe_reply(update, "V4 no ha escaneado aun. Espera al proximo ciclo.")
             return
 
         signals = data.get("signals", [])
@@ -511,10 +501,10 @@ async def cmd_signals(
         # Calculate age of scan
         age_str = ""
         try:
-            ts = datetime.fromisoformat(scan_time.replace("Z", "+00:00"))
-            if ts.tzinfo is not None:
-                ts = ts.replace(tzinfo=None)
-            age_mins = (datetime.now() - ts).total_seconds() / 60
+            ts = datetime.fromisoformat(scan_time)
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=UTC)
+            age_mins = (datetime.now(tz=UTC) - ts).total_seconds() / 60
             age_str = f" (hace {age_mins:.0f}m)"
         except (ValueError, AttributeError) as e:
             logger.debug(f"Could not parse scan time '{scan_time}': {e}")
@@ -543,21 +533,15 @@ async def cmd_signals(
                     ("MAX", "max"),
                 ]:
                     if portfolio_key in portfolios_data:
-                        positions = portfolios_data[portfolio_key].get(
-                            "position_details", []
-                        )
+                        positions = portfolios_data[portfolio_key].get("position_details", [])
                         for pos in positions:
                             sym = pos.get("symbol")
                             if sym:
                                 if sym not in actual_positions:
                                     actual_positions[sym] = set()
-                                    actual_directions[sym] = pos.get(
-                                        "direction", "long"
-                                    )
+                                    actual_directions[sym] = pos.get("direction", "long")
                                 actual_positions[sym].add(portfolio_name)
-            logger.debug(
-                f"Loaded {len(actual_positions)} symbols with actual positions"
-            )
+            logger.debug(f"Loaded {len(actual_positions)} symbols with actual positions")
         except Exception as e:
             logger.warning(f"Could not load actual positions for /signals: {e}")
             state_data = None
@@ -633,7 +617,7 @@ async def cmd_signals(
             rr_str = f"{rr:.1f}"[:3].rjust(3)
 
             # ER: Efficiency Ratio
-            if efficiency_ratio != efficiency_ratio:  # NaN check
+            if math.isnan(efficiency_ratio):  # NaN check
                 er_str = "nan "
             elif efficiency_ratio >= _MIN_EFFICIENCY_RATIO or efficiency_ratio > 0:
                 er_str = f"{efficiency_ratio:.2f}"[:4].rjust(4)
@@ -650,9 +634,7 @@ async def cmd_signals(
         total_scanned = data.get("total_scanned", len(data.get("signals", [])))
         # Señales = only signals with at least one non-dash flag (valid entry candidates)
         num_signals = sum(
-            1
-            for s in signals
-            if any(c != "-" for c in s.get("portfolio_flags", "-----"))
+            1 for s in signals if any(c != "-" for c in s.get("portfolio_flags", "-----"))
         )
         msg = "<b>SENALES REAL-TIME</b>\n\n"
         msg += f"<b>Scan:</b>{age_str} | <b>Escaneados:</b> {total_scanned} | <b>Se\u00f1ales:</b> {num_signals} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
@@ -752,9 +734,7 @@ async def cmd_signals(
                 market_signals = markets[market_key]
                 if market_signals:
                     sample_symbol = market_signals[0]["symbol"]
-                    state, next_event, mins = _get_market_state_for_signal(
-                        sample_symbol
-                    )
+                    state, next_event, _mins = _get_market_state_for_signal(sample_symbol)
 
                     total_count = len(market_signals)
                     # Sort: owned positions first, then by score/RR/ER
@@ -909,9 +889,7 @@ async def cmd_regime(
             "BEAR": ("SHORT allowed", "No longs"),
             "SIDEWAYS": ("Both allowed", "50% size"),
         }
-        regime_base = (
-            global_regime.split("_")[0] if "_" in global_regime else global_regime
-        )
+        regime_base = global_regime.split("_")[0] if "_" in global_regime else global_regime
         impl = regime_implication.get(regime_base, ("Check", "Check"))
 
         msg = "<b>MARKET REGIME</b>\n\n"
@@ -924,9 +902,7 @@ async def cmd_regime(
 
         # Crypto section
         msg += "<b>CRYPTO (BTC)</b>\n"
-        crypto_base = (
-            crypto_value.split("_")[0] if "_" in crypto_value else crypto_value
-        )
+        crypto_base = crypto_value.split("_")[0] if "_" in crypto_value else crypto_value
         crypto_impl = regime_implication.get(crypto_base, ("Check", "Check"))
         msg += f"<pre>Regime:   {crypto_value}\n"
         msg += f"Trading:  {crypto_impl[0]}</pre>\n\n"
@@ -935,13 +911,7 @@ async def cmd_regime(
         msg += "<b>SECTORS REGIME</b>\n<pre>"
         for name, regime_value in sector_results:
             regime_short = regime_value[:4].upper() if regime_value != "N/A" else "N/A "
-            indicator = (
-                "+"
-                if "BULL" in regime_value
-                else "-"
-                if "BEAR" in regime_value
-                else "~"
-            )
+            indicator = "+" if "BULL" in regime_value else "-" if "BEAR" in regime_value else "~"
             msg += f"{name:<13} {regime_short} {indicator}\n"
         msg += "</pre>\n"
 
@@ -957,9 +927,7 @@ async def cmd_regime(
             ranking = await asyncio.to_thread(_get_sector_ranking)
             msg += "<b>SECTOR MOMENTUM</b>\n<pre>"
             for i, (sector, score) in enumerate(ranking[:8], 1):
-                trend = (
-                    "\u2191" if score > 1 else ("\u2193" if score < -1 else "\u2192")
-                )
+                trend = "\u2191" if score > 1 else ("\u2193" if score < -1 else "\u2192")
                 msg += f"{i}. {sector:<14}{score:>+5.1f}%{trend}\n"
             msg += "</pre>\n"
         except (ImportError, ValueError, KeyError, AttributeError) as e:
@@ -1008,14 +976,10 @@ async def _show_symbol_regime(
 
             if global_proxy != sector_proxy:
                 try:
-                    global_proxy_regime_obj, _ = sector_detector.get_sector_regime(
-                        global_proxy
-                    )
+                    global_proxy_regime_obj, _ = sector_detector.get_sector_regime(global_proxy)
                     global_proxy_regime = global_proxy_regime_obj.value
                 except (ValueError, KeyError, AttributeError) as e:
-                    logger.debug(
-                        f"Failed to get global proxy regime for {global_proxy}: {e}"
-                    )
+                    logger.debug(f"Failed to get global proxy regime for {global_proxy}: {e}")
                     global_proxy_regime = "N/A"
             else:
                 global_proxy_regime = sector_regime
@@ -1034,26 +998,18 @@ async def _show_symbol_regime(
         data = await asyncio.to_thread(_get_symbol_regime_data)
 
         # Determine trading decision
-        global_allowed = (
-            "BULL" in data["global_regime"] or "SIDEWAYS" in data["global_regime"]
-        )
-        sector_allowed = (
-            "BULL" in data["sector_regime"] or "SIDEWAYS" in data["sector_regime"]
-        )
+        global_allowed = "BULL" in data["global_regime"] or "SIDEWAYS" in data["global_regime"]
+        sector_allowed = "BULL" in data["sector_regime"] or "SIDEWAYS" in data["sector_regime"]
 
         if global_allowed and sector_allowed:
             decision = "\u2705 ALLOWED"
             decision_detail = "Both global and sector regimes support entry"
         elif not sector_allowed:
             decision = "\u274c BLOCKED"
-            decision_detail = (
-                f"Sector veto ({data['sector_proxy']} {data['sector_regime']})"
-            )
+            decision_detail = f"Sector veto ({data['sector_proxy']} {data['sector_regime']})"
         elif not global_allowed:
             decision = "\u274c BLOCKED"
-            decision_detail = (
-                f"Global veto ({data['global_proxy']} {data['global_regime']})"
-            )
+            decision_detail = f"Global veto ({data['global_proxy']} {data['global_regime']})"
         else:
             decision = "\u26a0\ufe0f CHECK"
             decision_detail = "Verify regime conditions"
@@ -1111,7 +1067,7 @@ async def _show_symbol_regime(
 
 async def cmd_calendar(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Show market calendar with clear table of all markets."""
@@ -1126,8 +1082,8 @@ async def cmd_calendar(
             now_munich = datetime.now(MUNICH_TZ)
             now_et = datetime.now(ET_TZ)
         else:
-            now_munich = datetime.now()
-            now_et = datetime.now()
+            now_munich = datetime.now(tz=UTC)
+            now_et = datetime.now(tz=UTC)
 
         markets_info = [
             ("Crypto", "BTC-USD", "CRYPTO"),
@@ -1188,7 +1144,7 @@ async def cmd_calendar(
                 "close": time_to_munich(market_code, close_t),
             }
 
-        def get_market_state_cal(symbol: str, market_code: str) -> tuple[str, str, int]:
+        def get_market_state_cal(_symbol: str, market_code: str) -> tuple[str, str, int]:
             if market_code == "CRYPTO":
                 return ("OPEN", "--", 999999)
 
@@ -1211,9 +1167,7 @@ async def cmd_calendar(
 
                 # Weekend rules
                 is_weekend = False
-                if (weekday == 5) or (
-                    weekday == 6 and t < open_t
-                ):  # Saturday: always closed
+                if (weekday == 5) or (weekday == 6 and t < open_t):  # Saturday: always closed
                     is_weekend = True
                 elif weekday == 4 and in_daily_break:
                     # Friday in daily break = weekend (no reopen until Sunday)
@@ -1244,9 +1198,7 @@ async def cmd_calendar(
                 # In session — calculate time until daily break (close_t)
                 if t >= open_t:
                     # After open: break is tomorrow's close_t
-                    break_dt = datetime.combine(
-                        local_now.date() + timedelta(days=1), close_t
-                    )
+                    break_dt = datetime.combine(local_now.date() + timedelta(days=1), close_t)
                 else:
                     # Before close: break is today's close_t
                     break_dt = datetime.combine(local_now.date(), close_t)
@@ -1364,9 +1316,7 @@ async def cmd_calendar(
             if st == "CLOS":
                 st = "CLSD"
             state_str = st.ljust(4)
-            name_str = (
-                short_names.get(row["name"], row["name"][:6]) or row["name"][:6]
-            ).ljust(6)
+            name_str = (short_names.get(row["name"], row["name"][:6]) or row["name"][:6]).ljust(6)
             next_str = row["next"][:9].ljust(9)
             msg += f"{state_str} {name_str} {next_str} {row['start']:>5} {row['stop']:>5}\n"
 

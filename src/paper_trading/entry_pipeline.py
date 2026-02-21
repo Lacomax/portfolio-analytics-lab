@@ -23,11 +23,8 @@ Created: 2026-02-07
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from datetime import datetime, timedelta
-from typing import Any
-
-import pandas as pd
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from src.core import (
     BULL_ETFS,
@@ -81,13 +78,19 @@ from src.paper_trading.constants import (
     REOPEN_COOLDOWN_MINUTES,
     VOLUME_AVG_BARS,
 )
-from src.paper_trading.portfolio import Portfolio
-from src.paper_trading.state_manager import StateManager
 from src.utils.notification_queue import (
     add_cooling_expired_notification,
     add_cooling_notification,
     add_entry_notification,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    import pandas as pd
+
+    from src.paper_trading.portfolio import Portfolio
+    from src.paper_trading.state_manager import StateManager
 
 logger = logging.getLogger(__name__)
 
@@ -150,20 +153,17 @@ class EntryPipeline:
     def _check_cooling_period(self, portfolio: Portfolio) -> tuple[bool, str]:
         """Check if portfolio is in cooling period after consecutive losses."""
         if portfolio.cooling_until:
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
             if now < portfolio.cooling_until:
                 remaining = (portfolio.cooling_until - now).total_seconds() / 60
                 return False, f"Cooling period ({remaining:.0f}min left)"
-            else:
-                portfolio.cooling_until = None
-                portfolio.consecutive_losses = 0
-                self._logger.info(
-                    f"[{portfolio.name}] Cooling period expired, trading resumed"
-                )
-                try:
-                    add_cooling_expired_notification(portfolio.name)
-                except Exception as e:
-                    self._logger.warning(f"Cooling expired notification error: {e}")
+            portfolio.cooling_until = None
+            portfolio.consecutive_losses = 0
+            self._logger.info(f"[{portfolio.name}] Cooling period expired, trading resumed")
+            try:
+                add_cooling_expired_notification(portfolio.name)
+            except Exception as e:
+                self._logger.warning(f"Cooling expired notification error: {e}")
         return True, "OK"
 
     def update_cooling_period(self, portfolio: Portfolio, trade: Trade) -> None:
@@ -182,26 +182,21 @@ class EntryPipeline:
         if hasattr(trade, "exit_reason") and str(trade.exit_reason).startswith("EOD"):
             return
 
-        if (
-            cd.exclude_breakeven
-            and cd.breakeven_range_low <= trade.pnl <= cd.breakeven_range_high
-        ):
+        if cd.exclude_breakeven and cd.breakeven_range_low <= trade.pnl <= cd.breakeven_range_high:
             return
 
         if trade.pnl < cd.min_loss_dollars:
             # Record loss timestamp
-            now = datetime.now()
+            now = datetime.now(tz=UTC)
             portfolio.loss_times.append(now)
 
             # Filter to losses within the configured time window
             window_start = now - timedelta(hours=cd.loss_window_hours)
-            portfolio.loss_times = [
-                t for t in portfolio.loss_times if t >= window_start
-            ]
+            portfolio.loss_times = [t for t in portfolio.loss_times if t >= window_start]
             portfolio.consecutive_losses = len(portfolio.loss_times)
 
             if portfolio.consecutive_losses >= cd.consecutive_losses_threshold:
-                portfolio.cooling_until = datetime.now() + timedelta(
+                portfolio.cooling_until = datetime.now(tz=UTC) + timedelta(
                     minutes=cd.cooldown_duration_minutes
                 )
                 self._logger.warning(
@@ -223,7 +218,7 @@ class EntryPipeline:
 
     def _check_daily_loss_limit(self, portfolio: Portfolio) -> tuple[bool, str]:
         """Check B4: Daily loss limit."""
-        today = datetime.now().strftime("%Y-%m-%d")
+        today = datetime.now(tz=UTC).strftime("%Y-%m-%d")
         if portfolio.day_start_date != today:
             portfolio.day_start_equity = portfolio.get_equity()
             portfolio.day_start_date = today
@@ -268,7 +263,9 @@ class EntryPipeline:
         return self._check_emergency_halt(portfolio)
 
     def _check_circuit_breakers(
-        self, portfolio: Portfolio, signal: dict[str, Any] | None = None
+        self,
+        portfolio: Portfolio,
+        signal: dict[str, Any] | None = None,  # noqa: ARG002
     ) -> tuple[bool, str]:
         """Check circuit breakers using check_all API.
 
@@ -294,9 +291,7 @@ class EntryPipeline:
             if not can_trade:
                 return False, f"Circuit breaker: {reason}"
         except Exception as e:
-            self._logger.warning(
-                f"Circuit breaker check error (fail-close): {e}", exc_info=True
-            )
+            self._logger.warning(f"Circuit breaker check error (fail-close): {e}", exc_info=True)
             return False, "Circuit breaker error (fail-close)"
         return True, "OK"
 
@@ -349,10 +344,7 @@ class EntryPipeline:
         from src.core.symbol_registry import is_forex, is_futures
 
         _eod_exempt = (
-            is_crypto(symbol)
-            or is_crypto_futures(symbol)
-            or is_futures(symbol)
-            or is_forex(symbol)
+            is_crypto(symbol) or is_crypto_futures(symbol) or is_futures(symbol) or is_forex(symbol)
         )
         if not _eod_exempt:
             # Market-open guard (catches weekends, after-hours, holidays)
@@ -375,12 +367,10 @@ class EntryPipeline:
         # Cooldown after recent close
         if symbol in portfolio.recently_closed:
             closed_time = portfolio.recently_closed[symbol]
-            if datetime.now() - closed_time < timedelta(
-                minutes=REOPEN_COOLDOWN_MINUTES
-            ):
+            if datetime.now(tz=UTC) - closed_time < timedelta(minutes=REOPEN_COOLDOWN_MINUTES):
                 remaining = (
                     REOPEN_COOLDOWN_MINUTES
-                    - (datetime.now() - closed_time).total_seconds() / 60
+                    - (datetime.now(tz=UTC) - closed_time).total_seconds() / 60
                 )
                 return False, f"Cooldown ({remaining:.0f}min)"
 
@@ -410,9 +400,7 @@ class EntryPipeline:
             if is_cfd_index(symbol):
                 # CFDs: only need margin deposit, not full notional
                 _cfd = get_cfd_spec(symbol)
-                margin_pct = (
-                    _cfd.margin_pct if _cfd and _cfd.margin_pct is not None else 5.0
-                )
+                margin_pct = _cfd.margin_pct if _cfd and _cfd.margin_pct is not None else 5.0
                 min_cost = price_usd * (margin_pct / 100)
             elif is_futures(symbol):
                 # Futures: fixed margin per contract
@@ -461,8 +449,8 @@ class EntryPipeline:
             and not is_cfd_index(symbol)
         ):
             try:
-                can_trade, _, sector_reason = (
-                    self.sector_regime.should_trade_with_sector(symbol, direction)
+                can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(
+                    symbol, direction
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
@@ -487,9 +475,7 @@ class EntryPipeline:
     def _get_leveraged_count(self, portfolio: Portfolio) -> int:
         """Count leveraged ETF positions in portfolio."""
         return sum(
-            1
-            for s in portfolio.positions
-            if is_leveraged_etf(s, self.config.leveraged_etfs)
+            1 for s in portfolio.positions if is_leveraged_etf(s, self.config.leveraged_etfs)
         )
 
     # =========================================================================
@@ -680,9 +666,7 @@ class EntryPipeline:
     # DYNAMIC R:R (MAX portfolio)
     # =========================================================================
 
-    def get_dynamic_rr_threshold(
-        self, signal: dict[str, Any], is_crypto_sym: bool
-    ) -> float:
+    def get_dynamic_rr_threshold(self, signal: dict[str, Any], is_crypto_sym: bool) -> float:
         """Calculate dynamic R:R threshold based on volatility regime."""
         vol_regime = signal.get("volatility_regime", "NORMAL")
 
@@ -691,23 +675,20 @@ class EntryPipeline:
                 return float(MAX_CRYPTO_MIN_RR)
             if vol_regime == "HIGH":
                 return float(MAX_CRYPTO_RR_HIGH)
-            elif vol_regime == "LOW":
+            if vol_regime == "LOW":
                 return float(MAX_CRYPTO_RR_LOW)
-            else:
-                return float(MAX_CRYPTO_RR_NORMAL)
-        else:
-            if not MAX_STOCK_DYNAMIC_RR:
-                return float(MAX_STOCK_MIN_RR)
-            vix = self._get_current_vix()
-            vix = vix if vix > 0 else 20.0
-            _vix_rr_high = self.config.vix.rr_high
-            _vix_rr_low = self.config.vix.rr_low
-            if vix > _vix_rr_high or vol_regime == "HIGH":
-                return float(MAX_STOCK_RR_HIGH)
-            elif vix < _vix_rr_low or vol_regime == "LOW":
-                return float(MAX_STOCK_RR_LOW)
-            else:
-                return float(MAX_STOCK_RR_NORMAL)
+            return float(MAX_CRYPTO_RR_NORMAL)
+        if not MAX_STOCK_DYNAMIC_RR:
+            return float(MAX_STOCK_MIN_RR)
+        vix = self._get_current_vix()
+        vix = vix if vix > 0 else 20.0
+        _vix_rr_high = self.config.vix.rr_high
+        _vix_rr_low = self.config.vix.rr_low
+        if vix > _vix_rr_high or vol_regime == "HIGH":
+            return float(MAX_STOCK_RR_HIGH)
+        if vix < _vix_rr_low or vol_regime == "LOW":
+            return float(MAX_STOCK_RR_LOW)
+        return float(MAX_STOCK_RR_NORMAL)
 
     # =========================================================================
     # ENTER POSITION
@@ -719,7 +700,7 @@ class EntryPipeline:
         signal: dict[str, Any],
         use_smart_sizing: bool = False,
         use_carver_sizing: bool = False,
-        df: pd.DataFrame | None = None,
+        _df: pd.DataFrame | None = None,
         entry_volume_ratio: float = 1.0,
     ) -> bool:
         """Enter a new position."""
@@ -808,11 +789,7 @@ class EntryPipeline:
             else:
                 # All other futures: use registry
                 spec = get_contract_spec(symbol)
-                if (
-                    spec
-                    and spec.multiplier is not None
-                    and spec.margin_per_contract is not None
-                ):
+                if spec and spec.multiplier is not None and spec.margin_per_contract is not None:
                     multiplier = spec.multiplier
                     shares = calculate_futures_size(
                         equity=equity,
@@ -825,9 +802,7 @@ class EntryPipeline:
                     self._logger.warning(f"No registry spec for {symbol}")
                     return False
             if shares <= 0:
-                self._logger.warning(
-                    f"Futures sizing returned 0 contracts for {symbol}"
-                )
+                self._logger.warning(f"Futures sizing returned 0 contracts for {symbol}")
                 return False
         elif is_forex_sym:
             # Forex: pip-based sizing
@@ -836,12 +811,7 @@ class EntryPipeline:
             if fx_spec and fx_spec.multiplier is not None:
                 multiplier = fx_spec.multiplier
             atr = signal.get("atr", 0)
-            if (
-                fx_spec
-                and fx_spec.pip_size is not None
-                and fx_spec.min_lot is not None
-                and atr > 0
-            ):
+            if fx_spec and fx_spec.pip_size is not None and fx_spec.min_lot is not None and atr > 0:
                 shares = calculate_forex_size(
                     equity=equity,
                     price=entry_price,
@@ -862,11 +832,7 @@ class EntryPipeline:
             # CFD indices: margin-percentage sizing
             equity = portfolio.get_equity()
             cfd_spec = get_cfd_spec(symbol)
-            if (
-                cfd_spec
-                and cfd_spec.multiplier is not None
-                and cfd_spec.margin_pct is not None
-            ):
+            if cfd_spec and cfd_spec.multiplier is not None and cfd_spec.margin_pct is not None:
                 multiplier = cfd_spec.multiplier
                 shares = calculate_cfd_size(
                     equity=equity,
@@ -883,12 +849,7 @@ class EntryPipeline:
                 return False
 
         # A5: Dynamic position sizing for SMART portfolio
-        if (
-            use_smart_sizing
-            and not is_futures_sym
-            and not is_forex_sym
-            and not is_cfd_sym
-        ):
+        if use_smart_sizing and not is_futures_sym and not is_forex_sym and not is_cfd_sym:
             shares = calculate_smart_size(shares, score, self.config)
 
         # CARVER: ATR-based volatility targeting + Kelly + Transition states
@@ -901,9 +862,7 @@ class EntryPipeline:
         ):
             equity = portfolio.get_equity()
             pnl_list = [t.pnl for t in portfolio.trades]
-            transition_mult = get_transition_multiplier(
-                self._get_transition_state(), self.config
-            )
+            transition_mult = get_transition_multiplier(self._get_transition_state(), self.config)
             shares = calculate_carver_size(
                 equity,
                 entry_price,
@@ -921,9 +880,7 @@ class EntryPipeline:
         if is_cfd_sym:
             _cfd_spec = get_cfd_spec(symbol)
             if _cfd_spec and _cfd_spec.margin_pct is not None:
-                margin_cost_unit = (
-                    entry_price * multiplier * (_cfd_spec.margin_pct / 100)
-                )
+                margin_cost_unit = entry_price * multiplier * (_cfd_spec.margin_pct / 100)
         elif is_futures_sym:
             if is_crypto_futures(symbol):
                 margin_cost_unit = self.config.met_futures.margin_per_contract
@@ -933,16 +890,14 @@ class EntryPipeline:
                     margin_cost_unit = _fspec.margin_per_contract
 
         # Cash cost per unit: margin for derivatives, notional for stocks/crypto
-        cash_per_unit = (
-            margin_cost_unit if margin_cost_unit > 0 else entry_price * multiplier
-        )
+        cash_per_unit = margin_cost_unit if margin_cost_unit > 0 else entry_price * multiplier
 
         # Enforce max position size (20% of equity) as safety cap
         equity = portfolio.get_equity()
         max_position_value = equity * (self.config.positions.max_position_pct / 100)
         # For margin instruments, cap is on margin cost (sizing already enforced this)
         position_cost = shares * cash_per_unit
-        if position_cost > max_position_value and max_position_value > 0:
+        if position_cost > max_position_value > 0:
             shares = max_position_value / cash_per_unit
             if is_futures_sym or is_cfd_sym or not is_crypto(symbol):
                 shares = int(shares)
@@ -993,9 +948,7 @@ class EntryPipeline:
                 )
                 return False
 
-            self._logger.info(
-                f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f}"
-            )
+            self._logger.info(f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f}")
 
         # Reject positions too small to overcome fees
         position_value = shares * entry_price * multiplier
@@ -1017,13 +970,13 @@ class EntryPipeline:
             _spec = get_contract_spec(symbol)
             if _spec:
                 contract_month = get_front_month(
-                    datetime.now().date(),
+                    datetime.now(tz=UTC).date(),
                     roll_days=_spec.roll_days,
                     cycle=_spec.cycle or "monthly",
                     expiry_rule=_spec.expiry_rule or "last_friday",
                 )
             else:
-                contract_month = get_front_month(datetime.now().date())
+                contract_month = get_front_month(datetime.now(tz=UTC).date())
 
         # Create position
         position = Position(
@@ -1033,7 +986,7 @@ class EntryPipeline:
             shares=shares,
             stop_loss=signal["stop_loss"],
             target=signal["target"],
-            entry_time=datetime.now(),
+            entry_time=datetime.now(tz=UTC),
             entry_commission=commission,
             atr=signal.get("atr", 0),
             current_price=entry_price,
@@ -1061,9 +1014,7 @@ class EntryPipeline:
             portfolio.cash -= total_cost
             portfolio.total_commissions += commission
         except Exception as e:
-            self._logger.error(
-                f"Error creating position for {symbol}: {e}", exc_info=True
-            )
+            self._logger.error(f"Error creating position for {symbol}: {e}", exc_info=True)
             if position_added and symbol in portfolio.positions:
                 del portfolio.positions[symbol]
             portfolio.cash = original_cash

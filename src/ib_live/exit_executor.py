@@ -30,8 +30,8 @@ Created: 2026-02-11
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
-from typing import Any, Protocol, cast
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from src.core.commission import calculate_commission
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
@@ -46,11 +46,7 @@ from src.core.symbol_registry import (
     is_forex,
     is_futures,
 )
-from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, Position, Trade
-from src.ib_live.trader_state import TraderState
-from src.ibkr.connector import IBKRConnector
-from src.ibkr.order_monitor import OrderMonitor
 from src.ibkr.orders import (
     OrderManager,
     OrderRequest,
@@ -59,8 +55,14 @@ from src.ibkr.orders import (
     get_tick_size,
     round_to_tick_size,
 )
-from src.ibkr.position_bridge import IBPositionBridge
 from src.ibkr.symbol_router import create_ib_contract
+
+if TYPE_CHECKING:
+    from src.core.trading_config import TradingConfig
+    from src.ib_live.trader_state import TraderState
+    from src.ibkr.connector import IBKRConnector
+    from src.ibkr.order_monitor import OrderMonitor
+    from src.ibkr.position_bridge import IBPositionBridge
 
 logger = logging.getLogger(__name__)
 
@@ -251,9 +253,7 @@ def update_all_positions(
         # parent_order_id (entry order). Fall back to parent_order_id for
         # positions that entered CLOSING before this fix.
         if bridge.orders.state == "CLOSING":
-            check_order_id = (
-                bridge.orders.close_order_id or bridge.orders.parent_order_id
-            )
+            check_order_id = bridge.orders.close_order_id or bridge.orders.parent_order_id
             if check_order_id:
                 try:
                     status = order_manager.get_order_status(  # type: ignore[union-attr]
@@ -302,8 +302,7 @@ def update_all_positions(
                         # v3.51.1: IB Error 201 (negative NLV) leaves order
                         # Inactive, causing CLOSING to stick forever.
                         _log.warning(
-                            "[CLOSING] %s close order %s is %s -- resetting to "
-                            "OPEN for re-attempt",
+                            "[CLOSING] %s close order %s is %s -- resetting to OPEN for re-attempt",
                             symbol,
                             check_order_id,
                             status.status,
@@ -478,7 +477,7 @@ def update_position(
             _roll_days = _fspec.roll_days if _fspec else 5
         roll_needed, next_month = should_roll(
             pos.contract_month,
-            datetime.now().date(),
+            datetime.now(tz=UTC).date(),
             _roll_days,
         )
         if roll_needed:
@@ -514,10 +513,7 @@ def update_position(
     # → early return skipped EOD check entirely.
     # Exempt: crypto, crypto futures, CME futures, forex
     _eod_exempt = (
-        is_crypto(symbol)
-        or is_crypto_futures(symbol)
-        or is_futures(symbol)
-        or is_forex(symbol)
+        is_crypto(symbol) or is_crypto_futures(symbol) or is_futures(symbol) or is_forex(symbol)
     )
     if not _eod_exempt and calendar:
         try:
@@ -594,9 +590,7 @@ def update_position(
         if oh_cfg.get("enabled", False):
             prot_cfg: dict[str, Any] = oh_cfg.get("protective_close", {})
             if prot_cfg.get("enabled", True):
-                pnl_pct = (
-                    pos.get_pnl_pct(current_price) if hasattr(pos, "get_pnl_pct") else 0
-                )
+                pnl_pct = pos.get_pnl_pct(current_price) if hasattr(pos, "get_pnl_pct") else 0
                 # Rule 1: Loss + High VIX
                 lv_cfg: dict[str, Any] = prot_cfg.get("loss_volatility", {})
                 if lv_cfg.get("enabled", True):
@@ -631,13 +625,11 @@ def update_position(
                 # Rule 2: Flat position (held 4h+, < 0.5% move)
                 flat_cfg: dict[str, Any] = prot_cfg.get("flat_position", {})
                 if flat_cfg.get("enabled", True) and pos.entry_time:
-                    hold_h = (datetime.now() - pos.entry_time).total_seconds() / 3600
+                    hold_h = (datetime.now(tz=UTC) - pos.entry_time).total_seconds() / 3600
                     min_h: float = flat_cfg.get("min_hold_hours", 4)
                     max_move: float = flat_cfg.get("max_movement_pct", 0.5)
                     if hold_h >= min_h and abs(pnl_pct) < max_move:
-                        reason = (
-                            f"PROTECTIVE_CLOSE (flat {hold_h:.1f}h, {pnl_pct:.2f}%)"
-                        )
+                        reason = f"PROTECTIVE_CLOSE (flat {hold_h:.1f}h, {pnl_pct:.2f}%)"
                         _log.info("[PROTECT] %s: %s", symbol, reason)
                         execute_full_exit(
                             bridge=bridge,
@@ -692,7 +684,7 @@ def update_position(
     if portfolio_name == "MAX" and pos.entry_time:
         _is_crypto_sym = is_crypto(symbol) or is_crypto_futures(symbol)
         _max_hold = 24.0 if _is_crypto_sym else 48.0
-        _hold_hours = (datetime.now() - pos.entry_time).total_seconds() / 3600
+        _hold_hours = (datetime.now(tz=UTC) - pos.entry_time).total_seconds() / 3600
         if _hold_hours > _max_hold:
             _pnl_pct = pos.get_pnl_pct(current_price)
             if _pnl_pct < 1.0:  # Only exit underperformers
@@ -732,7 +724,7 @@ def update_position(
         position=pos,
         current_price=current_price,
         config=config,
-        now=datetime.now(),
+        now=datetime.now(tz=UTC),
         portfolio_name=portfolio_name,
     )
 
@@ -941,7 +933,7 @@ def sync_stop_to_ib(
 
 def try_signal_aware_reset(
     pos: Position,
-    current_price: float,
+    _current_price: float,
     config: TradingConfig,
     *,
     log: logging.Logger | None = None,
@@ -967,26 +959,29 @@ def try_signal_aware_reset(
     if pos.trailing_resets >= sa.v1_max_resets:
         return False
     if pos.last_reset_time:
-        elapsed = (datetime.now() - pos.last_reset_time).total_seconds() / 60
+        _lrt = (
+            pos.last_reset_time
+            if pos.last_reset_time.tzinfo
+            else pos.last_reset_time.replace(tzinfo=UTC)
+        )
+        elapsed = (datetime.now(tz=UTC) - _lrt).total_seconds() / 60
         if elapsed < sa.v1_cooldown_minutes:
             return False
     # Re-evaluate signal using per-market cached scorer
     try:
         scorer = _get_cached_scorer(pos.symbol, config)
         _raw_result = scorer.score(pos.symbol)
-        result = cast(dict[str, Any], _raw_result or {})
+        result = cast("dict[str, Any]", _raw_result or {})
         score: int = int(result.get("score", 0))
     except Exception:
-        _log.warning(
-            "Signal re-score failed for %s, skipping reset", pos.symbol, exc_info=True
-        )
+        _log.warning("Signal re-score failed for %s, skipping reset", pos.symbol, exc_info=True)
         return False
     still_valid: bool = (pos.direction == "long" and score > 0) or (
         pos.direction == "short" and score < 0
     )
     if still_valid and abs(score) >= sa.v1_min_score:
         pos.trailing_resets += 1
-        pos.last_reset_time = datetime.now()
+        pos.last_reset_time = datetime.now(tz=UTC)
         if pos.atr > 0:
             atr_mult = config.get_atr_trail_multiplier(pos.symbol)
             trail_distance = pos.atr * atr_mult
@@ -1011,7 +1006,7 @@ def try_signal_aware_reset(
 
 def try_signal_aware_hold(
     pos: Position,
-    current_price: float,
+    _current_price: float,
     config: TradingConfig,
     *,
     log: logging.Logger | None = None,
@@ -1037,26 +1032,29 @@ def try_signal_aware_hold(
     if pos.trailing_holds >= sa.v2_max_holds:
         return False
     if pos.last_reset_time:
-        elapsed = (datetime.now() - pos.last_reset_time).total_seconds() / 60
+        _lrt = (
+            pos.last_reset_time
+            if pos.last_reset_time.tzinfo
+            else pos.last_reset_time.replace(tzinfo=UTC)
+        )
+        elapsed = (datetime.now(tz=UTC) - _lrt).total_seconds() / 60
         if elapsed < sa.v2_cooldown_minutes:
             return False
     # Re-evaluate signal using per-market cached scorer
     try:
         scorer = _get_cached_scorer(pos.symbol, config)
         _raw_result = scorer.score(pos.symbol)
-        result = cast(dict[str, Any], _raw_result or {})
+        result = cast("dict[str, Any]", _raw_result or {})
         score: int = int(result.get("score", 0))
     except Exception:
-        _log.warning(
-            "Signal re-score failed for %s, skipping hold", pos.symbol, exc_info=True
-        )
+        _log.warning("Signal re-score failed for %s, skipping hold", pos.symbol, exc_info=True)
         return False
-    is_opposing: bool = (
-        pos.direction == "long" and score < -sa.v2_min_opposing_score
-    ) or (pos.direction == "short" and score > sa.v2_min_opposing_score)
+    is_opposing: bool = (pos.direction == "long" and score < -sa.v2_min_opposing_score) or (
+        pos.direction == "short" and score > sa.v2_min_opposing_score
+    )
     if not is_opposing:
         pos.trailing_holds += 1
-        pos.last_reset_time = datetime.now()
+        pos.last_reset_time = datetime.now(tz=UTC)
         _log.info(
             "[SA-V2] %s: Hold position (hold #%d, score=%d)",
             pos.symbol,
@@ -1084,7 +1082,7 @@ def execute_full_exit(
     state: TraderState,
     # Config
     config: TradingConfig,
-    portfolio_name: str,
+    portfolio_name: str,  # noqa: ARG001
     # Callbacks
     get_contract: _GetContractFn | None = None,
     save_state: _SaveStateFn | None = None,
@@ -1160,9 +1158,7 @@ def execute_full_exit(
             is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
             cash_qty = None
             if is_spot and close_action == "BUY":
-                cash_qty = round(
-                    pos.shares * exit_price * 1.05, 2
-                )  # 5% slippage buffer
+                cash_qty = round(pos.shares * exit_price * 1.05, 2)  # 5% slippage buffer
 
             # Bug Prevention #21: IB requires integer totalQuantity for
             # non-spot-crypto. Only spot crypto keeps decimals.
@@ -1222,9 +1218,7 @@ def execute_full_exit(
             # ── Wait for fill confirmation (Bug Prevention #18) ────
             # Same pattern as entry (v3.39.6): confirm fill before
             # writing state to prevent phantom/zombie positions.
-            fill_ok = order_manager.wait_for_fill(
-                close_order_id, timeout=bracket_order_timeout
-            )
+            fill_ok = order_manager.wait_for_fill(close_order_id, timeout=bracket_order_timeout)
             if not fill_ok:
                 # Error 399 extra wait (Bug Prevention #25): repriced orders
                 # stay alive at exchange with Submitted/PreSubmitted status.
@@ -1234,8 +1228,7 @@ def execute_full_exit(
                     "PreSubmitted",
                 ):
                     _log.info(
-                        "[EXIT] %s close order %s still %s -- "
-                        "waiting extra %ss for repriced fill",
+                        "[EXIT] %s close order %s still %s -- waiting extra %ss for repriced fill",
                         symbol,
                         close_order_id,
                         status_info.status,
@@ -1247,16 +1240,10 @@ def execute_full_exit(
             if fill_ok:
                 # Use actual IB fill price for accurate P&L
                 status_info = order_manager.get_order_status(close_order_id)
-                if (
-                    status_info
-                    and status_info.avg_fill_price
-                    and status_info.avg_fill_price > 0
-                ):
+                if status_info and status_info.avg_fill_price and status_info.avg_fill_price > 0:
                     # IB returns fill price in native currency; convert to USD
                     # for consistent P&L (entry prices stored in USD). Bug fix v3.48.9.
-                    actual_exit_price = get_price_in_usd(
-                        status_info.avg_fill_price, symbol
-                    )
+                    actual_exit_price = get_price_in_usd(status_info.avg_fill_price, symbol)
                     _log.debug(
                         "[FX] %s exit: native_fill=%.4f → USD=%.4f (fx=%.6f)",
                         symbol,
@@ -1269,8 +1256,7 @@ def execute_full_exit(
                 status_info = order_manager.get_order_status(close_order_id)
                 status_str = status_info.status if status_info else "Unknown"
                 _log.warning(
-                    "[EXIT] %s close order %s NOT filled "
-                    "(status=%s) -- position stays in state",
+                    "[EXIT] %s close order %s NOT filled (status=%s) -- position stays in state",
                     symbol,
                     close_order_id,
                     status_str,
@@ -1324,7 +1310,7 @@ def execute_full_exit(
         pnl_pct=pnl_pct,
         exit_reason=exit_reason,
         entry_time=pos.entry_time,
-        exit_time=datetime.now(),
+        exit_time=datetime.now(tz=UTC),
         entry_commission=pos.entry_commission,
         exit_commission=exit_commission,
         signal_quality=pos.signal_quality,
@@ -1341,9 +1327,7 @@ def execute_full_exit(
     if pos.margin_cost > 0:
         # Margin instrument: release margin + realized P&L
         d_sign = 1 if getattr(pos, "direction", "long").lower() == "long" else -1
-        pnl_cash = (
-            pos.shares * (actual_exit_price - pos.entry_price) * pos.multiplier * d_sign
-        )
+        pnl_cash = pos.shares * (actual_exit_price - pos.entry_price) * pos.multiplier * d_sign
         state.cash += pos.margin_cost * pos.shares + pnl_cash - exit_commission
     elif getattr(pos, "direction", "long").lower() == "short":
         state.cash += (
@@ -1364,14 +1348,14 @@ def execute_full_exit(
         pass  # EOD exits are forced closures, not failures -- skip cooling
     elif net_pnl < cd.min_loss_dollars:
         # Loss exceeds threshold: record timestamp and check window
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         _lt.append(now)
         window_start = now - timedelta(hours=cd.loss_window_hours)
-        _lt[:] = [t for t in _lt if t >= window_start]
+        _lt[:] = [t for t in _lt if (t if t.tzinfo else t.replace(tzinfo=UTC)) >= window_start]
         state.consecutive_losses = len(_lt)
         state.loss_times = _lt
         if state.consecutive_losses >= cd.consecutive_losses_threshold:
-            state.cooling_until = datetime.now() + timedelta(
+            state.cooling_until = datetime.now(tz=UTC) + timedelta(
                 minutes=cd.cooldown_duration_minutes
             )
             _log.warning(
@@ -1391,7 +1375,7 @@ def execute_full_exit(
     # Wins don't clear loss_times — time window handles expiration
 
     # Track recently closed
-    recently_closed[symbol] = datetime.now()
+    recently_closed[symbol] = datetime.now(tz=UTC)
 
     # Remove position
     bridge.orders.state = "CLOSED"
@@ -1452,7 +1436,7 @@ def complete_closing_exit(
     state: TraderState,
     # Config
     config: TradingConfig,
-    portfolio_name: str,
+    portfolio_name: str,  # noqa: ARG001
     # Callbacks
     recalculate_equity: _RecalcEquityFn | None = None,
     save_state: _SaveStateFn | None = None,
@@ -1511,7 +1495,7 @@ def complete_closing_exit(
         pnl_pct=pnl_pct,
         exit_reason="CLOSING_FILLED",
         entry_time=pos.entry_time,
-        exit_time=datetime.now(),
+        exit_time=datetime.now(tz=UTC),
         entry_commission=pos.entry_commission,
         exit_commission=exit_commission,
         signal_quality=pos.signal_quality,
@@ -1526,9 +1510,7 @@ def complete_closing_exit(
     # Update cash (margin-aware — Bug Prevention #31, #32)
     if pos.margin_cost > 0:
         d_sign = 1 if getattr(pos, "direction", "long").lower() == "long" else -1
-        pnl_cash = (
-            pos.shares * (actual_exit_price - pos.entry_price) * pos.multiplier * d_sign
-        )
+        pnl_cash = pos.shares * (actual_exit_price - pos.entry_price) * pos.multiplier * d_sign
         state.cash += pos.margin_cost * pos.shares + pnl_cash - exit_commission
     elif getattr(pos, "direction", "long").lower() == "short":
         state.cash += (
@@ -1541,7 +1523,7 @@ def complete_closing_exit(
     if recalculate_equity:
         recalculate_equity()
 
-    recently_closed[symbol] = datetime.now()
+    recently_closed[symbol] = datetime.now(tz=UTC)
     bridge.orders.state = "CLOSED"
     del positions[symbol]
 
@@ -1580,12 +1562,12 @@ def execute_partial_exit(
     current_price: float,
     *,
     # State containers
-    positions: dict[str, IBPositionBridge],
+    positions: dict[str, IBPositionBridge],  # noqa: ARG001
     trades: list[Trade],
     state: TraderState,
     # Config
     config: TradingConfig,
-    portfolio_name: str,
+    portfolio_name: str,  # noqa: ARG001
     # Callbacks
     get_contract: _GetContractFn | None = None,
     save_state: _SaveStateFn | None = None,
@@ -1651,9 +1633,7 @@ def execute_partial_exit(
             # IB spot crypto BUY MKT requires cashQty (closing short)
             cash_qty = None
             if is_spot and close_action == "BUY":
-                cash_qty = round(
-                    partial_shares * exit_price * 1.05, 2
-                )  # 5% slippage buffer
+                cash_qty = round(partial_shares * exit_price * 1.05, 2)  # 5% slippage buffer
             close_req = OrderRequest(
                 contract=contract,
                 action=close_action,
@@ -1666,8 +1646,7 @@ def execute_partial_exit(
 
             if not close_order_id:
                 _log.error(
-                    "[PARTIAL] %s close order placement failed -- "
-                    "deferring to next cycle",
+                    "[PARTIAL] %s close order placement failed -- deferring to next cycle",
                     symbol,
                 )
                 if notify:
@@ -1681,9 +1660,7 @@ def execute_partial_exit(
             # ── Wait for fill confirmation (Bug Prevention #27) ───
             # Same pattern as _execute_full_exit(): confirm fill before
             # updating shares/state to prevent phantom partial exits.
-            fill_ok = order_manager.wait_for_fill(
-                close_order_id, timeout=bracket_order_timeout
-            )
+            fill_ok = order_manager.wait_for_fill(close_order_id, timeout=bracket_order_timeout)
 
             # Handle repriced orders (Error 399): order still live
             # Bug Prevention #25
@@ -1729,11 +1706,7 @@ def execute_partial_exit(
             # Fill confirmed -- use actual IB fill price for accuracy
             actual_exit_price = exit_price
             status_info = order_manager.get_order_status(close_order_id)
-            if (
-                status_info
-                and status_info.avg_fill_price
-                and status_info.avg_fill_price > 0
-            ):
+            if status_info and status_info.avg_fill_price and status_info.avg_fill_price > 0:
                 # IB returns fill price in native currency; convert to USD
                 # for consistent P&L (entry prices stored in USD). Bug fix v3.48.9.
                 actual_exit_price = get_price_in_usd(status_info.avg_fill_price, symbol)
@@ -1751,13 +1724,9 @@ def execute_partial_exit(
             if not is_spot:
                 remaining = pos.shares - partial_shares
                 if bridge.orders.sl_order_id:
-                    order_manager.modify_order(
-                        bridge.orders.sl_order_id, new_quantity=remaining
-                    )
+                    order_manager.modify_order(bridge.orders.sl_order_id, new_quantity=remaining)
                 if bridge.orders.tp_order_id:
-                    order_manager.modify_order(
-                        bridge.orders.tp_order_id, new_quantity=remaining
-                    )
+                    order_manager.modify_order(bridge.orders.tp_order_id, new_quantity=remaining)
 
     # Commission
     exit_commission = calculate_commission(
@@ -1783,7 +1752,7 @@ def execute_partial_exit(
         pnl_pct=pnl_pct,
         exit_reason="PARTIAL_PROFIT",
         entry_time=pos.entry_time,
-        exit_time=datetime.now(),
+        exit_time=datetime.now(tz=UTC),
         entry_commission=0,
         exit_commission=exit_commission,
         signal_quality=pos.signal_quality,
@@ -1799,14 +1768,11 @@ def execute_partial_exit(
     # Margin-aware cash (Bug Prevention #32)
     if pos.margin_cost > 0:
         d_sign = 1 if getattr(pos, "direction", "long").lower() == "long" else -1
-        pnl_cash = (
-            partial_shares * (exit_price - pos.entry_price) * pos.multiplier * d_sign
-        )
+        pnl_cash = partial_shares * (exit_price - pos.entry_price) * pos.multiplier * d_sign
         state.cash += pos.margin_cost * partial_shares + pnl_cash - exit_commission
     elif getattr(pos, "direction", "long").lower() == "short":
         state.cash += (
-            partial_shares * (2 * pos.entry_price - exit_price) * pos.multiplier
-            - exit_commission
+            partial_shares * (2 * pos.entry_price - exit_price) * pos.multiplier - exit_commission
         )
     else:
         state.cash += partial_shares * exit_price * pos.multiplier - exit_commission
@@ -1828,9 +1794,7 @@ def execute_partial_exit(
     # Telegram notification
     # pos.shares was already reduced above, so reconstruct original
     original_shares = pos.shares + partial_shares
-    shares_closed_pct = (
-        (partial_shares / original_shares) * 100 if original_shares > 0 else 50.0
-    )
+    shares_closed_pct = (partial_shares / original_shares) * 100 if original_shares > 0 else 50.0
     if notify_partial_exit:
         notify_partial_exit(
             symbol=symbol,
@@ -1853,9 +1817,9 @@ def roll_futures_position(
     next_month: str,
     *,
     # State containers
-    positions: dict[str, IBPositionBridge],
-    config: TradingConfig,
-    portfolio_name: str,
+    positions: dict[str, IBPositionBridge],  # noqa: ARG001
+    config: TradingConfig,  # noqa: ARG001
+    portfolio_name: str,  # noqa: ARG001
     # Callbacks
     get_current_price: _GetCurrentPriceFn | None = None,
     get_contract: _GetContractFn | None = None,
@@ -1933,9 +1897,7 @@ def roll_futures_position(
             )
             close_id = order_manager.create_order(close_req)
             if close_id:
-                fill_ok = order_manager.wait_for_fill(
-                    close_id, timeout=bracket_order_timeout
-                )
+                fill_ok = order_manager.wait_for_fill(close_id, timeout=bracket_order_timeout)
                 if not fill_ok:
                     _log.error(
                         "[ROLL] %s: Close order %s NOT filled -- "
@@ -1967,9 +1929,7 @@ def roll_futures_position(
     if not dry_run and order_manager:
         contract = get_contract(symbol) if get_contract else None
         if contract is None:
-            _log.error(
-                "[ROLL] %s: Failed to create contract for %s", symbol, next_month
-            )
+            _log.error("[ROLL] %s: Failed to create contract for %s", symbol, next_month)
             return
 
         action = "BUY" if pos.direction == "long" else "SELL"
@@ -1995,9 +1955,7 @@ def roll_futures_position(
         )
         parent_id = order_manager.create_order(order_req)
         if parent_id:
-            fill_ok = order_manager.wait_for_fill(
-                parent_id, timeout=bracket_order_timeout
-            )
+            fill_ok = order_manager.wait_for_fill(parent_id, timeout=bracket_order_timeout)
             if fill_ok:
                 bracket = order_manager.wait_for_bracket_ids(
                     parent_id, timeout=bracket_order_timeout
@@ -2030,15 +1988,12 @@ def roll_futures_position(
             _log.error("[ROLL] %s: New order placement failed", symbol)
             if notify:
                 notify(
-                    f"ROLL FAILED: {symbol} — order placement "
-                    f"failed ({old_month} -> {next_month})",
+                    f"ROLL FAILED: {symbol} — order placement failed ({old_month} -> {next_month})",
                     symbol=symbol,
                 )
 
     if notify:
-        notify(
-            f"ROLL {symbol}: {old_month} -> {next_month} ({pos.shares:.0f} contracts)"
-        )
+        notify(f"ROLL {symbol}: {old_month} -> {next_month} ({pos.shares:.0f} contracts)")
     if save_state:
         save_state()
 

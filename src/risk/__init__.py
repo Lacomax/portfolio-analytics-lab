@@ -16,8 +16,8 @@ from .var_calculator import (
 )
 
 __all__ = [
-    "calculate_historical_var",
     "calculate_cvar",
-    "calculate_portfolio_var",
     "calculate_dynamic_threshold",
+    "calculate_historical_var",
+    "calculate_portfolio_var",
 ]

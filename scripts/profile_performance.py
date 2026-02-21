@@ -16,7 +16,7 @@ import json
 import statistics
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -112,12 +112,8 @@ def profile_unified_scorer() -> dict:
             def gen_signal_sized(df=test_df):
                 return scorer.generate_signal(df.copy())
 
-            results["by_data_size"][f"{size}_bars"] = timeit(
-                gen_signal_sized, iterations=10
-            )
-            print(
-                f"    {size} bars: {results['by_data_size'][f'{size}_bars']['mean_ms']:.2f}ms"
-            )
+            results["by_data_size"][f"{size}_bars"] = timeit(gen_signal_sized, iterations=10)
+            print(f"    {size} bars: {results['by_data_size'][f'{size}_bars']['mean_ms']:.2f}ms")
 
     return results
 
@@ -182,8 +178,7 @@ def profile_file_io() -> dict:
                 with open(fp) as f:
                     if fp.suffix == ".json":
                         return json.load(f)
-                    else:
-                        return f.read()
+                    return f.read()
 
             results["json_read"][name] = timeit(read_file, iterations=50)
             print(f"    {name}: {results['json_read'][name]['mean_ms']:.3f}ms")
@@ -193,7 +188,7 @@ def profile_file_io() -> dict:
 
     test_data = {
         "portfolios": [{"name": "TEST", "cash": 10000, "positions": []}],
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(tz=UTC).isoformat(),
         "data": list(range(1000)),
     }
 
@@ -262,7 +257,7 @@ def save_results(results: dict, output_path: Path) -> None:
     """Save profiling results to markdown file."""
     with open(output_path, "w") as f:
         f.write("# Performance Profiling Results\n\n")
-        f.write(f"**Date:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+        f.write(f"**Date:** {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}\n\n")
         f.write("---\n\n")
 
         for section, data in results.items():
@@ -299,28 +294,18 @@ def save_results(results: dict, output_path: Path) -> None:
         f.write("| Component | Avg Time | Notes |\n")
         f.write("|-----------|----------|-------|\n")
 
-        if (
-            "unified_scorer" in results
-            and "signal_generation" in results["unified_scorer"]
-        ):
+        if "unified_scorer" in results and "signal_generation" in results["unified_scorer"]:
             sg = results["unified_scorer"]["signal_generation"]
             if "mean_ms" in sg:
-                f.write(
-                    f"| UnifiedScorer | {sg['mean_ms']:.2f}ms | Signal generation |\n"
-                )
+                f.write(f"| UnifiedScorer | {sg['mean_ms']:.2f}ms | Signal generation |\n")
 
         if "hybrid_fetcher" in results and "by_symbol" in results["hybrid_fetcher"]:
             for sym, data in results["hybrid_fetcher"]["by_symbol"].items():
                 if "mean_ms" in data:
-                    f.write(
-                        f"| HybridFetcher ({sym}) | {data['mean_ms']:.2f}ms | Data fetch |\n"
-                    )
+                    f.write(f"| HybridFetcher ({sym}) | {data['mean_ms']:.2f}ms | Data fetch |\n")
 
         if "file_io" in results:
-            if (
-                "json_write" in results["file_io"]
-                and "mean_ms" in results["file_io"]["json_write"]
-            ):
+            if "json_write" in results["file_io"] and "mean_ms" in results["file_io"]["json_write"]:
                 f.write(
                     f"| File I/O (write) | {results['file_io']['json_write']['mean_ms']:.3f}ms | JSON write |\n"
                 )
@@ -341,22 +326,16 @@ def save_results(results: dict, output_path: Path) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="Performance Profiling Script")
-    parser.add_argument(
-        "--scorer", action="store_true", help="Profile UnifiedScorer only"
-    )
-    parser.add_argument(
-        "--fetcher", action="store_true", help="Profile HybridFetcher only"
-    )
+    parser.add_argument("--scorer", action="store_true", help="Profile UnifiedScorer only")
+    parser.add_argument("--fetcher", action="store_true", help="Profile HybridFetcher only")
     parser.add_argument("--io", action="store_true", help="Profile File I/O only")
-    parser.add_argument(
-        "--correlation", action="store_true", help="Profile correlation only"
-    )
+    parser.add_argument("--correlation", action="store_true", help="Profile correlation only")
     args = parser.parse_args()
 
     print("=" * 60)
     print("PERFORMANCE PROFILING")
     print("=" * 60)
-    print(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"Date: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}")
 
     results = {}
 
@@ -376,9 +355,7 @@ def main():
         results["correlation"] = profile_correlation_calculation()
 
     # Save results
-    output_path = (
-        Path(__file__).resolve().parent.parent / "findings" / "PERFORMANCE_PROFILE.md"
-    )
+    output_path = Path(__file__).resolve().parent.parent / "findings" / "PERFORMANCE_PROFILE.md"
     save_results(results, output_path)
 
     print("\n" + "=" * 60)

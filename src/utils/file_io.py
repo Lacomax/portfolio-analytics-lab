@@ -169,9 +169,7 @@ def safe_write_json(
             # All retries failed, try direct write as fallback
             logger.error(f"Atomic rename failed for {path}, using direct write")
             try:
-                path.write_text(
-                    json.dumps(data, indent=indent, default=default), encoding=encoding
-                )
+                path.write_text(json.dumps(data, indent=indent, default=default), encoding=encoding)
                 # Clean up temp file
                 if temp_file.exists():
                     temp_file.unlink()
@@ -222,9 +220,7 @@ def atomic_write_json(
 
         # Write to temp file in same directory (for atomic rename)
         temp_file = path.with_suffix(".json.tmp")
-        temp_file.write_text(
-            json.dumps(data, indent=indent, default=default), encoding=encoding
-        )
+        temp_file.write_text(json.dumps(data, indent=indent, default=default), encoding=encoding)
 
         # Atomic rename with retry for cloud sync conflicts
         # FIX (2026-02-02): OneDrive locks files during sync
@@ -239,9 +235,7 @@ def atomic_write_json(
 
         # Fallback to direct write
         logger.error(f"Atomic rename failed for {path}, using direct write")
-        path.write_text(
-            json.dumps(data, indent=indent, default=default), encoding=encoding
-        )
+        path.write_text(json.dumps(data, indent=indent, default=default), encoding=encoding)
         if temp_file.exists():
             temp_file.unlink()
         return True
@@ -275,7 +269,7 @@ def append_jsonl(
 
     try:
         with safe_file_lock(path, timeout):
-            with open(path, "a", encoding=encoding) as f:
+            with path.open("a", encoding=encoding) as f:
                 f.write(json.dumps(record, default=default) + "\n")
             return True
     except Exception as e:
@@ -286,9 +280,7 @@ def append_jsonl(
         return False
 
 
-def read_jsonl(
-    path: str | Path, timeout: float = 10.0, encoding: str = "utf-8"
-) -> list[Any]:
+def read_jsonl(path: str | Path, timeout: float = 10.0, encoding: str = "utf-8") -> list[Any]:
     """
     Read all records from a JSONL (JSON Lines) file.
 
@@ -307,16 +299,14 @@ def read_jsonl(
 
     records = []
     try:
-        with safe_file_lock(path, timeout), open(path, encoding=encoding) as f:
-            for line_num, line in enumerate(f, 1):
-                line = line.strip()
+        with safe_file_lock(path, timeout), path.open(encoding=encoding) as f:
+            for line_num, raw_line in enumerate(f, 1):
+                line = raw_line.strip()
                 if line:
                     try:
                         records.append(json.loads(line))
                     except json.JSONDecodeError as e:
-                        logger.warning(
-                            f"Invalid JSON on line {line_num} of {path}: {e}"
-                        )
+                        logger.warning(f"Invalid JSON on line {line_num} of {path}: {e}")
     except Exception as e:
         if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
             logger.error(f"Timeout acquiring lock for {path}")

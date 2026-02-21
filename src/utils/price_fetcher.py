@@ -10,7 +10,7 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -125,7 +125,7 @@ class PriceFetcher:
         with self._lock:
             if symbol in self._cache:
                 cached_price, cached_time = self._cache[symbol]
-                if (datetime.now() - cached_time).total_seconds() < self.cache_ttl:
+                if (datetime.now(tz=UTC) - cached_time).total_seconds() < self.cache_ttl:
                     return cached_price
 
         # Translate internal symbols to Yahoo tickers (MCL-FUT → MCL=F, etc.)
@@ -144,15 +144,13 @@ class PriceFetcher:
                 try:
                     hist = future.result(timeout=YAHOO_FETCH_TIMEOUT)
                 except FuturesTimeoutError:
-                    logger.warning(
-                        f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}"
-                    )
+                    logger.warning(f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}")
                     return None
 
             if not hist.empty:
                 # Reject non-current data (holiday/closed market returns previous session)
                 last_data_date = hist.index[-1].date()  # pyright: ignore[reportAttributeAccessIssue]
-                today = datetime.now().date()
+                today = datetime.now(tz=UTC).date()
                 if last_data_date < today:
                     logger.debug(
                         "Non-current 1m data for %s: from %s (today=%s)",
@@ -165,7 +163,7 @@ class PriceFetcher:
                 price = float(hist["Close"].iloc[-1])
                 # Update cache (thread-safe)
                 with self._lock:
-                    self._cache[symbol] = (price, datetime.now())
+                    self._cache[symbol] = (price, datetime.now(tz=UTC))
                     self._enforce_cache_limit()
                 return price
         except ConnectionError as e:
@@ -192,7 +190,7 @@ class PriceFetcher:
 
         prices: dict[str, float] = {}
         symbols_to_fetch: list[str] = []
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
 
         # Check cache first (thread-safe)
         with self._lock:

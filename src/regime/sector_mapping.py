@@ -339,12 +339,11 @@ def get_region(symbol: str) -> str:
     """
     if is_crypto(symbol):
         return "CRYPTO"
-    elif is_european(symbol):
+    if is_european(symbol):
         return "EU"
-    elif is_asian(symbol):
+    if is_asian(symbol):
         return "ASIA"
-    else:
-        return "US"
+    return "US"
 
 
 # Regional global indices for regime detection

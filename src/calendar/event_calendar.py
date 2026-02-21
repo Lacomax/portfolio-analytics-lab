@@ -15,7 +15,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from enum import Enum
 from typing import Any
 
@@ -75,10 +75,8 @@ class EconomicEvent:
     def _now(self) -> datetime:
         """Get current time, timezone-aware if self.timestamp is aware."""
         if self.timestamp.tzinfo is not None:
-            from datetime import timezone
-
-            return datetime.now(timezone.utc)
-        return datetime.now()
+            return datetime.now(UTC)
+        return datetime.now(tz=UTC)
 
     def is_upcoming(self) -> bool:
         """Check if event is upcoming."""
@@ -147,7 +145,7 @@ class MarketSchedule:
 
     def is_open(self, dt: datetime | None = None) -> bool:
         """Check if market is open."""
-        dt = dt or datetime.now()
+        dt = dt or datetime.now(tz=UTC)
 
         # Check weekend
         if self.weekend_closed and dt.weekday() >= 5:
@@ -160,9 +158,7 @@ class MarketSchedule:
         # Check hours (handle overnight sessions where open > close)
         current_time = dt.time()
         if self.regular_open > self.regular_close:
-            return (
-                current_time >= self.regular_open or current_time < self.regular_close
-            )
+            return current_time >= self.regular_open or current_time < self.regular_close
         return self.regular_open <= current_time < self.regular_close
 
     def is_pre_market(self, dt: datetime | None = None) -> bool:
@@ -170,7 +166,7 @@ class MarketSchedule:
         if self.pre_market_open is None:
             return False
 
-        dt = dt or datetime.now()
+        dt = dt or datetime.now(tz=UTC)
         current_time = dt.time()
 
         return self.pre_market_open <= current_time < self.regular_open
@@ -180,17 +176,15 @@ class MarketSchedule:
         if self.after_hours_close is None:
             return False
 
-        dt = dt or datetime.now()
+        dt = dt or datetime.now(tz=UTC)
         current_time = dt.time()
 
         return self.regular_close < current_time <= self.after_hours_close
 
     def next_open(self, dt: datetime | None = None) -> datetime:
         """Get next market open time."""
-        dt = dt or datetime.now()
-        next_dt = dt.replace(
-            hour=self.regular_open.hour, minute=self.regular_open.minute, second=0
-        )
+        dt = dt or datetime.now(tz=UTC)
+        next_dt = dt.replace(hour=self.regular_open.hour, minute=self.regular_open.minute, second=0)
 
         # If already past open today, go to next day
         if dt.time() >= self.regular_open:
@@ -373,42 +367,42 @@ class EventCalendar:
 
     def get_events(
         self,
-        filter: EventFilter | None = None,
+        event_filter: EventFilter | None = None,
     ) -> list[EconomicEvent]:
         """
         Get events matching filter.
 
         Args:
-            filter: Event filter
+            event_filter: Event filter
 
         Returns:
             List of matching events
         """
         events = list(self._events.values())
 
-        if filter is None:
+        if event_filter is None:
             return sorted(events, key=lambda e: e.timestamp)
 
         # Apply filters
-        if filter.event_types:
-            events = [e for e in events if e.event_type in filter.event_types]
+        if event_filter.event_types:
+            events = [e for e in events if e.event_type in event_filter.event_types]
 
-        if filter.impacts:
-            events = [e for e in events if e.impact in filter.impacts]
+        if event_filter.impacts:
+            events = [e for e in events if e.impact in event_filter.impacts]
 
-        if filter.symbols:
-            events = [e for e in events if any(s in e.symbols for s in filter.symbols)]
+        if event_filter.symbols:
+            events = [e for e in events if any(s in e.symbols for s in event_filter.symbols)]
 
-        if filter.countries:
-            events = [e for e in events if e.country in filter.countries]
+        if event_filter.countries:
+            events = [e for e in events if e.country in event_filter.countries]
 
-        if filter.start_date:
-            events = [e for e in events if e.timestamp >= filter.start_date]
+        if event_filter.start_date:
+            events = [e for e in events if e.timestamp >= event_filter.start_date]
 
-        if filter.end_date:
-            events = [e for e in events if e.timestamp <= filter.end_date]
+        if event_filter.end_date:
+            events = [e for e in events if e.timestamp <= event_filter.end_date]
 
-        if filter.upcoming_only:
+        if event_filter.upcoming_only:
             events = [e for e in events if e.is_upcoming()]
 
         return sorted(events, key=lambda e: e.timestamp)
@@ -428,17 +422,17 @@ class EventCalendar:
         Returns:
             List of upcoming events
         """
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         end = now + timedelta(hours=hours)
 
-        filter = EventFilter(
+        event_filter = EventFilter(
             start_date=now,
             end_date=end,
             impacts=impacts,
             upcoming_only=True,
         )
 
-        return self.get_events(filter)
+        return self.get_events(event_filter)
 
     def get_events_for_symbol(
         self,
@@ -446,13 +440,13 @@ class EventCalendar:
         hours: float = 24,
     ) -> list[EconomicEvent]:
         """Get events affecting a specific symbol."""
-        filter = EventFilter(
+        event_filter = EventFilter(
             symbols=[symbol],
-            start_date=datetime.now(),
-            end_date=datetime.now() + timedelta(hours=hours),
+            start_date=datetime.now(tz=UTC),
+            end_date=datetime.now(tz=UTC) + timedelta(hours=hours),
         )
 
-        return self.get_events(filter)
+        return self.get_events(event_filter)
 
     def get_high_impact_events(
         self,
@@ -473,7 +467,7 @@ class EventCalendar:
         Check if we're in a trading blackout period.
 
         NOTE: The ``timestamp`` parameter is accepted but not fully propagated
-        to inner calls (get_high_impact_events uses datetime.now() internally).
+        to inner calls (get_high_impact_events uses datetime.now(tz=UTC) internally).
         For forward-looking checks, use get_upcoming_events() directly.
 
         Args:
@@ -483,7 +477,7 @@ class EventCalendar:
         Returns:
             (is_blackout, causing_event)
         """
-        timestamp = timestamp or datetime.now()
+        timestamp = timestamp or datetime.now(tz=UTC)
 
         # Get high impact events
         events = self.get_high_impact_events(hours=2)
@@ -531,7 +525,7 @@ class EventCalendar:
         symbol: str,
         timestamp: datetime,
         eps_forecast: float | None = None,
-        revenue_forecast: float | None = None,
+        _revenue_forecast: float | None = None,
     ) -> EconomicEvent:
         """Add an earnings event."""
         return self.add_event(
@@ -628,7 +622,7 @@ class EventCalendar:
         schedule = self._market_schedules.get(market)
 
         if schedule is None:
-            return datetime.now()
+            return datetime.now(tz=UTC)
 
         return schedule.next_open(timestamp)
 
@@ -648,16 +642,15 @@ class EventCalendar:
         if schedule is None:
             return "unknown"
 
-        timestamp = timestamp or datetime.now()
+        timestamp = timestamp or datetime.now(tz=UTC)
 
         if schedule.is_open(timestamp):
             return "regular"
-        elif schedule.is_pre_market(timestamp):
+        if schedule.is_pre_market(timestamp):
             return "pre_market"
-        elif schedule.is_after_hours(timestamp):
+        if schedule.is_after_hours(timestamp):
             return "after_hours"
-        else:
-            return "closed"
+        return "closed"
 
     def get_events_by_type(
         self,
@@ -665,27 +658,27 @@ class EventCalendar:
         hours: float = 24,
     ) -> list[EconomicEvent]:
         """Get events of a specific type."""
-        filter = EventFilter(
+        event_filter = EventFilter(
             event_types=[event_type],
-            start_date=datetime.now(),
-            end_date=datetime.now() + timedelta(hours=hours),
+            start_date=datetime.now(tz=UTC),
+            end_date=datetime.now(tz=UTC) + timedelta(hours=hours),
         )
-        return self.get_events(filter)
+        return self.get_events(event_filter)
 
     def get_event_surprises(
         self,
         days: int = 30,
     ) -> list[tuple[EconomicEvent, float]]:
         """Get events with significant surprises."""
-        end = datetime.now()
+        end = datetime.now(tz=UTC)
         start = end - timedelta(days=days)
 
-        filter = EventFilter(
+        event_filter = EventFilter(
             start_date=start,
             end_date=end,
         )
 
-        events = self.get_events(filter)
+        events = self.get_events(event_filter)
         surprises = []
 
         for event in events:
@@ -700,15 +693,15 @@ class EventCalendar:
         days: int = 7,
     ) -> dict[str, Any]:
         """Get calendar summary for the next N days."""
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         end = now + timedelta(days=days)
 
-        filter = EventFilter(
+        event_filter = EventFilter(
             start_date=now,
             end_date=end,
         )
 
-        events = self.get_events(filter)
+        events = self.get_events(event_filter)
 
         by_day = defaultdict(list)
         by_impact: defaultdict[str, int] = defaultdict(int)
@@ -726,26 +719,20 @@ class EventCalendar:
             "by_impact": dict(by_impact),
             "by_type": dict(by_type),
             "high_impact": len(
-                [
-                    e
-                    for e in events
-                    if e.impact in [EventImpact.HIGH, EventImpact.CRITICAL]
-                ]
+                [e for e in events if e.impact in [EventImpact.HIGH, EventImpact.CRITICAL]]
             ),
         }
 
     def clear_past_events(self, days_old: int = 30) -> None:
         """Clear events older than specified days."""
-        cutoff = datetime.now() - timedelta(days=days_old)
+        cutoff = datetime.now(tz=UTC) - timedelta(days=days_old)
         self._events = {k: v for k, v in self._events.items() if v.timestamp > cutoff}
 
     def summary(self) -> dict[str, Any]:
         """Get calendar summary."""
         return {
             "total_events": len(self._events),
-            "upcoming_events": len(
-                [e for e in self._events.values() if e.is_upcoming()]
-            ),
+            "upcoming_events": len([e for e in self._events.values() if e.is_upcoming()]),
             "markets": list(self._market_schedules.keys()),
             "config": {
                 "default_market": self._config.default_market,

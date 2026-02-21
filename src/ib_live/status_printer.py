@@ -8,15 +8,18 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
-from src.core.types import Trade
-from src.ibkr.connector import IBKRConnector
 from src.ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
-from src.ibkr.position_bridge import IBPositionBridge
 from src.utils.file_io import safe_write_json
 
 from .constants import PROJECT_ROOT
+
+if TYPE_CHECKING:
+    from src.core.types import Trade
+    from src.ibkr.connector import IBKRConnector
+    from src.ibkr.position_bridge import IBPositionBridge
 
 logger = logging.getLogger(__name__)
 
@@ -78,8 +81,8 @@ def print_status(
 
 def reset_state_files(portfolio_name: str, initial_capital: float) -> None:
     """Reset state file and circuit breaker to clean initial state."""
-    now = datetime.now().isoformat()
-    today = datetime.now().strftime("%Y-%m-%d")
+    now = datetime.now(tz=UTC).isoformat()
+    today = datetime.now(tz=UTC).strftime("%Y-%m-%d")
 
     # ── Reset ib_live_v4.json ──────────────────────────────────────────
     state_file = PROJECT_ROOT / "data" / "ib_live_v4.json"
@@ -101,14 +104,10 @@ def reset_state_files(portfolio_name: str, initial_capital: float) -> None:
         "recently_closed": {},
     }
     safe_write_json(str(state_file), clean_state)
-    print(
-        f"  [OK] Reset {state_file.name}: equity=${initial_capital:,.0f}, 0 positions"
-    )
+    print(f"  [OK] Reset {state_file.name}: equity=${initial_capital:,.0f}, 0 positions")
 
     # ── Reset circuit breaker ──────────────────────────────────────────
-    cb_file = (
-        PROJECT_ROOT / "data" / f"circuit_breaker_ib_{portfolio_name.lower()}.json"
-    )
+    cb_file = PROJECT_ROOT / "data" / f"circuit_breaker_ib_{portfolio_name.lower()}.json"
     clean_cb = {
         "day_start_equity": initial_capital,
         "week_start_equity": initial_capital,
@@ -153,18 +152,14 @@ def close_all_positions(
         print("  No open positions found in IB account")
         print("\n[3/4] Skipping (no positions to close)")
         print("\n[4/4] Resetting state files...")
-        reset_state_files(
-            portfolio_name=portfolio_name, initial_capital=initial_capital
-        )
+        reset_state_files(portfolio_name=portfolio_name, initial_capital=initial_capital)
         print("\nDone! Account is clean.")
         return
 
     print(f"  Found {len(positions)} positions:")
     for p in positions:
         direction = "LONG" if p["position"] > 0 else "SHORT"
-        print(
-            f"    {p['symbol']}: {direction} {abs(p['position']):.4g} @ avg ${p['avg_cost']:.2f}"
-        )
+        print(f"    {p['symbol']}: {direction} {abs(p['position']):.4g} @ avg ${p['avg_cost']:.2f}")
 
     # ── Step 3: Place market close orders ──────────────────────────────
     print(f"\n[3/4] Placing {len(positions)} market close orders...")
@@ -219,9 +214,7 @@ def close_all_positions(
     if len(filled) == len(order_ids):
         print(f"\n  All {len(filled)} positions closed!")
         print("\nResetting state files...")
-        reset_state_files(
-            portfolio_name=portfolio_name, initial_capital=initial_capital
-        )
+        reset_state_files(portfolio_name=portfolio_name, initial_capital=initial_capital)
         print("\nDone! Account is clean.")
     else:
         unfilled = [sym for oid, sym in order_ids if oid not in filled]

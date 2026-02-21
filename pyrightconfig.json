@@ -1,18 +1,27 @@
 {
-  "include": [
-    "src",
-    "paper_trader_v4.py",
-    "ib_live_v4.py",
-    "telegram_daemon.py",
-    "daemon_watchdog.py"
-  ],
+  "include": ["src"],
   "exclude": [
     "archive",
     "backtests",
     "validation",
     "scripts"
   ],
-  "pythonVersion": "3.10",
-  "typeCheckingMode": "standard",
-  "reportMissingTypeStubs": false
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "strict",
+  "reportMissingTypeStubs": false,
+
+  "reportUnknownVariableType": "warning",
+  "reportUnknownMemberType": "warning",
+  "reportUnknownArgumentType": "warning",
+  "reportUnknownParameterType": "warning",
+  "reportUnknownLambdaType": "warning",
+
+  "reportPrivateUsage": "warning",
+
+  "reportUnusedImport": false,
+
+  "reportConstantRedefinition": "warning",
+
+  "reportUnnecessaryComparison": "warning",
+  "reportUnnecessaryIsInstance": "warning"
 }

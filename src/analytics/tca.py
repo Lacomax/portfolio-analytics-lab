@@ -42,9 +42,7 @@ def _get_str(trade: object, field: str, default: str = "") -> str:
     return default
 
 
-def _get_field(
-    trade: object, field: str, default: float | str | None = None
-) -> float | str | None:
+def _get_field(trade: object, field: str, default: float | str | None = None) -> float | str | None:
     """Get field from Trade object or dict."""
     if isinstance(trade, dict):
         return trade.get(field, default)
@@ -160,11 +158,7 @@ def slippage_by_symbol(trades: list[object]) -> dict[str, dict[str, Any]]:
             "total_slippage_usd": round(sum(usds), 2),
         }
 
-    return dict(
-        sorted(
-            result.items(), key=lambda x: abs(x[1]["avg_slippage_pct"]), reverse=True
-        )
-    )
+    return dict(sorted(result.items(), key=lambda x: abs(x[1]["avg_slippage_pct"]), reverse=True))
 
 
 def slippage_by_portfolio(trades: list[object]) -> dict[str, dict[str, Any]]:
@@ -191,9 +185,7 @@ def slippage_by_portfolio(trades: list[object]) -> dict[str, dict[str, Any]]:
             slip_pct = (signal_price - entry_price) / signal_price * 100
             slip_usd = (signal_price - entry_price) * shares
 
-        by_portfolio.setdefault(portfolio, []).append(
-            {"pct": slip_pct, "usd": slip_usd}
-        )
+        by_portfolio.setdefault(portfolio, []).append({"pct": slip_pct, "usd": slip_usd})
 
     result: dict[str, dict[str, Any]] = {}
     for pf, slips in by_portfolio.items():
@@ -232,7 +224,7 @@ def slippage_by_hour(trades: list[object]) -> dict[int, dict[str, Any]]:
             hour = entry_time.hour
         elif isinstance(entry_time, str) and entry_time:
             try:
-                dt = datetime.fromisoformat(entry_time.replace("Z", "+00:00"))
+                dt = datetime.fromisoformat(entry_time)
                 hour = dt.hour
             except (ValueError, TypeError):
                 continue

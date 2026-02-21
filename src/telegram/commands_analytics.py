@@ -15,9 +15,11 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 import asyncio
 import json
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+
+from telegram.ext import ContextTypes
 
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
@@ -25,7 +27,6 @@ from src.telegram.formatters import (
 )
 from src.utils.trade_stats import calc_closed_trades_stats
 from telegram import Update
-from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
     from telegram_daemon import TradingTelegramBot
@@ -40,7 +41,7 @@ _TG_ANALYSIS_DAYS = 45
 _TG_MIN_BARS_ANALYSIS = 100
 
 
-def _set_config(
+def _set_config(  # pyright: ignore[reportUnusedFunction]  # called from telegram_daemon.py
     min_rr: float,
     min_vol: float,
     min_er: float,
@@ -80,22 +81,18 @@ async def cmd_analyze(
         from src.market_data.live_fetcher import LiveMarketFetcher
         from src.signals.unified_scorer import UnifiedSignalScorer
 
-        SCORER_AVAILABLE = True
+        scorer_available = True
     except ImportError:
-        SCORER_AVAILABLE = False
+        scorer_available = False
 
-    if not SCORER_AVAILABLE:
+    if not scorer_available:
         await bot._safe_reply(update, "El analizador de senales no esta disponible.")
         return
 
     symbol = context.args[0].upper()
 
     # Validate symbol (1-15 chars, alphanumeric with . - allowed)
-    if (
-        not symbol
-        or len(symbol) > 15
-        or not all(c.isalnum() or c in ".-" for c in symbol)
-    ):
+    if not symbol or len(symbol) > 15 or not all(c.isalnum() or c in ".-" for c in symbol):
         await bot._safe_reply(update, "Invalid symbol format.")
         return
 
@@ -109,9 +106,7 @@ async def cmd_analyze(
         watchlist_market = None
         try:
             watchlist_path = (
-                Path(__file__).parent.parent.parent
-                / "data"
-                / "validated_watchlist.json"
+                Path(__file__).parent.parent.parent / "data" / "validated_watchlist.json"
             )
             wl = safe_read_json(watchlist_path, default={})
             if wl is None:
@@ -141,9 +136,7 @@ async def cmd_analyze(
                 watchlist_interval = "4h"
                 watchlist_market = "CFD"
         except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError) as e:
-            logger.debug(
-                f"Watchlist lookup failed for {symbol}, using suffix detection: {e}"
-            )
+            logger.debug(f"Watchlist lookup failed for {symbol}, using suffix detection: {e}")
 
         if watchlist_interval:
             interval = watchlist_interval
@@ -153,15 +146,10 @@ async def cmd_analyze(
             # Fall back to suffix detection for unknown symbols
             is_crypto = symbol.endswith("-USD")
             is_europe = any(
-                symbol.endswith(ext)
-                for ext in [".L", ".MC", ".PA", ".DE", ".MI", ".AS", ".SW"]
+                symbol.endswith(ext) for ext in [".L", ".MC", ".PA", ".DE", ".MI", ".AS", ".SW"]
             )
-            is_asia = any(
-                symbol.endswith(ext) for ext in [".T", ".HK", ".SI", ".NS", ".KS"]
-            )
-            is_emerging = any(
-                symbol.endswith(ext) for ext in [".JO", ".BA", ".AX", ".SN"]
-            )
+            is_asia = any(symbol.endswith(ext) for ext in [".T", ".HK", ".SI", ".NS", ".KS"])
+            is_emerging = any(symbol.endswith(ext) for ext in [".JO", ".BA", ".AX", ".SN"])
 
             is_futures = symbol.endswith("-FUT")
             is_forex = symbol.endswith("-FX")
@@ -270,13 +258,7 @@ async def cmd_analyze(
 
         # Determine trend direction
         macd_bullish = momentum_score > 0
-        trend_dir = (
-            "Alcista"
-            if trend_score > 0
-            else "Bajista"
-            if trend_score < 0
-            else "Neutral"
-        )
+        trend_dir = "Alcista" if trend_score > 0 else "Bajista" if trend_score < 0 else "Neutral"
 
         # Build message
         msg = f"<b>{symbol}</b> - {stock_name}\n"
@@ -310,9 +292,7 @@ async def cmd_analyze(
 
         msg += "<b>FILTROS ENTRY</b>\n<pre>"
         # Efficiency Ratio
-        er_ok = (
-            efficiency_ratio is not None and efficiency_ratio >= _MIN_EFFICIENCY_RATIO
-        )
+        er_ok = efficiency_ratio is not None and efficiency_ratio >= _MIN_EFFICIENCY_RATIO
         er_str = f"{efficiency_ratio:.2f}" if efficiency_ratio else "N/A"
         er_status = "OK" if er_ok else "!!"
         msg += f"ER:     {er_str:>5} {er_status} (min {_MIN_EFFICIENCY_RATIO})\n"
@@ -326,9 +306,7 @@ async def cmd_analyze(
         # R:R
         rr_ok = signal.risk_reward >= _MIN_RISK_REWARD
         rr_status = "OK" if rr_ok else "!!"
-        msg += (
-            f"R:R:    {signal.risk_reward:>5.2f} {rr_status} (min {_MIN_RISK_REWARD})\n"
-        )
+        msg += f"R:R:    {signal.risk_reward:>5.2f} {rr_status} (min {_MIN_RISK_REWARD})\n"
 
         # ATR
         if atr:
@@ -349,7 +327,7 @@ async def cmd_analyze(
 
 async def cmd_metrics(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Show unified trading metrics table: combines analytics + alpha decay."""
@@ -398,9 +376,7 @@ async def cmd_metrics(
             avg_loss = trade_stats["avg_loss"]
             gross_wins = avg_win * wins_count if wins_count > 0 else 0
             gross_losses = avg_loss * losses_count if losses_count > 0 else 0
-            profit_factor = (
-                gross_wins / abs(gross_losses) if gross_losses < -0.01 else 0
-            )
+            profit_factor = gross_wins / abs(gross_losses) if gross_losses < -0.01 else 0
 
             # Expectancy: (WR x avg_win) + ((1-WR) x avg_loss)
             wr_decimal = win_rate / 100
@@ -409,11 +385,7 @@ async def cmd_metrics(
             # Kelly: (p x b - q) / b where b = payoff ratio
             payoff_ratio = avg_win / abs(avg_loss) if avg_loss < -0.01 else 0
             if payoff_ratio > 0:
-                kelly_pct = (
-                    ((wr_decimal * payoff_ratio) - (1 - wr_decimal))
-                    / payoff_ratio
-                    * 100
-                )
+                kelly_pct = ((wr_decimal * payoff_ratio) - (1 - wr_decimal)) / payoff_ratio * 100
                 kelly_pct = max(0, min(kelly_pct, 100))
             else:
                 kelly_pct = 0
@@ -477,8 +449,8 @@ async def cmd_metrics(
                     try:
                         for fmt in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"]:
                             try:
-                                e = datetime.strptime(entry[:19], fmt)
-                                x = datetime.strptime(exit_t[:19], fmt)
+                                e = datetime.strptime(entry[:19], fmt).replace(tzinfo=UTC)
+                                x = datetime.strptime(exit_t[:19], fmt).replace(tzinfo=UTC)
                                 hold_times.append((x - e).total_seconds() / 3600)
                                 break
                             except ValueError:
@@ -496,8 +468,8 @@ async def cmd_metrics(
                 try:
                     for fmt in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"]:
                         try:
-                            first_dt = datetime.strptime(first_exit[:19], fmt)
-                            last_dt = datetime.strptime(last_exit[:19], fmt)
+                            first_dt = datetime.strptime(first_exit[:19], fmt).replace(tzinfo=UTC)
+                            last_dt = datetime.strptime(last_exit[:19], fmt).replace(tzinfo=UTC)
                             days_span = max(1, (last_dt - first_dt).days)
                             trades_per_week = len(trades) / days_span * 7
                             break
@@ -844,7 +816,7 @@ async def cmd_daily(
 
         # Build daily P&L map: {date: {portfolio: (gross_pnl, fees, trades)}}
         daily_data: dict[str, dict[str, tuple[float, float, int]]] = {}
-        today = datetime.now().date()
+        today = datetime.now(tz=UTC).date()
 
         for pf_name in pf_keys:
             pf = portfolios.get(pf_name, {})
@@ -855,9 +827,7 @@ async def cmd_daily(
                 if not exit_time_str:
                     continue
                 try:
-                    exit_dt = datetime.fromisoformat(
-                        exit_time_str.replace("Z", "+00:00")
-                    )
+                    exit_dt = datetime.fromisoformat(exit_time_str)
                     trade_date = exit_dt.date()
                     days_ago = (today - trade_date).days
                     if days_ago > days:
@@ -902,7 +872,9 @@ async def cmd_daily(
         totals_fees: dict[str, float] = dict.fromkeys(pf_keys, 0.0)
 
         for date_key in sorted_dates:
-            display_date = datetime.strptime(date_key, "%Y-%m-%d").strftime("%d/%m")
+            display_date = (
+                datetime.strptime(date_key, "%Y-%m-%d").replace(tzinfo=UTC).strftime("%d/%m")
+            )
             row = f"{display_date:<6}"
             for pf_name in pf_keys:
                 gross, fees, trades = daily_data[date_key].get(pf_name, (0.0, 0.0, 0))
@@ -920,9 +892,7 @@ async def cmd_daily(
         # Trade count row
         row = f"{'#Trd':<6}"
         for pf_name in pf_keys:
-            total_trades = sum(
-                daily_data[d].get(pf_name, (0.0, 0.0, 0))[2] for d in sorted_dates
-            )
+            total_trades = sum(daily_data[d].get(pf_name, (0.0, 0.0, 0))[2] for d in sorted_dates)
             row += f"{total_trades:>6}"
         msg += row + "\n"
 
@@ -961,7 +931,7 @@ async def cmd_daily(
 
 async def cmd_slippage(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Show execution quality metrics (TCA): avg slippage by portfolio, worst symbols."""
@@ -1010,7 +980,7 @@ async def cmd_slippage(
             )
             return
 
-        trades_as_objects = cast(list[object], trades_with_sp)
+        trades_as_objects = cast("list[object]", trades_with_sp)
         by_pf = slippage_by_portfolio(trades_as_objects)
         by_sym = slippage_by_symbol(trades_as_objects)
         by_hr = slippage_by_hour(trades_as_objects)

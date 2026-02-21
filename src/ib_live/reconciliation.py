@@ -24,9 +24,7 @@ Created: 2026-02-11
 from __future__ import annotations
 
 import logging
-import threading
-from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from src.calendar.trading_calendar import TradingCalendar
@@ -43,7 +41,6 @@ from src.core.symbol_registry import (
     is_futures,
     parse_symbol,
 )
-from src.core.trading_config import TradingConfig
 from src.core.types import Position, Trade
 from src.ibkr.orders import (
     OrderManager,
@@ -63,6 +60,10 @@ from .helpers import (
 )
 
 if TYPE_CHECKING:
+    import threading
+    from collections.abc import Callable
+
+    from src.core.trading_config import TradingConfig
     from src.ibkr.connector import IBKRConnector
     from src.ibkr.order_monitor import OrderMonitor
 
@@ -166,15 +167,15 @@ def import_ib_position(
     yahoo_sym: str,
     pos_data: dict[str, Any],
     positions: dict[str, IBPositionBridge],
-    trades: list[Trade],
+    trades: list[Trade],  # noqa: ARG001
     equity: float,
     cash: float,
     config: TradingConfig,
     connector: IBKRConnector | None,
     order_manager: OrderManager | None,
     contract_cache: dict[str, Any],
-    price_fetcher: Any | None,
-    portfolio_name: str,
+    price_fetcher: Any | None,  # noqa: ARG001
+    portfolio_name: str,  # noqa: ARG001
     notify_fn: Callable[[str], None],
     log: logging.Logger | None = None,
     *,
@@ -336,13 +337,12 @@ def import_ib_position(
         else:
             stop_loss = avg_cost + IMPORT_STOP_ATR_MULT * atr
             target = avg_cost - IMPORT_TARGET_ATR_MULT * atr
+    elif direction == "long":
+        stop_loss = avg_cost * (1 - IMPORT_FALLBACK_PCT)
+        target = avg_cost * (1 + IMPORT_FALLBACK_PCT)
     else:
-        if direction == "long":
-            stop_loss = avg_cost * (1 - IMPORT_FALLBACK_PCT)
-            target = avg_cost * (1 + IMPORT_FALLBACK_PCT)
-        else:
-            stop_loss = avg_cost * (1 + IMPORT_FALLBACK_PCT)
-            target = avg_cost * (1 - IMPORT_FALLBACK_PCT)
+        stop_loss = avg_cost * (1 + IMPORT_FALLBACK_PCT)
+        target = avg_cost * (1 - IMPORT_FALLBACK_PCT)
 
     # Commission estimate
     commission = calculate_commission(
@@ -359,14 +359,8 @@ def import_ib_position(
     multiplier = 1.0
     if is_cfd_index(yahoo_sym):
         _cfd_imp = get_cfd_spec(yahoo_sym)
-        if (
-            _cfd_imp
-            and _cfd_imp.multiplier is not None
-            and _cfd_imp.margin_pct is not None
-        ):
-            margin_cost_unit = (
-                avg_cost * _cfd_imp.multiplier * (_cfd_imp.margin_pct / 100)
-            )
+        if _cfd_imp and _cfd_imp.multiplier is not None and _cfd_imp.margin_pct is not None:
+            margin_cost_unit = avg_cost * _cfd_imp.multiplier * (_cfd_imp.margin_pct / 100)
             multiplier = _cfd_imp.multiplier
     elif is_futures(yahoo_sym):
         if is_crypto_futures(yahoo_sym):
@@ -382,14 +376,13 @@ def import_ib_position(
                 margin_cost_unit = _fs_imp.margin_per_contract
                 multiplier = _fs_imp.multiplier
 
-    # Bug prevention #40: IB's avgCost for futures = price × multiplier.
+    # Bug prevention #40: IB's avgCost for futures = price x multiplier.
     # We store entry_price as per-unit price (matching Yahoo OHLCV format).
     # Without this, equity recalculation multiplies by multiplier AGAIN,
     # producing phantom PnL (e.g. MCL $66 stored as $6606 → $653K phantom).
     if is_futures(yahoo_sym) and multiplier > 1:
         _log.info(
-            "[IMPORT] %s: dividing IB avgCost $%.2f by multiplier %.0f "
-            "→ per-unit price $%.4f",
+            "[IMPORT] %s: dividing IB avgCost $%.2f by multiplier %.0f → per-unit price $%.4f",
             yahoo_sym,
             avg_cost,
             multiplier,
@@ -405,13 +398,12 @@ def import_ib_position(
             else:
                 stop_loss = avg_cost + IMPORT_STOP_ATR_MULT * atr
                 target = avg_cost - IMPORT_TARGET_ATR_MULT * atr
+        elif direction == "long":
+            stop_loss = avg_cost * (1 - IMPORT_FALLBACK_PCT)
+            target = avg_cost * (1 + IMPORT_FALLBACK_PCT)
         else:
-            if direction == "long":
-                stop_loss = avg_cost * (1 - IMPORT_FALLBACK_PCT)
-                target = avg_cost * (1 + IMPORT_FALLBACK_PCT)
-            else:
-                stop_loss = avg_cost * (1 + IMPORT_FALLBACK_PCT)
-                target = avg_cost * (1 - IMPORT_FALLBACK_PCT)
+            stop_loss = avg_cost * (1 + IMPORT_FALLBACK_PCT)
+            target = avg_cost * (1 - IMPORT_FALLBACK_PCT)
 
     position = Position(
         symbol=yahoo_sym,
@@ -420,7 +412,7 @@ def import_ib_position(
         shares=shares,
         stop_loss=stop_loss,
         target=target,
-        entry_time=datetime.now(),
+        entry_time=datetime.now(tz=UTC),
         entry_commission=commission,
         atr=atr,
         signal_quality="IMPORTED",
@@ -632,8 +624,7 @@ def periodic_reconciliation(
                 phantoms_to_remove.append(sym)
             else:
                 _log.warning(
-                    "[RECONCILE] %s in state but not in IB (%d/%d) "
-                    "(may have been closed in TWS)",
+                    "[RECONCILE] %s in state but not in IB (%d/%d) (may have been closed in TWS)",
                     sym,
                     count,
                     recon_auto_remove_threshold,
@@ -657,8 +648,7 @@ def periodic_reconciliation(
                         try:
                             order_manager.cancel_order(oid)
                             _log.info(
-                                "[RECONCILE] Cancelled orphaned %s order %s "
-                                "for phantom %s",
+                                "[RECONCILE] Cancelled orphaned %s order %s for phantom %s",
                                 label,
                                 oid,
                                 sym,
@@ -680,9 +670,7 @@ def periodic_reconciliation(
                 if pos.margin_cost > 0:
                     cost = pos.margin_cost * pos.shares
                 else:
-                    cost = (
-                        pos.shares * pos.entry_price * getattr(pos, "multiplier", 1.0)
-                    )
+                    cost = pos.shares * pos.entry_price * getattr(pos, "multiplier", 1.0)
                 cash += cost + pos.entry_commission
                 total_commissions -= bridge.position.entry_commission
                 _log.info(
@@ -705,9 +693,7 @@ def periodic_reconciliation(
                         else "",
                     )
                 except Exception:
-                    _log.debug(
-                        "Notification error during phantom removal", exc_info=True
-                    )
+                    _log.debug("Notification error during phantom removal", exc_info=True)
 
         if phantoms_to_remove:
             try:
@@ -739,7 +725,7 @@ def periodic_reconciliation(
                     # Guard: skip import if recently closed (race condition)
                     if yahoo_sym in _recently_closed:
                         closed_ago = (
-                            datetime.now() - _recently_closed[yahoo_sym]
+                            datetime.now(tz=UTC) - _recently_closed[yahoo_sym]
                         ).total_seconds()
                         if closed_ago < 300:  # 5 minutes
                             _log.info(

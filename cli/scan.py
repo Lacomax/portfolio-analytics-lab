@@ -19,7 +19,7 @@ import json
 import logging
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from src.utils.file_io import safe_read_json
@@ -51,9 +51,7 @@ try:
 
     _cfg = get_config()
     # Entry score thresholds from config.yaml
-    _SCORE_CONSERVATIVE = (
-        _cfg._raw.get("entry", {}).get("conservative", {}).get("min_score", 45)
-    )
+    _SCORE_CONSERVATIVE = _cfg._raw.get("entry", {}).get("conservative", {}).get("min_score", 45)
     _SCORE_HYBRID = _cfg._raw.get("entry", {}).get("hybrid", {}).get("min_score", 40)
     _SCORE_SMART = _cfg._raw.get("entry", {}).get("smart", {}).get("min_score", 45)
     _SCORE_CARVER = _cfg._raw.get("entry", {}).get("carver", {}).get("min_score", 45)
@@ -92,8 +90,8 @@ if _watchlist_data:
 else:
     # Fallback to minimal watchlists
     VALIDATED_WATCHLIST = ["SOXS", "LABD", "TZA", "HOOD", "PLTR"]
-    CORE_WATCHLIST = VALIDATED_WATCHLIST + ["SPY", "QQQ"]
-    EXTENDED_WATCHLIST = CORE_WATCHLIST + ["TSLA", "NVDA", "AMD", "AAPL", "MSFT"]
+    CORE_WATCHLIST = [*VALIDATED_WATCHLIST, "SPY", "QQQ"]
+    EXTENDED_WATCHLIST = [*CORE_WATCHLIST, "TSLA", "NVDA", "AMD", "AAPL", "MSFT"]
     CRYPTO_WATCHLIST = ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "LINK-USD"]
 
 # H9 FIX: Use config-based thresholds for strategies
@@ -219,9 +217,9 @@ def scan_market(
         return results
 
     # Print results
-    print(f"\n{'='*70}")
+    print(f"\n{'=' * 70}")
     print(f"MARKET SCAN - {strategy.upper()}")
-    print(f"{'='*70}")
+    print(f"{'=' * 70}")
 
     if not results:
         print("\nNo signals found above threshold.")
@@ -243,9 +241,9 @@ def scan_market(
     longs = [r for r in results if r["score"] > 0]
     shorts = [r for r in results if r["score"] < 0]
 
-    print(f"\n{'='*70}")
+    print(f"\n{'=' * 70}")
     print(f"Total: {len(results)} signals ({len(longs)} long, {len(shorts)} short)")
-    print(f"{'='*70}")
+    print(f"{'=' * 70}")
 
     return results
 
@@ -258,7 +256,7 @@ def scan_market(
 def scan_simple(
     symbols: list[str] | None = None,
     min_score: float = 15,
-    show_quotes: bool = False,
+    _show_quotes: bool = False,
     as_json: bool = False,
 ) -> list[dict]:
     """Simple signal scan."""
@@ -339,11 +337,8 @@ def scan_gaps(
 
             # Check if filled
             filled = False
-            if (
-                gap_pct > 0
-                and today_low <= prev_close
-                or gap_pct < 0
-                and today_high >= prev_close
+            if (gap_pct > 0 and today_low <= prev_close) or (
+                gap_pct < 0 and today_high >= prev_close
             ):
                 filled = True
 
@@ -391,9 +386,9 @@ def scan_gaps(
         return results
 
     # Print results
-    print(f"\n{'='*60}")
-    print(f"GAP SCANNER - {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-    print(f"{'='*60}")
+    print(f"\n{'=' * 60}")
+    print(f"GAP SCANNER - {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M')}")
+    print(f"{'=' * 60}")
 
     if not results:
         print("\nNo significant gaps found")
@@ -424,9 +419,9 @@ def scan_gaps(
                 f"{filled_str:<8} ${g['prev_close']:>9.2f}"
             )
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"Gap Ups: {len(gap_ups)} | Gap Downs: {len(gap_downs)}")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
 
     return results
 
@@ -507,9 +502,9 @@ def scan_movers(
         return output
 
     # Print results
-    print(f"\n{'='*60}")
-    print(f"TOP MOVERS - {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-    print(f"{'='*60}")
+    print(f"\n{'=' * 60}")
+    print(f"TOP MOVERS - {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M')}")
+    print(f"{'=' * 60}")
 
     if gainers:
         print("\nTOP GAINERS:")
@@ -536,14 +531,12 @@ def scan_movers(
     if high_volume:
         print("\nHIGH VOLUME (>1.5x avg):")
         for h in high_volume:
-            dir_ind = (
-                "+" if h["change_pct"] > 0 else "-" if h["change_pct"] < 0 else "="
-            )
+            dir_ind = "+" if h["change_pct"] > 0 else "-" if h["change_pct"] < 0 else "="
             print(
                 f"  {dir_ind} {h['symbol']:<10} {h['change_pct']:>+6.2f}%  Vol: {h['volume_ratio']:.1f}x"
             )
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
 
     return output
 
@@ -673,9 +666,9 @@ def scan_scalp(
 
     # Print results
     mode = "DELAYED (Yahoo)"
-    print(f"\n{'='*80}")
+    print(f"\n{'=' * 80}")
     print(f"SCALP SCANNER - {mode}")
-    print(f"{'='*80}")
+    print(f"{'=' * 80}")
 
     if not results:
         print("\nNo scalping opportunities found")
@@ -686,9 +679,7 @@ def scan_scalp(
 
     if longs:
         print("\nLONG OPPORTUNITIES:")
-        print(
-            f"{'Symbol':<8} {'Score':>6} {'Price':>10} {'Mom':>8} {'Vol':>6} {'R:R':>6}"
-        )
+        print(f"{'Symbol':<8} {'Score':>6} {'Price':>10} {'Mom':>8} {'Vol':>6} {'R:R':>6}")
         print("-" * 50)
         for r in longs:
             print(
@@ -698,9 +689,7 @@ def scan_scalp(
 
     if shorts:
         print("\nSHORT OPPORTUNITIES:")
-        print(
-            f"{'Symbol':<8} {'Score':>6} {'Price':>10} {'Mom':>8} {'Vol':>6} {'R:R':>6}"
-        )
+        print(f"{'Symbol':<8} {'Score':>6} {'Price':>10} {'Mom':>8} {'Vol':>6} {'R:R':>6}")
         print("-" * 50)
         for r in shorts:
             print(
@@ -708,9 +697,9 @@ def scan_scalp(
                 f"{r['momentum']:>+7.2f}% {r['volume_ratio']:>5.1f}x {r['rr']:>5.1f}"
             )
 
-    print(f"\n{'='*80}")
+    print(f"\n{'=' * 80}")
     print("Note: Using DELAYED data. Connect IBKR for real-time scalping.")
-    print(f"{'='*80}")
+    print(f"{'=' * 80}")
 
     return results
 
@@ -761,15 +750,11 @@ Examples:
         help="Strategy for market mode",
     )
     parser.add_argument("--min-score", "-m", type=float, help="Minimum score")
-    parser.add_argument(
-        "--min-gap", type=float, default=0.3, help="Minimum gap percent"
-    )
+    parser.add_argument("--min-gap", type=float, default=0.3, help="Minimum gap percent")
     parser.add_argument("--interval", "-i", default="5m", help="Bar interval")
     parser.add_argument("--top", "-n", type=int, default=5, help="Top N movers")
     parser.add_argument("--crypto", "-c", action="store_true", help="Crypto only")
-    parser.add_argument(
-        "--extended", "-e", action="store_true", help="Extended watchlist"
-    )
+    parser.add_argument("--extended", "-e", action="store_true", help="Extended watchlist")
     parser.add_argument("--quotes", "-q", action="store_true", help="Show quotes")
     parser.add_argument("--json", "-j", action="store_true", help="JSON output")
 
@@ -806,9 +791,7 @@ Examples:
         scan_gaps(symbols=symbols, min_gap=args.min_gap, as_json=args.json)
 
     elif args.mode == "movers":
-        scan_movers(
-            symbols=symbols, top_n=args.top, crypto=args.crypto, as_json=args.json
-        )
+        scan_movers(symbols=symbols, top_n=args.top, crypto=args.crypto, as_json=args.json)
 
     elif args.mode == "scalp":
         scan_scalp(

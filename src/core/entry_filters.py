@@ -367,9 +367,7 @@ def check_symbol_performance(
     if not ab.enabled:
         return True, "OK"
 
-    recent = [
-        t for t in portfolio.recent_trades[-ab.lookback_trades :] if t.symbol == symbol
-    ]
+    recent = [t for t in portfolio.recent_trades[-ab.lookback_trades :] if t.symbol == symbol]
     if not recent:
         return True, "OK"
 
@@ -384,9 +382,9 @@ def check_symbol_performance(
     if consecutive >= ab.consecutive_losses:
         last_trade = recent[-1]
         if last_trade.exit_time is not None:
-            from datetime import datetime
+            from datetime import UTC, datetime
 
-            hours_since = (datetime.now() - last_trade.exit_time).total_seconds() / 3600
+            hours_since = (datetime.now(tz=UTC) - last_trade.exit_time).total_seconds() / 3600
             if hours_since < ab.cooldown_hours:
                 return False, (
                     f"AUTO_BLACKLIST ({consecutive} consecutive losses, "
@@ -396,9 +394,7 @@ def check_symbol_performance(
     # Check cumulative loss
     cum_pnl = sum(t.pnl for t in recent)
     if cum_pnl < ab.loss_threshold:
-        return False, (
-            f"AUTO_BLACKLIST (cum loss ${cum_pnl:.0f} < ${ab.loss_threshold:.0f})"
-        )
+        return False, (f"AUTO_BLACKLIST (cum loss ${cum_pnl:.0f} < ${ab.loss_threshold:.0f})")
 
     return True, "OK"
 
@@ -412,22 +408,18 @@ def check_daily_entry_limit(
 
     Counts both closed trades entered today AND open positions entered today.
     """
-    from datetime import datetime
+    from datetime import UTC, datetime
 
     limit = config.get_max_entries_per_day(portfolio_name)
     if limit is None:
         return True, "OK"
 
-    today = datetime.now().date()
+    today = datetime.now(tz=UTC).date()
     today_entries = sum(
-        1
-        for t in portfolio.recent_trades
-        if t.entry_time and t.entry_time.date() == today
+        1 for t in portfolio.recent_trades if t.entry_time and t.entry_time.date() == today
     )
     today_entries += sum(
-        1
-        for p in portfolio.open_positions
-        if p.entry_time and p.entry_time.date() == today
+        1 for p in portfolio.open_positions if p.entry_time and p.entry_time.date() == today
     )
 
     if today_entries >= limit:
@@ -584,10 +576,7 @@ def _common_entry_checks(
         return EntryDecision(False, reason)
 
     # Commission viability check
-    if (
-        hasattr(config, "commission_threshold_pct")
-        and config.commission_threshold_pct > 0
-    ):
+    if hasattr(config, "commission_threshold_pct") and config.commission_threshold_pct > 0:
         max_pct = config.positions.max_position_pct / 100  # stored as 15.0 = 15%
         estimated_value = snapshot.equity * max_pct
         ok, reason = check_commission_viable(signal, estimated_value, symbol, config)
@@ -632,16 +621,12 @@ def _stock_filters(
     Returns:
         EntryDecision on rejection, None if all checks pass.
     """
-    ok, reason = check_regime_etf(
-        symbol, direction, current_regime, inverse_etfs, bull_etfs
-    )
+    ok, reason = check_regime_etf(symbol, direction, current_regime, inverse_etfs, bull_etfs)
     if not ok:
         return EntryDecision(False, _fmt(label, reason))
 
     if sector_map and sector_counts:
-        ok, reason = check_sector_limit(
-            symbol, sector_map, sector_counts, max_per_sector
-        )
+        ok, reason = check_sector_limit(symbol, sector_map, sector_counts, max_per_sector)
         if not ok:
             return EntryDecision(False, _fmt(label, reason))
 
@@ -668,9 +653,7 @@ def _check_a2_a3(
         (EntryDecision on rejection or None, volume_ratio)
     """
     momentum_bars = config.crypto.momentum_bars if is_c else config.smart.momentum_bars
-    volume_mult = (
-        config.crypto.volume_multiplier if is_c else config.smart.volume_multiplier
-    )
+    volume_mult = config.crypto.volume_multiplier if is_c else config.smart.volume_multiplier
 
     ok, reason = check_momentum(df, direction, momentum_bars)
     if not ok:
@@ -705,9 +688,7 @@ def _check_dynamic_rr(
         return EntryDecision(False, _fmt(label, f"Invalid R:R ({rr:.2f})"))
     if rr < min_rr:
         vix_str = f" (VIX={vix_level:.1f})" if vix_level > 0 else ""
-        return EntryDecision(
-            False, _fmt(label, f"R:R {rr:.2f} < {min_rr:.2f}{vix_str}")
-        )
+        return EntryDecision(False, _fmt(label, f"R:R {rr:.2f} < {min_rr:.2f}{vix_str}"))
     return None
 
 
@@ -745,10 +726,9 @@ def get_hybrid_dynamic_rr(
 
     if vix_level > vix_high_threshold:
         return cfg.rr_high_vol
-    elif vix_level < vix_low_threshold:
+    if vix_level < vix_low_threshold:
         return cfg.rr_low_vol
-    else:
-        return cfg.rr_normal_vol
+    return cfg.rr_normal_vol
 
 
 def get_dynamic_rr(
@@ -779,10 +759,9 @@ def get_dynamic_rr(
 
     if vix_level > vix_high_threshold:
         return entry_config.rr_high_vol
-    elif vix_level < vix_low_threshold:
+    if vix_level < vix_low_threshold:
         return entry_config.rr_low_vol
-    else:
-        return entry_config.rr_normal_vol
+    return entry_config.rr_normal_vol
 
 
 # =============================================================================
@@ -949,9 +928,7 @@ def can_enter_smart(
         return reject
 
     # SMART additions: A2 + A3
-    a2a3_reject, volume_ratio = _check_a2_a3(
-        df, direction, is_c, config, "", volume_avg_bars
-    )
+    a2a3_reject, volume_ratio = _check_a2_a3(df, direction, is_c, config, "", volume_avg_bars)
     if a2a3_reject:
         return a2a3_reject
 
@@ -993,9 +970,7 @@ def can_enter_hybrid(
         "HYBRID",
         min_quality=thresholds.min_quality,
         # Score: use per-asset threshold from hybrid config
-        min_score=(
-            config.hybrid_crypto.min_score if is_c else config.hybrid_stock.min_score
-        ),
+        min_score=(config.hybrid_crypto.min_score if is_c else config.hybrid_stock.min_score),
         vix_level=vix_level,
     )
     if reject:
@@ -1008,9 +983,7 @@ def can_enter_hybrid(
         hc_cfg = config.hybrid_crypto
 
         # C1 FIX: Dynamic R:R with rr<=0 guard
-        min_rr = get_hybrid_dynamic_rr(
-            hc_cfg, vix_level, config.vix.rr_high, config.vix.rr_low
-        )
+        min_rr = get_hybrid_dynamic_rr(hc_cfg, vix_level, config.vix.rr_high, config.vix.rr_low)
         rr_reject = _check_dynamic_rr(signal, min_rr, "HYBRID", vix_level)
         if rr_reject:
             return rr_reject
@@ -1035,48 +1008,45 @@ def can_enter_hybrid(
 
         return EntryDecision(True, "OK", direction, volume_ratio)
 
-    else:
-        # ===== CARVER CRITERIA FOR STOCKS + DYNAMIC R:R =====
-        hs_cfg = config.hybrid_stock
+    # ===== CARVER CRITERIA FOR STOCKS + DYNAMIC R:R =====
+    hs_cfg = config.hybrid_stock
 
-        # C1 FIX: Dynamic R:R with rr<=0 guard
-        min_rr = get_hybrid_dynamic_rr(
-            hs_cfg, vix_level, config.vix.rr_high, config.vix.rr_low
-        )
-        rr_reject = _check_dynamic_rr(signal, min_rr, "HYBRID", vix_level)
-        if rr_reject:
-            return rr_reject
+    # C1 FIX: Dynamic R:R with rr<=0 guard
+    min_rr = get_hybrid_dynamic_rr(hs_cfg, vix_level, config.vix.rr_high, config.vix.rr_low)
+    rr_reject = _check_dynamic_rr(signal, min_rr, "HYBRID", vix_level)
+    if rr_reject:
+        return rr_reject
 
-        # Efficiency ratio
-        ok, reason = check_efficiency_ratio(
-            signal,
-            config.get_er("hybrid", False),
-            is_c,
-            config.get_er("hybrid", True),
-            is_forex_symbol=is_forex(symbol),
-        )
-        if not ok:
-            return EntryDecision(False, _fmt("HYBRID", reason))
+    # Efficiency ratio
+    ok, reason = check_efficiency_ratio(
+        signal,
+        config.get_er("hybrid", False),
+        is_c,
+        config.get_er("hybrid", True),
+        is_forex_symbol=is_forex(symbol),
+    )
+    if not ok:
+        return EntryDecision(False, _fmt("HYBRID", reason))
 
-        # Stock filters
-        reject = _stock_filters(
-            symbol,
-            direction,
-            config,
-            "HYBRID",
-            current_regime=current_regime,
-            inverse_etfs=inverse_etfs,
-            bull_etfs=bull_etfs,
-            sector_map=sector_map,
-            sector_counts=sector_counts,
-            max_per_sector=max_per_sector,
-            max_leveraged=max_leveraged,
-            leveraged_count=leveraged_count,
-        )
-        if reject:
-            return reject
+    # Stock filters
+    reject = _stock_filters(
+        symbol,
+        direction,
+        config,
+        "HYBRID",
+        current_regime=current_regime,
+        inverse_etfs=inverse_etfs,
+        bull_etfs=bull_etfs,
+        sector_map=sector_map,
+        sector_counts=sector_counts,
+        max_per_sector=max_per_sector,
+        max_leveraged=max_leveraged,
+        leveraged_count=leveraged_count,
+    )
+    if reject:
+        return reject
 
-        return EntryDecision(True, "OK", direction)
+    return EntryDecision(True, "OK", direction)
 
 
 def can_enter_carver(
@@ -1208,9 +1178,7 @@ def can_enter_max(
     is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
 
     # Get asset-class-specific config
-    entry_cfg = (
-        config.max_portfolio.entry_crypto if is_c else config.max_portfolio.entry_stock
-    )
+    entry_cfg = config.max_portfolio.entry_crypto if is_c else config.max_portfolio.entry_stock
     # Common checks with per-asset-class thresholds
     reject = _common_entry_checks(
         signal,
@@ -1262,9 +1230,7 @@ def can_enter_max(
         return reject
 
     # MAX additions: A2 + A3
-    a2a3_reject, volume_ratio = _check_a2_a3(
-        df, direction, is_c, config, "MAX", volume_avg_bars
-    )
+    a2a3_reject, volume_ratio = _check_a2_a3(df, direction, is_c, config, "MAX", volume_avg_bars)
     if a2a3_reject:
         return a2a3_reject
 

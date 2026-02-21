@@ -1,4 +1,4 @@
-"""Trading Calendar Module"""
+"""Trading Calendar Module"""  # noqa: A005
 
 from .event_calendar import (
     CalendarConfig,

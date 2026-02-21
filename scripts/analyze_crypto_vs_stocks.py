@@ -20,15 +20,13 @@ import json
 import statistics
 import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 
 def load_portfolio_data() -> dict:
     """Load portfolio state from paper_trading_v3.json."""
-    state_path = (
-        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
-    )
+    state_path = Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
 
     if not state_path.exists():
         print(f"Error: {state_path} not found")
@@ -42,7 +40,7 @@ def classify_asset(symbol: str) -> str:
     """Classify asset into crypto, us_stock, international, or leveraged."""
     if "-USD" in symbol:
         return "crypto"
-    elif any(
+    if any(
         ext in symbol
         for ext in [
             ".L",
@@ -62,7 +60,7 @@ def classify_asset(symbol: str) -> str:
         ]
     ):
         return "international"
-    elif symbol in [
+    if symbol in [
         "SOXL",
         "SOXS",
         "LABD",
@@ -76,8 +74,7 @@ def classify_asset(symbol: str) -> str:
         "DUST",
     ]:
         return "leveraged"
-    else:
-        return "us_stock"
+    return "us_stock"
 
 
 def get_day_type(dt: datetime) -> str:
@@ -106,12 +103,8 @@ def extract_all_trades(data: dict, portfolio_filter: str | None = None) -> list[
 
             # Parse timestamps
             try:
-                trade_copy["_entry_dt"] = datetime.fromisoformat(
-                    trade.get("entry_time", "")
-                )
-                trade_copy["_exit_dt"] = datetime.fromisoformat(
-                    trade.get("exit_time", "")
-                )
+                trade_copy["_entry_dt"] = datetime.fromisoformat(trade.get("entry_time", ""))
+                trade_copy["_exit_dt"] = datetime.fromisoformat(trade.get("exit_time", ""))
                 trade_copy["_hold_hours"] = (
                     trade_copy["_exit_dt"] - trade_copy["_entry_dt"]
                 ).total_seconds() / 3600
@@ -181,12 +174,8 @@ def analyze_by_asset_type(trades: list[dict]) -> dict:
             "profit_factor": abs(sum(win_pnl) / sum(loss_pnl))
             if loss_pnl and sum(loss_pnl) != 0
             else float("inf"),
-            "hold_time_avg": statistics.mean(data["hold_times"])
-            if data["hold_times"]
-            else 0,
-            "hold_time_median": statistics.median(data["hold_times"])
-            if data["hold_times"]
-            else 0,
+            "hold_time_avg": statistics.mean(data["hold_times"]) if data["hold_times"] else 0,
+            "hold_time_median": statistics.median(data["hold_times"]) if data["hold_times"] else 0,
             "win_hold_avg": statistics.mean(data["win_hold_times"])
             if data["win_hold_times"]
             else 0,
@@ -223,14 +212,8 @@ def analyze_weekend_crypto(trades: list[dict]) -> dict:
     spanning_weekend = [
         t
         for t in crypto_trades
-        if (
-            t.get("_entry_day_type") == "weekday"
-            and t.get("_exit_day_type") == "weekend"
-        )
-        or (
-            t.get("_entry_day_type") == "weekend"
-            and t.get("_exit_day_type") == "weekday"
-        )
+        if (t.get("_entry_day_type") == "weekday" and t.get("_exit_day_type") == "weekend")
+        or (t.get("_entry_day_type") == "weekend" and t.get("_exit_day_type") == "weekday")
     ]
 
     return {
@@ -240,8 +223,7 @@ def analyze_weekend_crypto(trades: list[dict]) -> dict:
         "recommendation": (
             "Consider increasing weekend crypto limit"
             if weekend_trades
-            and calc_stats(weekend_trades)["avg_pnl"]
-            > calc_stats(weekday_trades)["avg_pnl"]
+            and calc_stats(weekend_trades)["avg_pnl"] > calc_stats(weekday_trades)["avg_pnl"]
             else "Weekend performance not significantly better"
         ),
     }
@@ -249,9 +231,7 @@ def analyze_weekend_crypto(trades: list[dict]) -> dict:
 
 def analyze_by_portfolio_and_type(trades: list[dict]) -> dict:
     """Cross-analyze by portfolio and asset type."""
-    results = defaultdict(
-        lambda: defaultdict(lambda: {"count": 0, "pnl": 0, "wins": 0})
-    )
+    results = defaultdict(lambda: defaultdict(lambda: {"count": 0, "pnl": 0, "wins": 0}))
 
     for trade in trades:
         pf = trade.get("_portfolio", "unknown")
@@ -268,17 +248,13 @@ def analyze_by_portfolio_and_type(trades: list[dict]) -> dict:
     for pf, assets in results.items():
         final_results[pf] = {}
         for asset, data in assets.items():
-            data["win_rate"] = (
-                (data["wins"] / data["count"] * 100) if data["count"] > 0 else 0
-            )
+            data["win_rate"] = (data["wins"] / data["count"] * 100) if data["count"] > 0 else 0
             final_results[pf][asset] = dict(data)
 
     return final_results
 
 
-def analyze_contribution_to_daily_target(
-    trades: list[dict], target_pct: float = 0.3
-) -> dict:
+def analyze_contribution_to_daily_target(trades: list[dict], target_pct: float = 0.3) -> dict:
     """Analyze contribution of each asset type to the 0.3% daily target."""
     # Group trades by date
     by_date = defaultdict(lambda: defaultdict(list))
@@ -297,9 +273,7 @@ def analyze_contribution_to_daily_target(
     for date, assets in by_date.items():
         for asset_type, trade_list in assets.items():
             daily_pnl = sum(t.get("pnl", 0) for t in trade_list)
-            contribution_pct = (
-                (daily_pnl / target_dollar * 100) if target_dollar > 0 else 0
-            )
+            contribution_pct = (daily_pnl / target_dollar * 100) if target_dollar > 0 else 0
             daily_contributions[asset_type].append(
                 {"date": date, "pnl": daily_pnl, "contribution_pct": contribution_pct}
             )
@@ -351,12 +325,8 @@ def analyze_time_distribution(trades: list[dict]) -> dict:
             "avg": statistics.mean(times),
             "median": statistics.median(times),
             "std_dev": statistics.stdev(times) if len(times) > 1 else 0,
-            "percentile_25": sorted(times)[len(times) // 4]
-            if len(times) >= 4
-            else min(times),
-            "percentile_75": sorted(times)[3 * len(times) // 4]
-            if len(times) >= 4
-            else max(times),
+            "percentile_25": sorted(times)[len(times) // 4] if len(times) >= 4 else min(times),
+            "percentile_75": sorted(times)[3 * len(times) // 4] if len(times) >= 4 else max(times),
         }
 
     return {
@@ -371,7 +341,7 @@ def generate_report(
     """Generate markdown report."""
     lines = [
         "# Crypto vs Stocks Performance Analysis",
-        f"\n**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"\n**Generated:** {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}",
         "\n---\n",
         "## Summary Comparison\n",
     ]
@@ -403,9 +373,7 @@ def generate_report(
 
     # Weekend Analysis
     lines.append("\n## Weekend Crypto Analysis\n")
-    lines.append(
-        "Should we increase crypto limits on weekends when stock markets are closed?\n"
-    )
+    lines.append("Should we increase crypto limits on weekends when stock markets are closed?\n")
     lines.append("| Entry Period | Trades | Total P&L | Win Rate | Avg P&L |")
     lines.append("|--------------|--------|-----------|----------|---------|")
 
@@ -448,9 +416,7 @@ def generate_report(
         if metric == "count":
             lines.append(f"| {metric.title()} | {c_val} | {s_val} |")
         else:
-            lines.append(
-                f"| {metric.replace('_', ' ').title()} | {c_val:.1f}h | {s_val:.1f}h |"
-            )
+            lines.append(f"| {metric.replace('_', ' ').title()} | {c_val:.1f}h | {s_val:.1f}h |")
 
     # Portfolio breakdown
     lines.append("\n## Performance by Portfolio & Asset Type\n")
@@ -507,9 +473,7 @@ def export_to_csv(by_type: dict, output_dir: Path) -> str:
     """Export comparison to CSV."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    csv_file = (
-        output_dir / f"crypto_vs_stocks_{datetime.now().strftime('%Y-%m-%d')}.csv"
-    )
+    csv_file = output_dir / f"crypto_vs_stocks_{datetime.now(tz=UTC).strftime('%Y-%m-%d')}.csv"
 
     headers = [
         "Asset_Type",
@@ -562,7 +526,7 @@ def main():
     print("=" * 70)
     print("CRYPTO VS STOCKS PERFORMANCE ANALYSIS")
     print("=" * 70)
-    print(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"Date: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}")
     if args.portfolio:
         print(f"Portfolio Filter: {args.portfolio.upper()}")
     print()

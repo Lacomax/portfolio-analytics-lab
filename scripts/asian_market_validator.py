@@ -7,7 +7,7 @@ Tests data availability for major Asian market symbols including:
 """
 
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 
 import yfinance as yf
 
@@ -193,7 +193,7 @@ def main():
     print("=" * 80)
     print("ASIAN MARKET SYMBOLS - YAHOO FINANCE DATA AVAILABILITY TEST")
     print("=" * 80)
-    print(f"Test Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"Test Date: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}")
     print()
 
     all_results = {}
@@ -224,9 +224,7 @@ def main():
             market_results.append(result)
 
             if result["available"]:
-                print(
-                    f"OK - Price: {result['current_price']:.2f} {result.get('currency', '')}"
-                )
+                print(f"OK - Price: {result['current_price']:.2f} {result.get('currency', '')}")
                 if result["working_intervals"]:
                     tradeable_symbols.append(
                         {
@@ -260,15 +258,11 @@ def main():
         for r in results:
             status = "OK" if r["available"] else "FAIL"
             price_str = (
-                f"{r['current_price']:.2f} {r.get('currency', '')}"
-                if r["current_price"]
-                else "N/A"
+                f"{r['current_price']:.2f} {r.get('currency', '')}" if r["current_price"] else "N/A"
             )
             vol_str = format_number(r.get("volume"))
             intervals_str = (
-                ", ".join(r["working_intervals"][:3])
-                if r["working_intervals"]
-                else "None"
+                ", ".join(r["working_intervals"][:3]) if r["working_intervals"] else "None"
             )
 
             print(

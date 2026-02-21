@@ -2,7 +2,7 @@
 Tests for Event Calendar module.
 """
 
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 from freezegun import freeze_time
@@ -19,7 +19,7 @@ from src.calendar import (
 
 # Frozen time for deterministic event scheduling tests
 FROZEN_TIME = "2026-01-15 10:30:00"
-FROZEN_NOW = datetime(2026, 1, 15, 10, 30, 0)
+FROZEN_NOW = datetime(2026, 1, 15, 10, 30, 0, tzinfo=UTC)
 
 # =============================================================================
 # Fixtures
@@ -563,9 +563,7 @@ class TestExposureReduction:
             timestamp=FROZEN_NOW + timedelta(minutes=30),
         )
 
-        should_reduce, events = configured_calendar.should_reduce_exposure(
-            hours_ahead=1.0
-        )
+        should_reduce, events = configured_calendar.should_reduce_exposure(hours_ahead=1.0)
 
         assert should_reduce
         assert len(events) >= 1
@@ -573,9 +571,7 @@ class TestExposureReduction:
     @freeze_time(FROZEN_TIME)
     def test_no_reduction_when_no_events(self, configured_calendar):
         """Test no reduction when no upcoming events."""
-        should_reduce, events = configured_calendar.should_reduce_exposure(
-            hours_ahead=1.0
-        )
+        should_reduce, events = configured_calendar.should_reduce_exposure(hours_ahead=1.0)
 
         assert not should_reduce
         assert len(events) == 0

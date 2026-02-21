@@ -13,7 +13,7 @@ Covers:
   - Edge cases: empty data, NaN values, insufficient rows
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -50,13 +50,9 @@ def _make_spy_df(
     """
     np.random.seed(42)
     if trend == "up":
-        prices = (
-            base_price + np.linspace(0, 80, n_rows) + np.random.randn(n_rows) * noise
-        )
+        prices = base_price + np.linspace(0, 80, n_rows) + np.random.randn(n_rows) * noise
     elif trend == "down":
-        prices = (
-            base_price - np.linspace(0, 80, n_rows) + np.random.randn(n_rows) * noise
-        )
+        prices = base_price - np.linspace(0, 80, n_rows) + np.random.randn(n_rows) * noise
     else:
         prices = base_price + np.random.randn(n_rows) * noise
 
@@ -359,7 +355,7 @@ class TestGetFullRegime:
 
         assert isinstance(state.timestamp, datetime)
         # Frozen time makes this deterministic
-        assert (datetime.now() - state.timestamp).total_seconds() < 5
+        assert (datetime.now(tz=UTC) - state.timestamp).total_seconds() < 5
 
 
 # =============================================================================
@@ -384,9 +380,9 @@ class TestShouldTradeNow:
             allowed_directions=["long"],
             position_size_multiplier=1.0,
             reason="BULL - only LONGs",
-            timestamp=datetime.now(),
+            timestamp=datetime.now(tz=UTC),
         )
-        detector.cache["regime_stocks"] = (datetime.now(), bull_state)
+        detector.cache["regime_stocks"] = (datetime.now(tz=UTC), bull_state)
 
         can_trade, reason = detector.should_trade_now("long", "stocks")
         assert can_trade is True
@@ -408,9 +404,9 @@ class TestShouldTradeNow:
             allowed_directions=["long"],
             position_size_multiplier=1.0,
             reason="BULL - only LONGs",
-            timestamp=datetime.now(),
+            timestamp=datetime.now(tz=UTC),
         )
-        detector.cache["regime_stocks"] = (datetime.now(), bull_state)
+        detector.cache["regime_stocks"] = (datetime.now(tz=UTC), bull_state)
 
         can_trade, reason = detector.should_trade_now("short", "stocks")
         assert can_trade is False
@@ -432,9 +428,9 @@ class TestShouldTradeNow:
             allowed_directions=[],
             position_size_multiplier=0.0,
             reason="EXTREME volatility - NO TRADING",
-            timestamp=datetime.now(),
+            timestamp=datetime.now(tz=UTC),
         )
-        detector.cache["regime_stocks"] = (datetime.now(), halt_state)
+        detector.cache["regime_stocks"] = (datetime.now(tz=UTC), halt_state)
 
         can_trade, reason = detector.should_trade_now("long", "stocks")
         assert can_trade is False
@@ -611,9 +607,7 @@ class TestCombinedRegimeDecisionTable:
     @patch("src.regime.sector_mapping.get_sector_proxy", return_value="XLK")
     def test_side_side_both_directions(self, mock_proxy, mock_global, mock_region):
         """SIDE+SIDE = Both directions at 50%."""
-        detector = self._make_combined_detector(
-            TrendRegime.SIDEWAYS, TrendRegime.SIDEWAYS
-        )
+        detector = self._make_combined_detector(TrendRegime.SIDEWAYS, TrendRegime.SIDEWAYS)
         with patch.object(
             MarketRegimeDetector,
             "get_trend_regime",
@@ -656,9 +650,7 @@ class TestShouldTradeWithSector:
         """LONG blocked when combined regime says no."""
         detector = SectorRegimeDetector()
         # BEAR+BEAR -> can_short=True, can_long=False
-        detector.get_sector_regime = MagicMock(
-            return_value=(TrendRegime.BEAR, {"reason": "Mock"})
-        )
+        detector.get_sector_regime = MagicMock(return_value=(TrendRegime.BEAR, {"reason": "Mock"}))
         with patch.object(
             MarketRegimeDetector,
             "get_trend_regime",
@@ -676,9 +668,7 @@ class TestShouldTradeWithSector:
     def test_short_allowed_in_bear(self, mock_proxy, mock_global, mock_region):
         """SHORT allowed in BEAR+BEAR."""
         detector = SectorRegimeDetector()
-        detector.get_sector_regime = MagicMock(
-            return_value=(TrendRegime.BEAR, {"reason": "Mock"})
-        )
+        detector.get_sector_regime = MagicMock(return_value=(TrendRegime.BEAR, {"reason": "Mock"}))
         with patch.object(
             MarketRegimeDetector,
             "get_trend_regime",
@@ -711,7 +701,7 @@ class TestMarketRegimeState:
             allowed_directions=["long"],
             position_size_multiplier=1.0,
             reason="BULL - only LONGs",
-            timestamp=datetime.now(),
+            timestamp=datetime.now(tz=UTC),
         )
         assert state.trend_regime == TrendRegime.BULL
         assert state.vix_level == 18.0

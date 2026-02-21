@@ -16,7 +16,7 @@ Covers:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -27,7 +27,7 @@ from src.core.types import Position, Trade
 
 # Frozen time for deterministic cooling period tests
 FROZEN_TIME = "2026-01-15 10:30:00"
-FROZEN_NOW = datetime(2026, 1, 15, 10, 30, 0)
+FROZEN_NOW = datetime(2026, 1, 15, 10, 30, 0, tzinfo=UTC)
 
 # Import EntryPipeline at module level so that src.paper_trading.constants
 # loads from real config.yaml BEFORE any patches are applied.
@@ -83,8 +83,8 @@ def _make_trade(pnl: float = -5.0, exit_reason: str = "STOP_LOSS") -> Trade:
         pnl=pnl,
         pnl_pct=(pnl / 150.0) * 100,
         exit_reason=exit_reason,
-        entry_time=datetime.now() - timedelta(hours=1),
-        exit_time=datetime.now(),
+        entry_time=datetime.now(tz=UTC) - timedelta(hours=1),
+        exit_time=datetime.now(tz=UTC),
     )
 
 
@@ -123,9 +123,7 @@ def _make_pipeline(**overrides) -> EntryPipeline:
         sector_regime = overrides.pop("sector_regime")
     else:
         sector_regime = MagicMock()
-        sector_regime.should_trade_with_sector = MagicMock(
-            return_value=(True, "strong", "OK")
-        )
+        sector_regime.should_trade_with_sector = MagicMock(return_value=(True, "strong", "OK"))
 
     if "circuit_breaker" in overrides:
         circuit_breaker = overrides.pop("circuit_breaker")
@@ -136,15 +134,11 @@ def _make_pipeline(**overrides) -> EntryPipeline:
     state_manager = overrides.pop("state_manager", MagicMock())
 
     get_vix_adjustment = overrides.pop("get_vix_adjustment", lambda: 1.0)
-    get_transition_state = overrides.pop(
-        "get_transition_state", lambda: "BULL_ESTABLISHED"
-    )
+    get_transition_state = overrides.pop("get_transition_state", lambda: "BULL_ESTABLISHED")
     current_vix_getter = overrides.pop("current_vix_getter", lambda: 20.0)
     current_regime_getter = overrides.pop("current_regime_getter", lambda: "SIDEWAYS")
 
-    logger_instance = overrides.pop(
-        "logger_instance", logging.getLogger("test_entry_pipeline")
-    )
+    logger_instance = overrides.pop("logger_instance", logging.getLogger("test_entry_pipeline"))
 
     # Patch get_config to avoid reading config.yaml during __init__
     # The import is `from src.config import get_config` (local import inside
@@ -449,7 +443,7 @@ class TestCheckDailyLossLimit:
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         portfolio.day_start_equity = 10000.0
-        portfolio.day_start_date = datetime.now().strftime("%Y-%m-%d")
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
         # Lose $400 (4%) -- exceeds default -3% limit
         portfolio.cash = 9600.0
 
@@ -477,7 +471,7 @@ class TestCheckDailyLossLimit:
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         portfolio.day_start_equity = 10000.0
-        portfolio.day_start_date = datetime.now().strftime("%Y-%m-%d")
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
         portfolio.cash = 9900.0  # -1%
 
         ok, reason = pipeline._check_daily_loss_limit(portfolio)
@@ -489,7 +483,7 @@ class TestCheckDailyLossLimit:
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         portfolio.day_start_equity = 10000.0
-        portfolio.day_start_date = datetime.now().strftime("%Y-%m-%d")
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
         portfolio.cash = 9700.0  # exactly -3%
 
         ok, reason = pipeline._check_daily_loss_limit(portfolio)
@@ -618,9 +612,7 @@ class TestCheckCircuitBreakers:
 
         # Verify check_all was called with ONLY existing positions (no candidate)
         call_kwargs = cb.check_all.call_args
-        positions_arg = call_kwargs.kwargs.get("positions") or call_kwargs[1].get(
-            "positions"
-        )
+        positions_arg = call_kwargs.kwargs.get("positions") or call_kwargs[1].get("positions")
         assert "MSFT" not in positions_arg
 
 
@@ -752,7 +744,7 @@ class TestCheckBaseEntryCriteria:
         # Set day_start_equity to match current equity so daily loss limit
         # does not trigger before the cash check
         portfolio.day_start_equity = portfolio.get_equity()
-        portfolio.day_start_date = datetime.now().strftime("%Y-%m-%d")
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
         signal = _make_signal(symbol="AAPL", entry_price=150.0)
 
         ok, reason = pipeline.check_base_entry_criteria(signal, portfolio)
@@ -1311,9 +1303,7 @@ class TestIOChecksSectorCalendar:
     def test_crypto_bypasses_sector_check(self):
         """Crypto is exempt from sector regime check."""
         sector_regime = MagicMock()
-        sector_regime.should_trade_with_sector = MagicMock(
-            return_value=(False, "weak", "bearish")
-        )
+        sector_regime.should_trade_with_sector = MagicMock(return_value=(False, "weak", "bearish"))
         pipeline = _make_pipeline(sector_regime=sector_regime)
 
         ok, reason = pipeline._io_checks_sector_calendar("BTC-USD", 60)
@@ -1336,9 +1326,7 @@ class TestIOChecksSectorCalendar:
     def test_sector_error_handled_gracefully(self):
         """Sector regime exception -> entry still allowed (fail-open)."""
         sector_regime = MagicMock()
-        sector_regime.should_trade_with_sector = MagicMock(
-            side_effect=RuntimeError("sector crash")
-        )
+        sector_regime.should_trade_with_sector = MagicMock(side_effect=RuntimeError("sector crash"))
         pipeline = _make_pipeline(sector_regime=sector_regime)
 
         ok, reason = pipeline._io_checks_sector_calendar("AAPL", 60)
@@ -1363,9 +1351,7 @@ class TestEdgeCases:
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         signal = _make_signal(symbol="MSFT")
 
-        pipeline.check_base_entry_criteria(
-            signal, portfolio, cycle_entries=["AAPL", "GOOGL"]
-        )
+        pipeline.check_base_entry_criteria(signal, portfolio, cycle_entries=["AAPL", "GOOGL"])
 
         scanner.check_correlation.assert_called_once()
         call_kwargs = scanner.check_correlation.call_args
@@ -1436,9 +1422,7 @@ class TestEdgeCases:
         assert result is True, "Entry should succeed with capped shares"
         pos = portfolio.positions["AAPL"]
         # Shares should have been capped to max_position_pct (15% of equity)
-        max_position_value = 10000.0 * (
-            pipeline.config.positions.max_position_pct / 100
-        )
+        max_position_value = 10000.0 * (pipeline.config.positions.max_position_pct / 100)
         assert pos.shares * 100 <= max_position_value + 1  # small float tolerance
 
     def test_public_check_emergency_halt(self):

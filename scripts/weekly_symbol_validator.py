@@ -37,7 +37,7 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Add project root to path
@@ -134,11 +134,9 @@ class ValidationResult:
     trades: int = 0
     max_drawdown: float = 0.0
     error: str | None = None
-    validation_date: str = field(default_factory=lambda: datetime.now().isoformat())
+    validation_date: str = field(default_factory=lambda: datetime.now(tz=UTC).isoformat())
     # Per-portfolio validation results
-    portfolio_results: dict[str, "PortfolioValidationResult"] = field(
-        default_factory=dict
-    )
+    portfolio_results: dict[str, "PortfolioValidationResult"] = field(default_factory=dict)
 
 
 @dataclass
@@ -165,12 +163,8 @@ class ValidationReport:
     failed: int
     errors: int
     new_validated: list[str] = field(default_factory=list)
-    failed_symbols: list[tuple[str, str]] = field(
-        default_factory=list
-    )  # (symbol, reason)
-    status_changes: list[tuple[str, str, str]] = field(
-        default_factory=list
-    )  # (symbol, old, new)
+    failed_symbols: list[tuple[str, str]] = field(default_factory=list)  # (symbol, reason)
+    status_changes: list[tuple[str, str, str]] = field(default_factory=list)  # (symbol, old, new)
 
 
 # =============================================================================
@@ -351,9 +345,7 @@ def check_portfolio_entry_criteria(
     """
     is_crypto = symbol.endswith("-USD")
     abs_score = abs(signal_score)
-    thresholds = PORTFOLIO_THRESHOLDS.get(
-        portfolio, PORTFOLIO_THRESHOLDS["CONSERVATIVE"]
-    )
+    thresholds = PORTFOLIO_THRESHOLDS.get(portfolio, PORTFOLIO_THRESHOLDS["CONSERVATIVE"])
 
     # CONSERVATIVE / CARVER: EXCELLENT/GOOD, score > 40, + quantum exclusion
     if portfolio in ["CONSERVATIVE", "CARVER"]:
@@ -381,13 +373,9 @@ def check_portfolio_entry_criteria(
             closes = df["close"].iloc[-(SMART_MOMENTUM_BARS + 1) :].values
             direction = "long" if signal_score > 0 else "short"
             if direction == "long":
-                momentum_ok = all(
-                    closes[i] > closes[i - 1] for i in range(1, len(closes))
-                )
+                momentum_ok = all(closes[i] > closes[i - 1] for i in range(1, len(closes)))
             else:
-                momentum_ok = all(
-                    closes[i] < closes[i - 1] for i in range(1, len(closes))
-                )
+                momentum_ok = all(closes[i] < closes[i - 1] for i in range(1, len(closes)))
             if not momentum_ok:
                 return False, f"No {SMART_MOMENTUM_BARS}-bar momentum"
 
@@ -408,20 +396,13 @@ def check_portfolio_entry_criteria(
     # HYBRID: Stocks use CARVER criteria, Crypto uses SMART criteria
     if portfolio == "HYBRID":
         if is_crypto:
-            return check_portfolio_entry_criteria(
-                signal_quality, signal_score, symbol, "SMART", df
-            )
-        else:
-            return check_portfolio_entry_criteria(
-                signal_quality, signal_score, symbol, "CARVER", df
-            )
+            return check_portfolio_entry_criteria(signal_quality, signal_score, symbol, "SMART", df)
+        return check_portfolio_entry_criteria(signal_quality, signal_score, symbol, "CARVER", df)
 
     return False, f"Unknown portfolio: {portfolio}"
 
 
-def run_simple_backtest(
-    df: pd.DataFrame, symbol: str
-) -> tuple[float, float, int, float]:
+def run_simple_backtest(df: pd.DataFrame, symbol: str) -> tuple[float, float, int, float]:
     """
     Run a simple backtest using the unified scorer.
     OPTIMIZED: Only checks every Nth bar to speed up validation.
@@ -488,11 +469,9 @@ def run_simple_backtest(
         equity_curve.append(new_equity)
 
         # Track drawdown
-        if new_equity > peak:
-            peak = new_equity
+        peak = max(peak, new_equity)
         dd = (peak - new_equity) / peak * 100
-        if dd > max_dd:
-            max_dd = dd
+        max_dd = max(max_dd, dd)
 
     if len(trades) < MIN_TRADES:
         return 0, 0, len(trades), max_dd
@@ -521,9 +500,7 @@ def calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
 
     tr_list = []
     for i in range(1, len(df)):
-        tr = max(
-            high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1])
-        )
+        tr = max(high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1]))
         tr_list.append(tr)
 
     if len(tr_list) < period:
@@ -731,11 +708,9 @@ def run_portfolio_backtest(
         equity_curve.append(new_equity)
 
         # Track drawdown
-        if new_equity > peak:
-            peak = new_equity
+        peak = max(peak, new_equity)
         dd = (peak - new_equity) / peak * 100
-        if dd > max_dd:
-            max_dd = dd
+        max_dd = max(max_dd, dd)
 
     # Calculate metrics
     if len(trades) < MIN_TRADES:
@@ -762,9 +737,7 @@ def run_portfolio_backtest(
 
     # Check if passes thresholds
     passed = (
-        profit_factor >= MIN_PROFIT_FACTOR
-        and win_rate >= MIN_WIN_RATE
-        and max_dd <= MAX_DRAWDOWN
+        profit_factor >= MIN_PROFIT_FACTOR and win_rate >= MIN_WIN_RATE and max_dd <= MAX_DRAWDOWN
     )
 
     reason = None
@@ -855,9 +828,7 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
 
     # Check thresholds (overall - backward compatibility)
     passed = (
-        profit_factor >= MIN_PROFIT_FACTOR
-        and win_rate >= MIN_WIN_RATE
-        and max_dd <= MAX_DRAWDOWN
+        profit_factor >= MIN_PROFIT_FACTOR and win_rate >= MIN_WIN_RATE and max_dd <= MAX_DRAWDOWN
     )
 
     reason = None
@@ -892,8 +863,7 @@ def validate_batch(symbols: list[dict], workers: int = 1) -> list[ValidationResu
     if workers > 1:
         with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = {
-                executor.submit(validate_symbol, s["symbol"], s["market"]): s
-                for s in symbols
+                executor.submit(validate_symbol, s["symbol"], s["market"]): s for s in symbols
             }
             for future in as_completed(futures):
                 try:
@@ -958,9 +928,7 @@ def update_candidate_file(filepath: Path, results: list[ValidationResult]) -> in
             if "symbol" in obj and obj["symbol"] in result_map:
                 result = result_map[obj["symbol"]]
                 obj.get("validated", False)
-                obj["validated"] = bool(
-                    result.passed
-                )  # Convert to Python bool for JSON
+                obj["validated"] = bool(result.passed)  # Convert to Python bool for JSON
                 obj["last_validation"] = result.validation_date
                 obj["validation_metrics"] = {
                     "win_rate": float(round(result.win_rate, 1)),
@@ -1015,9 +983,7 @@ def update_validated_watchlist(results: list[ValidationResult]) -> None:
         if list_key and list_key in watchlist:
             if result.symbol in watchlist[list_key]:
                 watchlist[list_key].remove(result.symbol)
-                print(
-                    f"  [Removed] {result.symbol} from {list_key} (failed revalidation)"
-                )
+                print(f"  [Removed] {result.symbol} from {list_key} (failed revalidation)")
 
         # Also remove from excellent/good lists
         for quality_key in [
@@ -1137,7 +1103,7 @@ def update_validated_watchlist(results: list[ValidationResult]) -> None:
 
     # Calculate validation summary
     watchlist["validation_summary"] = {
-        "last_updated": datetime.now().isoformat(),
+        "last_updated": datetime.now(tz=UTC).isoformat(),
         "total_symbols": len({r.symbol for r in results}),
         "by_portfolio": {},
     }
@@ -1148,7 +1114,7 @@ def update_validated_watchlist(results: list[ValidationResult]) -> None:
             "failed": len(port_data["failed"]),
         }
 
-    watchlist["last_updated"] = datetime.now().isoformat()
+    watchlist["last_updated"] = datetime.now(tz=UTC).isoformat()
 
     # P1-5 FIX: Use safe_write_json with FileLock to prevent race conditions
     if safe_write_json(VALIDATED_WATCHLIST, watchlist, timeout=10.0, indent=2):
@@ -1176,9 +1142,7 @@ def generate_report(
     for market_candidates in candidates.values():
         all_candidates.extend(market_candidates)
 
-    previously_validated = {
-        c["symbol"] for c in all_candidates if c.get("validated", False)
-    }
+    previously_validated = {c["symbol"] for c in all_candidates if c.get("validated", False)}
     new_validated = [r.symbol for r in passed if r.symbol not in previously_validated]
 
     failed_symbols = [
@@ -1188,7 +1152,7 @@ def generate_report(
     ]
 
     return ValidationReport(
-        timestamp=datetime.now().isoformat(),
+        timestamp=datetime.now(tz=UTC).isoformat(),
         total_symbols=total,
         validated=len([r for r in results if r.passed or r.trades > 0]),
         passed=len(passed),
@@ -1227,7 +1191,7 @@ def print_report(report: ValidationReport) -> None:
 
 def format_telegram_report(report: ValidationReport) -> str:
     """Format report for Telegram."""
-    msg = f" VALIDACION SEMANAL - {datetime.now().strftime('%Y-%m-%d')}\n\n"
+    msg = f" VALIDACION SEMANAL - {datetime.now(tz=UTC).strftime('%Y-%m-%d')}\n\n"
 
     if report.new_validated:
         msg += f" Nuevos validados: {len(report.new_validated)}\n"
@@ -1349,12 +1313,8 @@ def main():
         choices=["crypto", "us", "europe", "asia", "emerging"],
         help="Only validate specific market",
     )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="Do not update any files"
-    )
-    parser.add_argument(
-        "--notify", action="store_true", help="Send Telegram notification"
-    )
+    parser.add_argument("--dry-run", action="store_true", help="Do not update any files")
+    parser.add_argument("--notify", action="store_true", help="Send Telegram notification")
     parser.add_argument(
         "--workers", type=int, default=1, help="Number of parallel workers (default: 1)"
     )
@@ -1380,7 +1340,7 @@ def main():
     print("=" * 60)
     print("WEEKLY SYMBOL VALIDATOR")
     print("=" * 60)
-    print(f"Timestamp: {datetime.now().isoformat()}")
+    print(f"Timestamp: {datetime.now(tz=UTC).isoformat()}")
     print(f"Mode: {'Re-validate ALL' if args.revalidate_all else 'New symbols only'}")
     if args.market:
         print(f"Market filter: {args.market}")

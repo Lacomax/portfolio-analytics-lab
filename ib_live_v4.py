@@ -32,12 +32,12 @@ import signal
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 # ── Config ──────────────────────────────────────────────────────────────────
 from src.config import get_config
 from src.core.trading_config import TradingConfig
-from src.core.types import Trade
 
 # ── Extracted Modules ───────────────────────────────────────────────────────
 from src.ib_live import (
@@ -56,9 +56,12 @@ from src.ib_live.trader_state import TraderState
 
 # ── IB Integration ──────────────────────────────────────────────────────────
 from src.ibkr.connector import IBKRConnector
-from src.ibkr.order_monitor import OrderMonitor
-from src.ibkr.orders import OrderManager
-from src.ibkr.position_bridge import IBPositionBridge
+
+if TYPE_CHECKING:
+    from src.core.types import Trade
+    from src.ibkr.order_monitor import OrderMonitor
+    from src.ibkr.orders import OrderManager
+    from src.ibkr.position_bridge import IBPositionBridge
 
 
 # ── Optional Dependencies (fail gracefully) ─────────────────────────────────
@@ -76,18 +79,10 @@ def _optional_import(module: str, name: str):
 TradingCalendar = _optional_import("src.calendar.trading_calendar", "TradingCalendar")
 HybridFetcher = _optional_import("src.market_data.hybrid_fetcher", "HybridFetcher")
 IBDataFetcher = _optional_import("src.ib_live.ib_data_fetcher", "IBDataFetcher")
-MarketRegimeDetector = _optional_import(
-    "src.regime.market_regime", "MarketRegimeDetector"
-)
-SectorRegimeDetector = _optional_import(
-    "src.regime.market_regime", "SectorRegimeDetector"
-)
-CircuitBreakerManager = _optional_import(
-    "src.risk.circuit_breaker", "CircuitBreakerManager"
-)
-UnifiedSignalScorer = _optional_import(
-    "src.signals.unified_scorer", "UnifiedSignalScorer"
-)
+MarketRegimeDetector = _optional_import("src.regime.market_regime", "MarketRegimeDetector")
+SectorRegimeDetector = _optional_import("src.regime.market_regime", "SectorRegimeDetector")
+CircuitBreakerManager = _optional_import("src.risk.circuit_breaker", "CircuitBreakerManager")
+UnifiedSignalScorer = _optional_import("src.signals.unified_scorer", "UnifiedSignalScorer")
 PriceFetcher = _optional_import("src.utils.price_fetcher", "PriceFetcher")
 
 # ── Logging ─────────────────────────────────────────────────────────────────
@@ -164,13 +159,11 @@ class IBLiveTraderV4:
         if not dry_run:
             if circuit_breaker is None:
                 raise RuntimeError(
-                    "CircuitBreakerManager is required for live mode "
-                    "(use --dry-run to skip)"
+                    "CircuitBreakerManager is required for live mode (use --dry-run to skip)"
                 )
             if scorer is None:
                 raise RuntimeError(
-                    "UnifiedSignalScorer is required for live mode "
-                    "(use --dry-run to skip)"
+                    "UnifiedSignalScorer is required for live mode (use --dry-run to skip)"
                 )
 
         # ── Equity ──────────────────────────────────────────────────────
@@ -183,7 +176,7 @@ class IBLiveTraderV4:
             equity=self.initial_capital,
             peak_equity=self.initial_capital,
             day_start_equity=self.initial_capital,
-            day_start_date=datetime.now().strftime("%Y-%m-%d"),
+            day_start_date=datetime.now(tz=UTC).strftime("%Y-%m-%d"),
         )
 
         # ── Positions & Trades ──────────────────────────────────────────
@@ -264,12 +257,8 @@ class IBLiveTraderV4:
     # NOTIFICATIONS (thin delegation to src.ib_live.notifications)
     # =========================================================================
 
-    def _notify(
-        self, message: str, notif_type: str = "SYSTEM", symbol: str = ""
-    ) -> None:
-        notifications.notify(
-            self.logger, self.portfolio_name, message, notif_type, symbol
-        )
+    def _notify(self, message: str, notif_type: str = "SYSTEM", symbol: str = "") -> None:
+        notifications.notify(self.logger, self.portfolio_name, message, notif_type, symbol)
 
     def _notify_ib_error(self, message: str) -> None:
         """Send rate-limited IB error notification to Telegram.
@@ -278,12 +267,8 @@ class IBLiveTraderV4:
         ``"ENTRY ORDER FAILED: ..."`` -> ``"ENTRY_ORDER_FAILED"``).
         """
         # Derive category from prefix before first ':'
-        category = (
-            message.split(":")[0].replace(" ", "_") if ":" in message else "IB_ERROR"
-        )
-        notifications.notify_ib_error(
-            self.logger, self.portfolio_name, category, message
-        )
+        category = message.split(":")[0].replace(" ", "_") if ":" in message else "IB_ERROR"
+        notifications.notify_ib_error(self.logger, self.portfolio_name, category, message)
 
     def _on_ib_disconnected(self) -> None:
         """Callback fired by IBKRConnector when IB connection drops."""
@@ -441,9 +426,7 @@ class IBLiveTraderV4:
             )
 
     def _get_contract(self, symbol: str) -> object | None:
-        return helpers.get_contract(
-            symbol, self._contract_cache, self.connector, self.logger
-        )
+        return helpers.get_contract(symbol, self._contract_cache, self.connector, self.logger)
 
     def _get_current_price(self, symbol: str) -> float:
         return helpers.get_current_price(
@@ -823,9 +806,7 @@ class IBLiveTraderV4:
         Cached as self._place_stop_fn at init (LOW-A10).
         """
 
-        def fn(
-            symbol: str, direction: str, shares: float, stop_price: float
-        ) -> int | None:
+        def fn(symbol: str, direction: str, shares: float, stop_price: float) -> int | None:
             return exit_executor.place_protective_stop(
                 symbol,
                 direction,
@@ -848,9 +829,7 @@ class IBLiveTraderV4:
         """Main daemon loop: scan -> enter -> update -> reconcile -> repeat."""
         self.logger.info("=" * 70)
         self.logger.info("IB LIVE V4 TRADER — %s portfolio", self.portfolio_name)
-        self.logger.info(
-            "Equity: $%s | Dry run: %s", f"{self.state.equity:,.2f}", self.dry_run
-        )
+        self.logger.info("Equity: $%s | Dry run: %s", f"{self.state.equity:,.2f}", self.dry_run)
         self.logger.info("=" * 70)
 
         # Load state
@@ -860,11 +839,7 @@ class IBLiveTraderV4:
         # different portfolio.  Using wrong exit parameters (breakeven,
         # trailing, partial-exit) can cause unexpected behaviour.
         state_portfolio = getattr(self, "_state_portfolio", "")
-        if (
-            state_portfolio
-            and state_portfolio != self.portfolio_name
-            and self.positions
-        ):
+        if state_portfolio and state_portfolio != self.portfolio_name and self.positions:
             if not self.force:
                 raise SystemExit(
                     f"[FATAL] State has {state_portfolio} positions but starting "
@@ -901,7 +876,7 @@ class IBLiveTraderV4:
         )
 
         # Signal handlers for graceful shutdown
-        def _handle_signal(signum, frame):
+        def _handle_signal(signum, _frame):
             self.logger.info("Signal %s received, shutting down...", signum)
             self._shutdown_requested = True
 
@@ -922,7 +897,7 @@ class IBLiveTraderV4:
         cycle_count = 0
         kill_switch_notified = False
         consecutive_trailing_errors = 0
-        MAX_CONSECUTIVE_ERRORS = 10
+        max_consecutive_errors = 10
 
         try:
             while not self._shutdown_requested:
@@ -939,13 +914,12 @@ class IBLiveTraderV4:
                     if not kill_switch_notified:
                         self._notify("KILL SWITCH — trading paused")
                         kill_switch_notified = True
-                else:
-                    if kill_switch_notified:
-                        self._notify("Kill switch cleared — trading resumed")
-                        kill_switch_notified = False
+                elif kill_switch_notified:
+                    self._notify("Kill switch cleared — trading resumed")
+                    kill_switch_notified = False
 
                 # ── Day reset ────────────────────────────────────────
-                today = datetime.now().strftime("%Y-%m-%d")
+                today = datetime.now(tz=UTC).strftime("%Y-%m-%d")
                 if today != self.state.day_start_date:
                     self.state.day_start_equity = self.state.equity
                     self.state.day_start_date = today
@@ -978,14 +952,11 @@ class IBLiveTraderV4:
 
                 # ── Monitor thread health ────────────────────────────
                 if self.order_monitor and not self.order_monitor.is_running:
-                    self.logger.error(
-                        "[HEALTH] OrderMonitor thread died! Restarting..."
-                    )
+                    self.logger.error("[HEALTH] OrderMonitor thread died! Restarting...")
                     notifications.notify(
                         self.logger,
                         self.portfolio_name,
-                        "WARNING: OrderMonitor thread died — "
-                        "restarting L2 stop protection",
+                        "WARNING: OrderMonitor thread died — restarting L2 stop protection",
                     )
                     self._start_order_monitor()
 
@@ -999,9 +970,7 @@ class IBLiveTraderV4:
                 try:
                     self._heal_imported_positions()
                 except Exception:
-                    self.logger.error(
-                        "[CYCLE] Error healing imported positions", exc_info=True
-                    )
+                    self.logger.error("[CYCLE] Error healing imported positions", exc_info=True)
 
                 # ── Update positions (trailing stops) ────────────────
                 if now - last_trailing >= self.trailing_update_interval:
@@ -1013,13 +982,13 @@ class IBLiveTraderV4:
                         self.logger.error(
                             "[CYCLE] Error updating positions (%d/%d)",
                             consecutive_trailing_errors,
-                            MAX_CONSECUTIVE_ERRORS,
+                            max_consecutive_errors,
                             exc_info=True,
                         )
-                        if consecutive_trailing_errors >= MAX_CONSECUTIVE_ERRORS:
+                        if consecutive_trailing_errors >= max_consecutive_errors:
                             self._notify(
                                 f"CRITICAL: Position updates failed "
-                                f"{MAX_CONSECUTIVE_ERRORS}x consecutively — "
+                                f"{max_consecutive_errors}x consecutively — "
                                 f"activating kill switch. "
                                 f"Crypto positions may be UNPROTECTED."
                             )
@@ -1027,7 +996,7 @@ class IBLiveTraderV4:
                             self.logger.critical(
                                 "[HEALTH] Kill switch activated after %d "
                                 "consecutive trailing stop failures",
-                                MAX_CONSECUTIVE_ERRORS,
+                                max_consecutive_errors,
                             )
                     last_trailing = now
 
@@ -1038,9 +1007,7 @@ class IBLiveTraderV4:
                     try:
                         self._scan_and_enter()
                     except Exception:
-                        self.logger.error(
-                            "[CYCLE] Error scanning signals", exc_info=True
-                        )
+                        self.logger.error("[CYCLE] Error scanning signals", exc_info=True)
                     last_scan = now
 
                 # ── Reconciliation ───────────────────────────────────
@@ -1048,9 +1015,7 @@ class IBLiveTraderV4:
                     try:
                         self._periodic_reconciliation()
                     except Exception:
-                        self.logger.error(
-                            "[CYCLE] Error in reconciliation", exc_info=True
-                        )
+                        self.logger.error("[CYCLE] Error in reconciliation", exc_info=True)
                     last_reconcile = now
 
                 # ── Heartbeat ────────────────────────────────────────
@@ -1137,9 +1102,7 @@ class IBLiveTraderV4:
             else:
                 print("\nNo new positions to import (state already in sync).")
 
-            print(
-                f"\nEquity: ${self.state.equity:,.2f} | Cash: ${self.state.cash:,.2f}"
-            )
+            print(f"\nEquity: ${self.state.equity:,.2f} | Cash: ${self.state.cash:,.2f}")
             print(f"Total positions: {len(self.positions)}")
         finally:
             self.connector.disconnect()
@@ -1157,17 +1120,11 @@ def main():
 
     if sys.platform == "win32":
         if hasattr(sys.stdout, "buffer"):
-            sys.stdout = io.TextIOWrapper(
-                sys.stdout.buffer, encoding="utf-8", errors="replace"
-            )
+            sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
         if hasattr(sys.stderr, "buffer"):
-            sys.stderr = io.TextIOWrapper(
-                sys.stderr.buffer, encoding="utf-8", errors="replace"
-            )
+            sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
-    parser = argparse.ArgumentParser(
-        description="IB Live V4 Trader — src/core integrated"
-    )
+    parser = argparse.ArgumentParser(description="IB Live V4 Trader — src/core integrated")
     parser.add_argument(
         "--portfolio",
         default=None,
@@ -1184,9 +1141,7 @@ def main():
         action="store_true",
         help="Log decisions but don't place orders",
     )
-    parser.add_argument(
-        "--status", action="store_true", help="Show current status and exit"
-    )
+    parser.add_argument("--status", action="store_true", help="Show current status and exit")
     parser.add_argument(
         "--interval",
         type=int,
@@ -1252,9 +1207,7 @@ def main():
     if args.reset:
         capital = virtual_equity or 10000.0
         print(f"Resetting IB Live V4 state for {portfolio_name}...")
-        status_printer.reset_state_files(
-            portfolio_name=portfolio_name, initial_capital=capital
-        )
+        status_printer.reset_state_files(portfolio_name=portfolio_name, initial_capital=capital)
         print("\nDone!")
         return
 
@@ -1322,9 +1275,7 @@ def main():
                 ib_timeout=ds_cfg.ib_timeout_seconds,
                 prefer_ib=True,
             )
-            logger.info(
-                "IB Data Fetcher enabled (3-tier: IB realtime -> delayed -> Yahoo)"
-            )
+            logger.info("IB Data Fetcher enabled (3-tier: IB realtime -> delayed -> Yahoo)")
         except Exception as e:
             logger.warning("Failed to init IBDataFetcher, using Yahoo only: %s", e)
 
@@ -1336,9 +1287,7 @@ def main():
         CircuitBreakerManager,
         config=app_cfg.circuit_breakers,
         initial_capital=virtual_equity or 10000.0,
-        state_file=PROJECT_ROOT
-        / "data"
-        / f"circuit_breaker_ib_{portfolio_name.lower()}.json",
+        state_file=PROJECT_ROOT / "data" / f"circuit_breaker_ib_{portfolio_name.lower()}.json",
     )
     scorer = _try_init(UnifiedSignalScorer)
 

@@ -15,19 +15,21 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 import asyncio
 import json
 import logging
-from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from telegram.ext import ContextTypes
 
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
 from telegram import Update
-from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from telegram_daemon import TradingTelegramBot
 
 logger = logging.getLogger(__name__)
@@ -43,9 +45,7 @@ except ImportError:
     FILE_LOCK_AVAILABLE = False
 
 
-def _locked_json_update(
-    filepath: Path, updater_fn: "Callable[[list[Any]], list[Any]]"
-) -> None:
+def _locked_json_update(filepath: Path, updater_fn: "Callable[[list[Any]], list[Any]]") -> None:
     """Read a JSON list file, apply updater_fn, and write back -- with file locking.
 
     Args:
@@ -80,7 +80,7 @@ def _locked_json_update(
 
 async def cmd_close(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Manual close position: /close SYMBOL [PORTFOLIO] or /close ALL PORTFOLIO"""
@@ -160,7 +160,7 @@ async def cmd_close(
                 ib_requests = [
                     {
                         "symbol": p["symbol"],
-                        "requested_at": datetime.now().isoformat(),
+                        "requested_at": datetime.now(tz=UTC).isoformat(),
                         "reason": "MANUAL_TELEGRAM_ALL",
                     }
                     for p in ib_positions
@@ -193,24 +193,23 @@ async def cmd_close(
                 await bot._safe_reply(update, f"No positions in {portfolio_filter}")
                 return
 
-            closed = []
-            for pos in positions:
-                closed.append(
-                    {
-                        "portfolio": target_portfolio.upper(),
-                        "symbol": pos.get("symbol"),
-                        "direction": pos.get("direction", "long"),
-                        "shares": pos.get("shares", 0),
-                        "entry_price": pos.get("entry_price", 0),
-                    }
-                )
+            closed = [
+                {
+                    "portfolio": target_portfolio.upper(),
+                    "symbol": pos.get("symbol"),
+                    "direction": pos.get("direction", "long"),
+                    "shares": pos.get("shares", 0),
+                    "entry_price": pos.get("entry_price", 0),
+                }
+                for pos in positions
+            ]
 
             close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
             new_requests = [
                 {
                     "symbol": c["symbol"],
                     "portfolio": c["portfolio"].lower(),
-                    "requested_at": datetime.now().isoformat(),
+                    "requested_at": datetime.now(tz=UTC).isoformat(),
                     "reason": "MANUAL_TELEGRAM_ALL",
                 }
                 for c in closed
@@ -233,11 +232,7 @@ async def cmd_close(
 
         # Original single-symbol close logic
         # Validate symbol
-        if (
-            not symbol
-            or len(symbol) > 15
-            or not all(c.isalnum() or c in ".-" for c in symbol)
-        ):
+        if not symbol or len(symbol) > 15 or not all(c.isalnum() or c in ".-" for c in symbol):
             await bot._safe_reply(update, "Invalid symbol format.")
             return
 
@@ -258,14 +253,14 @@ async def cmd_close(
             ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
             ib_req = {
                 "symbol": symbol,
-                "requested_at": datetime.now().isoformat(),
+                "requested_at": datetime.now(tz=UTC).isoformat(),
                 "reason": "MANUAL_TELEGRAM",
             }
 
             await asyncio.to_thread(
                 _locked_json_update,
                 ib_close_file,
-                lambda existing: existing + [ib_req],
+                lambda existing: [*existing, ib_req],
             )
             pos = found[0]
             msg = (
@@ -303,9 +298,7 @@ async def cmd_close(
             )
             for pos in positions:
                 pos_symbol = pos.get("symbol")
-                logger.info(
-                    f"Comparing '{pos_symbol}' == '{symbol}' -> {pos_symbol == symbol}"
-                )
+                logger.info(f"Comparing '{pos_symbol}' == '{symbol}' -> {pos_symbol == symbol}")
                 if pos_symbol == symbol:
                     closed.append(
                         {
@@ -323,12 +316,8 @@ async def cmd_close(
                 pdata = portfolios_dict.get(pname, {})
                 positions = pdata.get("position_details", [])
                 all_symbols.extend([f"{pname}: {p.get('symbol')}" for p in positions])
-            debug_info = (
-                f"\nSearched: {portfolios_to_check}\nFound symbols: {all_symbols}"
-            )
-            await bot._safe_reply(
-                update, f"No position found for {symbol}.{debug_info}"
-            )
+            debug_info = f"\nSearched: {portfolios_to_check}\nFound symbols: {all_symbols}"
+            await bot._safe_reply(update, f"No position found for {symbol}.{debug_info}")
             return
 
         # Write close request file
@@ -337,7 +326,7 @@ async def cmd_close(
             {
                 "symbol": c["symbol"],
                 "portfolio": c["portfolio"].lower(),
-                "requested_at": datetime.now().isoformat(),
+                "requested_at": datetime.now(tz=UTC).isoformat(),
                 "reason": "MANUAL_TELEGRAM",
             }
             for c in closed
@@ -354,9 +343,7 @@ async def cmd_close(
 
         msg = "<b>Close request queued</b>\n\n"
         for c in closed:
-            msg += (
-                f"\U0001f4e4 {c['portfolio']}: {c['symbol']} {c['direction'].upper()}\n"
-            )
+            msg += f"\U0001f4e4 {c['portfolio']}: {c['symbol']} {c['direction'].upper()}\n"
             msg += f"   {c['shares']:.2f} shares @ ${c['entry_price']:.2f}\n"
 
         # Also close from IB if no specific portfolio was requested
@@ -371,14 +358,14 @@ async def cmd_close(
                     ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
                     ib_req = {
                         "symbol": symbol,
-                        "requested_at": datetime.now().isoformat(),
+                        "requested_at": datetime.now(tz=UTC).isoformat(),
                         "reason": "MANUAL_TELEGRAM",
                     }
 
                     await asyncio.to_thread(
                         _locked_json_update,
                         ib_close_file,
-                        lambda existing: existing + [ib_req],
+                        lambda existing: [*existing, ib_req],
                     )
                     ib_pos = ib_found[0]
                     msg += (
@@ -404,7 +391,7 @@ async def cmd_close(
 
 async def cmd_pause(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Pause trading: creates STOP_TRADING file to halt all new entries."""
@@ -415,9 +402,7 @@ async def cmd_pause(
     try:
         stop_file = PROJECT_ROOT / "STOP_TRADING"
         stop_file.write_text(
-            f"PAUSED via Telegram\n"
-            f"Time: {datetime.now().isoformat()}\n"
-            f"User: Manual pause\n"
+            f"PAUSED via Telegram\nTime: {datetime.now(tz=UTC).isoformat()}\nUser: Manual pause\n"
         )
         await bot._safe_reply(
             update,
@@ -440,7 +425,7 @@ async def cmd_pause(
 
 async def cmd_resume(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
     """Resume trading: removes STOP_TRADING file to allow new entries."""

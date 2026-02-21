@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +31,7 @@ def classify_symbol(symbol: str) -> str:
     """Classify symbol into a region (US, EU, ASIA, or CRYPTO)."""
     if symbol.endswith("-USD"):
         return "CRYPTO"
-    elif any(
+    if any(
         symbol.endswith(s)
         for s in [
             ".L",
@@ -50,12 +50,9 @@ def classify_symbol(symbol: str) -> str:
         ]
     ):
         return "EU"
-    elif any(
-        symbol.endswith(s) for s in [".T", ".HK", ".SI", ".NS", ".KS", ".AX", ".TW"]
-    ):
+    if any(symbol.endswith(s) for s in [".T", ".HK", ".SI", ".NS", ".KS", ".AX", ".TW"]):
         return "ASIA"
-    else:
-        return "US"
+    return "US"
 
 
 # =============================================================================
@@ -176,9 +173,7 @@ def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
             trade["portfolio"] = short_name
             trade["region"] = classify_symbol(trade["symbol"])
             try:
-                exit_dt = datetime.fromisoformat(
-                    trade["exit_time"].replace("Z", "+00:00")
-                )
+                exit_dt = datetime.fromisoformat(trade["exit_time"])
                 trade["exit_date"] = exit_dt.strftime("%Y-%m-%d")
             except (ValueError, TypeError, KeyError):
                 trade["exit_date"] = "unknown"
@@ -203,9 +198,9 @@ def print_portfolio_table(trades: list[dict[str, Any]], portfolio: str) -> None:
     dates = sorted({t["exit_date"] for t in pf_trades})
 
     # Header
-    print(f"\n{'='*120}")
+    print(f"\n{'=' * 120}")
     print(f"  {portfolio} PORTFOLIO")
-    print(f"{'='*120}")
+    print(f"{'=' * 120}")
     print(
         f"{'Date':<12}{'Trades':>7}{'PnL':>10}{'WR%':>6}{'MaxW':>9}{'MaxL':>9}{'Long':>6}{'Short':>6}{'WR_L':>6}{'WR_S':>6}{'US':>5}{'US$':>8}{'EU':>4}{'EU$':>8}{'CR':>4}{'CR$':>8}{'AS':>4}{'AS$':>8}"
     )
@@ -300,9 +295,7 @@ def print_summary(
     # Grand total
     print("-" * 80)
     all_stats = calc_stats(trades)
-    print(
-        f"{'TOTAL':<12}{all_stats['trades']:>8}{total_pnl_sum:>+12.0f}{all_stats['wr']:>7.0f}%"
-    )
+    print(f"{'TOTAL':<12}{all_stats['trades']:>8}{total_pnl_sum:>+12.0f}{all_stats['wr']:>7.0f}%")
 
 
 def print_region_breakdown(trades: list[dict[str, Any]]) -> None:
@@ -319,12 +312,8 @@ def print_region_breakdown(trades: list[dict[str, Any]]) -> None:
         region_trades = [t for t in trades if t["region"] == region]
         stats = calc_stats(region_trades)
 
-        long_str = (
-            f"{stats['longs']} ({stats['wr_long']:.0f}%/${stats['pnl_long']:+.0f})"
-        )
-        short_str = (
-            f"{stats['shorts']} ({stats['wr_short']:.0f}%/${stats['pnl_short']:+.0f})"
-        )
+        long_str = f"{stats['longs']} ({stats['wr_long']:.0f}%/${stats['pnl_long']:+.0f})"
+        short_str = f"{stats['shorts']} ({stats['wr_short']:.0f}%/${stats['pnl_short']:+.0f})"
 
         print(
             f"{region:<10}{stats['trades']:>8}{stats['pnl']:>+12.0f}{stats['wr']:>7.0f}%{long_str:<20}{short_str:<20}"
@@ -351,7 +340,7 @@ def print_daily_breakdown(trades: list[dict[str, Any]]) -> None:
 def output_json(trades: list[dict[str, Any]]) -> None:
     """Output all stats as JSON."""
     result = {
-        "generated": datetime.now().isoformat(),
+        "generated": datetime.now(tz=UTC).isoformat(),
         "total_trades": len(trades),
         "portfolios": {},
         "regions": {},

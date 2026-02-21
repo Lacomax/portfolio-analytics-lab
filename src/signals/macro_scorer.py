@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -82,7 +82,7 @@ def _fetch_ticker_data(ticker: str, days: int = HISTORY_DAYS) -> pd.DataFrame | 
     try:
         import yfinance as yf
 
-        end = datetime.now(tz=timezone.utc)
+        end = datetime.now(tz=UTC)
         start = end - timedelta(days=days)
         start_str = start.strftime("%Y-%m-%d")
         end_str = end.strftime("%Y-%m-%d")
@@ -148,10 +148,7 @@ class MacroScorer:
             return 0.0
 
         now = time.monotonic()
-        if (
-            self._cache_score is not None
-            and (now - self._cache_time) < CACHE_TTL_SECONDS
-        ):
+        if self._cache_score is not None and (now - self._cache_time) < CACHE_TTL_SECONDS:
             return self._cache_score
 
         score, has_data = self._compute_score()
@@ -164,7 +161,7 @@ class MacroScorer:
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
-    def _compute_score(self) -> tuple[float, bool]:  # noqa: C901
+    def _compute_score(self) -> tuple[float, bool]:
         """Fetch BHP, copper, VIX, HYG, LQD and compute composite z-score."""
         bhp_df = _fetch_ticker_data(TICKERS["bhp"])
         copper_df = _fetch_ticker_data(TICKERS["copper"])

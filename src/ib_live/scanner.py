@@ -20,11 +20,10 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Any, Protocol
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Protocol
 
 from src.core.constants import (
     BULL_ETFS,
@@ -58,9 +57,6 @@ from src.core.symbol_registry import (
     is_futures,
     is_leveraged_etf,
 )
-from src.core.trading_config import TradingConfig
-from src.core.types import Trade
-from src.ibkr.position_bridge import IBPositionBridge
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 
 try:
@@ -85,6 +81,13 @@ from src.ib_live.constants import (
 )
 from src.ib_live.state_manager import build_snapshot
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from src.core.trading_config import TradingConfig
+    from src.core.types import Trade
+    from src.ibkr.position_bridge import IBPositionBridge
+
 logger = logging.getLogger(__name__)
 
 # Per-market scorer cache: market group -> ScorerLike instance
@@ -98,9 +101,7 @@ ENTRY_REJECTION_TTL = 86400.0
 entry_rejection_cache: dict[str, float] = {}
 
 
-def _get_scorer_for_symbol(
-    symbol: str, config: TradingConfig, fallback: ScorerLike
-) -> ScorerLike:
+def _get_scorer_for_symbol(symbol: str, config: TradingConfig, fallback: ScorerLike) -> ScorerLike:
     """Get or create a scorer with per-market indicator params.
 
     Caches one scorer per market group (e.g. crypto, us_stock, european)
@@ -124,9 +125,7 @@ def _get_scorer_for_symbol(
             try:
                 from src.signals.unified_scorer import UnifiedSignalScorer
 
-                _ib_scorer_cache[market] = UnifiedSignalScorer.from_params(
-                    indicator_params
-                )
+                _ib_scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
             except ImportError:
                 _ib_scorer_cache[market] = fallback
         else:
@@ -162,9 +161,7 @@ class CircuitBreakerLike(Protocol):
 class CalendarLike(Protocol):
     """Protocol for trading calendar (optional dependency)."""
 
-    def should_close_for_eod(
-        self, symbol: str, minutes_before_close: int
-    ) -> tuple[bool, str]: ...
+    def should_close_for_eod(self, symbol: str, minutes_before_close: int) -> tuple[bool, str]: ...
 
     def is_safe_to_trade(self, symbol: str) -> Any: ...
 
@@ -174,9 +171,7 @@ class CalendarLike(Protocol):
 class SectorRegimeLike(Protocol):
     """Protocol for sector regime detector (optional dependency)."""
 
-    def should_trade_with_sector(
-        self, symbol: str, direction: str
-    ) -> tuple[bool, Any, str]: ...
+    def should_trade_with_sector(self, symbol: str, direction: str) -> tuple[bool, Any, str]: ...
 
 
 class ScorerLike(Protocol):
@@ -190,9 +185,7 @@ class DataFetcherLike(Protocol):
 
     def fetch(self, symbol: str, period: str, interval: str) -> Any: ...
 
-    def fetch_batch(
-        self, symbols: list[str], interval: str, period: str
-    ) -> dict[str, Any]: ...
+    def fetch_batch(self, symbols: list[str], interval: str, period: str) -> dict[str, Any]: ...
 
 
 # =========================================================================
@@ -320,7 +313,7 @@ def check_io_entry_criteria(
     circuit_breaker: CircuitBreakerLike | None,
     calendar: CalendarLike | None,
     sector_regime: SectorRegimeLike | None,
-    portfolio_name: str,
+    portfolio_name: str,  # noqa: ARG001
     cooling_until: datetime | None,
     day_start_equity: float,
     equity: float,
@@ -396,13 +389,12 @@ def check_io_entry_criteria(
                         notify_fn(f"CIRCUIT BREAKER -- {cb_reason}")
                     state_updates["cb_notified"] = True
                 return False, f"Circuit breaker: {cb_reason}", state_updates
-            else:
-                # CB cleared -- notify once on recovery
-                if cb_notified:
-                    if notify_fn:
-                        notify_fn("CIRCUIT BREAKER cleared -- trading resumed")
-                    state_updates["cb_notified"] = False
-                    state_updates["cb_reason"] = ""
+            # CB cleared -- notify once on recovery
+            if cb_notified:
+                if notify_fn:
+                    notify_fn("CIRCUIT BREAKER cleared -- trading resumed")
+                state_updates["cb_notified"] = False
+                state_updates["cb_reason"] = ""
         except Exception as e:
             _log.warning("Circuit breaker check error (fail-close): %s", e)
             return False, "Circuit breaker error (fail-close)", state_updates
@@ -412,8 +404,7 @@ def check_io_entry_criteria(
         daily_pnl_pct = ((equity - day_start_equity) / day_start_equity) * 100
         if daily_pnl_pct <= config.risk.daily_loss_limit_pct:
             reason = (
-                f"Daily loss limit ({daily_pnl_pct:.1f}% <= "
-                f"{config.risk.daily_loss_limit_pct}%)"
+                f"Daily loss limit ({daily_pnl_pct:.1f}% <= {config.risk.daily_loss_limit_pct}%)"
             )
             _log.warning("[IB] %s: %s", symbol, reason)
             return False, reason, state_updates
@@ -431,14 +422,14 @@ def check_io_entry_criteria(
             return False, reason, state_updates
 
     # Cooling period (smart cooldown: 3 losses > $3 = 30min pause)
-    if cooling_until and datetime.now() < cooling_until:
-        remaining = (cooling_until - datetime.now()).total_seconds() / 60
+    if cooling_until and datetime.now(tz=UTC) < cooling_until:
+        remaining = (cooling_until - datetime.now(tz=UTC)).total_seconds() / 60
         if not cooling_notified:
             if notify_fn:
                 notify_fn(f"COOLING -- {remaining:.0f}min pause (consecutive losses)")
             state_updates["cooling_notified"] = True
         return False, f"Cooling ({remaining:.0f}min)", state_updates
-    elif cooling_until:
+    if cooling_until:
         # Cooling period expired -- reset state
         state_updates["cooling_until"] = None
         state_updates["consecutive_losses"] = 0
@@ -472,7 +463,7 @@ def check_io_entry_criteria(
     # Recently closed cooldown
     if symbol in recently_closed:
         closed_time = recently_closed[symbol]
-        elapsed = datetime.now() - closed_time
+        elapsed = datetime.now(tz=UTC) - closed_time
         if elapsed < timedelta(minutes=REOPEN_COOLDOWN_MINUTES):
             remaining = REOPEN_COOLDOWN_MINUTES - elapsed.total_seconds() / 60
             return False, f"Cooldown ({remaining:.0f}min)", state_updates
@@ -481,9 +472,7 @@ def check_io_entry_criteria(
     # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
     if not _eod_exempt and sector_regime:
         try:
-            can_trade, _, sector_reason = sector_regime.should_trade_with_sector(
-                symbol, direction
-            )
+            can_trade, _, sector_reason = sector_regime.should_trade_with_sector(symbol, direction)
             if not can_trade:
                 return False, f"Sector: {sector_reason}", state_updates
         except Exception as e:
@@ -671,9 +660,7 @@ def can_enter(
 
     leveraged_set = set(leveraged_etfs) if leveraged_etfs else set()
     leveraged_count = sum(
-        1
-        for b in positions.values()
-        if is_leveraged_etf(b.symbol, leveraged_set=leveraged_set)
+        1 for b in positions.values() if is_leveraged_etf(b.symbol, leveraged_set=leveraged_set)
     )
 
     common_kw: dict[str, Any] = {
@@ -696,9 +683,7 @@ def can_enter(
     }
     func = dispatch.get(portfolio_name)
     if func is None:
-        return EntryDecision(
-            can_enter=False, reason=f"Unknown portfolio: {portfolio_name}"
-        )
+        return EntryDecision(can_enter=False, reason=f"Unknown portfolio: {portfolio_name}")
 
     # SMART/HYBRID/MAX need df for A2/A3 momentum/volume checks
     if portfolio_name in ("SMART", "HYBRID", "MAX"):
@@ -722,7 +707,7 @@ def calculate_shares(
     config: TradingConfig,
     trades: list[Trade],
     current_regime: str,
-    current_vix: float,
+    current_vix: float,  # noqa: ARG001
     log: logging.Logger | None = None,
 ) -> float:
     """Calculate position size using src/core sizer.
@@ -799,12 +784,7 @@ def calculate_shares(
         from src.core.symbol_registry import get_forex_spec
 
         fx_spec = get_forex_spec(symbol)
-        if (
-            fx_spec
-            and atr > 0
-            and fx_spec.pip_size is not None
-            and fx_spec.min_lot is not None
-        ):
+        if fx_spec and atr > 0 and fx_spec.pip_size is not None and fx_spec.min_lot is not None:
             return calculate_forex_size(
                 equity=equity,
                 price=entry_price,
@@ -996,9 +976,7 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
         else:
             # Direct call on main thread (required for IB data fetcher)
             try:
-                fetch_results[tf] = data_fetcher.fetch_batch(
-                    tf_symbols, interval=tf, period=period
-                )
+                fetch_results[tf] = data_fetcher.fetch_batch(tf_symbols, interval=tf, period=period)
             except Exception as e:
                 _log.error("Batch fetch FAILED (%s): %s", tf, e)
                 fetch_results[tf] = {}
@@ -1047,10 +1025,10 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
 
                 # Convert Yahoo local-currency prices to USD for intl stocks
                 # (e.g., .JO=ZAR, .L=GBp, .T=JPY). No-op for US/crypto.
-                sig["entry_price"] = get_price_in_usd(sig["entry_price"], sym)
-                sig["stop_loss"] = get_price_in_usd(sig["stop_loss"], sym)
-                sig["target"] = get_price_in_usd(sig["target"], sym)
-                sig["atr"] = get_price_in_usd(sig["atr"], sym)
+                sig["entry_price"] = get_price_in_usd(float(sig["entry_price"]), sym)
+                sig["stop_loss"] = get_price_in_usd(float(sig["stop_loss"]), sym)
+                sig["target"] = get_price_in_usd(float(sig["target"]), sym)
+                sig["atr"] = get_price_in_usd(float(sig["atr"]), sym)
 
                 # Validate signal integrity
                 if validate_signal is not None and not validate_signal(
@@ -1109,9 +1087,8 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
                     (time.time() - cached_ts) / 3600,
                 )
                 continue
-            else:
-                # TTL expired — remove from cache and allow retry
-                del entry_rejection_cache[sym]
+            # TTL expired — remove from cache and allow retry
+            del entry_rejection_cache[sym]
 
         # Stage 1: I/O checks (circuit breakers, calendar, VIX, cooldown)
         ok, reason, state_updates = check_io_entry_criteria(
@@ -1165,13 +1142,11 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
             if _live_price is None or _live_price <= 0:
                 _log.info("[IB] %s: No live price (market may be on holiday)", sym)
                 if log_decision_fn:
-                    log_decision_fn(
-                        "SKIP", sym, "No live price (market may be on holiday)"
-                    )
+                    log_decision_fn("SKIP", sym, "No live price (market may be on holiday)")
                 continue
 
         # Correlation check: hardcoded pairs (vs positions + cycle) + statistical (vs cycle)
-        corr_ok, corr_reason = check_intra_cycle_correlation(
+        corr_ok, _corr_reason = check_intra_cycle_correlation(
             symbol=sym,
             positions=positions,
             cycle_entries=cycle_entries,

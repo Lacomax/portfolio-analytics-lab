@@ -15,8 +15,9 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 import logging
 from typing import TYPE_CHECKING
 
-from src.paper_trading.constants import STATE_FILE
 from telegram.ext import ContextTypes
+
+from src.paper_trading.constants import STATE_FILE
 
 if TYPE_CHECKING:
     from telegram_daemon import TradingTelegramBot
@@ -92,9 +93,7 @@ async def check_notifications(
             msg = format_notification_message(notif)
             success = await bot._send_with_retry(context, msg)
             if success:
-                logger.info(
-                    f"Sent notification: {notif.get('type')} {notif.get('symbol')}"
-                )
+                logger.info(f"Sent notification: {notif.get('type')} {notif.get('symbol')}")
             else:
                 logger.warning(
                     f"Failed to send notification: {notif.get('type')} {notif.get('symbol')}"

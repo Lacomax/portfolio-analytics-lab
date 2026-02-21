@@ -25,7 +25,7 @@ Design:
     - Side effects (Telegram, logging, state save) handled by caller
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from src.core.commission import calculate_commission
 from src.core.symbol_registry import (
@@ -91,11 +91,7 @@ def evaluate_exit(
     # is correctly recorded as STOP_LOSS, not TIME_EXIT.  The stop is
     # evaluated at its PREVIOUS-cycle level; trailing-stop updates (steps
     # 5-7) happen after this check, which is correct.
-    stop = (
-        position.trailing_stop
-        if position.trailing_stop is not None
-        else position.stop_loss
-    )
+    stop = position.trailing_stop if position.trailing_stop is not None else position.stop_loss
     # Guard: only check stop if we have a valid stop price (> 0)
     if stop is not None and stop > 0:
         stop_result = _check_stop_hit(position, current_price, stop)
@@ -138,9 +134,7 @@ def evaluate_exit(
     # --- 2c. Time-based exit for non-crypto futures (config-driven) ---
     if is_futures(sym) and not is_crypto_futures(sym):
         futures_max_hold = config.met_futures.max_hold_hours
-        if _check_time_exit(
-            position, futures_max_hold, now, current_bar, bar_size_hours
-        ):
+        if _check_time_exit(position, futures_max_hold, now, current_bar, bar_size_hours):
             return ExitDecision(
                 should_exit=True,
                 exit_reason=f"{ExitReason.TIME_EXIT} (futures >{futures_max_hold}h)",
@@ -174,14 +168,9 @@ def evaluate_exit(
             atr_mult = min(atr_mult, ec.tier1_multiplier)
 
     # --- 6. Dynamic breakeven (portfolio-aware) ---
-    dynamic_breakeven_pct = _calculate_dynamic_breakeven_pct(
-        position, config, portfolio_name
-    )
+    dynamic_breakeven_pct = _calculate_dynamic_breakeven_pct(position, config, portfolio_name)
 
-    if (
-        pnl_pct >= (dynamic_breakeven_pct - config.float_epsilon)
-        and not position.at_breakeven
-    ):
+    if pnl_pct >= (dynamic_breakeven_pct - config.float_epsilon) and not position.at_breakeven:
         _move_to_breakeven(position)
 
     # --- 7. ATR-based trailing stop ---
@@ -276,9 +265,15 @@ def _check_time_exit(
         bar_size_hours: Hours per bar for backtest mode (default 4.0 for crypto 4H).
     """
     if now is not None and position.entry_time is not None:
-        hold_hours = (now - position.entry_time).total_seconds() / 3600
+        entry = position.entry_time
+        # Normalize tz awareness: both must be aware or both naive
+        if now.tzinfo is not None and entry.tzinfo is None:
+            entry = entry.replace(tzinfo=UTC)
+        elif now.tzinfo is None and entry.tzinfo is not None:
+            now = now.replace(tzinfo=UTC)
+        hold_hours = (now - entry).total_seconds() / 3600
         return hold_hours >= max_hold_hours
-    elif current_bar is not None and position.entry_bar is not None:
+    if current_bar is not None and position.entry_bar is not None:
         bars_held = current_bar - position.entry_bar
         approx_hours = bars_held * bar_size_hours
         return approx_hours >= max_hold_hours
@@ -307,7 +302,13 @@ def _check_smart_time_exit(
 
     exceeded = False
     if now is not None and position.entry_time is not None:
-        hold_hours = (now - position.entry_time).total_seconds() / 3600
+        entry = position.entry_time
+        _now = now
+        if _now.tzinfo is not None and entry.tzinfo is None:
+            entry = entry.replace(tzinfo=UTC)
+        elif _now.tzinfo is None and entry.tzinfo is not None:
+            _now = _now.replace(tzinfo=UTC)
+        hold_hours = (_now - entry).total_seconds() / 3600
         exceeded = hold_hours >= max_hold
     elif current_bar is not None and position.entry_bar is not None:
         bars_held = current_bar - position.entry_bar
@@ -365,18 +366,14 @@ def _move_to_breakeven(position: Position) -> None:
     exit_commission_estimate = position.entry_commission
     total_commissions = position.entry_commission + exit_commission_estimate
     effective_units = position.shares * position.multiplier
-    commission_per_price_unit = (
-        total_commissions / effective_units if effective_units > 0 else 0
-    )
+    commission_per_price_unit = total_commissions / effective_units if effective_units > 0 else 0
 
     if position.direction == "long":
         breakeven_price = position.entry_price + commission_per_price_unit
         position.trailing_stop = max(position.trailing_stop or 0, breakeven_price)
     else:
         breakeven_price = position.entry_price - commission_per_price_unit
-        current_stop = (
-            position.trailing_stop if position.trailing_stop else position.entry_price
-        )
+        current_stop = position.trailing_stop if position.trailing_stop else position.entry_price
         position.trailing_stop = min(current_stop, breakeven_price)
 
     position.at_breakeven = True
@@ -410,11 +407,7 @@ def _check_stop_hit(
     """Check if stop loss or trailing stop has been hit."""
     if position.direction == "long":
         if current_price <= stop:
-            reason = (
-                ExitReason.TRAILING_STOP
-                if position.at_breakeven
-                else ExitReason.STOP_LOSS
-            )
+            reason = ExitReason.TRAILING_STOP if position.at_breakeven else ExitReason.STOP_LOSS
             # Use min(price, stop) for realistic gap-down fills
             exit_price = min(current_price, stop)
             return ExitDecision(
@@ -422,20 +415,15 @@ def _check_stop_hit(
                 exit_reason=reason,
                 exit_price=exit_price,
             )
-    else:
-        if current_price >= stop:
-            reason = (
-                ExitReason.TRAILING_STOP
-                if position.at_breakeven
-                else ExitReason.STOP_LOSS
-            )
-            # Use max(price, stop) for realistic gap-up fills
-            exit_price = max(current_price, stop)
-            return ExitDecision(
-                should_exit=True,
-                exit_reason=reason,
-                exit_price=exit_price,
-            )
+    elif current_price >= stop:
+        reason = ExitReason.TRAILING_STOP if position.at_breakeven else ExitReason.STOP_LOSS
+        # Use max(price, stop) for realistic gap-up fills
+        exit_price = max(current_price, stop)
+        return ExitDecision(
+            should_exit=True,
+            exit_reason=reason,
+            exit_price=exit_price,
+        )
 
     return None
 
@@ -456,12 +444,11 @@ def _check_target_hit(
                 exit_reason=ExitReason.TARGET,
                 exit_price=position.target,
             )
-    else:
-        if current_price <= position.target:
-            return ExitDecision(
-                should_exit=True,
-                exit_reason=ExitReason.TARGET,
-                exit_price=position.target,
-            )
+    elif current_price <= position.target:
+        return ExitDecision(
+            should_exit=True,
+            exit_reason=ExitReason.TARGET,
+            exit_price=position.target,
+        )
 
     return None

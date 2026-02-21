@@ -1,6 +1,6 @@
 """Tests for ibkr/position_bridge.py — IBPositionBridge and IBOrderState."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -170,13 +170,13 @@ class TestBridgeSerialization:
     def test_round_trip_with_datetime(self, sample_bridge):
         data = sample_bridge.to_dict()
         restored = IBPositionBridge.from_dict(data)
-        assert restored.position.entry_time == datetime(2026, 2, 6, 10, 30)
+        assert restored.position.entry_time == datetime(2026, 2, 6, 10, 30, tzinfo=UTC)
 
     def test_round_trip_with_stop_check_time(self, sample_bridge):
         sample_bridge.orders.last_stop_check = datetime(2026, 2, 6, 11, 0)
         data = sample_bridge.to_dict()
         restored = IBPositionBridge.from_dict(data)
-        assert restored.orders.last_stop_check == datetime(2026, 2, 6, 11, 0)
+        assert restored.orders.last_stop_check == datetime(2026, 2, 6, 11, 0, tzinfo=UTC)
 
     def test_round_trip_minimal_position(self):
         """Minimal position with only required fields."""

@@ -13,21 +13,19 @@ Usage:
 import argparse
 import json
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 
 def load_decisions(days: int = 90) -> list[dict]:
     """Load decisions from v4_decisions.jsonl."""
-    decisions_path = (
-        Path(__file__).resolve().parent.parent / "data" / "v4_decisions.jsonl"
-    )
+    decisions_path = Path(__file__).resolve().parent.parent / "data" / "v4_decisions.jsonl"
 
     if not decisions_path.exists():
         print(f"Warning: {decisions_path} not found")
         return []
 
-    cutoff = datetime.now() - timedelta(days=days)
+    cutoff = datetime.now(tz=UTC) - timedelta(days=days)
     decisions = []
 
     with open(decisions_path) as f:
@@ -52,9 +50,7 @@ def load_decisions(days: int = 90) -> list[dict]:
 
 def load_portfolio_state() -> dict:
     """Load current portfolio state from paper_trading_v4.json."""
-    state_path = (
-        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
-    )
+    state_path = Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
 
     if not state_path.exists():
         return {}
@@ -77,12 +73,8 @@ def extract_trades(state: dict) -> list[dict]:
             trade_copy["portfolio"] = pf_name.upper()
             # Parse entry/exit times
             try:
-                trade_copy["_entry_dt"] = datetime.fromisoformat(
-                    trade.get("entry_time", "")
-                )
-                trade_copy["_exit_dt"] = datetime.fromisoformat(
-                    trade.get("exit_time", "")
-                )
+                trade_copy["_entry_dt"] = datetime.fromisoformat(trade.get("entry_time", ""))
+                trade_copy["_exit_dt"] = datetime.fromisoformat(trade.get("exit_time", ""))
             except (ValueError, TypeError):
                 pass
             trades.append(trade_copy)
@@ -173,9 +165,7 @@ def analyze_by_day_of_week(trades: list[dict]) -> dict:
 
 def analyze_by_portfolio(trades: list[dict]) -> dict:
     """Analyze performance by portfolio."""
-    by_portfolio = defaultdict(
-        lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0, "trades": []}
-    )
+    by_portfolio = defaultdict(lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0, "trades": []})
 
     for trade in trades:
         portfolio = trade.get("portfolio", "UNKNOWN")
@@ -270,9 +260,7 @@ def analyze_hold_time(trades: list[dict]) -> dict:
     return {
         "avg_hold_winners_hours": sum(winners) / len(winners) if winners else 0,
         "avg_hold_losers_hours": sum(losers) / len(losers) if losers else 0,
-        "median_hold_winners_hours": sorted(winners)[len(winners) // 2]
-        if winners
-        else 0,
+        "median_hold_winners_hours": sorted(winners)[len(winners) // 2] if winners else 0,
         "median_hold_losers_hours": sorted(losers)[len(losers) // 2] if losers else 0,
         "total_winners": len(winners),
         "total_losers": len(losers),
@@ -309,7 +297,7 @@ def save_results(results: dict, output_path: Path) -> None:
     """Save analysis results to markdown file."""
     with open(output_path, "w") as f:
         f.write("# Trade Pattern Analysis\n\n")
-        f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+        f.write(f"**Generated:** {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}\n\n")
         f.write("---\n\n")
 
         # Summary
@@ -320,16 +308,12 @@ def save_results(results: dict, output_path: Path) -> None:
         # By Portfolio
         if "by_portfolio" in results:
             f.write("## Performance by Portfolio\n\n")
-            f.write(
-                "| Portfolio | Trades | Win Rate | Total P&L | Avg P&L | Profit Factor |\n"
+            f.write("| Portfolio | Trades | Win Rate | Total P&L | Avg P&L | Profit Factor |\n")
+            f.write("|-----------|--------|----------|-----------|---------|---------------|\n")
+            f.writelines(
+                f"| {portfolio} | {data['trades']} | {data['win_rate']:.1f}% | ${data['total_pnl']:.2f} | ${data['avg_pnl']:.2f} | {data['profit_factor']:.2f} |\n"
+                for portfolio, data in sorted(results["by_portfolio"].items())
             )
-            f.write(
-                "|-----------|--------|----------|-----------|---------|---------------|\n"
-            )
-            for portfolio, data in sorted(results["by_portfolio"].items()):
-                f.write(
-                    f"| {portfolio} | {data['trades']} | {data['win_rate']:.1f}% | ${data['total_pnl']:.2f} | ${data['avg_pnl']:.2f} | {data['profit_factor']:.2f} |\n"
-                )
             f.write("\n")
 
         # By Asset Type
@@ -337,10 +321,10 @@ def save_results(results: dict, output_path: Path) -> None:
             f.write("## Performance by Asset Type\n\n")
             f.write("| Type | Trades | Win Rate | Total P&L | Avg P&L |\n")
             f.write("|------|--------|----------|-----------|--------|\n")
-            for asset_type, data in results["by_asset_type"].items():
-                f.write(
-                    f"| {asset_type.capitalize()} | {data['trades']} | {data['win_rate']:.1f}% | ${data['total_pnl']:.2f} | ${data['avg_pnl']:.2f} |\n"
-                )
+            f.writelines(
+                f"| {asset_type.capitalize()} | {data['trades']} | {data['win_rate']:.1f}% | ${data['total_pnl']:.2f} | ${data['avg_pnl']:.2f} |\n"
+                for asset_type, data in results["by_asset_type"].items()
+            )
             f.write("\n")
 
         # By Day of Week
@@ -348,21 +332,21 @@ def save_results(results: dict, output_path: Path) -> None:
             f.write("## Performance by Day of Week\n\n")
             f.write("| Day | Trades | Win Rate | Total P&L | Avg P&L |\n")
             f.write("|-----|--------|----------|-----------|--------|\n")
-            for day, data in results["by_day"].items():
-                f.write(
-                    f"| {day} | {data['trades']} | {data['win_rate']:.1f}% | ${data['total_pnl']:.2f} | ${data['avg_pnl']:.2f} |\n"
-                )
+            f.writelines(
+                f"| {day} | {data['trades']} | {data['win_rate']:.1f}% | ${data['total_pnl']:.2f} | ${data['avg_pnl']:.2f} |\n"
+                for day, data in results["by_day"].items()
+            )
             f.write("\n")
 
         # By Hour
-        if "by_hour" in results and results["by_hour"]:
+        if results.get("by_hour"):
             f.write("## Performance by Hour (Entry Time)\n\n")
             f.write("| Hour | Trades | Win Rate | Total P&L |\n")
             f.write("|------|--------|----------|-----------|\n")
-            for hour, data in sorted(results["by_hour"].items()):
-                f.write(
-                    f"| {hour:02d}:00 | {data['trades']} | {data['win_rate']:.1f}% | ${data['total_pnl']:.2f} |\n"
-                )
+            f.writelines(
+                f"| {hour:02d}:00 | {data['trades']} | {data['win_rate']:.1f}% | ${data['total_pnl']:.2f} |\n"
+                for hour, data in sorted(results["by_hour"].items())
+            )
             f.write("\n")
 
         # Hold Time
@@ -385,12 +369,12 @@ def save_results(results: dict, output_path: Path) -> None:
             f.write("## Exit Reason Distribution\n\n")
             f.write("| Exit Reason | Count | Win Rate | Avg P&L |\n")
             f.write("|-------------|-------|----------|--------|\n")
-            for reason, data in sorted(
-                results["exit_reasons"].items(), key=lambda x: -x[1]["count"]
-            ):
-                f.write(
-                    f"| {reason} | {data['count']} | {data['win_rate']:.1f}% | ${data['avg_pnl']:.2f} |\n"
+            f.writelines(
+                f"| {reason} | {data['count']} | {data['win_rate']:.1f}% | ${data['avg_pnl']:.2f} |\n"
+                for reason, data in sorted(
+                    results["exit_reasons"].items(), key=lambda x: -x[1]["count"]
                 )
+            )
             f.write("\n")
 
         # Recommendations
@@ -398,29 +382,19 @@ def save_results(results: dict, output_path: Path) -> None:
         f.write("## Recommendations\n\n")
 
         # Best day
-        if "by_day" in results and results["by_day"]:
-            best_day = max(
-                results["by_day"].items(), key=lambda x: x[1].get("win_rate", 0)
-            )
-            worst_day = min(
-                results["by_day"].items(), key=lambda x: x[1].get("win_rate", 100)
-            )
-            f.write(
-                f"- **Best day:** {best_day[0]} ({best_day[1]['win_rate']:.1f}% win rate)\n"
-            )
-            f.write(
-                f"- **Worst day:** {worst_day[0]} ({worst_day[1]['win_rate']:.1f}% win rate)\n"
-            )
+        if results.get("by_day"):
+            best_day = max(results["by_day"].items(), key=lambda x: x[1].get("win_rate", 0))
+            worst_day = min(results["by_day"].items(), key=lambda x: x[1].get("win_rate", 100))
+            f.write(f"- **Best day:** {best_day[0]} ({best_day[1]['win_rate']:.1f}% win rate)\n")
+            f.write(f"- **Worst day:** {worst_day[0]} ({worst_day[1]['win_rate']:.1f}% win rate)\n")
 
         # Best portfolio
-        if "by_portfolio" in results and results["by_portfolio"]:
+        if results.get("by_portfolio"):
             best_pf = max(
                 results["by_portfolio"].items(),
                 key=lambda x: x[1].get("profit_factor", 0),
             )
-            f.write(
-                f"- **Best portfolio:** {best_pf[0]} (PF: {best_pf[1]['profit_factor']:.2f})\n"
-            )
+            f.write(f"- **Best portfolio:** {best_pf[0]} (PF: {best_pf[1]['profit_factor']:.2f})\n")
 
         f.write("\n")
 
@@ -436,7 +410,7 @@ def main():
     print("=" * 60)
     print("TRADE PATTERN ANALYSIS")
     print("=" * 60)
-    print(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"Date: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"Period: Last {args.days} days")
 
     # Load data
@@ -445,11 +419,7 @@ def main():
     trades = extract_trades(state)
 
     if args.portfolio:
-        trades = [
-            t
-            for t in trades
-            if t.get("portfolio", "").upper() == args.portfolio.upper()
-        ]
+        trades = [t for t in trades if t.get("portfolio", "").upper() == args.portfolio.upper()]
         print(f"Filtered to {args.portfolio}: {len(trades)} trades")
     else:
         print(f"Total trades: {len(trades)}")
@@ -481,9 +451,7 @@ def main():
         )
 
     # Save results
-    output_path = (
-        Path(__file__).resolve().parent.parent / "findings" / "TRADE_PATTERNS.md"
-    )
+    output_path = Path(__file__).resolve().parent.parent / "findings" / "TRADE_PATTERNS.md"
     save_results(results, output_path)
 
     print("\n" + "=" * 60)

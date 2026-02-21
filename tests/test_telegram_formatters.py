@@ -5,7 +5,7 @@ These functions have no I/O, no state, no network calls.
 All tests are fast and deterministic.
 """
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -401,8 +401,8 @@ class TestFormatEntryTime:
         assert dur == "--"
 
     def test_valid_time(self):
-        # Use a time 2 hours ago
-        two_hours_ago = (datetime.now() - timedelta(hours=2)).isoformat()
+        # Use a time 2 hours ago (tz-aware UTC)
+        two_hours_ago = (datetime.now(tz=UTC) - timedelta(hours=2)).isoformat()
         display, dur = format_entry_time(two_hours_ago)
         assert display != "--/-- --:--"
         assert dur == "2h"
@@ -413,10 +413,8 @@ class TestFormatEntryTime:
         assert dur == "--"
 
     def test_with_timezone(self):
-        # ISO format with Z suffix
-        two_days_ago = (datetime.now() - timedelta(days=2)).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        )
+        # ISO format with Z suffix (tz-aware UTC)
+        two_days_ago = (datetime.now(tz=UTC) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
         display, dur = format_entry_time(two_days_ago)
         assert display != "--/-- --:--"
         assert dur == "2d"

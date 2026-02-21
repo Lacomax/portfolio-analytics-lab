@@ -10,7 +10,7 @@ Key principle: 50% of success is knowing when NOT to trade.
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any
 
@@ -216,9 +216,7 @@ class MarketRegimeDetector:
             # This reduces ~24 API calls to 1 batch call (~10x faster)
             try:
                 data = run_with_timeout(
-                    lambda: yf.download(
-                        symbols, period="60d", progress=False, group_by="ticker"
-                    ),
+                    lambda: yf.download(symbols, period="60d", progress=False, group_by="ticker"),
                     timeout=45.0,
                     label="breadth batch download",
                 )
@@ -246,9 +244,7 @@ class MarketRegimeDetector:
 
                 return (above_sma50 / total) * 100 if total > 0 else 50.0
             except Exception as e:
-                logger.warning(
-                    f"Batch download failed, falling back to sequential: {e}"
-                )
+                logger.warning(f"Batch download failed, falling back to sequential: {e}")
                 # Fallback to sequential (slow but reliable)
                 above_sma50 = 0
                 total = 0
@@ -292,9 +288,7 @@ class MarketRegimeDetector:
 
         # Guard against NaN values (insufficient data for rolling calculation)
         if pd.isna(sma50) or pd.isna(sma200):
-            return TrendRegime.SIDEWAYS, {
-                "reason": "SMAs not available (insufficient data)"
-            }
+            return TrendRegime.SIDEWAYS, {"reason": "SMAs not available (insufficient data)"}
 
         breadth = self._calculate_market_breadth()
 
@@ -308,18 +302,10 @@ class MarketRegimeDetector:
             "breadth_pct": round(breadth, 1),
         }
 
-        if (
-            current_price > sma200
-            and sma50 > sma200
-            and breadth > BREADTH_BULL_THRESHOLD
-        ):
+        if current_price > sma200 and sma50 > sma200 and breadth > BREADTH_BULL_THRESHOLD:
             details["reason"] = "BULL: SPY > SMA200, golden cross, strong breadth"
             return TrendRegime.BULL, details
-        if (
-            current_price < sma200
-            and sma50 < sma200
-            and breadth < BREADTH_BEAR_THRESHOLD
-        ):
+        if current_price < sma200 and sma50 < sma200 and breadth < BREADTH_BEAR_THRESHOLD:
             details["reason"] = "BEAR: SPY < SMA200, death cross, weak breadth"
             return TrendRegime.BEAR, details
         details["reason"] = "SIDEWAYS: Mixed signals"
@@ -337,15 +323,14 @@ class MarketRegimeDetector:
         if vix > VIX_HIGH:
             details["reason"] = f"EXTREME volatility (VIX={vix:.1f}) - NO TRADING"
             return VolatilityRegime.EXTREME, details
-        elif vix > VIX_MODERATE:
+        if vix > VIX_MODERATE:
             details["reason"] = f"HIGH volatility (VIX={vix:.1f}) - Reduce size 50%"
             return VolatilityRegime.HIGH, details
-        elif vix > VIX_LOW:
+        if vix > VIX_LOW:
             details["reason"] = f"NORMAL volatility (VIX={vix:.1f})"
             return VolatilityRegime.NORMAL, details
-        else:
-            details["reason"] = f"LOW volatility (VIX={vix:.1f})"
-            return VolatilityRegime.LOW, details
+        details["reason"] = f"LOW volatility (VIX={vix:.1f})"
+        return VolatilityRegime.LOW, details
 
     def get_crypto_volatility_regime(
         self,
@@ -357,15 +342,14 @@ class MarketRegimeDetector:
         if btc_vol > BTC_VOL_EXTREME:
             details["reason"] = f"EXTREME crypto volatility ({btc_vol:.1f}%)"
             return VolatilityRegime.EXTREME, details
-        elif btc_vol > BTC_VOL_HIGH:
+        if btc_vol > BTC_VOL_HIGH:
             details["reason"] = f"HIGH crypto volatility ({btc_vol:.1f}%)"
             return VolatilityRegime.HIGH, details
-        elif btc_vol > BTC_VOL_NORMAL:
+        if btc_vol > BTC_VOL_NORMAL:
             details["reason"] = f"NORMAL crypto volatility ({btc_vol:.1f}%)"
             return VolatilityRegime.NORMAL, details
-        else:
-            details["reason"] = f"LOW crypto volatility ({btc_vol:.1f}%)"
-            return VolatilityRegime.LOW, details
+        details["reason"] = f"LOW crypto volatility ({btc_vol:.1f}%)"
+        return VolatilityRegime.LOW, details
 
     def get_full_regime(self, asset_type: str = "stocks") -> MarketRegimeState:
         """Get complete market regime state."""
@@ -373,7 +357,7 @@ class MarketRegimeDetector:
         cached = self.cache.get(cache_key)
         if cached:
             cached_time, cached_state = cached
-            if datetime.now() - cached_time < self.cache_duration:
+            if datetime.now(tz=UTC) - cached_time < self.cache_duration:
                 return cached_state  # type: ignore[no-any-return]
 
         trend_regime, trend_details = self.get_trend_regime()
@@ -421,14 +405,12 @@ class MarketRegimeDetector:
             allowed_directions=allowed_directions,
             position_size_multiplier=position_multiplier,
             reason=" | ".join(reason_parts) if reason_parts else "Normal",
-            timestamp=datetime.now(),
+            timestamp=datetime.now(tz=UTC),
         )
-        self.cache[cache_key] = (datetime.now(), state)
+        self.cache[cache_key] = (datetime.now(tz=UTC), state)
         return state
 
-    def should_trade_now(
-        self, direction: str, asset_type: str = "stocks"
-    ) -> tuple[bool, str]:
+    def should_trade_now(self, direction: str, asset_type: str = "stocks") -> tuple[bool, str]:
         """Check if we should take this trade."""
         state = self.get_full_regime(asset_type)
         if not state.should_trade:
@@ -502,7 +484,7 @@ class SectorRegimeDetector:
         cached = self.cache.get(cache_key)
         if cached:
             cached_time, cached_result = cached
-            if datetime.now() - cached_time < self.cache_duration:
+            if datetime.now(tz=UTC) - cached_time < self.cache_duration:
                 return cached_result  # type: ignore[no-any-return]
 
         df = self._get_proxy_data(proxy)
@@ -512,7 +494,7 @@ class SectorRegimeDetector:
             # Need at least 101 rows for rolling(100) to have valid last value
             if df is None or len(df) < 101:
                 result = (TrendRegime.SIDEWAYS, {"reason": "Insufficient BTC data"})
-                self.cache[cache_key] = (datetime.now(), result)
+                self.cache[cache_key] = (datetime.now(tz=UTC), result)
                 return result
 
             df["sma50"] = df["close"].rolling(50).mean()
@@ -527,7 +509,7 @@ class SectorRegimeDetector:
                     TrendRegime.SIDEWAYS,
                     {"reason": "BTC SMAs not available (NaN values)"},
                 )
-                self.cache[cache_key] = (datetime.now(), result)
+                self.cache[cache_key] = (datetime.now(tz=UTC), result)
                 return result
 
             details = {
@@ -555,7 +537,7 @@ class SectorRegimeDetector:
                     TrendRegime.SIDEWAYS,
                     {"reason": f"Insufficient {proxy} data"},
                 )
-                self.cache[cache_key] = (datetime.now(), result)
+                self.cache[cache_key] = (datetime.now(tz=UTC), result)
                 return result
 
             df["sma50"] = df["close"].rolling(50).mean()
@@ -570,7 +552,7 @@ class SectorRegimeDetector:
                     TrendRegime.SIDEWAYS,
                     {"reason": f"{proxy} SMAs not available (NaN values)"},
                 )
-                self.cache[cache_key] = (datetime.now(), result)
+                self.cache[cache_key] = (datetime.now(tz=UTC), result)
                 return result
 
             details = {
@@ -590,7 +572,7 @@ class SectorRegimeDetector:
                 details["reason"] = f"{proxy} SIDEWAYS: mixed signals"
                 result = (TrendRegime.SIDEWAYS, details)
 
-        self.cache[cache_key] = (datetime.now(), result)
+        self.cache[cache_key] = (datetime.now(tz=UTC), result)
         return result
 
     def get_combined_regime(self, symbol: str) -> CombinedRegimeState:
@@ -730,9 +712,7 @@ class SectorRegimeDetector:
             reason=reason,
         )
 
-    def should_trade_with_sector(
-        self, symbol: str, direction: str
-    ) -> tuple[bool, float, str]:
+    def should_trade_with_sector(self, symbol: str, direction: str) -> tuple[bool, float, str]:
         """
         Check if trade is allowed considering sector regime.
 

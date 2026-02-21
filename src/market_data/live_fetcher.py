@@ -14,8 +14,8 @@ Features:
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -54,7 +54,7 @@ class LiveMarketFetcher:
     """
 
     # Intervals supported by yfinance
-    VALID_INTERVALS = [
+    VALID_INTERVALS: ClassVar[list[str]] = [
         "1m",
         "2m",
         "5m",
@@ -105,9 +105,7 @@ class LiveMarketFetcher:
             for cache_key, _ in sorted_items[:entries_to_remove]:
                 del self._data_cache[cache_key]
 
-    def get_intraday_data(
-        self, symbol: str, interval: str = "5m", days: int = 5
-    ) -> pd.DataFrame:
+    def get_intraday_data(self, symbol: str, interval: str = "5m", days: int = 5) -> pd.DataFrame:
         """
         Get intraday OHLCV data for a symbol.
 
@@ -124,7 +122,7 @@ class LiveMarketFetcher:
         # Check cache
         if cache_key in self._data_cache:
             cached_time, cached_data = self._data_cache[cache_key]
-            if (datetime.now() - cached_time).total_seconds() < self.cache_seconds:
+            if (datetime.now(tz=UTC) - cached_time).total_seconds() < self.cache_seconds:
                 return cached_data.copy()
 
         try:
@@ -166,7 +164,7 @@ class LiveMarketFetcher:
             df = df.reset_index(drop=True)
 
             # Cache the result
-            self._data_cache[cache_key] = (datetime.now(), df.copy())  # pyright: ignore[reportArgumentType]
+            self._data_cache[cache_key] = (datetime.now(tz=UTC), df.copy())  # pyright: ignore[reportArgumentType]
             self._enforce_data_cache_limit()
 
             logger.info(f"Fetched {len(df)} bars for {symbol} ({interval})")
@@ -202,7 +200,7 @@ class LiveMarketFetcher:
         # Check cache
         if symbol in self._quote_cache:
             cached_time, cached_quote = self._quote_cache[symbol]
-            if (datetime.now() - cached_time).total_seconds() < self.cache_seconds:
+            if (datetime.now(tz=UTC) - cached_time).total_seconds() < self.cache_seconds:
                 return cached_quote
 
         try:
@@ -220,13 +218,9 @@ class LiveMarketFetcher:
                 return None
 
             current_price = (
-                info.last_price
-                if hasattr(info, "last_price")
-                else hist["Close"].iloc[-1]
+                info.last_price if hasattr(info, "last_price") else hist["Close"].iloc[-1]
             )
-            prev_close = (
-                hist["Close"].iloc[-2] if len(hist) > 1 else hist["Close"].iloc[-1]
-            )
+            prev_close = hist["Close"].iloc[-2] if len(hist) > 1 else hist["Close"].iloc[-1]
 
             quote = MarketQuote(
                 symbol=symbol,
@@ -243,7 +237,7 @@ class LiveMarketFetcher:
                 low=float(hist["Low"].iloc[-1]),
                 open=float(hist["Open"].iloc[-1]),
                 prev_close=float(prev_close),
-                timestamp=datetime.now(),
+                timestamp=datetime.now(tz=UTC),
                 bid=float(info.bid)  # pyright: ignore[reportAttributeAccessIssue, reportArgumentType]
                 if hasattr(info, "bid") and info.bid  # pyright: ignore[reportAttributeAccessIssue]
                 else current_price,
@@ -257,7 +251,7 @@ class LiveMarketFetcher:
                 quote.spread_pct = (quote.ask - quote.bid) / quote.price * 100
 
             # Cache
-            self._quote_cache[symbol] = (datetime.now(), quote)
+            self._quote_cache[symbol] = (datetime.now(tz=UTC), quote)
             self._enforce_quote_cache_limit()
 
             return quote
@@ -325,12 +319,13 @@ class LiveMarketFetcher:
         avg_gain = np.mean(gains)
         avg_loss = np.mean(losses)
         # RSI = 100 when avg_loss=0 (all gains = overbought), 50 when avg_gain=0
+        rsi: float
         if avg_loss > 0:
-            rsi = 100 - (100 / (1 + avg_gain / avg_loss))
+            rsi = float(100 - (100 / (1 + avg_gain / avg_loss)))
         elif avg_gain > 0:
-            rsi = 100  # All gains, no losses = overbought
+            rsi = 100.0  # All gains, no losses = overbought
         else:
-            rsi = 50  # No movement
+            rsi = 50.0  # No movement
 
         # Volume trend
         volume = df["volume"].values[-lookback:]
@@ -355,9 +350,7 @@ class LiveMarketFetcher:
             else ("MODERATE" if abs(momentum_score) > 10 else "WEAK"),
         }
 
-    def scan_momentum(
-        self, symbols: list[str], min_momentum: float = 10.0
-    ) -> list[dict[str, Any]]:
+    def scan_momentum(self, symbols: list[str], min_momentum: float = 10.0) -> list[dict[str, Any]]:
         """
         Scan multiple symbols for momentum signals.
 
@@ -373,10 +366,7 @@ class LiveMarketFetcher:
         for symbol in symbols:
             try:
                 momentum = self.get_market_momentum(symbol)
-                if (
-                    "error" not in momentum
-                    and abs(momentum["momentum_score"]) >= min_momentum
-                ):
+                if "error" not in momentum and abs(momentum["momentum_score"]) >= min_momentum:
                     results.append(momentum)
             except Exception as e:
                 logger.warning(f"Error scanning {symbol}: {e}")
@@ -418,7 +408,7 @@ def scan_live_market(
     fetcher = LiveMarketFetcher()
 
     print("\n" + "=" * 70)
-    print(f"LIVE MARKET SCAN - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"LIVE MARKET SCAN - {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}")
     print("=" * 70)
 
     results = fetcher.scan_momentum(symbols, min_momentum=min_momentum)
@@ -445,12 +435,8 @@ def scan_live_market(
     print("-" * 70)
 
     # Top opportunities
-    bullish = [
-        r for r in results if r["direction"] == "BULLISH" and r["strength"] == "STRONG"
-    ]
-    bearish = [
-        r for r in results if r["direction"] == "BEARISH" and r["strength"] == "STRONG"
-    ]
+    bullish = [r for r in results if r["direction"] == "BULLISH" and r["strength"] == "STRONG"]
+    bearish = [r for r in results if r["direction"] == "BEARISH" and r["strength"] == "STRONG"]
 
     if bullish:
         print(f"\nSTRONG BULLISH: {', '.join([r['symbol'] for r in bullish[:3]])}")

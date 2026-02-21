@@ -129,13 +129,11 @@ class Config:
     def _load(self) -> None:
         """Load and validate configuration from YAML file."""
         try:
-            with open(self.config_path, encoding="utf-8") as f:
+            with self.config_path.open(encoding="utf-8") as f:
                 self._raw = yaml.safe_load(f) or {}
 
             if not isinstance(self._raw, dict):
-                raise ConfigValidationError(
-                    f"Config must be a dict, got {type(self._raw)}"
-                )
+                raise ConfigValidationError(f"Config must be a dict, got {type(self._raw)}")
 
             # Fail-fast validation: type checking and range validation
             validate_config(self._raw)
@@ -238,13 +236,9 @@ class Config:
         unknown_sections = actual_sections - expected_sections
 
         if missing_sections:
-            warnings.append(
-                f"Missing config sections (using defaults): {missing_sections}"
-            )
+            warnings.append(f"Missing config sections (using defaults): {missing_sections}")
         if unknown_sections:
-            warnings.append(
-                f"Unknown config sections (possible typos): {unknown_sections}"
-            )
+            warnings.append(f"Unknown config sections (possible typos): {unknown_sections}")
 
         # Validate positions (always validate, not just when section exists)
         p = self._raw.get("positions", {})
@@ -268,9 +262,7 @@ class Config:
             logger.warning(w)
 
         if errors:
-            error_msg = "Config validation errors:\n" + "\n".join(
-                f"  - {e}" for e in errors
-            )
+            error_msg = "Config validation errors:\n" + "\n".join(f"  - {e}" for e in errors)
             if self._strict:
                 raise ConfigValidationError(error_msg)
             logger.warning(error_msg)
@@ -402,12 +394,9 @@ class Config:
             logs_dir=PROJECT_ROOT / p.get("logs_dir", "logs"),
             state_file=PROJECT_ROOT / p.get("state_file", "data/paper_trading_v4.json"),
             signals_file=PROJECT_ROOT / p.get("signals_file", "data/v4_signals.json"),
-            decisions_file=PROJECT_ROOT
-            / p.get("decisions_file", "data/v4_decisions.jsonl"),
-            heartbeat_file=PROJECT_ROOT
-            / p.get("heartbeat_file", "data/heartbeat_v4.json"),
-            watchlist_file=PROJECT_ROOT
-            / p.get("watchlist_file", "data/validated_watchlist.json"),
+            decisions_file=PROJECT_ROOT / p.get("decisions_file", "data/v4_decisions.jsonl"),
+            heartbeat_file=PROJECT_ROOT / p.get("heartbeat_file", "data/heartbeat_v4.json"),
+            watchlist_file=PROJECT_ROOT / p.get("watchlist_file", "data/validated_watchlist.json"),
             kill_switch_file=PROJECT_ROOT / p.get("kill_switch_file", "STOP_TRADING"),
         )
 
@@ -467,9 +456,7 @@ class Config:
     @property
     def sector_regime_proxies(self) -> dict[str, str]:
         """Get the full sector regime proxy mapping."""
-        result: dict[str, str] = self._raw.get(
-            "sector_regime_proxy", {"default": "SPY"}
-        )
+        result: dict[str, str] = self._raw.get("sector_regime_proxy", {"default": "SPY"})
         return result
 
     def get_commission_config(self, asset_type: str) -> CommissionRates:
@@ -629,12 +616,8 @@ class Config:
             trend_indicator_threshold=t.get("trend_indicator_threshold", 1),
             rate_limit_seconds=t.get("rate_limit_seconds", 2),
             drawdown_alert_thresholds=t.get("drawdown_alert_thresholds", [2, 5, 10]),
-            drawdown_check_interval_seconds=t.get(
-                "drawdown_check_interval_seconds", 900
-            ),
-            notification_check_interval_seconds=t.get(
-                "notification_check_interval_seconds", 30
-            ),
+            drawdown_check_interval_seconds=t.get("drawdown_check_interval_seconds", 900),
+            notification_check_interval_seconds=t.get("notification_check_interval_seconds", 30),
             startup_delay_seconds=t.get("startup_delay_seconds", 3),
             daily_summary_hour=t.get("daily_summary_hour", 18),
             max_positions_per_portfolio=t.get("max_positions_per_portfolio", 5),
@@ -646,16 +629,12 @@ class Config:
             max_sectors_display=t.get("max_sectors_display", 10),
             file_timeout_seconds=t.get("file_timeout_seconds", 10),
             drawdown_first_check_seconds=t.get("drawdown_first_check_seconds", 60),
-            notification_first_check_seconds=t.get(
-                "notification_first_check_seconds", 10
-            ),
+            notification_first_check_seconds=t.get("notification_first_check_seconds", 10),
             analysis_days=t.get("analysis_days", 45),
             min_bars_analysis=t.get("min_bars_analysis", 100),
             state_cache_ttl_seconds=t.get("state_cache_ttl_seconds", 5),
             rate_limit_cleanup_seconds=t.get("rate_limit_cleanup_seconds", 3600),
-            button_callback_timeout_seconds=t.get(
-                "button_callback_timeout_seconds", 30
-            ),
+            button_callback_timeout_seconds=t.get("button_callback_timeout_seconds", 30),
         )
 
     @property
@@ -664,9 +643,7 @@ class Config:
         d = self._raw.get("daemon", {})
         return DaemonConfig(
             check_interval_seconds=d.get("check_interval_seconds", 30),
-            heartbeat_timeout_seconds=d.get(
-                "heartbeat_timeout_seconds", 360
-            ),  # M-CFG FIX
+            heartbeat_timeout_seconds=d.get("heartbeat_timeout_seconds", 360),  # M-CFG FIX
             restart_delay_seconds=d.get("restart_delay_seconds", 5),
             cleanup_interval_seconds=d.get("cleanup_interval_seconds", 3600),
             cleanup_threshold_hours=d.get("cleanup_threshold_hours", 24),
@@ -780,16 +757,10 @@ class Config:
                 hold_thursday=stocks_cfg.get("hold_thursday", True),
                 hold_friday=stocks_cfg.get("hold_friday", False),
                 friday_close_time=stocks_cfg.get("friday_close_time", "15:30"),
-                friday_close_minutes_before=stocks_cfg.get(
-                    "friday_close_minutes_before", 30
-                ),
-                friday_close_times=stocks_cfg.get(
-                    "friday_close_times", {"default": "15:30"}
-                ),
+                friday_close_minutes_before=stocks_cfg.get("friday_close_minutes_before", 30),
+                friday_close_times=stocks_cfg.get("friday_close_times", {"default": "15:30"}),
                 allow_overnight_stocks=stocks_cfg.get("allow_overnight_stocks", True),
-                protective_close_loss_pct=stocks_cfg.get(
-                    "protective_close_loss_pct", -2.0
-                ),
+                protective_close_loss_pct=stocks_cfg.get("protective_close_loss_pct", -2.0),
                 protective_close_vix=stocks_cfg.get("protective_close_vix", 30.0),
             ),
             crypto=OvernightCryptoConfig(
@@ -889,9 +860,7 @@ class Config:
                 min_score=entry_stock.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=entry_stock.get("dynamic_rr", True),
                 rr_high_vol=entry_stock.get("rr_high_vol", 2.5),
-                rr_normal_vol=entry_stock.get(
-                    "rr_normal_vol", 1.9
-                ),  # Staged CPCV 2026-02-16
+                rr_normal_vol=entry_stock.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
                 rr_low_vol=entry_stock.get("rr_low_vol", 1.5),
                 min_rr_ratio=entry_stock.get("min_rr_ratio", 1.5),
             ),
@@ -905,9 +874,7 @@ class Config:
                 stock_pct=breakeven.get("stock_pct", 0.5),  # CPCV 2026-02-16
             ),
             partial_exit=MaxPartialExitConfig(
-                crypto_pct=partial_exit.get(
-                    "crypto_pct", 1.5
-                ),  # Staged CPCV 2026-02-16
+                crypto_pct=partial_exit.get("crypto_pct", 1.5),  # Staged CPCV 2026-02-16
                 stock_pct=partial_exit.get("stock_pct", 2.0),  # CPCV 2026-02-13 rerun
                 exit_fraction=partial_exit.get("exit_fraction", 0.5),
             ),
@@ -1178,9 +1145,7 @@ class Config:
                 min_score=hs.get("min_score", 45),
                 dynamic_rr=hs.get("dynamic_rr", True),
                 rr_high_vol=hs.get("rr_high_vol", 2.0),
-                rr_normal_vol=hs.get(
-                    "rr_normal_vol", 1.7
-                ),  # User override from CPCV 1.9
+                rr_normal_vol=hs.get("rr_normal_vol", 1.7),  # User override from CPCV 1.9
                 rr_low_vol=hs.get("rr_low_vol", 1.2),
             ),
             us_stocks=USStocksEntryConfig(
@@ -1197,9 +1162,7 @@ class Config:
         """Market scanning priority order."""
         mp = self._raw.get("market_priority", {})
         return MarketPriorityConfig(
-            order=mp.get(
-                "order", ["international", "leveraged", "crypto", "us_stocks"]
-            ),
+            order=mp.get("order", ["international", "leveraged", "crypto", "us_stocks"]),
         )
 
     @property
@@ -1371,7 +1334,5 @@ class Config:
             "kama_slope_bars": ind.get("kama_slope_bars", 5),
         }
         per_market = ind.get("per_market", {}).get(market, {})
-        for k, v in per_market.items():
-            if v is not None:
-                global_params[k] = v
+        global_params.update({k: v for k, v in per_market.items() if v is not None})
         return global_params

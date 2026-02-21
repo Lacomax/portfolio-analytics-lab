@@ -7,7 +7,7 @@ They take data in and return formatted strings.
 Extracted from telegram_daemon.py (Phase 1 of 7-phase refactor).
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 # =========================================================================
@@ -28,9 +28,7 @@ def extract_portfolios(state: dict[str, Any]) -> dict[str, Any]:
 
 def unpack_portfolios(
     state: dict[str, Any],
-) -> tuple[
-    dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]
-]:
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Extract and unpack all 5 portfolios from state.
 
     Returns: (conservative, hybrid, smart, carver, max) dicts.
@@ -63,12 +61,11 @@ def format_shares(shares: float) -> str:
     """
     if shares < 1:
         return f"x{shares:.2f}"
-    elif shares < 1000:
+    if shares < 1000:
         return f"x{shares:.0f}"
-    elif shares < 1000000:
+    if shares < 1000000:
         return f"x{shares / 1000:.1f}K"
-    else:
-        return f"x{shares / 1000000:.1f}M"
+    return f"x{shares / 1000000:.1f}M"
 
 
 def calc_position_pnl(pos: dict[str, Any], live_price: float) -> float:
@@ -144,10 +141,9 @@ def format_duration(dur_mins: int) -> str:
     """
     if dur_mins >= 1440:
         return f"{dur_mins // 1440}d"
-    elif dur_mins >= 60:
+    if dur_mins >= 60:
         return f"{dur_mins // 60}h"
-    else:
-        return f"{dur_mins}m"
+    return f"{dur_mins}m"
 
 
 # =========================================================================
@@ -194,16 +190,15 @@ def get_market(symbol: str) -> str:
         return "forex"
     if symbol.endswith("-USD"):
         return "crypto"
-    elif any(symbol.endswith(ext) for ext in _EUROPE_SUFFIXES):
+    if any(symbol.endswith(ext) for ext in _EUROPE_SUFFIXES):
         return "europe"
-    elif any(symbol.endswith(ext) for ext in _ASIA_SUFFIXES):
+    if any(symbol.endswith(ext) for ext in _ASIA_SUFFIXES):
         return "asia"
-    elif any(symbol.endswith(ext) for ext in _EMERGING_SUFFIXES):
+    if any(symbol.endswith(ext) for ext in _EMERGING_SUFFIXES):
         return "emerging"
-    elif symbol.endswith(".CA"):
+    if symbol.endswith(".CA"):
         return "us"  # Canada uses same hours as US
-    else:
-        return "us"
+    return "us"
 
 
 # Re-export from canonical location (moved to fix utils<->telegram circular dep)
@@ -225,30 +220,25 @@ def short_exit_reason(reason: str) -> str:
     reason_upper = reason.upper()
     if "TRAILING" in reason_upper:
         return "TRL"
-    elif "STOP_LOSS" in reason_upper:
+    if "STOP_LOSS" in reason_upper:
         return "STP"
-    elif "BREAKEVEN" in reason_upper:
+    if "BREAKEVEN" in reason_upper:
         return "BEV"
-    elif "TARGET" in reason_upper:
+    if "TARGET" in reason_upper:
         return "TGT"
-    elif "TIME_EXIT" in reason_upper or "24H" in reason_upper:
+    if "TIME_EXIT" in reason_upper or "24H" in reason_upper:
         return "TIM"
-    elif "MANUAL" in reason_upper:
+    if "MANUAL" in reason_upper:
         return "MAN"
-    elif (
-        "EOD" in reason_upper
-        or "MARKET_CLOSE" in reason_upper
-        or "US_MARKET" in reason_upper
-    ):
+    if "EOD" in reason_upper or "MARKET_CLOSE" in reason_upper or "US_MARKET" in reason_upper:
         return "EOD"
-    elif "PARTIAL" in reason_upper:
+    if "PARTIAL" in reason_upper:
         return "50%"
-    elif "PROTECTIVE" in reason_upper:
+    if "PROTECTIVE" in reason_upper:
         return "PRO"
-    elif "ROLL" in reason_upper:
+    if "ROLL" in reason_upper:
         return "ROL"
-    else:
-        return reason_upper[:3]
+    return reason_upper[:3]
 
 
 # =========================================================================
@@ -329,11 +319,11 @@ def format_entry_time(entry_time_str: str) -> tuple[str, str]:
     dur_str = "--"
     if entry_time_str:
         try:
-            entry_dt = datetime.fromisoformat(entry_time_str.replace("Z", "+00:00"))
-            if entry_dt.tzinfo is not None:
-                entry_dt = entry_dt.replace(tzinfo=None)
+            entry_dt = datetime.fromisoformat(entry_time_str)
+            if entry_dt.tzinfo is None:
+                entry_dt = entry_dt.replace(tzinfo=UTC)
             entry_display = entry_dt.strftime("%d/%m %H:%M")
-            dur_mins = int((datetime.now() - entry_dt).total_seconds() // 60)
+            dur_mins = int((datetime.now(tz=UTC) - entry_dt).total_seconds() // 60)
             dur_str = format_duration(dur_mins)
         except (ValueError, TypeError):
             pass
@@ -384,13 +374,12 @@ def market_sort_key(symbol: str) -> tuple[int, str]:
     """
     if any(symbol.endswith(s) for s in _EUROPE_SUFFIXES[:5]):
         return (0, symbol)  # Europe first
-    elif "-FUT" in symbol:
+    if "-FUT" in symbol:
         return (2, symbol)  # Futures (same priority as crypto)
-    elif "-USD" in symbol:
+    if "-USD" in symbol:
         return (2, symbol)  # Crypto
-    elif "-FX" in symbol:
+    if "-FX" in symbol:
         return (3, symbol)  # Forex
-    elif any(symbol.endswith(s) for s in (".T", ".SI", ".HK", ".NS")):
+    if any(symbol.endswith(s) for s in (".T", ".SI", ".HK", ".NS")):
         return (4, symbol)  # Asia
-    else:
-        return (1, symbol)  # US stocks
+    return (1, symbol)  # US stocks

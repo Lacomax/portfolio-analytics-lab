@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
@@ -160,7 +160,7 @@ class TestBreakerTrip:
             breaker_type=BreakerType.DAILY_LOSS,
             value=2.5,
             threshold=2.0,
-            timestamp=datetime.now(),
+            timestamp=datetime.now(tz=UTC),
             message="Daily loss exceeded",
         )
         assert trip.breaker_type == BreakerType.DAILY_LOSS
@@ -170,7 +170,7 @@ class TestBreakerTrip:
         assert trip.resume_time is None
 
     def test_create_trip_with_resume_time(self):
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         resume = now + timedelta(hours=1)
         trip = BreakerTrip(
             breaker_type=BreakerType.VIX_HALT,
@@ -204,7 +204,7 @@ class TestCircuitBreakerState:
         assert state.trip_history == []
 
     def test_state_with_values(self):
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         state = CircuitBreakerState(
             day_start_equity=10000.0,
             week_start_equity=10000.0,
@@ -250,9 +250,7 @@ class TestCircuitBreakerManager:
     def test_init_with_callback(self, config):
         """Trip callback stored for notification."""
         callback = Mock()
-        manager = CircuitBreakerManager(
-            config=config, initial_capital=10000.0, on_trip=callback
-        )
+        manager = CircuitBreakerManager(config=config, initial_capital=10000.0, on_trip=callback)
 
         assert manager.on_trip == callback
 
@@ -306,9 +304,7 @@ class TestCircuitBreakerManager:
         positions = {
             "AAPL": {"entry_price": 150.0, "stop_loss": 147.0, "shares": 50},
         }
-        can_trade, reason = manager.check_all(
-            equity=10000.0, vix=20.0, positions=positions
-        )
+        can_trade, reason = manager.check_all(equity=10000.0, vix=20.0, positions=positions)
 
         # Heat = (150-147)*50 / 10000 * 100 = 1.5%
         assert can_trade is True
@@ -319,9 +315,7 @@ class TestCircuitBreakerManager:
             "AAPL": {"entry_price": 150.0, "stop_loss": 140.0, "shares": 100},
             "MSFT": {"entry_price": 350.0, "stop_loss": 330.0, "shares": 50},
         }
-        can_trade, reason = manager.check_all(
-            equity=10000.0, vix=20.0, positions=positions
-        )
+        can_trade, reason = manager.check_all(equity=10000.0, vix=20.0, positions=positions)
 
         # Heat = ((150-140)*100 + (350-330)*50) / 10000 * 100 = 20%
         assert can_trade is False
@@ -401,7 +395,7 @@ class TestCircuitBreakerManager:
 
     def test_check_all_timed_halt_active(self, manager):
         """Active timed halt -> blocked with resume countdown."""
-        manager.state.halted_until = datetime.now() + timedelta(hours=1)
+        manager.state.halted_until = datetime.now(tz=UTC) + timedelta(hours=1)
         manager.state.halt_reason = "Test halt"
 
         can_trade, reason = manager.check_all(equity=10000.0, vix=20.0, positions={})
@@ -412,7 +406,7 @@ class TestCircuitBreakerManager:
 
     def test_check_all_timed_halt_expired(self, manager):
         """Expired halt -> auto-clears and allows trading."""
-        manager.state.halted_until = datetime.now() - timedelta(hours=1)
+        manager.state.halted_until = datetime.now(tz=UTC) - timedelta(hours=1)
         manager.state.halt_reason = "Test halt"
 
         can_trade, reason = manager.check_all(equity=10000.0, vix=20.0, positions={})
@@ -501,7 +495,7 @@ class TestCircuitBreakerManager:
         config.check_daily_loss = True
         manager = CircuitBreakerManager(config=config, initial_capital=10000.0)
 
-        resume_time = datetime.now() + timedelta(hours=24)
+        resume_time = datetime.now(tz=UTC) + timedelta(hours=24)
         can_trade, reason = manager._trip_breaker(
             breaker_type=BreakerType.DAILY_LOSS,
             value=3.0,
@@ -533,9 +527,7 @@ class TestCircuitBreakerManager:
     def test_trip_breaker_calls_callback(self, config):
         """Trip invokes on_trip callback with BreakerTrip dataclass."""
         callback = Mock()
-        manager = CircuitBreakerManager(
-            config=config, initial_capital=10000.0, on_trip=callback
-        )
+        manager = CircuitBreakerManager(config=config, initial_capital=10000.0, on_trip=callback)
 
         manager._trip_breaker(
             breaker_type=BreakerType.VIX_HALT,
@@ -581,7 +573,7 @@ class TestCircuitBreakerManager:
 
     def test_manual_reset(self, manager):
         """Reset clears halt and resets all equity baselines."""
-        manager.state.halted_until = datetime.now() + timedelta(hours=1)
+        manager.state.halted_until = datetime.now(tz=UTC) + timedelta(hours=1)
         manager.state.halt_reason = "Test halt"
         manager.state.peak_equity = 15000.0
 
@@ -608,7 +600,7 @@ class TestCircuitBreakerManager:
         assert status["trip_count"] == 0
 
     def test_get_status_halted(self, manager):
-        halt_time = datetime.now() + timedelta(hours=1)
+        halt_time = datetime.now(tz=UTC) + timedelta(hours=1)
         manager.state.halted_until = halt_time
         manager.state.halt_reason = "Test halt"
 
@@ -669,7 +661,7 @@ class TestCircuitBreakerManager:
                     "type": "vix_halt",
                     "value": 40.0,
                     "threshold": 35.0,
-                    "timestamp": datetime.now().isoformat(),
+                    "timestamp": datetime.now(tz=UTC).isoformat(),
                     "resume_time": None,
                 }
             )
@@ -763,9 +755,7 @@ class TestWeeklyLossBreaker:
     """Detailed weekly loss circuit breaker tests."""
 
     def test_trip_at_exact_threshold(self):
-        cfg = MockCircuitBreakerConfig(
-            check_weekly_loss=True, check_vix=False, check_heat=False
-        )
+        cfg = MockCircuitBreakerConfig(check_weekly_loss=True, check_vix=False, check_heat=False)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
         # 5.0% weekly loss
         can_trade, reason = mgr.check_all(equity=9500.0, vix=20.0, positions={})
@@ -773,9 +763,7 @@ class TestWeeklyLossBreaker:
         assert "weekly_loss" in reason.lower()
 
     def test_no_trip_at_4_9_percent(self):
-        cfg = MockCircuitBreakerConfig(
-            check_weekly_loss=True, check_vix=False, check_heat=False
-        )
+        cfg = MockCircuitBreakerConfig(check_weekly_loss=True, check_vix=False, check_heat=False)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
         # 4.9% weekly loss
         can_trade, _ = mgr.check_all(equity=9510.0, vix=20.0, positions={})
@@ -818,9 +806,7 @@ class TestMaxDrawdownBreaker:
     """Detailed max drawdown circuit breaker tests."""
 
     def test_permanent_halt_no_resume(self):
-        cfg = MockCircuitBreakerConfig(
-            check_max_drawdown=True, check_vix=False, check_heat=False
-        )
+        cfg = MockCircuitBreakerConfig(check_max_drawdown=True, check_vix=False, check_heat=False)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         # Build peak to 11000, then drop to 9000 (18% drawdown)
@@ -832,9 +818,7 @@ class TestMaxDrawdownBreaker:
         assert mgr.state.halted_until is None  # No auto-resume
 
     def test_requires_manual_reset(self):
-        cfg = MockCircuitBreakerConfig(
-            check_max_drawdown=True, check_vix=False, check_heat=False
-        )
+        cfg = MockCircuitBreakerConfig(check_max_drawdown=True, check_vix=False, check_heat=False)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         mgr.check_all(equity=12000.0, vix=20.0, positions={})
@@ -850,9 +834,7 @@ class TestMaxDrawdownBreaker:
         assert can_trade is True
 
     def test_drawdown_exactly_at_threshold(self):
-        cfg = MockCircuitBreakerConfig(
-            check_max_drawdown=True, check_vix=False, check_heat=False
-        )
+        cfg = MockCircuitBreakerConfig(check_max_drawdown=True, check_vix=False, check_heat=False)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         # Peak = 10000, 10% DD = equity 9000
@@ -860,9 +842,7 @@ class TestMaxDrawdownBreaker:
         assert can_trade is False
 
     def test_drawdown_just_below_threshold(self):
-        cfg = MockCircuitBreakerConfig(
-            check_max_drawdown=True, check_vix=False, check_heat=False
-        )
+        cfg = MockCircuitBreakerConfig(check_max_drawdown=True, check_vix=False, check_heat=False)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         # 9.9% DD
@@ -870,9 +850,7 @@ class TestMaxDrawdownBreaker:
         assert can_trade is True
 
     def test_peak_updates_during_growth(self):
-        cfg = MockCircuitBreakerConfig(
-            check_max_drawdown=True, check_vix=False, check_heat=False
-        )
+        cfg = MockCircuitBreakerConfig(check_max_drawdown=True, check_vix=False, check_heat=False)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         # Grow equity
@@ -965,9 +943,7 @@ class TestPortfolioHeat:
 
     def test_heat_exactly_at_threshold(self):
         """Heat exactly at threshold should halt."""
-        cfg = MockCircuitBreakerConfig(
-            check_heat=True, check_vix=False, portfolio_heat_max_pct=5.0
-        )
+        cfg = MockCircuitBreakerConfig(check_heat=True, check_vix=False, portfolio_heat_max_pct=5.0)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         # Heat = (|100-90| * 50) / 10000 * 100 = 5.0%
@@ -980,9 +956,7 @@ class TestPortfolioHeat:
 
     def test_heat_just_below_threshold(self):
         """Heat just below threshold should allow trading."""
-        cfg = MockCircuitBreakerConfig(
-            check_heat=True, check_vix=False, portfolio_heat_max_pct=5.0
-        )
+        cfg = MockCircuitBreakerConfig(check_heat=True, check_vix=False, portfolio_heat_max_pct=5.0)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         # Heat = (|100-90| * 49) / 10000 * 100 = 4.9%
@@ -1023,9 +997,7 @@ class TestPortfolioHeat:
 
     def test_heat_recovery_when_position_closed(self):
         """Heat should decrease when a position is removed."""
-        cfg = MockCircuitBreakerConfig(
-            check_heat=True, check_vix=False, portfolio_heat_max_pct=5.0
-        )
+        cfg = MockCircuitBreakerConfig(check_heat=True, check_vix=False, portfolio_heat_max_pct=5.0)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         positions = {
@@ -1076,9 +1048,7 @@ class TestMultipleBreakers:
     def test_daily_checked_before_weekly(self, all_checks_manager):
         """Daily loss check comes before weekly, so daily should trip first."""
         # 6% loss trips both daily (>2%) and weekly (>5%)
-        can_trade, reason = all_checks_manager.check_all(
-            equity=9400.0, vix=20.0, positions={}
-        )
+        can_trade, reason = all_checks_manager.check_all(equity=9400.0, vix=20.0, positions={})
         assert can_trade is False
         assert "daily_loss" in reason.lower()
 
@@ -1093,9 +1063,7 @@ class TestMultipleBreakers:
 
     def test_heat_checked_after_vix(self):
         """If VIX is OK but heat is too high, heat should trigger."""
-        cfg = MockCircuitBreakerConfig(
-            check_vix=True, check_heat=True, portfolio_heat_max_pct=3.0
-        )
+        cfg = MockCircuitBreakerConfig(check_vix=True, check_heat=True, portfolio_heat_max_pct=3.0)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         positions = {
@@ -1107,7 +1075,7 @@ class TestMultipleBreakers:
 
     def test_timed_halt_takes_priority(self, all_checks_manager):
         """Active timed halt takes priority over all checks."""
-        all_checks_manager.state.halted_until = datetime.now() + timedelta(hours=1)
+        all_checks_manager.state.halted_until = datetime.now(tz=UTC) + timedelta(hours=1)
         all_checks_manager.state.halt_reason = "Previous daily trip"
 
         can_trade, reason = all_checks_manager.check_all(
@@ -1131,9 +1099,7 @@ class TestStatePersistence:
         with TemporaryDirectory() as tmpdir:
             state_file = Path(tmpdir) / "cb_state.json"
             cfg = MockCircuitBreakerConfig(persist_state=True)
-            mgr = CircuitBreakerManager(
-                config=cfg, initial_capital=10000.0, state_file=state_file
-            )
+            mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
             mgr._save_state()
             assert state_file.exists()
 
@@ -1144,20 +1110,16 @@ class TestStatePersistence:
             cfg = MockCircuitBreakerConfig(persist_state=True)
 
             # Create and modify state
-            mgr1 = CircuitBreakerManager(
-                config=cfg, initial_capital=10000.0, state_file=state_file
-            )
+            mgr1 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
             mgr1.state.day_start_equity = 9800.0
             mgr1.state.week_start_equity = 9500.0
             mgr1.state.peak_equity = 10500.0
             mgr1.state.halt_reason = "test halt"
-            mgr1.state.halted_until = datetime(2026, 2, 1, 14, 0, 0)
+            mgr1.state.halted_until = datetime(2026, 2, 1, 14, 0, 0, tzinfo=UTC)
             mgr1._save_state()
 
             # Load into new manager
-            mgr2 = CircuitBreakerManager(
-                config=cfg, initial_capital=10000.0, state_file=state_file
-            )
+            mgr2 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
             assert mgr2.state.day_start_equity == 9800.0
             assert mgr2.state.week_start_equity == 9500.0
             assert mgr2.state.peak_equity == 10500.0
@@ -1170,9 +1132,7 @@ class TestStatePersistence:
             state_file = Path(tmpdir) / "cb_state.json"
             cfg = MockCircuitBreakerConfig(persist_state=True)
 
-            mgr1 = CircuitBreakerManager(
-                config=cfg, initial_capital=10000.0, state_file=state_file
-            )
+            mgr1 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
             mgr1.state.trip_history = [
                 {
                     "type": "vix_halt",
@@ -1191,9 +1151,7 @@ class TestStatePersistence:
             ]
             mgr1._save_state()
 
-            mgr2 = CircuitBreakerManager(
-                config=cfg, initial_capital=10000.0, state_file=state_file
-            )
+            mgr2 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
             assert len(mgr2.state.trip_history) == 2
             assert mgr2.state.trip_history[0]["type"] == "vix_halt"
 
@@ -1202,9 +1160,7 @@ class TestStatePersistence:
         with TemporaryDirectory() as tmpdir:
             state_file = Path(tmpdir) / "cb_state.json"
             cfg = MockCircuitBreakerConfig(persist_state=True)
-            mgr = CircuitBreakerManager(
-                config=cfg, initial_capital=10000.0, state_file=state_file
-            )
+            mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
 
             mgr.check_all(equity=10500.0, vix=20.0, positions={})
 
@@ -1223,9 +1179,7 @@ class TestStatePersistence:
                 check_vix=False,
                 check_heat=False,
             )
-            mgr = CircuitBreakerManager(
-                config=cfg, initial_capital=10000.0, state_file=state_file
-            )
+            mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
             mgr.check_all(equity=9700.0, vix=20.0, positions={})
 
             data = json.loads(state_file.read_text(encoding="utf-8"))
@@ -1247,12 +1201,12 @@ class TestResetLogic:
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         # Set day_start to yesterday
-        yesterday = datetime.now() - timedelta(days=1)
+        yesterday = datetime.now(tz=UTC) - timedelta(days=1)
         mgr.state.day_start_timestamp = yesterday
         mgr.state.day_start_equity = 9500.0
 
         # Simulate check at reset hour on new day
-        now = datetime.now().replace(hour=14, minute=0, second=0)
+        now = datetime.now(tz=UTC).replace(hour=14, minute=0, second=0)
         if now.date() <= yesterday.date():
             now += timedelta(days=1)
         mgr._check_reset(now, equity=10200.0)
@@ -1264,7 +1218,7 @@ class TestResetLogic:
         cfg = MockCircuitBreakerConfig(daily_reset_hour_utc=14)
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
-        now = datetime.now().replace(hour=14, minute=0)
+        now = datetime.now(tz=UTC).replace(hour=14, minute=0)
         mgr.state.day_start_timestamp = now - timedelta(hours=1)  # Same day
         mgr.state.day_start_equity = 9500.0
 
@@ -1278,12 +1232,12 @@ class TestResetLogic:
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
         # Set week start to 8 days ago
-        eight_days_ago = datetime.now() - timedelta(days=8)
+        eight_days_ago = datetime.now(tz=UTC) - timedelta(days=8)
         mgr.state.week_start_timestamp = eight_days_ago
         mgr.state.week_start_equity = 9000.0
 
         # Find next Monday
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         days_until_monday = (0 - now.weekday()) % 7
         if days_until_monday == 0:
             next_monday = now
@@ -1390,20 +1344,20 @@ class TestNextResetTimes:
     """Tests for _get_next_daily_reset and _get_next_weekly_reset."""
 
     def test_next_daily_reset_is_tomorrow(self, manager):
-        now = datetime(2026, 1, 15, 10, 0, 0)
+        now = datetime(2026, 1, 15, 10, 0, 0, tzinfo=UTC)
         reset = manager._get_next_daily_reset(now)
         assert reset.date() == (now + timedelta(days=1)).date()
         assert reset.hour == 14  # default reset hour
 
     def test_next_weekly_reset_is_next_monday(self, manager):
         # Wednesday
-        now = datetime(2026, 1, 14, 10, 0, 0)  # Wednesday
+        now = datetime(2026, 1, 14, 10, 0, 0, tzinfo=UTC)  # Wednesday
         reset = manager._get_next_weekly_reset(now)
         assert reset.weekday() == 0  # Monday
 
     def test_next_weekly_reset_on_monday_goes_to_next(self, manager):
         """If today is Monday, next weekly reset should be 7 days later."""
-        now = datetime(2026, 1, 19, 10, 0, 0)  # Monday
+        now = datetime(2026, 1, 19, 10, 0, 0, tzinfo=UTC)  # Monday
         reset = manager._get_next_weekly_reset(now)
         assert reset.weekday() == 0
         assert (reset.date() - now.date()).days == 7
@@ -1431,9 +1385,7 @@ class TestEquityUpdates:
         with TemporaryDirectory() as tmpdir:
             state_file = Path(tmpdir) / "cb_state.json"
             cfg = MockCircuitBreakerConfig(persist_state=True)
-            mgr = CircuitBreakerManager(
-                config=cfg, initial_capital=10000.0, state_file=state_file
-            )
+            mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
             mgr.update_day_start(equity=10200.0)
 
             data = json.loads(state_file.read_text(encoding="utf-8"))
@@ -1449,7 +1401,7 @@ class TestManualResetExpanded:
     """Expanded tests for manual_reset()."""
 
     def test_clears_all_halt_state(self, manager):
-        manager.state.halted_until = datetime.now() + timedelta(hours=5)
+        manager.state.halted_until = datetime.now(tz=UTC) + timedelta(hours=5)
         manager.state.halt_reason = "MAX_DRAWDOWN"
         manager.state.halt_breaker = "max_drawdown"
         manager.state.peak_equity = 15000.0
@@ -1469,16 +1421,12 @@ class TestManualResetExpanded:
         all_checks_manager.check_all(equity=12000.0, vix=20.0, positions={})
         all_checks_manager.check_all(equity=10000.0, vix=20.0, positions={})
 
-        can_trade, _ = all_checks_manager.check_all(
-            equity=10000.0, vix=20.0, positions={}
-        )
+        can_trade, _ = all_checks_manager.check_all(equity=10000.0, vix=20.0, positions={})
         assert can_trade is False
 
         all_checks_manager.manual_reset(equity=10000.0)
 
-        can_trade, _ = all_checks_manager.check_all(
-            equity=10000.0, vix=20.0, positions={}
-        )
+        can_trade, _ = all_checks_manager.check_all(equity=10000.0, vix=20.0, positions={})
         assert can_trade is True
 
 
@@ -1544,7 +1492,7 @@ class TestCircuitBreakerEdgeCases:
         config = MockCircuitBreakerConfig()
         manager = CircuitBreakerManager(config=config, initial_capital=10000.0)
 
-        future = datetime.now() + timedelta(hours=1)
+        future = datetime.now(tz=UTC) + timedelta(hours=1)
         manager.state.halted_until = future
         manager.state.halt_reason = "Test"
 

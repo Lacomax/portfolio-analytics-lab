@@ -92,9 +92,7 @@ class RateLimiter:
     def backoff_wait(self) -> None:
         """Wait with exponential backoff after error."""
         self.consecutive_errors += 1
-        wait_time = self.backoff_base * (
-            2 ** min(self.consecutive_errors, 5)
-        )  # Max 32 seconds
+        wait_time = self.backoff_base * (2 ** min(self.consecutive_errors, 5))  # Max 32 seconds
         logger.warning(
             f"Rate limit backoff: waiting {wait_time:.1f}s (attempt {self.consecutive_errors})"
         )
@@ -303,9 +301,8 @@ class HybridFetcher:
                 self._ibkr_connected = True
                 logger.info("IBKR connected successfully")
                 return True
-            else:
-                self._ibkr_connected = False
-                return False
+            self._ibkr_connected = False
+            return False
 
         except Exception as e:
             logger.warning(f"IBKR connection check failed: {e}")
@@ -387,15 +384,14 @@ class HybridFetcher:
         # Convert to days
         if unit in ["d", "day", "days"]:
             return num
-        elif unit in ["w", "wk", "week", "weeks"]:
+        if unit in ["w", "wk", "week", "weeks"]:
             return num * 7
-        elif unit in ["mo", "month", "months"]:
+        if unit in ["mo", "month", "months"]:
             return num * 30  # Approximate
-        elif unit in ["y", "yr", "year", "years"]:
+        if unit in ["y", "yr", "year", "years"]:
             return num * 365
-        else:
-            logger.warning(f"Unknown period unit: {unit}, defaulting to {num} days")
-            return num
+        logger.warning(f"Unknown period unit: {unit}, defaulting to {num} days")
+        return num
 
     def fetch_batch(
         self,
@@ -430,9 +426,7 @@ class HybridFetcher:
                 uncached_symbols.append(sym)
 
         if not uncached_symbols:
-            logger.info(
-                f"Batch cache hit: all {len(symbols)} symbols served from OHLCV cache"
-            )
+            logger.info(f"Batch cache hit: all {len(symbols)} symbols served from OHLCV cache")
             return results
 
         logger.info(
@@ -448,14 +442,10 @@ class HybridFetcher:
             # contaminate the entire yf.download() batch, making valid
             # symbols (AAPL, etc.) fail too with NoneType subscripting.
             yahoo_compatible = [
-                s
-                for s in uncached_symbols
-                if not (is_futures(s) or is_forex(s) or is_cfd_index(s))
+                s for s in uncached_symbols if not (is_futures(s) or is_forex(s) or is_cfd_index(s))
             ]
             ib_only = [
-                s
-                for s in uncached_symbols
-                if is_futures(s) or is_forex(s) or is_cfd_index(s)
+                s for s in uncached_symbols if is_futures(s) or is_forex(s) or is_cfd_index(s)
             ]
 
             # ── CONCURRENT FETCH: IB-only + Yahoo batch in parallel ──
@@ -492,9 +482,7 @@ class HybridFetcher:
                         len(ib_only),
                     )
                     for s in ib_only:
-                        ib_futures[s] = pool.submit(
-                            self._fetch_yahoo, s, interval, period
-                        )
+                        ib_futures[s] = pool.submit(self._fetch_yahoo, s, interval, period)
 
                 # Collect IB-only results (these finish fast, ~2s each)
                 for s, fut in ib_futures.items():
@@ -514,8 +502,7 @@ class HybridFetcher:
                         df_batch = yahoo_future.result(timeout=batch_timeout)
                     except FuturesTimeoutError:
                         logger.warning(
-                            "Batch fetch TIMEOUT (%ds) for %d symbols"
-                            " - returning partial data",
+                            "Batch fetch TIMEOUT (%ds) for %d symbols - returning partial data",
                             batch_timeout,
                             len(yahoo_compatible),
                         )
@@ -578,10 +565,7 @@ class HybridFetcher:
                         # Multi-ticker format: df[(ticker, 'Close')]
                         try:
                             if hasattr(df_batch.columns, "get_level_values"):
-                                if (
-                                    yahoo_ticker
-                                    not in df_batch.columns.get_level_values(0)
-                                ):
+                                if yahoo_ticker not in df_batch.columns.get_level_values(0):
                                     results[symbol] = None
                                     failed += 1
                                     continue
@@ -632,9 +616,7 @@ class HybridFetcher:
 
                     # Keep only OHLCV
                     available_cols = [
-                        c
-                        for c in ["open", "high", "low", "close", "volume"]
-                        if c in df.columns
+                        c for c in ["open", "high", "low", "close", "volume"] if c in df.columns
                     ]
                     if not available_cols:
                         results[symbol] = None
@@ -687,8 +669,7 @@ class HybridFetcher:
             ib_only = [
                 s
                 for s in symbols
-                if results.get(s) is None
-                and (is_futures(s) or is_forex(s) or is_cfd_index(s))
+                if results.get(s) is None and (is_futures(s) or is_forex(s) or is_cfd_index(s))
             ]
             if ib_only:
                 ib_fetched = 0
@@ -747,9 +728,7 @@ class HybridFetcher:
 
         return symbol
 
-    def _fetch_yahoo(
-        self, symbol: str, interval: str, period: str
-    ) -> pd.DataFrame | None:
+    def _fetch_yahoo(self, symbol: str, interval: str, period: str) -> pd.DataFrame | None:
         """Fetch from Yahoo Finance with rate limiting and timeout."""
         try:
             import yfinance as yf
@@ -771,9 +750,7 @@ class HybridFetcher:
                 try:
                     df = future.result(timeout=YAHOO_FETCH_TIMEOUT)
                 except FuturesTimeoutError:
-                    logger.warning(
-                        f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}"
-                    )
+                    logger.warning(f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}")
                     self.yahoo_limiter.backoff_wait()
                     return None
 
@@ -808,9 +785,7 @@ class HybridFetcher:
             return None
 
     @retry_with_backoff(RetryConfig(max_retries=5, base_delay=1.0))
-    def _fetch_ibkr(
-        self, symbol: str, interval: str, period: str
-    ) -> pd.DataFrame | None:
+    def _fetch_ibkr(self, symbol: str, interval: str, period: str) -> pd.DataFrame | None:
         """
         Fetch from Interactive Brokers with exponential backoff.
 
@@ -836,11 +811,7 @@ class HybridFetcher:
             }
             ib_interval = interval_map.get(interval)
             if ib_interval is None:
-                if interval == "4h" and (
-                    symbol.endswith("-FX")
-                    or symbol.endswith("-FUT")
-                    or symbol.endswith("-CFD")
-                ):
+                if interval == "4h" and (symbol.endswith(("-FX", "-FUT", "-CFD"))):
                     # Fetch 1h bars and resample to 4h after
                     # Only for derivatives — stocks use Yahoo for 4h
                     ib_interval = "1 hour"
@@ -1019,7 +990,7 @@ class HybridFetcher:
                             "volume": "sum",
                         }
                     )
-                    .dropna(subset=["close"])
+                    .dropna(subset=["close"])  # pyright: ignore[reportCallIssue]
                 )
                 logger.debug(f"IBKR: resampled 1h→4h: {len(df)} bars for {symbol}")
 
@@ -1078,9 +1049,7 @@ class HybridFetcher:
                 # Only remove if it's a small fraction (after-hours data, gaps)
                 if num_zero_vol / len(df) < 0.30:
                     df = df[~zero_volume].copy()  # pyright: ignore[reportAssignmentType]
-                    logger.debug(
-                        f"Removed {num_zero_vol} zero-volume bars from {symbol}"
-                    )
+                    logger.debug(f"Removed {num_zero_vol} zero-volume bars from {symbol}")
 
         # Calculate rolling median (robust to outliers)
         close = df["close"]
@@ -1123,9 +1092,7 @@ class HybridFetcher:
             try:
                 self._ibkr_connector.disconnect()
             except Exception as e:
-                logger.debug(
-                    f"IBKR disconnect error (ignored): {type(e).__name__}: {e}"
-                )
+                logger.debug(f"IBKR disconnect error (ignored): {type(e).__name__}: {e}")
             self._ibkr_connected = False
             self._ibkr_connector = None
 
@@ -1224,7 +1191,7 @@ if __name__ == "__main__":
     print(f"Fetcher: {fetcher}")
 
     # Show available sources
-    for _name, info in fetcher.get_source_info().items():
+    for info in fetcher.get_source_info().values():
         status = "[OK]" if info.available else "[--]"
         print(f"{status} {info.name}: {info.delay} ({info.cost})")
 

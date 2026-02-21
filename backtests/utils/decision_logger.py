@@ -56,7 +56,7 @@ Usage:
 
 import json
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -113,7 +113,7 @@ class BacktestDecisionLogger:
             entry = {
                 "timestamp": self.current_timestamp.isoformat()
                 if self.current_timestamp
-                else datetime.now().isoformat(),
+                else datetime.now(tz=UTC).isoformat(),
                 "type": decision_type,
                 "portfolio": portfolio,
                 "symbol": symbol,
@@ -332,15 +332,11 @@ class BacktestDecisionLogger:
 
                     # Count by type
                     decision_type = entry.get("type", "UNKNOWN")
-                    stats["by_type"][decision_type] = (
-                        stats["by_type"].get(decision_type, 0) + 1
-                    )
+                    stats["by_type"][decision_type] = stats["by_type"].get(decision_type, 0) + 1
 
                     # Count by portfolio
                     portfolio = entry.get("portfolio", "UNKNOWN")
-                    stats["by_portfolio"][portfolio] = (
-                        stats["by_portfolio"].get(portfolio, 0) + 1
-                    )
+                    stats["by_portfolio"][portfolio] = stats["by_portfolio"].get(portfolio, 0) + 1
 
         except Exception as e:
             logger.warning(f"Error reading decision log: {e}")
@@ -408,9 +404,7 @@ def analyze_decisions(log_path: str) -> dict[str, Any]:
                     analysis["by_portfolio"][portfolio]["skips"] += 1
 
                     reason = entry.get("reason", "UNKNOWN")
-                    analysis["skip_reasons"][reason] = (
-                        analysis["skip_reasons"].get(reason, 0) + 1
-                    )
+                    analysis["skip_reasons"][reason] = analysis["skip_reasons"].get(reason, 0) + 1
 
                 elif decision_type == "ENTER":
                     analysis["entries"] += 1
@@ -421,9 +415,7 @@ def analyze_decisions(log_path: str) -> dict[str, Any]:
                     analysis["by_portfolio"][portfolio]["exits"] += 1
 
                     reason = entry.get("reason", "UNKNOWN")
-                    analysis["exit_reasons"][reason] = (
-                        analysis["exit_reasons"].get(reason, 0) + 1
-                    )
+                    analysis["exit_reasons"][reason] = analysis["exit_reasons"].get(reason, 0) + 1
 
     except Exception as e:
         logger.error(f"Error analyzing decisions: {e}")

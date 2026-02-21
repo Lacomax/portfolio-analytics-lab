@@ -15,10 +15,9 @@ Created: 2026-02-07
 
 from __future__ import annotations
 
-from collections.abc import Set as AbstractSet
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.core.constants import SECTOR_MAP
 from src.core.symbol_registry import (
@@ -32,8 +31,12 @@ from src.core.symbol_registry import (
     is_futures,
     is_leveraged_etf,
 )
-from src.core.trading_config import TradingConfig
 from src.core.types import PortfolioSnapshot, Position, Trade
+
+if TYPE_CHECKING:
+    from collections.abc import Set as AbstractSet
+
+    from src.core.trading_config import TradingConfig
 
 # =============================================================================
 # ENUMS
@@ -100,7 +103,7 @@ class Portfolio:
         self.loss_times: list[datetime] = []
         # B4: Daily loss limit tracking
         self.day_start_equity: float = initial_capital
-        self.day_start_date: str = datetime.now().strftime("%Y-%m-%d")
+        self.day_start_date: str = datetime.now(tz=UTC).strftime("%Y-%m-%d")
         # Leveraged ETF set (from config or default)
         self._leveraged_etfs = leveraged_etfs
 
@@ -117,22 +120,17 @@ class Portfolio:
             if p.margin_cost > 0:
                 # Margin instrument: locked margin + P&L
                 d_sign = 1 if p.direction == "long" else -1
-                pnl = (
-                    p.shares * (p.current_price - p.entry_price) * p.multiplier * d_sign
-                )
+                pnl = p.shares * (p.current_price - p.entry_price) * p.multiplier * d_sign
                 positions_value += p.margin_cost * p.shares + pnl
             elif p.direction == "long":
                 positions_value += p.shares * p.current_price * p.multiplier
             else:
-                positions_value += (
-                    p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
-                )
+                positions_value += p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
         return self.cash + positions_value
 
     def get_drawdown(self) -> float:
         equity = self.get_equity()
-        if equity > self.peak_equity:
-            self.peak_equity = equity
+        self.peak_equity = max(self.peak_equity, equity)
         if self.peak_equity > 0:
             return ((self.peak_equity - equity) / self.peak_equity) * 100
         return 0.0
@@ -194,9 +192,7 @@ class Portfolio:
             "equity": equity,
             "cash": self.cash,
             "total_pnl": total_pnl,
-            "pnl_pct": (total_pnl / self.initial_capital) * 100
-            if self.initial_capital
-            else 0,
+            "pnl_pct": (total_pnl / self.initial_capital) * 100 if self.initial_capital else 0,
             "total_trades": len(self.trades),
             "wins": wins,
             "losses": len(full_trades) - wins,
@@ -205,9 +201,7 @@ class Portfolio:
             "total_commissions": self.total_commissions,
             "open_positions": len(self.positions),
             "consecutive_losses": self.consecutive_losses,
-            "cooling_until": self.cooling_until.isoformat()
-            if self.cooling_until
-            else None,
+            "cooling_until": self.cooling_until.isoformat() if self.cooling_until else None,
             "loss_times": [dt.isoformat() for dt in self.loss_times],
             "peak_equity": self.peak_equity,
             "day_start_equity": self.day_start_equity,
@@ -240,9 +234,7 @@ class Portfolio:
                     "mfe": p.mfe,
                     "trailing_resets": p.trailing_resets,
                     "trailing_holds": p.trailing_holds,
-                    "last_reset_time": p.last_reset_time.isoformat()
-                    if p.last_reset_time
-                    else None,
+                    "last_reset_time": p.last_reset_time.isoformat() if p.last_reset_time else None,
                     "multiplier": p.multiplier,
                     "contract_month": p.contract_month,
                     "margin_cost": p.margin_cost,
@@ -280,7 +272,7 @@ class Portfolio:
             },
         }
 
-    def to_snapshot(self, config: TradingConfig) -> PortfolioSnapshot:
+    def to_snapshot(self, _config: TradingConfig) -> PortfolioSnapshot:
         """Create a PortfolioSnapshot for passing to core entry filter functions."""
         counts = self.count_by_type()
         return PortfolioSnapshot(

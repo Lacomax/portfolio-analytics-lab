@@ -95,7 +95,7 @@ def calculate_kelly_from_trades(
     pnl_list = []
     for t in trades:
         if hasattr(t, "pnl"):
-            pnl_list.append(t.pnl)
+            pnl_list.append(t.pnl)  # pyright: ignore[reportAttributeAccessIssue]
         elif isinstance(t, dict) and "pnl" in t:
             pnl_list.append(t["pnl"])
 

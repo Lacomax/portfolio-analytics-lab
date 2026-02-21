@@ -147,7 +147,7 @@ def calculate_futures_size(
     equity: float,
     price: float = 0.0,
     max_position_pct: float = 20.0,
-    multiplier: float = 0.1,
+    multiplier: float = 0.1,  # noqa: ARG001
     margin_per_contract: float = 500.0,
 ) -> int:
     """Calculate futures position size in whole contracts.
@@ -218,9 +218,7 @@ def calculate_cfd_size(
     # Cap 1: margin deposited
     max_margin = equity * (max_position_pct / 100)
     margin_per_contract = price * (margin_pct / 100)
-    margin_contracts = (
-        int(max_margin / margin_per_contract) if margin_per_contract > 0 else 0
-    )
+    margin_contracts = int(max_margin / margin_per_contract) if margin_per_contract > 0 else 0
 
     # Cap 2: notional exposure
     max_notional = equity * (max_notional_pct / 100)

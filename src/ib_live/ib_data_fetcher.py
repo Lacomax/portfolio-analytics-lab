@@ -12,7 +12,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -44,7 +44,7 @@ class CacheEntry:
 class IBDataFetcher:
     """3-tier OHLCV fetcher: IB Realtime -> IB Delayed -> Yahoo."""
 
-    _DURATION_MAP = {
+    _DURATION_MAP: ClassVar[dict[str, str]] = {
         "1d": "1 D",
         "5d": "5 D",
         "30d": "30 D",
@@ -52,7 +52,7 @@ class IBDataFetcher:
         "90d": "90 D",
         "180d": "180 D",
     }
-    _BAR_MAP = {
+    _BAR_MAP: ClassVar[dict[str, str]] = {
         "5m": "5 mins",
         "15m": "15 mins",
         "1h": "1 hour",

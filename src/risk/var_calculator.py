@@ -46,7 +46,7 @@ def calculate_historical_var(
 
     sorted_returns = sorted(returns)
     # VaR is at the (1 - confidence) percentile
-    index = int(math.floor((1 - confidence) * len(sorted_returns)))
+    index = math.floor((1 - confidence) * len(sorted_returns))
     index = max(0, min(index, len(sorted_returns) - 1))
 
     # Return as positive number (loss magnitude)
@@ -78,7 +78,7 @@ def calculate_cvar(
         raise ValueError(f"Confidence must be between 0 and 1, got {confidence}")
 
     sorted_returns = sorted(returns)
-    cutoff_index = int(math.floor((1 - confidence) * len(sorted_returns)))
+    cutoff_index = math.floor((1 - confidence) * len(sorted_returns))
     cutoff_index = max(1, cutoff_index)  # At least 1 observation
 
     # Average of all returns in the tail (worst losses)
@@ -181,5 +181,4 @@ def calculate_dynamic_threshold(
     # prevents false circuit-breaker trips from normal volatility.
     if dynamic > static_threshold:
         return dynamic, "dynamic"
-    else:
-        return static_threshold, "static"
+    return static_threshold, "static"

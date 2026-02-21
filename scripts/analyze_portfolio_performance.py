@@ -19,15 +19,13 @@ import json
 import statistics
 import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 
 def load_portfolio_data() -> dict:
     """Load portfolio state from paper_trading_v3.json."""
-    state_path = (
-        Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
-    )
+    state_path = Path(__file__).resolve().parent.parent / "data" / "paper_trading_v4.json"
 
     if not state_path.exists():
         print(f"Error: {state_path} not found")
@@ -41,7 +39,7 @@ def get_asset_type(symbol: str) -> str:
     """Determine asset type from symbol."""
     if "-USD" in symbol:
         return "crypto"
-    elif any(
+    if any(
         ext in symbol
         for ext in [
             ".L",
@@ -61,7 +59,7 @@ def get_asset_type(symbol: str) -> str:
         ]
     ):
         return "international"
-    elif symbol in [
+    if symbol in [
         "SOXL",
         "SOXS",
         "LABD",
@@ -75,8 +73,7 @@ def get_asset_type(symbol: str) -> str:
         "DUST",
     ]:
         return "leveraged_etf"
-    else:
-        return "us_stock"
+    return "us_stock"
 
 
 def analyze_portfolio_trades(portfolio_name: str, data: dict) -> dict:
@@ -117,9 +114,7 @@ def analyze_portfolio_trades(portfolio_name: str, data: dict) -> dict:
     # Analyze by exit reason
     by_exit = defaultdict(lambda: {"count": 0, "pnl": 0, "wins": 0})
     for trade in trades:
-        reason = trade.get("exit_reason", "UNKNOWN").split(" ")[
-            0
-        ]  # Extract main reason
+        reason = trade.get("exit_reason", "UNKNOWN").split(" ")[0]  # Extract main reason
         by_exit[reason]["count"] += 1
         by_exit[reason]["pnl"] += trade.get("pnl", 0)
         if trade.get("pnl", 0) > 0:
@@ -165,9 +160,7 @@ def analyze_portfolio_trades(portfolio_name: str, data: dict) -> dict:
         "profit_factor": profit_factor,
         "avg_win": avg_win,
         "avg_loss": avg_loss,
-        "avg_win_loss_ratio": abs(avg_win / avg_loss)
-        if avg_loss != 0
-        else float("inf"),
+        "avg_win_loss_ratio": abs(avg_win / avg_loss) if avg_loss != 0 else float("inf"),
         "max_drawdown": data.get("max_drawdown", 0),
         "total_commissions": data.get("total_commissions", 0),
         "open_positions": len(positions),
@@ -207,9 +200,7 @@ def compare_same_signals(data: dict) -> dict:
                 trade_copy = trade.copy()
                 trade_copy["_portfolio"] = pf_name
                 try:
-                    trade_copy["_entry_dt"] = datetime.fromisoformat(
-                        trade.get("entry_time", "")
-                    )
+                    trade_copy["_entry_dt"] = datetime.fromisoformat(trade.get("entry_time", ""))
                 except (ValueError, TypeError):
                     continue
                 all_trades.append(trade_copy)
@@ -253,7 +244,7 @@ def generate_report(analyses: dict, overlaps: dict) -> str:
     """Generate markdown report."""
     lines = [
         "# Portfolio Performance Analysis Report",
-        f"\n**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"\n**Generated:** {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}",
         "\n---\n",
         "## Executive Summary\n",
         "Performance comparison across all 5 active portfolios (CON/HYB/SMT/CVR/MAX).\n",
@@ -298,7 +289,7 @@ def export_to_csv(analyses: dict, output_dir: Path) -> str:
     """Export analysis to CSV for external tools."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    timestamp = datetime.now(tz=UTC).strftime("%Y-%m-%d_%H%M%S")
     csv_file = output_dir / f"portfolio_comparison_{timestamp}.csv"
 
     headers = [
@@ -343,15 +334,13 @@ def export_to_csv(analyses: dict, output_dir: Path) -> str:
 def main():
     parser = argparse.ArgumentParser(description="Portfolio Performance Analysis")
     parser.add_argument("--export", action="store_true", help="Export to CSV")
-    parser.add_argument(
-        "--json", action="store_true", help="Export full analysis as JSON"
-    )
+    parser.add_argument("--json", action="store_true", help="Export full analysis as JSON")
     args = parser.parse_args()
 
     print("=" * 70)
     print("PORTFOLIO PERFORMANCE ANALYSIS")
     print("=" * 70)
-    print(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"Date: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}")
     print()
 
     # Load data
@@ -398,15 +387,14 @@ def main():
 
     if args.json:
         json_file = (
-            output_dir
-            / f"portfolio_analysis_{datetime.now().strftime('%Y-%m-%d')}.json"
+            output_dir / f"portfolio_analysis_{datetime.now(tz=UTC).strftime('%Y-%m-%d')}.json"
         )
         with open(json_file, "w", encoding="utf-8") as f:
             json.dump(
                 {
                     "analyses": analyses,
                     "overlaps": overlaps,
-                    "generated_at": datetime.now().isoformat(),
+                    "generated_at": datetime.now(tz=UTC).isoformat(),
                 },
                 f,
                 indent=2,
@@ -421,11 +409,7 @@ def main():
 
     # Sort by P&L
     sorted_pf = sorted(
-        [
-            (n, a)
-            for n, a in analyses.items()
-            if isinstance(a, dict) and "total_pnl" in a
-        ],
+        [(n, a) for n, a in analyses.items() if isinstance(a, dict) and "total_pnl" in a],
         key=lambda x: x[1]["total_pnl"],
         reverse=True,
     )

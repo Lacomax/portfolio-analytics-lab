@@ -9,7 +9,7 @@ paper_trader_v3 writes notifications, telegram_daemon reads and sends them.
 import json
 import logging
 from contextlib import AbstractContextManager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,9 +32,7 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 # Notification file path
-NOTIFICATION_FILE = (
-    Path(__file__).parent.parent.parent / "data" / "telegram_notifications.json"
-)
+NOTIFICATION_FILE = Path(__file__).parent.parent.parent / "data" / "telegram_notifications.json"
 
 # Unsent notifications persistence file (retry after reconnect)
 UNSENT_FILE = Path(__file__).parent.parent.parent / "data" / "unsent_notifications.json"
@@ -48,10 +46,9 @@ def _get_lock() -> AbstractContextManager[Any]:
     if FILE_LOCK_AVAILABLE:
         lock_file = NOTIFICATION_FILE.with_suffix(".json.lock")
         return filelock.FileLock(lock_file, timeout=5)
-    else:
-        from contextlib import nullcontext
+    from contextlib import nullcontext
 
-        return nullcontext()
+    return nullcontext()
 
 
 def persist_unsent_notification(message_text: str) -> bool:
@@ -72,7 +69,7 @@ def persist_unsent_notification(message_text: str) -> bool:
         data.append(
             {
                 "message": message_text,
-                "failed_at": datetime.now().isoformat(),
+                "failed_at": datetime.now(tz=UTC).isoformat(),
             }
         )
         return safe_write_json(str(UNSENT_FILE), data)
@@ -101,7 +98,7 @@ def get_unsent_notifications() -> list[dict[str, Any]]:
         safe_write_json(str(UNSENT_FILE), [])
 
         # Filter out stale notifications (older than 1 hour)
-        now = datetime.now()
+        now = datetime.now(tz=UTC)
         valid: list[dict[str, Any]] = []
         for entry in data:
             failed_at_str = entry.get("failed_at", "")
@@ -109,6 +106,8 @@ def get_unsent_notifications() -> list[dict[str, Any]]:
                 continue
             try:
                 failed_at = datetime.fromisoformat(failed_at_str)
+                if failed_at.tzinfo is None:
+                    failed_at = failed_at.replace(tzinfo=UTC)
                 age_seconds = (now - failed_at).total_seconds()
                 if age_seconds <= _UNSENT_MAX_AGE_SECONDS:
                     valid.append(entry)
@@ -156,19 +155,17 @@ def add_notification(notification: dict[str, Any]) -> bool:
     try:
         # Ensure timestamp
         if "timestamp" not in notification:
-            notification["timestamp"] = datetime.now().isoformat()
+            notification["timestamp"] = datetime.now(tz=UTC).isoformat()
 
         with _get_lock():
             # Read existing notifications
             data: dict[str, Any] = {"pending": [], "sent": []}
             if NOTIFICATION_FILE.exists():
                 try:
-                    with open(NOTIFICATION_FILE, encoding="utf-8") as f:
+                    with NOTIFICATION_FILE.open(encoding="utf-8") as f:
                         data = json.load(f)
                 except (json.JSONDecodeError, OSError) as e:
-                    logger.warning(
-                        "Notification file corrupt, pending may be lost: %s", e
-                    )
+                    logger.warning("Notification file corrupt, pending may be lost: %s", e)
                     data = {"pending": [], "sent": []}
 
             # Ensure structure
@@ -208,7 +205,7 @@ def get_pending_notifications() -> list[dict[str, Any]]:
             if not NOTIFICATION_FILE.exists():
                 return []
 
-            with open(NOTIFICATION_FILE, encoding="utf-8") as f:
+            with NOTIFICATION_FILE.open(encoding="utf-8") as f:
                 data: dict[str, Any] = json.load(f)
 
             pending: list[dict[str, Any]] = data.get("pending", [])
@@ -336,9 +333,7 @@ def add_partial_exit_notification(
     )
 
 
-def add_cooling_notification(
-    portfolio: str, consecutive_losses: int, cooling_until: str
-) -> bool:
+def add_cooling_notification(portfolio: str, consecutive_losses: int, cooling_until: str) -> bool:
     """Helper to add a cooling period notification (B2 filter activated)."""
     return add_notification(
         {
@@ -390,23 +385,21 @@ def format_notification_message(notif: dict[str, Any]) -> str:
     def fmt_price(p: float) -> str:
         if p < 0.01:
             return f"${p:.8f}"
-        elif p < 1:
+        if p < 1:
             return f"${p:.4f}"
-        else:
-            return f"${p:.2f}"
+        return f"${p:.2f}"
 
     # Smart shares formatting (for crypto can be < 1)
     def fmt_shares(s: float) -> str:
         if s >= 1000000:
             return f"{s / 1000000:.1f}M"
-        elif s >= 1000:
+        if s >= 1000:
             return f"{s / 1000:.1f}K"
-        elif s >= 1:
+        if s >= 1:
             return f"{s:.0f}"
-        elif s >= 0.01:
+        if s >= 0.01:
             return f"{s:.2f}"
-        else:
-            return f"{s:.6f}"
+        return f"{s:.6f}"
 
     market = get_market_prefix(symbol)
 
@@ -428,9 +421,7 @@ def format_notification_message(notif: dict[str, Any]) -> str:
             stop_pct = -stop_pct
 
         # Quality short code: E/G/F/P
-        quality_code = {"EXCELLENT": "E", "GOOD": "G", "FAIR": "F", "POOR": "P"}.get(
-            quality, ""
-        )
+        quality_code = {"EXCELLENT": "E", "GOOD": "G", "FAIR": "F", "POOR": "P"}.get(quality, "")
 
         # Build message - removed green emoji per user request (2026-02-04)
         msg = f"<b>ENTRY {direction}</b> | {portfolio}\n"
@@ -459,7 +450,7 @@ def format_notification_message(notif: dict[str, Any]) -> str:
 
         return msg
 
-    elif notif_type == "EXIT":
+    if notif_type == "EXIT":
         pnl = notif.get("pnl", 0)
         pnl_pct = notif.get("pnl_pct", 0)
         reason = notif.get("reason", "UNKNOWN")
@@ -491,9 +482,7 @@ def format_notification_message(notif: dict[str, Any]) -> str:
                 if isinstance(entry_time_str, (int, float)):
                     entry_dt = datetime.fromtimestamp(entry_time_str, tz=pytz.utc)
                 else:
-                    entry_dt = datetime.fromisoformat(
-                        str(entry_time_str).replace("Z", "+00:00")
-                    )
+                    entry_dt = datetime.fromisoformat(str(entry_time_str))
                     if entry_dt.tzinfo is None:
                         entry_dt = pytz.utc.localize(entry_dt)
                 duration = exit_dt - entry_dt
@@ -554,7 +543,7 @@ def format_notification_message(notif: dict[str, Any]) -> str:
 
         return msg
 
-    elif notif_type == "COOLING":
+    if notif_type == "COOLING":
         consecutive_losses = notif.get("consecutive_losses", 3)
         cooling_until = notif.get("cooling_until", "")
         # Parse time and format nicely
@@ -570,10 +559,10 @@ def format_notification_message(notif: dict[str, Any]) -> str:
             f"Pausado hasta {time_str}"
         )
 
-    elif notif_type == "COOLING_EXPIRED":
+    if notif_type == "COOLING_EXPIRED":
         return f"<b>COOLING EXPIRED</b> | {portfolio}\nPuede operar de nuevo"
 
-    elif notif_type == "PARTIAL_EXIT":
+    if notif_type == "PARTIAL_EXIT":
         pnl_pct = notif.get("pnl_pct", 0)
         shares_pct = notif.get("shares_closed_pct", 50)
         pnl = notif.get("pnl", 0)
@@ -589,26 +578,23 @@ def format_notification_message(notif: dict[str, Any]) -> str:
             f"Runner activo"
         )
 
-    elif notif_type == "MANUAL_CLOSE":
+    if notif_type == "MANUAL_CLOSE":
         pnl = notif.get("pnl", 0)
-        return (
-            f"<b>MANUAL CLOSE</b> | {portfolio}\n<b>[{market}] {symbol}</b> ${pnl:+.2f}"
-        )
+        return f"<b>MANUAL CLOSE</b> | {portfolio}\n<b>[{market}] {symbol}</b> ${pnl:+.2f}"
 
-    elif notif_type == "WARNING":
+    if notif_type == "WARNING":
         message = notif.get("message", "")
         sym_part = f" <b>{symbol}</b>" if symbol else ""
         return f"⚠️ <b>WARNING</b> | {portfolio}{sym_part}\n{message}"
 
-    elif notif_type == "SYSTEM":
+    if notif_type == "SYSTEM":
         message = notif.get("message", "")
         return f"<b>{portfolio}</b>\n{message}"
 
-    else:
-        message = notif.get("message", "")
-        msg_part = f"\n{message}" if message else ""
-        sym_part = f" {symbol}" if symbol else ""
-        return f"[{notif_type}] {portfolio}:{sym_part}{msg_part}"
+    message = notif.get("message", "")
+    msg_part = f"\n{message}" if message else ""
+    sym_part = f" {symbol}" if symbol else ""
+    return f"[{notif_type}] {portfolio}:{sym_part}{msg_part}"
 
 
 def get_daily_summary_data(state_file: Path) -> dict[str, Any] | None:
@@ -622,7 +608,7 @@ def get_daily_summary_data(state_file: Path) -> dict[str, Any] | None:
         if not state_file.exists():
             return None
 
-        with open(state_file, encoding="utf-8") as f:
+        with state_file.open(encoding="utf-8") as f:
             state = json.load(f)
 
         summary = {}
@@ -641,15 +627,13 @@ def get_daily_summary_data(state_file: Path) -> dict[str, Any] | None:
             trades = portfolio_data.get("trades_history", [])
 
             # Calculate today's trades
-            today = datetime.now().date()
+            today = datetime.now(tz=UTC).date()
             today_trades = []
             for t in trades:
                 try:
                     exit_time_str = t.get("exit_time", "")
                     if exit_time_str:
-                        exit_time = datetime.fromisoformat(
-                            exit_time_str.replace("Z", "+00:00")
-                        )
+                        exit_time = datetime.fromisoformat(exit_time_str)
                         if exit_time.date() == today:
                             today_trades.append(t)
                 except (ValueError, AttributeError):
@@ -657,9 +641,7 @@ def get_daily_summary_data(state_file: Path) -> dict[str, Any] | None:
 
             # Calculate stats
             today_pnl = sum(t.get("pnl", 0) for t in today_trades)
-            wins = sum(
-                1 for t in today_trades if t.get("pnl", 0) >= 0
-            )  # Breakeven = win
+            wins = sum(1 for t in today_trades if t.get("pnl", 0) >= 0)  # Breakeven = win
             losses = sum(1 for t in today_trades if t.get("pnl", 0) < 0)
 
             # Get equity and calculate percentage
@@ -695,7 +677,7 @@ def format_daily_summary(summary: dict[str, Any]) -> str:
         Formatted HTML message.
     """
     # Get today's date for header
-    today_str = datetime.now().strftime("%d/%m/%Y")
+    today_str = datetime.now(tz=UTC).strftime("%d/%m/%Y")
     msg = f"<b>📅 RESUMEN {today_str}</b>\n"
     msg += "━" * 32 + "\n\n"
     msg += "<pre>"

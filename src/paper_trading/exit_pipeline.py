@@ -23,11 +23,10 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 try:
     import filelock
@@ -58,13 +57,17 @@ from src.paper_trading.constants import (
     MAX_PARTIAL_STOCK,
     MAX_STOCK_HOLD_HOURS,
 )
-from src.paper_trading.portfolio import Portfolio
-from src.paper_trading.state_manager import StateManager
 from src.utils.automation import get_adaptive_atr_multiplier
 from src.utils.notification_queue import (
     add_exit_notification,
     add_partial_exit_notification,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from src.paper_trading.portfolio import Portfolio
+    from src.paper_trading.state_manager import StateManager
 
 logger = logging.getLogger(__name__)
 
@@ -126,9 +129,7 @@ class ExitPipeline:
         price = exit_price_override if exit_price_override else position.current_price
 
         if price is None or price <= 0:
-            self._logger.error(
-                f"Invalid exit price {price} for {symbol}, skipping exit"
-            )
+            self._logger.error(f"Invalid exit price {price} for {symbol}, skipping exit")
             return False
 
         # Commission using core
@@ -169,7 +170,7 @@ class ExitPipeline:
             pnl_pct=pnl_pct,
             exit_reason=reason,
             entry_time=position.entry_time,
-            exit_time=datetime.now(),
+            exit_time=datetime.now(tz=UTC),
             entry_commission=position.entry_commission,
             exit_commission=commission,
             signal_quality=position.signal_quality,
@@ -188,27 +189,20 @@ class ExitPipeline:
             # Margin instrument: release margin + realized P&L
             d_sign = 1 if position.direction == "long" else -1
             pnl_cash = (
-                position.shares
-                * (price - position.entry_price)
-                * position.multiplier
-                * d_sign
+                position.shares * (price - position.entry_price) * position.multiplier * d_sign
             )
-            portfolio.cash += (
-                position.margin_cost * position.shares + pnl_cash - commission
-            )
+            portfolio.cash += position.margin_cost * position.shares + pnl_cash - commission
         elif position.direction == "long":
             portfolio.cash += position.shares * price * position.multiplier - commission
         else:
             portfolio.cash += (
-                position.shares
-                * (2 * position.entry_price - price)
-                * position.multiplier
+                position.shares * (2 * position.entry_price - price) * position.multiplier
                 - commission
             )
         portfolio.total_commissions += commission
 
         # Recently closed tracking
-        portfolio.recently_closed[symbol] = datetime.now()
+        portfolio.recently_closed[symbol] = datetime.now(tz=UTC)
 
         # Remove position
         del portfolio.positions[symbol]
@@ -233,7 +227,14 @@ class ExitPipeline:
                 "pnl_pct": pnl_pct,
                 "net_pnl": net_pnl,
                 "commission": commission,
-                "hold_time": str(datetime.now() - position.entry_time)
+                "hold_time": str(
+                    datetime.now(tz=UTC)
+                    - (
+                        position.entry_time
+                        if position.entry_time.tzinfo
+                        else position.entry_time.replace(tzinfo=UTC)
+                    )
+                )
                 if position.entry_time
                 else "unknown",
             },
@@ -249,9 +250,7 @@ class ExitPipeline:
                 position.entry_price,
                 price,
                 position.direction,
-                entry_time=position.entry_time.isoformat()
-                if position.entry_time
-                else "",
+                entry_time=position.entry_time.isoformat() if position.entry_time else "",
             )
         except Exception as e:
             self._logger.warning(f"Exit notification error: {e}")
@@ -286,24 +285,14 @@ class ExitPipeline:
 
         # P&L for partial (multiplier-aware for futures/forex)
         if position.direction == "long":
-            gross_pnl = (
-                (price - position.entry_price) * shares_to_close * position.multiplier
-            )
+            gross_pnl = (price - position.entry_price) * shares_to_close * position.multiplier
         else:
-            gross_pnl = (
-                (position.entry_price - price) * shares_to_close * position.multiplier
-            )
+            gross_pnl = (position.entry_price - price) * shares_to_close * position.multiplier
 
         # Pro-rate entry commission
-        original = (
-            position.original_shares
-            if position.original_shares > 0
-            else position.shares
-        )
+        original = position.original_shares if position.original_shares > 0 else position.shares
         entry_commission_portion = (
-            position.entry_commission * (shares_to_close / original)
-            if original > 0
-            else 0
+            position.entry_commission * (shares_to_close / original) if original > 0 else 0
         )
 
         pnl = gross_pnl  # GROSS, consistent with full exit (fees tracked separately)
@@ -325,7 +314,7 @@ class ExitPipeline:
             pnl_pct=pnl_pct,
             exit_reason=reason,
             entry_time=position.entry_time,
-            exit_time=datetime.now(),
+            exit_time=datetime.now(tz=UTC),
             entry_commission=entry_commission_portion,
             exit_commission=exit_commission,
             signal_quality=position.signal_quality,
@@ -343,23 +332,14 @@ class ExitPipeline:
         if position.margin_cost > 0:
             d_sign = 1 if position.direction == "long" else -1
             pnl_cash = (
-                shares_to_close
-                * (price - position.entry_price)
-                * position.multiplier
-                * d_sign
+                shares_to_close * (price - position.entry_price) * position.multiplier * d_sign
             )
-            portfolio.cash += (
-                position.margin_cost * shares_to_close + pnl_cash - exit_commission
-            )
+            portfolio.cash += position.margin_cost * shares_to_close + pnl_cash - exit_commission
         elif position.direction == "long":
-            portfolio.cash += (
-                shares_to_close * price * position.multiplier - exit_commission
-            )
+            portfolio.cash += shares_to_close * price * position.multiplier - exit_commission
         else:
             portfolio.cash += (
-                shares_to_close
-                * (2 * position.entry_price - price)
-                * position.multiplier
+                shares_to_close * (2 * position.entry_price - price) * position.multiplier
                 - exit_commission
             )
         portfolio.total_commissions += exit_commission
@@ -389,12 +369,8 @@ class ExitPipeline:
         )
 
         try:
-            shares_closed_pct = (
-                (shares_to_close / original) * 100 if original > 0 else 50.0
-            )
-            add_partial_exit_notification(
-                portfolio.name, symbol, pnl_pct, shares_closed_pct, pnl
-            )
+            shares_closed_pct = (shares_to_close / original) * 100 if original > 0 else 50.0
+            add_partial_exit_notification(portfolio.name, symbol, pnl_pct, shares_closed_pct, pnl)
         except Exception as e:
             self._logger.warning(f"Partial exit notification error: {e}")
 
@@ -405,7 +381,7 @@ class ExitPipeline:
     # =========================================================================
 
     def _should_hold_overnight(
-        self, symbol: str, position: Position, current_vix: float | None = None
+        self, _symbol: str, position: Position, current_vix: float | None = None
     ) -> bool:
         """Check if position should hold overnight instead of EOD close.
 
@@ -425,7 +401,7 @@ class ExitPipeline:
             return False
 
         # Check day of week (0=Mon, 4=Fri)
-        weekday = datetime.now().weekday()
+        weekday = datetime.now(tz=UTC).weekday()
         day_keys = [
             "hold_monday",
             "hold_tuesday",
@@ -439,11 +415,7 @@ class ExitPipeline:
         # Protective close: loss too large
         loss_threshold = stocks_cfg.get("protective_close_loss_pct", -2.0)
         if position.entry_price > 0 and position.current_price is not None:
-            pnl_pct = (
-                (position.current_price - position.entry_price)
-                / position.entry_price
-                * 100
-            )
+            pnl_pct = (position.current_price - position.entry_price) / position.entry_price * 100
             if position.direction == "short":
                 pnl_pct = -pnl_pct
             if pnl_pct < loss_threshold:
@@ -490,7 +462,7 @@ class ExitPipeline:
                 pnl_pct = position.get_pnl_pct(price) if position.current_price else 0.0
                 self._logger.info(
                     f"Overnight hold: {symbol} "
-                    f"(day={datetime.now().strftime('%A')}, pnl={pnl_pct:+.1f}%)"
+                    f"(day={datetime.now(tz=UTC).strftime('%A')}, pnl={pnl_pct:+.1f}%)"
                 )
             else:
                 try:
@@ -544,7 +516,7 @@ class ExitPipeline:
             position=position,
             current_price=price,
             config=self.config,
-            now=datetime.now(),
+            now=datetime.now(tz=UTC),
             adaptive_atr_multiplier=atr_mult,
             portfolio_name=portfolio_name,
         )
@@ -566,9 +538,7 @@ class ExitPipeline:
         current_price: float,
     ) -> None:
         """Check SMART-specific exits (A1 partial profit). Delegates to core."""
-        partial_decision = check_smart_partial_exit(
-            position, current_price, self.config
-        )
+        partial_decision = check_smart_partial_exit(position, current_price, self.config)
         if partial_decision.should_exit and partial_decision.is_partial:
             self.partial_exit_position(
                 portfolio,
@@ -605,9 +575,7 @@ class ExitPipeline:
         current_price: float,
     ) -> None:
         """Check CARVER-specific exits (A1 partial profit)."""
-        partial_decision = check_smart_partial_exit(
-            position, current_price, self.config
-        )
+        partial_decision = check_smart_partial_exit(position, current_price, self.config)
         if partial_decision.should_exit and partial_decision.is_partial:
             self.partial_exit_position(
                 portfolio,
@@ -679,9 +647,7 @@ class ExitPipeline:
                         )
                     )
                     commission_per_share = (
-                        (original_entry_commission / original_shares)
-                        if original_shares > 0
-                        else 0
+                        (original_entry_commission / original_shares) if original_shares > 0 else 0
                     ) * 2
                     if position.direction == "long":
                         true_breakeven = position.entry_price + commission_per_share
@@ -707,7 +673,12 @@ class ExitPipeline:
         # Time-Based Exit
         if position.entry_time is None:
             return None
-        hold_time = datetime.now() - position.entry_time
+        entry_time = (
+            position.entry_time
+            if position.entry_time.tzinfo
+            else position.entry_time.replace(tzinfo=UTC)
+        )
+        hold_time = datetime.now(tz=UTC) - entry_time
         hold_hours = hold_time.total_seconds() / 3600
         if hold_hours > max_hold_hours:
             pnl_pct = position.get_pnl_pct(current_price)
@@ -769,7 +740,12 @@ class ExitPipeline:
             min_hold_hours = flat_cfg.get("min_hold_hours", 4)
             max_movement_pct = flat_cfg.get("max_movement_pct", 0.5)
 
-            hold_hours = (datetime.now() - position.entry_time).total_seconds() / 3600
+            _entry = (
+                position.entry_time
+                if position.entry_time.tzinfo
+                else position.entry_time.replace(tzinfo=UTC)
+            )
+            hold_hours = (datetime.now(tz=UTC) - _entry).total_seconds() / 3600
 
             if hold_hours >= min_hold_hours:
                 price_movement_pct = abs(pnl_pct)
@@ -789,9 +765,7 @@ class ExitPipeline:
     # SIGNAL-AWARE TRAILING
     # =========================================================================
 
-    def _check_signal_still_valid(
-        self, symbol: str, direction: str
-    ) -> tuple[bool, float]:
+    def _check_signal_still_valid(self, symbol: str, direction: str) -> tuple[bool, float]:
         """Check if current signal still supports position direction."""
         try:
             signal = self.scanner.get_signal_smart(symbol)
@@ -801,15 +775,14 @@ class ExitPipeline:
             score = signal.get("score", 0)
             if direction == "long":
                 return score > 0, score
-            else:
-                return score < 0, score
+            return score < 0, score
 
         except Exception as e:
             self._logger.debug(f"Signal re-evaluation error: {e}")
             return True, 0
 
     def try_signal_aware_reset(
-        self, portfolio_name: str, symbol: str, position: Position, current_price: float
+        self, portfolio_name: str, symbol: str, position: Position, _current_price: float
     ) -> bool:
         """Signal-aware V1: Try to reset trailing stop instead of exiting.
 
@@ -831,14 +804,19 @@ class ExitPipeline:
             return False
 
         if position.last_reset_time:
-            elapsed = (datetime.now() - position.last_reset_time).total_seconds() / 60
+            _lrt = (
+                position.last_reset_time
+                if position.last_reset_time.tzinfo
+                else position.last_reset_time.replace(tzinfo=UTC)
+            )
+            elapsed = (datetime.now(tz=UTC) - _lrt).total_seconds() / 60
             if elapsed < sa.v1_cooldown_minutes:
                 return False
 
         still_valid, score = self._check_signal_still_valid(symbol, position.direction)
         if still_valid and abs(score) >= sa.v1_min_score:
             position.trailing_resets += 1
-            position.last_reset_time = datetime.now()
+            position.last_reset_time = datetime.now(tz=UTC)
 
             if position.atr > 0:
                 atr_mult = self.config.get_atr_trail_multiplier(symbol, portfolio_name)
@@ -857,7 +835,7 @@ class ExitPipeline:
         return False
 
     def try_signal_aware_hold_v2(
-        self, portfolio_name: str, symbol: str, position: Position, current_price: float
+        self, portfolio_name: str, symbol: str, position: Position, _current_price: float
     ) -> bool:
         """Signal-aware V2: Hold unless opposing signal exists."""
         sa = self.config.signal_aware
@@ -872,19 +850,24 @@ class ExitPipeline:
             return False
 
         if position.last_reset_time:
-            elapsed = (datetime.now() - position.last_reset_time).total_seconds() / 60
+            _lrt = (
+                position.last_reset_time
+                if position.last_reset_time.tzinfo
+                else position.last_reset_time.replace(tzinfo=UTC)
+            )
+            elapsed = (datetime.now(tz=UTC) - _lrt).total_seconds() / 60
             if elapsed < sa.v2_cooldown_minutes:
                 return False
 
         _, score = self._check_signal_still_valid(symbol, position.direction)
 
-        is_opposing = (
-            position.direction == "long" and score < -sa.v2_min_opposing_score
-        ) or (position.direction == "short" and score > sa.v2_min_opposing_score)
+        is_opposing = (position.direction == "long" and score < -sa.v2_min_opposing_score) or (
+            position.direction == "short" and score > sa.v2_min_opposing_score
+        )
 
         if not is_opposing:
             position.trailing_holds += 1
-            position.last_reset_time = datetime.now()
+            position.last_reset_time = datetime.now(tz=UTC)
             self._logger.info(
                 f"[{portfolio_name}] Signal-aware V2 HOLD {symbol} "
                 f"(hold #{position.trailing_holds}, score={score})"
@@ -915,16 +898,12 @@ class ExitPipeline:
                             if spec
                             else self.config.met_futures.roll_days_before_expiry
                         )
-                        expiry_rule = (
-                            (spec.expiry_rule or "last_friday")
-                            if spec
-                            else "last_friday"
-                        )
+                        expiry_rule = (spec.expiry_rule or "last_friday") if spec else "last_friday"
                         cycle = (spec.cycle or "monthly") if spec else "monthly"
 
                         needs_roll, next_month = should_roll(
                             position.contract_month,
-                            datetime.now().date(),
+                            datetime.now(tz=UTC).date(),
                             roll_days,
                             expiry_rule=expiry_rule,
                             cycle=cycle,
@@ -936,9 +915,7 @@ class ExitPipeline:
                             # Close current position at market, reopen with next month
                             roll_price = self.scanner.get_current_price(symbol)
                             if roll_price and roll_price > 0:
-                                self.exit_position(
-                                    portfolio, symbol, "ROLL", roll_price
-                                )
+                                self.exit_position(portfolio, symbol, "ROLL", roll_price)
                                 # Re-entry will happen in next scan cycle with new contract_month
                                 continue
 
@@ -957,9 +934,7 @@ class ExitPipeline:
                         position, price
                     )
                     if protective_reason:
-                        symbols_to_exit.append(
-                            (symbol, protective_reason, protective_price)
-                        )
+                        symbols_to_exit.append((symbol, protective_reason, protective_price))
                         continue
 
                     # Portfolio-specific exits
@@ -976,9 +951,7 @@ class ExitPipeline:
                         if symbol not in portfolio.positions:
                             continue
                     elif pname == "max":
-                        exit_reason = self.check_max_exits(
-                            portfolio, symbol, position, price
-                        )
+                        exit_reason = self.check_max_exits(portfolio, symbol, position, price)
                         if symbol not in portfolio.positions:
                             continue
                         if exit_reason:
@@ -986,9 +959,7 @@ class ExitPipeline:
                             continue
 
                     # Main exit check via core
-                    exit_reason, exit_price = self.update_position(
-                        pname, symbol, position, price
-                    )
+                    exit_reason, exit_price = self.update_position(pname, symbol, position, price)
 
                     if exit_reason:
                         # Signal-aware trailing check
@@ -1000,21 +971,15 @@ class ExitPipeline:
                                 or self.calendar.is_market_open(symbol)
                             )
                             if market_open:
-                                if self.try_signal_aware_reset(
-                                    pname, symbol, position, price
-                                ):
+                                if self.try_signal_aware_reset(pname, symbol, position, price):
                                     continue
-                                if self.try_signal_aware_hold_v2(
-                                    pname, symbol, position, price
-                                ):
+                                if self.try_signal_aware_hold_v2(pname, symbol, position, price):
                                     continue
 
                         symbols_to_exit.append((symbol, exit_reason, exit_price))
 
                 except Exception as e:
-                    self._logger.error(
-                        f"[{pname}] Error updating {symbol}: {e}", exc_info=True
-                    )
+                    self._logger.error(f"[{pname}] Error updating {symbol}: {e}", exc_info=True)
 
             # Execute exits
             for symbol, reason, exit_price in symbols_to_exit:
@@ -1034,9 +999,7 @@ class ExitPipeline:
                         underlying = sector_info["underlying"]
                         corr: float = sector_info["correlation"]  # type: ignore[assignment]
 
-                        ul_data = self.scanner.fetch_data(
-                            underlying, period="5d", interval="1h"
-                        )
+                        ul_data = self.scanner.fetch_data(underlying, period="5d", interval="1h")
                         if ul_data is None or len(ul_data) < 5:
                             continue
 
@@ -1045,9 +1008,7 @@ class ExitPipeline:
                         ) / ul_data["close"].iloc[-5]
 
                         position = portfolio.positions[symbol]
-                        threshold = (
-                            self._cfg.sector_move_threshold / 100
-                        )  # convert pct to decimal
+                        threshold = self._cfg.sector_move_threshold / 100  # convert pct to decimal
 
                         if position.direction == "long":
                             if corr > 0 and recent_change < -threshold:
@@ -1118,9 +1079,7 @@ class ExitPipeline:
 
                         exit_price = get_price_in_usd(raw_price, symbol)
                 except Exception as e:
-                    self._logger.debug(
-                        "Could not fetch price for manual close %s: %s", symbol, e
-                    )
+                    self._logger.debug("Could not fetch price for manual close %s: %s", symbol, e)
 
                 if portfolio_name and portfolio_name in self.portfolios:
                     # Portfolio-specific close
@@ -1133,13 +1092,10 @@ class ExitPipeline:
                             "MANUAL_TELEGRAM",
                             exit_price_override=exit_price,
                         )
-                        self._logger.info(
-                            "Manual close: %s from %s", symbol, portfolio_name
-                        )
+                        self._logger.info("Manual close: %s from %s", symbol, portfolio_name)
                     else:
                         self._logger.warning(
-                            "Manual close: %s not found in %s "
-                            "(may have been closed by stop)",
+                            "Manual close: %s not found in %s (may have been closed by stop)",
                             symbol,
                             portfolio_name,
                         )
@@ -1166,8 +1122,7 @@ class ExitPipeline:
         except Exception as e:
             if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
                 self._logger.warning(
-                    "Could not acquire lock for close_requests.json "
-                    "- will retry next cycle"
+                    "Could not acquire lock for close_requests.json - will retry next cycle"
                 )
             else:
                 self._logger.error("Error processing close requests: %s", e)

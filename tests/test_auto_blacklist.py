@@ -1,6 +1,6 @@
 """Tests for per-symbol auto-blacklist filter."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 from src.core.entry_filters import check_symbol_performance
@@ -9,7 +9,7 @@ from src.core.types import PortfolioSnapshot, Trade
 
 def _make_trade(symbol: str, pnl: float, hours_ago: float = 1.0) -> Trade:
     """Create a Trade with the given P&L and exit time."""
-    now = datetime.now()
+    now = datetime.now(tz=UTC)
     entry_price = 100.0
     exit_price = entry_price + pnl
     pnl_pct = (pnl / entry_price) * 100 if entry_price else 0.0

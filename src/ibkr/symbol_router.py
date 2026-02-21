@@ -26,6 +26,7 @@ Usage:
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -138,15 +139,13 @@ def parse_symbol(symbol: str) -> dict[str, str]:
 
     # Futures (all: MET-FUT, MES-FUT, etc. -> FUT/exchange from registry)
     if symbol.endswith("-FUT"):
-        from datetime import date
-
         from src.core.futures_roll import get_front_month
         from src.core.symbol_registry import get_contract_spec
 
         futures_spec = get_contract_spec(symbol)
         if futures_spec:
             front_month = get_front_month(
-                date.today(),
+                datetime.now(tz=UTC).date(),
                 roll_days=futures_spec.roll_days,
                 cycle=futures_spec.cycle or "quarterly",
                 expiry_rule=futures_spec.expiry_rule or "third_friday",
@@ -163,7 +162,7 @@ def parse_symbol(symbol: str) -> dict[str, str]:
             return result
         # Fallback for unregistered futures
         base = symbol.replace("-FUT", "")
-        front_month = get_front_month(date.today())
+        front_month = get_front_month(datetime.now(tz=UTC).date())
         return {
             "symbol": base,
             "sec_type": "FUT",
@@ -214,7 +213,7 @@ def parse_symbol(symbol: str) -> dict[str, str]:
             "currency": currency,
         }
 
-    elif symbol.endswith("-USD"):
+    if symbol.endswith("-USD"):
         # Crypto — route to correct exchange
         base = symbol.replace("-USD", "")
         if base in _PAXOS_CRYPTOS:
@@ -236,15 +235,14 @@ def parse_symbol(symbol: str) -> dict[str, str]:
             "currency": "USD",
         }
 
-    else:
-        # US stock — BRK-B → "BRK B" (IBKR uses space, Yahoo uses dash)
-        ib_symbol = symbol.replace("-", " ") if "-" in symbol else symbol
-        return {
-            "symbol": ib_symbol,
-            "sec_type": "STK",
-            "exchange": "SMART",
-            "currency": "USD",
-        }
+    # US stock — BRK-B → "BRK B" (IBKR uses space, Yahoo uses dash)
+    ib_symbol = symbol.replace("-", " ") if "-" in symbol else symbol
+    return {
+        "symbol": ib_symbol,
+        "sec_type": "STK",
+        "exchange": "SMART",
+        "currency": "USD",
+    }
 
 
 def create_ib_contract(symbol: str, connector: IBKRConnector) -> Any:

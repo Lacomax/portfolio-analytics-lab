@@ -75,7 +75,7 @@ import time
 import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import product
 from pathlib import Path
 
@@ -161,9 +161,7 @@ _COMMISSION_SCHEDULE = CommissionSchedule.from_production()
 INITIAL_CAPITAL = 10_000.0
 # POSITION_SIZE_PCT is stored as percentage (20.0 = 20%), convert to decimal (0.20)
 POSITION_SIZE_PCT = _CONFIG.positions.max_position_pct / 100.0
-BREAKEVEN_PCT = (
-    _CONFIG.exit.breakeven_pct / 100.0
-)  # Config is %, convert to fraction (0.0075)
+BREAKEVEN_PCT = _CONFIG.exit.breakeven_pct / 100.0  # Config is %, convert to fraction (0.0075)
 # NOTE: Standard mode processes symbols independently (per-symbol simulation).
 # This means it CANNOT enforce cross-symbol features:
 #   - Intra-cycle correlation blocking (BTC+ETH entering same bar)
@@ -171,9 +169,7 @@ BREAKEVEN_PCT = (
 #   - Cross-symbol circuit breakers (daily loss across all symbols)
 # For production-accurate results, use --staged mode which runs the unified
 # engine with full cross-symbol state tracking.
-SIGNAL_EVERY_N = (
-    6  # Signal every 6 bars for speed (configurable via set_signal_every_n)
-)
+SIGNAL_EVERY_N = 6  # Signal every 6 bars for speed (configurable via set_signal_every_n)
 MIN_BARS_SIGNAL = 50  # Minimum bars for indicators
 
 
@@ -413,9 +409,7 @@ class PrecomputedFold:
     atr_values: np.ndarray  # float64
     signals: list[PrecomputedSignal]
     volumes: np.ndarray | None = None  # float64, for A3 volume checks
-    fx_rate: float = (
-        1.0  # Local currency → USD (v3.53.0: fixes ~100x sizing for GBp stocks)
-    )
+    fx_rate: float = 1.0  # Local currency → USD (v3.53.0: fixes ~100x sizing for GBp stocks)
 
 
 @dataclass
@@ -455,9 +449,7 @@ class PortfolioState:
             return False, "Already have position"
 
         # Max total positions (European symbols get +1 slot)
-        max_pos = (
-            MAX_TOTAL_POSITIONS + 1 if is_european(symbol) else MAX_TOTAL_POSITIONS
-        )
+        max_pos = MAX_TOTAL_POSITIONS + 1 if is_european(symbol) else MAX_TOTAL_POSITIONS
         if self.num_positions >= max_pos:
             return False, "Max positions reached"
 
@@ -818,11 +810,7 @@ class ParameterizedSimulator:
                 i += SIGNAL_EVERY_N
                 continue
 
-            atr_val = (
-                atr_values[i]
-                if i < len(atr_values) and not np.isnan(atr_values[i])
-                else None
-            )
+            atr_val = atr_values[i] if i < len(atr_values) and not np.isnan(atr_values[i]) else None
             if atr_val is None or atr_val <= 0:
                 i += SIGNAL_EVERY_N
                 continue
@@ -874,9 +862,9 @@ class ParameterizedSimulator:
                         # Record the partial exit as half the shares at current price
                         half_shares = remaining_shares * 0.5
                         partial_pnl = (price - entry_price) * half_shares
-                        partial_comm = calc_commission(
-                            half_shares, price
-                        ) + calc_commission(half_shares, entry_price)
+                        partial_comm = calc_commission(half_shares, price) + calc_commission(
+                            half_shares, entry_price
+                        )
                         partial_net = partial_pnl - partial_comm
                         trades.append(
                             Trade(
@@ -931,8 +919,7 @@ class ParameterizedSimulator:
 
                         new_trail = high_water - effective_mult * current_atr
                         trailing_stop = max(trailing_stop, new_trail)
-                        if trailing_stop > stop_loss:
-                            stop_loss = trailing_stop
+                        stop_loss = max(stop_loss, trailing_stop)
 
                 else:  # short
                     high_water = min(high_water, bar_low)
@@ -943,9 +930,9 @@ class ParameterizedSimulator:
                         partial_done = True
                         half_shares = remaining_shares * 0.5
                         partial_pnl = (entry_price - price) * half_shares
-                        partial_comm = calc_commission(
-                            half_shares, price
-                        ) + calc_commission(half_shares, entry_price)
+                        partial_comm = calc_commission(half_shares, price) + calc_commission(
+                            half_shares, entry_price
+                        )
                         partial_net = partial_pnl - partial_comm
                         trades.append(
                             Trade(
@@ -1003,8 +990,7 @@ class ParameterizedSimulator:
                             trailing_stop = min(trailing_stop, new_trail)
                         else:
                             trailing_stop = new_trail
-                        if trailing_stop < stop_loss:
-                            stop_loss = trailing_stop
+                        stop_loss = min(stop_loss, trailing_stop)
 
             # End of data: close at last price
             if exit_price is None:
@@ -1021,9 +1007,7 @@ class ParameterizedSimulator:
 
             net_pnl = gross_pnl - entry_comm - exit_comm
             net_pnl_pct = (
-                net_pnl / (entry_price * remaining_shares) * 100
-                if remaining_shares > 0
-                else 0.0
+                net_pnl / (entry_price * remaining_shares) * 100 if remaining_shares > 0 else 0.0
             )
 
             trades.append(
@@ -1156,11 +1140,7 @@ class ParameterizedSimulator:
             # v3.53.0: Extract volatility-adaptive stop multiplier from signal
             entry_p = closes[i]
             stop_l = getattr(signal, "stop_loss", entry_p - 2.0 * atr_values[i])
-            atr_v = (
-                atr_values[i]
-                if (i < len(atr_values) and atr_values[i] > 0)
-                else entry_p * 0.02
-            )
+            atr_v = atr_values[i] if (i < len(atr_values) and atr_values[i] > 0) else entry_p * 0.02
             sig_stop_mult = abs(entry_p - stop_l) / atr_v if atr_v > 0 else 2.0
             sig_stop_mult = max(1.5, min(sig_stop_mult, 2.5))  # Clamp to valid range
 
@@ -1234,9 +1214,7 @@ def compute_fold_metrics(trades: list[Trade], fold_id: int) -> FoldResult:
     gross_profit = sum(t.pnl for t in wins)
     gross_loss = abs(sum(t.pnl for t in losses))
     profit_factor = (
-        gross_profit / gross_loss
-        if gross_loss > 0
-        else (2.0 if gross_profit > 0 else 0.0)
+        gross_profit / gross_loss if gross_loss > 0 else (2.0 if gross_profit > 0 else 0.0)
     )
 
     net_pnl = sum(t.pnl for t in trades)
@@ -1316,12 +1294,7 @@ def _vectorized_comm(
 
         spec = get_contract_spec(symbol)
         if spec:
-            return (
-                np.maximum(
-                    spec.commission_per_side, shares_arr * spec.commission_per_side
-                )
-                / fx
-            )
+            return np.maximum(spec.commission_per_side, shares_arr * spec.commission_per_side) / fx
         return (shares_arr * 1.25) / fx
 
     if is_forex(symbol):
@@ -1357,9 +1330,7 @@ def _vectorized_comm(
         else _COMMISSION_SCHEDULE.stocks
     )
     if cfg.per_share > 0:
-        base = np.maximum(
-            cfg.min_usd, np.minimum(shares_arr * cfg.per_share, value * cfg.max_pct)
-        )
+        base = np.maximum(cfg.min_usd, np.minimum(shares_arr * cfg.per_share, value * cfg.max_pct))
     elif cfg.rate_pct > 0:
         base = np.maximum(cfg.min_usd, value * cfg.rate_pct)
     else:
@@ -1368,8 +1339,7 @@ def _vectorized_comm(
     typ = _COMMISSION_SCHEDULE.typical_trade_size
     size_ratio = value / typ if typ > 0 else np.ones_like(value)
     slippage = value * (
-        cfg.slippage_pct
-        + (size_ratio**2) * _COMMISSION_SCHEDULE.quadratic_impact_factor
+        cfg.slippage_pct + (size_ratio**2) * _COMMISSION_SCHEDULE.quadratic_impact_factor
     )
     return (base + spread + slippage) / fx
 
@@ -1427,9 +1397,7 @@ def batch_simulate_entries(
     _sym_is_intl = is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
     _sym_is_european = is_european(symbol)
     _sym_is_lev = is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
-    _sym_is_stock = not (
-        _sym_is_crypto_pool or _sym_is_futures or _sym_is_forex or _sym_is_lev
-    )
+    _sym_is_stock = not (_sym_is_crypto_pool or _sym_is_futures or _sym_is_forex or _sym_is_lev)
     _sym_sector = SECTOR_MAP.get(symbol)
     _sym_correlated = CORRELATED_PAIRS.get(symbol, set())
     _sym_max_pos = MAX_TOTAL_POSITIONS + 1 if _sym_is_european else MAX_TOTAL_POSITIONS
@@ -1454,12 +1422,8 @@ def batch_simulate_entries(
     )
     partial_pcts = np.array([p.partial_exit_pct for p in param_grid], dtype=np.float64)
     # NEW: Extended parameters (breakeven and tiered)
-    breakeven_pcts = np.array(
-        [p.breakeven_pct / 100.0 for p in param_grid], dtype=np.float64
-    )
-    tiered_t1_pcts = np.array(
-        [p.tiered_tier1_pct for p in param_grid], dtype=np.float64
-    )
+    breakeven_pcts = np.array([p.breakeven_pct / 100.0 for p in param_grid], dtype=np.float64)
+    tiered_t1_pcts = np.array([p.tiered_tier1_pct for p in param_grid], dtype=np.float64)
 
     # Per-combo state: bar index after which this combo can enter a new trade
     available_after_bar = np.zeros(n_params, dtype=np.int64)
@@ -1489,9 +1453,7 @@ def batch_simulate_entries(
         try:
             from backtests.gpu_kernels import GpuFoldContext
 
-            gpu_ctx = GpuFoldContext(
-                fold.closes, fold.highs, fold.lows, fold.atr_values
-            )
+            gpu_ctx = GpuFoldContext(fold.closes, fold.highs, fold.lows, fold.atr_values)
         except Exception:
             gpu_ctx = None
 
@@ -1513,9 +1475,7 @@ def batch_simulate_entries(
 
         bar_idx = sig.bar_index
         entry_price = float(fold.closes[bar_idx])
-        atr_val = (
-            float(fold.atr_values[bar_idx]) if bar_idx < len(fold.atr_values) else 0.0
-        )
+        atr_val = float(fold.atr_values[bar_idx]) if bar_idx < len(fold.atr_values) else 0.0
 
         if atr_val <= 0 or np.isnan(atr_val) or entry_price <= 0:
             continue
@@ -1571,9 +1531,7 @@ def batch_simulate_entries(
         usd_price = entry_price * _fx
         act_equities = _equities[active_indices]
         shares_per_combo = (act_equities * POSITION_SIZE_PCT) / usd_price
-        entry_comms_per_combo = _vectorized_comm(
-            shares_per_combo, entry_price, symbol, _fx
-        )
+        entry_comms_per_combo = _vectorized_comm(shares_per_combo, entry_price, symbol, _fx)
 
         # Skip combos where position size would be zero or negative
         valid_shares_mask = shares_per_combo > 0
@@ -1679,9 +1637,7 @@ def batch_simulate_entries(
                     pnl_pct = (price - entry_price) / entry_price
                     pnl_pct_100 = pnl_pct * 100.0
 
-                    partial_hit = (
-                        active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
-                    )
+                    partial_hit = active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
                     if np.any(partial_hit):
                         partial_done[partial_hit] = True
                         partial_prices[partial_hit] = price
@@ -1698,9 +1654,7 @@ def batch_simulate_entries(
                         exit_reasons[raw_mask] = 1
                         active_mask[hit_stop] = False
 
-                    hit_trail = (
-                        active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
-                    )
+                    hit_trail = active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
                     if np.any(hit_trail):
                         exit_prices[hit_trail] = trailing_stops[hit_trail]
                         exit_bars[hit_trail] = j
@@ -1714,9 +1668,7 @@ def batch_simulate_entries(
                         exit_reasons[hit_target] = 4
                         active_mask[hit_target] = False
 
-                    be_eligible = (
-                        active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
-                    )
+                    be_eligible = active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
                     if np.any(be_eligible):
                         stops[be_eligible] = entry_price
                         at_breakeven[be_eligible] = True
@@ -1727,13 +1679,10 @@ def batch_simulate_entries(
                         if pnl_pct_100 >= TIERED_TIER2_PCT:
                             eff_mults[trail_eligible] = TIERED_TIER2_MULT
                         else:
-                            tier1_hit = trail_eligible & (
-                                pnl_pct_100 >= act_tiered_t1_pcts
-                            )
+                            tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
                             eff_mults[tier1_hit] = TIERED_TIER1_MULT
                         new_trail = (
-                            high_water[trail_eligible]
-                            - eff_mults[trail_eligible] * curr_atr
+                            high_water[trail_eligible] - eff_mults[trail_eligible] * curr_atr
                         )
                         trailing_stops[trail_eligible] = np.maximum(
                             trailing_stops[trail_eligible], new_trail
@@ -1747,9 +1696,7 @@ def batch_simulate_entries(
                     pnl_pct = (entry_price - price) / entry_price
                     pnl_pct_100 = pnl_pct * 100.0
 
-                    partial_hit = (
-                        active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
-                    )
+                    partial_hit = active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
                     if np.any(partial_hit):
                         partial_done[partial_hit] = True
                         partial_prices[partial_hit] = price
@@ -1766,11 +1713,7 @@ def batch_simulate_entries(
                         exit_reasons[raw_mask] = 1
                         active_mask[hit_stop] = False
 
-                    hit_trail = (
-                        active_mask
-                        & (trailing_stops > 0)
-                        & (bar_high >= trailing_stops)
-                    )
+                    hit_trail = active_mask & (trailing_stops > 0) & (bar_high >= trailing_stops)
                     if np.any(hit_trail):
                         exit_prices[hit_trail] = trailing_stops[hit_trail]
                         exit_bars[hit_trail] = j
@@ -1784,9 +1727,7 @@ def batch_simulate_entries(
                         exit_reasons[hit_target] = 4
                         active_mask[hit_target] = False
 
-                    be_eligible = (
-                        active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
-                    )
+                    be_eligible = active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
                     if np.any(be_eligible):
                         stops[be_eligible] = entry_price
                         at_breakeven[be_eligible] = True
@@ -1797,13 +1738,10 @@ def batch_simulate_entries(
                         if pnl_pct_100 >= TIERED_TIER2_PCT:
                             eff_mults[trail_eligible] = TIERED_TIER2_MULT
                         else:
-                            tier1_hit = trail_eligible & (
-                                pnl_pct_100 >= act_tiered_t1_pcts
-                            )
+                            tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
                             eff_mults[tier1_hit] = TIERED_TIER1_MULT
                         new_trail = (
-                            high_water[trail_eligible]
-                            + eff_mults[trail_eligible] * curr_atr
+                            high_water[trail_eligible] + eff_mults[trail_eligible] * curr_atr
                         )
                         has_existing = trailing_stops[trail_eligible] > 0
                         updated = np.where(
@@ -1858,9 +1796,7 @@ def batch_simulate_entries(
             # (falls back to average if not stored)
             combo_shares = shares_per_combo[k] if k < len(shares_per_combo) else shares
             combo_entry_comm = (
-                entry_comms_per_combo[k]
-                if k < len(entry_comms_per_combo)
-                else entry_comm_full
+                entry_comms_per_combo[k] if k < len(entry_comms_per_combo) else entry_comm_full
             )
 
             total_pnl = 0.0  # Track total P&L for this trade (partial + main)
@@ -2021,9 +1957,7 @@ def batch_simulate_portfolio(
     _sym_is_intl = is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
     _sym_is_european = is_european(symbol)
     _sym_is_lev = is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
-    _sym_is_stock = not (
-        _is_crypto_pool or _is_futures_non_crypto or _is_forex or _sym_is_lev
-    )
+    _sym_is_stock = not (_is_crypto_pool or _is_futures_non_crypto or _is_forex or _sym_is_lev)
     _sym_sector = SECTOR_MAP.get(symbol)
     _sym_correlated = CORRELATED_PAIRS.get(symbol, set())
     _sym_max_pos = MAX_TOTAL_POSITIONS + 1 if _sym_is_european else MAX_TOTAL_POSITIONS
@@ -2094,9 +2028,7 @@ def batch_simulate_portfolio(
         if _is_crypto_pool:
             rr_normal_vols = np.array(
                 [
-                    p.rr_crypto_normal_vol
-                    if hasattr(p, "rr_crypto_normal_vol")
-                    else 1.5
+                    p.rr_crypto_normal_vol if hasattr(p, "rr_crypto_normal_vol") else 1.5
                     for p in param_grid
                 ],
                 dtype=np.float64,
@@ -2133,15 +2065,11 @@ def batch_simulate_portfolio(
             )
     elif portfolio_name in ("smart", "carver"):
         # SMART and CARVER use partial exits (production: check_smart_partial_exit)
-        partial_pcts = np.array(
-            [p.partial_exit_pct for p in param_grid], dtype=np.float64
-        )
+        partial_pcts = np.array([p.partial_exit_pct for p in param_grid], dtype=np.float64)
     elif portfolio_name == "hybrid":
         if _is_crypto_pool:
             # HYBRID crypto uses SMART partial exits (production: check_hybrid_exits → check_smart_exits)
-            partial_pcts = np.array(
-                [p.partial_exit_pct for p in param_grid], dtype=np.float64
-            )
+            partial_pcts = np.array([p.partial_exit_pct for p in param_grid], dtype=np.float64)
         else:
             # HYBRID stocks: no partial exits (CARVER path, no portfolio-specific check)
             partial_pcts = np.full(n_params, 999.0)
@@ -2149,12 +2077,8 @@ def batch_simulate_portfolio(
         # CON: no partial exits (no portfolio-specific exit check in production)
         partial_pcts = np.full(n_params, 999.0)
 
-    breakeven_pcts = np.array(
-        [p.breakeven_pct / 100.0 for p in param_grid], dtype=np.float64
-    )
-    tiered_t1_pcts = np.array(
-        [p.tiered_tier1_pct for p in param_grid], dtype=np.float64
-    )
+    breakeven_pcts = np.array([p.breakeven_pct / 100.0 for p in param_grid], dtype=np.float64)
+    tiered_t1_pcts = np.array([p.tiered_tier1_pct for p in param_grid], dtype=np.float64)
 
     # Time exit: hours to bars conversion
     # SMART: stocks have configurable max_hold_hours, crypto always 24h
@@ -2162,27 +2086,19 @@ def batch_simulate_portfolio(
     # CON/CARVER: crypto 24h, stocks no time exit
     if portfolio_name in ("smart", "max"):
         if _is_crypto_pool:
-            max_hold_bars = np.full(
-                n_params, CRYPTO_MAX_HOLD_HOURS / CRYPTO_HOURS_PER_BAR
-            )
+            max_hold_bars = np.full(n_params, CRYPTO_MAX_HOLD_HOURS / CRYPTO_HOURS_PER_BAR)
         else:
             # Stock time exit in bars (1h bars for most stocks)
-            max_hold_bars = np.array(
-                [p.max_hold_hours for p in param_grid], dtype=np.float64
-            )
+            max_hold_bars = np.array([p.max_hold_hours for p in param_grid], dtype=np.float64)
     elif _is_crypto_pool:
         max_hold_bars = np.full(n_params, CRYPTO_MAX_HOLD_HOURS / CRYPTO_HOURS_PER_BAR)
     else:
-        max_hold_bars = np.full(
-            n_params, 99999.0
-        )  # No time exit for stocks in CON/CARVER
+        max_hold_bars = np.full(n_params, 99999.0)  # No time exit for stocks in CON/CARVER
 
     available_after_bar = np.zeros(n_params, dtype=np.int64)
     # Pre-extract kelly fractions for CARVER ATR-risk sizing
     if portfolio_name == "carver":
-        kelly_fracs = np.array(
-            [p.kelly_max_fraction for p in param_grid], dtype=np.float64
-        )
+        kelly_fracs = np.array([p.kelly_max_fraction for p in param_grid], dtype=np.float64)
 
     portfolio_states: list[PortfolioState] = [PortfolioState() for _ in range(n_params)]
 
@@ -2206,9 +2122,7 @@ def batch_simulate_portfolio(
         try:
             from backtests.gpu_kernels import GpuFoldContext
 
-            gpu_ctx = GpuFoldContext(
-                fold.closes, fold.highs, fold.lows, fold.atr_values
-            )
+            gpu_ctx = GpuFoldContext(fold.closes, fold.highs, fold.lows, fold.atr_values)
         except Exception as e:
             log.debug("GPU context creation failed for %s: %s", symbol, e)
             gpu_ctx = None
@@ -2228,9 +2142,7 @@ def batch_simulate_portfolio(
 
         bar_idx = sig.bar_index
         entry_price = float(fold.closes[bar_idx])
-        atr_val = (
-            float(fold.atr_values[bar_idx]) if bar_idx < len(fold.atr_values) else 0.0
-        )
+        atr_val = float(fold.atr_values[bar_idx]) if bar_idx < len(fold.atr_values) else 0.0
 
         if atr_val <= 0 or np.isnan(atr_val) or entry_price <= 0:
             continue
@@ -2297,9 +2209,7 @@ def batch_simulate_portfolio(
         act_equities = _equities[active_indices]
         max_position_values = act_equities * POSITION_SIZE_PCT  # 20% cap
 
-        if portfolio_name == "carver" and not (
-            futures_margin is not None and futures_margin > 0
-        ):
+        if portfolio_name == "carver" and not (futures_margin is not None and futures_margin > 0):
             # CARVER ATR-risk sizing: risk kelly_max_fraction of equity per trade
             # v3.53.0: use per-signal stop mult instead of fixed STOP_ATR_MULT
             stop_distance = sig_stop_mult * atr_val
@@ -2316,9 +2226,7 @@ def batch_simulate_portfolio(
         else:
             shares_per_combo = max_position_values / usd_price
 
-        entry_comms_per_combo = _vectorized_comm(
-            shares_per_combo, entry_price, symbol, _fx
-        )
+        entry_comms_per_combo = _vectorized_comm(shares_per_combo, entry_price, symbol, _fx)
 
         valid_shares_mask = shares_per_combo > 0
         if not np.any(valid_shares_mask):
@@ -2332,8 +2240,7 @@ def batch_simulate_portfolio(
         avg_comm_per_share = (
             float(
                 np.mean(
-                    entry_comms_per_combo[valid_shares_mask]
-                    / shares_per_combo[valid_shares_mask]
+                    entry_comms_per_combo[valid_shares_mask] / shares_per_combo[valid_shares_mask]
                 )
             )
             if np.any(valid_shares_mask)
@@ -2444,9 +2351,7 @@ def batch_simulate_portfolio(
                     pnl_pct = (price - entry_price) / entry_price
                     pnl_pct_100 = pnl_pct * 100.0
 
-                    partial_hit = (
-                        active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
-                    )
+                    partial_hit = active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
                     if np.any(partial_hit):
                         partial_done[partial_hit] = True
                         partial_prices[partial_hit] = price
@@ -2461,9 +2366,7 @@ def batch_simulate_portfolio(
                         exit_reasons[hit_stop & ~at_breakeven] = 1
                         active_mask[hit_stop] = False
 
-                    hit_trail = (
-                        active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
-                    )
+                    hit_trail = active_mask & (trailing_stops > 0) & (bar_low <= trailing_stops)
                     if np.any(hit_trail):
                         exit_prices[hit_trail] = trailing_stops[hit_trail]
                         exit_bars[hit_trail] = j
@@ -2477,9 +2380,7 @@ def batch_simulate_portfolio(
                         exit_reasons[hit_target] = 4
                         active_mask[hit_target] = False
 
-                    be_eligible = (
-                        active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
-                    )
+                    be_eligible = active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
                     if np.any(be_eligible):
                         # v3.53.0: breakeven includes commission (matches exit_engine.py)
                         stops[be_eligible] = entry_price + avg_comm_per_share
@@ -2491,13 +2392,10 @@ def batch_simulate_portfolio(
                         if pnl_pct_100 >= TIERED_TIER2_PCT:
                             eff_mults[trail_eligible] = TIERED_TIER2_MULT
                         else:
-                            tier1_hit = trail_eligible & (
-                                pnl_pct_100 >= act_tiered_t1_pcts
-                            )
+                            tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
                             eff_mults[tier1_hit] = TIERED_TIER1_MULT
                         new_trail = (
-                            high_water[trail_eligible]
-                            - eff_mults[trail_eligible] * curr_atr
+                            high_water[trail_eligible] - eff_mults[trail_eligible] * curr_atr
                         )
                         trailing_stops[trail_eligible] = np.maximum(
                             trailing_stops[trail_eligible], new_trail
@@ -2511,9 +2409,7 @@ def batch_simulate_portfolio(
                     pnl_pct = (entry_price - price) / entry_price
                     pnl_pct_100 = pnl_pct * 100.0
 
-                    partial_hit = (
-                        active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
-                    )
+                    partial_hit = active_mask & ~partial_done & (pnl_pct_100 >= act_partial_pcts)
                     if np.any(partial_hit):
                         partial_done[partial_hit] = True
                         partial_prices[partial_hit] = price
@@ -2528,11 +2424,7 @@ def batch_simulate_portfolio(
                         exit_reasons[hit_stop & ~at_breakeven] = 1
                         active_mask[hit_stop] = False
 
-                    hit_trail = (
-                        active_mask
-                        & (trailing_stops > 0)
-                        & (bar_high >= trailing_stops)
-                    )
+                    hit_trail = active_mask & (trailing_stops > 0) & (bar_high >= trailing_stops)
                     if np.any(hit_trail):
                         exit_prices[hit_trail] = trailing_stops[hit_trail]
                         exit_bars[hit_trail] = j
@@ -2546,9 +2438,7 @@ def batch_simulate_portfolio(
                         exit_reasons[hit_target] = 4
                         active_mask[hit_target] = False
 
-                    be_eligible = (
-                        active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
-                    )
+                    be_eligible = active_mask & ~at_breakeven & (pnl_pct >= act_breakeven_pcts)
                     if np.any(be_eligible):
                         # v3.53.0: breakeven includes commission (matches exit_engine.py)
                         stops[be_eligible] = entry_price - avg_comm_per_share
@@ -2560,13 +2450,10 @@ def batch_simulate_portfolio(
                         if pnl_pct_100 >= TIERED_TIER2_PCT:
                             eff_mults[trail_eligible] = TIERED_TIER2_MULT
                         else:
-                            tier1_hit = trail_eligible & (
-                                pnl_pct_100 >= act_tiered_t1_pcts
-                            )
+                            tier1_hit = trail_eligible & (pnl_pct_100 >= act_tiered_t1_pcts)
                             eff_mults[tier1_hit] = TIERED_TIER1_MULT
                         new_trail = (
-                            high_water[trail_eligible]
-                            + eff_mults[trail_eligible] * curr_atr
+                            high_water[trail_eligible] + eff_mults[trail_eligible] * curr_atr
                         )
                         has_existing = trailing_stops[trail_eligible] > 0
                         updated = np.where(
@@ -2617,9 +2504,7 @@ def batch_simulate_portfolio(
 
             combo_shares = shares_per_combo[k] if k < len(shares_per_combo) else shares
             combo_entry_comm = (
-                entry_comms_per_combo[k]
-                if k < len(entry_comms_per_combo)
-                else entry_comm_full
+                entry_comms_per_combo[k] if k < len(entry_comms_per_combo) else entry_comm_full
             )
 
             total_pnl = 0.0
@@ -2867,9 +2752,7 @@ class CPCVParameterOptimizer:
         all_is_folds = []
 
         for symbol, (df, is_crypto_sym) in data.items():
-            oos, is_ = self.evaluate_params_on_symbol(
-                symbol, df, param_set, is_crypto_sym
-            )
+            oos, is_ = self.evaluate_params_on_symbol(symbol, df, param_set, is_crypto_sym)
             all_oos_folds.extend(oos)
             all_is_folds.extend(is_)
 
@@ -2883,9 +2766,7 @@ class CPCVParameterOptimizer:
             oos_trades = sum(f.trade_count for f in all_oos_folds)
 
             result.oos_sharpe = float(np.mean(oos_sharpes))
-            result.oos_sharpe_std = (
-                float(np.std(oos_sharpes)) if len(oos_sharpes) > 1 else 0.0
-            )
+            result.oos_sharpe_std = float(np.std(oos_sharpes)) if len(oos_sharpes) > 1 else 0.0
             result.oos_pf = float(np.mean(oos_pfs))
             result.oos_wr = float(np.mean(oos_wrs))
             result.oos_max_dd = float(np.mean(oos_dds))
@@ -3043,9 +2924,7 @@ class CPCVParameterOptimizer:
                 oos_trades = sum(f.trade_count for f in all_oos_folds)
 
                 result.oos_sharpe = float(np.mean(oos_sharpes))
-                result.oos_sharpe_std = (
-                    float(np.std(oos_sharpes)) if len(oos_sharpes) > 1 else 0.0
-                )
+                result.oos_sharpe_std = float(np.std(oos_sharpes)) if len(oos_sharpes) > 1 else 0.0
                 result.oos_pf = float(np.mean(oos_pfs))
                 result.oos_wr = float(np.mean(oos_wrs))
                 result.oos_max_dd = float(np.mean(oos_dds))
@@ -3109,7 +2988,7 @@ VIX_PANIC = 35.0
 def download_vix_data(months: int = DATA_MONTHS) -> pd.DataFrame | None:
     """Download VIX data for regime detection."""
     try:
-        end = datetime.now()
+        end = datetime.now(tz=UTC)
         start = end - timedelta(days=months * 30 + 10)
         ticker = yf.Ticker("^VIX")
         df = ticker.history(start=start, end=end, interval="1d")
@@ -3128,9 +3007,7 @@ def calculate_regime_for_dates(vix_df: pd.DataFrame | None) -> dict[str, str]:
 
     regime_map = {}
     for idx, row in vix_df.iterrows():
-        date_str = (
-            idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
-        )
+        date_str = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
         vix_val = row["Close"]
         if vix_val >= VIX_PANIC:
             regime_map[date_str] = "EXTREME_BEAR"
@@ -3149,7 +3026,7 @@ def download_data(
 ) -> dict[str, pd.DataFrame]:
     """Download historical data for symbols."""
     data = {}
-    end = datetime.now()
+    end = datetime.now(tz=UTC)
     start = end - timedelta(days=months * 30 + 10)
 
     for sym in symbols:
@@ -3184,9 +3061,7 @@ def print_results_table(results: list[ParamResult], title: str, top_n: int = 20)
     print()
     print("=" * 140)
     print(f"  {title}")
-    print(
-        f"  Ranked by OOS Sharpe Ratio (annualized) | {len(results)} combinations tested"
-    )
+    print(f"  Ranked by OOS Sharpe Ratio (annualized) | {len(results)} combinations tested")
     print("=" * 140)
     print(
         f"{'Rank':>4} | {'R:R':>4} | {'Score':>5} | {'Tr_S':>4} | {'Tr_C':>4} | {'PE%':>4} | "
@@ -3218,9 +3093,7 @@ def print_results_table(results: list[ParamResult], title: str, top_n: int = 20)
             f"Trail_S={best.params.trail_stock} Trail_C={best.params.trail_crypto} "
             f"PE={best.params.partial_exit_pct}%"
         )
-        print(
-            f"        BE={best.params.breakeven_pct}% T1={best.params.tiered_tier1_pct}%"
-        )
+        print(f"        BE={best.params.breakeven_pct}% T1={best.params.tiered_tier1_pct}%")
         print(
             f"        OOS Sharpe={best.oos_sharpe:.3f} PF={best.oos_pf:.2f} "
             f"WR={best.oos_wr:.1f}% MaxDD={best.oos_max_dd:.2f}%"
@@ -3236,9 +3109,7 @@ def print_results_table(results: list[ParamResult], title: str, top_n: int = 20)
 def print_comparison(current_config: dict, best_result: ParamResult, asset_class: str):
     """Print comparison of current vs CPCV-optimized parameters."""
     print(f"\n  --- {asset_class.upper()} Parameter Comparison ---")
-    print(
-        f"  {'Parameter':<25} | {'Current':>10} | {'CPCV Optimal':>12} | {'Change':>10}"
-    )
+    print(f"  {'Parameter':<25} | {'Current':>10} | {'CPCV Optimal':>12} | {'Change':>10}")
     print(f"  {'-' * 25}-+-{'-' * 10}-+-{'-' * 12}-+-{'-' * 10}")
 
     params = best_result.params
@@ -3278,12 +3149,10 @@ def print_comparison(current_config: dict, best_result: ParamResult, asset_class
 
     for name, current, optimal in comparisons:
         change = "SAME" if str(current) == str(optimal) else f"{current} -> {optimal}"
-        print(f"  {name:<25} | {str(current):>10} | {str(optimal):>12} | {change:>10}")
+        print(f"  {name:<25} | {current!s:>10} | {optimal!s:>12} | {change:>10}")
 
 
-def save_results(
-    all_results: dict[str, list[ParamResult]], current_params: dict
-) -> Path:
+def save_results(all_results: dict[str, list[ParamResult]], current_params: dict) -> Path:
     """Save optimization results to JSON."""
     output_path = ROOT / "backtests" / "cpcv_optimization_results.json"
 
@@ -3333,7 +3202,7 @@ def save_results(
         return formatted
 
     output = {
-        "optimization_date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "optimization_date": datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M"),
         "method": "CPCV (Combinatorial Purged Cross-Validation)",
         "reference": "Marcos Lopez de Prado - Advances in Financial Machine Learning",
         "cpcv_config": {
@@ -3392,9 +3261,7 @@ def main():
         default=0,
         help="Parallel workers (0=auto, uses all CPU cores minus 1)",
     )
-    parser.add_argument(
-        "--verbose", "-v", action="store_true", help="Enable debug logging"
-    )
+    parser.add_argument("--verbose", "-v", action="store_true", help="Enable debug logging")
     parser.add_argument(
         "--legacy",
         action="store_true",
@@ -3419,9 +3286,7 @@ def main():
     if not args.legacy:
         if not args.no_gpu:
             _init_gpu()
-        gpu_status = (
-            "GPU (CuPy)" if (GPU_AVAILABLE and not args.no_gpu) else "CPU (numpy)"
-        )
+        gpu_status = "GPU (CuPy)" if (GPU_AVAILABLE and not args.no_gpu) else "CPU (numpy)"
         log.info(f"Acceleration: Pre-compute + Vectorized batch [{gpu_status}]")
 
     if args.verbose:
@@ -3479,9 +3344,7 @@ def main():
             regime_counts[regime] = regime_counts.get(regime, 0) + 1
         log.info(f"Regime map: {len(regime_map)} days - {regime_counts}")
     else:
-        log.warning(
-            "No VIX data - proceeding without regime filter (all signals allowed)"
-        )
+        log.warning("No VIX data - proceeding without regime filter (all signals allowed)")
 
     # Run CPCV optimization
     optimizer = CPCVParameterOptimizer(n_folds=N_FOLDS)
@@ -3523,9 +3386,7 @@ def main():
             batch_results = {}
             fold_count = 0
             for key, fold_data in precomputed.items():
-                batch_results[key] = batch_simulate_entries(
-                    fold_data, grid, use_gpu=use_gpu
-                )
+                batch_results[key] = batch_simulate_entries(fold_data, grid, use_gpu=use_gpu)
                 fold_count += 1
                 if fold_count % 5 == 0 or fold_count == len(precomputed):
                     log.info(f"    Fold {fold_count}/{len(precomputed)} done")
@@ -3534,17 +3395,14 @@ def main():
 
             # Phase 3: Aggregate results
             log.info("  Phase 3: Aggregating results...")
-            results = optimizer.aggregate_batch_results(
-                grid, batch_results, data, asset_class
-            )
+            results = optimizer.aggregate_batch_results(grid, batch_results, data, asset_class)
 
         else:
             # =========================================================
             # LEGACY PATH: Original sequential/parallel method
             # =========================================================
             print(
-                f"\n--- CPCV Optimization: {asset_class.upper()} "
-                f"[LEGACY, {n_workers} workers] ---"
+                f"\n--- CPCV Optimization: {asset_class.upper()} [LEGACY, {n_workers} workers] ---"
             )
             log.info(
                 f"Running {len(grid)} parameter combinations for "
@@ -3566,17 +3424,14 @@ def main():
                     result = optimizer.evaluate_param_set(param_set, data, asset_class)
                     results.append(result)
             else:
-                worker_args = [
-                    (param_set, data, asset_class, N_FOLDS) for param_set in grid
-                ]
+                worker_args = [(param_set, data, asset_class, N_FOLDS) for param_set in grid]
                 results = []
                 completed = 0
                 total = len(grid)
 
                 with ProcessPoolExecutor(max_workers=n_workers) as executor:
                     futures = {
-                        executor.submit(_evaluate_param_worker, arg): arg
-                        for arg in worker_args
+                        executor.submit(_evaluate_param_worker, arg): arg for arg in worker_args
                     }
                     for future in as_completed(futures):
                         completed += 1
@@ -3597,9 +3452,7 @@ def main():
                             )
 
         elapsed = time.time() - start_time
-        log.info(
-            f"  {asset_class} complete: {len(results)} combinations in {elapsed:.0f}s"
-        )
+        log.info(f"  {asset_class} complete: {len(results)} combinations in {elapsed:.0f}s")
         all_results[asset_class] = results
 
     # Print results
@@ -3650,12 +3503,8 @@ def main():
             print(f"    OOS PF:            {best_robust.oos_pf:.2f}")
             print(f"    OOS Win Rate:      {best_robust.oos_wr:.1f}%")
             print(f"    OOS Max DD:        {best_robust.oos_max_dd:.2f}%")
-            print(
-                f"    Consistency:       {best_robust.consistency:.0%} folds profitable"
-            )
-            print(
-                f"    IS/OOS Ratio:      {best_robust.overfitting_ratio:.2f} (< 2.0 = robust)"
-            )
+            print(f"    Consistency:       {best_robust.consistency:.0%} folds profitable")
+            print(f"    IS/OOS Ratio:      {best_robust.overfitting_ratio:.2f} (< 2.0 = robust)")
         else:
             print(
                 f"\n  {asset_class.upper()} - No robust parameters found (all overfit or insufficient trades)"
@@ -3676,11 +3525,7 @@ def main():
         if overfit_count > 0:
             overfit_results = [r for r in results if r.is_overfit]
             avg_ratio = np.mean(
-                [
-                    r.overfitting_ratio
-                    for r in overfit_results
-                    if not np.isinf(r.overfitting_ratio)
-                ]
+                [r.overfitting_ratio for r in overfit_results if not np.isinf(r.overfitting_ratio)]
             )
             print(f"    Avg IS/OOS Sharpe ratio among overfit: {avg_ratio:.2f}")
 

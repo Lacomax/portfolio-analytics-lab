@@ -7,9 +7,11 @@ crashes the trader.
 
 from __future__ import annotations
 
-import logging
 import time as _time
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import logging
 
 # ── Telegram Notifications (optional — never crash trader) ───────────────────
 try:
@@ -25,16 +27,16 @@ except ImportError:
     _NOTIFICATIONS_AVAILABLE = False
 
     # Stub: matches real signature loosely to avoid crashes when telegram unavailable
-    def add_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]  # noqa: E302
+    def add_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]
         return False
 
-    def add_entry_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]  # noqa: E302
+    def add_entry_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]
         return False
 
-    def add_exit_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]  # noqa: E302
+    def add_exit_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]
         return False
 
-    def add_partial_exit_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]  # noqa: E302
+    def add_partial_exit_notification(*_args: Any, **_kwargs: Any) -> bool:  # type: ignore[misc]
         return False
 
 
@@ -183,8 +185,8 @@ def notify_exit(
     pnl_pct: float = 0.0,
     entry_price: float = 0.0,
     direction: str = "long",
-    shares: float = 0.0,
-    equity: float = 0.0,
+    _shares: float = 0.0,
+    _equity: float = 0.0,
 ) -> None:
     """Send trade exit notification to Telegram.
 
@@ -241,10 +243,10 @@ def notify_partial_exit(
     pnl: float = 0.0,
     pnl_pct: float = 0.0,
     shares_closed_pct: float = 50.0,
-    shares_sold: float = 0.0,
-    exit_price: float = 0.0,
-    remaining_shares: float = 0.0,
-    reason: str = "",
+    _shares_sold: float = 0.0,
+    _exit_price: float = 0.0,
+    _remaining_shares: float = 0.0,
+    _reason: str = "",
 ) -> None:
     """Send partial exit notification to Telegram.
 

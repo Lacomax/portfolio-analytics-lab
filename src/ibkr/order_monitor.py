@@ -29,11 +29,12 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from src.ibkr.orders import OrderManager
 
 logger = logging.getLogger(__name__)
@@ -117,9 +118,7 @@ class OrderMonitor:
             return
 
         self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._monitor_loop, daemon=True, name="OrderMonitor"
-        )
+        self._thread = threading.Thread(target=self._monitor_loop, daemon=True, name="OrderMonitor")
         self._thread.start()
         logger.info(f"[MONITOR] Started (interval={self._check_interval}s)")
 
@@ -177,8 +176,7 @@ class OrderMonitor:
             if status_info is None:
                 tracked.consecutive_missing += 1
                 reason = (
-                    f"Order {tracked.order_id} not found "
-                    f"(missing {tracked.consecutive_missing}x)"
+                    f"Order {tracked.order_id} not found (missing {tracked.consecutive_missing}x)"
                 )
                 logger.warning(f"[MONITOR] {tracked.symbol}: {reason}")
 

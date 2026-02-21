@@ -26,7 +26,7 @@ from __future__ import annotations
 import inspect
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -117,15 +117,9 @@ OBV_CONFIRM_MULT = _mult.get("obv_confirm", 1.2)  # OBV confirms price direction
 OBV_DIVERGE_MULT = _mult.get("obv_diverge", 0.8)  # OBV diverges from price
 
 # Major trend filter multipliers (generate_signal method)
-COUNTER_TREND_PENALTY = _mult.get(
-    "counter_trend_penalty", 0.5
-)  # Penalty for trading against trend
-TREND_ALIGNED_BOOST = _mult.get(
-    "trend_aligned_boost", 1.15
-)  # Boost for trading with trend
-TREND_MOMENTUM_BOOST = _mult.get(
-    "trend_momentum_boost", 1.2
-)  # Boost when trend+momentum agree
+COUNTER_TREND_PENALTY = _mult.get("counter_trend_penalty", 0.5)  # Penalty for trading against trend
+TREND_ALIGNED_BOOST = _mult.get("trend_aligned_boost", 1.15)  # Boost for trading with trend
+TREND_MOMENTUM_BOOST = _mult.get("trend_momentum_boost", 1.2)  # Boost when trend+momentum agree
 
 # Trendiness/choppiness multipliers (based on ADX + consistency)
 CHOPPY_MARKET_MULT = _mult.get("choppy_market", 0.6)  # trendiness < 30
@@ -454,9 +448,7 @@ class UnifiedSignalScorer:
         bb_std = df["close"].rolling(window=self.bb_period).std()
         df["bb_upper"] = df["bb_middle"] + (self.bb_std * bb_std)
         df["bb_lower"] = df["bb_middle"] - (self.bb_std * bb_std)
-        df["bb_width"] = (df["bb_upper"] - df["bb_lower"]) / df["bb_middle"].replace(
-            0, np.nan
-        )
+        df["bb_width"] = (df["bb_upper"] - df["bb_lower"]) / df["bb_middle"].replace(0, np.nan)
         df["bb_width"] = df["bb_width"].fillna(0)
 
         # Bollinger position (-1 to +1, where -1 = at lower band, +1 = at upper band)
@@ -468,9 +460,7 @@ class UnifiedSignalScorer:
         # IBS = (Close - Low) / (High - Low)
         # 0 = closed at low, 1 = closed at high, 0.5 = midpoint
         hl_range = df["high"] - df["low"]
-        df["ibs"] = ((df["close"] - df["low"]) / hl_range.replace(0, np.nan)).fillna(
-            0.5
-        )
+        df["ibs"] = ((df["close"] - df["low"]) / hl_range.replace(0, np.nan)).fillna(0.5)
 
         # ADX (simplified)
         plus_dm = df["high"].diff()
@@ -527,9 +517,7 @@ class UnifiedSignalScorer:
 
         # KAMA slope (% change over N bars) - indicates trend direction/strength
         kama_prev = df["kama"].shift(self.kama_slope_bars)
-        df["kama_slope"] = (
-            (df["kama"] - kama_prev) / kama_prev.replace(0, np.nan)
-        ) * 100
+        df["kama_slope"] = ((df["kama"] - kama_prev) / kama_prev.replace(0, np.nan)) * 100
         df["kama_slope"] = df["kama_slope"].fillna(0)
 
         # Store in cache (M2)
@@ -639,18 +627,12 @@ class UnifiedSignalScorer:
 
         # KAMA position and slope (25% of trend score) - NEW adaptive trend
         # KAMA is smarter than EMA: fast in trends, slow in chop
-        kama = (
-            row["kama"] if not np.isnan(row.get("kama", np.nan)) else row["ema_trend"]
-        )
-        kama_slope = (
-            row["kama_slope"] if not np.isnan(row.get("kama_slope", np.nan)) else 0
-        )
+        kama = row["kama"] if not np.isnan(row.get("kama", np.nan)) else row["ema_trend"]
+        kama_slope = row["kama_slope"] if not np.isnan(row.get("kama_slope", np.nan)) else 0
 
         # Price position relative to KAMA
         # Guard against zero and NaN values
-        kama_position = (
-            (row["close"] - kama) / kama * 100 if kama > 0 and not np.isnan(kama) else 0
-        )
+        kama_position = (row["close"] - kama) / kama * 100 if kama > 0 and not np.isnan(kama) else 0
 
         # KAMA contribution: position (15 pts max) + slope (10 pts max)
         # Position: above/below KAMA
@@ -939,9 +921,7 @@ class UnifiedSignalScorer:
 
         return float(np.clip(score, -100, 100)), details
 
-    def generate_signal(
-        self, df: pd.DataFrame, symbol: str = "UNKNOWN"
-    ) -> TradingSignal:
+    def generate_signal(self, df: pd.DataFrame, symbol: str = "UNKNOWN") -> TradingSignal:
         """
         Generate a unified trading signal.
 
@@ -960,11 +940,7 @@ class UnifiedSignalScorer:
             # Return neutral signal for insufficient data (M6: consistent return, not exception)
             # Safely get price - check column exists and df not empty
             try:
-                price = (
-                    df["close"].iloc[-1]
-                    if not df.empty and "close" in df.columns
-                    else 0
-                )
+                price = df["close"].iloc[-1] if not df.empty and "close" in df.columns else 0
             except (KeyError, IndexError):
                 price = 0
             return TradingSignal(
@@ -979,7 +955,7 @@ class UnifiedSignalScorer:
                 stop_loss=0,
                 target=0,
                 risk_reward=0,
-                timestamp=datetime.now(tz=timezone.utc),
+                timestamp=datetime.now(tz=UTC),
             )
 
         # Calculate all indicators (pass symbol for unique cache key)
@@ -992,9 +968,7 @@ class UnifiedSignalScorer:
         major_trend_up = ema_trend > ema_trend_prev
         # Guard against division by zero in EMA trend slope calculation
         if abs(ema_trend) >= 1e-9:
-            major_trend_strength = (
-                abs(ema_trend - ema_trend_prev) / ema_trend * 100
-            )  # % change
+            major_trend_strength = abs(ema_trend - ema_trend_prev) / ema_trend * 100  # % change
         else:
             major_trend_strength = 0
 
@@ -1012,9 +986,7 @@ class UnifiedSignalScorer:
             )  # How consistent is direction?
         else:
             consistency = 50  # Neutral if insufficient data
-        trendiness = (adx / 50 * 50) + (
-            consistency / 100 * 50
-        )  # ADX + consistency combined
+        trendiness = (adx / 50 * 50) + (consistency / 100 * 50)  # ADX + consistency combined
         trendiness = min(max(trendiness, 0), 100)
 
         # Score each component
@@ -1022,7 +994,7 @@ class UnifiedSignalScorer:
         momentum_score, momentum_details = self.score_momentum(df)
         volatility_score, volatility_details = self.score_volatility(df)
         volume_score, volume_details = self.score_volume(df)
-        reversion_score, reversion_details = self.score_mean_reversion(df)
+        reversion_score, _reversion_details = self.score_mean_reversion(df)
 
         # Forex: neutralize volume (Yahoo forex volume is meaningless noise)
         if is_forex(symbol):
@@ -1071,15 +1043,11 @@ class UnifiedSignalScorer:
             # This is a key filter to avoid overtrading in ranging conditions
             # Multipliers loaded from config.yaml scoring.multipliers section
             if trendiness < 30:
-                composite_score *= (
-                    CHOPPY_MARKET_MULT  # Heavily dampen signals in choppy markets
-                )
+                composite_score *= CHOPPY_MARKET_MULT  # Heavily dampen signals in choppy markets
             elif trendiness < 40:
                 composite_score *= MODERATE_CHOP_MULT  # Moderately dampen signals
             elif trendiness > 60:
-                composite_score *= (
-                    TRENDING_MARKET_MULT  # Boost signals in trending markets
-                )
+                composite_score *= TRENDING_MARKET_MULT  # Boost signals in trending markets
 
         # Cross-asset macro modifier (AUDUSD-FX only, ±20 max)
         macro_score = self._macro_scorer.get_macro_score(symbol)
@@ -1101,9 +1069,7 @@ class UnifiedSignalScorer:
 
         # Calculate confidence based on component agreement
         component_scores = [trend_score, momentum_score, volatility_score, volume_score]
-        same_sign = sum(
-            1 for s in component_scores if np.sign(s) == np.sign(composite_score)
-        )
+        same_sign = sum(1 for s in component_scores if np.sign(s) == np.sign(composite_score))
         confidence = same_sign / len(component_scores)
 
         # Boost confidence if score is extreme
@@ -1208,9 +1174,7 @@ class UnifiedSignalScorer:
 
         # Get Efficiency Ratio (Kaufman) for trend quality
         er_value = (
-            row["efficiency_ratio"]
-            if not np.isnan(row.get("efficiency_ratio", np.nan))
-            else 0.0
+            row["efficiency_ratio"] if not np.isnan(row.get("efficiency_ratio", np.nan)) else 0.0
         )
         er_regime_val = row.get("er_regime", "MIXED")
         if pd.isna(er_regime_val):
@@ -1218,9 +1182,7 @@ class UnifiedSignalScorer:
 
         # Get KAMA values for adaptive trend following
         kama_value = row["kama"] if not np.isnan(row.get("kama", np.nan)) else price
-        kama_slope_value = (
-            row["kama_slope"] if not np.isnan(row.get("kama_slope", np.nan)) else 0.0
-        )
+        kama_slope_value = row["kama_slope"] if not np.isnan(row.get("kama_slope", np.nan)) else 0.0
 
         return TradingSignal(
             symbol=symbol,
@@ -1244,7 +1206,7 @@ class UnifiedSignalScorer:
             stop_loss=stop_loss,
             target=target,
             risk_reward=risk_reward,
-            timestamp=datetime.now(tz=timezone.utc),
+            timestamp=datetime.now(tz=UTC),
             volatility_regime=volatility_regime,
             volatility_pct=atr_pct,
             position_size_mult=position_size_mult,
@@ -1258,7 +1220,7 @@ class UnifiedSignalScorer:
         self,
         direction: str,
         entry_quality: str,
-        confidence: float,
+        _confidence: float,
         score: float,
         trend_details: dict[str, Any],
         momentum_details: dict[str, Any],
@@ -1286,7 +1248,7 @@ class UnifiedSignalScorer:
         return f"{action}. {details}. Score: {score:+.0f}"
 
     def _calculate_volatility_regime(
-        self, atr_percentile: float, atr_pct: float
+        self, atr_percentile: float, _atr_pct: float
     ) -> tuple[str, float]:
         """
         Calculate volatility regime and position size multiplier.
@@ -1379,7 +1341,7 @@ def scan_with_unified_scorer(
 def print_scan_results(signals: list[TradingSignal]) -> None:
     """Print formatted scan results."""
     print("\n" + "=" * 80)
-    print(f"UNIFIED SIGNAL SCAN - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"UNIFIED SIGNAL SCAN - {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M:%S')}")
     print("=" * 80)
 
     if not signals:

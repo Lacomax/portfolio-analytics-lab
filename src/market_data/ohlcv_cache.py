@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +66,7 @@ class OHLCVCache:
         try:
             df.to_parquet(path)
         except Exception:
-            logger.debug(
-                "Cache write error for %s/%s", symbol, timeframe, exc_info=True
-            )
+            logger.debug("Cache write error for %s/%s", symbol, timeframe, exc_info=True)
 
     def get_or_fetch(
         self,

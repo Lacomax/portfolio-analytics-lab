@@ -9,7 +9,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import wraps
 from threading import Lock
 from typing import Any
@@ -70,7 +70,7 @@ def retry_with_backoff(
                         if config.jitter:
                             import random
 
-                            delay = delay * (0.5 + random.random())
+                            delay = delay * (0.5 + random.random())  # noqa: S311
 
                         logger.warning(
                             f"Attempt {attempt + 1}/{config.max_retries} failed for {func.__name__}: {e}. "
@@ -131,7 +131,7 @@ class CircuitBreaker:
         with self._lock:
             if self._state == CircuitBreakerState.OPEN and self._last_failure_time:
                 # Check if timeout has passed
-                elapsed = (datetime.now() - self._last_failure_time).total_seconds()
+                elapsed = (datetime.now(tz=UTC) - self._last_failure_time).total_seconds()
                 if elapsed >= self.config.timeout:
                     self._state = CircuitBreakerState.HALF_OPEN
                     self._success_count = 0
@@ -153,16 +153,14 @@ class CircuitBreaker:
         """Record a failed operation."""
         with self._lock:
             self._failure_count += 1
-            self._last_failure_time = datetime.now()
+            self._last_failure_time = datetime.now(tz=UTC)
 
             if self._state == CircuitBreakerState.HALF_OPEN:
                 self._state = CircuitBreakerState.OPEN
                 logger.warning("Circuit breaker reopened")
             elif self._failure_count >= self.config.failure_threshold:
                 self._state = CircuitBreakerState.OPEN
-                logger.warning(
-                    f"Circuit breaker opened after {self._failure_count} failures"
-                )
+                logger.warning(f"Circuit breaker opened after {self._failure_count} failures")
 
     def is_allowed(self) -> bool:
         """Check if operation is allowed."""
@@ -191,8 +189,6 @@ class CircuitBreaker:
 
 class CircuitOpenError(Exception):
     """Raised when circuit breaker is open."""
-
-    pass
 
 
 class RateLimiter:
@@ -254,8 +250,6 @@ class RateLimiter:
 class RateLimitError(Exception):
     """Raised when rate limit is exceeded."""
 
-    pass
-
 
 class APIClient:
     """
@@ -315,7 +309,7 @@ if __name__ == "__main__":
     def flaky_function() -> str:
         import random
 
-        if random.random() < 0.7:
+        if random.random() < 0.7:  # noqa: S311
             raise ValueError("Random failure")
         return "Success!"
 

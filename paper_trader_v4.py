@@ -33,7 +33,7 @@ import logging
 import os
 import signal
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -107,7 +107,7 @@ try:
     _log_max_bytes = _log_cfg.logging.max_size_mb * 1024 * 1024
     _log_backup_count = _log_cfg.logging.backup_count
 except Exception as e:
-    logging.warning("Config load failed, using defaults: %s", e)
+    logging.warning("Config load failed, using defaults: %s", e)  # noqa: LOG015
 
 file_handler = RotatingFileHandler(
     _log_file, maxBytes=_log_max_bytes, backupCount=_log_backup_count, encoding="utf-8"
@@ -117,7 +117,7 @@ _log_formatter: logging.Formatter
 try:
     _json_enabled = _log_cfg.logging.json_format if _log_cfg is not None else False
 except Exception:
-    logging.debug("JSON logging config not available, using text format")
+    logging.debug("JSON logging config not available, using text format")  # noqa: LOG015
     _json_enabled = False
 if _json_enabled:
     from src.utils.json_formatter import JsonFormatter
@@ -232,13 +232,9 @@ class PaperTraderV4:
             "conservative": Portfolio(
                 "CONSERVATIVE", initial_capital, leveraged_etfs=LEVERAGED_ETFS
             ),
-            "hybrid": Portfolio(
-                "HYBRID", initial_capital, leveraged_etfs=LEVERAGED_ETFS
-            ),
+            "hybrid": Portfolio("HYBRID", initial_capital, leveraged_etfs=LEVERAGED_ETFS),
             "smart": Portfolio("SMART", initial_capital, leveraged_etfs=LEVERAGED_ETFS),
-            "carver": Portfolio(
-                "CARVER", initial_capital, leveraged_etfs=LEVERAGED_ETFS
-            ),
+            "carver": Portfolio("CARVER", initial_capital, leveraged_etfs=LEVERAGED_ETFS),
             "max": Portfolio("MAX", initial_capital, leveraged_etfs=LEVERAGED_ETFS),
         }
 
@@ -267,9 +263,7 @@ class PaperTraderV4:
         # Close requests are read from data/close_requests.json by exit_pipeline
 
         # Use shared thread-safe price fetcher
-        self._price_fetcher: PriceFetcher = price_fetcher or get_price_fetcher(
-            PRICE_CACHE_TTL
-        )
+        self._price_fetcher: PriceFetcher = price_fetcher or get_price_fetcher(PRICE_CACHE_TTL)
 
         # Hybrid data fetcher
         self._data_fetcher: HybridFetcher = data_fetcher or get_hybrid_fetcher()
@@ -315,9 +309,7 @@ class PaperTraderV4:
             self.circuit_breaker = circuit_breaker
         else:
             cb_config = _cfg.circuit_breakers
-            cb_state_file = (
-                Path(__file__).parent / "data" / "circuit_breaker_state.json"
-            )
+            cb_state_file = Path(__file__).parent / "data" / "circuit_breaker_state.json"
             self.circuit_breaker = CircuitBreakerManager(
                 config=cb_config,
                 initial_capital=initial_capital,
@@ -353,18 +345,14 @@ class PaperTraderV4:
         )
 
         cb_enabled = (
-            self.circuit_breaker.config.enabled
-            if hasattr(self.circuit_breaker, "config")
-            else True
+            self.circuit_breaker.config.enabled if hasattr(self.circuit_breaker, "config") else True
         )
         self._logger.info(
             "PaperTraderV4 initialized with $%s per portfolio (core-based)",
             f"{initial_capital:,.2f}",
         )
         self._logger.info("Loaded %s validated symbols", len(self.validated_symbols))
-        self._logger.info(
-            "Circuit breakers: %s", "enabled" if cb_enabled else "disabled"
-        )
+        self._logger.info("Circuit breakers: %s", "enabled" if cb_enabled else "disabled")
 
     def _load_validated_symbols(self) -> dict[str, str]:
         """Load validated symbols with their timeframes (crypto excluded)."""
@@ -383,15 +371,15 @@ class PaperTraderV4:
 
         resume_str = ""
         if trip.resume_time:
-            time_diff = trip.resume_time - datetime.now()
+            time_diff = trip.resume_time - datetime.now(tz=UTC)
             hours = int(time_diff.total_seconds() // 3600)
             mins = int((time_diff.total_seconds() % 3600) // 60)
             if hours > 0:
-                resume_str = f"\nResumes: {trip.resume_time.strftime('%Y-%m-%d %H:%M')} ({hours}h {mins}m)"
-            else:
                 resume_str = (
-                    f"\nResumes: {trip.resume_time.strftime('%H:%M')} ({mins}m)"
+                    f"\nResumes: {trip.resume_time.strftime('%Y-%m-%d %H:%M')} ({hours}h {mins}m)"
                 )
+            else:
+                resume_str = f"\nResumes: {trip.resume_time.strftime('%H:%M')} ({mins}m)"
 
         self.telegram.send(
             f"<b>CIRCUIT BREAKER TRIPPED</b>\n\n"
@@ -522,7 +510,7 @@ class PaperTraderV4:
         regime = self.current_regime
         if regime == "BULL":
             return "BULL_ESTABLISHED"
-        elif regime == "BEAR":
+        if regime == "BEAR":
             return "BEAR_ESTABLISHED"
         return "SIDEWAYS"
 
@@ -538,20 +526,15 @@ class PaperTraderV4:
         self._logger.info("--- Cycle %s ---", self.scan_count)
 
         # Update regime periodically
-        now = datetime.now()
-        if (
-            self.last_regime_check is None
-            or (now - self.last_regime_check).total_seconds() > 300
-        ):
+        now = datetime.now(tz=UTC)
+        if self.last_regime_check is None or (now - self.last_regime_check).total_seconds() > 300:
             try:
                 regime_state = self.regime_detector.get_full_regime()
                 if regime_state:
                     self.current_regime = regime_state.trend_regime.value
 
                 try:
-                    crypto_regime_obj, _ = self.sector_regime.get_sector_regime(
-                        "BTC-USD"
-                    )
+                    crypto_regime_obj, _ = self.sector_regime.get_sector_regime("BTC-USD")
                     self.crypto_regime = crypto_regime_obj.value
                 except Exception as ce:
                     self._logger.debug("Crypto regime check error: %s", ce)
@@ -576,7 +559,7 @@ class PaperTraderV4:
 
         # Scan for new signals
         signals = self.scan_for_signals()
-        self.last_scan_time = datetime.now()
+        self.last_scan_time = datetime.now(tz=UTC)
 
         # Sort signals by absolute score
         signals = sorted(
@@ -613,12 +596,8 @@ class PaperTraderV4:
                         smart_flag = pcfg["smart"]
                         carver_flag = pcfg["carver"]
                         crypto = is_crypto(symbol)
-                        use_smart = smart_flag is True or (
-                            smart_flag == "crypto" and crypto
-                        )
-                        use_carver = carver_flag is True or (
-                            carver_flag == "stock" and not crypto
-                        )
+                        use_smart = smart_flag is True or (smart_flag == "crypto" and crypto)
+                        use_carver = carver_flag is True or (carver_flag == "stock" and not crypto)
 
                         entered = self._entry_pipeline.enter_position(
                             portfolio,
@@ -631,9 +610,7 @@ class PaperTraderV4:
                         if entered:
                             pf_cycle.append(symbol)
                     else:
-                        self._log_decision(
-                            "SKIP", pname.upper(), symbol, decision.reason
-                        )
+                        self._log_decision("SKIP", pname.upper(), symbol, decision.reason)
 
                 except Exception as e:
                     self._logger.error(
@@ -658,7 +635,7 @@ class PaperTraderV4:
         print(f"  Last scan: {self.last_scan_time}")
         print("=" * 80)
 
-        for _pname, portfolio in self.portfolios.items():
+        for portfolio in self.portfolios.values():
             equity = portfolio.get_equity()
             total_pnl = equity - portfolio.initial_capital
             pnl_pct = (total_pnl / portfolio.initial_capital) * 100
@@ -689,7 +666,7 @@ class PaperTraderV4:
 
         self._shutdown_requested = False
 
-        def handle_shutdown(signum, frame):
+        def handle_shutdown(signum, _frame):
             sig_name = signal.Signals(signum).name
             self._logger.info("Received %s, initiating graceful shutdown...", sig_name)
             self._shutdown_requested = True
@@ -727,7 +704,7 @@ class PaperTraderV4:
 
         # Config watcher for hot-reload
         config_watcher = ConfigWatcher()
-        CONFIG_CHECK_INTERVAL = _cfg.timing.config_check_interval_seconds
+        config_check_interval = _cfg.timing.config_check_interval_seconds
         last_config_check = time_module.time()
 
         try:
@@ -743,7 +720,7 @@ class PaperTraderV4:
                     self._write_heartbeat("paused")
                     time.sleep(KILL_SWITCH_SLEEP_SECONDS)
                     continue
-                elif getattr(self, "_kill_switch_notified", False):
+                if getattr(self, "_kill_switch_notified", False):
                     self._kill_switch_notified = False
 
                 # Emergency drawdown halt check
@@ -751,16 +728,10 @@ class PaperTraderV4:
                     try:
                         emergency_triggered = False
                         for pname, portfolio in self.portfolios.items():
-                            ok, reason = self._entry_pipeline.check_emergency_halt(
-                                portfolio
-                            )
+                            ok, reason = self._entry_pipeline.check_emergency_halt(portfolio)
                             if not ok:
-                                self._logger.warning(
-                                    "Emergency halt: %s - %s", pname, reason
-                                )
-                                KILL_SWITCH_FILE.write_text(
-                                    f"EMERGENCY HALT: {pname} - {reason}"
-                                )
+                                self._logger.warning("Emergency halt: %s - %s", pname, reason)
+                                KILL_SWITCH_FILE.write_text(f"EMERGENCY HALT: {pname} - {reason}")
                                 self.telegram.send(f"EMERGENCY HALT: {pname}\n{reason}")
                                 emergency_triggered = True
                                 break
@@ -769,12 +740,10 @@ class PaperTraderV4:
                             time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
                             continue
                     except Exception as e:
-                        self._logger.error(
-                            "Emergency halt check error: %s", e, exc_info=True
-                        )
+                        self._logger.error("Emergency halt check error: %s", e, exc_info=True)
 
                 # Config hot-reload
-                if time_module.time() - last_config_check >= CONFIG_CHECK_INTERVAL:
+                if time_module.time() - last_config_check >= config_check_interval:
                     try:
                         if config_watcher.check_and_reload():
                             self.config = TradingConfig.from_config_yaml()
@@ -916,9 +885,7 @@ def main():
         default=None,
         help="Scan interval in seconds (overrides config)",
     )
-    parser.add_argument(
-        "--status", action="store_true", help="Show portfolio status and exit"
-    )
+    parser.add_argument("--status", action="store_true", help="Show portfolio status and exit")
     parser.add_argument("--reset", action="store_true", help="Reset all portfolios")
     parser.add_argument(
         "--dry-run", action="store_true", help="Log signals without executing trades"
