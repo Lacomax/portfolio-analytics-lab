@@ -22,6 +22,7 @@ Created: 2026-02-11
 
 from __future__ import annotations
 
+import math
 import time as _time_mod_global
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -303,7 +304,7 @@ def execute_entry(
 
     # ── Validate entry price ──────────────────────────────────────────
     entry_price = signal.get("entry_price", signal.get("price", 0))
-    if entry_price <= 0:
+    if entry_price <= 0 or math.isnan(entry_price):
         return False, None
 
     # Sanity check: detect unconverted local-currency prices

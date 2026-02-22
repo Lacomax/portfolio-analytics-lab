@@ -36,7 +36,10 @@ except ImportError:
 
     filelock = _types.ModuleType("filelock")  # stub for type checker
     FILE_LOCK_AVAILABLE = False
-    logger.warning("filelock not available - file operations will not be locked")
+    logger.critical(
+        "filelock not available - concurrent file access UNPROTECTED. "
+        "Install with: pip install filelock"
+    )
 
 
 @contextmanager
@@ -144,39 +147,53 @@ def safe_write_json(
         with safe_file_lock(path, timeout):
             # Write to temp file first
             temp_file = path.with_suffix(".json.tmp")
-            temp_file.write_text(
-                json.dumps(data, indent=indent, default=default), encoding=encoding
-            )
-
-            # Atomic rename with retry for cloud sync conflicts (OneDrive/Dropbox)
-            # FIX (2026-02-02): OneDrive locks files during sync, causing PermissionError
-            last_error = None
-            for attempt in range(max_retries):
-                try:
-                    temp_file.replace(path)
-                    return True
-                except PermissionError as e:
-                    last_error = e
-                    if attempt < max_retries - 1:
-                        # Exponential backoff: 0.1s, 0.2s, 0.4s
-                        wait_time = 0.1 * (2**attempt)
-                        logger.debug(
-                            f"Retry {attempt + 1}/{max_retries} for {path} "
-                            f"(PermissionError, waiting {wait_time}s)"
-                        )
-                        time.sleep(wait_time)
-
-            # All retries failed, try direct write as fallback
-            logger.error(f"Atomic rename failed for {path}, using direct write")
             try:
-                path.write_text(json.dumps(data, indent=indent, default=default), encoding=encoding)
-                # Clean up temp file
+                temp_file.write_text(
+                    json.dumps(data, indent=indent, default=default), encoding=encoding
+                )
+
+                # Atomic rename with retry for cloud sync conflicts (OneDrive/Dropbox)
+                # FIX (2026-02-02): OneDrive locks files during sync, causing PermissionError
+                last_error = None
+                for attempt in range(max_retries):
+                    try:
+                        temp_file.replace(path)
+                        return True
+                    except PermissionError as e:
+                        last_error = e
+                        if attempt < max_retries - 1:
+                            # Exponential backoff: 0.1s, 0.2s, 0.4s
+                            wait_time = 0.1 * (2**attempt)
+                            logger.debug(
+                                f"Retry {attempt + 1}/{max_retries} for {path} "
+                                f"(PermissionError, waiting {wait_time}s)"
+                            )
+                            time.sleep(wait_time)
+
+                # All retries failed, try direct write as fallback
+                logger.critical(
+                    f"Atomic rename failed for {path} after retries, "
+                    f"using NON-ATOMIC direct write (data integrity risk)"
+                )
+                try:
+                    path.write_text(
+                        json.dumps(data, indent=indent, default=default), encoding=encoding
+                    )
+                    # Clean up temp file
+                    if temp_file.exists():
+                        temp_file.unlink()
+                    return True
+                except Exception as fallback_error:
+                    logger.error(f"Fallback write also failed: {fallback_error}")
+                    raise last_error from fallback_error  # type: ignore[misc]
+            except Exception:
+                # M10 fix: Clean temp file on any failure
                 if temp_file.exists():
-                    temp_file.unlink()
-                return True
-            except Exception as fallback_error:
-                logger.error(f"Fallback write also failed: {fallback_error}")
-                raise last_error from fallback_error  # type: ignore[misc]
+                    try:
+                        temp_file.unlink()
+                    except OSError:
+                        pass
+                raise
 
     except Exception as e:
         if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
@@ -220,25 +237,41 @@ def atomic_write_json(
 
         # Write to temp file in same directory (for atomic rename)
         temp_file = path.with_suffix(".json.tmp")
-        temp_file.write_text(json.dumps(data, indent=indent, default=default), encoding=encoding)
+        try:
+            temp_file.write_text(
+                json.dumps(data, indent=indent, default=default), encoding=encoding
+            )
 
-        # Atomic rename with retry for cloud sync conflicts
-        # FIX (2026-02-02): OneDrive locks files during sync
-        for attempt in range(max_retries):
-            try:
-                temp_file.replace(path)
-                return True
-            except PermissionError:
-                if attempt < max_retries - 1:
-                    wait_time = 0.1 * (2**attempt)
-                    time.sleep(wait_time)
+            # Atomic rename with retry for cloud sync conflicts
+            # FIX (2026-02-02): OneDrive locks files during sync
+            for attempt in range(max_retries):
+                try:
+                    temp_file.replace(path)
+                    return True
+                except PermissionError:
+                    if attempt < max_retries - 1:
+                        wait_time = 0.1 * (2**attempt)
+                        time.sleep(wait_time)
 
-        # Fallback to direct write
-        logger.error(f"Atomic rename failed for {path}, using direct write")
-        path.write_text(json.dumps(data, indent=indent, default=default), encoding=encoding)
-        if temp_file.exists():
-            temp_file.unlink()
-        return True
+            # Fallback to direct write
+            logger.critical(
+                f"Atomic rename failed for {path} after retries, "
+                f"using NON-ATOMIC direct write (data integrity risk)"
+            )
+            path.write_text(
+                json.dumps(data, indent=indent, default=default), encoding=encoding
+            )
+            if temp_file.exists():
+                temp_file.unlink()
+            return True
+        except Exception:
+            # M10 fix: Clean temp file on any failure
+            if temp_file.exists():
+                try:
+                    temp_file.unlink()
+                except OSError:
+                    pass
+            raise
 
     except Exception as e:
         logger.error(f"Error atomically writing {path}: {type(e).__name__}: {e}")

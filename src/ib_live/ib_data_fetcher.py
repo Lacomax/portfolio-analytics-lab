@@ -219,7 +219,7 @@ class IBDataFetcher:
                 if mdt in (3, 4):
                     tier = "IB_DELAYED"
             except Exception:
-                pass
+                logger.debug("Market data type detection failed", exc_info=True)
 
             self._record_tier(symbol, tier, 0)
             return self._bars_to_df(bars)

@@ -1088,8 +1088,24 @@ class UnifiedSignalScorer:
 
         # Calculate stop loss and target with volatility-adjusted ATR
         # Default ATR = 2% of price when not available (typical daily volatility for stocks)
-        atr = row["atr"] if not np.isnan(row["atr"]) else row["close"] * 0.02
         price = row["close"]
+        # H1 fix: Guard against NaN/zero price before ATR fallback
+        if price <= 0 or np.isnan(price):
+            return TradingSignal(
+                symbol=symbol,
+                score=0,
+                confidence=0,
+                direction="NEUTRAL",
+                entry_quality="POOR",
+                recommendation="Invalid price (NaN or zero)",
+                components={},
+                price=0,
+                stop_loss=0,
+                target=0,
+                risk_reward=0,
+                timestamp=datetime.now(tz=UTC),
+            )
+        atr = row["atr"] if not np.isnan(row["atr"]) else price * 0.02
 
         # Adjust ATR multiplier based on volatility regime
         # Multipliers loaded from config.yaml scoring.volatility_stops section

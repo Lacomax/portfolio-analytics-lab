@@ -23,6 +23,7 @@ Created: 2026-02-07
 from __future__ import annotations
 
 import logging
+import math
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -363,6 +364,7 @@ class EntryPipeline:
                     return False, f"EOD: {eod_reason}"
             except Exception as e:
                 self._logger.warning(f"EOD entry check error: {e}")
+                return False, "EOD check error (fail-close)"
 
         # Cooldown after recent close
         if symbol in portfolio.recently_closed:
@@ -456,6 +458,7 @@ class EntryPipeline:
                     return False, f"Sector: {sector_reason}"
             except Exception as e:
                 self._logger.warning(f"Sector regime check error for {symbol}: {e}")
+                return False, "Sector check error (fail-close)"
 
         if (
             not is_crypto(symbol)
@@ -469,6 +472,7 @@ class EntryPipeline:
                     return False, f"Calendar: {window.reason}"
             except Exception as e:
                 self._logger.warning(f"Calendar check error for {symbol}: {e}")
+                return False, "Calendar check error (fail-close)"
 
         return True, "OK"
 
@@ -713,7 +717,7 @@ class EntryPipeline:
                 f"Signal missing entry_price or shares for {symbol}. Keys: {list(signal.keys())}"
             )
             return False
-        if shares <= 0 or entry_price <= 0:
+        if shares <= 0 or entry_price <= 0 or math.isnan(entry_price):
             self._logger.warning(
                 f"Invalid shares/price for {symbol}: shares={shares}, price={entry_price}"
             )

@@ -38,25 +38,29 @@ class TestCheckCommissionViable:
         assert ok is False
         assert "COMMISSION_HIGH" in reason
 
-    def test_zero_price_allows_entry(self):
+    def test_zero_price_blocks_entry(self):
+        """L7 fix: zero price is invalid, fail-close instead of fail-open."""
         config = self._make_config()
-        ok, _ = check_commission_viable(
+        ok, reason = check_commission_viable(
             signal={"price": 0.0},
             position_value=1000.0,
             symbol="AAPL",
             config=config,
         )
-        assert ok is True
+        assert ok is False
+        assert "Invalid price/value" in reason
 
-    def test_zero_position_value_allows_entry(self):
+    def test_zero_position_value_blocks_entry(self):
+        """L7 fix: zero position value is invalid, fail-close instead of fail-open."""
         config = self._make_config()
-        ok, _ = check_commission_viable(
+        ok, reason = check_commission_viable(
             signal={"price": 100.0},
             position_value=0.0,
             symbol="AAPL",
             config=config,
         )
-        assert ok is True
+        assert ok is False
+        assert "Invalid price/value" in reason
 
     def test_threshold_zero_disables_filter(self):
         """threshold=0 means disabled -- always allows."""
@@ -112,12 +116,14 @@ class TestCheckCommissionViable:
         )
         assert ok is True
 
-    def test_missing_price_key(self):
+    def test_missing_price_key_blocks_entry(self):
+        """L7 fix: missing price defaults to 0, which is invalid -> fail-close."""
         config = self._make_config()
-        ok, _ = check_commission_viable(
+        ok, reason = check_commission_viable(
             signal={},
             position_value=1000.0,
             symbol="AAPL",
             config=config,
         )
-        assert ok is True
+        assert ok is False
+        assert "Invalid price/value" in reason

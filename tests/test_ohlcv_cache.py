@@ -19,11 +19,11 @@ def sample_df():
     """Sample OHLCV DataFrame with 2 bars."""
     return pd.DataFrame(
         {
-            "Open": [100.0, 101.0],
-            "High": [102.0, 103.0],
-            "Low": [99.0, 100.0],
-            "Close": [101.0, 102.0],
-            "Volume": [1000, 1100],
+            "open": [100.0, 101.0],
+            "high": [102.0, 103.0],
+            "low": [99.0, 100.0],
+            "close": [101.0, 102.0],
+            "volume": [1000, 1100],
         },
         index=pd.to_datetime(["2026-02-17 09:30", "2026-02-17 09:35"]),
     )

@@ -40,6 +40,7 @@ def make_signal(**overrides) -> dict:
         "entry_quality": "EXCELLENT",
         "risk_reward": 2.0,
         "efficiency_ratio": 0.30,
+        "price": 150.0,
     }
     defaults.update(overrides)
     return defaults

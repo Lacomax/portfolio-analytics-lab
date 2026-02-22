@@ -49,14 +49,7 @@ from src.core import (
     evaluate_exit,
     is_crypto,
 )
-from src.core.symbol_registry import get_price_in_usd, is_forex, is_futures
-from src.paper_trading.constants import (
-    MAX_CRYPTO_HOLD_HOURS,
-    MAX_PARTIAL_CRYPTO,
-    MAX_PARTIAL_FRACTION,
-    MAX_PARTIAL_STOCK,
-    MAX_STOCK_HOLD_HOURS,
-)
+from src.core.symbol_registry import get_price_in_usd, is_crypto_futures, is_forex, is_futures
 from src.utils.automation import get_adaptive_atr_multiplier
 from src.utils.notification_queue import (
     add_exit_notification,
@@ -600,79 +593,51 @@ class ExitPipeline:
         position: Position,
         current_price: float,
     ) -> str | None:
-        """Check MAX-specific exit conditions with differentiated crypto vs stock parameters.
+        """Check MAX-specific exit conditions: partial profit + time exit.
 
-        Policy divergence from SMART/HYBRID/CARVER partial exits:
-          - SMART/HYBRID/CARVER use core ``check_smart_partial_exit()`` with
-            config-driven thresholds (tier1/tier2 from TradingConfig).
-          - MAX uses hardcoded constants from ``constants.py``
-            (MAX_PARTIAL_CRYPTO=0.02, MAX_PARTIAL_STOCK=0.025, etc.)
-            plus commission-aware breakeven and explicit time exits.
-        This is intentional: MAX was CPCV-optimized with its own parameter
-        set that differs from the config-driven partial exit logic.
+        Partial exit delegates to core ``check_smart_partial_exit()`` with
+        portfolio_name="MAX", matching SMART/CARVER behavior and what the
+        backtest/CPCV optimizer uses. Post-partial breakeven follows the
+        standard pattern (move trailing_stop to entry_price).
+
+        Time exits read from config.max_portfolio.crypto_max_hold_hours /
+        stock_max_hold_hours.
 
         Returns exit reason if should close, None otherwise.
         """
-        is_crypto_sym = is_crypto(symbol)
+        is_crypto_sym = is_crypto(symbol) or is_crypto_futures(symbol)
         position.current_price = current_price
 
-        if is_crypto_sym:
-            partial_pct = MAX_PARTIAL_CRYPTO
-            max_hold_hours = MAX_CRYPTO_HOLD_HOURS
-        else:
-            partial_pct = MAX_PARTIAL_STOCK
-            max_hold_hours = MAX_STOCK_HOLD_HOURS
-
-        min_partial_shares = 0.01 if is_crypto_sym else 1
-        time_exit_min_profit = 1.0
-
-        # Partial Profit Taking
-        if not position.partial_exit_done:
-            pnl_pct = position.get_pnl_pct(current_price)
-            if pnl_pct >= (partial_pct * 100):
-                shares_to_close = position.shares * MAX_PARTIAL_FRACTION
-                # Save original entry_commission before partial_exit_position reduces it
-                original_entry_commission = position.entry_commission
-                if shares_to_close > min_partial_shares and self.partial_exit_position(
-                    portfolio, symbol, shares_to_close, "PARTIAL_PROFIT"
-                ):
-                    position.partial_exit_done = True
-                    original_shares = (
-                        position.original_shares
-                        if position.original_shares > 0
-                        else (
-                            position.shares / MAX_PARTIAL_FRACTION
-                            if MAX_PARTIAL_FRACTION > 0
-                            else position.shares
-                        )
-                    )
-                    commission_per_share = (
-                        (original_entry_commission / original_shares) if original_shares > 0 else 0
-                    ) * 2
-                    if position.direction == "long":
-                        true_breakeven = position.entry_price + commission_per_share
-                    else:
-                        true_breakeven = position.entry_price - commission_per_share
-                    position.stop_loss = true_breakeven
-                    position.trailing_stop = true_breakeven
-                    position.at_breakeven = True
-                    asset_type = "crypto" if is_crypto_sym else "stock"
-                    self.state_manager.log_decision(
-                        "PARTIAL_EXIT",
-                        "MAX",
-                        symbol,
-                        reason=f"PARTIAL_PROFIT pnl={pnl_pct:.1f}%",
-                        details={
-                            "pnl_pct": pnl_pct,
-                            "shares_closed": shares_to_close,
-                            "shares_remaining": position.shares,
-                            "asset_type": asset_type,
-                        },
+        # --- Partial Profit Taking (delegates to core) ---
+        partial_decision = check_smart_partial_exit(
+            position, current_price, self.config, portfolio_name="MAX"
+        )
+        if partial_decision.should_exit and partial_decision.is_partial:
+            self.partial_exit_position(
+                portfolio,
+                symbol,
+                partial_decision.partial_shares,
+                partial_decision.exit_reason or "PARTIAL_PROFIT",
+            )
+            if symbol in portfolio.positions:
+                pos = portfolio.positions[symbol]
+                pos.at_breakeven = True
+                if pos.direction == "long":
+                    pos.trailing_stop = max(pos.trailing_stop or 0, pos.entry_price)
+                else:
+                    pos.trailing_stop = min(
+                        pos.trailing_stop or pos.entry_price * 2, pos.entry_price
                     )
 
-        # Time-Based Exit
+        # --- Time-Based Exit ---
         if position.entry_time is None:
             return None
+
+        if is_crypto_sym:
+            max_hold_hours = self.config.max_portfolio.crypto_max_hold_hours
+        else:
+            max_hold_hours = self.config.max_portfolio.stock_max_hold_hours
+
         entry_time = (
             position.entry_time
             if position.entry_time.tzinfo
@@ -680,6 +645,7 @@ class ExitPipeline:
         )
         hold_time = datetime.now(tz=UTC) - entry_time
         hold_hours = hold_time.total_seconds() / 3600
+        time_exit_min_profit = 1.0
         if hold_hours > max_hold_hours:
             pnl_pct = position.get_pnl_pct(current_price)
             if pnl_pct < time_exit_min_profit:
@@ -778,7 +744,7 @@ class ExitPipeline:
             return score < 0, score
 
         except Exception as e:
-            self._logger.debug(f"Signal re-evaluation error: {e}")
+            self._logger.warning(f"Signal re-evaluation error: {e}")
             return True, 0
 
     def try_signal_aware_reset(
@@ -1058,9 +1024,8 @@ class ExitPipeline:
                 if not requests:
                     return
 
-                # Clear file immediately after reading
-                close_file.write_text("[]", encoding="utf-8")
-
+            # Process requests BEFORE clearing (if crash mid-processing,
+            # requests survive — exit_position is idempotent)
             for req in requests:
                 symbol = req.get("symbol")
                 portfolio_name = req.get("portfolio")
@@ -1118,6 +1083,10 @@ class ExitPipeline:
                             "Manual close: %s not found in any portfolio",
                             symbol,
                         )
+
+            # Clear file AFTER processing all requests (crash-safe)
+            with lock:
+                close_file.write_text("[]", encoding="utf-8")
 
         except Exception as e:
             if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):

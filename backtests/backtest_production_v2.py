@@ -683,10 +683,14 @@ class ProductionBacktesterV2:
                     - datetime.fromtimestamp(_CACHE_FILE.stat().st_mtime, tz=UTC)
                 ).total_seconds() / 3600
                 print(f"  Loading production cache ({age_h:.1f}h old)...")
-                with open(_CACHE_FILE, "rb") as f:
-                    self._data_cache = pickle.load(f)
-                print(f"  Loaded {len(self._data_cache)} symbol/interval pairs")
-                return
+                try:
+                    with open(_CACHE_FILE, "rb") as f:
+                        self._data_cache = pickle.load(f)
+                    print(f"  Loaded {len(self._data_cache)} symbol/interval pairs")
+                    return
+                except (pickle.UnpicklingError, EOFError, Exception) as e:
+                    logger.error("Cache file corrupt: %s: %s", _CACHE_FILE, e)
+                    _CACHE_FILE.unlink(missing_ok=True)
             # Try CPCV cache as fallback
             if _CPCV_CACHE.exists():
                 age_h = (
@@ -694,23 +698,27 @@ class ProductionBacktesterV2:
                     - datetime.fromtimestamp(_CPCV_CACHE.stat().st_mtime, tz=UTC)
                 ).total_seconds() / 3600
                 print(f"  CPCV cache found ({age_h:.1f}h old), converting...")
-                with open(_CPCV_CACHE, "rb") as f:
-                    cpcv_data, _, _ = pickle.load(f)
-                # CPCV stores symbol -> (DataFrame, is_crypto) tuples
-                loaded = 0
-                for sym, interval in all_pairs:
-                    if sym in cpcv_data and cpcv_data[sym] is not None:
-                        val = cpcv_data[sym]
-                        # Extract DataFrame from (df, is_crypto) tuple
-                        df = val[0] if isinstance(val, tuple) else val
-                        # Normalize columns: yfinance returns Open/High/Low/Close
-                        # but UnifiedSignalScorer expects lowercase
-                        df.columns = df.columns.str.lower()
-                        self._data_cache[(sym, interval)] = df
-                        loaded += 1
-                print(f"  Loaded {loaded}/{len(all_pairs)} symbols from CPCV cache")
-                del cpcv_data
-                return
+                try:
+                    with open(_CPCV_CACHE, "rb") as f:
+                        cpcv_data, _, _ = pickle.load(f)
+                    # CPCV stores symbol -> (DataFrame, is_crypto) tuples
+                    loaded = 0
+                    for sym, interval in all_pairs:
+                        if sym in cpcv_data and cpcv_data[sym] is not None:
+                            val = cpcv_data[sym]
+                            # Extract DataFrame from (df, is_crypto) tuple
+                            df = val[0] if isinstance(val, tuple) else val
+                            # Normalize columns: yfinance returns Open/High/Low/Close
+                            # but UnifiedSignalScorer expects lowercase
+                            df.columns = df.columns.str.lower()
+                            self._data_cache[(sym, interval)] = df
+                            loaded += 1
+                    print(f"  Loaded {loaded}/{len(all_pairs)} symbols from CPCV cache")
+                    del cpcv_data
+                    return
+                except (pickle.UnpicklingError, EOFError, Exception) as e:
+                    logger.error("Cache file corrupt: %s: %s", _CPCV_CACHE, e)
+                    _CPCV_CACHE.unlink(missing_ok=True)
             print("  No cache found, downloading fresh data...")
 
         # Download all data

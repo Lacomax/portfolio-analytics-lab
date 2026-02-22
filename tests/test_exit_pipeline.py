@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -61,7 +61,7 @@ def _make_position(
 ) -> Position:
     """Create a test position with sensible defaults."""
     if entry_time is None:
-        entry_time = datetime.now() - timedelta(hours=1)
+        entry_time = datetime.now(tz=UTC) - timedelta(hours=1)
     if trailing_stop is None:
         trailing_stop = stop_loss
     return Position(
@@ -113,6 +113,7 @@ def _make_exit_pipeline(
     calendar.should_close_for_eod.return_value = (False, "")
     calendar.is_market_open.return_value = True
     calendar.should_close_positions.return_value = False
+    calendar.is_friday_close_window.return_value = (False, "")
 
     entry_pipeline = MagicMock()
     state_manager = MagicMock()
@@ -623,9 +624,9 @@ class TestCheckMaxExits:
     """Tests for ExitPipeline.check_max_exits (crypto/stock differentiated)."""
 
     def test_crypto_partial_at_threshold(self):
-        """Crypto partial exit at 2.0% profit (MAX_PARTIAL_CRYPTO)."""
+        """Crypto partial exit at config threshold (default 1.5%)."""
         portfolio = _make_portfolio("MAX")
-        # BTC-USD with +3% profit
+        # BTC-USD with +3% profit (above default 1.5% crypto threshold)
         pos = _make_position(
             symbol="BTC-USD",
             entry_price=60000.0,
@@ -639,12 +640,11 @@ class TestCheckMaxExits:
         pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
         pipeline.check_max_exits(portfolio, "BTC-USD", pos, 61800.0)
 
-        # Partial should have been triggered (if above MAX_PARTIAL_CRYPTO threshold)
-        # The partial itself happens inside check_max_exits via partial_exit_position
+        # Partial should have been triggered via check_smart_partial_exit(portfolio_name="MAX")
         assert pos.partial_exit_done is True or len(portfolio.trades) > 0
 
     def test_stock_partial_at_threshold(self):
-        """Stock partial exit at configured threshold."""
+        """Stock partial exit at config threshold (default 2.0%)."""
         portfolio = _make_portfolio("MAX")
         pos = _make_position(
             symbol="AAPL",
@@ -659,7 +659,7 @@ class TestCheckMaxExits:
         pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
         pipeline.check_max_exits(portfolio, "AAPL", pos, 103.0)
 
-        # With MAX_PARTIAL_STOCK at 1.5% (0.015) and 3% profit, partial should trigger
+        # 3% profit >= 2.0% stock threshold → partial triggers
         assert pos.partial_exit_done is True
 
     def test_crypto_time_exit_at_24h(self):
@@ -670,7 +670,7 @@ class TestCheckMaxExits:
             entry_price=3000.0,
             shares=1.0,
             current_price=3005.0,
-            entry_time=datetime.now() - timedelta(hours=25),
+            entry_time=datetime.now(tz=UTC) - timedelta(hours=25),
             partial_exit_done=True,  # skip partial logic
         )
         portfolio.positions["ETH-USD"] = pos
@@ -689,7 +689,7 @@ class TestCheckMaxExits:
             entry_price=400.0,
             shares=5,
             current_price=401.0,
-            entry_time=datetime.now() - timedelta(hours=49),
+            entry_time=datetime.now(tz=UTC) - timedelta(hours=49),
             partial_exit_done=True,
         )
         portfolio.positions["MSFT"] = pos
@@ -708,7 +708,7 @@ class TestCheckMaxExits:
             entry_price=100.0,
             shares=10,
             current_price=102.0,
-            entry_time=datetime.now() - timedelta(hours=49),
+            entry_time=datetime.now(tz=UTC) - timedelta(hours=49),
             partial_exit_done=True,
         )
         portfolio.positions["AAPL"] = pos
@@ -728,7 +728,7 @@ class TestCheckMaxExits:
             shares=0.1,
             current_price=62000.0,
             partial_exit_done=True,
-            entry_time=datetime.now() - timedelta(hours=1),
+            entry_time=datetime.now(tz=UTC) - timedelta(hours=1),
         )
         portfolio.positions["BTC-USD"] = pos
 
@@ -1172,7 +1172,7 @@ class TestUpdateAllPositions:
             entry_price=100.0,
             shares=10,
             current_price=100.5,
-            entry_time=datetime.now() - timedelta(hours=49),
+            entry_time=datetime.now(tz=UTC) - timedelta(hours=49),
             partial_exit_done=True,
         )
         portfolio.positions["AAPL"] = pos

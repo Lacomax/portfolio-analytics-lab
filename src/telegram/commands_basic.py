@@ -14,6 +14,7 @@ All functions are async and receive (update, context, bot) where bot is the
 TradingTelegramBot instance that holds state, config, and helper methods.
 """
 
+import html
 import logging
 from collections.abc import Callable
 from datetime import datetime
@@ -231,7 +232,7 @@ async def handle_unknown(
     # If this looks like a command that wasn't matched, log it
     if msg_text and msg_text.startswith("/"):
         logger.warning(f"Command not matched by handlers: {msg_text}")
-        await bot._safe_reply(update, f"Comando no reconocido: {msg_text.split()[0]}")
+        await bot._safe_reply(update, f"Comando no reconocido: {html.escape(msg_text.split()[0])}")
         return
     await cmd_start(update, context, bot)
 

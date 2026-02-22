@@ -268,48 +268,59 @@ def save_state(
     _log = log or logger
 
     try:
-        # Preserve initial_capital from existing state (set by --reset)
-        _existing_initial = 10000.0
-        if state_file.exists():
-            try:
-                _old = safe_read_json(str(state_file))
-                if _old:
-                    _existing_initial = _old.get("initial_capital", 10000.0)
-            except Exception:
-                pass
+        # H9: Single FileLock acquisition for entire read+write to prevent TOCTOU.
+        # Use raw file I/O (not safe_read_json/safe_write_json) to avoid nested locks.
+        lock = (
+            filelock.FileLock(str(state_file) + ".lock", timeout=10)  # pyright: ignore[reportPossiblyUnboundVariable]
+            if _FILE_LOCK_AVAILABLE
+            else nullcontext()
+        )
 
-        state = {
-            "schema_version": 1,
-            "version": "ib_live_v4",
-            "portfolio": portfolio_name,
-            "timestamp": datetime.now(tz=UTC).isoformat(),
-            "initial_capital": _existing_initial,
-            "equity": equity,
-            "cash": cash,
-            "total_commissions": total_commissions,
-            "peak_equity": peak_equity,
-            "consecutive_losses": consecutive_losses,
-            "loss_times": [dt.isoformat() for dt in (loss_times or [])],
-            "day_start_equity": day_start_equity,
-            "day_start_date": day_start_date,
-            "positions": {sym: bridge.to_dict() for sym, bridge in positions.items()},
-            "trades": [t.to_dict() for t in trades[-500:]],
-            "recently_closed": {sym: ts.isoformat() for sym, ts in recently_closed.items()},
-        }
+        with lock:
+            # Preserve initial_capital from existing state (set by --reset)
+            _existing_initial = 10000.0
+            if state_file.exists():
+                try:
+                    raw = state_file.read_text(encoding="utf-8").strip()
+                    _old = json.loads(raw) if raw else {}
+                    if _old:
+                        _existing_initial = _old.get("initial_capital", 10000.0)
+                except Exception:
+                    logger.debug("Initial capital read error", exc_info=True)
 
-        # Create timestamped backup (keep last 5)
-        if state_file.exists():
-            try:
-                ts = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
-                backup = state_file.parent / f"ib_live_v4.{ts}.backup"
-                shutil.copy2(state_file, backup)
-                backups = sorted(state_file.parent.glob("ib_live_v4.*.backup"))
-                for old in backups[:-5]:
-                    old.unlink(missing_ok=True)
-            except OSError as e:
-                _log.debug("Backup cleanup error: %s", e)
+            state = {
+                "schema_version": 1,
+                "version": "ib_live_v4",
+                "portfolio": portfolio_name,
+                "timestamp": datetime.now(tz=UTC).isoformat(),
+                "initial_capital": _existing_initial,
+                "equity": equity,
+                "cash": cash,
+                "total_commissions": total_commissions,
+                "peak_equity": peak_equity,
+                "consecutive_losses": consecutive_losses,
+                "loss_times": [dt.isoformat() for dt in (loss_times or [])],
+                "day_start_equity": day_start_equity,
+                "day_start_date": day_start_date,
+                "positions": {sym: bridge.to_dict() for sym, bridge in positions.items()},
+                "trades": [t.to_dict() for t in trades[-500:]],
+                "recently_closed": {sym: ts.isoformat() for sym, ts in recently_closed.items()},
+            }
 
-        safe_write_json(str(state_file), state)
+            # Create timestamped backup (keep last 5)
+            if state_file.exists():
+                try:
+                    ts = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
+                    backup = state_file.parent / f"ib_live_v4.{ts}.backup"
+                    shutil.copy2(state_file, backup)
+                    backups = sorted(state_file.parent.glob("ib_live_v4.*.backup"))
+                    for old in backups[:-5]:
+                        old.unlink(missing_ok=True)
+                except OSError as e:
+                    _log.debug("Backup cleanup error: %s", e)
+
+            # Write atomically within the same lock
+            state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
     except Exception as e:
         _log.error("Error saving state: %s", e, exc_info=True)
 

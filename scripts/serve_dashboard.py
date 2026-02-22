@@ -489,7 +489,7 @@ def collect_data() -> dict:
 # Content Security Policy
 _CSP = (
     "default-src 'self'; "
-    "script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'unsafe-inline'; "
+    "script-src 'self' https://cdn.jsdelivr.net https://unpkg.com; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; "
     "connect-src 'self'"
@@ -544,6 +544,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
         filepath = _STATIC_DIR / filename
+        # L5 fix: Verify resolved path stays within static directory
+        if not filepath.resolve().is_relative_to(_STATIC_DIR.resolve()):
+            self.send_response(403)
+            self.end_headers()
+            return
         if not filepath.exists() or not filepath.is_file():
             self.send_response(404)
             self.end_headers()
@@ -595,6 +600,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         """Add security headers to response."""
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", _CSP)
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Access-Control-Allow-Origin", "http://localhost:8050")
 
     def log_message(self, format, *args):
         # Suppress default access log noise

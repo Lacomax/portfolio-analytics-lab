@@ -160,6 +160,10 @@ class LiveMarketFetcher:
             # Keep only OHLCV columns
             df = df[["open", "high", "low", "close", "volume"]].copy()
 
+            # M20 fix: Drop rows with NaN/zero/negative close prices
+            df = df.dropna(subset=["close"])
+            df = df[df["close"] > 0]
+
             # Reset index to integer for strategy compatibility
             df = df.reset_index(drop=True)
 

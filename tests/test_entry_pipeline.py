@@ -1324,14 +1324,15 @@ class TestIOChecksSectorCalendar:
         assert "Calendar" in reason
 
     def test_sector_error_handled_gracefully(self):
-        """Sector regime exception -> entry still allowed (fail-open)."""
+        """Sector regime exception -> entry blocked (fail-close)."""
         sector_regime = MagicMock()
         sector_regime.should_trade_with_sector = MagicMock(side_effect=RuntimeError("sector crash"))
         pipeline = _make_pipeline(sector_regime=sector_regime)
 
         ok, reason = pipeline._io_checks_sector_calendar("AAPL", 60)
-        # Sector error is caught and logged, entry still proceeds
-        assert ok is True
+        # Sector error is caught and logged, entry blocked (fail-close)
+        assert ok is False
+        assert "fail-close" in reason
 
 
 # =============================================================================

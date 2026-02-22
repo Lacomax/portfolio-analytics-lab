@@ -1584,6 +1584,10 @@ class TradingTelegramBot:
 
     async def button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle inline keyboard button clicks (C6)."""
+        if not self._is_authorized(update):
+            return
+        if not await self._check_rate_limit(update):
+            return
         query = update.callback_query
         # FIX (2026-02-03): Check for None before accessing query attributes
         if query is None:

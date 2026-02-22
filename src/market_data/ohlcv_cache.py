@@ -40,8 +40,11 @@ class OHLCVCache:
 
     def _cache_path(self, symbol: str, timeframe: str) -> Path:
         """Build the parquet file path for a symbol/timeframe pair."""
-        safe_sym = symbol.replace("/", "_").replace("=", "_").replace("^", "_")
-        return self._dir / f"{safe_sym}_{timeframe}.parquet"
+        safe_sym = symbol.replace("/", "_").replace("\\", "_").replace("=", "_").replace("^", "_").replace("..", "_")
+        result = self._dir / f"{safe_sym}_{timeframe}.parquet"
+        if not result.resolve().is_relative_to(self._dir.resolve()):
+            raise ValueError(f"Path traversal detected for symbol: {symbol}")
+        return result
 
     def get(self, symbol: str, timeframe: str) -> pd.DataFrame | None:
         """Return cached DataFrame if fresh, else None."""
@@ -53,7 +56,16 @@ class OHLCVCache:
         if age > ttl:
             return None
         try:
-            return pd.read_parquet(path)
+            df = pd.read_parquet(path)
+            if df.empty or "close" not in df.columns:
+                logger.warning("Cache %s/%s: missing close column, invalidating", symbol, timeframe)
+                path.unlink(missing_ok=True)
+                return None
+            if df["close"].isna().all() or (df["close"] <= 0).all():
+                logger.warning("Cache %s/%s: all NaN/zero close prices, invalidating", symbol, timeframe)
+                path.unlink(missing_ok=True)
+                return None
+            return df
         except Exception:
             logger.debug("Cache read error for %s/%s", symbol, timeframe, exc_info=True)
             return None
@@ -85,12 +97,13 @@ class OHLCVCache:
 
     def invalidate(self, symbol: str | None = None) -> None:
         """Remove cached files for a symbol, or all if symbol is None."""
-        if symbol is None:
-            for f in self._dir.glob("*.parquet"):
-                f.unlink(missing_ok=True)
+        if symbol:
+            for tf in TTL_MAP:
+                path = self._cache_path(symbol, tf)
+                if path.exists():
+                    path.unlink(missing_ok=True)
         else:
-            safe_sym = symbol.replace("/", "_").replace("=", "_").replace("^", "_")
-            for f in self._dir.glob(f"{safe_sym}_*.parquet"):
+            for f in self._dir.glob("*.parquet"):
                 f.unlink(missing_ok=True)
 
     def cleanup_lru(self) -> None:

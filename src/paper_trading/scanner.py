@@ -72,6 +72,7 @@ logger = logging.getLogger(__name__)
 
 # Per-market scorer cache: market group -> UnifiedSignalScorer instance
 _scorer_cache: dict[str, UnifiedSignalScorer] = {}
+_scorer_cache_lock = threading.Lock()
 
 
 def _get_scorer_for_symbol(
@@ -91,16 +92,17 @@ def _get_scorer_for_symbol(
         A UnifiedSignalScorer configured for the symbol's market group.
     """
     market = get_market_group(symbol)
-    if market not in _scorer_cache:
-        try:
-            indicator_params = config.get_indicator_params(market)
-        except (AttributeError, TypeError):
-            indicator_params = {}
-        if indicator_params:
-            _scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
-        else:
-            _scorer_cache[market] = fallback
-    return _scorer_cache[market]
+    with _scorer_cache_lock:
+        if market not in _scorer_cache:
+            try:
+                indicator_params = config.get_indicator_params(market)
+            except (AttributeError, TypeError):
+                indicator_params = {}
+            if indicator_params:
+                _scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
+            else:
+                _scorer_cache[market] = fallback
+        return _scorer_cache[market]
 
 
 class Scanner:

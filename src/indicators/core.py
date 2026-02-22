@@ -458,6 +458,10 @@ def atr(
     if n < period + 1:
         return result
 
+    # M22 fix: Guard against NaN in input arrays
+    if np.any(np.isnan(h)) or np.any(np.isnan(lo)) or np.any(np.isnan(c)):
+        return result  # Return all-NaN array
+
     # Calculate True Range
     tr = np.zeros(n)
     tr[0] = h[0] - lo[0]

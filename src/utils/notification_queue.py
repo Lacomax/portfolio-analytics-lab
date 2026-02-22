@@ -158,15 +158,16 @@ def add_notification(notification: dict[str, Any]) -> bool:
             notification["timestamp"] = datetime.now(tz=UTC).isoformat()
 
         with _get_lock():
-            # Read existing notifications
+            # Read existing notifications (raw I/O within held lock to avoid deadlock)
             data: dict[str, Any] = {"pending": [], "sent": []}
             if NOTIFICATION_FILE.exists():
                 try:
-                    with NOTIFICATION_FILE.open(encoding="utf-8") as f:
-                        data = json.load(f)
+                    raw = NOTIFICATION_FILE.read_text(encoding="utf-8").strip()
+                    parsed = json.loads(raw) if raw else {}
+                    if isinstance(parsed, dict):
+                        data = parsed
                 except (json.JSONDecodeError, OSError) as e:
                     logger.warning("Notification file corrupt, pending may be lost: %s", e)
-                    data = {"pending": [], "sent": []}
 
             # Ensure structure
             if "pending" not in data:
@@ -202,11 +203,16 @@ def get_pending_notifications() -> list[dict[str, Any]]:
     """
     try:
         with _get_lock():
-            if not NOTIFICATION_FILE.exists():
-                return []
-
-            with NOTIFICATION_FILE.open(encoding="utf-8") as f:
-                data: dict[str, Any] = json.load(f)
+            # Read within held lock (raw I/O to avoid nested lock deadlock)
+            data: dict[str, Any] = {"pending": [], "sent": []}
+            if NOTIFICATION_FILE.exists():
+                try:
+                    raw = NOTIFICATION_FILE.read_text(encoding="utf-8").strip()
+                    parsed = json.loads(raw) if raw else {}
+                    if isinstance(parsed, dict):
+                        data = parsed
+                except (json.JSONDecodeError, OSError) as e:
+                    logger.warning("Notification file corrupt: %s", e)
 
             pending: list[dict[str, Any]] = data.get("pending", [])
             if not pending:

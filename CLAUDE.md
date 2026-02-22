@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-22**: v3.81.0 — Security audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes across 40 files. NaN/price guards, fail-close entry filters, TOCTOU fixes (FileLock), HTML injection prevention, path traversal, pickle safety, dashboard CSP+SRI. 3,411 tests green.
+**2026-02-22**: v3.80.0 — Optimization pipeline parity: MAX partial exit delegates to core `check_smart_partial_exit()` (was hardcoded constants). CPCV now uses per-market optimized indicator params from Step 1. Crypto removed from STAGED_MARKETS (EU IB restriction). 9 CPCV config updates. 5 constants removed.
 **2026-02-21**: v3.79.0 — Full strict linting: ruff 8→28 rule groups (line-length 100, target py3.11), mypy strict full project (was src/core/ only), pyright strict. 574 fixes (311 DTZ + 246 ruff + 17 pyright). Pre-commit hooks: ruff+mypy+pyright+pytest. CI/CD: all 4 jobs strict. 104 files changed, 3,411 tests green.
-**2026-02-21**: v3.78.0 — Improvement Day: 6 performance fixes from Feb 12-20 analysis (356 trades, -$1,378). Trailing stops relaxed (tier1 2.0%/1.2x, tier2 4.0%/0.85x). 5 UK stocks excluded. NEW: `check_commission_viable()`, `check_symbol_performance()`, `check_daily_entry_limit()`, `_should_hold_overnight()`. CI/CD: +pyright, +coverage 75%. +52 tests (3,369 total).
-**2026-02-21**: v3.77.0 — Deep Audit v6: 5 CRITs + 18 HIGHs + 29 MEDs + 22 LOWs fixed across 48 files. NEW `src/utils/timeout.py`. Scorer cache in IB exit_executor. 63 doc fixes. 13 files deleted (3,759 LOC).
 
 ---
 

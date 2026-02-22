@@ -772,6 +772,11 @@ class HybridFetcher:
             ]
             df = df[available_cols]
 
+            # M21 fix: Drop rows with NaN/zero/negative close prices
+            if "close" in df.columns:
+                df = df.dropna(subset=["close"])
+                df = df[df["close"] > 0]
+
             # Clean bad ticks before returning
             df = self._clean_bad_ticks(df, symbol)  # pyright: ignore[reportArgumentType]
 
@@ -1036,6 +1041,10 @@ class HybridFetcher:
             Cleaned DataFrame with bad ticks removed
         """
         if df is None or len(df) < 25:
+            # M18 fix: Still validate close prices for short DataFrames
+            if df is not None and "close" in df.columns:
+                df = df.dropna(subset=["close"])
+                df = df[df["close"] > 0]
             return df
 
         # FIX (2026-01-23): Check for zero volume bars (data quality issue)

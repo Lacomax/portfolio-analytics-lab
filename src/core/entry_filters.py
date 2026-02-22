@@ -336,7 +336,7 @@ def check_commission_viable(
 
     price = signal.get("price", 0)
     if price <= 0 or position_value <= 0:
-        return True, "OK"
+        return False, "Invalid price/value for commission check"
 
     shares = position_value / price
     entry_comm = calculate_commission(

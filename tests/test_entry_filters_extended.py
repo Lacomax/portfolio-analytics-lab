@@ -44,6 +44,7 @@ def make_signal(**kwargs) -> dict:
         "entry_quality": "EXCELLENT",
         "risk_reward": 2.0,
         "efficiency_ratio": 0.30,
+        "price": 150.0,
     }
     defaults.update(kwargs)
     return defaults

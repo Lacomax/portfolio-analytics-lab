@@ -194,7 +194,6 @@ function el(tag, attrs, ...children) {
   const e = document.createElement(tag);
   if (attrs) for (const [k, v] of Object.entries(attrs)) {
     if (k === "className") e.className = v;
-    else if (k === "innerHTML") e.innerHTML = v;
     else if (k.startsWith("on")) e.addEventListener(k.slice(2).toLowerCase(), v);
     else if (k === "dataset") Object.assign(e.dataset, v);
     else if (k === "style" && typeof v === "object") Object.assign(e.style, v);

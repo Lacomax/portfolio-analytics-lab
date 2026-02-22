@@ -234,6 +234,11 @@ def check_smart_partial_exit(
 
     if pnl_pct >= threshold:
         shares_to_close = position.shares * exit_fraction
+        # L4 fix: Integer shares for non-crypto instruments
+        if not (is_crypto(position.symbol) or is_crypto_futures(position.symbol)):
+            shares_to_close = int(shares_to_close)
+            if shares_to_close < 1:
+                return ExitDecision(should_exit=False)
         min_shares = config.smart.min_partial_exit_shares
         if shares_to_close > min_shares:
             return ExitDecision(

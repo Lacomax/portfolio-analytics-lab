@@ -33,9 +33,17 @@ import logging
 import os
 import signal
 import time
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+
+try:
+    import filelock
+
+    FILE_LOCK_AVAILABLE = True
+except ImportError:
+    FILE_LOCK_AVAILABLE = False
 
 import pandas as pd
 
@@ -523,109 +531,115 @@ class PaperTraderV4:
         self.scan_count += 1
         cycle_start = time.time()
 
-        self._logger.info("--- Cycle %s ---", self.scan_count)
+        try:
+            self._logger.info("--- Cycle %s ---", self.scan_count)
 
-        # Update regime periodically
-        now = datetime.now(tz=UTC)
-        if self.last_regime_check is None or (now - self.last_regime_check).total_seconds() > 300:
-            try:
-                regime_state = self.regime_detector.get_full_regime()
-                if regime_state:
-                    self.current_regime = regime_state.trend_regime.value
-
+            # Update regime periodically
+            now = datetime.now(tz=UTC)
+            if self.last_regime_check is None or (now - self.last_regime_check).total_seconds() > 300:
                 try:
-                    crypto_regime_obj, _ = self.sector_regime.get_sector_regime("BTC-USD")
-                    self.crypto_regime = crypto_regime_obj.value
-                except Exception as ce:
-                    self._logger.debug("Crypto regime check error: %s", ce)
+                    regime_state = self.regime_detector.get_full_regime()
+                    if regime_state:
+                        self.current_regime = regime_state.trend_regime.value
 
-                self._update_vix()
-                self.last_regime_check = now
-            except Exception as e:
-                self._logger.debug("Regime check error: %s", e)
+                    try:
+                        crypto_regime_obj, _ = self.sector_regime.get_sector_regime("BTC-USD")
+                        self.crypto_regime = crypto_regime_obj.value
+                    except Exception as ce:
+                        self._logger.debug("Crypto regime check error: %s", ce)
 
-        # Process close requests from Telegram
-        self._exit_pipeline.process_close_requests()
-
-        # Update all positions
-        self._exit_pipeline.update_all_positions()
-
-        # Check sector movements
-        self._exit_pipeline.check_sector_movements()
-
-        # Flush state after exits so Telegram /status sees fresh data
-        # (scan_for_signals below takes 1-3 min, delaying the final save_state)
-        self.save_state()
-
-        # Scan for new signals
-        signals = self.scan_for_signals()
-        self.last_scan_time = datetime.now(tz=UTC)
-
-        # Sort signals by absolute score
-        signals = sorted(
-            signals,
-            key=lambda x: (-abs(x.get("score", 0)), x.get("_sector_rank", 999)),
-        )
-        self._logger.debug(
-            "Signals prioritized by score: %s",
-            [(s["symbol"], s.get("score", 0)) for s in signals[:5]],
-        )
-
-        # Try to enter positions
-        # Track entries per portfolio this cycle for intra-cycle correlation
-        cycle_entries: dict[str, list[str]] = {pname: [] for pname in self.portfolios}
-
-        for signal_item in signals:
-            symbol = signal_item.get("symbol", "")
-            df = signal_item.get("_df")
-
-            for pname, portfolio in self.portfolios.items():
-                try:
-                    pf_cycle = cycle_entries[pname]
-                    pcfg = _PORTFOLIO_ENTRY_CONFIG[pname]
-
-                    # Call the portfolio-specific can_enter_* method
-                    filter_method = getattr(self._entry_pipeline, pcfg["method"])
-                    kwargs: dict = {"cycle_entries": pf_cycle}
-                    if pcfg["use_df"]:
-                        kwargs["df"] = df
-                    decision = filter_method(signal_item, portfolio, **kwargs)
-
-                    if decision.can_enter:
-                        # Resolve sizing flags (HYBRID uses sentinel strings)
-                        smart_flag = pcfg["smart"]
-                        carver_flag = pcfg["carver"]
-                        crypto = is_crypto(symbol)
-                        use_smart = smart_flag is True or (smart_flag == "crypto" and crypto)
-                        use_carver = carver_flag is True or (carver_flag == "stock" and not crypto)
-
-                        entered = self._entry_pipeline.enter_position(
-                            portfolio,
-                            signal_item,
-                            use_smart_sizing=use_smart,
-                            use_carver_sizing=use_carver,
-                            df=df if pcfg["use_df"] else None,
-                            entry_volume_ratio=decision.volume_ratio,
-                        )
-                        if entered:
-                            pf_cycle.append(symbol)
-                    else:
-                        self._log_decision("SKIP", pname.upper(), symbol, decision.reason)
-
+                    self._update_vix()
+                    self.last_regime_check = now
                 except Exception as e:
-                    self._logger.error(
-                        "[%s] Entry error for %s: %s",
-                        pname,
-                        symbol,
-                        e,
-                        exc_info=True,
-                    )
+                    self._logger.debug("Regime check error: %s", e)
 
-        # Save state
-        self.save_state()
+            # Process close requests from Telegram
+            self._exit_pipeline.process_close_requests()
 
-        cycle_time = time.time() - cycle_start
-        self._logger.info("Cycle %s complete in %.1fs", self.scan_count, cycle_time)
+            # Update all positions
+            self._exit_pipeline.update_all_positions()
+
+            # Check sector movements
+            self._exit_pipeline.check_sector_movements()
+
+            # Flush state after exits so Telegram /status sees fresh data
+            # (scan_for_signals below takes 1-3 min, delaying the final save_state)
+            self.save_state()
+
+            # Scan for new signals
+            signals = self.scan_for_signals()
+            self.last_scan_time = datetime.now(tz=UTC)
+
+            # Sort signals by absolute score
+            signals = sorted(
+                signals,
+                key=lambda x: (-abs(x.get("score", 0)), x.get("_sector_rank", 999)),
+            )
+            self._logger.debug(
+                "Signals prioritized by score: %s",
+                [(s["symbol"], s.get("score", 0)) for s in signals[:5]],
+            )
+
+            # Try to enter positions
+            # Track entries per portfolio this cycle for intra-cycle correlation
+            cycle_entries: dict[str, list[str]] = {pname: [] for pname in self.portfolios}
+
+            for signal_item in signals:
+                symbol = signal_item.get("symbol", "")
+                df = signal_item.get("_df")
+
+                for pname, portfolio in self.portfolios.items():
+                    try:
+                        pf_cycle = cycle_entries[pname]
+                        pcfg = _PORTFOLIO_ENTRY_CONFIG[pname]
+
+                        # Call the portfolio-specific can_enter_* method
+                        filter_method = getattr(self._entry_pipeline, pcfg["method"])
+                        kwargs: dict = {"cycle_entries": pf_cycle}
+                        if pcfg["use_df"]:
+                            kwargs["df"] = df
+                        decision = filter_method(signal_item, portfolio, **kwargs)
+
+                        if decision.can_enter:
+                            # Resolve sizing flags (HYBRID uses sentinel strings)
+                            smart_flag = pcfg["smart"]
+                            carver_flag = pcfg["carver"]
+                            crypto = is_crypto(symbol)
+                            use_smart = smart_flag is True or (smart_flag == "crypto" and crypto)
+                            use_carver = carver_flag is True or (carver_flag == "stock" and not crypto)
+
+                            entered = self._entry_pipeline.enter_position(
+                                portfolio,
+                                signal_item,
+                                use_smart_sizing=use_smart,
+                                use_carver_sizing=use_carver,
+                                df=df if pcfg["use_df"] else None,
+                                entry_volume_ratio=decision.volume_ratio,
+                            )
+                            if entered:
+                                pf_cycle.append(symbol)
+                        else:
+                            self._log_decision("SKIP", pname.upper(), symbol, decision.reason)
+
+                    except Exception as e:
+                        self._logger.error(
+                            "[%s] Entry error for %s: %s",
+                            pname,
+                            symbol,
+                            e,
+                            exc_info=True,
+                        )
+
+            # Save state
+            self.save_state()
+
+            cycle_time = time.time() - cycle_start
+            self._logger.info("Cycle %s complete in %.1fs", self.scan_count, cycle_time)
+        finally:
+            try:
+                self.save_state()
+            except Exception as e:
+                self._logger.error(f"Emergency save_state failed: {e}")
 
     def print_status(self) -> None:
         """Print current portfolio status."""
@@ -903,12 +917,14 @@ def main():
     if args.reset:
         confirm = input("Reset all V4 portfolios? This deletes all state. (yes/no): ")
         if confirm.lower() == "yes":
-            if STATE_FILE.exists():
-                STATE_FILE.unlink()
-                print("V4 state file deleted.")
-            if DECISIONS_FILE.exists():
-                DECISIONS_FILE.unlink()
-                print("V4 decisions file deleted.")
+            lock = filelock.FileLock(str(STATE_FILE) + ".lock", timeout=10) if FILE_LOCK_AVAILABLE else nullcontext()
+            with lock:
+                if STATE_FILE.exists():
+                    STATE_FILE.unlink()
+                    print("V4 state file deleted.")
+                if DECISIONS_FILE.exists():
+                    DECISIONS_FILE.unlink()
+                    print("V4 decisions file deleted.")
             print("V4 portfolios reset.")
         else:
             print("Reset cancelled.")

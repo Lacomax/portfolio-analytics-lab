@@ -120,7 +120,7 @@ PID_FILE = Path(__file__).parent / "data" / "watchdog.pid"
 
 def _acquire_singleton_lock() -> bool:
     """
-    Acquire singleton lock using PID file.
+    Acquire singleton lock using FileLock + PID file.
 
     Returns True if lock acquired (we're the only instance).
     Returns False if another instance is running.
@@ -128,38 +128,47 @@ def _acquire_singleton_lock() -> bool:
     pid_dir = PID_FILE.parent
     pid_dir.mkdir(exist_ok=True)
 
-    if PID_FILE.exists():
-        try:
-            with PID_FILE.open(encoding="utf-8") as f:
-                old_pid = int(f.read().strip())
-
-            # Check if that process is still running
-            import psutil
-
-            if psutil.pid_exists(old_pid):
-                # Check if it's actually our watchdog (not a recycled PID)
-                try:
-                    proc = psutil.Process(old_pid)
-                    cmdline = " ".join(proc.cmdline()).lower()
-                    if "daemon_watchdog" in cmdline or "watchdog" in cmdline:
-                        logger.error(f"Another watchdog instance is running (PID {old_pid})")
-                        return False
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    pass  # Process died or we can't access it, stale PID file
-
-            # Stale PID file, remove it
-            logger.info(f"Removing stale PID file (old PID {old_pid} not running)")
-        except (ValueError, FileNotFoundError, PermissionError) as e:
-            logger.warning(f"Could not read PID file: {e}")
-
-    # Write our PID
     try:
-        with PID_FILE.open("w", encoding="utf-8") as f:
-            f.write(str(os.getpid()))
-        logger.debug(f"Acquired singleton lock (PID {os.getpid()})")
-        return True
+        import filelock as _fl
+
+        lock = _fl.FileLock(str(PID_FILE) + ".lock", timeout=2)
+    except ImportError:
+        lock = None
+
+    try:
+        ctx = lock if lock else __import__("contextlib").nullcontext()
+        with ctx:
+            if PID_FILE.exists():
+                try:
+                    with PID_FILE.open(encoding="utf-8") as f:
+                        old_pid = int(f.read().strip())
+
+                    # Check if that process is still running
+                    import psutil
+
+                    if psutil.pid_exists(old_pid):
+                        # Check if it's actually our watchdog (not a recycled PID)
+                        try:
+                            proc = psutil.Process(old_pid)
+                            cmdline = " ".join(proc.cmdline()).lower()
+                            if "daemon_watchdog" in cmdline or "watchdog" in cmdline:
+                                logger.error(f"Another watchdog instance is running (PID {old_pid})")
+                                return False
+                        except (psutil.NoSuchProcess, psutil.AccessDenied):
+                            pass  # Process died or we can't access it, stale PID file
+
+                    # Stale PID file, remove it
+                    logger.info(f"Removing stale PID file (old PID {old_pid} not running)")
+                except (ValueError, FileNotFoundError, PermissionError) as e:
+                    logger.warning(f"Could not read PID file: {e}")
+
+            # Write our PID
+            with PID_FILE.open("w", encoding="utf-8") as f:
+                f.write(str(os.getpid()))
+            logger.debug(f"Acquired singleton lock (PID {os.getpid()})")
+            return True
     except Exception as e:
-        logger.error(f"Could not write PID file: {e}")
+        logger.error(f"Could not acquire singleton lock: {e}")
         return False
 
 
@@ -585,13 +594,17 @@ class DaemonWatchdog:
                     pass  # Race or permission — proceed with append
 
             stderr_file = stderr_path.open("a", encoding="utf-8")
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(self.base_path),
-                stdout=subprocess.DEVNULL,
-                stderr=stderr_file,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
-            )
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(self.base_path),
+                    stdout=subprocess.DEVNULL,
+                    stderr=stderr_file,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+                )
+            except Exception:
+                stderr_file.close()
+                raise
             # Close our copy of the file descriptor — the child process
             # inherited it and holds its own reference.  Bug: leaked FDs.
             stderr_file.close()

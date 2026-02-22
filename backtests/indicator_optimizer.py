@@ -1286,10 +1286,14 @@ def load_ohlcv_cache(
         cache_age = datetime.now(tz=UTC) - cache_mtime
         hours_ago = cache_age.total_seconds() / 3600
         print(f"  Loading OHLCV cache from {OHLCV_CACHE_PATH.name} ({hours_ago:.1f}h old)")
-        with open(OHLCV_CACHE_PATH, "rb") as f:
-            cache: dict[str, pd.DataFrame] = pickle.load(f)
-        print(f"  Loaded {len(cache)} symbols from cache")
-        return cache
+        try:
+            with open(OHLCV_CACHE_PATH, "rb") as f:
+                cache: dict[str, pd.DataFrame] = pickle.load(f)
+            print(f"  Loaded {len(cache)} symbols from cache")
+            return cache
+        except (pickle.UnpicklingError, EOFError, Exception) as e:
+            logger.error("Cache file corrupt: %s: %s", OHLCV_CACHE_PATH, e)
+            OHLCV_CACHE_PATH.unlink(missing_ok=True)
     if skip_download:
         print(f"  Cache not found at {OHLCV_CACHE_PATH}, falling back to download")
 

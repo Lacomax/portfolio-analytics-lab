@@ -80,6 +80,7 @@ from src.core.symbol_registry import (
     get_cfd_spec,
     get_contract_spec,
     get_forex_spec,
+    get_market_group,
     is_cfd_index,
     is_crypto,
     is_crypto_futures,
@@ -721,17 +722,21 @@ def _bootstrap_sharpe_ci(
 # =============================================================================
 
 
-def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Path:
+def generate_comparison_report(
+    all_results: dict[str, list[ParamResult]],
+    n_symbols: int = 0,
+) -> Path:
     """Generate markdown comparison report across all portfolios."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     date_str = datetime.now(tz=UTC).strftime("%Y-%m-%d")
     report_path = RESULTS_DIR / f"comparison_{date_str}.md"
 
+    sym_str = f"{n_symbols} symbols" if n_symbols > 0 else "N symbols"
     lines = [
         "# Multi-Portfolio CPCV Comparison Report",
         f"**Date**: {datetime.now(tz=UTC).strftime('%Y-%m-%d %H:%M')}",
         "**Method**: CPCV 5-fold (Combinatorial Purged Cross-Validation)",
-        "**Data**: 91 symbols, 12 months",
+        f"**Data**: {sym_str}, {DATA_MONTHS} months",
         "",
         "## Portfolio Comparison",
         "",
@@ -860,7 +865,6 @@ def generate_comparison_report(all_results: dict[str, list[ParamResult]]) -> Pat
 
 # Markets to optimize in order (most impactful first)
 STAGED_MARKETS = [
-    "crypto",
     "us_stock",
     "european",
     "futures",
@@ -874,14 +878,21 @@ def _staged_precompute_worker(args_tuple):
     """Worker: precompute SymbolData for one symbol.
 
     Top-level function for Windows multiprocessing (must be picklable).
-    Creates a fresh UnifiedSignalScorer per worker.
+    Creates a UnifiedSignalScorer per worker, using per-market optimized
+    indicator params when available (from indicator_optimizer.py Step 1).
     """
-    # Support both 5-tuple (legacy) and 6-tuple (with signal_every_n)
-    if len(args_tuple) == 6:
+    # Support 5-tuple (legacy), 6-tuple (signal_every_n), 7-tuple (+indicator_params)
+    if len(args_tuple) == 7:
+        symbol, df, is_crypto_flag, interval, category, signal_every_n, indicator_params = (
+            args_tuple
+        )
+    elif len(args_tuple) == 6:
         symbol, df, is_crypto_flag, interval, category, signal_every_n = args_tuple
+        indicator_params = None
     else:
         symbol, df, is_crypto_flag, interval, category = args_tuple
         signal_every_n = 1  # Default: every bar (original behavior)
+        indicator_params = None
 
     import numpy as np
 
@@ -908,7 +919,12 @@ def _staged_precompute_worker(args_tuple):
     timestamps = [ts.to_pydatetime() for ts in idx]
 
     # Generate signals (respecting signal_every_n spacing)
-    scorer = UnifiedSignalScorer()
+    # Use per-market optimized indicator params when available (from Step 1)
+    scorer = (
+        UnifiedSignalScorer.from_params(indicator_params)
+        if indicator_params
+        else UnifiedSignalScorer()
+    )
     signals: dict[int, dict] = {}
 
     for i in range(50, len(df)):
@@ -1468,9 +1484,14 @@ def main():
             f"Loading cached Phase 0 data from {cache_mtime.strftime('%Y-%m-%d %H:%M')} "
             f"({hours_ago:.1f}h ago)"
         )
-        with open(CACHE_PHASE0, "rb") as f:
-            data, regime_map, vix_daily = pickle.load(f)
-        log.info(f"Loaded {len(data)} symbols from cache")
+        try:
+            with open(CACHE_PHASE0, "rb") as f:
+                data, regime_map, vix_daily = pickle.load(f)
+            log.info(f"Loaded {len(data)} symbols from cache")
+        except (pickle.UnpicklingError, EOFError, Exception) as e:
+            log.error(f"Cache file corrupt: {CACHE_PHASE0}: {e}")
+            CACHE_PHASE0.unlink(missing_ok=True)
+            args.skip_download = False  # Fall through to download
     elif args.skip_download:
         log.warning(f"Cache not found at {CACHE_PHASE0}, falling back to download")
         args.skip_download = False  # Fall through to download
@@ -1529,10 +1550,15 @@ def main():
 
         if args.skip_precompute and staged_cache.exists():
             log.info("Loading cached staged SymbolData...")
-            with open(staged_cache, "rb") as f:
-                all_symbol_data = pickle.load(f)
-            log.info(f"Loaded {len(all_symbol_data)} symbols from staged cache")
-        else:
+            try:
+                with open(staged_cache, "rb") as f:
+                    all_symbol_data = pickle.load(f)
+                log.info(f"Loaded {len(all_symbol_data)} symbols from staged cache")
+            except (pickle.UnpicklingError, EOFError, Exception) as e:
+                log.error(f"Cache file corrupt: {staged_cache}: {e}")
+                staged_cache.unlink(missing_ok=True)
+                args.skip_precompute = False  # Fall through to precompute
+        if not (args.skip_precompute and staged_cache.exists()):
             args_list = [
                 (
                     sym,
@@ -1549,11 +1575,20 @@ def main():
             universe_info = load_symbol_universe()
             args_list = []
             staged_signal_n = args.signal_every_n
+
+            # Load per-market optimized indicator params (from Step 1)
+            from src.core.trading_config import TradingConfig
+
+            _config = TradingConfig.from_config_yaml()
             for sym, (df, is_crypto_flag) in data.items():
                 info = universe_info.get(sym, {})
                 interval = info.get("interval", "4h" if is_crypto_flag else "1h")
                 category = _get_category_for_symbol(sym)
-                args_list.append((sym, df, is_crypto_flag, interval, category, staged_signal_n))
+                market = get_market_group(sym)
+                indicator_params = _config.get_indicator_params(market)
+                args_list.append(
+                    (sym, df, is_crypto_flag, interval, category, staged_signal_n, indicator_params)
+                )
 
             all_symbol_data = []
             completed = 0
@@ -1707,9 +1742,14 @@ def main():
             f"Loading cached Phase 1 signals from {cache_mtime.strftime('%Y-%m-%d %H:%M')} "
             f"({hours_ago:.1f}h ago)"
         )
-        with open(CACHE_PHASE1, "rb") as f:
-            precomputed = pickle.load(f)
-        log.info(f"Loaded {len(precomputed)} precomputed folds from cache")
+        try:
+            with open(CACHE_PHASE1, "rb") as f:
+                precomputed = pickle.load(f)
+            log.info(f"Loaded {len(precomputed)} precomputed folds from cache")
+        except (pickle.UnpicklingError, EOFError, Exception) as e:
+            log.error(f"Cache file corrupt: {CACHE_PHASE1}: {e}")
+            CACHE_PHASE1.unlink(missing_ok=True)
+            args.skip_precompute = False  # Fall through to precompute
     elif args.skip_precompute:
         log.warning(f"Cache not found at {CACHE_PHASE1}, falling back to precompute")
         args.skip_precompute = False  # Fall through to precompute
@@ -1788,7 +1828,7 @@ def main():
 
     # Phase 3: Comparison report
     print("\n--- Phase 3: Comparison Report ---")
-    report_path = generate_comparison_report(all_results)
+    report_path = generate_comparison_report(all_results, n_symbols=len(data))
 
     # Final summary
     total_time = time.time() - phase0_start

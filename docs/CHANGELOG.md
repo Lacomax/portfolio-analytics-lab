@@ -5,6 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.81.0 (2026-02-22) — Security Audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes
+
+### HIGH Fixes (10)
+- **H1a/H1b**: NaN/zero price guards in unified_scorer + entry_pipeline (prevent trades on corrupt data)
+- **H2/H3**: button_callback auth + rate limit in telegram_daemon (unauthenticated callback handler)
+- **H4**: Close request crash safety in exit_pipeline (process-then-clear, not clear-then-process)
+- **H5**: TOCTOU PID fix in daemon_watchdog (FileLock-based singleton replaces race-prone check)
+- **H6**: FileLock on --reset in paper_trader_v4 (prevents concurrent state corruption)
+- **H7/H8**: Path traversal + data validation in ohlcv_cache (sanitize symbols, validate parquet)
+- **H9**: Single-lock read+write in IB state_manager (eliminates TOCTOU window)
+- **H10**: Pickle safety in 3 backtest files (corrupt cache → delete + recompute)
+
+### MEDIUM Fixes (42)
+- **M1-M3**: Fail-close in entry_pipeline (EOD, sector regime, calendar checks no longer pass on error)
+- **M4-M7**: Dashboard CSP hardened (no unsafe-inline scripts, SRI hashes, X-Frame-Options, CORS)
+- **M8-M11**: file_io.py CRITICAL alerts (missing filelock, atomic rename failures, temp file cleanup)
+- **M13-M16**: Telegram HTML injection prevention (html.escape on all user-echoed inputs, symbol validation)
+- **M18-M22**: Data flow NaN guards (hybrid_fetcher, live_fetcher, indicators/core ATR, entry_filters)
+- **M24-M26**: IB silent excepts → debug logging (ib_data_fetcher, scanner, state_manager)
+- **M30-M37**: Concurrency fixes (scanner cache lock, notification_queue safe read, cache invalidation)
+
+### LOW Fixes (44)
+- **L4**: Integer share rounding for partial exits (non-crypto instruments)
+- **L5**: Path traversal defense-in-depth in serve_dashboard
+- **L7**: Fail-close for invalid price/value in commission check
+- **L8**: Signal re-evaluation error promoted to warning
+- **L9**: Removed innerHTML XSS vector from dashboard app.js el() helper
+- **L11**: NaN entry price guard in IB entry_executor
+
+### Test Updates
+- 7 test files updated for fail-close behavior compatibility
+- 3,411 tests passing, 0 failures, ruff clean, mypy --strict 0 errors
+
+### Files Modified
+- 33 source files + 7 test files (40 total), +641/-432 lines
+
+---
+
+## v3.80.0 (2026-02-22) — Optimization Pipeline Parity + Crypto Disable
+
+### Pipeline Parity Fixes
+- **MAX partial exit delegation** — `check_max_exits()` now delegates to core `check_smart_partial_exit(portfolio_name="MAX")` instead of using hardcoded constants from `constants.py`. Eliminates latent threshold divergence between production (old: 1.5% stock fallback) and CPCV backtest (2.0% stock config). Post-partial breakeven uses standard pattern (trailing_stop to entry_price) matching SMART/CARVER.
+- **CPCV indicator params connected** — `_staged_precompute_worker()` now accepts per-market optimized indicator params from Step 1 (`indicator_optimizer.py`) via `UnifiedSignalScorer.from_params()`. Previously CPCV used default scorer params, ignoring NSGA-II optimized indicators.
+- **Crypto removed from STAGED_MARKETS** — Crypto excluded from staged CPCV optimization (EU IB restriction, no spot crypto trading). Saves ~30 min per CPCV run.
+
+### Config Updates
+- 9 CPCV parameter updates applied to `config.yaml` from staged optimization run (513 min, 452 symbols, 5 portfolios)
+
+### Removed
+- `MAX_PARTIAL_CRYPTO`, `MAX_PARTIAL_STOCK`, `MAX_PARTIAL_FRACTION`, `MAX_CRYPTO_HOLD_HOURS`, `MAX_STOCK_HOLD_HOURS` from `src/paper_trading/constants.py` (now read from `config.max_portfolio.*`)
+
+---
+
 ## v3.79.0 (2026-02-21) — Full Strict Linting: mypy + pyright + ruff 28 rules
 
 ### Linting Infrastructure

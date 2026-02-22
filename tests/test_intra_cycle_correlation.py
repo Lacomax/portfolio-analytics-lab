@@ -472,6 +472,7 @@ class TestEntryPipelineCycleEntries:
         pipeline._check_cooling_period = MagicMock(return_value=(True, "OK"))
         pipeline._check_daily_loss_limit = MagicMock(return_value=(True, "OK"))
         pipeline._check_emergency_halt = MagicMock(return_value=(True, "OK"))
+        pipeline.calendar.should_close_for_eod = MagicMock(return_value=(False, ""))
 
         signal = {"symbol": "AAPL", "entry_price": 150}
         portfolio = MagicMock()

@@ -1054,7 +1054,7 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
         try:
             executor.shutdown(wait=False)
         except Exception:
-            pass
+            logger.debug("Executor shutdown error", exc_info=True)
 
     # ── Sort by absolute score (strongest first) ──────────────────────
     signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)

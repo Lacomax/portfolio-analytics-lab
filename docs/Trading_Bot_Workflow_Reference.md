@@ -1,0 +1,1155 @@
+# Trading Bot v3.80.0 --- Complete Pipeline Workflow Reference
+
+> Generated 2026-02-22. Each `## Slide N` section maps to one PowerPoint slide.
+> All values cross-referenced against `config.yaml` and source code.
+
+---
+
+## Slide 1: Title Slide
+
+**Trading Bot v3.80.0 --- Complete Pipeline Workflow**
+
+- 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
+- 444 active symbols across 8 market types
+- 5 portfolios: CONSERVATIVE, HYBRID, SMART, CARVER, MAX
+- $10,000 initial capital per portfolio
+- 300-second scan cycle (5 minutes)
+- Python 3.11 + IBKR + Yahoo Finance
+
+---
+
+## Slide 2: Architecture Overview
+
+```
++-------------------+     +-------------------+     +-------------------+
+|  DATA GATHERING   | --> |  SIGNAL SCORING   | --> |  ENTRY FILTERS    |
+|  Yahoo + IB data  |     |  26 indicators    |     |  25 checks in     |
+|  444 symbols      |     |  5 components     |     |  4 layers          |
+|  Parquet cache    |     |  Score: -100..+100 |     |  ALL must pass    |
++-------------------+     +-------------------+     +-------------------+
+         |                                                     |
+         v                                                     v
++-------------------+     +-------------------+     +-------------------+
+|  RISK MANAGEMENT  | <-- |  EXIT ENGINE      | <-- |  POSITION SIZING  |
+|  Circuit breakers |     |  8 exit checks    |     |  Standard / CARVER|
+|  VIX / Heat / DD  |     |  Trailing stops   |     |  Futures / CFD /  |
+|  Correlation      |     |  Partial exits    |     |  Forex sizing     |
++-------------------+     +-------------------+     +-------------------+
+```
+
+**Key Files**:
+
+| Stage | File | LOC |
+|-------|------|-----|
+| Scan Loop | `paper_trader_v4.py` | 961 |
+| Scanner | `src/paper_trading/scanner.py` | ~400 |
+| Signal Scorer | `src/signals/unified_scorer.py` | ~900 |
+| Entry Filters | `src/core/entry_filters.py` | ~1,240 |
+| Position Sizer | `src/core/position_sizer.py` | ~300 |
+| Exit Engine | `src/core/exit_engine.py` | ~460 |
+| Exit Pipeline | `src/paper_trading/exit_pipeline.py` | ~1,000 |
+| Circuit Breaker | `src/risk/circuit_breaker.py` | ~720 |
+| Config | `config.yaml` | ~1,400 |
+
+---
+
+## Slide 3: Key Numbers
+
+| Metric | Value |
+|--------|-------|
+| Active Symbols | 444 (452 total, 8 crypto excluded from scan) |
+| Portfolios | 5 (CON / HYBRID / SMART / CARVER / MAX) |
+| Capital per Portfolio | $10,000 |
+| Scan Cycle | 300 seconds (5 minutes) |
+| Market Types | 8 (US, International, Leveraged, Crypto, Futures, Forex, CFD, UCITS) |
+| Indicator Columns | 26+ computed per bar |
+| Entry Filter Checks | 25 across 4 layers |
+| Exit Checks | 8 in priority order |
+| NSGA-II Optimized Params | 2 markets (forex, us_stock) with custom indicator params |
+| Config Dataclasses | 78 frozen dataclasses |
+| Tests | 3,411 passing, 0 failures |
+| Type Checking | ruff 0 / mypy strict 0 / pyright strict 0 errors |
+
+---
+
+## Slide 4: Scan Cycle Trigger
+
+**Main Loop**: `paper_trader_v4.py` -> `run_cycle()`
+
+```
+run_cycle() Step Order:
+  1. Update Regime   (SPY-based market regime + BTC crypto regime)
+  2. Update VIX      (^VIX level for circuit breakers + R:R scaling)
+  3. Close Requests  (Process /close commands from data/close_requests.json)
+  4. Exit Check      (Run exit pipeline on ALL open positions)
+  5. Sector Check    (Force-close on major sector moves > 1.5%)
+  6. Save State      (Flush portfolio state to data/paper_trading_v4.json)
+  7. Scan Signals    (Batch-fetch OHLCV, score all 444 symbols)
+  8. Try Entries     (Per signal x per portfolio, sorted by |score| desc)
+  9. Save State      (Final state flush)
+```
+
+**Timing Constants** (`config.yaml` + `src/paper_trading/constants.py`):
+
+| Constant | Value | Source |
+|----------|-------|--------|
+| `scan_interval_seconds` | 60 | `config.yaml:446` |
+| `heartbeat_interval` | 60s | `constants.py` |
+| `config_check_interval` | 300s | `config.yaml:451` |
+| `file_lock_timeout` | 10s | `config.yaml:452` |
+| `kill_switch_sleep` | 30s | `config.yaml:449` |
+| `emergency_halt_sleep` | 60s | `config.yaml:450` |
+| `max_consecutive_errors` | 5 | Then: halt + Telegram notify |
+
+---
+
+## Slide 5: Symbol Loading
+
+**Source File**: `data/validated_watchlist.json` (452 symbols, 444 active)
+
+| Watchlist Key | Count | Timeframe | Category |
+|---------------|-------|-----------|----------|
+| `validated_us_stocks_1h` | 110 | 1h | US Stocks |
+| `validated_international_1h` | 154 | 1h | EU/Asian/Emerging |
+| `validated_leveraged_etfs_1h` | 11 | 1h | Leveraged ETFs |
+| `validated_crypto_4h` | 9 | 4h | Crypto (scan skipped) |
+| `validated_futures_4h` | 9 | 4h | CME Futures |
+| `validated_forex_4h` | 4 | 4h | Forex Pairs |
+| `validated_cfd_4h` | 10 | 4h | CFD Indices |
+| `validated_ucits_1h` | 11 | 1h | UCITS ETFs (.L/.DE) |
+
+**Scan Config** (`config.yaml:24-31`):
+
+| Market | Enabled | Note |
+|--------|---------|------|
+| `us_stocks` | true | |
+| `international` | true | |
+| `crypto` | false | EU IB: no spot crypto trading |
+| `futures` | true | |
+| `forex` | true | |
+| `cfd_indices` | true | |
+| `leveraged_etfs` | true | |
+
+---
+
+## Slide 6: Market Open Check
+
+**Function**: `TradingCalendar.is_market_open()` in `src/calendar/trading_calendar.py`
+
+| Market | Open (Local) | Close (Local) | Timezone | Lunch | Overnight |
+|--------|-------------|---------------|----------|-------|-----------|
+| US | 09:30 | 16:00 | US/Eastern | 12:00-13:00 | No |
+| UK | 08:00 | 16:30 | Europe/London | -- | No |
+| EU | 09:00 | 17:30 | Europe/Paris | -- | No |
+| JP | 09:00 | 15:00 | Asia/Tokyo | 11:30-12:30 | No |
+| HK | 09:30 | 16:00 | Asia/Hong_Kong | 12:00-13:00 | No |
+| SG | 09:00 | 17:00 | Asia/Singapore | 12:00-13:00 | No |
+| IN | 09:15 | 15:30 | Asia/Kolkata | -- | No |
+| KR | 09:00 | 15:30 | Asia/Seoul | -- | No |
+| AU | 10:00 | 16:00 | Australia/Sydney | -- | No |
+| ZA | 09:00 | 17:00 | Africa/Johannesburg | -- | No |
+| TW | 09:00 | 13:30 | Asia/Taipei | -- | No |
+| CME | 18:00 | 17:00 | US/Eastern | -- | Yes |
+| COMEX | 18:00 | 17:00 | US/Eastern | -- | Yes |
+| NYMEX | 18:00 | 17:00 | US/Eastern | -- | Yes |
+| CBOT | 18:00 | 17:00 | US/Eastern | -- | Yes |
+
+**Overnight Session Logic**: When `open_time > close_time` (e.g., 18:00-17:00):
+- `is_open = (t >= open_time) OR (t < close_time)` (spans midnight)
+
+**Bypass**: Crypto, futures, and forex skip market-open checks (24/7 or near-24/7 markets).
+
+---
+
+## Slide 7: Yahoo Finance Fetch
+
+**Class**: `HybridFetcher` in `src/market_data/hybrid_fetcher.py`
+
+| Parameter | Value | Source |
+|-----------|-------|--------|
+| Primary source | `"yahoo"` | `config.yaml:846` |
+| Rate limit | 5 req/min | Yahoo hard limit ~360 req/hour |
+| Backoff | Exponential: 1s, 2s, 4s, 8s, 16s, max 32s | `backoff_base: 2.0` |
+| Fetch timeout | 30s per symbol | `YAHOO_FETCH_TIMEOUT` |
+| Batch timeout | 150s (min 60 + 2*N symbols, capped) | `config.yaml:494` |
+| Thread pool | `max_workers=5` | Parallel fetches |
+
+**Parquet Cache** (`config.yaml:1196-1221`):
+
+| Setting | Value |
+|---------|-------|
+| Staleness (intraday) | 300s (5 min for 4h/1h/5m) |
+| Staleness (daily) | 3600s (1 hour) |
+| Retention (intraday) | 60 days |
+| Retention (daily) | 730 days (2 years) |
+| Compression | snappy |
+| Cache dir | `data/cache/` |
+
+---
+
+## Slide 8: Bad Tick Detection
+
+**Function**: `_clean_bad_ticks()` in `HybridFetcher`
+
+| Check | Threshold | Action |
+|-------|-----------|--------|
+| Zero volume bars | >30% of bars have volume=0 | Flag symbol |
+| Rolling median outlier | 20-bar window, >10% deviation | Remove outlier bar |
+| Outlier cap | >20% of data are outliers | Keep original (too many to remove) |
+
+**OHLCV Structural Validation** (10 checks):
+
+1. DataFrame not None / not empty
+2. Has required columns (open, high, low, close, volume)
+3. No NaN in close prices
+4. High >= Low for all bars
+5. High >= Open and High >= Close
+6. Low <= Open and Low <= Close
+7. Volume >= 0
+8. Close > 0 (no zero/negative prices)
+9. Minimum bars >= `min_trend_bars` (50)
+10. No duplicate timestamps
+
+---
+
+## Slide 9: Market Priority
+
+**Scan Order** (`config.yaml:85-91` + `scanner.py:sort_symbols_by_priority()`):
+
+| Priority | Market | Rationale |
+|----------|--------|-----------|
+| 0 (first) | International | Best performer: +$3,934, 55.8% WR |
+| 1 | Leveraged ETFs | Profitable: +$78, 100% WR |
+| 2 | Crypto | High WR (74.2%) but avg loss 3x avg win |
+| 3 (last) | US Stocks | Worst performer: -$358, 23.5% WR |
+
+**Within each priority**: sorted by `abs(score)` descending (strongest signals first).
+
+**Per-market signal cap**: `max_signals_per_market: 6` (`config.yaml:659`)
+
+---
+
+## Slide 10: Indicator Calculation
+
+**Function**: `UnifiedSignalScorer._compute_indicators()` in `src/signals/unified_scorer.py`
+
+**26+ Computed Columns** (from OHLCV bars):
+
+| # | Column | Formula | Default Period |
+|---|--------|---------|----------------|
+| 1 | `ema_fast` | EMA(close) | 9 |
+| 2 | `ema_slow` | EMA(close) | 21 |
+| 3 | `ema_trend` | EMA(close) | 50 |
+| 4 | `rsi` | Wilder RSI | 14 |
+| 5 | `macd` | EMA(12) - EMA(26) | 12/26 |
+| 6 | `macd_signal` | EMA(macd) | 9 |
+| 7 | `macd_hist` | macd - signal | -- |
+| 8 | `atr` | Average True Range | 14 |
+| 9 | `atr_pct` | ATR / close * 100 | -- |
+| 10 | `bb_middle` | SMA(close) | 20 |
+| 11 | `bb_upper` | middle + 2.0 * std | 20/2.0 |
+| 12 | `bb_lower` | middle - 2.0 * std | 20/2.0 |
+| 13 | `bb_width` | (upper - lower) / middle | -- |
+| 14 | `bb_position` | (close - lower) / (upper - lower) scaled to -1..+1 | -- |
+| 15 | `ibs` | (close - low) / (high - low) | -- |
+| 16 | `adx` | Average Directional Index | 14 |
+| 17 | `plus_di` | +DI component | 14 |
+| 18 | `minus_di` | -DI component | 14 |
+| 19 | `roc_5` | (close / close[-5] - 1) * 100 | 5 |
+| 20 | `roc_10` | (close / close[-10] - 1) * 100 | 10 |
+| 21 | `roc_20` | (close / close[-20] - 1) * 100 | 20 |
+| 22 | `volume_sma` | SMA(volume) | 21 |
+| 23 | `volume_ratio` | volume / volume_sma | -- |
+| 24 | `obv` | On-Balance Volume (cumulative) | -- |
+| 25 | `obv_ema` | EMA(OBV) | 20 |
+| 26 | `efficiency_ratio` | Kaufman ER: abs(net_change) / sum(abs(bar_changes)) | 10 |
+| 27 | `kama` | Kaufman Adaptive MA | fast=2, slow=30 |
+| 28 | `kama_slope` | KAMA % change over N bars | 5 |
+
+**Minimum bars required**: 50 (`config.yaml:535`)
+
+---
+
+## Slide 11: Per-Market Optimized Params
+
+**Source**: NSGA-II Step 1 optimizer (`backtests/indicator_optimizer.py`)
+**Config**: `config.yaml:567-590` (`indicators.per_market`)
+
+| Parameter | Global Default | Forex | US Stock |
+|-----------|---------------|-------|----------|
+| `ema_fast` | 9 | **14** | **12** |
+| `ema_medium` | 21 | **31** | **22** |
+| `ema_trend` | 50 | **35** | **38** |
+| `macd_fast` | 12 | **11** | **6** |
+| `macd_slow` | 26 | **19** | **18** |
+| `macd_signal` | 9 | **10** | **5** |
+| `rsi_period` | 14 | **12** | **26** |
+| `bollinger_period` | 20 | **10** | **11** |
+| `bollinger_std` | 2.0 | **1.534** | **2.352** |
+
+**Markets using global defaults** (no edge found in NSGA-II):
+- Asian (corr=-0.011), European (corr=-0.010), Futures (corr=-0.023), CFD (corr=-0.016)
+
+**Forex edge**: corr=+0.069, hit=52.5%, noise=0.056 (best overall)
+**US Stock edge**: corr=+0.025, hit=51.4%, noise=0.074 (modest)
+
+---
+
+## Slide 12: Component 1 --- Trend Score
+
+**Range**: -100 to +100
+
+| Sub-Component | Weight | Max Points | Logic |
+|---------------|--------|------------|-------|
+| EMA Alignment | 30% | +/-30 | Bullish: close > ema_fast > ema_slow > ema_trend = +30. Bearish reverse = -30. Above trend only = +12. Mixed = 0 |
+| KAMA Position | 15% | +/-15 | `clip(kama_position * 5, -15, +15)` |
+| KAMA Slope | 10% | +/-10 | `clip(kama_slope * 5, -10, +10)` |
+| ADX Strength | 25% | +/-25 | ADX > 25: `25 * sign(DI_diff) * min(ADX/50, 1)`. ADX 15-25: `8 * sign(DI_diff)`. ADX <= 15: 0 |
+| EMA Distance | 20% | +/-20 | `clip(ema_distance_pct * 8, -20, +20)` |
+
+---
+
+## Slide 13: Component 2 --- Momentum Score
+
+**Range**: -100 to +100
+
+| Sub-Component | Weight | Max Points | Logic |
+|---------------|--------|------------|-------|
+| RSI Linear | 35% | +/-35 | RSI 30-70: linear `(rsi-50) * 35/20`. RSI > 70: fades `35 * (1-(rsi-70)/30)`. RSI < 30: fades `-35 * (1-(30-rsi)/30)` |
+| MACD Histogram | 35% | +/-35 | `clip(macd_hist / ATR * 100, -35, +35)` (ATR-normalized) |
+| Rate of Change | 30% | +/-30 | `clip(avg(ROC_5, ROC_10) * 10, -30, +30)` |
+
+---
+
+## Slide 14: Component 3 --- Volatility Score
+
+**Range**: -100 to +100
+
+**Base (Bollinger Position)**:
+- `bb_pos > 0.5`: score = `30 + (bb_pos - 0.5) * 80` (range 30 to 70)
+- `bb_pos < -0.5`: score = `-30 + (bb_pos + 0.5) * 80` (range -70 to -30)
+- `-0.5 <= bb_pos <= 0.5`: score = `bb_pos * 60` (range -30 to +30)
+
+**ATR Percentile Modifier**:
+
+| ATR Percentile | Classification | Multiplier |
+|---------------|----------------|------------|
+| >= 75th | HIGH | 1.2x |
+| 25th-75th | NORMAL | 1.0x |
+| < 25th | LOW | 0.8x |
+
+---
+
+## Slide 15: Component 4 --- Volume Score
+
+**Range**: -100 to +100
+
+| Condition | Score |
+|-----------|-------|
+| Price UP + volume > 1.2x avg | +50 to +100 (scaled by vol_ratio) |
+| Price UP + volume <= 1.2x avg | +25 |
+| Price DOWN + volume > 1.2x avg | -50 to -100 |
+| Price DOWN + volume <= 1.2x avg | -25 |
+| No price change | 0 |
+| Forex | Always 0 (OTC volume is noise) |
+
+**OBV Multipliers**:
+- OBV confirms price direction: **1.2x**
+- OBV diverges from price: **0.8x**
+
+---
+
+## Slide 16: Component 5 --- Mean Reversion Score
+
+**Range**: -100 to +100
+
+| BB Position | Base Score | Logic |
+|-------------|-----------|-------|
+| > 0.9 (near upper) | -50 to -100 | `-50 - (bb_pos - 0.9) * 500` (overbought reversal) |
+| < -0.9 (near lower) | +50 to +100 | `50 + (-0.9 - bb_pos) * 500` (oversold reversal) |
+| -0.9 to 0.9 | -30 to +30 | `-bb_pos * 30` (mild reversion) |
+
+**RSI Confirmation**: If (RSI > 70 AND bb > 0.5) OR (RSI < 30 AND bb < -0.5): multiply by **1.3x**
+
+**IBS Modifier** (+/-10 points):
+- IBS < 0.2 AND bb < -0.3: **+10** (oversold confirmation)
+- IBS > 0.8 AND bb > 0.3: **-10** (overbought confirmation)
+
+---
+
+## Slide 17: Weight Sets + Score Assembly
+
+**Step 1: Select weight set** (based on ADX and market type):
+
+| Regime | Trend | Momentum | Volatility | Volume | Reversion | Trigger |
+|--------|-------|----------|------------|--------|-----------|---------|
+| Trending | 0.35 | 0.30 | 0.15 | 0.15 | 0.05 | ADX > 30 |
+| Ranging | 0.25 | 0.25 | 0.15 | 0.15 | 0.20 | ADX <= 30 |
+| Forex | 0.10 | 0.15 | 0.10 | 0.00 | 0.65 | Symbol is forex |
+
+**Step 2: Weighted composite** = SUM(component * weight)
+
+**Step 3: Apply multipliers** (sequential):
+
+| Multiplier | Value | Condition |
+|------------|-------|-----------|
+| Counter-trend penalty | 0.5x | Trading against major EMA trend |
+| Trend-aligned boost | 1.15x | Trading with major EMA trend |
+| Trend+momentum boost | 1.2x | Both trend and momentum agree |
+| Choppy dampening | 0.6x | Trendiness < 30 |
+| Moderate chop | 0.8x | Trendiness 30-40 |
+| Trending boost | 1.1x | Trendiness > 60 |
+
+**Step 4: Macro overlay** (AUDUSD-FX only): +/-20 additive from `macro_scorer.py`
+
+---
+
+## Slide 18: Direction + Quality + Confidence
+
+**Direction** (from final score, `config.yaml:818-823`):
+
+| Classification | Score Range |
+|----------------|------------|
+| STRONG_LONG | >= 40 |
+| LONG | 15 to 39 |
+| NEUTRAL | -14 to +14 |
+| SHORT | -39 to -15 |
+| STRONG_SHORT | <= -40 |
+
+**Quality** (from score threshold, `config.yaml:616-620`):
+
+| Quality | Threshold |
+|---------|-----------|
+| EXCELLENT | abs(score) >= 60 |
+| GOOD | abs(score) >= 40 |
+| FAIR | abs(score) >= 20 |
+| POOR | abs(score) < 20 |
+
+**Confidence** (fraction of components agreeing):
+- `base = same_sign_count / 4` (of trend, momentum, volatility, volume)
+- If abs(score) > 50: `confidence *= 1.2` (cap 1.0)
+- If trend+momentum both abs > 20: `confidence *= 1.15` (cap 1.0)
+
+**Entry requires**: Quality >= GOOD AND confidence-based EXCELLENT/GOOD classification
+
+---
+
+## Slide 19: Stop/Target/R:R Calculation
+
+**ATR Percentile -> Multiplier Table** (`unified_scorer.py`):
+
+| ATR Percentile | Classification | Stop Mult | Target Mult |
+|----------------|---------------|-----------|-------------|
+| > 75th | HIGH | 2.5x ATR | 3.5x ATR |
+| 50th-75th | NORMAL | 2.0x ATR | 3.0x ATR |
+| < 25th | LOW | 1.5x ATR | 2.5x ATR |
+| Forex | FOREX | 1.5x ATR | 2.5x ATR |
+
+**Minimum Stop Floor**: `max(stop_mult * ATR, price * 0.005)` (0.5% of price, stocks/crypto only)
+
+**Target Boost**: When trend+momentum agree: target multiplied by **1.2x**
+
+**R:R Calculation**: `R:R = (target - entry) / (entry - stop)` for longs
+
+**Volatility Regime -> Position Size Multiplier**:
+
+| ATR Percentile | Regime | Size Mult |
+|---------------|--------|-----------|
+| >= 85th | EXTREME | 0.5x (50%) |
+| 70th-84th | HIGH | 0.7x (70%) |
+| 30th-69th | NORMAL | 1.0x (100%) |
+| < 30th | LOW | 1.2x (120%) |
+
+---
+
+## Slide 20: Entry Filter Overview
+
+**Function**: `can_enter_*()` in `src/core/entry_filters.py`
+
+**25 checks in 4 layers --- ALL must pass**:
+
+```
+Layer 1: I/O Base (9 checks)
+  1a. Circuit Breakers (VIX, Heat)
+  1b. Cooling + Daily Loss + Drawdown
+  1c. EOD + Cooldown + Correlation
+  1d. VIX Size + Cash
+
+Layer 2: Sector + Calendar (2 checks)
+  Sector regime alignment + Calendar safety windows
+
+Layer 3: Common Core (9 checks)
+  Quality, Score, Neutral, Position, Limits, Commission, Blacklist, Daily, R:R/ER
+
+Layer 4: Portfolio-Specific (5 checks)
+  Dynamic R:R, ER override, Regime ETF, A2 Momentum, A3 Volume
+```
+
+---
+
+## Slide 21: Layer 1a --- Circuit Breakers
+
+**File**: `src/risk/circuit_breaker.py` | **Config**: `config.yaml:362-401`
+
+| Breaker | Threshold | Enabled | Reset |
+|---------|-----------|---------|-------|
+| VIX Halt | VIX >= 35.0 | **YES** | When VIX drops below |
+| Portfolio Heat | >= 6.0% | **YES** | When heat drops below |
+| Daily Loss | -2.0% | NO (B4 handles) | 9 AM ET next day |
+| Weekly Loss | -5.0% | NO (redundant) | Monday |
+| Max Drawdown | -10.0% | NO (B5 handles) | Manual reset |
+
+**Portfolio Heat Formula**:
+```
+heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
+```
+
+**Dynamic VaR Mode**: Disabled (`dynamic_var_mode: false`)
+
+---
+
+## Slide 22: Layer 1b --- Cooling + Daily Loss + Drawdown
+
+**Smart Cooldown** (`config.yaml:353-360`):
+
+| Parameter | Value |
+|-----------|-------|
+| Enabled | true |
+| Consecutive losses threshold | 3 |
+| Min loss to count | > $3.00 |
+| Cooldown duration | 30 minutes |
+| Exclude breakeven | true (range: -$0.50 to +$0.50) |
+| Loss window | 4 hours (only recent losses count) |
+
+**Per-Portfolio Loss Halts** (B4/B5, checked in `exit_pipeline.py`):
+
+| Check | Threshold | Action |
+|-------|-----------|--------|
+| B4: Daily loss | -3.0% | Halt entries for portfolio until next day |
+| B5: Emergency drawdown | -10.0% | Kill switch (halt + 60s sleep loop) |
+
+---
+
+## Slide 23: Layer 1c --- EOD + Cooldown + Correlation
+
+**Market Open Check**:
+- Non-crypto, non-futures, non-forex must have market open
+- **EOD buffer**: 15 minutes before market close (`config.yaml:833`)
+- **Opening avoid**: 30 minutes after open (`config.yaml:831`)
+- **Closing avoid**: 30 minutes before close (`config.yaml:832`)
+- **Lunch avoid**: 12:00-13:00 US market (`config.yaml:834-835`)
+- **Reopen cooldown**: 30 minutes (`config.yaml:447`)
+
+**Correlation** (`config.yaml:340-343`):
+
+| Market | Threshold | Method |
+|--------|-----------|--------|
+| Stocks | 0.70 Pearson | 60-day rolling correlation |
+| Crypto | 0.90 Pearson | `config.yaml:408` |
+
+**Correlation checks BOTH**: existing positions AND `cycle_entries` (symbols entered this scan cycle)
+
+**Min data points**: 20 bars (`min_correlation_data_points`)
+
+---
+
+## Slide 24: Layer 1d --- VIX Size + Cash
+
+**VIX Position Scaling** (`config.yaml:760-771`):
+
+| VIX Level | Position Mult | Action |
+|-----------|---------------|--------|
+| <= 25 | 1.0x | Normal sizing |
+| > 25 | 0.5x | 50% position size |
+| > 30 | 0.25x | 25% position size |
+| > 35 | 0.0x | BLOCKED (circuit breaker) |
+
+**VIX Score Penalty** (`entry_filters.py:apply_vix_score_penalty()`):
+
+| VIX Range | Penalty |
+|-----------|---------|
+| < 25 | 0 |
+| 25-30 | -10 |
+| 30-35 | -20 |
+| >= 35 | N/A (circuit breaker blocks) |
+
+**Cash Minimum**: `min_position_value: $200` (`config.yaml:18`)
+- Margin-aware for futures/CFDs/forex (uses margin, not notional)
+
+---
+
+## Slide 25: Layer 2 --- Sector + Calendar
+
+**Sector Regime Alignment** (`entry_filters.py:check_regime_etf()`):
+- Non-crypto stocks only
+- Inverse ETFs blocked in BULL regime (e.g., SQQQ long in BULL = blocked)
+- Bull ETFs blocked in non-BULL regime (e.g., TQQQ long in BEAR = blocked)
+- US stocks with `require_sector_regime: true` must have favorable sector regime
+
+**Calendar Safety Window**:
+- Opening buffer: 30 min after market open
+- Closing buffer: 30 min before market close
+- Lunch window: 12:00-13:00 (US only)
+- Friday early close: 14:00 ET (`config.yaml:836`)
+
+---
+
+## Slide 26: Layer 3a --- Quality + Score + Neutral + Position
+
+| Check | Function | Condition | Default |
+|-------|----------|-----------|---------|
+| Quality | `check_quality()` | `quality >= min_quality` | GOOD |
+| Score | `check_score()` | `abs(score) >= min_score` | 45 (after VIX penalty) |
+| Neutral Guard | `check_neutral_guard()` | `score != 0` | -- |
+| Existing Position | `check_existing_position()` | `symbol NOT in open_symbols` | -- |
+
+**Score after VIX**: `penalized_score = raw_score + vix_penalty` (penalty is negative)
+- Example: raw score 50, VIX=27 -> penalized = 50 - 10 = 40
+
+---
+
+## Slide 27: Layer 3b --- Limits + Commission + Blacklist + Daily
+
+**Position Limits** (`config.yaml:7-19`):
+
+| Limit | Value | Note |
+|-------|-------|------|
+| Max total | 10 (+1 if European) | Per portfolio |
+| Max stocks | 9 | US + International |
+| Max US stocks | 2 | Poor WR (23.5%) |
+| Max international | 7 | Best WR (55.8%) |
+| Max crypto | 0 | EU IB restriction |
+| Max futures | 4 | Separate pool |
+| Max forex | 3 | Separate pool |
+| Max CFDs | 3 | Separate pool |
+
+**Commission Viability** (`check_commission_viable()`, `config.yaml:19`):
+- Threshold: 1.5% of position value round-trip
+- `roundtrip = entry_commission * 2`
+- `comm_pct = roundtrip / position_value`
+- Block if `comm_pct > 0.015`
+
+**Auto-Blacklist** (`check_symbol_performance()`, `config.yaml:274-279`):
+- 4 consecutive losses OR cumulative < -$100 in last 20 trades
+- Cooldown: 168 hours (1 week)
+
+**Daily Entry Limit** (`check_daily_entry_limit()`):
+- SMART: 6/day, CARVER: 6/day (`config.yaml:205,217`)
+- Others: no limit
+
+---
+
+## Slide 28: Layer 4 --- Portfolio-Specific
+
+| Filter | Function | CON | HYBRID | SMART | CARVER | MAX |
+|--------|----------|-----|--------|-------|--------|-----|
+| R:R Static | `check_risk_reward()` | 1.2 | -- | 1.2 | 1.2 | -- |
+| R:R Dynamic | `get_*_dynamic_rr()` | -- | VIX-based | -- | -- | VIX-based |
+| ER Stock | `check_efficiency_ratio()` | 0.20 | 0.20 | 0.20 | 0.20 | 0.20 |
+| ER Crypto | `check_efficiency_ratio()` | 0.30 | 0.30 | 0.30 | 0.30 | 0.30 |
+| ER Forex | -- | Bypass | Bypass | Bypass | Bypass | Bypass |
+| Regime ETF | `check_regime_etf()` | Yes | Yes | Yes | Yes | Yes |
+| Sector Limit | `check_sector_limit()` | max 2 | max 2 | max 2 | max 2 | max 2 |
+| Leveraged Limit | `check_leveraged_limit()` | max 1 | max 1 | max 1 | max 1 | max 1 |
+| A2 Momentum | `check_momentum()` | No | Crypto only | Yes | No | Yes |
+| A3 Volume | `check_volume()` | No | Crypto only | 1.3x | No | 1.3x |
+
+**Dynamic R:R Table** (HYBRID + MAX):
+
+| Portfolio | Asset | VIX > 25 | VIX 15-25 | VIX < 15 |
+|-----------|-------|----------|-----------|----------|
+| HYBRID crypto | crypto | 2.0 | 1.7 | 1.2 |
+| HYBRID stock | stock | 2.0 | 1.7 | 1.2 |
+| MAX crypto | crypto | 2.0 | 1.7 | 1.2 |
+| MAX stock | stock | 2.5 | 1.9 | 1.5 |
+
+---
+
+## Slide 29: Portfolio Filter Matrix
+
+**All 5 Portfolios x 25 Checks**:
+
+| # | Check | CON | HYB | SMT | CRV | MAX |
+|---|-------|-----|-----|-----|-----|-----|
+| 1 | VIX Circuit Breaker | Y | Y | Y | Y | Y |
+| 2 | Heat Circuit Breaker | Y | Y | Y | Y | Y |
+| 3 | Smart Cooldown | Y | Y | Y | Y | Y |
+| 4 | Daily Loss -3% | Y | Y | Y | Y | Y |
+| 5 | Emergency DD -10% | Y | Y | Y | Y | Y |
+| 6 | Market Open | Y | Y | Y | Y | Y |
+| 7 | EOD Buffer 15min | Y | Y | Y | Y | Y |
+| 8 | Reopen Cooldown | Y | Y | Y | Y | Y |
+| 9 | Correlation (0.70/0.90) | Y | Y | Y | Y | Y |
+| 10 | VIX Position Sizing | Y | Y | Y | Y | Y |
+| 11 | Min Cash $200 | Y | Y | Y | Y | Y |
+| 12 | Sector Regime | Y | Y | Y | Y | Y |
+| 13 | Calendar Safety | Y | Y | Y | Y | Y |
+| 14 | Quality >= GOOD | Y | Y | Y | Y | Y |
+| 15 | Score >= 45 | Y | Y | Y | Y | Y |
+| 16 | Neutral Guard | Y | Y | Y | Y | Y |
+| 17 | No Existing Position | Y | Y | Y | Y | Y |
+| 18 | Position Limits | Y | Y | Y | Y | Y |
+| 19 | Commission < 1.5% | Y | Y | Y | Y | Y |
+| 20 | Auto-Blacklist | Y | Y | Y | Y | Y |
+| 21 | Daily Entry Limit | -- | -- | 6/day | 6/day | -- |
+| 22 | R:R (static 1.2 / dynamic) | 1.2 | DYN | 1.2 | 1.2 | DYN |
+| 23 | Efficiency Ratio | 0.20 | 0.20 | 0.20 | 0.20 | 0.20 |
+| 24 | A2 Momentum | -- | Crypto | Yes | -- | Yes |
+| 25 | A3 Volume 1.3x | -- | Crypto | Yes | -- | Yes |
+
+---
+
+## Slide 30: Standard Position Sizing
+
+**Function**: `calculate_standard_size()` in `src/core/position_sizer.py`
+
+```
+shares = (equity * max_position_pct / 100) / entry_price
+```
+
+| Parameter | Value | Source |
+|-----------|-------|--------|
+| `max_position_pct` | 15% (stored as 0.15) | `config.yaml:17` |
+| Min position value | $200 | `config.yaml:18` |
+| Safety: `entry_price > 0` | Required | Prevents division by zero |
+| Safety: `equity > 0` | Required | Prevents negative sizing |
+
+**Example**: $10,000 equity, $50 stock price
+- `shares = (10000 * 0.15) / 50 = 30 shares`
+- Position value = $1,500 (15% of equity)
+
+**Used by**: CONSERVATIVE, HYBRID (stocks), SMART (when A5 disabled)
+
+---
+
+## Slide 31: CARVER ATR+Kelly Sizing
+
+**Function**: `calculate_carver_size()` in `src/core/position_sizer.py`
+**Config**: `config.yaml:114-139`
+
+```
+Step 1: Kelly Fraction
+  If trades < kelly_min_trades (20): kelly = kelly_default (0.02 = 2%)
+  Else: kelly = min(win_rate * avg_win / avg_loss, kelly_max (0.10))
+  Half-Kelly: kelly_max capped at 10%
+
+Step 2: ATR Risk
+  risk_amount = equity * atr_risk_pct / 100    (= equity * 1%)
+  stop_distance = ATR * atr_multiplier          (= ATR * 1.5)
+  base_shares = risk_amount / stop_distance
+
+Step 3: Kelly Adjustment
+  adjusted = base_shares * (kelly / kelly_default)
+
+Step 4: Regime Transition Multiplier
+  final = adjusted * transition_multiplier
+```
+
+**Transition Multipliers** (`config.yaml:126-132`):
+
+| Regime State | Multiplier |
+|-------------|------------|
+| BULL_EARLY | 1.0 |
+| BULL_ESTABLISHED | 1.0 |
+| BULL_LATE | 0.5 |
+| BEAR_EARLY | 1.0 |
+| BEAR_ESTABLISHED | 1.0 |
+| BEAR_LATE | 0.5 |
+| SIDEWAYS | 0.7 |
+
+**Used by**: CARVER, MAX (when `sizing.use_carver: true`)
+
+---
+
+## Slide 32: Futures/CFD/Forex Sizing
+
+**Futures** (`calculate_futures_size()`):
+```
+contracts = int(max_value / margin_per_contract)
+max_value = equity * max_position_pct / 100
+```
+- Sizing is **margin-based**, NOT notional (critical: $10K equity, MES margin $2,000 = 0-2 contracts)
+
+**CFD** (`calculate_cfd_size()`):
+```
+Cap 1 (Margin):   margin_contracts = int(equity * pct / (price * margin_pct/100))
+Cap 2 (Notional):  notional_contracts = int(equity * notional_pct/100 / price)
+Final: min(cap1, cap2)
+```
+- Default margin: 5%, max notional: 100% equity
+
+**Forex** (`calculate_forex_size()`):
+```
+risk_amount = equity * risk_pct / 100          (1% risk)
+stop_pips = ATR / pip_size                     (pip_size = 0.0001, JPY = 0.01)
+pip_value = pip_size (or pip_size/price for JPY)
+units = risk_amount / (pip_value * stop_pips)
+units = int(units / min_lot) * min_lot         (lot rounding: min_lot = 1000)
+```
+
+---
+
+## Slide 33: Stop ATR Floor
+
+**Per-Portfolio x Per-Market minimum stop distance** (ATR multiplier floor):
+**Config**: `config.yaml:175-235` (`portfolio_exit_overrides.*.market_overrides.*.stop_atr_minimum`)
+
+| Portfolio | Global | US Stock | Crypto | Futures | European | CFD |
+|-----------|--------|----------|--------|---------|----------|-----|
+| **CON** | 4.5 | 4.5 | 3.0 | 4.5 | 4.5 | 6.0 |
+| **HYBRID** | 3.0 | 4.5 | 3.0 | 3.0 | 3.0 | 6.0 |
+| **SMART** | 3.0 | 4.5 | 3.0 | 6.0 | 4.5 | -- |
+| **CARVER** | 4.5 | 4.5 | 6.0 | 4.5 | 4.5 | 6.0 |
+| **MAX** | 3.0 | -- | 3.0 | 6.0 | -- | 4.5 |
+
+Floor ensures stop is never tighter than `floor * ATR` from entry price.
+
+---
+
+## Slide 34: Exit Check Order
+
+**Function**: `ExitEngine.evaluate_exit()` in `src/core/exit_engine.py`
+
+**8 checks in priority order** (first match exits):
+
+| Priority | Check | Function | Trigger |
+|----------|-------|----------|---------|
+| 1 | Stop/Trail Hit | `_check_stop_hit()` | price <= stop (long) |
+| 2 | Crypto Time Exit | `_check_time_exit()` | hold >= 96h (MAX: 24h) |
+| 2b | Forex Time Exit | `_check_time_exit()` | hold >= 720h |
+| 2c | Futures Time Exit | `_check_time_exit()` | hold >= 720h |
+| 3 | SMART/HYBRID Time Exit | `_check_smart_time_exit()` | hold >= 720h AND profit < 1.0% |
+| 4 | Breakeven Move | `_calculate_dynamic_breakeven_pct()` | pnl >= dynamic_be% (state update, no exit) |
+| 5-7 | ATR Trail Update | `_update_trailing_stop()` | Ratchet on highest_price (state update, no exit) |
+| 8 | Target Hit | `_check_target_hit()` | price >= target (long) |
+
+**Additional pipeline checks** (`exit_pipeline.py`):
+- EOD close (15 min before market close)
+- Friday close (30 min before each market's close)
+- Overnight holding override (5-layer safety)
+- Sector movement close (underlying > 1.5% move)
+- Partial exit (portfolio-specific thresholds)
+- Signal-aware trailing V2 (hold on no opposing signal)
+
+---
+
+## Slide 35: Stop Loss + Trailing
+
+**Stop Hit Logic** (`_check_stop_hit()`):
+- Uses `trailing_stop` if set, else `stop_loss` (original)
+- Long: `current_price <= stop` -> exit at `min(current_price, stop)`
+- Short: `current_price >= stop` -> exit at `max(current_price, stop)`
+
+**Trailing Ratchet** (`_update_trailing_stop()`):
+- Long: `new_trail = highest_price - trail_distance` (only moves UP)
+- Short: `new_trail = lowest_price + trail_distance` (only moves DOWN)
+- Update condition: `new_trail > old_trail` (long) or `new_trail < old_trail` (short)
+
+**ATR Fallback**: When ATR = 0: `trail_distance = entry_price * 0.02` (2% of entry)
+
+**ATR Multiplier Resolution Chain** (7 levels, most specific wins):
+
+```
+1. Leveraged ETF -> leveraged multiplier (3.0x)
+2. Forex -> forex multiplier (2.0x)
+3. CFD -> CFD multiplier
+4. MAX portfolio -> MAX-specific (crypto 2.0, stock 2.5)
+5. Portfolio override -> per-portfolio config
+6. Global -> stock 2.0, crypto 2.0
+7. Adaptive ATR -> multiply by volatility adjustment
+```
+
+---
+
+## Slide 36: Trailing Multiplier Table
+
+**Per-Portfolio x Asset Type** (ATR multiplier for trailing stop distance):
+**Config**: `config.yaml:148-151` + `portfolio_exit_overrides`
+
+| Portfolio | Stock | Crypto | Leveraged | Forex | Source |
+|-----------|-------|--------|-----------|-------|--------|
+| **CON** | 2.0 | 2.0 | 3.0 | 2.0 | Global defaults |
+| **HYBRID** | **1.5** | 2.0 | 3.0 | 2.0 | `config.yaml:186` |
+| **SMART** | **2.5** | **1.0** | 3.0 | 2.0 | `config.yaml:201-202` |
+| **CARVER** | 2.0 | 2.0 | 3.0 | 2.0 | Global defaults |
+| **MAX** | **2.5** | 2.0 | 3.0 | 2.0 | `config.yaml:1296` |
+
+**Example**: SMART portfolio, stock with ATR=$1.50
+- Trail distance = 2.5 * $1.50 = $3.75 below highest price
+- If highest = $55.00, trailing stop = $51.25
+
+---
+
+## Slide 37: Tiered Trailing
+
+**Config**: `config.yaml:161-167`
+
+| Parameter | Value |
+|-----------|-------|
+| Enabled | true |
+| Tier 1 profit threshold | +2.0% |
+| Tier 1 ATR multiplier | 1.2x |
+| Tier 2 profit threshold | +4.0% |
+| Tier 2 ATR multiplier | 0.85x |
+
+**Logic** (exit_engine.py): Uses `min()` so tiered can only TIGHTEN the stop:
+
+```
+atr_mult = base_mult              # e.g., 2.0x (from portfolio table)
+
+if pnl_pct >= 4.0:
+    atr_mult = min(atr_mult, 0.85)    # Tightest at +4% profit
+elif pnl_pct >= 2.0:
+    atr_mult = min(atr_mult, 1.2)     # Tighter at +2% profit
+```
+
+**Example**: SMART stock, ATR=$1.50, base=2.5x
+- Base trail: 2.5 * $1.50 = $3.75
+- At +2% profit: min(2.5, 1.2) = 1.2 -> trail = 1.2 * $1.50 = $1.80
+- At +4% profit: min(2.5, 0.85) = 0.85 -> trail = 0.85 * $1.50 = $1.28
+
+**Adaptive ATR** (on top of tiered, `config.yaml:152-160`):
+
+| Condition | Adjustment |
+|-----------|------------|
+| Recent vol > 1.5x historical (5d vs 20d) | Widen stop: base * 1.3 |
+| Recent vol < 0.7x historical | Tighten stop: base * 0.85 |
+
+---
+
+## Slide 38: Breakeven Move
+
+**Function**: `_calculate_dynamic_breakeven_pct()` + `_move_to_breakeven()` in `exit_engine.py`
+
+**Per-Portfolio Breakeven Thresholds** (`config.yaml:175-235`):
+
+| Portfolio | Breakeven % | Config |
+|-----------|-------------|--------|
+| **CON** | 0.75% | `config.yaml:177` |
+| **HYBRID** | 0.50% | `config.yaml:187` |
+| **SMART** | 0.75% | `config.yaml:203` |
+| **CARVER** | 0.75% | `config.yaml:214` |
+| **MAX** | 0.50% | `config.yaml:229` |
+
+**Dynamic Breakeven Calculation**:
+```
+1. cost_pct = (entry_commission + exit_commission) / position_value * 100
+2. dynamic = cost_pct * buffer_multiplier (1.2)
+3. result = max(base_pct, min(dynamic, ceiling_pct (2.0%)))
+```
+
+**Move-to-Breakeven Action**:
+- Calculates commission per price unit
+- Long: `stop = entry_price + commission_per_unit` (ensures profit covers costs)
+- Sets `position.at_breakeven = True`
+
+---
+
+## Slide 39: Partial Exit
+
+**Function**: `check_smart_partial_exit()` in `src/core/exit_engine.py`
+
+**Threshold Matrix** (by portfolio + asset type):
+
+| Portfolio | Crypto % | Stock % | Fraction | Config |
+|-----------|----------|---------|----------|--------|
+| **CON** | 1.5% | 1.5% | 50% | `config.yaml:178` |
+| **HYBRID** | 2.0% | N/A | 50% | `config.yaml:188` |
+| **SMART** | 1.5% | 1.5% | 50% | `config.yaml:97` |
+| **CARVER** | 3.0% | 2.0% | 50% | `config.yaml:215,220` |
+| **MAX** | 1.5% | 2.0% | 50% | `config.yaml:1306-1308` |
+
+**Parameters** (`config.yaml:101-102`):
+- `partial_exit_fraction`: 0.5 (50% of position)
+- `min_partial_exit_shares`: 0.01
+
+**Post-Partial Behavior**:
+- Remaining shares kept open
+- Trailing stop moves to **entry_price** (breakeven)
+- `position.at_breakeven = True`
+
+---
+
+## Slide 40: Time Exits + Target
+
+**Time Exit Durations** (max hold hours before forced exit):
+
+| Asset/Portfolio | Duration | Config | Condition |
+|-----------------|----------|--------|-----------|
+| Crypto (global) | 96h | `config.yaml:412` | -- |
+| MAX crypto | **24h** | `config.yaml:1335` | Override |
+| MAX stock | **48h** | `config.yaml:1336` | Override |
+| SMART/HYBRID stock | 720h (30d) | `config.yaml:100` | Profit < 1.0% |
+| Forex | 720h (30d) | `config.yaml:1393` | -- |
+| Futures | 720h (30d) | `config.yaml:1384` | -- |
+
+**Time Exit Override**: If `pnl_pct >= time_exit_min_profit_pct` (1.0%), time exit is skipped (let winners run).
+
+**Target Exit**:
+- Target = entry_price + 3.0x ATR (long) / entry_price - 3.0x ATR (short)
+- Check: `current_price >= target` (long)
+- Target multiplier may be boosted 1.2x when trend+momentum agree at entry
+
+---
+
+## Slide 41: Signal-Aware Trailing
+
+**V1: Reset Mode** (`config.yaml:1109-1117`) --- **DISABLED**
+
+| Parameter | Value |
+|-----------|-------|
+| Enabled | **false** (backtest: -$4,033) |
+| Portfolios | hybrid, smart, carver |
+| Max resets | 2 per position |
+| Cooldown | 30 min between resets |
+| Min score for reset | 20 (same direction) |
+
+Logic: When trail stop hit, re-evaluate signal. If score >= 20 same direction -> reset trail.
+
+---
+
+**V2: Hold Mode** (`config.yaml:1186-1194`) --- **ENABLED**
+
+| Parameter | Value |
+|-----------|-------|
+| Enabled | **true** (backtest: +$2,849) |
+| Portfolios | hybrid, smart, carver |
+| Max holds | 3 per position |
+| Cooldown | 30 min between holds |
+| Min opposing score | 25 |
+
+Logic: When trail stop hit, check for opposing signal. If NO opposing signal (abs(score) >= 25 in opposite direction) -> HOLD position (ignore trail this cycle). If opposing signal exists -> EXIT normally.
+
+---
+
+## Slide 42: Circuit Breakers
+
+**File**: `src/risk/circuit_breaker.py` | **Config**: `config.yaml:367-401`
+
+| Breaker | Threshold | Enabled | Scope | Reset |
+|---------|-----------|---------|-------|-------|
+| **B1: VIX Halt** | VIX >= 35.0 | YES | Global | Auto (VIX drops) |
+| **B2: Portfolio Heat** | >= 6.0% | YES | Per-portfolio | Auto (heat drops) |
+| **B3a: Daily Loss** | -2.0% | NO | -- | 9 AM ET (daily_reset_hour_utc=14) |
+| **B3b: Weekly Loss** | -5.0% | NO | -- | Monday (weekly_reset_day=0) |
+| **B3c: Max Drawdown** | -10.0% | NO | -- | Manual reset |
+| **B4: Daily Loss** | -3.0% | YES (per-portfolio) | Per-portfolio | Next day |
+| **B5: Emergency DD** | -10.0% | YES (per-portfolio) | Per-portfolio | Kill switch (60s sleep) |
+
+**State Persistence**: `persist_state: true` (survives daemon restarts)
+
+---
+
+## Slide 43: Overnight Holding
+
+**Config**: `config.yaml:1119-1178`
+
+**5-Layer Safety Check** (`_should_hold_overnight()` in `exit_pipeline.py`):
+
+| Layer | Check | Pass Condition |
+|-------|-------|----------------|
+| 1 | Master enabled | `overnight_holding.enabled = true` |
+| 2 | Stocks allowed | `allow_overnight_stocks = true` |
+| 3 | Weekday check | Mon=true, Tue=true, Wed=true, Thu=true, **Fri=false** |
+| 4 | Loss protection | Unrealized P&L >= -2.0% |
+| 5 | VIX protection | Current VIX <= 30.0 (fail-close: assume 35 if unknown) |
+
+**ALL 5 layers must pass** to hold overnight. Any failure -> force EOD close.
+
+**Friday**: ALWAYS close (no weekend gap risk). Each market has specific close time:
+- US: 15:30, UK: 16:00, EU: 17:00, JP: 14:30, HK: 15:30, Default: 15:30
+
+**Protective Close**: **DISABLED** (`enabled: false`, backtest: -$4,607 impact, 8.2% WR --- cutting winners too early)
+
+---
+
+## Slide 44: Correlation + Sector + Limits
+
+**Correlation** (`entry_filters.py:check_correlation()`):
+
+| Type | Threshold | Min Data Points |
+|------|-----------|-----------------|
+| Stock-Stock | 0.70 Pearson | 20 bars |
+| Crypto-Crypto | 0.90 Pearson | 20 bars |
+| Cross-type | 0.70 Pearson | 10 bars (combined) |
+
+Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle).
+
+**Sector Movement Exit** (`exit_pipeline.py`):
+- Threshold: sector underlying moves > 1.5% (`config.yaml:736`)
+- Long position + correlated underlying drops > 1.5% -> force exit
+- Uses CORRELATED_PAIRS: `dict[str, set[str]]` (1:many clusters)
+
+**Position Limits Summary**:
+
+| Limit | Value | Pool |
+|-------|-------|------|
+| Total per portfolio | 10 (+1 European) | Shared |
+| Max stocks | 9 | US(2) + Intl(7) |
+| Max crypto | 0 | EU IB restriction |
+| Max futures | 4 | Separate pool |
+| Max forex | 3 | Separate pool |
+| Max CFDs | 3 | Separate pool |
+| Max per sector | 2 | `config.yaml:241` |
+| Max leveraged ETFs | 1 | `config.yaml:243` |
+
+---
+
+## Slide 45: Complete Pipeline Flow Diagram
+
+```
+                    TRADING BOT v3.80.0 --- COMPLETE PIPELINE
+===============================================================================
+
+  SCAN CYCLE (every 60s)
+  |
+  v
++--[1. DATA GATHERING]--------------------------------------------------------+
+|  444 symbols (8 markets) -> Yahoo Finance / IB / Parquet cache              |
+|  Priority: International(0) > Leveraged(1) > Crypto(2) > US(3)             |
+|  Bad tick filter: zero-vol + median outlier + OHLCV validation (10 checks)  |
++-----------------------------------------------------------------------------+
+  |
+  v
++--[2. SIGNAL SCORING]--------------------------------------------------------+
+|  26 indicators -> 5 components (T/M/V/Vol/R) -> weighted composite          |
+|  Weights: Trending(35/30/15/15/5) | Ranging(25/25/15/15/20) | Forex MR     |
+|  Multipliers: trend filter + trendiness + macro (AUDUSD only)               |
+|  Output: Score(-100..+100), Quality(EXCELLENT/GOOD), Direction, R:R, Stops  |
++-----------------------------------------------------------------------------+
+  |
+  v
++--[3. ENTRY FILTERS]---------------------------------------------------------+
+|  25 checks in 4 layers --- ALL must pass                                    |
+|  L1: CB(VIX>35,Heat>6%) + Cooling(3x$3=30m) + Corr(0.70/0.90) + VIX size  |
+|  L2: Sector regime + Calendar (opening/closing/lunch buffers)               |
+|  L3: Quality>=GOOD + Score>=45 + Limits(10/9/2/7/0/4/3/3) + Commission     |
+|  L4: R:R(1.2/dynamic) + ER(0.20) + A2(momentum) + A3(volume 1.3x)         |
++-----------------------------------------------------------------------------+
+  |
+  v
++--[4. POSITION SIZING]-------------------------------------------------------+
+|  Standard: equity*15%/price | CARVER: ATR*1.5 stop, 1% risk, Half-Kelly    |
+|  Futures: margin-based | CFD: dual cap | Forex: ATR pip-based              |
+|  VIX scaling: >25=0.5x, >30=0.25x | Vol regime: EXTREME=0.5x..LOW=1.2x   |
++-----------------------------------------------------------------------------+
+  |
+  v
++--[5. EXIT ENGINE]------------------------------------------------------------+
+|  8-priority check: Stop -> Time(96h/24h/720h) -> Breakeven -> Trail -> Tgt |
+|  Trail: ratchet-only, ATR mult per-portfolio (1.0x-3.0x)                    |
+|  Tiered: +2.0%=1.2x ATR, +4.0%=0.85x ATR | Adaptive: vol-adjusted         |
+|  Partial exit: 50% at +1.5-2.0% | Signal-Aware V2: hold if no opposing     |
++-----------------------------------------------------------------------------+
+  |
+  v
++--[6. RISK MANAGEMENT]-------------------------------------------------------+
+|  CB: VIX>=35 halt, Heat>=6% halt | Per-portfolio: daily -3%, DD -10%       |
+|  Overnight: 5-layer (enabled+allow+weekday+loss-2%+VIX30) | Fri=close     |
+|  Correlation: 0.70/0.90 Pearson | Sector: 1.5% move -> force exit          |
+|  Limits: 10 total, 2/sector, 1 leveraged, 0 crypto (EU IB)                |
++-----------------------------------------------------------------------------+
+
+  STATE: data/paper_trading_v4.json  |  DECISIONS: data/v4_decisions.jsonl
+  SIGNALS: data/v4_signals.json      |  CONFIG: config.yaml (single source)
+```

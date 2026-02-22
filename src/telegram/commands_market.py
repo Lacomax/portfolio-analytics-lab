@@ -13,6 +13,7 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 """
 
 import asyncio
+import html
 import logging
 import math
 from datetime import UTC, datetime, time, timedelta
@@ -819,6 +820,10 @@ async def cmd_regime(
         # Check if symbol argument provided
         symbol = context.args[0].upper() if context.args else None
 
+        if symbol and (len(symbol) > 15 or not all(c.isalnum() or c in ".-" for c in symbol)):
+            await bot._safe_reply(update, "Invalid symbol format.")
+            return
+
         if symbol:
             await _show_symbol_regime(update, symbol, detector, sector_detector, bot)
             return
@@ -1056,7 +1061,7 @@ async def _show_symbol_regime(
         logger.exception(f"Error in _show_symbol_regime: {e}")
         await bot._safe_reply(
             update,
-            f"\u274c Error getting regime for {symbol}\nMake sure the symbol is valid.",
+            f"\u274c Error getting regime for {html.escape(symbol)}\nMake sure the symbol is valid.",
         )
 
 

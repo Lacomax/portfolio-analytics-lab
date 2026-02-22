@@ -13,6 +13,7 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 """
 
 import asyncio
+import html
 import json
 import logging
 from datetime import UTC, datetime
@@ -89,14 +90,14 @@ async def cmd_close(
     if not bot._is_authorized(update):
         return
     msg_text = update.message.text if update.message else "N/A"
-    logger.info(f"cmd_close handler called with message: '{msg_text}'")
+    logger.info(f"cmd_close handler called with message: {msg_text!r}")
     try:
         from telegram_daemon import async_read_json
 
         # Parse args manually (MessageHandler doesn't provide context.args)
         parts = msg_text.split() if msg_text else []
         args = parts[1:] if len(parts) > 1 else []
-        logger.info(f"cmd_close parsed args: {args}")
+        logger.info(f"cmd_close parsed args: {args!r}")
         if not args:
             await bot._safe_reply(
                 update,
@@ -143,7 +144,7 @@ async def cmd_close(
 
             target_portfolio = portfolio_map.get(portfolio_filter)
             if not target_portfolio:
-                await bot._safe_reply(update, f"Unknown portfolio: {portfolio_filter}")
+                await bot._safe_reply(update, f"Unknown portfolio: {html.escape(portfolio_filter)}")
                 return
 
             # IB Live V4: close all positions
@@ -221,7 +222,7 @@ async def cmd_close(
                 lambda existing: existing + new_requests,
             )
 
-            msg = f"<b>CLOSE ALL {portfolio_filter}</b>\n\n"
+            msg = f"<b>CLOSE ALL {html.escape(portfolio_filter)}</b>\n\n"
             msg += f"Queued {len(closed)} positions for close:\n<pre>"
             for c in closed:
                 msg += f"  {c['symbol'][:10]:<10} {c['direction'][:5]}\n"
@@ -286,7 +287,7 @@ async def cmd_close(
         if portfolio_filter:
             target_portfolio = portfolio_map.get(portfolio_filter)
             if not target_portfolio:
-                await bot._safe_reply(update, f"Unknown portfolio: {portfolio_filter}")
+                await bot._safe_reply(update, f"Unknown portfolio: {html.escape(portfolio_filter)}")
                 return
             portfolios_to_check = [target_portfolio]
 
@@ -298,7 +299,7 @@ async def cmd_close(
             )
             for pos in positions:
                 pos_symbol = pos.get("symbol")
-                logger.info(f"Comparing '{pos_symbol}' == '{symbol}' -> {pos_symbol == symbol}")
+                logger.info(f"Comparing {pos_symbol!r} == {symbol!r} -> {pos_symbol == symbol}")
                 if pos_symbol == symbol:
                     closed.append(
                         {
@@ -316,8 +317,11 @@ async def cmd_close(
                 pdata = portfolios_dict.get(pname, {})
                 positions = pdata.get("position_details", [])
                 all_symbols.extend([f"{pname}: {p.get('symbol')}" for p in positions])
-            debug_info = f"\nSearched: {portfolios_to_check}\nFound symbols: {all_symbols}"
-            await bot._safe_reply(update, f"No position found for {symbol}.{debug_info}")
+            logger.info(
+                f"No position found for {symbol!r}. Searched: {portfolios_to_check}, "
+                f"Found symbols: {all_symbols}"
+            )
+            await bot._safe_reply(update, f"No position found for {html.escape(symbol)}.")
             return
 
         # Write close request file
