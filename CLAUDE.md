@@ -336,3 +336,4 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 1. **CHANGELOG.md** — Add entry with semantic version
 2. **BUG_PREVENTION.md** — If bug can recur, add pattern
 3. **Config sync** — If config.yaml changed, update all 4 files (see Golden Rule #3)
+4. **Trading_Bot_Workflow_Reference.md** — Update `docs/Trading_Bot_Workflow_Reference.md` if any trading logic, config values, portfolio behavior, or pipeline flow changed
