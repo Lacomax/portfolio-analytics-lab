@@ -137,7 +137,7 @@ class CarverConfig:
 
     atr_risk_pct: float = 1.0  # Risk 1% per trade
     atr_multiplier: float = 1.5  # Stop at 1.5x ATR
-    max_position_pct: float = 20.0  # Max 20% per position
+    max_position_pct: float = 15.0  # Capped same as global (was 20%)
     # Kelly
     kelly_min_trades: int = 20
     kelly_default_fraction: float = 0.02
@@ -878,7 +878,7 @@ class TradingConfig:
         carver_cfg = CarverConfig(
             atr_risk_pct=carver_raw.get("atr_risk_pct", 1.0),
             atr_multiplier=carver_raw.get("atr_multiplier", 1.5),
-            max_position_pct=_safe_pct_convert(carver_raw.get("max_position_pct", 0.20)),
+            max_position_pct=_safe_pct_convert(carver_raw.get("max_position_pct", 0.15)),
             kelly_min_trades=carver_raw.get("kelly_min_trades", 20),
             kelly_default_fraction=carver_raw.get("kelly_default_fraction", 0.02),
             kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.10),

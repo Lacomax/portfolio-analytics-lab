@@ -848,12 +848,7 @@ class Scanner:
             # entry_pipeline → core entry_filters; these flags may diverge
             # slightly (e.g. no cash/correlation/cooldown checks here).
             _portfolio_criteria: dict[str, bool] = {}
-            _base_ok = (
-                is_long  # No portfolio supports SHORT entries currently
-                and regime_ok
-                and sector_regime_ok
-                and quality in ("EXCELLENT", "GOOD")
-            )
+            _base_ok = regime_ok and sector_regime_ok and quality in ("EXCELLENT", "GOOD")
             for _pn in self.portfolios:
                 if not _base_ok:
                     _portfolio_criteria[_pn] = False

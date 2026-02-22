@@ -172,9 +172,7 @@ class SimulationState:
             daily_pnl=sum(self.daily_pnl.values()),
         )
 
-    def _update_counters_for_open(
-        self, symbol: str, leveraged_etfs: frozenset[str]
-    ) -> None:
+    def _update_counters_for_open(self, symbol: str, leveraged_etfs: frozenset[str]) -> None:
         """Increment position counters when opening a position."""
         self.num_positions += 1
         self.open_symbols.add(symbol)
@@ -196,9 +194,7 @@ class SimulationState:
             elif is_european(symbol) or _is_intl(symbol):
                 self.num_international += 1
 
-    def _update_counters_for_close(
-        self, symbol: str, leveraged_etfs: frozenset[str]
-    ) -> None:
+    def _update_counters_for_close(self, symbol: str, leveraged_etfs: frozenset[str]) -> None:
         """Decrement position counters when closing a position."""
         self.num_positions = max(0, self.num_positions - 1)
         self.open_symbols.discard(symbol)
@@ -259,9 +255,7 @@ class UnifiedSimulator:
             List of closed Trade objects.
         """
         timeline = self._build_timeline(symbol_data_list)
-        return self._simulate_with_timeline(
-            symbol_data_list, timeline, sim_config, portfolio_name
-        )
+        return self._simulate_with_timeline(symbol_data_list, timeline, sim_config, portfolio_name)
 
     def simulate_batch(
         self,
@@ -410,9 +404,7 @@ class UnifiedSimulator:
     # Timeline Building
     # =========================================================================
 
-    def _build_timeline(
-        self, symbol_data_list: list[SymbolData]
-    ) -> list[TimelineEvent]:
+    def _build_timeline(self, symbol_data_list: list[SymbolData]) -> list[TimelineEvent]:
         """Merge all symbols' bar events into chronological order."""
         events: list[TimelineEvent] = []
         for sym_idx, sym_data in enumerate(symbol_data_list):
@@ -448,16 +440,12 @@ class UnifiedSimulator:
         symbol = sym_data.symbol
 
         # Build config overlay with per-market exit params
-        config_overlay = self._make_config_overlay(
-            market_params, base_config, portfolio_name
-        )
+        config_overlay = self._make_config_overlay(market_params, base_config, portfolio_name)
 
         bar_hours = 1.0 if sym_data.interval == "1h" else 4.0
 
         # Iterate over positions (copy list since we may remove)
-        positions_to_check = [
-            p for p in state.open_positions if p.position.symbol == symbol
-        ]
+        positions_to_check = [p for p in state.open_positions if p.position.symbol == symbol]
         for sim_pos in positions_to_check:
             # Check partial exit first (A1)
             if portfolio_name.lower() in ("smart", "max", "carver", "hybrid"):
@@ -467,11 +455,7 @@ class UnifiedSimulator:
                     config_overlay,
                     portfolio_name=portfolio_name,
                 )
-                if (
-                    partial.should_exit
-                    and partial.is_partial
-                    and partial.partial_shares > 0
-                ):
+                if partial.should_exit and partial.is_partial and partial.partial_shares > 0:
                     self._execute_partial_exit(
                         sim_pos,
                         current_price,
@@ -501,16 +485,10 @@ class UnifiedSimulator:
                     and sim_pos.trailing_resets < base_config.signal_aware.v1_max_resets
                 ):
                     sig = self._get_nearest_signal(sym_data, event.bar_index)
-                    if (
-                        sig
-                        and abs(sig.get("score", 0))
-                        >= base_config.signal_aware.v1_min_score
-                    ):
+                    if sig and abs(sig.get("score", 0)) >= base_config.signal_aware.v1_min_score:
                         sig_dir = sig.get("direction", "")
                         pos_dir = sim_pos.position.direction
-                        if (
-                            pos_dir == "long" and sig_dir in ("STRONG_LONG", "LONG")
-                        ) or (
+                        if (pos_dir == "long" and sig_dir in ("STRONG_LONG", "LONG")) or (
                             pos_dir == "short" and sig_dir in ("STRONG_SHORT", "SHORT")
                         ):
                             # Reset trailing stop instead of exiting
@@ -518,13 +496,9 @@ class UnifiedSimulator:
                             atr_val = float(sym_data.atr_values[event.bar_index]) * fx
                             atr_mult = market_params.trail_atr_mult
                             if pos_dir == "long":
-                                sim_pos.position.trailing_stop = (
-                                    current_price - atr_val * atr_mult
-                                )
+                                sim_pos.position.trailing_stop = current_price - atr_val * atr_mult
                             else:
-                                sim_pos.position.trailing_stop = (
-                                    current_price + atr_val * atr_mult
-                                )
+                                sim_pos.position.trailing_stop = current_price + atr_val * atr_mult
                             continue
 
                 self._close_position(
@@ -556,13 +530,9 @@ class UnifiedSimulator:
 
         # Calculate P&L for partial
         if pos.direction == "long":
-            gross_pnl = (
-                (current_price - pos.entry_price) * partial_shares * sim_pos.multiplier
-            )
+            gross_pnl = (current_price - pos.entry_price) * partial_shares * sim_pos.multiplier
         else:
-            gross_pnl = (
-                (pos.entry_price - current_price) * partial_shares * sim_pos.multiplier
-            )
+            gross_pnl = (pos.entry_price - current_price) * partial_shares * sim_pos.multiplier
 
         # Cash back: margin instruments return margin + PnL
         if sim_pos.margin_cost > 0:
@@ -630,9 +600,7 @@ class UnifiedSimulator:
         fx = sym_data.fx_rate if sym_data.fx_rate > 0 else 1.0
         # exit_decision.exit_price comes from evaluate_exit() which received USD prices,
         # so it's already in USD. Fallback to raw OHLCV close needs FX conversion.
-        exit_price = exit_decision.exit_price or (
-            float(sym_data.closes[event.bar_index]) * fx
-        )
+        exit_price = exit_decision.exit_price or (float(sym_data.closes[event.bar_index]) * fx)
         exit_reason = exit_decision.exit_reason or "UNKNOWN"
 
         exit_comm = calculate_commission(
@@ -643,13 +611,9 @@ class UnifiedSimulator:
 
         # P&L
         if pos.direction == "long":
-            gross_pnl = (
-                (exit_price - pos.entry_price) * sim_pos.shares * sim_pos.multiplier
-            )
+            gross_pnl = (exit_price - pos.entry_price) * sim_pos.shares * sim_pos.multiplier
         else:
-            gross_pnl = (
-                (pos.entry_price - exit_price) * sim_pos.shares * sim_pos.multiplier
-            )
+            gross_pnl = (pos.entry_price - exit_price) * sim_pos.shares * sim_pos.multiplier
 
         net_pnl = gross_pnl - sim_pos.entry_commission - exit_comm
         pnl_pct = pos.get_pnl_pct(exit_price)
@@ -723,9 +687,7 @@ class UnifiedSimulator:
         fx = sym_data.fx_rate if sym_data.fx_rate > 0 else 1.0
         entry_price = float(sym_data.closes[bar_idx]) * fx  # Convert to USD
         atr_val = (
-            float(sym_data.atr_values[bar_idx]) * fx
-            if bar_idx < len(sym_data.atr_values)
-            else 0.0
+            float(sym_data.atr_values[bar_idx]) * fx if bar_idx < len(sym_data.atr_values) else 0.0
         )
 
         if entry_price <= 0 or atr_val <= 0 or np.isnan(atr_val):
@@ -784,12 +746,6 @@ class UnifiedSimulator:
         if score < market_params.min_score:
             return
 
-        direction = signal.get("direction", "long")
-
-        # Production blocks ALL short entries (no portfolio supports shorts)
-        if direction == "short":
-            return
-
         # B7. R:R filter (dynamic for HYBRID/MAX)
         rr = signal.get("risk_reward", 0)
         if rr <= 0:
@@ -817,8 +773,7 @@ class UnifiedSimulator:
         if momentum_bars > 0 and bar_idx > momentum_bars:
             closes_slice = sym_data.closes[bar_idx - momentum_bars : bar_idx + 1]
             momentum_ok = all(
-                closes_slice[i] > closes_slice[i - 1]
-                for i in range(1, len(closes_slice))
+                closes_slice[i] > closes_slice[i - 1] for i in range(1, len(closes_slice))
             )
             if not momentum_ok:
                 return
@@ -840,10 +795,7 @@ class UnifiedSimulator:
             return
 
         # B9b. Leveraged ETF limit (max 1 in production)
-        if (
-            is_leveraged_etf(symbol, sim_config.leveraged_etfs)
-            and state.num_leveraged >= 1
-        ):
+        if is_leveraged_etf(symbol, sim_config.leveraged_etfs) and state.num_leveraged >= 1:
             return
 
         # B10. Position sizing
@@ -927,23 +879,17 @@ class UnifiedSimulator:
 
         return True
 
-    def _check_cooldown(
-        self, state: SimulationState, sim_config: SimConfig, now: datetime
-    ) -> bool:
+    def _check_cooldown(self, state: SimulationState, sim_config: SimConfig, now: datetime) -> bool:
         """Check smart cooldown (3 losses > $3 within window = pause)."""
         if state.cooling_until and now < state.cooling_until:
             return False
 
         # Clean old losses outside window
         window = timedelta(hours=sim_config.cooldown_window_hours)
-        state.recent_losses = [
-            (t, pnl) for t, pnl in state.recent_losses if now - t <= window
-        ]
+        state.recent_losses = [(t, pnl) for t, pnl in state.recent_losses if now - t <= window]
 
         if len(state.recent_losses) >= sim_config.cooldown_loss_count:
-            state.cooling_until = now + timedelta(
-                minutes=sim_config.cooldown_pause_minutes
-            )
+            state.cooling_until = now + timedelta(minutes=sim_config.cooldown_pause_minutes)
             state.recent_losses.clear()
             return False
 
@@ -1067,10 +1013,7 @@ class UnifiedSimulator:
         )
 
         # Apply stop_atr_minimum floor (v3.56.0, matches production entry_pipeline.py)
-        if (
-            market_params.stop_atr_minimum > 0
-            and stop_atr_mult < market_params.stop_atr_minimum
-        ):
+        if market_params.stop_atr_minimum > 0 and stop_atr_mult < market_params.stop_atr_minimum:
             stop_atr_mult = market_params.stop_atr_minimum
 
         # Target R:R: use override if set, otherwise signal's value
@@ -1166,9 +1109,7 @@ class UnifiedSimulator:
     # Equity Tracking
     # =========================================================================
 
-    def _recalculate_equity_after_trade(
-        self, state: SimulationState, net_pnl: float
-    ) -> None:
+    def _recalculate_equity_after_trade(self, state: SimulationState, net_pnl: float) -> None:
         """Update equity after a trade closes.
 
         Uses entry_price for open positions (cost basis) since we don't
@@ -1215,9 +1156,7 @@ class UnifiedSimulator:
             return TradingConfig()
 
     @staticmethod
-    def _get_nearest_signal(
-        sym_data: SymbolData, bar_index: int
-    ) -> dict[str, Any] | None:
+    def _get_nearest_signal(sym_data: SymbolData, bar_index: int) -> dict[str, Any] | None:
         """Find the nearest precomputed signal at or before bar_index.
 
         Signals are sparse (every Nth bar). Walk backwards to find
@@ -1262,9 +1201,7 @@ class UnifiedSimulator:
         # time_exit_hours=0 means DISABLED. Use a large sentinel so we don't fall
         # back to base_config values (which may re-enable time exits).
         time_hours = (
-            int(market_params.time_exit_hours)
-            if market_params.time_exit_hours > 0
-            else 99999
+            int(market_params.time_exit_hours) if market_params.time_exit_hours > 0 else 99999
         )
 
         # 1. ExitConfig (global fallback for trailing, breakeven, tiered)

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.82.0 (2026-02-22) — Enable short selling + CARVER 15% cap + doc corrections
+
+### Changed
+- **Short selling enabled**: Removed `is_long` filter in scanner, short block in unified_engine, and short blocks in cpcv_entry_precompute. Both LONG and SHORT signals now flow through all 5 portfolios.
+- **CARVER max_position_pct**: Reduced from 20% to 15% (same as global cap). Config synced across 4 files (config.yaml, dataclasses.py, loader.py, trading_config.py).
+- **Trading_Bot_Workflow_Reference.md**: 10 corrections — market priority (added futures/forex/CFD/UCITS, crypto last), HYBRID partial exit stock 2.0% (was N/A), UCITS explanation, parquet cache TTL clarification, Friday close ALL markets, trailing+tiered simultaneous, shorts enabled, CARVER 15% cap, direction action column, version bump.
+
+---
+
 ## v3.81.0 (2026-02-22) — Security Audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes
 
 ### HIGH Fixes (10)

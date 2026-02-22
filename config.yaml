@@ -115,7 +115,7 @@ carver:
   # ATR-based position sizing (Carver volatility targeting)
   atr_risk_pct: 1.0           # Risk 1% of equity per trade
   atr_multiplier: 1.5         # Stop at 1.5x ATR distance (was 2.0 - tighter initial stops)
-  max_position_pct: 0.2      # Max 20% of equity per position (same as default 20%)
+  max_position_pct: 0.15     # Capped same as global (was 20%)
 
   # Half-Kelly criterion
   kelly_min_trades: 20        # Minimum trades before using Kelly (use default before)

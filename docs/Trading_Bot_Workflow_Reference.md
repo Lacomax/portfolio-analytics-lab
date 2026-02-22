@@ -1,4 +1,4 @@
-# Trading Bot v3.80.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.81.0 --- Complete Pipeline Workflow Reference
 
 > Generated 2026-02-22. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
@@ -7,10 +7,10 @@
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.80.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.81.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
-- 444 active symbols across 8 market types
+- 444 active symbols across 8 market types (long + short strategies)
 - 5 portfolios: CONSERVATIVE, HYBRID, SMART, CARVER, MAX
 - $10,000 initial capital per portfolio
 - 300-second scan cycle (5 minutes)
@@ -118,6 +118,10 @@ run_cycle() Step Order:
 | `validated_cfd_4h` | 10 | 4h | CFD Indices |
 | `validated_ucits_1h` | 11 | 1h | UCITS ETFs (.L/.DE) |
 
+**UCITS ETFs**: EU-regulated index-tracking ETFs (e.g., CSPX.L = S&P 500, VWRL.L = All-World).
+Required for EU investors who cannot buy US-domiciled ETFs (SPY, QQQ) due to PRIIPs/KID regulation.
+Classified as "international" for priority purposes (same .L/.DE suffixes).
+
 **Scan Config** (`config.yaml:24-31`):
 
 | Market | Enabled | Note |
@@ -174,16 +178,21 @@ run_cycle() Step Order:
 | Batch timeout | 150s (min 60 + 2*N symbols, capped) | `config.yaml:494` |
 | Thread pool | `max_workers=5` | Parallel fetches |
 
-**Parquet Cache** (`config.yaml:1196-1221`):
+**Parquet Cache** (`src/market_data/ohlcv_cache.py` + `config.yaml:1196-1221`):
 
 | Setting | Value |
 |---------|-------|
-| Staleness (intraday) | 300s (5 min for 4h/1h/5m) |
-| Staleness (daily) | 3600s (1 hour) |
+| Staleness TTL (intraday) | 300s (5 min) --- re-fetch after 5 min |
+| Staleness TTL (daily) | 3600s (1 hour) --- re-fetch after 1 hour |
 | Retention (intraday) | 60 days |
 | Retention (daily) | 730 days (2 years) |
 | Compression | snappy |
 | Cache dir | `data/cache/` |
+
+**Note**: The 5-minute staleness is a **TTL** (time-to-live), not the candle timeframe.
+It means cached OHLCV data is considered fresh for 5 minutes before a re-fetch from Yahoo.
+The actual candle timeframe depends on the symbol (1h for stocks, 4h for crypto/futures/forex).
+Cache is used for BOTH live paper trading AND backtests (backtests also use it to avoid redundant downloads).
 
 ---
 
@@ -216,16 +225,23 @@ run_cycle() Step Order:
 
 **Scan Order** (`config.yaml:85-91` + `scanner.py:sort_symbols_by_priority()`):
 
-| Priority | Market | Rationale |
-|----------|--------|-----------|
-| 0 (first) | International | Best performer: +$3,934, 55.8% WR |
-| 1 | Leveraged ETFs | Profitable: +$78, 100% WR |
-| 2 | Crypto | High WR (74.2%) but avg loss 3x avg win |
-| 3 (last) | US Stocks | Worst performer: -$358, 23.5% WR |
+| Priority | Market | Count | Rationale |
+|----------|--------|-------|-----------|
+| 0 (first) | International (EU/Asian/Emerging) | 154 | Best performer: +$3,934, 55.8% WR |
+| 0 | UCITS ETFs (.L/.DE) | 11 | Classified as international (same suffix) |
+| 1 | Leveraged ETFs | 11 | Profitable: +$78, 100% WR |
+| 3 | US Stocks | 110 | Worst performer: -$358, 23.5% WR |
+| 3 | Futures (CME) | 9 | Same priority as US (no explicit priority) |
+| 3 | Forex | 4 | Same priority as US (no explicit priority) |
+| 3 | CFD Indices | 10 | Same priority as US (no explicit priority) |
+| -- | Crypto | 9 | **Scan DISABLED** (EU IB: no spot crypto trading) |
 
 **Within each priority**: sorted by `abs(score)` descending (strongest signals first).
 
 **Per-market signal cap**: `max_signals_per_market: 6` (`config.yaml:659`)
+
+**Direction**: Both LONG and SHORT signals are evaluated. Direction is determined by
+the signal scorer (STRONG_LONG/LONG/SHORT/STRONG_SHORT). No direction filter in scanner.
 
 ---
 
@@ -408,13 +424,16 @@ run_cycle() Step Order:
 
 **Direction** (from final score, `config.yaml:818-823`):
 
-| Classification | Score Range |
-|----------------|------------|
-| STRONG_LONG | >= 40 |
-| LONG | 15 to 39 |
-| NEUTRAL | -14 to +14 |
-| SHORT | -39 to -15 |
-| STRONG_SHORT | <= -40 |
+| Classification | Score Range | Action |
+|----------------|------------|--------|
+| STRONG_LONG | >= 40 | Open long position |
+| LONG | 15 to 39 | Open long position |
+| NEUTRAL | -14 to +14 | No entry |
+| SHORT | -39 to -15 | Open short position |
+| STRONG_SHORT | <= -40 | Open short position |
+
+**Both long and short entries are enabled** (v3.81.0). Short positions use inverted
+stop/target logic (stop above entry, target below entry).
 
 **Quality** (from score threshold, `config.yaml:616-620`):
 
@@ -590,7 +609,7 @@ heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
 - Opening buffer: 30 min after market open
 - Closing buffer: 30 min before market close
 - Lunch window: 12:00-13:00 (US only)
-- Friday early close: 14:00 ET (`config.yaml:836`)
+- Friday early close: ALL markets close early (per-market times, see Slide 43)
 
 ---
 
@@ -757,6 +776,9 @@ Step 4: Regime Transition Multiplier
 | BEAR_LATE | 0.5 |
 | SIDEWAYS | 0.7 |
 
+**Cap**: `carver.max_position_pct: 0.15` = max 15% of equity per position (same as global).
+CARVER/MAX sizing can produce SMALLER positions than standard (ATR risk limits), but never larger.
+
 **Used by**: CARVER, MAX (when `sizing.use_carver: true`)
 
 ---
@@ -880,7 +902,11 @@ Floor ensures stop is never tighter than `floor * ATR` from entry price.
 
 ---
 
-## Slide 37: Tiered Trailing
+## Slide 37: Tiered Trailing (layered on top of base trailing)
+
+**Both trailing and tiered trailing are ACTIVE simultaneously.** The base trailing
+(Slide 36) sets the ATR multiplier per portfolio. Tiered trailing can only TIGHTEN
+the multiplier at profit thresholds using `min()`. They are not alternatives.
 
 **Config**: `config.yaml:161-167`
 
@@ -954,7 +980,7 @@ elif pnl_pct >= 2.0:
 | Portfolio | Crypto % | Stock % | Fraction | Config |
 |-----------|----------|---------|----------|--------|
 | **CON** | 1.5% | 1.5% | 50% | `config.yaml:178` |
-| **HYBRID** | 2.0% | N/A | 50% | `config.yaml:188` |
+| **HYBRID** | 2.0% | 2.0% | 50% | `config.yaml:188` (global override, applies to all assets) |
 | **SMART** | 1.5% | 1.5% | 50% | `config.yaml:97` |
 | **CARVER** | 3.0% | 2.0% | 50% | `config.yaml:215,220` |
 | **MAX** | 1.5% | 2.0% | 50% | `config.yaml:1306-1308` |
@@ -1056,8 +1082,10 @@ Logic: When trail stop hit, check for opposing signal. If NO opposing signal (ab
 
 **ALL 5 layers must pass** to hold overnight. Any failure -> force EOD close.
 
-**Friday**: ALWAYS close (no weekend gap risk). Each market has specific close time:
-- US: 15:30, UK: 16:00, EU: 17:00, JP: 14:30, HK: 15:30, Default: 15:30
+**Friday**: ALWAYS close ALL markets (no weekend gap risk). Each market has its own early-close time:
+- US: 15:30 ET, UK: 16:00 GMT, EU: 17:00 CET, JP: 14:30 JST, HK: 15:30 HKT, Default: 15:30
+- Applies to stocks, futures, forex, CFDs --- all asset types
+- Crypto: also closed Friday (scan disabled, but if positions existed they'd close too)
 
 **Protective Close**: **DISABLED** (`enabled: false`, backtest: -$4,607 impact, 8.2% WR --- cutting winners too early)
 
@@ -1098,7 +1126,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.80.0 --- COMPLETE PIPELINE
+                    TRADING BOT v3.81.0 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)
@@ -1106,7 +1134,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
   v
 +--[1. DATA GATHERING]--------------------------------------------------------+
 |  444 symbols (8 markets) -> Yahoo Finance / IB / Parquet cache              |
-|  Priority: International(0) > Leveraged(1) > Crypto(2) > US(3)             |
+|  Priority: Intl+UCITS(0) > Leveraged(1) > US/Futures/Forex/CFD(3)          |
 |  Bad tick filter: zero-vol + median outlier + OHLCV validation (10 checks)  |
 +-----------------------------------------------------------------------------+
   |

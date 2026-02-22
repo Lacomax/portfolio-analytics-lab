@@ -1043,8 +1043,8 @@ class HybridFetcher:
         if df is None or len(df) < 25:
             # M18 fix: Still validate close prices for short DataFrames
             if df is not None and "close" in df.columns:
-                df = df.dropna(subset=["close"])
-                df = df[df["close"] > 0]
+                df = df.dropna(subset=["close"])  # pyright: ignore[reportAssignmentType]
+                df = df[df["close"] > 0]  # pyright: ignore[reportAssignmentType]
             return df
 
         # FIX (2026-01-23): Check for zero volume bars (data quality issue)

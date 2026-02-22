@@ -82,9 +82,7 @@ DEFAULT_LEVERAGED = {
 # =============================================================================
 
 
-def _check_momentum_from_closes(
-    closes: np.ndarray, direction: str, n_bars: int
-) -> bool:
+def _check_momentum_from_closes(closes: np.ndarray, direction: str, n_bars: int) -> bool:
     """Check A2 momentum: N consecutive bars in direction.
 
     Args:
@@ -107,9 +105,7 @@ def _check_momentum_from_closes(
         return all(recent[i] < recent[i - 1] for i in range(1, len(recent)))
 
 
-def _check_volume_from_df(
-    volumes: np.ndarray, multiplier: float, avg_bars: int = 21
-) -> bool:
+def _check_volume_from_df(volumes: np.ndarray, multiplier: float, avg_bars: int = 21) -> bool:
     """Check A3 volume: current volume > Nx average.
 
     Args:
@@ -136,9 +132,7 @@ def _check_volume_from_df(
     return ratio >= multiplier
 
 
-def get_dynamic_rr(
-    vix_level: float, rr_high: float, rr_normal: float, rr_low: float
-) -> float:
+def get_dynamic_rr(vix_level: float, rr_high: float, rr_normal: float, rr_low: float) -> float:
     """Compute VIX-adaptive R:R threshold.
 
     Args:
@@ -183,10 +177,7 @@ def compute_conservative_flag(
     if entry_quality not in ("EXCELLENT", "GOOD"):
         return False
 
-    # Stocks are LONG-only
     _is_crypto = is_crypto(symbol) or is_crypto_futures(symbol)
-    if not _is_crypto and direction == "short":
-        return False
 
     # R:R check (relaxed for crypto)
     rr_threshold = 1.1 if _is_crypto else 1.2
@@ -374,10 +365,6 @@ def compute_max_flag(
         return False
 
     _is_crypto = is_crypto(symbol) or is_crypto_futures(symbol)
-
-    # Stocks are LONG-only
-    if not _is_crypto and direction == "short":
-        return False
 
     # Dynamic R:R — Phase 1 uses floor values (most permissive grid combo)
     # Per-combo R:R checked in Phase 2 vectorized

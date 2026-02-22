@@ -808,7 +808,7 @@ class Config:
         return CarverConfig(
             atr_risk_pct=c.get("atr_risk_pct", 1.0),
             atr_multiplier=c.get("atr_multiplier", 1.5),
-            max_position_pct=c.get("max_position_pct", 0.2),
+            max_position_pct=c.get("max_position_pct", 0.15),
             kelly_min_trades=c.get("kelly_min_trades", 20),
             kelly_default_fraction=c.get("kelly_default_fraction", 0.02),
             kelly_max_fraction=c.get("kelly_max_fraction", 0.10),

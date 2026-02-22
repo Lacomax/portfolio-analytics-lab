@@ -95,21 +95,13 @@ class ExitConfig:
 class RiskConfig:
     """B1, B2, B4 & B5: Risk management settings."""
 
-    daily_loss_limit_pct: (
-        float  # B4: Halt trading if daily loss exceeds this (e.g., -3.0)
-    )
-    emergency_drawdown_pct: (
-        float  # B5: Create STOP_TRADING if DD exceeds this (e.g., 10.0)
-    )
-    correlation_threshold_stock: float = (
-        0.70  # B1: Max correlation between stock positions
-    )
+    daily_loss_limit_pct: float  # B4: Halt trading if daily loss exceeds this (e.g., -3.0)
+    emergency_drawdown_pct: float  # B5: Create STOP_TRADING if DD exceeds this (e.g., 10.0)
+    correlation_threshold_stock: float = 0.70  # B1: Max correlation between stock positions
     cooling_consecutive_losses: int = 3  # B2: Consecutive losses to trigger cooling
     cooling_period_seconds: int = 7200  # B2: Cooling period duration (2 hours)
     # 2026-01-31: Added missing fields from config.yaml
-    min_correlation_data_points: int = (
-        20  # Minimum data points for correlation calculation
-    )
+    min_correlation_data_points: int = 20  # Minimum data points for correlation calculation
     min_correlation_combined: int = 10  # Minimum combined data length for correlation
 
 
@@ -189,9 +181,7 @@ class OvernightStockConfig:
     hold_friday: bool = False  # Never hold over weekend
     friday_close_time: str = "15:30"  # Close all stocks by 3:30 PM ET
     friday_close_minutes_before: int = 30  # Close N min before each market's close
-    friday_close_times: dict[str, str] = field(
-        default_factory=lambda: {"default": "15:30"}
-    )
+    friday_close_times: dict[str, str] = field(default_factory=lambda: {"default": "15:30"})
     allow_overnight_stocks: bool = True  # Skip EOD close Mon-Thu for stocks
     protective_close_loss_pct: float = -2.0  # Force EOD close if unrealized loss > 2%
     protective_close_vix: float = 30.0  # Force EOD close if VIX > 30
@@ -232,9 +222,7 @@ class OvernightProtectiveConfig:
     loss_volatility: OvernightLossVolatilityConfig = field(
         default_factory=OvernightLossVolatilityConfig
     )
-    flat_position: OvernightFlatPositionConfig = field(
-        default_factory=OvernightFlatPositionConfig
-    )
+    flat_position: OvernightFlatPositionConfig = field(default_factory=OvernightFlatPositionConfig)
 
 
 @dataclass
@@ -250,9 +238,7 @@ class OvernightHoldingConfig:
     enabled: bool = True
     stocks: OvernightStockConfig = field(default_factory=OvernightStockConfig)
     crypto: OvernightCryptoConfig = field(default_factory=OvernightCryptoConfig)
-    protective_close: OvernightProtectiveConfig = field(
-        default_factory=OvernightProtectiveConfig
-    )
+    protective_close: OvernightProtectiveConfig = field(default_factory=OvernightProtectiveConfig)
 
 
 # =============================================================================
@@ -271,9 +257,7 @@ class SmartConfig:
     min_partial_exit_shares: float = 0.01  # Minimum shares for partial exits
     partial_exit_fraction: float = 0.5  # Fraction of position to close on partial exit
     time_exit_min_profit_pct: float = 1.0  # Min profit % to hold past max_hold_hours
-    dynamic_sizing_enabled: bool = (
-        False  # A5: DISABLED (score-size correlation non-linear)
-    )
+    dynamic_sizing_enabled: bool = False  # A5: DISABLED (score-size correlation non-linear)
     score_size_excellent: int = 80  # Score >= 80: 100% of base size
     score_size_good: int = 60  # Score >= 60: 75% of base size
     score_size_fair: int = 40  # Score >= 40: 50% of base size
@@ -291,7 +275,7 @@ class CarverConfig:
     # ATR-based position sizing
     atr_risk_pct: float = 1.0  # Risk 1% of equity per trade
     atr_multiplier: float = 1.5  # Stop at 1.5x ATR distance
-    max_position_pct: float = 0.2  # Max 20% of equity per position
+    max_position_pct: float = 0.15  # Capped same as global (was 0.2)
     # Half-Kelly criterion
     kelly_min_trades: int = 20  # Minimum trades before using Kelly
     kelly_default_fraction: float = 0.02  # Default 2% if not enough trades
@@ -616,7 +600,9 @@ class IBKRConfig:
     """Interactive Brokers connection settings."""
 
     host: str = "127.0.0.1"
-    port: int = 4002  # 4002=Gateway Paper (default), 4001=Gateway Live, 7497=TWS Paper, 7496=TWS Live
+    port: int = (
+        4002  # 4002=Gateway Paper (default), 4001=Gateway Live, 7497=TWS Paper, 7496=TWS Live
+    )
     client_id: int = 1
     timeout: int = 30
     auto_reconnect: bool = True
@@ -983,9 +969,7 @@ class IBLiveV4Config:
     state_file: str = "data/ib_live_v4.json"
     decisions_file: str = "data/ib_live_v4_decisions.jsonl"
     heartbeat_file: str = "data/heartbeat_ib_live_v4.json"
-    use_limit_orders: bool = (
-        True  # Try LMT at mid-price first (stocks/ETFs/futures/CFDs)
-    )
+    use_limit_orders: bool = True  # Try LMT at mid-price first (stocks/ETFs/futures/CFDs)
     limit_order_timeout: int = 60  # Seconds to wait for LMT fill before MKT fallback
     data_source: IBDataSourceConfig = field(default_factory=IBDataSourceConfig)
 
@@ -1075,15 +1059,9 @@ class MarketPriorityConfig:
 class ExcludedSymbolsConfig:
     """Symbols excluded from trading based on backtest results."""
 
-    quantum: list[str] = field(
-        default_factory=lambda: ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]
-    )
-    crypto: list[str] = field(
-        default_factory=lambda: ["DOGE-USD", "GALA-USD", "ETC-USD"]
-    )
-    stocks: list[str] = field(
-        default_factory=lambda: ["BP.L", "GSK.L", "IAG.L", "MKS.L", "MRO.L"]
-    )
+    quantum: list[str] = field(default_factory=lambda: ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"])
+    crypto: list[str] = field(default_factory=lambda: ["DOGE-USD", "GALA-USD", "ETC-USD"])
+    stocks: list[str] = field(default_factory=lambda: ["BP.L", "GSK.L", "IAG.L", "MKS.L", "MRO.L"])
 
     @property
     def all_excluded(self) -> list[str]:
@@ -1119,9 +1097,7 @@ class ParquetCacheConfig:
     enabled: bool = True
     cache_dir: str = "data/cache"
     staleness: ParquetStalenessConfig = field(default_factory=ParquetStalenessConfig)
-    retention_days: ParquetRetentionConfig = field(
-        default_factory=ParquetRetentionConfig
-    )
+    retention_days: ParquetRetentionConfig = field(default_factory=ParquetRetentionConfig)
     compression: str = "snappy"
     row_group_size: int = 50000
 
@@ -1194,12 +1170,8 @@ class BacktestConfig:
         default_factory=BacktestDecisionLoggingConfig
     )
     slippage: BacktestSlippageConfig = field(default_factory=BacktestSlippageConfig)
-    monte_carlo: BacktestMonteCarloConfig = field(
-        default_factory=BacktestMonteCarloConfig
-    )
-    walk_forward: BacktestWalkForwardConfig = field(
-        default_factory=BacktestWalkForwardConfig
-    )
+    monte_carlo: BacktestMonteCarloConfig = field(default_factory=BacktestMonteCarloConfig)
+    walk_forward: BacktestWalkForwardConfig = field(default_factory=BacktestWalkForwardConfig)
 
 
 # =============================================================================

@@ -40,7 +40,13 @@ class OHLCVCache:
 
     def _cache_path(self, symbol: str, timeframe: str) -> Path:
         """Build the parquet file path for a symbol/timeframe pair."""
-        safe_sym = symbol.replace("/", "_").replace("\\", "_").replace("=", "_").replace("^", "_").replace("..", "_")
+        safe_sym = (
+            symbol.replace("/", "_")
+            .replace("\\", "_")
+            .replace("=", "_")
+            .replace("^", "_")
+            .replace("..", "_")
+        )
         result = self._dir / f"{safe_sym}_{timeframe}.parquet"
         if not result.resolve().is_relative_to(self._dir.resolve()):
             raise ValueError(f"Path traversal detected for symbol: {symbol}")
@@ -61,8 +67,10 @@ class OHLCVCache:
                 logger.warning("Cache %s/%s: missing close column, invalidating", symbol, timeframe)
                 path.unlink(missing_ok=True)
                 return None
-            if df["close"].isna().all() or (df["close"] <= 0).all():
-                logger.warning("Cache %s/%s: all NaN/zero close prices, invalidating", symbol, timeframe)
+            if df["close"].isna().all() or (df["close"] <= 0).all():  # pyright: ignore[reportGeneralTypeIssues]
+                logger.warning(
+                    "Cache %s/%s: all NaN/zero close prices, invalidating", symbol, timeframe
+                )
                 path.unlink(missing_ok=True)
                 return None
             return df
