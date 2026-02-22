@@ -823,6 +823,172 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Rule**: Auto-blacklist cooldowns survive daemon restarts (persisted). To manually unblock a symbol, edit the state file and remove its entry from `auto_blacklist`. Or wait for the cooldown to expire.
 
+## 89. Fail-Close Principle: Entry Filter Except Blocks Must Return False (v3.81.0)
+
+- **Pattern**: Entry filter functions wrapped in `try/except Exception` return `True` (allow entry) on exception. This is **fail-open** — any unexpected error silently bypasses the safety check, allowing entries that should have been blocked.
+- **v3.81.0 audit**: Three fail-open `except` blocks found in `entry_pipeline.py`:
+  1. `check_eod_entry_guard()` — exception allowed entries near market close (stale price risk)
+  2. `check_sector_regime()` — exception skipped sector regime veto (enters during sector BEAR)
+  3. `check_calendar_guard()` — exception allowed entries on holidays (no liquidity)
+- **Prevention**: ALL entry filter `except` blocks must `return False` (deny entry). The only safe default for a broken guard is to block. If the guard is unavailable, the entry can be retried next cycle when the guard is healthy.
+  ```python
+  # CORRECT — fail-close (deny entry on error)
+  def check_sector_regime(symbol: str, ...) -> bool:
+      try:
+          regime = get_sector_regime(symbol)
+          return regime != "BEAR"
+      except Exception:
+          logger.warning("Sector regime check failed for %s", symbol, exc_info=True)
+          return False  # block entry until check works
+
+  # WRONG — fail-open (allow entry on error)
+  def check_sector_regime(symbol: str, ...) -> bool:
+      try:
+          regime = get_sector_regime(symbol)
+          return regime != "BEAR"
+      except Exception:
+          return True  # silently skips safety check
+  ```
+- **Exception to the rule**: Circuit breakers already follow fail-close (verified in audit). This pattern applies specifically to entry filters that were missed.
+- **Rule**: When writing any boolean guard function for entry/exit pipelines, ask: "If this function is broken, is it safer to allow or deny?" For entry guards, the answer is always deny. For exit guards (e.g., EOD close), the answer is usually allow (close the position).
+
+## 90. TOCTOU on PID and State Files: Always Use FileLock (v3.81.0)
+
+- **Pattern**: Read-then-write sequences on shared files (PID files, state files) are vulnerable to TOCTOU (Time-of-Check-Time-of-Use) races when two processes operate concurrently. The read sees consistent state, but by the time the write occurs, another process has modified the file.
+- **v3.81.0 audit**: Three TOCTOU vulnerabilities fixed:
+  1. `daemon_watchdog.py` — Two watchdog instances could both pass the PID existence check and write their PID, creating dual-instance corruption.
+  2. `paper_trader_v4.py --reset` — Deletes state file without acquiring FileLock. A running daemon's `save_state()` can race, leaving undefined state.
+  3. `src/ib_live/state_manager.py` — `save_state()` reads existing state to preserve `initial_capital`, then writes. Read+write not under single lock — concurrent save could see a partial update.
+- **Prevention**: Wrap ALL read+modify+write sequences in a single `FileLock` acquisition:
+  ```python
+  # CORRECT — single lock covers read+modify+write
+  with FileLock(state_path + ".lock"):
+      state = json.loads(Path(state_path).read_text())
+      state["equity"] = new_equity
+      Path(state_path).write_text(json.dumps(state))
+
+  # WRONG — separate lock acquisitions (or no lock)
+  state = safe_read_json(state_path)   # acquires+releases lock
+  state["equity"] = new_equity
+  safe_write_json(state_path, state)   # acquires+releases lock (TOCTOU gap!)
+  ```
+- **OneDrive amplifier**: OneDrive sync can introduce 100-500ms delays on file operations, widening the race window significantly on synced directories.
+- **Rule**: Any code that reads a file to make a decision and then writes back must hold the lock for the entire duration. This is especially critical for daemon startup (PID files) and state management.
+
+## 91. HTML Injection in Telegram: Always html.escape() User Input (v3.81.0)
+
+- **Pattern**: Telegram bot replies using `parse_mode="HTML"` interpret HTML tags in the message text. If user-supplied text (symbol names, portfolio filters, error messages) is echoed back without escaping, a crafted input like `<b>bold</b>` or `<script>` can break message formatting or cause Telegram API errors.
+- **v3.81.0 audit**: Four files fixed:
+  1. `src/telegram/commands_actions.py` — `/close` reflected unsanitized `portfolio_filter` in HTML reply
+  2. `src/telegram/commands_basic.py` — `handle_unknown` echoed raw user command in HTML
+  3. `src/telegram/commands_market.py` — `/regime SYMBOL` reflected unsanitized symbol in error message
+  4. `src/telegram/commands_market.py` — `/regime` error path reflected unsanitized symbol
+- **Prevention**: Always wrap user-supplied text with `html.escape()` before including in HTML-mode replies:
+  ```python
+  import html
+
+  # CORRECT — escaped user input
+  await reply(f"Unknown command: <code>{html.escape(user_text)}</code>")
+
+  # WRONG — raw user input in HTML context
+  await reply(f"Unknown command: <code>{user_text}</code>")
+  ```
+- **Rule**: ANY string that originates from user input (message text, callback data, command arguments) must be escaped before inclusion in an HTML-mode Telegram message. Search for `parse_mode="HTML"` or `_safe_reply` calls where user text is interpolated.
+
+## 92. NaN/Zero Price Propagation: Guard at Every Layer (v3.81.0)
+
+- **Pattern**: NaN and zero prices can enter the pipeline from multiple sources (Yahoo returning NaN, IB timeout, stale cache, division by zero in indicators). IEEE 754 makes NaN comparisons return False, so guards like `if price <= 0` do NOT catch NaN. A single NaN price can propagate through scoring, sizing, entry, and corrupt equity calculations.
+- **v3.81.0 audit**: Guards added in 6 files across the data flow:
+  1. `src/signals/unified_scorer.py` — `if price <= 0 or math.isnan(price): return neutral_signal` before ATR fallback
+  2. `src/paper_trading/entry_pipeline.py` — `math.isnan(entry_price)` added to entry guard
+  3. `src/market_data/hybrid_fetcher.py` — NaN validation on returned DataFrames
+  4. `src/market_data/live_fetcher.py` — NaN/zero validation on returned data
+  5. `src/signals/indicators/core.py` — NaN guard on ATR calculation input
+  6. `src/market_data/ohlcv_cache.py` — Validation after `pd.read_parquet()` for corrupt cache
+- **Prevention**: Use explicit NaN checks at every boundary:
+  ```python
+  import math
+
+  # CORRECT — catches both zero and NaN
+  if price <= 0 or math.isnan(price):
+      return None
+
+  # WRONG — NaN passes this guard (NaN <= 0 is False)
+  if price <= 0:
+      return None
+
+  # For DataFrames:
+  if df["close"].isna().any() or (df["close"] <= 0).any():
+      logger.warning("Invalid prices in data for %s", symbol)
+      return None
+  ```
+- **Rule**: Defense-in-depth for price validity. Guard at data fetch, indicator calculation, signal scoring, AND entry pipeline. A single missing guard allows NaN to propagate to the next layer. The entry pipeline guard is the last line of defense but should never be the only one.
+
+## 93. Path Traversal in Caches: Sanitize Symbol Names (v3.81.0)
+
+- **Pattern**: Cache file paths constructed from symbol names (e.g., `cache_dir / f"{symbol}.parquet"`) are vulnerable to path traversal if the symbol contains `..`, `/`, or `\`. A crafted symbol like `../../etc/passwd` or `..\\..\\.env` could read or write outside the cache directory.
+- **v3.81.0 audit**: Two files fixed:
+  1. `src/market_data/ohlcv_cache.py` — `_cache_path()` sanitized `/`, `=`, `^` but not `\` or `..`
+  2. `scripts/serve_dashboard.py` — Static file serving already had path traversal protection, but defense-in-depth added
+- **Prevention**: Sanitize ALL path-unsafe characters and verify the resolved path:
+  ```python
+  import os
+
+  # CORRECT — sanitize + verify containment
+  safe_name = symbol.replace("/", "_").replace("\\", "_").replace("..", "_")
+  cache_path = (cache_dir / f"{safe_name}.parquet").resolve()
+  if not str(cache_path).startswith(str(cache_dir.resolve())):
+      raise ValueError(f"Path traversal detected for symbol: {symbol}")
+
+  # WRONG — incomplete sanitization
+  safe_name = symbol.replace("/", "_")  # misses backslash and ..
+  cache_path = cache_dir / f"{safe_name}.parquet"
+  ```
+- **Rule**: Any file path constructed from external input (symbol names, user commands, API responses) must be sanitized and verified. Even if the symbol registry is trusted, defense-in-depth protects against registry corruption or injection at other layers.
+
+## 94. Pickle Safety: Always try/except and Delete Corrupt Cache (v3.81.0)
+
+- **Pattern**: `pickle.load()` on cache files can raise various exceptions (corrupt data, truncated file, version mismatch) or, in adversarial scenarios, execute arbitrary code. Unhandled pickle errors crash the backtest or daemon.
+- **v3.81.0 audit**: 8 `pickle.load()` call sites in backtests wrapped with safety:
+  ```python
+  # CORRECT — safe pickle loading with fallback
+  try:
+      with open(cache_path, "rb") as f:
+          data = pickle.load(f)  # noqa: S301
+  except (pickle.UnpicklingError, EOFError, ModuleNotFoundError, Exception):
+      logger.warning("Corrupt cache %s, deleting", cache_path)
+      cache_path.unlink(missing_ok=True)
+      data = None  # fall through to recomputation
+
+  # WRONG — unguarded pickle load
+  with open(cache_path, "rb") as f:
+      data = pickle.load(f)  # crashes on corrupt cache
+  ```
+- **Rule**: Every `pickle.load()` must be wrapped in `try/except`. On failure, delete the corrupt cache file and fall through to recomputation. Never let a corrupt cache file persist within its TTL window, or the same crash will repeat every cycle.
+- **Long-term**: Consider migrating caches from pickle to parquet or JSON for safety and portability. Pickle files are not safe to share between machines or Python versions.
+
+## 95. Nested FileLock Deadlock: Don't Double-Lock the Same Path (v3.81.0)
+
+- **Pattern**: `safe_write_json()` internally acquires a `FileLock` on `path + ".lock"`. If caller code wraps `safe_write_json()` in its own `FileLock` on the same path, the inner lock blocks on the outer lock (deadlock on non-reentrant locks) or acquires a second lock instance (potential corruption on reentrant locks).
+- **Prevention**: When you need to perform read+modify+write under a single lock, use raw file I/O inside the outer lock instead of calling `safe_write_json()`:
+  ```python
+  # CORRECT — raw I/O inside outer lock
+  with FileLock(state_path + ".lock"):
+      state = json.loads(Path(state_path).read_text())
+      state["equity"] = new_equity
+      # Write directly, don't call safe_write_json (it would double-lock)
+      tmp = state_path + ".tmp"
+      Path(tmp).write_text(json.dumps(state, indent=2))
+      os.replace(tmp, state_path)
+
+  # WRONG — nested lock on same path
+  with FileLock(state_path + ".lock"):
+      state = safe_read_json(state_path)   # acquires same lock again!
+      state["equity"] = new_equity
+      safe_write_json(state_path, state)   # acquires same lock again!
+  ```
+- **Rule**: Before wrapping any function call in a `FileLock`, check if that function already acquires the same lock internally. If so, use raw file operations inside the outer lock. `safe_read_json()` and `safe_write_json()` both acquire their own locks.
+
 ---
 
 ## Test Conventions
@@ -902,3 +1068,10 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] Commission filter: position value estimation uses correct sizing formula?
 - [ ] Auto-blacklist state: serialized/deserialized correctly in state manager?
 - [ ] Pre-commit hooks pass: `pre-commit run --all-files` (ruff, mypy, pyright, pytest)?
+- [ ] Entry filter `except` blocks return `False` (fail-close), not `True` (fail-open)?
+- [ ] PID/state file read+modify+write sequences wrapped in single `FileLock`?
+- [ ] User-supplied text in Telegram HTML replies wrapped with `html.escape()`?
+- [ ] Price guards check `math.isnan(price)` in addition to `price <= 0`?
+- [ ] Cache file paths sanitized for `\`, `..`, `/` and verified to stay within expected directory?
+- [ ] `pickle.load()` calls wrapped in `try/except` with corrupt cache deletion?
+- [ ] No nested `FileLock` on the same path (don't call `safe_write_json` inside outer lock)?

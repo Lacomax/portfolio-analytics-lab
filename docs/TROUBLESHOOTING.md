@@ -285,6 +285,91 @@ To use IB as OHLCV data source, you need Level 1 real-time subscriptions for EAC
 
 ---
 
+### FileLock CRITICAL warning at startup?
+```bash
+# Symptom:
+# CRITICAL - filelock not installed, ALL file locking disabled
+# WARNING - FileLock unavailable, falling back to no-op lock
+
+# Cause: filelock package not installed or corrupted
+pip install filelock
+
+# Verify:
+python -c "import filelock; print(f'filelock {filelock.__version__} OK')"
+
+# If still failing after install:
+pip install --force-reinstall filelock
+
+# Why it matters: Without filelock, concurrent daemon access to state files
+# (paper_trader_v4 + telegram_daemon) can corrupt JSON state.
+# v3.81.0 made filelock a hard requirement — the bot will log CRITICAL
+# warnings if it falls back to no-op locking.
+```
+
+### Atomic rename failures (temp file left behind)?
+```bash
+# Symptom:
+# ERROR - Failed to rename temp file: [Errno 28] No space left on device
+# Or: stale .tmp files in data/ directory
+
+# Check for leftover temp files
+ls -la data/*.tmp
+
+# Clean up stale temp files (safe if no daemon is currently writing)
+python daemon_watchdog.py --stop-all
+rm data/*.tmp
+python daemon_watchdog.py --restart-all
+
+# Check disk space
+df -h .
+
+# Common causes:
+# 1. Disk full — atomic write creates temp file, rename fails, temp left behind
+# 2. OneDrive sync lock — OneDrive holds file handle during sync, rename blocked
+# 3. Antivirus lock — real-time scanner holds file during write
+
+# OneDrive mitigation: The bot uses retry logic on rename failures.
+# If persistent, consider moving data/ to a non-synced directory.
+```
+
+### NaN in equity or P&L calculations?
+```bash
+# Symptom:
+# Equity shows "nan" or "$nan" in /status or dashboard
+# Positions show NaN P&L
+
+# Check for NaN in state file
+python -c "
+import json, math
+state = json.loads(open('data/paper_trading_v4.json').read())
+for pf_name, pf in state.get('portfolios', {}).items():
+    equity = pf.get('equity', 0)
+    if isinstance(equity, float) and math.isnan(equity):
+        print(f'NaN equity in {pf_name}!')
+    for pos in pf.get('positions', []):
+        for key in ['entry_price', 'current_price', 'stop_loss']:
+            val = pos.get(key, 0)
+            if isinstance(val, float) and math.isnan(val):
+                print(f'NaN {key} in {pf_name}/{pos.get(\"symbol\", \"?\")}: {val}')
+"
+
+# If NaN found in state:
+# 1. Stop daemons
+python daemon_watchdog.py --stop-all
+
+# 2. Restore from most recent clean backup
+ls -la data/paper_trading_v4.json.bak*
+
+# 3. Or manually fix the NaN values in the state file
+# Replace NaN entry_price with a reasonable value from Yahoo
+
+# Root cause: v3.81.0 added NaN guards at 6 layers (scorer, entry pipeline,
+# fetcher, indicators, cache, live fetcher). If NaN still appears, check
+# data/v4_decisions.jsonl for which symbol introduced the bad price.
+```
+
+---
+
 ## V3 Legacy Troubleshooting (Historical Reference)
 
 ## 🔴 CRITICAL: Daemon Shows [STOPPED] (SOLVED v3.10.2)

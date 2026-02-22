@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **80 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **90 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -229,7 +229,7 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-22**: v3.81.0 — Security audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes across 40 files. NaN/price guards, fail-close entry filters, TOCTOU fixes (FileLock), HTML injection prevention, path traversal, pickle safety, dashboard CSP+SRI. 3,411 tests green.
+**2026-02-22**: v3.81.0 — Security audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes across 39 files. NaN/price guards, fail-close entry filters, TOCTOU fixes (FileLock), Telegram button_callback auth, HTML injection prevention, path traversal, pickle safety, dashboard CSP+SRI. 3,411 tests green.
 **2026-02-22**: v3.80.0 — Optimization pipeline parity: MAX partial exit delegates to core `check_smart_partial_exit()` (was hardcoded constants). CPCV now uses per-market optimized indicator params from Step 1. Crypto removed from STAGED_MARKETS (EU IB restriction). 9 CPCV config updates. 5 constants removed.
 **2026-02-21**: v3.79.0 — Full strict linting: ruff 8→28 rule groups (line-length 100, target py3.11), mypy strict full project (was src/core/ only), pyright strict. 574 fixes (311 DTZ + 246 ruff + 17 pyright). Pre-commit hooks: ruff+mypy+pyright+pytest. CI/CD: all 4 jobs strict. 104 files changed, 3,411 tests green.
 
@@ -312,7 +312,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 80-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 90-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -325,6 +325,9 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 8. **Watchlist keys**: New instrument type -> update loader + `/signals` grouping + watchlist JSON
 9. **max_position_pct stored as 20.0**: Always divide by 100 when using as multiplier
 10. **IB partial/full exit cash parity**: Margin instruments must return `margin_cost * shares + PnL`, not notional
+11. **NaN price guards**: `math.isnan(price)` before position creation — IEEE 754 makes `NaN <= 0` return False, bypassing guards (v3.81.0)
+12. **Fail-close, not fail-open**: Entry filter exceptions must REJECT (return False), never silently pass. EOD/sector/calendar checks defaulted to pass-on-error before v3.81.0
+13. **TOCTOU on state files**: Read-then-write must be under a SINGLE FileLock acquisition. Separate lock/unlock between read and write creates race windows (v3.81.0: daemon_watchdog, IB state_manager, paper_trader --reset)
 
 ---
 

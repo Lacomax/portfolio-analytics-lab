@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 3,411 tests passing, 0 failures, ruff clean, mypy --strict 0 errors
 
 ### Files Modified
-- 33 source files + 7 test files (40 total), +641/-432 lines
+- 32 source files + 7 test files (39 total), +627/-433 lines
 
 ---
 

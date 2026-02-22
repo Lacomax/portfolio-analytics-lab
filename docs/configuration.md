@@ -734,10 +734,13 @@ portfolio_exit_overrides:
     market_overrides:
       us_stock:
         breakeven_pct: 0.75      # CPCV 2026-02-16: US stocks want later breakeven
+        stop_atr_minimum: 4.5    # CPCV 2026-02-22: wider floor for US stocks
       crypto:
         breakeven_pct: 1.25      # CPCV 2026-02-16: crypto wants latest breakeven
       futures:
         partial_exit_pct: 1.5    # CPCV 2026-02-16: earlier partials for futures
+      cfd:
+        stop_atr_minimum: 6.0    # CPCV 2026-02-22: CFDs want widest stops
 
   smart:
     trailing_stock: 2.5          # CPCV: SMART wants wider stock trail
@@ -747,9 +750,11 @@ portfolio_exit_overrides:
     max_entries_per_day: 6       # Perf analysis: was 11/day, commission drag $279
     market_overrides:
       futures:
-        stop_atr_minimum: 4.5    # CPCV 2026-02-16: futures needs wider floor
+        stop_atr_minimum: 6.0    # CPCV 2026-02-22: futures wants widest floor (was 4.5)
       us_stock:
-        stop_atr_minimum: 4.5    # CPCV 2026-02-18: us_stock needs wider floor
+        stop_atr_minimum: 4.5    # CPCV 2026-02-18: us_stock needs wider floor (confirmed 2026-02-22)
+      european:
+        stop_atr_minimum: 4.5    # CPCV 2026-02-22: european needs wider floor
 
   carver:
     breakeven_pct: 0.75          # CPCV 2026-02-16: confirmed (crypto/european optimal)
@@ -758,19 +763,23 @@ portfolio_exit_overrides:
     max_entries_per_day: 6       # Perf analysis: was 11/day, commission drag $292
     market_overrides:
       crypto:
-        partial_exit_pct: 3.0    # CPCV 2026-02-16: crypto wants later partials
-        stop_atr_minimum: 6.0    # CPCV 2026-02-16: crypto wants widest stops
+        partial_exit_pct: 3.0    # CPCV 2026-02-16: crypto wants later partials (paused: EU IB)
+        stop_atr_minimum: 6.0    # CPCV 2026-02-16: crypto wants widest stops (paused: EU IB)
       us_stock:
         breakeven_pct: 1.0       # CPCV 2026-02-16: US stocks want later breakeven
       european:
-        stop_atr_minimum: 3.0    # CPCV 2026-02-16: European wants tighter floor
+        stop_atr_minimum: 4.5    # CPCV 2026-02-22: European wants wider floor (was 3.0, reversed)
+      cfd:
+        stop_atr_minimum: 6.0    # CPCV 2026-02-22: CFDs want widest stops
 
   max:
     breakeven_pct: 0.5           # CPCV 2026-02-16: lowered from 0.75
     stop_atr_minimum: 3.0        # CPCV 2026-02-16: confirmed
     market_overrides:
+      futures:
+        stop_atr_minimum: 6.0    # CPCV 2026-02-22: futures wants widest floor
       cfd:
-        stop_atr_minimum: 6.0    # CPCV 2026-02-16: CFDs want widest stops
+        stop_atr_minimum: 4.5    # CPCV 2026-02-22: CFDs reduced from 6.0 (was overfit)
 ```
 
 **Override resolution order** (implemented in `TradingConfig.get_atr_trail_multiplier()`, `get_breakeven_pct()`, `get_tier1_profit_pct()`):

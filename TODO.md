@@ -1,12 +1,12 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-21 — v3.79.0
+**Updated**: 2026-02-22 — v3.81.0
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.79.0, 3,411 tests, 452 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.81.0, 3,411 tests, 452 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
@@ -15,7 +15,7 @@ The original 7-area brainstorming list from early in the project has been reconc
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
 | 4 | Integración IB TWS (live trading) | **97% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto, limit orders). Missing: multi-portfolio. → **IB-3** |
 | 5 | Optimización Código (indicators, profiling) | **80% done** | Indicator optimizer 750x speedup (v3.62.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Full strict linting (v3.79.0). Async scanner pending. → **V4-ASYNC** |
-| 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **95% done** | Dashboard v2 (v3.76.0), CI/CD pipeline + strict linting (v3.78+v3.79: ruff 28 rules, mypy strict, pyright strict, pre-commit 12 hooks). Cloud deferred. **V4-CICD DONE.** |
+| 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **97% done** | Dashboard v2 (v3.76.0), CI/CD pipeline + strict linting (v3.78+v3.79), security audit (v3.81.0: 96 fixes). Cloud deferred. **V4-CICD DONE.** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
 ---
@@ -62,6 +62,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | BT-2 | **Enhanced ORB + Fair Value Gap** — Add FVG detection to signal scoring + volume profile confirmation. Impact: +3-5% win rate. |
 | BT-3 | **Multi-Timeframe Activation** — Currently disabled in config.yaml. Validate reduces false entries (-15-20%). |
 | IB-3 | **Regime-Based Portfolio Rotation** — Auto-select IB portfolio based on market regime (CARVER in bear, MAX in bull). Requires V4-MULTI. |
+| SEC-1 | **Min Trail Distance Floor** — Tier 2 trailing (0.85x ATR) on very low-ATR instruments could be tighter than spread. Add min_trail_distance floor in exit_engine.py. Deferred from v3.81.0 security audit (S5-L6). |
+| SEC-2 | **OHLCV Cache Auto-Cleanup** — `cleanup_lru()` never called automatically, cache grows unbounded. Add periodic cleanup in `put()`. Deferred from v3.81.0 security audit (S4-L14). |
 | ~~DASH-1~~ | ~~**Chart X-axis CET Timestamps**~~ — **DONE** (v3.74.0): Dashboard client-side rendering rewrite includes CET timestamp handling. |
 
 ---
@@ -81,6 +83,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.81.0 security audit: 7-agent parallel, 10 HIGH + 42 MED + 44 LOW fixes across 39 files. NaN/price guards, TOCTOU FileLock, fail-close filters, Telegram auth+HTML escape, CSP+SRI, path traversal, pickle safety. | v3.81.0 |
+| — | v3.80.0 optimization pipeline parity: MAX partial exit delegates to core `check_smart_partial_exit()`. CPCV uses per-market optimized indicator params. Crypto removed from STAGED_MARKETS. 9 CPCV config updates. | v3.80.0 |
 | V4-CICD | v3.79.0 full strict linting: ruff 8->28 rule groups (line-length 100, target py3.11). Mypy strict=true full project. Pyright strict. Pre-commit 12 hooks. CI/CD 4 jobs updated. 574 fixes across 104 files. 3,411 tests. | v3.79.0 |
 | — | v3.78.0 improvement day: 6 performance fixes (trailing stops relaxed, UK exclusions, commission filter, auto-blacklist, daily entry limit, EOD overnight hold). CI/CD (pyright + coverage>=75%). +52 tests. | v3.78.0 |
 | — | v3.77.0 deep audit v6: 5 CRITs + 22 HIGHs + 29 MEDs + 22 LOWs fixed across 48 files. NEW `src/utils/timeout.py`. Scorer cache in IB exit_executor. .CO/.ST contract mapper. 63 doc fixes. 13 obsolete files deleted (3,759 LOC). | v3.77.0 |
@@ -103,7 +107,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | — | CPCV backtest engine (5-fold, 80K combos, incremental metrics) | v3.52-v3.54 |
 | — | IB Live V4: 3-layer stops, futures, CFDs, crypto software stops, fill confirmation | v3.39-v3.50 |
 | — | Test suite optimization: 8,021→3,321 tests/186s→51s dev loop (4,741 parity tests collapsed to 49 bulk-loop, pytest-xdist, @slow markers) | v3.73.0 |
-| — | 3,411 tests passing, ruff 0 (28 rules), mypy --strict 0, pyright strict 0 (full project, 100+ files) | v3.62.0–v3.79.0 |
+| — | 3,411 tests passing, ruff 0 (28 rules), mypy --strict 0, pyright strict 0 (full project, 100+ files) | v3.62.0–v3.81.0 |
 
 ---
 

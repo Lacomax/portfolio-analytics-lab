@@ -477,10 +477,17 @@ data_cleaning:
 HybridFetcher validates all returned data:
 
 1. **Column check**: Ensures OHLCV columns present
-2. **NaN check**: Removes rows with missing data
+2. **NaN/zero price guard**: Drops rows with NaN or zero/negative close prices (v3.81.0: M18/M21 fixes)
 3. **Duplicate check**: Removes duplicate timestamps
 4. **Sort check**: Ensures chronological order
 5. **Outlier check**: Bad tick detection (if enabled)
+
+**NaN propagation defense (v3.81.0)**: Beyond the fetcher, NaN guards were added at multiple pipeline stages to prevent corrupt data from reaching trading decisions:
+- `unified_scorer.py`: Rejects signals with NaN scores (H1a)
+- `entry_pipeline.py`: Rejects entries with NaN/zero entry prices (H1b)
+- `indicators/core.py`: ATR calculation guards against NaN inputs (M22)
+- `entry_filters.py`: Commission check uses fail-close on invalid price/value (L7)
+- `ib_live/entry_executor.py`: NaN entry price guard before IB order placement (L11)
 
 ---
 

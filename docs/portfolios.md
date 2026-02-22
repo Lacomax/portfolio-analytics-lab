@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-02-21**: Reflects v3.79.0 CPCV-optimized parameters and multi-asset-class support (452 validated symbols).
+**Updated 2026-02-22**: Reflects v3.81.0 (security audit fail-close entry filters, v3.80.0 CPCV parameter updates, 452 validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches:
@@ -77,7 +77,7 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 | Parameter | CON | HYBRID | SMART | CARVER | MAX |
 |-----------|-----|--------|-------|--------|-----|
 | **Breakeven** | 0.75% | 0.5% | 0.75% | 0.75% | 1.25% (crypto) / 0.5% (stock) |
-| **Trailing stock** | 2.0x (global) | 1.5x | 2.5x | 2.5x | 2.5x |
+| **Trailing stock** | 2.0x (global) | 1.5x | 2.5x | 2.0x (global) | 2.5x |
 | **Trailing crypto** | 2.0x (global) | 2.0x (global) | 1.0x | 2.0x (global) | 2.0x |
 | **Tier1 trigger** | 2.0% (global) | 2.0% (global) | 2.0% (global) | 2.0% (global) | 2.0% (crypto), 2.0% (stock) |
 | **Partial exit** | 1.5% | 2.0% | 1.5% (global) | 2.0% | 1.5% (crypto) / 2.0% (stock) |
@@ -100,7 +100,7 @@ SMART includes ALL Conservative defensive filters plus these enhancements:
 | **A2** | Momentum confirmation - DISABLED | `momentum_bars: 0` |
 | **A3** | Volume filter - Volume > Nx average | `volume_multiplier: 1.3` |
 | **A4** | Time-based exit - Exit after N hours | `max_hold_hours: 720` |
-| **A5** | Dynamic sizing - Larger positions on strong signals | Score-based |
+| **A5** | Dynamic sizing - DISABLED (backtest -$388) | `dynamic_sizing_enabled: false` |
 
 ### A1: Partial Exits
 When unrealized profit reaches 1.5%, close 50% of the position:
@@ -123,12 +123,12 @@ Automatically exit positions held > 720 hours (30 days):
 - Forces capital recycling
 - Reduces overnight/weekend risk
 
-### A5: Dynamic Position Sizing
-Position size adjusts by signal score:
+### A5: Dynamic Position Sizing (DISABLED)
+Previously adjusted position size by signal score. Backtest showed -$388 impact (score-size correlation is non-linear). Currently disabled (`dynamic_sizing_enabled: false`). When enabled, thresholds are:
 - Score >= 80 (EXCELLENT): 100% size
 - Score >= 60 (GOOD): 75% size
 - Score >= 40 (FAIR): 50% size
-- Below 40: No entry
+- Below 40: 25% size (default)
 
 ---
 
@@ -255,6 +255,12 @@ Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on C
 
 ## Entry Filters (All Portfolios)
 
+### Fail-Close Semantics (v3.81.0)
+
+All entry filter checks use **fail-close** behavior: if a safety check raises an exception (e.g., EOD calendar lookup, sector regime fetch, calendar API error, circuit breaker evaluation, correlation calculation), the entry is **rejected** rather than silently allowed through. This prevents trades from entering when safety systems are unavailable or erroring.
+
+Affected checks: circuit breakers, EOD window, sector regime, calendar events, correlation filter, commission viability (invalid price/value).
+
 ### Commission-Aware Entry Filter (v3.78.0)
 
 Skips entries where broker commission would eat too much of the position value. Configured via `positions.commission_threshold_pct: 1.5` (skip if round-trip commission > 1.5% of position value).
@@ -325,11 +331,9 @@ All cryptos correlate highly (>0.85), so evaluation order matters.
 | Tier | Cryptos | Rationale |
 |------|---------|-----------|
 | 1 | BTC-USD, ETH-USD | Majors - evaluated first, become "base" position |
-| 2 | SOL, AVAX, DOT, NEAR, ATOM | Alt L1s - next priority |
-| 3 | LINK, UNI, AAVE, LTC, BCH, XRP, ADA, MATIC | DeFi/Utility/Legacy |
-| 4 | FET, RENDER, AXS, MANA, SAND | AI/Emerging/Metaverse |
-| 5 | ETC, BNB | Others |
-| 6 | DOGE, SHIB | Memecoins - evaluated last |
+| 2 | SOL-USD, AVAX-USD | Alt L1s - next priority |
+| 3 | LINK-USD, AAVE-USD, LTC-USD, BCH-USD, XRP-USD, ADA-USD | DeFi/Utility/Legacy |
+| 4 | DOGE-USD, SUI-USD | Meme + Alt L1 - evaluated last |
 
 **Why this matters:**
 

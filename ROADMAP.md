@@ -1,14 +1,14 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-02-21
+**Last Updated:** 2026-02-22
 
 ---
 
-## Current State (v3.79.0)
+## Current State (v3.81.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.79.0 |
+| **Version** | v3.81.0 |
 | **Tests** | 3,411 passing / ~57s dev loop (8 slow-deselected) |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
@@ -16,9 +16,10 @@
 | **Symbols** | 452 validated (444 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
 | **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
-| **CPCV** | Last run 2026-02-15, all 5 portfolios ROBUST, OOS Sharpe positive |
+| **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST |
 | **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, gzip, ETag) |
 | **Telegram** | 16 commands, file-based IPC, per-strategy overrides |
+| **Security** | Full audit v3.81.0: 10 HIGH + 42 MED + 44 LOW fixed (0 CRIT) |
 | **Architecture** | God files decomposed, 78 typed config dataclasses, registry pattern |
 
 ### Origin: 7-Area Brainstorming → Today
@@ -112,6 +113,18 @@ Completed 2026-02-21. 6 performance fixes from 356-trade analysis (trailing stop
 ## ~~Phase 1: v3.79.0 — Full Strict Linting~~ [Done]
 
 Completed 2026-02-21. Ruff 8->28 rule groups (line-length 100, target py3.11). Mypy strict=true for full project (was src/core/ only). Pyright standard->strict. Pre-commit hooks with 12 checks. 574 fixes across 104 files (311 DTZ, 246 ruff, 17 pyright). CI/CD all 4 jobs updated. 3,411 tests.
+
+---
+
+## ~~Phase 1: v3.80.0 — Optimization Pipeline Parity~~ [Done]
+
+Completed 2026-02-22. MAX partial exit delegates to core `check_smart_partial_exit()` (was hardcoded constants). CPCV now uses per-market optimized indicator params from Step 1. Crypto removed from STAGED_MARKETS (EU IB restriction). 9 CPCV config updates. 5 constants removed.
+
+---
+
+## ~~Phase 1: v3.81.0 — Security Audit~~ [Done]
+
+Completed 2026-02-22. 7-agent parallel security audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes across 39 files. Key fixes: NaN/price guards, TOCTOU FileLock fixes, fail-close entry filters, Telegram button_callback auth, HTML injection prevention, CSP+SRI hardening, path traversal, pickle safety, crash-safe close requests. Findings: `findings/SECURITY_AUDIT_2026-02-22.md`.
 
 ---
 
@@ -218,8 +231,9 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,411 v3.79.0, ~57s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,411 v3.81.0, ~57s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
+| **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes) | Done |
 | **Test Coverage** | 80%+ | ~78% (75% enforced in CI) | Close |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
@@ -248,6 +262,8 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.77 (deep audit v6: 5 CRITs + 22 HIGHs + 29 MEDs + 22 LOWs, 13 files deleted)~~ DONE
 - ~~Ship v3.78 (improvement day: 6 performance fixes, CI/CD pipeline, +52 tests)~~ DONE
 - ~~Ship v3.79 (full strict linting: ruff 28 rules, mypy strict, pyright strict, pre-commit 12 hooks)~~ DONE
+- ~~Ship v3.80 (optimization pipeline parity: MAX partial exit delegation, CPCV per-market indicator params)~~ DONE
+- ~~Ship v3.81 (security audit: 10 HIGH + 42 MED + 44 LOW fixes, 7-agent parallel audit)~~ DONE
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 
