@@ -439,9 +439,7 @@ class TestFetchYahoo:
         # yfinance returns capitalized columns
         sample_df.columns = [c.capitalize() for c in sample_df.columns]
 
-        mock_ticker = type(
-            "MockTicker", (), {"history": lambda self, **kw: sample_df}
-        )()
+        mock_ticker = type("MockTicker", (), {"history": lambda self, **kw: sample_df})()
         mock_yf = type("MockYF", (), {"Ticker": lambda self, sym: mock_ticker})()
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
@@ -461,11 +459,7 @@ class TestFetchYahoo:
             mock_future = type(
                 "F",
                 (),
-                {
-                    "result": lambda self, timeout=None: (_ for _ in ()).throw(
-                        FTE("timeout")
-                    )
-                },
+                {"result": lambda self, timeout=None: (_ for _ in ()).throw(FTE("timeout"))},
             )()
             mock_pool.return_value.__enter__ = lambda s: s
             mock_pool.return_value.__exit__ = lambda s, *a: None
@@ -570,9 +564,7 @@ class TestFetchIBKR:
                 "volume": 1300,
             },
         ]
-        mock_connector = type(
-            "Conn", (), {"get_historical_data": lambda self, **kw: bars}
-        )()
+        mock_connector = type("Conn", (), {"get_historical_data": lambda self, **kw: bars})()
         fetcher._ibkr_connector = mock_connector
 
         result = fetcher._fetch_ibkr("AAPL", "5m", "1d")
@@ -1199,9 +1191,7 @@ class TestIsIbkrAvailable:
             "sys.modules",
             {
                 "src.ibkr.connector": MagicMock(
-                    IBKRConnector=MagicMock(
-                        side_effect=ConnectionRefusedError("refused")
-                    ),
+                    IBKRConnector=MagicMock(side_effect=ConnectionRefusedError("refused")),
                     IB_ASYNC_AVAILABLE=True,
                 )
             },
@@ -1615,76 +1605,75 @@ class TestFetchIBKRAdditional:
 
 
 class TestFetchBatchIBOnlyFiltering:
-    """Test that fetch_batch skips futures/forex/CFD symbols in Yahoo batch."""
+    """Test that fetch_batch includes futures/forex/CFD symbols in Yahoo batch."""
 
     @pytest.fixture
     def fetcher(self, tmp_path):
         return _make_fetcher(tmp_path)
 
-    def test_futures_symbols_excluded_from_yahoo_batch(self, fetcher):
-        """Futures symbols (MES-FUT) are excluded from Yahoo batch and return None."""
+    def test_futures_symbols_included_in_yahoo_batch(self, fetcher):
+        """Futures symbols (MES-FUT) are included in Yahoo batch via ticker conversion."""
         mock_yf = MagicMock()
-        # Build a batch df for the one Yahoo-compatible symbol
         dates = pd.date_range(end=pd.Timestamp.now(), periods=50, freq="5min")
         aapl_df = pd.DataFrame(
-            {
-                "Open": 175.0,
-                "High": 176.0,
-                "Low": 174.0,
-                "Close": 175.5,
-                "Volume": 5000,
-            },
+            {"Open": 175.0, "High": 176.0, "Low": 174.0, "Close": 175.5, "Volume": 5000},
             index=dates,
         )
-        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+        es_df = pd.DataFrame(
+            {"Open": 5800.0, "High": 5810.0, "Low": 5790.0, "Close": 5805.0, "Volume": 100},
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df, "ES=F": es_df}, axis=1)
         mock_yf.download.return_value = batch_df
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
-            results = fetcher.fetch_batch(
-                ["AAPL", "MES-FUT"], interval="5m", period="1d"
-            )
+            results = fetcher.fetch_batch(["AAPL", "MES-FUT"], interval="5m", period="1d")
 
-        assert "MES-FUT" in results
-        assert results["MES-FUT"] is None
-        # AAPL should still succeed
+        # Both symbols included in batch call
+        call_tickers = mock_yf.download.call_args.kwargs.get(
+            "tickers", mock_yf.download.call_args[1].get("tickers", [])
+        )
+        assert "ES=F" in call_tickers
         assert results.get("AAPL") is not None
+        assert results.get("MES-FUT") is not None
 
-    def test_forex_symbols_excluded_from_yahoo_batch(self, fetcher):
-        """Forex symbols (EURUSD-FX) are excluded from Yahoo batch and return None."""
+    def test_forex_symbols_included_in_yahoo_batch(self, fetcher):
+        """Forex symbols (EURUSD-FX) are included in Yahoo batch via ticker conversion."""
         mock_yf = MagicMock()
         dates = pd.date_range(end=pd.Timestamp.now(), periods=50, freq="5min")
         aapl_df = pd.DataFrame(
-            {
-                "Open": 175.0,
-                "High": 176.0,
-                "Low": 174.0,
-                "Close": 175.5,
-                "Volume": 5000,
-            },
+            {"Open": 175.0, "High": 176.0, "Low": 174.0, "Close": 175.5, "Volume": 5000},
             index=dates,
         )
-        batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+        eur_df = pd.DataFrame(
+            {"Open": 1.08, "High": 1.09, "Low": 1.07, "Close": 1.085, "Volume": 0},
+            index=dates,
+        )
+        batch_df = pd.concat({"AAPL": aapl_df, "EURUSD=X": eur_df}, axis=1)
         mock_yf.download.return_value = batch_df
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
-            results = fetcher.fetch_batch(
-                ["AAPL", "EURUSD-FX"], interval="5m", period="1d"
-            )
+            results = fetcher.fetch_batch(["AAPL", "EURUSD-FX"], interval="5m", period="1d")
 
-        assert results.get("EURUSD-FX") is None
+        call_tickers = mock_yf.download.call_args.kwargs.get(
+            "tickers", mock_yf.download.call_args[1].get("tickers", [])
+        )
+        assert "EURUSD=X" in call_tickers
+        assert results.get("EURUSD-FX") is not None
 
-    def test_all_ib_only_symbols_returns_none_results_without_api_call(self, fetcher):
-        """When ALL symbols are IB-only, no yf.download call is made."""
+    def test_all_ib_only_symbols_included_in_batch_download(self, fetcher):
+        """IB-only symbols (futures/forex) are included in yf.download batch."""
         mock_yf = MagicMock()
+        mock_yf.download.return_value = MagicMock(empty=True)
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
-            results = fetcher.fetch_batch(
-                ["MES-FUT", "EURUSD-FX"], interval="5m", period="1d"
-            )
+            fetcher.fetch_batch(["MES-FUT", "EURUSD-FX"], interval="5m", period="1d")
 
-        mock_yf.download.assert_not_called()
-        assert results.get("MES-FUT") is None
-        assert results.get("EURUSD-FX") is None
+        mock_yf.download.assert_called_once()
+        # Symbols converted to Yahoo tickers (ES=F, EURUSD=X)
+        call_args = mock_yf.download.call_args
+        assert "ES=F" in call_args.kwargs.get("tickers", call_args[1].get("tickers", []))
+        assert "EURUSD=X" in call_args.kwargs.get("tickers", call_args[1].get("tickers", []))
 
     def test_all_symbols_cached_skips_yf_download(self, fetcher):
         """When all symbols are in OHLCV cache, yf.download is never called."""
@@ -1854,9 +1843,7 @@ class TestFetchBatchSingleSymbol:
         mock_yf.download.return_value = batch_df
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
-            results = fetcher.fetch_batch(
-                ["AAPL", "FAKE123"], interval="5m", period="1d"
-            )
+            results = fetcher.fetch_batch(["AAPL", "FAKE123"], interval="5m", period="1d")
 
         # FAKE123 should not be in multi-index and should be None
         assert results.get("FAKE123") is None
@@ -2262,9 +2249,7 @@ class TestFetchBatchParsingEdgeCases:
 
         # NOTREAL is not in the MultiIndex, so it should fail gracefully
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
-            results = fetcher.fetch_batch(
-                ["AAPL", "MSFT", "NOTREAL"], interval="5m", period="1d"
-            )
+            results = fetcher.fetch_batch(["AAPL", "MSFT", "NOTREAL"], interval="5m", period="1d")
 
         assert results["AAPL"] is not None
         assert results["MSFT"] is not None
@@ -2330,7 +2315,7 @@ class TestFetchBatchParsingEdgeCases:
 
 
 class TestFetchBatchIBOnlySequentialFetch:
-    """Test the IB-only sequential fetch at the end of fetch_batch (lines 686-703)."""
+    """Test the retry fetch for symbols that failed in the batch download."""
 
     @pytest.fixture
     def fetcher(self, tmp_path):
@@ -2364,9 +2349,7 @@ class TestFetchBatchIBOnlySequentialFetch:
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
             with patch.object(fetcher, "fetch", return_value=futures_df) as fetch_mock:
-                results = fetcher.fetch_batch(
-                    ["AAPL", "MES-FUT"], interval="5m", period="1d"
-                )
+                results = fetcher.fetch_batch(["AAPL", "MES-FUT"], interval="5m", period="1d")
 
         # MES-FUT should have been fetched individually
         fetch_mock.assert_called_once_with("MES-FUT", interval="5m", period="1d")
@@ -2393,9 +2376,7 @@ class TestFetchBatchIBOnlySequentialFetch:
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
             with patch.object(fetcher, "fetch", side_effect=Exception("IB error")):
-                results = fetcher.fetch_batch(
-                    ["AAPL", "EURUSD-FX"], interval="5m", period="1d"
-                )
+                results = fetcher.fetch_batch(["AAPL", "EURUSD-FX"], interval="5m", period="1d")
 
         # EURUSD-FX should remain None after the individual fetch fails
         assert results["EURUSD-FX"] is None
@@ -2421,9 +2402,7 @@ class TestFetchBatchIBOnlySequentialFetch:
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
             with patch.object(fetcher, "fetch", return_value=pd.DataFrame()):
-                results = fetcher.fetch_batch(
-                    ["AAPL", "MES-FUT"], interval="5m", period="1d"
-                )
+                results = fetcher.fetch_batch(["AAPL", "MES-FUT"], interval="5m", period="1d")
 
         assert results["MES-FUT"] is None
 
@@ -2474,9 +2453,7 @@ class TestFetchIBKRSymbolRouting:
         mock_fx_spec.ib_base = "EUR"
         mock_fx_spec.ib_quote = "USD"
 
-        with patch(
-            "src.core.symbol_registry.get_forex_spec", return_value=mock_fx_spec
-        ):
+        with patch("src.core.symbol_registry.get_forex_spec", return_value=mock_fx_spec):
             result = ibkr_fetcher._fetch_ibkr("EURUSD-FX", "5m", "1d")
 
         assert result is not None
@@ -2515,9 +2492,7 @@ class TestFetchIBKRSymbolRouting:
         mock_fut_spec.ib_symbol = "MES"
         mock_fut_spec.currency = "USD"
 
-        with patch(
-            "src.core.symbol_registry.get_contract_spec", return_value=mock_fut_spec
-        ):
+        with patch("src.core.symbol_registry.get_contract_spec", return_value=mock_fut_spec):
             result = ibkr_fetcher._fetch_ibkr("MES-FUT", "5m", "1d")
 
         assert result is not None
@@ -2596,9 +2571,7 @@ class TestFetchIBKRSymbolRouting:
         mock_fut_spec.ib_symbol = "MES"
         mock_fut_spec.currency = "USD"
 
-        with patch(
-            "src.core.symbol_registry.get_contract_spec", return_value=mock_fut_spec
-        ):
+        with patch("src.core.symbol_registry.get_contract_spec", return_value=mock_fut_spec):
             result = ibkr_fetcher._fetch_ibkr("MES-FUT", "4h", "5d")
 
         assert result is not None
@@ -2640,12 +2613,12 @@ class TestFetchIBKRSymbolRouting:
             result = ibkr_fetcher._fetch_ibkr(symbol, "5m", "1d")
 
             assert result is not None, f"Failed for {symbol}"
-            assert (
-                calls["exchange"] == expected_exchange
-            ), f"Wrong exchange for {symbol}: {calls['exchange']}"
-            assert (
-                calls["currency"] == expected_currency
-            ), f"Wrong currency for {symbol}: {calls['currency']}"
+            assert calls["exchange"] == expected_exchange, (
+                f"Wrong exchange for {symbol}: {calls['exchange']}"
+            )
+            assert calls["currency"] == expected_currency, (
+                f"Wrong currency for {symbol}: {calls['currency']}"
+            )
 
     def test_fetch_ibkr_asian_exchange_mapping(self, ibkr_fetcher):
         """Asian stock suffixes map to correct exchanges and currencies."""
@@ -2671,12 +2644,12 @@ class TestFetchIBKRSymbolRouting:
             result = ibkr_fetcher._fetch_ibkr(symbol, "5m", "1d")
 
             assert result is not None, f"Failed for {symbol}"
-            assert (
-                calls["exchange"] == expected_exchange
-            ), f"Wrong exchange for {symbol}: {calls['exchange']}"
-            assert (
-                calls["currency"] == expected_currency
-            ), f"Wrong currency for {symbol}: {calls['currency']}"
+            assert calls["exchange"] == expected_exchange, (
+                f"Wrong exchange for {symbol}: {calls['exchange']}"
+            )
+            assert calls["currency"] == expected_currency, (
+                f"Wrong currency for {symbol}: {calls['currency']}"
+            )
 
     def test_fetch_ibkr_interval_mapping(self, ibkr_fetcher):
         """All supported intervals map correctly to IBKR bar sizes."""
@@ -2704,9 +2677,9 @@ class TestFetchIBKRSymbolRouting:
             result = ibkr_fetcher._fetch_ibkr("AAPL", yahoo_interval, "1d")
 
             assert result is not None, f"Failed for interval {yahoo_interval}"
-            assert (
-                calls["bar_size"] == expected_ib_interval
-            ), f"Wrong bar_size for {yahoo_interval}: {calls['bar_size']}"
+            assert calls["bar_size"] == expected_ib_interval, (
+                f"Wrong bar_size for {yahoo_interval}: {calls['bar_size']}"
+            )
 
     def test_fetch_ibkr_broken_pipe_marks_disconnected(self, ibkr_fetcher):
         """BrokenPipeError marks IBKR as disconnected."""

@@ -111,9 +111,7 @@ class TestUnifiedSignalScorer:
         """Test stop loss is below price for long signals."""
         # Force a long signal by manipulating data
         sample_data = sample_data.copy()
-        sample_data["close"] = sample_data["close"] * np.linspace(
-            0.9, 1.1, len(sample_data)
-        )
+        sample_data["close"] = sample_data["close"] * np.linspace(0.9, 1.1, len(sample_data))
 
         signal = scorer.generate_signal(sample_data, "TEST")
 
@@ -406,22 +404,18 @@ class TestForexMeanReversion:
         # For forex, stop should be ATR-based only, giving R:R >= 1.0
         if signal.risk_reward > 0:
             assert signal.risk_reward >= 1.0, (
-                f"Forex R:R {signal.risk_reward:.2f} too low — "
-                f"price*0.02 floor likely still active"
+                f"Forex R:R {signal.risk_reward:.2f} too low — price*0.02 floor likely still active"
             )
 
-    def test_forex_oversold_scores_positive(self, scorer, forex_oversold_data):
-        """Oversold forex should produce a positive score (mean-reversion long bias)."""
+    def test_forex_oversold_has_positive_reversion(self, scorer, forex_oversold_data):
+        """Oversold forex should produce a positive reversion component."""
         signal = scorer.generate_signal(forex_oversold_data, "EURUSD-FX")
-        # With 60% reversion weight and oversold conditions, score should be positive
-        # (synthetic data may not reach LONG threshold, but direction must be correct)
-        assert (
-            signal.score > 0
-        ), f"Expected positive score for oversold forex, got {signal.score:.1f}"
-        # Verify reversion component is the dominant positive contributor
-        assert (
-            signal.components["reversion"] > 20
-        ), f"Expected strong reversion signal, got {signal.components['reversion']:.1f}"
+        # With balanced weights (30% reversion), the overall score may be negative
+        # if trend/momentum are bearish — this is correct behavior.
+        # But the reversion component itself should be positive for oversold conditions.
+        assert signal.components["reversion"] > 20, (
+            f"Expected strong reversion signal, got {signal.components['reversion']:.1f}"
+        )
 
     def test_forex_stop_is_atr_based(self, scorer, forex_oversold_data):
         """Forex stop distance should be small relative to price (ATR-based, not 2%)."""
@@ -457,9 +451,9 @@ class TestForexMeanReversion:
             stop_distance = abs(signal.price - signal.stop_loss)
             min_floor = signal.price * 0.005
             # Stock stop should be at least the 0.5% floor
-            assert (
-                stop_distance >= min_floor * 0.95
-            ), f"Stock stop {stop_distance:.4f} below 0.5% floor {min_floor:.4f}"
+            assert stop_distance >= min_floor * 0.95, (
+                f"Stock stop {stop_distance:.4f} below 0.5% floor {min_floor:.4f}"
+            )
 
 
 class TestMacroScorerIntegration:

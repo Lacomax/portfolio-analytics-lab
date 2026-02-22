@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.83.0 (2026-02-23) — Fix batch fetch timeout + rebalance forex scoring weights
+
+### Fixed
+- **Batch fetch timeout**: All 94 IB-only symbols (forex/futures/CFDs) were fetched individually with 12s rate limiter, causing guaranteed timeout (1,128s > 300s limit). Now included in single `yf.download()` batch call (~18s for 102 symbols).
+- **Forex signal drought**: FOREX_WEIGHTS were 65% mean-reversion heavy, producing near-zero scores. Rebalanced to trend-following + mean-reversion blend (trend=0.30, momentum=0.25, volatility=0.15, volume=0.00, reversion=0.30). Result: 39 forex signals vs 0 previously.
+
+### Changed
+- `hybrid_fetcher.py`: Removed separate IB-only individual fetch path; all symbols go through `yf.download()` batch. Simplified fallback retry to cover any failed symbol (not just IB-only).
+- `unified_scorer.py`: FOREX_WEIGHTS rebalanced from `{trend:0.10, mom:0.15, vol:0.10, volume:0.00, rev:0.65}` to `{trend:0.30, mom:0.25, vol:0.15, volume:0.00, rev:0.30}`.
+- Updated 4 test methods in `test_hybrid_fetcher.py` and 1 in `test_unified_scorer.py` to match new behavior.
+
+---
+
 ## v3.82.0 (2026-02-22) — Enable short selling + CARVER 15% cap + doc corrections
 
 ### Changed

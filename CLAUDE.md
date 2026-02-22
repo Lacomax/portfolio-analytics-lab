@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-23**: v3.83.0 — Fix batch fetch timeout (all symbols via single yf.download, ~18s vs 1,128s timeout) + rebalance forex weights (trend-following blend, 39 signals vs 0). 4 files, 99 ins / 131 del.
+**2026-02-22**: v3.82.0 — Enable short selling + CARVER 15% cap + 10 doc corrections in Trading_Bot_Workflow_Reference.md.
 **2026-02-22**: v3.81.0 — Security audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes across 39 files. NaN/price guards, fail-close entry filters, TOCTOU fixes (FileLock), Telegram button_callback auth, HTML injection prevention, path traversal, pickle safety, dashboard CSP+SRI. 3,411 tests green.
-**2026-02-22**: v3.80.0 — Optimization pipeline parity: MAX partial exit delegates to core `check_smart_partial_exit()` (was hardcoded constants). CPCV now uses per-market optimized indicator params from Step 1. Crypto removed from STAGED_MARKETS (EU IB restriction). 9 CPCV config updates. 5 constants removed.
-**2026-02-21**: v3.79.0 — Full strict linting: ruff 8→28 rule groups (line-length 100, target py3.11), mypy strict full project (was src/core/ only), pyright strict. 574 fixes (311 DTZ + 246 ruff + 17 pyright). Pre-commit hooks: ruff+mypy+pyright+pytest. CI/CD: all 4 jobs strict. 104 files changed, 3,411 tests green.
 
 ---
 

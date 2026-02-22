@@ -164,14 +164,15 @@ for _name, _weights in [
             _total,
         )
 
-# Forex mean-reversion weights: heavy reversion bias for ranging FX pairs
+# Forex balanced weights: trend-following + mean-reversion blend
 # Volume = 0 because Yahoo forex volume is meaningless (OTC market, no real volume)
+# Previous MR-heavy (65% reversion) produced only 3/39 signals — too few entries
 FOREX_WEIGHTS: dict[str, float] = {
-    "trend": 0.10,
-    "momentum": 0.15,
-    "volatility": 0.10,
+    "trend": 0.30,
+    "momentum": 0.25,
+    "volatility": 0.15,
     "volume": 0.00,
-    "reversion": 0.65,
+    "reversion": 0.30,
 }
 FOREX_STOP_MULT: float = 1.5
 FOREX_TARGET_MULT: float = 2.5
