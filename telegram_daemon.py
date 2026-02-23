@@ -608,32 +608,50 @@ class TradingTelegramBot:
         """
         positions = pdata.get("position_details", [])
         trades = pdata.get("trades_history", [])
-
-        # Realized P&L GROSS — derive from state's running balance which is
-        # always correct (tracks actual cash flows on every entry/exit).
-        # Previous approach (exit_p - entry_p) * shares * mult had 2 bugs:
-        #   1. Futures trades missing multiplier field → 100x undercount
-        #   2. pnl field inconsistently net/gross → double-counted fees
+        initial_cap = pdata.get("initial_capital", 10000)
+        cash = pdata.get("cash", initial_cap)
         committed_fees = pdata.get("total_commissions", 0)
-        state_total_pnl = pdata.get("total_pnl", 0)
-        # state_total_pnl = realized_gross - committed_fees, so:
-        realized_gross = state_total_pnl + committed_fees
 
-        # Unrealized P&L GROSS = price diff only
+        # Equity = cash + position_value(live) — same formula as dashboard
+        # and portfolio.get_equity(). This is the single source of truth.
+        position_value = 0.0
         unrealized_gross = 0.0
         open_entry_fees = 0.0
         for pos in positions:
             symbol = pos.get("symbol", "")
-            price = live_prices.get(symbol, pos.get("current_price", pos.get("entry_price", 0)))
-            unrealized_gross += self._calc_position_pnl(pos, float(price or 0.0))
+            live_price = live_prices.get(
+                symbol, pos.get("current_price", pos.get("entry_price", 0))
+            )
+            live_price = float(live_price or 0.0)
+            margin = float(pos.get("margin_cost", 0) or 0)
+            entry = float(pos.get("entry_price", 0) or 0)
+            shares = float(pos.get("shares", 0) or 0)
+            mult = float(pos.get("multiplier", 1) or 1)
+            direction = pos.get("direction", "long")
+            # Position value (margin-aware) — mirrors _calc_position_value
+            if margin > 0:
+                d_sign = 1 if direction == "long" else -1
+                pnl = shares * (live_price - entry) * mult * d_sign
+                position_value += margin * shares + pnl
+            elif direction == "long":
+                position_value += shares * live_price * mult
+            else:
+                position_value += shares * (2 * entry - live_price) * mult
+            # Unrealized P&L GROSS = price diff only
+            unrealized_gross += self._calc_position_pnl(pos, live_price)
             open_entry_fees += pos.get("entry_commission", 0)
+
+        equity = cash + position_value
 
         # Fees: committed (entry+exit of closed) + estimated exit for open
         estimated_exit_fees = open_entry_fees  # estimate: exit comm ≈ entry comm
         total_fees = committed_fees + estimated_exit_fees
 
-        # Total P&L = Realized(gross) + Unrealized(gross) - All Fees
-        total_pnl = realized_gross + unrealized_gross - total_fees
+        # Total P&L NET = equity - initial (always consistent)
+        total_pnl = equity - initial_cap
+
+        # Realized = total_pnl + fees - unrealized (derived, avoids double-counting)
+        realized_gross = total_pnl + total_fees - unrealized_gross
 
         # Win/Loss stats - FIX (2026-02-05): Use calc_closed_trades_stats for partial exit handling
         # This combines trades by position_id so partial + final exits count as ONE position
@@ -646,13 +664,6 @@ class TradingTelegramBot:
         avg_loss = trade_stats["avg_loss"]
         # Win rate only counts decisive trades (wins + losses), excludes breakevens
         decisive_trades = wins + losses
-
-        # Read initial_capital from state
-        initial_cap = pdata.get("initial_capital", 10000)
-        # Recompute equity from live P&L breakdown so it always matches
-        # the displayed Real+Unrl-Fees breakdown (avoids stale stored equity
-        # when live prices have moved since last daemon state write)
-        equity = initial_cap + total_pnl
 
         # Portfolio Heat = Total $ at risk if ALL stops hit / equity * 100
         # Use trailing_stop (current effective stop) when available
@@ -672,7 +683,7 @@ class TradingTelegramBot:
 
         return {
             "equity": equity,
-            "cash": pdata.get("cash", initial_cap),
+            "cash": cash,
             "realized": realized_gross,
             "unrealized": unrealized_gross,
             "fees": total_fees,
