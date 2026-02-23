@@ -991,6 +991,17 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 ---
 
+## 96. Ruff ARG002 Auto-Fix Breaks Keyword Arguments (v3.83.0)
+
+- **Severity**: CRITICAL (silently prevents ALL position entries)
+- **What happened**: Ruff's `ARG002` (unused method argument) flagged `df` in `enter_position()`. The auto-fix renamed `df` → `_df` (underscore prefix convention). However, the caller passed `df=...` as a keyword argument, which no longer matched the renamed parameter `_df`. This caused `TypeError: got an unexpected keyword argument 'df'` on every entry attempt across all 5 portfolios.
+- **Detection**: Zero new entries for hours despite strong signals. Error visible in `logs/paper_trader_v4.log` but swallowed by generic `except Exception` in the main loop.
+- **Fix**: Renamed `_df` back to `df` and added `# noqa: ARG002` to suppress the lint warning.
+- **Rule**: **NEVER auto-rename public method parameters** to suppress ARG002. If a parameter is part of the method's public interface (called with keyword args), use `# noqa: ARG002` instead. The underscore prefix convention (`_param`) is only safe for truly internal parameters never passed by name.
+- **Prevention**: After any ruff auto-fix session, search for renamed parameters: `git diff | grep "^[-+].*_\w\+:.*="` and verify no callers use the old name as a keyword argument.
+
+---
+
 ## Test Conventions
 
 ### Default Test Execution
