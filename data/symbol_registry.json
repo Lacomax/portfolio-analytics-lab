@@ -3518,7 +3518,7 @@
     "currency": "GBP",
     "market_hours": "UK",
     "timeframe": "4h",
-    "fallback_fx_rate": 0.0127,
+    "fallback_fx_rate": 1.27,
     "exchange_suffix": ".L"
   },
   "IBUS30-CFD": {
@@ -6679,7 +6679,7 @@
     "currency": "GBP",
     "market_hours": "UK",
     "timeframe": "4h",
-    "fallback_fx_rate": 0.0127,
+    "fallback_fx_rate": 1.27,
     "exchange_suffix": ".L"
   },
   "VX-FUT": {

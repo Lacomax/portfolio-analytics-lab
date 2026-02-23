@@ -260,19 +260,11 @@ def import_ib_position(
             )
             return equity, cash, total_commissions
 
-    # Bug prevention #66: IB reports .L stocks in GBP (pounds) but
-    # get_price_in_usd() expects Yahoo convention (GBp = pence).
-    # Must multiply by 100 to align before USD conversion.
-    ib_currency = pos_data.get("currency", "")
-    if ib_currency == "GBP" and yahoo_sym.endswith(".L"):
-        avg_cost_native *= 100  # GBP pounds -> GBp pence
-        _log.info(
-            "[IMPORT] %s: IB currency=GBP, Yahoo uses pence → "
-            "adjusted avg_cost %.2f GBP -> %.2f GBp",
-            yahoo_sym,
-            avg_cost_native / 100,
-            avg_cost_native,
-        )
+    # IB reports .L prices in the contract's native currency — GBp (pence)
+    # for most stocks (primaryExchange=LSE) or GBP (pounds) for some ETFs
+    # (primaryExchange=LSEETF). The symbol_registry's fallback_fx_rate is
+    # already set correctly per symbol: 0.0127 for pence, 1.27 for pounds.
+    # No multiplication needed — get_price_in_usd() handles the conversion.
 
     # Convert IB's avg_cost from native currency to USD (bug prevention #37).
     # IB reports avg_cost in the contract's trading currency (JPY for IBJP225-CFD,

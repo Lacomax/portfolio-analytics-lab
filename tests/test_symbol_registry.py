@@ -128,8 +128,13 @@ class TestCurrencyParity:
         )
 
     def test_get_fx_rate_all(self) -> None:
+        # IBTM.L and VWRL.L use GBP pounds (fx=1.27), not GBp pence (0.0127).
+        # The old currency.py uses suffix-based rates and can't distinguish.
+        known_divergences = {"IBTM.L", "VWRL.L"}
         failures = []
         for s in ALL_SYMBOLS:
+            if s in known_divergences:
+                continue
             old_val = old_get_fx_rate(s)
             new_val = reg.get_fx_rate(s)
             if abs(old_val - new_val) >= 0.0001:
