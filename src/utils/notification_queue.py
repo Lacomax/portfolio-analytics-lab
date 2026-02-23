@@ -429,19 +429,19 @@ def format_notification_message(notif: dict[str, Any]) -> str:
         # Quality short code: E/G/F/P
         quality_code = {"EXCELLENT": "E", "GOOD": "G", "FAIR": "F", "POOR": "P"}.get(quality, "")
 
-        # Build message - removed green emoji per user request (2026-02-04)
+        # Build message — no emojis on entries (clean, distraction-free)
         msg = f"<b>ENTRY {direction}</b> | {portfolio}\n"
         msg += "━━━━━━━━━━━━━━━━━━\n"
         msg += f"<b>[{market}] {symbol}</b> @ {fmt_price(price)}\n"
-        msg += f"📊 {fmt_shares(shares)} shares (${position_value:,.0f})\n"
-        msg += f"🛑 Stop: {fmt_price(stop_loss)} ({stop_pct:+.1f}% | -${risk_amount:.0f})\n"
+        msg += f"{fmt_shares(shares)} shares (${position_value:,.0f})\n"
+        msg += f"Stop: {fmt_price(stop_loss)} ({stop_pct:+.1f}% | -${risk_amount:.0f})\n"
 
         if target > 0:
             target_pct = ((target - price) / price * 100) if price else 0
             if direction == "SHORT":
                 target_pct = -target_pct
             target_profit = notif.get("target_amount", abs(target - price) * shares)
-            msg += f"🎯 Target: {fmt_price(target)} ({target_pct:+.1f}% | +${target_profit:.0f})\n"
+            msg += f"Target: {fmt_price(target)} ({target_pct:+.1f}% | +${target_profit:.0f})\n"
 
         # Score, R:R, and Quality info
         info_parts = []
@@ -452,7 +452,7 @@ def format_notification_message(notif: dict[str, Any]) -> str:
         if quality_code:
             info_parts.append(f"Q:{quality_code}")
         if info_parts:
-            msg += f"📈 {' | '.join(info_parts)}"
+            msg += " | ".join(info_parts)
 
         return msg
 
@@ -510,12 +510,12 @@ def format_notification_message(notif: dict[str, Any]) -> str:
         reason_map = {
             "TRAILING_STOP": "Trailing Stop",
             "STOP_LOSS": "Stop Loss",
-            "TARGET": "Target 🎯",
+            "TARGET": "Target",
             "US_MARKET_CLOSE": "Cierre mercado US",
-            "TIME_EXIT": "Time exit ⏰",
+            "TIME_EXIT": "Time exit",
             "PARTIAL_PROFIT": "Parcial",
-            "FRIDAY_CLOSE": "Cierre Viernes 📅",
-            "PROTECTIVE_CLOSE": "Cierre Protector 🛡️",
+            "FRIDAY_CLOSE": "Cierre Viernes",
+            "PROTECTIVE_CLOSE": "Cierre Protector",
         }
 
         # Handle composite reasons like "EOD_CLOSE (EOD close (JP closes at 15:00))"
@@ -533,17 +533,17 @@ def format_notification_message(notif: dict[str, Any]) -> str:
         else:
             friendly_reason = reason_map.get(reason, reason)
 
-        # Build message with emoji based on P&L
+        # Build message — only P&L color emoji (red/green)
         emoji = "🔴" if pnl < 0 else "🟢" if pnl > 0 else "⚪"
         msg = f"{emoji} <b>EXIT {direction}</b> | {portfolio}\n"
         msg += "━━━━━━━━━━━━━━━━━━\n"
         msg += f"<b>[{market}] {symbol}</b>\n"
-        msg += f"💰 P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)\n"
+        msg += f"P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)\n"
 
         if duration_str:
-            msg += f"⏱️ Hold: {duration_str}\n"
+            msg += f"Hold: {duration_str}\n"
 
-        msg += f"📍 {friendly_reason}"
+        msg += f"{friendly_reason}"
         if time_str:
             msg += f" ({time_str})"
 
@@ -580,7 +580,7 @@ def format_notification_message(notif: dict[str, Any]) -> str:
             f"🟡 <b>PARTIAL EXIT</b> | {portfolio}\n"
             f"━━━━━━━━━━━━━━━━━━\n"
             f"<b>[{market}] {symbol}</b> +{pnl_pct:.1f}%{pnl_display}\n"
-            f"✅ {shares_pct:.0f}% cerrado | 🛡️ Stop → BE\n"
+            f"{shares_pct:.0f}% cerrado | Stop → BE\n"
             f"Runner activo"
         )
 
