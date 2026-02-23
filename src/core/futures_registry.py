@@ -44,13 +44,9 @@ class FuturesContractSpec:
     margin_per_contract: float  # Approximate initial margin
     commission_per_side: float  # Flat commission per contract per side
     cycle: str  # "monthly" or "quarterly"
-    expiry_rule: (
-        str  # "third_friday", "third_wednesday", "last_business_day", "last_friday"
-    )
+    expiry_rule: str  # "third_friday", "third_wednesday", "last_business_day", "last_friday"
     roll_days: int = 5  # Days before expiry to trigger roll
-    asset_subclass: str = (
-        ""  # "equity_index", "commodity", "volatility", "rates", "crypto"
-    )
+    asset_subclass: str = ""  # "equity_index", "commodity", "volatility", "rates", "crypto"
     trading_class: str = ""  # IB tradingClass for disambiguation (VX, FESX)
 
 
@@ -189,16 +185,17 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
     "SIL-FUT": FuturesContractSpec(
         symbol="SIL-FUT",
         yahoo_ticker="SI=F",
-        ib_symbol="SIL",
+        ib_symbol="SI",  # IB uses SI + tradingClass=SIL (Micro Silver 1000oz)
         ib_exchange="COMEX",
         currency="USD",
-        multiplier=5000.0,
-        margin_per_contract=12000.0,
+        multiplier=1000.0,  # Micro Silver = 1/5th of full Silver (5000oz)
+        margin_per_contract=2400.0,  # ~1/5th of full Silver margin
         commission_per_side=1.50,
         cycle="bimonthly_even",  # COMEX silver: Feb/Apr/Jun/Aug/Oct/Dec (like gold)
         expiry_rule="third_last_biz_day",  # COMEX: 3rd-to-last biz day
         roll_days=5,
         asset_subclass="commodity",
+        trading_class="SIL",  # Disambiguate Micro Silver from full Silver (SI)
     ),
     # NOTE: Full-size natural gas (10,000 MMBtu). Margin $2,500 allows 1
     # contract at $12.5K+ equity. High notional exposure -- dual-cap sizing
@@ -371,14 +368,14 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
     "BZ-FUT": FuturesContractSpec(
         symbol="BZ-FUT",
         yahoo_ticker="BZ=F",
-        ib_symbol="BRN",  # IBKR uses BRN on ICEEU, NOT BZ
-        ib_exchange="ICEEU",
+        ib_symbol="BZ",  # NYMEX Brent Last Day Financial (paper acct; BRN on ICEEU needs permissions)
+        ib_exchange="NYMEX",
         currency="USD",
         multiplier=1000.0,
         margin_per_contract=8000.0,
         commission_per_side=1.50,
         cycle="monthly",
-        expiry_rule="last_business_day",
+        expiry_rule="three_biz_before_25th_prior",  # BZ settles in prior month like MCL
         roll_days=5,
         asset_subclass="commodity",
     ),
@@ -438,6 +435,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         expiry_rule="third_last_biz_day",
         roll_days=5,
         asset_subclass="commodity",
+        trading_class="SI",  # Disambiguate full Silver from Micro Silver (SIL)
     ),
     "PL-FUT": FuturesContractSpec(
         symbol="PL-FUT",

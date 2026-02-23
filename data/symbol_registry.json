@@ -1755,8 +1755,8 @@
     "region": "global",
     "market_group": "futures",
     "yahoo": "BZ=F",
-    "ib_symbol": "BRN",
-    "ib_exchange": "ICEEU",
+    "ib_symbol": "BZ",
+    "ib_exchange": "NYMEX",
     "ib_sec_type": "FUT",
     "currency": "USD",
     "market_hours": "CME",
@@ -1766,7 +1766,7 @@
     "margin": 8000.0,
     "commission": 1.5,
     "expiry_cycle": "monthly",
-    "expiry_rule": "last_business_day",
+    "expiry_rule": "three_biz_before_25th_prior",
     "roll_days": 5,
     "asset_subclass": "commodity"
   },
@@ -5728,7 +5728,8 @@
     "asset_subclass": "commodity",
     "correlated_with": [
       "SIL-FUT"
-    ]
+    ],
+    "trading_class": "SI"
   },
   "SIE.DE": {
     "name": "Siemens",
@@ -5751,15 +5752,15 @@
     "region": "global",
     "market_group": "futures",
     "yahoo": "SI=F",
-    "ib_symbol": "SIL",
+    "ib_symbol": "SI",
     "ib_exchange": "COMEX",
     "ib_sec_type": "FUT",
     "currency": "USD",
     "market_hours": "CME",
     "timeframe": "4h",
     "fallback_fx_rate": 1.0,
-    "multiplier": 5000.0,
-    "margin": 12000.0,
+    "multiplier": 1000.0,
+    "margin": 2400.0,
     "commission": 1.5,
     "expiry_cycle": "bimonthly_even",
     "expiry_rule": "third_last_biz_day",
@@ -5768,7 +5769,8 @@
     "correlated_with": [
       "MGC-FUT",
       "SI-FUT"
-    ]
+    ],
+    "trading_class": "SIL"
   },
   "SMCI": {
     "name": "Super Micro",
