@@ -163,6 +163,15 @@ Classified as "international" for priority purposes (same .L/.DE suffixes).
 
 **Bypass**: Crypto, futures, and forex skip market-open checks (24/7 or near-24/7 markets).
 
+**CBOT Grain Futures Exception (ZC/ZW/ZS)**: While CME/CBOT/NYMEX/COMEX are listed as
+near-24h (18:00-17:00 ET), CBOT grain futures have restricted hours with significant gaps:
+- **Session 1**: Sun 7PM - Mon 7:45AM ET (overnight)
+- **Session 2**: Mon 8:30AM - 1:20PM ET (day session)
+- **5h40m afternoon gap** (2:20PM - 8PM ET) and **45min morning gap** (8:45AM - 9:30AM ET)
+- These are NOT nearly-24h like ES, NQ, CL, GC, or other CME/CBOT products.
+- The bypass still applies (no market-open filter), but stale quotes during gaps may affect
+  signal quality and stop monitoring.
+
 ---
 
 ## Slide 7: Yahoo Finance Fetch
@@ -1081,6 +1090,10 @@ Logic: When trail stop hit, check for opposing signal. If NO opposing signal (ab
 | 5 | VIX protection | Current VIX <= 30.0 (fail-close: assume 35 if unknown) |
 
 **ALL 5 layers must pass** to hold overnight. Any failure -> force EOD close.
+
+**IB Live Parity** (v3.86.0+): IB Live V4 now uses the same 5-layer overnight holding
+logic as the paper trader (enabled + Mon-Thu + P&L >= -2% + VIX <= 30). Previously IB Live
+did not have overnight hold checks.
 
 **Friday**: ALWAYS close ALL markets (no weekend gap risk). Each market has its own early-close time:
 - US: 15:30 ET, UK: 16:00 GMT, EU: 17:00 CET, JP: 14:30 JST, HK: 15:30 HKT, Default: 15:30

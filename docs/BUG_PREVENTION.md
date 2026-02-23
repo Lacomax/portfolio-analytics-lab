@@ -1088,6 +1088,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: When adding any futures symbol, verify whether Yahoo quotes in cents or dollars. If cents: `multiplier = contract_size / 100`. If dollars: `multiplier = contract_size`. Always validate with the `price * multiplier` sanity check.
 - **Related**: Bug #18/#23 (futures margin-based sizing), Bug #71 (IB avgCost includes multiplier), Bug #99 (100x denomination mismatch pattern).
 
+## 101. CBOT Grain Futures Market Hours Gap (v3.87.0)
+
+- **Pattern**: CBOT grain futures (ZC/ZW/ZS) have two trading sessions with a **5h40m afternoon gap** (1:20-7:00 PM CT / 2:20-8:00 PM ET) and a **45min morning gap** (7:45-8:30 AM CT / 8:45-9:30 AM ET). The scanner blanket-exempted ALL futures from `is_market_open()` on the assumption "CME futures ~23h". This caused repeated order failures during closed hours (6+ attempts, PendingSubmit→cancel→retry loop).
+- **Severity**: HIGH — creates noisy retry loops (6+ failed order attempts per scan cycle), wastes API rate limit, floods logs with PendingSubmit→cancel sequences, and can trigger IB rate-limiting or temporary bans.
+- **Detection**: Look for repeated PendingSubmit→cancelled order patterns in `logs/ib_live_v4.log` during afternoon/evening hours:
+  ```
+  # Symptom: repeated failed orders for grain futures between 2:20-8:00 PM ET
+  WARN  ZC-FUT order PendingSubmit → Cancelled (market closed)
+  WARN  ZC-FUT order PendingSubmit → Cancelled (market closed)
+  WARN  ZC-FUT order PendingSubmit → Cancelled (market closed)
+  ```
+- **Fix**: Added `CBOT_GRAIN` market hours entry in market hours config, fixed `is_market_open()` to check breaks in overnight sessions, and split the scanner exemption so futures go through exchange-specific hour checks instead of blanket bypass.
+- **Rule**: When adding new futures, always verify individual exchange hours — don't assume all futures trade ~23h. CBOT grains have significant intraday gaps, and other exchanges (ICEEU, NYBOT) may have similar non-obvious session breaks. Check the exchange website for exact session times including breaks.
+- **Related**: Bug #7 (market hours/timezone bugs), Bug #38 (CFD market hours must map to underlying), Bug #47 (CFD indices are NOT 24h), Bug #72 (EOD close retry loop on closed markets).
+
 ---
 
 ## Test Conventions

@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.87.0 (2026-02-23) — CBOT Grain Market Hours + MAE/MFE Parity + IB Overnight Hold + UCITS Exchange
+
+### Fixed
+- **CRITICAL: CBOT grain futures (ZC/ZW/ZS) orders during closed hours**: Added `CBOT_GRAIN` market hours with 5h40m afternoon gap (2:20-8PM ET) and 45min morning gap (8:45-9:30AM ET). Fixed `is_market_open()` to check breaks in overnight sessions. Split scanner market-open exemption so futures go through exchange-specific hour checks.
+- **MAE/MFE missing futures multiplier** in Telegram `/trades` and dashboard closed trades table — dollar conversion now includes `* multiplier` for futures.
+- **MAE/MFE not including exit price** as data point — added `update_mae_mfe(price)` before Trade creation in all 4 exit paths (paper full/partial, IB full/closing).
+- **IB Live missing overnight hold check** — added `_check_overnight_hold()` to exit_executor.py with parity to paper trader's `_should_hold_overnight()` (5 conditions: enabled, Mon-Thu, P&L > -2%, VIX < 30).
+- **UCITS ETFs failing IB contract qualification** — `parse_symbol()` in symbol_router.py now overrides exchange from registry (SMART→LSEETF for CSPX.L, IWDA.L, EIMI.L, IGLN.L).
+
+### Changed
+- Scanner no longer blanket-exempts futures from market-open guard; `is_market_open()` handles each exchange's hours (CME ~23h passes naturally, CBOT grains rejected during gap).
+
+---
+
 ## v3.86.0 (2026-02-23) — Cent-Quoted Futures Multiplier Fix + Paper-IB Parity
 
 ### Fixed
