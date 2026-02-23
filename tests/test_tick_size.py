@@ -14,6 +14,7 @@ from src.ibkr.orders import (
     _tick_decimals,
     cache_ib_tick_table,
     get_tick_size,
+    round_to_tick_protective,
     round_to_tick_size,
 )
 
@@ -370,9 +371,7 @@ class TestIBTickCache:
     def test_fallback_to_hardcoded_when_no_cache(self):
         """Without cache, MiFID II RTS 11 fallback table is used."""
         assert "AZN.L" not in _ib_tick_cache
-        assert (
-            get_tick_size("AZN.L", 15187.0) == 20.0
-        )  # MiFID II: 10000-20000 → tick 20.0
+        assert get_tick_size("AZN.L", 15187.0) == 20.0  # MiFID II: 10000-20000 → tick 20.0
 
     def test_ib_cache_single_band(self):
         """Cache with a single band works."""
@@ -442,3 +441,204 @@ class TestIBTickCache:
         # 15187 is odd → round to nearest even (15186 or 15188)
         result = round_to_tick_size(15187.0, tick_size=tick)
         assert result == 15188.0  # 15187/2 = 7593.5 → rounds to 7594 → 15188
+
+
+# =============================================================================
+# New futures tick size tests (v3.83.0 — complete table)
+# =============================================================================
+
+
+class TestNewFuturesTickSizes:
+    """Tests for newly-added futures in _FUTURES_TICK_SIZES."""
+
+    # --- Grains (CBOT) — 1/4 cent = 0.25 ---
+    def test_futures_zw_wheat(self):
+        """ZW-FUT (wheat): tick=0.25 — root cause of IB Error 110."""
+        assert get_tick_size("ZW-FUT") == 0.25
+
+    def test_futures_zc_corn(self):
+        assert get_tick_size("ZC-FUT") == 0.25
+
+    def test_futures_zs_soybeans(self):
+        assert get_tick_size("ZS-FUT") == 0.25
+
+    # --- Full-size equity index futures ---
+    def test_futures_es(self):
+        assert get_tick_size("ES-FUT") == 0.25
+
+    def test_futures_nq(self):
+        assert get_tick_size("NQ-FUT") == 0.25
+
+    def test_futures_ym(self):
+        assert get_tick_size("YM-FUT") == 1.0
+
+    def test_futures_mym(self):
+        assert get_tick_size("MYM-FUT") == 1.0
+
+    def test_futures_rty(self):
+        assert get_tick_size("RTY-FUT") == 0.10
+
+    def test_futures_nkd(self):
+        assert get_tick_size("NKD-FUT") == 5.0
+
+    # --- Energy ---
+    def test_futures_cl(self):
+        assert get_tick_size("CL-FUT") == 0.01
+
+    def test_futures_bz(self):
+        assert get_tick_size("BZ-FUT") == 0.01
+
+    def test_futures_rb(self):
+        assert get_tick_size("RB-FUT") == 0.0001
+
+    def test_futures_ho(self):
+        assert get_tick_size("HO-FUT") == 0.0001
+
+    # --- Precious metals ---
+    def test_futures_gc(self):
+        assert get_tick_size("GC-FUT") == 0.10
+
+    def test_futures_si(self):
+        assert get_tick_size("SI-FUT") == 0.005
+
+    def test_futures_pl(self):
+        assert get_tick_size("PL-FUT") == 0.10
+
+    def test_futures_hg(self):
+        assert get_tick_size("HG-FUT") == 0.0005
+
+    # --- Softs (ICE US) ---
+    def test_futures_sb(self):
+        assert get_tick_size("SB-FUT") == 0.01
+
+    def test_futures_kc(self):
+        assert get_tick_size("KC-FUT") == 0.05
+
+    def test_futures_ct(self):
+        assert get_tick_size("CT-FUT") == 0.01
+
+    def test_futures_cc(self):
+        assert get_tick_size("CC-FUT") == 1.0
+
+    # --- Livestock ---
+    def test_futures_le(self):
+        assert get_tick_size("LE-FUT") == 0.025
+
+    def test_futures_he(self):
+        assert get_tick_size("HE-FUT") == 0.025
+
+    # --- Treasuries ---
+    def test_futures_zn(self):
+        assert get_tick_size("ZN-FUT") == 0.015625
+
+    def test_futures_zb(self):
+        assert get_tick_size("ZB-FUT") == 0.03125
+
+    def test_futures_zf(self):
+        assert get_tick_size("ZF-FUT") == 0.0078125
+
+    def test_futures_zt(self):
+        assert get_tick_size("ZT-FUT") == 0.0078125
+
+    # --- FX futures ---
+    def test_futures_6e(self):
+        assert get_tick_size("6E-FUT") == 0.00005
+
+    def test_futures_6j(self):
+        assert get_tick_size("6J-FUT") == 0.0000005
+
+    def test_futures_6b(self):
+        assert get_tick_size("6B-FUT") == 0.0001
+
+    def test_futures_6s(self):
+        assert get_tick_size("6S-FUT") == 0.0001
+
+    def test_futures_6a(self):
+        assert get_tick_size("6A-FUT") == 0.0001
+
+    def test_futures_6c(self):
+        assert get_tick_size("6C-FUT") == 0.00005
+
+    def test_futures_m6e(self):
+        assert get_tick_size("M6E-FUT") == 0.0001
+
+
+# =============================================================================
+# round_to_tick_protective tests (v3.83.0)
+# =============================================================================
+
+
+class TestRoundToTickProtective:
+    """Tests for directional tick rounding (SL/TP)."""
+
+    # --- Long stop-loss: rounds DOWN (more protective) ---
+    def test_long_sl_rounds_down(self):
+        """Long SL at 553.8625 with tick=0.25 → 553.75 (floor)."""
+        result = round_to_tick_protective(553.8625, 0.25, "long", "stop_loss")
+        assert result == 553.75
+
+    def test_long_sl_exact_tick(self):
+        """Already on a tick boundary → no change."""
+        result = round_to_tick_protective(553.75, 0.25, "long", "stop_loss")
+        assert result == 553.75
+
+    def test_long_sl_just_above_tick(self):
+        """553.76 with tick=0.25 → 553.75 (floor)."""
+        result = round_to_tick_protective(553.76, 0.25, "long", "stop_loss")
+        assert result == 553.75
+
+    # --- Long target: rounds DOWN (conservative) ---
+    def test_long_tp_rounds_down(self):
+        """Long TP at 560.13 with tick=0.25 → 560.00 (floor)."""
+        result = round_to_tick_protective(560.13, 0.25, "long", "target")
+        assert result == 560.00
+
+    # --- Short stop-loss: rounds UP (more protective) ---
+    def test_short_sl_rounds_up(self):
+        """Short SL at 553.8625 with tick=0.25 → 554.00 (ceil)."""
+        result = round_to_tick_protective(553.8625, 0.25, "short", "stop_loss")
+        assert result == 554.00
+
+    def test_short_sl_exact_tick(self):
+        """Already on a tick boundary → no change."""
+        result = round_to_tick_protective(554.00, 0.25, "short", "stop_loss")
+        assert result == 554.00
+
+    # --- Short target: rounds UP (conservative) ---
+    def test_short_tp_rounds_up(self):
+        """Short TP at 540.13 with tick=0.25 → 540.25 (ceil)."""
+        result = round_to_tick_protective(540.13, 0.25, "short", "target")
+        assert result == 540.25
+
+    # --- Edge cases ---
+    def test_nan_passthrough(self):
+        """NaN price returns NaN unchanged."""
+        import math
+
+        result = round_to_tick_protective(float("nan"), 0.25, "long", "stop_loss")
+        assert math.isnan(result)
+
+    def test_zero_tick_passthrough(self):
+        """Zero tick size returns price unchanged."""
+        result = round_to_tick_protective(553.86, 0.0, "long", "stop_loss")
+        assert result == 553.86
+
+    def test_unknown_direction_nearest(self):
+        """Unknown direction falls back to nearest rounding."""
+        result = round_to_tick_protective(553.86, 0.25, "neutral", "stop_loss")
+        assert result == 553.75  # 553.86 / 0.25 = 2215.44 → round to 2215 → 553.75
+
+    def test_bond_tick_long_sl(self):
+        """10Y bond with tick=0.015625 (1/64), long SL floor.
+        112.234 / 0.015625 = 7182.976 → floor = 7182 → 7182 * 0.015625 = 112.21875
+        """
+        result = round_to_tick_protective(112.234, 0.015625, "long", "stop_loss")
+        assert result == pytest.approx(112.21875)
+
+    def test_wheat_error_110_scenario(self):
+        """Exact ZW-FUT scenario: price 553.8625, tick 0.25."""
+        tick = get_tick_size("ZW-FUT")
+        assert tick == 0.25
+        sl = round_to_tick_protective(553.8625, tick, "long", "stop_loss")
+        assert sl == 553.75
+        assert sl % 0.25 == 0  # Valid IB tick

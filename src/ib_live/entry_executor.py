@@ -49,6 +49,7 @@ from src.ibkr.orders import (
     OrderType,
     TimeInForce,
     get_tick_size,
+    round_to_tick_protective,
     round_to_tick_size,
 )
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
@@ -141,9 +142,10 @@ def _place_protective_stop(
 
     # Convert USD stop to native currency for IB (Bug Prevention #28)
     # Round to tick size to avoid Error 110 (min price variation)
+    # Use protective rounding (stop direction-aware)
     ib_stop = get_usd_to_native(stop_price, symbol)
     tick = get_tick_size(symbol, ib_stop)
-    ib_stop = round_to_tick_size(ib_stop, tick_size=tick) or ib_stop
+    ib_stop = round_to_tick_protective(ib_stop, tick, direction, "stop_loss")
     fx_rate = get_fx_rate(symbol)
     logger.debug(
         "[FX] %s: USD stop=%.4f → native=%.4f (fx=%.6f, tick=%.6f)",
@@ -539,10 +541,12 @@ def execute_entry(
                 fx_rate,
             )
         # Round to tick size to avoid Error 110 (min price variation)
+        # Use protective rounding: SL rounds toward more-protective side,
+        # TP rounds toward conservative (easier-to-fill) side.
         tick = get_tick_size(symbol, ib_stop_loss or 0)
-        ib_stop_loss = round_to_tick_size(ib_stop_loss, tick_size=tick) or ib_stop_loss
+        ib_stop_loss = round_to_tick_protective(ib_stop_loss, tick, direction, "stop_loss")
         tick_tp = get_tick_size(symbol, ib_target or 0)
-        ib_target = round_to_tick_size(ib_target, tick_size=tick_tp) or ib_target
+        ib_target = round_to_tick_protective(ib_target, tick_tp, direction, "target")
         if fx_rate != 1.0:
             logger.debug(
                 "[TICK] %s: SL tick=%.6f → native=%.4f, TP tick=%.6f → native=%.4f",

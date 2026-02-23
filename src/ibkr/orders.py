@@ -19,6 +19,7 @@ Requires:
 from __future__ import annotations
 
 import logging
+import math
 import sys
 import time as _time
 from dataclasses import dataclass
@@ -114,18 +115,66 @@ _HK_TICK_BANDS: list[tuple[float, float]] = [
 ]
 
 # Futures tick sizes — per contract (IB-specific)
+# Sources: CME Group contract specs, ICE Futures contract specs
 _FUTURES_TICK_SIZES: dict[str, float] = {
-    "MET-FUT": 0.05,
-    "MES-FUT": 0.25,
-    "MNQ-FUT": 0.25,
-    "M2K-FUT": 0.10,
-    "MGC-FUT": 0.10,
-    "MCL-FUT": 0.01,
-    "SIL-FUT": 0.005,
-    "NG-FUT": 0.001,
-    "VX-FUT": 0.05,
-    "FESX-FUT": 1.0,
-    "10Y-FUT": 0.015625,  # 1/64
+    # --- Crypto futures ---
+    "MET-FUT": 0.05,  # Micro Ether (CME)
+    # --- Equity index micro futures ---
+    "MES-FUT": 0.25,  # Micro E-mini S&P 500
+    "MNQ-FUT": 0.25,  # Micro E-mini Nasdaq-100
+    "M2K-FUT": 0.10,  # Micro E-mini Russell 2000
+    # --- Equity index full-size futures ---
+    "ES-FUT": 0.25,  # E-mini S&P 500
+    "NQ-FUT": 0.25,  # E-mini Nasdaq-100
+    "YM-FUT": 1.0,  # E-mini Dow ($5)
+    "MYM-FUT": 1.0,  # Micro E-mini Dow ($0.50)
+    "RTY-FUT": 0.10,  # E-mini Russell 2000
+    "NKD-FUT": 5.0,  # Nikkei/USD (CME)
+    # --- Commodity micro futures ---
+    "MGC-FUT": 0.10,  # Micro Gold (COMEX)
+    "MCL-FUT": 0.01,  # Micro WTI Crude Oil (NYMEX)
+    "SIL-FUT": 0.005,  # Micro Silver (COMEX)
+    # --- Energy futures ---
+    "CL-FUT": 0.01,  # WTI Crude Oil (NYMEX)
+    "BZ-FUT": 0.01,  # Brent Crude Oil (NYMEX)
+    "RB-FUT": 0.0001,  # RBOB Gasoline (NYMEX)
+    "HO-FUT": 0.0001,  # Heating Oil (NYMEX)
+    "NG-FUT": 0.001,  # Natural Gas (NYMEX)
+    # --- Precious metals futures ---
+    "GC-FUT": 0.10,  # Gold (COMEX)
+    "SI-FUT": 0.005,  # Silver (COMEX)
+    "PL-FUT": 0.10,  # Platinum (NYMEX)
+    "HG-FUT": 0.0005,  # Copper (COMEX)
+    # --- Agricultural / Grains (CBOT) — 1/4 cent = 0.25 ---
+    "ZC-FUT": 0.25,  # Corn
+    "ZS-FUT": 0.25,  # Soybeans
+    "ZW-FUT": 0.25,  # Wheat (Chicago SRW)
+    # --- Softs (ICE US / NYBOT) ---
+    "SB-FUT": 0.01,  # Sugar No. 11
+    "KC-FUT": 0.05,  # Coffee C
+    "CT-FUT": 0.01,  # Cotton No. 2
+    "CC-FUT": 1.0,  # Cocoa
+    # --- Livestock (CME) ---
+    "LE-FUT": 0.025,  # Live Cattle
+    "HE-FUT": 0.025,  # Lean Hogs
+    # --- Treasury futures (CBOT) — 1/32 of a point ---
+    "ZN-FUT": 0.015625,  # 10-Year T-Note (1/64)
+    "10Y-FUT": 0.015625,  # 10-Year T-Note alias (1/64)
+    "ZB-FUT": 0.03125,  # 30-Year T-Bond (1/32)
+    "ZF-FUT": 0.0078125,  # 5-Year T-Note (1/128)
+    "ZT-FUT": 0.0078125,  # 2-Year T-Note (1/128)
+    # --- Volatility ---
+    "VX-FUT": 0.05,  # VIX Futures (CFE)
+    # --- Euro index ---
+    "FESX-FUT": 1.0,  # Euro Stoxx 50 (EUREX)
+    # --- FX futures (CME) ---
+    "6E-FUT": 0.00005,  # Euro FX
+    "6J-FUT": 0.0000005,  # Japanese Yen (1e-7 per JPY)
+    "6B-FUT": 0.0001,  # British Pound
+    "6S-FUT": 0.0001,  # Swiss Franc
+    "6A-FUT": 0.0001,  # Australian Dollar
+    "6C-FUT": 0.00005,  # Canadian Dollar
+    "M6E-FUT": 0.0001,  # Micro Euro FX
 }
 
 # KRX (Korea Exchange) — prices in KRW
@@ -305,6 +354,69 @@ def round_to_tick_size(price: float | None, tick_size: float = 0.01) -> float | 
     # Round to tick size, then round to correct decimal places
     decimals = _tick_decimals(tick_size)
     return round(round(price / tick_size) * tick_size, decimals)
+
+
+def round_to_tick_protective(
+    price: float,
+    tick_size: float,
+    direction: str,
+    price_type: str,
+) -> float:
+    """Round price to valid tick, biased for protective/conservative direction.
+
+    For bracket orders, rounding to NEAREST tick can make the stop less
+    protective or the target overshoot.  This function rounds in the
+    direction that is always safe:
+
+    ========== ============ ============================================
+    direction  price_type   rounding
+    ========== ============ ============================================
+    long       stop_loss    floor (lower stop = more protective)
+    long       target       floor (conservative target, easier to fill)
+    short      stop_loss    ceil  (higher stop = more protective)
+    short      target       ceil  (conservative target, easier to fill)
+    ========== ============ ============================================
+
+    Falls back to nearest-rounding if the inputs are invalid.
+
+    Args:
+        price:      Raw price to round.
+        tick_size:  Minimum price increment for the contract.
+        direction:  ``"long"`` or ``"short"``.
+        price_type: ``"stop_loss"`` or ``"target"``.
+
+    Returns:
+        Price rounded to the nearest valid tick in the protective direction.
+    """
+    if tick_size <= 0 or math.isnan(price):
+        return price
+
+    price = float(price)
+    decimals = _tick_decimals(tick_size)
+
+    # Determine rounding direction:
+    # Long SL/TP -> floor (lower), Short SL/TP -> ceil (higher)
+    if direction == "long":
+        rounded = math.floor(price / tick_size) * tick_size
+    elif direction == "short":
+        rounded = math.ceil(price / tick_size) * tick_size
+    else:
+        # Unknown direction — fall back to nearest
+        rounded = round(price / tick_size) * tick_size
+
+    result = round(rounded, decimals)
+
+    if result != round(round(price / tick_size) * tick_size, decimals):
+        logger.debug(
+            "Protective tick rounding (%s %s): %.6f -> %.6f (tick=%.6f)",
+            direction,
+            price_type,
+            price,
+            result,
+            tick_size,
+        )
+
+    return result
 
 
 class OrderType(Enum):
