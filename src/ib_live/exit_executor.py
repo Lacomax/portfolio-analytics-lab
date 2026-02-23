@@ -172,6 +172,54 @@ class _RecalcEquityFn(Protocol):
     def __call__(self) -> None: ...
 
 
+def _check_overnight_hold(
+    pos: Position,
+    app_cfg: Any | None,
+    current_vix: float = 20.0,
+    log: logging.Logger | None = None,  # noqa: ARG001
+) -> bool:
+    """Check if position should hold overnight instead of EOD close.
+
+    Parity with paper trader ExitPipeline._should_hold_overnight().
+    All conditions must be true:
+    1. overnight_holding.enabled = true
+    2. overnight_holding.stocks.allow_overnight_stocks = true
+    3. Day is Mon-Thu (configurable per day)
+    4. Position P&L > protective_close_loss_pct (default -2%)
+    5. VIX < protective_close_vix (default 30)
+    """
+    if app_cfg is None:
+        return False
+
+    _raw: dict[str, Any] = app_cfg._raw if hasattr(app_cfg, "_raw") else {}
+    oh_cfg: dict[str, Any] = _raw.get("overnight_holding", {})
+    if not oh_cfg.get("enabled", False):
+        return False
+
+    stocks_cfg: dict[str, Any] = oh_cfg.get("stocks", {})
+    if not stocks_cfg.get("allow_overnight_stocks", False):
+        return False
+
+    # Check day of week (0=Mon, 4=Fri)
+    weekday = datetime.now(tz=UTC).weekday()
+    day_keys = ["hold_monday", "hold_tuesday", "hold_wednesday", "hold_thursday", "hold_friday"]
+    if weekday > 4 or not stocks_cfg.get(day_keys[weekday], False):
+        return False
+
+    # Protective close: loss too large
+    loss_threshold: float = stocks_cfg.get("protective_close_loss_pct", -2.0)
+    if pos.entry_price > 0 and pos.current_price is not None:
+        pnl_pct = (pos.current_price - pos.entry_price) / pos.entry_price * 100
+        if pos.direction == "short":
+            pnl_pct = -pnl_pct
+        if pnl_pct < loss_threshold:
+            return False
+
+    # Protective close: VIX too high
+    vix_threshold: float = stocks_cfg.get("protective_close_vix", 30.0)
+    return current_vix <= vix_threshold
+
+
 # =========================================================================
 # UPDATE ALL POSITIONS
 # =========================================================================
@@ -517,60 +565,71 @@ def update_position(
     )
     if not _eod_exempt and calendar:
         try:
-            eod_minutes = app_cfg.market_hours.eod_close_minutes if app_cfg else 15
-            should_close, eod_reason = calendar.should_close_for_eod(
-                symbol, minutes_before_close=eod_minutes
-            )
-            if should_close:
-                # Don't send close orders to already-closed markets.
-                # Branch 2 of should_close_for_eod() fires when t >= close_time,
-                # but DAY MKT orders can't fill on a closed exchange.  The IB stop
-                # still protects the position; EOD will retry next session.
-                if "Market closed" in eod_reason:
-                    _log.debug(
-                        "[EOD] %s: market already closed, deferring to next session",
-                        symbol,
-                    )
-                    return
-                # Fetch price; use entry_price as fallback if Yahoo fails
-                eod_price = 0.0
-                if get_current_price is not None:
-                    eod_price = get_current_price(symbol)
-                if eod_price <= 0:
-                    eod_price = pos.entry_price
-                    _log.warning(
-                        "[EOD] %s: Price fetch failed near close, "
-                        "using entry_price %.4f as fallback",
-                        symbol,
-                        eod_price,
-                    )
-                _log.info("[EOD] %s: Closing position -- %s", symbol, eod_reason)
-                reason = f"EOD_CLOSE ({eod_reason})"
-                closed = execute_full_exit(
-                    bridge=bridge,
-                    exit_reason=reason,
-                    exit_price=eod_price,
-                    positions=positions,
-                    trades=trades,
-                    recently_closed=recently_closed,
-                    state=state,
-                    config=config,
-                    portfolio_name=portfolio_name,
-                    get_contract=get_contract,
-                    save_state=save_state,
-                    notify=notify,
-                    notify_exit=notify_exit,
-                    log_decision=log_decision,
-                    recalculate_equity=recalculate_equity,
-                    order_manager=order_manager,
-                    order_monitor=order_monitor,
-                    dry_run=dry_run,
-                    bracket_order_timeout=bracket_order_timeout,
-                    log=_log,
+            # Overnight hold check (parity with paper trader exit_pipeline)
+            _should_hold = _check_overnight_hold(pos, app_cfg, current_vix, _log)
+            if _should_hold:
+                pnl_pct = pos.get_pnl_pct(pos.current_price) if pos.current_price else 0.0
+                _log.info(
+                    "[OVERNIGHT] %s: holding overnight (day=%s, pnl=%+.1f%%)",
+                    symbol,
+                    datetime.now(tz=UTC).strftime("%A"),
+                    pnl_pct,
                 )
-                if not closed:
-                    _log.info("[EOD] %s deferred -- close order pending", symbol)
-                return
+                # Skip EOD close but still continue to normal exit evaluation
+                # (trailing stops, time exits, etc. still apply)
+            else:
+                # Normal EOD close path
+                eod_minutes = app_cfg.market_hours.eod_close_minutes if app_cfg else 15
+                should_close, eod_reason = calendar.should_close_for_eod(
+                    symbol, minutes_before_close=eod_minutes
+                )
+                if should_close:
+                    # Don't send close orders to already-closed markets.
+                    if "Market closed" in eod_reason:
+                        _log.debug(
+                            "[EOD] %s: market already closed, deferring to next session",
+                            symbol,
+                        )
+                        return
+                    # Fetch price; use entry_price as fallback if Yahoo fails
+                    eod_price = 0.0
+                    if get_current_price is not None:
+                        eod_price = get_current_price(symbol)
+                    if eod_price <= 0:
+                        eod_price = pos.entry_price
+                        _log.warning(
+                            "[EOD] %s: Price fetch failed near close, "
+                            "using entry_price %.4f as fallback",
+                            symbol,
+                            eod_price,
+                        )
+                    _log.info("[EOD] %s: Closing position -- %s", symbol, eod_reason)
+                    reason = f"EOD_CLOSE ({eod_reason})"
+                    closed = execute_full_exit(
+                        bridge=bridge,
+                        exit_reason=reason,
+                        exit_price=eod_price,
+                        positions=positions,
+                        trades=trades,
+                        recently_closed=recently_closed,
+                        state=state,
+                        config=config,
+                        portfolio_name=portfolio_name,
+                        get_contract=get_contract,
+                        save_state=save_state,
+                        notify=notify,
+                        notify_exit=notify_exit,
+                        log_decision=log_decision,
+                        recalculate_equity=recalculate_equity,
+                        order_manager=order_manager,
+                        order_monitor=order_monitor,
+                        dry_run=dry_run,
+                        bracket_order_timeout=bracket_order_timeout,
+                        log=_log,
+                    )
+                    if not closed:
+                        _log.info("[EOD] %s deferred -- close order pending", symbol)
+                    return
         except Exception as e:
             _log.warning("EOD check error for %s: %s", symbol, e)
 
@@ -1299,6 +1358,9 @@ def execute_full_exit(
     net_pnl = pnl - pos.entry_commission - exit_commission
     pnl_pct = pos.get_pnl_pct(actual_exit_price)
 
+    # Include exit price in MAE/MFE tracking (exit is a data point)
+    pos.update_mae_mfe(actual_exit_price)
+
     # Create Trade record
     trade = Trade(
         symbol=symbol,
@@ -1484,6 +1546,9 @@ def complete_closing_exit(
     pnl = pos.get_pnl(actual_exit_price)
     net_pnl = pnl - pos.entry_commission - exit_commission
     pnl_pct = pos.get_pnl_pct(actual_exit_price)
+
+    # Include exit price in MAE/MFE tracking (exit is a data point)
+    pos.update_mae_mfe(actual_exit_price)
 
     trade = Trade(
         symbol=symbol,

@@ -785,10 +785,15 @@ async def cmd_trades(
                 entry_price = trade.get("entry_price", 0)
                 mae_pct = trade.get("mae", 0)
                 mfe_pct = trade.get("mfe", 0)
+                multiplier = trade.get("multiplier", 1.0)
 
-                # Convert MAE/MFE from % to $ values
-                mae_dollars = (mae_pct / 100) * entry_price * shares if entry_price > 0 else 0
-                mfe_dollars = (mfe_pct / 100) * entry_price * shares if entry_price > 0 else 0
+                # Convert MAE/MFE from % to $ values (multiplier-aware for futures)
+                mae_dollars = (
+                    (mae_pct / 100) * entry_price * shares * multiplier if entry_price > 0 else 0
+                )
+                mfe_dollars = (
+                    (mfe_pct / 100) * entry_price * shares * multiplier if entry_price > 0 else 0
+                )
 
                 # Exit time and duration
                 exit_time_str = trade.get("exit_time", "")

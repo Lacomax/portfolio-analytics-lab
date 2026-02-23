@@ -489,8 +489,12 @@ def check_io_entry_criteria(
             _log.warning("Calendar safety check failed for %s: %s", symbol, e)
 
     # Explicit market-open guard (LOW-A8: defense-in-depth)
-    # Exempt: crypto (24/7), crypto futures, CME futures (~23h), forex (~24h)
-    if not _eod_exempt and calendar:
+    # Futures are NOT exempt — is_market_open() handles exchange-specific hours
+    # (CME ~23h, CBOT grains restricted, etc.). Only crypto/forex are exempt.
+    _market_open_exempt = (
+        is_crypto(symbol) or is_crypto_futures(symbol) or is_forex(symbol) or is_cfd_index(symbol)
+    )
+    if not _market_open_exempt and calendar:
         try:
             if not calendar.is_market_open(symbol):
                 return False, f"Market closed for {symbol}", state_updates
@@ -932,17 +936,15 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
             if not by_timeframe[tf]:
                 del by_timeframe[tf]
 
-    # ── Filter closed markets (exempt: crypto, futures, forex, CFDs) ──
+    # ── Filter closed markets (exempt: crypto, forex only) ──
+    # Futures are NOT exempt — is_market_open() handles exchange-specific hours
+    # (CME/COMEX/NYMEX ~23h pass, CBOT grains rejected during 5h40m gap)
     if calendar:
         for tf in list(by_timeframe.keys()):
             by_timeframe[tf] = [
                 s
                 for s in by_timeframe[tf]
-                if is_crypto(s)
-                or is_crypto_futures(s)
-                or is_futures(s)
-                or is_forex(s)
-                or calendar.is_market_open(s)
+                if is_crypto(s) or is_crypto_futures(s) or is_forex(s) or calendar.is_market_open(s)
             ]
             if not by_timeframe[tf]:
                 del by_timeframe[tf]

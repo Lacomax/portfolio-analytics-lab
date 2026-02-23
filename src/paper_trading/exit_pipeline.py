@@ -145,6 +145,9 @@ class ExitPipeline:
         # Net P&L after commission
         net_pnl = pnl - commission - position.entry_commission
 
+        # Include exit price in MAE/MFE tracking (exit is a data point)
+        position.update_mae_mfe(price)
+
         # Generate position ID for linking partial + final trades
         pos_id = (
             f"{symbol}_{position.entry_time.isoformat()}"
@@ -290,6 +293,9 @@ class ExitPipeline:
 
         pnl = gross_pnl  # GROSS, consistent with full exit (fees tracked separately)
         pnl_pct = position.get_pnl_pct(price)
+
+        # Include exit price in MAE/MFE tracking (exit is a data point)
+        position.update_mae_mfe(price)
 
         pos_id = (
             f"{symbol}_{position.entry_time.isoformat()}"

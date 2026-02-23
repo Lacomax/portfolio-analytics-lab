@@ -1183,12 +1183,12 @@ function renderTradesTable(data) {
     { key: "signal_score", label: "Score", filterable: false, render: r => Math.abs(n(r.signal_score)).toFixed(0) },
     { key: "mae", label: "MAE$", filterable: false, render: r => {
       const mae = n(r.mae); if (!mae) return "&mdash;";
-      const val = Math.abs(mae / 100 * n(r.entry_price) * n(r.shares));
+      const val = Math.abs(mae / 100 * n(r.entry_price) * n(r.shares) * n(r.multiplier, 1));
       return '<span class="' + (mae < 0 ? "negative" : "muted") + '">' + fmtMoney(val) + ' (' + Math.abs(mae).toFixed(1) + '%)</span>';
     }},
     { key: "mfe", label: "MFE$", filterable: false, render: r => {
       const mfe = n(r.mfe); if (!mfe) return "&mdash;";
-      const val = Math.abs(mfe / 100 * n(r.entry_price) * n(r.shares));
+      const val = Math.abs(mfe / 100 * n(r.entry_price) * n(r.shares) * n(r.multiplier, 1));
       return '<span class="positive">' + fmtMoney(val) + ' (' + Math.abs(mfe).toFixed(1) + '%)</span>';
     }},
     { key: "_comms", label: "Comms", filterable: false, render: r => '<span class="muted">' + fmtMoney(n(r.entry_commission) + n(r.exit_commission)) + '</span>' }

@@ -210,12 +210,14 @@ def parse_symbol(symbol: str) -> dict[str, str]:
         exchange = _EXCHANGE_MAP.get(suffix, "SMART")
         currency = _CURRENCY_MAP.get(suffix, "USD")
 
-        # Check registry for currency override (e.g. UCITS ETFs on LSE trade in USD)
+        # Check registry for symbol/exchange/currency overrides (e.g. UCITS ETFs on LSEETF)
         from src.core.symbol_registry import get
 
         entry = get(symbol)
         if entry and entry.ib_symbol:
             base_symbol = entry.ib_symbol
+        if entry and entry.ib_exchange:
+            exchange = entry.ib_exchange
         if entry and entry.currency:
             currency = entry.currency
 

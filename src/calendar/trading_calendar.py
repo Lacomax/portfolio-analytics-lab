@@ -295,6 +295,20 @@ MARKET_HOURS: dict[str, MarketHours] = {
         name="CBOT",
         overnight=True,
     ),
+    # CBOT Grain futures (ZC/ZW/ZS: Corn, Wheat, Soybeans)
+    # Two sessions: evening 7PM-7:45AM CT + day 8:30AM-1:20PM CT
+    # = 8PM-8:45AM ET + 9:30AM-2:20PM ET
+    # Modeled as overnight session with lunch_start/lunch_end for morning gap;
+    # the 5h40m afternoon gap (2:20PM-8PM ET) is the close→open boundary.
+    "CBOT_GRAIN": MarketHours(
+        open_time=time(20, 0),  # 8:00 PM ET = 7:00 PM CT (evening session)
+        close_time=time(14, 20),  # 2:20 PM ET = 1:20 PM CT (day session end)
+        timezone=ET,
+        lunch_start=time(8, 45),  # 8:45 AM ET = 7:45 AM CT (evening ends)
+        lunch_end=time(9, 30),  # 9:30 AM ET = 8:30 AM CT (day session starts)
+        name="CBOT Grains (ZC/ZW/ZS)",
+        overnight=True,
+    ),
     # CBOE Futures Exchange (VIX futures: Sun 5PM - Fri 4PM CT)
     "CFE": MarketHours(
         open_time=time(17, 0),  # 5:00 PM ET
@@ -490,8 +504,12 @@ def get_market_for_symbol(symbol: str) -> str:
     if symbol.endswith("-FUT"):
         from src.core.symbol_registry import get_contract_spec
 
+        # CBOT grain futures have restricted hours (5h40m afternoon gap)
+        _cbot_grain_symbols = {"ZC", "ZW", "ZS"}
         spec = get_contract_spec(symbol)
         if spec:
+            if spec.ib_exchange == "CBOT" and spec.ib_symbol in _cbot_grain_symbols:
+                return "CBOT_GRAIN"
             return spec.ib_exchange
         return "CME"  # fallback for unknown futures
 
@@ -649,6 +667,13 @@ class TradingCalendar:
             # Session spans midnight. In session if t >= open OR t < close.
             in_session = (t >= market_hours.open_time) or (t < market_hours.close_time)
             if not in_session:
+                return False
+            # Check intra-session break (e.g., CBOT grain morning gap 8:45-9:30 AM ET)
+            if (
+                market_hours.lunch_start
+                and market_hours.lunch_end
+                and market_hours.lunch_start <= t < market_hours.lunch_end
+            ):
                 return False
             # Saturday: always closed
             if weekday == 5:
