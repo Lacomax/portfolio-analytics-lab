@@ -167,72 +167,101 @@ exit:
       tier2_multiplier: 0.85  # Even tighter: 0.85x ATR to protect gains
 
 # =============================================================================
-# PER-STRATEGY OVERRIDES (CPCV 2026-02-14)
+# PER-STRATEGY OVERRIDES (CPCV 2026-02-23)
 # =============================================================================
 # Per-strategy exit + entry overrides. Omitted fields use global defaults.
 # Supports: trailing_stock, trailing_crypto, breakeven_pct, tier1_profit_pct,
 #           partial_exit_pct, er_stock, er_crypto
 portfolio_exit_overrides:
   conservative:
-    breakeven_pct: 0.75             # CPCV 2026-02-16: confirmed (us_stock/european optimal)
-    partial_exit_pct: 1.5           # CPCV 2026-02-16: confirmed (majority of markets)
-    stop_atr_minimum: 4.5           # CPCV 2026-02-16: confirmed (us_stock/futures optimal)
+    breakeven_pct: 0.75             # CPCV 2026-02-23: confirmed (us_stock/european/futures)
+    partial_exit_pct: 1.5           # CPCV 2026-02-23: confirmed (5/6 markets)
+    stop_atr_minimum: 4.5           # CPCV 2026-02-23: confirmed (us/eu/futures/cfd)
     market_overrides:
       crypto:
-        stop_atr_minimum: 3.0       # CPCV 2026-02-16: crypto wants tighter floor
-      cfd:
-        stop_atr_minimum: 6.0       # CPCV 2026-02-16: CFDs want widest stops
+        stop_atr_minimum: 3.0       # CPCV 2026-02-16: crypto wants tighter floor (paused: EU IB)
+      us_stock:
+        partial_exit_pct: 1.0       # CPCV 2026-02-23: US stocks want earlier partials (was global 1.5)
+      forex:
+        breakeven_pct: 0.5          # CPCV 2026-02-23: forex wants faster breakeven (was global 0.75)
+        stop_atr_minimum: 3.0       # CPCV 2026-02-23: forex wants tighter floor (was global 4.5)
+      leveraged:
+        breakeven_pct: 0.5          # CPCV 2026-02-23: leveraged wants faster breakeven
+        stop_atr_minimum: 3.0       # CPCV 2026-02-23: leveraged wants tighter floor
   hybrid:
-    trailing_stock: 1.5             # CPCV 2026-02-16: confirmed tighter trail
-    breakeven_pct: 0.5              # CPCV 2026-02-16: confirmed (eu/futures/forex/cfd optimal)
-    partial_exit_pct: 2.0           # CPCV 2026-02-16: confirmed (us/european optimal)
-    stop_atr_minimum: 3.0           # CPCV 2026-02-16: confirmed (crypto/futures/forex/cfd)
+    trailing_stock: 1.5             # CPCV 2026-02-23: confirmed tighter trail (us/eu/futures)
+    breakeven_pct: 0.5              # CPCV 2026-02-23: confirmed (eu/forex/cfd/leveraged)
+    partial_exit_pct: 1.5           # CPCV 2026-02-23: lowered from 2.0 (5/6 markets agree on 1.5)
+    stop_atr_minimum: 3.0           # CPCV 2026-02-23: confirmed (futures/forex/leveraged)
     market_overrides:
       us_stock:
-        breakeven_pct: 0.75         # CPCV 2026-02-16: US stocks want later breakeven
-        stop_atr_minimum: 4.5       # CPCV 2026-02-22: wider floor for US stocks
+        breakeven_pct: 0.75         # CPCV 2026-02-23: confirmed later breakeven
+        stop_atr_minimum: 4.5       # CPCV 2026-02-23: confirmed wider floor
       crypto:
-        breakeven_pct: 1.25         # CPCV 2026-02-16: crypto wants latest breakeven
+        breakeven_pct: 1.25         # CPCV 2026-02-16: crypto wants latest breakeven (paused: EU IB)
+      european:
+        partial_exit_pct: 2.0       # CPCV 2026-02-23: european outlier at 2.0 (was global)
+        stop_atr_minimum: 4.5       # CPCV 2026-02-23: european wants wider floor
       futures:
-        partial_exit_pct: 1.5       # CPCV 2026-02-16: earlier partials for futures
+        breakeven_pct: 1.0          # CPCV 2026-02-23: futures wants latest breakeven (was 0.5)
       cfd:
-        stop_atr_minimum: 6.0       # CPCV 2026-02-22: CFDs want widest stops
+        stop_atr_minimum: 6.0       # CPCV 2026-02-23: confirmed widest stops
   smart:
-    trailing_stock: 2.5             # CPCV 2026-02-16: confirmed wider stock trail
-    trailing_crypto: 1.0            # CPCV 2026-02-16: confirmed tighter crypto trail
-    breakeven_pct: 0.75             # CPCV 2026-02-16: lowered from 1.0 (crypto/us/futures optimal)
-    stop_atr_minimum: 3.0           # CPCV 2026-02-16: lowered from 4.5 (crypto/us/cfd optimal)
-    max_entries_per_day: 6          # Perf analysis: was 11/day, commission drag $279
+    trailing_stock: 2.5             # CPCV 2026-02-23: confirmed wider stock trail (us/eu/futures)
+    trailing_crypto: 1.0            # CPCV 2026-02-16: confirmed tighter crypto trail (paused: EU IB)
+    breakeven_pct: 0.75             # CPCV 2026-02-23: confirmed (us/eu/futures plurality)
+    stop_atr_minimum: 3.0           # CPCV 2026-02-23: confirmed (forex/cfd/leveraged)
+    max_entries_per_day: 20         # Raised from 6 to allow more entries per day
     market_overrides:
       futures:
-        stop_atr_minimum: 6.0       # CPCV 2026-02-22: futures wants widest floor (was 4.5)
+        stop_atr_minimum: 6.0       # CPCV 2026-02-23: confirmed widest floor
       us_stock:
-        stop_atr_minimum: 4.5       # CPCV 2026-02-18: us_stock needs wider floor (confirmed 2026-02-22)
+        stop_atr_minimum: 0.0       # CPCV 2026-02-23: no floor for US stocks (was 4.5)
+        partial_exit_pct: 1.0       # CPCV 2026-02-23: earlier partials (was global 1.5)
       european:
-        stop_atr_minimum: 4.5       # CPCV 2026-02-22: european needs wider floor (new)
+        stop_atr_minimum: 4.5       # CPCV 2026-02-23: confirmed wider floor
+        partial_exit_pct: 2.0       # CPCV 2026-02-23: later partials (was global 1.5)
+      cfd:
+        breakeven_pct: 1.0          # CPCV 2026-02-23: CFDs want latest breakeven (was 0.75)
+        partial_exit_pct: 2.0       # CPCV 2026-02-23: CFDs want later partials
+      leveraged:
+        breakeven_pct: 0.5          # CPCV 2026-02-23: leveraged wants faster breakeven
   carver:
-    breakeven_pct: 0.75             # CPCV 2026-02-16: confirmed (crypto/european optimal)
-    partial_exit_pct: 2.0           # CPCV 2026-02-16: confirmed (us/eu/futures/cfd optimal)
-    stop_atr_minimum: 4.5           # CPCV 2026-02-16: confirmed (us/futures/cfd optimal)
-    max_entries_per_day: 6          # Perf analysis: was 11/day, commission drag $292
+    breakeven_pct: 0.5              # CPCV 2026-02-23: lowered from 0.75 (4/6 markets agree)
+    partial_exit_pct: 1.5           # CPCV 2026-02-23: lowered from 2.0 (4/6 markets agree)
+    stop_atr_minimum: 4.5           # CPCV 2026-02-23: confirmed (us/eu/futures/cfd)
+    max_entries_per_day: 20         # Raised from 6 to allow more entries per day
     market_overrides:
       crypto:
         partial_exit_pct: 3.0       # CPCV 2026-02-16: crypto wants later partials (paused: EU IB)
         stop_atr_minimum: 6.0       # CPCV 2026-02-16: crypto wants widest stops (paused: EU IB)
       us_stock:
-        breakeven_pct: 1.0          # CPCV 2026-02-16: US stocks want later breakeven
+        breakeven_pct: 0.75         # CPCV 2026-02-23: lowered from 1.0 (was too late)
+        partial_exit_pct: 2.0       # CPCV 2026-02-23: US stocks want later partials (was global)
       european:
-        stop_atr_minimum: 4.5       # CPCV 2026-02-22: European wants wider floor (was 3.0, reversed)
-      cfd:
-        stop_atr_minimum: 6.0       # CPCV 2026-02-22: CFDs want widest stops (new)
+        breakeven_pct: 1.0          # CPCV 2026-02-23: European wants latest breakeven
+        partial_exit_pct: 2.0       # CPCV 2026-02-23: European wants later partials
+        stop_atr_minimum: 4.5       # CPCV 2026-02-23: confirmed wider floor
+      forex:
+        stop_atr_minimum: 3.0       # CPCV 2026-02-23: forex wants tighter floor (was global 4.5)
+      leveraged:
+        stop_atr_minimum: 3.0       # CPCV 2026-02-23: leveraged wants tighter floor
   max:
-    breakeven_pct: 0.5              # CPCV 2026-02-16: lowered from 0.75 (5/7 markets agree)
-    stop_atr_minimum: 3.0           # CPCV 2026-02-16: confirmed (crypto/futures/forex optimal)
+    trailing_stock: 2.5             # CPCV 2026-02-23: wider trail (us/eu/futures all select 2.5)
+    breakeven_pct: 0.5              # CPCV 2026-02-23: confirmed (forex/cfd/leveraged)
+    stop_atr_minimum: 3.0           # CPCV 2026-02-23: confirmed (futures/forex/cfd/leveraged)
     market_overrides:
+      us_stock:
+        breakeven_pct: 0.75         # CPCV 2026-02-23: US stocks want later breakeven
+        stop_atr_minimum: 0.0       # CPCV 2026-02-23: no floor for US stocks
+        partial_exit_pct: 2.0       # CPCV 2026-02-23: US stocks want later partials
+      european:
+        breakeven_pct: 1.0          # CPCV 2026-02-23: European wants latest breakeven
+        stop_atr_minimum: 4.5       # CPCV 2026-02-23: European wants wider floor
+        partial_exit_pct: 2.0       # CPCV 2026-02-23: European wants later partials
       futures:
-        stop_atr_minimum: 6.0       # CPCV 2026-02-22: futures wants widest floor (new)
-      cfd:
-        stop_atr_minimum: 4.5       # CPCV 2026-02-22: CFDs reduced from 6.0 (was overfit)
+        breakeven_pct: 0.75         # CPCV 2026-02-23: futures wants intermediate breakeven
+        partial_exit_pct: 2.0       # CPCV 2026-02-23: futures wants later partials
 
 # =============================================================================
 # SECTOR LIMITS (CONSERVATIVE portfolio only)

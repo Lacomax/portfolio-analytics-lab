@@ -973,6 +973,16 @@ def _staged_precompute_worker(args_tuple):
     if not signals:
         return None
 
+    # FX rate: international stocks return local currency from Yahoo
+    fx_rate = 1.0
+    if not is_crypto_flag:
+        try:
+            from src.core.symbol_registry import get_fx_rate
+
+            fx_rate = get_fx_rate(symbol)
+        except Exception:
+            fx_rate = 1.0
+
     return SymbolData(
         symbol=symbol,
         interval=interval,
@@ -985,7 +995,7 @@ def _staged_precompute_worker(args_tuple):
         volumes=df[vol_col].values.astype(np.float64)
         if vol_col in df.columns
         else np.zeros(len(df)),
-        fx_rate=1.0,
+        fx_rate=fx_rate,
         signals=signals,
         is_crypto=is_crypto_flag,
     )

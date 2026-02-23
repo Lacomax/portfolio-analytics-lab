@@ -45,6 +45,7 @@ from src.core.symbol_registry import (
     is_futures,
     is_international,
 )
+from src.ib_live.constants import IB_EXCLUDE_SYMBOLS
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 from src.paper_trading.constants import (
     BATCH_TIMEOUT,
@@ -524,6 +525,13 @@ class Scanner:
             List of signal dicts sorted by absolute score.
         """
         symbols = list(self.validated_symbols.keys())
+
+        # IB parity: exclude symbols that IB Live can't trade
+        symbols = [s for s in symbols if s not in IB_EXCLUDE_SYMBOLS]
+
+        # Skip crypto entirely when max_crypto=0 (EU IB: no spot crypto)
+        if self.config.positions.max_crypto <= 0:
+            symbols = [s for s in symbols if not is_crypto(s)]
 
         if not symbols:
             self._logger.warning("No symbols in validated_symbols")
