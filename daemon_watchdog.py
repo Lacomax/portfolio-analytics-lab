@@ -152,7 +152,9 @@ def _acquire_singleton_lock() -> bool:
                             proc = psutil.Process(old_pid)
                             cmdline = " ".join(proc.cmdline()).lower()
                             if "daemon_watchdog" in cmdline or "watchdog" in cmdline:
-                                logger.error(f"Another watchdog instance is running (PID {old_pid})")
+                                logger.error(
+                                    f"Another watchdog instance is running (PID {old_pid})"
+                                )
                                 return False
                         except (psutil.NoSuchProcess, psutil.AccessDenied):
                             pass  # Process died or we can't access it, stale PID file
@@ -1044,7 +1046,11 @@ def main():
     )
     parser.add_argument("--status", action="store_true", help="Check daemon status")
     parser.add_argument("--stop-all", action="store_true", help="Stop all daemons")
-    parser.add_argument("--restart-all", action="store_true", help="Restart all daemons")
+    parser.add_argument(
+        "--restart-all",
+        action="store_true",
+        help="Restart all daemons (PID-based, kills only known PIDs from heartbeats)",
+    )
     parser.add_argument("--start", type=str, help="Start specific daemon")
     parser.add_argument("--stop", type=str, help="Stop specific daemon")
     parser.add_argument("--restart", type=str, help="Restart specific daemon")
@@ -1275,18 +1281,53 @@ def main():
         return
 
     if args.restart_all:
-        print("\nRestarting all daemons...")
+        print("\nRestarting all daemons (PID-based)...")
         watchdog = DaemonWatchdog()
 
-        # Step 1: Kill all trading processes (single bulk operation)
-        print("Step 1: Stopping all daemons...")
-        killed = watchdog._kill_all_trading_processes()
-        if killed > 0:
-            print(f"  Stopped {killed} process(es)")
-        else:
-            print("  No trading processes found")
+        # Step 1: Kill only KNOWN PIDs from heartbeat files (fast, targeted)
+        print("Step 1: Stopping known daemon PIDs...")
+        killed = 0
+        for name in DAEMONS:
+            heartbeat_file = HEARTBEAT_FILES.get(name)
+            if not heartbeat_file or not heartbeat_file.exists():
+                continue
+            data = safe_read_json(heartbeat_file)
+            if not data:
+                continue
+            pid = data.get("pid")
+            if not pid:
+                continue
+            pid = int(pid)
+            if not _is_pid_alive(pid):
+                continue
+            # Kill this specific PID
+            try:
+                if platform.system() == "Windows":
+                    result = subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(pid)],
+                        capture_output=True,
+                        timeout=5,
+                        check=False,
+                    )
+                    if result.returncode == 0:
+                        logger.info(f"Killed {name} (PID {pid})")
+                        killed += 1
+                    else:
+                        logger.debug(f"taskkill {name} PID {pid}: rc={result.returncode}")
+                else:
+                    os.kill(pid, signal.SIGTERM)
+                    logger.info(f"Killed {name} (PID {pid})")
+                    killed += 1
+            except Exception as e:
+                logger.debug(f"Could not kill {name} PID {pid}: {e}")
 
-        # Step 2: Start all daemons (skip_kill=True: we already cleaned up)
+        if killed > 0:
+            print(f"  Stopped {killed} daemon(s) by PID")
+            time.sleep(2)  # Give processes time to die
+        else:
+            print("  No running daemons found (PIDs not alive)")
+
+        # Step 2: Start all daemons (skip_kill=True: we already stopped them)
         print("Step 2: Starting daemons...")
         for name in DAEMONS:
             watchdog.start_daemon(name, skip_kill=True)

@@ -13,7 +13,7 @@ repos:
         types: [python]
       - id: ruff-format
         name: ruff-format
-        entry: ruff format
+        entry: ruff format --check
         language: system
         types: [python]
 

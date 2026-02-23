@@ -39,8 +39,8 @@ python ib_live_v4.py --import-positions        # Import IB positions into state
 # TELEGRAM / DAEMON / DASHBOARD
 python telegram_daemon.py                      # Start Telegram bot
 python daemon_watchdog.py                      # Auto-restart daemons
-python daemon_watchdog.py --restart-all        # Restart all (after code changes)
-python daemon_watchdog.py --kill-zombies       # Kill zombies (after battery loss)
+python daemon_watchdog.py --restart-all        # Restart known PIDs (after code changes)
+python daemon_watchdog.py --kill-zombies       # Kill ALL trading processes (after battery loss)
 python scripts/serve_dashboard.py               # Dashboard server (http://localhost:8050)
 
 # ANALYSIS & BACKTEST
@@ -306,7 +306,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 6. **Restart after changes**: `daemon_watchdog.py --restart-all`
 7. **Session start: check git status**: At the START of every session, run `git status` and alert the user if there are uncommitted changes from prior sessions. Do NOT start new work until prior changes are committed or discarded.
 8. **Commit ALL changed files**: Use `git add -A --ignore-errors` (NOT file-by-file) when committing, but ALWAYS exclude: `.env`, `data/*.json`, `data/*.log`, `logs/`. Review staged files with `git diff --cached --name-only` before committing.
-9. **Pre-commit failure = fix immediately**: If `git commit` fails due to pre-commit hooks (ruff, ruff-format), either fix the lint issues OR use `--no-verify` with user permission. NEVER move on to other work leaving a failed commit behind.
+9. **Format before staging**: Run `ruff format <files>` BEFORE `git add`. The pre-commit hook uses `--check` (verify-only) so it won't auto-fix. If commit fails due to pre-commit hooks, fix the issue and re-commit. NEVER move on to other work leaving a failed commit behind.
 
 ---
 

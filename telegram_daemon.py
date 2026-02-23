@@ -824,13 +824,17 @@ class TradingTelegramBot:
         Handles BadRequest (invalid message format), NetworkError, and other
         Telegram API errors gracefully. Falls back to plain text if HTML fails.
 
+        Always re-sends the persistent reply keyboard so it survives bot restarts.
+
         Returns True if message sent successfully, False otherwise.
         """
         if not update.message:
             return False
 
+        keyboard = _cmd_basic.MAIN_KEYBOARD
+
         try:
-            await update.message.reply_text(text, parse_mode=parse_mode)
+            await update.message.reply_text(text, parse_mode=parse_mode, reply_markup=keyboard)
             self._log_sent_message(text, source="reply")
             return True
         except BadRequest as e:
@@ -839,7 +843,9 @@ class TradingTelegramBot:
             try:
                 # Strip HTML tags for fallback (use module-level compiled regex)
                 plain_text = _RE_HTML_TAGS.sub("", text)
-                await update.message.reply_text(plain_text[: self.MAX_MESSAGE_LENGTH])
+                await update.message.reply_text(
+                    plain_text[: self.MAX_MESSAGE_LENGTH], reply_markup=keyboard
+                )
                 self._log_sent_message(text, source="reply-plain")
                 return True
             except Exception as inner_e:
