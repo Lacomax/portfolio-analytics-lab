@@ -1059,6 +1059,35 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: Always verify the denomination (GBP vs GBp) before setting fx_rate for any `.L` symbol. The 100x difference between pounds and pence will silently corrupt all P&L and sizing calculations.
 - **Related**: Bug #6 (currency conversion), Bug #66 (IB GBP vs GBp import mismatch).
 
+## 100. Cent-Quoted Futures Multiplier (v3.86.0)
+
+- **Pattern**: CBOT grains (ZC/ZW/ZS), ICE softs (CT/KC/SB), and CME livestock (HE/LE) are quoted in **cents** on Yahoo (not dollars). The registry `multiplier` must be the "point value" (contract_size / 100), NOT the raw contract size. Example: Corn (ZC) = 5,000 bushels but Yahoo quotes 440 cents/bu, so multiplier must be 50 (= $50 per 1-cent move), not 5,000. Using the raw contract size gives **100x wrong P&L**, which cascades: inflated equity -> oversized subsequent entries -> phantom profits -> corrupted `peak_equity` ratchet.
+- **Severity**: CRITICAL — 100x P&L error cascades into sizing, circuit breakers, and equity tracking corruption. Identical cascade pattern to Bug #99 (GBP/GBp 100x mismatch).
+- **Detection**: Sanity-check `price * multiplier` for any futures symbol. The result should give a reasonable per-contract notional:
+  ```python
+  # CORRECT (cent-quoted, multiplier = point value)
+  # Corn:  440 (cents) * 50 = $22,000 notional  ✓
+  # Wheat: 550 (cents) * 50 = $27,500 notional  ✓
+  # Cotton: 80 (cents) * 500 = $40,000 notional  ✓
+  # Hogs:  90 (cents) * 400 = $36,000 notional  ✓
+
+  # WRONG (cent-quoted, multiplier = contract size)
+  # Corn:  440 (cents) * 5000 = $2,200,000 notional  ✗ (100x too high)
+  ```
+- **Affected symbols** (cent-quoted on Yahoo — multiplier = contract_size / 100):
+  - CBOT grains: ZC (corn, 50), ZW (wheat, 50), ZS (soybeans, 50)
+  - ICE softs: CT (cotton, 500), KC (coffee, 375), SB (sugar, 1120)
+  - CME livestock: HE (lean hogs, 400), LE (live cattle, 400)
+- **NOT affected** (dollar-quoted on Yahoo — multiplier = contract_size):
+  - Energy: CL, HO, NG, RB (dollar-quoted)
+  - Metals: GC, SI, PL (dollar-quoted)
+  - Indices: ES, NQ, YM, RTY (dollar-quoted)
+  - Bonds: ZB, ZN, ZT, ZF (dollar-quoted)
+  - Currencies: 6E, 6J, 6B, 6A (dollar-quoted)
+- **Special case**: HG (copper) is cent-quoted on CME, but Yahoo converts to dollars, so multiplier = 25,000 (full contract size) is correct.
+- **Rule**: When adding any futures symbol, verify whether Yahoo quotes in cents or dollars. If cents: `multiplier = contract_size / 100`. If dollars: `multiplier = contract_size`. Always validate with the `price * multiplier` sanity check.
+- **Related**: Bug #18/#23 (futures margin-based sizing), Bug #71 (IB avgCost includes multiplier), Bug #99 (100x denomination mismatch pattern).
+
 ---
 
 ## Test Conventions

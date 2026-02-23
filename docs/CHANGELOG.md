@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.86.0 (2026-02-23) — Cent-Quoted Futures Multiplier Fix + Paper-IB Parity
+
+### Fixed
+- **CRITICAL: 8 cent-quoted futures had 100x wrong multiplier**: ZC-FUT (Corn), ZW-FUT (Wheat), ZS-FUT (Soybeans), CT-FUT (Cotton), KC-FUT (Coffee), SB-FUT (Sugar), HE-FUT (Lean Hogs), LE-FUT (Live Cattle). These had "contract size" multipliers (e.g., 5000 bushels for corn) instead of "point values" (50 = $50/cent). Yahoo returns cent-quoted prices, so P&L was 100x inflated. Fixed in both `data/symbol_registry.json` and `src/core/futures_registry.py`.
+- **UCITS ETF registry**: IGLN.L corrected to `currency=GBP` + `ib_exchange=LSEETF`; CSPX.L/IWDA.L/EIMI.L corrected to `ib_exchange=LSEETF`.
+- **CPCV backtest FX rate**: `backtests/cpcv_multi_portfolio.py` now calls `get_fx_rate()` for non-crypto international symbols instead of hardcoded 1.0.
+
+### Changed
+- **Paper-IB parity: shared IB_EXCLUDE_SYMBOLS filter**: Paper scanner now imports and filters `IB_EXCLUDE_SYMBOLS` from `src/ib_live/constants.py` (10 symbols: STLAM.MI, 0020.HK, 2007.HK, D05.SI, O39.SI, 6861.T, 4 forex pairs). Prevents paper from entering positions IB can't trade.
+- **Paper scanner: skip crypto when max_crypto=0**: When EU IB config disallows spot crypto, paper scanner skips all crypto symbols entirely instead of scanning them and rejecting at entry.
+- **config.yaml: CPCV 2026-02-23 optimization results**: Updated per-strategy overrides with latest CPCV run (forex/leveraged breakeven, market-specific partials, entry limits).
+
+### Files Modified
+- 5 files, +106/-59 lines
+
+---
+
 ## v3.85.0 (2026-02-23) — HK leading zeros + UCITS currency fix + GBP pence critical fix + 21 symbols removed
 
 ### Fixed

@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-23**: v3.86.0 — CRITICAL: Fix 8 cent-quoted futures multipliers (ZC/ZW/ZS/CT/KC/SB/HE/LE, ÷100), paper-IB parity filter (IB_EXCLUDE_SYMBOLS + max_crypto=0), UCITS ETF exchange fix (IGLN.L→LSEETF), CPCV FX rate for international stocks.
 **2026-02-23**: v3.85.0 — HK leading zeros fix (0700->700), UCITS ETF currency corrections, CRITICAL GBP pounds vs pence fx_rate fix (IBTM.L/VWRL.L 0.0127->1.27), remove x100 pence hack, fix 3 futures (BZ/SI/SIL), remove 21 unfixable symbols (452->431).
 **2026-02-23**: v3.84.0 — Telegram keyboard persistence on every reply, PID-based --restart-all (heartbeat PIDs only), pre-commit ruff-format --check (verify-only), monitor_loop.sh script. Telegram equity formula parity with dashboard (no double-counting unrealized). 3,457 tests green.
-**2026-02-23**: v3.83.0 — Fix batch fetch timeout (all symbols via single yf.download, ~18s vs 1,128s timeout) + rebalance forex weights (trend-following blend, 39 signals vs 0). 4 files, 99 ins / 131 del.
 
 ---
 
@@ -329,6 +329,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 12. **Fail-close, not fail-open**: Entry filter exceptions must REJECT (return False), never silently pass. EOD/sector/calendar checks defaulted to pass-on-error before v3.81.0
 13. **TOCTOU on state files**: Read-then-write must be under a SINGLE FileLock acquisition. Separate lock/unlock between read and write creates race windows (v3.81.0: daemon_watchdog, IB state_manager, paper_trader --reset)
 14. **LSE GBP vs GBp**: UCITS ETFs (IBTM.L, VWRL.L) trade in GBP pounds, need fx_rate=1.27 not 0.0127 (pence rate). Check Yahoo `fast_info.currency` when adding .L symbols (v3.85.0)
+15. **Cent-quoted futures multiplier (v3.86.0)**: ZC/ZW/ZS/CT/KC/SB/HE/LE Yahoo quotes cents. Registry multiplier = point_value (contract_size ÷ 100), NOT raw contract size. 100x P&L error cascades to equity → sizing → peak_equity.
 
 ---
 
