@@ -334,7 +334,7 @@ def check_commission_viable(
     if threshold_pct <= 0:
         return True, "OK"
 
-    price = signal.get("price", 0)
+    price = signal.get("entry_price", signal.get("price", 0))
     if price <= 0 or position_value <= 0:
         return False, "Invalid price/value for commission check"
 

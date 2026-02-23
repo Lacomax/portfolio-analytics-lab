@@ -1867,8 +1867,9 @@ if __name__ == "__main__":
     try:
         main()
     except SystemExit as e:
-        print(f"\n[FATAL] SystemExit caught: code={e.code}", flush=True)
-        traceback.print_exc()
+        if e.code != 0:
+            print(f"\n[FATAL] SystemExit caught: code={e.code}", flush=True)
+            traceback.print_exc()
     except BaseException as e:
         print(f"\n[FATAL] {type(e).__name__}: {e}", flush=True)
         traceback.print_exc()
