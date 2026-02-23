@@ -1033,6 +1033,15 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 ---
 
+## 98. Telegram Equity Double-Counted Unrealized P&L (v3.84.0)
+
+- **Pattern**: `_calc_portfolio_stats()` treated `state_total_pnl` as "realized only" and added fresh live unrealized on top. But `state_total_pnl = equity(stale) - initial`, which already includes unrealized at last-save prices. Result: equity inflated by the stale unrealized amount (double-counting).
+- **Fix**: Compute equity directly as `cash + position_value(live)` (same formula used by dashboard and `portfolio.get_equity()`). Derive realized algebraically: `realized = total_pnl + fees - unrealized`.
+- **Rule**: Any code computing equity MUST use `cash + position_value`. Never derive equity from `state_total_pnl` which includes stale position values. This supersedes pattern #58 which used `initial_capital + total_pnl` — that formula still depended on the stale `total_pnl` aggregate.
+- **Prevention**: When reviewing equity calculations, verify the formula traces back to `cash` (a concrete ledger value) plus live-priced positions, not to any pre-aggregated P&L field from the state file.
+
+---
+
 ## Test Conventions
 
 ### Default Test Execution
@@ -1117,3 +1126,4 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] Cache file paths sanitized for `\`, `..`, `/` and verified to stay within expected directory?
 - [ ] `pickle.load()` calls wrapped in `try/except` with corrupt cache deletion?
 - [ ] No nested `FileLock` on the same path (don't call `safe_write_json` inside outer lock)?
+- [ ] Equity calculations use `cash + position_value(live)`, not `state_total_pnl`-derived formulas?

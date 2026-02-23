@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Telegram keyboard persistence**: `_safe_reply()` in `telegram_daemon.py` now sends `reply_markup=MAIN_KEYBOARD` on every response, so the persistent reply keyboard survives bot restarts (previously only sent with `/start`).
 - **Pre-commit double-commit dance**: `ruff-format` hook changed from `ruff format` (auto-fix) to `ruff format --check` (verify-only), eliminating the need to re-stage and re-commit after hooks modify files.
+- **Telegram equity mismatch**: `_calc_portfolio_stats()` in `telegram_daemon.py` now computes equity as `cash + position_value(live)` — same formula as dashboard and `portfolio.get_equity()`. Old formula double-counted unrealized P&L (state's `total_pnl` already includes stale unrealized, then live unrealized was added again). Breakdown (Real/Unrl/Fees/Tot) now derived consistently.
 
 ### Changed
 - **PID-based `--restart-all`**: `daemon_watchdog.py` now reads PIDs from heartbeat files and kills only those specific processes (fast, targeted). `--kill-zombies` remains for aggressive full-scan cleanup.
