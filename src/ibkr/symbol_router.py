@@ -203,8 +203,21 @@ def parse_symbol(symbol: str) -> dict[str, str]:
             if base_symbol in _LSE_PERIOD_SYMBOLS:
                 base_symbol = base_symbol + "."
 
+        # HK stocks: IB uses numeric symbols without leading zeros (0700→700)
+        if suffix == "HK":
+            base_symbol = base_symbol.lstrip("0") or "0"
+
         exchange = _EXCHANGE_MAP.get(suffix, "SMART")
         currency = _CURRENCY_MAP.get(suffix, "USD")
+
+        # Check registry for currency override (e.g. UCITS ETFs on LSE trade in USD)
+        from src.core.symbol_registry import get
+
+        entry = get(symbol)
+        if entry and entry.ib_symbol:
+            base_symbol = entry.ib_symbol
+        if entry and entry.currency:
+            currency = entry.currency
 
         return {
             "symbol": base_symbol,

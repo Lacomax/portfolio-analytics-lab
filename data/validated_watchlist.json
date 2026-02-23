@@ -344,7 +344,6 @@
     "HEIA.AS",
     "ADYEN.AS",
     "WKL.AS",
-    "UNA.AS",
     "ITX.MC",
     "REP.MC",
     "AMS.MC",
@@ -364,17 +363,9 @@
     "RACE.MI",
     "LDO.MI",
     "G.MI",
-    "NOVO-B.CO",
-    "ERIC-B.ST",
-    "VOLV-B.ST",
-    "ATCO-A.ST",
     "ABB.ST",
     "NESTE.HE",
     "SAND.ST",
-    "HM-B.ST",
-    "CARL-B.CO",
-    "MAERSK-B.CO",
-    "ORSTED.CO",
     "CSPX.L",
     "EQQQ.L",
     "VWRL.L",
@@ -383,9 +374,7 @@
     "IGLN.L",
     "IBTM.L",
     "SXR8.DE",
-    "IS3N.DE",
-    "XDWD.DE",
-    "VGWL.DE"
+    "XDWD.DE"
   ],
   "validated_asia_1h": [
     "TCS.NS",
@@ -435,21 +424,11 @@
     "0388.HK",
     "0883.HK",
     "9888.HK",
-    "005930.KS",
-    "000660.KS",
-    "005380.KS",
-    "373220.KS",
-    "006400.KS",
-    "068270.KS",
-    "005490.KS",
-    "035420.KS",
-    "035720.KS",
     "RELIANCE.NS",
     "INFY.NS",
     "HDFCBANK.NS",
     "ICICIBANK.NS",
     "WIPRO.NS",
-    "BHARTIARTL.NS",
     "ITC.NS",
     "TMPV.NS",
     "ADANIENT.NS",
@@ -493,77 +472,410 @@
   ],
   "excellent_emerging_1h": [],
   "by_sector": {
-    "quantum": ["QBTS", "RGTI", "IONQ"],
-    "futures_equity_index": ["M2K-FUT"],
-    "futures_commodity": ["MGC-FUT", "MCL-FUT"],
-    "forex_major": ["EURUSD-FX", "GBPUSD-FX", "USDJPY-FX", "AUDUSD-FX"],
-    "pharma": ["MRNA"],
-    "fintech": ["UPST", "LC"],
-    "ai_defense": ["BBAI"],
-    "aerospace": ["BA", "GE"],
-    "software": ["HUBS"],
-    "crypto_mining": ["HUT", "RIOT", "CLSK"],
-    "insurtech": ["OSCR"],
-    "mining": ["IE"],
-    "micro_cap": ["CTEV", "NUAI"],
-    "crypto_layer1": ["ADA-USD", "AVAX-USD", "SOL-USD"],
+    "quantum": [
+      "QBTS",
+      "RGTI",
+      "IONQ"
+    ],
+    "futures_equity_index": [
+      "M2K-FUT"
+    ],
+    "futures_commodity": [
+      "MGC-FUT",
+      "MCL-FUT"
+    ],
+    "forex_major": [
+      "EURUSD-FX",
+      "GBPUSD-FX",
+      "USDJPY-FX",
+      "AUDUSD-FX"
+    ],
+    "pharma": [
+      "MRNA"
+    ],
+    "fintech": [
+      "UPST",
+      "LC"
+    ],
+    "ai_defense": [
+      "BBAI"
+    ],
+    "aerospace": [
+      "BA",
+      "GE"
+    ],
+    "software": [
+      "HUBS"
+    ],
+    "crypto_mining": [
+      "HUT",
+      "RIOT",
+      "CLSK"
+    ],
+    "insurtech": [
+      "OSCR"
+    ],
+    "mining": [
+      "IE"
+    ],
+    "micro_cap": [
+      "CTEV",
+      "NUAI"
+    ],
+    "crypto_layer1": [
+      "ADA-USD",
+      "AVAX-USD",
+      "SOL-USD"
+    ],
     "crypto_gaming": [],
-    "crypto_defi": ["AAVE-USD", "LINK-USD"],
+    "crypto_defi": [
+      "AAVE-USD",
+      "LINK-USD"
+    ],
     "crypto_meme": [],
-    "crypto_legacy": ["BTC-USD", "LTC-USD"],
+    "crypto_legacy": [
+      "BTC-USD",
+      "LTC-USD"
+    ],
     "crypto_exchange": [],
     "crypto_ai": [],
-    "us_mega_cap_tech": ["MSFT", "GOOGL", "GOOG", "META", "AVGO"],
-    "us_mega_cap_finance": ["V", "JPM", "UNH", "MA", "BAC", "GS", "MS", "BRK-B", "BRK-A"],
-    "us_mega_cap_consumer": ["HD", "PG", "COST", "WMT", "KO", "PEP", "MCD", "NKE", "DIS"],
-    "us_mega_cap_healthcare": ["LLY", "JNJ", "ABT", "TMO", "MRK", "ABBV", "DHR", "ACN"],
-    "us_mega_cap_energy": ["XOM", "CVX"],
-    "us_mega_cap_industrial": ["CAT", "RTX", "HON", "LMT", "IBM"],
-    "us_semiconductor": ["AMD", "QCOM", "TXN", "MU", "AMAT", "LRCX", "KLAC", "ASML", "ARM", "SMCI"],
-    "us_cloud_saas": ["NFLX", "ADBE", "CRM", "ORCL", "NOW", "SNOW", "SHOP", "CSCO"],
-    "us_cybersecurity": ["PANW", "CRWD", "ZS", "NET"],
-    "us_fintech_payments": ["PYPL", "XYZ", "SOFI", "COIN"],
-    "us_platform": ["UBER", "ABNB", "TTD", "DDOG", "MELI"],
-    "crypto_proxy": ["MSTR", "COIN"],
-    "eu_banking": ["HSBA.L", "BARC.L", "LLOY.L", "SAN.MC", "BBVA.MC", "BNP.PA", "UCG.MI", "DBK.DE", "GLE.PA"],
-    "eu_defense_aerospace": ["BA.L", "RR.L", "RHM.DE", "SAF.PA", "LDO.MI", "MTX.DE"],
-    "eu_mining": ["RIO.L", "AAL.L"],
-    "eu_telecom": ["TEF.MC"],
-    "eu_energy": ["RWE.DE", "IBE.MC", "ENEL.MI"],
-    "eu_luxury_pharma": ["OR.PA", "AZN.L", "BP.L"],
-    "eu_tech_finance": ["INGA.AS", "PRX.AS", "UBSG.SW", "AIR.PA"],
-    "eu_index_etf": ["EXS1.DE"],
-    "eu_auto": ["BMW.DE", "MBG.DE", "VOW3.DE", "STLAM.MI", "RNO.PA", "VOLV-B.ST"],
-    "eu_chemical_pharma": ["BAS.DE", "BAYN.DE", "NOVN.SW", "ROG.SW", "SAN.PA", "BEI.DE", "SY1.DE", "QIA.DE"],
-    "eu_insurance": ["ALV.DE", "MUV2.DE", "ZURN.SW", "SREN.SW", "G.MI", "MAP.MC", "CS.PA"],
-    "eu_luxury": ["MC.PA", "RMS.PA", "KER.PA", "CFR.SW", "RACE.MI", "ADS.DE"],
-    "eu_tech_semi": ["SAP.DE", "IFX.DE", "ASML.AS", "STMPA.PA", "ADYEN.AS", "SIE.DE", "PHIA.AS"],
-    "eu_industrial": ["SU.PA", "ABB.ST", "ABBN.SW", "HEI.DE", "FER.MC", "ACS.MC", "DHL.DE", "SGO.PA", "CON.DE", "CAP.PA", "DSY.PA"],
-    "eu_consumer": ["NESN.SW", "HEN3.DE", "ZAL.DE", "HM-B.ST", "ULVR.L", "DGE.L", "BN.PA", "ITX.MC", "LONN.SW", "GIVN.SW"],
-    "eu_oil_gas": ["SHEL.L", "TTE.PA", "REP.MC", "ENI.MI"],
-    "eu_utilities": ["ENR.DE", "FRE.DE", "SHL.DE", "P911.DE", "1COV.DE", "CLNX.MC"],
-    "eu_telecom_media": ["LSEG.L", "WKL.AS", "VIV.PA", "ERIC-B.ST", "NOKIA.HE", "NESTE.HE"],
-    "eu_nordic": ["NOVO-B.CO", "ATCO-A.ST", "SAND.ST", "CARL-B.CO", "MAERSK-B.CO", "ORSTED.CO"],
-    "eu_ucits_etf": ["CSPX.L", "EQQQ.L", "VWRL.L", "IWDA.L", "EIMI.L", "IGLN.L", "IBTM.L", "SXR8.DE", "IS3N.DE", "XDWD.DE", "VGWL.DE"],
-    "asia_banking": ["D05.SI", "U11.SI", "O39.SI", "8306.T"],
-    "asia_tech": ["TCS.NS", "1810.HK"],
-    "asia_conglomerate": ["9984.T"],
-    "asia_telecom": ["9432.T", "9433.T"],
-    "asia_auto_ev": ["1211.HK"],
-    "asia_industrial": ["6861.T"],
-    "asia_delivery": ["3690.HK"],
-    "asia_japan_auto": ["7203.T", "7267.T", "6902.T"],
-    "asia_japan_tech": ["6758.T", "8035.T", "7974.T", "6501.T", "6861.T"],
-    "asia_japan_industrial": ["4063.T", "6367.T", "8058.T", "9983.T", "4661.T", "6098.T", "4519.T"],
-    "asia_hk_internet": ["0700.HK", "9988.HK", "9618.HK", "9999.HK", "9888.HK", "3690.HK"],
-    "asia_hk_finance": ["1299.HK", "0005.HK", "0388.HK", "2318.HK"],
-    "asia_hk_industrial": ["0941.HK", "0883.HK", "2015.HK"],
-    "asia_korea_semi": ["005930.KS", "000660.KS", "373220.KS", "006400.KS"],
-    "asia_korea_other": ["005380.KS", "068270.KS", "005490.KS", "035420.KS", "035720.KS"],
-    "asia_india_tech": ["TCS.NS", "INFY.NS", "WIPRO.NS"],
-    "asia_india_finance": ["HDFCBANK.NS", "ICICIBANK.NS", "RELIANCE.NS"],
-    "asia_india_other": ["BHARTIARTL.NS", "ITC.NS", "TMPV.NS", "ADANIENT.NS", "IDEA.NS"],
-    "asia_australia": ["BHP.AX", "CBA.AX", "CSL.AX", "NAB.AX", "WBC.AX", "ANZ.AX", "FMG.AX", "WDS.AX", "RIO.AX"]
+    "us_mega_cap_tech": [
+      "MSFT",
+      "GOOGL",
+      "GOOG",
+      "META",
+      "AVGO"
+    ],
+    "us_mega_cap_finance": [
+      "V",
+      "JPM",
+      "UNH",
+      "MA",
+      "BAC",
+      "GS",
+      "MS",
+      "BRK-B",
+      "BRK-A"
+    ],
+    "us_mega_cap_consumer": [
+      "HD",
+      "PG",
+      "COST",
+      "WMT",
+      "KO",
+      "PEP",
+      "MCD",
+      "NKE",
+      "DIS"
+    ],
+    "us_mega_cap_healthcare": [
+      "LLY",
+      "JNJ",
+      "ABT",
+      "TMO",
+      "MRK",
+      "ABBV",
+      "DHR",
+      "ACN"
+    ],
+    "us_mega_cap_energy": [
+      "XOM",
+      "CVX"
+    ],
+    "us_mega_cap_industrial": [
+      "CAT",
+      "RTX",
+      "HON",
+      "LMT",
+      "IBM"
+    ],
+    "us_semiconductor": [
+      "AMD",
+      "QCOM",
+      "TXN",
+      "MU",
+      "AMAT",
+      "LRCX",
+      "KLAC",
+      "ASML",
+      "ARM",
+      "SMCI"
+    ],
+    "us_cloud_saas": [
+      "NFLX",
+      "ADBE",
+      "CRM",
+      "ORCL",
+      "NOW",
+      "SNOW",
+      "SHOP",
+      "CSCO"
+    ],
+    "us_cybersecurity": [
+      "PANW",
+      "CRWD",
+      "ZS",
+      "NET"
+    ],
+    "us_fintech_payments": [
+      "PYPL",
+      "XYZ",
+      "SOFI",
+      "COIN"
+    ],
+    "us_platform": [
+      "UBER",
+      "ABNB",
+      "TTD",
+      "DDOG",
+      "MELI"
+    ],
+    "crypto_proxy": [
+      "MSTR",
+      "COIN"
+    ],
+    "eu_banking": [
+      "HSBA.L",
+      "BARC.L",
+      "LLOY.L",
+      "SAN.MC",
+      "BBVA.MC",
+      "BNP.PA",
+      "UCG.MI",
+      "DBK.DE",
+      "GLE.PA"
+    ],
+    "eu_defense_aerospace": [
+      "BA.L",
+      "RR.L",
+      "RHM.DE",
+      "SAF.PA",
+      "LDO.MI",
+      "MTX.DE"
+    ],
+    "eu_mining": [
+      "RIO.L",
+      "AAL.L"
+    ],
+    "eu_telecom": [
+      "TEF.MC"
+    ],
+    "eu_energy": [
+      "RWE.DE",
+      "IBE.MC",
+      "ENEL.MI"
+    ],
+    "eu_luxury_pharma": [
+      "OR.PA",
+      "AZN.L",
+      "BP.L"
+    ],
+    "eu_tech_finance": [
+      "INGA.AS",
+      "PRX.AS",
+      "UBSG.SW",
+      "AIR.PA"
+    ],
+    "eu_index_etf": [
+      "EXS1.DE"
+    ],
+    "eu_auto": [
+      "BMW.DE",
+      "MBG.DE",
+      "VOW3.DE",
+      "STLAM.MI",
+      "RNO.PA"
+    ],
+    "eu_chemical_pharma": [
+      "BAS.DE",
+      "BAYN.DE",
+      "NOVN.SW",
+      "ROG.SW",
+      "SAN.PA",
+      "BEI.DE",
+      "SY1.DE",
+      "QIA.DE"
+    ],
+    "eu_insurance": [
+      "ALV.DE",
+      "MUV2.DE",
+      "ZURN.SW",
+      "SREN.SW",
+      "G.MI",
+      "MAP.MC",
+      "CS.PA"
+    ],
+    "eu_luxury": [
+      "MC.PA",
+      "RMS.PA",
+      "KER.PA",
+      "CFR.SW",
+      "RACE.MI",
+      "ADS.DE"
+    ],
+    "eu_tech_semi": [
+      "SAP.DE",
+      "IFX.DE",
+      "ASML.AS",
+      "STMPA.PA",
+      "ADYEN.AS",
+      "SIE.DE",
+      "PHIA.AS"
+    ],
+    "eu_industrial": [
+      "SU.PA",
+      "ABB.ST",
+      "ABBN.SW",
+      "HEI.DE",
+      "FER.MC",
+      "ACS.MC",
+      "DHL.DE",
+      "SGO.PA",
+      "CON.DE",
+      "CAP.PA",
+      "DSY.PA"
+    ],
+    "eu_consumer": [
+      "NESN.SW",
+      "HEN3.DE",
+      "ZAL.DE",
+      "ULVR.L",
+      "DGE.L",
+      "BN.PA",
+      "ITX.MC",
+      "LONN.SW",
+      "GIVN.SW"
+    ],
+    "eu_oil_gas": [
+      "SHEL.L",
+      "TTE.PA",
+      "REP.MC",
+      "ENI.MI"
+    ],
+    "eu_utilities": [
+      "ENR.DE",
+      "FRE.DE",
+      "SHL.DE",
+      "P911.DE",
+      "1COV.DE",
+      "CLNX.MC"
+    ],
+    "eu_telecom_media": [
+      "LSEG.L",
+      "WKL.AS",
+      "VIV.PA",
+      "NOKIA.HE",
+      "NESTE.HE"
+    ],
+    "eu_nordic": [
+      "SAND.ST"
+    ],
+    "eu_ucits_etf": [
+      "CSPX.L",
+      "EQQQ.L",
+      "VWRL.L",
+      "IWDA.L",
+      "EIMI.L",
+      "IGLN.L",
+      "IBTM.L",
+      "SXR8.DE",
+      "XDWD.DE"
+    ],
+    "asia_banking": [
+      "D05.SI",
+      "U11.SI",
+      "O39.SI",
+      "8306.T"
+    ],
+    "asia_tech": [
+      "TCS.NS",
+      "1810.HK"
+    ],
+    "asia_conglomerate": [
+      "9984.T"
+    ],
+    "asia_telecom": [
+      "9432.T",
+      "9433.T"
+    ],
+    "asia_auto_ev": [
+      "1211.HK"
+    ],
+    "asia_industrial": [
+      "6861.T"
+    ],
+    "asia_delivery": [
+      "3690.HK"
+    ],
+    "asia_japan_auto": [
+      "7203.T",
+      "7267.T",
+      "6902.T"
+    ],
+    "asia_japan_tech": [
+      "6758.T",
+      "8035.T",
+      "7974.T",
+      "6501.T",
+      "6861.T"
+    ],
+    "asia_japan_industrial": [
+      "4063.T",
+      "6367.T",
+      "8058.T",
+      "9983.T",
+      "4661.T",
+      "6098.T",
+      "4519.T"
+    ],
+    "asia_hk_internet": [
+      "0700.HK",
+      "9988.HK",
+      "9618.HK",
+      "9999.HK",
+      "9888.HK",
+      "3690.HK"
+    ],
+    "asia_hk_finance": [
+      "1299.HK",
+      "0005.HK",
+      "0388.HK",
+      "2318.HK"
+    ],
+    "asia_hk_industrial": [
+      "0941.HK",
+      "0883.HK",
+      "2015.HK"
+    ],
+    "asia_korea_semi": [],
+    "asia_korea_other": [],
+    "asia_india_tech": [
+      "TCS.NS",
+      "INFY.NS",
+      "WIPRO.NS"
+    ],
+    "asia_india_finance": [
+      "HDFCBANK.NS",
+      "ICICIBANK.NS",
+      "RELIANCE.NS"
+    ],
+    "asia_india_other": [
+      "ITC.NS",
+      "TMPV.NS",
+      "ADANIENT.NS",
+      "IDEA.NS"
+    ],
+    "asia_australia": [
+      "BHP.AX",
+      "CBA.AX",
+      "CSL.AX",
+      "NAB.AX",
+      "WBC.AX",
+      "ANZ.AX",
+      "FMG.AX",
+      "WDS.AX",
+      "RIO.AX"
+    ]
   },
   "performance_summary": {
     "CTEV": {
@@ -1082,11 +1394,20 @@
         },
         "19:00-01:30_ET": {
           "market": "Korea",
-          "symbols": ["005930.KS", "000660.KS", "005380.KS", "373220.KS"]
+          "symbols": [
+            "005930.KS",
+            "000660.KS",
+            "005380.KS",
+            "373220.KS"
+          ]
         },
         "18:00-01:00_ET": {
           "market": "Australia",
-          "symbols": ["BHP.AX", "CBA.AX", "CSL.AX"]
+          "symbols": [
+            "BHP.AX",
+            "CBA.AX",
+            "CSL.AX"
+          ]
         },
         "22:45-05:00_ET": {
           "market": "India",
