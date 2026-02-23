@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-23**: v3.84.0 — Telegram keyboard persistence on every reply, PID-based --restart-all (heartbeat PIDs only), pre-commit ruff-format --check (verify-only), monitor_loop.sh script. 3,457 tests green.
 **2026-02-23**: v3.83.0 — Fix batch fetch timeout (all symbols via single yf.download, ~18s vs 1,128s timeout) + rebalance forex weights (trend-following blend, 39 signals vs 0). 4 files, 99 ins / 131 del.
 **2026-02-22**: v3.82.0 — Enable short selling + CARVER 15% cap + 10 doc corrections in Trading_Bot_Workflow_Reference.md.
-**2026-02-22**: v3.81.0 — Security audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes across 39 files. NaN/price guards, fail-close entry filters, TOCTOU fixes (FileLock), Telegram button_callback auth, HTML injection prevention, path traversal, pickle safety, dashboard CSP+SRI. 3,411 tests green.
 
 ---
 

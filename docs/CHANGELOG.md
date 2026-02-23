@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.84.0 (2026-02-23) — Telegram keyboard persistence + PID-based restart + pre-commit check-only
+
+### Fixed
+- **Telegram keyboard persistence**: `_safe_reply()` in `telegram_daemon.py` now sends `reply_markup=MAIN_KEYBOARD` on every response, so the persistent reply keyboard survives bot restarts (previously only sent with `/start`).
+- **Pre-commit double-commit dance**: `ruff-format` hook changed from `ruff format` (auto-fix) to `ruff format --check` (verify-only), eliminating the need to re-stage and re-commit after hooks modify files.
+
+### Changed
+- **PID-based `--restart-all`**: `daemon_watchdog.py` now reads PIDs from heartbeat files and kills only those specific processes (fast, targeted). `--kill-zombies` remains for aggressive full-scan cleanup.
+
+### Added
+- **Monitor script**: `scripts/monitor_loop.sh` — checks IB CARVER + paper trader positions, errors, warnings, and decisions every 30 min for 20 iterations.
+
+---
+
 ## v3.83.0 (2026-02-23) — Fix batch fetch timeout + rebalance forex scoring weights
 
 ### Fixed

@@ -577,16 +577,30 @@ print(f'IBKR available: {f.is_ibkr_available()}')
 
 **Cause**: Laptop battery died, Python processes didn't exit cleanly
 
-**Solution**:
+**Two restart commands — choose the right one**:
+
+| Command | Method | When to use |
+|---------|--------|-------------|
+| `--restart-all` | **PID-based**: reads PIDs from heartbeat files, kills only those specific processes, then restarts | Normal restarts (after code changes, config updates). Fast and targeted. |
+| `--kill-zombies` | **Aggressive scan**: finds ALL python processes matching trading script names (process name matching) | After battery loss, hard crash, or when heartbeat PIDs are stale/wrong. |
+
+**Normal restart (after code changes)**:
 ```bash
-# Nuclear option - kill ALL zombie trading processes
+# PID-based: reads heartbeat files, kills only known PIDs, then restarts
+python daemon_watchdog.py --restart-all
+```
+
+**After battery loss / hard crash**:
+```bash
+# Aggressive: scans ALL python processes matching trading script names
 python daemon_watchdog.py --kill-zombies
 
-# This kills:
-# - paper_trader_v3.py
-# - paper_trader_ib_live.py
+# This finds and kills any python process running:
+# - paper_trader_v4.py
+# - ib_live_v4.py
 # - telegram_daemon.py
 # - Any orphaned Python trading processes
+# Use this when PIDs in heartbeat files are stale or wrong.
 
 # Then restart
 python daemon_watchdog.py --restart-all
@@ -598,7 +612,7 @@ python daemon_watchdog.py --restart-all
 python daemon_watchdog.py --status
 
 # Should show:
-# [OK] paper_trader_v3: Paper Trader V3
+# [OK] paper_trader_v4: Paper Trader V4
 # [OK] telegram_daemon: Telegram Bot
 ```
 
@@ -675,6 +689,11 @@ python daemon_watchdog.py --restart telegram_daemon
 # Check logs for crash reason
 tail -100 logs/telegram_daemon.log
 ```
+
+**Persistent Keyboard Disappeared**:
+- If the Telegram button keyboard vanishes, just send any command (e.g. `/status`, `/signals`).
+- Any bot response now automatically re-sends the persistent keyboard.
+- Previously this required sending `/start` specifically.
 
 **Rate Limit Hit**:
 ```
@@ -1359,11 +1378,12 @@ python paper_trader_v3.py --status
 ### Full System Recovery (After Crash/Battery Loss)
 
 ```bash
-# Step 1: Kill all zombie processes
+# Step 1: Kill all zombie processes (aggressive scan — needed after battery loss
+# because heartbeat PIDs are stale)
 python daemon_watchdog.py --kill-zombies
 
 # Step 2: Check state file integrity
-cat data/paper_trading_v3.json | python -m json.tool
+cat data/paper_trading_v4.json | python -m json.tool
 # If error, restore from backup
 
 # Step 3: Remove stale lock files
@@ -1373,14 +1393,14 @@ rm data/*.lock
 ls -la data/heartbeat*.json
 # If timestamps > 5 min old, safe to restart
 
-# Step 5: Restart all daemons
+# Step 5: Restart all daemons (PID-based — safe now that zombies are cleared)
 python daemon_watchdog.py --restart-all
 
 # Step 6: Verify health
 python daemon_watchdog.py --health-check
 
 # Step 7: Monitor for 10 minutes
-tail -f logs/paper_trader_v3.log
+tail -f logs/paper_trader_v4.log
 ```
 
 ### State Corruption Recovery

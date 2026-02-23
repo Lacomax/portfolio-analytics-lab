@@ -1002,6 +1002,37 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 ---
 
+## 97. Pre-Commit Hooks Must Not Auto-Modify Files (v3.83.0)
+
+- **Pattern**: Pre-commit hooks that auto-modify files (e.g., `ruff format` without `--check`) always cause "files were modified by this hook" failures. The hook reformats staged files in-place, making them differ from the staged version, so git rejects the commit. This forces a re-stage + re-commit dance on every commit attempt.
+- **What happened**: `.pre-commit-config.yaml` ran `ruff format` (which rewrites files) as a pre-commit hook. Every commit with formatting changes failed on the first attempt because the hook modified the files after they were staged.
+- **Fix**: Changed `ruff format` to `ruff format --check` in `.pre-commit-config.yaml`. The `--check` flag makes the hook verify-only: it exits non-zero if formatting is wrong but never modifies files.
+- **Rule**: **Pre-commit hooks must be read-only validators, not auto-fixers.** Run formatters (`ruff format`, `black`, `prettier`) BEFORE `git add`, not during commit. The pre-commit hook should only verify that formatting is correct.
+- **Prevention**:
+  ```yaml
+  # CORRECT — verify-only (exits non-zero if unformatted)
+  - repo: local
+    hooks:
+      - id: ruff-format
+        entry: ruff format --check
+        language: system
+
+  # WRONG — auto-modifies staged files, causes commit failure
+  - repo: local
+    hooks:
+      - id: ruff-format
+        entry: ruff format
+        language: system
+  ```
+- **Workflow**: Format first, then stage and commit:
+  ```bash
+  ruff format <files>       # Fix formatting
+  git add <files>           # Stage formatted files
+  git commit -m "message"   # Hook verifies with --check (no modification)
+  ```
+
+---
+
 ## Test Conventions
 
 ### Default Test Execution
