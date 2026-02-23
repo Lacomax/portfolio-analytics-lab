@@ -1127,3 +1127,19 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] `pickle.load()` calls wrapped in `try/except` with corrupt cache deletion?
 - [ ] No nested `FileLock` on the same path (don't call `safe_write_json` inside outer lock)?
 - [ ] Equity calculations use `cash + position_value(live)`, not `state_total_pnl`-derived formulas?
+
+## 72. ib_async.Forex() Positional Argument Trap (v3.82.0)
+
+- **Pattern**: `ib_async.Forex(pair, exchange, symbol, currency)` — the first positional arg is `pair` (6-char string like "EURCHF"), NOT `symbol`. Calling `Forex("EUR", "IDEALPRO", "CHF")` maps pair="EUR" → `assert len(pair)==6` → AssertionError with empty message.
+- **Severity**: HIGH — silently broke all 39 forex pairs in IB Live. The contract was never created, so `placeOrder()` received `None`, logged an empty error, and the order silently failed.
+- **Examples**:
+  ```python
+  # WRONG — positional args (pair="EUR" fails the len(pair)==6 assertion)
+  contract = Forex("EUR", "IDEALPRO", "CHF")  # AssertionError: (empty)
+
+  # CORRECT — keyword args
+  contract = Forex(symbol="EUR", exchange="IDEALPRO", currency="CHF")
+  ```
+- **Fix**: Always use keyword args for `Forex()` and all other `ib_async` contract constructors. Positional args are a legacy trap.
+- **Rule**: Contract constructors have unintuitive positional arg orders. ALWAYS use keyword args: `Forex(symbol=..., exchange=..., currency=...)`, `Stock(symbol=..., exchange=..., currency=...)`, etc. Never rely on positional order.
+- **Related**: Bug #43 (IB order field assertion failures), Bug #37 (contract validation).
