@@ -672,10 +672,12 @@ class IBKRConnector:
 
             contract = IB_CFD(symbol, exchange, currency)
         elif security_type == "CASH":
-            # Forex pairs (EURUSD, GBPUSD, etc.)
+            # Forex pairs (EUR/CHF, GBP/USD, etc.)
+            # Forex() first positional arg is `pair` (6-char like "EURCHF"),
+            # NOT `symbol`. Must use keyword args for base + quote.
             from ib_async import Forex
 
-            contract = Forex(symbol, exchange, currency)
+            contract = Forex(symbol=symbol, exchange=exchange, currency=currency)
         else:
             # Contrato genérico
             contract = Contract()
