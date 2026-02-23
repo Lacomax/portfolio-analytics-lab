@@ -704,7 +704,7 @@ class EntryPipeline:
         signal: dict[str, Any],
         use_smart_sizing: bool = False,
         use_carver_sizing: bool = False,
-        _df: pd.DataFrame | None = None,
+        df: pd.DataFrame | None = None,  # noqa: ARG002 — caller passes df= by name
         entry_volume_ratio: float = 1.0,
     ) -> bool:
         """Enter a new position."""
