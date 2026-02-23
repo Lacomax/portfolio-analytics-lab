@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.85.0 (2026-02-23) — HK leading zeros + UCITS currency fix + GBP pence critical fix + 21 symbols removed
+
+### Fixed
+- **HK leading zeros**: `symbol_router.py` now strips leading zeros from HK symbols (e.g., `0700.HK` -> `700` for IB contract). Yahoo uses 4-digit padded tickers, IB uses unpadded.
+- **UCITS ETF currency in registry**: CSPX.L, IWDA.L, EIMI.L, IGLN.L corrected from `GBP` to `USD` in `symbol_registry.json` (these ETFs trade in USD on LSE, not GBP).
+- **CRITICAL: GBP pounds vs pence FX rate**: IBTM.L and VWRL.L (UCITS ETFs trading in GBP pounds) had `fx_rate=0.0127` (pence rate) instead of `fx_rate=1.27` (pounds rate). This caused position sizing to be 100x too small and P&L to show phantom -$27,744 loss.
+- **Remove x100 pence hack**: Removed `* 100` pence-to-pounds conversion in `reconciliation.py` that was a workaround for the wrong fx_rate. With correct fx_rate=1.27, no conversion hack is needed.
+- **Corrupted IB state**: Fixed $-27,744 phantom loss in IB Live state caused by the GBP pence fx_rate bug.
+- **BZ-FUT**: Changed from `BRN/ICEEU` to `BZ/NYMEX` + fixed `expiry_rule` — now qualifies on IB.
+- **SI-FUT**: Added `trading_class=SI` to disambiguate from SIL on COMEX.
+- **SIL-FUT**: Fixed `ib_symbol` from `SIL` to `SI` + added `trading_class=SIL` + corrected `multiplier` from 5000 to 1000.
+
+### Removed
+- **21 symbols removed** (452 -> 431): Nordic SFB/CSE, Korean KSE, and other exchanges without IB permissions. These symbols consistently failed contract qualification.
+
+---
+
 ## v3.84.0 (2026-02-23) — Telegram keyboard persistence + PID-based restart + pre-commit check-only
 
 ### Fixed

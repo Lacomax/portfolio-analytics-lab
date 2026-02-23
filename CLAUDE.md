@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **90 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **99 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -134,8 +134,8 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `data/ib_live_v4.json` | IB Live V4 state |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
-| `data/validated_watchlist.json` | Validated symbols (452 total) |
-| `data/symbol_registry.json` | **Centralized symbol metadata** (452 symbols, all fields) |
+| `data/validated_watchlist.json` | Validated symbols (431 total) |
+| `data/symbol_registry.json` | **Centralized symbol metadata** (431 symbols, all fields) |
 | `src/core/symbol_registry.py` | **Symbol registry loader** (~790 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (11 modules) |
@@ -200,9 +200,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (452 Total, 444 Active)
+## Validated Symbols (431 Total, 423 Active)
 
-US Stocks (110), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European (154: .L/.MC/.PA/.MI/.DE/.AS/.SW/.OL/.AT/.LS/.HE/.CO/.ST), Asian (73: .T/.SI/.HK/.NS/.AX/.TW/.KS), Emerging (3: .BA/.JO). **Full list**: `data/validated_watchlist.json` (444 active, 8 crypto excluded from paper trader scan)
+US Stocks (110), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. 21 symbols removed in v3.85.0 (Nordic SFB/CSE, Korean KSE, others without IB permissions). **Full list**: `data/validated_watchlist.json` (423 active, 8 crypto excluded from paper trader scan)
 
 ---
 
@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-23**: v3.85.0 — HK leading zeros fix (0700->700), UCITS ETF currency corrections, CRITICAL GBP pounds vs pence fx_rate fix (IBTM.L/VWRL.L 0.0127->1.27), remove x100 pence hack, fix 3 futures (BZ/SI/SIL), remove 21 unfixable symbols (452->431).
 **2026-02-23**: v3.84.0 — Telegram keyboard persistence on every reply, PID-based --restart-all (heartbeat PIDs only), pre-commit ruff-format --check (verify-only), monitor_loop.sh script. Telegram equity formula parity with dashboard (no double-counting unrealized). 3,457 tests green.
 **2026-02-23**: v3.83.0 — Fix batch fetch timeout (all symbols via single yf.download, ~18s vs 1,128s timeout) + rebalance forex weights (trend-following blend, 39 signals vs 0). 4 files, 99 ins / 131 del.
-**2026-02-22**: v3.82.0 — Enable short selling + CARVER 15% cap + 10 doc corrections in Trading_Bot_Workflow_Reference.md.
 
 ---
 
@@ -312,7 +312,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 90-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 99-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -328,6 +328,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 11. **NaN price guards**: `math.isnan(price)` before position creation — IEEE 754 makes `NaN <= 0` return False, bypassing guards (v3.81.0)
 12. **Fail-close, not fail-open**: Entry filter exceptions must REJECT (return False), never silently pass. EOD/sector/calendar checks defaulted to pass-on-error before v3.81.0
 13. **TOCTOU on state files**: Read-then-write must be under a SINGLE FileLock acquisition. Separate lock/unlock between read and write creates race windows (v3.81.0: daemon_watchdog, IB state_manager, paper_trader --reset)
+14. **LSE GBP vs GBp**: UCITS ETFs (IBTM.L, VWRL.L) trade in GBP pounds, need fx_rate=1.27 not 0.0127 (pence rate). Check Yahoo `fast_info.currency` when adding .L symbols (v3.85.0)
 
 ---
 

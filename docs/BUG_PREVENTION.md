@@ -1042,6 +1042,25 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 ---
 
+## 99. LSE GBP vs GBp Denomination — UCITS ETFs (v3.85.0)
+
+- **Pattern**: Most `.L` stocks (LSE) trade in GBp (pence), so their `fx_rate` is ~0.0127 (pence-to-USD). But UCITS ETFs like IBTM.L and VWRL.L trade in GBP pounds on both Yahoo and IB. Using the pence fx_rate (0.0127) instead of the pounds fx_rate (1.27) causes position sizing to be 100x too small and P&L calculations to show massive phantom losses.
+- **Severity**: CRITICAL — caused $-27,744 phantom loss in IB Live state, corrupting portfolio equity.
+- **Detection**: When adding new `.L` symbols, check Yahoo's `fast_info.currency` field. If it says `'GBP'` (not `'GBp'`), the symbol trades in pounds and needs `fx_rate=1.27`, not `fx_rate=0.0127`.
+- **Examples**:
+  ```python
+  # GBp pence stocks (most .L symbols) — fx_rate ~0.0127
+  # HSBA.L, SHEL.L, AZN.L → currency="GBp" → fx_rate = 0.0127
+
+  # GBP pounds stocks (UCITS ETFs) — fx_rate ~1.27
+  # IBTM.L, VWRL.L → currency="GBP" → fx_rate = 1.27
+  ```
+- **Fix**: Set correct `fx_rate` in `symbol_registry.json`. Do NOT use `* 100` hacks in reconciliation or P&L code to compensate for wrong fx_rate.
+- **Rule**: Always verify the denomination (GBP vs GBp) before setting fx_rate for any `.L` symbol. The 100x difference between pounds and pence will silently corrupt all P&L and sizing calculations.
+- **Related**: Bug #6 (currency conversion), Bug #66 (IB GBP vs GBp import mismatch).
+
+---
+
 ## Test Conventions
 
 ### Default Test Execution
@@ -1127,6 +1146,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] `pickle.load()` calls wrapped in `try/except` with corrupt cache deletion?
 - [ ] No nested `FileLock` on the same path (don't call `safe_write_json` inside outer lock)?
 - [ ] Equity calculations use `cash + position_value(live)`, not `state_total_pnl`-derived formulas?
+- [ ] New `.L` symbols: checked Yahoo `fast_info.currency` — GBP (pounds, fx=1.27) vs GBp (pence, fx=0.0127)?
 
 ## 72. ib_async.Forex() Positional Argument Trap (v3.82.0)
 
