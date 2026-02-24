@@ -723,7 +723,7 @@ telegram:
 daemon:
   # Watchdog settings
   check_interval_seconds: 30      # How often to check daemon health
-  heartbeat_timeout_seconds: 360  # Consider daemon dead if no heartbeat (must be > scan_interval)
+  heartbeat_timeout_seconds: 900  # Consider daemon dead if no heartbeat (must be > scan cycle ~660s)
   restart_delay_seconds: 5        # Wait before restarting crashed daemon
   # Paper trader daemon settings
   cleanup_interval_seconds: 3600  # Periodic cleanup interval (1 hour)

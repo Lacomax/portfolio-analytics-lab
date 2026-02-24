@@ -536,7 +536,10 @@ class PaperTraderV4:
 
             # Update regime periodically
             now = datetime.now(tz=UTC)
-            if self.last_regime_check is None or (now - self.last_regime_check).total_seconds() > 300:
+            if (
+                self.last_regime_check is None
+                or (now - self.last_regime_check).total_seconds() > 300
+            ):
                 try:
                     regime_state = self.regime_detector.get_full_regime()
                     if regime_state:
@@ -563,8 +566,12 @@ class PaperTraderV4:
             self._exit_pipeline.check_sector_movements()
 
             # Flush state after exits so Telegram /status sees fresh data
-            # (scan_for_signals below takes 1-3 min, delaying the final save_state)
+            # (scan_for_signals below takes 5-10 min, delaying the final save_state)
             self.save_state()
+
+            # Mid-cycle heartbeat: scan takes ~10min, watchdog timeout is 15min.
+            # Without this, heartbeat goes stale and watchdog reports STOPPED.
+            self._write_heartbeat("running")
 
             # Scan for new signals
             signals = self.scan_for_signals()
@@ -606,7 +613,9 @@ class PaperTraderV4:
                             carver_flag = pcfg["carver"]
                             crypto = is_crypto(symbol)
                             use_smart = smart_flag is True or (smart_flag == "crypto" and crypto)
-                            use_carver = carver_flag is True or (carver_flag == "stock" and not crypto)
+                            use_carver = carver_flag is True or (
+                                carver_flag == "stock" and not crypto
+                            )
 
                             entered = self._entry_pipeline.enter_position(
                                 portfolio,
@@ -770,6 +779,10 @@ class PaperTraderV4:
                 # Run cycle
                 try:
                     self._logger.debug("Starting cycle %s...", cycle_count)
+                    # Write heartbeat BEFORE scan (cycle takes ~10min,
+                    # watchdog timeout is 120s — stale heartbeat mid-cycle)
+                    self._write_heartbeat("running")
+                    last_heartbeat = time_module.time()
                     self.run_cycle()
                     self._logger.debug("Cycle %s completed", cycle_count)
                     consecutive_errors = 0
@@ -917,7 +930,11 @@ def main():
     if args.reset:
         confirm = input("Reset all V4 portfolios? This deletes all state. (yes/no): ")
         if confirm.lower() == "yes":
-            lock = filelock.FileLock(str(STATE_FILE) + ".lock", timeout=10) if FILE_LOCK_AVAILABLE else nullcontext()
+            lock = (
+                filelock.FileLock(str(STATE_FILE) + ".lock", timeout=10)
+                if FILE_LOCK_AVAILABLE
+                else nullcontext()
+            )
             with lock:
                 if STATE_FILE.exists():
                     STATE_FILE.unlink()

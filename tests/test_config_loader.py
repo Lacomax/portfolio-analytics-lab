@@ -348,8 +348,8 @@ class TestConfigDefaults:
 
     # -- Daemon --------------------------------------------------------------
     def test_daemon_heartbeat_timeout(self):
-        """Was 120 in early versions, config.yaml says 360."""
-        assert self.cfg.daemon.heartbeat_timeout_seconds == 360
+        """Must be > scan cycle (~660s). Config.yaml says 900."""
+        assert self.cfg.daemon.heartbeat_timeout_seconds == 900
 
     def test_daemon_scan_interval(self):
         assert self.cfg.daemon.scan_interval_seconds == 300
@@ -463,9 +463,7 @@ class TestConfigOverrides:
         assert cfg.min_risk_reward == 1.5
 
     def test_timing_override(self):
-        cfg = _config_from_dict(
-            {"timing": {"scan_interval_seconds": 120, "file_lock_timeout": 20}}
-        )
+        cfg = _config_from_dict({"timing": {"scan_interval_seconds": 120, "file_lock_timeout": 20}})
         assert cfg.timing.scan_interval_seconds == 120
         assert cfg.timing.file_lock_timeout == 20
         # Non-overridden keeps default
@@ -486,16 +484,12 @@ class TestConfigOverrides:
         assert cfg.cooldown.cooldown_duration_minutes == 60
 
     def test_smart_override(self):
-        cfg = _config_from_dict(
-            {"smart": {"partial_exit_pct": 2.5, "max_hold_hours": 72}}
-        )
+        cfg = _config_from_dict({"smart": {"partial_exit_pct": 2.5, "max_hold_hours": 72}})
         assert cfg.smart.partial_exit_pct == 2.5
         assert cfg.smart.max_hold_hours == 72
 
     def test_carver_override(self):
-        cfg = _config_from_dict(
-            {"carver": {"atr_risk_pct": 0.5, "kelly_max_fraction": 0.03}}
-        )
+        cfg = _config_from_dict({"carver": {"atr_risk_pct": 0.5, "kelly_max_fraction": 0.03}})
         assert cfg.carver.atr_risk_pct == 0.5
         assert cfg.carver.kelly_max_fraction == 0.03
 
@@ -533,16 +527,12 @@ class TestConfigOverrides:
         assert cfg.futures.met.margin_per_contract == 600.0
 
     def test_forex_override(self):
-        cfg = _config_from_dict(
-            {"forex": {"commission_bps": 0.30, "max_hold_hours": 24}}
-        )
+        cfg = _config_from_dict({"forex": {"commission_bps": 0.30, "max_hold_hours": 24}})
         assert cfg.forex.commission_bps == 0.30
         assert cfg.forex.max_hold_hours == 24
 
     def test_cfd_override(self):
-        cfg = _config_from_dict(
-            {"cfd": {"margin_buffer": 1.5, "max_notional_pct": 80.0}}
-        )
+        cfg = _config_from_dict({"cfd": {"margin_buffer": 1.5, "max_notional_pct": 80.0}})
         assert cfg.cfd.margin_buffer == 1.5
         assert cfg.cfd.max_notional_pct == 80.0
 
@@ -551,23 +541,17 @@ class TestConfigOverrides:
         assert cfg.leveraged_etfs == ["TQQQ", "SQQQ"]
 
     def test_excluded_symbols_override(self):
-        cfg = _config_from_dict(
-            {"excluded_symbols": {"quantum": ["IONQ"], "crypto": []}}
-        )
+        cfg = _config_from_dict({"excluded_symbols": {"quantum": ["IONQ"], "crypto": []}})
         assert cfg.excluded_symbols.quantum == ["IONQ"]
         assert cfg.excluded_symbols.crypto == []
 
     def test_hybrid_crypto_override(self):
-        cfg = _config_from_dict(
-            {"entry": {"hybrid_crypto": {"min_score": 55, "rr_high_vol": 2.5}}}
-        )
+        cfg = _config_from_dict({"entry": {"hybrid_crypto": {"min_score": 55, "rr_high_vol": 2.5}}})
         assert cfg.hybrid_crypto.min_score == 55
         assert cfg.hybrid_crypto.rr_high_vol == 2.5
 
     def test_hybrid_stock_override(self):
-        cfg = _config_from_dict(
-            {"entry": {"hybrid_stock": {"min_score": 50, "rr_low_vol": 1.5}}}
-        )
+        cfg = _config_from_dict({"entry": {"hybrid_stock": {"min_score": 50, "rr_low_vol": 1.5}}})
         assert cfg.hybrid_stock.min_score == 50
         assert cfg.hybrid_stock.rr_low_vol == 1.5
 
@@ -625,9 +609,7 @@ class TestConfigMethods:
 
     def test_get_sector_proxy_with_mapping(self):
         """Per-symbol sector proxy overrides default."""
-        cfg = _config_from_dict(
-            {"sector_regime_proxy": {"IONQ": "SOXX", "default": "SPY"}}
-        )
+        cfg = _config_from_dict({"sector_regime_proxy": {"IONQ": "SOXX", "default": "SPY"}})
         assert cfg.get_sector_proxy("IONQ") == "SOXX"
         assert cfg.get_sector_proxy("AAPL") == "SPY"
 
@@ -647,9 +629,7 @@ class TestConfigMethods:
 
     def test_get_commission_config_with_data(self):
         """YAML commission values override defaults."""
-        cfg = _config_from_dict(
-            {"commissions": {"stock": {"per_share": 0.005, "min_usd": 1.50}}}
-        )
+        cfg = _config_from_dict({"commissions": {"stock": {"per_share": 0.005, "min_usd": 1.50}}})
         cr = cfg.get_commission_config("stock")
         assert cr.per_share == 0.005
         assert cr.min_usd == 1.50
@@ -725,9 +705,7 @@ class TestConfigValidation:
     def test_validation_catches_zero_scan_interval(self):
         bad = {"timing": {"scan_interval_seconds": 0}}
         with pytest.raises(ConfigValidationError, match="scan_interval_seconds"):
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".yaml", delete=False
-            ) as f:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
                 yaml.dump(bad, f)
                 f.flush()
                 Config(Path(f.name), strict=True)
@@ -735,9 +713,7 @@ class TestConfigValidation:
     def test_validation_catches_string_atr_period(self):
         bad = {"indicators": {"atr_period": "fourteen"}}
         with pytest.raises(ConfigValidationError, match="atr_period"):
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".yaml", delete=False
-            ) as f:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
                 yaml.dump(bad, f)
                 f.flush()
                 Config(Path(f.name), strict=True)
@@ -745,9 +721,7 @@ class TestConfigValidation:
     def test_validation_catches_out_of_range_position_pct(self):
         bad = {"positions": {"max_position_pct": 1.5}}
         with pytest.raises(ConfigValidationError, match="max_position_pct"):
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".yaml", delete=False
-            ) as f:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
                 yaml.dump(bad, f)
                 f.flush()
                 Config(Path(f.name), strict=True)
@@ -755,9 +729,7 @@ class TestConfigValidation:
     def test_validation_catches_positive_daily_loss(self):
         bad = {"risk": {"daily_loss_limit_pct": 3.0}}
         with pytest.raises(ConfigValidationError, match="daily_loss_limit_pct"):
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".yaml", delete=False
-            ) as f:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
                 yaml.dump(bad, f)
                 f.flush()
                 Config(Path(f.name), strict=True)
@@ -765,9 +737,7 @@ class TestConfigValidation:
     def test_validation_catches_invalid_data_source_primary(self):
         bad = {"data_source": {"primary": "invalid"}}
         with pytest.raises(ConfigValidationError, match="data_source.primary"):
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".yaml", delete=False
-            ) as f:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
                 yaml.dump(bad, f)
                 f.flush()
                 Config(Path(f.name), strict=True)
@@ -783,9 +753,7 @@ class TestConfigValidation:
             }
         }
         with pytest.raises(ConfigValidationError, match="ascending order"):
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".yaml", delete=False
-            ) as f:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
                 yaml.dump(bad, f)
                 f.flush()
                 Config(Path(f.name), strict=True)
@@ -821,9 +789,7 @@ class TestConfigAdaptiveAtr:
 
     def test_adaptive_atr_override(self):
         """Partial override -> only overridden field changes."""
-        cfg = _config_from_dict(
-            {"exit": {"trailing_stop": {"adaptive": {"recent_window": 10}}}}
-        )
+        cfg = _config_from_dict({"exit": {"trailing_stop": {"adaptive": {"recent_window": 10}}}})
         assert cfg.exit.adaptive_atr.recent_window == 10
         # Non-overridden keeps default
         assert cfg.exit.adaptive_atr.historical_window == 20

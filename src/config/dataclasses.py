@@ -897,7 +897,7 @@ class DaemonConfig:
     """Daemon watchdog and paper trader settings."""
 
     check_interval_seconds: int = 30
-    heartbeat_timeout_seconds: int = 360  # M-CFG FIX: Align with config.yaml (was 120)
+    heartbeat_timeout_seconds: int = 900  # Must be > scan cycle (~660s)
     restart_delay_seconds: int = 5
     # Paper trader daemon settings
     cleanup_interval_seconds: int = 3600  # Periodic cleanup interval (1 hour)

@@ -46,7 +46,7 @@ class TestWatchdogConfig:
             assert "check_interval" in result
             assert "heartbeat_timeout" in result
             assert result["check_interval"] == 30
-            assert result["heartbeat_timeout"] == 120
+            assert result["heartbeat_timeout"] == 900
 
     def test_load_config_from_yaml(self, tmp_path):
         """Loads values from config.yaml when present."""
@@ -166,7 +166,7 @@ class TestHeartbeat:
         from daemon_watchdog import HEARTBEAT_TIMEOUT
 
         assert HEARTBEAT_TIMEOUT > 0
-        assert HEARTBEAT_TIMEOUT <= 600  # Reasonable upper bound (10 min)
+        assert HEARTBEAT_TIMEOUT <= 1200  # Reasonable upper bound (20 min)
 
 
 # =============================================================================

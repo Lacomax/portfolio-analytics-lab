@@ -643,7 +643,7 @@ class Config:
         d = self._raw.get("daemon", {})
         return DaemonConfig(
             check_interval_seconds=d.get("check_interval_seconds", 30),
-            heartbeat_timeout_seconds=d.get("heartbeat_timeout_seconds", 360),  # M-CFG FIX
+            heartbeat_timeout_seconds=d.get("heartbeat_timeout_seconds", 900),
             restart_delay_seconds=d.get("restart_delay_seconds", 5),
             cleanup_interval_seconds=d.get("cleanup_interval_seconds", 3600),
             cleanup_threshold_hours=d.get("cleanup_threshold_hours", 24),
