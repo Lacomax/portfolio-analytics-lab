@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.89.0 (2026-02-24) — Heartbeat Timeout Fix + IB Disconnection Alert + Close Request TTL
+
+### Fixed
+- **Paper trader false STOPPED in watchdog**: Heartbeat timeout increased from 360s to 900s across all 4 config sync points (config.yaml, src/config/dataclasses.py, src/config/loader.py, daemon_watchdog.py). Paper trader now writes heartbeat at start of main loop AND mid-cycle (before `scan_for_signals`), preventing false STOPPED status when scan cycles take >360s (~660s observed in production).
+- **Stale close request loops**: Both paper trader (`src/paper_trading/exit_pipeline.py`) and IB Live (`src/ib_live/state_manager.py`) now filter close requests older than 1 hour. Guards against OneDrive sync conflicts or crashes restoring old file contents. Uses existing `requested_at` timestamp from Telegram `/close` commands. If all requests are stale, the file is cleared immediately.
+
+### Added
+- **Telegram alert for prolonged IB disconnection**: Added `notify_fn` callback parameter to `connect_with_retry()` in `src/ib_live/connection_manager.py`. After 10 minutes of continuous reconnect failure, sends Telegram escalation: "IB DISCONNECTED N min — check if TWS/Gateway is running". Subsequent reminders every 30 minutes. Sends "IB CONNECTION RESTORED after N min of retries" when connection recovers. `ib_live_v4.py` passes `self._notify` as callback.
+
+### Files Modified
+- 11 files, +129/-65 lines
+- 3,457 tests green
+
+---
+
 ## v3.88.0 (2026-02-24) — Signal-Aware Exit Scorer Fix + IB Tick Size Priority + LSE Tick Bands Extension
 
 ### Fixed

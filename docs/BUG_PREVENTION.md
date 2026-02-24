@@ -1135,6 +1135,19 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: When adding new futures or exchange-specific symbols, verify tick sizes with the exchange (not IB) and add to hardcoded tables BEFORE relying on IB cache. For exchanges with variable tick sizes (e.g., LSE tiered tick), document the rule in the hardcoded table comment.
 - **Related**: Bug #18 (futures margin-based sizing), Bug #43 (IB order field validation), Bug #37 (contract validation), Bug #70 (IB bracket order structure).
 
+## 103. Stale Close Requests from OneDrive Sync Conflicts (v3.89.0)
+
+**Pattern**: `data/close_requests.json` and `data/ib_close_requests.json` live in OneDrive. File sync conflicts can restore old file versions, causing already-processed close requests to reappear. This generates hundreds of "Manual close: AAPL not found" warnings every scan cycle.
+
+**Root cause**: The paper trader reads close requests, processes them, then clears the file with `[]`. If OneDrive restores an older version between clears, requests reappear indefinitely.
+
+**Fix**: Both `exit_pipeline.py` and `state_manager.py` now filter requests older than 1 hour using the `requested_at` timestamp. Stale requests are logged at INFO level and ignored.
+
+**Prevention**:
+- Close request files should always have a TTL/expiry mechanism
+- Any file-based IPC in OneDrive-synced directories is vulnerable to sync conflicts
+- Consider moving IPC files to a non-synced temp directory (future improvement)
+
 ---
 
 ## Test Conventions

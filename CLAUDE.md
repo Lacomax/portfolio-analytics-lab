@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-24**: v3.89.0 — Fix paper trader false STOPPED (heartbeat timeout 360→900s + mid-cycle write), Telegram alert for prolonged IB disconnection (10min escalation + 30min reminders), close request 1h TTL (OneDrive sync guard). 3,457 tests green.
 **2026-02-24**: v3.88.0 — CRITICAL: Fix scorer.score() AttributeError in signal-aware exit (V1+V2 broken since scorer API change), HIGH: Fix 336 Error 110 tick rejections (hardcoded tick tables now priority over IB reqMarketRule cache), extend LSE tick bands to 100K GBp, add 4 UCITS ETFs to IB_EXCLUDE (IGLN/CSPX/IWDA/EIMI.L). 3,458 tests green.
 **2026-02-23**: v3.87.0 — CBOT grain market hours (ZC/ZW/ZS 5h40m afternoon gap fix), MAE/MFE futures multiplier+exit price parity, IB overnight hold check, UCITS ETF exchange routing (SMART→LSEETF), scanner futures market-open guard split.
-**2026-02-23**: v3.86.0 — CRITICAL: Fix 8 cent-quoted futures multipliers (ZC/ZW/ZS/CT/KC/SB/HE/LE, ÷100), paper-IB parity filter (IB_EXCLUDE_SYMBOLS + max_crypto=0), UCITS ETF exchange fix (IGLN.L→LSEETF), CPCV FX rate for international stocks.
 
 ---
 
