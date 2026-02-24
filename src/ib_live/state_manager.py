@@ -489,8 +489,33 @@ def process_close_requests(
             if not requests:
                 return
 
+            # Filter out stale requests (older than 1 hour) — guards against
+            # OneDrive sync conflicts or crashes restoring old file contents
+            now = datetime.now(tz=UTC)
+            fresh: list[dict[str, Any]] = []
+            for req in requests:
+                requested_at = req.get("requested_at", "")
+                if requested_at:
+                    try:
+                        req_time = datetime.fromisoformat(requested_at)
+                        age_seconds = (now - req_time).total_seconds()
+                        if age_seconds > 3600:
+                            _log.info(
+                                "[MANUAL CLOSE] Ignoring stale request for %s (age: %.0fh)",
+                                req.get("symbol", "?"),
+                                age_seconds / 3600,
+                            )
+                            continue
+                    except (ValueError, TypeError):
+                        pass  # Unparseable timestamp — process anyway
+                fresh.append(req)
+            requests = fresh
+
             # Clear file immediately to prevent re-processing
             close_file.write_text("[]", encoding="utf-8")
+
+        if not requests:
+            return
 
         for req in requests:
             symbol = req.get("symbol", "")
