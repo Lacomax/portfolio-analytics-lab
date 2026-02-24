@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.88.0 (2026-02-24) — Signal-Aware Exit Scorer Fix + IB Tick Size Priority + LSE Tick Bands Extension
+
+### Fixed
+- **CRITICAL: Signal-aware exit scorer.score() AttributeError**: IB exit executor called `scorer.score(symbol)` which doesn't exist on `UnifiedSignalScorer`. Created `_rescore_symbol()` helper in exit_executor.py that fetches Yahoo data + calls `generate_signal(df, symbol)`. Both V1 (trailing reset) and V2 (hold-unless-opposing) signal-aware exit paths fixed. Signal-aware exit was completely broken since the scorer API change (v3.52.0).
+- **HIGH: Error 110 tick size priority (336 rejections)**: IB's `reqMarketRule()` returns generic exchange-level rules (e.g., CBOT rule 151 = 0.01) that are too fine for contract-specific ticks (ZC/ZW = 0.25, BA.L = 5.0). Reordered `get_tick_size()` in symbol_router.py: hardcoded per-contract tables now take priority over IB tick cache. IB cache only used for symbols not in hardcoded tables (EU MiFID II stocks).
+- **Extend LSE tick bands to 100,000 GBp**: Added bands for 10000, 20000, 50000, 100000 GBp in `LSE_TICK_BANDS`. Previously fell back to 1.0 for prices above 5000 GBp, causing Error 110 for high-priced stocks.
+- **Add 4 UCITS ETFs to IB_EXCLUDE_SYMBOLS**: IGLN.L, CSPX.L, IWDA.L, EIMI.L all get Error 200 (no security definition) on IB paper account. Adding to exclusion list avoids noisy startup logs.
+
+### Changed
+- Removed unused `cast` import from exit_executor.py.
+
+### Files Modified
+- 3 files, +45/-12 lines
+- 3,458 tests green (1 new test added)
+
+---
+
 ## v3.87.0 (2026-02-23) — CBOT Grain Market Hours + MAE/MFE Parity + IB Overnight Hold + UCITS Exchange
 
 ### Fixed

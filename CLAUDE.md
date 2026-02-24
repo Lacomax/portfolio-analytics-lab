@@ -229,9 +229,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-24**: v3.88.0 — CRITICAL: Fix scorer.score() AttributeError in signal-aware exit (V1+V2 broken since scorer API change), HIGH: Fix 336 Error 110 tick rejections (hardcoded tick tables now priority over IB reqMarketRule cache), extend LSE tick bands to 100K GBp, add 4 UCITS ETFs to IB_EXCLUDE (IGLN/CSPX/IWDA/EIMI.L). 3,458 tests green.
 **2026-02-23**: v3.87.0 — CBOT grain market hours (ZC/ZW/ZS 5h40m afternoon gap fix), MAE/MFE futures multiplier+exit price parity, IB overnight hold check, UCITS ETF exchange routing (SMART→LSEETF), scanner futures market-open guard split.
 **2026-02-23**: v3.86.0 — CRITICAL: Fix 8 cent-quoted futures multipliers (ZC/ZW/ZS/CT/KC/SB/HE/LE, ÷100), paper-IB parity filter (IB_EXCLUDE_SYMBOLS + max_crypto=0), UCITS ETF exchange fix (IGLN.L→LSEETF), CPCV FX rate for international stocks.
-**2026-02-23**: v3.85.0 — HK leading zeros fix (0700->700), UCITS ETF currency corrections, CRITICAL GBP pounds vs pence fx_rate fix (IBTM.L/VWRL.L 0.0127->1.27), remove x100 pence hack, fix 3 futures (BZ/SI/SIL), remove 21 unfixable symbols (452->431).
 
 ---
 
@@ -312,7 +312,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 101-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 102-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -331,6 +331,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 14. **LSE GBP vs GBp**: UCITS ETFs (IBTM.L, VWRL.L) trade in GBP pounds, need fx_rate=1.27 not 0.0127 (pence rate). Check Yahoo `fast_info.currency` when adding .L symbols (v3.85.0)
 15. **Cent-quoted futures multiplier (v3.86.0)**: ZC/ZW/ZS/CT/KC/SB/HE/LE Yahoo quotes cents. Registry multiplier = point_value (contract_size ÷ 100), NOT raw contract size. 100x P&L error cascades to equity → sizing → peak_equity.
 16. **CBOT grain market hours (v3.87.0)**: ZC/ZW/ZS have 5h40m afternoon gap. Don't blanket-exempt futures from `is_market_open()` — verify per-exchange hours.
+17. **IB tick cache priority (v3.88.0)**: `get_tick_size()` hardcoded tables MUST be checked before IB tick cache. IB `reqMarketRule()` returns exchange-level rules too fine for specific contracts (CBOT 0.01 vs ZC/ZW 0.25).
 
 ---
 

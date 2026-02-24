@@ -1103,6 +1103,38 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: When adding new futures, always verify individual exchange hours — don't assume all futures trade ~23h. CBOT grains have significant intraday gaps, and other exchanges (ICEEU, NYBOT) may have similar non-obvious session breaks. Check the exchange website for exact session times including breaks.
 - **Related**: Bug #7 (market hours/timezone bugs), Bug #38 (CFD market hours must map to underlying), Bug #47 (CFD indices are NOT 24h), Bug #72 (EOD close retry loop on closed markets).
 
+## 102. IB Tick Size Priority — Hardcoded Tables Over IB Cache (v3.87.0)
+
+- **Pattern**: IB `reqMarketRule()` returns generic exchange-level tick rules that may be too fine for specific contracts. CBOT rule 151 returns 0.01 for all CBOT products, but ZC/ZW grain futures actually require 0.25 (quarter-cent). LSE rules can also be too fine for high-ADNT stocks. Using IB's rules directly causes Error 110 (order rejected for invalid tick size).
+- **Root cause**: `get_tick_size()` checked IB tick cache (from `reqMarketRule()`) before hardcoded per-contract tables. IB's rules are generic per-exchange, not per-contract. The design priority was reversed: IB cache should only be a fallback for symbols not in hardcoded tables.
+- **Severity**: MEDIUM — affects order placement reliability for grain futures and high-velocity LSE stocks. Not a data corruption issue, but causes repeated order rejections and requires manual intervention.
+- **Detection**: Monitor logs for Error 110 patterns during order placement for grain futures or LSE stocks:
+  ```
+  ERROR  Order rejected: IB Error 110 "Reject: [IBKR] Invalid tick size"
+  Symbol: ZC-FUT, Tick Size: 0.01, Should be: 0.25
+  ```
+- **Fix**: Hardcoded tables (futures, LSE, TSE, HK, KRX) now take priority over IB cache. Call order:
+  1. Check hardcoded futures contract specs (if `get_tick_size()` has per-contract entry, use it)
+  2. Check hardcoded exchange tables (LSE, TSE, HK, KRX)
+  3. Fall back to IB cache (only for symbols not in hardcoded tables, e.g., EU MiFID II stocks on .MI, .MC, .PA, .DE)
+  4. Fall back to default 0.01
+- **Key insight**: Too-coarse ticks are SAFE (price is valid, just less precise). Too-fine ticks cause Error 110 (order rejected). Always err on the side of coarser ticks. Examples:
+  ```python
+  # CORRECT — coarse tick (safe)
+  # Order with tick 0.25 on ZC-FUT (actually supports 0.25) → Accepted
+
+  # WRONG — too-fine tick (Error 110)
+  # Order with tick 0.01 on ZC-FUT (requires 0.25) → Rejected
+  ```
+- **Affected symbols** (require hardcoded tick priority):
+  - CBOT grains: ZC (0.25), ZW (0.25), ZS (0.25)
+  - ICE softs: CT (0.01), KC (0.05), SB (0.01)
+  - CME livestock: HE (0.025), LE (0.025)
+  - LSE high-liquidity stocks: HSBA, SHEL, BP, LLOY (verify with exchange documentation)
+  - TSE, HK, KRX: Check exchange rules for stocks, not just default 0.01
+- **Rule**: When adding new futures or exchange-specific symbols, verify tick sizes with the exchange (not IB) and add to hardcoded tables BEFORE relying on IB cache. For exchanges with variable tick sizes (e.g., LSE tiered tick), document the rule in the hardcoded table comment.
+- **Related**: Bug #18 (futures margin-based sizing), Bug #43 (IB order field validation), Bug #37 (contract validation), Bug #70 (IB bracket order structure).
+
 ---
 
 ## Test Conventions
