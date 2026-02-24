@@ -393,6 +393,7 @@ class IBLiveTraderV4:
             lambda: self._shutdown_requested,
             lambda status: self._write_heartbeat(status),
             self.logger,
+            notify_fn=self._notify,
         )
 
     def _setup_order_manager(self) -> None:

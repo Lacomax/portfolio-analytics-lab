@@ -55,6 +55,7 @@ def connect_with_retry(
     shutdown_check_fn: Callable[[], bool],
     write_heartbeat_fn: Callable[[str], None],
     log: logging.Logger | None = None,
+    notify_fn: Callable[[str], None] | None = None,
 ) -> bool:
     """Connect to IB Gateway with infinite retry.
 
@@ -63,6 +64,9 @@ def connect_with_retry(
     capped at 5 minutes). The watchdog can see the "connecting" status
     in the heartbeat file.
 
+    After 10 minutes of continuous failure, sends a Telegram escalation
+    alert via *notify_fn*.  Subsequent reminders fire every 30 minutes.
+
     Args:
         connector: IBKRConnector instance (must not be None).
         shutdown_check_fn: Callable that returns True when shutdown is
@@ -70,6 +74,8 @@ def connect_with_retry(
         write_heartbeat_fn: Callable(status) to write heartbeat with
             a status string (e.g. "connecting").
         log: Logger instance (falls back to module logger).
+        notify_fn: Optional callable(msg) to send Telegram alerts
+            for prolonged disconnection.
 
     Returns:
         True if connected successfully, False if shutdown was requested
@@ -81,6 +87,10 @@ def connect_with_retry(
     ib_cfg = app_cfg.ib_live_v4
 
     attempt = 0
+    start_time = time.time()
+    last_escalation_time = 0.0
+    escalation_sent = False
+
     while not shutdown_check_fn():
         attempt += 1
         try:
@@ -88,6 +98,9 @@ def connect_with_retry(
                 max_retries=ib_cfg.max_reconnect_attempts,
                 zombie_wait_seconds=ib_cfg.zombie_wait_seconds,
             ):
+                if escalation_sent and notify_fn:
+                    elapsed_min = int((time.time() - start_time) / 60)
+                    notify_fn(f"IB CONNECTION RESTORED after {elapsed_min} min of retries")
                 return True
         except Exception as e:
             _log.error("[CONNECT] Attempt %s error: %s", attempt, e)
@@ -95,6 +108,21 @@ def connect_with_retry(
         wait = min(30 * attempt, 300)  # 30s, 60s, 90s, ... cap 5min
         _log.warning("[CONNECT] Retry in %ss (attempt %s)...", wait, attempt)
         write_heartbeat_fn("connecting")
+
+        # ── Prolonged disconnection alert ────────────────────────
+        elapsed = time.time() - start_time
+        if (
+            notify_fn
+            and elapsed >= 600  # 10 minutes
+            and (not escalation_sent or (time.time() - last_escalation_time >= 1800))
+        ):
+            mins = int(elapsed / 60)
+            notify_fn(
+                f"IB DISCONNECTED {mins} min — check if TWS/Gateway is running (attempt {attempt})"
+            )
+            last_escalation_time = time.time()
+            escalation_sent = True
+
         # Sleep in 1s increments for responsive shutdown
         for _ in range(wait):
             if shutdown_check_fn():
