@@ -343,40 +343,39 @@ class TestIBTickCache:
         """Clean up IB tick cache after each test."""
         _ib_tick_cache.clear()
 
-    def test_ib_cache_takes_priority_over_hardcoded(self):
-        """IB-sourced tick table overrides hardcoded LSE table."""
-        # Simulate MiFID II tick table for AZN.L (high-ADNT liquid stock)
+    def test_hardcoded_takes_priority_over_ib_cache_for_lse(self):
+        """Hardcoded LSE table takes priority over IB cache (Error 110 fix).
+
+        IB's reqMarketRule() returns MiFID II tick tables that can be too fine
+        for the stock's actual ADNT category (e.g. BA.L Error 110 at 2054.6 GBp).
+        Using our conservative hardcoded bands is safer: too-coarse ticks are
+        valid, too-fine ticks cause Error 110.
+        """
         _ib_tick_cache["AZN.L"] = [
             (0.0, 0.0001),
-            (1.0, 0.0005),
-            (5.0, 0.001),
-            (10.0, 0.005),
-            (50.0, 0.05),
-            (100.0, 0.05),
-            (500.0, 0.50),
             (1000.0, 1.00),
-            (10000.0, 2.00),  # MiFID II: tick=2 for 10000-20000 GBp
-            (20000.0, 5.00),
+            (10000.0, 2.00),  # MiFID II says 2.0, but hardcoded 20.0 is safer
         ]
-        # The bug: hardcoded table returned 1.0 here, MiFID II requires 2.0
-        assert get_tick_size("AZN.L", 15187.0) == 2.0
-        # Still correct for lower prices
-        assert get_tick_size("AZN.L", 700.0) == 0.50
+        # Hardcoded table returns 20.0 (conservative), IB cache ignored for .L
+        assert get_tick_size("AZN.L", 15187.0) == 20.0
+        # Lower prices also from hardcoded (700 GBp < 1000 → tick=1.0)
+        assert get_tick_size("AZN.L", 700.0) == 1.0
 
-    def test_ib_cache_case_insensitive(self):
-        """Cache lookup is case-insensitive (symbol uppercased)."""
-        _ib_tick_cache["AZN.L"] = [(0.0, 0.5), (1000.0, 2.0)]
-        assert get_tick_size("azn.l", 1500.0) == 2.0
+    def test_ib_cache_used_for_non_hardcoded_symbols(self):
+        """IB cache is used for symbols not in hardcoded tables (e.g. .MI)."""
+        _ib_tick_cache["ENI.MI"] = [(0.0, 0.001), (100.0, 0.01), (1000.0, 0.05)]
+        assert get_tick_size("eni.mi", 500.0) == 0.01
 
-    def test_fallback_to_hardcoded_when_no_cache(self):
-        """Without cache, MiFID II RTS 11 fallback table is used."""
+    def test_hardcoded_lse_extended_range(self):
+        """LSE hardcoded table covers high-priced stocks (10000+ GBp)."""
         assert "AZN.L" not in _ib_tick_cache
-        assert get_tick_size("AZN.L", 15187.0) == 20.0  # MiFID II: 10000-20000 → tick 20.0
+        assert get_tick_size("AZN.L", 15187.0) == 20.0  # 10000-20000 → tick 20.0
+        assert get_tick_size("AZN.L", 25000.0) == 50.0  # 20000-50000 → tick 50.0
 
-    def test_ib_cache_single_band(self):
-        """Cache with a single band works."""
-        _ib_tick_cache["TEST.L"] = [(0.0, 0.01)]
-        assert get_tick_size("TEST.L", 500.0) == 0.01
+    def test_ib_cache_single_band_non_lse(self):
+        """Cache with a single band works for non-hardcoded symbols."""
+        _ib_tick_cache["TEST.MI"] = [(0.0, 0.01)]
+        assert get_tick_size("TEST.MI", 500.0) == 0.01
 
     def test_cache_ib_tick_table_success(self):
         """cache_ib_tick_table() correctly parses IB response."""
@@ -429,18 +428,22 @@ class TestIBTickCache:
         result = cache_ib_tick_table("FOO", MagicMock(), mock_ib)
         assert result is False
 
-    def test_round_to_tick_with_ib_cache(self):
-        """End-to-end: AZN.L at 15187 rounded with MiFID II tick=2."""
-        _ib_tick_cache["AZN.L"] = [
-            (0.0, 0.5),
-            (1000.0, 1.0),
-            (10000.0, 2.0),
-        ]
+    def test_round_to_tick_with_hardcoded_lse(self):
+        """End-to-end: AZN.L at 15187 rounded with hardcoded tick=20."""
+        # Hardcoded LSE table takes priority — IB cache ignored for .L
         tick = get_tick_size("AZN.L", 15187.0)
-        assert tick == 2.0
-        # 15187 is odd → round to nearest even (15186 or 15188)
+        assert tick == 20.0
+        # 15187/20 = 759.35 → rounds to 759 → 759*20 = 15180
         result = round_to_tick_size(15187.0, tick_size=tick)
-        assert result == 15188.0  # 15187/2 = 7593.5 → rounds to 7594 → 15188
+        assert result == 15180.0
+
+    def test_round_to_tick_with_ib_cache_non_lse(self):
+        """End-to-end: IB cache used for .MI stock (not in hardcoded tables)."""
+        _ib_tick_cache["ENI.MI"] = [(0.0, 0.001), (10.0, 0.01), (100.0, 0.05)]
+        tick = get_tick_size("ENI.MI", 14.5)
+        assert tick == 0.01
+        result = round_to_tick_size(14.57, tick_size=tick)
+        assert result == 14.57
 
 
 # =============================================================================

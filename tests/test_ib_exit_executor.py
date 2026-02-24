@@ -1431,13 +1431,8 @@ class TestSyncStopToIB:
 class TestSignalAwareReset:
     """Tests for try_signal_aware_reset: V1 trailing stop reset logic."""
 
-    @patch("src.ib_live.exit_executor._get_cached_scorer")
-    def test_reset_eligibility(self, mock_get_scorer):
-        """Valid signal with resets remaining should reset trailing stop."""
-        scorer = MagicMock()
-        scorer.score.return_value = {"score": 45}
-        mock_get_scorer.return_value = scorer
-
+    @patch("src.ib_live.exit_executor._rescore_symbol", return_value=45)
+    def test_reset_eligibility(self, mock_rescore):
         pos = _make_position(
             direction="long",
             trailing_resets=0,
@@ -1492,12 +1487,9 @@ class TestSignalAwareReset:
 
         assert result is False
 
-    @patch("src.ib_live.exit_executor._get_cached_scorer")
-    def test_opposing_signal_no_reset(self, mock_get_scorer):
+    @patch("src.ib_live.exit_executor._rescore_symbol", return_value=-30)
+    def test_opposing_signal_no_reset(self, mock_rescore):
         """Opposing signal (negative score for long) should not reset."""
-        scorer = MagicMock()
-        scorer.score.return_value = {"score": -30}
-        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_resets=0)
         config = _make_config(
@@ -1513,12 +1505,9 @@ class TestSignalAwareReset:
         assert result is False
         assert pos.trailing_resets == 0
 
-    @patch("src.ib_live.exit_executor._get_cached_scorer")
-    def test_score_below_min_no_reset(self, mock_get_scorer):
+    @patch("src.ib_live.exit_executor._rescore_symbol", return_value=10)
+    def test_score_below_min_no_reset(self, mock_rescore):
         """Score below v1_min_score should not trigger reset."""
-        scorer = MagicMock()
-        scorer.score.return_value = {"score": 10}
-        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_resets=0)
         config = _make_config(
@@ -1542,12 +1531,9 @@ class TestSignalAwareReset:
 class TestSignalAwareHold:
     """Tests for try_signal_aware_hold: V2 hold-unless-opposing logic."""
 
-    @patch("src.ib_live.exit_executor._get_cached_scorer")
-    def test_hold_eligibility(self, mock_get_scorer):
+    @patch("src.ib_live.exit_executor._rescore_symbol", return_value=10)
+    def test_hold_eligibility(self, mock_rescore):
         """No opposing signal should result in hold (skip exit)."""
-        scorer = MagicMock()
-        scorer.score.return_value = {"score": 10}  # Neutral, not opposing
-        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_holds=0)
         config = _make_config(
@@ -1565,12 +1551,9 @@ class TestSignalAwareHold:
         assert pos.trailing_holds == 1
         assert pos.last_reset_time is not None
 
-    @patch("src.ib_live.exit_executor._get_cached_scorer")
-    def test_opposing_signal_forces_exit(self, mock_get_scorer):
+    @patch("src.ib_live.exit_executor._rescore_symbol", return_value=-30)
+    def test_opposing_signal_forces_exit(self, mock_rescore):
         """Strong opposing signal should return False (allow exit)."""
-        scorer = MagicMock()
-        scorer.score.return_value = {"score": -30}  # Opposing for long
-        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_holds=0)
         config = _make_config(
@@ -1586,12 +1569,9 @@ class TestSignalAwareHold:
         assert result is False
         assert pos.trailing_holds == 0
 
-    @patch("src.ib_live.exit_executor._get_cached_scorer")
-    def test_score_threshold(self, mock_get_scorer):
+    @patch("src.ib_live.exit_executor._rescore_symbol", return_value=-20)
+    def test_score_threshold(self, mock_rescore):
         """Score must exceed v2_min_opposing_score to be considered opposing."""
-        scorer = MagicMock()
-        scorer.score.return_value = {"score": -20}  # Below 25 threshold
-        mock_get_scorer.return_value = scorer
 
         pos = _make_position(direction="long", trailing_holds=0)
         config = _make_config(

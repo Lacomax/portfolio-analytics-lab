@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol
 
 from src.core.commission import calculate_commission
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
@@ -90,6 +90,41 @@ def _get_cached_scorer(symbol: str, config: TradingConfig) -> Any:
         else:
             _scorer_cache[market] = UnifiedSignalScorer()
     return _scorer_cache[market]
+
+
+def _rescore_symbol(symbol: str, config: TradingConfig, log: logging.Logger) -> int:
+    """Re-score a symbol using cached scorer + fresh Yahoo data.
+
+    Used by signal-aware V1/V2 to re-evaluate signals before exit.
+    Fetches data via yfinance (lightweight, no IB dependency).
+
+    Returns:
+        Signal score (int). 0 on any failure (fail-safe: don't hold).
+    """
+    try:
+        import yfinance as yf
+
+        from src.core.symbol_registry import to_yahoo_ticker
+        from src.utils.timeframe import get_timeframe
+
+        scorer = _get_cached_scorer(symbol, config)
+        yahoo_sym = to_yahoo_ticker(symbol)
+        tf = get_timeframe(symbol, {})  # No validated_symbols → classification fallback
+        period = "60d" if tf in ("4h", "1h") else "5d"
+
+        ticker = yf.Ticker(yahoo_sym)
+        df = ticker.history(period=period, interval=tf)
+        if df is None or len(df) < 10:
+            return 0
+
+        # Normalize column names (yfinance uses Title Case)
+        df.columns = [c.lower() for c in df.columns]
+
+        signal = scorer.generate_signal(df, symbol)
+        return signal.score if signal else 0
+    except Exception as e:
+        log.warning("Re-score failed for %s: %s", symbol, e)
+        return 0
 
 
 # ── Type alias for callbacks the caller must supply ──────────────────────────
@@ -1026,15 +1061,10 @@ def try_signal_aware_reset(
         elapsed = (datetime.now(tz=UTC) - _lrt).total_seconds() / 60
         if elapsed < sa.v1_cooldown_minutes:
             return False
-    # Re-evaluate signal using per-market cached scorer
-    try:
-        scorer = _get_cached_scorer(pos.symbol, config)
-        _raw_result = scorer.score(pos.symbol)
-        result = cast("dict[str, Any]", _raw_result or {})
-        score: int = int(result.get("score", 0))
-    except Exception:
-        _log.warning("Signal re-score failed for %s, skipping reset", pos.symbol, exc_info=True)
-        return False
+    # Re-evaluate signal using per-market cached scorer + Yahoo data
+    score: int = _rescore_symbol(pos.symbol, config, _log)
+    if score == 0:
+        return False  # Can't re-score, don't reset
     still_valid: bool = (pos.direction == "long" and score > 0) or (
         pos.direction == "short" and score < 0
     )
@@ -1099,15 +1129,8 @@ def try_signal_aware_hold(
         elapsed = (datetime.now(tz=UTC) - _lrt).total_seconds() / 60
         if elapsed < sa.v2_cooldown_minutes:
             return False
-    # Re-evaluate signal using per-market cached scorer
-    try:
-        scorer = _get_cached_scorer(pos.symbol, config)
-        _raw_result = scorer.score(pos.symbol)
-        result = cast("dict[str, Any]", _raw_result or {})
-        score: int = int(result.get("score", 0))
-    except Exception:
-        _log.warning("Signal re-score failed for %s, skipping hold", pos.symbol, exc_info=True)
-        return False
+    # Re-evaluate signal using per-market cached scorer + Yahoo data
+    score: int = _rescore_symbol(pos.symbol, config, _log)
     is_opposing: bool = (pos.direction == "long" and score < -sa.v2_min_opposing_score) or (
         pos.direction == "short" and score > sa.v2_min_opposing_score
     )

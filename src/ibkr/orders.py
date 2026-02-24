@@ -84,6 +84,10 @@ _LSE_TICK_BANDS: list[tuple[float, float]] = [
     (10000.0, 10.0),
     (20000.0, 20.0),
     (50000.0, 50.0),
+    (100000.0, 100.0),
+    (10000.0, 10.0),
+    (20000.0, 20.0),
+    (50000.0, 50.0),
     (float("inf"), 100.0),
 ]
 
@@ -267,9 +271,13 @@ def get_tick_size(symbol: str, price: float = 0.0) -> float:
     Prevents Error 110 ("Price does not conform to minimum price variation").
 
     Priority:
-        1. IB-sourced cache (from ``cache_ib_tick_table()``) — per-contract,
-           accounts for MiFID II RTS 11 liquidity-dependent regimes.
-        2. Hardcoded tables below (fallback when IB cache not populated).
+        1. Hardcoded per-contract tables (futures, LSE, TSE, HK, KRX) —
+           manually verified, always correct. IB's reqMarketRule() returns
+           generic exchange-level rules that may be too fine (e.g., CBOT
+           rule 151 returns 0.01 for ZC-FUT but actual tick is 0.25).
+        2. IB-sourced cache (from ``cache_ib_tick_table()``) — for symbols
+           NOT in hardcoded tables (e.g., EU MiFID II stocks).
+        3. Defaults (forex, US stocks).
 
     Args:
         symbol: Internal trading symbol (e.g., "MKS.L", "AAPL", "MES-FUT")
@@ -280,22 +288,16 @@ def get_tick_size(symbol: str, price: float = 0.0) -> float:
     """
     sym_upper = symbol.upper()
 
-    # IB-sourced cache — per-contract, highest priority
-    if sym_upper in _ib_tick_cache:
-        bands = _ib_tick_cache[sym_upper]
-        tick = bands[0][1]  # default: first band
-        for low_edge, increment in bands:
-            if price >= low_edge:
-                tick = increment
-            else:
-                break
-        return tick
-
-    # Futures — specific tick per contract
+    # Futures — specific tick per contract (hardcoded, always correct)
+    # Must be checked BEFORE IB cache: IB's reqMarketRule() returns
+    # exchange-level rules (e.g. CBOT rule 151 = 0.01) that don't reflect
+    # contract-specific ticks (ZC/ZW = 0.25, YM = 1.0, etc.)
     if sym_upper in _FUTURES_TICK_SIZES:
         return _FUTURES_TICK_SIZES[sym_upper]
 
     # LSE — banded tick sizes (prices in GBp)
+    # Checked before IB cache: IB's LSE rules can be too fine for
+    # high-priced stocks (e.g. BA.L at 2054 GBp needs tick=5.0)
     if sym_upper.endswith(".L"):
         for threshold, tick in _LSE_TICK_BANDS:
             if price < threshold:
@@ -326,6 +328,19 @@ def get_tick_size(symbol: str, price: float = 0.0) -> float:
     # Forex — 4 decimal places for most pairs, 2 for JPY
     if sym_upper.endswith("-FX"):
         return 0.01 if "JPY" in sym_upper else 0.0001
+
+    # IB-sourced cache — for symbols NOT in hardcoded tables above.
+    # Useful for EU MiFID II stocks (.MI, .MC, .PA, .DE) where
+    # tick sizes depend on liquidity and change frequently.
+    if sym_upper in _ib_tick_cache:
+        bands = _ib_tick_cache[sym_upper]
+        tick = bands[0][1]  # default: first band
+        for low_edge, increment in bands:
+            if price >= low_edge:
+                tick = increment
+            else:
+                break
+        return tick
 
     # Default (US stocks, .MI, .MC, .PA, .DE, .SI, .NS, .OL, .HE, .CO, .ST, CFDs)
     # MiFID II exchanges use IB tick cache when populated; this 0.01 fallback is

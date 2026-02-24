@@ -30,5 +30,9 @@ IB_EXCLUDE_SYMBOLS: frozenset[str] = frozenset(
         "GBPUSD-FX",  #   qualification flow; paper account rejects them
         "USDJPY-FX",  #   during startup batch qualification
         "AUDUSD-FX",
+        "IGLN.L",  # iShares Physical Gold ETC -- Error 200 (no security definition)
+        "CSPX.L",  # iShares Core S&P 500 UCITS -- Error 200 on IB paper
+        "IWDA.L",  # iShares Core MSCI World UCITS -- Error 200 on IB paper
+        "EIMI.L",  # iShares Core MSCI EM IMI UCITS -- Error 200 on IB paper
     }
 )
