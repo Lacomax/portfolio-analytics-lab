@@ -58,9 +58,7 @@ class TestTrackUntrack:
 class TestCheckAll:
     def test_healthy_order(self, monitor, mock_order_manager):
         """Active stop order → no unhealthy reports."""
-        mock_order_manager.get_order_status.return_value = MockOrderInfo(
-            status="Submitted"
-        )
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(status="Submitted")
         monitor.track(42, "AAPL")
         # Force check (bypass throttle)
         monitor._tracked[42].last_check = 0
@@ -70,9 +68,7 @@ class TestCheckAll:
 
     def test_cancelled_order(self, monitor, mock_order_manager):
         """Cancelled order → reported as unhealthy."""
-        mock_order_manager.get_order_status.return_value = MockOrderInfo(
-            status="Cancelled"
-        )
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(status="Cancelled")
         monitor.track(42, "AAPL")
         monitor._tracked[42].last_check = 0
 
@@ -83,30 +79,29 @@ class TestCheckAll:
         assert "Cancelled" in unhealthy[0][2]
 
     def test_inactive_order(self, monitor, mock_order_manager):
-        mock_order_manager.get_order_status.return_value = MockOrderInfo(
-            status="Inactive"
-        )
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(status="Inactive")
         monitor.track(42, "AAPL")
         monitor._tracked[42].last_check = 0
 
         unhealthy = monitor.check_all()
         assert len(unhealthy) == 1
 
-    def test_filled_order_not_unhealthy(self, monitor, mock_order_manager):
-        """Filled stop → NOT reported as unhealthy (Bug Prevention #40).
+    def test_filled_order_fires_callback_and_untracks(self, monitor, mock_order_manager):
+        """Filled stop → fires on_orphaned with 'Filled' reason + untracks.
 
-        A filled stop is a legitimate exit, not an error. The monitor
-        should auto-untrack it without firing the on_orphaned callback.
-        Prevents infinite replacement loop (HUBS bug 2026-02-17).
+        Bug #106 fix: The on_orphaned callback marks the position CLOSING,
+        preventing the exit engine from placing a duplicate SELL on an
+        already-flat position (which would create an unintended SHORT).
+        The orphan handler handles 'Filled' reason specially — it marks
+        CLOSING without placing a replacement stop (Bug Prevention #40).
         """
-        mock_order_manager.get_order_status.return_value = MockOrderInfo(
-            status="Filled"
-        )
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(status="Filled")
         monitor.track(42, "AAPL")
         monitor._tracked[42].last_check = 0
 
         unhealthy = monitor.check_all()
-        assert len(unhealthy) == 0  # NOT unhealthy
+        assert len(unhealthy) == 1  # Reported to fire callback
+        assert "Filled" in unhealthy[0][2]
         assert monitor.tracked_count == 0  # Auto-untracked
 
     def test_missing_order_requires_two_misses(self, monitor, mock_order_manager):
@@ -125,9 +120,7 @@ class TestCheckAll:
         assert len(unhealthy) == 1
 
     def test_presubmitted_is_healthy(self, monitor, mock_order_manager):
-        mock_order_manager.get_order_status.return_value = MockOrderInfo(
-            status="PreSubmitted"
-        )
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(status="PreSubmitted")
         monitor.track(42, "AAPL")
         monitor._tracked[42].last_check = 0
 
@@ -138,9 +131,7 @@ class TestCheckAll:
         """on_orphaned callback fires for unhealthy orders."""
         callback = MagicMock()
         monitor.on_orphaned = callback
-        mock_order_manager.get_order_status.return_value = MockOrderInfo(
-            status="Cancelled"
-        )
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(status="Cancelled")
         monitor.track(42, "AAPL")
         monitor._tracked[42].last_check = 0
 
@@ -151,28 +142,27 @@ class TestCheckAll:
         assert args[1] == "AAPL"
         assert "Cancelled" in args[2]
 
-    def test_filled_order_callback_not_fired(self, monitor, mock_order_manager):
-        """Filled stop must NOT fire on_orphaned callback (Bug Prevention #40).
+    def test_filled_order_callback_fired_with_filled_reason(self, monitor, mock_order_manager):
+        """Filled stop MUST fire on_orphaned with 'Filled' reason (Bug #106).
 
-        The HUBS bug (2026-02-17): stop fills → orphan callback fires →
-        places replacement stop → fills instantly → infinite loop.
+        The orphan handler handles 'Filled' specially: marks CLOSING
+        without placing a replacement stop (Bug Prevention #40 still safe).
+        This prevents the exit engine from placing a duplicate close order
+        on an already-flat position (which would create a phantom SHORT).
         """
         callback = MagicMock()
         monitor.on_orphaned = callback
-        mock_order_manager.get_order_status.return_value = MockOrderInfo(
-            status="Filled"
-        )
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(status="Filled")
         monitor.track(42, "AAPL")
         monitor._tracked[42].last_check = 0
 
         monitor.check_all()
-        callback.assert_not_called()  # Must NOT fire for fills
+        callback.assert_called_once()
+        assert "Filled" in callback.call_args[0][2]
 
     def test_throttle_skips_recent_check(self, monitor, mock_order_manager):
         """Orders checked recently should be skipped."""
-        mock_order_manager.get_order_status.return_value = MockOrderInfo(
-            status="Submitted"
-        )
+        mock_order_manager.get_order_status.return_value = MockOrderInfo(status="Submitted")
         monitor.track(42, "AAPL")
         # Already checked just now (default from track)
 
@@ -282,16 +272,12 @@ class TestHandleOrphanStop:
 
     def test_filled_stop_does_not_place_replacement(self, orphan_setup):
         """Filled stop must NOT trigger replacement (prevents HUBS bug)."""
-        self._call_handler(
-            orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)"
-        )
+        self._call_handler(orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)")
         orphan_setup["place_stop_fn"].assert_not_called()
 
     def test_filled_stop_marks_closing(self, orphan_setup):
         """Filled stop marks position CLOSING for exit cycle cleanup."""
-        self._call_handler(
-            orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)"
-        )
+        self._call_handler(orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)")
         bridge = orphan_setup["bridge"]
         assert bridge.orders.state == "CLOSING"
         assert bridge.orders.close_order_id == 270
@@ -299,16 +285,12 @@ class TestHandleOrphanStop:
 
     def test_filled_stop_saves_state(self, orphan_setup):
         """Filled stop must persist the CLOSING state."""
-        self._call_handler(
-            orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)"
-        )
+        self._call_handler(orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)")
         orphan_setup["save_state_fn"].assert_called_once()
 
     def test_filled_stop_untracks_order(self, orphan_setup):
         """Filled stop must untrack from OrderMonitor."""
-        self._call_handler(
-            orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)"
-        )
+        self._call_handler(orphan_setup, 270, "HUBS", "Order 270 filled (stop triggered)")
         orphan_setup["order_monitor"].untrack.assert_called_once_with(270)
 
     def test_cancelled_stop_still_places_replacement(self, orphan_setup):
@@ -328,9 +310,7 @@ class TestHandleOrphanStop:
 
     def test_position_not_found_skips(self, orphan_setup):
         """No bridge for symbol → untrack and return."""
-        self._call_handler(
-            orphan_setup, 270, "UNKNOWN", "Order 270 filled (stop triggered)"
-        )
+        self._call_handler(orphan_setup, 270, "UNKNOWN", "Order 270 filled (stop triggered)")
         orphan_setup["place_stop_fn"].assert_not_called()
         orphan_setup["save_state_fn"].assert_not_called()
 

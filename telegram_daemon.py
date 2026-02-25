@@ -489,7 +489,10 @@ class TradingTelegramBot:
         """Check if IB Live V4 is running.
 
         Returns:
-            (is_running, heartbeat_data) — is_running is True if heartbeat < 2min old
+            (is_running, heartbeat_data) — is_running is True if heartbeat < 5min old.
+            Timeout is 300s (not 120s) because IB startup (connect + qualify 420+
+            symbols) can take 2-3 min, and OneDrive file locking can cause
+            intermittent write failures that skip 1-2 heartbeat cycles.
         """
         hb_path = Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json"
         if not hb_path.exists():
@@ -500,7 +503,7 @@ class TradingTelegramBot:
             if last_hb.tzinfo is None:
                 last_hb = last_hb.replace(tzinfo=UTC)
             age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
-            return age_secs < 120, hb_data
+            return age_secs < 300, hb_data
         except Exception as e:
             logger.debug(f"Could not parse IB V4 heartbeat: {e}")
             return False, None

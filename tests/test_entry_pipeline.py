@@ -1234,7 +1234,7 @@ class TestEnterPosition:
         state_manager = MagicMock()
         pipeline = _make_pipeline(state_manager=state_manager)
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        signal = _make_signal(shares=10, entry_price=100.0)
+        signal = _make_signal(shares=10, entry_price=100.0, stop_loss=95.0, target=110.0)
 
         with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
             pipeline.enter_position(portfolio, signal)
@@ -1250,7 +1250,9 @@ class TestEnterPosition:
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         original_cash = portfolio.cash
-        signal = _make_signal(symbol="AAPL", entry_price=100.0, shares=10)
+        signal = _make_signal(
+            symbol="AAPL", entry_price=100.0, stop_loss=95.0, target=110.0, shares=10
+        )
 
         with patch(
             "src.paper_trading.entry_pipeline.add_entry_notification",
@@ -1268,7 +1270,9 @@ class TestEnterPosition:
         """Entry notification failure does not prevent position creation."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        signal = _make_signal(symbol="AAPL", entry_price=100.0, shares=10)
+        signal = _make_signal(
+            symbol="AAPL", entry_price=100.0, stop_loss=95.0, target=110.0, shares=10
+        )
 
         with patch(
             "src.paper_trading.entry_pipeline.add_entry_notification",
@@ -1484,6 +1488,8 @@ class TestEdgeCases:
         signal = _make_signal(
             symbol="AAPL",
             entry_price=100.0,
+            stop_loss=95.0,
+            target=110.0,
             shares=10,
             score=75,
             entry_quality="EXCELLENT",

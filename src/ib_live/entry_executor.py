@@ -398,6 +398,30 @@ def execute_entry(
     target = signal.get("target", 0)
     atr = signal.get("atr", 0)
 
+    # ── Reject if stop loss is on wrong side of entry (Bug #106) ──────
+    # A LONG with SL >= entry creates a bracket SELL STP that triggers
+    # immediately (market already below stop), closing the position
+    # and potentially creating an unintended SHORT.
+    if stop_loss > 0 and entry_price > 0:
+        if direction == "long" and stop_loss >= entry_price:
+            log_decision_fn(
+                "SKIP",
+                symbol,
+                f"Stop loss ${stop_loss:.2f} >= entry ${entry_price:.2f} for LONG "
+                f"(would trigger immediately)",
+                None,
+            )
+            return False, None
+        if direction == "short" and stop_loss <= entry_price:
+            log_decision_fn(
+                "SKIP",
+                symbol,
+                f"Stop loss ${stop_loss:.2f} <= entry ${entry_price:.2f} for SHORT "
+                f"(would trigger immediately)",
+                None,
+            )
+            return False, None
+
     # ── Determine multiplier for notional value calculations ──────────
     multiplier = 1.0
     if is_crypto_futures(symbol):

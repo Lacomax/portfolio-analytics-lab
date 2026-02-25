@@ -198,16 +198,21 @@ class OrderMonitor:
                 continue
 
             # Filled — stop was legitimately triggered. Position exited via
-            # hardware stop on IB. This is NOT unhealthy — do NOT fire
-            # on_orphaned callback (would place replacement stop and create
-            # an unwanted position). Bug Prevention #40.
-            # The exit cycle's CLOSING check handles fill completion.
+            # hardware stop on IB. Fire on_orphaned with "Filled" reason
+            # so the handler marks CLOSING (prevents exit engine from
+            # placing a duplicate SELL on an already-flat position, which
+            # would create an unintended SHORT). Bug Prevention #40 + #106.
+            # NOTE: The orphan handler (connection_manager.py) handles
+            # "filled" specially — it marks CLOSING without placing a
+            # replacement stop order.
             if status_info.status == "Filled":
                 logger.info(
-                    "[MONITOR] %s: Order %s filled (stop triggered) — "
-                    "auto-untracking (not an error)",
+                    "[MONITOR] %s: Order %s filled (stop triggered) — marking CLOSING + untracking",
                     tracked.symbol,
                     tracked.order_id,
+                )
+                unhealthy.append(
+                    (tracked.order_id, tracked.symbol, f"Filled (stop {tracked.order_id})")
                 )
                 to_untrack.append(tracked.order_id)
                 continue

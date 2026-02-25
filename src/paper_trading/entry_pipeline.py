@@ -770,6 +770,22 @@ class EntryPipeline:
                     f"(SL=${signal['stop_loss']:.4f}, TP=${signal['target']:.4f})"
                 )
 
+        # ── Reject if stop loss is on wrong side of entry (Bug #106) ──
+        sl = signal.get("stop_loss", 0)
+        if sl > 0 and entry_price > 0:
+            if direction == "long" and sl >= entry_price:
+                self._logger.info(
+                    f"[{portfolio.name}] SKIP {symbol}: stop ${sl:.2f} >= "
+                    f"entry ${entry_price:.2f} for LONG (would trigger immediately)"
+                )
+                return False
+            if direction == "short" and sl <= entry_price:
+                self._logger.info(
+                    f"[{portfolio.name}] SKIP {symbol}: stop ${sl:.2f} <= "
+                    f"entry ${entry_price:.2f} for SHORT (would trigger immediately)"
+                )
+                return False
+
         # Futures/Forex/CFD: integer contract sizing (overrides all other sizing)
         is_futures_sym = is_futures(symbol)
         is_forex_sym = is_forex(symbol)

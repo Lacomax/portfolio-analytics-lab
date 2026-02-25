@@ -143,9 +143,7 @@ class TestSharesRounding:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_spot_crypto_keeps_decimals(self, _rts, _fx, _comm):
         """BTC-USD shares should use round(shares, 8), NOT int() — Bug #21."""
         kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.01234567899)
@@ -160,9 +158,7 @@ class TestSharesRounding:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_stocks_use_int(self, _rts, _fx, _comm):
         """AAPL shares must be int — IB Error 10243 for fractional shares."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.7)
@@ -174,9 +170,7 @@ class TestSharesRounding:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     @patch("src.ib_live.entry_executor.get_contract_spec")
     def test_futures_use_int(self, mock_spec, _rts, _fx, _comm):
         """MES-FUT contracts must be integer — no fractional futures."""
@@ -198,9 +192,7 @@ class TestSharesRounding:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     @patch("src.ib_live.entry_executor.get_forex_spec")
     def test_forex_use_int(self, mock_fx_spec, _rts, _fx, _comm):
         """EURUSD-FX lots must be integer — no fractional lots."""
@@ -227,9 +219,7 @@ class TestMarginCost:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     @patch("src.ib_live.entry_executor.get_cfd_spec")
     def test_cfd_margin(self, mock_cfd, _rts, _fx, _comm):
         """CFD margin_cost = entry_price * multiplier * margin_pct / 100."""
@@ -248,9 +238,7 @@ class TestMarginCost:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     @patch("src.ib_live.entry_executor.get_contract_spec")
     def test_futures_margin(self, mock_spec, _rts, _fx, _comm):
         """Futures margin_cost = registry margin_per_contract."""
@@ -271,9 +259,7 @@ class TestMarginCost:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_stocks_zero_margin(self, _rts, _fx, _comm):
         """Stock positions have margin_cost = 0 (full notional, not margin-based)."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
@@ -284,9 +270,7 @@ class TestMarginCost:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_crypto_zero_margin(self, _rts, _fx, _comm):
         """Spot crypto positions have margin_cost = 0."""
         kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.05)
@@ -310,9 +294,7 @@ class TestCashValidation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=5.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_cost_exceeds_cash_skip(self, _rts, _fx, _comm):
         """Entry cost > available cash should skip and log SKIP decision."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=100.0, cash=500.0)
@@ -327,13 +309,13 @@ class TestCashValidation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_min_value_skip(self, _rts, _fx, _comm):
         """Position value < $200 (min_position_value) should be rejected."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=1.0, cash=10000.0)
-        kwargs["signal"] = _make_signal(price=50.0)  # 1 * 50 = $50 < $200
+        kwargs["signal"] = _make_signal(
+            price=50.0, stop_loss=45.0, target=60.0
+        )  # 1 * 50 = $50 < $200
         success, _ = execute_entry(**kwargs)
         assert not success
         assert kwargs["state"].cash == 10000.0  # Cash unchanged
@@ -344,9 +326,7 @@ class TestCashValidation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=5.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_success_deducts_cash(self, _rts, _fx, _comm):
         """Successful stock entry should deduct shares * price + commission."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, cash=5000.0)
@@ -359,9 +339,7 @@ class TestCashValidation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=2.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     @patch("src.ib_live.entry_executor.get_contract_spec")
     def test_margin_instrument_deducts_margin(self, mock_spec, _rts, _fx, _comm):
         """Futures deduct margin_cost * shares + commission, not notional."""
@@ -391,9 +369,7 @@ class TestFXConversion:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_usd_stock_no_conversion(self, _rts, _fx, _comm):
         """AAPL (USD) prices should pass through unchanged — fx_rate = 1.0."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
@@ -408,9 +384,7 @@ class TestFXConversion:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.08)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_euro_stock_conversion(self, _rts, _fx, _comm):
         """TEF.MC (EUR) prices should be converted: USD / fx_rate = EUR."""
         kwargs = _base_entry_kwargs(symbol="TEF.MC", shares=100.0)
@@ -426,9 +400,7 @@ class TestFXConversion:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=0.0067)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_jpy_stock_conversion(self, _rts, _fx, _comm):
         """9984.T (JPY) prices should be converted: USD / fx_rate = JPY."""
         # equity=50000 so 100 shares * $55 = $5500 fits within 15% max ($7500)
@@ -472,9 +444,7 @@ class TestBracketOrders:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_spot_crypto_no_bracket(self, _rts, _fx, _comm):
         """BTC-USD must use MKT+GTC, no bracket STP child — IB Error 10292."""
         kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.05)
@@ -494,9 +464,7 @@ class TestBracketOrders:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_stock_bracket_day(self, _rts, _fx, _comm):
         """AAPL uses bracket order with DAY TIF."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
@@ -511,9 +479,7 @@ class TestBracketOrders:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     @patch("src.ib_live.entry_executor.get_contract_spec")
     def test_futures_bracket(self, mock_spec, _rts, _fx, _comm):
         """MES-FUT uses bracket order with correct multiplier."""
@@ -539,9 +505,7 @@ class TestBracketOrders:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.08)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_fx_prices_in_native_currency(self, _rts, _fx, _comm):
         """Stop/target sent to IB must be in native currency, not USD — Bug #28."""
         kwargs = _base_entry_kwargs(symbol="TEF.MC", shares=100.0)
@@ -557,9 +521,7 @@ class TestBracketOrders:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_cashqty_rounded(self, _rts, _fx, _comm):
         """Crypto cashQty must be rounded to 2dp — IB Error 10317 (Bug #38)."""
         kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.012345678)
@@ -587,9 +549,7 @@ class TestFillConfirmation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_normal_fill(self, _rts, _fx, _comm):
         """Order fills on first wait_for_fill — state updated, bridge created."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
@@ -601,9 +561,7 @@ class TestFillConfirmation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_error_399_repricing_wait(self, _rts, _fx, _comm):
         """Repriced order (Error 399): first wait fails, status=Submitted, second wait succeeds."""
         om = _make_order_manager()
@@ -620,9 +578,7 @@ class TestFillConfirmation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_partial_fill(self, _rts, _fx, _comm):
         """Partial fill after timeout — logs error, attempts cancel, aborts entry."""
         om = _make_order_manager(fill_ok=False)
@@ -641,9 +597,7 @@ class TestFillConfirmation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_rejected_order(self, _rts, _fx, _comm):
         """Rejected order: fill fails, status=Cancelled — skip entry, no state change."""
         om = _make_order_manager(fill_ok=False)
@@ -660,9 +614,7 @@ class TestFillConfirmation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_timeout_with_active_order(self, _rts, _fx, _comm):
         """Timeout but order still Submitted — waits one more period (Bug #25).
 
@@ -686,9 +638,7 @@ class TestFillConfirmation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_cancelled_order(self, _rts, _fx, _comm):
         """Cancelled MKT order: no second wait attempt for cancelled status.
 
@@ -779,14 +729,10 @@ class TestStateMutation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=2.50)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_bridge_creation(self, _rts, _fx, _comm):
         """IBPositionBridge must have correct position fields and order IDs."""
-        om = _make_order_manager(
-            order_id=42, bracket_ids={"sl_order_id": 43, "tp_order_id": 44}
-        )
+        om = _make_order_manager(order_id=42, bracket_ids={"sl_order_id": 43, "tp_order_id": 44})
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
         kwargs["signal"] = _make_signal(
             price=150.0, score=55, stop_loss=145.0, target=165.0, quality="GOOD"
@@ -810,15 +756,11 @@ class TestStateMutation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_positions_dict_update(self, _rts, _fx, _comm):
         """Symbol should be added to positions dict on successful entry."""
         kwargs = _base_entry_kwargs(symbol="MSFT", shares=5.0)
-        kwargs["signal"] = _make_signal(
-            symbol="MSFT", price=400.0, stop_loss=395.0, target=415.0
-        )
+        kwargs["signal"] = _make_signal(symbol="MSFT", price=400.0, stop_loss=395.0, target=415.0)
         kwargs["contract_cache"]["MSFT"] = MagicMock()
         assert "MSFT" not in kwargs["positions"]
         success, _ = execute_entry(**kwargs)
@@ -827,9 +769,7 @@ class TestStateMutation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=3.50)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_cash_commission_update(self, _rts, _fx, _comm):
         """Cash should decrease by cost, commissions should increase."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, cash=5000.0)
@@ -843,9 +783,7 @@ class TestStateMutation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_decision_logged(self, _rts, _fx, _comm):
         """Decision log should record ENTER with correct fields."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
@@ -868,15 +806,11 @@ class TestStateMutation:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_notification_sent(self, _rts, _fx, _comm):
         """Entry notification callback should fire with correct keyword args."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
-        kwargs["signal"] = _make_signal(
-            price=150.0, score=55, quality="GOOD", risk_reward=3.33
-        )
+        kwargs["signal"] = _make_signal(price=150.0, score=55, quality="GOOD", risk_reward=3.33)
         success, _ = execute_entry(**kwargs)
         assert success
         notify_fn = kwargs["notify_entry_fn"]
@@ -905,9 +839,7 @@ class TestEdgeCases:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=0.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_zero_entry_price_rejected(self, _rts, _fx, _comm):
         """Signal with entry_price <= 0 should immediately fail."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
@@ -918,9 +850,7 @@ class TestEdgeCases:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=0.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_zero_shares_rejected(self, _rts, _fx, _comm):
         """Shares = 0 should log SKIP and fail."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=0.0)
@@ -932,9 +862,7 @@ class TestEdgeCases:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_dry_run_skips_ib_order(self, _rts, _fx, _comm):
         """Dry run mode should create bridge but never call order_manager."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, dry_run=True)
@@ -946,13 +874,11 @@ class TestEdgeCases:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_contract_creation_failure(self, _rts, _fx, _comm):
         """Failed IB contract creation should abort entry."""
         kwargs = _base_entry_kwargs(symbol="BADSTOCK", shares=10.0)
-        kwargs["signal"] = _make_signal(price=100.0)
+        kwargs["signal"] = _make_signal(price=100.0, stop_loss=90.0, target=115.0)
         # Remove from cache so _get_contract is called
         kwargs["contract_cache"] = {}
         # Patch get_contract to return None (contract creation failure)
@@ -964,9 +890,7 @@ class TestEdgeCases:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_crypto_disabled_on_rejection(self, _rts, _fx, _comm):
         """Spot crypto rejection with UNAVAILABLE should return crypto_disabled update."""
         om = _make_order_manager(fill_ok=False)
@@ -988,13 +912,11 @@ class TestEdgeCases:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_negative_score_direction_short(self, _rts, _fx, _comm):
         """Negative score should set direction to 'short'."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
-        kwargs["signal"] = _make_signal(price=150.0, score=-55)
+        kwargs["signal"] = _make_signal(price=150.0, score=-55, stop_loss=160.0, target=135.0)
         success, _ = execute_entry(**kwargs)
         assert success
         bridge = kwargs["positions"]["AAPL"]
@@ -1002,9 +924,33 @@ class TestEdgeCases:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_stop_above_entry_rejects_long(self, _rts, _fx, _comm):
+        """LONG with stop >= entry must be rejected (Bug #106)."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        kwargs["signal"] = _make_signal(price=100.0, stop_loss=105.0, target=115.0)
+        success, _ = execute_entry(**kwargs)
+        assert not success
+        call_args = kwargs["log_decision_fn"].call_args[0]
+        assert call_args[0] == "SKIP"
+        assert "trigger immediately" in call_args[2].lower()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_stop_below_entry_rejects_short(self, _rts, _fx, _comm):
+        """SHORT with stop <= entry must be rejected (Bug #106)."""
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0)
+        kwargs["signal"] = _make_signal(price=150.0, score=-55, stop_loss=140.0, target=135.0)
+        success, _ = execute_entry(**kwargs)
+        assert not success
+        call_args = kwargs["log_decision_fn"].call_args[0]
+        assert call_args[0] == "SKIP"
+        assert "trigger immediately" in call_args[2].lower()
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_order_placement_returns_none(self, _rts, _fx, _comm):
         """order_manager.create_order returning None should abort entry."""
         om = _make_order_manager()
@@ -1026,9 +972,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_lmt_order_placed_with_mid_price(self, _rts, _fx, _comm):
         """When use_limit_orders=True, stocks get a LMT order at the entry price."""
         om = _make_order_manager()
@@ -1046,9 +990,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_lmt_fills_within_timeout_no_mkt_fallback(self, _rts, _fx, _comm):
         """LMT fills within timeout: only one create_order call (no MKT fallback)."""
         om = _make_order_manager(fill_ok=True)
@@ -1062,9 +1004,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_lmt_timeout_triggers_mkt_fallback(self, _rts, _fx, _comm):
         """LMT not filled within timeout: cancel + place MKT order as fallback."""
         om = _make_order_manager()
@@ -1093,9 +1033,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_lmt_timeout_mkt_fallback_also_fails(self, _rts, _fx, _comm):
         """LMT timeout + MKT fallback placement failure: entry aborts."""
         om = _make_order_manager()
@@ -1116,9 +1054,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_spot_crypto_bypasses_lmt_uses_mkt(self, _rts, _fx, _comm):
         """Spot crypto always uses MKT+cashQty+IOC — LMT flag is ignored."""
         om = _make_order_manager()
@@ -1143,9 +1079,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_use_limit_orders_false_direct_mkt(self, _rts, _fx, _comm):
         """use_limit_orders=False: stocks go directly to MKT (old behavior)."""
         om = _make_order_manager()
@@ -1160,9 +1094,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_lmt_order_has_bracket_sl_tp(self, _rts, _fx, _comm):
         """LMT parent order must carry stop_loss and take_profit for bracket."""
         om = _make_order_manager()
@@ -1178,9 +1110,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.08)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_lmt_price_converted_to_native_currency(self, _rts, _fx, _comm):
         """LMT price must be in native currency (EUR for .MC) — Bug #28."""
         om = _make_order_manager()
@@ -1197,9 +1127,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_dry_run_skips_lmt_logic(self, _rts, _fx, _comm):
         """Dry run: no IB orders regardless of use_limit_orders setting."""
         kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, dry_run=True)
@@ -1213,9 +1141,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     @patch("src.ib_live.entry_executor.get_contract_spec")
     def test_futures_use_lmt_not_crypto(self, mock_spec, _rts, _fx, _comm):
         """CME futures (non-crypto) should use LMT when use_limit_orders=True."""
@@ -1239,9 +1165,7 @@ class TestLimitOrderFeature:
 
     @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
     @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
-    @patch(
-        "src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p
-    )
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
     def test_default_use_limit_orders_true(self, _rts, _fx, _comm):
         """Default value of use_limit_orders=True: LMT is used without explicit param."""
         om = _make_order_manager()

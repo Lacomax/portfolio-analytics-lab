@@ -460,14 +460,18 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         status_line += "\u25b6\ufe0f Running"
 
     if ib_running:
-        ib_dry = " DRY" if (ib_hb and ib_hb.get("dry_run")) else ""
-        ib_alert = ""
-        if ib_hb:
-            if ib_hb.get("circuit_breaker"):
-                ib_alert = " CB"
-            elif ib_hb.get("cooling_minutes"):
-                ib_alert = f" COOL {ib_hb['cooling_minutes']}m"
-        status_line += f" | \U0001f7e2 IB{ib_dry}{ib_alert}"
+        ib_status = ib_hb.get("status", "running") if ib_hb else "running"
+        if ib_status in ("starting", "connecting", "reconnecting"):
+            status_line += f" | \U0001f7e1 IB {ib_status}"
+        else:
+            ib_dry = " DRY" if (ib_hb and ib_hb.get("dry_run")) else ""
+            ib_alert = ""
+            if ib_hb:
+                if ib_hb.get("circuit_breaker"):
+                    ib_alert = " CB"
+                elif ib_hb.get("cooling_minutes"):
+                    ib_alert = f" COOL {ib_hb['cooling_minutes']}m"
+            status_line += f" | \U0001f7e2 IB{ib_dry}{ib_alert}"
     else:
         status_line += " | \u26ab IB off"
 
