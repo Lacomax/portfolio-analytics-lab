@@ -280,7 +280,30 @@ class IBLiveTraderV4:
         )
 
     def _on_ib_reconnected(self) -> None:
-        """Callback fired by IBKRConnector when IB reconnects."""
+        """Callback fired by IBKRConnector when IB reconnects.
+
+        Clears stale contract cache and rejection cache, then re-qualifies
+        all contracts on the new connection. Old conIds from the previous
+        session are not valid after reconnect (causes Error 200).
+        """
+        # Clear stale contract cache — old conIds invalid on new connection
+        stale_count = len(self._contract_cache)
+        self._contract_cache.clear()
+        self.logger.info("[RECONNECT] Cleared %d stale contracts from cache", stale_count)
+
+        # Clear rejection cache — symbols may have failed due to disconnection
+        from src.ib_live.scanner import entry_rejection_cache
+
+        if entry_rejection_cache:
+            self.logger.info(
+                "[RECONNECT] Cleared %d entries from rejection cache",
+                len(entry_rejection_cache),
+            )
+            entry_rejection_cache.clear()
+
+        # Re-qualify contracts on new connection
+        self._prequalify_contracts()
+
         notifications.notify_ib_error(
             self.logger,
             self.portfolio_name,

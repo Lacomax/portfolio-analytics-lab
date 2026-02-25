@@ -129,6 +129,7 @@ def prequalify_contracts(
             failed.append(symbol)
         elif connector and connector.ib and cache_ib_tick_table(symbol, contract, connector.ib):
             tick_cached += 1
+        _time_mod.sleep(0.05)  # 50ms throttle to avoid IB pacing violations
 
     # Retry failed symbols once after 2s (handles transient IB timeouts)
     if failed:
@@ -142,6 +143,7 @@ def prequalify_contracts(
             contract = get_contract(symbol, contract_cache, connector, _log)
             if contract is None:
                 still_failed.append(symbol)
+            _time_mod.sleep(0.05)  # 50ms throttle on retry too
         failed = still_failed
 
     for sym in failed:
