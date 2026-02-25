@@ -1200,6 +1200,43 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 ---
 
+## 106. Bracket Stop on Wrong Side of Entry — Immediate Fill (v3.91.0)
+
+- **Pattern**: A LONG entry with `stop_loss >= entry_price` creates a bracket SELL STP that triggers immediately (IB triggers SELL STP when market ≤ stop price, and market is already below the stop). The position closes in seconds, and if the OrderMonitor doesn't mark CLOSING, the exit engine places a duplicate SELL creating a phantom SHORT.
+- **Severity**: CRITICAL — Creates unintended SHORT positions that accumulate losses. BN.PA incident: 17-share phantom SHORT from $71.96 to unknown exit.
+- **Root cause**: Stale signal `stop_loss` from a prior chart level (e.g., Feb 23 entry $78.39 used as stop for Feb 25 entry at $71.96). The scorer/signal generator doesn't validate stop vs entry direction.
+- **Detection**: IB logs show bracket BUY fill followed by bracket SELL STP fill within seconds. Position goes flat, then exit engine places another SELL.
+  ```
+  09:33:56 BUY 17 BN.PA filled @ 71.96 EUR
+  09:33:58 SELL STP 17 BN.PA filled @ 71.94 EUR  ← 2 seconds later!
+  09:42:40 SELL 17 BN.PA MKT placed  ← duplicate, creates SHORT
+  ```
+- **Fix**: Validate stop direction before placing bracket:
+  ```python
+  if direction == "long" and stop_loss >= entry_price:
+      return False  # Would trigger immediately
+  if direction == "short" and stop_loss <= entry_price:
+      return False  # Would trigger immediately
+  ```
+- **Rule**: ALWAYS validate that stop_loss is on the correct side of entry_price before placing any bracket/stop order. For LONG: stop < entry. For SHORT: stop > entry. This validation exists in both `entry_executor.py` (IB) and `entry_pipeline.py` (paper).
+- **Related**: Bug #40 (stop fill replacement loop), Bug #13 (IB async order phantom), Bug #41 (CLOSING skip recovery).
+
+## 107. OrderMonitor Must Fire Callback on Stop Fill — CLOSING State (v3.91.0)
+
+- **Pattern**: When a stop order legitimately fills (hardware stop triggered on IB), the OrderMonitor detected "Filled" status but only untracked the order without firing the `on_orphaned` callback. The position stayed in "OPEN" state, so the exit engine's next cycle placed a duplicate close order on an already-flat position.
+- **Severity**: CRITICAL — The exit engine SELL on a flat position creates an unintended SHORT. Combined with Bug #106, this is the second half of the BN.PA phantom SHORT incident.
+- **Root cause**: OrderMonitor's `check_all()` had a code path for "Filled" that just untracked + continued (no callback). The orphan handler in `connection_manager.py` already had correct "Filled" handling (marks CLOSING, no replacement stop), but it was never called.
+- **Fix**: OrderMonitor now adds filled orders to the `unhealthy` list with "Filled (stop {order_id})" reason, which fires `on_orphaned`. The handler:
+  1. Marks `bridge.orders.state = "CLOSING"`
+  2. Sets `bridge.orders.close_order_id = order_id`
+  3. Clears `bridge.orders.sl_order_id = None`
+  4. Saves state
+  5. Untracks from monitor
+- **Rule**: ALL stop status changes must flow through the `on_orphaned` callback. The callback dispatches based on reason string: "Filled" → mark CLOSING (no replacement), "Cancelled"/"Missing" → place replacement stop. Never silently untrack without callback.
+- **Related**: Bug #106 (bracket stop wrong side), Bug #40 (replacement stop loop), Bug #41 (CLOSING skip recovery).
+
+---
+
 ## Test Conventions
 
 ### Default Test Execution
@@ -1264,7 +1301,8 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] USD→native conversion uses `get_usd_to_native()` (not manual `price / fx_rate`)?
 - [ ] Phantom removal cash restoration matches import deduction (margin vs notional)?
 - [ ] Notification function signatures accept what callers actually send (keyword args)?
-- [ ] Stop order "Filled" status NOT treated as orphan/unhealthy (auto-untrack, no replacement)?
+- [ ] Stop order "Filled" status fires `on_orphaned` callback with "Filled" reason (marks CLOSING, no replacement)?
+- [ ] Entry stop_loss validated: LONG requires stop < entry, SHORT requires stop > entry?
 - [ ] IB futures `avgCost` divided by multiplier before storing as `entry_price`?
 - [ ] Board lot markets (.T, .HK): shares rounded UP to 100, then checked against max position value?
 - [ ] IB protective stop orders use TIF=GTC (not DAY)?

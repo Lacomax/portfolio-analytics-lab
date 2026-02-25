@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **99 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **107 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-25**: v3.91.0 — CRITICAL: Stop direction validation + OrderMonitor CLOSING on fill (Bug #106). BN.PA bracket stop above entry triggered immediately → phantom SHORT. Fix: reject stop on wrong side of entry + fire on_orphaned callback on fill. IB heartbeat 120→300s + yellow startup indicator. 3,463 tests green.
 **2026-02-25**: v3.90.0 — Min profit/fee ratio filter (3x, rejects tiny cash-starved entries), physical delivery futures roll_days 5→15 (26 commodities/treasuries/metals), /analyze futures Yahoo ticker fix + 4h resample. 3,459 tests green.
 **2026-02-24**: v3.89.0 — Fix paper trader false STOPPED (heartbeat timeout 360→900s + mid-cycle write), Telegram alert for prolonged IB disconnection (10min escalation + 30min reminders), close request 1h TTL (OneDrive sync guard). 3,457 tests green.
-**2026-02-24**: v3.88.0 — CRITICAL: Fix scorer.score() AttributeError in signal-aware exit (V1+V2 broken since scorer API change), HIGH: Fix 336 Error 110 tick rejections (hardcoded tick tables now priority over IB reqMarketRule cache), extend LSE tick bands to 100K GBp, add 4 UCITS ETFs to IB_EXCLUDE (IGLN/CSPX/IWDA/EIMI.L). 3,458 tests green.
 
 ---
 
@@ -313,7 +313,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 102-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 107-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -335,6 +335,8 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 17. **IB tick cache priority (v3.88.0)**: `get_tick_size()` hardcoded tables MUST be checked before IB tick cache. IB `reqMarketRule()` returns exchange-level rules too fine for specific contracts (CBOT 0.01 vs ZC/ZW 0.25).
 18. **Physical delivery roll_days (v3.90.0)**: Commodities/treasuries/metals need `roll_days: 15` (not 5) in symbol_registry. FND is 10-14 days before expiry. Cash-settled (ES/NQ/VIX/forex) keep 5.
 19. **Telegram /analyze Yahoo ticker (v3.90.0)**: `cmd_analyze` must use `to_yahoo_ticker()` before `LiveMarketFetcher`. Yahoo doesn't support 4h — fetch 1h and resample.
+20. **Bracket stop wrong side of entry (v3.91.0)**: LONG stop must be < entry, SHORT stop must be > entry. Stale signal stop_loss from prior chart level can be above entry, creating immediate bracket fill + phantom SHORT.
+21. **OrderMonitor must fire callback on fill (v3.91.0)**: Filled stops MUST fire `on_orphaned` with "Filled" reason to mark CLOSING. Silent untrack leaves position "OPEN" → exit engine places duplicate close → phantom position.
 
 ---
 

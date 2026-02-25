@@ -1,4 +1,4 @@
-# Trading Bot v3.81.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.91.0 --- Complete Pipeline Workflow Reference
 
 > Generated 2026-02-22. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
@@ -7,7 +7,7 @@
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.81.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.91.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - 444 active symbols across 8 market types (long + short strategies)
@@ -1148,7 +1148,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.81.0 --- COMPLETE PIPELINE
+                    TRADING BOT v3.91.0 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)
@@ -1203,3 +1203,37 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
   STATE: data/paper_trading_v4.json  |  DECISIONS: data/v4_decisions.jsonl
   SIGNALS: data/v4_signals.json      |  CONFIG: config.yaml (single source)
 ```
+
+---
+
+## Slide 46: IB Live V4 --- Entry Flow + 3-Layer Stop Protection
+
+**Entry Flow** (`src/ib_live/entry_executor.py`):
+
+1. Signal passes all 26 entry filters (same as paper trader)
+2. Contract prequalification (`reqContractDetails` + `whatIf` margin check)
+3. **Stop direction guard (v3.91.0, Bug #106)**: Rejects if `stop_loss >= entry_price` for LONG or `stop_loss <= entry_price` for SHORT. Prevents the bracket SELL STP from triggering immediately on fill, which would close the position and potentially create an unintended SHORT.
+4. Tick-size rounding (`round_to_tick_protective` -- rounds stop away from price)
+5. Place bracket order (parent MKT + child STP) via `placeOrder()`
+6. `wait_for_fill()` -- blocks until parent order fills (async safety, Bug Prevention #5)
+7. Track stop order in OrderMonitor (Layer 2)
+8. Write state to `data/ib_live_v4.json`
+
+**3-Layer Stop Protection** (`src/ib_live/connection_manager.py`):
+
+| Layer | Mechanism | Trigger | Action |
+|-------|-----------|---------|--------|
+| **L1** | `modify_stop()` failure detection | IB rejects stop modify | Log warning, retry next cycle |
+| **L2** | `OrderMonitor` (60s poll thread) | Stop order Missing/Cancelled/Inactive | Fire `on_orphaned` callback -- replaces stop |
+| **L2** | `OrderMonitor` filled detection | Stop order status = **Filled** | Fire `on_orphaned` with "Filled" reason -- marks position **CLOSING** + untracks order (v3.91.0: prevents exit engine from placing duplicate SELL that would create unintended SHORT) |
+| **L3** | IB error callback (`error()` override) | IB error codes on stop order | Fire `on_orphaned` callback -- same recovery path as L2 |
+
+**Orphan Handler Flow** (`on_orphaned_order()`):
+- If position is already CLOSING: skip (no double-exit)
+- If position not found: untrack from OrderMonitor
+- If reason contains "Filled": mark CLOSING only (stop already executed on IB side, no replacement needed)
+- Otherwise: attempt to place replacement stop order (L1 recovery)
+
+**Crypto Exception**: Software-managed stops only (IB Error 10292 rejects bracket orders for crypto). Exit engine polls every ~60s. Crash = unprotected.
+
+**State**: `data/ib_live_v4.json` | **Logs**: `logs/ib_live_v4.log`

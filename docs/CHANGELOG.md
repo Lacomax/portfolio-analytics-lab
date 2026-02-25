@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.91.0 (2026-02-25) — Stop Direction Validation + OrderMonitor CLOSING on Fill (Bug #106)
+
+### Fixed
+- **CRITICAL: Bracket stop above entry triggers immediately (Bug #106)**: BN.PA incident — IB bracket SELL STP at 72.58 EUR was ABOVE the BUY fill at 71.96 EUR. The SELL STP triggered in 2 seconds (market already below stop), closing the position. Then the exit engine placed a duplicate SELL on the already-flat position, creating a phantom SHORT (-17 shares). Root cause: stale signal stop_loss from prior chart level ($78.39 = Feb 23 entry level).
+- **CRITICAL: OrderMonitor doesn't mark CLOSING on stop fill (Bug #106 Part 2)**: When a stop order fills legitimately, the OrderMonitor only untracked it without firing the `on_orphaned` callback. This left the position in "OPEN" state, so the exit engine placed a duplicate close order. Fix: OrderMonitor now fires `on_orphaned` with "Filled" reason, which marks the position CLOSING and prevents duplicate sells.
+- **IB heartbeat false "off" during startup**: Telegram `/status` showed "⚫ IB off" when IB Live was starting (connect + qualify 420+ symbols takes 2-3 min). Fixed: timeout increased from 120s to 300s, and added yellow "🟡 IB starting/connecting/reconnecting" indicator for transitional states.
+
+### Added
+- **Stop direction validation (IB + paper)**: New entry guard rejects if `stop_loss >= entry_price` for LONG (or `stop_loss <= entry_price` for SHORT). Prevents bracket stops that would trigger immediately. Applied in both `entry_executor.py` (IB Live) and `entry_pipeline.py` (paper trader).
+- **2 new tests**: `test_stop_above_entry_rejects_long`, `test_stop_below_entry_rejects_short` in test_ib_entry_executor.py.
+
+### Changed
+- **OrderMonitor fill behavior**: Filled stops now report via `on_orphaned` callback with "Filled" reason (previously only untracked silently). The orphan handler in `connection_manager.py` handles "Filled" specially — marks CLOSING without placing replacement stop (Bug Prevention #40 still safe).
+
+### Files Modified
+- 8 files, +190/-228 lines
+- 3,463 tests green (5 new tests)
+
+---
+
 ## v3.90.0 (2026-02-25) — Min Profit/Fee Ratio Filter + Physical Delivery Roll Days + Telegram /analyze Futures Fix
 
 ### Added
