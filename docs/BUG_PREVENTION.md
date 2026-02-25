@@ -1235,6 +1235,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: ALL stop status changes must flow through the `on_orphaned` callback. The callback dispatches based on reason string: "Filled" → mark CLOSING (no replacement), "Cancelled"/"Missing" → place replacement stop. Never silently untrack without callback.
 - **Related**: Bug #106 (bracket stop wrong side), Bug #40 (replacement stop loop), Bug #41 (CLOSING skip recovery).
 
+## 108. IB Heartbeat Stale During Long Scan Cycles (v3.91.0)
+
+- **Pattern**: The IB Live main loop writes heartbeat only once at the end of each cycle. The scan (`_scan_and_enter()`) takes 8-9 minutes for 191 symbols, and `prequalify_contracts()` takes 3+ minutes for 420 symbols. During these long operations, the heartbeat ages past the 300s Telegram timeout, causing intermittent "⚫ IB off" that flips back to "🟢 IB" when the operation finishes.
+- **Severity**: MEDIUM — False status display in Telegram `/status`. No data corruption or trading impact, but confusing for the operator and hides real outages.
+- **Root cause**: Heartbeat written at one point in the main loop cycle. Long-running operations (scan, qualification) block the loop for minutes without any heartbeat refresh.
+- **Detection**: Telegram `/status` alternates between "⚫ IB off" and "🟢 IB" every ~10 minutes while IB Live is actually running normally. Log shows continuous scan activity.
+- **Fix**: Multiple heartbeat writes per cycle:
+  1. Pre-scan heartbeat (before `_scan_and_enter()`)
+  2. Mid-scan heartbeat (between batch fetch and scoring, via `heartbeat_fn` on `ScanContext`)
+  3. Pre-qualification heartbeat (before `prequalify_contracts()`)
+  4. Mid-qualification heartbeat (every 100 symbols, via `heartbeat_fn` callback)
+  5. Post-scan heartbeat (existing, at end of loop)
+- **Rule**: Any operation that blocks the main loop for >60 seconds must include periodic heartbeat writes. Pass a `heartbeat_fn` callback into long-running functions and call it at natural breakpoints (e.g., between phases, every N items in a loop).
+- **Related**: Paper trader v3.89.0 had same bug (heartbeat timeout 360→900s + mid-cycle write). Bug #106 (OrderMonitor fill callback).
+
 ---
 
 ## Test Conventions
