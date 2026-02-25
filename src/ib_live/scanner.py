@@ -249,6 +249,9 @@ class ScanContext:
     cooling_notified: bool = False
     leveraged_etfs: set[str] | list[str] | None = None
 
+    # Mid-scan heartbeat callback (scan takes 8-9 min, Bug #108)
+    heartbeat_fn: Callable[[], None] | None = None
+
     log: logging.Logger | None = None
 
 
@@ -989,6 +992,14 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
             fetch_results[tf] = future.result(timeout=BATCH_TIMEOUT)
         except Exception as e:
             _log.error("Batch fetch FAILED (%s): %s", tf, e)
+
+    # Mid-scan heartbeat: batch fetch done, scoring next (~4-5 min).
+    # Without this, heartbeat goes stale and Telegram shows "IB off" (Bug #108).
+    if ctx.heartbeat_fn:
+        try:
+            ctx.heartbeat_fn()
+        except Exception:
+            pass
 
     # ── Process fetched data & score ────────────────────────────────
     for tf, tf_symbols in by_timeframe.items():

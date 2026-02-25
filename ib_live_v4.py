@@ -519,6 +519,7 @@ class IBLiveTraderV4:
             get_current_price_fn=self._get_current_price,
             cb_notified=self._cb_notified,
             cooling_notified=self._cooling_notified,
+            heartbeat_fn=lambda: self._write_heartbeat(),
             log=self.logger,
         )
         result = scanner.scan_and_enter(ctx)
@@ -1028,6 +1029,13 @@ class IBLiveTraderV4:
                 if kill_switch_active:
                     self._write_heartbeat("paused_kill_switch")
                 elif now - last_scan >= self.scan_interval:
+                    # Write heartbeat BEFORE scan — scan takes 8-9 min for
+                    # 190+ symbols, which exceeds the 300s heartbeat timeout
+                    # and causes Telegram to show false "IB off" (Bug #108).
+                    try:
+                        self._write_heartbeat()
+                    except Exception:
+                        pass
                     try:
                         self._scan_and_enter()
                     except Exception:
