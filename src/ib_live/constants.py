@@ -21,18 +21,55 @@ KILL_SWITCH_FILE = Path("STOP_TRADING")
 IB_EXCLUDE_SYMBOLS: frozenset[str] = frozenset(
     {
         "STLAM.MI",  # Stellantis Milan -- IB paper can't qualify
-        "0020.HK",  # SenseTime -- HK listing issue on IB paper
-        "2007.HK",  # Country Garden -- distressed penny (HKD 0.42), unreliable data
-        "D05.SI",  # DBS Group -- paper account lacks SGX permissions (Error 200)
-        "O39.SI",  # OCBC Bank -- paper account lacks SGX permissions (Error 200)
         "6861.T",  # Keyence -- 61K JPY/share x 100 lot = ~$40K, unaffordable on $10K
-        "EURUSD-FX",  # Forex pairs -- IB CASH/IDEALPRO needs different
-        "GBPUSD-FX",  #   qualification flow; paper account rejects them
-        "USDJPY-FX",  #   during startup batch qualification
+        # Forex pairs -- IB CASH/IDEALPRO needs different qualification flow
+        "EURUSD-FX",
+        "GBPUSD-FX",
+        "USDJPY-FX",
         "AUDUSD-FX",
-        "IGLN.L",  # iShares Physical Gold ETC -- Error 200 (no security definition)
-        "CSPX.L",  # iShares Core S&P 500 UCITS -- Error 200 on IB paper
-        "IWDA.L",  # iShares Core MSCI World UCITS -- Error 200 on IB paper
-        "EIMI.L",  # iShares Core MSCI EM IMI UCITS -- Error 200 on IB paper
+        # UCITS ETFs -- Error 200 (no security definition on IB paper)
+        "IGLN.L",
+        "CSPX.L",
+        "IWDA.L",
+        "EIMI.L",
+        # Hong Kong (SEHK) -- EU IB paper account Error 200 on all HK stocks
+        "0005.HK",
+        "0020.HK",
+        "0388.HK",
+        "0700.HK",
+        "0883.HK",
+        "0941.HK",
+        "1060.HK",
+        "1211.HK",
+        "1299.HK",
+        "1810.HK",
+        "2007.HK",
+        "2015.HK",
+        "2318.HK",
+        "3690.HK",
+        "3800.HK",
+        "9618.HK",
+        "9888.HK",
+        "9988.HK",
+        "9999.HK",
+        # Taiwan (TWSE) -- Error 200 on IB paper
+        "2337.TW",
+        "2409.TW",
+        "3481.TW",
+        # India (NSE) -- Error 200 on IB paper
+        "ADANIENT.NS",
+        "HDFCBANK.NS",
+        "ICICIBANK.NS",
+        "IDEA.NS",
+        "INFY.NS",
+        "ITC.NS",
+        "RELIANCE.NS",
+        "TCS.NS",
+        "TMPV.NS",
+        "WIPRO.NS",
+        # Singapore (SGX) -- Error 200 on IB paper
+        "D05.SI",
+        "O39.SI",
+        "U11.SI",
     }
 )
