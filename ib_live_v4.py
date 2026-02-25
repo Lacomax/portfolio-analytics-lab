@@ -888,6 +888,7 @@ class IBLiveTraderV4:
             # Wire disconnect/reconnect Telegram notifications
             self.connector.on_disconnected_callback = self._on_ib_disconnected
             self.connector.on_connected_callback = self._on_ib_reconnected
+            self._write_heartbeat("qualifying")
             self._prequalify_contracts()
 
         # Start order monitor (Layer 2)

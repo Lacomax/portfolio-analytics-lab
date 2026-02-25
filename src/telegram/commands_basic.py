@@ -461,7 +461,7 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
     if ib_running:
         ib_status = ib_hb.get("status", "running") if ib_hb else "running"
-        if ib_status in ("starting", "connecting", "reconnecting"):
+        if ib_status in ("starting", "connecting", "reconnecting", "qualifying"):
             status_line += f" | \U0001f7e1 IB {ib_status}"
         else:
             ib_dry = " DRY" if (ib_hb and ib_hb.get("dry_run")) else ""
