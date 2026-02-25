@@ -447,6 +447,7 @@ class IBLiveTraderV4:
                 self.connector,
                 self._contract_cache,
                 self.logger,
+                heartbeat_fn=lambda: self._write_heartbeat("qualifying"),
             )
 
     def _get_contract(self, symbol: str) -> object | None:

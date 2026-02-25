@@ -38,6 +38,8 @@ from src.utils.timeframe import get_timeframe as _get_timeframe_shared
 from src.utils.watchlist import load_validated_symbols
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import pandas as pd
 
     from src.ibkr.connector import IBKRConnector
@@ -87,6 +89,7 @@ def prequalify_contracts(
     log: logging.Logger | None = None,
     *,
     dry_run: bool = False,
+    heartbeat_fn: Callable[[], None] | None = None,
 ) -> None:
     """Qualify all watchlist contracts once at startup.
 
@@ -123,13 +126,19 @@ def prequalify_contracts(
     symbols = list(validated_symbols.keys())
     failed: list[str] = []
     tick_cached = 0
-    for symbol in symbols:
+    for i, symbol in enumerate(symbols):
         contract = get_contract(symbol, contract_cache, connector, _log)
         if contract is None:
             failed.append(symbol)
         elif connector and connector.ib and cache_ib_tick_table(symbol, contract, connector.ib):
             tick_cached += 1
         _time_mod.sleep(0.05)  # 50ms throttle to avoid IB pacing violations
+        # Mid-qualification heartbeat every 100 symbols (Bug #108)
+        if heartbeat_fn and (i + 1) % 100 == 0:
+            try:
+                heartbeat_fn()
+            except Exception:
+                pass
 
     # Retry failed symbols once after 2s (handles transient IB timeouts)
     if failed:
