@@ -130,7 +130,7 @@ class TestRegionalClassification:
             "9984.T",
             "D05.SI",
             "1810.HK",
-            "TCS.NS",
+            "FMG.AX",
         ],
     )
     def test_asian_symbols(self, symbol):
@@ -304,9 +304,7 @@ class TestSymbolSets:
         assert DEFAULT_LEVERAGED_ETFS == expected
 
     def test_emerging_set_has_content(self):
-        assert (
-            len(get_symbols_by_region("emerging")) > 0
-        )  # At least some emerging symbols
+        assert len(get_symbols_by_region("emerging")) > 0  # At least some emerging symbols
 
 
 # =============================================================================

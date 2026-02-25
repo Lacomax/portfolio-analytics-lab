@@ -1250,6 +1250,23 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: Any operation that blocks the main loop for >60 seconds must include periodic heartbeat writes. Pass a `heartbeat_fn` callback into long-running functions and call it at natural breakpoints (e.g., between phases, every N items in a loop).
 - **Related**: Paper trader v3.89.0 had same bug (heartbeat timeout 360→900s + mid-cycle write). Bug #106 (OrderMonitor fill callback).
 
+## 109. Forex(symbol=, currency=) Fails qualifyContracts (v3.92.0)
+
+- **Pattern**: `connector.py` used `Forex(symbol="EUR", exchange="IDEALPRO", currency="USD")` for forex contracts. While this doesn't raise an AssertionError (unlike positional args in Bug #72), `qualifyContracts()` silently fails with Error 200. The `contract_mapper.py` (historical data path) already used the correct `Forex(pair="EURUSD")` API.
+- **Severity**: HIGH — All 4 forex pairs (EURUSD/GBPUSD/USDJPY/AUDUSD) were permanently excluded from IB Live trading.
+- **Root cause**: Two code paths for Forex contract creation existed: `contract_mapper.py` (correct, `pair=`) and `connector.py` (incorrect, `symbol=`+`currency=`). The `symbol`+`currency` kwarg approach creates a valid-looking Contract object but IB cannot resolve it during qualification.
+- **Fix**: Changed `connector.py` to use `Forex(pair=f"{symbol}{currency}", exchange=exchange)` — same pattern as `contract_mapper.py`.
+- **Rule**: For `ib_async.Forex()`, ALWAYS use the `pair` kwarg: `Forex(pair="EURUSD", exchange="IDEALPRO")`. Never use `symbol`+`currency` kwargs.
+- **Related**: Bug #72 (Forex positional arg trap), updated #72 example to reflect correct fix.
+
+## 110. NSE Stocks Restricted to Indian Residents (v3.92.0)
+
+- **Pattern**: SEBI (Indian securities regulator) restricts direct NSE equity trading to Indian residents only. IBKR Ireland/UK/LLC accounts **cannot** trade .NS stocks — `qualifyContracts()` always returns Error 200.
+- **Severity**: LOW (configuration, not code bug) — 10 .NS stocks were permanently unreachable.
+- **Fix**: Removed all 10 .NS symbols from registry and watchlists. Replaced 4 with NYSE-traded ADRs: INFY, HDB (HDFC Bank), IBN (ICICI Bank), WIT (Wipro). 6 others (TCS, ITC, ADANIENT, IDEA, TMPV, RELIANCE) have no viable ADR.
+- **Rule**: Before adding new international stocks, verify the exchange is accessible from the account's regulatory jurisdiction. Key restrictions: NSE (India-only), SSE/SZSE (China A-shares, restricted).
+- **Related**: HK/TW/SG/UCITS ETF Error 200 is typically a trading permissions issue (fixable in Client Portal), NOT a regulatory restriction.
+
 ---
 
 ## Test Conventions
@@ -1349,9 +1366,12 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   # WRONG — positional args (pair="EUR" fails the len(pair)==6 assertion)
   contract = Forex("EUR", "IDEALPRO", "CHF")  # AssertionError: (empty)
 
-  # CORRECT — keyword args
-  contract = Forex(symbol="EUR", exchange="IDEALPRO", currency="CHF")
+  # WRONG — keyword args with symbol+currency (Bug #109, still broken in connector.py until v3.92.0)
+  contract = Forex(symbol="EUR", exchange="IDEALPRO", currency="USD")  # qualifyContracts fails!
+
+  # CORRECT — use pair kwarg (contract_mapper.py already did this correctly)
+  contract = Forex(pair="EURUSD", exchange="IDEALPRO")
   ```
-- **Fix**: Always use keyword args for `Forex()` and all other `ib_async` contract constructors. Positional args are a legacy trap.
-- **Rule**: Contract constructors have unintuitive positional arg orders. ALWAYS use keyword args: `Forex(symbol=..., exchange=..., currency=...)`, `Stock(symbol=..., exchange=..., currency=...)`, etc. Never rely on positional order.
-- **Related**: Bug #43 (IB order field assertion failures), Bug #37 (contract validation).
+- **Fix**: Use `Forex(pair="EURUSD", exchange="IDEALPRO")` — the `pair` kwarg is the correct API. The `symbol`+`currency` keyword approach also fails `qualifyContracts()` (discovered in Bug #109, v3.92.0).
+- **Rule**: For `ib_async.Forex()`, ALWAYS use the `pair` kwarg. For `Stock()`, use keyword args: `Stock(symbol=..., exchange=..., currency=..., primaryExchange=...)`.
+- **Related**: Bug #43 (IB order field assertion failures), Bug #37 (contract validation), Bug #109 (connector.py Forex fix).

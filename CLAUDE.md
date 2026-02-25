@@ -135,7 +135,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `data/ib_live_v4.json` | IB Live V4 state |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
-| `data/validated_watchlist.json` | Validated symbols (431 total) |
+| `data/validated_watchlist.json` | Validated symbols (424 total) |
 | `data/symbol_registry.json` | **Centralized symbol metadata** (431 symbols, all fields) |
 | `src/core/symbol_registry.py` | **Symbol registry loader** (~790 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
@@ -201,9 +201,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (431 Total, 423 Active)
+## Validated Symbols (424 Total, 416 Active)
 
-US Stocks (110), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. 21 symbols removed in v3.85.0 (Nordic SFB/CSE, Korean KSE, others without IB permissions). **Full list**: `data/validated_watchlist.json` (423 active, 8 crypto excluded from paper trader scan)
+US Stocks (110+4 ADRs), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. v3.85.0: 21 removed (Nordic/Korean). v3.92.0: 11 removed (10 .NS India + 6861.T), 4 India ADRs added (INFY/HDB/IBN/WIT). **Full list**: `data/validated_watchlist.json` (416 active, 8 crypto excluded from paper trader scan)
 
 ---
 
@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-25**: v3.92.0 — IB Exclude cleanup: Forex `Forex(pair=...)` fix (Bug #109), STLAM.MI `ib_exchange: "BVME"`, remove 11 untradeable symbols (10 .NS + 6861.T), add 4 India ADRs (INFY/HDB/IBN/WIT). Registry 431→424. 3,463 tests green.
 **2026-02-25**: v3.91.0 — CRITICAL: Stop direction validation + OrderMonitor CLOSING on fill (Bug #106). BN.PA bracket stop → phantom SHORT. Fix: reject stop on wrong side + fire callback on fill. IB heartbeat multi-point writes (Bug #108): pre-scan + mid-scan + mid-qualification every 100 symbols. 3,463 tests green.
 **2026-02-25**: v3.90.0 — Min profit/fee ratio filter (3x, rejects tiny cash-starved entries), physical delivery futures roll_days 5→15 (26 commodities/treasuries/metals), /analyze futures Yahoo ticker fix + 4h resample. 3,459 tests green.
-**2026-02-24**: v3.89.0 — Fix paper trader false STOPPED (heartbeat timeout 360→900s + mid-cycle write), Telegram alert for prolonged IB disconnection (10min escalation + 30min reminders), close request 1h TTL (OneDrive sync guard). 3,457 tests green.
 
 ---
 
@@ -338,6 +338,8 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 20. **Bracket stop wrong side of entry (v3.91.0)**: LONG stop must be < entry, SHORT stop must be > entry. Stale signal stop_loss from prior chart level can be above entry, creating immediate bracket fill + phantom SHORT.
 21. **OrderMonitor must fire callback on fill (v3.91.0)**: Filled stops MUST fire `on_orphaned` with "Filled" reason to mark CLOSING. Silent untrack leaves position "OPEN" → exit engine places duplicate close → phantom position.
 22. **IB heartbeat stale during long operations (v3.91.0)**: Scan (8-9 min) and qualification (3+ min) block main loop. Must write heartbeat pre-scan, mid-scan, and mid-qualification (every 100 symbols) via `heartbeat_fn` callbacks.
+23. **Forex(symbol=, currency=) fails qualifyContracts (v3.92.0)**: Use `Forex(pair="EURUSD", exchange="IDEALPRO")` — NOT `Forex(symbol="EUR", currency="USD")`. The `symbol+currency` kwarg approach silently fails. See also Bug #72.
+24. **NSE stocks restricted to Indian residents (v3.92.0)**: SEBI restricts. Use NYSE ADRs instead (INFY, HDB, IBN, WIT). Verify exchange jurisdiction before adding international stocks.
 
 ---
 

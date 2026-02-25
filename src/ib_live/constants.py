@@ -20,19 +20,14 @@ KILL_SWITCH_FILE = Path("STOP_TRADING")
 # Adding here saves IB pacing budget and avoids noisy startup logs.
 IB_EXCLUDE_SYMBOLS: frozenset[str] = frozenset(
     {
-        "STLAM.MI",  # Stellantis Milan -- IB paper can't qualify
-        "6861.T",  # Keyence -- 61K JPY/share x 100 lot = ~$40K, unaffordable on $10K
-        # Forex pairs -- IB CASH/IDEALPRO needs different qualification flow
-        "EURUSD-FX",
-        "GBPUSD-FX",
-        "USDJPY-FX",
-        "AUDUSD-FX",
         # UCITS ETFs -- Error 200 (no security definition on IB paper)
+        # Enable UK ETF trading permissions in Client Portal to fix
         "IGLN.L",
         "CSPX.L",
         "IWDA.L",
         "EIMI.L",
         # Hong Kong (SEHK) -- EU IB paper account Error 200 on all HK stocks
+        # Enable HK trading permissions in Client Portal to fix
         "0005.HK",
         "0020.HK",
         "0388.HK",
@@ -53,21 +48,12 @@ IB_EXCLUDE_SYMBOLS: frozenset[str] = frozenset(
         "9988.HK",
         "9999.HK",
         # Taiwan (TWSE) -- Error 200 on IB paper
+        # Enable TW trading permissions in Client Portal to fix
         "2337.TW",
         "2409.TW",
         "3481.TW",
-        # India (NSE) -- Error 200 on IB paper
-        "ADANIENT.NS",
-        "HDFCBANK.NS",
-        "ICICIBANK.NS",
-        "IDEA.NS",
-        "INFY.NS",
-        "ITC.NS",
-        "RELIANCE.NS",
-        "TCS.NS",
-        "TMPV.NS",
-        "WIPRO.NS",
         # Singapore (SGX) -- Error 200 on IB paper
+        # Enable SG trading permissions in Client Portal to fix
         "D05.SI",
         "O39.SI",
         "U11.SI",

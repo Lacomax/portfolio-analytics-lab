@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.92.0 (2026-02-25) — IB Exclude Cleanup: Forex Fix + STLAM.MI + India ADRs (Bug #109)
+
+### Fixed
+- **Forex contract construction bug (Bug #109)**: `connector.py` used `Forex(symbol="EUR", exchange="IDEALPRO", currency="USD")` but `ib_async.Forex()` expects `pair="EURUSD"` as first arg. All 4 forex pairs (EURUSD/GBPUSD/USDJPY/AUDUSD) were excluded from IB Live due to this bug. Fix: `Forex(pair=f"{symbol}{currency}", exchange=exchange)`. The `contract_mapper.py` (historical data) already used the correct API.
+- **STLAM.MI qualification failure**: Registry had `ib_exchange: "SMART"` without `primaryExchange`, so IB couldn't disambiguate between Milan and Paris Euronext listings. Fix: changed to `ib_exchange: "BVME"` (Borsa Valori Milano).
+
+### Removed
+- **11 symbols permanently removed** (431→424 in registry, 423→416 active):
+  - 10 Indian NSE stocks (SEBI restricts to Indian residents only, never tradeable from EU IB): ADANIENT.NS, HDFCBANK.NS, ICICIBANK.NS, IDEA.NS, INFY.NS, ITC.NS, RELIANCE.NS, TCS.NS, TMPV.NS, WIPRO.NS
+  - 6861.T (Keyence) — 61K JPY/share × 100 lot = ~$40K, unaffordable on $10K portfolio
+- **Removed from IB_EXCLUDE**: STLAM.MI (fixed), 4 forex pairs (fixed), all .NS + 6861.T (removed from watchlist entirely)
+
+### Added
+- **4 India ADRs on NYSE**: INFY (Infosys), HDB (HDFC Bank), IBN (ICICI Bank), WIT (Wipro) — replacing .NS equivalents. Trade in USD during US market hours. Classified as `region: "emerging"`, `market_group: "us_stock"`.
+- **IB_EXCLUDE comments**: Added actionable fix instructions per category (enable HK/TW/SG/UK-ETF trading permissions in Client Portal).
+
+### Files Modified
+- `src/ibkr/connector.py` — Forex contract fix
+- `src/ib_live/constants.py` — IB_EXCLUDE cleanup (45→34 symbols)
+- `data/symbol_registry.json` — Remove 11, add 4 ADRs, fix STLAM.MI (424 symbols)
+- `data/validated_watchlist.json` — Remove .NS/6861.T references, add ADRs
+- `src/core/symbol_classifier.py` — Sync deprecated sets
+- 3 test files updated, 3,463 tests green
+
+---
+
 ## v3.91.0 (2026-02-25) — Stop Direction Validation + OrderMonitor CLOSING on Fill (Bug #106)
 
 ### Fixed

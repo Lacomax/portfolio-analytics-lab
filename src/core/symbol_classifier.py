@@ -76,8 +76,7 @@ def validate_correlated_pairs() -> list[str]:
                 issues.append(f"{partner} in {sym}'s correlated set but has no entry")
             elif sym not in CORRELATED_PAIRS[partner]:
                 issues.append(
-                    f"{sym} <-> {partner} asymmetry: "
-                    f"{sym} lists {partner} but not vice versa"
+                    f"{sym} <-> {partner} asymmetry: {sym} lists {partner} but not vice versa"
                 )
     return issues
 
@@ -346,7 +345,6 @@ ASIAN_SYMBOLS: set[str] = {
     "6758.T",
     "7203.T",
     "8306.T",
-    "6861.T",
     # Singapore
     "D05.SI",
     "U11.SI",
@@ -363,12 +361,7 @@ ASIAN_SYMBOLS: set[str] = {
     "2007.HK",
     "3800.HK",
     "1060.HK",
-    # India
-    "TCS.NS",
-    "RELIANCE.NS",
-    "INFY.NS",
-    "HDFCBANK.NS",
-    "IDEA.NS",
+    # India (removed — SEBI restricts NSE to Indian residents; ADRs in EMERGING)
     # Taiwan (TWSE available on IB)
     "2409.TW",
     "2337.TW",
@@ -417,13 +410,8 @@ ASIAN_SYMBOLS: set[str] = {
     "005490.KS",
     "035420.KS",
     "035720.KS",
-    # New India additions
-    "ICICIBANK.NS",
-    "WIPRO.NS",
+    # India (BHARTIARTL still in classifier for suffix tests, not in registry)
     "BHARTIARTL.NS",
-    "ITC.NS",
-    "TMPV.NS",
-    "ADANIENT.NS",
 }
 
 # Emerging market symbols (Brazil, Mexico, South Africa, Argentina, Indonesia, etc.)
@@ -474,6 +462,11 @@ EMERGING_SYMBOLS: set[str] = {
     # Argentina - Local (.BA) — GGAL/BMA have US ADRs above
     "GGAL.BA",
     "BMA.BA",
+    # India - US-traded ADRs (NSE restricted to Indian residents)
+    "INFY",
+    "HDB",
+    "IBN",
+    "WIT",
 }
 
 
@@ -547,9 +540,7 @@ _EUROPEAN_SUFFIXES: frozenset[str] = frozenset(
     {"L", "MC", "PA", "MI", "DE", "AS", "SW", "OL", "AT", "LS", "HE", "CO", "ST"}
 )
 _ASIAN_SUFFIXES: frozenset[str] = frozenset({"T", "SI", "HK", "NS", "AX", "TW", "KS"})
-_EMERGING_SUFFIXES: frozenset[str] = frozenset(
-    {"BA", "JO", "SA", "MX", "JK", "BK", "SN"}
-)
+_EMERGING_SUFFIXES: frozenset[str] = frozenset({"BA", "JO", "SA", "MX", "JK", "BK", "SN"})
 
 
 def get_market_group(symbol: str, leveraged_set: AbstractSet[str] | None = None) -> str:
@@ -623,9 +614,7 @@ DEFAULT_LEVERAGED_ETFS: frozenset[str] = frozenset(
 )
 
 
-def is_leveraged_etf(
-    symbol: str, leveraged_set: AbstractSet[str] | None = None
-) -> bool:
+def is_leveraged_etf(symbol: str, leveraged_set: AbstractSet[str] | None = None) -> bool:
     """Check if symbol is a leveraged ETF.
 
     Args:
@@ -647,9 +636,7 @@ def is_international(symbol: str) -> bool:
     return is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
 
 
-def classify_asset(
-    symbol: str, leveraged_set: AbstractSet[str] | None = None
-) -> AssetType:
+def classify_asset(symbol: str, leveraged_set: AbstractSet[str] | None = None) -> AssetType:
     """Classify a symbol into its asset type.
 
     Priority order matches production scanning order.

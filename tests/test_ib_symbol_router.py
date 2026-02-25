@@ -135,7 +135,7 @@ class TestParseSymbolAsian:
         assert result["exchange"] == "SGX"
         assert result["currency"] == "SGD"
 
-    def test_india(self):
-        result = parse_symbol("TCS.NS")
-        assert result["exchange"] == "NSE"
-        assert result["currency"] == "INR"
+    def test_australia(self):
+        result = parse_symbol("BHP.AX")
+        assert result["exchange"] == "ASX"
+        assert result["currency"] == "AUD"

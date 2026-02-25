@@ -303,7 +303,7 @@ class TestRegistryStructure:
     """Verify registry data integrity."""
 
     def test_registry_count(self) -> None:
-        assert len(reg.REGISTRY) == 431
+        assert len(reg.REGISTRY) == 424
 
     def test_all_watchlist_symbols_present(self) -> None:
         for sym in ALL_SYMBOLS:
@@ -465,10 +465,10 @@ class TestBulkQueries:
     """Verify bulk query functions return correct results."""
 
     def test_get_all_symbols(self) -> None:
-        assert len(reg.get_all_symbols()) == 431
+        assert len(reg.get_all_symbols()) == 424
 
     def test_get_symbols_by_type(self) -> None:
-        assert len(reg.get_symbols_by_type("stock")) == 329
+        assert len(reg.get_symbols_by_type("stock")) == 322
         assert len(reg.get_symbols_by_type("future")) == 45
         assert len(reg.get_symbols_by_type("forex")) == 39
         assert len(reg.get_symbols_by_type("cfd")) == 10
@@ -480,9 +480,9 @@ class TestBulkQueries:
             len(reg.get_symbols_by_region("european")) == 157
         )  # 153 stocks + 4 EU CFDs (removed 11 Nordic/NL/DE without IB permissions)
         assert (
-            len(reg.get_symbols_by_region("asian")) == 66
-        )  # 63 stocks + 3 Asian CFDs (removed 10 KS/NS)
-        assert len(reg.get_symbols_by_region("emerging")) == 6
+            len(reg.get_symbols_by_region("asian")) == 55
+        )  # 52 stocks + 3 Asian CFDs (removed 10 KS/NS + 11 .NS/6861.T)
+        assert len(reg.get_symbols_by_region("emerging")) == 10
 
     def test_get_all_futures_symbols(self) -> None:
         assert set(reg.get_all_futures_symbols()) == set(OLD_FUTURES_REG.keys())

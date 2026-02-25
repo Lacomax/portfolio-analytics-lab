@@ -410,21 +410,6 @@
     "fallback_fx_rate": 0.0067,
     "exchange_suffix": ".T"
   },
-  "6861.T": {
-    "name": "Keyence",
-    "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "6861.T",
-    "ib_symbol": "6861",
-    "ib_exchange": "TSEJ",
-    "ib_sec_type": "STK",
-    "currency": "JPY",
-    "market_hours": "JP",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
-  },
   "6902.T": {
     "name": "Denso",
     "type": "stock",
@@ -961,21 +946,6 @@
     "market_hours": "Crypto",
     "timeframe": "4h",
     "fallback_fx_rate": 1.0
-  },
-  "ADANIENT.NS": {
-    "name": "Adani Enterprises",
-    "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "ADANIENT.NS",
-    "ib_symbol": "ADANIENT",
-    "ib_exchange": "NSE",
-    "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
   },
   "ADBE": {
     "name": "Adobe",
@@ -3145,20 +3115,19 @@
     "timeframe": "5m",
     "fallback_fx_rate": 1.0
   },
-  "HDFCBANK.NS": {
-    "name": "HDFC Bank",
+  "HDB": {
+    "name": "HDFC Bank ADR",
     "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "HDFCBANK.NS",
-    "ib_symbol": "HDFCBANK",
-    "ib_exchange": "NSE",
+    "region": "emerging",
+    "market_group": "us_stock",
+    "yahoo": "HDB",
+    "ib_symbol": "HDB",
+    "ib_exchange": "SMART",
     "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
+    "currency": "USD",
+    "market_hours": "US",
+    "timeframe": "5m",
+    "fallback_fx_rate": 1.0
   },
   "HE-FUT": {
     "name": "Lean Hogs",
@@ -3506,6 +3475,20 @@
     "timeframe": "5m",
     "fallback_fx_rate": 1.0
   },
+  "IBN": {
+    "name": "ICICI Bank ADR",
+    "type": "stock",
+    "region": "emerging",
+    "market_group": "us_stock",
+    "yahoo": "IBN",
+    "ib_symbol": "IBN",
+    "ib_exchange": "SMART",
+    "ib_sec_type": "STK",
+    "currency": "USD",
+    "market_hours": "US",
+    "timeframe": "5m",
+    "fallback_fx_rate": 1.0
+  },
   "IBTM.L": {
     "name": "iShares $ Treasury 7-10Y",
     "type": "stock",
@@ -3585,36 +3568,6 @@
       "NQ-FUT"
     ]
   },
-  "ICICIBANK.NS": {
-    "name": "ICICI Bank",
-    "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "ICICIBANK.NS",
-    "ib_symbol": "ICICIBANK",
-    "ib_exchange": "NSE",
-    "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
-  },
-  "IDEA.NS": {
-    "name": "Vodafone Idea",
-    "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "IDEA.NS",
-    "ib_symbol": "IDEA",
-    "ib_exchange": "NSE",
-    "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
-  },
   "IE": {
     "name": "Ivanhoe Electric",
     "type": "stock",
@@ -3659,20 +3612,19 @@
     "fallback_fx_rate": 0.0127,
     "exchange_suffix": ".L"
   },
-  "INFY.NS": {
-    "name": "Infosys",
+  "INFY": {
+    "name": "Infosys ADR",
     "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "INFY.NS",
+    "region": "emerging",
+    "market_group": "us_stock",
+    "yahoo": "INFY",
     "ib_symbol": "INFY",
-    "ib_exchange": "NSE",
+    "ib_exchange": "SMART",
     "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
+    "currency": "USD",
+    "market_hours": "US",
+    "timeframe": "5m",
+    "fallback_fx_rate": 1.0
   },
   "INGA.AS": {
     "name": "ING",
@@ -3746,21 +3698,6 @@
     "timeframe": "4h",
     "fallback_fx_rate": 1.08,
     "exchange_suffix": ".MI"
-  },
-  "ITC.NS": {
-    "name": "ITC",
-    "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "ITC.NS",
-    "ib_symbol": "ITC",
-    "ib_exchange": "NSE",
-    "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
   },
   "ITX.MC": {
     "name": "Inditex",
@@ -5262,21 +5199,6 @@
     "fallback_fx_rate": 0.0127,
     "exchange_suffix": ".L"
   },
-  "RELIANCE.NS": {
-    "name": "Reliance",
-    "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "RELIANCE.NS",
-    "ib_symbol": "RELIANCE",
-    "ib_exchange": "NSE",
-    "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
-  },
   "REP.MC": {
     "name": "Repsol",
     "type": "stock",
@@ -5857,20 +5779,6 @@
     "fallback_fx_rate": 1.08,
     "exchange_suffix": ".MI"
   },
-  "XYZ": {
-    "name": "Block",
-    "type": "stock",
-    "region": "us",
-    "market_group": "us_stock",
-    "yahoo": "XYZ",
-    "ib_symbol": "XYZ",
-    "ib_exchange": "SMART",
-    "ib_sec_type": "STK",
-    "currency": "USD",
-    "market_hours": "US",
-    "timeframe": "5m",
-    "fallback_fx_rate": 1.0
-  },
   "SREN.SW": {
     "name": "Swiss Re",
     "type": "stock",
@@ -5908,7 +5816,7 @@
     "market_group": "european",
     "yahoo": "STLAM.MI",
     "ib_symbol": "STLAM",
-    "ib_exchange": "SMART",
+    "ib_exchange": "BVME",
     "ib_sec_type": "STK",
     "currency": "EUR",
     "market_hours": "EU",
@@ -5975,36 +5883,6 @@
     "timeframe": "4h",
     "fallback_fx_rate": 1.08,
     "exchange_suffix": ".DE"
-  },
-  "TMPV.NS": {
-    "name": "Tata Motors PV",
-    "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "TMPV.NS",
-    "ib_symbol": "TMPV",
-    "ib_exchange": "NSE",
-    "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
-  },
-  "TCS.NS": {
-    "name": "TCS",
-    "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "TCS.NS",
-    "ib_symbol": "TCS",
-    "ib_exchange": "NSE",
-    "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
   },
   "TEF.MC": {
     "name": "Telefonica",
@@ -6734,20 +6612,19 @@
     "fallback_fx_rate": 0.65,
     "exchange_suffix": ".AX"
   },
-  "WIPRO.NS": {
-    "name": "Wipro",
+  "WIT": {
+    "name": "Wipro ADR",
     "type": "stock",
-    "region": "asian",
-    "market_group": "asian",
-    "yahoo": "WIPRO.NS",
-    "ib_symbol": "WIPRO",
-    "ib_exchange": "NSE",
+    "region": "emerging",
+    "market_group": "us_stock",
+    "yahoo": "WIT",
+    "ib_symbol": "WIT",
+    "ib_exchange": "SMART",
     "ib_sec_type": "STK",
-    "currency": "INR",
-    "market_hours": "IN",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.012,
-    "exchange_suffix": ".NS"
+    "currency": "USD",
+    "market_hours": "US",
+    "timeframe": "5m",
+    "fallback_fx_rate": 1.0
   },
   "WKL.AS": {
     "name": "Wolters Kluwer",
@@ -6800,6 +6677,20 @@
     "market_group": "us_stock",
     "yahoo": "XOM",
     "ib_symbol": "XOM",
+    "ib_exchange": "SMART",
+    "ib_sec_type": "STK",
+    "currency": "USD",
+    "market_hours": "US",
+    "timeframe": "5m",
+    "fallback_fx_rate": 1.0
+  },
+  "XYZ": {
+    "name": "Block",
+    "type": "stock",
+    "region": "us",
+    "market_group": "us_stock",
+    "yahoo": "XYZ",
+    "ib_symbol": "XYZ",
     "ib_exchange": "SMART",
     "ib_sec_type": "STK",
     "currency": "USD",

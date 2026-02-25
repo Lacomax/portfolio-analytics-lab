@@ -109,7 +109,11 @@
     "MSTR",
     "RIOT",
     "CLSK",
-    "IONQ"
+    "IONQ",
+    "HDB",
+    "IBN",
+    "INFY",
+    "WIT"
   ],
   "validated_4h": [
     "ADA-USD",
@@ -377,14 +381,12 @@
     "XDWD.DE"
   ],
   "validated_asia_1h": [
-    "TCS.NS",
     "9984.T",
     "FMG.AX",
     "O39.SI",
     "U11.SI",
     "D05.SI",
     "9432.T",
-    "6861.T",
     "8306.T",
     "1810.HK",
     "1211.HK",
@@ -396,7 +398,6 @@
     "2409.TW",
     "2337.TW",
     "3481.TW",
-    "IDEA.NS",
     "7203.T",
     "6758.T",
     "8035.T",
@@ -424,14 +425,6 @@
     "0388.HK",
     "0883.HK",
     "9888.HK",
-    "RELIANCE.NS",
-    "INFY.NS",
-    "HDFCBANK.NS",
-    "ICICIBANK.NS",
-    "WIPRO.NS",
-    "ITC.NS",
-    "TMPV.NS",
-    "ADANIENT.NS",
     "BHP.AX",
     "CBA.AX",
     "CSL.AX",
@@ -452,9 +445,7 @@
     "RIO.L",
     "RR.L"
   ],
-  "excellent_asia_1h": [
-    "TCS.NS"
-  ],
+  "excellent_asia_1h": [],
   "good": [
     "CTEV",
     "MRNA",
@@ -788,7 +779,6 @@
       "8306.T"
     ],
     "asia_tech": [
-      "TCS.NS",
       "1810.HK"
     ],
     "asia_conglomerate": [
@@ -801,9 +791,7 @@
     "asia_auto_ev": [
       "1211.HK"
     ],
-    "asia_industrial": [
-      "6861.T"
-    ],
+    "asia_industrial": [],
     "asia_delivery": [
       "3690.HK"
     ],
@@ -816,8 +804,7 @@
       "6758.T",
       "8035.T",
       "7974.T",
-      "6501.T",
-      "6861.T"
+      "6501.T"
     ],
     "asia_japan_industrial": [
       "4063.T",
@@ -849,21 +836,11 @@
     ],
     "asia_korea_semi": [],
     "asia_korea_other": [],
-    "asia_india_tech": [
-      "TCS.NS",
-      "INFY.NS",
-      "WIPRO.NS"
-    ],
-    "asia_india_finance": [
-      "HDFCBANK.NS",
-      "ICICIBANK.NS",
-      "RELIANCE.NS"
-    ],
-    "asia_india_other": [
-      "ITC.NS",
-      "TMPV.NS",
-      "ADANIENT.NS",
-      "IDEA.NS"
+    "india_adr": [
+      "HDB",
+      "IBN",
+      "INFY",
+      "WIT"
     ],
     "asia_australia": [
       "BHP.AX",
@@ -1066,13 +1043,6 @@
     }
   },
   "performance_summary_asia_1h": {
-    "TCS.NS": {
-      "name": "TCS",
-      "win_rate": 78.6,
-      "profit_factor": 1.2,
-      "timeframe": "1h",
-      "market": "NSE"
-    },
     "9984.T": {
       "win_rate": 45.3,
       "profit_factor": 1.01,
@@ -1275,10 +1245,8 @@
         "D05.SI",
         "U11.SI",
         "O39.SI",
-        "TCS.NS",
         "9984.T",
         "9432.T",
-        "6861.T",
         "8306.T",
         "1810.HK",
         "1211.HK",
@@ -1307,11 +1275,6 @@
           "close": 3.5,
           "market": "SGX"
         },
-        "TCS.NS": {
-          "open": 23.25,
-          "close": 4.5,
-          "market": "NSE"
-        },
         "9984.T": {
           "open": 19.5,
           "close": 0.5,
@@ -1320,13 +1283,6 @@
           "lunch_end": 22.5
         },
         "9432.T": {
-          "open": 19.5,
-          "close": 0.5,
-          "market": "TSE",
-          "lunch_start": 21.5,
-          "lunch_end": 22.5
-        },
-        "6861.T": {
           "open": 19.5,
           "close": 0.5,
           "market": "TSE",
@@ -1362,7 +1318,7 @@
           "lunch_end": 1.0
         }
       },
-      "note": "Asian stocks (11 symbols), 1H swing strategy. Markets trade during US night."
+      "note": "Asian stocks (9 symbols), 1H swing strategy. Markets trade during US night."
     },
     "around_the_clock": {
       "description": "Full 24-hour coverage combining all markets",
@@ -1372,7 +1328,6 @@
           "symbols": [
             "9984.T",
             "9432.T",
-            "6861.T",
             "8306.T"
           ]
         },
@@ -1407,12 +1362,6 @@
             "BHP.AX",
             "CBA.AX",
             "CSL.AX"
-          ]
-        },
-        "22:45-05:00_ET": {
-          "market": "India",
-          "symbols": [
-            "TCS.NS"
           ]
         },
         "03:00-11:30_ET": {
