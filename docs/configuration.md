@@ -43,6 +43,7 @@ positions:
   max_position_pct: 0.15      # Max 15% equity per position
   min_position_value: 200     # Skip entries with position value < $200
   commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
+  min_profit_fee_ratio: 3.0     # Skip entry if expected target profit < Nx round-trip commission (0=disabled)
 ```
 
 ### Scan Markets
@@ -939,7 +940,7 @@ class FuturesContractSpec:
     commission_per_side: float  # Flat commission per contract per side
     cycle: str                # "monthly" or "quarterly"
     expiry_rule: str          # "third_friday", "third_wednesday", etc.
-    roll_days: int = 5        # Days before expiry to trigger auto-roll
+    roll_days: int = 5        # Days before expiry to trigger auto-roll (15 for physical delivery futures)
     asset_subclass: str = ""  # "equity_index", "commodity", "volatility", etc.
 ```
 
@@ -970,7 +971,7 @@ futures:
     margin_per_contract: 500.0    # Approximate initial margin USD
     commission_per_contract: 0.25 # CME MET commission per side
     commission_min: 0.50          # Minimum commission per order
-    roll_days_before_expiry: 5    # Auto-roll N days before expiry
+    roll_days_before_expiry: 5    # Auto-roll N days before expiry (15 for physical delivery futures)
   max_hold_hours: 720             # Extended (was 48h). Premature time exits destroy futures profits
 ```
 

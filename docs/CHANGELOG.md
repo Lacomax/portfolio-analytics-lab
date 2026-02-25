@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.90.0 (2026-02-25) — Min Profit/Fee Ratio Filter + Physical Delivery Roll Days + Telegram /analyze Futures Fix
+
+### Added
+- **Min profit/fee ratio filter** (`min_profit_fee_ratio: 3.0`): New entry filter that rejects trades where expected target profit < 3x round-trip commission. Prevents cash-starved portfolios from entering tiny positions that barely cover fees. Applied in both paper trader (`entry_pipeline.py`) and IB Live (`entry_executor.py`). Config synced across all 4 files (config.yaml, src/config/dataclasses.py, src/config/loader.py, src/core/trading_config.py).
+- **Physical delivery futures roll_days 5->15**: Increased `roll_days` from 5 to 15 for 26 physically-deliverable futures (CBOT grains ZW/ZC/ZS, treasuries ZB/ZN/ZF/ZT/10Y, NYMEX energy CL/MCL/BZ/NG/HO/RB, COMEX metals GC/MGC/SI/SIL/HG/PL, NYBOT softs CC/CT/KC/SB, CME meats HE/LE). Prevents First Notice Day delivery risk. Cash-settled futures (equity indexes, VIX, forex, crypto) remain at 5 days. Updated in both `data/symbol_registry.json` and `src/core/futures_registry.py`.
+
+### Fixed
+- **Telegram /analyze for futures/4h symbols**: `/analyze` command now translates internal symbols to Yahoo tickers (e.g., ZW-FUT->ZW=F) using `to_yahoo_ticker()`, and resamples 1h->4h for 4h-interval symbols since Yahoo doesn't support 4h natively.
+
+### Files Modified
+- 3,459 tests green (3 new tests added: 2 profit/fee ratio + 1 config parity)
+
+---
+
 ## v3.89.0 (2026-02-24) — Heartbeat Timeout Fix + IB Disconnection Alert + Close Request TTL
 
 ### Fixed

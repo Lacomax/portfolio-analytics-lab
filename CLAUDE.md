@@ -93,6 +93,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 - **Max forex**: 3 (major pairs, separate pool)
 - **Max CFDs**: 3 (index CFDs, separate pool)
 - **Per position**: Max 15% of equity, min $200 value
+- **Min profit/fee ratio**: `min_profit_fee_ratio: 3.0` — expected target profit must be >= 3x round-trip commission
 
 ### Market Priority (Scanner Order)
 1. **International** (European/Asian) - Best performer
@@ -229,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-25**: v3.90.0 — Min profit/fee ratio filter (3x, rejects tiny cash-starved entries), physical delivery futures roll_days 5→15 (26 commodities/treasuries/metals), /analyze futures Yahoo ticker fix + 4h resample. 3,459 tests green.
 **2026-02-24**: v3.89.0 — Fix paper trader false STOPPED (heartbeat timeout 360→900s + mid-cycle write), Telegram alert for prolonged IB disconnection (10min escalation + 30min reminders), close request 1h TTL (OneDrive sync guard). 3,457 tests green.
 **2026-02-24**: v3.88.0 — CRITICAL: Fix scorer.score() AttributeError in signal-aware exit (V1+V2 broken since scorer API change), HIGH: Fix 336 Error 110 tick rejections (hardcoded tick tables now priority over IB reqMarketRule cache), extend LSE tick bands to 100K GBp, add 4 UCITS ETFs to IB_EXCLUDE (IGLN/CSPX/IWDA/EIMI.L). 3,458 tests green.
-**2026-02-23**: v3.87.0 — CBOT grain market hours (ZC/ZW/ZS 5h40m afternoon gap fix), MAE/MFE futures multiplier+exit price parity, IB overnight hold check, UCITS ETF exchange routing (SMART→LSEETF), scanner futures market-open guard split.
 
 ---
 
@@ -332,6 +333,8 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 15. **Cent-quoted futures multiplier (v3.86.0)**: ZC/ZW/ZS/CT/KC/SB/HE/LE Yahoo quotes cents. Registry multiplier = point_value (contract_size ÷ 100), NOT raw contract size. 100x P&L error cascades to equity → sizing → peak_equity.
 16. **CBOT grain market hours (v3.87.0)**: ZC/ZW/ZS have 5h40m afternoon gap. Don't blanket-exempt futures from `is_market_open()` — verify per-exchange hours.
 17. **IB tick cache priority (v3.88.0)**: `get_tick_size()` hardcoded tables MUST be checked before IB tick cache. IB `reqMarketRule()` returns exchange-level rules too fine for specific contracts (CBOT 0.01 vs ZC/ZW 0.25).
+18. **Physical delivery roll_days (v3.90.0)**: Commodities/treasuries/metals need `roll_days: 15` (not 5) in symbol_registry. FND is 10-14 days before expiry. Cash-settled (ES/NQ/VIX/forex) keep 5.
+19. **Telegram /analyze Yahoo ticker (v3.90.0)**: `cmd_analyze` must use `to_yahoo_ticker()` before `LiveMarketFetcher`. Yahoo doesn't support 4h — fetch 1h and resample.
 
 ---
 

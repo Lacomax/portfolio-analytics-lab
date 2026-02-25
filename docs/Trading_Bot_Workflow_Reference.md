@@ -23,7 +23,7 @@
 ```
 +-------------------+     +-------------------+     +-------------------+
 |  DATA GATHERING   | --> |  SIGNAL SCORING   | --> |  ENTRY FILTERS    |
-|  Yahoo + IB data  |     |  26 indicators    |     |  25 checks in     |
+|  Yahoo + IB data  |     |  26 indicators    |     |  26 checks in     |
 |  444 symbols      |     |  5 components     |     |  4 layers          |
 |  Parquet cache    |     |  Score: -100..+100 |     |  ALL must pass    |
 +-------------------+     +-------------------+     +-------------------+
@@ -63,7 +63,7 @@
 | Scan Cycle | 300 seconds (5 minutes) |
 | Market Types | 8 (US, International, Leveraged, Crypto, Futures, Forex, CFD, UCITS) |
 | Indicator Columns | 26+ computed per bar |
-| Entry Filter Checks | 25 across 4 layers |
+| Entry Filter Checks | 26 across 4 layers |
 | Exit Checks | 8 in priority order |
 | NSGA-II Optimized Params | 2 markets (forex, us_stock) with custom indicator params |
 | Config Dataclasses | 78 frozen dataclasses |
@@ -494,7 +494,7 @@ stop/target logic (stop above entry, target below entry).
 
 **Function**: `can_enter_*()` in `src/core/entry_filters.py`
 
-**25 checks in 4 layers --- ALL must pass**:
+**26 checks in 4 layers --- ALL must pass**:
 
 ```
 Layer 1: I/O Base (9 checks)
@@ -506,8 +506,8 @@ Layer 1: I/O Base (9 checks)
 Layer 2: Sector + Calendar (2 checks)
   Sector regime alignment + Calendar safety windows
 
-Layer 3: Common Core (9 checks)
-  Quality, Score, Neutral, Position, Limits, Commission, Blacklist, Daily, R:R/ER
+Layer 3: Common Core (10 checks)
+  Quality, Score, Neutral, Position, Limits, Commission, Profit:Fee, Blacklist, Daily, R:R/ER
 
 Layer 4: Portfolio-Specific (5 checks)
   Dynamic R:R, ER override, Regime ETF, A2 Momentum, A3 Volume
@@ -657,6 +657,14 @@ heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
 - `comm_pct = roundtrip / position_value`
 - Block if `comm_pct > 0.015`
 
+**Profit-to-Fee Ratio** (`check_min_profit_fee_ratio()`):
+- Minimum ratio: 3.0x (`min_profit_fee_ratio: 3.0`)
+- `expected_target_profit = target_price - entry_price` (per share)
+- `roundtrip_commission = entry_commission + exit_commission` (total round-trip)
+- Block if `expected_target_profit < roundtrip_commission * 3.0`
+- Ensures expected target profit >= 3x round-trip commission before entry
+- Complements commission viability: that check guards cost as % of position, this guards cost vs expected reward
+
 **Auto-Blacklist** (`check_symbol_performance()`, `config.yaml:274-279`):
 - 4 consecutive losses OR cumulative < -$100 in last 20 trades
 - Cooldown: 168 hours (1 week)
@@ -695,7 +703,7 @@ heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
 
 ## Slide 29: Portfolio Filter Matrix
 
-**All 5 Portfolios x 25 Checks**:
+**All 5 Portfolios x 26 Checks**:
 
 | # | Check | CON | HYB | SMT | CRV | MAX |
 |---|-------|-----|-----|-----|-----|-----|
@@ -718,12 +726,13 @@ heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
 | 17 | No Existing Position | Y | Y | Y | Y | Y |
 | 18 | Position Limits | Y | Y | Y | Y | Y |
 | 19 | Commission < 1.5% | Y | Y | Y | Y | Y |
-| 20 | Auto-Blacklist | Y | Y | Y | Y | Y |
-| 21 | Daily Entry Limit | -- | -- | 6/day | 6/day | -- |
-| 22 | R:R (static 1.2 / dynamic) | 1.2 | DYN | 1.2 | 1.2 | DYN |
-| 23 | Efficiency Ratio | 0.20 | 0.20 | 0.20 | 0.20 | 0.20 |
-| 24 | A2 Momentum | -- | Crypto | Yes | -- | Yes |
-| 25 | A3 Volume 1.3x | -- | Crypto | Yes | -- | Yes |
+| 20 | Profit:Fee >= 3.0x | Y | Y | Y | Y | Y |
+| 21 | Auto-Blacklist | Y | Y | Y | Y | Y |
+| 22 | Daily Entry Limit | -- | -- | 6/day | 6/day | -- |
+| 23 | R:R (static 1.2 / dynamic) | 1.2 | DYN | 1.2 | 1.2 | DYN |
+| 24 | Efficiency Ratio | 0.20 | 0.20 | 0.20 | 0.20 | 0.20 |
+| 25 | A2 Momentum | -- | Crypto | Yes | -- | Yes |
+| 26 | A3 Volume 1.3x | -- | Crypto | Yes | -- | Yes |
 
 ---
 
@@ -1161,10 +1170,10 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
   |
   v
 +--[3. ENTRY FILTERS]---------------------------------------------------------+
-|  25 checks in 4 layers --- ALL must pass                                    |
+|  26 checks in 4 layers --- ALL must pass                                    |
 |  L1: CB(VIX>35,Heat>6%) + Cooling(3x$3=30m) + Corr(0.70/0.90) + VIX size  |
 |  L2: Sector regime + Calendar (opening/closing/lunch buffers)               |
-|  L3: Quality>=GOOD + Score>=45 + Limits(10/9/2/7/0/4/3/3) + Commission     |
+|  L3: Quality>=GOOD + Score>=45 + Limits(10/9/2/7/0/4/3/3) + Comm + P:F>=3x |
 |  L4: R:R(1.2/dynamic) + ER(0.20) + A2(momentum) + A3(volume 1.3x)         |
 +-----------------------------------------------------------------------------+
   |

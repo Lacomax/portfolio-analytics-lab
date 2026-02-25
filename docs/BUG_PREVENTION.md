@@ -1148,6 +1148,56 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - Any file-based IPC in OneDrive-synced directories is vulnerable to sync conflicts
 - Consider moving IPC files to a non-synced temp directory (future improvement)
 
+## 104. Physical Delivery Futures roll_days (v3.90.0)
+
+- **Pattern**: Futures with physical delivery have a **First Notice Day (FND)** typically 10-14 days before the last trading day. If `roll_days` is set to 5, the auto-roll logic triggers too late and the broker (IB) issues a forced liquidation warning or auto-closes the position at an unfavorable price.
+- **Severity**: HIGH — IB forced liquidation warnings mean the broker will close the position automatically if not rolled. This can cause slippage, unexpected losses, and loss of trading privileges for repeated violations.
+- **Affected symbols**: All physically-delivered futures need `roll_days: 15`:
+  - **Grains (CBOT)**: ZW, ZC, ZS
+  - **Metals (COMEX)**: GC, SI, HG, PL
+  - **Energy (NYMEX)**: CL, NG, HO, RB
+  - **Softs (NYBOT/ICE)**: CC, CT, KC, SB
+  - **Meats (CME)**: HE, LE
+  - **Treasuries (CBOT)**: ZB, ZN, ZF, ZT
+- **Safe symbols** (cash-settled, keep `roll_days: 5`): ES, NQ, RTY, YM, VIX, NKD, all forex futures, all crypto futures.
+- **Detection**: IB logs warning about First Notice Day or forced liquidation:
+  ```
+  WARN  ZW-FUT: Position will be liquidated — First Notice Day approaching
+  ```
+- **Fix**: Set `roll_days: 15` for all physically-delivered futures in **both** `data/symbol_registry.json` AND `src/core/futures_registry.py`. The registry is the source of truth, but `futures_registry.py` is still used by the generation script and must stay in sync.
+- **Rule**: When adding new futures, check if the contract is physically delivered or cash-settled. Physically delivered → `roll_days: 15`. Cash-settled → `roll_days: 5`. When in doubt, use 15 (rolling early is safe; rolling late triggers forced liquidation).
+- **Related**: Bug #18 (futures sizing is margin-based), Bug #80 (bimonthly roll cycle), Bug #101 (CBOT grain market hours).
+
+## 105. Telegram /analyze Yahoo Ticker Translation (v3.90.0)
+
+- **Pattern**: The `/analyze` Telegram command calls `LiveMarketFetcher` with internal symbol names (e.g., `AAPL`, `BTC-USD`, `ZC-FUT`). `LiveMarketFetcher` passes these directly to Yahoo Finance, but Yahoo uses different ticker formats (e.g., `BTC-USD` works but `ZC-FUT` does not — Yahoo expects `ZC=F`). Additionally, Yahoo does not support the `4h` interval — requesting it raises a `ValueError`.
+- **Severity**: MEDIUM — `/analyze` silently returns empty or error results for futures, forex, and some international symbols. Not a data corruption issue, but makes the Telegram analysis command unreliable for non-stock instruments.
+- **Root cause**: `HybridFetcher` (used by the scanner) already handles Yahoo ticker translation via `to_yahoo_ticker()` and resamples 1h data to 4h. But `cmd_analyze` in the Telegram daemon used `LiveMarketFetcher` directly without translation or interval adaptation.
+- **Detection**: `/analyze ZC-FUT` returns "No data available" or a Python traceback in Telegram:
+  ```
+  /analyze ZC-FUT
+  ❌ Error: No data returned for ZC-FUT
+  # or
+  ❌ Error: ValueError: '4h' is not a valid interval
+  ```
+- **Fix**:
+  1. Translate internal symbols to Yahoo tickers using `to_yahoo_ticker()` from `src.core.symbol_registry` before calling `LiveMarketFetcher`.
+  2. For 4h timeframe: fetch `1h` data from Yahoo and resample to 4h using standard OHLCV aggregation (`Open=first, High=max, Low=min, Close=last, Volume=sum`).
+- **Code pattern**:
+  ```python
+  from src.core.symbol_registry import to_yahoo_ticker
+
+  # WRONG — passes internal name directly
+  data = fetcher.get_ohlcv(symbol, interval="4h")
+
+  # CORRECT — translate first, then handle 4h via 1h resample
+  yahoo_ticker = to_yahoo_ticker(symbol)
+  data = fetcher.get_ohlcv(yahoo_ticker, interval="1h")
+  data_4h = data.resample("4h").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
+  ```
+- **Rule**: Any code path that calls Yahoo Finance (directly or via `LiveMarketFetcher`) must use `to_yahoo_ticker()` for symbol translation. Only `HybridFetcher` handles this internally. All other callers must translate explicitly. Also, always check Yahoo's supported intervals — `4h` is not one of them; use `1h` + resample.
+- **Related**: Bug #40 (PriceFetcher symbol translation), Bug #3 (DataFrame column case sensitivity), Bug #57 (SYMBOL_MARKET_MAP coverage).
+
 ---
 
 ## Test Conventions
