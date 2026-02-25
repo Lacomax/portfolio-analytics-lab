@@ -188,10 +188,49 @@ async def cmd_analyze(
                 interval = "5m"
                 days = 5
 
+        # Translate internal symbol to Yahoo ticker (e.g. ZW-FUT -> ZW=F)
+        from src.core.symbol_registry import to_yahoo_ticker
+
+        yahoo_symbol = to_yahoo_ticker(symbol)
+
         # Fetch data, signal, and stock info
         def _fetch_and_score() -> tuple[Any, Any, Any]:
+            import pandas as pd
+
             fetcher = LiveMarketFetcher()  # pyright: ignore[reportPossiblyUnboundVariable]
-            df = fetcher.get_intraday_data(symbol, interval=interval, days=days)
+
+            # Yahoo doesn't support 4h interval natively — fetch 1h and resample
+            if interval == "4h":
+                fetch_interval = "1h"
+                fetch_days = days * 4  # Compensate for resampling 4:1
+                df = fetcher.get_intraday_data(
+                    yahoo_symbol, interval=fetch_interval, days=fetch_days
+                )
+                if not df.empty and len(df) >= 4:
+                    # Need a datetime index for resample; use RangeIndex as proxy
+                    # LiveMarketFetcher resets index to integer, so create a synthetic one
+                    df.index = pd.date_range(  # pyright: ignore[reportAttributeAccessIssue]
+                        end=pd.Timestamp.now(tz="UTC"),
+                        periods=len(df),
+                        freq="1h",
+                    )
+                    df = (
+                        df.resample("4h")
+                        .agg(
+                            {
+                                "open": "first",
+                                "high": "max",
+                                "low": "min",
+                                "close": "last",
+                                "volume": "sum",
+                            }
+                        )
+                        .dropna(subset=["close"])  # pyright: ignore[reportCallIssue]
+                    )
+                    df = df.reset_index(drop=True)
+            else:
+                df = fetcher.get_intraday_data(yahoo_symbol, interval=interval, days=days)
+
             if df.empty or len(df) < _TG_MIN_BARS_ANALYSIS:
                 return None, None, None
 
@@ -203,7 +242,7 @@ async def cmd_analyze(
             try:
                 import yfinance as yf
 
-                ticker = yf.Ticker(symbol)
+                ticker = yf.Ticker(yahoo_symbol)
                 info = ticker.info
                 stock_name = info.get("shortName", info.get("longName", symbol))
                 if stock_name and len(stock_name) > 40:

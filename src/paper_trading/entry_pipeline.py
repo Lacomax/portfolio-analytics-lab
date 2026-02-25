@@ -963,6 +963,27 @@ class EntryPipeline:
             )
             return False
 
+        # Reject if expected target profit < Nx round-trip commission
+        profit_fee_ratio = self.config.positions.min_profit_fee_ratio
+        if profit_fee_ratio > 0:
+            target = signal.get("target", 0)
+            if target and entry_price > 0:
+                expected_profit = shares * abs(target - entry_price) * multiplier
+                roundtrip_commission = commission * 2
+                if (
+                    roundtrip_commission > 0
+                    and expected_profit < profit_fee_ratio * roundtrip_commission
+                ):
+                    actual_ratio = (
+                        expected_profit / roundtrip_commission if roundtrip_commission > 0 else 0
+                    )
+                    self._logger.info(
+                        f"[{portfolio.name}] SKIP {symbol}: profit/fee ratio too low "
+                        f"(${expected_profit:.2f} profit vs ${roundtrip_commission:.2f} fees = "
+                        f"{actual_ratio:.1f}x, need {profit_fee_ratio:.1f}x)"
+                    )
+                    return False
+
         # Record signal price for TCA (before any live price update)
         signal_price = signal.get("signal_price", signal.get("entry_price", 0))
 

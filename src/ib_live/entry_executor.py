@@ -458,6 +458,27 @@ def execute_entry(
         )
         return False, None
 
+    # ── Reject if expected target profit < Nx round-trip commission ──
+    profit_fee_ratio = getattr(config.positions, "min_profit_fee_ratio", 3.0)
+    if (
+        isinstance(profit_fee_ratio, (int, float))
+        and profit_fee_ratio > 0
+        and target
+        and entry_price > 0
+    ):
+        expected_profit = shares * abs(target - entry_price) * multiplier
+        roundtrip_commission = commission * 2
+        if roundtrip_commission > 0 and expected_profit < profit_fee_ratio * roundtrip_commission:
+            actual_ratio = expected_profit / roundtrip_commission
+            log_decision_fn(
+                "SKIP",
+                symbol,
+                f"Profit/fee ratio too low: ${expected_profit:.2f} vs "
+                f"${roundtrip_commission:.2f} fees = {actual_ratio:.1f}x (need {profit_fee_ratio:.1f}x)",
+                None,
+            )
+            return False, None
+
     # ── Create core Position ──────────────────────────────────────────
     position = Position(
         symbol=symbol,

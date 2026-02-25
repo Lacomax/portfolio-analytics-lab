@@ -1279,6 +1279,47 @@ class TestEnterPosition:
         assert result is True
         assert "AAPL" in portfolio.positions
 
+    def test_profit_fee_ratio_blocks_low_profit_trade(self):
+        """Trade where expected profit < 3x fees is rejected."""
+        config = TradingConfig()
+        pipeline = _make_pipeline(config=config)
+        portfolio = Portfolio("MAX", initial_capital=10000.0)
+        portfolio.cash = 350.0  # Low cash forces small position
+        signal = _make_signal(
+            symbol="DKNG",
+            entry_price=22.0,
+            stop_loss=21.0,
+            target=22.25,  # Target very close: $0.25 * 15 shares = $3.75 profit
+            score=60,
+            shares=15,
+        )
+
+        with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
+            result = pipeline.enter_position(portfolio, signal)
+
+        assert result is False
+        assert "DKNG" not in portfolio.positions
+
+    def test_profit_fee_ratio_allows_good_trade(self):
+        """Trade where expected profit > 3x fees is allowed."""
+        config = TradingConfig()
+        pipeline = _make_pipeline(config=config)
+        portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
+        signal = _make_signal(
+            symbol="AAPL",
+            entry_price=150.0,
+            stop_loss=145.0,
+            target=165.0,  # Target: $15 * 10 shares = $150 profit >> fees
+            score=60,
+            shares=10,
+        )
+
+        with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
+            result = pipeline.enter_position(portfolio, signal)
+
+        assert result is True
+        assert "AAPL" in portfolio.positions
+
 
 # =============================================================================
 # TestIOChecksSectorCalendar

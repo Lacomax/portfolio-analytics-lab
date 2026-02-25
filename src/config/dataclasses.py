@@ -26,6 +26,7 @@ class PositionConfig:
     max_cfds: int = 3
     min_position_value: float = 200.0
     commission_threshold_pct: float = 1.5
+    min_profit_fee_ratio: float = 3.0
 
 
 @dataclass

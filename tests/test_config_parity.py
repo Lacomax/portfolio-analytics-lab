@@ -159,16 +159,14 @@ class TestSmartConfigParity:
         """Every runtime SmartConfig field -> frozen SmartConfig."""
         for f in self.CFG_FIELDS:
             assert f in self.TC_FIELDS, (
-                f"SmartConfig (src/config).{f} missing from "
-                f"SmartConfig (trading_config). Add it."
+                f"SmartConfig (src/config).{f} missing from SmartConfig (trading_config). Add it."
             )
 
     def test_tc_fields_in_cfg(self):
         """Every frozen SmartConfig field -> runtime SmartConfig."""
         for f in self.TC_FIELDS:
             assert f in self.CFG_FIELDS, (
-                f"SmartConfig (trading_config).{f} missing from "
-                f"SmartConfig (src/config). Add it."
+                f"SmartConfig (trading_config).{f} missing from SmartConfig (src/config). Add it."
             )
 
 
@@ -283,9 +281,9 @@ class TestCryptoConfigParity:
     def test_all_expected_fields(self):
         """Flattened crypto fields present in trading_config."""
         for f in self.EXPECTED_TC_FIELDS:
-            assert (
-                f in self.TC_FIELDS
-            ), f"CryptoConfig (trading_config) missing expected field '{f}'."
+            assert f in self.TC_FIELDS, (
+                f"CryptoConfig (trading_config) missing expected field '{f}'."
+            )
 
     def test_no_unexpected_fields(self):
         """No untracked fields in frozen CryptoConfig."""
@@ -319,25 +317,25 @@ class TestVixThresholdsParity:
     def test_cfg_in_tc(self):
         """Runtime VIX fields -> frozen VIX config."""
         for f in self.CFG_FIELDS:
-            assert (
-                f in self.TC_FIELDS
-            ), f"VixThresholdsConfig (src/config).{f} missing from trading_config."
+            assert f in self.TC_FIELDS, (
+                f"VixThresholdsConfig (src/config).{f} missing from trading_config."
+            )
 
     def test_tc_shared_fields_in_cfg(self):
         """All trading_config VIX fields (except known TC-only) must exist in src/config."""
         for f in self.TC_FIELDS:
             if f in self.TC_ONLY_FIELDS:
                 continue
-            assert (
-                f in self.CFG_FIELDS
-            ), f"VixThresholdsConfig (trading_config).{f} missing from src/config."
+            assert f in self.CFG_FIELDS, (
+                f"VixThresholdsConfig (trading_config).{f} missing from src/config."
+            )
 
     def test_tc_only_fields_documented(self):
         """TC-only fields should actually exist in trading_config."""
         for f in self.TC_ONLY_FIELDS:
-            assert (
-                f in self.TC_FIELDS
-            ), f"TC_ONLY_FIELDS lists '{f}' but it doesn't exist in trading_config."
+            assert f in self.TC_FIELDS, (
+                f"TC_ONLY_FIELDS lists '{f}' but it doesn't exist in trading_config."
+            )
 
 
 # =============================================================================
@@ -365,9 +363,7 @@ class TestRiskConfigParity:
     def test_all_expected_fields(self):
         """Core risk fields present in frozen RiskConfig."""
         for f in self.EXPECTED_TC_FIELDS:
-            assert (
-                f in self.TC_FIELDS
-            ), f"RiskConfig (trading_config) missing expected field '{f}'."
+            assert f in self.TC_FIELDS, f"RiskConfig (trading_config) missing expected field '{f}'."
 
 
 # =============================================================================
@@ -384,16 +380,16 @@ class TestSectorLimitsParity:
     def test_cfg_in_tc(self):
         """Runtime sector limits -> frozen sector limits."""
         for f in self.CFG_FIELDS:
-            assert (
-                f in self.TC_FIELDS
-            ), f"SectorLimitsConfig (src/config).{f} missing from trading_config."
+            assert f in self.TC_FIELDS, (
+                f"SectorLimitsConfig (src/config).{f} missing from trading_config."
+            )
 
     def test_tc_in_cfg(self):
         """Frozen sector limits -> runtime sector limits."""
         for f in self.TC_FIELDS:
-            assert (
-                f in self.CFG_FIELDS
-            ), f"SectorLimitsConfig (trading_config).{f} missing from src/config."
+            assert f in self.CFG_FIELDS, (
+                f"SectorLimitsConfig (trading_config).{f} missing from src/config."
+            )
 
 
 # =============================================================================
@@ -456,16 +452,16 @@ class TestMaxEntryConfigParity:
     def test_cfg_in_tc(self):
         """Runtime MAX entry fields -> frozen MaxEntryConfig."""
         for f in self.CFG_FIELDS:
-            assert (
-                f in self.TC_FIELDS
-            ), f"MaxEntryAssetConfig.{f} missing from MaxEntryConfig (trading_config)."
+            assert f in self.TC_FIELDS, (
+                f"MaxEntryAssetConfig.{f} missing from MaxEntryConfig (trading_config)."
+            )
 
     def test_tc_in_cfg(self):
         """Frozen MaxEntryConfig fields -> runtime MaxEntryAssetConfig."""
         for f in self.TC_FIELDS:
-            assert (
-                f in self.CFG_FIELDS
-            ), f"MaxEntryConfig.{f} missing from MaxEntryAssetConfig (src/config)."
+            assert f in self.CFG_FIELDS, (
+                f"MaxEntryConfig.{f} missing from MaxEntryAssetConfig (src/config)."
+            )
 
 
 # =============================================================================
@@ -493,15 +489,10 @@ class TestFromConfigYamlValues:
         assert trading_config.positions.max_stocks == app_config.positions.max_stocks
 
     def test_max_us_stocks(self, trading_config, app_config):
-        assert (
-            trading_config.positions.max_us_stocks == app_config.positions.max_us_stocks
-        )
+        assert trading_config.positions.max_us_stocks == app_config.positions.max_us_stocks
 
     def test_max_international(self, trading_config, app_config):
-        assert (
-            trading_config.positions.max_international
-            == app_config.positions.max_international
-        )
+        assert trading_config.positions.max_international == app_config.positions.max_international
 
     def test_max_crypto(self, trading_config, app_config):
         assert trading_config.positions.max_crypto == app_config.positions.max_crypto
@@ -514,27 +505,25 @@ class TestFromConfigYamlValues:
 
     def test_min_position_value(self, trading_config, app_config):
         assert (
-            trading_config.positions.min_position_value
-            == app_config.positions.min_position_value
+            trading_config.positions.min_position_value == app_config.positions.min_position_value
+        )
+
+    def test_min_profit_fee_ratio(self, trading_config, app_config):
+        assert (
+            trading_config.positions.min_profit_fee_ratio
+            == app_config.positions.min_profit_fee_ratio
         )
 
     # -- Exit config --
 
     def test_atr_trail_stock(self, trading_config, app_config):
-        assert (
-            trading_config.exit.atr_trail_stock == app_config.exit.trailing_stop.stock
-        )
+        assert trading_config.exit.atr_trail_stock == app_config.exit.trailing_stop.stock
 
     def test_atr_trail_crypto(self, trading_config, app_config):
-        assert (
-            trading_config.exit.atr_trail_crypto == app_config.exit.trailing_stop.crypto
-        )
+        assert trading_config.exit.atr_trail_crypto == app_config.exit.trailing_stop.crypto
 
     def test_atr_trail_leveraged(self, trading_config, app_config):
-        assert (
-            trading_config.exit.atr_trail_leveraged
-            == app_config.exit.trailing_stop.leveraged
-        )
+        assert trading_config.exit.atr_trail_leveraged == app_config.exit.trailing_stop.leveraged
 
     def test_breakeven_pct(self, trading_config, app_config):
         assert trading_config.exit.breakeven_pct == app_config.exit.breakeven_pct
@@ -542,14 +531,10 @@ class TestFromConfigYamlValues:
     # -- Smart config --
 
     def test_smart_partial_exit_pct(self, trading_config, app_config):
-        assert (
-            trading_config.smart.partial_exit_pct == app_config.smart.partial_exit_pct
-        )
+        assert trading_config.smart.partial_exit_pct == app_config.smart.partial_exit_pct
 
     def test_smart_volume_multiplier(self, trading_config, app_config):
-        assert (
-            trading_config.smart.volume_multiplier == app_config.smart.volume_multiplier
-        )
+        assert trading_config.smart.volume_multiplier == app_config.smart.volume_multiplier
 
     def test_smart_max_hold_hours(self, trading_config, app_config):
         assert trading_config.smart.max_hold_hours == app_config.smart.max_hold_hours
@@ -560,9 +545,7 @@ class TestFromConfigYamlValues:
         assert trading_config.carver.atr_risk_pct == app_config.carver.atr_risk_pct
 
     def test_carver_kelly_min_trades(self, trading_config, app_config):
-        assert (
-            trading_config.carver.kelly_min_trades == app_config.carver.kelly_min_trades
-        )
+        assert trading_config.carver.kelly_min_trades == app_config.carver.kelly_min_trades
 
     # -- Crypto config --
 
@@ -571,8 +554,7 @@ class TestFromConfigYamlValues:
 
     def test_crypto_correlation_threshold(self, trading_config, app_config):
         assert (
-            trading_config.crypto.correlation_threshold
-            == app_config.crypto.correlation_threshold
+            trading_config.crypto.correlation_threshold == app_config.crypto.correlation_threshold
         )
 
     # -- Entry thresholds (via score_thresholds property) --
@@ -590,16 +572,10 @@ class TestFromConfigYamlValues:
         )
 
     def test_entry_hybrid_quality(self, trading_config, app_config):
-        assert (
-            trading_config.entry_hybrid.min_quality
-            == app_config.score_thresholds.hybrid_quality
-        )
+        assert trading_config.entry_hybrid.min_quality == app_config.score_thresholds.hybrid_quality
 
     def test_entry_hybrid_score(self, trading_config, app_config):
-        assert (
-            trading_config.entry_hybrid.min_score
-            == app_config.score_thresholds.hybrid_score
-        )
+        assert trading_config.entry_hybrid.min_score == app_config.score_thresholds.hybrid_score
 
     # -- Cooldown --
 
@@ -1063,6 +1039,5 @@ class TestConfigYamlSectionCoverage:
         )
         result = getattr(cfg, property_name)
         assert result is not None, (
-            f"Config.{property_name} returned None for "
-            f"config.yaml section '{yaml_section}'."
+            f"Config.{property_name} returned None for config.yaml section '{yaml_section}'."
         )

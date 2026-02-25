@@ -289,6 +289,7 @@ class Config:
             max_cfds=p.get("max_cfds", 3),
             min_position_value=p.get("min_position_value", 200.0),
             commission_threshold_pct=p.get("commission_threshold_pct", 1.5),
+            min_profit_fee_ratio=p.get("min_profit_fee_ratio", 3.0),
         )
 
     @property

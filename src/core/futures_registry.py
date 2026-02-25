@@ -163,7 +163,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=0.62,
         cycle="bimonthly_even",  # COMEX gold: Feb/Apr/Jun/Aug/Oct/Dec
         expiry_rule="third_last_biz_day",  # COMEX: 3rd-to-last biz day
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "MCL-FUT": FuturesContractSpec(
@@ -177,7 +177,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=0.62,
         cycle="monthly",
         expiry_rule="three_biz_before_25th_prior",  # NYMEX crude: 3 biz before 25th of prior month
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     # NOTE: Full-size silver (5000 oz). Requires equity > $60K for 1 contract
@@ -193,7 +193,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="bimonthly_even",  # COMEX silver: Feb/Apr/Jun/Aug/Oct/Dec (like gold)
         expiry_rule="third_last_biz_day",  # COMEX: 3rd-to-last biz day
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
         trading_class="SIL",  # Disambiguate Micro Silver from full Silver (SI)
     ),
@@ -211,7 +211,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="three_biz_before_first",  # NYMEX gas: 3 biz before 1st of contract month
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     # --- Volatility futures ---
@@ -258,7 +258,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=0.85,
         cycle="quarterly",
         expiry_rule="seventh_last_biz_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="rates",
     ),
     # =================================================================
@@ -362,7 +362,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="three_biz_before_25th_prior",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "BZ-FUT": FuturesContractSpec(
@@ -376,7 +376,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="three_biz_before_25th_prior",  # BZ settles in prior month like MCL
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "RB-FUT": FuturesContractSpec(
@@ -390,7 +390,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "HO-FUT": FuturesContractSpec(
@@ -404,7 +404,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     # --- Metals ---
@@ -419,7 +419,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="bimonthly_even",
         expiry_rule="third_last_biz_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "SI-FUT": FuturesContractSpec(
@@ -433,7 +433,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="bimonthly_even",
         expiry_rule="third_last_biz_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
         trading_class="SI",  # Disambiguate full Silver from Micro Silver (SIL)
     ),
@@ -448,7 +448,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="quarterly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "HG-FUT": FuturesContractSpec(
@@ -462,7 +462,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="third_last_biz_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     # --- Agriculture ---
@@ -477,7 +477,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "ZS-FUT": FuturesContractSpec(
@@ -491,7 +491,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "ZW-FUT": FuturesContractSpec(
@@ -505,7 +505,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="monthly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "SB-FUT": FuturesContractSpec(
@@ -519,7 +519,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="quarterly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "KC-FUT": FuturesContractSpec(
@@ -533,7 +533,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="quarterly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "CT-FUT": FuturesContractSpec(
@@ -547,7 +547,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="quarterly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "CC-FUT": FuturesContractSpec(
@@ -561,7 +561,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="quarterly",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     # --- Livestock ---
@@ -576,7 +576,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="bimonthly_even",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     "HE-FUT": FuturesContractSpec(
@@ -590,7 +590,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="bimonthly_even",
         expiry_rule="last_business_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="commodity",
     ),
     # --- Bonds ---
@@ -605,7 +605,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=0.85,
         cycle="quarterly",
         expiry_rule="seventh_last_biz_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="rates",
     ),
     "ZB-FUT": FuturesContractSpec(
@@ -619,7 +619,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=0.85,
         cycle="quarterly",
         expiry_rule="seventh_last_biz_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="rates",
     ),
     "ZF-FUT": FuturesContractSpec(
@@ -633,7 +633,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=0.85,
         cycle="quarterly",
         expiry_rule="seventh_last_biz_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="rates",
     ),
     "ZT-FUT": FuturesContractSpec(
@@ -647,7 +647,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=0.85,
         cycle="quarterly",
         expiry_rule="seventh_last_biz_day",
-        roll_days=5,
+        roll_days=15,
         asset_subclass="rates",
     ),
     # --- FX Futures (currency futures on CME) ---

@@ -122,7 +122,7 @@
     "commission": 0.85,
     "expiry_cycle": "quarterly",
     "expiry_rule": "seventh_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "rates"
   },
   "1211.HK": {
@@ -1767,7 +1767,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "three_biz_before_25th_prior",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "CABK.MC": {
@@ -1884,7 +1884,7 @@
     "commission": 1.5,
     "expiry_cycle": "quarterly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "CFR.SW": {
@@ -1942,7 +1942,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "three_biz_before_25th_prior",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity",
     "correlated_with": [
       "MCL-FUT"
@@ -2125,7 +2125,7 @@
     "commission": 1.5,
     "expiry_cycle": "quarterly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "CTEV": {
@@ -2966,7 +2966,7 @@
     "commission": 1.5,
     "expiry_cycle": "bimonthly_even",
     "expiry_rule": "third_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity",
     "correlated_with": [
       "MGC-FUT"
@@ -3178,7 +3178,7 @@
     "commission": 1.5,
     "expiry_cycle": "bimonthly_even",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "HEI.DE": {
@@ -3244,7 +3244,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "third_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "HLN.L": {
@@ -3280,7 +3280,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "HON": {
@@ -3838,7 +3838,7 @@
     "commission": 1.5,
     "expiry_cycle": "quarterly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "KER.PA": {
@@ -3960,7 +3960,7 @@
     "commission": 1.5,
     "expiry_cycle": "bimonthly_even",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "LGEN.L": {
@@ -4250,7 +4250,7 @@
     "commission": 0.62,
     "expiry_cycle": "monthly",
     "expiry_rule": "three_biz_before_25th_prior",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity",
     "correlated_with": [
       "CL-FUT"
@@ -4354,7 +4354,7 @@
     "commission": 0.62,
     "expiry_cycle": "bimonthly_even",
     "expiry_rule": "third_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity",
     "correlated_with": [
       "GC-FUT",
@@ -4693,7 +4693,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "three_biz_before_first",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "NG.L": {
@@ -5093,7 +5093,7 @@
     "commission": 1.5,
     "expiry_cycle": "quarterly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "PLTR": {
@@ -5244,7 +5244,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "REL.L": {
@@ -5629,7 +5629,7 @@
     "commission": 1.5,
     "expiry_cycle": "quarterly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "SDR.L": {
@@ -5724,7 +5724,7 @@
     "commission": 1.5,
     "expiry_cycle": "bimonthly_even",
     "expiry_rule": "third_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity",
     "correlated_with": [
       "SIL-FUT"
@@ -5764,7 +5764,7 @@
     "commission": 1.5,
     "expiry_cycle": "bimonthly_even",
     "expiry_rule": "third_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity",
     "correlated_with": [
       "MGC-FUT",
@@ -6865,7 +6865,7 @@
     "commission": 0.85,
     "expiry_cycle": "quarterly",
     "expiry_rule": "seventh_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "rates"
   },
   "ZC-FUT": {
@@ -6886,7 +6886,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "ZF-FUT": {
@@ -6907,7 +6907,7 @@
     "commission": 0.85,
     "expiry_cycle": "quarterly",
     "expiry_rule": "seventh_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "rates"
   },
   "ZN-FUT": {
@@ -6928,7 +6928,7 @@
     "commission": 0.85,
     "expiry_cycle": "quarterly",
     "expiry_rule": "seventh_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "rates"
   },
   "ZS": {
@@ -6963,7 +6963,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   },
   "ZT-FUT": {
@@ -6984,7 +6984,7 @@
     "commission": 0.85,
     "expiry_cycle": "quarterly",
     "expiry_rule": "seventh_last_biz_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "rates"
   },
   "ZURN.SW": {
@@ -7020,7 +7020,7 @@
     "commission": 1.5,
     "expiry_cycle": "monthly",
     "expiry_rule": "last_business_day",
-    "roll_days": 5,
+    "roll_days": 15,
     "asset_subclass": "commodity"
   }
 }
