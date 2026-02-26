@@ -223,6 +223,9 @@ class IBLiveTraderV4:
         self.use_real_commissions = ib_cfg.use_real_commissions
         self.commission_report_timeout = ib_cfg.commission_report_timeout
         self.ib_pnl_streaming = ib_cfg.ib_pnl_streaming
+        self.ib_scanner_enabled = ib_cfg.ib_scanner_enabled
+        self.ib_scanner_codes = ib_cfg.ib_scanner_codes
+        self.ib_scanner_max_candidates = ib_cfg.ib_scanner_max_candidates
 
         # ── Persistent Thread Pool ──────────────────────────────────────
         self._fetch_executor = ThreadPoolExecutor(max_workers=4)
@@ -496,6 +499,16 @@ class IBLiveTraderV4:
             self.logger.debug("No scorer/fetcher available, skipping scan")
             return
 
+        # ── IB Scanner candidates (Phase 4A) ─────────────────────────
+        ib_candidates: list[str] = []
+        if self.ib_scanner_enabled and self.connector and not self.dry_run:
+            ib_candidates = scanner.fetch_ib_scanner_candidates(
+                self.connector,
+                scan_codes=self.ib_scanner_codes,
+                max_candidates=self.ib_scanner_max_candidates,
+                log=self.logger,
+            )
+
         ctx = scanner.ScanContext(
             scorer=self.scorer,
             data_fetcher=self.data_fetcher,
@@ -527,6 +540,7 @@ class IBLiveTraderV4:
             cb_notified=self._cb_notified,
             cooling_notified=self._cooling_notified,
             heartbeat_fn=lambda: self._write_heartbeat(),
+            ib_scanner_candidates=ib_candidates,
             log=self.logger,
         )
         result = scanner.scan_and_enter(ctx)

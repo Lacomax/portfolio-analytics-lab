@@ -604,6 +604,61 @@ class IBKRConnector:
         except Exception:
             logger.debug("PnL update error", exc_info=True)
 
+    # =========================================================================
+    # IB SCANNER
+    # =========================================================================
+
+    def query_scanner(
+        self,
+        scan_code: str = "TOP_PERC_GAIN",
+        location: str = "STK.US.MAJOR",
+        instrument: str = "STK",
+        above_price: float = 5.0,
+        below_price: float = 500.0,
+        above_volume: int = 500_000,
+        max_results: int = 10,
+    ) -> list[str]:
+        """Query IB scanner for top movers (one-shot, not subscription).
+
+        Returns list of symbol strings (e.g. ``["AAPL", "TSLA"]``).
+        Empty list on failure — never raises.
+
+        Args:
+            scan_code: IB scan code (TOP_PERC_GAIN, MOST_ACTIVE, etc.).
+            location: Market location (STK.US.MAJOR, STK.EU, etc.).
+            instrument: Instrument type (STK, FUT, etc.).
+            above_price: Minimum price filter.
+            below_price: Maximum price filter.
+            above_volume: Minimum volume filter.
+            max_results: Maximum symbols to return.
+        """
+        if not self.is_connected():
+            logger.warning("Cannot query scanner: not connected")
+            return []
+        try:
+            from ib_async import ScannerSubscription
+
+            sub = ScannerSubscription(
+                instrument=instrument,
+                locationCode=location,
+                scanCode=scan_code,
+            )
+            sub.abovePrice = above_price
+            sub.belowPrice = below_price
+            sub.aboveVolume = above_volume
+            sub.numberOfRows = max_results
+            results = self.ib.reqScannerData(sub)
+            symbols: list[str] = []
+            for item in results:
+                cd = getattr(item, "contractDetails", None)
+                if cd and hasattr(cd, "contract") and cd.contract.symbol:
+                    symbols.append(cd.contract.symbol)
+            logger.info("IB Scanner [%s]: %d results", scan_code, len(symbols))
+            return symbols[:max_results]
+        except Exception:
+            logger.warning("IB Scanner query failed [%s]", scan_code, exc_info=True)
+            return []
+
     def get_account_summary(self) -> AccountInfo | None:
         """
         Obtiene resumen de cuenta

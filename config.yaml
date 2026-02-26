@@ -1013,6 +1013,15 @@ ib_live_v4:
   use_real_commissions: true        # Use IB commission reports when available
   commission_report_timeout: 2     # Seconds to wait for IB commission report after fill
   ib_pnl_streaming: true           # Subscribe to IB reqPnL for account-level P&L
+  ib_scanner_enabled: false          # Query IB scanner for intraday movers
+  ib_scanner_codes:                  # Scan codes to query
+    - "TOP_PERC_GAIN"
+    - "MOST_ACTIVE"
+  ib_scanner_max_candidates: 10      # Max symbols to add per scan cycle
+  conditional_orders_enabled: false   # Place conditional orders for far-from-entry signals
+  conditional_ttl_minutes: 30         # TTL for pending conditional orders
+  max_conditional_per_portfolio: 5    # Max pending conditional orders
+  conditional_trigger_pct: 0.3        # Price must be > 0.3% above entry to use conditional
 
   # Reconnection
   max_reconnect_attempts: 5

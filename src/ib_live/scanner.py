@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -99,6 +99,35 @@ _ib_scorer_cache: dict[str, ScorerLike] = {}
 # TTL: 24 hours (86400 seconds).
 ENTRY_REJECTION_TTL = 86400.0
 entry_rejection_cache: dict[str, float] = {}
+
+
+def fetch_ib_scanner_candidates(
+    connector: Any,
+    scan_codes: list[str],
+    max_candidates: int = 10,
+    log: logging.Logger | None = None,
+) -> list[str]:
+    """Query IB scanner for intraday movers.
+
+    Queries each scan code and returns a deduplicated list of symbols,
+    capped at *max_candidates*.  Never raises — returns ``[]`` on failure.
+    """
+    _log = log or logger
+    seen: set[str] = set()
+    result: list[str] = []
+    for code in scan_codes:
+        try:
+            symbols = connector.query_scanner(scan_code=code, max_results=max_candidates)
+        except Exception:
+            _log.warning("[IB_SCANNER] query_scanner(%s) failed", code, exc_info=True)
+            continue
+        for s in symbols:
+            if s not in seen and len(result) < max_candidates:
+                seen.add(s)
+                result.append(s)
+    if result:
+        _log.info("[IB_SCANNER] %d candidates: %s", len(result), result[:5])
+    return result
 
 
 def _get_scorer_for_symbol(symbol: str, config: TradingConfig, fallback: ScorerLike) -> ScorerLike:
@@ -251,6 +280,9 @@ class ScanContext:
 
     # Mid-scan heartbeat callback (scan takes 8-9 min, Bug #108)
     heartbeat_fn: Callable[[], None] | None = None
+
+    # IB Scanner candidates (Phase 4A)
+    ib_scanner_candidates: list[str] = field(default_factory=list)
 
     log: logging.Logger | None = None
 
@@ -911,6 +943,16 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
         "cooling_until": cooling_until,
         "consecutive_losses": consecutive_losses,
     }
+
+    # ── Merge IB scanner candidates (Phase 4A) ─────────────────────────
+    # Shallow-copy to avoid mutating the persistent registry in ib_live_v4.
+    # IB scanner candidates pass through the SAME pipeline: qualify → fetch → score → enter.
+    if ctx.ib_scanner_candidates:
+        validated_symbols = dict(validated_symbols)  # local copy
+        for ib_sym in ctx.ib_scanner_candidates:
+            if ib_sym not in validated_symbols:
+                validated_symbols[ib_sym] = "1h"  # Default timeframe
+                _log.info("[IB_SCANNER] Added candidate: %s", ib_sym)
 
     symbols = list(validated_symbols.keys())
     if not symbols:

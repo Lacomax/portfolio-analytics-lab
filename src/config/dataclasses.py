@@ -979,6 +979,13 @@ class IBLiveV4Config:
     use_real_commissions: bool = True  # Use IB commission reports when available
     commission_report_timeout: int = 2  # Seconds to wait for IB commission report after fill
     ib_pnl_streaming: bool = True  # Subscribe to IB reqPnL for account-level P&L
+    ib_scanner_enabled: bool = False
+    ib_scanner_codes: list[str] = field(default_factory=lambda: ["TOP_PERC_GAIN", "MOST_ACTIVE"])
+    ib_scanner_max_candidates: int = 10
+    conditional_orders_enabled: bool = False
+    conditional_ttl_minutes: int = 30
+    max_conditional_per_portfolio: int = 5
+    conditional_trigger_pct: float = 0.3
     data_source: IBDataSourceConfig = field(default_factory=IBDataSourceConfig)
 
 

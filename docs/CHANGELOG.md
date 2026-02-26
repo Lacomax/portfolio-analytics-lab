@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.97.0 (2026-02-26) — Phase 4A: IB Scanner — Complementary Candidate Source
+
+### Added
+- **IB Scanner integration**: `connector.query_scanner()` queries IB's built-in market scanner (`reqScannerData`, one-shot) for intraday movers (TOP_PERC_GAIN, MOST_ACTIVE). Returns symbol list, empty on failure — never raises. Filters: $5-$500 price, 500K+ volume.
+- **`fetch_ib_scanner_candidates()`** in `scanner.py`: Queries multiple scan codes, deduplicates, caps at `max_candidates`. Candidates merge into `scan_and_enter()` via shallow-copied symbol dict — pass through the SAME pipeline (qualify → fetch → score → filter → enter). No special treatment.
+- **`ScanContext.ib_scanner_candidates`** field: List of IB-discovered symbols passed per scan cycle.
+- Config: `ib_scanner_enabled: false`, `ib_scanner_codes: [TOP_PERC_GAIN, MOST_ACTIVE]`, `ib_scanner_max_candidates: 10` (3-file sync). Default disabled — opt-in.
+
+### Files Modified
+- `src/ibkr/connector.py` — `query_scanner()` method (~50 LOC)
+- `src/ib_live/scanner.py` — `fetch_ib_scanner_candidates()` + `ScanContext.ib_scanner_candidates` + merge logic
+- `ib_live_v4.py` — Config wiring + scanner call in `_scan_and_enter()`
+- `config.yaml` + `src/config/dataclasses.py` + `src/config/loader.py` — 3 IB Scanner fields (3-file sync)
+- `tests/test_ib_entry_executor.py` — 7 new tests (TestIBScanner)
+
 ## v3.96.0 (2026-02-26) — Phase 3: Real Commissions + PnL Streaming + Reconnect Enhancement
 
 ### Added

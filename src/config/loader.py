@@ -732,6 +732,13 @@ class Config:
             use_real_commissions=c.get("use_real_commissions", True),
             commission_report_timeout=c.get("commission_report_timeout", 2),
             ib_pnl_streaming=c.get("ib_pnl_streaming", True),
+            ib_scanner_enabled=c.get("ib_scanner_enabled", False),
+            ib_scanner_codes=c.get("ib_scanner_codes", ["TOP_PERC_GAIN", "MOST_ACTIVE"]),
+            ib_scanner_max_candidates=c.get("ib_scanner_max_candidates", 10),
+            conditional_orders_enabled=c.get("conditional_orders_enabled", False),
+            conditional_ttl_minutes=c.get("conditional_ttl_minutes", 30),
+            max_conditional_per_portfolio=c.get("max_conditional_per_portfolio", 5),
+            conditional_trigger_pct=c.get("conditional_trigger_pct", 0.3),
             data_source=IBDataSourceConfig(
                 prefer_ib=ds.get("prefer_ib", False),
                 cache_ttl_seconds=ds.get("cache_ttl_seconds", 300),

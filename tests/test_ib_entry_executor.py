@@ -1640,3 +1640,150 @@ class TestReconnectionDataLoss:
         assert c._needs_reconnect is True
         # 1100 = connection lost, not data lost (that's determined by 1101 vs 1102)
         assert c._data_lost_on_reconnect is False
+
+
+# =============================================================================
+# IB SCANNER (Phase 4A)
+# =============================================================================
+
+
+class TestIBScanner:
+    """Test IB Scanner query_scanner() and fetch_ib_scanner_candidates()."""
+
+    def test_query_scanner_returns_symbols(self):
+        """query_scanner extracts symbols from scanner results."""
+        from unittest.mock import MagicMock
+
+        from src.ibkr.connector import IBKRConnector
+
+        c = IBKRConnector.__new__(IBKRConnector)
+        c._connected = True
+        c.ib = MagicMock()
+
+        # Mock scanner result items with contractDetails
+        item1 = MagicMock()
+        item1.contractDetails.contract.symbol = "AAPL"
+        item2 = MagicMock()
+        item2.contractDetails.contract.symbol = "TSLA"
+        c.ib.reqScannerData.return_value = [item1, item2]
+
+        result = c.query_scanner(scan_code="TOP_PERC_GAIN", max_results=10)
+        assert result == ["AAPL", "TSLA"]
+
+    def test_query_scanner_failure_returns_empty(self):
+        """query_scanner returns [] on exception."""
+        from unittest.mock import MagicMock
+
+        from src.ibkr.connector import IBKRConnector
+
+        c = IBKRConnector.__new__(IBKRConnector)
+        c._connected = True
+        c.ib = MagicMock()
+        c.ib.reqScannerData.side_effect = RuntimeError("API error")
+
+        result = c.query_scanner(scan_code="TOP_PERC_GAIN")
+        assert result == []
+
+    def test_query_scanner_not_connected_returns_empty(self):
+        """query_scanner returns [] when not connected."""
+        from src.ibkr.connector import IBKRConnector
+
+        c = IBKRConnector.__new__(IBKRConnector)
+        c._connected = False
+        c.ib = None  # is_connected() checks self.ib is not None
+
+        result = c.query_scanner()
+        assert result == []
+
+    def test_fetch_ib_scanner_candidates_deduplicates(self):
+        """Multiple scan codes don't produce duplicate symbols."""
+        from unittest.mock import MagicMock
+
+        from src.ib_live.scanner import fetch_ib_scanner_candidates
+
+        connector = MagicMock()
+        # Both scan codes return overlapping symbols
+        connector.query_scanner.side_effect = [
+            ["AAPL", "TSLA", "MSFT"],  # TOP_PERC_GAIN
+            ["TSLA", "NVDA", "AAPL"],  # MOST_ACTIVE
+        ]
+
+        result = fetch_ib_scanner_candidates(
+            connector,
+            scan_codes=["TOP_PERC_GAIN", "MOST_ACTIVE"],
+            max_candidates=10,
+        )
+        # Deduplicated: AAPL, TSLA, MSFT from first, then NVDA from second
+        assert result == ["AAPL", "TSLA", "MSFT", "NVDA"]
+        assert len(set(result)) == len(result)  # no dupes
+
+    def test_fetch_ib_scanner_candidates_respects_max(self):
+        """fetch_ib_scanner_candidates caps at max_candidates."""
+        from unittest.mock import MagicMock
+
+        from src.ib_live.scanner import fetch_ib_scanner_candidates
+
+        connector = MagicMock()
+        connector.query_scanner.return_value = ["A", "B", "C", "D", "E"]
+
+        result = fetch_ib_scanner_candidates(
+            connector,
+            scan_codes=["TOP_PERC_GAIN"],
+            max_candidates=3,
+        )
+        assert len(result) == 3
+        assert result == ["A", "B", "C"]
+
+    def test_scanner_candidates_added_to_scan(self):
+        """IB scanner candidates are merged into scan_and_enter's symbol list."""
+        from unittest.mock import MagicMock
+
+        from src.ib_live.scanner import ScanContext
+
+        # Verify ScanContext accepts ib_scanner_candidates field
+        ctx = ScanContext(
+            scorer=MagicMock(),
+            data_fetcher=MagicMock(),
+            validated_symbols={"AAPL": "1h"},
+            config=MagicMock(),
+            portfolio_name="SMART",
+            positions={},
+            trades=[],
+            recently_closed={},
+            equity=10000.0,
+            cash=10000.0,
+            peak_equity=10000.0,
+            day_start_equity=10000.0,
+            consecutive_losses=0,
+            current_regime="BULL",
+            current_vix=20.0,
+            cooling_until=0.0,
+            ib_scanner_candidates=["TSLA", "NVDA"],
+        )
+        assert ctx.ib_scanner_candidates == ["TSLA", "NVDA"]
+
+    def test_scanner_candidates_empty_is_safe(self):
+        """Empty ib_scanner_candidates doesn't crash ScanContext."""
+        from unittest.mock import MagicMock
+
+        from src.ib_live.scanner import ScanContext
+
+        ctx = ScanContext(
+            scorer=MagicMock(),
+            data_fetcher=MagicMock(),
+            validated_symbols={"AAPL": "1h"},
+            config=MagicMock(),
+            portfolio_name="SMART",
+            positions={},
+            trades=[],
+            recently_closed={},
+            equity=10000.0,
+            cash=10000.0,
+            peak_equity=10000.0,
+            day_start_equity=10000.0,
+            consecutive_losses=0,
+            current_regime="BULL",
+            current_vix=20.0,
+            cooling_until=0.0,
+        )
+        assert ctx.ib_scanner_candidates == []
