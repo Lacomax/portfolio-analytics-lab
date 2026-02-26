@@ -1,6 +1,6 @@
 """Tests for daily entry limit per portfolio."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 from src.core.entry_filters import check_daily_entry_limit
@@ -14,7 +14,7 @@ def _make_config(max_entries: int | None = 6) -> MagicMock:
 
 
 def _make_trade_today(symbol: str = "AAPL") -> Trade:
-    now = datetime.now()
+    now = datetime.now(tz=UTC)
     return Trade(
         symbol=symbol,
         direction="long",
@@ -33,7 +33,7 @@ def _make_trade_today(symbol: str = "AAPL") -> Trade:
 
 
 def _make_position_today(symbol: str = "MSFT") -> Position:
-    now = datetime.now()
+    now = datetime.now(tz=UTC)
     return Position(
         symbol=symbol,
         direction="long",
@@ -105,7 +105,7 @@ class TestCheckDailyEntryLimit:
 
     def test_yesterday_trades_not_counted(self) -> None:
         config = _make_config(max_entries=6)
-        yesterday = datetime.now() - timedelta(days=1)
+        yesterday = datetime.now(tz=UTC) - timedelta(days=1)
         trades = []
         for i in range(10):
             t = _make_trade_today(f"SYM{i}")

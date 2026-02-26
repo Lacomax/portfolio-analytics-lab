@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-26**: v3.98.0 — Phase 4B: Conditional orders. `ConditionalTracker` + `create_conditional_order()` with IB `PriceCondition`. Dormant LMT orders trigger when price reaches entry level. Scanner routes far-from-entry signals to conditional path. Main loop polls fills/expiry. Kill switch cancels all. 16 new tests. 3,486 total.
+**2026-02-27**: v3.99.0 — Fix: IB reconnect "event loop already running" (Bug #111). `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async event callback → 0 symbols qualified → bot dead. Fix: deferred `_needs_requalify` flag. Also fixed 2 timezone test failures (`datetime.now()` → `datetime.now(tz=UTC)`). 3,514 tests green.
+**2026-02-26**: v3.98.0 — Phase 4B: Conditional orders. `ConditionalTracker` + `create_conditional_order()` with IB `PriceCondition`. Dormant LMT orders trigger when price reaches entry level. Scanner routes far-from-entry signals to conditional path. Main loop polls fills/expiry. Kill switch cancels all. 16 new tests.
 **2026-02-26**: v3.97.0 — Phase 4A: IB Scanner. `connector.query_scanner()` queries IB `reqScannerData` (one-shot, TOP_PERC_GAIN/MOST_ACTIVE). Candidates merge into scan pipeline via `fetch_ib_scanner_candidates()` — same qualify→fetch→score→enter path. Config: `ib_scanner_enabled: false` (opt-in). 7 new tests.
-**2026-02-26**: v3.96.0 — Phase 3: Real IB commissions + PnL streaming + reconnect data-loss awareness. 11 new tests.
 
 ---
 
@@ -341,6 +341,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 23. **Forex(symbol=, currency=) fails qualifyContracts (v3.92.0)**: Use `Forex(pair="EURUSD", exchange="IDEALPRO")` — NOT `Forex(symbol="EUR", currency="USD")`. The `symbol+currency` kwarg approach silently fails. See also Bug #72.
 24. **NSE stocks restricted to Indian residents (v3.92.0)**: SEBI restricts. Use NYSE ADRs instead (INFY, HDB, IBN, WIT). Verify exchange jurisdiction before adding international stocks.
 25. **Buying power rejection not cached (v3.93.0)**: `create_order()` generic `except Exception` swallowed `IBKRInsufficientFundsError` → returned `None` → scanner retried every 5 min (262 errors/6h). Fix: propagate exception, cache in `entry_rejection_cache` (24h TTL). Rule: specific persistent-condition exceptions must propagate, never be swallowed by generic handlers.
+26. **Event loop crash on IB reconnect (v3.99.0)**: `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async `connectedEvent` callback → "event loop already running" → 0 symbols qualified → bot dead until restart. Fix: deferred `_needs_requalify` flag, main loop qualifies outside event loop. Rule: NEVER call sync ib_async methods from event callbacks.
 
 ---
 

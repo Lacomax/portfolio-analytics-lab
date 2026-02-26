@@ -21,7 +21,7 @@ Tests cover:
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
@@ -334,9 +334,7 @@ class TestSpecialNotifications:
         assert notif["portfolio"] == "HYBRID"
 
     def test_manual_close_notification(self, tmp_notification_file):
-        result = add_manual_close_notification(
-            portfolio="carver", symbol="MSFT", pnl=-5.50
-        )
+        result = add_manual_close_notification(portfolio="carver", symbol="MSFT", pnl=-5.50)
         assert result is True
 
         data = json.loads(tmp_notification_file.read_text(encoding="utf-8"))
@@ -719,7 +717,7 @@ class TestGetDailySummaryData:
 
     def test_basic_summary(self, tmp_path):
         """Should parse V4 state and return summary for each portfolio."""
-        today = datetime.now().isoformat()
+        today = datetime.now(tz=UTC).isoformat()
         state_file = self._make_v4_state(
             tmp_path,
             {

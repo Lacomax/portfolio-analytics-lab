@@ -1276,6 +1276,16 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: Specific exception types that indicate a persistent condition (insufficient funds, permissions, contract not found) must propagate to callers for caching. NEVER swallow them with generic `except Exception`. The pattern: `except SpecificError: raise` before `except Exception`.
 - **Related**: Bug #13 (IB orders async), entry_rejection_cache pattern (Error 200, lot-size validation).
 
+## 112. Event Loop Already Running on IB Reconnect (v3.99.0)
+
+- **Pattern**: `_on_ib_reconnected()` callback calls `_prequalify_contracts()` → `qualifyContracts()` inside ib_async's `connectedEvent` handler. `qualifyContracts()` internally calls `loop.run_until_complete()`, but the event loop is already running (we're inside the `connectedEvent` callback chain). Result: ALL 386+ symbols fail with "This event loop is already running" on every reconnect. 0 symbols qualified → "No validated symbols to scan" → bot cannot trade after any disconnect.
+- **Severity**: HIGH — Bot is completely non-functional after any IB Gateway restart until the process is restarted.
+- **Root cause**: `connectedEvent` fires inside `ib.connect()` during its async synchronization phase. The callback `_on_ib_reconnected()` is called within this event loop context. ib_async's synchronous wrappers (`qualifyContracts`) use `loop.run_until_complete()` which cannot be called from within an already-running loop without `nest_asyncio`.
+- **Why initial startup worked**: At startup, `on_connected_callback` is not set yet (lines 1028-1029 run AFTER `_connect_with_retry()` returns). The `connectedEvent` fires during `ib.connect()` but the callback is `None`.
+- **Fix**: Deferred flag pattern — `_on_ib_reconnected()` sets `self._needs_requalify = True` instead of calling `_prequalify_contracts()` directly. The main loop (outside the event loop) checks this flag and runs qualification.
+- **Rule**: NEVER call synchronous ib_async methods (`qualifyContracts`, `placeOrder`, etc.) from inside ib_async event callbacks (`connectedEvent`, `disconnectedEvent`, `errorEvent`). These callbacks run inside the asyncio event loop. Use deferred flags instead, same pattern as `_needs_reconnect`.
+- **Related**: Bug #72 (`_on_error` reconnect crash — same root cause, same deferred-flag solution).
+
 ---
 
 ## Test Conventions

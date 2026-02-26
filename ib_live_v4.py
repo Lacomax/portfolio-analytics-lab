@@ -250,6 +250,9 @@ class IBLiveTraderV4:
         # ── Thread Safety ───────────────────────────────────────────────
         self._positions_lock = threading.Lock()
 
+        # ── Reconnect state ────────────────────────────────────────────
+        self._needs_requalify = False  # Bug #111: deferred requalify flag
+
         # ── Shutdown ────────────────────────────────────────────────────
         self._shutdown_requested = False
 
@@ -319,8 +322,11 @@ class IBLiveTraderV4:
             )
             entry_rejection_cache.clear()
 
-        # Re-qualify contracts on new connection
-        self._prequalify_contracts()
+        # Defer re-qualification to main loop (Bug #111: cannot call
+        # qualifyContracts() inside ib_async event callback — the event
+        # loop is already running and run_until_complete() will fail).
+        self._needs_requalify = True
+        self.logger.info("[RECONNECT] Deferred contract re-qualification to main loop")
 
         notifications.notify_ib_error(
             self.logger,
@@ -1144,9 +1150,17 @@ class IBLiveTraderV4:
                     if self._connect_with_retry():
                         self._setup_order_manager()
                         self._start_order_monitor()
+                        self._prequalify_contracts()
+                        self._needs_requalify = False  # handled
                         self._notify("IB CONNECTION RESTORED")
                     else:
                         break
+
+                # ── Deferred contract re-qualification (Bug #111) ───
+                if self._needs_requalify and not self.dry_run and self.connector:
+                    self.logger.info("[RECONNECT] Running deferred contract re-qualification")
+                    self._prequalify_contracts()
+                    self._needs_requalify = False
 
                 # ── Monitor thread health ────────────────────────────
                 if self.order_monitor and not self.order_monitor.is_running:

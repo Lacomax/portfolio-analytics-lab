@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.99.0 (2026-02-27) — Fix: Event Loop Crash on IB Reconnect (Bug #111)
+
+### Fixed
+- **IB reconnect "event loop already running" (Bug #111)**: `_on_ib_reconnected()` callback called `_prequalify_contracts()` → `qualifyContracts()` inside ib_async's `connectedEvent` handler. Since `qualifyContracts()` calls `loop.run_until_complete()` and the event loop is already running (inside the callback), ALL 386+ symbols failed qualification on every reconnect. Fix: deferred `_needs_requalify` flag; main loop runs re-qualification outside the event loop. Same deferred-flag pattern as `_needs_reconnect` (Bug #72 fix).
+- **Timezone test failures**: `test_yesterday_trades_not_counted` and `test_basic_summary` used naive `datetime.now()` but production code uses `datetime.now(tz=UTC).date()`. Between midnight CET and midnight UTC (00:00-01:00 CET), "yesterday local" = "today UTC" → false failures. Fix: use `datetime.now(tz=UTC)` in tests.
+
+### Files Modified
+- `ib_live_v4.py` — `_needs_requalify` flag + deferred qualification in main loop + health check path
+- `tests/test_daily_entry_limit.py` — UTC timezone fix
+- `tests/test_notification_queue.py` — UTC timezone fix
+
 ## v3.98.0 (2026-02-26) — Phase 4B: Conditional Orders with PriceCondition
 
 ### Added
