@@ -728,6 +728,7 @@ class Config:
             use_adaptive_orders=c.get("use_adaptive_orders", True),
             adaptive_priority=c.get("adaptive_priority", "Normal"),
             adaptive_timeout=c.get("adaptive_timeout", 45),
+            use_native_trailing=c.get("use_native_trailing", True),
             data_source=IBDataSourceConfig(
                 prefer_ib=ds.get("prefer_ib", False),
                 cache_ttl_seconds=ds.get("cache_ttl_seconds", 300),

@@ -975,6 +975,7 @@ class IBLiveV4Config:
     use_adaptive_orders: bool = True  # Use IB Adaptive algo for entries (better fills)
     adaptive_priority: str = "Normal"  # Patient / Normal / Urgent
     adaptive_timeout: int = 45  # Seconds before MKT fallback
+    use_native_trailing: bool = True  # Use IB native TRAIL orders for SL bracket child
     data_source: IBDataSourceConfig = field(default_factory=IBDataSourceConfig)
 
 

@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.95.0 (2026-02-26) — Phase 2: Native IB Trailing Stops
+
+### Added
+- **Native TRAIL bracket orders**: Entry executor creates IB native `TRAIL` orders (`auxPrice` = ATR × multiplier) instead of `STP` for stocks/ETFs/futures when `use_native_trailing: true`. Eliminates 60s software polling latency gap — IB server tracks trailing stop in real time. Spot crypto excluded (no bracket support).
+- **Tiered trail modification**: `_maybe_tighten_trailing()` in exit_executor.py monitors profit tiers (+1.5%, +3%) and calls `order_manager.modify_trailing_amount()` to tighten `auxPrice` in-place. Only modifies when tier actually changes (delta > tick_size).
+- **Breakeven fallback**: At +1.0% profit, if TRAIL stop is still below entry, gracefully falls back to software-managed STP at entry (`is_native_trailing = False`). Avoids complex TRAIL→STP→TRAIL transitions.
+- **Failure resilience**: If `modify_trailing_amount()` fails, position automatically falls back to software-managed stops (`software_stop = True`).
+- **`IBOrderState` fields**: `current_trail_amount: float` and `is_native_trailing: bool` track native trailing state per position.
+- **`OrderManager.modify_trailing_amount()`**: Modifies `auxPrice` on existing TRAIL order via `ib.placeOrder()`.
+- Config: `use_native_trailing: true` (3-file sync: config.yaml + dataclasses.py + loader.py)
+
+### Files Modified
+- `src/ibkr/orders.py` — TRAIL branch in `_create_bracket_orders()` + `modify_trailing_amount()`
+- `src/ibkr/position_bridge.py` — `current_trail_amount` + `is_native_trailing` fields on IBOrderState
+- `src/ib_live/entry_executor.py` — Compute trailing_amount, pass to OrderRequest, mark bridge
+- `src/ib_live/exit_executor.py` — `_maybe_tighten_trailing()` + update_position routing
+- `ib_live_v4.py` — Wire `use_native_trailing` config to execute_entry()
+- `config.yaml` + `src/config/dataclasses.py` + `src/config/loader.py` — `use_native_trailing` field
+- `tests/test_ib_entry_executor.py` — 5 new tests (TestNativeTrailing)
+- `tests/test_ib_exit_executor.py` — 4 new tests (TestMaybeTightenTrailing)
+
 ## v3.94.0 (2026-02-26) — Phase 1: Adaptive Algo Entries + reqGlobalCancel
 
 ### Added

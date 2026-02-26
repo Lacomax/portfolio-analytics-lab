@@ -199,7 +199,7 @@ def execute_entry(
     order_manager: OrderManager | None,
     order_monitor: OrderMonitor | None,
     contract_cache: dict[str, Any],
-    portfolio_name: str,  # noqa: ARG001
+    portfolio_name: str,
     dry_run: bool,
     positions_lock: threading.Lock | None,
     recently_closed: dict[str, datetime],  # noqa: ARG001
@@ -216,6 +216,7 @@ def execute_entry(
     limit_order_timeout: int = 60,
     use_adaptive_orders: bool = False,
     adaptive_timeout: int = 45,
+    use_native_trailing: bool = False,
 ) -> tuple[bool, tuple[bool, str] | None]:
     """Execute an entry: size, place IB bracket order, create bridge.
 
@@ -533,6 +534,7 @@ def execute_entry(
     parent_order_id: int | None = 0
     sl_order_id: int | None = None
     tp_order_id: int | None = None
+    trailing_amount: float | None = None
 
     if not dry_run and order_manager:
         contract = get_contract(symbol, contract_cache, connector, logger)
@@ -619,6 +621,11 @@ def execute_entry(
         tick_entry = get_tick_size(symbol, ib_entry_price or 0)
         ib_lmt_price = round_to_tick_size(ib_entry_price, tick_size=tick_entry) or ib_entry_price
 
+        # Compute trailing amount for native IB TRAIL bracket (Phase 2)
+        if use_native_trailing and not is_spot_crypto and atr > 0:
+            atr_mult = config.get_atr_trail_multiplier(symbol, portfolio_name)
+            trailing_amount = atr * atr_mult
+
         if is_spot_crypto:
             order_req = OrderRequest(
                 contract=contract,
@@ -639,6 +646,7 @@ def execute_entry(
                 limit_price=ib_lmt_price,
                 stop_loss=ib_stop_loss,
                 take_profit=ib_target,
+                trailing_amount=trailing_amount,
                 time_in_force=tif,
                 symbol=symbol,
             )
@@ -651,6 +659,7 @@ def execute_entry(
                 limit_price=ib_lmt_price,
                 stop_loss=ib_stop_loss,
                 take_profit=ib_target,
+                trailing_amount=trailing_amount,
                 time_in_force=tif,
                 symbol=symbol,
             )
@@ -662,6 +671,7 @@ def execute_entry(
                 order_type=OrderType.MARKET,
                 stop_loss=ib_stop_loss,
                 take_profit=ib_target,
+                trailing_amount=trailing_amount,
                 time_in_force=tif,
                 symbol=symbol,
             )
@@ -938,6 +948,8 @@ def execute_entry(
             sl_order_id=sl_order_id,
             tp_order_id=tp_order_id,
             state="OPEN",
+            current_trail_amount=trailing_amount or 0.0,
+            is_native_trailing=trailing_amount is not None and sl_order_id is not None,
         ),
         last_ib_stop_price=stop_loss,
     )

@@ -67,6 +67,8 @@ class IBOrderState:
 
     # Stop order health tracking
     consecutive_failures: int = 0
+    current_trail_amount: float = 0.0  # Current TRAIL auxPrice (for tier change detection)
+    is_native_trailing: bool = False  # True if SL bracket child is TRAIL (not STP)
     last_stop_check: datetime | None = None
 
     # IB-reported commissions (may differ from estimated)

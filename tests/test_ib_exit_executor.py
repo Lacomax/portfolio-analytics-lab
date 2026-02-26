@@ -2184,3 +2184,168 @@ class TestEodMarketClosedGuard:
 
         # execute_full_exit should have been called (normal EOD close)
         mock_exit.assert_called_once()
+
+
+# =============================================================================
+# TestMaybeTightenTrailing — Phase 2 native trailing tier management
+# =============================================================================
+
+
+class TestMaybeTightenTrailing:
+    """Native trailing stop tier management (Phase 2)."""
+
+    def _make_bridge(
+        self,
+        *,
+        entry: float = 100.0,
+        current: float = 105.0,
+        highest: float = 106.0,
+        atr: float = 3.0,
+        trail_amount: float = 6.0,
+        at_breakeven: bool = False,
+        sl_order_id: int = 42,
+    ) -> IBPositionBridge:
+        from src.core.types import Position
+        from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
+
+        pos = Position(
+            symbol="AAPL",
+            entry_price=entry,
+            current_price=current,
+            shares=10,
+            direction="long",
+            entry_time=datetime.now(tz=UTC),
+            stop_loss=entry - atr * 2,
+            target=entry + atr * 3,
+            atr=atr,
+            highest_price=highest,
+            lowest_price=entry,
+            at_breakeven=at_breakeven,
+            portfolio="CARVER",
+        )
+        return IBPositionBridge(
+            position=pos,
+            orders=IBOrderState(
+                parent_order_id=1,
+                sl_order_id=sl_order_id,
+                state="OPEN",
+                current_trail_amount=trail_amount,
+                is_native_trailing=True,
+            ),
+            last_ib_stop_price=entry - atr * 2,
+        )
+
+    def test_no_change_within_same_tier(self):
+        """Within same tier, _maybe_tighten_trailing does nothing."""
+        from src.ib_live.exit_executor import _maybe_tighten_trailing
+
+        bridge = self._make_bridge(current=101.0, highest=101.5)
+        om = MagicMock()
+        config = MagicMock()
+        config.get_atr_trail_multiplier.return_value = 2.0
+        config.exit.tiered_enabled = True
+        config.exit.tier2_profit_pct = 4.0
+        config.exit.tier2_multiplier = 0.85
+        config.get_tier1_profit_pct.return_value = 2.0
+
+        _maybe_tighten_trailing(
+            bridge,
+            101.0,
+            config=config,
+            portfolio_name="CARVER",
+            order_manager=om,
+            dry_run=False,
+        )
+        # Trail amount unchanged (2.0 * 3.0 = 6.0 == current)
+        om.modify_trailing_amount.assert_not_called()
+
+    def test_tier_change_modifies_trail(self):
+        """When profit crosses tier threshold, modify_trailing_amount is called."""
+        from src.ib_live.exit_executor import _maybe_tighten_trailing
+
+        bridge = self._make_bridge(
+            current=103.0,
+            highest=103.5,
+            trail_amount=6.0,  # Initial 2.0x ATR
+        )
+        om = MagicMock()
+        om.modify_trailing_amount.return_value = True
+        config = MagicMock()
+        config.get_atr_trail_multiplier.return_value = 2.0
+        config.exit.tiered_enabled = True
+        config.exit.tier2_profit_pct = 4.0
+        config.exit.tier2_multiplier = 0.85
+        config.get_tier1_profit_pct.return_value = 2.0
+        # pnl_pct = (103 - 100) / 100 * 100 = 3.0% → tier1 (1.2x)
+        # Wait — tier1 threshold is 2.0% and we're at 3.0%, so tier1 applies
+        # new trail = 3.0 * 1.2 = 3.6, old = 6.0 → change detected
+        config.exit.tier1_multiplier = 1.2
+
+        _maybe_tighten_trailing(
+            bridge,
+            103.0,
+            config=config,
+            portfolio_name="CARVER",
+            order_manager=om,
+            dry_run=False,
+        )
+        om.modify_trailing_amount.assert_called_once_with(42, 3.0 * 1.2)
+        assert bridge.orders.current_trail_amount == 3.0 * 1.2
+
+    def test_breakeven_falls_back_to_software(self):
+        """At breakeven, if TRAIL stop < entry, switch to software-managed."""
+        from src.ib_live.exit_executor import _maybe_tighten_trailing
+
+        # entry=100, highest=101.5, trail=6.0 → theoretical stop = 101.5 - 6 = 95.5 < 100
+        bridge = self._make_bridge(
+            current=101.5,
+            highest=101.5,
+            trail_amount=6.0,
+            at_breakeven=True,
+        )
+        om = MagicMock()
+        config = MagicMock()
+        config.get_atr_trail_multiplier.return_value = 2.0
+        config.exit.tiered_enabled = False
+
+        _maybe_tighten_trailing(
+            bridge,
+            101.5,
+            config=config,
+            portfolio_name="CARVER",
+            order_manager=om,
+            dry_run=False,
+        )
+        # Should fall back to software-managed
+        assert bridge.orders.is_native_trailing is False
+        om.modify_trailing_amount.assert_not_called()
+
+    def test_modify_failure_falls_back(self):
+        """If modify_trailing_amount fails, position falls back to software-managed."""
+        from src.ib_live.exit_executor import _maybe_tighten_trailing
+
+        bridge = self._make_bridge(
+            current=103.0,
+            highest=103.5,
+            trail_amount=6.0,
+        )
+        om = MagicMock()
+        om.modify_trailing_amount.return_value = False  # Failure
+        config = MagicMock()
+        config.get_atr_trail_multiplier.return_value = 2.0
+        config.exit.tiered_enabled = True
+        config.exit.tier2_profit_pct = 4.0
+        config.exit.tier2_multiplier = 0.85
+        config.exit.tier1_multiplier = 1.2
+        config.get_tier1_profit_pct.return_value = 2.0
+
+        _maybe_tighten_trailing(
+            bridge,
+            103.0,
+            config=config,
+            portfolio_name="CARVER",
+            order_manager=om,
+            dry_run=False,
+        )
+        assert bridge.orders.is_native_trailing is False
+        assert bridge.orders.software_stop is True

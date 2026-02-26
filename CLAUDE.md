@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-26**: v3.95.0 — Phase 2: Native IB trailing stops. Entry creates `TRAIL` bracket (`auxPrice` = ATR×mult) instead of `STP`. Exit engine tightens trail at profit tiers via `modify_trailing_amount()`. Breakeven falls back to software-managed. 60s polling gap eliminated for stocks/ETFs/futures.
 **2026-02-26**: v3.94.0 — Phase 1: Adaptive algo entries (`algoStrategy='Adaptive'` on LMT) for better fills + `reqGlobalCancel()` atomic kill switch in `--close-all` and `STOP_TRADING`. Config: `use_adaptive_orders: true`, `adaptive_timeout: 45`. 3,471 tests green.
 **2026-02-26**: v3.93.0 — Fix IBJP225-CFD infinite retry loop (Bug #110). `IBKRInsufficientFundsError` propagated from `create_order()` → cached in `entry_rejection_cache` (24h TTL). Was 262 errors/6h (95% of IB errors). 3,464 tests green.
-**2026-02-25**: v3.92.0 — IB Exclude cleanup: Forex `Forex(pair=...)` fix (Bug #109), STLAM.MI `ib_exchange: "BVME"`, remove 11 untradeable symbols (10 .NS + 6861.T), add 4 India ADRs (INFY/HDB/IBN/WIT). Registry 431→424. 3,463 tests green.
 
 ---
 

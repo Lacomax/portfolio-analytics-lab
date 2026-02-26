@@ -763,19 +763,37 @@ class OrderManager:
 
         # Stop Loss (with tick size rounding to avoid Error 110)
         if order_request.stop_loss:
-            sl_price = round_to_tick_size(order_request.stop_loss, tick) or order_request.stop_loss
-            sl_order = StopOrder(
-                action=opposite_action,
-                totalQuantity=order_request.quantity,
-                stopPrice=sl_price,
-            )
-            sl_order.parentId = parent_order_id
-            sl_order.tif = bracket_tif  # FIX: Apply TIF to bracket orders
-            sl_order.transmit = False  # Will be set by caller
-            bracket_orders.append(sl_order)
-            logger.debug(
-                f"SL order: {order_request.stop_loss} -> {sl_price} (tick rounded, tif={bracket_tif})"
-            )
+            if order_request.trailing_amount is not None:
+                # Native IB trailing stop — IB tracks highest price server-side
+                sl_order = Order()
+                sl_order.action = opposite_action
+                sl_order.totalQuantity = order_request.quantity
+                sl_order.orderType = "TRAIL"
+                sl_order.auxPrice = order_request.trailing_amount
+                sl_order.parentId = parent_order_id
+                sl_order.tif = bracket_tif
+                sl_order.transmit = False
+                bracket_orders.append(sl_order)
+                logger.debug(
+                    f"TRAIL SL order: trailing ${order_request.trailing_amount:.2f} (tif={bracket_tif})"
+                )
+            else:
+                # Fixed stop order (existing behavior)
+                sl_price = (
+                    round_to_tick_size(order_request.stop_loss, tick) or order_request.stop_loss
+                )
+                sl_order = StopOrder(
+                    action=opposite_action,
+                    totalQuantity=order_request.quantity,
+                    stopPrice=sl_price,
+                )
+                sl_order.parentId = parent_order_id
+                sl_order.tif = bracket_tif
+                sl_order.transmit = False
+                bracket_orders.append(sl_order)
+                logger.debug(
+                    f"SL order: {order_request.stop_loss} -> {sl_price} (tick rounded, tif={bracket_tif})"
+                )
 
         # Take Profit (with tick size rounding to avoid Error 110)
         if order_request.take_profit:
@@ -1015,6 +1033,34 @@ class OrderManager:
 
         except Exception as e:
             logger.error(f"❌ Error modifying order {order_id}: {e}")
+            return False
+
+    def modify_trailing_amount(self, order_id: int, new_amount: float) -> bool:
+        """Modify auxPrice on an existing TRAIL order (tier change).
+
+        Used by exit engine when trailing tier thresholds are crossed.
+        IB recalculates the stop based on highest price and new trail amount.
+
+        Args:
+            order_id: The SL order ID (must be a TRAIL order)
+            new_amount: New trailing amount in dollars
+
+        Returns:
+            True if modification submitted successfully
+        """
+        try:
+            if order_id not in self.active_orders:
+                logger.warning(f"TRAIL order {order_id} not in active orders")
+                return False
+
+            trade = self.active_orders[order_id]
+            trade.order.auxPrice = new_amount
+            self.ib.placeOrder(trade.contract, trade.order)
+            logger.info(f"TRAIL order {order_id} auxPrice modified to ${new_amount:.2f}")
+            return True
+
+        except Exception as e:
+            logger.error(f"Failed to modify TRAIL order {order_id}: {e}")
             return False
 
     def get_bracket_order_ids(self, parent_order_id: int) -> dict[str, int | None]:

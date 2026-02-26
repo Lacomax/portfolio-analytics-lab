@@ -219,6 +219,7 @@ class IBLiveTraderV4:
         self.limit_order_timeout = ib_cfg.limit_order_timeout
         self.use_adaptive_orders = ib_cfg.use_adaptive_orders
         self.adaptive_timeout = ib_cfg.adaptive_timeout
+        self.use_native_trailing = ib_cfg.use_native_trailing
 
         # ── Persistent Thread Pool ──────────────────────────────────────
         self._fetch_executor = ThreadPoolExecutor(max_workers=4)
@@ -750,6 +751,7 @@ class IBLiveTraderV4:
                 limit_order_timeout=self.limit_order_timeout,
                 use_adaptive_orders=self.use_adaptive_orders,
                 adaptive_timeout=self.adaptive_timeout,
+                use_native_trailing=self.use_native_trailing,
             )
             if success:
                 self._recalculate_equity()

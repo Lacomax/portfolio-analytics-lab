@@ -1009,6 +1009,7 @@ ib_live_v4:
   use_adaptive_orders: true         # Use Adaptive algo instead of MKT for non-crypto entries
   adaptive_priority: "Normal"       # Patient / Normal / Urgent
   adaptive_timeout: 45              # Seconds before fallback to MKT (longer than LMT)
+  use_native_trailing: true         # Use IB TRAIL orders instead of software-managed STP
 
   # Reconnection
   max_reconnect_attempts: 5

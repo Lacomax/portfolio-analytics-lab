@@ -132,6 +132,7 @@ def _base_entry_kwargs(
         "logger": logging.getLogger("test_entry_executor"),
         "use_adaptive_orders": False,  # Default False in tests; True in production config
         "adaptive_timeout": 45,
+        "use_native_trailing": False,  # Default False in tests; True in production config
     }
 
 
@@ -1348,3 +1349,100 @@ class TestGlobalCancel:
         om = OrderManager(ib=mock_ib, account_id="DU12345")
         om.cancel_all_orders()
         mock_ib.reqGlobalCancel.assert_called_once()
+
+
+# =============================================================================
+# 13. TestNativeTrailing — Phase 2 IB native TRAIL orders
+# =============================================================================
+
+
+class TestNativeTrailing:
+    """Native IB trailing stops (Phase 2)."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_native_trailing_sets_trailing_amount(self, _rts, _fx, _comm):
+        """Non-crypto with use_native_trailing=True gets trailing_amount on OrderRequest."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["signal"] = _make_signal(price=150.0, stop_loss=145.0, target=165.0)
+        kwargs["use_native_trailing"] = True
+        success, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.trailing_amount is not None
+        assert first_req.trailing_amount > 0
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_crypto_no_trailing_amount(self, _rts, _fx, _comm):
+        """Spot crypto never gets trailing_amount regardless of config."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.05, order_manager=om)
+        kwargs["signal"] = _make_signal(
+            symbol="BTC-USD", price=50000.0, stop_loss=48000.0, target=55000.0
+        )
+        kwargs["contract_cache"]["BTC-USD"] = MagicMock()
+        kwargs["use_native_trailing"] = True
+        success, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.trailing_amount is None
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_native_trailing_disabled_no_trailing_amount(self, _rts, _fx, _comm):
+        """When use_native_trailing=False, trailing_amount is None (STP bracket)."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_native_trailing"] = False
+        success, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.trailing_amount is None
+
+    def test_trail_bracket_created(self):
+        """When OrderRequest has trailing_amount, bracket SL is TRAIL order."""
+        from src.ibkr.orders import OrderManager, OrderRequest, OrderType
+
+        mock_ib = MagicMock()
+        mock_ib.placeOrder.return_value = MagicMock(order=MagicMock(orderId=100))
+        mock_contract = MagicMock(secType="STK", symbol="AAPL", exchange="SMART")
+        om = OrderManager(ib=mock_ib, account_id="DU12345")
+        req = OrderRequest(
+            contract=mock_contract,
+            action="BUY",
+            quantity=10,
+            order_type=OrderType.LIMIT,
+            limit_price=150.0,
+            stop_loss=144.0,
+            take_profit=165.0,
+            trailing_amount=6.0,
+            symbol="AAPL",
+        )
+        oid = om.create_order(req)
+        assert oid is not None
+        # Find the SL bracket order (second placeOrder call)
+        calls = mock_ib.placeOrder.call_args_list
+        sl_order = calls[1][0][1]
+        assert sl_order.orderType == "TRAIL"
+        assert sl_order.auxPrice == 6.0
+
+    def test_modify_trailing_amount(self):
+        """modify_trailing_amount updates auxPrice on existing TRAIL order."""
+        from src.ibkr.orders import OrderManager
+
+        mock_ib = MagicMock()
+        mock_order = MagicMock()
+        mock_order.orderType = "TRAIL"
+        mock_order.auxPrice = 6.0
+        mock_trade = MagicMock(order=mock_order, contract=MagicMock())
+        om = OrderManager(ib=mock_ib, account_id="DU12345")
+        om.active_orders[100] = mock_trade
+        result = om.modify_trailing_amount(100, 3.0)
+        assert result is True
+        assert mock_order.auxPrice == 3.0
+        mock_ib.placeOrder.assert_called_once()

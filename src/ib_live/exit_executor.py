@@ -871,12 +871,27 @@ def update_position(
         return
 
     # ── Sync trailing stop to IB ────────────────────────────────────
-    if bridge.stop_needs_update():
-        is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
+    is_spot = is_crypto(symbol) and not is_crypto_futures(symbol)
+    use_software_stop = is_spot or bridge.orders.software_stop
+
+    if bridge.orders.is_native_trailing and not use_software_stop:
+        # Native trailing: IB handles real-time trailing.
+        # We only intervene for tier changes and breakeven.
+        _maybe_tighten_trailing(
+            bridge,
+            current_price,
+            config=config,
+            portfolio_name=portfolio_name,
+            order_manager=order_manager,
+            dry_run=dry_run,
+            log=_log,
+        )
+        # Update tracking so dashboard/status reflects IB's approximate stop
+        bridge.last_ib_stop_price = bridge.effective_stop()
+    elif bridge.stop_needs_update():
         # C2 fix: positions flagged software_stop (e.g. Error 201 on .OL)
         # use software-managed stops like spot crypto — exit engine polls
         # and checks stop conditions each cycle.
-        use_software_stop = is_spot or bridge.orders.software_stop
         if use_software_stop:
             # Software-managed: track locally (exit_engine checks each cycle)
             bridge.last_ib_stop_price = bridge.effective_stop()
@@ -892,6 +907,104 @@ def update_position(
                 dry_run=dry_run,
                 log=_log,
             )
+
+
+# =========================================================================
+# NATIVE TRAILING — TIER MANAGEMENT (Phase 2)
+# =========================================================================
+
+
+def _maybe_tighten_trailing(
+    bridge: IBPositionBridge,
+    current_price: float,
+    *,
+    config: TradingConfig,
+    portfolio_name: str,
+    order_manager: OrderManager | None = None,
+    dry_run: bool = False,
+    log: logging.Logger | None = None,
+) -> None:
+    """Check if native TRAIL order needs tier tightening or breakeven transition.
+
+    Called every ~60s for native trailing positions. Only modifies the IB
+    TRAIL order when a tier change is detected. IB handles real-time
+    trailing between checks.
+
+    On breakeven: if the TRAIL stop would be below entry price, we fall back
+    to software-managed (set is_native_trailing=False). The existing
+    sync_stop_to_ib path handles the stop from that point.
+
+    On modification failure: fall back to software-managed stop.
+    """
+    _log = log or logger
+    pos = bridge.position
+    orders = bridge.orders
+
+    if not orders.is_native_trailing or not orders.sl_order_id:
+        return
+
+    if pos.atr <= 0 or pos.entry_price <= 0:
+        return
+
+    # Compute what trail amount SHOULD be right now (mirrors evaluate_exit)
+    atr_mult = config.get_atr_trail_multiplier(pos.symbol, portfolio_name)
+    pnl_pct = ((current_price - pos.entry_price) / pos.entry_price) * 100
+
+    # Apply tiered multiplier (mirrors evaluate_exit logic in exit_engine.py)
+    ec = config.exit
+    if ec.tiered_enabled:
+        tier1_pct = config.get_tier1_profit_pct(portfolio_name)
+        if pnl_pct >= ec.tier2_profit_pct:
+            atr_mult = min(atr_mult, ec.tier2_multiplier)
+        elif pnl_pct >= tier1_pct:
+            atr_mult = min(atr_mult, ec.tier1_multiplier)
+
+    new_trail_amount = pos.atr * atr_mult
+
+    if new_trail_amount <= 0:
+        return
+
+    # --- Breakeven transition: TRAIL → software-managed ---
+    # If breakeven triggered AND the IB TRAIL stop would be below entry,
+    # we need a fixed STP at entry price. Fall back to software-managed
+    # which will handle this via sync_stop_to_ib on the next cycle.
+    if pos.at_breakeven:
+        theoretical_stop = pos.highest_price - new_trail_amount
+        if theoretical_stop < pos.entry_price:
+            _log.info(
+                "[TRAIL] %s: breakeven — TRAIL stop $%.2f < entry $%.2f, "
+                "switching to software-managed",
+                pos.symbol,
+                theoretical_stop,
+                pos.entry_price,
+            )
+            orders.is_native_trailing = False
+            return
+
+    # --- Tier change detection ---
+    if abs(new_trail_amount - orders.current_trail_amount) > bridge.tick_size:
+        if order_manager and not dry_run:
+            success = order_manager.modify_trailing_amount(orders.sl_order_id, new_trail_amount)
+            if success:
+                _log.info(
+                    "[TRAIL] %s: tier change — auxPrice $%.2f → $%.2f (pnl %.1f%%)",
+                    pos.symbol,
+                    orders.current_trail_amount,
+                    new_trail_amount,
+                    pnl_pct,
+                )
+                orders.current_trail_amount = new_trail_amount
+            else:
+                # Modification failed — fall back to software-managed
+                _log.warning(
+                    "[TRAIL] %s: modify failed — falling back to software-managed",
+                    pos.symbol,
+                )
+                orders.is_native_trailing = False
+                orders.software_stop = True
+        else:
+            # Dry-run or no order manager: just track
+            orders.current_trail_amount = new_trail_amount
 
 
 # =========================================================================
