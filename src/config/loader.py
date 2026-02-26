@@ -725,6 +725,9 @@ class Config:
             heartbeat_file=c.get("heartbeat_file", "data/heartbeat_ib_live_v4.json"),
             use_limit_orders=c.get("use_limit_orders", True),
             limit_order_timeout=c.get("limit_order_timeout", 60),
+            use_adaptive_orders=c.get("use_adaptive_orders", True),
+            adaptive_priority=c.get("adaptive_priority", "Normal"),
+            adaptive_timeout=c.get("adaptive_timeout", 45),
             data_source=IBDataSourceConfig(
                 prefer_ib=ds.get("prefer_ib", False),
                 cache_ttl_seconds=ds.get("cache_ttl_seconds", 300),

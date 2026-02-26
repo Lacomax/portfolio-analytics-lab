@@ -130,6 +130,8 @@ def _base_entry_kwargs(
         "save_state_fn": MagicMock(),
         "recalculate_equity_fn": MagicMock(),
         "logger": logging.getLogger("test_entry_executor"),
+        "use_adaptive_orders": False,  # Default False in tests; True in production config
+        "adaptive_timeout": 45,
     }
 
 
@@ -1230,3 +1232,119 @@ class TestBuyingPowerRejection:
 
         # Cleanup
         entry_rejection_cache.pop("IBJP225-CFD", None)
+
+
+# =============================================================================
+# 11. TestAdaptiveOrders — Phase 1 IBKR improvements
+# =============================================================================
+
+
+class TestAdaptiveOrders:
+    """Adaptive algo orders for better fill prices (Phase 1)."""
+
+    def test_adaptive_enum_exists(self):
+        """OrderType.ADAPTIVE must exist with sentinel value."""
+        assert hasattr(OrderType, "ADAPTIVE")
+        assert OrderType.ADAPTIVE.value == "ADAPTIVE"
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_adaptive_order_has_correct_type(self, _rts, _fx, _comm):
+        """ADAPTIVE order must set OrderType.ADAPTIVE with limit_price as cap."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["signal"] = _make_signal(price=150.0, stop_loss=145.0, target=165.0)
+        kwargs["use_limit_orders"] = False
+        kwargs["use_adaptive_orders"] = True
+        kwargs["adaptive_timeout"] = 45
+        success, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.ADAPTIVE
+        assert first_req.limit_price is not None
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_adaptive_overrides_limit(self, _rts, _fx, _comm):
+        """When both use_limit_orders and use_adaptive_orders are True, ADAPTIVE wins."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = True
+        kwargs["use_adaptive_orders"] = True
+        kwargs["adaptive_timeout"] = 45
+        success, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.ADAPTIVE
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_spot_crypto_ignores_adaptive(self, _rts, _fx, _comm):
+        """Spot crypto must always use MARKET regardless of adaptive flag."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="BTC-USD", shares=0.05, order_manager=om)
+        kwargs["signal"] = _make_signal(
+            symbol="BTC-USD", price=50000.0, stop_loss=48000.0, target=55000.0
+        )
+        kwargs["contract_cache"]["BTC-USD"] = MagicMock()
+        kwargs["use_adaptive_orders"] = True
+        kwargs["adaptive_timeout"] = 45
+        success, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.MARKET
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_adaptive_timeout_fallback_to_mkt(self, _rts, _fx, _comm):
+        """Adaptive not filled within timeout: cancel + place MKT fallback."""
+        om = _make_order_manager()
+        om.wait_for_fill.side_effect = [False, True]  # Adaptive fails, MKT succeeds
+        om.get_order_status.return_value = MagicMock(status="Submitted")
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = False
+        kwargs["use_adaptive_orders"] = True
+        kwargs["adaptive_timeout"] = 45
+        success, _ = execute_entry(**kwargs)
+        assert success
+        assert om.create_order.call_count == 2
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.ADAPTIVE
+        second_req = om.create_order.call_args_list[1][0][0]
+        assert second_req.order_type == OrderType.MARKET
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_adaptive_disabled_uses_limit(self, _rts, _fx, _comm):
+        """When use_adaptive_orders=False and use_limit_orders=True, use LMT as before."""
+        om = _make_order_manager()
+        kwargs = _base_entry_kwargs(symbol="AAPL", shares=10.0, order_manager=om)
+        kwargs["use_limit_orders"] = True
+        kwargs["use_adaptive_orders"] = False
+        success, _ = execute_entry(**kwargs)
+        assert success
+        first_req = om.create_order.call_args_list[0][0][0]
+        assert first_req.order_type == OrderType.LIMIT
+
+
+# =============================================================================
+# 12. TestGlobalCancel — Phase 1 reqGlobalCancel
+# =============================================================================
+
+
+class TestGlobalCancel:
+    """reqGlobalCancel kill switch (Phase 1)."""
+
+    def test_cancel_all_orders_calls_global_cancel(self):
+        """cancel_all_orders() must call ib.reqGlobalCancel()."""
+        from src.ibkr.orders import OrderManager
+
+        mock_ib = MagicMock()
+        om = OrderManager(ib=mock_ib, account_id="DU12345")
+        om.cancel_all_orders()
+        mock_ib.reqGlobalCancel.assert_called_once()

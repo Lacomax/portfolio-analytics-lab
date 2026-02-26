@@ -214,6 +214,8 @@ def execute_entry(
     logger: logging.Logger,
     use_limit_orders: bool = True,
     limit_order_timeout: int = 60,
+    use_adaptive_orders: bool = False,
+    adaptive_timeout: int = 45,
 ) -> tuple[bool, tuple[bool, str] | None]:
     """Execute an entry: size, place IB bracket order, create bridge.
 
@@ -627,7 +629,19 @@ def execute_entry(
                 cash_qty=cash_qty,
                 symbol=symbol,
             )
-        # For stocks/ETFs/futures/CFDs: use LMT first if enabled
+        # For stocks/ETFs/futures/CFDs: ADAPTIVE > LMT > MKT
+        elif use_adaptive_orders:
+            order_req = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares,
+                order_type=OrderType.ADAPTIVE,
+                limit_price=ib_lmt_price,
+                stop_loss=ib_stop_loss,
+                take_profit=ib_target,
+                time_in_force=tif,
+                symbol=symbol,
+            )
         elif use_limit_orders:
             order_req = OrderRequest(
                 contract=contract,
@@ -701,42 +715,48 @@ def execute_entry(
         # returns an ID immediately but the order may be rejected.
         # We MUST confirm the parent is Filled before recording state.
 
-        if use_limit_orders and not is_spot_crypto:
-            # LMT path: wait up to limit_order_timeout seconds
+        if (use_adaptive_orders or use_limit_orders) and not is_spot_crypto:
+            # LMT/Adaptive path: wait for fill with appropriate timeout
+            effective_timeout = adaptive_timeout if use_adaptive_orders else limit_order_timeout
+            order_label = "ADAPTIVE" if use_adaptive_orders else "LMT"
             logger.info(
-                "[ENTRY] %s: LMT order #%s at $%.4f (native), waiting %ds...",
+                "[ENTRY] %s: %s order #%s at $%.4f (native), waiting %ds...",
                 symbol,
+                order_label,
                 parent_order_id,
                 ib_lmt_price,
-                limit_order_timeout,
+                effective_timeout,
             )
-            fill_ok = order_manager.wait_for_fill(parent_order_id, timeout=limit_order_timeout)
+            fill_ok = order_manager.wait_for_fill(parent_order_id, timeout=effective_timeout)
 
             if fill_ok:
                 logger.info(
-                    "[ENTRY] %s: LMT order #%s filled at $%.4f",
+                    "[ENTRY] %s: %s order #%s filled at $%.4f",
                     symbol,
+                    order_label,
                     parent_order_id,
                     ib_lmt_price,
                 )
             else:
-                # LMT timed out — cancel and fall back to MKT
-                lmt_status_info = order_manager.get_order_status(parent_order_id)
-                lmt_status = lmt_status_info.status if lmt_status_info else "Unknown"
+                # LMT/Adaptive timed out — cancel and fall back to MKT
+                prev_status_info = order_manager.get_order_status(parent_order_id)
+                prev_status = prev_status_info.status if prev_status_info else "Unknown"
                 logger.warning(
-                    "[ENTRY] %s: LMT order #%s not filled after %ds "
+                    "[ENTRY] %s: %s order #%s not filled after %ds "
                     "(status=%s) — cancelling, switching to MKT",
                     symbol,
+                    order_label,
                     parent_order_id,
-                    limit_order_timeout,
-                    lmt_status,
+                    effective_timeout,
+                    prev_status,
                 )
                 try:
                     order_manager.cancel_order(parent_order_id)
                 except Exception:
                     logger.warning(
-                        "[ENTRY] %s: Failed to cancel LMT order %s",
+                        "[ENTRY] %s: Failed to cancel %s order %s",
                         symbol,
+                        order_label,
                         parent_order_id,
                         exc_info=True,
                     )
@@ -757,13 +777,13 @@ def execute_entry(
                     log_decision_fn(
                         "SKIP",
                         symbol,
-                        "MKT fallback order placement failed (after LMT timeout)",
+                        f"MKT fallback order placement failed (after {order_label} timeout)",
                         None,
                     )
                     if notify_fn:
                         notify_fn(
                             f"ENTRY MKT FALLBACK FAILED: {symbol} — "
-                            f"LMT timeout + MKT placement failed"
+                            f"{order_label} timeout + MKT placement failed"
                         )
                     return False, crypto_update
 

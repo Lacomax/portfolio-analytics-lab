@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.94.0 (2026-02-26) — Phase 1: Adaptive Algo Entries + reqGlobalCancel
+
+### Added
+- **Adaptive algo orders**: Entry orders use IB's `Adaptive` algo strategy (`algoStrategy='Adaptive'`) for better fill prices. IB works the bid-ask spread automatically. `lmtPrice` acts as safety price cap. Spot crypto stays MARKET (no algo support). Config: `use_adaptive_orders: true`, `adaptive_priority: Normal`, `adaptive_timeout: 45`.
+- **reqGlobalCancel kill switch**: `OrderManager.cancel_all_orders()` calls `ib.reqGlobalCancel()` — single atomic call cancels ALL open orders. Integrated in `--close-all` (before closing positions) and `STOP_TRADING` kill switch detection.
+- **OrderType.ADAPTIVE** enum value in `src/ibkr/orders.py` with `TagValue` import from `ib_async`
+
+### Files Modified
+- `src/ibkr/orders.py` — OrderType.ADAPTIVE + create_order() ADAPTIVE branch + cancel_all_orders()
+- `src/ib_live/entry_executor.py` — Adaptive order construction + timeout/fallback + log labels
+- `ib_live_v4.py` — Config wiring + close-all + STOP_TRADING integration
+- `config.yaml` + `src/config/dataclasses.py` + `src/config/loader.py` — 3 new fields (3-file sync)
+- `tests/test_ib_entry_executor.py` — 7 new tests (TestAdaptiveOrders + TestGlobalCancel)
+- 3,471 tests green
+
 ## v3.93.0 (2026-02-26) — Fix IBJP225-CFD Infinite Retry Loop (Bug #110)
 
 ### Fixed

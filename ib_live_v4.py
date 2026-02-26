@@ -217,6 +217,8 @@ class IBLiveTraderV4:
         self.bracket_order_timeout = ib_cfg.bracket_order_timeout
         self.use_limit_orders = ib_cfg.use_limit_orders
         self.limit_order_timeout = ib_cfg.limit_order_timeout
+        self.use_adaptive_orders = ib_cfg.use_adaptive_orders
+        self.adaptive_timeout = ib_cfg.adaptive_timeout
 
         # ── Persistent Thread Pool ──────────────────────────────────────
         self._fetch_executor = ThreadPoolExecutor(max_workers=4)
@@ -746,6 +748,8 @@ class IBLiveTraderV4:
                 logger=self.logger,
                 use_limit_orders=self.use_limit_orders,
                 limit_order_timeout=self.limit_order_timeout,
+                use_adaptive_orders=self.use_adaptive_orders,
+                adaptive_timeout=self.adaptive_timeout,
             )
             if success:
                 self._recalculate_equity()
@@ -939,7 +943,16 @@ class IBLiveTraderV4:
                         "pausing entries (positions still monitored)"
                     )
                     if not kill_switch_notified:
-                        self._notify("KILL SWITCH — trading paused")
+                        # Cancel all pending orders atomically
+                        if self.order_manager:
+                            try:
+                                self.order_manager.cancel_all_orders()
+                            except Exception:
+                                self.logger.warning(
+                                    "[KILL SWITCH] Failed to cancel all orders",
+                                    exc_info=True,
+                                )
+                        self._notify("KILL SWITCH — trading paused, orders cancelled")
                         kill_switch_notified = True
                 elif kill_switch_notified:
                     self._notify("Kill switch cleared — trading resumed")
@@ -1260,6 +1273,16 @@ def main():
             print("ERROR: Failed to connect to IB Gateway")
             return
         try:
+            # Cancel ALL pending orders atomically before closing positions
+            from src.ibkr.orders import OrderManager
+
+            try:
+                om = OrderManager(ib=connector.ib, account_id=connector.account_id)
+                om.cancel_all_orders()
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "Failed to cancel all orders via reqGlobalCancel", exc_info=True
+                )
             status_printer.close_all_positions(
                 connector=connector,
                 portfolio_name=portfolio_name,

@@ -39,6 +39,7 @@ try:
         Order,
         OrderStatus,  # noqa: F401 - Used for status checking
         StopOrder,
+        TagValue,
         Trade,  # noqa: F401 - Used in OrderManager return types
     )
 
@@ -50,6 +51,7 @@ except ImportError:
     LimitOrder: Any = object  # type: ignore[no-redef]
     StopOrder: Any = object  # type: ignore[no-redef]
     Order: Any = object  # type: ignore[no-redef]
+    TagValue: Any = object  # type: ignore[no-redef]
 
 
 logger = logging.getLogger(__name__)
@@ -442,6 +444,7 @@ class OrderType(Enum):
     STOP = "STP"
     STOP_LIMIT = "STP LMT"
     TRAILING_STOP = "TRAIL"
+    ADAPTIVE = "ADAPTIVE"  # Handled specially in create_order(): LMT + algoStrategy
 
 
 class OrderSide(Enum):
@@ -634,6 +637,19 @@ class OrderManager:
                     totalQuantity=order_request.quantity,
                     lmtPrice=order_request.limit_price,
                 )
+
+            elif order_request.order_type == OrderType.ADAPTIVE:
+                if order_request.limit_price is None:
+                    logger.error("Limit price required for ADAPTIVE order (price cap)")
+                    return None
+
+                order = LimitOrder(
+                    action=order_request.action,
+                    totalQuantity=order_request.quantity,
+                    lmtPrice=order_request.limit_price,
+                )
+                order.algoStrategy = "Adaptive"
+                order.algoParams = [TagValue("adaptivePriority", "Normal")]
 
             elif order_request.order_type == OrderType.STOP:
                 if order_request.stop_price is None:
@@ -1206,20 +1222,14 @@ class OrderManager:
 
         return result
 
-    def cancel_all_orders(self) -> int:
-        """
-        Cancela todas las órdenes activas
+    def cancel_all_orders(self) -> None:
+        """Cancel ALL open orders via IB global cancel.
 
-        Returns:
-            Número de órdenes canceladas
+        Single atomic call — no race window between individual cancels.
+        Used by: --close-all, /pause, circuit breaker halt.
         """
-        count = 0
-        for order_id in list(self.active_orders.keys()):
-            if self.cancel_order(order_id):
-                count += 1
-
-        logger.info(f"✅ Cancelled {count} orders")
-        return count
+        self.ib.reqGlobalCancel()
+        logger.warning("[GLOBAL_CANCEL] All orders cancelled via IB reqGlobalCancel()")
 
     def __repr__(self) -> str:
         return f"OrderManager(account={self.account_id}, active_orders={len(self.active_orders)})"
