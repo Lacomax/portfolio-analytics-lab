@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-26**: v3.97.0 — Phase 4A: IB Scanner. `connector.query_scanner()` queries IB `reqScannerData` (one-shot, TOP_PERC_GAIN/MOST_ACTIVE). Candidates merge into scan pipeline via `fetch_ib_scanner_candidates()` — same qualify→fetch→score→enter path. Config: `ib_scanner_enabled: false` (opt-in). 7 new tests. 3,470 total.
-**2026-02-26**: v3.96.0 — Phase 3: Real IB commissions (`get_real_commission()` from `trade.fills[].commissionReport`, 2s timeout) + PnL streaming (`reqPnL` → TraderState, divergence logging) + reconnect data-loss awareness (1101 vs 1102 flag). 11 new tests.
-**2026-02-26**: v3.95.0 — Phase 2: Native IB trailing stops. Entry creates `TRAIL` bracket (`auxPrice` = ATR×mult) instead of `STP`. Exit engine tightens trail at profit tiers via `modify_trailing_amount()`. Breakeven falls back to software-managed. 60s polling gap eliminated for stocks/ETFs/futures.
+**2026-02-26**: v3.98.0 — Phase 4B: Conditional orders. `ConditionalTracker` + `create_conditional_order()` with IB `PriceCondition`. Dormant LMT orders trigger when price reaches entry level. Scanner routes far-from-entry signals to conditional path. Main loop polls fills/expiry. Kill switch cancels all. 16 new tests. 3,486 total.
+**2026-02-26**: v3.97.0 — Phase 4A: IB Scanner. `connector.query_scanner()` queries IB `reqScannerData` (one-shot, TOP_PERC_GAIN/MOST_ACTIVE). Candidates merge into scan pipeline via `fetch_ib_scanner_candidates()` — same qualify→fetch→score→enter path. Config: `ib_scanner_enabled: false` (opt-in). 7 new tests.
+**2026-02-26**: v3.96.0 — Phase 3: Real IB commissions + PnL streaming + reconnect data-loss awareness. 11 new tests.
 
 ---
 

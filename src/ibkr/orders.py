@@ -500,6 +500,7 @@ class OrderRequest:
     parent_id: int | None = None  # Para órdenes bracket
     cash_qty: float | None = None  # For crypto BUY MKT: spend this USD amount
     symbol: str = ""  # Internal symbol for tick size lookup (e.g., "MKS.L")
+    price_condition: float | None = None  # Trigger price for conditional order (Phase 4B)
 
 
 @dataclass
@@ -730,6 +731,78 @@ class OrderManager:
             raise  # Propagate — caller must cache rejection
         except Exception as e:
             logger.error(f"❌ Error placing order: {e}")
+            return None
+
+    def create_conditional_order(self, order_request: OrderRequest) -> int | None:
+        """Place a conditional order that triggers on PriceCondition.
+
+        The order sits dormant in IB until the trigger price is hit,
+        then executes as a LMT order with bracket children (SL/TP).
+
+        Requires ``order_request.price_condition`` to be set.
+        Returns parent order ID on success, None on failure.
+        """
+        if order_request.price_condition is None:
+            logger.error("create_conditional_order: price_condition is required")
+            return None
+        if not self.ib or not self.ib.isConnected():
+            logger.warning("Cannot place conditional order: not connected")
+            return None
+
+        try:
+            from ib_async import Order, PriceCondition
+
+            trigger_price = order_request.price_condition
+            is_buy = order_request.action == "BUY"
+
+            # Build parent LMT order (dormant until condition met)
+            parent = Order()
+            parent.action = order_request.action
+            parent.totalQuantity = order_request.quantity
+            parent.orderType = "LMT"
+            parent.lmtPrice = order_request.limit_price or trigger_price
+            parent.tif = order_request.time_in_force.value
+            parent.outsideRth = order_request.outside_rth
+            parent.transmit = False  # Don't transmit until brackets attached
+
+            # PriceCondition: trigger when price crosses threshold
+            # BUY: trigger when price <= trigger (price drops to entry)
+            # SELL: trigger when price >= trigger (price rises to entry)
+            condition = PriceCondition(
+                price=trigger_price,
+                conId=order_request.contract.conId,
+                exch="SMART",
+                isMore=not is_buy,  # BUY triggers on price <=, SELL on >=
+            )
+            parent.conditions = [condition]
+            parent.conditionsIgnoreRth = True
+            parent.conditionsCancelOrder = False
+
+            # Place parent
+            parent_trade = self.ib.placeOrder(order_request.contract, parent)
+            parent_order_id = parent_trade.order.orderId
+            self.active_orders[parent_order_id] = parent_trade
+
+            # Create bracket children (SL/TP) attached to parent
+            bracket_orders = self._create_bracket_orders(order_request, parent_order_id)
+            for i, bracket_order in enumerate(bracket_orders):
+                is_last = i == len(bracket_orders) - 1
+                bracket_order.transmit = is_last  # Last child transmits all
+                bracket_trade = self.ib.placeOrder(order_request.contract, bracket_order)
+                self.active_orders[bracket_trade.order.orderId] = bracket_trade
+
+            logger.info(
+                "Conditional order placed: ID=%d, %s %s %s, trigger=$%.2f",
+                parent_order_id,
+                order_request.action,
+                order_request.quantity,
+                order_request.contract.symbol,
+                trigger_price,
+            )
+            return int(parent_order_id)
+
+        except Exception:
+            logger.error("Failed to place conditional order", exc_info=True)
             return None
 
     def _create_bracket_orders(

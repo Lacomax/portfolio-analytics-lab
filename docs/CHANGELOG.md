@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.98.0 (2026-02-26) — Phase 4B: Conditional Orders with PriceCondition
+
+### Added
+- **ConditionalTracker**: New `src/ib_live/conditional_tracker.py` (~190 LOC) manages pending conditional orders with TTL expiry. Lifecycle: place → check_and_process (poll for fills/expiry) → cancel_all. Thread-safe with lock. One conditional per symbol, max 5 pending.
+- **`create_conditional_order()`** on OrderManager: Places a dormant LMT order with IB `PriceCondition` attached. Order sits idle until trigger price is touched, then executes with bracket children (SL/TP). BUY triggers on price `<=` trigger, SELL on `>=`.
+- **`OrderRequest.price_condition`** field: Trigger price for conditional orders.
+- **Scanner conditional branch**: `_price_too_far()` checks if current price is > N% from signal entry. If so, scanner routes to `execute_conditional_fn` instead of immediate `execute_entry_fn`. Same signal quality gates apply.
+- **Main loop integration**: Periodic `check_and_process()` in main loop detects filled conditionals and creates Position + Bridge via standard entry flow. Kill switch and shutdown wire `cancel_all()`.
+- Config: `conditional_orders_enabled: false`, `conditional_ttl_minutes: 30`, `max_conditional_per_portfolio: 5`, `conditional_trigger_pct: 0.3`. Default disabled — opt-in.
+
+### Files Modified
+- `src/ib_live/conditional_tracker.py` — **NEW** (~190 LOC)
+- `src/ibkr/orders.py` — `price_condition` field + `create_conditional_order()` (~65 LOC)
+- `src/ib_live/scanner.py` — `_price_too_far()` helper + ScanContext fields + conditional branch
+- `ib_live_v4.py` — Config wiring + tracker init + conditional closure + main loop check + kill switch cancel
+- `config.yaml` + `src/config/dataclasses.py` + `src/config/loader.py` — 4 conditional order fields (already added in 4A)
+- `tests/test_conditional_tracker.py` — **NEW** 16 tests
+
 ## v3.97.0 (2026-02-26) — Phase 4A: IB Scanner — Complementary Candidate Source
 
 ### Added

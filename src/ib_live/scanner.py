@@ -284,6 +284,11 @@ class ScanContext:
     # IB Scanner candidates (Phase 4A)
     ib_scanner_candidates: list[str] = field(default_factory=list)
 
+    # Conditional order callback (Phase 4B)
+    execute_conditional_fn: Callable[[str, dict[str, Any]], bool] | None = None
+    conditional_enabled: bool = False
+    conditional_trigger_pct: float = 0.3
+
     log: logging.Logger | None = None
 
 
@@ -870,6 +875,33 @@ def calculate_shares(
 
 
 # =========================================================================
+# CONDITIONAL ORDER HELPERS (Phase 4B)
+# =========================================================================
+
+
+def _price_too_far(
+    signal: dict[str, Any],
+    trigger_pct: float,
+    get_price_fn: Callable[[str], float | None] | None = None,
+) -> bool:
+    """Check if current price is too far from signal entry for immediate fill.
+
+    Returns True if price is > trigger_pct% above entry (LONG) or below (SHORT),
+    meaning a conditional (limit-with-trigger) order is preferred.
+    """
+    entry = signal.get("entry_price", 0)
+    if not entry or entry <= 0:
+        return False
+    symbol = signal.get("symbol", "")
+    if get_price_fn:
+        current = get_price_fn(symbol)
+        if current and current > 0:
+            pct_diff = abs(current - entry) / entry * 100
+            return bool(pct_diff > trigger_pct)
+    return False
+
+
+# =========================================================================
 # SCAN AND ENTER (main orchestrator)
 # =========================================================================
 
@@ -931,6 +963,9 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
     cb_notified = ctx.cb_notified
     cooling_notified = ctx.cooling_notified
     leveraged_etfs = ctx.leveraged_etfs
+    execute_conditional_fn = ctx.execute_conditional_fn
+    conditional_enabled = ctx.conditional_enabled
+    conditional_trigger_pct = ctx.conditional_trigger_pct
     log = ctx.log
 
     _log = log or logger
@@ -1245,7 +1280,17 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
             sig.get("entry_quality"),
             sig.get("risk_reward", 0),
         )
-        if execute_entry_fn:
+
+        # Decision: immediate entry or conditional order? (Phase 4B)
+        if (
+            conditional_enabled
+            and execute_conditional_fn
+            and _price_too_far(sig, conditional_trigger_pct, get_current_price_fn)
+        ):
+            placed = execute_conditional_fn(sym, sig)
+            if placed:
+                _log.info("[CONDITIONAL] %s: pending order placed", sym)
+        elif execute_entry_fn:
             success = execute_entry_fn(sym, sig)
             if success:
                 cycle_entries.append(sym)

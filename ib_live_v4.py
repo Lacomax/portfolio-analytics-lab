@@ -59,6 +59,7 @@ from src.ibkr.connector import IBKRConnector
 
 if TYPE_CHECKING:
     from src.core.types import Trade
+    from src.ib_live.conditional_tracker import ConditionalTracker
     from src.ibkr.order_monitor import OrderMonitor
     from src.ibkr.orders import OrderManager
     from src.ibkr.position_bridge import IBPositionBridge
@@ -226,6 +227,13 @@ class IBLiveTraderV4:
         self.ib_scanner_enabled = ib_cfg.ib_scanner_enabled
         self.ib_scanner_codes = ib_cfg.ib_scanner_codes
         self.ib_scanner_max_candidates = ib_cfg.ib_scanner_max_candidates
+        self.conditional_orders_enabled = ib_cfg.conditional_orders_enabled
+        self.conditional_ttl_minutes = ib_cfg.conditional_ttl_minutes
+        self.max_conditional_per_portfolio = ib_cfg.max_conditional_per_portfolio
+        self.conditional_trigger_pct = ib_cfg.conditional_trigger_pct
+
+        # ── Conditional Order Tracker (Phase 4B) ──────────────────────
+        self.conditional_tracker: ConditionalTracker | None = None
 
         # ── Persistent Thread Pool ──────────────────────────────────────
         self._fetch_executor = ThreadPoolExecutor(max_workers=4)
@@ -250,6 +258,7 @@ class IBLiveTraderV4:
         self._on_orphaned_order_fn = self._make_on_orphaned_order_fn()
         self._on_ib_error_fn = self._make_on_ib_error_fn()
         self._execute_entry_fn = self._make_execute_entry_fn()
+        self._execute_conditional_fn = self._make_execute_conditional_fn()
         self._execute_full_exit_fn = self._make_execute_full_exit_fn()
 
         # ── Connection health check interval (from config) ────────────
@@ -541,6 +550,10 @@ class IBLiveTraderV4:
             cooling_notified=self._cooling_notified,
             heartbeat_fn=lambda: self._write_heartbeat(),
             ib_scanner_candidates=ib_candidates,
+            execute_conditional_fn=self._execute_conditional_fn,
+            conditional_enabled=self.conditional_orders_enabled
+            and self.conditional_tracker is not None,
+            conditional_trigger_pct=self.conditional_trigger_pct,
             log=self.logger,
         )
         result = scanner.scan_and_enter(ctx)
@@ -793,6 +806,94 @@ class IBLiveTraderV4:
 
         return fn
 
+    def _make_execute_conditional_fn(self):
+        """Create conditional order placement closure for scanner callback.
+
+        Returns fn(symbol, signal) -> bool. Places a PriceCondition LMT
+        order in IB and tracks it via ConditionalTracker.
+        """
+
+        def fn(symbol: str, signal_dict: dict) -> bool:
+            if not self.conditional_tracker or not self.conditional_tracker.can_place():
+                return False
+            if not self.order_manager or not self.connector:
+                return False
+
+            # Calculate shares
+            shares = scanner.calculate_shares(
+                signal=signal_dict,
+                equity=self.state.equity,
+                portfolio_name=self.portfolio_name,
+                config=self.config,
+                trades=self.trades,
+                current_regime=self.current_regime,
+                current_vix=self.current_vix,
+                log=self.logger,
+            )
+            if shares <= 0:
+                return False
+
+            # Get qualified contract
+            contract = self._contract_cache.get(symbol)
+            if not contract:
+                contract = helpers.qualify_contract(
+                    symbol, self.connector, self._contract_cache, self.logger
+                )
+            if not contract:
+                return False
+
+            entry_price = signal_dict.get("entry_price", 0)
+            stop_loss = signal_dict.get("stop_loss", 0)
+            target = signal_dict.get("target", entry_price * 1.03)
+            direction = signal_dict.get("direction", "long")
+            action = "BUY" if direction == "long" else "SELL"
+
+            # Trigger price: the current price level we expect to cross
+            # For LONG: trigger when price drops to entry
+            # For SHORT: trigger when price rises to entry
+            trigger_price = entry_price
+
+            from src.ibkr.orders import OrderRequest, OrderType, TimeInForce
+
+            order_req = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares,
+                order_type=OrderType.LIMIT,
+                limit_price=entry_price,
+                stop_loss=stop_loss if stop_loss else None,
+                take_profit=target if target else None,
+                time_in_force=TimeInForce.GTC,
+                price_condition=trigger_price,
+                symbol=symbol,
+            )
+            order_id = self.order_manager.create_conditional_order(order_req)
+            if not order_id:
+                return False
+
+            import time as _time_mod
+
+            from src.ib_live.conditional_tracker import PendingConditional
+
+            now = _time_mod.time()
+            pending = PendingConditional(
+                symbol=symbol,
+                order_id=order_id,
+                trigger_price=trigger_price,
+                entry_price=entry_price,
+                direction=direction,
+                shares=shares,
+                stop_loss=stop_loss,
+                target=target,
+                signal=signal_dict,
+                placed_at=now,
+                expires_at=now + self.conditional_ttl_minutes * 60,
+                portfolio_name=self.portfolio_name,
+            )
+            return self.conditional_tracker.place(pending)
+
+        return fn
+
     def _make_execute_full_exit_fn(self):
         """Create execute_full_exit closure for process_close_requests."""
 
@@ -936,6 +1037,21 @@ class IBLiveTraderV4:
         if not self.dry_run and self.connector and self.ib_pnl_streaming:
             connection_manager.setup_pnl_streaming(self.connector, self.state, log=self.logger)
 
+        # Conditional order tracker (Phase 4B)
+        if self.conditional_orders_enabled and self.order_manager and not self.dry_run:
+            from src.ib_live.conditional_tracker import ConditionalTracker
+
+            self.conditional_tracker = ConditionalTracker(
+                order_manager=self.order_manager,
+                ttl_minutes=self.conditional_ttl_minutes,
+                max_pending=self.max_conditional_per_portfolio,
+            )
+            self.logger.info(
+                "[CONDITIONAL] Tracker initialized: TTL=%dm, max=%d",
+                self.conditional_ttl_minutes,
+                self.max_conditional_per_portfolio,
+            )
+
         # Notify startup
         mode = "DRY RUN" if self.dry_run else "LIVE"
         self._notify(
@@ -989,6 +1105,11 @@ class IBLiveTraderV4:
                                     "[KILL SWITCH] Failed to cancel all orders",
                                     exc_info=True,
                                 )
+                        # Cancel all pending conditional orders
+                        if self.conditional_tracker:
+                            n = self.conditional_tracker.cancel_all()
+                            if n:
+                                self.logger.info("[KILL SWITCH] Cancelled %d conditional orders", n)
                         self._notify("KILL SWITCH — trading paused, orders cancelled")
                         kill_switch_notified = True
                 elif kill_switch_notified:
@@ -1093,6 +1214,22 @@ class IBLiveTraderV4:
                     except Exception:
                         self.logger.error("[CYCLE] Error scanning signals", exc_info=True)
                     last_scan = now
+
+                # ── Check pending conditional orders (Phase 4B) ────
+                if self.conditional_tracker and self.conditional_tracker.count > 0:
+                    try:
+                        filled = self.conditional_tracker.check_and_process()
+                        for cond in filled:
+                            self.logger.info(
+                                "[CONDITIONAL] %s FILLED — creating position",
+                                cond.symbol,
+                            )
+                            # Re-use the standard entry flow with the original signal
+                            self._execute_entry_fn(cond.symbol, cond.signal)
+                    except Exception:
+                        self.logger.error(
+                            "[CYCLE] Error checking conditional orders", exc_info=True
+                        )
 
                 # ── Reconciliation ───────────────────────────────────
                 if now - last_reconcile >= self.reconcile_interval:
