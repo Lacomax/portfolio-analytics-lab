@@ -1010,6 +1010,9 @@ ib_live_v4:
   adaptive_priority: "Normal"       # Patient / Normal / Urgent
   adaptive_timeout: 45              # Seconds before fallback to MKT (longer than LMT)
   use_native_trailing: true         # Use IB TRAIL orders instead of software-managed STP
+  use_real_commissions: true        # Use IB commission reports when available
+  commission_report_timeout: 2     # Seconds to wait for IB commission report after fill
+  ib_pnl_streaming: true           # Subscribe to IB reqPnL for account-level P&L
 
   # Reconnection
   max_reconnect_attempts: 5

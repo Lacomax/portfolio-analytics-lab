@@ -193,6 +193,40 @@ def setup_order_manager(
 
 
 # =========================================================================
+# PnL STREAMING
+# =========================================================================
+
+
+def setup_pnl_streaming(
+    connector: IBKRConnector,
+    state: Any,
+    log: logging.Logger | None = None,
+) -> None:
+    """Subscribe to IB account PnL streaming and wire to TraderState.
+
+    Updates ``state.ib_daily_pnl``, ``state.ib_unrealized_pnl``,
+    ``state.ib_realized_pnl`` in real time via IB's ``reqPnL`` callback.
+
+    Args:
+        connector: Connected IBKRConnector.
+        state: TraderState with ib_*_pnl fields.
+        log: Logger (falls back to module logger).
+    """
+    _log = log or logger
+
+    def on_pnl(daily: float | None, unrealized: float | None, realized: float | None) -> None:
+        state.ib_daily_pnl = daily
+        state.ib_unrealized_pnl = unrealized
+        state.ib_realized_pnl = realized
+
+    req_id = connector.subscribe_pnl(on_pnl_update=on_pnl)
+    if req_id is not None:
+        _log.info("PnL streaming active (reqId=%s)", req_id)
+    else:
+        _log.warning("PnL streaming not available — using calculated P&L only")
+
+
+# =========================================================================
 # START ORDER MONITOR
 # =========================================================================
 

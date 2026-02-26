@@ -22,6 +22,7 @@ Created: 2026-02-11
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import time as _time_mod_global
 from collections.abc import Callable
@@ -217,6 +218,8 @@ def execute_entry(
     use_adaptive_orders: bool = False,
     adaptive_timeout: int = 45,
     use_native_trailing: bool = False,
+    use_real_commissions: bool = False,
+    commission_report_timeout: int = 2,
 ) -> tuple[bool, tuple[bool, str] | None]:
     """Execute an entry: size, place IB bracket order, create bridge.
 
@@ -940,6 +943,22 @@ def execute_entry(
                 stop_loss,
             )
 
+    # ── Real commission (overwrite estimate if available) ─────────────
+    if not dry_run and order_manager and use_real_commissions and parent_order_id:
+        real_comm = order_manager.get_real_commission(
+            parent_order_id,
+            timeout=commission_report_timeout,
+        )
+        if real_comm is not None:
+            logger.info(
+                "[ENTRY] %s: Real commission $%.4f (est: $%.4f)",
+                symbol,
+                real_comm,
+                commission,
+            )
+            commission = real_comm
+            position = dataclasses.replace(position, entry_commission=real_comm)
+
     # ── Create Bridge ─────────────────────────────────────────────────
     bridge = IBPositionBridge(
         position=position,
@@ -950,6 +969,7 @@ def execute_entry(
             state="OPEN",
             current_trail_amount=trailing_amount or 0.0,
             is_native_trailing=trailing_amount is not None and sl_order_id is not None,
+            ib_entry_commission=commission if (not dry_run and order_manager) else 0.0,
         ),
         last_ib_stop_price=stop_loss,
     )

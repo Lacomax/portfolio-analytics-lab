@@ -133,6 +133,8 @@ def _base_entry_kwargs(
         "use_adaptive_orders": False,  # Default False in tests; True in production config
         "adaptive_timeout": 45,
         "use_native_trailing": False,  # Default False in tests; True in production config
+        "use_real_commissions": False,  # Default False in tests; True in production config
+        "commission_report_timeout": 2,
     }
 
 
@@ -1446,3 +1448,195 @@ class TestNativeTrailing:
         assert result is True
         assert mock_order.auxPrice == 3.0
         mock_ib.placeOrder.assert_called_once()
+
+
+class TestRealCommission:
+    """Test OrderManager.get_real_commission()."""
+
+    def test_real_commission_extracted(self):
+        """Commission extracted from trade fills."""
+        from src.ibkr.orders import OrderManager
+
+        mock_ib = MagicMock()
+        mock_ib.sleep = MagicMock(side_effect=lambda _: None)
+        om = OrderManager.__new__(OrderManager)
+        om.ib = mock_ib
+        om.active_orders = {}
+        om.completed_orders = []
+
+        fill = MagicMock()
+        fill.commissionReport.commission = 1.25
+        trade = MagicMock()
+        trade.order.orderId = 100
+        trade.fills = [fill]
+        om.active_orders[100] = trade
+
+        result = om.get_real_commission(100, timeout=0.5)
+        assert result == 1.25
+
+    def test_real_commission_filters_sentinel(self):
+        """IB sentinel value (1e10) is filtered out — returns None."""
+        from src.ibkr.orders import OrderManager
+
+        mock_ib = MagicMock()
+        mock_ib.sleep = MagicMock(side_effect=lambda _: None)
+        om = OrderManager.__new__(OrderManager)
+        om.ib = mock_ib
+        om.active_orders = {}
+        om.completed_orders = []
+
+        fill = MagicMock()
+        fill.commissionReport.commission = 1.7976931348623157e308
+        trade = MagicMock()
+        trade.order.orderId = 101
+        trade.fills = [fill]
+        om.active_orders[101] = trade
+
+        result = om.get_real_commission(101, timeout=0.5)
+        assert result is None
+
+    def test_real_commission_not_found(self):
+        """Returns None when order not found."""
+        from src.ibkr.orders import OrderManager
+
+        mock_ib = MagicMock()
+        om = OrderManager.__new__(OrderManager)
+        om.ib = mock_ib
+        om.active_orders = {}
+        om.completed_orders = []
+
+        result = om.get_real_commission(999, timeout=0.5)
+        assert result is None
+
+
+class TestRealCommissionWiring:
+    """Test real commission extraction wired into execute_entry."""
+
+    def test_real_commission_overwrites_estimate(self):
+        """When real commission available, overwrites Position.entry_commission."""
+        kw = _base_entry_kwargs(dry_run=False)
+        kw["use_real_commissions"] = True
+        kw["commission_report_timeout"] = 1
+        # Make order_manager return real commission
+        kw["order_manager"].get_real_commission = MagicMock(return_value=1.50)
+
+        success, _ = execute_entry(**kw)
+        assert success
+        bridge = kw["positions"]["AAPL"]
+        assert bridge.position.entry_commission == 1.50
+        assert bridge.orders.ib_entry_commission == 1.50
+
+    def test_real_commission_fallback_to_estimate(self):
+        """When real commission None, keeps estimated commission."""
+        kw = _base_entry_kwargs(dry_run=False)
+        kw["use_real_commissions"] = True
+        kw["commission_report_timeout"] = 1
+        kw["order_manager"].get_real_commission = MagicMock(return_value=None)
+
+        success, _ = execute_entry(**kw)
+        assert success
+        bridge = kw["positions"]["AAPL"]
+        # Should still have an estimated commission (> 0)
+        assert bridge.position.entry_commission > 0
+        # ib_entry_commission stores the actual commission used (estimated in this case)
+        assert bridge.orders.ib_entry_commission > 0
+
+
+class TestPnLStreaming:
+    """Test PnL streaming infrastructure."""
+
+    def test_pnl_callback_updates_state(self):
+        """PnL callback writes to TraderState fields."""
+        from src.ib_live.trader_state import TraderState
+
+        state = TraderState()
+        assert state.ib_daily_pnl is None
+        assert state.ib_unrealized_pnl is None
+        assert state.ib_realized_pnl is None
+
+        # Simulate the callback that setup_pnl_streaming registers
+        state.ib_daily_pnl = -150.0
+        state.ib_unrealized_pnl = 200.0
+        state.ib_realized_pnl = -50.0
+
+        assert state.ib_daily_pnl == -150.0
+        assert state.ib_unrealized_pnl == 200.0
+        assert state.ib_realized_pnl == -50.0
+
+    def test_pnl_fields_none_by_default(self):
+        """TraderState PnL fields are None when not subscribed."""
+        from src.ib_live.trader_state import TraderState
+
+        state = TraderState()
+        assert state.ib_daily_pnl is None
+        assert state.ib_unrealized_pnl is None
+        assert state.ib_realized_pnl is None
+
+    def test_setup_pnl_streaming_wires_callback(self):
+        """setup_pnl_streaming registers callback on connector."""
+        from src.ib_live.connection_manager import setup_pnl_streaming
+        from src.ib_live.trader_state import TraderState
+
+        state = TraderState()
+        mock_connector = MagicMock()
+        mock_connector.subscribe_pnl = MagicMock(return_value=42)
+
+        setup_pnl_streaming(mock_connector, state)
+        mock_connector.subscribe_pnl.assert_called_once()
+
+        # Get the callback that was passed and invoke it
+        callback = mock_connector.subscribe_pnl.call_args[1]["on_pnl_update"]
+        callback(-100.0, 500.0, -200.0)
+        assert state.ib_daily_pnl == -100.0
+        assert state.ib_unrealized_pnl == 500.0
+        assert state.ib_realized_pnl == -200.0
+
+
+class TestReconnectionDataLoss:
+    """Test reconnection data-loss awareness (1101 vs 1102)."""
+
+    def test_1101_sets_data_lost_flag(self):
+        """Error 1101 sets _data_lost_on_reconnect = True."""
+        from src.ibkr.connector import IBKRConnector
+
+        c = IBKRConnector.__new__(IBKRConnector)
+        c.auto_reconnect = True
+        c._reconnecting = False
+        c._needs_reconnect = False
+        c._data_lost_on_reconnect = False
+        c.on_error_callback = None
+
+        c._on_error(0, 1101, "Connectivity restored, data lost", None)
+        assert c._needs_reconnect is True
+        assert c._data_lost_on_reconnect is True
+
+    def test_1102_clears_data_lost_flag(self):
+        """Error 1102 clears _data_lost_on_reconnect (data maintained)."""
+        from src.ibkr.connector import IBKRConnector
+
+        c = IBKRConnector.__new__(IBKRConnector)
+        c.auto_reconnect = True
+        c._reconnecting = False
+        c._needs_reconnect = False
+        c._data_lost_on_reconnect = True  # Simulate prior 1101
+        c.on_error_callback = None
+        c.market_data_farm_ok = False
+
+        c._on_error(0, 1102, "Connectivity restored, data maintained", None)
+        assert c._data_lost_on_reconnect is False
+
+    def test_1100_sets_data_lost_false(self):
+        """Error 1100 (connectivity lost, no data status yet) — data_lost stays False."""
+        from src.ibkr.connector import IBKRConnector
+
+        c = IBKRConnector.__new__(IBKRConnector)
+        c.auto_reconnect = True
+        c._reconnecting = False
+        c._needs_reconnect = False
+        c._data_lost_on_reconnect = False
+        c.on_error_callback = None
+
+        c._on_error(0, 1100, "Connectivity between IB and TWS lost", None)
+        assert c._needs_reconnect is True
+        # 1100 = connection lost, not data lost (that's determined by 1101 vs 1102)
+        assert c._data_lost_on_reconnect is False

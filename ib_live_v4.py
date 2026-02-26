@@ -220,6 +220,9 @@ class IBLiveTraderV4:
         self.use_adaptive_orders = ib_cfg.use_adaptive_orders
         self.adaptive_timeout = ib_cfg.adaptive_timeout
         self.use_native_trailing = ib_cfg.use_native_trailing
+        self.use_real_commissions = ib_cfg.use_real_commissions
+        self.commission_report_timeout = ib_cfg.commission_report_timeout
+        self.ib_pnl_streaming = ib_cfg.ib_pnl_streaming
 
         # ── Persistent Thread Pool ──────────────────────────────────────
         self._fetch_executor = ThreadPoolExecutor(max_workers=4)
@@ -528,6 +531,18 @@ class IBLiveTraderV4:
         )
         result = scanner.scan_and_enter(ctx)
 
+        # Log IB PnL divergence for monitoring (no behavior change)
+        if self.state.ib_daily_pnl is not None and self.state.day_start_equity > 0:
+            our_daily = self.state.equity - self.state.day_start_equity
+            ib_daily = self.state.ib_daily_pnl
+            if abs(our_daily) > 10 and abs(our_daily - ib_daily) / abs(our_daily) > 0.20:
+                self.logger.warning(
+                    "[PNL_DIVERGENCE] Our daily=$%.2f vs IB daily=$%.2f (%.0f%% diff)",
+                    our_daily,
+                    ib_daily,
+                    abs(our_daily - ib_daily) / abs(our_daily) * 100,
+                )
+
         # Apply state updates from scanner
         self._cb_notified = result["cb_notified"]
         self._cb_reason = result.get("cb_reason", "")
@@ -752,6 +767,8 @@ class IBLiveTraderV4:
                 use_adaptive_orders=self.use_adaptive_orders,
                 adaptive_timeout=self.adaptive_timeout,
                 use_native_trailing=self.use_native_trailing,
+                use_real_commissions=self.use_real_commissions,
+                commission_report_timeout=self.commission_report_timeout,
             )
             if success:
                 self._recalculate_equity()
@@ -900,6 +917,10 @@ class IBLiveTraderV4:
 
         # Start order monitor (Layer 2)
         self._start_order_monitor()
+
+        # PnL streaming (reqPnL for account-level daily/unrealized/realized P&L)
+        if not self.dry_run and self.connector and self.ib_pnl_streaming:
+            connection_manager.setup_pnl_streaming(self.connector, self.state, log=self.logger)
 
         # Notify startup
         mode = "DRY RUN" if self.dry_run else "LIVE"

@@ -1186,6 +1186,58 @@ class OrderManager:
         logger.warning(f"Order {order_id} fill timeout ({timeout}s): status={status}")
         return False
 
+    def get_real_commission(self, order_id: int, timeout: float = 2.0) -> float | None:
+        """Extract real commission from IB fill reports.
+
+        After a fill, IB sends commissionReport asynchronously (typically
+        0.5-2s after fill).  This polls until the report arrives or timeout.
+
+        Args:
+            order_id: Parent order ID.
+            timeout: Max seconds to wait for commission report.
+
+        Returns:
+            Total commission in USD, or None if no report received.
+        """
+        trade = self.active_orders.get(order_id)
+        if not trade:
+            for ct in self.completed_orders:
+                if ct.order.orderId == order_id:
+                    trade = ct
+                    break
+        if not trade:
+            return None
+
+        start = _time.time()
+        while _time.time() - start < timeout:
+            if trade.fills:
+                total: float = float(
+                    sum(
+                        f.commissionReport.commission
+                        for f in trade.fills
+                        if f.commissionReport and f.commissionReport.commission < 1e6
+                    )
+                )
+                if total > 0:
+                    return total
+            try:
+                self.ib.sleep(0.3)
+            except Exception:
+                _time.sleep(0.3)
+
+        # Final check after timeout
+        if trade.fills:
+            total = float(
+                sum(
+                    f.commissionReport.commission
+                    for f in trade.fills
+                    if f.commissionReport and f.commissionReport.commission < 1e6
+                )
+            )
+            if total > 0:
+                return total
+        return None
+
     def get_order_status(self, order_id: int) -> OrderInfo | None:
         """
         Obtiene el estado de una orden

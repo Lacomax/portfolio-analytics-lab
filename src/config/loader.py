@@ -729,6 +729,9 @@ class Config:
             adaptive_priority=c.get("adaptive_priority", "Normal"),
             adaptive_timeout=c.get("adaptive_timeout", 45),
             use_native_trailing=c.get("use_native_trailing", True),
+            use_real_commissions=c.get("use_real_commissions", True),
+            commission_report_timeout=c.get("commission_report_timeout", 2),
+            ib_pnl_streaming=c.get("ib_pnl_streaming", True),
             data_source=IBDataSourceConfig(
                 prefer_ib=ds.get("prefer_ib", False),
                 cache_ttl_seconds=ds.get("cache_ttl_seconds", 300),

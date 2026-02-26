@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.96.0 (2026-02-26) — Phase 3: Real Commissions + PnL Streaming + Reconnect Enhancement
+
+### Added
+- **Real IB commission reports**: After fill, `get_real_commission()` extracts actual commission from `trade.fills[].commissionReport` (2s timeout, filters IB sentinel 1e308). Overwrites estimated commission on Position when available. Stored on `IBOrderState.ib_entry_commission`. Config: `use_real_commissions: true`, `commission_report_timeout: 2`.
+- **IB PnL streaming**: `connector.subscribe_pnl()` subscribes to `ib.reqPnL()` for real-time account-level daily/unrealized/realized P&L. Stored on `TraderState.ib_daily_pnl/ib_unrealized_pnl/ib_realized_pnl`. Scanner logs `[PNL_DIVERGENCE]` warning when IB vs calculated PnL differ >20%. Config: `ib_pnl_streaming: true`.
+- **Reconnection data-loss awareness**: Error 1101 (data lost) sets `_data_lost_on_reconnect` flag, distinguishing from 1102 (data maintained). Logged after reconnection for callers to re-verify orders. Property `connector.data_lost_on_reconnect` exposed for callers.
+- **`setup_pnl_streaming()`** in `connection_manager.py` wires connector PnL callback to TraderState.
+
+### Files Modified
+- `src/ibkr/orders.py` — `get_real_commission()` method (~35 LOC)
+- `src/ibkr/connector.py` — `subscribe_pnl()` + `_on_pnl_update()` + `_data_lost_on_reconnect` flag (~50 LOC)
+- `src/ib_live/trader_state.py` — 3 new PnL fields
+- `src/ib_live/entry_executor.py` — Real commission extraction post-fill + 2 new params
+- `src/ib_live/connection_manager.py` — `setup_pnl_streaming()` function (~20 LOC)
+- `ib_live_v4.py` — Config wiring + PnL streaming + divergence logging
+- `config.yaml` + `src/config/dataclasses.py` + `src/config/loader.py` — 3 new fields (3-file sync)
+- `tests/test_ib_entry_executor.py` — 11 new tests (commission + PnL + reconnection)
+
 ## v3.95.0 (2026-02-26) — Phase 2: Native IB Trailing Stops
 
 ### Added

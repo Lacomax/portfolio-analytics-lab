@@ -184,6 +184,12 @@ class IBKRConnector:
         # calling blocking reconnect() from within the ib_async event loop
         # callback, which causes "This event loop is already running" (v3.59.2).
         self._needs_reconnect: bool = False
+        # Data-loss awareness: 1101 = data lost, 1102 = data maintained
+        self._data_lost_on_reconnect: bool = False
+
+        # PnL streaming (reqPnL)
+        self._pnl_callback: Callable[..., None] | None = None
+        self._pnl_req_id: int | None = None
 
         # Register cleanup on process exit
         self._register_cleanup()
@@ -505,7 +511,11 @@ class IBKRConnector:
 
         # Try to reconnect
         try:
-            return self.connect()
+            result = self.connect()
+            if result and self._data_lost_on_reconnect:
+                logger.warning("[RECONNECT] Data lost (1101/504) — callers should re-verify orders")
+            self._data_lost_on_reconnect = False  # Reset after reconnect attempt
+            return result
         except IBKRConnectionError as e:
             logger.error(f"[ERR] Reconnection failed: {e}")
             return False
@@ -547,6 +557,52 @@ class IBKRConnector:
             return self.connect()
         finally:
             self._reconnecting = False
+
+    @property
+    def data_lost_on_reconnect(self) -> bool:
+        """True if last reconnect was 1101/504 (data lost), False if 1102 (maintained)."""
+        return self._data_lost_on_reconnect
+
+    # =========================================================================
+    # PnL STREAMING
+    # =========================================================================
+
+    def subscribe_pnl(self, on_pnl_update: Callable[..., None] | None = None) -> int | None:
+        """Subscribe to account-level PnL streaming via reqPnL.
+
+        IB streams ``(dailyPnL, unrealizedPnL, realizedPnL)`` in real time.
+
+        Args:
+            on_pnl_update: Callback ``(daily, unrealized, realized) -> None``.
+
+        Returns:
+            Request ID for cancellation, or None on failure.
+        """
+        if not self.is_connected():
+            logger.error("Cannot subscribe PnL: not connected")
+            return None
+        try:
+            self._pnl_callback = on_pnl_update
+            self._pnl_req_id = self.ib.client.getReqId()
+            account = self.account_id or ""
+            self.ib.reqPnL(account, "")
+            self.ib.pnlEvent += self._on_pnl_update
+            logger.info("PnL streaming subscribed for account %s", account)
+            return self._pnl_req_id
+        except Exception:
+            logger.warning("Failed to subscribe PnL", exc_info=True)
+            return None
+
+    def _on_pnl_update(self, entry: Any) -> None:
+        """Callback for reqPnL updates from IB."""
+        try:
+            daily = getattr(entry, "dailyPnL", None)
+            unrealized = getattr(entry, "unrealizedPnL", None)
+            realized = getattr(entry, "realizedPnL", None)
+            if self._pnl_callback:
+                self._pnl_callback(daily, unrealized, realized)
+        except Exception:
+            logger.debug("PnL update error", exc_info=True)
 
     def get_account_summary(self) -> AccountInfo | None:
         """
@@ -907,6 +963,9 @@ class IBKRConnector:
                 self.market_data_farm_ok = True
             elif errorCode in (2103, 2105, 2107, 2108):
                 self.market_data_farm_ok = False
+            # 1102: Connectivity restored, data MAINTAINED — clear data-loss flag
+            if errorCode == 1102:
+                self._data_lost_on_reconnect = False
             return
 
         # Error 326: client ID already in use — set flag for connect() loop
@@ -926,10 +985,13 @@ class IBKRConnector:
         critical_errors = [504, 1100, 1101]
         if errorCode in critical_errors and self.auto_reconnect and not self._reconnecting:
             self._needs_reconnect = True
+            # 1101 = data lost (must re-verify orders), 1100/504 = assume data lost
+            self._data_lost_on_reconnect = errorCode in (1101, 504)
             logger.error(
                 "Critical error %d detected — deferred reconnect "
-                "flag set (will reconnect on next ensure_connected())",
+                "flag set (data_lost=%s, will reconnect on next ensure_connected())",
                 errorCode,
+                self._data_lost_on_reconnect,
             )
 
         if self.on_error_callback:

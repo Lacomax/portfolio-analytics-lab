@@ -976,6 +976,9 @@ class IBLiveV4Config:
     adaptive_priority: str = "Normal"  # Patient / Normal / Urgent
     adaptive_timeout: int = 45  # Seconds before MKT fallback
     use_native_trailing: bool = True  # Use IB native TRAIL orders for SL bracket child
+    use_real_commissions: bool = True  # Use IB commission reports when available
+    commission_report_timeout: int = 2  # Seconds to wait for IB commission report after fill
+    ib_pnl_streaming: bool = True  # Subscribe to IB reqPnL for account-level P&L
     data_source: IBDataSourceConfig = field(default_factory=IBDataSourceConfig)
 
 

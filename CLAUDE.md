@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-26**: v3.96.0 — Phase 3: Real IB commissions (`get_real_commission()` from `trade.fills[].commissionReport`, 2s timeout) + PnL streaming (`reqPnL` → TraderState, divergence logging) + reconnect data-loss awareness (1101 vs 1102 flag). 11 new tests.
 **2026-02-26**: v3.95.0 — Phase 2: Native IB trailing stops. Entry creates `TRAIL` bracket (`auxPrice` = ATR×mult) instead of `STP`. Exit engine tightens trail at profit tiers via `modify_trailing_amount()`. Breakeven falls back to software-managed. 60s polling gap eliminated for stocks/ETFs/futures.
 **2026-02-26**: v3.94.0 — Phase 1: Adaptive algo entries (`algoStrategy='Adaptive'` on LMT) for better fills + `reqGlobalCancel()` atomic kill switch in `--close-all` and `STOP_TRADING`. Config: `use_adaptive_orders: true`, `adaptive_timeout: 45`. 3,471 tests green.
-**2026-02-26**: v3.93.0 — Fix IBJP225-CFD infinite retry loop (Bug #110). `IBKRInsufficientFundsError` propagated from `create_order()` → cached in `entry_rejection_cache` (24h TTL). Was 262 errors/6h (95% of IB errors). 3,464 tests green.
 
 ---
 

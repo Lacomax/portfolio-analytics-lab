@@ -45,5 +45,10 @@ class TraderState:
     day_start_equity: float = 10_000.0
     day_start_date: str = ""
 
+    # IB-reported PnL (from reqPnL streaming, None = not subscribed)
+    ib_daily_pnl: float | None = None
+    ib_unrealized_pnl: float | None = None
+    ib_realized_pnl: float | None = None
+
     # Thread safety: acquire around batch reads (save_state) or writes
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
