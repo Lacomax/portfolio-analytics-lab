@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.93.0 (2026-02-26) — Fix IBJP225-CFD Infinite Retry Loop (Bug #110)
+
+### Fixed
+- **Buying power rejection not cached (Bug #110)**: `orders.py` `create_order()` caught `IBKRInsufficientFundsError` with a generic `except Exception` and returned `None`, hiding the reason. `_place_and_retry()` retried after 3s (pointless), `entry_executor` returned `False` without caching. Scanner retried every 5-min cycle — 262 ERROR lines in 6h for IBJP225-CFD (95% of all IB errors).
+- **Fix**: `IBKRInsufficientFundsError` now propagates from `create_order()` through `_place_and_retry()`. `entry_executor` catches it, logs a SKIP decision with required/available amounts, and caches the symbol in `entry_rejection_cache` (24h TTL).
+
+### Files Modified
+- `src/ibkr/orders.py` — Let `IBKRInsufficientFundsError` propagate (2 lines)
+- `src/ib_live/entry_executor.py` — Import + catch + cache buying power error (~20 lines)
+- `tests/test_ib_entry_executor.py` — Add `TestBuyingPowerRejection` (1 test)
+- `docs/BUG_PREVENTION.md` — Add pattern #111
+- 3,464 tests green
+
 ## v3.92.0 (2026-02-25) — IB Exclude Cleanup: Forex Fix + STLAM.MI + India ADRs (Bug #109)
 
 ### Fixed

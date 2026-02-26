@@ -1267,6 +1267,15 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: Before adding new international stocks, verify the exchange is accessible from the account's regulatory jurisdiction. Key restrictions: NSE (India-only), SSE/SZSE (China A-shares, restricted).
 - **Related**: HK/TW/SG/UCITS ETF Error 200 is typically a trading permissions issue (fixable in Client Portal), NOT a regulatory restriction.
 
+## 111. Insufficient Buying Power Not Cached — Infinite Retry Loop (v3.93.0)
+
+- **Pattern**: `orders.py` `create_order()` catches `IBKRInsufficientFundsError` with a generic `except Exception` and returns `None`. The caller (`_place_and_retry()`) retries after 3s (pointless — buying power won't change in 3s), then `entry_executor` returns `False` without caching the rejection. The scanner has no cache entry, so it retries every 5-minute cycle. Result: 262 ERROR lines in 6 hours for IBJP225-CFD (Nikkei 225 CFD).
+- **Severity**: MEDIUM — No incorrect trades, but 95% of IB Live errors were from this one symbol. Floods logs, wastes API calls.
+- **Root cause**: `orders.py` generic `except Exception` swallowed `IBKRInsufficientFundsError`. The pre-check uses notional value (`price * quantity`) instead of margin cost for CFDs, so the buying power check is too strict.
+- **Fix**: Let `IBKRInsufficientFundsError` propagate from `create_order()` through `_place_and_retry()`. `entry_executor` catches it, logs a SKIP decision, and caches the symbol in `entry_rejection_cache` (24h TTL). Scanner skips cached symbols.
+- **Rule**: Specific exception types that indicate a persistent condition (insufficient funds, permissions, contract not found) must propagate to callers for caching. NEVER swallow them with generic `except Exception`. The pattern: `except SpecificError: raise` before `except Exception`.
+- **Related**: Bug #13 (IB orders async), entry_rejection_cache pattern (Error 200, lot-size validation).
+
 ---
 
 ## Test Conventions

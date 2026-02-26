@@ -592,6 +592,8 @@ class OrderManager:
         Returns:
             Order ID si exitoso, None si falla
         """
+        from src.ibkr.exceptions import IBKRInsufficientFundsError
+
         try:
             # Validar request (raises on failure)
             self._validate_order_request(order_request)
@@ -708,6 +710,8 @@ class OrderManager:
 
             return int(parent_order_id)
 
+        except IBKRInsufficientFundsError:
+            raise  # Propagate — caller must cache rejection
         except Exception as e:
             logger.error(f"❌ Error placing order: {e}")
             return None

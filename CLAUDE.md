@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-26**: v3.93.0 — Fix IBJP225-CFD infinite retry loop (Bug #110). `IBKRInsufficientFundsError` propagated from `create_order()` → cached in `entry_rejection_cache` (24h TTL). Was 262 errors/6h (95% of IB errors). 3,464 tests green.
 **2026-02-25**: v3.92.0 — IB Exclude cleanup: Forex `Forex(pair=...)` fix (Bug #109), STLAM.MI `ib_exchange: "BVME"`, remove 11 untradeable symbols (10 .NS + 6861.T), add 4 India ADRs (INFY/HDB/IBN/WIT). Registry 431→424. 3,463 tests green.
 **2026-02-25**: v3.91.0 — CRITICAL: Stop direction validation + OrderMonitor CLOSING on fill (Bug #106). BN.PA bracket stop → phantom SHORT. Fix: reject stop on wrong side + fire callback on fill. IB heartbeat multi-point writes (Bug #108): pre-scan + mid-scan + mid-qualification every 100 symbols. 3,463 tests green.
-**2026-02-25**: v3.90.0 — Min profit/fee ratio filter (3x, rejects tiny cash-starved entries), physical delivery futures roll_days 5→15 (26 commodities/treasuries/metals), /analyze futures Yahoo ticker fix + 4h resample. 3,459 tests green.
 
 ---
 
@@ -340,6 +340,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 22. **IB heartbeat stale during long operations (v3.91.0)**: Scan (8-9 min) and qualification (3+ min) block main loop. Must write heartbeat pre-scan, mid-scan, and mid-qualification (every 100 symbols) via `heartbeat_fn` callbacks.
 23. **Forex(symbol=, currency=) fails qualifyContracts (v3.92.0)**: Use `Forex(pair="EURUSD", exchange="IDEALPRO")` — NOT `Forex(symbol="EUR", currency="USD")`. The `symbol+currency` kwarg approach silently fails. See also Bug #72.
 24. **NSE stocks restricted to Indian residents (v3.92.0)**: SEBI restricts. Use NYSE ADRs instead (INFY, HDB, IBN, WIT). Verify exchange jurisdiction before adding international stocks.
+25. **Buying power rejection not cached (v3.93.0)**: `create_order()` generic `except Exception` swallowed `IBKRInsufficientFundsError` → returned `None` → scanner retried every 5 min (262 errors/6h). Fix: propagate exception, cache in `entry_rejection_cache` (24h TTL). Rule: specific persistent-condition exceptions must propagate, never be swallowed by generic handlers.
 
 ---
 

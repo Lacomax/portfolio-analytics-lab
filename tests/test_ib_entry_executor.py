@@ -1178,3 +1178,55 @@ class TestLimitOrderFeature:
         assert success
         first_req = om.create_order.call_args_list[0][0][0]
         assert first_req.order_type == OrderType.LIMIT
+
+
+# =============================================================================
+# 10. TestBuyingPowerRejection — Bug #110
+# =============================================================================
+
+
+class TestBuyingPowerRejection:
+    """IBKRInsufficientFundsError must be cached, not retried every 5 min."""
+
+    @patch("src.ib_live.entry_executor.calculate_commission", return_value=1.0)
+    @patch("src.ib_live.entry_executor.get_fx_rate", return_value=1.0)
+    @patch("src.ib_live.entry_executor.round_to_tick_size", side_effect=lambda p, **kw: p)
+    def test_buying_power_rejection_is_cached(self, _rts, _fx, _comm):
+        """When create_order raises IBKRInsufficientFundsError, symbol must be
+        added to entry_rejection_cache and execute_entry must return False."""
+        from src.ibkr.exceptions import IBKRInsufficientFundsError
+
+        om = _make_order_manager()
+        om.create_order.side_effect = IBKRInsufficientFundsError(
+            "Insufficient buying power",
+            required=25000.0,
+            available=8000.0,
+            symbol="IBJP225-CFD",
+        )
+        kwargs = _base_entry_kwargs(symbol="IBJP225-CFD", shares=1.0, order_manager=om)
+        kwargs["signal"] = _make_signal(
+            symbol="IBJP225-CFD", price=38000.0, stop_loss=37500.0, target=39500.0
+        )
+        kwargs["contract_cache"]["IBJP225-CFD"] = MagicMock()
+
+        # Clear the cache before test
+        from src.ib_live.scanner import entry_rejection_cache
+
+        entry_rejection_cache.pop("IBJP225-CFD", None)
+
+        success, _ = execute_entry(**kwargs)
+
+        assert not success
+        # Symbol must be in rejection cache
+        assert "IBJP225-CFD" in entry_rejection_cache
+        # log_decision_fn must be called with SKIP + buying power reason
+        kwargs["log_decision_fn"].assert_called()
+        reason = kwargs["log_decision_fn"].call_args[0][2]
+        assert "buying power" in reason.lower()
+        assert "$25000" in reason
+        assert "$8000" in reason
+        # create_order must only be called ONCE (no retry)
+        assert om.create_order.call_count == 1
+
+        # Cleanup
+        entry_rejection_cache.pop("IBJP225-CFD", None)

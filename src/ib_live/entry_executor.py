@@ -44,6 +44,7 @@ from src.core.symbol_registry import (
 )
 from src.core.types import Position
 from src.ib_live.helpers import get_contract, whatif_check
+from src.ibkr.exceptions import IBKRInsufficientFundsError
 from src.ibkr.orders import (
     OrderRequest,
     OrderType,
@@ -652,7 +653,12 @@ def execute_entry(
             )
 
         def _place_and_retry(req: OrderRequest) -> int | None:
-            """Place order, retry once after 3s on None return."""
+            """Place order, retry once after 3s on None return.
+
+            IBKRInsufficientFundsError propagates uncaught — buying power
+            won't change in 3s, so retrying is pointless.  The caller
+            catches and caches the rejection.
+            """
             import time as _time_mod
 
             oid = order_manager.create_order(req)
@@ -662,7 +668,25 @@ def execute_entry(
                 oid = order_manager.create_order(req)
             return oid
 
-        parent_order_id = _place_and_retry(order_req)
+        try:
+            parent_order_id = _place_and_retry(order_req)
+        except IBKRInsufficientFundsError as e:
+            req_amt = e.required if e.required is not None else 0.0
+            avail_amt = e.available if e.available is not None else 0.0
+            log_decision_fn(
+                "SKIP",
+                symbol,
+                f"IB buying power rejected: need ${req_amt:.0f}, have ${avail_amt:.0f}",
+                None,
+            )
+            from src.ib_live.scanner import entry_rejection_cache
+
+            entry_rejection_cache[symbol] = _time_mod_global.time()
+            logger.info(
+                "[REJECT_CACHE] %s: cached buying power rejection for 24h",
+                symbol,
+            )
+            return False, crypto_update
         if not parent_order_id:
             log_decision_fn("SKIP", symbol, "Order placement failed (after retry)", None)
             if notify_fn:
