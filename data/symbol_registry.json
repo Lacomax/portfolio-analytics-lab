@@ -5816,7 +5816,7 @@
     "market_group": "european",
     "yahoo": "STLAM.MI",
     "ib_symbol": "STLAM",
-    "ib_exchange": "BVME",
+    "ib_exchange": "AEB",
     "ib_sec_type": "STK",
     "currency": "EUR",
     "market_hours": "EU",

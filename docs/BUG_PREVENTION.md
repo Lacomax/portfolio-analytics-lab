@@ -1296,6 +1296,14 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: Always set `RequestTimeout` to a non-zero value when creating `ib_async.IB()` objects. 10s is reasonable for contract qualification; increase for long operations.
 - **Related**: Bug #112 (event loop crash prevented qualification from even starting).
 
+## 114. IB primaryExchange by Country of Registration, Not Listing (v3.100.1)
+
+- **Pattern**: IB's `primaryExchange` for cross-listed stocks is determined by the **country of company registration** (ISIN prefix), not where the stock trades. Dutch companies (NL ISIN) use `AEB` (Amsterdam), even if they trade on Euronext Milan (.MI). Italian companies (IT ISIN) use `BVME`. Example: Stellantis NV (NL00150001Q9) trades on Milan, Paris, and Amsterdam — `primaryExchange="BVME"` fails with Error 200, but `primaryExchange="AEB"` works. Same pattern: EXOR NV (NL) → AEB, ASML (NL) → AEB, Ferrari NV (NL) → BVME (exception: Ferrari's primary listing is Milan despite NL registration).
+- **Severity**: MEDIUM — Symbol excluded from scanning/trading until fixed.
+- **When it triggers**: Adding cross-listed stocks (multiple Euronext exchanges, same ticker + currency). SMART routing without `primaryExchange` fails due to ambiguity.
+- **Fix**: Check the ISIN prefix and IB's Contract Information Center to determine the correct `primaryExchange`. Don't assume `.MI` → BVME for all stocks.
+- **Rule**: For cross-listed European stocks, always verify `primaryExchange` via IB Contract Information Center (`pennies.interactivebrokers.com/cstools/contract_info/`). Country of registration matters more than trading venue.
+
 ---
 
 ## Test Conventions

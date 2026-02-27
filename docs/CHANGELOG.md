@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.100.1 (2026-02-27) — Fix: STLAM.MI IB Exchange (Bug #109 follow-up)
+
+### Fixed
+- **STLAM.MI Error 200 with `primaryExchange="BVME"`**: Stellantis NV is a **Dutch company** (ISIN: NL00150001Q9). IB classifies Dutch companies under AEB (Euronext Amsterdam), not BVME (Borsa Italiana), even when they trade on Milan. Same pattern as EXOR NV (EXO@AEB) and ASML (ASML@AEB) in IB's contract database. Fix: `ib_exchange: "AEB"` in symbol registry. This creates `Stock("STLAM", "SMART", "EUR", primaryExchange="AEB")` which IB resolves correctly. Previous BVME fix (v3.92.0) worked temporarily but failed after IB tightened contract resolution.
+
+### Files Modified
+- `data/symbol_registry.json` — STLAM.MI `ib_exchange`: "BVME" → "AEB"
+
 ## v3.100.0 (2026-02-27) — Fix: qualifyContracts Infinite Hang (Bug #113)
 
 ### Fixed
