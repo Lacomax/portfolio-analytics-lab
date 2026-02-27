@@ -580,18 +580,19 @@ class TestFormatNotificationMessage:
         assert "Hold:" in msg
 
     def test_cooling_message(self):
-        """COOLING notification formatting."""
+        """COOLING notification formatting — UTC converted to Munich (CET/CEST)."""
         notif = {
             "type": "COOLING",
             "portfolio": "CON",
             "consecutive_losses": 3,
-            "cooling_until": "2026-01-15T12:30:00",
+            # UTC 12:30 = Munich 13:30 (CET = UTC+1 in January)
+            "cooling_until": "2026-01-15T12:30:00+00:00",
         }
         msg = format_notification_message(notif)
         assert "COOLING" in msg
         assert "CON" in msg
         assert "3" in msg
-        assert "12:30" in msg
+        assert "13:30" in msg  # Munich time (CET = UTC+1)
 
     def test_cooling_expired_message(self):
         """COOLING_EXPIRED notification formatting."""

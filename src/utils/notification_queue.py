@@ -552,9 +552,13 @@ def format_notification_message(notif: dict[str, Any]) -> str:
     if notif_type == "COOLING":
         consecutive_losses = notif.get("consecutive_losses", 3)
         cooling_until = notif.get("cooling_until", "")
-        # Parse time and format nicely
+        # Parse time and convert UTC -> Munich (Europe/Berlin)
         try:
             dt = datetime.fromisoformat(cooling_until)
+            munich_tz = pytz.timezone("Europe/Berlin")
+            if dt.tzinfo is None:
+                dt = pytz.utc.localize(dt)
+            dt = dt.astimezone(munich_tz)
             time_str = dt.strftime("%H:%M")
         except (ValueError, TypeError):
             time_str = cooling_until
