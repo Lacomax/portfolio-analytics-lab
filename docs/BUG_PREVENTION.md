@@ -1304,6 +1304,14 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Check the ISIN prefix and IB's Contract Information Center to determine the correct `primaryExchange`. Don't assume `.MI` → BVME for all stocks.
 - **Rule**: For cross-listed European stocks, always verify `primaryExchange` via IB Contract Information Center (`pennies.interactivebrokers.com/cstools/contract_info/`). Country of registration matters more than trading venue.
 
+## 115. Dashboard vs Telegram Sharpe Formula Mismatch (v3.100.2)
+
+- **Pattern**: Dashboard JS `calcSharpe()` computed simple `mean/std` ratio without risk-free rate or annualization. Telegram used `calc_sharpe_ratio()` from `src/utils/trade_stats.py` with risk-free subtraction (5%/250) and `× √250` annualization. Result: dashboard Sharpe was ~15.8x lower than Telegram for identical data (e.g., 0.40 vs 6.22).
+- **Severity**: MEDIUM — Misleading metrics, users see inconsistent numbers across views.
+- **When it triggers**: Any time trades exist. The discrepancy is always present, not conditional.
+- **Fix**: Aligned `calcSharpe()` in `app.js` to match Python's formula: `(mean - rfDaily) / std * sqrt(250)` with `pnl_pct / 100` conversion.
+- **Rule**: Financial metric calculations must have ONE canonical implementation. If Python computes it server-side, send the pre-computed value. If computed client-side, the JS formula MUST mirror the Python formula exactly. Add a comment linking to the source function (e.g., `// Must match calc_sharpe_ratio() in src/utils/trade_stats.py`).
+
 ---
 
 ## Test Conventions

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.100.2 (2026-02-27) — Fix: Dashboard Sharpe Ratio Mismatch
+
+### Fixed
+- **Dashboard `calcSharpe()` formula mismatch with Telegram**: Dashboard JS computed simple `mean/std` ratio (~0.4) while Telegram's `calc_sharpe_ratio()` applies risk-free rate subtraction (5%/250) and annualization (`× √250 ≈ 15.81`). Result: dashboard showed ~15x lower Sharpe than Telegram for identical trade data. Fix: aligned `calcSharpe()` in `app.js` to match Python's canonical formula in `src/utils/trade_stats.py`.
+
+### Files Modified
+- `scripts/dashboard_static/app.js` — `calcSharpe()`: add `÷100` conversion, risk-free subtraction, `× √250` annualization
+
 ## v3.100.1 (2026-02-27) — Fix: STLAM.MI IB Exchange (Bug #109 follow-up)
 
 ### Fixed
