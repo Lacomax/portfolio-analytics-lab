@@ -126,11 +126,17 @@ tail -50 logs/paper_trader_v4.log
 # L4: Reconciliation auto-removes phantom positions after 3 consecutive misses
 # No stock/ETF position is ever unprotected for more than 2 minutes.
 #
-# SPOT CRYPTO uses SOFTWARE-MANAGED stops (v3.40.0):
-# - IB does NOT support bracket orders for spot crypto (Error 10292)
-# - Exit engine checks position.stop_loss vs current_price every ~60s cycle
-# - If ib_live_v4.py crashes, spot crypto positions are UNPROTECTED
-# - Use Telegram /close SYM IB or IB Client Portal to manually close spot crypto
+# STOCKS/ETFs/FUTURES — NATIVE TRAILING STOPS (v3.95.0):
+# - Entry creates an IB native TRAIL bracket (auxPrice = ATR × multiplier)
+# - IB server tracks the trailing stop in real time (no 60s polling gap)
+# - Exit engine tightens trail at profit tiers (+1.5%, +3%) via modify_trailing_amount()
+# - At +1.0% if TRAIL stop is still below entry, falls back to software-managed STP
+# - If modify_trailing_amount() fails, position falls back to software stops automatically
+# Config: use_native_trailing: true (default)
+#
+# SPOT CRYPTO uses SOFTWARE-MANAGED stops (EU IB has no spot crypto — no orders placed):
+# - EU IB paper accounts cannot trade spot crypto; no bracket orders are placed
+# - Max crypto positions: 0 (see CLAUDE.md Trading Rules)
 #
 # CRYPTO FUTURES (MET-FUT) use HARDWARE STOPS (v3.43.0):
 # - CME regulated futures support IB bracket orders (no Error 10292)
@@ -140,13 +146,16 @@ tail -50 logs/paper_trader_v4.log
 # Check V4 logs for stop recovery events:
 tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
 
+# Check native trailing stop tightening events:
+tail -100 logs/ib_live_v4.log | grep "TRAIL\|tighten\|modify_trailing"
+
 # Manual replacement stops (use ib_async, NOT ib_insync):
 python -c "
 from ib_async import IB, Stock, Order
 ib = IB()
 ib.connect('127.0.0.1', 4002, clientId=99)  # Use clientId != 10 (V4's ID)
 
-# Example: Trailing stop for LONG position
+# Example: Native trailing stop for LONG position (v3.95.0 style)
 contract = Stock('GOOGL', 'SMART', 'USD')
 contract.primaryExchange = 'NASDAQ'
 ib.qualifyContracts(contract)
@@ -157,8 +166,8 @@ ib.disconnect()
 "
 
 # Order types:
-# - orderType='STP' + auxPrice=340.0 → Fixed stop at $340
-# - orderType='TRAIL' + auxPrice=1.50 → Trailing stop, $1.50 from price
+# - orderType='TRAIL' + auxPrice=1.50 → Native trailing stop, $1.50 trail from price (v3.95.0 default)
+# - orderType='STP' + auxPrice=340.0 → Fixed stop at $340 (fallback when native trailing fails)
 # - action='SELL' for LONG positions, 'BUY' for SHORT positions
 ```
 
@@ -184,8 +193,14 @@ tail -200 logs/ib_live_v4.log | grep "OrderMonitor thread died"
 # Check for frozen OrderMonitor (alive but not checking):
 tail -200 logs/ib_live_v4.log | grep "MONITOR"
 
-# IB farm status messages (2104/2106/2107/2108/2119/2158) are now INFO, not ERROR.
+# IB farm status messages (2104/2106/2107/2108/2119) are now INFO, not ERROR.
 tail -100 logs/ib_live_v4.log | grep "Farm Status"
+
+# Error 2158 (secdefil disconnected) triggers auto-recovery in v3.100.0:
+# - Sets secdefil_recovered flag when received with 0 symbols
+# - Main loop detects flag → reloads watchlist + re-qualifies contracts
+# - See "IB Error 2158 / secdefil disconnect" section below
+tail -100 logs/ib_live_v4.log | grep "2158\|secdefil\|re-qualif"
 ```
 
 ### IB paper account has stale positions?
@@ -212,8 +227,102 @@ tail -100 logs/ib_live_v4.log | grep "ORPHAN.*STOPPING"
 # Manual check: compare state vs IB positions
 python ib_live_v4.py --status
 
-# Note: Only 8 cryptos work on IB: AAVE, ADA, AVAX, BCH, BTC, LINK, LTC, SOL
-# EUR-based paper accounts may not support crypto at all.
+# Note: EU IB accounts cannot trade spot crypto (no bracket order support, SEBI/exchange
+# restrictions). Max crypto positions = 0. Crypto futures (MET-FUT) are supported.
+```
+
+### IB Error Codes Reference (v3.94.0–v3.100.0)
+
+```bash
+# --- Error 1101 vs 1102 (reconnect, v3.96.0) ---
+# Error 1101 "Connectivity between IB and TWS has been lost" — DATA LOST on reconnect.
+#   - Sets connector.data_lost_on_reconnect = True
+#   - After reconnection, re-verify all open orders (they may have been cancelled by IB)
+#   - Logged as WARNING: "[RECONNECT] data_lost_on_reconnect=True — re-verify orders"
+# Error 1102 "Connectivity has been restored" — DATA MAINTAINED (orders preserved).
+#   - connector.data_lost_on_reconnect = False
+#   - Normal reconnect path; order state is intact
+tail -200 logs/ib_live_v4.log | grep "1101\|1102\|data_lost"
+
+# --- Error 2158 / secdefil disconnect (v3.100.0) ---
+# Symptom: qualifyContracts() starts returning empty results at startup or after restart.
+# Root cause: IB's security definition server (secdefil) is temporarily disconnected.
+# Fix (v3.100.0): Each qualifyContracts() call uses a 10s scoped RequestTimeout.
+#   - TimeoutError → warning log + skip symbol, continue with next
+#   - After 10 consecutive failures → early abort (instead of blocking for 65+ min)
+#   - Error 2158 received with 0 symbols → secdefil_recovered flag set → main loop
+#     reloads watchlist and re-qualifies (deferred, outside event loop)
+tail -100 logs/ib_live_v4.log | grep "2158\|secdefil\|qualify.*timeout\|early abort"
+
+# If bot shows many "qualify timeout" warnings at startup:
+# - Check IB Gateway logs for secdefil connection status
+# - Wait 1-2 minutes for secdefil to reconnect, bot will auto-recover
+# - Or restart IB Gateway if secdefil stays disconnected
+
+# --- Error 322 / account summary subscription leak (known issue, not yet fixed) ---
+# Symptom: After repeated reconnects, IB logs "Error 322: Duplicate ticker ID"
+#   when reqAccountSummary is called again with the same ticker ID.
+# Impact: Account summary data may not refresh after 2nd+ reconnect.
+# Workaround: Restart IB Gateway to clear subscription state.
+tail -100 logs/ib_live_v4.log | grep "Error 322\|Duplicate ticker"
+
+# --- Event loop crash on reconnect (fixed v3.99.0) ---
+# Was: "RuntimeError: This event loop is already running" on every IB reconnect.
+# Root cause: qualifyContracts() called inside connectedEvent callback (loop already running).
+# Fix: Deferred _needs_requalify flag; main loop runs re-qualification outside event loop.
+# If you see this error on versions < v3.99.0, upgrade to resolve.
+tail -100 logs/ib_live_v4.log | grep "event loop already running\|_needs_requalify"
+```
+
+### Adaptive Orders Not Filling / MKT Fallback?
+```bash
+# v3.94.0: Entry orders use IB Adaptive algo (algoStrategy='Adaptive') by default.
+# IB works the bid-ask spread for a better fill price; lmtPrice acts as price cap.
+#
+# Config:
+#   use_adaptive_orders: true
+#   adaptive_priority: Normal   # or Urgent
+#   adaptive_timeout: 45        # seconds before fallback to MKT
+#
+# Check if Adaptive orders are timing out and falling back to MKT:
+tail -100 logs/ib_live_v4.log | grep "ADAPTIVE\|adaptive.*timeout\|MKT fallback"
+
+# Common causes of adaptive timeout:
+# - Market closed / low liquidity → order never fills within 45s
+# - lmtPrice too far from ask → Adaptive can't fill at that cap
+# - Fast-moving market → price moves past lmtPrice before fill
+#
+# If MKT fallback is frequent, increase adaptive_timeout or lower adaptive_priority to Urgent.
+grep "adaptive_timeout\|adaptive_priority" config.yaml
+
+# To disable adaptive orders and use direct MKT:
+# Set use_adaptive_orders: false in config.yaml, then restart
+```
+
+### IB PnL Divergence Warning in Logs?
+```bash
+# v3.96.0 added real-time PnL streaming via IB's reqPnL subscription.
+# The scanner compares IB-reported P&L against the bot's internal calculation.
+# If they differ by >20%, a [PNL_DIVERGENCE] warning is logged.
+#
+# Symptom:
+# WARNING - [PNL_DIVERGENCE] IB daily PnL $X vs calculated $Y (diff Z%)
+#
+# Common causes:
+# 1. Reconnect with data_lost (Error 1101) — IB resets daily PnL counter mid-session
+# 2. Positions open before bot restart — IB has stale fills, bot recalculates from state
+# 3. Real commissions differ from estimated (get_real_commission vs config estimate)
+#
+# This is a WARNING only — the bot continues using its internal calculated P&L.
+# The IB-streamed PnL (ib_daily_pnl) is informational for cross-checking.
+#
+# To check current IB PnL subscription:
+grep "ib_pnl_streaming\|use_real_commissions" config.yaml
+
+# To see recent divergence events:
+grep "PNL_DIVERGENCE" logs/ib_live_v4.log | tail -10
+
+# If divergence persists after reconnect, restart the bot to resync from state file.
 ```
 
 ### IB Gateway Required Settings
@@ -1090,7 +1199,7 @@ pytest tests/test_reddit_strategy.py::test_orb_breakout --showlocals
 # After fix, run all tests
 pytest
 
-# Expected: ~3,411 passed in ~60s
+# Expected: ~3,514 passed in ~60s (8 slow tests deselected by default)
 ```
 
 ---
@@ -1354,7 +1463,7 @@ python paper_trader_v3.py --status
 | `JSON decode error: Expecting property name` | Corrupted JSON | Restore from backup |
 | `Permission denied` | File lock held | Kill zombies |
 | `Insufficient bars (got 20, need 50)` | Not enough data | Check symbol validity |
-| `Max positions (5/5)` | Portfolio full | Wait for exit or close manually |
+| `Max positions (10/10)` | Portfolio full (V4: max 10) | Wait for exit or close manually |
 | `Correlation with X (0.85 > 0.70)` | B1 filter triggered | Wait for position to close |
 | `Cooling period active until HH:MM` | B2 filter after 3 losses | Wait or disable cooling |
 | `Daily loss limit (-2.0%)` | Circuit breaker | Wait until next day |

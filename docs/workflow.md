@@ -69,7 +69,7 @@ Yahoo Finance API
     |
     v
 HybridFetcher (src/market_data/hybrid_fetcher.py)
-    |  - Fetches OHLCV data for all 444 active symbols (452 validated)
+    |  - Fetches OHLCV data for all 416 active symbols (424 validated)
     |  - Automatic retry with exponential backoff
     |  - Thread-pool batch fetching (parallel downloads)
     |
@@ -150,10 +150,21 @@ ib_live_v4:
     cache_ttl: 300      # seconds
 ```
 
+**IB Order Features** (v3.94-v3.98):
+
+| Feature | Config Key | Description |
+|---------|-----------|-------------|
+| Adaptive algo entries (v3.94) | `use_adaptive_orders: true` | `algoStrategy='Adaptive'` on LMT for better fills; falls back to MKT after `adaptive_timeout: 45`s |
+| Native IB trailing stops (v3.95) | `use_native_trailing: true` | Entry creates `TRAIL` bracket (`auxPrice`=ATR×mult); exit engine tightens via `modify_trailing_amount()` instead of software polling |
+| Real commissions (v3.96) | `use_real_commissions: true` | `get_real_commission()` reads `trade.fills[].commissionReport` with 2s timeout |
+| IB PnL streaming (v3.96) | `ib_pnl_streaming: true` | `reqPnL` streams account-level P&L into `TraderState.ib_realized_pnl`; divergence logged |
+| IB Scanner candidates (v3.97) | `ib_scanner_enabled: false` | `reqScannerSubscription` (TOP_PERC_GAIN/MOST_ACTIVE) adds intraday movers to watchlist |
+| Conditional orders (v3.98) | `conditional_orders_enabled: false` | `PriceCondition` order placed when price > `conditional_trigger_pct`% from entry; managed by `ConditionalTracker` with TTL |
+
 **IB Stop Protection** (stocks/ETFs/futures):
 
 ```
-L1: Modify existing bracket stop order on IB
+L1: Modify existing TRAIL/bracket stop order on IB
     |
     +-- fails -->  L2: OrderMonitor detects unhealthy stop
                        |
@@ -191,7 +202,7 @@ The exit engine polls every ~60 seconds and manages stops in-process.
    - (Scan below takes 1-3 min, would delay final save)
 
 5. SCAN FOR SIGNALS
-   - Batch-fetch OHLCV for all 444 symbols via HybridFetcher
+   - Batch-fetch OHLCV for all 416 active symbols via HybridFetcher
    - Score each symbol with UnifiedSignalScorer
    - Build signal flags per portfolio (for Telegram /signals)
    - Write data/v4_signals.json
@@ -357,7 +368,7 @@ tail -50 data/telegram_sent.log
 ### Single Backtest
 
 ```bash
-# Full backtest (all 444 symbols, 4 portfolios)
+# Full backtest (all 416 active symbols, 4 portfolios)
 python backtests/backtest_production_v2.py
 
 # Skip crypto symbols (~54 min saved)
@@ -395,7 +406,7 @@ python backtests/cpcv_multi_portfolio.py --skip-crypto
 
 | Aspect | Production | Backtest |
 |--------|-----------|----------|
-| Symbol processing | All 444 symbols simultaneously per 5-min cycle | All bars of symbol A, then all bars of symbol B (sequential) |
+| Symbol processing | All 416 active symbols simultaneously per 5-min cycle | All bars of symbol A, then all bars of symbol B (sequential) |
 | State resets | Continuous across symbols | Per-symbol (cooldown, consecutive losses, peak equity) |
 | Data source | Live Yahoo/IB API | Cached OHLCV files |
 | Circuit breakers | Cross-symbol drawdown tracking | Per-symbol only (known limitation) |
@@ -454,7 +465,7 @@ tradebot/
 |   |   +-- position_sizer.py   # Equity %, ATR, Kelly, margin sizing
 |   |   +-- commission.py       # Fee calculations
 |   |   +-- trading_config.py   # Frozen config (TradingConfig)
-|   |   +-- symbol_registry.py  # Symbol registry loader (452 symbols, replaces old modules)
+|   |   +-- symbol_registry.py  # Symbol registry loader (431 symbols, replaces old modules)
 |   |   +-- symbol_classifier.py # is_crypto(), is_futures() (deprecated, kept for compat)
 |   |   +-- futures_registry.py # Contract specs (deprecated, kept for generation script)
 |   |   +-- futures_roll.py     # Auto-roll logic
@@ -473,11 +484,11 @@ tradebot/
 |   |   +-- portfolio.py        # Portfolio state container
 |   |   +-- constants.py        # Infrastructure constants
 |   |
-|   +-- ib_live/                # IB Live modules (11 files)
-|   |   +-- scanner.py          # Signal scanning + entry orchestration
-|   |   +-- entry_executor.py   # IB order placement + sizing
+|   +-- ib_live/                # IB Live modules (14 files)
+|   |   +-- scanner.py          # Signal scanning + entry orchestration (IB Scanner v3.97)
+|   |   +-- entry_executor.py   # IB order placement + sizing (Adaptive v3.94, TRAIL v3.95, real commissions v3.96)
 |   |   +-- exit_executor.py    # Trailing stops, exits, partials
-|   |   +-- connection_manager.py # IB connect/reconnect
+|   |   +-- connection_manager.py # IB connect/reconnect + PnL streaming (v3.96)
 |   |   +-- reconciliation.py   # Position sync with IB broker
 |   |   +-- state_manager.py    # Load/save/heartbeat
 |   |   +-- helpers.py          # Price, ATR, contract cache
@@ -485,6 +496,9 @@ tradebot/
 |   |   +-- ib_data_fetcher.py  # 3-tier data cascade
 |   |   +-- status_printer.py   # CLI status output
 |   |   +-- constants.py        # Paths, intervals
+|   |   +-- trader_state.py     # TraderState dataclass + IB PnL fields (v3.96)
+|   |   +-- contract_mapper.py  # Contract qualification helpers
+|   |   +-- conditional_tracker.py # Pending conditional orders with TTL (v3.98)
 |   |
 |   +-- signals/                # Signal scoring
 |   |   +-- unified_scorer.py   # UnifiedSignalScorer (-100 to +100)
@@ -515,7 +529,7 @@ tradebot/
 +-- data/                       # Runtime state (JSON files)
 +-- logs/                       # Rotating log files
 +-- backtests/                  # Backtest scripts
-+-- tests/                      # 3,411 tests
++-- tests/                      # 3,514 tests
 +-- docs/                       # Documentation
 ```
 
@@ -537,7 +551,7 @@ tradebot/
 | `docs/configuration.md` | Complete config.yaml parameter reference |
 | `docs/portfolios.md` | Detailed portfolio strategy documentation |
 | `docs/data_sources.md` | IBKR + Yahoo setup guide |
-| `docs/BUG_PREVENTION.md` | 80 recurring bug patterns + PR checklist |
+| `docs/BUG_PREVENTION.md` | 108 recurring bug patterns + PR checklist |
 | `docs/TROUBLESHOOTING.md` | Quick diagnostics + IB troubleshooting |
 | `docs/signal_scoring.md` | Signal scoring methodology |
 | `docs/analytics.md` | Alpha decay + TCA + VaR/CVaR documentation |

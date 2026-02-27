@@ -959,6 +959,19 @@ app.reqContractDetails(1, contract)
 # Receive in contractDetails callback
 ```
 
+**Timeout guard** — default `RequestTimeout=0` means infinite wait. During secdefil downtime (error 2157), `qualifyContracts()` will block forever. Use a scoped override:
+
+```python
+saved = ib.RequestTimeout
+ib.RequestTimeout = 10
+try:
+    qualified = ib.qualifyContracts(contract)
+except TimeoutError:
+    qualified = []
+finally:
+    ib.RequestTimeout = saved
+```
+
 ### 5.3 Exchanges
 
 | Exchange | Description | Usage |
@@ -1658,6 +1671,15 @@ results = ib.reqScannerSubscription(sub)
 # Returns ScanDataList of ScanData(rank, contractDetails, distance, benchmark, projection, legsStr)
 ```
 
+**One-shot variant (recommended for periodic bot scans):**
+`ib.reqScannerData(sub)` submits the subscription, waits for the first batch, cancels, and returns data in one call. No `cancelScannerSubscription()` needed. Preferred over streaming to avoid subscription leaks.
+
+```python
+results = ib.reqScannerData(sub)
+symbols = [sd.contractDetails.contract.symbol for sd in results]
+print(f"Top {len(symbols)} symbols: {symbols[:5]}")
+```
+
 **Common scanCodes:**
 `TOP_PERC_GAIN`, `TOP_PERC_LOSE`, `MOST_ACTIVE`, `HOT_BY_VOLUME`, `HOT_BY_PRICE`, `TOP_OPEN_PERC_GAIN`, `TOP_OPEN_PERC_LOSE`, `HIGH_VS_13W_HL`, `LOW_VS_13W_HL`, `HIGH_VS_52W_HL`, `LOW_VS_52W_HL`, `TOP_TRADE_COUNT`, `TOP_TRADE_RATE`, `TOP_PRICE_RANGE`, `HOT_BY_PRICE_RANGE`, `TOP_VOLUME_RATE`, `HIGH_DIVIDEND_YIELD_IB`, `OPT_VOLUME_MOST_ACTIVE`, `OPT_OPEN_INTEREST_MOST_ACTIVE`
 
@@ -1885,7 +1907,8 @@ components = ib.reqSmartComponents(1, 'a6')  # bboExchange from tickReqParams
 | 2109 | outsideRth ignored for this order type | Informational |
 | 2110 | Connectivity broken, will restore automatically | Wait |
 | 2137 | Cross Side Warning | Order flips position long↔short |
-| 2158 | Sec-def data farm connection is OK | None (successful) |
+| 2157 | Sec-def data farm connection is broken/inactive | `qualifyContracts()` will hang or timeout; trigger re-qualification of failed contracts once 2158 received |
+| 2158 | Sec-def data farm connection is OK | None (successful); after 2157: trigger re-qualification of failed contracts |
 | 2168 | EtradeOnly not supported | Remove eTradeOnly attribute (TWS 983+) |
 | 2169 | FirmQuoteOnly not supported | Remove firmQuoteOnly attribute (TWS 983+) |
 

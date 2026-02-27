@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-02-22**: Reflects v3.81.0 (security audit fail-close entry filters, v3.80.0 CPCV parameter updates, 452 validated symbols).
+**Updated 2026-02-27**: Reflects v3.100.1 (native IB trailing stops v3.95.0, adaptive algo entries v3.94.0, 424 total / 416 active validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches:
@@ -67,7 +67,7 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 | Rule | Default | Description |
 |------|---------|-------------|
 | **Breakeven** | +1.0% profit | Stop moves to entry price |
-| **Trailing Stop** | 2.0x ATR (stock), 2.0x ATR (crypto) | ATR-based trailing |
+| **Trailing Stop** | 2.0x ATR (stock), 2.0x ATR (crypto), 3.0x ATR (leveraged ETFs) | ATR-based trailing |
 | **Tiered Trailing** | Tier 1 at +2.0% (1.2x ATR), Tier 2 at +4.0% (0.85x ATR) | Tightens as profit grows |
 | **Target** | 3x ATR from entry | Profit target |
 | **Time Exit** | Crypto 96h (MAX 24h), stocks 720h (SMART 48h) | Auto-exit stale positions |
@@ -83,6 +83,32 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 | **Partial exit** | 1.5% | 2.0% | 1.5% (global) | 2.0% | 1.5% (crypto) / 2.0% (stock) |
 | **Stop ATR min** | 4.5 | 3.0 | 3.0 | 4.5 | 3.0 |
 | **Max entries/day** | - | - | 6 | 6 | - |
+
+### IB Live V4: Native Trailing Stops (v3.95.0)
+
+For live trading via `ib_live_v4.py`, stocks, ETFs, and futures use **IB-native `TRAIL` bracket orders** instead of software-managed stop orders. Spot crypto remains software-managed (IB does not support bracket orders for crypto).
+
+| Behavior | Description |
+|----------|-------------|
+| **Entry** | Creates `TRAIL` bracket with `auxPrice` = ATR x multiplier (not a fixed `STP`) |
+| **Tiered tightening** | Exit executor calls `modify_trailing_amount()` at +1.5% and +3% profit tiers |
+| **Breakeven fallback** | At +1.0% profit, if TRAIL stop is below entry, falls back to software `STP` at entry |
+| **Failure resilience** | If `modify_trailing_amount()` fails, position auto-falls back to software-managed stops |
+| **Config** | `use_native_trailing: true` (default on) |
+
+**Why it matters**: Eliminates the 60-second software polling gap — IB's server tracks the trailing stop in real time.
+
+### IB Live V4: Adaptive Algo Entries (v3.94.0)
+
+Entry orders for stocks, ETFs, and futures use IB's `Adaptive` algo strategy for better fill prices. IB works the bid-ask spread automatically; `lmtPrice` acts as a safety price cap. Spot crypto stays `MARKET` (no algo support).
+
+| Config key | Default | Description |
+|------------|---------|-------------|
+| `use_adaptive_orders` | `true` | Enable Adaptive algo for entries |
+| `adaptive_priority` | `Normal` | IB algo priority (Normal / Urgent) |
+| `adaptive_timeout` | `45` | Seconds before fallback to standard LMT |
+
+---
 
 ### Signal-Aware Trailing Stop V2
 
@@ -420,6 +446,7 @@ signal_aware_trailing_v2:
   enabled: true
   portfolios: [hybrid, smart, carver]
   max_holds_per_position: 3
+  max_resets_per_position: 2  # V1-style resets (stop pulled back to entry)
   cooldown_minutes: 30
   min_opposing_score: 25  # Threshold for "opposing" signal
 ```

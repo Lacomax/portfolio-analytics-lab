@@ -185,7 +185,7 @@ IBKR offers crypto through two exchanges:
 
 Since v3.71.0, all symbol metadata (exchange, currency, IB contract details, Yahoo tickers) is centralized in the **Symbol Registry**:
 
-- **`data/symbol_registry.json`** — 452 symbols (444 active), single source of truth
+- **`data/symbol_registry.json`** — 424 symbols (416 active), single source of truth
 - **`src/core/symbol_registry.py`** — Registry loader (~790 LOC), replaces the old `symbol_classifier.py`, `currency.py`, and `futures_registry.py`
 
 HybridFetcher imports from `src.core.symbol_registry` for contract resolution (futures, forex, CFDs). The old `symbol_classifier.py` is kept for backwards compatibility but is deprecated.
@@ -196,6 +196,44 @@ Yahoo Finance calls can hang indefinitely. Two timeout mechanisms protect agains
 
 1. **`src/utils/timeout.py`** — `run_with_timeout()` wraps blocking calls in a `ThreadPoolExecutor` with a configurable deadline. Used by `LiveMarketFetcher`, `market_regime.py`, `sector_ranking.py`, and `macro_scorer.py`.
 2. **HybridFetcher** — Has its own inline timeout via `ThreadPoolExecutor` for batch/single Yahoo fetches (default 30s per symbol, 60-150s for batch).
+
+### Contract Qualification Timeout (v3.100.0+)
+
+`qualifyContracts()` previously hung indefinitely when IB's security definition server (`secdefil`) was disconnected. With ~386 symbols at startup, this blocked the bot for 65+ minutes. Three-layer fix in `src/ibkr/connector.py`:
+
+1. **Scoped `RequestTimeout=10`**: Set before each `qualifyContracts()` call, restored immediately after (IB's default is `0` — infinite).
+2. **`TimeoutError` catch**: Logs a warning and returns `None` for the affected symbol instead of hanging.
+3. **Early abort**: After 10 consecutive qualification failures (100s budget), qualification stops entirely.
+4. **Auto-recovery**: Error 2158 (`secdefil_recovered`) triggers watchlist reload and re-qualification automatically.
+
+### IB PnL Streaming (v3.96.0+)
+
+Beyond OHLCV bars, the IB Live bot subscribes to IB's account-level P&L feed for cross-validation:
+
+- **`connector.subscribe_pnl()`**: Calls `ib.reqPnL()` and registers a `pnlEvent` handler. Streams `(dailyPnL, unrealizedPnL, realizedPnL)` in real time.
+- **`setup_pnl_streaming()`** in `src/ib_live/connection_manager.py`: Wires the PnL callback to `TraderState` fields (`ib_daily_pnl`, `ib_unrealized_pnl`, `ib_realized_pnl`).
+- **Divergence detection**: If IB's reported P&L differs from the bot's internal calculation by more than 20%, the scanner logs a `[PNL_DIVERGENCE]` warning — useful for catching fill tracking bugs.
+- **Config**: `ib_pnl_streaming: true` (enabled by default in `config.yaml`).
+
+### IB Scanner — Intraday Movers (v3.97.0+)
+
+In addition to the static watchlist, IB Live can query IB's built-in market scanner to discover intraday opportunity candidates:
+
+- **`connector.query_scanner()`**: One-shot `reqScannerData` query (not a persistent subscription). Returns a list of symbol strings. Never raises — returns `[]` on failure.
+- **Default scan codes**: `TOP_PERC_GAIN` and `MOST_ACTIVE` against `STK.US.MAJOR`.
+- **Filters**: $5–$500 price, 500K+ volume, up to `max_candidates` results.
+- **Pipeline integration**: Scanner candidates are merged into the normal watchlist dict and pass through the **same** qualify → fetch → score → filter → enter pipeline. No special treatment or bypass.
+- **Config** (disabled by default, opt-in):
+
+```yaml
+ib_scanner_enabled: false           # Set true to enable
+ib_scanner_codes: [TOP_PERC_GAIN, MOST_ACTIVE]
+ib_scanner_max_candidates: 10
+```
+
+**Real IB Commissions (v3.96.0+)**
+
+After a fill is confirmed, the entry executor calls `get_real_commission()` in `src/ibkr/orders.py`, which reads `trade.fills[].commissionReport` with a 2-second timeout. The actual commission overwrites the estimated value on the `Position` object and is stored on `IBOrderState.ib_entry_commission`. Falls back to fee-model estimates if the commission report does not arrive in time. Config: `use_real_commissions: true`, `commission_report_timeout: 2`.
 
 ---
 
@@ -222,7 +260,7 @@ Yahoo Finance calls can hang indefinitely. Two timeout mechanisms protect agains
 - Crypto ZEROHASH: $1/month
 - **Total**: ~$12/month
 
-**For full watchlist (452 symbols)**:
+**For full watchlist (424 symbols)**:
 - US: $10
 - UK: £4 (~$5)
 - Japan: $5
