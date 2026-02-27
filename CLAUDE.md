@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **108 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **117 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-27**: v3.100.0 — Fix: `qualifyContracts()` infinite hang when `secdefil` disconnected (Bug #113). `ib_async.IB.RequestTimeout=0` (default) → no timeout → each symbol blocks forever. Fix: `RequestTimeout=10` + `TimeoutError` catch + progress logging every 50 symbols.
-**2026-02-27**: v3.99.0 — Fix: IB reconnect "event loop already running" (Bug #111). `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async event callback → 0 symbols qualified → bot dead. Fix: deferred `_needs_requalify` flag. Also fixed 2 timezone test failures (`datetime.now()` → `datetime.now(tz=UTC)`). 3,514 tests green.
-**2026-02-26**: v3.98.0 — Phase 4B: Conditional orders. `ConditionalTracker` + `create_conditional_order()` with IB `PriceCondition`. Dormant LMT orders trigger when price reaches entry level. Scanner routes far-from-entry signals to conditional path. Main loop polls fills/expiry. Kill switch cancels all. 16 new tests.
+**2026-02-27**: v3.100.1 — Fix: STLAM.MI ib_exchange BVME -> AEB (Dutch company, Bug #109 follow-up). Stellantis trades on Euronext Amsterdam, not Borsa Italiana.
+**2026-02-27**: v3.100.0 — Fix: `qualifyContracts()` infinite hang when `secdefil` disconnected (Bug #113). `ib_async.IB.RequestTimeout=0` (default) → no timeout → each symbol blocks forever. Fix: `RequestTimeout=10` + `TimeoutError` catch + early abort after 10 failures + progress logging every 50 symbols. 3,514 tests green.
+**2026-02-27**: v3.99.0 — Fix: IB reconnect "event loop already running" (Bug #111). `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async event callback → 0 symbols qualified → bot dead. Fix: deferred `_needs_requalify` flag. Also fixed 2 timezone test failures (`datetime.now()` → `datetime.now(tz=UTC)`).
 
 ---
 
@@ -313,7 +313,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 108-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 117-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

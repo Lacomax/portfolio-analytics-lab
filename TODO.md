@@ -1,19 +1,19 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-22 — v3.81.0
+**Updated**: 2026-02-27 — v3.100.1
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.81.0, 3,411 tests, 452 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.100.1, 3,471+ tests, 424 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
 | 1 | Base de Datos Local (SQLite OHLCV + trades) | **75% done** | Parquet TTL cache = primary. Dead SQLite OHLCV store deleted (v3.64). Trade state still in JSON. → **V4-DB** |
 | 2 | Mejoras Backtesting (walk-forward, VectorBT) | **85% done** | CPCV 5-fold + NSGA-II optimizer + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
-| 4 | Integración IB TWS (live trading) | **97% done** | IB Live V4 fully operational (3-layer stops, futures, CFDs, crypto, limit orders). Missing: multi-portfolio. → **IB-3** |
+| 4 | Integración IB TWS (live trading) | **99% done** | IB Live V4 fully operational: adaptive algo entries (v3.94), native trailing stops (v3.95), real commissions + PnL streaming (v3.96), IB Scanner candidates (v3.97), conditional orders (v3.98), reconnect resilience (v3.99-v3.100). Missing: multi-portfolio. → **IB-3** |
 | 5 | Optimización Código (indicators, profiling) | **80% done** | Indicator optimizer 750x speedup (v3.62.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Full strict linting (v3.79.0). Async scanner pending. → **V4-ASYNC** |
 | 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **97% done** | Dashboard v2 (v3.76.0), CI/CD pipeline + strict linting (v3.78+v3.79), security audit (v3.81.0: 96 fixes). Cloud deferred. **V4-CICD DONE.** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
@@ -83,6 +83,18 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.100.1 STLAM.MI exchange fix: Dutch company → AEB (not BVME). Bug #109 follow-up. | v3.100.1 |
+| — | v3.100.0 qualifyContracts infinite hang fix: scoped RequestTimeout=10, early abort after 10 consecutive failures, secdefil recovery detection. Bug #113. | v3.100.0 |
+| — | v3.99.0 IB reconnect event loop crash fix: deferred `_needs_requalify` flag avoids `run_until_complete()` inside callback. Bug #111. | v3.99.0 |
+| — | v3.98.0 Phase 4B: Conditional orders with PriceCondition. ConditionalTracker (~190 LOC), dormant LMT with trigger price, TTL expiry, scanner routing. | v3.98.0 |
+| — | v3.97.0 Phase 4A: IB Scanner complementary candidate source. `query_scanner()` for TOP_PERC_GAIN/MOST_ACTIVE, merge into existing pipeline. | v3.97.0 |
+| — | v3.96.0 Phase 3: Real IB commissions (`get_real_commission()` from fills), PnL streaming (`reqPnL`), reconnect data-loss awareness (1101 vs 1102). | v3.96.0 |
+| — | v3.95.0 Phase 2: Native IB trailing stops. TRAIL bracket orders, tiered trail modification, breakeven fallback, failure resilience. | v3.95.0 |
+| — | v3.94.0 Phase 1: Adaptive algo entries (`algoStrategy='Adaptive'`), `reqGlobalCancel()` atomic kill switch. | v3.94.0 |
+| — | v3.93.0 buying power rejection cache: `IBKRInsufficientFundsError` propagates + 24h TTL cache. Bug #110. | v3.93.0 |
+| — | v3.92.0 Forex pair= fix, STLAM.MI BVME, remove 11 .NS/6861.T, add 4 India ADRs. Bug #109. | v3.92.0 |
+| — | v3.91.0 stop direction validation + OrderMonitor CLOSING on fill + IB heartbeat fixes. Bugs #106-108. | v3.91.0 |
+| — | v3.90.0 min profit/fee ratio filter + physical delivery roll_days 15 + Telegram /analyze futures. | v3.90.0 |
 | — | v3.81.0 security audit: 7-agent parallel, 10 HIGH + 42 MED + 44 LOW fixes across 39 files. NaN/price guards, TOCTOU FileLock, fail-close filters, Telegram auth+HTML escape, CSP+SRI, path traversal, pickle safety. | v3.81.0 |
 | — | v3.80.0 optimization pipeline parity: MAX partial exit delegates to core `check_smart_partial_exit()`. CPCV uses per-market optimized indicator params. Crypto removed from STAGED_MARKETS. 9 CPCV config updates. | v3.80.0 |
 | V4-CICD | v3.79.0 full strict linting: ruff 8->28 rule groups (line-length 100, target py3.11). Mypy strict=true full project. Pyright strict. Pre-commit 12 hooks. CI/CD 4 jobs updated. 574 fixes across 104 files. 3,411 tests. | v3.79.0 |
@@ -107,7 +119,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | — | CPCV backtest engine (5-fold, 80K combos, incremental metrics) | v3.52-v3.54 |
 | — | IB Live V4: 3-layer stops, futures, CFDs, crypto software stops, fill confirmation | v3.39-v3.50 |
 | — | Test suite optimization: 8,021→3,321 tests/186s→51s dev loop (4,741 parity tests collapsed to 49 bulk-loop, pytest-xdist, @slow markers) | v3.73.0 |
-| — | 3,411 tests passing, ruff 0 (28 rules), mypy --strict 0, pyright strict 0 (full project, 100+ files) | v3.62.0–v3.81.0 |
+| — | 3,471+ tests passing, ruff 0 (28 rules), mypy --strict 0, pyright strict 0 (full project, 100+ files) | v3.62.0–v3.100.1 |
 
 ---
 

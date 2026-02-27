@@ -1,16 +1,16 @@
-# Trading Bot v3.91.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.100.0 --- Complete Pipeline Workflow Reference
 
-> Generated 2026-02-22. Each `## Slide N` section maps to one PowerPoint slide.
+> Generated 2026-02-27. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.91.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.100.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
-- 444 active symbols across 8 market types (long + short strategies)
+- 416 active symbols across 8 market types (long + short strategies)
 - 5 portfolios: CONSERVATIVE, HYBRID, SMART, CARVER, MAX
 - $10,000 initial capital per portfolio
 - 300-second scan cycle (5 minutes)
@@ -24,7 +24,7 @@
 +-------------------+     +-------------------+     +-------------------+
 |  DATA GATHERING   | --> |  SIGNAL SCORING   | --> |  ENTRY FILTERS    |
 |  Yahoo + IB data  |     |  26 indicators    |     |  26 checks in     |
-|  444 symbols      |     |  5 components     |     |  4 layers          |
+|  416 symbols      |     |  5 components     |     |  4 layers          |
 |  Parquet cache    |     |  Score: -100..+100 |     |  ALL must pass    |
 +-------------------+     +-------------------+     +-------------------+
          |                                                     |
@@ -57,7 +57,7 @@
 
 | Metric | Value |
 |--------|-------|
-| Active Symbols | 444 (452 total, 8 crypto excluded from scan) |
+| Active Symbols | 416 (424 total, 8 crypto excluded from scan) |
 | Portfolios | 5 (CON / HYBRID / SMART / CARVER / MAX) |
 | Capital per Portfolio | $10,000 |
 | Scan Cycle | 300 seconds (5 minutes) |
@@ -67,7 +67,7 @@
 | Exit Checks | 8 in priority order |
 | NSGA-II Optimized Params | 2 markets (forex, us_stock) with custom indicator params |
 | Config Dataclasses | 78 frozen dataclasses |
-| Tests | 3,411 passing, 0 failures |
+| Tests | 3,514 passing, 0 failures |
 | Type Checking | ruff 0 / mypy strict 0 / pyright strict 0 errors |
 
 ---
@@ -84,7 +84,7 @@ run_cycle() Step Order:
   4. Exit Check      (Run exit pipeline on ALL open positions)
   5. Sector Check    (Force-close on major sector moves > 1.5%)
   6. Save State      (Flush portfolio state to data/paper_trading_v4.json)
-  7. Scan Signals    (Batch-fetch OHLCV, score all 444 symbols)
+  7. Scan Signals    (Batch-fetch OHLCV, score all 416 symbols)
   8. Try Entries     (Per signal x per portfolio, sorted by |score| desc)
   9. Save State      (Final state flush)
 ```
@@ -105,7 +105,7 @@ run_cycle() Step Order:
 
 ## Slide 5: Symbol Loading
 
-**Source File**: `data/validated_watchlist.json` (452 symbols, 444 active)
+**Source File**: `data/validated_watchlist.json` (424 symbols, 416 active)
 
 | Watchlist Key | Count | Timeframe | Category |
 |---------------|-------|-----------|----------|
@@ -1148,14 +1148,14 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.91.0 --- COMPLETE PIPELINE
+                    TRADING BOT v3.100.0 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)
   |
   v
 +--[1. DATA GATHERING]--------------------------------------------------------+
-|  444 symbols (8 markets) -> Yahoo Finance / IB / Parquet cache              |
+|  416 symbols (8 markets) -> Yahoo Finance / IB / Parquet cache              |
 |  Priority: Intl+UCITS(0) > Leveraged(1) > US/Futures/Forex/CFD(3)          |
 |  Bad tick filter: zero-vol + median outlier + OHLCV validation (10 checks)  |
 +-----------------------------------------------------------------------------+
@@ -1211,19 +1211,34 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 **Entry Flow** (`src/ib_live/entry_executor.py`):
 
 1. Signal passes all 26 entry filters (same as paper trader)
-2. Contract prequalification (`reqContractDetails` + `whatIf` margin check)
+2. Contract prequalification with scoped timeout (`reqContractDetails` + `whatIf` margin check). `RequestTimeout=10` per call; early abort after 10 consecutive failures (v3.100.0, Bug #113). Auto-recovery on `secdefil` reconnect (Error 2158).
 3. **Stop direction guard (v3.91.0, Bug #106)**: Rejects if `stop_loss >= entry_price` for LONG or `stop_loss <= entry_price` for SHORT. Prevents the bracket SELL STP from triggering immediately on fill, which would close the position and potentially create an unintended SHORT.
 4. Tick-size rounding (`round_to_tick_protective` -- rounds stop away from price)
-5. Place bracket order (parent MKT + child STP) via `placeOrder()`
-6. `wait_for_fill()` -- blocks until parent order fills (async safety, Bug Prevention #5)
-7. Track stop order in OrderMonitor (Layer 2)
-8. Write state to `data/ib_live_v4.json`
+5. **Adaptive algo entry (v3.94.0)**: Non-crypto entries use IB `Adaptive` algo (`algoStrategy='Adaptive'`, priority `Normal`). IB works the bid-ask spread; `lmtPrice` acts as safety cap. Timeout: 45s, then fallback to MKT. Crypto stays MKT (no algo support). Config: `use_adaptive_orders: true`, `adaptive_timeout: 45`.
+6. Place bracket order: parent Adaptive LMT + child stop. Stop type depends on `use_native_trailing` (see below).
+7. `wait_for_fill()` -- blocks until parent order fills (async safety, Bug Prevention #5)
+8. **Real commission capture (v3.96.0)**: After fill, `get_real_commission()` extracts actual commission from `trade.fills[].commissionReport` (2s timeout, filters IB sentinel 1e308). Overwrites estimated commission on Position when available. Config: `use_real_commissions: true`.
+9. Track stop order in OrderMonitor (Layer 2)
+10. Write state to `data/ib_live_v4.json`
+
+**Native IB Trailing Stops (v3.95.0)**:
+
+When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orders (`auxPrice` = ATR x multiplier) instead of `STP` for stocks/ETFs/futures. IB server tracks the trailing stop in real time, eliminating the 60s software polling gap.
+
+| Feature | Behavior |
+|---------|----------|
+| **Entry** | Bracket child is `TRAIL` with `auxPrice = ATR * trail_mult` |
+| **Tiered tightening** | `_maybe_tighten_trailing()` calls `modify_trailing_amount()` at +1.5% and +3% profit tiers |
+| **Breakeven fallback** | At +1.0% profit, if TRAIL stop still below entry, falls back to software `STP` at entry price |
+| **Failure resilience** | If `modify_trailing_amount()` fails, position reverts to software-managed stops |
+| **Crypto exclusion** | Spot crypto: software-managed stops only (IB Error 10292 rejects brackets) |
+| **IBOrderState fields** | `current_trail_amount: float`, `is_native_trailing: bool` |
 
 **3-Layer Stop Protection** (`src/ib_live/connection_manager.py`):
 
 | Layer | Mechanism | Trigger | Action |
 |-------|-----------|---------|--------|
-| **L1** | `modify_stop()` failure detection | IB rejects stop modify | Log warning, retry next cycle |
+| **L1** | `modify_stop()` / `modify_trailing_amount()` failure | IB rejects stop/trail modify | Log warning, fallback to software stops, retry next cycle |
 | **L2** | `OrderMonitor` (60s poll thread) | Stop order Missing/Cancelled/Inactive | Fire `on_orphaned` callback -- replaces stop |
 | **L2** | `OrderMonitor` filled detection | Stop order status = **Filled** | Fire `on_orphaned` with "Filled" reason -- marks position **CLOSING** + untracks order (v3.91.0: prevents exit engine from placing duplicate SELL that would create unintended SHORT) |
 | **L3** | IB error callback (`error()` override) | IB error codes on stop order | Fire `on_orphaned` callback -- same recovery path as L2 |
@@ -1234,6 +1249,18 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 - If reason contains "Filled": mark CLOSING only (stop already executed on IB side, no replacement needed)
 - Otherwise: attempt to place replacement stop order (L1 recovery)
 
+**Kill Switch**: `reqGlobalCancel()` (v3.94.0) -- single atomic IB call cancels ALL open orders. Used in `--close-all` and `STOP_TRADING` kill switch detection.
+
 **Crypto Exception**: Software-managed stops only (IB Error 10292 rejects bracket orders for crypto). Exit engine polls every ~60s. Crash = unprotected.
+
+**PnL Streaming (v3.96.0)**: `connector.subscribe_pnl()` subscribes to `ib.reqPnL()` for real-time account-level daily/unrealized/realized P&L. Scanner logs `[PNL_DIVERGENCE]` warning when IB vs calculated PnL differ >20%. Config: `ib_pnl_streaming: true`.
+
+**Reconnection Data-Loss Awareness (v3.96.0)**: Error 1101 (data lost) vs 1102 (data maintained) sets `_data_lost_on_reconnect` flag. Callers can re-verify orders after reconnection.
+
+**IB Scanner as Complementary Source (v3.97.0)**: `connector.query_scanner()` queries IB's built-in scanner (`reqScannerData`, one-shot) for intraday movers (TOP_PERC_GAIN, MOST_ACTIVE). Candidates merge into the standard scan pipeline (qualify -> fetch -> score -> filter -> enter). Config: `ib_scanner_enabled: false` (opt-in), `ib_scanner_max_candidates: 10`.
+
+**Conditional Orders with PriceCondition (v3.98.0)**: When a signal's current price is >N% from the entry level, a dormant LMT order with IB `PriceCondition` is placed instead of an immediate entry. Order sits idle until trigger price is touched, then executes with bracket children (SL/TP). Managed by `ConditionalTracker` (~190 LOC, TTL expiry, max 5 pending per portfolio). Config: `conditional_orders_enabled: false` (opt-in), `conditional_ttl_minutes: 30`, `conditional_trigger_pct: 0.3`.
+
+**qualifyContracts Timeout + Recovery (v3.100.0)**: Scoped `RequestTimeout=10` per `qualifyContracts()` call prevents indefinite hang when IB's `secdefil` server is down. Early abort after 10 consecutive failures (~100s vs 65 min). Auto-recovery: `secdefil_recovered` flag on Error 2158 triggers watchlist reload + re-qualification.
 
 **State**: `data/ib_live_v4.json` | **Logs**: `logs/ib_live_v4.log`

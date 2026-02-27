@@ -1,21 +1,21 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-02-22
+**Last Updated:** 2026-02-27
 
 ---
 
-## Current State (v3.81.0)
+## Current State (v3.100.1)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.81.0 |
-| **Tests** | 3,411 passing / ~57s dev loop (8 slow-deselected) |
+| **Version** | v3.100.1 |
+| **Tests** | 3,471+ passing / ~98s dev loop (8 slow-deselected) |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%) |
-| **Symbols** | 452 validated (444 active) across 8 instrument types |
+| **Symbols** | 424 validated (416 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
-| **IB Live** | CARVER portfolio active (configurable via `--portfolio`) |
+| **IB Live** | CARVER portfolio active — adaptive algo entries, native trailing stops, real commissions, PnL streaming, IB Scanner candidates, conditional orders, robust reconnect |
 | **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST |
 | **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, gzip, ETag) |
 | **Telegram** | 16 commands, file-based IPC, per-strategy overrides |
@@ -31,7 +31,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Local Database | 75% | Parquet TTL cache (primary), dead SQLite removed (v3.64). JSON state files remain → v4.0.0 |
 | Backtesting | 85% | CPCV 5-fold + NSGA-II + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
-| IB TWS Integration | 97% | IB Live V4 fully operational + limit orders. Missing: multi-portfolio |
+| IB TWS Integration | 99% | IB Live V4 fully operational: adaptive algo entries (v3.94), native trailing stops (v3.95), real commissions + PnL streaming (v3.96), IB Scanner (v3.97), conditional orders (v3.98), robust reconnect (v3.99-v3.100). Missing: multi-portfolio |
 | Code Optimization | 80% | Indicator optimizer 750x, dead code removed (v3.64), test suite 3.6x faster (v3.73), strict linting (v3.79). Async scanner pending |
 | Future Roadmap | 90% | Dashboard v2 (v3.76), CI/CD pipeline (v3.78), pre-commit + strict linting (v3.79). Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
@@ -125,6 +125,42 @@ Completed 2026-02-22. MAX partial exit delegates to core `check_smart_partial_ex
 ## ~~Phase 1: v3.81.0 — Security Audit~~ [Done]
 
 Completed 2026-02-22. 7-agent parallel security audit: 10 HIGH + 42 MEDIUM + 44 LOW fixes across 39 files. Key fixes: NaN/price guards, TOCTOU FileLock fixes, fail-close entry filters, Telegram button_callback auth, HTML injection prevention, CSP+SRI hardening, path traversal, pickle safety, crash-safe close requests. Findings: `findings/SECURITY_AUDIT_2026-02-22.md`.
+
+---
+
+## ~~Phase 1: v3.82-v3.93 — Production Hardening~~ [Done]
+
+Completed 2026-02-26. Multiple production bug fixes and improvements:
+- v3.90.0: Min profit/fee ratio filter (3.0x), physical delivery roll_days 5->15 (26 futures), Telegram /analyze futures fix
+- v3.91.0: Stop direction validation (reject stop on wrong side of entry), OrderMonitor CLOSING on fill (prevent phantom positions), IB heartbeat mid-scan + mid-qualification (Bugs #106-108)
+- v3.92.0: Forex `pair=` constructor fix, STLAM.MI BVME exchange, 11 symbols removed (.NS/6861.T), 4 India ADRs added (Bug #109)
+- v3.93.0: Buying power rejection cache — `IBKRInsufficientFundsError` propagates + 24h TTL (Bug #110)
+
+---
+
+## ~~Phase 1: v3.94-v3.96 — IB API Improvements Phase 1-3~~ [Done]
+
+Completed 2026-02-26. 4-phase incremental IB API improvement plan (Phases 1-3 shipped):
+- v3.94.0 Phase 1: Adaptive algo entries (`algoStrategy='Adaptive'`) for better fill prices + `reqGlobalCancel()` atomic kill switch in `--close-all` and `STOP_TRADING`
+- v3.95.0 Phase 2: Native IB trailing stops (TRAIL bracket orders, `auxPrice` = ATR x mult). Tiered trail modification at +1.5%/+3%. Breakeven fallback to software STP. Eliminates 60s polling gap for stocks/ETFs/futures
+- v3.96.0 Phase 3: Real IB commissions from `trade.fills[].commissionReport` (2s timeout). PnL streaming via `reqPnL()` with divergence logging. Reconnect data-loss awareness (1101 vs 1102 flag)
+
+---
+
+## ~~Phase 1: v3.97-v3.98 — IB API Improvements Phase 4A-4B~~ [Done]
+
+Completed 2026-02-26. Phases 4A-4B shipped:
+- v3.97.0 Phase 4A: IB Scanner — `query_scanner()` for TOP_PERC_GAIN/MOST_ACTIVE intraday movers. Candidates merge into existing pipeline (same qualify → fetch → score → filter → enter flow). Config: opt-in (`ib_scanner_enabled: false`)
+- v3.98.0 Phase 4B: Conditional orders with PriceCondition. `ConditionalTracker` (~190 LOC) manages dormant LMT orders with trigger price, TTL expiry, and bracket children. Config: opt-in (`conditional_orders_enabled: false`)
+
+---
+
+## ~~Phase 1: v3.99-v3.100.1 — IB Stability Fixes~~ [Done]
+
+Completed 2026-02-27. Critical IB stability fixes:
+- v3.99.0: Event loop crash on IB reconnect — `qualifyContracts()` called `loop.run_until_complete()` inside already-running event loop (connectedEvent callback). Fix: deferred `_needs_requalify` flag, main loop runs re-qualification outside event loop (Bug #111)
+- v3.100.0: `qualifyContracts()` infinite hang when IB secdefil server disconnected — scoped `RequestTimeout=10`, early abort after 10 consecutive failures, `secdefil_recovered` flag for auto-recovery (Bug #113)
+- v3.100.1: STLAM.MI exchange fix — Dutch company (Stellantis NV) resolves via AEB, not BVME (Bug #109 follow-up)
 
 ---
 
@@ -231,15 +267,15 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,411 v3.81.0, ~57s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,471+ v3.100.1, ~98s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes) | Done |
 | **Test Coverage** | 80%+ | ~78% (75% enforced in CI) | Close |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
-| **IB Live Running** | Yes | CARVER active | Done |
-| **Bug Patterns** | 30+ | 80+ in `docs/BUG_PREVENTION.md` | Done |
+| **IB Live Running** | Yes | CARVER active (adaptive algo, native trailing, real commissions, PnL streaming, IB Scanner, conditional orders) | Done |
+| **Bug Patterns** | 30+ | 108+ in `docs/BUG_PREVENTION.md` | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
@@ -264,6 +300,10 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.79 (full strict linting: ruff 28 rules, mypy strict, pyright strict, pre-commit 12 hooks)~~ DONE
 - ~~Ship v3.80 (optimization pipeline parity: MAX partial exit delegation, CPCV per-market indicator params)~~ DONE
 - ~~Ship v3.81 (security audit: 10 HIGH + 42 MED + 44 LOW fixes, 7-agent parallel audit)~~ DONE
+- ~~Ship v3.90-v3.93 (production hardening: profit/fee filter, stop validation, heartbeat, forex fix, buying power cache)~~ DONE
+- ~~Ship v3.94-v3.96 (IB API Phase 1-3: adaptive algo, native trailing, real commissions, PnL streaming)~~ DONE
+- ~~Ship v3.97-v3.98 (IB API Phase 4A-4B: IB Scanner candidates, conditional orders)~~ DONE
+- ~~Ship v3.99-v3.100.1 (IB stability: reconnect event loop fix, qualifyContracts hang fix, STLAM.MI)~~ DONE
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 
@@ -307,4 +347,4 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 
 ---
 
-**Next Review:** End of Month (Feb 28, 2026)
+**Next Review:** End of March (Mar 31, 2026)
