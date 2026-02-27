@@ -1312,6 +1312,23 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Aligned `calcSharpe()` in `app.js` to match Python's formula: `(mean - rfDaily) / std * sqrt(250)` with `pnl_pct / 100` conversion.
 - **Rule**: Financial metric calculations must have ONE canonical implementation. If Python computes it server-side, send the pre-computed value. If computed client-side, the JS formula MUST mirror the Python formula exactly. Add a comment linking to the source function (e.g., `// Must match calc_sharpe_ratio() in src/utils/trade_stats.py`).
 
+## 116. Notification Timestamps Displayed in UTC Instead of User Timezone (v3.100.7)
+
+- **Pattern**: `format_notification_message()` for COOLING notifications used `dt.strftime("%H:%M")` on a UTC datetime without converting to the user's timezone (`Europe/Berlin`). The EXIT notification in the same file already had `astimezone(munich_tz)` conversion. Result: COOLING pause showed "12:30" when the actual local time was 13:30 (CET) or 14:30 (CEST).
+- **Severity**: LOW — Display-only, but confusing when user sees a time that doesn't match their clock.
+- **When it triggers**: Any COOLING notification during non-UTC hours. Always wrong except for users in UTC+0.
+- **Fix**: Parse ISO datetime, localize to UTC if naive (`pytz.utc.localize(dt)`), then `dt.astimezone(munich_tz)` before `strftime`.
+- **Rule**: Any `strftime()` for user-facing display MUST convert to `Europe/Berlin` first via `astimezone(munich_tz)`. Grep for `strftime` in notification/Telegram code to verify all paths convert. The EXIT notification is the reference pattern.
+- **Related**: Bug #85 (DTZ cascade — tz-aware vs tz-naive), Bug #7 (Market Hours/Timezone Bugs).
+
+## 117. /daily GROSS P&L Double-Counting Fees (v3.100.6)
+
+- **Pattern**: `/daily` command computed `gross_pnl = trade.pnl + total_fees`, adding fees back to what it assumed was NET P&L. But `trade.pnl` is already GROSS — it is set in `exit_pipeline.py` (lines 139-141) as `(exit_price - entry_price) * shares * direction` without fee subtraction. Result: displayed "Real" (gross) P&L was inflated by the fee amount. Example: trade with GROSS $5.00 and $2.50 fees displayed as $7.50 gross / $5.00 net instead of correct $5.00 gross / $2.50 net.
+- **Severity**: MEDIUM — Misleading daily P&L breakdown. Users see inflated gross figures.
+- **When it triggers**: Every `/daily` command when trades have non-zero fees.
+- **Fix**: `gross_pnl = trade.pnl` (already GROSS). Labels renamed from "Bruto/Neto" to "Real/Net" to match `/status` terminology.
+- **Rule**: `Trade.pnl` is ALWAYS gross (before fees). To get NET: `trade.pnl - trade.entry_fee - trade.exit_fee`. Never add fees to `trade.pnl` — that double-counts. When in doubt, check `exit_pipeline.py` where `trade.pnl` is assigned.
+
 ---
 
 ## Test Conventions
@@ -1401,6 +1418,8 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] No nested `FileLock` on the same path (don't call `safe_write_json` inside outer lock)?
 - [ ] Equity calculations use `cash + position_value(live)`, not `state_total_pnl`-derived formulas?
 - [ ] New `.L` symbols: checked Yahoo `fast_info.currency` — GBP (pounds, fx=1.27) vs GBp (pence, fx=0.0127)?
+- [ ] User-facing `strftime()` calls convert to `Europe/Berlin` via `astimezone(munich_tz)` first?
+- [ ] P&L display: `Trade.pnl` used as GROSS (never `trade.pnl + fees`)?
 
 ## 72. ib_async.Forex() Positional Argument Trap (v3.82.0)
 

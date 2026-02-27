@@ -1276,9 +1276,27 @@ overnight_holding:
     ignore_day_of_week: true         # 24/7 market, no day rules
     keep_existing_24h_max: true      # Keep existing max hold time
 
+  # Estimated overnight financing costs (bps per day on notional value)
+  # IB charges: benchmark rate (~4.3%) + spread (1.5%) = ~5.8% p.a. = ~1.6 bps/day
+  # These are ESTIMATES for display purposes — actual IB charges may vary
+  overnight_financing:
+    stocks_bps: 1.6                  # ~5.8% p.a. (benchmark + 1.5%, margin positions)
+    futures_bps: 0.0                 # No swap (daily settlement)
+    forex_bps: 1.0                   # Average swap estimate (pair-dependent)
+    cfd_bps: 1.6                     # Same as stocks (benchmark + 1.5%)
+    crypto_bps: 3.0                  # Exchange financing estimate
+
   protective_close:
     enabled: false                   # DISABLED — backtest showed -$4,607 impact
 ```
+
+**Overnight Financing Estimates** (v3.100.6):
+- Computed by `count_overnights()` and `calculate_overnight_fee()` in `src/core/commission.py`
+- `count_overnights()` counts weekday market closes between entry time and current time (weekends excluded)
+- `calculate_overnight_fee()` = `notional_value * (bps / 10000) * number_of_overnights`
+- Rates are per-asset-type estimates; actual IB charges may vary by account, currency, and benchmark rate
+- Displayed in Telegram: `ON:$X` in `/trades` bracket, `ON` row in `/status`, `ON` row in `/daily`
+- Futures rate is 0.0 bps because futures use daily mark-to-market settlement (no swap/financing)
 
 **EOD Overnight Override Logic** (v3.78.0):
 - Mon-Thu: International stocks are allowed to hold overnight (`allow_overnight_stocks: true`)

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.100.7 (2026-02-27) — Fix: COOLING Notification UTC vs Munich Time
+
+### Fixed
+- **COOLING notification showed UTC time instead of Munich (CET/CEST)**: `format_notification_message()` used `strftime("%H:%M")` on the raw UTC datetime without timezone conversion. The EXIT notification already had `astimezone(munich_tz)` conversion. Fix: parse `cooling_until` ISO string, localize to UTC if naive, convert to `Europe/Berlin` before formatting. Example: UTC 12:30 now displays as 13:30 (CET) or 14:30 (CEST).
+
+### Files Modified
+- `src/utils/notification_queue.py` — COOLING formatter: UTC → Munich timezone conversion before `strftime`
+- `tests/test_notification_queue.py` — Updated test: UTC 12:30 → Munich 13:30 (CET)
+
 ## v3.100.6 (2026-02-27) — Feat: Overnight Financing Estimates + /daily Fix
 
 ### Added
@@ -49,6 +58,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `src/paper_trading/exit_pipeline.py` — 2 Trade constructors: pass `stop_loss`, `target`
 - `src/ib_live/exit_executor.py` — 3 Trade constructors: pass `stop_loss`, `target`
 - `src/telegram/commands_basic.py` — `cmd_trades`: portfolio filtering, new bracket format, /help full
+
+## v3.100.3 (2026-02-27) — Fix: /analyze Company Name + Currency + Verdict
+
+### Fixed
+- **/analyze showed raw symbol instead of company name**: Stock name lookup always hit yfinance API (rate-limited). Now uses `symbol_registry.get()` first (local, instant) with yfinance as fallback only when registry has no name.
+- **/analyze prices hardcoded to `$` symbol**: International stocks (EUR, GBP, JPY, etc.) displayed `$` prefix. Now uses registry currency to select correct symbol (€, £, ¥, etc.).
+
+### Added
+- **Verdict line**: Quick actionable summary at the bottom — `ENTRY CANDIDATE` (score >= 45 + EXCELLENT/GOOD + all filters pass), `WATCHLIST` (score >= 20 + R:R ok), `BEARISH — NO ENTRY` (score <= -20), or `NO ENTRY`.
+- **Market group display**: Shows sector/group info from registry (e.g., `US_TECH`, `EUROPEAN`) when different from market type.
+- **Removed confidence line**: Redundant with entry quality — decluttered output.
+
+### Files Modified
+- `src/telegram/commands_analytics.py` — `cmd_analyze`: registry-first name lookup, currency symbols, verdict, group display
 
 ## v3.100.2 (2026-02-27) — Fix: Dashboard Sharpe Ratio Mismatch
 

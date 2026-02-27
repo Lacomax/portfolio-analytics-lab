@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-02-27**: v3.100.7 — COOLING notification timezone fix: `cooldown_until` converted from UTC to Europe/Berlin (CET/CEST) for user-facing Telegram messages.
 **2026-02-27**: v3.100.6 — Overnight financing estimates (`ON:$X` in /trades, `ON` row in /status + /daily). Fixed /daily GROSS P&L inflation bug. IB startup now reconciles before STARTED notification.
 **2026-02-27**: v3.100.5 — `/slippage` IB-only depth analysis (per-symbol slippage $, fees $, hourly patterns).
-**2026-02-27**: v3.100.4 — `/trades [PORT]` portfolio filtering, Trade preserves `stop_loss`+`target`, compact bracket `[SL MAE MFE PE TP]`.
 
 ---
 
@@ -341,8 +341,10 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 23. **Forex(symbol=, currency=) fails qualifyContracts (v3.92.0)**: Use `Forex(pair="EURUSD", exchange="IDEALPRO")` — NOT `Forex(symbol="EUR", currency="USD")`. The `symbol+currency` kwarg approach silently fails. See also Bug #72.
 24. **NSE stocks restricted to Indian residents (v3.92.0)**: SEBI restricts. Use NYSE ADRs instead (INFY, HDB, IBN, WIT). Verify exchange jurisdiction before adding international stocks.
 25. **Buying power rejection not cached (v3.93.0)**: `create_order()` generic `except Exception` swallowed `IBKRInsufficientFundsError` → returned `None` → scanner retried every 5 min (262 errors/6h). Fix: propagate exception, cache in `entry_rejection_cache` (24h TTL). Rule: specific persistent-condition exceptions must propagate, never be swallowed by generic handlers.
-26. **Event loop crash on IB reconnect (v3.99.0)**: `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async `connectedEvent` callback → "event loop already running" → 0 symbols qualified → bot dead until restart. Fix: deferred `_needs_requalify` flag, main loop qualifies outside event loop. Rule: NEVER call sync ib_async methods from event callbacks.
-27. **qualifyContracts infinite hang on secdefil outage (v3.100.0)**: `ib_async.IB.RequestTimeout=0` (default, no timeout). When `secdefil` disconnected (Error 2157), each `reqContractDetails()` blocks forever. ~386 symbols = hours-long hang. Fix: `RequestTimeout=10` + `TimeoutError` catch. Rule: always set non-zero `RequestTimeout` on `ib_async.IB()` objects.
+26. **UTC timestamps in user-facing notifications (v3.100.7)**: `cooldown_until` and other timestamps stored as UTC must be converted to `Europe/Berlin` (CET/CEST) before display in Telegram messages. Raw UTC confuses users (e.g., "until 14:30" when local time is 15:30). Rule: all user-facing times go through `tz_convert("Europe/Berlin")` or equivalent.
+27. **/daily GROSS P&L double-counting fees (v3.100.6)**: `Trade.pnl` is already GROSS (exit - entry) * shares. Subtracting fees again in `/daily` aggregation double-counts. Rule: when summing `Trade.pnl`, that IS the gross figure — subtract `Trade.fees` separately for NET, never adjust gross.
+28. **Event loop crash on IB reconnect (v3.99.0)**: `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async `connectedEvent` callback → "event loop already running" → 0 symbols qualified → bot dead until restart. Fix: deferred `_needs_requalify` flag, main loop qualifies outside event loop. Rule: NEVER call sync ib_async methods from event callbacks.
+29. **qualifyContracts infinite hang on secdefil outage (v3.100.0)**: `ib_async.IB.RequestTimeout=0` (default, no timeout). When `secdefil` disconnected (Error 2157), each `reqContractDetails()` blocks forever. ~386 symbols = hours-long hang. Fix: `RequestTimeout=10` + `TimeoutError` catch. Rule: always set non-zero `RequestTimeout` on `ib_async.IB()` objects.
 
 ---
 

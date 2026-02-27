@@ -1104,6 +1104,18 @@ Logic: When trail stop hit, check for opposing signal. If NO opposing signal (ab
 logic as the paper trader (enabled + Mon-Thu + P&L >= -2% + VIX <= 30). Previously IB Live
 did not have overnight hold checks.
 
+**Overnight Financing Estimates** (v3.100.6): Positions held overnight incur estimated financing costs, computed by `count_overnights()` and `calculate_overnight_fee()` in `src/core/commission.py`. Rates are configurable per asset type under `config.yaml: overnight_holding.overnight_financing`:
+
+| Asset Type | Rate (bps/day) | Basis |
+|------------|----------------|-------|
+| Stocks | 1.6 | ~5.8% p.a. (benchmark + 1.5% spread) |
+| Futures | 0.0 | No swap (daily settlement) |
+| Forex | 1.0 | Average swap estimate (pair-dependent) |
+| CFDs | 1.6 | Same as stocks |
+| Crypto | 3.0 | Exchange financing estimate |
+
+`count_overnights()` counts weekday closes between entry and now (skipping weekends). `calculate_overnight_fee()` = `notional_value * bps/10000 * nights`. These are **estimates for display** --- actual IB charges may vary. Shown as `ON:$X` in `/trades`, `ON` row in `/status`, and `ON` row in `/daily`.
+
 **Friday**: ALWAYS close ALL markets (no weekend gap risk). Each market has its own early-close time:
 - US: 15:30 ET, UK: 16:00 GMT, EU: 17:00 CET, JP: 14:30 JST, HK: 15:30 HKT, Default: 15:30
 - Applies to stocks, futures, forex, CFDs --- all asset types
@@ -1260,6 +1272,8 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 **IB Scanner as Complementary Source (v3.97.0)**: `connector.query_scanner()` queries IB's built-in scanner (`reqScannerData`, one-shot) for intraday movers (TOP_PERC_GAIN, MOST_ACTIVE). Candidates merge into the standard scan pipeline (qualify -> fetch -> score -> filter -> enter). Config: `ib_scanner_enabled: false` (opt-in), `ib_scanner_max_candidates: 10`.
 
 **Conditional Orders with PriceCondition (v3.98.0)**: When a signal's current price is >N% from the entry level, a dormant LMT order with IB `PriceCondition` is placed instead of an immediate entry. Order sits idle until trigger price is touched, then executes with bracket children (SL/TP). Managed by `ConditionalTracker` (~190 LOC, TTL expiry, max 5 pending per portfolio). Config: `conditional_orders_enabled: false` (opt-in), `conditional_ttl_minutes: 30`, `conditional_trigger_pct: 0.3`.
+
+**Startup Reconciliation (v3.100.6)**: On startup, `_periodic_reconciliation()` runs immediately after IB connect and before the STARTED Telegram notification. This ensures the startup message shows current equity/positions from IB rather than stale values from the state file.
 
 **Buying Power Rejection Cache (v3.93.0)**: `IBKRInsufficientFundsError` now propagates from `create_order()` instead of being swallowed by generic `except Exception`. Entry executor catches it, logs the rejection (required vs available amounts), and caches the symbol in `entry_rejection_cache` (24h TTL). Prevents retry spam: Bug #110 showed 262 errors over 6 hours for IBJP225-CFD.
 

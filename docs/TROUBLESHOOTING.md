@@ -477,6 +477,20 @@ ls -la data/paper_trading_v4.json.bak*
 # data/v4_decisions.jsonl for which symbol introduced the bad price.
 ```
 
+### COOLING notification shows wrong time?
+
+The COOLING notification (smart cooldown after 3 consecutive losses) previously displayed the `cooling_until` time in UTC, not local time. If the displayed time looks wrong (e.g., 1-2 hours behind your actual timezone):
+
+- **Fixed in v3.100.7**: `format_notification_message()` now converts the `cooling_until` UTC datetime to `Europe/Berlin` (CET/CEST) before formatting. Example: UTC 12:30 displays as 13:30 CET or 14:30 CEST.
+- **If still seeing UTC times**: Ensure you are running v3.100.7+. Check `src/utils/notification_queue.py` for the `astimezone(munich_tz)` conversion.
+
+### /daily P&L doesn't match /status totals?
+
+Previously, `/daily` was double-counting fees in the GROSS P&L calculation. The formula `gross_pnl = trade.pnl + total_fees` was adding fees to already-GROSS P&L (since `trade.pnl` is stored gross), inflating the displayed values.
+
+- **Fixed in v3.100.6**: Formula corrected to `gross_pnl = trade.pnl`. Labels renamed from Real/Net to match `/status` terminology.
+- **If /daily still looks wrong**: Check that `trade.pnl` in `data/paper_trading_v4.json` or `data/ib_live_v4.json` is stored as GROSS (before fees). The fee subtraction happens at display time, not in the stored value.
+
 ---
 
 ## V3 Legacy Troubleshooting (Historical Reference)

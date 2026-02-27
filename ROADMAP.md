@@ -4,21 +4,21 @@
 
 ---
 
-## Current State (v3.100.1)
+## Current State (v3.100.7)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.100.1 |
+| **Version** | v3.100.7 |
 | **Tests** | 3,471+ passing / ~98s dev loop (8 slow-deselected) |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%) |
 | **Symbols** | 424 validated (416 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
-| **IB Live** | CARVER portfolio active — adaptive algo entries, native trailing stops, real commissions, PnL streaming, IB Scanner candidates, conditional orders, robust reconnect |
+| **IB Live** | CARVER portfolio active — adaptive algo entries, native trailing stops, real commissions, PnL streaming, IB Scanner candidates, conditional orders, robust reconnect, overnight financing estimates |
 | **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST |
 | **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, gzip, ETag) |
-| **Telegram** | 16 commands, file-based IPC, per-strategy overrides |
+| **Telegram** | 16 commands, file-based IPC, per-strategy overrides, /trades filtering, /slippage IB-only |
 | **Security** | Full audit v3.81.0: 10 HIGH + 42 MED + 44 LOW fixed (0 CRIT) |
 | **Architecture** | God files decomposed, 78 typed config dataclasses, registry pattern |
 
@@ -31,7 +31,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Local Database | 75% | Parquet TTL cache (primary), dead SQLite removed (v3.64). JSON state files remain → v4.0.0 |
 | Backtesting | 85% | CPCV 5-fold + NSGA-II + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
-| IB TWS Integration | 99% | IB Live V4 fully operational: adaptive algo entries (v3.94), native trailing stops (v3.95), real commissions + PnL streaming (v3.96), IB Scanner (v3.97), conditional orders (v3.98), robust reconnect (v3.99-v3.100). Missing: multi-portfolio |
+| IB TWS Integration | 99% | IB Live V4 fully operational: adaptive algo entries (v3.94), native trailing stops (v3.95), real commissions + PnL streaming (v3.96), IB Scanner (v3.97), conditional orders (v3.98), robust reconnect (v3.99-v3.100), overnight financing + Telegram improvements (v3.100.2-v3.100.7). Missing: multi-portfolio |
 | Code Optimization | 80% | Indicator optimizer 750x, dead code removed (v3.64), test suite 3.6x faster (v3.73), strict linting (v3.79). Async scanner pending |
 | Future Roadmap | 90% | Dashboard v2 (v3.76), CI/CD pipeline (v3.78), pre-commit + strict linting (v3.79). Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
@@ -155,12 +155,13 @@ Completed 2026-02-26. Phases 4A-4B shipped:
 
 ---
 
-## ~~Phase 1: v3.99-v3.100.1 — IB Stability Fixes~~ [Done]
+## ~~Phase 1: v3.99-v3.100.7 — IB Stability + Polish~~ [Done]
 
-Completed 2026-02-27. Critical IB stability fixes:
+Completed 2026-02-27. Critical IB stability fixes + Telegram/dashboard improvements:
 - v3.99.0: Event loop crash on IB reconnect — `qualifyContracts()` called `loop.run_until_complete()` inside already-running event loop (connectedEvent callback). Fix: deferred `_needs_requalify` flag, main loop runs re-qualification outside event loop (Bug #111)
 - v3.100.0: `qualifyContracts()` infinite hang when IB secdefil server disconnected — scoped `RequestTimeout=10`, early abort after 10 consecutive failures, `secdefil_recovered` flag for auto-recovery (Bug #113)
 - v3.100.1: STLAM.MI exchange fix — Dutch company (Stellantis NV) resolves via AEB, not BVME (Bug #109 follow-up)
+- v3.100.2-v3.100.7: Overnight financing estimates for margin positions, /trades date/symbol filtering, /slippage IB-only mode, COOLING timezone fix, dashboard improvements
 
 ---
 
@@ -267,14 +268,14 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,471+ v3.100.1, ~98s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,471+ v3.100.7, ~98s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes) | Done |
 | **Test Coverage** | 80%+ | ~78% (75% enforced in CI) | Close |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
-| **IB Live Running** | Yes | CARVER active (adaptive algo, native trailing, real commissions, PnL streaming, IB Scanner, conditional orders) | Done |
+| **IB Live Running** | Yes | CARVER active (adaptive algo, native trailing, real commissions, PnL streaming, IB Scanner, conditional orders, overnight financing) | Done |
 | **Bug Patterns** | 30+ | 108+ in `docs/BUG_PREVENTION.md` | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
@@ -303,7 +304,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.90-v3.93 (production hardening: profit/fee filter, stop validation, heartbeat, forex fix, buying power cache)~~ DONE
 - ~~Ship v3.94-v3.96 (IB API Phase 1-3: adaptive algo, native trailing, real commissions, PnL streaming)~~ DONE
 - ~~Ship v3.97-v3.98 (IB API Phase 4A-4B: IB Scanner candidates, conditional orders)~~ DONE
-- ~~Ship v3.99-v3.100.1 (IB stability: reconnect event loop fix, qualifyContracts hang fix, STLAM.MI)~~ DONE
+- ~~Ship v3.99-v3.100.7 (IB stability + polish: reconnect event loop fix, qualifyContracts hang fix, STLAM.MI, overnight financing, /trades filtering, /slippage IB-only, COOLING timezone fix)~~ DONE
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 
