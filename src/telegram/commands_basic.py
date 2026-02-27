@@ -191,6 +191,18 @@ P&amp;L diario de trades CERRADOS (ultimos N dias).
 Nota: /status incluye P&amp;L no realizado (posiciones
 abiertas), por eso los totales pueden diferir.
 
+<b>/trades [PORT]</b>
+Historial de trades (ultimos 8 por portfolio).
+\u2022 /trades - Todos los portfolios
+\u2022 /trades MAX - Solo MAX (todas las trades)
+\u2022 /trades IB - Solo IB Live
+Cada trade muestra: SL, MAE, MFE, TP
+
+<b>/slippage</b>
+Transaction cost analysis (TCA):
+\u2022 Slippage entry/exit por portfolio
+\u2022 Commission impact analysis
+
 <b>/close SYMBOL [PORT]</b>
 <b>/close ALL PORT</b>
 Cerrar posiciones manualmente:
@@ -719,10 +731,10 @@ async def cmd_positions(
 
 async def cmd_trades(
     update: Update,
-    _context: ContextTypes.DEFAULT_TYPE,
+    context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
-    """Show V4 trade history for all portfolios."""
+    """Show V4 trade history. Use /trades [PORT] to filter by portfolio."""
     if not bot._has_message(update):
         return
     if not bot._is_authorized(update):
@@ -732,34 +744,44 @@ async def cmd_trades(
     try:
         from telegram_daemon import async_read_json
 
-        state = await async_read_json(STATE_FILE)
+        # Portfolio alias mapping (user input -> internal key)
+        portfolio_aliases: dict[str, str] = {
+            "CON": "conservative",
+            "CONSERVATIVE": "conservative",
+            "HYB": "hybrid",
+            "HYBRID": "hybrid",
+            "SMT": "smart",
+            "SMART": "smart",
+            "CVR": "carver",
+            "CARVER": "carver",
+            "MAX": "max",
+            "IB": "_ib_live",
+            "LIVE": "_ib_live",
+        }
 
+        # Parse portfolio filter from /trades ARG
+        filter_key: str | None = None
+        filter_label: str = ""
+        if context.args:
+            arg = context.args[0].upper()
+            filter_key = portfolio_aliases.get(arg)
+            if not filter_key:
+                await bot._safe_reply(
+                    update,
+                    f"Portfolio desconocido: {html.escape(arg)}\nUsa: CON, HYB, SMT, CVR, MAX, IB",
+                )
+                return
+            filter_label = arg
+
+        # When filtered: show ALL trades; otherwise last N per portfolio
+        show_all = filter_key is not None
+
+        state = await async_read_json(STATE_FILE)
         if state is None:
             await bot._safe_reply(update, "V4 no ha iniciado aun")
             return
 
         portfolios = _extract_portfolios(state)
-        con = portfolios.get("conservative", {})
-        hybrid = portfolios.get("hybrid", {})
-        smart = portfolios.get("smart", {})
-        carver = portfolios.get("carver", {})
-        max_portfolio = portfolios.get("max", {})
-
-        con_trades = con.get("trades_history", [])
-        hybrid_trades = hybrid.get("trades_history", [])
-        smart_trades = smart.get("trades_history", [])
-        carver_trades = carver.get("trades_history", [])
-        max_trades = max_portfolio.get("trades_history", [])
-
-        if (
-            not con_trades
-            and not hybrid_trades
-            and not smart_trades
-            and not carver_trades
-            and not max_trades
-        ):
-            await bot._safe_reply(update, "No hay trades en historial")
-            return
 
         def format_summary(
             portfolio_data: dict[str, Any], name: str, trades: list[dict[str, Any]]
@@ -768,19 +790,29 @@ async def cmd_trades(
             wins = portfolio_data.get("wins", 0)
             losses = portfolio_data.get("losses", 0)
             wr = portfolio_data.get("win_rate", 0)
-            # Calculate GROSS realized P&L
             realized_gross = sum(
                 t.get("pnl", 0) + t.get("entry_commission", 0) + t.get("exit_commission", 0)
                 for t in trades
             )
             return f"<b>{name}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
 
-        def format_trades_list(trades: list[dict[str, Any]], max_trades_count: int = 8) -> str:
+        def _fmt_price(p: float) -> str:
+            """Compact price: 1850 / 185.0 / 18.50 / 0.0523"""
+            if p >= 1000:
+                return f"{p:.0f}"
+            if p >= 10:
+                return f"{p:.1f}"
+            if p >= 1:
+                return f"{p:.2f}"
+            return f"{p:.4f}"
+
+        def format_trades_list(trades: list[dict[str, Any]], max_count: int | None = None) -> str:
             if not trades:
                 return "<pre>  Sin trades\n</pre>"
 
+            display = trades if max_count is None else trades[-max_count:]
             msg = "<pre>"
-            for trade in trades[-max_trades_count:]:
+            for trade in display:
                 symbol = trade["symbol"]
                 pnl = trade.get("pnl", 0)
                 direction = "L" if trade["direction"].lower() == "long" else "S"
@@ -790,6 +822,8 @@ async def cmd_trades(
                 mae_pct = trade.get("mae", 0)
                 mfe_pct = trade.get("mfe", 0)
                 multiplier = trade.get("multiplier", 1.0)
+                stop_loss = trade.get("stop_loss", 0)
+                target = trade.get("target", 0)
 
                 # Convert MAE/MFE from % to $ values (multiplier-aware for futures)
                 mae_dollars = (
@@ -821,56 +855,91 @@ async def cmd_trades(
                 pnl_s = f"{pnl:+.0f}"
 
                 # Row 1: time + symbol + qty + P&L + exit reason
-                row1 = f"{time_str} {dur_str:>3} {mkt} {sym_short:<6} {direction} {qty_s:<5} {pnl_s:>5} {exit_reason}"
-                # Row 2: entry price + MAE/MFE bracket
+                row1 = (
+                    f"{time_str} {dur_str:>3} {mkt} {sym_short:<6} "
+                    f"{direction} {qty_s:<5} {pnl_s:>5} {exit_reason}"
+                )
+
+                # Row 2: entry price + compact bracket [SL,MAE,MFE,PE,TP]
                 entry_s = f"@{entry_price:.2f}" if entry_price < 100 else f"@{entry_price:.0f}"
-                row2 = f"{'':>14}{entry_s:>8} [MAE:{mae_dollars:+.0f} MFE:{mfe_dollars:+.0f}]"
+                parts: list[str] = []
+                if stop_loss > 0:
+                    parts.append(f"SL:{_fmt_price(stop_loss)}")
+                parts.append(f"MAE:{mae_dollars:+.0f}")
+                parts.append(f"MFE:{mfe_dollars:+.0f}")
+                if trade.get("is_partial"):
+                    parts.append("PE")
+                if target > 0:
+                    parts.append(f"TP:{_fmt_price(target)}")
+                bracket = "[" + " ".join(parts) + "]"
+                row2 = f"{'':>14}{entry_s:>8} {bracket}"
                 msg += f"{row1}\n{row2}\n"
             msg += "</pre>"
             return msg
 
         # Build per-portfolio sections
         sections: list[str] = []
+        paper_items = [
+            ("CON", "conservative"),
+            ("HYB", "hybrid"),
+            ("SMT", "smart"),
+            ("CVR", "carver"),
+            ("MAX", "max"),
+        ]
 
-        # Paper portfolios
-        for name, pdata, trades in [
-            ("CON", con, con_trades),
-            ("HYB", hybrid, hybrid_trades),
-            ("SMT", smart, smart_trades),
-            ("CVR", carver, carver_trades),
-            ("MAX", max_portfolio, max_trades),
-        ]:
-            if trades:
-                s = format_summary(pdata, name, trades)
-                s += format_trades_list(trades)
-                sections.append(s)
+        # Paper portfolios (skip if filtering for IB only)
+        if filter_key != "_ib_live":
+            for short_name, key in paper_items:
+                if filter_key and filter_key != key:
+                    continue
+                pdata = portfolios.get(key, {})
+                trades = pdata.get("trades_history", [])
+                if trades:
+                    s = format_summary(pdata, short_name, trades)
+                    s += format_trades_list(
+                        trades, max_count=None if show_all else _TG_MAX_TRADES_DISPLAY
+                    )
+                    sections.append(s)
 
-        # IB Live V4 trades
-        ib_state = await bot._read_ib_live_v4_state()
-        if ib_state:
-            ib_trades_list = ib_state.get("trades", [])
-            if ib_trades_list:
-                ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
-                from src.utils.trade_stats import calc_closed_trades_stats
+        # IB Live V4 trades (skip if filtering for a paper portfolio)
+        if not filter_key or filter_key == "_ib_live":
+            ib_state = await bot._read_ib_live_v4_state()
+            if ib_state:
+                ib_trades_list = ib_state.get("trades", [])
+                if ib_trades_list:
+                    ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
+                    from src.utils.trade_stats import calc_closed_trades_stats
 
-                ib_stats = calc_closed_trades_stats(ib_trades_list)
-                wins = ib_stats["win_count"]
-                losses = ib_stats["loss_count"]
-                total = ib_stats["total_positions"]
-                decisive = wins + losses
-                wr = (wins / decisive * 100) if decisive > 0 else 0.0
-                # Show GROSS P&L (consistent with paper portfolios)
-                realized_gross = sum(
-                    t.get("pnl", 0) + t.get("entry_commission", 0) + t.get("exit_commission", 0)
-                    for t in ib_trades_list
-                )
-                s = f"<b>{ib_label}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
-                s += format_trades_list(ib_trades_list)
-                sections.append(s)
+                    ib_stats = calc_closed_trades_stats(ib_trades_list)
+                    wins = ib_stats["win_count"]
+                    losses = ib_stats["loss_count"]
+                    total = ib_stats["total_positions"]
+                    decisive = wins + losses
+                    wr = (wins / decisive * 100) if decisive > 0 else 0.0
+                    realized_gross = sum(
+                        t.get("pnl", 0) + t.get("entry_commission", 0) + t.get("exit_commission", 0)
+                        for t in ib_trades_list
+                    )
+                    s = (
+                        f"<b>{ib_label}</b>: {total} trades | "
+                        f"{wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
+                    )
+                    s += format_trades_list(
+                        ib_trades_list, max_count=None if show_all else _TG_MAX_TRADES_DISPLAY
+                    )
+                    sections.append(s)
+
+        if not sections:
+            no_trades_msg = "No hay trades en historial"
+            if filter_label:
+                no_trades_msg += f" ({filter_label})"
+            await bot._safe_reply(update, no_trades_msg)
+            return
 
         # Pack sections into messages that fit Telegram's 4096 char limit
-        legend = "\n<i>[MAE,MFE] = worst/best $ during trade</i>"
-        header = "<b>\U0001f4dc TRADES RECIENTES</b>\n\n"
+        legend = "\n<i>[SL=stop MAE/MFE=worst/best$ TP=target PE=partial]</i>"
+        title = f"TRADES {filter_label}" if filter_label else "TRADES RECIENTES"
+        header = f"<b>\U0001f4dc {title}</b>\n\n"
         messages: list[str] = []
         current = header
 

@@ -1516,6 +1516,8 @@ def execute_full_exit(
         signal_price=pos.signal_price,
         mae=pos.mae,
         mfe=pos.mfe,
+        stop_loss=pos.stop_loss,
+        target=pos.target,
         multiplier=pos.multiplier,
     )
     trades.append(trade)
@@ -1704,6 +1706,8 @@ def complete_closing_exit(
         signal_price=pos.signal_price,
         mae=pos.mae,
         mfe=pos.mfe,
+        stop_loss=pos.stop_loss,
+        target=pos.target,
         multiplier=pos.multiplier,
     )
     trades.append(trade)
@@ -1959,6 +1963,8 @@ def execute_partial_exit(
         signal_quality=pos.signal_quality,
         signal_score=pos.signal_score,
         signal_price=pos.signal_price,
+        stop_loss=pos.stop_loss,
+        target=pos.target,
         is_partial=True,
     )
     trades.append(trade)

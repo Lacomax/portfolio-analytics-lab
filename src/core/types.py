@@ -302,6 +302,10 @@ class Trade:
     mae: float = 0.0
     mfe: float = 0.0
 
+    # --- Stop/Target levels (captured at exit time) ---
+    stop_loss: float = 0.0
+    target: float = 0.0
+
     # --- Backtest metadata ---
     portfolio: str = ""
     is_crypto: bool = False

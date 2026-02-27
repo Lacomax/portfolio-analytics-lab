@@ -174,6 +174,8 @@ class ExitPipeline:
             signal_price=position.signal_price,
             mae=position.mae,
             mfe=position.mfe,
+            stop_loss=position.stop_loss,
+            target=position.target,
             is_partial=False,
             position_id=pos_id,
         )
@@ -321,6 +323,8 @@ class ExitPipeline:
             signal_price=position.signal_price,
             mae=position.mae,
             mfe=position.mfe,
+            stop_loss=position.stop_loss,
+            target=position.target,
             is_partial=True,
             position_id=pos_id,
         )
