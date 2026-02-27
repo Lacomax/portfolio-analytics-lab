@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-27**: v3.100.1 — Fix: STLAM.MI ib_exchange BVME -> AEB (Dutch company, Bug #109 follow-up). Stellantis trades on Euronext Amsterdam, not Borsa Italiana.
-**2026-02-27**: v3.100.0 — Fix: `qualifyContracts()` infinite hang when `secdefil` disconnected (Bug #113). `ib_async.IB.RequestTimeout=0` (default) → no timeout → each symbol blocks forever. Fix: `RequestTimeout=10` + `TimeoutError` catch + early abort after 10 failures + progress logging every 50 symbols. 3,514 tests green.
-**2026-02-27**: v3.99.0 — Fix: IB reconnect "event loop already running" (Bug #111). `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async event callback → 0 symbols qualified → bot dead. Fix: deferred `_needs_requalify` flag. Also fixed 2 timezone test failures (`datetime.now()` → `datetime.now(tz=UTC)`).
+**2026-02-27**: v3.100.4 — `/trades [PORT]` portfolio filtering (show all trades for one portfolio), Trade dataclass preserves `stop_loss`+`target`, compact bracket `[SL MAE MFE PE TP]`, `/help full` updated.
+**2026-02-27**: v3.100.2 — Dashboard Sharpe formula aligned with Telegram (was ~15x lower — missing annualization+risk-free).
+**2026-02-27**: v3.100.0 — Fix: `qualifyContracts()` infinite hang when `secdefil` disconnected (Bug #113). `RequestTimeout=10` + early abort after 10 failures.
 
 ---
 

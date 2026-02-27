@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.100.4 (2026-02-27) — Feat: /trades Portfolio Filtering + SL/TP Display
+
+### Added
+- **/trades [PORT] portfolio filtering**: `/trades MAX`, `/trades IB` etc. shows ALL trades for the specified portfolio (not just last 8). Supports aliases: CON, HYB, SMT, CVR, MAX, IB/LIVE.
+- **Stop/target levels in Trade record**: `Trade` dataclass now preserves `stop_loss` and `target` from the Position at exit time. All 5 Trade constructors updated (2 paper, 3 IB Live).
+- **Compact bracket format**: Row2 now shows `[SL:price MAE:$val MFE:$val TP:price]` with PE marker for partial exits.
+- **/help full** now includes `/trades [PORT]` and `/slippage` commands.
+
+### Files Modified
+- `src/core/types.py` — Trade: +`stop_loss`, +`target` fields
+- `src/paper_trading/exit_pipeline.py` — 2 Trade constructors: pass `stop_loss`, `target`
+- `src/ib_live/exit_executor.py` — 3 Trade constructors: pass `stop_loss`, `target`
+- `src/telegram/commands_basic.py` — `cmd_trades`: portfolio filtering, new bracket format, /help full
+
 ## v3.100.2 (2026-02-27) — Fix: Dashboard Sharpe Ratio Mismatch
 
 ### Fixed
