@@ -1,4 +1,4 @@
-# Trading Bot v3.100.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.100.1 --- Complete Pipeline Workflow Reference
 
 > Generated 2026-02-27. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
@@ -7,7 +7,7 @@
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.100.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.100.1 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - 416 active symbols across 8 market types (long + short strategies)
@@ -1148,7 +1148,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.100.0 --- COMPLETE PIPELINE
+                    TRADING BOT v3.100.1 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)
@@ -1261,6 +1261,12 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 
 **Conditional Orders with PriceCondition (v3.98.0)**: When a signal's current price is >N% from the entry level, a dormant LMT order with IB `PriceCondition` is placed instead of an immediate entry. Order sits idle until trigger price is touched, then executes with bracket children (SL/TP). Managed by `ConditionalTracker` (~190 LOC, TTL expiry, max 5 pending per portfolio). Config: `conditional_orders_enabled: false` (opt-in), `conditional_ttl_minutes: 30`, `conditional_trigger_pct: 0.3`.
 
+**Buying Power Rejection Cache (v3.93.0)**: `IBKRInsufficientFundsError` now propagates from `create_order()` instead of being swallowed by generic `except Exception`. Entry executor catches it, logs the rejection (required vs available amounts), and caches the symbol in `entry_rejection_cache` (24h TTL). Prevents retry spam: Bug #110 showed 262 errors over 6 hours for IBJP225-CFD.
+
 **qualifyContracts Timeout + Recovery (v3.100.0)**: Scoped `RequestTimeout=10` per `qualifyContracts()` call prevents indefinite hang when IB's `secdefil` server is down. Early abort after 10 consecutive failures (~100s vs 65 min). Auto-recovery: `secdefil_recovered` flag on Error 2158 triggers watchlist reload + re-qualification.
+
+**Deferred Requalification on Reconnect (v3.99.0)**: `_on_ib_reconnected()` sets `_needs_requalify` flag instead of calling `qualifyContracts()` directly inside ib_async's `connectedEvent` handler. The main loop runs re-qualification outside the event loop, avoiding "event loop already running" crash (Bug #111). Same deferred-flag pattern as `_needs_reconnect`.
+
+**IB primaryExchange by Country of Registration (v3.100.1)**: IB assigns `primaryExchange` based on ISIN country prefix, not listing exchange. Stellantis NV (NL ISIN) routes to AEB (Amsterdam), not BVME (Milan), despite trading on Borsa Italiana. Same pattern: EXOR NV→AEB, ASML→AEB. Fix: `ib_exchange: "AEB"` in symbol_registry.json for cross-listed stocks whose ISIN differs from listing country (Bug #114).
 
 **State**: `data/ib_live_v4.json` | **Logs**: `logs/ib_live_v4.log`
