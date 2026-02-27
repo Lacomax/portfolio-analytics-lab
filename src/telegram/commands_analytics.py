@@ -924,11 +924,11 @@ async def cmd_daily(
                     if date_key not in daily_data:
                         daily_data[date_key] = dict.fromkeys(pf_keys, (0.0, 0.0, 0))
 
-                    # Track GROSS P&L and fees separately
+                    # Trade.pnl is GROSS (price_diff * shares * multiplier, no fees)
                     entry_fee = trade.get("entry_commission", 0)
                     exit_fee = trade.get("exit_commission", 0)
                     total_fees = entry_fee + exit_fee
-                    gross_pnl = trade.get("pnl", 0) + total_fees
+                    gross_pnl = trade.get("pnl", 0)
 
                     cur_pnl, cur_fees, cur_trades = daily_data[date_key][pf_name]
                     daily_data[date_key][pf_name] = (
@@ -983,23 +983,23 @@ async def cmd_daily(
             row += f"{total_trades:>6}"
         msg += row + "\n"
 
-        # TOTAL row (GROSS)
-        row = f"{'TOTAL':<6}"
+        # Real row (GROSS realized = matches /status Real)
+        row = f"{'Real':<6}"
         for pf_name in pf_keys:
             row += f"{totals_gross[pf_name]:>+6.0f}"
         msg += row + "\n"
 
         # FEES row (negative)
-        row = f"{'FEES':<6}"
+        row = f"{'Fees':<6}"
         for pf_name in pf_keys:
             row += f"{-totals_fees[pf_name]:>+6.0f}"
         msg += row + "\n"
 
-        # NETTO row (GROSS - FEES)
-        row = f"{'NETTO':<6}"
+        # Net row (GROSS - FEES = NET realized)
+        row = f"{'Net':<6}"
         for pf_name in pf_keys:
-            netto = totals_gross[pf_name] - totals_fees[pf_name]
-            row += f"{netto:>+6.0f}"
+            net = totals_gross[pf_name] - totals_fees[pf_name]
+            row += f"{net:>+6.0f}"
         msg += row + "\n"
 
         msg += "</pre>"

@@ -1058,7 +1058,24 @@ class IBLiveTraderV4:
                 self.max_conditional_per_portfolio,
             )
 
-        # Notify startup
+        # Immediate reconciliation: verify state matches actual IB positions
+        # before displaying startup message (fixes stale equity/positions on restart)
+        if not self.dry_run and self.connector:
+            try:
+                self.logger.info("[STARTUP] Running immediate reconciliation with IB...")
+                self._periodic_reconciliation()
+                self.logger.info(
+                    "[STARTUP] Reconciliation done: equity=$%.2f, %d positions",
+                    self.state.equity,
+                    len(self.positions),
+                )
+            except Exception:
+                self.logger.warning(
+                    "[STARTUP] Reconciliation failed, using state file values",
+                    exc_info=True,
+                )
+
+        # Notify startup (equity/positions are now reconciled with IB)
         mode = "DRY RUN" if self.dry_run else "LIVE"
         self._notify(
             f"STARTED ({mode}) | Equity: ${self.state.equity:,.2f} | "
