@@ -189,9 +189,16 @@ async def cmd_analyze(
                 days = 5
 
         # Translate internal symbol to Yahoo ticker (e.g. ZW-FUT -> ZW=F)
+        from src.core.symbol_registry import get as get_registry_entry
         from src.core.symbol_registry import to_yahoo_ticker
 
         yahoo_symbol = to_yahoo_ticker(symbol)
+
+        # Pre-fetch name and metadata from registry (no network, no rate limiting)
+        _registry_entry = get_registry_entry(symbol)
+        _registry_name = _registry_entry.name if _registry_entry else None
+        _registry_currency = _registry_entry.currency if _registry_entry else None
+        _registry_group = _registry_entry.market_group if _registry_entry else None
 
         # Fetch data, signal, and stock info
         def _fetch_and_score() -> tuple[Any, Any, Any]:
@@ -237,18 +244,19 @@ async def cmd_analyze(
             scorer = UnifiedSignalScorer()  # pyright: ignore[reportPossiblyUnboundVariable]
             signal = scorer.generate_signal(df, symbol)
 
-            # Try to get stock name
-            stock_name = symbol
-            try:
-                import yfinance as yf
+            # Stock name: registry first (local, no rate limiting), yfinance fallback
+            stock_name = _registry_name or symbol
+            if stock_name == symbol:
+                try:
+                    import yfinance as yf
 
-                ticker = yf.Ticker(yahoo_symbol)
-                info = ticker.info
-                stock_name = info.get("shortName", info.get("longName", symbol))
-                if stock_name and len(stock_name) > 40:
-                    stock_name = stock_name[:37] + "..."
-            except Exception:
-                logger.debug("Stock name lookup failed for %s", symbol, exc_info=True)
+                    ticker = yf.Ticker(yahoo_symbol)
+                    info = ticker.info
+                    stock_name = info.get("shortName", info.get("longName", symbol))
+                except Exception:
+                    logger.debug("Stock name lookup failed for %s", symbol, exc_info=True)
+            if stock_name and len(stock_name) > 40:
+                stock_name = stock_name[:37] + "..."
 
             return df, signal, stock_name
 
@@ -299,9 +307,38 @@ async def cmd_analyze(
         macd_bullish = momentum_score > 0
         trend_dir = "Alcista" if trend_score > 0 else "Bajista" if trend_score < 0 else "Neutral"
 
+        # Currency symbol for price display
+        _ccy_sym_map = {
+            "USD": "$",
+            "EUR": "€",
+            "GBP": "£",
+            "JPY": "¥",
+            "CHF": "Fr",
+            "AUD": "A$",
+            "CAD": "C$",
+            "HKD": "HK$",
+            "SGD": "S$",
+            "SEK": "kr",
+            "NOK": "kr",
+            "DKK": "kr",
+            "INR": "₹",
+            "KRW": "₩",
+            "TWD": "NT$",
+        }
+        ccy = _registry_currency or "USD"
+        ccy_sym = _ccy_sym_map.get(ccy, ccy + " ")
+
+        # Sector / group info
+        group_str = _registry_group or market
+        if group_str:
+            group_str = group_str.replace("_", " ").title()
+
         # Build message
-        msg = f"<b>{symbol}</b> - {stock_name}\n"
-        msg += f"<code>{market} | {interval.upper()}</code>\n"
+        msg = f"<b>{symbol}</b> — {stock_name}\n"
+        msg += f"<code>{market} | {interval.upper()} | {ccy}</code>"
+        if group_str and group_str.upper() != market:
+            msg += f"<code> | {group_str}</code>"
+        msg += "\n"
         if positions_in:
             msg += f"<b>POSICION EN:</b> {', '.join(positions_in)}\n"
         msg += "\n"
@@ -309,18 +346,17 @@ async def cmd_analyze(
         msg += "<b>SENAL</b>\n"
         msg += f"<pre>Direccion: {signal.direction}\n"
         msg += f"Score:     {signal.score:+.0f}/100\n"
-        msg += f"Calidad:   {signal.entry_quality}\n"
-        msg += f"Confianza: {signal.confidence * 100:.0f}%</pre>\n\n"
+        msg += f"Calidad:   {signal.entry_quality}</pre>\n\n"
 
         msg += "<b>NIVELES</b>\n"
         if signal.price > 100:
-            msg += f"<pre>Precio:  ${signal.price:.0f}\n"
-            msg += f"Target:  ${signal.target:.0f} ({target_pct:+.1f}%)\n"
-            msg += f"Stop:    ${signal.stop_loss:.0f} ({stop_pct:+.1f}%)\n"
+            msg += f"<pre>Precio:  {ccy_sym}{signal.price:.0f}\n"
+            msg += f"Target:  {ccy_sym}{signal.target:.0f} ({target_pct:+.1f}%)\n"
+            msg += f"Stop:    {ccy_sym}{signal.stop_loss:.0f} ({stop_pct:+.1f}%)\n"
         else:
-            msg += f"<pre>Precio:  ${signal.price:.2f}\n"
-            msg += f"Target:  ${signal.target:.2f} ({target_pct:+.1f}%)\n"
-            msg += f"Stop:    ${signal.stop_loss:.2f} ({stop_pct:+.1f}%)\n"
+            msg += f"<pre>Precio:  {ccy_sym}{signal.price:.2f}\n"
+            msg += f"Target:  {ccy_sym}{signal.target:.2f} ({target_pct:+.1f}%)\n"
+            msg += f"Stop:    {ccy_sym}{signal.stop_loss:.2f} ({stop_pct:+.1f}%)\n"
         msg += f"R:R:     {signal.risk_reward:.2f}x</pre>\n\n"
 
         msg += "<b>COMPONENTES</b>\n"
@@ -349,9 +385,21 @@ async def cmd_analyze(
 
         # ATR
         if atr:
-            msg += f"ATR:    {atr:>5.2f}</pre>"
+            msg += f"ATR:    {atr:>5.2f}</pre>\n\n"
         else:
-            msg += "</pre>"
+            msg += "</pre>\n\n"
+
+        # Conclusion — quick actionable summary
+        all_filters_ok = er_ok and vol_ok and rr_ok
+        if signal.score >= 45 and signal.entry_quality in ("EXCELLENT", "GOOD") and all_filters_ok:
+            verdict = "ENTRY CANDIDATE"
+        elif signal.score >= 20 and rr_ok:
+            verdict = "WATCHLIST"
+        elif signal.score <= -20:
+            verdict = "BEARISH — NO ENTRY"
+        else:
+            verdict = "NO ENTRY"
+        msg += f"<b>{verdict}</b>"
 
         await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
