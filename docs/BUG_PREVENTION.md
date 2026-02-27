@@ -1286,6 +1286,16 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Rule**: NEVER call synchronous ib_async methods (`qualifyContracts`, `placeOrder`, etc.) from inside ib_async event callbacks (`connectedEvent`, `disconnectedEvent`, `errorEvent`). These callbacks run inside the asyncio event loop. Use deferred flags instead, same pattern as `_needs_reconnect`.
 - **Related**: Bug #72 (`_on_error` reconnect crash — same root cause, same deferred-flag solution).
 
+## 113. qualifyContracts Hangs Indefinitely When secdefil Down (v3.100.0)
+
+- **Pattern**: `ib_async.IB.RequestTimeout` defaults to `0` (no timeout). `qualifyContracts()` calls `reqContractDetails()` which creates a Future without timeout. When IB's security definition server (`secdefil`) is disconnected (Error 2157), the request never gets a response and the Future never resolves. Each call hangs indefinitely. With ~386 symbols during startup qualification, the bot blocks completely — no scanning, no exit management, no heartbeat.
+- **Severity**: HIGH — Bot completely blocked for hours. Positions unmanaged.
+- **Root cause**: `Wrapper.startReq()` creates a bare `asyncio.Future()` without timeout. `IB._run()` passes `timeout=self.RequestTimeout` to `util.run()`, but `RequestTimeout=0` means no timeout.
+- **When it triggers**: IB Gateway restart, secdefil outage (common overnight), or any period where `Error 2157` is active during startup.
+- **Fix**: Set `self.ib.RequestTimeout = 10` after creating the IB object. Catch `asyncio.TimeoutError` in `create_contract()`. Progress logging every 50 symbols during qualification.
+- **Rule**: Always set `RequestTimeout` to a non-zero value when creating `ib_async.IB()` objects. 10s is reasonable for contract qualification; increase for long operations.
+- **Related**: Bug #112 (event loop crash prevented qualification from even starting).
+
 ---
 
 ## Test Conventions

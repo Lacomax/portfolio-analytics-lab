@@ -126,6 +126,10 @@ def prequalify_contracts(
     symbols = list(validated_symbols.keys())
     failed: list[str] = []
     tick_cached = 0
+    # Bug #113: If the first N symbols ALL fail, secdefil is likely down.
+    # Abort early instead of waiting 10s x 386 symbols (~65 min).
+    early_abort_threshold = 10
+    aborted = False
     for i, symbol in enumerate(symbols):
         contract = get_contract(symbol, contract_cache, connector, _log)
         if contract is None:
@@ -133,6 +137,25 @@ def prequalify_contracts(
         elif connector and connector.ib and cache_ib_tick_table(symbol, contract, connector.ib):
             tick_cached += 1
         _time_mod.sleep(0.05)  # 50ms throttle to avoid IB pacing violations
+        # Early abort: if first N symbols all failed, secdefil is down
+        if i + 1 == early_abort_threshold and len(failed) == early_abort_threshold:
+            _log.warning(
+                "[STARTUP] First %d symbols ALL failed — secdefil likely down. "
+                "Aborting qualification (remaining %d symbols skipped).",
+                early_abort_threshold,
+                len(symbols) - early_abort_threshold,
+            )
+            failed.extend(symbols[early_abort_threshold:])
+            aborted = True
+            break
+        # Progress logging every 50 symbols (Bug #113)
+        if (i + 1) % 50 == 0:
+            _log.info(
+                "[STARTUP] Qualification progress: %d/%d (failed so far: %d)",
+                i + 1,
+                len(symbols),
+                len(failed),
+            )
         # Mid-qualification heartbeat every 100 symbols (Bug #108)
         if heartbeat_fn and (i + 1) % 100 == 0:
             try:
@@ -141,7 +164,8 @@ def prequalify_contracts(
                 pass
 
     # Retry failed symbols once after 2s (handles transient IB timeouts)
-    if failed:
+    # Skip retry if we aborted early — secdefil is down, retrying is pointless
+    if failed and not aborted:
         _log.info(
             "[STARTUP] Retrying %d failed qualifications in 2s...",
             len(failed),

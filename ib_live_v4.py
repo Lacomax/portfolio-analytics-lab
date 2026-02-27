@@ -1162,6 +1162,23 @@ class IBLiveTraderV4:
                     self._prequalify_contracts()
                     self._needs_requalify = False
 
+                # ── Secdefil recovery re-qualification (Bug #113) ────
+                # When secdefil was down during startup, 0 symbols qualified.
+                # When Error 2158 arrives (secdefil OK), re-qualify.
+                if (
+                    not self.dry_run
+                    and self.connector
+                    and self.connector.secdefil_recovered
+                    and not self.validated_symbols
+                ):
+                    self.connector.secdefil_recovered = False
+                    self.logger.info(
+                        "[SECDEFIL] secdefil recovered — reloading watchlist and re-qualifying"
+                    )
+                    self.validated_symbols = helpers.load_validated_symbols_for_ib()
+                    self._contract_cache.clear()
+                    self._prequalify_contracts()
+
                 # ── Monitor thread health ────────────────────────────
                 if self.order_monitor and not self.order_monitor.is_running:
                     self.logger.error("[HEALTH] OrderMonitor thread died! Restarting...")

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.100.0 (2026-02-27) — Fix: qualifyContracts Infinite Hang (Bug #113)
+
+### Fixed
+- **qualifyContracts() hangs indefinitely when secdefil is down (Bug #113)**: `ib_async.IB.RequestTimeout` defaults to `0` (no timeout). When IB's security definition server (`secdefil`) is disconnected, each `reqContractDetails()` call blocks forever. With ~386 symbols, startup qualification blocks the entire bot indefinitely. Three-layer fix: (1) scoped `RequestTimeout=10` per `qualifyContracts()` call, (2) `TimeoutError` catch with warning log, (3) early abort after 10 consecutive failures (100s vs 65 min). Auto-recovery: `secdefil_recovered` flag on Error 2158 triggers watchlist reload + re-qualification.
+
+### Files Modified
+- `src/ibkr/connector.py` — Scoped `RequestTimeout=10` around `qualifyContracts()` + `TimeoutError` catch + `secdefil_recovered` flag on Error 2158
+- `src/ib_live/helpers.py` — Progress logging every 50 symbols + early abort after 10 consecutive failures
+- `ib_live_v4.py` — Secdefil recovery detection: reload watchlist + re-qualify when Error 2158 arrives with 0 symbols
+
 ## v3.99.0 (2026-02-27) — Fix: Event Loop Crash on IB Reconnect (Bug #111)
 
 ### Fixed

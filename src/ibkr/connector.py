@@ -174,6 +174,8 @@ class IBKRConnector:
 
         # Farm status tracking (set by IB info codes 2104/2108)
         self.market_data_farm_ok: bool = False
+        # Bug #113: secdefil recovery flag — set when 2158 arrives after being down
+        self.secdefil_recovered: bool = False
 
         # Error 326 tracking: set by _on_error callback, checked by connect() loop
         self._error_326_seen: bool = False
@@ -800,7 +802,26 @@ class IBKRConnector:
 
         # Cualificar contrato — verify IB recognizes it
         if self.is_connected():
-            qualified = self.ib.qualifyContracts(contract)
+            # Bug #113: Temporarily set RequestTimeout so qualifyContracts()
+            # doesn't hang indefinitely when secdefil is disconnected.
+            # Restore original timeout after the call (default=0 means infinite).
+            saved_timeout = self.ib.RequestTimeout
+            self.ib.RequestTimeout = 10
+            try:
+                qualified = self.ib.qualifyContracts(contract)
+            except TimeoutError:
+                # Bug #113: RequestTimeout fires when secdefil is down
+                logger.warning(
+                    "Contract qualification timed out for %s "
+                    "(%s/%s/%s) — secdefil may be disconnected",
+                    symbol,
+                    security_type,
+                    exchange,
+                    currency,
+                )
+                return None
+            finally:
+                self.ib.RequestTimeout = saved_timeout
             if not qualified or not hasattr(qualified[0], "conId") or qualified[0].conId == 0:
                 logger.error(
                     f"Contract qualification failed for {symbol} "
@@ -1016,6 +1037,9 @@ class IBKRConnector:
             # Track farm health for main loop awareness
             if errorCode in (2104, 2106, 2158):
                 self.market_data_farm_ok = True
+                # Bug #113: secdefil recovered — signal main loop to re-qualify
+                if errorCode == 2158:
+                    self.secdefil_recovered = True
             elif errorCode in (2103, 2105, 2107, 2108):
                 self.market_data_farm_ok = False
             # 1102: Connectivity restored, data MAINTAINED — clear data-loss flag
