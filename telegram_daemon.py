@@ -1800,7 +1800,103 @@ class TradingTelegramBot:
         await _scheduler.send_daily_summary(context, self)
 
 
+def _print_status() -> None:
+    """Show Telegram daemon status and exit (no polling started)."""
+    base_dir = Path(__file__).parent / "data"
+    hb_file = base_dir / "heartbeat_telegram.json"
+
+    print("=" * 50)
+    print("TELEGRAM DAEMON V4 — STATUS")
+    print("=" * 50)
+
+    # Token configured?
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+    print(f"  Token configured:  {'Yes' if token else 'NO (missing TELEGRAM_BOT_TOKEN)'}")
+    print(f"  Chat ID configured: {'Yes' if chat_id else 'NO (missing TELEGRAM_CHAT_ID)'}")
+
+    # Heartbeat
+    if hb_file.exists():
+        try:
+            with hb_file.open(encoding="utf-8") as f:
+                hb = json.load(f)
+            ts = hb.get("timestamp", "")
+            pid = hb.get("pid", "?")
+            status = hb.get("status", "?")
+            # Calculate age
+            if ts:
+                hb_time = datetime.fromisoformat(ts)
+                age = datetime.now(tz=UTC) - hb_time
+                age_min = age.total_seconds() / 60
+                age_str = f"{age_min:.1f} min ago"
+                fresh = age_min < 3
+            else:
+                age_str = "unknown"
+                fresh = False
+            print(f"  Heartbeat:         {age_str} ({'OK' if fresh else 'STALE'})")
+            print(f"  Status:            {status}")
+            print(f"  PID:               {pid}")
+            # Check if process is actually running (same method as daemon_watchdog)
+            _pid = int(pid)
+            _alive = False
+            try:
+                import psutil  # type: ignore[import-untyped]
+
+                _alive = psutil.pid_exists(_pid)
+            except ImportError:
+                import platform
+                import subprocess
+
+                if platform.system() == "Windows":
+                    try:
+                        result = subprocess.run(  # noqa: S603
+                            ["tasklist", "/FI", f"PID eq {_pid}", "/NH"],  # noqa: S607
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                            check=False,
+                        )
+                        _alive = str(_pid) in result.stdout
+                    except Exception:
+                        _alive = True  # Assume alive if we can't check
+                else:
+                    try:
+                        os.kill(_pid, 0)
+                        _alive = True
+                    except OSError:
+                        pass
+            print(f"  Process:           {'Running' if _alive else 'NOT running'}")
+        except (json.JSONDecodeError, KeyError) as e:
+            print(f"  Heartbeat:         Error reading ({e})")
+    else:
+        print("  Heartbeat:         No heartbeat file (never started?)")
+
+    # Log file size
+    log_file = Path(__file__).parent / "logs" / "telegram_daemon.log"
+    if log_file.exists():
+        size_mb = log_file.stat().st_size / (1024 * 1024)
+        print(f"  Log size:          {size_mb:.1f} MB")
+
+    # Sent message log
+    sent_log = base_dir / "telegram_sent.log"
+    if sent_log.exists():
+        size_kb = sent_log.stat().st_size / 1024
+        print(f"  Sent log:          {size_kb:.1f} KB")
+
+    print("=" * 50)
+
+
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Telegram Bot V4 — Portfolio commands daemon")
+    parser.add_argument("--status", action="store_true", help="Show daemon status and exit")
+    args = parser.parse_args()
+
+    if args.status:
+        _print_status()
+        return
+
     print("=" * 50)
     print("TELEGRAM BOT V4")
     print("=" * 50)
