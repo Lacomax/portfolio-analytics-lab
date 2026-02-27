@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.100.5 (2026-02-27) — Feat: /slippage IB-Only Depth Analysis
+
+### Changed
+- **/slippage now IB-only**: Paper trading has zero real slippage (fill=signal). Command now analyzes only IB Live trades, showing per-symbol slippage $, fees $, P&L $, hourly execution patterns, and total execution cost as % of P&L. Multiplier-aware for futures slippage calculation.
+
+### Files Modified
+- `src/telegram/commands_analytics.py` — `cmd_slippage`: IB-only, slippage + fees breakdown, no TCA module dependency
+- `tests/test_telegram_commands_analytics.py` — Updated 2 slippage tests for IB-only behavior
+
 ## v3.100.4 (2026-02-27) — Feat: /trades Portfolio Filtering + SL/TP Display
 
 ### Added
