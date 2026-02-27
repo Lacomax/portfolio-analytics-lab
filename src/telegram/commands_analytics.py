@@ -17,7 +17,7 @@ import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from telegram.ext import ContextTypes
 
@@ -1021,7 +1021,12 @@ async def cmd_slippage(
     _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
-    """Show execution quality metrics (TCA): avg slippage by portfolio, worst symbols."""
+    """IB-only execution quality: slippage + fees breakdown.
+
+    Paper trading has no real slippage (fill = signal), so only IB Live
+    trades are analyzed. Shows per-symbol slippage $, fees $, and hourly
+    patterns to identify execution cost drivers.
+    """
     if not bot._has_message(update):
         return
     if not bot._is_authorized(update):
@@ -1030,82 +1035,147 @@ async def cmd_slippage(
         return
 
     try:
-        from src.analytics.tca import (
-            slippage_by_hour,
-            slippage_by_portfolio,
-            slippage_by_symbol,
-        )
-
-        state = await bot._get_cached_state()
-        if state is None:
-            await bot._safe_reply(update, "V4 no ha iniciado aun")
-            return
-
-        portfolios_data = _extract_portfolios(state)
-        all_trades: list[dict[str, Any]] = []
-
-        for pf_key in ["conservative", "hybrid", "smart", "carver", "max"]:
-            pdata = portfolios_data.get(pf_key, {})
-            trades = pdata.get("trades_history", [])
-            all_trades.extend({**t, "portfolio": pf_key} for t in trades)
-
-        # Include IB Live trades if available
         ib_state = await bot._read_ib_live_v4_state()
-        if ib_state:
-            ib_trades = ib_state.get("trades", [])
-            ib_pf = f"ib_{ib_state.get('portfolio', 'live')}"
-            all_trades.extend({**t, "portfolio": ib_pf} for t in ib_trades)
-
-        # Filter to trades with signal_price
-        trades_with_sp = [t for t in all_trades if t.get("signal_price", 0) > 0]
-
-        if not trades_with_sp:
+        if not ib_state:
             await bot._safe_reply(
-                update,
-                "No trades with signal_price data yet.\n"
-                "TCA tracking starts after v3.42.0 — new trades will have slippage data.",
+                update, "IB Live no disponible. /slippage solo analiza trades reales."
             )
             return
 
-        trades_as_objects = cast("list[object]", trades_with_sp)
-        by_pf = slippage_by_portfolio(trades_as_objects)
-        by_sym = slippage_by_symbol(trades_as_objects)
-        by_hr = slippage_by_hour(trades_as_objects)
+        ib_trades: list[dict[str, Any]] = ib_state.get("trades", [])
+        if not ib_trades:
+            await bot._safe_reply(update, "No hay trades IB en historial.")
+            return
 
-        msg = "<b>EXECUTION QUALITY (TCA)</b>\n\n"
+        portfolio_name = ib_state.get("portfolio", "LIVE")
 
-        # Portfolio slippage
-        msg += "<pre>Portfolio  AvgSlip  Count\n"
-        dbl = "\u2550" * 28
+        # Analyze each trade: slippage + fees
+        analyzed: list[dict[str, Any]] = []
+        for t in ib_trades:
+            signal_price = t.get("signal_price", 0)
+            entry_price = t.get("entry_price", 0)
+            shares = t.get("shares", 0)
+            direction = t.get("direction", "long")
+            multiplier = t.get("multiplier", 1.0)
+            entry_fee = t.get("entry_commission", 0)
+            exit_fee = t.get("exit_commission", 0)
+
+            # Entry slippage: signal -> fill (multiplier-aware for futures)
+            has_signal = signal_price > 0 and entry_price > 0
+            if has_signal:
+                if direction == "long":
+                    slip_pct = (entry_price - signal_price) / signal_price * 100
+                    slip_usd = (entry_price - signal_price) * shares * multiplier
+                else:
+                    slip_pct = (signal_price - entry_price) / signal_price * 100
+                    slip_usd = (signal_price - entry_price) * shares * multiplier
+            else:
+                slip_pct = 0.0
+                slip_usd = 0.0
+
+            total_fees = entry_fee + exit_fee
+
+            analyzed.append(
+                {
+                    "symbol": t.get("symbol", ""),
+                    "direction": direction,
+                    "pnl": t.get("pnl", 0),
+                    "slip_pct": slip_pct,
+                    "slip_usd": slip_usd,
+                    "has_signal": has_signal,
+                    "entry_fee": entry_fee,
+                    "exit_fee": exit_fee,
+                    "total_fees": total_fees,
+                    "entry_time": t.get("entry_time", ""),
+                }
+            )
+
+        # Totals
+        with_signal = [a for a in analyzed if a["has_signal"]]
+        total_slip = sum(a["slip_usd"] for a in with_signal)
+        total_fees = sum(a["total_fees"] for a in analyzed)
+        total_pnl = sum(a["pnl"] for a in analyzed)
+        total_cost = total_slip + total_fees
+
+        # Per-symbol aggregation
+        by_sym: dict[str, dict[str, Any]] = {}
+        for a in analyzed:
+            sym = a["symbol"]
+            if sym not in by_sym:
+                by_sym[sym] = {
+                    "count": 0,
+                    "slip_usd": 0.0,
+                    "fees": 0.0,
+                    "pnl": 0.0,
+                    "slip_pcts": [],
+                }
+            by_sym[sym]["count"] += 1
+            by_sym[sym]["slip_usd"] += a["slip_usd"]
+            by_sym[sym]["fees"] += a["total_fees"]
+            by_sym[sym]["pnl"] += a["pnl"]
+            if a["has_signal"]:
+                by_sym[sym]["slip_pcts"].append(a["slip_pct"])
+
+        for data in by_sym.values():
+            pcts = data["slip_pcts"]
+            data["avg_slip_pct"] = sum(pcts) / len(pcts) if pcts else 0.0
+
+        # Sort by worst total cost (slippage + fees, most negative first)
+        sorted_syms = sorted(by_sym.items(), key=lambda x: x[1]["slip_usd"] + x[1]["fees"])
+
+        # Format header
+        msg = f"<b>EXECUTION QUALITY \u2014 IB {portfolio_name}</b>\n\n"
+        msg += f"<code>{len(analyzed)} trades | P&amp;L: ${total_pnl:+,.0f}</code>\n"
+
+        # Slippage + fees summary
+        if with_signal:
+            msg += f"<code>Slippage: ${total_slip:+,.0f} ({len(with_signal)} w/signal)</code>\n"
+        msg += f"<code>Fees:     ${total_fees:,.0f} (entry+exit)</code>\n"
+        if total_pnl != 0:
+            cost_pct = abs(total_cost / total_pnl) * 100
+            msg += f"<code>Cost:     ${total_cost:,.0f} ({cost_pct:.0f}% of P&amp;L)</code>\n"
+        else:
+            msg += f"<code>Cost:     ${total_cost:,.0f}</code>\n"
+
+        # Per-symbol table
+        msg += "\n<pre>Symbol     N  Slip%  Slip$  Fees$ P&amp;L$\n"
+        dbl = "\u2550" * 42
         msg += f"{dbl}\n"
-        pf_short = {
-            "conservative": "CON",
-            "hybrid": "HYB",
-            "smart": "SMT",
-            "carver": "CVR",
-            "max": "MAX",
-        }
-        for pf, data in by_pf.items():
-            name = pf_short.get(pf, pf[:3].upper())
-            msg += f"{name:<10}{data['avg_slippage_pct']:>+6.2f}%  {data['count']:>5}\n"
+        for sym, data in sorted_syms[:12]:
+            avg_s = f"{data['avg_slip_pct']:+.2f}" if data["slip_pcts"] else "  n/a"
+            msg += (
+                f"{sym:<10}{data['count']:>2} {avg_s:>6}% "
+                f"{data['slip_usd']:>+5.0f} {data['fees']:>+5.0f} "
+                f"{data['pnl']:>+5.0f}\n"
+            )
         msg += "</pre>\n"
 
-        # Worst 5 symbols
-        worst = list(by_sym.items())[:5]
-        if worst:
-            msg += "<b>Worst Symbols</b>\n<pre>"
-            for sym, data in worst:
-                msg += f"{sym:<12}{data['avg_slippage_pct']:>+6.2f}%  ({data['count']} trades)\n"
-            msg += "</pre>\n"
+        # Hourly patterns (only trades with signal_price)
+        by_hr: dict[int, list[float]] = {}
+        for a in with_signal:
+            entry_time = a.get("entry_time", "")
+            if not entry_time:
+                continue
+            try:
+                if isinstance(entry_time, str):
+                    dt = datetime.fromisoformat(entry_time)
+                elif isinstance(entry_time, datetime):
+                    dt = entry_time
+                else:
+                    continue
+                by_hr.setdefault(dt.hour, []).append(a["slip_pct"])
+            except (ValueError, TypeError):
+                continue
 
-        # Best/worst hours
         if by_hr:
-            best_hr = min(by_hr.items(), key=lambda x: x[1]["avg_slippage_pct"])
-            worst_hr = max(by_hr.items(), key=lambda x: x[1]["avg_slippage_pct"])
-            msg += f"\nBest hour: {best_hr[0]:02d}:00 ({best_hr[1]['avg_slippage_pct']:+.3f}%)\n"
-            msg += f"Worst hour: {worst_hr[0]:02d}:00 ({worst_hr[1]['avg_slippage_pct']:+.3f}%)\n"
+            best_hr = min(by_hr.items(), key=lambda x: sum(x[1]) / len(x[1]))
+            worst_hr = max(by_hr.items(), key=lambda x: sum(x[1]) / len(x[1]))
+            best_avg = sum(best_hr[1]) / len(best_hr[1])
+            worst_avg = sum(worst_hr[1]) / len(worst_hr[1])
+            msg += f"Best hour: {best_hr[0]:02d}:00 ({best_avg:+.3f}%)\n"
+            msg += f"Worst hour: {worst_hr[0]:02d}:00 ({worst_avg:+.3f}%)\n"
 
-        msg += f"\n<code>{len(trades_with_sp)} trades analyzed</code>"
+        msg += "\n<i>Slip=signal vs fill | Fees=entry+exit | Paper excluded</i>"
 
         await bot._safe_reply(update, bot._truncate_message(msg))
 

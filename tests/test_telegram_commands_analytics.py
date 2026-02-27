@@ -260,9 +260,7 @@ async def test_cmd_metrics_alpha_decay(mock_update, mock_context, mock_bot):
             return mock_alpha_degrading
         return mock_alpha_ok
 
-    with patch(
-        "src.analytics.alpha_decay.detect_alpha_decay", side_effect=alpha_side_effect
-    ):
+    with patch("src.analytics.alpha_decay.detect_alpha_decay", side_effect=alpha_side_effect):
         await cmd_metrics(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
@@ -465,94 +463,61 @@ async def test_cmd_analyze_invalid_symbol(mock_update, mock_context, mock_bot):
 
 
 @pytest.mark.asyncio
-async def test_cmd_slippage_no_data(mock_update, mock_context, mock_bot):
-    """cmd_slippage with no trades containing signal_price should show message."""
+async def test_cmd_slippage_no_ib(mock_update, mock_context, mock_bot):
+    """cmd_slippage with no IB Live state should say IB not available."""
     from src.telegram.commands_analytics import cmd_slippage
 
-    # State with trades that have no signal_price
-    state = {
-        "portfolios": {
-            "conservative": {
-                "trades_history": [
-                    {
-                        "symbol": "AAPL",
-                        "pnl": 10,
-                        "entry_price": 150,
-                        "portfolio": "conservative",
-                    }
-                ]
-            },
-            "hybrid": {"trades_history": []},
-            "smart": {"trades_history": []},
-            "carver": {"trades_history": []},
-            "max": {"trades_history": []},
-        }
-    }
-    mock_bot._get_cached_state = AsyncMock(return_value=state)
     mock_bot._read_ib_live_v4_state = AsyncMock(return_value=None)
 
     await cmd_slippage(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
-    assert "No trades with signal_price" in reply_text
+    assert "IB Live no disponible" in reply_text
 
 
 @pytest.mark.asyncio
 async def test_cmd_slippage_success(mock_update, mock_context, mock_bot):
-    """cmd_slippage with valid TCA data should show execution quality report."""
+    """cmd_slippage with IB trades should show execution quality report."""
     from src.telegram.commands_analytics import cmd_slippage
 
-    state = {
-        "portfolios": {
-            "conservative": {
-                "trades_history": [
-                    {
-                        "symbol": "AAPL",
-                        "pnl": 10,
-                        "entry_price": 150.0,
-                        "signal_price": 149.5,
-                        "entry_time": "2026-02-13T10:30:00",
-                        "exit_time": "2026-02-13T14:00:00",
-                    },
-                    {
-                        "symbol": "MSFT",
-                        "pnl": -5,
-                        "entry_price": 400.0,
-                        "signal_price": 399.0,
-                        "entry_time": "2026-02-13T11:00:00",
-                        "exit_time": "2026-02-13T15:00:00",
-                    },
-                ]
+    ib_state = {
+        "portfolio": "CARVER",
+        "trades": [
+            {
+                "symbol": "AAPL",
+                "direction": "long",
+                "pnl": 10,
+                "shares": 5,
+                "entry_price": 150.0,
+                "signal_price": 149.5,
+                "entry_commission": 1.25,
+                "exit_commission": 1.25,
+                "entry_time": "2026-02-13T10:30:00",
+                "exit_time": "2026-02-13T14:00:00",
             },
-            "hybrid": {"trades_history": []},
-            "smart": {"trades_history": []},
-            "carver": {"trades_history": []},
-            "max": {"trades_history": []},
-        }
+            {
+                "symbol": "MSFT",
+                "direction": "long",
+                "pnl": -5,
+                "shares": 3,
+                "entry_price": 400.0,
+                "signal_price": 399.0,
+                "entry_commission": 1.50,
+                "exit_commission": 1.50,
+                "entry_time": "2026-02-13T11:00:00",
+                "exit_time": "2026-02-13T15:00:00",
+            },
+        ],
     }
-    mock_bot._get_cached_state = AsyncMock(return_value=state)
-    mock_bot._read_ib_live_v4_state = AsyncMock(return_value=None)
+    mock_bot._read_ib_live_v4_state = AsyncMock(return_value=ib_state)
 
-    mock_by_pf = {"conservative": {"avg_slippage_pct": 0.15, "count": 2}}
-    mock_by_sym = {
-        "AAPL": {"avg_slippage_pct": 0.33, "count": 1},
-        "MSFT": {"avg_slippage_pct": 0.25, "count": 1},
-    }
-    mock_by_hr = {
-        10: {"avg_slippage_pct": 0.33, "count": 1},
-        11: {"avg_slippage_pct": 0.25, "count": 1},
-    }
-
-    with (
-        patch("src.analytics.tca.slippage_by_portfolio", return_value=mock_by_pf),
-        patch("src.analytics.tca.slippage_by_symbol", return_value=mock_by_sym),
-        patch("src.analytics.tca.slippage_by_hour", return_value=mock_by_hr),
-    ):
-        await cmd_slippage(mock_update, mock_context, mock_bot)
+    await cmd_slippage(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
-    assert "EXECUTION QUALITY" in reply_text or "TCA" in reply_text
-    assert "CON" in reply_text
-    assert "2 trades analyzed" in reply_text
+    assert "EXECUTION QUALITY" in reply_text
+    assert "CARVER" in reply_text
+    assert "2 trades" in reply_text
+    assert "Slippage" in reply_text
+    assert "Fees" in reply_text
