@@ -181,9 +181,7 @@ def calculate_commission(
         if spec and spec.commission_per_side is not None:
             comm = shares * spec.commission_per_side
             comm_floor = (
-                spec.commission_min
-                if spec.commission_min is not None
-                else spec.commission_per_side
+                spec.commission_min if spec.commission_min is not None else spec.commission_per_side
             )
             return max(comm_floor, comm)
         # Fallback for unknown futures (shouldn't happen with registry)
@@ -237,9 +235,7 @@ def calculate_commission(
     spread = value * cfg.spread_pct
 
     # Non-linear slippage: base + quadratic impact
-    slippage = value * (
-        cfg.slippage_pct + (size_ratio**2) * schedule.quadratic_impact_factor
-    )
+    slippage = value * (cfg.slippage_pct + (size_ratio**2) * schedule.quadratic_impact_factor)
 
     return base + spread + slippage
 
@@ -267,12 +263,8 @@ def calculate_roundtrip_commission(
     Returns:
         Total round-trip commission in USD
     """
-    entry_comm = calculate_commission(
-        shares, entry_price, symbol, schedule, leveraged_set
-    )
-    exit_comm = calculate_commission(
-        shares, exit_price, symbol, schedule, leveraged_set
-    )
+    entry_comm = calculate_commission(shares, entry_price, symbol, schedule, leveraged_set)
+    exit_comm = calculate_commission(shares, exit_price, symbol, schedule, leveraged_set)
     return entry_comm + exit_comm
 
 
@@ -305,9 +297,7 @@ def calculate_dynamic_breakeven_pct(
         return 0.75  # Default fallback
 
     # Round-trip commission
-    entry_comm = calculate_commission(
-        shares, entry_price, symbol, schedule, leveraged_set
-    )
+    entry_comm = calculate_commission(shares, entry_price, symbol, schedule, leveraged_set)
     exit_comm = entry_comm  # Approximate exit as same as entry
     total_cost = entry_comm + exit_comm
 
@@ -318,3 +308,85 @@ def calculate_dynamic_breakeven_pct(
     # Apply buffer and cap
     breakeven = cost_pct * buffer_multiplier
     return min(breakeven, ceiling_pct)
+
+
+# =============================================================================
+# OVERNIGHT FINANCING (estimated, display-only)
+# =============================================================================
+
+
+def count_overnights(
+    entry_time: Any,
+    exit_time: Any = None,
+) -> int:
+    """Count calendar overnights between entry and exit (or now).
+
+    Each calendar day boundary crossed = 1 overnight.
+    Pure function: no I/O, no config access.
+    """
+    from datetime import UTC, datetime
+
+    if entry_time is None:
+        return 0
+    if isinstance(entry_time, str):
+        try:
+            entry_time = datetime.fromisoformat(entry_time)
+        except (ValueError, TypeError):
+            return 0
+    if not isinstance(entry_time, datetime):
+        return 0
+
+    if exit_time is None:
+        exit_time = datetime.now(tz=UTC)
+    elif isinstance(exit_time, str):
+        try:
+            exit_time = datetime.fromisoformat(exit_time)
+        except (ValueError, TypeError):
+            exit_time = datetime.now(tz=UTC)
+
+    if not isinstance(exit_time, datetime):
+        return 0
+
+    entry_date = entry_time.date()
+    exit_date = exit_time.date()
+    return max(0, (exit_date - entry_date).days)
+
+
+def calculate_overnight_fee(
+    symbol: str,
+    notional_value: float,
+    nights: int,
+    *,
+    stocks_bps: float = 1.6,
+    futures_bps: float = 0.0,
+    forex_bps: float = 1.0,
+    cfd_bps: float = 1.6,
+    crypto_bps: float = 3.0,
+) -> float:
+    """Estimate overnight financing cost for a position.
+
+    Args:
+        symbol: Trading symbol (used for asset classification)
+        notional_value: Position value (shares * price * multiplier)
+        nights: Number of calendar overnights held
+        *_bps: Basis points per day by asset class (1 bps = 0.01%)
+
+    Returns:
+        Estimated overnight fee in USD (always >= 0)
+    """
+    if nights <= 0 or notional_value <= 0:
+        return 0.0
+
+    if is_futures(symbol):
+        bps = futures_bps
+    elif is_forex(symbol):
+        bps = forex_bps
+    elif is_cfd_index(symbol):
+        bps = cfd_bps
+    elif is_crypto(symbol):
+        bps = crypto_bps
+    else:
+        bps = stocks_bps
+
+    daily_cost = notional_value * (bps / 10_000)
+    return round(daily_cost * nights, 2)

@@ -1208,6 +1208,16 @@ overnight_holding:
     ignore_day_of_week: true          # Crypto doesn't follow day rules (24/7)
     keep_existing_24h_max: true       # Keep existing 24h max hold time for crypto
 
+  # Estimated overnight financing costs (bps per day on notional value)
+  # IB charges: benchmark rate (~4.3%) + spread (1.5%) = ~5.8% p.a. = ~1.6 bps/day
+  # These are ESTIMATES for display purposes — actual IB charges may vary
+  overnight_financing:
+    stocks_bps: 1.6           # ~5.8% p.a. (benchmark + 1.5%, margin positions)
+    futures_bps: 0.0          # No swap (daily settlement)
+    forex_bps: 1.0            # Average swap estimate (pair-dependent)
+    cfd_bps: 1.6              # Same as stocks (benchmark + 1.5%)
+    crypto_bps: 3.0           # Exchange financing estimate
+
   protective_close:
     # 2026-02-04: DISABLED based on backtest analysis showing -$4,607 impact
     # Backtest found 8.2% win rate - cutting winners too early

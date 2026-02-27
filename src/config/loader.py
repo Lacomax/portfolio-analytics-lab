@@ -56,6 +56,7 @@ from .dataclasses import (
     MaxTrailingConfig,
     MetFuturesConfig,
     OvernightCryptoConfig,
+    OvernightFinancingConfig,
     OvernightFlatPositionConfig,
     OvernightHoldingConfig,
     OvernightLossVolatilityConfig,
@@ -760,6 +761,7 @@ class Config:
         stocks_cfg = oh.get("stocks", {})
         crypto_cfg = oh.get("crypto", {})
         prot_cfg = oh.get("protective_close", {})
+        fin_cfg = oh.get("overnight_financing", {})
         loss_vol_cfg = prot_cfg.get("loss_volatility", {})
         flat_cfg = prot_cfg.get("flat_position", {})
 
@@ -795,6 +797,13 @@ class Config:
                     max_movement_pct=flat_cfg.get("max_movement_pct", 0.5),
                     min_hold_hours=flat_cfg.get("min_hold_hours", 4),
                 ),
+            ),
+            financing=OvernightFinancingConfig(
+                stocks_bps=fin_cfg.get("stocks_bps", 1.6),
+                futures_bps=fin_cfg.get("futures_bps", 0.0),
+                forex_bps=fin_cfg.get("forex_bps", 1.0),
+                cfd_bps=fin_cfg.get("cfd_bps", 1.6),
+                crypto_bps=fin_cfg.get("crypto_bps", 3.0),
             ),
         )
 

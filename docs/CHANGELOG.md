@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.100.6 (2026-02-27) — Feat: Overnight Financing Estimates + /daily Fix
+
+### Added
+- **Overnight financing estimates**: Display-only overnight fee calculations based on IB benchmark rates (stocks/CFDs 1.6 bps/day, forex 1.0 bps, crypto 3.0 bps, futures 0). Shown in `/trades` bracket (`ON:$X`), `/status` (`ON` row), and `/daily` (`ON` row).
+- **Config**: `overnight_financing` section under `overnight_holding` in config.yaml with per-asset-class basis point rates.
+- **Core functions**: `count_overnights()` and `calculate_overnight_fee()` in `src/core/commission.py` — pure functions, no I/O.
+
+### Fixed
+- **/daily P&L bug**: `gross_pnl = trade.pnl + total_fees` was adding fees to already-GROSS P&L, inflating displayed values. Fixed to `gross_pnl = trade.pnl`. Labels renamed Real/Net to match `/status`.
+- **IB startup stale state**: Startup notification showed stale equity/positions from state file. Added immediate `_periodic_reconciliation()` after IB connect, before STARTED message.
+
+### Files Modified
+- `src/core/commission.py` — +`count_overnights()`, +`calculate_overnight_fee()` (pure functions)
+- `config.yaml` — +`overnight_financing` section (5 bps rates)
+- `src/config/dataclasses.py` — +`OvernightFinancingConfig` dataclass
+- `src/config/loader.py` — Load `overnight_financing` config
+- `src/telegram/commands_basic.py` — `/trades`: +ON bracket, `/status`: +ON row
+- `src/telegram/commands_analytics.py` — `/daily`: +ON row, fix gross_pnl formula
+- `telegram_daemon.py` — `_calc_portfolio_stats`: +overnight calculation, IB startup reconciliation
+- `tests/conftest.py` — +`overnight` key in mock stats
+- `ib_live_v4.py` — Immediate reconciliation on startup
+
 ## v3.100.5 (2026-02-27) — Feat: /slippage IB-Only Depth Analysis
 
 ### Changed

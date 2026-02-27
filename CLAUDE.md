@@ -230,9 +230,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-27**: v3.100.4 — `/trades [PORT]` portfolio filtering (show all trades for one portfolio), Trade dataclass preserves `stop_loss`+`target`, compact bracket `[SL MAE MFE PE TP]`, `/help full` updated.
-**2026-02-27**: v3.100.2 — Dashboard Sharpe formula aligned with Telegram (was ~15x lower — missing annualization+risk-free).
-**2026-02-27**: v3.100.0 — Fix: `qualifyContracts()` infinite hang when `secdefil` disconnected (Bug #113). `RequestTimeout=10` + early abort after 10 failures.
+**2026-02-27**: v3.100.6 — Overnight financing estimates (`ON:$X` in /trades, `ON` row in /status + /daily). Fixed /daily GROSS P&L inflation bug. IB startup now reconciles before STARTED notification.
+**2026-02-27**: v3.100.5 — `/slippage` IB-only depth analysis (per-symbol slippage $, fees $, hourly patterns).
+**2026-02-27**: v3.100.4 — `/trades [PORT]` portfolio filtering, Trade preserves `stop_loss`+`target`, compact bracket `[SL MAE MFE PE TP]`.
 
 ---
 

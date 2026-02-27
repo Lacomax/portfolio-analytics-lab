@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from telegram.ext import ContextTypes
 
+from src.core.commission import calculate_overnight_fee, count_overnights
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
@@ -901,8 +902,8 @@ async def cmd_daily(
                 pf_short.append("IB")
                 portfolios["ib_live"] = bot._build_ib_portfolio_data(ib_state)
 
-        # Build daily P&L map: {date: {portfolio: (gross_pnl, fees, trades)}}
-        daily_data: dict[str, dict[str, tuple[float, float, int]]] = {}
+        # Build daily P&L map: {date: {portfolio: (gross_pnl, comm_fees, on_fees, trades)}}
+        daily_data: dict[str, dict[str, tuple[float, float, float, int]]] = {}
         today = datetime.now(tz=UTC).date()
 
         for pf_name in pf_keys:
@@ -922,18 +923,28 @@ async def cmd_daily(
 
                     date_key = trade_date.strftime("%Y-%m-%d")
                     if date_key not in daily_data:
-                        daily_data[date_key] = dict.fromkeys(pf_keys, (0.0, 0.0, 0))
+                        daily_data[date_key] = dict.fromkeys(pf_keys, (0.0, 0.0, 0.0, 0))
 
                     # Trade.pnl is GROSS (price_diff * shares * multiplier, no fees)
                     entry_fee = trade.get("entry_commission", 0)
                     exit_fee = trade.get("exit_commission", 0)
-                    total_fees = entry_fee + exit_fee
+                    comm_fees = entry_fee + exit_fee
                     gross_pnl = trade.get("pnl", 0)
 
-                    cur_pnl, cur_fees, cur_trades = daily_data[date_key][pf_name]
+                    # Overnight financing estimate
+                    on_nights = count_overnights(trade.get("entry_time", ""), exit_time_str)
+                    notional = (
+                        float(trade.get("shares", 0))
+                        * float(trade.get("entry_price", 0))
+                        * float(trade.get("multiplier", 1.0))
+                    )
+                    on_fee = calculate_overnight_fee(trade.get("symbol", ""), notional, on_nights)
+
+                    cur_pnl, cur_fees, cur_on, cur_trades = daily_data[date_key][pf_name]
                     daily_data[date_key][pf_name] = (
                         cur_pnl + gross_pnl,
-                        cur_fees + total_fees,
+                        cur_fees + comm_fees,
+                        cur_on + on_fee,
                         cur_trades + 1,
                     )
                 except (ValueError, TypeError):
@@ -957,6 +968,7 @@ async def cmd_daily(
 
         totals_gross: dict[str, float] = dict.fromkeys(pf_keys, 0.0)
         totals_fees: dict[str, float] = dict.fromkeys(pf_keys, 0.0)
+        totals_on: dict[str, float] = dict.fromkeys(pf_keys, 0.0)
 
         for date_key in sorted_dates:
             display_date = (
@@ -964,9 +976,10 @@ async def cmd_daily(
             )
             row = f"{display_date:<6}"
             for pf_name in pf_keys:
-                gross, fees, trades = daily_data[date_key].get(pf_name, (0.0, 0.0, 0))
+                gross, fees, on_f, trades = daily_data[date_key].get(pf_name, (0.0, 0.0, 0.0, 0))
                 totals_gross[pf_name] += gross
                 totals_fees[pf_name] += fees
+                totals_on[pf_name] += on_f
                 if trades > 0:
                     row += f"{gross:>+6.0f}"
                 else:
@@ -979,7 +992,9 @@ async def cmd_daily(
         # Trade count row
         row = f"{'#Trd':<6}"
         for pf_name in pf_keys:
-            total_trades = sum(daily_data[d].get(pf_name, (0.0, 0.0, 0))[2] for d in sorted_dates)
+            total_trades = sum(
+                daily_data[d].get(pf_name, (0.0, 0.0, 0.0, 0))[3] for d in sorted_dates
+            )
             row += f"{total_trades:>6}"
         msg += row + "\n"
 
@@ -989,16 +1004,24 @@ async def cmd_daily(
             row += f"{totals_gross[pf_name]:>+6.0f}"
         msg += row + "\n"
 
-        # FEES row (negative)
+        # Commission fees row (negative)
         row = f"{'Fees':<6}"
         for pf_name in pf_keys:
             row += f"{-totals_fees[pf_name]:>+6.0f}"
         msg += row + "\n"
 
-        # Net row (GROSS - FEES = NET realized)
+        # Overnight financing row (negative, estimated)
+        has_on = any(totals_on[pf] > 0.5 for pf in pf_keys)
+        if has_on:
+            row = f"{'ON':<6}"
+            for pf_name in pf_keys:
+                row += f"{-totals_on[pf_name]:>+6.0f}"
+            msg += row + "\n"
+
+        # Net row (GROSS - Fees - ON = NET realized)
         row = f"{'Net':<6}"
         for pf_name in pf_keys:
-            net = totals_gross[pf_name] - totals_fees[pf_name]
+            net = totals_gross[pf_name] - totals_fees[pf_name] - totals_on[pf_name]
             row += f"{net:>+6.0f}"
         msg += row + "\n"
 

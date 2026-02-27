@@ -164,6 +164,7 @@ def mock_bot():
             "realized": 0,
             "unrealized": 0,
             "fees": 0,
+            "overnight": 0,
             "total": 0,
             "positions": 0,
             "trades": 0,

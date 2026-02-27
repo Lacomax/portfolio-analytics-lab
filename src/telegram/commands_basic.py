@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from telegram.ext import ContextTypes
 
+from src.core.commission import calculate_overnight_fee, count_overnights
 from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
@@ -417,6 +418,7 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     msg += f"{'Real':<6}{_col('realized', fmt_pnl)}\n"
     msg += f"{'Unrl':<6}{_col('unrealized', fmt_pnl)}\n"
     msg += f"{'Fees':<6}{_col('fees', fmt_fees)}\n"
+    msg += f"{'ON':<6}{_col('overnight', fmt_fees)}\n"
     msg += f"{'Tot':<6}{_col('total', fmt_pnl)}\n"
     msg += "\u2500" * sep_width + "\n"
     msg += f"{'Pos':<6}{_col_int('positions')}\n"
@@ -867,6 +869,13 @@ async def cmd_trades(
                     parts.append(f"SL:{_fmt_price(stop_loss)}")
                 parts.append(f"MAE:{mae_dollars:+.0f}")
                 parts.append(f"MFE:{mfe_dollars:+.0f}")
+                # Overnight fee estimate
+                on_nights = count_overnights(entry_time_str, exit_time_str)
+                if on_nights > 0:
+                    notional = shares * entry_price * multiplier
+                    on_fee = calculate_overnight_fee(symbol, notional, on_nights)
+                    if on_fee >= 0.5:
+                        parts.append(f"ON:{on_fee:.0f}")
                 if trade.get("is_partial"):
                     parts.append("PE")
                 if target > 0:
@@ -937,7 +946,7 @@ async def cmd_trades(
             return
 
         # Pack sections into messages that fit Telegram's 4096 char limit
-        legend = "\n<i>[SL=stop MAE/MFE=worst/best$ TP=target PE=partial]</i>"
+        legend = "\n<i>[SL=stop MAE/MFE=worst/best$ ON=overnight TP=target PE=partial]</i>"
         title = f"TRADES {filter_label}" if filter_label else "TRADES RECIENTES"
         header = f"<b>\U0001f4dc {title}</b>\n\n"
         messages: list[str] = []

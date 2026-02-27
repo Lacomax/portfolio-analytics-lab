@@ -227,6 +227,21 @@ class OvernightProtectiveConfig:
 
 
 @dataclass
+class OvernightFinancingConfig:
+    """Estimated overnight financing costs (bps per day on notional value).
+
+    IB charges: benchmark rate (~4.3%) + spread (1.5%) = ~5.8% p.a.
+    These are display-only estimates — actual IB charges may vary.
+    """
+
+    stocks_bps: float = 1.6  # ~5.8% p.a. (benchmark + 1.5%)
+    futures_bps: float = 0.0  # No swap (daily settlement)
+    forex_bps: float = 1.0  # Average swap estimate
+    cfd_bps: float = 1.6  # Same as stocks
+    crypto_bps: float = 3.0  # Exchange financing estimate
+
+
+@dataclass
 class OvernightHoldingConfig:
     """Overnight holding strategy configuration.
 
@@ -240,6 +255,7 @@ class OvernightHoldingConfig:
     stocks: OvernightStockConfig = field(default_factory=OvernightStockConfig)
     crypto: OvernightCryptoConfig = field(default_factory=OvernightCryptoConfig)
     protective_close: OvernightProtectiveConfig = field(default_factory=OvernightProtectiveConfig)
+    financing: OvernightFinancingConfig = field(default_factory=OvernightFinancingConfig)
 
 
 # =============================================================================

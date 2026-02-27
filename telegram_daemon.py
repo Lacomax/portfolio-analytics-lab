@@ -684,12 +684,35 @@ class TradingTelegramBot:
         # Uses pnl_pct (%), sample variance (ddof=1), 5% risk-free, annualized sqrt(250)
         sharpe = calc_sharpe_ratio(trades)
 
+        # Overnight financing estimates (display-only, not deducted from equity)
+        from src.core.commission import calculate_overnight_fee, count_overnights
+
+        overnight_total = 0.0
+        for pos in positions:
+            entry_t = pos.get("entry_time", "")
+            notional = (
+                float(pos.get("shares", 0))
+                * float(pos.get("entry_price", 0))
+                * float(pos.get("multiplier", 1.0))
+            )
+            nights = count_overnights(entry_t)
+            overnight_total += calculate_overnight_fee(pos.get("symbol", ""), notional, nights)
+        for trade in trades:
+            notional = (
+                float(trade.get("shares", 0))
+                * float(trade.get("entry_price", 0))
+                * float(trade.get("multiplier", 1.0))
+            )
+            nights = count_overnights(trade.get("entry_time", ""), trade.get("exit_time", ""))
+            overnight_total += calculate_overnight_fee(trade.get("symbol", ""), notional, nights)
+
         return {
             "equity": equity,
             "cash": cash,
             "realized": realized_gross,
             "unrealized": unrealized_gross,
             "fees": total_fees,
+            "overnight": overnight_total,
             "total": total_pnl,
             "positions": pdata.get("open_positions", len(positions)),
             "trades": len(trades),
