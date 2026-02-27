@@ -152,12 +152,15 @@ function posProgress(pos) {
 }
 
 function calcSharpe(trades) {
-  const returns = trades.map(t => n(t.pnl_pct));
+  // Must match calc_sharpe_ratio() in src/utils/trade_stats.py exactly
+  const returns = trades.map(t => n(t.pnl_pct) / 100);
   if (returns.length < 2) return 0;
   const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
   const variance = returns.reduce((a, r) => a + (r - mean) ** 2, 0) / (returns.length - 1);
   const std = Math.sqrt(variance);
-  return std > 0 ? mean / std : 0;
+  if (std < 0.0001) return 0;
+  const rfDaily = 0.05 / 250;
+  return (mean - rfDaily) / std * Math.sqrt(250);
 }
 
 function calcTradeStats(trades) {
