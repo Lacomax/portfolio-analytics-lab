@@ -1080,7 +1080,7 @@ def _score_all_bars(
     # Helper: move NumPy array to xp device (no-op when xp is np)
     _a = xp.asarray
 
-    bi = bar_indices  # shorthand
+    bi = _a(bar_indices)  # transfer bar indices to xp device
 
     # --- Extract param values ---
     atr_adx_p = int(params.get("atr_adx_period", 14))
