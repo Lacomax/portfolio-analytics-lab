@@ -1255,7 +1255,8 @@ def _score_all_bars(
     high_bar = high_arr[bi]
     low_bar = low_arr[bi]
     hl_range = high_bar - low_bar
-    ibs = xp.where(hl_range > 0, (close - low_bar) / hl_range, 0.5)
+    hl_safe = xp.where(hl_range > 0, hl_range, 1.0)  # avoid div-by-zero
+    ibs = xp.where(hl_range > 0, (close - low_bar) / hl_safe, 0.5)
     rev_score = xp.where((ibs < 0.2) & (bb_pos < -0.3), rev_score + 10.0, rev_score)
     rev_score = xp.where((ibs > 0.8) & (bb_pos > 0.3), rev_score - 10.0, rev_score)
     rev_score = xp.clip(rev_score, -100, 100)
