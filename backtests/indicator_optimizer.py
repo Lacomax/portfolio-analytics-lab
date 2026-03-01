@@ -24,6 +24,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -1017,7 +1018,7 @@ def _score_all_bars(
     symbol: str,
     params: dict,
     bar_indices: np.ndarray,
-    xp: object = None,
+    xp: Any = None,
 ) -> np.ndarray:
     """Vectorized scoring of ALL bars at once for a symbol.
 
@@ -1049,6 +1050,9 @@ def _score_all_bars(
     if xp is None:
         xp = np
 
+    # Helper: move NumPy array to xp device (no-op when xp is np)
+    _a = xp.asarray
+
     bi = bar_indices  # shorthand
 
     # --- Extract param values ---
@@ -1064,57 +1068,58 @@ def _score_all_bars(
     ks = int(params.get("kama_slow", 30))
     slope_bars = int(params.get("kama_slope_bars", 5))
 
-    # --- Gather full arrays and slice at bar_indices ---
-    close_arr = ic.get_close(symbol)
-    high_arr = ic.get_high(symbol)
-    low_arr = ic.get_low(symbol)
+    # --- Gather full arrays, slice, transfer to xp device ---
+    close_arr_np = ic.get_close(symbol)
+    high_arr_np = ic.get_high(symbol)
+    low_arr_np = ic.get_low(symbol)
+    close_arr = _a(close_arr_np)
+    high_arr = _a(high_arr_np)
+    low_arr = _a(low_arr_np)
     close = close_arr[bi]
 
-    ema_f = ic.get_variable(symbol, "ema_fast", int(params["ema_fast"]))[bi]
-    ema_s = ic.get_variable(symbol, "ema_medium", int(params["ema_medium"]))[bi]
-    ema_t_full = ic.get_variable(symbol, "ema_trend", int(params["ema_trend"]))
+    ema_f = _a(ic.get_variable(symbol, "ema_fast", int(params["ema_fast"])))[bi]
+    ema_s = _a(ic.get_variable(symbol, "ema_medium", int(params["ema_medium"])))[bi]
+    ema_t_full = _a(ic.get_variable(symbol, "ema_trend", int(params["ema_trend"])))
     ema_t = ema_t_full[bi]
-    rsi = ic.get_variable(symbol, "rsi", int(params["rsi_period"]))[bi]
+    rsi = _a(ic.get_variable(symbol, "rsi", int(params["rsi_period"])))[bi]
 
-    _, _, macd_hist_full = ic.get_macd(
+    _, _, macd_hist_np = ic.get_macd(
         symbol, int(params["macd_fast"]), int(params["macd_slow"]), int(params["macd_signal"])
     )
-    macd_hist = macd_hist_full[bi]
+    macd_hist = _a(macd_hist_np)[bi]
 
-    bb_mid_full, _, _, _, bb_pos_full = ic.get_bollinger(
+    bb_mid_np, _, _, _, bb_pos_np = ic.get_bollinger(
         symbol, int(params["bollinger_period"]), float(params["bollinger_std"])
     )
-    bb_pos = bb_pos_full[bi]
-    bb_mid = bb_mid_full[bi]
+    bb_pos = _a(bb_pos_np)[bi]
+    bb_mid = _a(bb_mid_np)[bi]
 
-    atr_full = ic.get_atr(symbol, atr_adx_p)
+    atr_full = _a(ic.get_atr(symbol, atr_adx_p))
     atr = atr_full[bi]
-    adx_full, plus_di_full, minus_di_full = ic.get_adx(symbol, atr_adx_p)
-    adx = adx_full[bi]
-    plus_di = plus_di_full[bi]
-    minus_di = minus_di_full[bi]
+    adx_np, plus_di_np, minus_di_np = ic.get_adx(symbol, atr_adx_p)
+    adx = _a(adx_np)[bi]
+    plus_di = _a(plus_di_np)[bi]
+    minus_di = _a(minus_di_np)[bi]
 
-    roc_s = ic.get_roc(symbol, roc_short_p)[bi]
-    roc_m = ic.get_roc(symbol, roc_medium_p)[bi]
-    roc_l = ic.get_roc(symbol, roc_long_p)[bi]
+    roc_s = _a(ic.get_roc(symbol, roc_short_p))[bi]
+    roc_m = _a(ic.get_roc(symbol, roc_medium_p))[bi]
+    roc_l = _a(ic.get_roc(symbol, roc_long_p))[bi]
 
-    vol_ratio = ic.get_volume_ratio(symbol, vol_sma_p)[bi]
-    obv = ic._obv[symbol][bi]
-    obv_ema = ic.get_obv_ema(symbol, obv_ema_p)[bi]
-    kama = ic.get_kama(symbol, er_p, kf, ks)[bi]
-    kama_slope_v = ic.get_kama_slope(symbol, er_p, kf, ks, slope_bars)[bi]
-    atr_pctl = ic.get_atr_percentile(symbol, atr_adx_p)[bi]
+    vol_ratio = _a(ic.get_volume_ratio(symbol, vol_sma_p))[bi]
+    obv = _a(ic._obv[symbol])[bi]
+    obv_ema = _a(ic.get_obv_ema(symbol, obv_ema_p))[bi]
+    kama = _a(ic.get_kama(symbol, er_p, kf, ks))[bi]
+    kama_slope_v = _a(ic.get_kama_slope(symbol, er_p, kf, ks, slope_bars))[bi]
+    atr_pctl = _a(ic.get_atr_percentile(symbol, atr_adx_p))[bi]
 
     n = len(bi)
 
-    # --- NaN guards (vectorized) ---
-    def _vnan(arr: np.ndarray, default: float | np.ndarray) -> np.ndarray:
-        mask = np.isnan(arr)
-        if isinstance(default, np.ndarray):
-            return np.where(mask, default, arr)
-        return np.where(mask, default, arr)
+    # --- NaN guards (vectorized, xp-aware) ---
+    def _vnan(arr: Any, default: Any) -> Any:
+        mask = xp.isnan(arr)
+        return xp.where(mask, default, arr)
 
-    atr = _vnan(atr, np.where(close > 0, close * 0.02, 1.0))
+    atr = _vnan(atr, xp.where(close > 0, close * 0.02, 1.0))
     adx = _vnan(adx, 20.0)
     plus_di = _vnan(plus_di, 0.0)
     minus_di = _vnan(minus_di, 0.0)
@@ -1133,85 +1138,85 @@ def _score_all_bars(
     # ================================================================
     # 1. SCORE_TREND (vectorized)
     # ================================================================
-    trend_score = np.zeros(n)
+    trend_score = xp.zeros(n)
 
     # EMA alignment
     full_bull = (close > ema_f) & (ema_f > ema_s) & (ema_s > ema_t)
     full_bear = (close < ema_f) & (ema_f < ema_s) & (ema_s < ema_t)
     above_trend = (~full_bull) & (close > ema_t)
     below_trend = (~full_bear) & (close < ema_t)
-    trend_score = np.where(full_bull, 30.0, trend_score)
-    trend_score = np.where(full_bear, -30.0, trend_score)
-    trend_score = np.where(above_trend, 12.0, trend_score)
-    trend_score = np.where(below_trend, -12.0, trend_score)
+    trend_score = xp.where(full_bull, 30.0, trend_score)
+    trend_score = xp.where(full_bear, -30.0, trend_score)
+    trend_score = xp.where(above_trend, 12.0, trend_score)
+    trend_score = xp.where(below_trend, -12.0, trend_score)
 
     # KAMA position + slope
-    kama_safe = np.where((kama > 0) & (~np.isnan(kama)), kama, np.nan)
-    kama_pos = np.where(np.isnan(kama_safe), 0.0, (close - kama) / kama_safe * 100)
-    trend_score += np.clip(kama_pos * 5, -15, 15)
-    trend_score += np.clip(kama_slope_v * 5, -10, 10)
+    kama_safe = xp.where((kama > 0) & (~xp.isnan(kama)), kama, xp.nan)
+    kama_pos = xp.where(xp.isnan(kama_safe), 0.0, (close - kama) / kama_safe * 100)
+    trend_score += xp.clip(kama_pos * 5, -15, 15)
+    trend_score += xp.clip(kama_slope_v * 5, -10, 10)
 
     # ADX
     di_diff = plus_di - minus_di
     adx_strong = adx > 25
     adx_moderate = (~adx_strong) & (adx > 15)
-    trend_score = np.where(
+    trend_score = xp.where(
         adx_strong,
-        trend_score + 25 * np.sign(di_diff) * np.minimum(adx / 50, 1),
+        trend_score + 25 * xp.sign(di_diff) * xp.minimum(adx / 50, 1),
         trend_score,
     )
-    trend_score = np.where(adx_moderate, trend_score + 8 * np.sign(di_diff), trend_score)
+    trend_score = xp.where(adx_moderate, trend_score + 8 * xp.sign(di_diff), trend_score)
 
     # EMA distance
-    ema_t_safe = np.where(np.abs(ema_t) >= 1e-9, ema_t, np.nan)
-    ema_dist = np.where(np.isnan(ema_t_safe), 0.0, (close - ema_t) / ema_t_safe * 100)
-    trend_score += np.clip(ema_dist * 8, -20, 20)
-    trend_score = np.clip(trend_score, -100, 100)
+    ema_t_safe = xp.where(xp.abs(ema_t) >= 1e-9, ema_t, xp.nan)
+    ema_dist = xp.where(xp.isnan(ema_t_safe), 0.0, (close - ema_t) / ema_t_safe * 100)
+    trend_score += xp.clip(ema_dist * 8, -20, 20)
+    trend_score = xp.clip(trend_score, -100, 100)
 
     # ================================================================
     # 2. SCORE_MOMENTUM (vectorized)
     # ================================================================
-    mom_score = np.zeros(n)
+    mom_score = xp.zeros(n)
 
     # RSI
     rsi_high = rsi > 70
     rsi_low = rsi < 30
     rsi_mid = (~rsi_high) & (~rsi_low)
-    rsi_s = np.where(rsi_high, np.maximum(35 * (1 - (rsi - 70) / 30), 0), 0.0)
-    rsi_s = np.where(rsi_low, np.minimum(-35 * (1 - (30 - rsi) / 30), 0), rsi_s)
-    rsi_s = np.where(rsi_mid, (rsi - 50) * 35 / 20, rsi_s)
+    rsi_s = xp.where(rsi_high, xp.maximum(35 * (1 - (rsi - 70) / 30), 0), 0.0)
+    rsi_s = xp.where(rsi_low, xp.minimum(-35 * (1 - (30 - rsi) / 30), 0), rsi_s)
+    rsi_s = xp.where(rsi_mid, (rsi - 50) * 35 / 20, rsi_s)
     mom_score += rsi_s
 
     # MACD histogram
-    atr_safe = np.where(atr > 0, atr, 1.0)
-    mom_score += np.clip(macd_hist / atr_safe * 100, -35, 35)
+    atr_safe = xp.where(atr > 0, atr, 1.0)
+    mom_score += xp.clip(macd_hist / atr_safe * 100, -35, 35)
 
     # ROC (3-way average)
     avg_roc = (roc_s + roc_m + roc_l) / 3
-    mom_score += np.clip(avg_roc * 10, -30, 30)
-    mom_score = np.clip(mom_score, -100, 100)
+    mom_score += xp.clip(avg_roc * 10, -30, 30)
+    mom_score = xp.clip(mom_score, -100, 100)
 
     # ================================================================
     # 3. SCORE_VOLATILITY (vectorized)
     # ================================================================
-    vol_score = np.where(
+    vol_score = xp.where(
         bb_pos > 0.5,
         30 + (bb_pos - 0.5) * 80,
-        np.where(bb_pos < -0.5, -30 + (bb_pos + 0.5) * 80, bb_pos * 60),
+        xp.where(bb_pos < -0.5, -30 + (bb_pos + 0.5) * 80, bb_pos * 60),
     )
-    vol_score = np.where(atr_pctl > 75, vol_score * 1.2, vol_score)
-    vol_score = np.where(atr_pctl < 25, vol_score * 0.8, vol_score)
-    vol_score = np.clip(vol_score, -100, 100)
+    vol_score = xp.where(atr_pctl > 75, vol_score * 1.2, vol_score)
+    vol_score = xp.where(atr_pctl < 25, vol_score * 0.8, vol_score)
+    vol_score = xp.clip(vol_score, -100, 100)
 
     # ================================================================
     # 4. SCORE_VOLUME (vectorized)
     # ================================================================
     # Price change from 5 bars ago
-    prev5_idx = np.maximum(bi - 5, 0)
+    prev5_idx = xp.maximum(bi - 5, 0)
     prev_close = close_arr[prev5_idx]
-    pc_safe = np.where(np.abs(prev_close) > 1e-9, prev_close, np.nan)
-    price_change = np.where(
-        (bi >= 5) & (~np.isnan(pc_safe)),
+    pc_safe = xp.where(xp.abs(prev_close) > 1e-9, prev_close, xp.nan)
+    price_change = xp.where(
+        (bi >= 5) & (~xp.isnan(pc_safe)),
         (close - prev_close) / pc_safe * 100,
         0.0,
     )
@@ -1220,40 +1225,40 @@ def _score_all_bars(
 
     # Volume score base
     vol_high = vol_ratio > 1.2
-    volume_score = np.where(
+    volume_score = xp.where(
         price_change > 0,
-        np.where(vol_high, 50 + np.minimum(vol_ratio - 1, 1) * 50, 25.0),
-        np.where(
+        xp.where(vol_high, 50 + xp.minimum(vol_ratio - 1, 1) * 50, 25.0),
+        xp.where(
             price_change < 0,
-            np.where(vol_high, -50 - np.minimum(vol_ratio - 1, 1) * 50, -25.0),
+            xp.where(vol_high, -50 - xp.minimum(vol_ratio - 1, 1) * 50, -25.0),
             0.0,
         ),
     )
 
     # OBV confirmation
-    obv_confirms = np.sign(obv_trend) == np.sign(price_change)
-    volume_score = np.where(obv_confirms, volume_score * 1.2, volume_score * 0.8)
-    volume_score = np.clip(volume_score, -100, 100)
+    obv_confirms = xp.sign(obv_trend) == xp.sign(price_change)
+    volume_score = xp.where(obv_confirms, volume_score * 1.2, volume_score * 0.8)
+    volume_score = xp.clip(volume_score, -100, 100)
 
     # ================================================================
     # 5. SCORE_MEAN_REVERSION (vectorized)
     # ================================================================
-    rev_score = np.where(
+    rev_score = xp.where(
         bb_pos > 0.9,
         -50 - (bb_pos - 0.9) * 500,
-        np.where(bb_pos < -0.9, 50 + (-0.9 - bb_pos) * 500, -bb_pos * 30),
+        xp.where(bb_pos < -0.9, 50 + (-0.9 - bb_pos) * 500, -bb_pos * 30),
     )
     rsi_bb_confirm = ((rsi > 70) & (bb_pos > 0.5)) | ((rsi < 30) & (bb_pos < -0.5))
-    rev_score = np.where(rsi_bb_confirm, rev_score * 1.3, rev_score)
+    rev_score = xp.where(rsi_bb_confirm, rev_score * 1.3, rev_score)
 
     # IBS component
     high_bar = high_arr[bi]
     low_bar = low_arr[bi]
     hl_range = high_bar - low_bar
-    ibs = np.where(hl_range > 0, (close - low_bar) / hl_range, 0.5)
-    rev_score = np.where((ibs < 0.2) & (bb_pos < -0.3), rev_score + 10.0, rev_score)
-    rev_score = np.where((ibs > 0.8) & (bb_pos > 0.3), rev_score - 10.0, rev_score)
-    rev_score = np.clip(rev_score, -100, 100)
+    ibs = xp.where(hl_range > 0, (close - low_bar) / hl_range, 0.5)
+    rev_score = xp.where((ibs < 0.2) & (bb_pos < -0.3), rev_score + 10.0, rev_score)
+    rev_score = xp.where((ibs > 0.8) & (bb_pos > 0.3), rev_score - 10.0, rev_score)
+    rev_score = xp.clip(rev_score, -100, 100)
 
     # ================================================================
     # 6. WEIGHTED COMPOSITE + TREND FILTER (vectorized)
@@ -1288,62 +1293,81 @@ def _score_all_bars(
             + volume_score * wr["volume"]
             + rev_score * wr["reversion"]
         )
-        composite = np.where(trending_mask, composite_trending, composite_ranging)
+        composite = xp.where(trending_mask, composite_trending, composite_ranging)
 
     # Trend filter (skip for forex)
     if not is_fx:
         # Major trend: ema_trend at bar_idx vs bar_idx-9
-        prev9_idx = np.maximum(bi - 9, 0)
+        prev9_idx = xp.maximum(bi - 9, 0)
         ema_trend_prev = ema_t_full[prev9_idx]
         major_trend_up = ema_t > ema_trend_prev
 
-        ema_t_abs = np.where(np.abs(ema_t) >= 1e-9, ema_t, np.nan)
-        major_trend_strength = np.where(
-            np.isnan(ema_t_abs),
+        ema_t_abs = xp.where(xp.abs(ema_t) >= 1e-9, ema_t, xp.nan)
+        major_trend_strength = xp.where(
+            xp.isnan(ema_t_abs),
             0.0,
-            np.abs(ema_t - ema_trend_prev) / np.abs(ema_t_abs) * 100,
+            xp.abs(ema_t - ema_trend_prev) / xp.abs(ema_t_abs) * 100,
         )
 
-        # Trendiness (ADX + consistency)
-        # For each bar, look at last 20 closes
-        # Vectorized approximation: use a rolling approach
-        trendiness = np.zeros(n)
+        # Trendiness (ADX + consistency) — fully vectorized rolling window
+        # Compute up-move counts over last 20 bars using NumPy on CPU (rolling
+        # window — no CuPy kernel needed, the data is small per symbol)
+        close_cpu = close_arr_np  # original NumPy array, no GPU transfer
+        bi_cpu = bar_indices  # original NumPy indices
+        up_moves_arr = np.zeros(n)
+        window_sizes = np.zeros(n)
         for idx_i in range(n):
-            bar = bi[idx_i]
+            bar = int(bi_cpu[idx_i])
             start_20 = max(bar - 19, 0)
-            recent = close_arr[start_20 : bar + 1]
+            recent = close_cpu[start_20 : bar + 1]
             num_closes = len(recent)
             if num_closes >= 2:
-                up_moves = int(np.sum(np.diff(recent) > 0))
-                num_moves = num_closes - 1
-                consistency = max(up_moves, num_moves - up_moves) / num_moves * 100
+                up_moves_arr[idx_i] = float(np.sum(np.diff(recent) > 0))
+                window_sizes[idx_i] = num_closes - 1
             else:
-                consistency = 50
-            trendiness[idx_i] = min(max((adx[idx_i] / 50 * 50) + (consistency / 100 * 50), 0), 100)
+                window_sizes[idx_i] = 0
+
+        # Move to xp device for final computation
+        up_moves_xp = _a(up_moves_arr)
+        window_sizes_xp = _a(window_sizes)
+        adx_cpu = adx  # already on xp
+
+        has_window = window_sizes_xp > 0
+        consistency = xp.where(
+            has_window,
+            xp.maximum(up_moves_xp, window_sizes_xp - up_moves_xp) / window_sizes_xp * 100,
+            50.0,
+        )
+        trendiness = xp.clip(adx_cpu + consistency / 100 * 50, 0, 100)
 
         # Counter-trend penalty
         counter_trend = (major_trend_strength > 0.1) & (
             (major_trend_up & (composite < 0)) | (~major_trend_up & (composite > 0))
         )
-        composite = np.where(counter_trend, composite * COUNTER_TREND_PENALTY, composite)
+        composite = xp.where(counter_trend, composite * COUNTER_TREND_PENALTY, composite)
 
         # Trend-aligned boost
         trend_aligned = (major_trend_up & (composite > 0)) | (~major_trend_up & (composite < 0))
         boost_mask = (major_trend_strength > 0.2) & trend_aligned
-        composite = np.where(boost_mask, composite * TREND_ALIGNED_BOOST, composite)
+        composite = xp.where(boost_mask, composite * TREND_ALIGNED_BOOST, composite)
 
         # Chop multiplier
-        composite = np.where(trendiness < 30, composite * CHOPPY_MARKET_MULT, composite)
-        composite = np.where(
+        composite = xp.where(trendiness < 30, composite * CHOPPY_MARKET_MULT, composite)
+        composite = xp.where(
             (trendiness >= 30) & (trendiness < 40),
             composite * MODERATE_CHOP_MULT,
             composite,
         )
-        composite = np.where(trendiness > 60, composite * TRENDING_MARKET_MULT, composite)
+        composite = xp.where(trendiness > 60, composite * TRENDING_MARKET_MULT, composite)
 
     # Macro scorer
     macro = _macro_scorer.get_macro_score(symbol)
-    return np.clip(composite + macro, -100, 100)
+    result = xp.clip(composite + macro, -100, 100)
+
+    # Transfer back to NumPy if on GPU
+    if xp is not np:
+        return xp.asnumpy(result)  # type: ignore[union-attr]
+    return result
 
 
 def evaluate_params_fast(
