@@ -2181,6 +2181,9 @@ def _run_one_market(
     kwargs: dict,
 ) -> MarketResult:
     """Run optimization for a single market. Top-level function for pickling."""
+    # Re-initialize GPU in spawned process (Windows spawn doesn't inherit _xp)
+    if kwargs.get("use_gpu", False):
+        init_gpu()
     if kwargs.get("use_fast", True):
         return run_market_optimization_fast(
             market=market,
@@ -2364,6 +2367,7 @@ def main() -> None:
         "verbose": not args.quiet,
         "cv_mode": cv_mode,
         "n_folds": args.n_folds,
+        "use_gpu": args.gpu,
         "use_fast": use_fast,
     }
 
