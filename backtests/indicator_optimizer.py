@@ -2144,6 +2144,45 @@ def print_summary(report: OptimizationReport) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Parallel market worker (top-level for Windows ProcessPoolExecutor pickling)
+# ---------------------------------------------------------------------------
+
+
+def _run_one_market(
+    market: str,
+    symbols: list[str],
+    ohlcv_cache: dict[str, pd.DataFrame],
+    fwd_returns: dict[str, np.ndarray],
+    kwargs: dict,
+) -> MarketResult:
+    """Run optimization for a single market. Top-level function for pickling."""
+    if kwargs.get("use_fast", True):
+        return run_market_optimization_fast(
+            market=market,
+            symbols=symbols,
+            ohlcv_cache=ohlcv_cache,
+            fwd_returns=fwd_returns,
+            pop_size=kwargs["pop_size"],
+            n_gen=kwargs["n_gen"],
+            seed=kwargs["seed"],
+            n_workers=1,  # Each market gets its own process; no inner pool
+            verbose=kwargs.get("verbose", True),
+            cv_mode=kwargs.get("cv_mode", "none"),
+            n_folds=kwargs.get("n_folds", CV_N_FOLDS),
+        )
+    return run_market_optimization(
+        market=market,
+        symbols=symbols,
+        ohlcv_cache=ohlcv_cache,
+        fwd_returns=fwd_returns,
+        pop_size=kwargs["pop_size"],
+        n_gen=kwargs["n_gen"],
+        seed=kwargs["seed"],
+        verbose=kwargs.get("verbose", True),
+    )
+
+
+# ---------------------------------------------------------------------------
 # CLI entry point
 # ---------------------------------------------------------------------------
 
@@ -2292,35 +2331,16 @@ def main() -> None:
         else:
             market_tasks.append((market, valid_symbols))
 
-    def _run_one_market(market: str, symbols: list[str]) -> MarketResult:
-        """Run optimization for a single market (callable from parallel executor)."""
-        # Subset data to only this market's symbols
-        market_ohlcv = {s: ohlcv_cache[s] for s in symbols}
-        market_fwd = {s: fwd_returns[s] for s in symbols}
-        if use_fast:
-            return run_market_optimization_fast(
-                market=market,
-                symbols=symbols,
-                ohlcv_cache=market_ohlcv,
-                fwd_returns=market_fwd,
-                pop_size=args.pop_size,
-                n_gen=args.n_gen,
-                seed=args.seed,
-                n_workers=1,  # Each market gets its own process; no inner pool
-                verbose=not args.quiet,
-                cv_mode=cv_mode,
-                n_folds=args.n_folds,
-            )
-        return run_market_optimization(
-            market=market,
-            symbols=symbols,
-            ohlcv_cache=market_ohlcv,
-            fwd_returns=market_fwd,
-            pop_size=args.pop_size,
-            n_gen=args.n_gen,
-            seed=args.seed,
-            verbose=not args.quiet,
-        )
+    # Common kwargs for _run_one_market (top-level, picklable)
+    market_kwargs = {
+        "pop_size": args.pop_size,
+        "n_gen": args.n_gen,
+        "seed": args.seed,
+        "verbose": not args.quiet,
+        "cv_mode": cv_mode,
+        "n_folds": args.n_folds,
+        "use_fast": use_fast,
+    }
 
     # Run markets in parallel (each market = 1 process, all cores utilized)
     from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -2330,10 +2350,13 @@ def main() -> None:
     if n_parallel > 1 and len(market_tasks) > 1:
         print(f"\nRunning {len(market_tasks)} markets in parallel ({n_parallel} processes)")
         with ProcessPoolExecutor(max_workers=n_parallel) as executor:
-            futures = {
-                executor.submit(_run_one_market, market, syms): market
-                for market, syms in market_tasks
-            }
+            futures = {}
+            for market, syms in market_tasks:
+                # Subset data per market (avoid sending 416-symbol cache to each process)
+                m_ohlcv = {s: ohlcv_cache[s] for s in syms}
+                m_fwd = {s: fwd_returns[s] for s in syms}
+                fut = executor.submit(_run_one_market, market, syms, m_ohlcv, m_fwd, market_kwargs)
+                futures[fut] = market
             for future in as_completed(futures):
                 market = futures[future]
                 try:
@@ -2348,7 +2371,9 @@ def main() -> None:
     else:
         # Sequential fallback (single market or single worker)
         for market, symbols in market_tasks:
-            result = _run_one_market(market, symbols)
+            m_ohlcv = {s: ohlcv_cache[s] for s in symbols}
+            m_fwd = {s: fwd_returns[s] for s in symbols}
+            result = _run_one_market(market, symbols, m_ohlcv, m_fwd, market_kwargs)
             report.markets[market] = result
             report.total_elapsed = time.time() - start_total
             results_path = save_results(report)
