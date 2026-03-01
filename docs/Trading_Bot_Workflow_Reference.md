@@ -65,7 +65,7 @@
 | Indicator Columns | 26+ computed per bar |
 | Entry Filter Checks | 26 across 4 layers |
 | Exit Checks | 8 in priority order |
-| NSGA-II Optimized Params | 2 markets (forex, us_stock) with custom indicator params |
+| NSGA-II Optimized Params | 20 params per market, 2 markets (forex, us_stock) with custom overrides |
 | Config Dataclasses | 78 frozen dataclasses |
 | Tests | 3,514 passing, 0 failures |
 | Type Checking | ruff 0 / mypy strict 0 / pyright strict 0 errors |
@@ -297,8 +297,8 @@ the signal scorer (STRONG_LONG/LONG/SHORT/STRONG_SHORT). No direction filter in 
 
 ## Slide 11: Per-Market Optimized Params
 
-**Source**: NSGA-II Step 1 optimizer (`backtests/indicator_optimizer.py`)
-**Config**: `config.yaml:567-590` (`indicators.per_market`)
+**Source**: NSGA-II Step 1 optimizer (`backtests/indicator_optimizer.py`, 20 params, Spearman rank correlation)
+**Config**: `config.yaml:567-620` (`indicators.per_market`)
 
 | Parameter | Global Default | Forex | US Stock |
 |-----------|---------------|-------|----------|
@@ -342,7 +342,7 @@ the signal scorer (STRONG_LONG/LONG/SHORT/STRONG_SHORT). No direction filter in 
 |---------------|--------|------------|-------|
 | RSI Linear | 35% | +/-35 | RSI 30-70: linear `(rsi-50) * 35/20`. RSI > 70: fades `35 * (1-(rsi-70)/30)`. RSI < 30: fades `-35 * (1-(30-rsi)/30)` |
 | MACD Histogram | 35% | +/-35 | `clip(macd_hist / ATR * 100, -35, +35)` (ATR-normalized) |
-| Rate of Change | 30% | +/-30 | `clip(avg(ROC_5, ROC_10) * 10, -30, +30)` |
+| Rate of Change | 30% | +/-30 | `clip(avg(ROC_5, ROC_10, ROC_20) * 10, -30, +30)` |
 
 ---
 

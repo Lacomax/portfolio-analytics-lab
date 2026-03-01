@@ -1,5 +1,7 @@
 # Signal Indicator Optimizer — Implementation Plan
 
+> **Status:** COMPLETED and expanded in v3.101.0 (9 -> 20 params, Spearman correlation, fully vectorized scoring, optional GPU/CuPy acceleration).
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Optimize upstream indicator parameters (MACD, RSI, BB, EMA) per market using pymoo NSGA-II, validated via CPCV staged engine.

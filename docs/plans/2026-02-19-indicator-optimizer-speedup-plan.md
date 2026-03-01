@@ -1,5 +1,7 @@
 # Indicator Optimizer Speedup Implementation Plan
 
+> **Status:** COMPLETED in v3.101.0 — fully vectorized numpy/cupy scoring replaced per-bar generate_signal() calls. GPU acceleration via optional CuPy backend.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Speed up `backtests/indicator_optimizer.py` from 12+ hours to under 5 minutes via three-layer indicator caching, direct numpy scoring, and multiprocessing.

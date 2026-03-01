@@ -24,5 +24,6 @@ requests>=2.31.0
 filelock>=3.13.0
 
 # Note: Visualization deps (matplotlib, seaborn, scipy) optional: pip install -e .[visualization]
-# Note: Backtesting deps (polars, pyarrow) optional: pip install -e .[backtesting]
+# Note: Backtesting deps (polars, pyarrow, pymoo) optional: pip install -e .[backtesting]
+# Note: GPU acceleration (cupy-cuda12x) optional: pip install -e .[gpu]
 # Note: Development deps (pytest, ruff, mypy) in requirements-dev.txt
