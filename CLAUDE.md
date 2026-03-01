@@ -145,6 +145,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
+| `src/signals/cfd_scorer.py` | CFD index scorer (Template Method, 3 hooks over UnifiedSignalScorer) |
 | `src/analytics/tca.py` | Transaction cost analysis |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator |
 | `backtests/indicator_optimizer.py` | NSGA-II per-market indicator optimizer (20 params, Spearman + GPU) |
@@ -232,9 +233,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-27**: v3.100.7 — COOLING notification timezone fix: `cooldown_until` converted from UTC to Europe/Berlin (CET/CEST) for user-facing Telegram messages.
 **2026-02-27**: v3.100.6 — Overnight financing estimates (`ON:$X` in /trades, `ON` row in /status + /daily). Fixed /daily GROSS P&L inflation bug. IB startup now reconciles before STARTED notification.
 **2026-03-01**: v3.101.0 — NSGA-II optimizer: 9→20 params, Spearman objective, vectorized scoring + GPU (`--gpu`), L3 lazy cache.
+**2026-03-01**: v3.102.0 — CfdIndexScorer: dedicated scorer for CFD indices (Template Method, 3 hooks). NSGA-II convergence restart (`RestartOnStagnation` callback, patience=5, max 3 restarts).
 
 ---
 

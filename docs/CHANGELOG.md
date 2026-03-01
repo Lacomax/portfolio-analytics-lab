@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Config
 - Added `indicators.per_market.cfd` section with all 20 optimizer-found params
 
+### Optimizer
+- **CFD-aware vectorized scoring**: `_score_at_bar()` and `_score_all_bars()` now branch on `is_cfd_index(symbol)` — uses `CFD_WEIGHTS` (reversion-dominant), neutralizes volume to 0, applies lower BB thresholds (0.7) with amplified RSI (1.4x) for mean reversion, skips choppy/counter-trend penalties (mild 1.05x trend-aligned boost only), and adds BB squeeze detection. Ensures optimizer fitness evaluation matches `CfdIndexScorer` production behavior.
+- **NSGA-II convergence restart**: `RestartOnStagnation` callback detects Pareto front stagnation via ideal-point delta tracking. When `max(|Δideal|) < 1e-4` for 5 consecutive generations, injects 50% fresh random individuals (evaluated before merge). Max 3 restarts per run.
+- New constants in `indicator_optimizer_config.py`: `RESTART_PATIENCE`, `RESTART_TOL`, `RESTART_MAX`, `RESTART_INJECT_RATIO`
+- `MarketResult.n_restarts` field + shown in summary output and results JSON
+
 ### Tests
 - +33 tests for CfdIndexScorer (weights, init, no choppy penalty, VIX, score range, backward compat)
 

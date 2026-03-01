@@ -1329,6 +1329,34 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: `gross_pnl = trade.pnl` (already GROSS). Labels renamed from "Bruto/Neto" to "Real/Net" to match `/status` terminology.
 - **Rule**: `Trade.pnl` is ALWAYS gross (before fees). To get NET: `trade.pnl - trade.entry_fee - trade.exit_fee`. Never add fees to `trade.pnl` — that double-counts. When in doubt, check `exit_pipeline.py` where `trade.pnl` is assigned.
 
+## 118. CfdIndexScorer Double VIX Exposure (v3.102.0)
+
+- **Pattern**: In `CfdIndexScorer` (`src/signals/cfd_scorer.py`), VIX z-score appears in **two** scoring stages: (1) `score_volatility()` applies VIX z-score × 17 → ±50 raw, weighted at 20% = ±10 net contribution; (2) `_apply_post_composition()` applies VIX z-score × 5 → ±15 additive (post-weighting). Total VIX influence on the composite score can reach **±25 points** out of ±100. This is intentional (volatility component = regime sensitivity, post-composition = macro direction shift), but future developers must be aware of the cumulative exposure.
+- **Severity**: LOW — By design, but creates a hidden coupling. A VIX z-score of +2.5 contributes ~+25 points, which can single-handedly push a NEUTRAL signal to LONG or vice versa.
+- **When it triggers**: Every `CfdIndexScorer.generate_signal()` call when VIX deviates >1σ from its 63-bar mean.
+- **Rule**: Before adding any new VIX-dependent logic to CfdIndexScorer (or any scorer that feeds into it), audit total VIX influence across all scoring stages. The two current paths are `score_volatility()` (weight-scaled) and `_apply_post_composition()` (additive). Adding a third VIX path risks >33% of the score being driven by a single external indicator.
+
+## 119. pymoo Callback Must Be Callable, Not notify() (v3.101.0)
+
+- **Pattern**: `RestartOnStagnation` in `backtests/indicator_optimizer.py` is a standalone callback (not inheriting from `pymoo.core.callback.Callback`). pymoo's `minimize()` invokes the callback via `self.callback(self)` — i.e., it calls `__call__()` directly. If you inherit from `pymoo.core.callback.Callback`, the base class provides `__call__` → `notify()` delegation. But standalone callback classes (like `RestartOnStagnation`) MUST implement `__call__`, not `notify()`.
+- **Severity**: HIGH — Using `notify()` instead of `__call__()` means the callback silently never fires. No error, no warning — the stagnation restart logic simply doesn't run, leading to premature convergence.
+- **When it triggers**: When creating new pymoo callbacks or refactoring `RestartOnStagnation` to inherit from `pymoo.core.callback.Callback` without verifying the dispatch mechanism.
+- **Fix**: Either (a) keep standalone class with `__call__(self, algorithm)`, or (b) inherit from `pymoo.core.callback.Callback` and override `notify(self)` (accessing `self.algorithm` via the base class property).
+- **Rule**: Always verify pymoo callback dispatch: standalone = `__call__`, inheriting `Callback` = `notify()`. Test by adding a print/log inside the method and confirming it fires on generation 1.
+
+## 120. pymoo Unevaluated Individuals Crash Survival Selection (v3.101.0)
+
+- **Pattern**: When injecting new `Population` individuals into a pymoo algorithm (e.g., `RestartOnStagnation` merging random individuals into `algorithm.pop`), the new individuals MUST have `F` (objective values), `G` (constraints), and `CV` (constraint violation) arrays set. pymoo's survival selection concatenates `F` arrays from all individuals; unevaluated individuals have `F=None`, causing NumPy to raise `ValueError: could not broadcast input array from shape (N,2) into shape (N+M,2)` ("inhomogeneous shape").
+- **Severity**: HIGH — Crashes the entire optimization run, typically after hours of computation when stagnation is first detected.
+- **When it triggers**: Any time new individuals are created and merged into an existing population without evaluation. Common in restart/injection callbacks.
+- **Fix**: Always evaluate before merging:
+  ```python
+  from pymoo.core.evaluator import Evaluator
+  Evaluator().eval(algorithm.problem, new_pop)  # Sets F, G, CV
+  algorithm.pop = Population.merge(survivors, new_pop)
+  ```
+- **Rule**: Never merge unevaluated `Population` objects into `algorithm.pop`. The `Evaluator().eval()` call is mandatory. This applies to any pymoo version — the survival operator always expects homogeneous `F` arrays.
+
 ---
 
 ## Test Conventions
