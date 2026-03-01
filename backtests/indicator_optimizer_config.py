@@ -69,6 +69,12 @@ DEFAULT_POP_SIZE = 150
 DEFAULT_N_GEN = 50
 DEFAULT_SEED = 42
 
+# Convergence restart settings
+RESTART_PATIENCE = 5  # Gens without improvement before restart
+RESTART_TOL = 1e-4  # Min ideal-point delta to count as improvement
+RESTART_MAX = 3  # Max restarts per optimization run
+RESTART_INJECT_RATIO = 0.5  # Fraction of population replaced with random
+
 # Objective function settings
 FORWARD_RETURN_BARS = 6  # Forward return horizon for correlation (6h)
 SIGNAL_EVERY_N = 6  # Match production SIGNAL_EVERY_N

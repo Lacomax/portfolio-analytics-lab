@@ -46,6 +46,10 @@ from backtests.indicator_optimizer_config import (
     MAX_NOISE,
     MIN_BARS_FOR_SIGNAL,
     MIN_HIT_RATE,
+    RESTART_INJECT_RATIO,
+    RESTART_MAX,
+    RESTART_PATIENCE,
+    RESTART_TOL,
     SCORE_THRESHOLD,
     SIGNAL_EVERY_N,
     check_constraints,
@@ -110,6 +114,93 @@ def init_gpu() -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Convergence restart callback
+# ---------------------------------------------------------------------------
+
+
+class RestartOnStagnation:
+    """pymoo-compatible callback that injects random individuals when the Pareto front stagnates.
+
+    Tracks the ideal point (best value per objective) across generations.
+    If the max absolute delta falls below ``tol`` for ``patience`` consecutive
+    generations, replaces ``inject_ratio`` of the population with fresh random
+    individuals while preserving the elite front.
+    """
+
+    def __init__(
+        self,
+        patience: int = RESTART_PATIENCE,
+        tol: float = RESTART_TOL,
+        max_restarts: int = RESTART_MAX,
+        inject_ratio: float = RESTART_INJECT_RATIO,
+    ) -> None:
+        self.patience = patience
+        self.tol = tol
+        self.max_restarts = max_restarts
+        self.inject_ratio = inject_ratio
+
+        self._prev_ideal: np.ndarray | None = None
+        self._stagnant_gens = 0
+        self.n_restarts = 0
+
+    def __call__(self, algorithm: Any) -> None:
+        """Called by pymoo after each generation (pymoo invokes callback as callable)."""
+        from pymoo.core.population import Population
+
+        opt = algorithm.opt
+        if opt is None:
+            return
+        F = opt.get("F")
+        if F is None or len(F) == 0:
+            return
+
+        ideal = F.min(axis=0)
+
+        if self._prev_ideal is not None:
+            delta = np.max(np.abs(ideal - self._prev_ideal))
+            if delta < self.tol:
+                self._stagnant_gens += 1
+            else:
+                self._stagnant_gens = 0
+
+        self._prev_ideal = ideal.copy()
+
+        if self._stagnant_gens >= self.patience and self.n_restarts < self.max_restarts:
+            self._do_restart(algorithm, Population)
+
+    def _do_restart(self, algorithm: Any, Population: type) -> None:
+        """Replace part of the population with fresh random individuals."""
+        self.n_restarts += 1
+        self._stagnant_gens = 0
+
+        pop = algorithm.pop
+        n_pop = len(pop)
+        n_inject = int(n_pop * self.inject_ratio)
+        n_keep = n_pop - n_inject
+
+        # pop is already sorted by NSGA-II rank + crowding distance
+        survivors = pop[:n_keep]
+
+        # Generate fresh random individuals via the problem's sampling
+        from pymoo.core.evaluator import Evaluator
+        from pymoo.core.mixed import MixedVariableSampling
+
+        sampling = MixedVariableSampling()
+        new_pop = sampling(algorithm.problem, n_inject)
+
+        # Evaluate new individuals so they have F/G/CV values —
+        # pymoo survival selection crashes on unevaluated individuals
+        Evaluator().eval(algorithm.problem, new_pop)
+
+        algorithm.pop = Population.merge(survivors, new_pop)
+
+        print(
+            f"  \u21bb Restart {self.n_restarts}/{self.max_restarts}: "
+            f"injected {n_inject} random individuals (kept {n_keep} elite)"
+        )
+
+
+# ---------------------------------------------------------------------------
 # Data classes
 # ---------------------------------------------------------------------------
 
@@ -125,6 +216,7 @@ class MarketResult:
     n_generations: int
     n_evaluations: int
     elapsed_seconds: float
+    n_restarts: int = 0
     # CV fields (None when cv_mode="none")
     cv_mode: str | None = None
     is_metrics: dict[str, float] | None = None  # {corr, hit, noise}
@@ -732,7 +824,8 @@ def _score_at_bar(
     Returns:
         Composite score in [-100, 100].
     """
-    from src.core.symbol_registry import is_forex
+    from src.core.symbol_registry import is_cfd_index, is_forex
+    from src.signals.cfd_scorer import CFD_WEIGHTS
     from src.signals.unified_scorer import (
         CHOPPY_MARKET_MULT,
         COUNTER_TREND_PENALTY,
@@ -890,82 +983,121 @@ def _score_at_bar(
     # ================================================================
     # 3. SCORE_VOLATILITY (matches score_volatility in unified_scorer.py:740-797)
     # ================================================================
+    is_cfd = is_cfd_index(symbol)
+
     # ATR percentile (expanding, pre-computed in IndicatorCache)
     atr_pctl = ic.get_atr_percentile(symbol, atr_adx_p)[bar_idx]
 
-    # BB width percentile is computed in production scorer for details dict only,
-    # but not used in actual scoring — skipped here for speed.
-
-    # Base score from BB position
-    if bb_pos > 0.5:
-        vol_score = 30 + (bb_pos - 0.5) * 80
-    elif bb_pos < -0.5:
-        vol_score = -30 + (bb_pos + 0.5) * 80
+    if is_cfd:
+        # CFD: BB position (±50) only, no VIX in optimizer (static over backtest)
+        if bb_pos > 0.5:
+            vol_score = 15.0 + (bb_pos - 0.5) * 70.0
+        elif bb_pos < -0.5:
+            vol_score = -15.0 + (bb_pos + 0.5) * 70.0
+        else:
+            vol_score = bb_pos * 30.0
+        vol_score = float(np.clip(vol_score, -50, 50))
     else:
-        vol_score = bb_pos * 60
+        # Base score from BB position
+        if bb_pos > 0.5:
+            vol_score = 30 + (bb_pos - 0.5) * 80
+        elif bb_pos < -0.5:
+            vol_score = -30 + (bb_pos + 0.5) * 80
+        else:
+            vol_score = bb_pos * 60
 
-    # Volatility regime modifier
-    if atr_pctl > 75:
-        vol_score *= 1.2
-    elif atr_pctl < 25:
-        vol_score *= 0.8
+        # Volatility regime modifier
+        if atr_pctl > 75:
+            vol_score *= 1.2
+        elif atr_pctl < 25:
+            vol_score *= 0.8
 
     vol_score = float(np.clip(vol_score, -100, 100))
 
     # ================================================================
     # 4. SCORE_VOLUME (matches score_volume in unified_scorer.py:799-849)
     # ================================================================
-    # Production uses df["close"].iloc[-6] which is close[bar_idx - 5]
-    # (df.iloc[:bar_idx+1] has length bar_idx+1, iloc[-6] = index bar_idx+1-6 = bar_idx-5)
-    if bar_idx >= 5:
-        prev_close = close_arr[bar_idx - 5]
-        price_change = (close - prev_close) / prev_close * 100 if abs(prev_close) > 1e-9 else 0
-    else:
-        price_change = 0.0
-
-    obv_trend = obv - obv_ema
-
-    if price_change > 0:
-        volume_score = (50 + min(vol_ratio - 1, 1) * 50) if vol_ratio > 1.2 else 25.0
-    elif price_change < 0:
-        volume_score = (-50 - min(vol_ratio - 1, 1) * 50) if vol_ratio > 1.2 else -25.0
-    else:
+    if is_cfd:
+        # CFD: volume is synthetic/zero — always 0
         volume_score = 0.0
-
-    # OBV confirmation
-    if np.sign(obv_trend) == np.sign(price_change):
-        volume_score *= 1.2  # OBV_CONFIRM_MULT
     else:
-        volume_score *= 0.8  # OBV_DIVERGE_MULT
+        # Production uses df["close"].iloc[-6] which is close[bar_idx - 5]
+        if bar_idx >= 5:
+            prev_close = close_arr[bar_idx - 5]
+            price_change = (close - prev_close) / prev_close * 100 if abs(prev_close) > 1e-9 else 0
+        else:
+            price_change = 0.0
 
-    volume_score = float(np.clip(volume_score, -100, 100))
+        obv_trend = obv - obv_ema
+
+        if price_change > 0:
+            volume_score = (50 + min(vol_ratio - 1, 1) * 50) if vol_ratio > 1.2 else 25.0
+        elif price_change < 0:
+            volume_score = (-50 - min(vol_ratio - 1, 1) * 50) if vol_ratio > 1.2 else -25.0
+        else:
+            volume_score = 0.0
+
+        # OBV confirmation
+        if np.sign(obv_trend) == np.sign(price_change):
+            volume_score *= 1.2  # OBV_CONFIRM_MULT
+        else:
+            volume_score *= 0.8  # OBV_DIVERGE_MULT
+
+        volume_score = float(np.clip(volume_score, -100, 100))
 
     # ================================================================
     # 5. SCORE_MEAN_REVERSION (matches score_mean_reversion in unified_scorer.py:851-900)
     # ================================================================
-    if bb_pos > 0.9:
-        rev_score = -50 - (bb_pos - 0.9) * 500
-    elif bb_pos < -0.9:
-        rev_score = 50 + (-0.9 - bb_pos) * 500
-    else:
-        rev_score = -bb_pos * 30
-
-    if (rsi > 70 and bb_pos > 0.5) or (rsi < 30 and bb_pos < -0.5):
-        rev_score *= 1.3
-
-    # IBS (Internal Bar Strength) component: ±10 points
-    # Only fires when both IBS extreme AND Bollinger position confirms
+    # IBS (shared by both paths)
     high_bar = high_arr[bar_idx]
     low_bar = low_arr[bar_idx]
     hl_range = high_bar - low_bar
     if hl_range > 0:
         ibs = (close - low_bar) / hl_range
     else:
-        ibs = 0.5  # Default to midpoint when high == low
-    if ibs < 0.2 and bb_pos < -0.3:
-        rev_score += 10.0
-    elif ibs > 0.8 and bb_pos > 0.3:
-        rev_score -= 10.0
+        ibs = 0.5
+
+    if is_cfd:
+        # CFD: lower thresholds (0.7), amplified RSI (1.4x), stronger IBS (±15), BB squeeze
+        if bb_pos > 0.7:
+            rev_score = -40.0 - (bb_pos - 0.7) * 200.0
+        elif bb_pos < -0.7:
+            rev_score = 40.0 + (-0.7 - bb_pos) * 200.0
+        else:
+            rev_score = -bb_pos * 40.0
+
+        if (rsi > 70 and bb_pos > 0.3) or (rsi < 30 and bb_pos < -0.3):
+            rev_score *= 1.4
+
+        if ibs < 0.2 and bb_pos < -0.3:
+            rev_score += 15.0
+        elif ibs > 0.8 and bb_pos > 0.3:
+            rev_score -= 15.0
+
+        # BB squeeze: narrow bands amplify reversion signal
+        bb_width = bb_width_arr[bar_idx]
+        if bar_idx >= 20 and bb_width > 0:
+            bb_w_history = bb_width_arr[max(bar_idx - 100, 0) : bar_idx + 1]
+            bb_w_valid = bb_w_history[~np.isnan(bb_w_history)]
+            if len(bb_w_valid) >= 20:
+                bb_w_pctl = float(np.sum(bb_w_valid < bb_width) / len(bb_w_valid) * 100)
+                if bb_w_pctl < 20 and abs(rev_score) > 5:
+                    rev_score += 15.0 * np.sign(rev_score)
+    else:
+        if bb_pos > 0.9:
+            rev_score = -50 - (bb_pos - 0.9) * 500
+        elif bb_pos < -0.9:
+            rev_score = 50 + (-0.9 - bb_pos) * 500
+        else:
+            rev_score = -bb_pos * 30
+
+        if (rsi > 70 and bb_pos > 0.5) or (rsi < 30 and bb_pos < -0.5):
+            rev_score *= 1.3
+
+        if ibs < 0.2 and bb_pos < -0.3:
+            rev_score += 10.0
+        elif ibs > 0.8 and bb_pos > 0.3:
+            rev_score -= 10.0
 
     rev_score = float(np.clip(rev_score, -100, 100))
 
@@ -974,7 +1106,9 @@ def _score_at_bar(
     # (matches generate_signal in unified_scorer.py:987-1044)
     # ================================================================
     # Weight selection
-    if is_forex(symbol):
+    if is_cfd:
+        weights = CFD_WEIGHTS
+    elif is_forex(symbol):
         weights = FOREX_WEIGHTS
     elif adx > adx_threshold:
         weights = DEFAULT_WEIGHTS_TRENDING
@@ -989,10 +1123,21 @@ def _score_at_bar(
         + rev_score * weights["reversion"]
     )
 
-    # Trend filter (skip for forex - v3.58.3)
-    if not is_forex(symbol):
+    # Trend filter (skip for forex and CFD)
+    # CFD: no choppy/counter-trend penalties, only mild trend-aligned boost (1.05x)
+    if is_cfd:
+        ema_trend_prev_idx = max(bar_idx - 9, 0)
+        ema_trend_prev = ema_trend_arr[ema_trend_prev_idx]
+        major_trend_up = ema_trend > ema_trend_prev
+        if abs(ema_trend) >= 1e-9:
+            major_trend_strength = abs(ema_trend - ema_trend_prev) / ema_trend * 100
+        else:
+            major_trend_strength = 0
+        trend_aligned = (major_trend_up and composite > 0) or (not major_trend_up and composite < 0)
+        if major_trend_strength > 0.3 and trend_aligned:
+            composite *= 1.05
+    elif not is_forex(symbol):
         # Major trend: compare ema_trend at bar_idx vs bar_idx-9
-        # Production: df["ema_trend"].iloc[-10] = ema_trend_arr[bar_idx - 9]
         ema_trend_prev_idx = max(bar_idx - 9, 0)
         ema_trend_prev = ema_trend_arr[ema_trend_prev_idx]
         major_trend_up = ema_trend > ema_trend_prev
@@ -1002,7 +1147,6 @@ def _score_at_bar(
             major_trend_strength = 0
 
         # Trendiness (ADX + consistency of last 20 closes)
-        # Production: df["close"].iloc[-20:] = close_arr[bar_idx - 19 : bar_idx + 1]
         start_20 = max(bar_idx - 19, 0)
         recent = close_arr[start_20 : bar_idx + 1]
         num_closes = len(recent)
@@ -1034,7 +1178,6 @@ def _score_at_bar(
             composite *= TRENDING_MARKET_MULT
 
     # Macro scorer (only affects AUDUSD-FX, returns 0 for everything else)
-    # Use module-level singleton so 15-min cache persists across calls
     macro = _macro_scorer.get_macro_score(symbol)
 
     return float(np.clip(composite + macro, -100, 100))
@@ -1062,7 +1205,8 @@ def _score_all_bars(
     Returns:
         Array of scores aligned with bar_indices.
     """
-    from src.core.symbol_registry import is_forex
+    from src.core.symbol_registry import is_cfd_index, is_forex
+    from src.signals.cfd_scorer import CFD_WEIGHTS
     from src.signals.unified_scorer import (
         CHOPPY_MARKET_MULT,
         COUNTER_TREND_PENALTY,
@@ -1076,6 +1220,8 @@ def _score_all_bars(
 
     if xp is None:
         xp = np
+
+    is_cfd = is_cfd_index(symbol)
 
     # Helper: move NumPy array to xp device (no-op when xp is np)
     _a = xp.asarray
@@ -1115,11 +1261,12 @@ def _score_all_bars(
     )
     macd_hist = _a(macd_hist_np)[bi]
 
-    bb_mid_np, _, _, _, bb_pos_np = ic.get_bollinger(
+    bb_mid_np, _, _, bb_width_np, bb_pos_np = ic.get_bollinger(
         symbol, int(params["bollinger_period"]), float(params["bollinger_std"])
     )
     bb_pos = _a(bb_pos_np)[bi]
     bb_mid = _a(bb_mid_np)[bi]
+    bb_width_full = bb_width_np  # Keep as NumPy for CFD squeeze percentile
 
     atr_full = _a(ic.get_atr(symbol, atr_adx_p))
     atr = atr_full[bi]
@@ -1226,73 +1373,132 @@ def _score_all_bars(
     # ================================================================
     # 3. SCORE_VOLATILITY (vectorized)
     # ================================================================
-    vol_score = xp.where(
-        bb_pos > 0.5,
-        30 + (bb_pos - 0.5) * 80,
-        xp.where(bb_pos < -0.5, -30 + (bb_pos + 0.5) * 80, bb_pos * 60),
-    )
-    vol_score = xp.where(atr_pctl > 75, vol_score * 1.2, vol_score)
-    vol_score = xp.where(atr_pctl < 25, vol_score * 0.8, vol_score)
+    if is_cfd:
+        # CFD: BB position (±50) only — no ATR percentile modifier, no VIX in optimizer
+        vol_score = xp.where(
+            bb_pos > 0.5,
+            15.0 + (bb_pos - 0.5) * 70.0,
+            xp.where(bb_pos < -0.5, -15.0 + (bb_pos + 0.5) * 70.0, bb_pos * 30.0),
+        )
+        vol_score = xp.clip(vol_score, -50, 50)
+    else:
+        vol_score = xp.where(
+            bb_pos > 0.5,
+            30 + (bb_pos - 0.5) * 80,
+            xp.where(bb_pos < -0.5, -30 + (bb_pos + 0.5) * 80, bb_pos * 60),
+        )
+        vol_score = xp.where(atr_pctl > 75, vol_score * 1.2, vol_score)
+        vol_score = xp.where(atr_pctl < 25, vol_score * 0.8, vol_score)
     vol_score = xp.clip(vol_score, -100, 100)
 
     # ================================================================
     # 4. SCORE_VOLUME (vectorized)
     # ================================================================
-    # Price change from 5 bars ago
-    prev5_idx = xp.maximum(bi - 5, 0)
-    prev_close = close_arr[prev5_idx]
-    pc_safe = xp.where(xp.abs(prev_close) > 1e-9, prev_close, xp.nan)
-    price_change = xp.where(
-        (bi >= 5) & (~xp.isnan(pc_safe)),
-        (close - prev_close) / pc_safe * 100,
-        0.0,
-    )
-
-    obv_trend = obv - obv_ema
-
-    # Volume score base
-    vol_high = vol_ratio > 1.2
-    volume_score = xp.where(
-        price_change > 0,
-        xp.where(vol_high, 50 + xp.minimum(vol_ratio - 1, 1) * 50, 25.0),
-        xp.where(
-            price_change < 0,
-            xp.where(vol_high, -50 - xp.minimum(vol_ratio - 1, 1) * 50, -25.0),
+    if is_cfd:
+        # CFD: volume is synthetic/zero — always 0
+        volume_score = xp.zeros(n)
+    else:
+        # Price change from 5 bars ago
+        prev5_idx = xp.maximum(bi - 5, 0)
+        prev_close = close_arr[prev5_idx]
+        pc_safe = xp.where(xp.abs(prev_close) > 1e-9, prev_close, xp.nan)
+        price_change = xp.where(
+            (bi >= 5) & (~xp.isnan(pc_safe)),
+            (close - prev_close) / pc_safe * 100,
             0.0,
-        ),
-    )
+        )
 
-    # OBV confirmation
-    obv_confirms = xp.sign(obv_trend) == xp.sign(price_change)
-    volume_score = xp.where(obv_confirms, volume_score * 1.2, volume_score * 0.8)
-    volume_score = xp.clip(volume_score, -100, 100)
+        obv_trend = obv - obv_ema
+
+        # Volume score base
+        vol_high = vol_ratio > 1.2
+        volume_score = xp.where(
+            price_change > 0,
+            xp.where(vol_high, 50 + xp.minimum(vol_ratio - 1, 1) * 50, 25.0),
+            xp.where(
+                price_change < 0,
+                xp.where(vol_high, -50 - xp.minimum(vol_ratio - 1, 1) * 50, -25.0),
+                0.0,
+            ),
+        )
+
+        # OBV confirmation
+        obv_confirms = xp.sign(obv_trend) == xp.sign(price_change)
+        volume_score = xp.where(obv_confirms, volume_score * 1.2, volume_score * 0.8)
+        volume_score = xp.clip(volume_score, -100, 100)
 
     # ================================================================
     # 5. SCORE_MEAN_REVERSION (vectorized)
     # ================================================================
-    rev_score = xp.where(
-        bb_pos > 0.9,
-        -50 - (bb_pos - 0.9) * 500,
-        xp.where(bb_pos < -0.9, 50 + (-0.9 - bb_pos) * 500, -bb_pos * 30),
-    )
-    rsi_bb_confirm = ((rsi > 70) & (bb_pos > 0.5)) | ((rsi < 30) & (bb_pos < -0.5))
-    rev_score = xp.where(rsi_bb_confirm, rev_score * 1.3, rev_score)
-
-    # IBS component
+    # IBS (shared by both paths)
     high_bar = high_arr[bi]
     low_bar = low_arr[bi]
     hl_range = high_bar - low_bar
     hl_safe = xp.where(hl_range > 0, hl_range, 1.0)  # avoid div-by-zero
     ibs = xp.where(hl_range > 0, (close - low_bar) / hl_safe, 0.5)
-    rev_score = xp.where((ibs < 0.2) & (bb_pos < -0.3), rev_score + 10.0, rev_score)
-    rev_score = xp.where((ibs > 0.8) & (bb_pos > 0.3), rev_score - 10.0, rev_score)
+
+    if is_cfd:
+        # CFD: lower thresholds (0.7), amplified RSI (1.4x), stronger IBS (±15), BB squeeze
+        rev_score = xp.where(
+            bb_pos > 0.7,
+            -40.0 - (bb_pos - 0.7) * 200.0,
+            xp.where(bb_pos < -0.7, 40.0 + (-0.7 - bb_pos) * 200.0, -bb_pos * 40.0),
+        )
+        rsi_bb_confirm = ((rsi > 70) & (bb_pos > 0.3)) | ((rsi < 30) & (bb_pos < -0.3))
+        rev_score = xp.where(rsi_bb_confirm, rev_score * 1.4, rev_score)
+
+        rev_score = xp.where((ibs < 0.2) & (bb_pos < -0.3), rev_score + 15.0, rev_score)
+        rev_score = xp.where((ibs > 0.8) & (bb_pos > 0.3), rev_score - 15.0, rev_score)
+
+        # BB squeeze: narrow bands amplify reversion signal (computed on CPU/NumPy)
+        bi_cpu = bar_indices
+        squeeze_mod = np.zeros(n)
+        for idx_i in range(n):
+            bar = int(bi_cpu[idx_i])
+            if bar >= 20:
+                bb_w_hist = bb_width_full[max(bar - 100, 0) : bar + 1]
+                bb_w_valid = bb_w_hist[~np.isnan(bb_w_hist)]
+                if len(bb_w_valid) >= 20:
+                    bw = float(bb_width_full[bar])
+                    if bw > 0:
+                        pctl = float(np.sum(bb_w_valid < bw) / len(bb_w_valid) * 100)
+                        if pctl < 20:
+                            squeeze_mod[idx_i] = 15.0
+        squeeze_xp = _a(squeeze_mod)
+        # Apply squeeze in direction of existing signal (only when |score| > 5)
+        rev_score = xp.where(
+            (xp.abs(rev_score) > 5) & (squeeze_xp > 0),
+            rev_score + squeeze_xp * xp.sign(rev_score),
+            rev_score,
+        )
+    else:
+        rev_score = xp.where(
+            bb_pos > 0.9,
+            -50 - (bb_pos - 0.9) * 500,
+            xp.where(bb_pos < -0.9, 50 + (-0.9 - bb_pos) * 500, -bb_pos * 30),
+        )
+        rsi_bb_confirm = ((rsi > 70) & (bb_pos > 0.5)) | ((rsi < 30) & (bb_pos < -0.5))
+        rev_score = xp.where(rsi_bb_confirm, rev_score * 1.3, rev_score)
+
+        rev_score = xp.where((ibs < 0.2) & (bb_pos < -0.3), rev_score + 10.0, rev_score)
+        rev_score = xp.where((ibs > 0.8) & (bb_pos > 0.3), rev_score - 10.0, rev_score)
+
     rev_score = xp.clip(rev_score, -100, 100)
 
     # ================================================================
     # 6. WEIGHTED COMPOSITE + TREND FILTER (vectorized)
     # ================================================================
     is_fx = is_forex(symbol)
-    if is_fx:
+    if is_cfd:
+        w = CFD_WEIGHTS
+        composite = (
+            trend_score * w["trend"]
+            + mom_score * w["momentum"]
+            + vol_score * w["volatility"]
+            + volume_score * w["volume"]
+            + rev_score * w["reversion"]
+        )
+    elif is_fx:
         w = FOREX_WEIGHTS
         composite = (
             trend_score * w["trend"]
@@ -1323,9 +1529,23 @@ def _score_all_bars(
         )
         composite = xp.where(trending_mask, composite_trending, composite_ranging)
 
-    # Trend filter (skip for forex)
-    if not is_fx:
-        # Major trend: ema_trend at bar_idx vs bar_idx-9
+    # Trend filter
+    if is_cfd:
+        # CFD: no choppy/counter-trend penalties, only mild trend-aligned boost (1.05x)
+        prev9_idx = xp.maximum(bi - 9, 0)
+        ema_trend_prev = ema_t_full[prev9_idx]
+        major_trend_up = ema_t > ema_trend_prev
+        ema_t_abs = xp.where(xp.abs(ema_t) >= 1e-9, ema_t, xp.nan)
+        major_trend_strength = xp.where(
+            xp.isnan(ema_t_abs),
+            0.0,
+            xp.abs(ema_t - ema_trend_prev) / xp.abs(ema_t_abs) * 100,
+        )
+        trend_aligned = (major_trend_up & (composite > 0)) | (~major_trend_up & (composite < 0))
+        boost_mask = (major_trend_strength > 0.3) & trend_aligned
+        composite = xp.where(boost_mask, composite * 1.05, composite)
+    elif not is_fx:
+        # Standard: full trend filter for non-forex
         prev9_idx = xp.maximum(bi - 9, 0)
         ema_trend_prev = ema_t_full[prev9_idx]
         major_trend_up = ema_t > ema_trend_prev
@@ -1337,11 +1557,9 @@ def _score_all_bars(
             xp.abs(ema_t - ema_trend_prev) / xp.abs(ema_t_abs) * 100,
         )
 
-        # Trendiness (ADX + consistency) — fully vectorized rolling window
-        # Compute up-move counts over last 20 bars using NumPy on CPU (rolling
-        # window — no CuPy kernel needed, the data is small per symbol)
-        close_cpu = close_arr_np  # original NumPy array, no GPU transfer
-        bi_cpu = bar_indices  # original NumPy indices
+        # Trendiness (ADX + consistency) — rolling window on CPU
+        close_cpu = close_arr_np
+        bi_cpu = bar_indices
         up_moves_arr = np.zeros(n)
         window_sizes = np.zeros(n)
         for idx_i in range(n):
@@ -1355,10 +1573,8 @@ def _score_all_bars(
             else:
                 window_sizes[idx_i] = 0
 
-        # Move to xp device for final computation
         up_moves_xp = _a(up_moves_arr)
         window_sizes_xp = _a(window_sizes)
-        adx_cpu = adx  # already on xp
 
         has_window = window_sizes_xp > 0
         consistency = xp.where(
@@ -1366,7 +1582,7 @@ def _score_all_bars(
             xp.maximum(up_moves_xp, window_sizes_xp - up_moves_xp) / window_sizes_xp * 100,
             50.0,
         )
-        trendiness = xp.clip(adx_cpu + consistency / 100 * 50, 0, 100)
+        trendiness = xp.clip(adx + consistency / 100 * 50, 0, 100)
 
         # Counter-trend penalty
         counter_trend = (major_trend_strength > 0.1) & (
@@ -1707,7 +1923,10 @@ def run_market_optimization_fast(
         print(f"  Pop: {pop_size}, Gen: {n_gen}")
         print(f"{'=' * 60}")
 
-    res = minimize(problem, algorithm, ("n_gen", n_gen), seed=seed, verbose=verbose)
+    callback = RestartOnStagnation()
+    res = minimize(
+        problem, algorithm, ("n_gen", n_gen), seed=seed, verbose=verbose, callback=callback
+    )
 
     if pool is not None:
         pool.close()
@@ -1783,6 +2002,7 @@ def run_market_optimization_fast(
         n_generations=n_gen,
         n_evaluations=problem.n_evals,
         elapsed_seconds=elapsed,
+        n_restarts=callback.n_restarts,
         cv_mode=cv_mode if cv_mode != "none" else None,
         is_metrics=is_metrics,
         oos_metrics=oos_metrics,
@@ -1973,12 +2193,14 @@ def run_market_optimization(
         print(f"  Pop size: {pop_size}, Generations: {n_gen}")
         print(f"{'=' * 60}")
 
+    callback = RestartOnStagnation()
     res = minimize(
         problem,
         algorithm,
         ("n_gen", n_gen),
         seed=seed,
         verbose=verbose,
+        callback=callback,
     )
 
     elapsed = time.time() - start
@@ -2042,6 +2264,7 @@ def run_market_optimization(
         n_generations=n_gen,
         n_evaluations=problem.n_evals,
         elapsed_seconds=elapsed,
+        n_restarts=callback.n_restarts,
     )
 
 
@@ -2122,6 +2345,7 @@ def save_results(report: OptimizationReport) -> Path:
             "best_objectives": list(result.best_objectives),
             "n_pareto_solutions": len(result.pareto_solutions),
             "n_evaluations": result.n_evaluations,
+            "n_restarts": result.n_restarts,
             "elapsed_seconds": result.elapsed_seconds,
             "pareto_front": [
                 {"params": s["params"], "objectives": list(s["objectives"])}
@@ -2163,6 +2387,7 @@ def print_summary(report: OptimizationReport) -> None:
         print(
             f"  {'':12s} | evals={result.n_evaluations}  "
             f"pareto={len(result.pareto_solutions)}  "
+            f"restarts={result.n_restarts}  "
             f"time={result.elapsed_seconds:.0f}s"
         )
 

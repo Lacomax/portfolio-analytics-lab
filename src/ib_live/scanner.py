@@ -146,19 +146,27 @@ def _get_scorer_for_symbol(symbol: str, config: TradingConfig, fallback: ScorerL
     """
     market = get_market_group(symbol)
     if market not in _ib_scorer_cache:
-        try:
-            indicator_params = config.get_indicator_params(market)
-        except (AttributeError, TypeError):
-            indicator_params = {}
-        if indicator_params:
+        if market == "cfd":
             try:
-                from src.signals.unified_scorer import UnifiedSignalScorer
+                from src.signals.cfd_scorer import CfdIndexScorer
 
-                _ib_scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
+                _ib_scorer_cache[market] = CfdIndexScorer()
             except ImportError:
                 _ib_scorer_cache[market] = fallback
         else:
-            _ib_scorer_cache[market] = fallback
+            try:
+                indicator_params = config.get_indicator_params(market)
+            except (AttributeError, TypeError):
+                indicator_params = {}
+            if indicator_params:
+                try:
+                    from src.signals.unified_scorer import UnifiedSignalScorer
+
+                    _ib_scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
+                except ImportError:
+                    _ib_scorer_cache[market] = fallback
+            else:
+                _ib_scorer_cache[market] = fallback
     return _ib_scorer_cache[market]
 
 

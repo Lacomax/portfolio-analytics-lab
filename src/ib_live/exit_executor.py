@@ -81,14 +81,19 @@ def _get_cached_scorer(symbol: str, config: TradingConfig) -> Any:
 
     market = get_market_group(symbol) if symbol else "us_stock"
     if market not in _scorer_cache:
-        try:
-            indicator_params = config.get_indicator_params(market)
-        except (AttributeError, TypeError):
-            indicator_params = {}
-        if indicator_params:
-            _scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
+        if market == "cfd":
+            from src.signals.cfd_scorer import CfdIndexScorer
+
+            _scorer_cache[market] = CfdIndexScorer()
         else:
-            _scorer_cache[market] = UnifiedSignalScorer()
+            try:
+                indicator_params = config.get_indicator_params(market)
+            except (AttributeError, TypeError):
+                indicator_params = {}
+            if indicator_params:
+                _scorer_cache[market] = UnifiedSignalScorer.from_params(indicator_params)
+            else:
+                _scorer_cache[market] = UnifiedSignalScorer()
     return _scorer_cache[market]
 
 

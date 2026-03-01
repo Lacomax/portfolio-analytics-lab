@@ -618,6 +618,22 @@ indicators:
       rsi_period: 26
       bollinger_period: 11
       bollinger_std: 2.352
+    cfd:          # Routed to CfdIndexScorer (dedicated class, not from_params)
+      ema_fast: 3
+      ema_medium: 16
+      ema_trend: 98
+      rsi_period: 6
+      macd_fast: 4
+      macd_slow: 15
+      macd_signal: 6
+      bollinger_period: 9
+      bollinger_std: 1.21
+      atr_adx_period: 10
+      roc_short: 3
+      roc_medium: 8
+      roc_long: 20
+      volume_sma_period: 14
+      obv_ema_period: 14
 
 # =============================================================================
 # SCORING WEIGHTS (UnifiedSignalScorer component weights)

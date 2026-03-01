@@ -1,6 +1,6 @@
-# Trading Bot v3.100.1 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.102.0 --- Complete Pipeline Workflow Reference
 
-> Generated 2026-02-27. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-01. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
@@ -44,6 +44,7 @@
 | Scan Loop | `paper_trader_v4.py` | 961 |
 | Scanner | `src/paper_trading/scanner.py` | ~400 |
 | Signal Scorer | `src/signals/unified_scorer.py` | ~900 |
+| CFD Index Scorer | `src/signals/cfd_scorer.py` | ~260 |
 | Entry Filters | `src/core/entry_filters.py` | ~1,240 |
 | Position Sizer | `src/core/position_sizer.py` | ~300 |
 | Exit Engine | `src/core/exit_engine.py` | ~460 |
@@ -256,6 +257,11 @@ the signal scorer (STRONG_LONG/LONG/SHORT/STRONG_SHORT). No direction filter in 
 
 ## Slide 10: Indicator Calculation
 
+**Scorer routing** (v3.102.0): CFD index symbols are routed to `CfdIndexScorer`
+(subclass of `UnifiedSignalScorer`) which overrides weight selection, volume
+neutralization, and post-composition penalties via 3 Template Method hooks.
+All other symbols use `UnifiedSignalScorer` directly.
+
 **Function**: `UnifiedSignalScorer._compute_indicators()` in `src/signals/unified_scorer.py`
 
 **26+ Computed Columns** (from OHLCV bars):
@@ -312,8 +318,22 @@ the signal scorer (STRONG_LONG/LONG/SHORT/STRONG_SHORT). No direction filter in 
 | `bollinger_period` | 20 | **10** | **11** |
 | `bollinger_std` | 2.0 | **1.534** | **2.352** |
 
+**CFD Index optimized params** (v3.102.0, `CfdIndexScorer`):
+
+| Parameter | CFD Value | vs Global |
+|-----------|-----------|-----------|
+| `ema_fast` | **3** | 9 |
+| `ema_medium` | **16** | 21 |
+| `ema_trend` | **98** | 50 |
+| `macd_fast` | **4** | 12 |
+| `macd_slow` | **15** | 26 |
+| `macd_signal` | **6** | 9 |
+| `rsi_period` | **6** | 14 |
+| `bollinger_period` | **9** | 20 |
+| `bollinger_std` | **1.21** | 2.0 |
+
 **Markets using global defaults** (no edge found in NSGA-II):
-- Asian (corr=-0.011), European (corr=-0.010), Futures (corr=-0.023), CFD (corr=-0.016)
+- Asian (corr=-0.011), European (corr=-0.010), Futures (corr=-0.023)
 
 **Forex edge**: corr=+0.069, hit=52.5%, noise=0.056 (best overall)
 **US Stock edge**: corr=+0.025, hit=51.4%, noise=0.074 (modest)
@@ -411,6 +431,7 @@ the signal scorer (STRONG_LONG/LONG/SHORT/STRONG_SHORT). No direction filter in 
 | Trending | 0.35 | 0.30 | 0.15 | 0.15 | 0.05 | ADX > 30 |
 | Ranging | 0.25 | 0.25 | 0.15 | 0.15 | 0.20 | ADX <= 30 |
 | Forex | 0.10 | 0.15 | 0.10 | 0.00 | 0.65 | Symbol is forex |
+| CFD Index | 0.15 | 0.25 | 0.20 | 0.00 | 0.40 | Symbol is CFD (v3.102.0) |
 
 **Step 2: Weighted composite** = SUM(component * weight)
 
@@ -418,14 +439,17 @@ the signal scorer (STRONG_LONG/LONG/SHORT/STRONG_SHORT). No direction filter in 
 
 | Multiplier | Value | Condition |
 |------------|-------|-----------|
-| Counter-trend penalty | 0.5x | Trading against major EMA trend |
+| Counter-trend penalty | 0.5x | Trading against major EMA trend (not applied to CFD) |
 | Trend-aligned boost | 1.15x | Trading with major EMA trend |
 | Trend+momentum boost | 1.2x | Both trend and momentum agree |
-| Choppy dampening | 0.6x | Trendiness < 30 |
-| Moderate chop | 0.8x | Trendiness 30-40 |
+| Choppy dampening | 0.6x | Trendiness < 30 (not applied to CFD) |
+| Moderate chop | 0.8x | Trendiness 30-40 (not applied to CFD) |
 | Trending boost | 1.1x | Trendiness > 60 |
 
 **Step 4: Macro overlay** (AUDUSD-FX only): +/-20 additive from `macro_scorer.py`
+
+**Step 4b: VIX macro overlay** (CFD indices only, v3.102.0): +/-15 additive from VIX z-score.
+VIX is also integrated as a volatility sub-component (±50) within the CFD scorer.
 
 ---
 

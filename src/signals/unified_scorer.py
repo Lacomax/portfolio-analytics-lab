@@ -930,6 +930,70 @@ class UnifiedSignalScorer:
 
         return float(np.clip(score, -100, 100)), details
 
+    # ─── Overridable hooks (Template Method pattern) ────────────────────
+    # Subclasses (e.g. CfdIndexScorer) override these to customize scoring
+    # without copying the 300-line generate_signal() method.
+
+    def _neutralize_volume(
+        self, symbol: str, volume_score: float, volume_details: dict[str, object]
+    ) -> float:
+        """Hook: neutralize volume score for instruments with unreliable volume.
+
+        Base implementation: zeros volume for forex only (Yahoo OTC volume meaningless).
+        """
+        if is_forex(symbol):
+            volume_details["neutralized"] = True
+            return 0.0
+        return volume_score
+
+    def _select_weights(self, symbol: str, adx: float) -> dict[str, float]:
+        """Hook: select component weight allocation based on market regime.
+
+        Base implementation: forex weights, trending weights (ADX>30), or ranging weights.
+        """
+        if is_forex(symbol):
+            return FOREX_WEIGHTS
+        if adx > ADX_TREND_THRESHOLD:
+            return self.weights_trending
+        return self.weights_ranging
+
+    def _apply_post_composition(
+        self,
+        symbol: str,
+        composite_score: float,
+        major_trend_up: bool,
+        major_trend_strength: float,
+        trendiness: float,
+    ) -> tuple[float, float]:
+        """Hook: apply post-composition adjustments (trend penalties, choppy filter, macro).
+
+        Returns (adjusted_score, macro_score) so macro_score can be stored in components.
+        Base implementation: counter-trend penalty, trend-aligned boost, choppy filter, macro overlay.
+        """
+        if not is_forex(symbol):
+            if major_trend_strength > 0.1 and (
+                (major_trend_up and composite_score < 0)
+                or (not major_trend_up and composite_score > 0)
+            ):
+                composite_score *= COUNTER_TREND_PENALTY
+
+            trend_aligned = (major_trend_up and composite_score > 0) or (
+                not major_trend_up and composite_score < 0
+            )
+            if major_trend_strength > 0.2 and trend_aligned:
+                composite_score *= TREND_ALIGNED_BOOST
+
+            if trendiness < 30:
+                composite_score *= CHOPPY_MARKET_MULT
+            elif trendiness < 40:
+                composite_score *= MODERATE_CHOP_MULT
+            elif trendiness > 60:
+                composite_score *= TRENDING_MARKET_MULT
+
+        macro_score = self._macro_scorer.get_macro_score(symbol)
+        composite_score = float(np.clip(composite_score + macro_score, -100, 100))
+        return composite_score, macro_score
+
     def generate_signal(self, df: pd.DataFrame, symbol: str = "UNKNOWN") -> TradingSignal:
         """
         Generate a unified trading signal.
@@ -1005,19 +1069,11 @@ class UnifiedSignalScorer:
         volume_score, volume_details = self.score_volume(df)
         reversion_score, _reversion_details = self.score_mean_reversion(df)
 
-        # Forex: neutralize volume (Yahoo forex volume is meaningless noise)
-        if is_forex(symbol):
-            volume_score = 0.0
-            volume_details["neutralized"] = True
+        # Neutralize volume for instruments with unreliable data (hook)
+        volume_score = self._neutralize_volume(symbol, volume_score, volume_details)
 
-        # Weighted composite score (M3: use configurable weights)
-        # Note: Mean reversion is weighted less in trending markets
-        if is_forex(symbol):  # Forex: mean-reversion weights
-            weights = FOREX_WEIGHTS
-        elif adx > ADX_TREND_THRESHOLD:  # Strong trend - use trending weights
-            weights = self.weights_trending
-        else:  # Weak trend - use ranging weights
-            weights = self.weights_ranging
+        # Select weight allocation based on market regime (hook)
+        weights = self._select_weights(symbol, adx)
 
         composite_score = (
             trend_score * weights["trend"]
@@ -1027,42 +1083,10 @@ class UnifiedSignalScorer:
             + reversion_score * weights["reversion"]
         )
 
-        # Apply major trend filter - penalize trades against the trend
-        # This significantly improves win rate by avoiding counter-trend trades
-        # Multipliers loaded from config.yaml scoring.multipliers section
-        # v3.58.3: Forex skips trend/chop penalties (mean-reversion benefits from ranging)
-        if not is_forex(symbol):
-            if major_trend_strength > 0.1:  # Only apply if trend is meaningful
-                if major_trend_up and composite_score < 0:
-                    # Trying to go short in an uptrend - reduce score
-                    composite_score *= COUNTER_TREND_PENALTY
-                elif not major_trend_up and composite_score > 0:
-                    # Trying to go long in a downtrend - reduce score
-                    composite_score *= COUNTER_TREND_PENALTY
-
-            # Also boost score when aligned with major trend
-            # Clarified logic: boost when trend direction matches score direction
-            trend_aligned = (major_trend_up and composite_score > 0) or (
-                not major_trend_up and composite_score < 0
-            )
-            if major_trend_strength > 0.2 and trend_aligned:
-                composite_score *= TREND_ALIGNED_BOOST
-
-            # Reduce signal strength in choppy markets (trendiness < 40)
-            # This is a key filter to avoid overtrading in ranging conditions
-            # Multipliers loaded from config.yaml scoring.multipliers section
-            if trendiness < 30:
-                composite_score *= CHOPPY_MARKET_MULT  # Heavily dampen signals in choppy markets
-            elif trendiness < 40:
-                composite_score *= MODERATE_CHOP_MULT  # Moderately dampen signals
-            elif trendiness > 60:
-                composite_score *= TRENDING_MARKET_MULT  # Boost signals in trending markets
-
-        # Cross-asset macro modifier (AUDUSD-FX only, ±20 max)
-        macro_score = self._macro_scorer.get_macro_score(symbol)
-
-        # Final clipping to ensure score stays within [-100, 100] after all multipliers
-        composite_score = float(np.clip(composite_score + macro_score, -100, 100))
+        # Post-composition adjustments: trend penalties, choppy filter, macro (hook)
+        composite_score, macro_score = self._apply_post_composition(
+            symbol, composite_score, major_trend_up, major_trend_strength, trendiness
+        )
 
         # Determine direction
         if composite_score >= 40:

@@ -10,6 +10,7 @@ Signal validation (added 2026-02-05):
 - sanitize_signal: Clean up invalid optional fields
 """
 
+from .cfd_scorer import CfdIndexScorer
 from .macro_scorer import MacroScorer
 from .unified_scorer import (
     TradingSignal,
@@ -24,6 +25,7 @@ from .validation import (
 )
 
 __all__ = [
+    "CfdIndexScorer",
     "MacroScorer",
     "TradingSignal",
     "UnifiedSignalScorer",

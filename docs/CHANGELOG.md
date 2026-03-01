@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.102.0 (2026-03-01) — Feat: CfdIndexScorer
+
+### Added
+- **`CfdIndexScorer`** — dedicated scorer for CFD index instruments (DAX, FTSE, SPX500, etc.)
+  - Inherits `UnifiedSignalScorer` with 3 hook overrides (Template Method pattern)
+  - Removes choppy penalty (ADX rarely >30 on 4H indices) and counter-trend penalty (indices mean-revert)
+  - VIX z-score dual integration: volatility sub-component (±50) + macro overlay (±15)
+  - Mean-reversion dominant weights: reversion 40%, momentum 25%, volatility 20%, trend 15%, volume 0%
+  - NSGA-II optimizer-found params: RSI=6, BB(9, 1.21std), EMA=3/16/98, MACD=4/15/6
+  - Neutralizes synthetic CFD volume (Yahoo reports 0 or synthetic data)
+  - BB squeeze detection for imminent mean reversion signals
+
+### Refactored
+- **Extracted 3 overridable hooks from `UnifiedSignalScorer.generate_signal()`**:
+  - `_select_weights()`: weight selection by market regime
+  - `_neutralize_volume()`: volume neutralization for unreliable instruments
+  - `_apply_post_composition()`: post-composition adjustments (trend penalties, macro overlay)
+
+### Config
+- Added `indicators.per_market.cfd` section with all 20 optimizer-found params
+
+### Tests
+- +33 tests for CfdIndexScorer (weights, init, no choppy penalty, VIX, score range, backward compat)
+
+---
+
 ## v3.101.0 (2026-03-01) — Feat: NSGA-II Optimizer 20 Params + Spearman + Vectorized Scoring
 
 ### Added
