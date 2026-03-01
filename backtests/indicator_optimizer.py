@@ -10,6 +10,8 @@ Usage:
     python backtests/indicator_optimizer.py --market crypto         # Single market
     python backtests/indicator_optimizer.py --pop-size 20 --n-gen 5 # Quick smoke test
     python backtests/indicator_optimizer.py --skip-download         # Reuse cached OHLCV
+    python backtests/indicator_optimizer.py --cv                    # Holdout CV (train+OOS)
+    python backtests/indicator_optimizer.py --cv-full               # Full CPCV (~5x slower)
 """
 
 from __future__ import annotations
@@ -25,10 +27,16 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import pearsonr
+from scipy.stats import spearmanr
 
 # Import from our config module
 from backtests.indicator_optimizer_config import (
+    CV_EMBARGO_BARS,
+    CV_MIN_SIGNAL_BARS_PER_FOLD,
+    CV_N_FOLDS,
+    CV_OVERFIT_THRESHOLD,
+    CV_PURGE_BARS,
+    CV_TEST_FOLD,
     DEFAULT_N_GEN,
     DEFAULT_POP_SIZE,
     DEFAULT_SEED,
@@ -37,6 +45,7 @@ from backtests.indicator_optimizer_config import (
     MAX_NOISE,
     MIN_BARS_FOR_SIGNAL,
     MIN_HIT_RATE,
+    SCORE_THRESHOLD,
     SIGNAL_EVERY_N,
     check_constraints,
     load_market_groups,
@@ -70,6 +79,11 @@ class MarketResult:
     n_generations: int
     n_evaluations: int
     elapsed_seconds: float
+    # CV fields (None when cv_mode="none")
+    cv_mode: str | None = None
+    is_metrics: dict[str, float] | None = None  # {corr, hit, noise}
+    oos_metrics: dict[str, float] | None = None  # {corr, hit, noise}
+    overfit_ratio: float | None = None
 
 
 @dataclass
@@ -79,6 +93,118 @@ class OptimizationReport:
     timestamp: str
     markets: dict[str, MarketResult] = field(default_factory=dict)
     total_elapsed: float = 0.0
+
+
+@dataclass
+class CVFoldIndices:
+    """Bar indices for one train/test split across symbols."""
+
+    train_indices: dict[str, np.ndarray]  # symbol -> array of train bar indices
+    test_indices: dict[str, np.ndarray]  # symbol -> array of test bar indices
+
+
+# ---------------------------------------------------------------------------
+# Cross-validation fold creation
+# ---------------------------------------------------------------------------
+
+
+def create_cv_folds(
+    ohlcv_cache: dict[str, pd.DataFrame],
+    n_folds: int = CV_N_FOLDS,
+    test_fold: int = CV_TEST_FOLD,
+    purge_bars: int = CV_PURGE_BARS,
+    embargo_bars: int = CV_EMBARGO_BARS,
+) -> CVFoldIndices:
+    """Create temporal train/test split with purge+embargo gap.
+
+    Splits each symbol's bar range [MIN_BARS_FOR_SIGNAL, N) into ``n_folds``
+    chronological folds. The ``test_fold`` becomes the test set; all other
+    folds (minus purge/embargo buffer) become the train set.
+
+    Only bar indices on ``SIGNAL_EVERY_N`` cadence are included (matching
+    the evaluation loop in ``evaluate_params_fast``).
+
+    Args:
+        ohlcv_cache: Symbol -> OHLCV DataFrame.
+        n_folds: Number of chronological folds.
+        test_fold: Which fold is the test set (0-indexed).
+        purge_bars: Bars to remove *before* test fold start.
+        embargo_bars: Bars to remove *after* test fold end.
+
+    Returns:
+        CVFoldIndices with train and test bar index arrays per symbol.
+    """
+    train_indices: dict[str, np.ndarray] = {}
+    test_indices: dict[str, np.ndarray] = {}
+
+    for symbol, df in ohlcv_cache.items():
+        n = len(df)
+        if n < MIN_BARS_FOR_SIGNAL + FORWARD_RETURN_BARS:
+            continue
+
+        # Usable bar range for signal evaluation
+        start_bar = MIN_BARS_FOR_SIGNAL
+        end_bar = n  # exclusive
+
+        # All candidate signal bars on cadence
+        all_bars = np.arange(start_bar, end_bar, SIGNAL_EVERY_N)
+        if len(all_bars) < n_folds * CV_MIN_SIGNAL_BARS_PER_FOLD:
+            continue
+
+        # Fold boundaries (in raw bar index space, not signal-cadence space)
+        fold_size = (end_bar - start_bar) / n_folds
+        fold_start = start_bar + int(test_fold * fold_size)
+        fold_end = start_bar + int((test_fold + 1) * fold_size)
+
+        # Purge zone: bars before test fold whose forward returns leak into test
+        purge_start = max(start_bar, fold_start - purge_bars)
+        # Embargo zone: bars after test fold to prevent autocorrelation
+        embargo_end = min(end_bar, fold_end + embargo_bars)
+
+        # Classify each signal bar
+        train_list: list[int] = []
+        test_list: list[int] = []
+        for bar in all_bars:
+            if fold_start <= bar < fold_end:
+                test_list.append(bar)
+            elif purge_start <= bar < fold_start:
+                pass  # purge zone — excluded from both
+            elif fold_end <= bar < embargo_end:
+                pass  # embargo zone — excluded from both
+            else:
+                train_list.append(bar)
+
+        if len(test_list) < CV_MIN_SIGNAL_BARS_PER_FOLD:
+            continue
+        if len(train_list) < CV_MIN_SIGNAL_BARS_PER_FOLD:
+            continue
+
+        train_indices[symbol] = np.array(train_list, dtype=np.intp)
+        test_indices[symbol] = np.array(test_list, dtype=np.intp)
+
+    return CVFoldIndices(train_indices=train_indices, test_indices=test_indices)
+
+
+def create_cv_folds_all_paths(
+    ohlcv_cache: dict[str, pd.DataFrame],
+    n_folds: int = CV_N_FOLDS,
+    purge_bars: int = CV_PURGE_BARS,
+    embargo_bars: int = CV_EMBARGO_BARS,
+) -> list[CVFoldIndices]:
+    """Create all K fold splits for full CPCV mode.
+
+    Returns a list of ``n_folds`` CVFoldIndices, one per test fold.
+    """
+    return [
+        create_cv_folds(
+            ohlcv_cache,
+            n_folds=n_folds,
+            test_fold=k,
+            purge_bars=purge_bars,
+            embargo_bars=embargo_bars,
+        )
+        for k in range(n_folds)
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -119,10 +245,13 @@ def precompute_forward_returns(
 class IndicatorCache:
     """Three-layer indicator cache for fast optimizer evaluation.
 
-    L1: Fixed indicators (15 columns) -- computed once at construction.
-    L2: Variable indicator variants (EMA periods 5-80, RSI periods 7-28).
-    L3: Combo indicators (MACD, Bollinger) -- lazy-cached on first access.
+    L1: Raw arrays (close, high, low, volume) + period-independent (OBV, TR, prev_close).
+    L2: Variable indicator variants (EMA periods 3-100, RSI periods 5-30).
+    L3: Lazy-cached parameterized indicators (ATR, ADX, ROC, KAMA, etc.) + MACD/Bollinger.
     """
+
+    L3_CACHE_LIMIT = 2000  # Max entries before eviction
+    L3_EVICT_COUNT = 1000  # Entries to evict when limit reached
 
     def __init__(
         self,
@@ -131,17 +260,21 @@ class IndicatorCache:
     ) -> None:
         self.symbols = list(ohlcv_cache.keys())
         self._fwd_returns = fwd_returns
-        self._fixed: dict[str, dict[str, np.ndarray]] = {}
         self._variable: dict[tuple[str, str, int], np.ndarray] = {}
         self._macd_cache: dict[
             tuple[str, int, int, int], tuple[np.ndarray, np.ndarray, np.ndarray]
         ] = {}
         self._bollinger_cache: dict[tuple[str, int, float], tuple[np.ndarray, ...]] = {}
-        self._atr_pctl: dict[str, np.ndarray] = {}
+        # L1: raw arrays + period-independent
         self._close: dict[str, np.ndarray] = {}
         self._high: dict[str, np.ndarray] = {}
         self._low: dict[str, np.ndarray] = {}
         self._volume: dict[str, np.ndarray] = {}
+        self._tr: dict[str, np.ndarray] = {}  # True Range (period-independent base for ATR/ADX)
+        self._prev_close: dict[str, np.ndarray] = {}
+        self._obv: dict[str, np.ndarray] = {}  # OBV cumsum (period-independent)
+        # L3: lazy-cached parameterized indicators
+        self._l3_cache: dict[tuple, object] = {}
         self._build_caches(ohlcv_cache)
 
     # --- Static numpy helpers (must match pandas exactly) ---
@@ -254,7 +387,7 @@ class IndicatorCache:
         return pctl
 
     def _build_caches(self, ohlcv_cache: dict[str, pd.DataFrame]) -> None:
-        """Compute L1 fixed + L2 variable caches."""
+        """Compute L1 raw arrays + period-independent indicators + L2 variable caches."""
         for symbol, df in ohlcv_cache.items():
             if symbol not in self._fwd_returns:
                 continue
@@ -265,105 +398,42 @@ class IndicatorCache:
             high = df["high"].values.astype(float)
             low = df["low"].values.astype(float)
             volume = df["volume"].values.astype(float)
+            n = len(close)
+
+            # L1: raw arrays
             self._close[symbol] = close
             self._high[symbol] = high
             self._low[symbol] = low
             self._volume[symbol] = volume
-            n = len(close)
 
-            fixed: dict[str, np.ndarray] = {}
-
-            # --- ATR(14) ---
+            # L1: period-independent base indicators
             prev_close = np.empty(n)
             prev_close[0] = np.nan
             prev_close[1:] = close[:-1]
-            # Use fmax (NaN-ignoring) to match pandas .max(axis=1, skipna=True)
+            self._prev_close[symbol] = prev_close
+
+            # True Range (base for ATR/ADX — period-independent)
             tr = np.fmax(high - low, np.fmax(np.abs(high - prev_close), np.abs(low - prev_close)))
-            fixed["atr"] = self._wilder_ema(tr, 14)
-            fixed["atr_pct"] = np.where(close != 0, fixed["atr"] / close * 100, 0)
+            self._tr[symbol] = tr
 
-            # --- ADX(14), +DI, -DI ---
-            plus_dm = np.diff(high, prepend=high[0])
-            minus_dm = -np.diff(low, prepend=low[0])
-            # Apply directional movement rules
-            pm_mask = (plus_dm > minus_dm) & (plus_dm > 0)
-            mm_mask = (minus_dm > plus_dm) & (minus_dm > 0)
-            plus_dm = np.where(pm_mask, plus_dm, 0.0)
-            minus_dm = np.where(mm_mask, minus_dm, 0.0)
-
-            tr_sum = self._rolling_sum(tr, 14)
-            tr_sum_safe = np.where(tr_sum == 0, np.nan, tr_sum)
-            plus_di = 100 * self._rolling_sum(plus_dm, 14) / tr_sum_safe
-            minus_di = 100 * self._rolling_sum(minus_dm, 14) / tr_sum_safe
-            di_sum = plus_di + minus_di
-            di_sum_safe = np.where(di_sum == 0, np.nan, di_sum)
-            dx = 100 * np.abs(plus_di - minus_di) / di_sum_safe
-            fixed["adx"] = self._rolling_mean(dx, 14)
-            fixed["plus_di"] = plus_di
-            fixed["minus_di"] = minus_di
-
-            # --- ROC(5, 10, 20) ---
-            for period, key in [(5, "roc_5"), (10, "roc_10"), (20, "roc_20")]:
-                shifted = np.empty(n)
-                shifted[:period] = np.nan
-                shifted[period:] = close[:-period]
-                shifted_safe = np.where(shifted == 0, np.nan, shifted)
-                fixed[key] = (close / shifted_safe - 1) * 100
-
-            # --- Volume SMA(21), ratio ---
-            fixed["volume_sma"] = self._rolling_mean(volume, 21)
-            vs_safe = np.where(fixed["volume_sma"] == 0, np.nan, fixed["volume_sma"])
-            fixed["volume_ratio"] = volume / vs_safe
-
-            # --- OBV, OBV EMA(20) ---
+            # OBV (cumulative sum — no period parameter)
             sign_diff = np.sign(np.diff(close, prepend=close[0]))
-            sign_diff[0] = 0  # First bar has no diff
-            fixed["obv"] = np.cumsum(sign_diff * volume)
-            fixed["obv_ema"] = self._ema(fixed["obv"], 20)
+            sign_diff[0] = 0
+            self._obv[symbol] = np.cumsum(sign_diff * volume)
 
-            # --- Efficiency Ratio(10) ---
-            er_period = 10
-            price_change = np.abs(
-                close - np.concatenate([np.full(er_period, np.nan), close[:-er_period]])
-            )
-            daily_change = np.abs(np.diff(close, prepend=close[0]))
-            daily_change[0] = np.nan
-            vol_sum = self._rolling_sum(daily_change, er_period)
-            vol_sum_safe = np.where(vol_sum == 0, np.nan, vol_sum)
-            er = price_change / vol_sum_safe
-            er = np.where(np.isnan(er), 0.0, er)
-            fixed["efficiency_ratio"] = er
-
-            # --- KAMA(2/30) + slope ---
-            fixed["kama"] = self._kama(close, er)
-            kama_prev = np.empty(n)
-            kama_prev[:5] = np.nan
-            kama_prev[5:] = fixed["kama"][:-5]
-            kama_prev_safe = np.where((kama_prev == 0) | np.isnan(kama_prev), np.nan, kama_prev)
-            fixed["kama_slope"] = np.where(
-                np.isnan(kama_prev_safe),
-                0.0,
-                (fixed["kama"] - kama_prev) / kama_prev_safe * 100,
-            )
-
-            self._fixed[symbol] = fixed
-
-            # Pre-compute expanding ATR percentile
-            self._atr_pctl[symbol] = self._expanding_percentile(fixed["atr"])
-
-            # --- L2: Variable indicators ---
-            # EMA variants: ema_fast (5-15), ema_medium (15-35), ema_trend (30-80)
-            for period in range(5, 81):  # covers all three EMA ranges
+            # --- L2: Variable indicators (widened ranges for 20-param space) ---
+            # EMA variants: covers ema_fast (3-20), ema_medium (12-45), ema_trend (25-100)
+            for period in range(3, 101):
                 ema_arr = self._ema(close, period)
-                if 5 <= period <= 15:
+                if 3 <= period <= 20:
                     self._variable[(symbol, "ema_fast", period)] = ema_arr
-                if 15 <= period <= 35:
+                if 12 <= period <= 45:
                     self._variable[(symbol, "ema_medium", period)] = ema_arr
-                if 30 <= period <= 80:
+                if 25 <= period <= 100:
                     self._variable[(symbol, "ema_trend", period)] = ema_arr
 
-            # RSI variants (7-28)
-            for period in range(7, 29):
+            # RSI variants (5-30)
+            for period in range(5, 31):
                 delta = np.diff(close, prepend=close[0])
                 delta[0] = np.nan
                 gain = np.where(delta > 0, delta, 0.0)
@@ -376,17 +446,155 @@ class IndicatorCache:
                 rsi = np.where(np.isnan(rsi), 50.0, rsi)
                 self._variable[(symbol, "rsi", period)] = rsi
 
-    def get_fixed(self, symbol: str) -> dict[str, np.ndarray]:
-        """Get L1 fixed indicator arrays."""
-        return self._fixed[symbol]
+    # --- L3 cache eviction helper ---
+
+    def _l3_evict_if_needed(self) -> None:
+        """Evict oldest entries from L3 cache when limit is exceeded."""
+        if len(self._l3_cache) > self.L3_CACHE_LIMIT:
+            to_del = list(self._l3_cache.keys())[: self.L3_EVICT_COUNT]
+            for k in to_del:
+                del self._l3_cache[k]
+
+    # --- L3 lazy-cached accessor methods ---
+
+    def get_atr(self, symbol: str, period: int) -> np.ndarray:
+        """L3 lazy-cached ATR (Wilder EMA of True Range)."""
+        key = (symbol, "atr", period)
+        if key not in self._l3_cache:
+            self._l3_cache[key] = self._wilder_ema(self._tr[symbol], period)
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_adx(self, symbol: str, period: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """L3 lazy-cached ADX + DI (adx, plus_di, minus_di)."""
+        key = (symbol, "adx", period)
+        if key not in self._l3_cache:
+            high = self._high[symbol]
+            low = self._low[symbol]
+            tr = self._tr[symbol]
+
+            plus_dm = np.diff(high, prepend=high[0])
+            minus_dm = -np.diff(low, prepend=low[0])
+            pm_mask = (plus_dm > minus_dm) & (plus_dm > 0)
+            mm_mask = (minus_dm > plus_dm) & (minus_dm > 0)
+            plus_dm = np.where(pm_mask, plus_dm, 0.0)
+            minus_dm = np.where(mm_mask, minus_dm, 0.0)
+
+            tr_sum = self._rolling_sum(tr, period)
+            tr_sum_safe = np.where(tr_sum == 0, np.nan, tr_sum)
+            plus_di = 100 * self._rolling_sum(plus_dm, period) / tr_sum_safe
+            minus_di = 100 * self._rolling_sum(minus_dm, period) / tr_sum_safe
+            di_sum = plus_di + minus_di
+            di_sum_safe = np.where(di_sum == 0, np.nan, di_sum)
+            dx = 100 * np.abs(plus_di - minus_di) / di_sum_safe
+            adx = self._rolling_mean(dx, period)
+            self._l3_cache[key] = (adx, plus_di, minus_di)
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_roc(self, symbol: str, period: int) -> np.ndarray:
+        """L3 lazy-cached Rate of Change."""
+        key = (symbol, "roc", period)
+        if key not in self._l3_cache:
+            close = self._close[symbol]
+            n = len(close)
+            shifted = np.empty(n)
+            shifted[:period] = np.nan
+            shifted[period:] = close[:-period]
+            shifted_safe = np.where(shifted == 0, np.nan, shifted)
+            self._l3_cache[key] = (close / shifted_safe - 1) * 100
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_volume_sma(self, symbol: str, period: int) -> np.ndarray:
+        """L3 lazy-cached Volume SMA."""
+        key = (symbol, "vol_sma", period)
+        if key not in self._l3_cache:
+            self._l3_cache[key] = self._rolling_mean(self._volume[symbol], period)
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_volume_ratio(self, symbol: str, period: int) -> np.ndarray:
+        """L3 lazy-cached volume / volume_sma ratio."""
+        key = (symbol, "vol_ratio", period)
+        if key not in self._l3_cache:
+            vol_sma = self.get_volume_sma(symbol, period)
+            vs_safe = np.where(vol_sma == 0, np.nan, vol_sma)
+            self._l3_cache[key] = self._volume[symbol] / vs_safe
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_obv_ema(self, symbol: str, period: int) -> np.ndarray:
+        """L3 lazy-cached OBV EMA."""
+        key = (symbol, "obv_ema", period)
+        if key not in self._l3_cache:
+            self._l3_cache[key] = self._ema(self._obv[symbol], period)
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_er(self, symbol: str, period: int) -> np.ndarray:
+        """L3 lazy-cached Efficiency Ratio."""
+        key = (symbol, "er", period)
+        if key not in self._l3_cache:
+            close = self._close[symbol]
+            price_change = np.abs(
+                close - np.concatenate([np.full(period, np.nan), close[:-period]])
+            )
+            daily_change = np.abs(np.diff(close, prepend=close[0]))
+            daily_change[0] = np.nan
+            vol_sum = self._rolling_sum(daily_change, period)
+            vol_sum_safe = np.where(vol_sum == 0, np.nan, vol_sum)
+            er = price_change / vol_sum_safe
+            er = np.where(np.isnan(er), 0.0, er)
+            self._l3_cache[key] = er
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_kama(self, symbol: str, er_period: int, fast: int, slow: int) -> np.ndarray:
+        """L3 lazy-cached KAMA."""
+        key = (symbol, "kama", er_period, fast, slow)
+        if key not in self._l3_cache:
+            close = self._close[symbol]
+            er = self.get_er(symbol, er_period)
+            self._l3_cache[key] = self._kama(close, er, fast, slow)
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_kama_slope(
+        self, symbol: str, er_period: int, fast: int, slow: int, slope_bars: int
+    ) -> np.ndarray:
+        """L3 lazy-cached KAMA slope."""
+        key = (symbol, "kama_slope", er_period, fast, slow, slope_bars)
+        if key not in self._l3_cache:
+            kama = self.get_kama(symbol, er_period, fast, slow)
+            n = len(kama)
+            kama_prev = np.empty(n)
+            kama_prev[:slope_bars] = np.nan
+            kama_prev[slope_bars:] = kama[:-slope_bars]
+            kama_prev_safe = np.where((kama_prev == 0) | np.isnan(kama_prev), np.nan, kama_prev)
+            slope = np.where(
+                np.isnan(kama_prev_safe),
+                0.0,
+                (kama - kama_prev) / kama_prev_safe * 100,
+            )
+            self._l3_cache[key] = slope
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    def get_atr_percentile(self, symbol: str, period: int = 14) -> np.ndarray:
+        """L3 lazy-cached expanding ATR percentile."""
+        key = (symbol, "atr_pctl", period)
+        if key not in self._l3_cache:
+            atr = self.get_atr(symbol, period)
+            self._l3_cache[key] = self._expanding_percentile(atr)
+            self._l3_evict_if_needed()
+        return self._l3_cache[key]  # type: ignore[return-value]
+
+    # --- L2 + remaining accessors ---
 
     def get_variable(self, symbol: str, param_name: str, param_value: int) -> np.ndarray:
         """Get L2 pre-computed EMA or RSI variant."""
         return self._variable[(symbol, param_name, param_value)]
-
-    def get_atr_percentile(self, symbol: str) -> np.ndarray:
-        """Get pre-computed expanding ATR percentile."""
-        return self._atr_pctl[symbol]
 
     def get_close(self, symbol: str) -> np.ndarray:
         return self._close[symbol]
@@ -480,7 +688,6 @@ def _score_at_bar(
     """
     from src.core.symbol_registry import is_forex
     from src.signals.unified_scorer import (
-        ADX_TREND_THRESHOLD,
         CHOPPY_MARKET_MULT,
         COUNTER_TREND_PENALTY,
         DEFAULT_WEIGHTS_RANGING,
@@ -491,8 +698,20 @@ def _score_at_bar(
         TRENDING_MARKET_MULT,
     )
 
+    # --- Extract param values ---
+    atr_adx_p = int(params.get("atr_adx_period", 14))
+    adx_threshold = float(params.get("adx_trend_threshold", 30.0))
+    roc_short_p = int(params.get("roc_short", 5))
+    roc_medium_p = int(params.get("roc_medium", 10))
+    roc_long_p = int(params.get("roc_long", 20))
+    vol_sma_p = int(params.get("volume_sma_period", 21))
+    obv_ema_p = int(params.get("obv_ema_period", 20))
+    er_p = int(params.get("er_period", 10))
+    kf = int(params.get("kama_fast", 2))
+    ks = int(params.get("kama_slow", 30))
+    slope_bars = int(params.get("kama_slope_bars", 5))
+
     # --- Assemble indicator values at bar_idx ---
-    fixed = ic.get_fixed(symbol)
     close_arr = ic.get_close(symbol)
     high_arr = ic.get_high(symbol)
     low_arr = ic.get_low(symbol)
@@ -505,7 +724,7 @@ def _score_at_bar(
     ema_trend = ema_trend_arr[bar_idx]
     rsi = ic.get_variable(symbol, "rsi", int(params["rsi_period"]))[bar_idx]
 
-    # L3 lookups
+    # L3 lookups (MACD + Bollinger)
     _, _, macd_hist_arr = ic.get_macd(
         symbol,
         int(params["macd_fast"]),
@@ -521,18 +740,24 @@ def _score_at_bar(
     bb_pos = bb_pos_arr[bar_idx]
     bb_mid = bb_mid_arr[bar_idx]
 
-    # L1 lookups
-    atr = fixed["atr"][bar_idx]
-    adx = fixed["adx"][bar_idx]
-    plus_di = fixed["plus_di"][bar_idx]
-    minus_di = fixed["minus_di"][bar_idx]
-    kama = fixed["kama"][bar_idx]
-    kama_slope = fixed["kama_slope"][bar_idx]
-    roc_5 = fixed["roc_5"][bar_idx]
-    roc_10 = fixed["roc_10"][bar_idx]
-    vol_ratio = fixed["volume_ratio"][bar_idx]
-    obv = fixed["obv"][bar_idx]
-    obv_ema = fixed["obv_ema"][bar_idx]
+    # L3 lookups (parameterized indicators — moved from old L1 fixed)
+    atr = ic.get_atr(symbol, atr_adx_p)[bar_idx]
+    adx_arr, plus_di_arr, minus_di_arr = ic.get_adx(symbol, atr_adx_p)
+    adx = adx_arr[bar_idx]
+    plus_di = plus_di_arr[bar_idx]
+    minus_di = minus_di_arr[bar_idx]
+
+    roc_5 = ic.get_roc(symbol, roc_short_p)[bar_idx]
+    roc_10 = ic.get_roc(symbol, roc_medium_p)[bar_idx]
+    roc_20 = ic.get_roc(symbol, roc_long_p)[bar_idx]
+
+    vol_ratio = ic.get_volume_ratio(symbol, vol_sma_p)[bar_idx]
+
+    obv = ic._obv[symbol][bar_idx]
+    obv_ema = ic.get_obv_ema(symbol, obv_ema_p)[bar_idx]
+
+    kama = ic.get_kama(symbol, er_p, kf, ks)[bar_idx]
+    kama_slope = ic.get_kama_slope(symbol, er_p, kf, ks, slope_bars)[bar_idx]
 
     # NaN guards (match unified_scorer defaults)
     def _nan(v: float, default: float = 0.0) -> float:
@@ -548,6 +773,7 @@ def _score_at_bar(
     macd_hist = _nan(macd_hist, 0.0)
     roc_5 = _nan(roc_5, 0.0)
     roc_10 = _nan(roc_10, 0.0)
+    roc_20 = _nan(roc_20, 0.0)
     vol_ratio = _nan(vol_ratio, 1.0)
     bb_pos = _nan(bb_pos, 0.0)
     bb_mid = _nan(bb_mid, close)
@@ -610,7 +836,7 @@ def _score_at_bar(
     mom_score += float(np.clip(macd_hist / atr_safe * 100, -35, 35))
 
     # ROC (30 pts)
-    avg_roc = (roc_5 + roc_10) / 2
+    avg_roc = (roc_5 + roc_10 + roc_20) / 3
     mom_score += float(np.clip(avg_roc * 10, -30, 30))
 
     mom_score = float(np.clip(mom_score, -100, 100))
@@ -619,7 +845,7 @@ def _score_at_bar(
     # 3. SCORE_VOLATILITY (matches score_volatility in unified_scorer.py:740-797)
     # ================================================================
     # ATR percentile (expanding, pre-computed in IndicatorCache)
-    atr_pctl = ic.get_atr_percentile(symbol)[bar_idx]
+    atr_pctl = ic.get_atr_percentile(symbol, atr_adx_p)[bar_idx]
 
     # BB width percentile is computed in production scorer for details dict only,
     # but not used in actual scoring — skipped here for speed.
@@ -704,7 +930,7 @@ def _score_at_bar(
     # Weight selection
     if is_forex(symbol):
         weights = FOREX_WEIGHTS
-    elif adx > ADX_TREND_THRESHOLD:
+    elif adx > adx_threshold:
         weights = DEFAULT_WEIGHTS_TRENDING
     else:
         weights = DEFAULT_WEIGHTS_RANGING
@@ -768,14 +994,357 @@ def _score_at_bar(
     return float(np.clip(composite + macro, -100, 100))
 
 
+def _score_all_bars(
+    ic: IndicatorCache,
+    symbol: str,
+    params: dict,
+    bar_indices: np.ndarray,
+    xp: object = None,
+) -> np.ndarray:
+    """Vectorized scoring of ALL bars at once for a symbol.
+
+    Replaces per-bar _score_at_bar() calls with NumPy array operations.
+    Must produce identical output to _score_at_bar() for each bar index.
+
+    Args:
+        ic: Pre-built IndicatorCache.
+        symbol: Symbol name.
+        params: Indicator parameter dict.
+        bar_indices: Array of bar indices to score.
+        xp: Array module (numpy or cupy). Defaults to numpy.
+
+    Returns:
+        Array of scores aligned with bar_indices.
+    """
+    from src.core.symbol_registry import is_forex
+    from src.signals.unified_scorer import (
+        CHOPPY_MARKET_MULT,
+        COUNTER_TREND_PENALTY,
+        DEFAULT_WEIGHTS_RANGING,
+        DEFAULT_WEIGHTS_TRENDING,
+        FOREX_WEIGHTS,
+        MODERATE_CHOP_MULT,
+        TREND_ALIGNED_BOOST,
+        TRENDING_MARKET_MULT,
+    )
+
+    if xp is None:
+        xp = np
+
+    bi = bar_indices  # shorthand
+
+    # --- Extract param values ---
+    atr_adx_p = int(params.get("atr_adx_period", 14))
+    adx_threshold = float(params.get("adx_trend_threshold", 30.0))
+    roc_short_p = int(params.get("roc_short", 5))
+    roc_medium_p = int(params.get("roc_medium", 10))
+    roc_long_p = int(params.get("roc_long", 20))
+    vol_sma_p = int(params.get("volume_sma_period", 21))
+    obv_ema_p = int(params.get("obv_ema_period", 20))
+    er_p = int(params.get("er_period", 10))
+    kf = int(params.get("kama_fast", 2))
+    ks = int(params.get("kama_slow", 30))
+    slope_bars = int(params.get("kama_slope_bars", 5))
+
+    # --- Gather full arrays and slice at bar_indices ---
+    close_arr = ic.get_close(symbol)
+    high_arr = ic.get_high(symbol)
+    low_arr = ic.get_low(symbol)
+    close = close_arr[bi]
+
+    ema_f = ic.get_variable(symbol, "ema_fast", int(params["ema_fast"]))[bi]
+    ema_s = ic.get_variable(symbol, "ema_medium", int(params["ema_medium"]))[bi]
+    ema_t_full = ic.get_variable(symbol, "ema_trend", int(params["ema_trend"]))
+    ema_t = ema_t_full[bi]
+    rsi = ic.get_variable(symbol, "rsi", int(params["rsi_period"]))[bi]
+
+    _, _, macd_hist_full = ic.get_macd(
+        symbol, int(params["macd_fast"]), int(params["macd_slow"]), int(params["macd_signal"])
+    )
+    macd_hist = macd_hist_full[bi]
+
+    bb_mid_full, _, _, _, bb_pos_full = ic.get_bollinger(
+        symbol, int(params["bollinger_period"]), float(params["bollinger_std"])
+    )
+    bb_pos = bb_pos_full[bi]
+    bb_mid = bb_mid_full[bi]
+
+    atr_full = ic.get_atr(symbol, atr_adx_p)
+    atr = atr_full[bi]
+    adx_full, plus_di_full, minus_di_full = ic.get_adx(symbol, atr_adx_p)
+    adx = adx_full[bi]
+    plus_di = plus_di_full[bi]
+    minus_di = minus_di_full[bi]
+
+    roc_s = ic.get_roc(symbol, roc_short_p)[bi]
+    roc_m = ic.get_roc(symbol, roc_medium_p)[bi]
+    roc_l = ic.get_roc(symbol, roc_long_p)[bi]
+
+    vol_ratio = ic.get_volume_ratio(symbol, vol_sma_p)[bi]
+    obv = ic._obv[symbol][bi]
+    obv_ema = ic.get_obv_ema(symbol, obv_ema_p)[bi]
+    kama = ic.get_kama(symbol, er_p, kf, ks)[bi]
+    kama_slope_v = ic.get_kama_slope(symbol, er_p, kf, ks, slope_bars)[bi]
+    atr_pctl = ic.get_atr_percentile(symbol, atr_adx_p)[bi]
+
+    n = len(bi)
+
+    # --- NaN guards (vectorized) ---
+    def _vnan(arr: np.ndarray, default: float | np.ndarray) -> np.ndarray:
+        mask = np.isnan(arr)
+        if isinstance(default, np.ndarray):
+            return np.where(mask, default, arr)
+        return np.where(mask, default, arr)
+
+    atr = _vnan(atr, np.where(close > 0, close * 0.02, 1.0))
+    adx = _vnan(adx, 20.0)
+    plus_di = _vnan(plus_di, 0.0)
+    minus_di = _vnan(minus_di, 0.0)
+    kama = _vnan(kama, ema_t)
+    kama_slope_v = _vnan(kama_slope_v, 0.0)
+    rsi = _vnan(rsi, 50.0)
+    macd_hist = _vnan(macd_hist, 0.0)
+    roc_s = _vnan(roc_s, 0.0)
+    roc_m = _vnan(roc_m, 0.0)
+    roc_l = _vnan(roc_l, 0.0)
+    vol_ratio = _vnan(vol_ratio, 1.0)
+    bb_pos = _vnan(bb_pos, 0.0)
+    bb_mid = _vnan(bb_mid, close)
+    obv_ema = _vnan(obv_ema, obv)
+
+    # ================================================================
+    # 1. SCORE_TREND (vectorized)
+    # ================================================================
+    trend_score = np.zeros(n)
+
+    # EMA alignment
+    full_bull = (close > ema_f) & (ema_f > ema_s) & (ema_s > ema_t)
+    full_bear = (close < ema_f) & (ema_f < ema_s) & (ema_s < ema_t)
+    above_trend = (~full_bull) & (close > ema_t)
+    below_trend = (~full_bear) & (close < ema_t)
+    trend_score = np.where(full_bull, 30.0, trend_score)
+    trend_score = np.where(full_bear, -30.0, trend_score)
+    trend_score = np.where(above_trend, 12.0, trend_score)
+    trend_score = np.where(below_trend, -12.0, trend_score)
+
+    # KAMA position + slope
+    kama_safe = np.where((kama > 0) & (~np.isnan(kama)), kama, np.nan)
+    kama_pos = np.where(np.isnan(kama_safe), 0.0, (close - kama) / kama_safe * 100)
+    trend_score += np.clip(kama_pos * 5, -15, 15)
+    trend_score += np.clip(kama_slope_v * 5, -10, 10)
+
+    # ADX
+    di_diff = plus_di - minus_di
+    adx_strong = adx > 25
+    adx_moderate = (~adx_strong) & (adx > 15)
+    trend_score = np.where(
+        adx_strong,
+        trend_score + 25 * np.sign(di_diff) * np.minimum(adx / 50, 1),
+        trend_score,
+    )
+    trend_score = np.where(adx_moderate, trend_score + 8 * np.sign(di_diff), trend_score)
+
+    # EMA distance
+    ema_t_safe = np.where(np.abs(ema_t) >= 1e-9, ema_t, np.nan)
+    ema_dist = np.where(np.isnan(ema_t_safe), 0.0, (close - ema_t) / ema_t_safe * 100)
+    trend_score += np.clip(ema_dist * 8, -20, 20)
+    trend_score = np.clip(trend_score, -100, 100)
+
+    # ================================================================
+    # 2. SCORE_MOMENTUM (vectorized)
+    # ================================================================
+    mom_score = np.zeros(n)
+
+    # RSI
+    rsi_high = rsi > 70
+    rsi_low = rsi < 30
+    rsi_mid = (~rsi_high) & (~rsi_low)
+    rsi_s = np.where(rsi_high, np.maximum(35 * (1 - (rsi - 70) / 30), 0), 0.0)
+    rsi_s = np.where(rsi_low, np.minimum(-35 * (1 - (30 - rsi) / 30), 0), rsi_s)
+    rsi_s = np.where(rsi_mid, (rsi - 50) * 35 / 20, rsi_s)
+    mom_score += rsi_s
+
+    # MACD histogram
+    atr_safe = np.where(atr > 0, atr, 1.0)
+    mom_score += np.clip(macd_hist / atr_safe * 100, -35, 35)
+
+    # ROC (3-way average)
+    avg_roc = (roc_s + roc_m + roc_l) / 3
+    mom_score += np.clip(avg_roc * 10, -30, 30)
+    mom_score = np.clip(mom_score, -100, 100)
+
+    # ================================================================
+    # 3. SCORE_VOLATILITY (vectorized)
+    # ================================================================
+    vol_score = np.where(
+        bb_pos > 0.5,
+        30 + (bb_pos - 0.5) * 80,
+        np.where(bb_pos < -0.5, -30 + (bb_pos + 0.5) * 80, bb_pos * 60),
+    )
+    vol_score = np.where(atr_pctl > 75, vol_score * 1.2, vol_score)
+    vol_score = np.where(atr_pctl < 25, vol_score * 0.8, vol_score)
+    vol_score = np.clip(vol_score, -100, 100)
+
+    # ================================================================
+    # 4. SCORE_VOLUME (vectorized)
+    # ================================================================
+    # Price change from 5 bars ago
+    prev5_idx = np.maximum(bi - 5, 0)
+    prev_close = close_arr[prev5_idx]
+    pc_safe = np.where(np.abs(prev_close) > 1e-9, prev_close, np.nan)
+    price_change = np.where(
+        (bi >= 5) & (~np.isnan(pc_safe)),
+        (close - prev_close) / pc_safe * 100,
+        0.0,
+    )
+
+    obv_trend = obv - obv_ema
+
+    # Volume score base
+    vol_high = vol_ratio > 1.2
+    volume_score = np.where(
+        price_change > 0,
+        np.where(vol_high, 50 + np.minimum(vol_ratio - 1, 1) * 50, 25.0),
+        np.where(
+            price_change < 0,
+            np.where(vol_high, -50 - np.minimum(vol_ratio - 1, 1) * 50, -25.0),
+            0.0,
+        ),
+    )
+
+    # OBV confirmation
+    obv_confirms = np.sign(obv_trend) == np.sign(price_change)
+    volume_score = np.where(obv_confirms, volume_score * 1.2, volume_score * 0.8)
+    volume_score = np.clip(volume_score, -100, 100)
+
+    # ================================================================
+    # 5. SCORE_MEAN_REVERSION (vectorized)
+    # ================================================================
+    rev_score = np.where(
+        bb_pos > 0.9,
+        -50 - (bb_pos - 0.9) * 500,
+        np.where(bb_pos < -0.9, 50 + (-0.9 - bb_pos) * 500, -bb_pos * 30),
+    )
+    rsi_bb_confirm = ((rsi > 70) & (bb_pos > 0.5)) | ((rsi < 30) & (bb_pos < -0.5))
+    rev_score = np.where(rsi_bb_confirm, rev_score * 1.3, rev_score)
+
+    # IBS component
+    high_bar = high_arr[bi]
+    low_bar = low_arr[bi]
+    hl_range = high_bar - low_bar
+    ibs = np.where(hl_range > 0, (close - low_bar) / hl_range, 0.5)
+    rev_score = np.where((ibs < 0.2) & (bb_pos < -0.3), rev_score + 10.0, rev_score)
+    rev_score = np.where((ibs > 0.8) & (bb_pos > 0.3), rev_score - 10.0, rev_score)
+    rev_score = np.clip(rev_score, -100, 100)
+
+    # ================================================================
+    # 6. WEIGHTED COMPOSITE + TREND FILTER (vectorized)
+    # ================================================================
+    is_fx = is_forex(symbol)
+    if is_fx:
+        w = FOREX_WEIGHTS
+        composite = (
+            trend_score * w["trend"]
+            + mom_score * w["momentum"]
+            + vol_score * w["volatility"]
+            + volume_score * w["volume"]
+            + rev_score * w["reversion"]
+        )
+    else:
+        # Per-bar weight selection based on adx vs threshold
+        trending_mask = adx > adx_threshold
+        wt = DEFAULT_WEIGHTS_TRENDING
+        wr = DEFAULT_WEIGHTS_RANGING
+
+        composite_trending = (
+            trend_score * wt["trend"]
+            + mom_score * wt["momentum"]
+            + vol_score * wt["volatility"]
+            + volume_score * wt["volume"]
+            + rev_score * wt["reversion"]
+        )
+        composite_ranging = (
+            trend_score * wr["trend"]
+            + mom_score * wr["momentum"]
+            + vol_score * wr["volatility"]
+            + volume_score * wr["volume"]
+            + rev_score * wr["reversion"]
+        )
+        composite = np.where(trending_mask, composite_trending, composite_ranging)
+
+    # Trend filter (skip for forex)
+    if not is_fx:
+        # Major trend: ema_trend at bar_idx vs bar_idx-9
+        prev9_idx = np.maximum(bi - 9, 0)
+        ema_trend_prev = ema_t_full[prev9_idx]
+        major_trend_up = ema_t > ema_trend_prev
+
+        ema_t_abs = np.where(np.abs(ema_t) >= 1e-9, ema_t, np.nan)
+        major_trend_strength = np.where(
+            np.isnan(ema_t_abs),
+            0.0,
+            np.abs(ema_t - ema_trend_prev) / np.abs(ema_t_abs) * 100,
+        )
+
+        # Trendiness (ADX + consistency)
+        # For each bar, look at last 20 closes
+        # Vectorized approximation: use a rolling approach
+        trendiness = np.zeros(n)
+        for idx_i in range(n):
+            bar = bi[idx_i]
+            start_20 = max(bar - 19, 0)
+            recent = close_arr[start_20 : bar + 1]
+            num_closes = len(recent)
+            if num_closes >= 2:
+                up_moves = int(np.sum(np.diff(recent) > 0))
+                num_moves = num_closes - 1
+                consistency = max(up_moves, num_moves - up_moves) / num_moves * 100
+            else:
+                consistency = 50
+            trendiness[idx_i] = min(max((adx[idx_i] / 50 * 50) + (consistency / 100 * 50), 0), 100)
+
+        # Counter-trend penalty
+        counter_trend = (major_trend_strength > 0.1) & (
+            (major_trend_up & (composite < 0)) | (~major_trend_up & (composite > 0))
+        )
+        composite = np.where(counter_trend, composite * COUNTER_TREND_PENALTY, composite)
+
+        # Trend-aligned boost
+        trend_aligned = (major_trend_up & (composite > 0)) | (~major_trend_up & (composite < 0))
+        boost_mask = (major_trend_strength > 0.2) & trend_aligned
+        composite = np.where(boost_mask, composite * TREND_ALIGNED_BOOST, composite)
+
+        # Chop multiplier
+        composite = np.where(trendiness < 30, composite * CHOPPY_MARKET_MULT, composite)
+        composite = np.where(
+            (trendiness >= 30) & (trendiness < 40),
+            composite * MODERATE_CHOP_MULT,
+            composite,
+        )
+        composite = np.where(trendiness > 60, composite * TRENDING_MARKET_MULT, composite)
+
+    # Macro scorer
+    macro = _macro_scorer.get_macro_score(symbol)
+    return np.clip(composite + macro, -100, 100)
+
+
 def evaluate_params_fast(
     params: dict,
     symbols: list[str],
     ic: IndicatorCache,
+    bar_indices: dict[str, np.ndarray] | None = None,
 ) -> tuple[float, float, float]:
-    """Fast evaluation using IndicatorCache + _score_at_bar.
+    """Fast evaluation using vectorized _score_all_bars.
 
     Drop-in replacement for evaluate_params_reference with identical output.
+
+    Args:
+        params: Indicator parameter dict.
+        symbols: List of symbols to evaluate.
+        ic: Pre-built IndicatorCache.
+        bar_indices: Optional per-symbol bar indices to restrict evaluation.
+            When provided, only these bar indices are scored per symbol.
+            When None, uses the default range(MIN_BARS_FOR_SIGNAL, n, SIGNAL_EVERY_N).
 
     Returns:
         (neg_mean_corr, neg_mean_hit_rate, noise) -- all to minimize.
@@ -794,37 +1363,40 @@ def evaluate_params_fast(
         if n < MIN_BARS_FOR_SIGNAL + FORWARD_RETURN_BARS:
             continue
 
-        scores: list[float] = []
-        indices: list[int] = []
-        for i in range(MIN_BARS_FOR_SIGNAL, n, SIGNAL_EVERY_N):
-            try:
-                s = _score_at_bar(ic, symbol, params, i)
-                scores.append(s)
-                indices.append(i)
-            except Exception:
-                continue
+        # Choose bar indices: restricted (CV) or full (default)
+        if bar_indices is not None and symbol in bar_indices:
+            bi = np.asarray(bar_indices[symbol], dtype=np.intp)
+        else:
+            bi = np.arange(MIN_BARS_FOR_SIGNAL, n, SIGNAL_EVERY_N, dtype=np.intp)
 
-        if len(scores) < 10:
+        if len(bi) < 10:
             continue
 
-        valid_scores: list[float] = []
-        valid_fwd: list[float] = []
-        for sv, idx in zip(scores, indices, strict=False):
-            if idx < len(fwd) and not np.isnan(fwd[idx]):
-                valid_scores.append(sv)
-                valid_fwd.append(fwd[idx])
-
-        if len(valid_scores) < 10:
+        # Vectorized scoring: one call per symbol instead of N per-bar calls
+        try:
+            all_scores = _score_all_bars(ic, symbol, params, bi)
+        except Exception:
             continue
 
-        scores_arr = np.array(valid_scores)
-        fwd_arr = np.array(valid_fwd)
+        # Filter valid (non-NaN forward return) bars
+        fwd_at_bi = fwd[bi]
+        valid_mask = ~np.isnan(fwd_at_bi)
+        scores_arr = all_scores[valid_mask]
+        fwd_arr = fwd_at_bi[valid_mask]
+
+        if len(scores_arr) < 10:
+            continue
 
         if np.std(scores_arr) < 1e-10 or np.std(fwd_arr) < 1e-10:
             continue
 
-        corr, _ = pearsonr(scores_arr, fwd_arr)
-        hit = float(np.mean(np.sign(scores_arr) == np.sign(fwd_arr)))
+        corr, _ = spearmanr(scores_arr, fwd_arr)
+        # Thresholded hit rate: only count bars where |score| > SCORE_THRESHOLD
+        mask = np.abs(scores_arr) > SCORE_THRESHOLD
+        if np.sum(mask) >= 5:
+            hit = float(np.mean(np.sign(scores_arr[mask]) == np.sign(fwd_arr[mask])))
+        else:
+            hit = 0.5  # Not enough strong signals
 
         correlations.append(corr)
         hit_rates.append(hit)
@@ -839,6 +1411,42 @@ def evaluate_params_fast(
     )
 
 
+def evaluate_params_fast_averaged_oos(
+    params: dict,
+    symbols: list[str],
+    ic: IndicatorCache,
+    cv_paths: list[CVFoldIndices],
+) -> tuple[float, float, float]:
+    """Evaluate params averaged across all OOS folds (full CPCV mode).
+
+    For each fold path, evaluates on the test indices only, then averages
+    the OOS metrics. The noise objective becomes the std of per-path
+    correlations (temporal stability across folds).
+
+    Returns:
+        (neg_mean_corr, neg_mean_hit_rate, noise) -- all to minimize.
+    """
+    path_corrs: list[float] = []
+    path_hits: list[float] = []
+
+    for fold in cv_paths:
+        result = evaluate_params_fast(params, symbols, ic, fold.test_indices)
+        if result == (1.0, 1.0, 1.0):
+            continue
+        neg_corr, neg_hit, _ = result
+        path_corrs.append(-neg_corr)  # Convert back to positive correlation
+        path_hits.append(-neg_hit)
+
+    if not path_corrs:
+        return (1.0, 1.0, 1.0)
+
+    return (
+        -float(np.mean(path_corrs)),
+        -float(np.mean(path_hits)),
+        float(np.std(path_corrs)),  # Temporal stability across folds
+    )
+
+
 # ---------------------------------------------------------------------------
 # Multiprocessing worker + fast optimization
 # ---------------------------------------------------------------------------
@@ -847,23 +1455,38 @@ def evaluate_params_fast(
 
 _worker_ic: IndicatorCache | None = None
 _worker_symbols: list[str] = []
+_worker_bar_indices: dict[str, np.ndarray] | None = None
 
 
 def _init_worker(
     ohlcv_cache: dict[str, pd.DataFrame],
     fwd_returns: dict[str, np.ndarray],
     symbols: list[str],
+    bar_indices: dict[str, np.ndarray] | None = None,
 ) -> None:
     """Initialize per-worker IndicatorCache (called once per process)."""
-    global _worker_ic, _worker_symbols
+    global _worker_ic, _worker_symbols, _worker_bar_indices
     _worker_ic = IndicatorCache(ohlcv_cache, fwd_returns)
     _worker_symbols = symbols
+    _worker_bar_indices = bar_indices
 
 
 def _worker_evaluate(params_dict: dict) -> tuple[float, float, float]:
     """Evaluate one parameter set using worker's IndicatorCache."""
     assert _worker_ic is not None
-    return evaluate_params_fast(params_dict, _worker_symbols, _worker_ic)
+    return evaluate_params_fast(params_dict, _worker_symbols, _worker_ic, _worker_bar_indices)
+
+
+def _compute_constraint_violations(params: dict) -> list[float]:
+    """Compute inequality constraint violations for pymoo (g <= 0 means satisfied)."""
+    return [
+        max(0.0, float(params.get("ema_fast", 0) - params.get("ema_medium", 100) + 1)),
+        max(0.0, float(params.get("ema_medium", 0) - params.get("ema_trend", 200) + 1)),
+        max(0.0, float(params.get("macd_fast", 0) - params.get("macd_slow", 100) + 1)),
+        max(0.0, float(params.get("roc_short", 0) - params.get("roc_medium", 100) + 1)),
+        max(0.0, float(params.get("roc_medium", 0) - params.get("roc_long", 100) + 1)),
+        max(0.0, float(params.get("kama_fast", 0) - params.get("kama_slow", 100) + 1)),
+    ]
 
 
 def run_market_optimization_fast(
@@ -876,8 +1499,18 @@ def run_market_optimization_fast(
     seed: int = DEFAULT_SEED,
     n_workers: int = 1,
     verbose: bool = True,
+    cv_mode: str = "none",
+    n_folds: int = CV_N_FOLDS,
 ) -> MarketResult:
-    """Run NSGA-II with fast evaluation + optional multiprocessing."""
+    """Run NSGA-II with fast evaluation + optional multiprocessing.
+
+    Args:
+        cv_mode: Cross-validation mode.
+            "none" — original behavior (all data, no CV).
+            "holdout" — NSGA-II trains on folds [0..K-2], post-hoc OOS on fold K-1.
+            "full" — NSGA-II objective = averaged OOS across all K folds.
+        n_folds: Number of temporal folds for CV modes.
+    """
     import multiprocessing as mp
 
     from pymoo.algorithms.moo.nsga2 import NSGA2
@@ -892,20 +1525,42 @@ def run_market_optimization_fast(
 
     start = time.time()
 
+    # --- CV fold setup ---
+    train_bar_indices: dict[str, np.ndarray] | None = None
+    cv_folds: CVFoldIndices | None = None
+    cv_all_paths: list[CVFoldIndices] | None = None
+
+    if cv_mode == "holdout":
+        cv_folds = create_cv_folds(ohlcv_cache, n_folds=n_folds, test_fold=n_folds - 1)
+        train_bar_indices = cv_folds.train_indices
+        if verbose:
+            n_train_syms = len(cv_folds.train_indices)
+            n_test_syms = len(cv_folds.test_indices)
+            print(
+                f"  CV holdout: {n_folds} folds, train={n_train_syms} syms, test={n_test_syms} syms"
+            )
+    elif cv_mode == "full":
+        cv_all_paths = create_cv_folds_all_paths(ohlcv_cache, n_folds=n_folds)
+        if verbose:
+            print(f"  CV full CPCV: {n_folds} folds, {len(cv_all_paths)} paths")
+
     # Build local IndicatorCache (for single-process or as reference)
     ic_local = IndicatorCache(ohlcv_cache, fwd_returns)
 
     # Optionally set up multiprocessing pool
     pool = None
-    if n_workers > 1:
+    if n_workers > 1 and cv_mode != "full":
         # Filter ohlcv_cache to only needed symbols
         needed_ohlcv = {s: ohlcv_cache[s] for s in symbols if s in ohlcv_cache}
         needed_fwd = {s: fwd_returns[s] for s in symbols if s in fwd_returns}
         pool = mp.Pool(
             processes=n_workers,
             initializer=_init_worker,
-            initargs=(needed_ohlcv, needed_fwd, symbols),
+            initargs=(needed_ohlcv, needed_fwd, symbols, train_bar_indices),
         )
+
+    # Capture cv_all_paths for full mode closure
+    _cv_all_paths = cv_all_paths
 
     class BatchIndicatorProblem(Problem):
         def __init__(self) -> None:
@@ -919,7 +1574,7 @@ def run_market_optimization_fast(
             super().__init__(
                 vars=variables,
                 n_obj=3,
-                n_ieq_constr=2,
+                n_ieq_constr=6,
                 elementwise=True,  # pymoo calls _evaluate per individual
             )
             self.n_evals = 0
@@ -928,21 +1583,23 @@ def run_market_optimization_fast(
             params = _decode_pymoo_solution(X)
             self.n_evals += 1
 
-            g1 = float(params["ema_fast"] - params["ema_medium"] + 1)
-            g2 = float(params["macd_fast"] - params["macd_slow"] + 1)
+            g_vals = _compute_constraint_violations(params)
 
             if not check_constraints(params):
                 out["F"] = [1.0, 1.0, 1.0]
-                out["G"] = [max(0.0, g1), max(0.0, g2)]
+                out["G"] = g_vals
                 return
 
-            if pool is not None:
+            if cv_mode == "full" and _cv_all_paths is not None:
+                # Full CPCV: objective = averaged OOS across all folds
+                result = evaluate_params_fast_averaged_oos(params, symbols, ic_local, _cv_all_paths)
+            elif pool is not None:
                 result = pool.apply(_worker_evaluate, (params,))
             else:
-                result = evaluate_params_fast(params, symbols, ic_local)
+                result = evaluate_params_fast(params, symbols, ic_local, train_bar_indices)
 
             out["F"] = list(result)
-            out["G"] = [max(0.0, g1), max(0.0, g2)]
+            out["G"] = g_vals
 
     problem = BatchIndicatorProblem()
 
@@ -955,9 +1612,13 @@ def run_market_optimization_fast(
         eliminate_duplicates=MixedVariableDuplicateElimination(),
     )
 
+    mode_label = {"none": "FAST", "holdout": "CV-HOLDOUT", "full": "CV-FULL"}
     if verbose:
         print(f"\n{'=' * 60}")
-        print(f"  FAST Optimizing: {market} ({len(symbols)} symbols, {n_workers} workers)")
+        print(
+            f"  {mode_label.get(cv_mode, cv_mode)} Optimizing: "
+            f"{market} ({len(symbols)} symbols, {n_workers} workers)"
+        )
         print(f"  Pop: {pop_size}, Gen: {n_gen}")
         print(f"{'=' * 60}")
 
@@ -1002,6 +1663,33 @@ def run_market_optimization_fast(
         best_params = best["params"]
         best_obj = best["objectives"]
 
+    # --- Post-hoc IS/OOS metrics for CV modes ---
+    is_metrics: dict[str, float] | None = None
+    oos_metrics: dict[str, float] | None = None
+    overfit_ratio: float | None = None
+
+    if cv_mode == "holdout" and cv_folds is not None:
+        # IS = evaluate on train indices, OOS = evaluate on test indices
+        is_result = evaluate_params_fast(best_params, symbols, ic_local, cv_folds.train_indices)
+        oos_result = evaluate_params_fast(best_params, symbols, ic_local, cv_folds.test_indices)
+        is_metrics = {"corr": -is_result[0], "hit": -is_result[1], "noise": is_result[2]}
+        oos_metrics = {"corr": -oos_result[0], "hit": -oos_result[1], "noise": oos_result[2]}
+        if oos_metrics["corr"] > 1e-6:
+            overfit_ratio = is_metrics["corr"] / oos_metrics["corr"]
+        else:
+            overfit_ratio = float("inf") if is_metrics["corr"] > 1e-6 else 1.0
+
+    elif cv_mode == "full" and cv_all_paths is not None:
+        # IS = evaluate on full data, OOS = averaged across folds (already the objective)
+        is_result = evaluate_params_fast(best_params, symbols, ic_local)
+        oos_result = evaluate_params_fast_averaged_oos(best_params, symbols, ic_local, cv_all_paths)
+        is_metrics = {"corr": -is_result[0], "hit": -is_result[1], "noise": is_result[2]}
+        oos_metrics = {"corr": -oos_result[0], "hit": -oos_result[1], "noise": oos_result[2]}
+        if oos_metrics["corr"] > 1e-6:
+            overfit_ratio = is_metrics["corr"] / oos_metrics["corr"]
+        else:
+            overfit_ratio = float("inf") if is_metrics["corr"] > 1e-6 else 1.0
+
     return MarketResult(
         market=market,
         pareto_solutions=pareto_solutions,
@@ -1010,6 +1698,10 @@ def run_market_optimization_fast(
         n_generations=n_gen,
         n_evaluations=problem.n_evals,
         elapsed_seconds=elapsed,
+        cv_mode=cv_mode if cv_mode != "none" else None,
+        is_metrics=is_metrics,
+        oos_metrics=oos_metrics,
+        overfit_ratio=overfit_ratio,
     )
 
 
@@ -1072,12 +1764,17 @@ def evaluate_params_reference(
         scores_arr = np.array(valid_scores)
         fwd_arr = np.array(valid_fwd)
 
-        # Skip if constant (pearsonr would fail)
+        # Skip if constant (spearmanr would fail)
         if np.std(scores_arr) < 1e-10 or np.std(fwd_arr) < 1e-10:
             continue
 
-        corr, _ = pearsonr(scores_arr, fwd_arr)
-        hit = float(np.mean(np.sign(scores_arr) == np.sign(fwd_arr)))
+        corr, _ = spearmanr(scores_arr, fwd_arr)
+        # Thresholded hit rate: only count bars where |score| > SCORE_THRESHOLD
+        mask = np.abs(scores_arr) > SCORE_THRESHOLD
+        if np.sum(mask) >= 5:
+            hit = float(np.mean(np.sign(scores_arr[mask]) == np.sign(fwd_arr[mask])))
+        else:
+            hit = 0.5  # Not enough strong signals
 
         correlations.append(corr)
         hit_rates.append(hit)
@@ -1154,7 +1851,7 @@ def run_market_optimization(
             super().__init__(
                 vars=variables,
                 n_obj=3,
-                n_ieq_constr=2,
+                n_ieq_constr=6,
             )
             self.n_evals = 0
 
@@ -1162,18 +1859,16 @@ def run_market_optimization(
             params = _decode_pymoo_solution(X)
             self.n_evals += 1
 
-            # Inequality constraints (g <= 0 means satisfied)
-            g1 = float(params["ema_fast"] - params["ema_medium"] + 1)
-            g2 = float(params["macd_fast"] - params["macd_slow"] + 1)
+            g_vals = _compute_constraint_violations(params)
 
             if not check_constraints(params):
                 out["F"] = [1.0, 1.0, 1.0]
-                out["G"] = [max(0.0, g1), max(0.0, g2)]
+                out["G"] = g_vals
                 return
 
             objectives = evaluate_params_reference(params, symbols, ohlcv_cache, fwd_returns)
             out["F"] = list(objectives)
-            out["G"] = [max(0.0, g1), max(0.0, g2)]
+            out["G"] = g_vals
 
     problem = IndicatorProblem()
 
@@ -1340,7 +2035,7 @@ def save_results(report: OptimizationReport) -> Path:
         "markets": {},
     }
     for market, result in report.markets.items():
-        data["markets"][market] = {
+        market_data: dict = {
             "best_params": result.best_params,
             "best_objectives": list(result.best_objectives),
             "n_pareto_solutions": len(result.pareto_solutions),
@@ -1351,6 +2046,16 @@ def save_results(report: OptimizationReport) -> Path:
                 for s in result.pareto_solutions[:10]  # Top 10 only
             ],
         }
+        # CV fields (only present when cv_mode is set)
+        if result.cv_mode is not None:
+            market_data["cv_mode"] = result.cv_mode
+        if result.is_metrics is not None:
+            market_data["is_metrics"] = result.is_metrics
+        if result.oos_metrics is not None:
+            market_data["oos_metrics"] = result.oos_metrics
+        if result.overfit_ratio is not None:
+            market_data["overfit_ratio"] = result.overfit_ratio
+        data["markets"][market] = market_data
 
     with open(path, "w") as f:
         json.dump(data, f, indent=2)
@@ -1371,12 +2076,27 @@ def print_summary(report: OptimizationReport) -> None:
         hit = -obj[1] if len(obj) > 1 else 0
         noise = obj[2] if len(obj) > 2 else 0
 
-        print(f"\n  {market:12s} | corr={corr:+.4f}  hit={hit:.1%}  noise={noise:.4f}")
+        cv_label = f" [{result.cv_mode}]" if result.cv_mode else ""
+        print(f"\n  {market:12s} | corr={corr:+.4f}  hit={hit:.1%}  noise={noise:.4f}{cv_label}")
         print(
             f"  {'':12s} | evals={result.n_evaluations}  "
             f"pareto={len(result.pareto_solutions)}  "
             f"time={result.elapsed_seconds:.0f}s"
         )
+
+        # IS vs OOS metrics (when CV is enabled)
+        if result.is_metrics and result.oos_metrics:
+            is_m = result.is_metrics
+            oos_m = result.oos_metrics
+            overfit_flag = ""
+            if result.overfit_ratio is not None and result.overfit_ratio > CV_OVERFIT_THRESHOLD:
+                overfit_flag = " *** OVERFIT"
+            print(f"  {'':12s} | IS:  corr={is_m['corr']:+.4f}  hit={is_m['hit']:.1%}")
+            print(f"  {'':12s} | OOS: corr={oos_m['corr']:+.4f}  hit={oos_m['hit']:.1%}")
+            ratio_str = (
+                f"{result.overfit_ratio:.2f}" if result.overfit_ratio != float("inf") else "inf"
+            )
+            print(f"  {'':12s} | IS/OOS ratio: {ratio_str}{overfit_flag}")
 
         # Show params that differ from defaults
         defaults = {p.name: p.default for p in INDICATOR_PARAMS}
@@ -1444,7 +2164,36 @@ def main() -> None:
         default=0,
         help="Number of worker processes (0 = auto-detect cores)",
     )
+    parser.add_argument(
+        "--cv",
+        action="store_true",
+        help="Enable holdout CV: train on folds [0..K-2], validate on fold K-1",
+    )
+    parser.add_argument(
+        "--cv-full",
+        action="store_true",
+        help="Enable full CPCV: NSGA-II objective = averaged OOS across K folds (~5x slower)",
+    )
+    parser.add_argument(
+        "--n-folds",
+        type=int,
+        default=CV_N_FOLDS,
+        help=f"Number of temporal folds for CV (default: {CV_N_FOLDS})",
+    )
+    parser.add_argument(
+        "--gpu",
+        action="store_true",
+        help="Enable GPU acceleration via CuPy (requires cupy installed)",
+    )
     args = parser.parse_args()
+
+    # Determine CV mode
+    if args.cv_full:
+        cv_mode = "full"
+    elif args.cv:
+        cv_mode = "holdout"
+    else:
+        cv_mode = "none"
 
     logging.basicConfig(
         level=logging.INFO,
@@ -1489,7 +2238,8 @@ def main() -> None:
     n_workers = args.workers if args.workers > 0 else max(1, os.cpu_count() or 1)
     use_fast = not args.no_fast
     if use_fast:
-        print(f"Using FAST evaluation with {n_workers} workers")
+        cv_label = f" + CV={cv_mode}" if cv_mode != "none" else ""
+        print(f"Using FAST evaluation with {n_workers} workers{cv_label}")
     else:
         print("Using REFERENCE (slow) evaluation")
 
@@ -1511,6 +2261,8 @@ def main() -> None:
                 seed=args.seed,
                 n_workers=n_workers,
                 verbose=not args.quiet,
+                cv_mode=cv_mode,
+                n_folds=args.n_folds,
             )
         else:
             result = run_market_optimization(

@@ -311,10 +311,16 @@ class UnifiedSignalScorer:
             "ema_medium": "ema_slow",
             "bollinger_period": "bb_period",
             "bollinger_std": "bb_std",
+            "volume_sma_period": "volume_avg_bars",
         }
         mapped: dict[str, Any] = {}
         for k, v in params.items():
             mapped[name_map.get(k, k)] = v
+
+        # atr_adx_period maps to both atr_period and adx_period
+        if "atr_adx_period" in params:
+            mapped["atr_period"] = params["atr_adx_period"]
+            mapped["adx_period"] = params["atr_adx_period"]
 
         # Filter to only valid __init__ kwargs
         valid_keys = set(inspect.signature(cls.__init__).parameters.keys()) - {"self"}
@@ -736,11 +742,13 @@ class UnifiedSignalScorer:
         # Rate of change contribution (30%)
         roc_5 = row["roc_5"] if not np.isnan(row["roc_5"]) else 0
         roc_10 = row["roc_10"] if not np.isnan(row["roc_10"]) else 0
-        avg_roc = (roc_5 + roc_10) / 2
+        roc_20 = row["roc_20"] if not np.isnan(row["roc_20"]) else 0
+        avg_roc = (roc_5 + roc_10 + roc_20) / 3
         roc_score = float(np.clip(avg_roc * 10, -30, 30))
         score += roc_score
         details["roc_5"] = round(roc_5, 2)
         details["roc_10"] = round(roc_10, 2)
+        details["roc_20"] = round(roc_20, 2)
 
         return float(np.clip(score, -100, 100)), details
 

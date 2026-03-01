@@ -8,8 +8,8 @@ from backtests.indicator_optimizer_config import (
 
 
 class TestParamRanges:
-    def test_nine_params_defined(self):
-        assert len(INDICATOR_PARAMS) == 9
+    def test_twenty_params_defined(self):
+        assert len(INDICATOR_PARAMS) == 20
 
     def test_all_have_valid_types(self):
         for p in INDICATOR_PARAMS:
@@ -43,6 +43,18 @@ class TestConstraints:
     def test_macd_order_violated(self):
         params = {"macd_fast": 30, "macd_slow": 20}
         assert check_constraints(params) is False
+
+    def test_roc_order_violated(self):
+        params = {"roc_short": 15, "roc_medium": 10, "roc_long": 20}
+        assert check_constraints(params) is False
+
+    def test_kama_order_violated(self):
+        params = {"kama_fast": 30, "kama_slow": 10}
+        assert check_constraints(params) is False
+
+    def test_roc_and_kama_valid(self):
+        params = {"roc_short": 5, "roc_medium": 10, "roc_long": 20, "kama_fast": 2, "kama_slow": 30}
+        assert check_constraints(params) is True
 
     def test_missing_keys_ignored(self):
         assert check_constraints({}) is True
