@@ -1992,21 +1992,18 @@ def load_ohlcv_cache(
     if skip_download:
         print(f"  Cache not found at {OHLCV_CACHE_PATH}, falling back to download")
 
-    # --- Fresh download ---
+    # --- Fresh download (batch: single yf.download call for all symbols) ---
     from src.market_data.hybrid_fetcher import HybridFetcher
 
     cache = {}
     fetcher = HybridFetcher()
 
-    for sym in symbols:
-        try:
-            df = fetcher.fetch(sym, period="6mo", interval="1h")
-            if df is not None and len(df) >= MIN_BARS_FOR_SIGNAL:
-                # Normalize columns to lowercase
-                df.columns = [c.lower() for c in df.columns]
-                cache[sym] = df
-        except Exception as e:
-            logger.warning("Failed to fetch %s: %s", sym, e)
+    batch_results = fetcher.fetch_batch(symbols, period="6mo", interval="1h")
+    for sym, df in batch_results.items():
+        if df is not None and len(df) >= MIN_BARS_FOR_SIGNAL:
+            # Normalize columns to lowercase
+            df.columns = [c.lower() for c in df.columns]
+            cache[sym] = df
 
     # --- Save cache for next --skip-download run ---
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)

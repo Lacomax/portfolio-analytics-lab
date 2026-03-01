@@ -541,12 +541,9 @@ def _download_vix_daily(months: int = 3) -> dict[str, float]:
         df = ticker.history(start=start, end=end, interval="1d")
         if df is None or len(df) < 10:
             return {}
-        vix_daily: dict[str, float] = {}
-        for idx, row in df.iterrows():
-            date_str = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
-            close_col = "Close" if "Close" in df.columns else "close"
-            vix_daily[date_str] = float(row[close_col])
-        return vix_daily
+        close_col = "Close" if "Close" in df.columns else "close"
+        dates = df.index.strftime("%Y-%m-%d")
+        return dict(zip(dates, df[close_col].astype(float).values))
     except Exception:
         return {}
 
@@ -721,12 +718,63 @@ class ProductionBacktesterV2:
                     _CPCV_CACHE.unlink(missing_ok=True)
             print("  No cache found, downloading fresh data...")
 
-        # Download all data
-        total = len(all_pairs)
-        for i, (sym, interval) in enumerate(all_pairs):
-            self._fetch_data(sym, interval)
-            if (i + 1) % 20 == 0:
-                print(f"  Downloaded {i + 1}/{total} symbols...")
+        # Download all data (batch per interval group, ~10-20x faster)
+        from collections import defaultdict
+
+        groups_by_interval: dict[str, list[str]] = defaultdict(list)
+        for sym, interval in all_pairs:
+            groups_by_interval[interval].append(sym)
+
+        for interval, syms in groups_by_interval.items():
+            yahoo_map = {s: self._get_yahoo_ticker(s) for s in syms}
+            yahoo_tickers = list(yahoo_map.values())
+            yahoo_to_internal = {v: k for k, v in yahoo_map.items()}
+            print(f"  Batch downloading {len(syms)} symbols at {interval}...")
+            try:
+                end = datetime.now(tz=UTC)
+                start = end - timedelta(days=self.months * 30 + 10)
+                df_batch = yf.download(
+                    tickers=yahoo_tickers,
+                    start=start,
+                    end=end,
+                    interval=interval,
+                    group_by="ticker",
+                    threads=False,
+                    progress=False,
+                )
+            except Exception as e:
+                logger.warning("Batch download failed for %s: %s", interval, e)
+                continue
+
+            if df_batch is None or df_batch.empty:
+                continue
+
+            for yahoo_sym in yahoo_tickers:
+                sym = yahoo_to_internal[yahoo_sym]
+                cache_key = (sym, interval)
+                try:
+                    if len(yahoo_tickers) == 1:
+                        df = df_batch.copy()
+                        if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
+                            df.columns = df.columns.get_level_values(1)
+                    else:
+                        if hasattr(df_batch.columns, "get_level_values"):
+                            if yahoo_sym not in df_batch.columns.get_level_values(0):
+                                self._data_cache[cache_key] = None
+                                continue
+                            df = df_batch[yahoo_sym].copy()
+                        else:
+                            self._data_cache[cache_key] = None
+                            continue
+                    df = df.dropna(how="all")
+                    if not df.empty and len(df) >= 60:
+                        df.columns = df.columns.str.lower()
+                        self._data_cache[cache_key] = df
+                    else:
+                        self._data_cache[cache_key] = None
+                except Exception as e:
+                    logger.debug("Error parsing %s: %s", sym, e)
+                    self._data_cache[cache_key] = None
 
         # Save cache for --skip-download
         cached = {k: v for k, v in self._data_cache.items() if v is not None}

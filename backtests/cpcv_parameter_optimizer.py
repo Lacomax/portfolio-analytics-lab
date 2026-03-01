@@ -3005,45 +3005,76 @@ def calculate_regime_for_dates(vix_df: pd.DataFrame | None) -> dict[str, str]:
     if vix_df is None or vix_df.empty:
         return {}
 
-    regime_map = {}
-    for idx, row in vix_df.iterrows():
-        date_str = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
-        vix_val = row["Close"]
-        if vix_val >= VIX_PANIC:
-            regime_map[date_str] = "EXTREME_BEAR"
-        elif vix_val >= VIX_ELEVATED:
-            regime_map[date_str] = "BEAR"
-        elif vix_val <= VIX_COMPLACENT:
-            regime_map[date_str] = "BULL"
-        else:
-            regime_map[date_str] = "NEUTRAL"
+    close_col = "Close" if "Close" in vix_df.columns else "close"
+    vix_vals = vix_df[close_col].values
+    dates = vix_df.index.strftime("%Y-%m-%d")
 
-    return regime_map
+    # Vectorized regime classification using np.select
+    import numpy as np
+
+    conditions = [
+        vix_vals >= VIX_PANIC,
+        vix_vals >= VIX_ELEVATED,
+        vix_vals <= VIX_COMPLACENT,
+    ]
+    choices = ["EXTREME_BEAR", "BEAR", "BULL"]
+    regimes = np.select(conditions, choices, default="NEUTRAL")
+
+    return dict(zip(dates, regimes))
 
 
 def download_data(
     symbols: list[str], interval: str, months: int = DATA_MONTHS
 ) -> dict[str, pd.DataFrame]:
-    """Download historical data for symbols."""
+    """Download historical data for symbols using batch API (~10-20x faster)."""
     data = {}
-    end = datetime.now(tz=UTC)
-    start = end - timedelta(days=months * 30 + 10)
+    min_bars = MIN_BARS_SIGNAL + 50
+    period = f"{months}mo"
+
+    log.info(f"  Batch downloading {len(symbols)} symbols ({interval}, {period})...")
+    try:
+        df_batch = yf.download(
+            tickers=symbols,
+            period=period,
+            interval=interval,
+            group_by="ticker",
+            threads=False,
+            progress=False,
+        )
+    except Exception as e:
+        log.error(f"  Batch download failed: {e}")
+        return data
+
+    if df_batch is None or df_batch.empty:
+        log.warning("  Batch download returned empty result")
+        return data
 
     for sym in symbols:
         try:
-            log.info(f"  Downloading {sym} ({interval}, {months}mo)...")
-            ticker = yf.Ticker(sym)
-            df = ticker.history(start=start, end=end, interval=interval)
-            if df is not None and len(df) >= MIN_BARS_SIGNAL + 50:
+            if len(symbols) == 1:
+                df = df_batch.copy()
+                if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
+                    df.columns = df.columns.get_level_values(1)
+            else:
+                if hasattr(df_batch.columns, "get_level_values"):
+                    if sym not in df_batch.columns.get_level_values(0):
+                        log.warning(f"    {sym}: not found in batch result")
+                        continue
+                    df = df_batch[sym].copy()
+                else:
+                    continue
+            df = df.dropna(how="all")
+            if df is not None and len(df) >= min_bars:
                 data[sym] = df
                 log.info(
-                    f"    {sym}: {len(df)} bars [{df.index[0].strftime('%Y-%m-%d')} -> {df.index[-1].strftime('%Y-%m-%d')}]"
+                    f"    {sym}: {len(df)} bars"
+                    f" [{df.index[0].strftime('%Y-%m-%d')} -> {df.index[-1].strftime('%Y-%m-%d')}]"
                 )
             else:
                 bars = len(df) if df is not None else 0
                 log.warning(f"    {sym}: insufficient data ({bars} bars)")
         except Exception as e:
-            log.warning(f"    {sym}: download failed: {e}")
+            log.warning(f"    {sym}: parse failed: {e}")
 
     return data
 

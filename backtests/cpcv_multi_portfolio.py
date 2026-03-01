@@ -210,28 +210,58 @@ def download_universe(
         by_interval.setdefault(interval, []).append((sym, info))
 
     for interval, symbols_info in by_interval.items():
-        log.info(f"Downloading {len(symbols_info)} symbols at {interval}...")
-        for i, (sym, info) in enumerate(symbols_info):
-            # Use yahoo ticker for futures/forex (e.g., ES=F instead of MES-FUT)
-            yahoo_sym = info.get("yahoo_ticker", sym)
+        log.info(f"Batch downloading {len(symbols_info)} symbols at {interval}...")
+        # Build yahoo ticker mapping: internal_name -> yahoo_ticker
+        sym_to_yahoo = {sym: info.get("yahoo_ticker", sym) for sym, info in symbols_info}
+        yahoo_tickers = list(sym_to_yahoo.values())
+        yahoo_to_sym = {v: k for k, v in sym_to_yahoo.items()}
+        crypto_map = {sym: info["is_crypto"] for sym, info in symbols_info}
+
+        try:
+            df_batch = yf.download(
+                tickers=yahoo_tickers,
+                start=start,
+                end=end,
+                interval=interval,
+                group_by="ticker",
+                threads=False,
+                progress=False,
+            )
+        except KeyboardInterrupt:
+            raise
+        except BaseException as e:
+            log.error(f"  Batch download FATAL ({type(e).__name__}): {e}")
+            continue
+
+        if df_batch is None or df_batch.empty:
+            log.warning(f"  Batch download returned empty for {interval}")
+            continue
+
+        min_bars = MIN_BARS_SIGNAL + 50
+        for yahoo_sym in yahoo_tickers:
+            sym = yahoo_to_sym[yahoo_sym]
             try:
-                ticker = yf.Ticker(yahoo_sym)
-                df = ticker.history(start=start, end=end, interval=interval)
-                if df is not None and len(df) >= MIN_BARS_SIGNAL + 50:
-                    data[sym] = (df, info["is_crypto"])
+                if len(yahoo_tickers) == 1:
+                    df = df_batch.copy()
+                    if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
+                        df.columns = df.columns.get_level_values(1)
+                else:
+                    if hasattr(df_batch.columns, "get_level_values"):
+                        if yahoo_sym not in df_batch.columns.get_level_values(0):
+                            log.warning(f"  {sym}: not found in batch result")
+                            continue
+                        df = df_batch[yahoo_sym].copy()
+                    else:
+                        continue
+                df = df.dropna(how="all")
+                if df is not None and len(df) >= min_bars:
+                    data[sym] = (df, crypto_map[sym])
                     log.info(f"  {sym}: {len(df)} bars")
                 else:
                     bars = len(df) if df is not None else 0
                     log.warning(f"  {sym}: insufficient data ({bars} bars)")
-            except KeyboardInterrupt:
-                log.warning(f"  {sym}: interrupted by user")
-                raise
-            except BaseException as e:
-                # Catch SystemExit and other BaseException from yfinance crashes
-                log.error(f"  {sym}: FATAL download error ({type(e).__name__}): {e}")
-            # Rate-limit: brief pause every 20 symbols to avoid Yahoo throttling
-            if (i + 1) % 20 == 0:
-                time.sleep(1.0)
+            except Exception as e:
+                log.error(f"  {sym}: parse error ({type(e).__name__}): {e}")
 
     return data
 
@@ -240,11 +270,9 @@ def extract_vix_daily_values(vix_df: pd.DataFrame | None) -> dict[str, float]:
     """Convert VIX DataFrame to dict[date_str] -> close_value for signal lookup."""
     if vix_df is None or vix_df.empty:
         return {}
-    vix_daily = {}
-    for idx, row in vix_df.iterrows():
-        date_str = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
-        vix_daily[date_str] = float(row["Close"])
-    return vix_daily
+    close_col = "Close" if "Close" in vix_df.columns else "close"
+    dates = vix_df.index.strftime("%Y-%m-%d")
+    return dict(zip(dates, vix_df[close_col].astype(float).values))
 
 
 # =============================================================================
