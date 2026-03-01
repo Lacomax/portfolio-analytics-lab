@@ -62,6 +62,24 @@ OHLCV_CACHE_PATH = RESULTS_DIR / "ohlcv_cache.pkl"
 # Module-level singleton so 15-min cache persists across _score_at_bar() calls
 _macro_scorer = MacroScorer()
 
+# GPU array module: set to cupy via init_gpu(), defaults to numpy
+_xp = np  # type: ignore[assignment]
+
+
+def init_gpu() -> bool:
+    """Try to initialize CuPy for GPU acceleration. Returns True if successful."""
+    global _xp
+    try:
+        import cupy as cp
+
+        # Verify GPU is actually available
+        cp.cuda.Device(0).compute_capability
+        _xp = cp
+        return True
+    except Exception:
+        _xp = np
+        return False
+
 
 # ---------------------------------------------------------------------------
 # Data classes
@@ -1374,7 +1392,7 @@ def evaluate_params_fast(
 
         # Vectorized scoring: one call per symbol instead of N per-bar calls
         try:
-            all_scores = _score_all_bars(ic, symbol, params, bi)
+            all_scores = _score_all_bars(ic, symbol, params, bi, xp=_xp)
         except Exception:
             continue
 
@@ -1456,6 +1474,7 @@ def evaluate_params_fast_averaged_oos(
 _worker_ic: IndicatorCache | None = None
 _worker_symbols: list[str] = []
 _worker_bar_indices: dict[str, np.ndarray] | None = None
+_worker_cv_paths: list[CVFoldIndices] | None = None
 
 
 def _init_worker(
@@ -1463,18 +1482,29 @@ def _init_worker(
     fwd_returns: dict[str, np.ndarray],
     symbols: list[str],
     bar_indices: dict[str, np.ndarray] | None = None,
+    cv_paths: list[CVFoldIndices] | None = None,
 ) -> None:
     """Initialize per-worker IndicatorCache (called once per process)."""
-    global _worker_ic, _worker_symbols, _worker_bar_indices
+    global _worker_ic, _worker_symbols, _worker_bar_indices, _worker_cv_paths
     _worker_ic = IndicatorCache(ohlcv_cache, fwd_returns)
     _worker_symbols = symbols
     _worker_bar_indices = bar_indices
+    _worker_cv_paths = cv_paths
 
 
 def _worker_evaluate(params_dict: dict) -> tuple[float, float, float]:
     """Evaluate one parameter set using worker's IndicatorCache."""
     assert _worker_ic is not None
     return evaluate_params_fast(params_dict, _worker_symbols, _worker_ic, _worker_bar_indices)
+
+
+def _worker_evaluate_cv_full(params_dict: dict) -> tuple[float, float, float]:
+    """Evaluate one parameter set using full CPCV (averaged OOS across folds)."""
+    assert _worker_ic is not None
+    assert _worker_cv_paths is not None
+    return evaluate_params_fast_averaged_oos(
+        params_dict, _worker_symbols, _worker_ic, _worker_cv_paths
+    )
 
 
 def _compute_constraint_violations(params: dict) -> list[float]:
@@ -1547,16 +1577,15 @@ def run_market_optimization_fast(
     # Build local IndicatorCache (for single-process or as reference)
     ic_local = IndicatorCache(ohlcv_cache, fwd_returns)
 
-    # Optionally set up multiprocessing pool
+    # Optionally set up multiprocessing pool (for all CV modes)
     pool = None
-    if n_workers > 1 and cv_mode != "full":
-        # Filter ohlcv_cache to only needed symbols
+    if n_workers > 1:
         needed_ohlcv = {s: ohlcv_cache[s] for s in symbols if s in ohlcv_cache}
         needed_fwd = {s: fwd_returns[s] for s in symbols if s in fwd_returns}
         pool = mp.Pool(
             processes=n_workers,
             initializer=_init_worker,
-            initargs=(needed_ohlcv, needed_fwd, symbols, train_bar_indices),
+            initargs=(needed_ohlcv, needed_fwd, symbols, train_bar_indices, cv_all_paths),
         )
 
     # Capture cv_all_paths for full mode closure
@@ -1590,11 +1619,15 @@ def run_market_optimization_fast(
                 out["G"] = g_vals
                 return
 
-            if cv_mode == "full" and _cv_all_paths is not None:
-                # Full CPCV: objective = averaged OOS across all folds
+            if pool is not None:
+                # Dispatch to pool: use cv-full or standard worker
+                if cv_mode == "full":
+                    result = pool.apply(_worker_evaluate_cv_full, (params,))
+                else:
+                    result = pool.apply(_worker_evaluate, (params,))
+            elif cv_mode == "full" and _cv_all_paths is not None:
+                # Full CPCV: single-process fallback
                 result = evaluate_params_fast_averaged_oos(params, symbols, ic_local, _cv_all_paths)
-            elif pool is not None:
-                result = pool.apply(_worker_evaluate, (params,))
             else:
                 result = evaluate_params_fast(params, symbols, ic_local, train_bar_indices)
 
@@ -2197,6 +2230,16 @@ def main() -> None:
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
 
+    # Initialize GPU if requested
+    if args.gpu:
+        if init_gpu():
+            dev = _xp.cuda.Device(0)  # type: ignore[union-attr]
+            print(
+                f"GPU enabled: {_xp.__name__} (device {dev.id}, compute {dev.compute_capability})"
+            )
+        else:
+            print("WARNING: --gpu requested but CuPy not available, falling back to NumPy")
+
     start_total = time.time()
     report = OptimizationReport(timestamp=datetime.now(tz=UTC).isoformat())
 
@@ -2240,44 +2283,76 @@ def main() -> None:
     else:
         print("Using REFERENCE (slow) evaluation")
 
-    # Run optimization for each market
-    for market, symbols in groups.items():
-        valid_symbols = [s for s in symbols if s in ohlcv_cache and s in fwd_returns]
+    # Build valid market tasks
+    market_tasks: list[tuple[str, list[str]]] = []
+    for market, syms in groups.items():
+        valid_symbols = [s for s in syms if s in ohlcv_cache and s in fwd_returns]
         if len(valid_symbols) < 2:
             print(f"Skipping {market}: only {len(valid_symbols)} valid symbols (need >= 2)")
-            continue
+        else:
+            market_tasks.append((market, valid_symbols))
 
+    def _run_one_market(market: str, symbols: list[str]) -> MarketResult:
+        """Run optimization for a single market (callable from parallel executor)."""
+        # Subset data to only this market's symbols
+        market_ohlcv = {s: ohlcv_cache[s] for s in symbols}
+        market_fwd = {s: fwd_returns[s] for s in symbols}
         if use_fast:
-            result = run_market_optimization_fast(
+            return run_market_optimization_fast(
                 market=market,
-                symbols=valid_symbols,
-                ohlcv_cache=ohlcv_cache,
-                fwd_returns=fwd_returns,
+                symbols=symbols,
+                ohlcv_cache=market_ohlcv,
+                fwd_returns=market_fwd,
                 pop_size=args.pop_size,
                 n_gen=args.n_gen,
                 seed=args.seed,
-                n_workers=n_workers,
+                n_workers=1,  # Each market gets its own process; no inner pool
                 verbose=not args.quiet,
                 cv_mode=cv_mode,
                 n_folds=args.n_folds,
             )
-        else:
-            result = run_market_optimization(
-                market=market,
-                symbols=valid_symbols,
-                ohlcv_cache=ohlcv_cache,
-                fwd_returns=fwd_returns,
-                pop_size=args.pop_size,
-                n_gen=args.n_gen,
-                seed=args.seed,
-                verbose=not args.quiet,
-            )
-        report.markets[market] = result
+        return run_market_optimization(
+            market=market,
+            symbols=symbols,
+            ohlcv_cache=market_ohlcv,
+            fwd_returns=market_fwd,
+            pop_size=args.pop_size,
+            n_gen=args.n_gen,
+            seed=args.seed,
+            verbose=not args.quiet,
+        )
 
-        # Incremental save — preserves completed markets if killed mid-run
-        report.total_elapsed = time.time() - start_total
-        results_path = save_results(report)
-        print(f"  [Saved incremental results to: {results_path}]")
+    # Run markets in parallel (each market = 1 process, all cores utilized)
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    n_parallel = min(len(market_tasks), n_workers, os.cpu_count() or 1)
+
+    if n_parallel > 1 and len(market_tasks) > 1:
+        print(f"\nRunning {len(market_tasks)} markets in parallel ({n_parallel} processes)")
+        with ProcessPoolExecutor(max_workers=n_parallel) as executor:
+            futures = {
+                executor.submit(_run_one_market, market, syms): market
+                for market, syms in market_tasks
+            }
+            for future in as_completed(futures):
+                market = futures[future]
+                try:
+                    result = future.result()
+                    report.markets[market] = result
+                    # Incremental save
+                    report.total_elapsed = time.time() - start_total
+                    results_path = save_results(report)
+                    print(f"  [Saved {market} results to: {results_path}]")
+                except Exception as e:
+                    print(f"  ERROR: {market} optimization failed: {e}")
+    else:
+        # Sequential fallback (single market or single worker)
+        for market, symbols in market_tasks:
+            result = _run_one_market(market, symbols)
+            report.markets[market] = result
+            report.total_elapsed = time.time() - start_total
+            results_path = save_results(report)
+            print(f"  [Saved {market} results to: {results_path}]")
 
     report.total_elapsed = time.time() - start_total
 
