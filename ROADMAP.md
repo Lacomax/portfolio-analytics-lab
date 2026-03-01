@@ -29,10 +29,10 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Area | Progress | Notes |
 |------|----------|-------|
 | Local Database | 75% | Parquet TTL cache (primary), dead SQLite removed (v3.64). JSON state files remain → v4.0.0 |
-| Backtesting | 85% | CPCV 5-fold + NSGA-II + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
+| Backtesting | 90% | CPCV 5-fold + NSGA-II (20 params, Spearman+hit rate, vectorized, GPU) + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 99% | IB Live V4 fully operational: adaptive algo entries (v3.94), native trailing stops (v3.95), real commissions + PnL streaming (v3.96), IB Scanner (v3.97), conditional orders (v3.98), robust reconnect (v3.99-v3.100), overnight financing + Telegram improvements (v3.100.2-v3.100.7). Missing: multi-portfolio |
-| Code Optimization | 80% | Indicator optimizer 750x, dead code removed (v3.64), test suite 3.6x faster (v3.73), strict linting (v3.79). Async scanner pending |
+| Code Optimization | 85% | Indicator optimizer 750x + vectorized scoring + L3 lazy cache + GPU support (v3.101.0), dead code removed (v3.64), test suite 3.6x faster (v3.73), strict linting (v3.79). Async scanner pending |
 | Future Roadmap | 90% | Dashboard v2 (v3.76), CI/CD pipeline (v3.78), pre-commit + strict linting (v3.79). Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
 

@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.101.0 (2026-03-01) — Feat: NSGA-II Optimizer 20 Params + Spearman + Vectorized Scoring
+
+### Added
+- **20 optimizable parameters** (was 9): Added `atr_adx_period`, `adx_trend_threshold`, `roc_short`, `roc_medium`, `roc_long`, `volume_sma_period`, `obv_ema_period`, `er_period`, `kama_fast`, `kama_slow`, `kama_slope_bars`. Original 9 params (`ema_fast/medium/trend`, `macd_fast/slow/signal`, `rsi_period`, `bollinger_period/std`) retained with widened ranges.
+- **Spearman rank correlation objective**: Replaced Pearson with `scipy.stats.spearmanr` — robust to outliers and non-linear monotonic relationships. Better suited for signal-to-forward-return optimization.
+- **Thresholded hit rate**: Hit rate now only counts bars where `|score| > 30` (`SCORE_THRESHOLD`). Filters out neutral-zone noise for a cleaner accuracy metric.
+- **Vectorized `_score_all_bars()` function**: Fully vectorized scoring over bar indices (~30-100x faster than per-bar loop). Drop-in replacement for `evaluate_params_reference` with identical output.
+- **`--gpu` CLI flag**: Optional CuPy GPU acceleration for `_score_all_bars()`. Falls back to NumPy if CuPy not installed.
+- **3 new ordering constraints**: `roc_short < roc_medium < roc_long` and `kama_fast < kama_slow` (total: 6 constraints).
+- **`roc_20` in `score_momentum()`**: `UnifiedSignalScorer` now computes 3-way average ROC `(roc_5 + roc_10 + roc_20) / 3` instead of 2-way, using the optimizable `roc_long` period.
+- **`UnifiedSignalScorer.from_params()`**: Factory method maps optimizer param names (`atr_adx_period`, `roc_short`, etc.) to scorer constructor kwargs.
+
+### Changed
+- **IndicatorCache refactored to 3-layer architecture**: L1 raw arrays (close, high, low, volume) + period-independent (OBV, TR). L2 variable indicator variants (EMA, RSI by period). L3 lazy-cached parameterized indicators (ATR, ADX, ROC, KAMA, MACD, Bollinger) with 10 accessor methods and 2000-entry eviction cache.
+- **NSGA-II defaults updated**: `FORWARD_RETURN_BARS` 3 -> 6, `DEFAULT_POP_SIZE` 80 -> 150, `DEFAULT_N_GEN` 40 -> 50.
+- **Test suite rewritten**: 72 optimizer tests + 3 new config constraint tests covering all 20 params, Spearman correlation, thresholded hit rate, and vectorized scoring parity.
+
+### Files Modified
+- `backtests/indicator_optimizer.py` — Major refactor: 3-layer IndicatorCache, vectorized `_score_all_bars()`, Spearman objective, `--gpu` flag (+1064 lines)
+- `backtests/indicator_optimizer_config.py` — 9 -> 20 params, 3 -> 6 constraints, updated defaults (`FORWARD_RETURN_BARS`, `pop_size`, `n_gen`), `SCORE_THRESHOLD` constant
+- `src/signals/unified_scorer.py` — `from_params()` factory method, `roc_20` in `score_momentum()` (3-way avg)
+- `tests/test_indicator_optimizer.py` — Full rewrite: 72 tests for expanded optimizer
+- `tests/test_indicator_optimizer_config.py` — 20-param validation + 3 new constraint tests
+
 ## v3.100.7 (2026-02-27) — Fix: COOLING Notification UTC vs Munich Time
 
 ### Fixed

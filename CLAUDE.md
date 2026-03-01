@@ -54,6 +54,8 @@ python backtests/cpcv_multi_portfolio.py --skip-download              # Reuse ca
 python backtests/cpcv_multi_portfolio.py --skip-download --skip-precompute  # Reuse all caches
 python backtests/cpcv_multi_portfolio.py --skip-crypto               # Skip crypto symbols (~54 min saved)
 python scripts/weekly_symbol_validator.py      # Validate symbols
+python backtests/indicator_optimizer.py        # NSGA-II optimizer (20 params)
+python backtests/indicator_optimizer.py --gpu  # NSGA-II with CuPy GPU acceleration
 
 # TESTING
 pytest                                         # Dev loop (<30s, skips slow)
@@ -145,8 +147,8 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
 | `src/analytics/tca.py` | Transaction cost analysis |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator |
-| `backtests/indicator_optimizer.py` | NSGA-II per-market indicator optimizer |
-| `backtests/indicator_optimizer_config.py` | Param ranges, constraints, market groups |
+| `backtests/indicator_optimizer.py` | NSGA-II per-market indicator optimizer (20 params, Spearman + GPU) |
+| `backtests/indicator_optimizer_config.py` | 20-param ranges, constraints, market groups |
 
 **Config sync warning (FOUR files!)**: When adding fields to `config.yaml`, also update: (1) `src/config/dataclasses.py` dataclass defaults, (2) `src/config/loader.py` `.get()` fallback defaults, (3) `src/core/trading_config.py` frozen class defaults + `_from_raw_dict()`. See bug prevention #1 in `docs/BUG_PREVENTION.md`.
 
@@ -232,7 +234,7 @@ tail -50 data/telegram_sent.log
 
 **2026-02-27**: v3.100.7 — COOLING notification timezone fix: `cooldown_until` converted from UTC to Europe/Berlin (CET/CEST) for user-facing Telegram messages.
 **2026-02-27**: v3.100.6 — Overnight financing estimates (`ON:$X` in /trades, `ON` row in /status + /daily). Fixed /daily GROSS P&L inflation bug. IB startup now reconciles before STARTED notification.
-**2026-02-27**: v3.100.5 — `/slippage` IB-only depth analysis (per-symbol slippage $, fees $, hourly patterns).
+**2026-03-01**: v3.101.0 — NSGA-II optimizer: 9→20 params, Spearman objective, vectorized scoring + GPU (`--gpu`), L3 lazy cache.
 
 ---
 

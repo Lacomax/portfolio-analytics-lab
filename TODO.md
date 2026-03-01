@@ -11,10 +11,10 @@ The original 7-area brainstorming list from early in the project has been reconc
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
 | 1 | Base de Datos Local (SQLite OHLCV + trades) | **75% done** | Parquet TTL cache = primary. Dead SQLite OHLCV store deleted (v3.64). Trade state still in JSON. → **V4-DB** |
-| 2 | Mejoras Backtesting (walk-forward, VectorBT) | **85% done** | CPCV 5-fold + NSGA-II optimizer + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
+| 2 | Mejoras Backtesting (walk-forward, VectorBT) | **90% done** | CPCV 5-fold + NSGA-II optimizer (20 params, Spearman+hit rate, vectorized, GPU) + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
 | 4 | Integración IB TWS (live trading) | **99% done** | IB Live V4 fully operational: adaptive algo entries (v3.94), native trailing stops (v3.95), real commissions + PnL streaming (v3.96), IB Scanner candidates (v3.97), conditional orders (v3.98), reconnect resilience (v3.99-v3.100), overnight financing + /trades filtering + /slippage IB-only (v3.100.2-v3.100.7). Missing: multi-portfolio. → **IB-3** |
-| 5 | Optimización Código (indicators, profiling) | **80% done** | Indicator optimizer 750x speedup (v3.62.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Full strict linting (v3.79.0). Async scanner pending. → **V4-ASYNC** |
+| 5 | Optimización Código (indicators, profiling) | **85% done** | Indicator optimizer 750x speedup (v3.62.0) + vectorized scoring + L3 lazy cache + GPU support (v3.101.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Full strict linting (v3.79.0). Async scanner pending. → **V4-ASYNC** |
 | 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **97% done** | Dashboard v2 (v3.76.0), CI/CD pipeline + strict linting (v3.78+v3.79), security audit (v3.81.0: 96 fixes). Cloud deferred. **V4-CICD DONE.** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
@@ -83,6 +83,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.101.0: NSGA-II optimizer expanded 9→20 params, Pearson→Spearman + thresholded hit rate objectives, vectorized scoring, L3 lazy cache, GPU support (--gpu flag). | v3.101.0 |
 | — | v3.100.2-v3.100.7: Overnight financing estimates, /trades date/symbol filtering, /slippage IB-only mode, COOLING timezone fix, dashboard improvements. | v3.100.7 |
 | — | v3.100.1 STLAM.MI exchange fix: Dutch company → AEB (not BVME). Bug #109 follow-up. | v3.100.1 |
 | — | v3.100.0 qualifyContracts infinite hang fix: scoped RequestTimeout=10, early abort after 10 consecutive failures, secdefil recovery detection. Bug #113. | v3.100.0 |
