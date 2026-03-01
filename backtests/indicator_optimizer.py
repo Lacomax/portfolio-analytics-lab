@@ -68,13 +68,40 @@ _xp = np  # type: ignore[assignment]
 
 
 def init_gpu() -> bool:
-    """Try to initialize CuPy for GPU acceleration. Returns True if successful."""
+    """Try to initialize CuPy for GPU acceleration. Returns True if successful.
+
+    Validates that CuPy can actually execute CUDA kernels, not just detect the GPU.
+    Device detection works without NVRTC, but real operations (where/clip/asarray)
+    require the full CUDA toolkit (nvrtc, cuBLAS, cuRAND DLLs).
+
+    On Windows, nvidia-cuda-nvrtc-cu12 installs DLLs under site-packages/nvidia/
+    but CuPy can't find them unless they're in PATH or added via os.add_dll_directory.
+    """
     global _xp
     try:
+        import os
+        import sys
+
+        # Windows: register nvidia DLL directories before importing cupy kernels.
+        # nvidia-cuda-nvrtc-cu12 installs DLLs under site-packages/nvidia/ but
+        # CuPy/NVRTC can't find them unless they're on PATH.
+        if sys.platform == "win32":
+            import site
+
+            for sp in site.getsitepackages():
+                for subdir in ("cuda_nvrtc", "cuda_runtime"):
+                    d = os.path.join(sp, "nvidia", subdir, "bin")
+                    if os.path.isdir(d):
+                        os.add_dll_directory(d)
+                        os.environ["PATH"] = d + ";" + os.environ.get("PATH", "")
+
         import cupy as cp
 
         # Verify GPU is actually available
         cp.cuda.Device(0).compute_capability
+        # Verify CUDA operations actually work (needs NVRTC + runtime DLLs)
+        _test = cp.asarray(np.array([1.0, 2.0, 3.0]))
+        _ = cp.where(_test > 1.5, _test, _test)  # triggers kernel compilation
         _xp = cp
         return True
     except Exception:
