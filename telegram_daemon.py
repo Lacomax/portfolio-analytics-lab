@@ -499,31 +499,41 @@ class TradingTelegramBot:
 
         for pname in ("conservative", "hybrid", "smart", "carver", "max"):
             pdata = portfolios.get(pname, {})
+            # Config-based detection: include ALL positions from IB-backed portfolios
+            # even if ib_execution was lost due to serialization bug (v3.103.1)
+            # Read executor from raw YAML (Config doesn't have get_executor, TradingConfig does)
+            if pname == "max":
+                executor = _cfg._raw.get("max", {}).get("executor", "paper")
+            else:
+                entry_raw = _cfg._raw.get("entry", {})
+                executor = entry_raw.get(pname, {}).get("executor", "paper")
+            is_ib_portfolio = executor in ("ib", "both")
 
             # Scan position_details list for IB-tagged positions
             for pos in pdata.get("position_details", []):
                 ib_exec = pos.get("ib_execution")
-                if not ib_exec:
+                # Include if has ib_execution OR is in IB-backed portfolio
+                if not ib_exec and not is_ib_portfolio:
                     continue
                 sym = pos.get("symbol", "")
                 if not sym:
                     continue
                 # Wrap in bridge format for _extract_ib_positions() compatibility
-                order_ids = ib_exec.get("order_ids", {})
+                order_ids = ib_exec.get("order_ids", {}) if ib_exec else {}
                 ib_positions[sym] = {
                     "position": pos,
                     "orders": {
-                        "state": ib_exec.get("status", "OPEN"),
+                        "state": ib_exec.get("status", "OPEN") if ib_exec else "OPEN",
                         "sl_order_id": order_ids.get("sl") if isinstance(order_ids, dict) else None,
                         "tp_order_id": order_ids.get("tp") if isinstance(order_ids, dict) else None,
                     },
-                    "last_ib_stop_price": ib_exec.get("current_stop", 0),
+                    "last_ib_stop_price": ib_exec.get("current_stop", 0) if ib_exec else 0,
                     "_portfolio": pname,  # track source portfolio for /close
                 }
 
             # Scan trades_history for IB-tagged trades
             for trade in pdata.get("trades_history", []):
-                if trade.get("ib_execution"):
+                if trade.get("ib_execution") or is_ib_portfolio:
                     ib_trades.append(trade)
                     total_commissions += trade.get("entry_commission", 0) + trade.get(
                         "exit_commission", 0
@@ -561,7 +571,11 @@ class TradingTelegramBot:
                 if age_secs < 300:
                     ib_info = hb_data.get("ib_executor")
                     if ib_info and ib_info.get("connected"):
-                        return True, {"status": "running", "dry_run": ib_info.get("dry_run", False)}
+                        return True, {
+                            "status": "running",
+                            "dry_run": ib_info.get("dry_run", False),
+                            "positions": ib_info.get("positions", []),
+                        }
             except Exception as e:
                 logger.debug(f"Could not parse V4 heartbeat for IB status: {e}")
 

@@ -67,6 +67,7 @@ def mock_bot():
     bot._invalidate_state_cache = AsyncMock()
     bot._read_ib_live_v4_state = AsyncMock(return_value=None)
     bot._extract_ib_positions = MagicMock(return_value=[])
+    bot._check_ib_v4_heartbeat = MagicMock(return_value=(False, None))
     return bot
 
 
@@ -176,10 +177,19 @@ async def test_cmd_close_single_ib(mock_update, mock_context, mock_bot):
 
     mock_update.message.text = "/close AAPL IB"
 
-    ib_positions_flat = [
-        {"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10}
-    ]
-    # Bridge format: dict keyed by symbol (v3.103.0 unified executor)
+    # Heartbeat returns real IB position (new v3.104.0 path)
+    mock_bot._check_ib_v4_heartbeat = MagicMock(
+        return_value=(
+            True,
+            {
+                "status": "running",
+                "positions": [
+                    {"symbol": "AAPL", "shares": 10, "avg_cost": 150.0, "unrealized_pnl": 20},
+                ],
+            },
+        )
+    )
+    # Paper state maps AAPL (IB sym) → AAPL (Yahoo sym) in carver portfolio
     ib_positions_bridge = {
         "AAPL": {
             "position": {"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10},
@@ -190,7 +200,9 @@ async def test_cmd_close_single_ib(mock_update, mock_context, mock_bot):
     mock_bot._read_ib_live_v4_state = AsyncMock(
         return_value={"portfolio": "UNIFIED", "positions": ib_positions_bridge}
     )
-    mock_bot._extract_ib_positions = MagicMock(return_value=ib_positions_flat)
+    mock_bot._extract_ib_positions = MagicMock(
+        return_value=[{"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10}]
+    )
 
     async def run_directly(fn, *args, **kwargs):
         return fn(*args, **kwargs)
@@ -236,11 +248,20 @@ async def test_cmd_close_all_ib(mock_update, mock_context, mock_bot):
 
     mock_update.message.text = "/close ALL IB"
 
-    ib_positions_flat = [
-        {"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10},
-        {"symbol": "NVDA", "direction": "long", "entry_price": 800.0, "shares": 3},
-    ]
-    # Bridge format: dict keyed by symbol (v3.103.0 unified executor)
+    # Heartbeat returns real IB positions (v3.104.0)
+    mock_bot._check_ib_v4_heartbeat = MagicMock(
+        return_value=(
+            True,
+            {
+                "status": "running",
+                "positions": [
+                    {"symbol": "AAPL", "shares": 10, "avg_cost": 150.0, "unrealized_pnl": 20},
+                    {"symbol": "NVDA", "shares": 3, "avg_cost": 800.0, "unrealized_pnl": 50},
+                ],
+            },
+        )
+    )
+    # Paper state for symbol mapping
     ib_positions_bridge = {
         "AAPL": {
             "position": {"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10},
@@ -256,7 +277,6 @@ async def test_cmd_close_all_ib(mock_update, mock_context, mock_bot):
     mock_bot._read_ib_live_v4_state = AsyncMock(
         return_value={"portfolio": "UNIFIED", "positions": ib_positions_bridge}
     )
-    mock_bot._extract_ib_positions = MagicMock(return_value=ib_positions_flat)
 
     async def run_directly(fn, *args, **kwargs):
         return fn(*args, **kwargs)

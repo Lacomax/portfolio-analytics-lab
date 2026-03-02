@@ -423,13 +423,12 @@ class PaperTraderV4:
 
                 from src.ib_live.reconciler import reconcile_positions
 
+                reconciled_any = False
                 for pname, portfolio in self.portfolios.items():
                     if self.config.get_executor(pname.upper()) in ("ib", "both"):
-                        ib_backed = {
-                            s: p
-                            for s, p in portfolio.positions.items()
-                            if p.ib_execution is not None
-                        }
+                        # Include ALL positions (not just ib_execution ones)
+                        # to handle serialization loss from v3.103.0 bug
+                        ib_backed = dict(portfolio.positions)
                         actions = reconcile_positions(ib_backed, ib_positions)
                         for action in actions:
                             self._logger.info(
@@ -439,6 +438,30 @@ class PaperTraderV4:
                                 action.action,
                                 action.details,
                             )
+                            # Restore ib_execution for SYNC'd positions that lost it
+                            if action.action == "SYNC" and action.symbol in portfolio.positions:
+                                pos = portfolio.positions[action.symbol]
+                                if pos.ib_execution is None:
+                                    ib_data = ib_positions.get(action.symbol, {})
+                                    pos.ib_execution = {
+                                        "fill_price": ib_data.get("avg_cost"),
+                                        "fill_shares": int(ib_data.get("shares", 0)),
+                                        "status": "OPEN",
+                                        "order_ids": {},
+                                        "reconciled": True,
+                                    }
+                                    reconciled_any = True
+                                    self._logger.info(
+                                        "Restored ib_execution for %s [%s] "
+                                        "(avg_cost=%.2f, shares=%d)",
+                                        action.symbol,
+                                        pname,
+                                        ib_data.get("avg_cost", 0),
+                                        int(ib_data.get("shares", 0)),
+                                    )
+                if reconciled_any:
+                    self.save_state()
+                    self._logger.info("Saved restored ib_execution data to disk")
             except Exception as e:
                 self._logger.warning("IB reconciliation failed: %s", e)
 

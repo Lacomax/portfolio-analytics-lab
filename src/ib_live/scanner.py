@@ -153,6 +153,13 @@ def _get_scorer_for_symbol(symbol: str, config: TradingConfig, fallback: ScorerL
                 _ib_scorer_cache[market] = CfdIndexScorer()
             except ImportError:
                 _ib_scorer_cache[market] = fallback
+        elif market == "forex":
+            try:
+                from src.signals.forex_scorer import ForexScorer
+
+                _ib_scorer_cache[market] = ForexScorer()
+            except ImportError:
+                _ib_scorer_cache[market] = fallback
         else:
             try:
                 indicator_params = config.get_indicator_params(market)

@@ -611,11 +611,17 @@ class StateManager:
                     "positions": len(portfolio.positions),
                     "equity": portfolio.get_equity(),
                 }
-            # IB executor status for Telegram /status display
+            # IB executor status + live positions for Telegram /status display
             if ib_executor is not None:
+                ib_positions: list[dict[str, object]] = []
+                try:
+                    ib_positions = ib_executor.get_ib_positions()
+                except Exception:
+                    pass
                 data["ib_executor"] = {
                     "connected": ib_executor.is_connected,
                     "dry_run": getattr(ib_executor, "_dry_run", False),
+                    "positions": ib_positions,
                 }
             atomic_write_json(str(self.heartbeat_file), data)
         except Exception as e:

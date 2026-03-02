@@ -299,9 +299,13 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     carver = portfolios.get("carver", {})
     max_portfolio = portfolios.get("max", {})
 
-    # NOTE (v3.103.0): IB removed as 6th column — IB data is embedded in paper
-    # portfolios via ib_execution. Connection status shown in header bar.
     col_names = ["CON", "HYB", "SMT", "CVR", "MAX"]
+
+    # Fetch IB heartbeat early for both column + status bar (single call)
+    ib_connected, ib_hb = bot._check_ib_v4_heartbeat()
+    ib_positions_raw = ib_hb.get("positions", []) if ib_connected and ib_hb else []
+    if ib_positions_raw:
+        col_names.append("IB")
 
     # Collect all symbols from all portfolios
     all_positions: dict[str, dict[str, Any]] = {}
@@ -325,13 +329,51 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     live_prices = await bot._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
 
     # E1 FIX: Use extracted class method instead of nested function
-    stats = {
+    stats: dict[str, dict[str, Any]] = {
         "CON": bot._calc_portfolio_stats(con, live_prices),
         "HYB": bot._calc_portfolio_stats(hybrid, live_prices),
         "SMT": bot._calc_portfolio_stats(smart, live_prices),
         "CVR": bot._calc_portfolio_stats(carver, live_prices),
         "MAX": bot._calc_portfolio_stats(max_portfolio, live_prices),
     }
+
+    # Build IB stats from heartbeat positions (TWS live data)
+    if ib_positions_raw:
+        ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
+        ib_market_val = sum(p.get("market_value", 0) for p in ib_positions_raw)
+        stats["IB"] = {
+            "equity": ib_market_val,
+            "cash": 0,
+            "realized": 0,
+            "unrealized": ib_unrealized,
+            "fees": 0,
+            "overnight": 0,
+            "total": ib_unrealized,
+            "positions": len(ib_positions_raw),
+            "trades": 0,
+            "wins": 0,
+            "losses": 0,
+            "breakevens": 0,
+            "win_rate": 0,
+            "avg_win": 0,
+            "avg_loss": 0,
+            "heat": 0,
+            "sharpe": 0,
+        }
+        # Add IB positions to position P&L table
+        for ib_pos in ib_positions_raw:
+            sym = ib_pos.get("symbol", "")
+            if sym not in all_positions:
+                all_positions[sym] = {}
+            shares = ib_pos.get("shares", 0)
+            all_positions[sym]["IB"] = {
+                "symbol": sym,
+                "direction": "long" if shares > 0 else "short",
+                "entry_price": ib_pos.get("avg_cost", 0),
+                "shares": abs(shares),
+                "multiplier": 1.0,
+                "_ib_pnl": ib_pos.get("unrealized_pnl", 0),
+            }
 
     # Helper for money formatting with proper spacing
     def fmt_eq(val: float) -> str:
@@ -439,10 +481,14 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             for pname in col_names:
                 if pname in pos_data:
                     pos = pos_data[pname]
-                    price = live_prices.get(
-                        symbol, pos.get("current_price", pos.get("entry_price", 0))
-                    )
-                    pnl_val = bot._calc_position_pnl(pos, float(price or 0.0))
+                    if pname == "IB":
+                        # IB P&L comes directly from TWS (already computed)
+                        pnl_val = pos.get("_ib_pnl", 0)
+                    else:
+                        price = live_prices.get(
+                            symbol, pos.get("current_price", pos.get("entry_price", 0))
+                        )
+                        pnl_val = bot._calc_position_pnl(pos, float(price or 0.0))
                     row += f"{pnl_val:>+5.0f} "
                 else:
                     row += f"{_dot:>5} "
@@ -458,16 +504,14 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     stop_file = Path(__file__).parent.parent.parent / "STOP_TRADING"
     is_paused = stop_file.exists()
 
-    # Check IB Live V4 trader status
-    ib_running, ib_hb = bot._check_ib_v4_heartbeat()
-
+    # Reuse IB heartbeat fetched above (no second call)
     status_line = ""
     if is_paused:
         status_line += "\u23f8\ufe0f PAUSED"
     else:
         status_line += "\u25b6\ufe0f Running"
 
-    if ib_running:
+    if ib_connected:
         ib_status = ib_hb.get("status", "running") if ib_hb else "running"
         if ib_status in ("starting", "connecting", "reconnecting", "qualifying"):
             status_line += f" | \U0001f7e1 IB {ib_status}"
@@ -537,8 +581,9 @@ async def cmd_positions(
         carver_positions = carver.get("position_details", [])
         max_positions = max_portfolio.get("position_details", [])
 
-        # NOTE (v3.103.0): IB positions are embedded in paper portfolios via
-        # ib_execution field. No separate IB section needed.
+        # IB positions from heartbeat (real TWS data)
+        ib_connected, ib_hb = bot._check_ib_v4_heartbeat()
+        ib_positions_list = ib_hb.get("positions", []) if ib_connected and ib_hb else []
 
         if (
             not con_positions
@@ -546,6 +591,7 @@ async def cmd_positions(
             and not smart_positions
             and not carver_positions
             and not max_positions
+            and not ib_positions_list
         ):
             await bot._safe_reply(update, "No hay posiciones abiertas")
             return
@@ -708,6 +754,20 @@ async def cmd_positions(
         msg += format_positions(smart_positions, "SMT")
         msg += format_positions(carver_positions, "CVR")
         msg += format_positions(max_positions, "MAX")
+
+        # IB Live section from TWS heartbeat
+        if ib_positions_list:
+            ib_total_pnl = sum(p.get("unrealized_pnl", 0) for p in ib_positions_list)
+            msg += f"\n<b>IB LIVE ({len(ib_positions_list)})</b> ${ib_total_pnl:+,.0f}\n<pre>"
+            for p in ib_positions_list:
+                sym = p.get("symbol", "?")[:8]
+                shares = p.get("shares", 0)
+                d = "L" if shares > 0 else "S"
+                pnl = p.get("unrealized_pnl", 0)
+                avg = p.get("avg_cost", 0)
+                cur = p.get("currency", "USD")[:3]
+                msg += f"  {sym:<8} {d} {abs(shares):>5.0f} @{avg:>8.2f} {cur} {pnl:>+7.0f}\n"
+            msg += "</pre>"
 
         await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:

@@ -70,6 +70,37 @@ class IBExecutor:
         """Check if IB executor can place/modify orders (connector + order_manager)."""
         return self._connector is not None and self._order_manager is not None
 
+    def get_ib_positions(self) -> list[dict[str, Any]]:
+        """Snapshot of real TWS positions for heartbeat display.
+
+        Uses ib.portfolio() (not ib.positions()) because PortfolioItem includes
+        marketValue + unrealizedPNL, which positions() lacks.
+        """
+        if self._connector is None:
+            return []
+        try:
+            result = []
+            for item in self._connector.ib.portfolio():
+                shares = float(item.position)
+                if abs(shares) < 1e-9:
+                    continue
+                result.append(
+                    {
+                        "symbol": item.contract.symbol,
+                        "sec_type": item.contract.secType,
+                        "currency": item.contract.currency,
+                        "shares": shares,
+                        "avg_cost": float(item.averageCost),
+                        "market_price": float(item.marketPrice),
+                        "market_value": float(item.marketValue),
+                        "unrealized_pnl": float(item.unrealizedPNL),
+                    }
+                )
+            return result
+        except Exception:
+            logger.debug("get_ib_positions failed", exc_info=True)
+            return []
+
     def enter(
         self,
         symbol: str,

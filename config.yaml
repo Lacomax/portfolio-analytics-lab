@@ -601,9 +601,11 @@ indicators:
   # Per-market overrides (from NSGA-II optimizer run 2026-02-21)
   # Only applied to markets with positive correlation (predictive edge).
   # Asian (-0.011), European (-0.010), Futures (-0.023), CFD (-0.016) = no edge found, use globals.
+  # NSGA-II 20p (2026-03-02): Asian corr=-0.075, hit=47.5% — REJECTED (anti-correlated, worse than random)
   per_market:
     forex:        # NSGA-II 9p: corr=+0.069, hit=52.5%, noise=0.056 (best overall)
                   # NSGA-III 20p (2026-03-02): corr=+0.005, hit=52.1%, IS/OOS=1.92 — REJECTED (no edge)
+                  # Routed to ForexScorer (carry + cross-asset momentum + 0.5x technical)
       ema_fast: 14
       ema_medium: 31
       ema_trend: 35

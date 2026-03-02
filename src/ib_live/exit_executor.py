@@ -85,6 +85,10 @@ def _get_cached_scorer(symbol: str, config: TradingConfig) -> Any:
             from src.signals.cfd_scorer import CfdIndexScorer
 
             _scorer_cache[market] = CfdIndexScorer()
+        elif market == "forex":
+            from src.signals.forex_scorer import ForexScorer
+
+            _scorer_cache[market] = ForexScorer()
         else:
             try:
                 indicator_params = config.get_indicator_params(market)

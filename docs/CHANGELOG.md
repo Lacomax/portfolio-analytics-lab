@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.105.0 (2026-03-02) — ForexScorer + CarryScorer
+
+### Added
+- **CarryScorer** (`src/signals/carry_scorer.py`, ~300 LOC): Standalone data-provider for forex carry + cross-asset momentum. 21 central bank rates, 21 currency profiles with structural betas, 8 cross-asset Yahoo tickers (DXY, oil, copper, gold, VIX, HYG, LQD, US 10Y). Batch-computes all 39 pairs per refresh (15-min TTL). Score range ±30. Graceful degradation: carry-only on Yahoo failure, weight renormalization on partial failure.
+- **ForexScorer** (`src/signals/forex_scorer.py`, ~170 LOC): Template Method subclass of UnifiedSignalScorer (mirrors CfdIndexScorer pattern). Overrides 3 hooks: forex weights (reversion 40%, zero volume), volume neutralization, carry overlay + 0.5x technical scaling. No choppy/counter-trend penalties.
+- **Scanner routing**: ForexScorer routed for `market == "forex"` in `paper_trading/scanner.py`, `ib_live/scanner.py`, `ib_live/exit_executor.py` (same pattern as CfdIndexScorer)
+- **Config comment**: `per_market.forex` annotated with ForexScorer routing note
+
+### Context
+- NSGA-III optimizer (2026-03-02) proved technical indicators have NO predictive edge for forex (OOS corr=0.005, IS/OOS=1.92). Carry differential + cross-asset momentum are the dominant signal sources.
+- Score composition: Technical ~[-30,+30] after 0.5x scale + Carry ~[-30,+30] = ~[-60,+60]. Clipped to [-100,+100].
+
+### Tests
+- +25 tests in `tests/test_carry_scorer.py` (rates, profiles, pair parsing, carry differential, cross-asset, cache, score range, graceful degradation, weights)
+- +20 tests in `tests/test_forex_scorer.py` (weights, init, no choppy penalty, carry integration, score range, backward compat)
+
+---
+
+## v3.104.0 (2026-03-02) — IB Positions Visible in Telegram
+
+### Added
+- **IB positions in heartbeat**: `IBExecutor.get_ib_positions()` snapshots real TWS positions via `ib.portfolio()` — written to `heartbeat_v4.json` every scan cycle
+- **6th IB column in `/status`**: Conditional column appears only when IB positions exist. Shows equity, unrealized P&L, position count. P&L sourced directly from TWS (not Yahoo prices)
+- **IB section in `/positions`**: New `IB LIVE (N)` section after MAX with symbol, direction, shares, avg cost, currency, and unrealized P&L per position
+- **`/close IB` heartbeat integration**: `/close SYM IB` and `/close ALL IB` now read IB symbols from heartbeat first, with IB→Yahoo symbol mapping via `_build_ib_to_yahoo_map()` (e.g., GLEN→GLEN.L, MYM→M2K-FUT)
+- **`_check_ib_v4_heartbeat()` passes positions**: Returns `positions` list from heartbeat for downstream consumers
+
+### Fixed
+- **`_read_ib_live_v4_state()` Config vs TradingConfig bug**: Was calling `_cfg.get_executor()` which only exists on `TradingConfig`, not `Config`. Fixed to read from `_cfg._raw` directly (`entry.<portfolio>.executor` for CON/HYB/SMT/CVR, `max.executor` for MAX)
+
+### Tests
+- +10 tests in `tests/test_ib_heartbeat_positions.py` (get_ib_positions, heartbeat write, /status IB column, /positions IB section, /close IB symbol mapping)
+- Updated `tests/test_ib_detection.py` mocks to use `_cfg._raw` structure
+- Updated `tests/test_telegram_commands_actions.py` mock fixture with `_check_ib_v4_heartbeat`
+
+---
+
 ## v3.103.0 (2026-03-02) — Unified Executor Architecture
 
 ### Added

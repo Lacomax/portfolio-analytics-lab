@@ -1471,6 +1471,24 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] New `ib_executor` config fields synced across all 4 files (config.yaml, dataclasses.py, loader.py, trading_config.py)?
 - [ ] Notification retry mechanisms capped per cycle (no unbounded retry-persist loops)?
 
+## 123. Config vs TradingConfig — _cfg Has No get_executor() (v3.104.0)
+
+- **Pattern**: `telegram_daemon.py` uses `_cfg` which is a `Config` instance (from `src/config/`), NOT a `TradingConfig` (from `src/core/trading_config.py`). `Config` is a frozen dataclass with `._raw` dict access. `TradingConfig` has convenience methods like `get_executor()`. Calling `_cfg.get_executor()` raises `AttributeError: 'Config' object has no attribute 'get_executor'`.
+- **Severity**: HIGH — Blocked `/close ALL IB` and `/close SYM IB` in production (v3.103.1). Any IB close attempt crashed with error.
+- **When it triggers**: When code in telegram modules (which use `Config`) tries to call methods that only exist on `TradingConfig` (used in paper_trader_v4 / ib_executor).
+- **Fix**: Read executor config directly from `_cfg._raw`:
+  ```python
+  # WRONG — Config has no get_executor()
+  executor = _cfg.get_executor(pname.upper())
+
+  # CORRECT — read from raw YAML dict
+  if pname == "max":
+      executor = _cfg._raw.get("max", {}).get("executor", "paper")
+  else:
+      executor = _cfg._raw.get("entry", {}).get(pname, {}).get("executor", "paper")
+  ```
+- **Rule**: In telegram modules, always use `_cfg._raw` for ad-hoc config lookups. Only `paper_trader_v4.py` and `src/ib_live/` modules have access to `TradingConfig`.
+
 ## 72. ib_async.Forex() Positional Argument Trap (v3.82.0)
 
 - **Pattern**: `ib_async.Forex(pair, exchange, symbol, currency)` — the first positional arg is `pair` (6-char string like "EURCHF"), NOT `symbol`. Calling `Forex("EUR", "IDEALPRO", "CHF")` maps pair="EUR" → `assert len(pair)==6` → AssertionError with empty message.

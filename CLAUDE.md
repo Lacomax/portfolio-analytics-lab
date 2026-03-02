@@ -146,6 +146,8 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
+| `src/signals/carry_scorer.py` | Forex carry + cross-asset momentum scorer (±30, all 39 pairs) |
+| `src/signals/forex_scorer.py` | Forex scorer (Template Method, carry overlay + 0.5x technical) |
 | `src/signals/cfd_scorer.py` | CFD index scorer (Template Method, 3 hooks over UnifiedSignalScorer) |
 | `src/analytics/tca.py` | Transaction cost analysis |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator |
@@ -234,9 +236,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-02**: v3.105.0 — ForexScorer + CarryScorer: dedicated forex scorer (Template Method, 3 hooks + carry overlay ±30). CarryScorer provides interest rate differentials + cross-asset momentum (DXY, oil, copper, gold, VIX, credit, US 10Y) for all 39 forex pairs. Technical scoring downweighted 0.5x (no proven edge per NSGA-III).
+**2026-03-02**: v3.104.0 — IB positions visible in Telegram: `get_ib_positions()` snapshots TWS via heartbeat, 6th IB column in `/status`, IB section in `/positions`, `/close IB` uses heartbeat + IB→Yahoo symbol mapping. Fixed `Config.get_executor()` AttributeError.
 **2026-03-02**: v3.103.0 — Unified Executor: paper_trader_v4 is sole decision engine, IB execution via configurable executor per portfolio (`executor: paper | ib | both`). Dual tracking (paper + IB fills), hybrid exits (IB bracket + software trailing), startup reconciliation. `ib_live_v4.py` deprecated.
-**2026-03-01**: v3.101.0 — NSGA-II optimizer: 9->20 params, Spearman objective, vectorized scoring + GPU (`--gpu`), L3 lazy cache.
-**2026-03-01**: v3.102.0 — CfdIndexScorer: dedicated scorer for CFD indices (Template Method, 3 hooks). NSGA-II convergence restart (`RestartOnStagnation` callback, patience=5, max 3 restarts).
 
 ---
 
@@ -317,7 +319,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 117-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 123-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -349,6 +351,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 27. **/daily GROSS P&L double-counting fees (v3.100.6)**: `Trade.pnl` is already GROSS (exit - entry) * shares. Subtracting fees again in `/daily` aggregation double-counts. Rule: when summing `Trade.pnl`, that IS the gross figure — subtract `Trade.fees` separately for NET, never adjust gross.
 28. **Event loop crash on IB reconnect (v3.99.0)**: `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async `connectedEvent` callback → "event loop already running" → 0 symbols qualified → bot dead until restart. Fix: deferred `_needs_requalify` flag, main loop qualifies outside event loop. Rule: NEVER call sync ib_async methods from event callbacks.
 29. **qualifyContracts infinite hang on secdefil outage (v3.100.0)**: `ib_async.IB.RequestTimeout=0` (default, no timeout). When `secdefil` disconnected (Error 2157), each `reqContractDetails()` blocks forever. ~386 symbols = hours-long hang. Fix: `RequestTimeout=10` + `TimeoutError` catch. Rule: always set non-zero `RequestTimeout` on `ib_async.IB()` objects.
+30. **Config vs TradingConfig (v3.104.0)**: `telegram_daemon._cfg` is `Config` (no `get_executor()`). Use `_cfg._raw.get("entry", {}).get(pname, {}).get("executor", "paper")` for executor lookup. Only `paper_trader_v4` has `TradingConfig`.
 
 ---
 
