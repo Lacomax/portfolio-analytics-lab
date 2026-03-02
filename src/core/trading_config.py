@@ -571,10 +571,27 @@ class TradingConfig:
     initial_capital: float = 10000.0
     float_epsilon: float = 0.0001
 
+    # IB Executor settings (v3.103.0 unified executor)
+    ib_executor_enabled: bool = False
+    ib_executor_host: str = "127.0.0.1"
+    ib_executor_port: int = 7497
+    ib_executor_client_id: int = 10
+    ib_executor_bracket_order_timeout: int = 30
+    ib_executor_contract_cache_ttl: int = 86400
+    ib_executor_use_native_trailing: bool = False
+    ib_executor_dry_run: bool = False
+
+    # Per-portfolio executor type (paper | ib | both)
+    _portfolio_executors: dict[str, str] = field(default_factory=dict)
+
     @property
     def commission_threshold_pct(self) -> float:
         """Commission viability threshold (% of position value)."""
         return self.positions.commission_threshold_pct
+
+    def get_executor(self, portfolio_name: str) -> str:
+        """Get executor type for portfolio. Returns 'paper', 'ib', or 'both'."""
+        return self._portfolio_executors.get(portfolio_name.upper(), "paper")
 
     def get_entry_thresholds(self, portfolio: str) -> EntryThresholds:
         """Get entry thresholds for a specific portfolio."""
@@ -1186,6 +1203,18 @@ class TradingConfig:
         timing_raw = raw.get("timing", {})
         defaults_raw = raw.get("defaults", {})
 
+        # IB Executor (v3.103.0)
+        ib_exec_raw = raw.get("ib_executor", {})
+
+        # Portfolio executors (paper | ib | both)
+        portfolio_executors: dict[str, str] = {}
+        for pf_name in ("conservative", "hybrid", "smart", "carver"):
+            pf_entry = entry_raw.get(pf_name, {})
+            portfolio_executors[pf_name.upper()] = pf_entry.get("executor", "paper")
+        # MAX has its own top-level section
+        max_executor = max_raw.get("executor", "paper")
+        portfolio_executors["MAX"] = max_executor
+
         return cls(
             positions=positions,
             exit=exit_cfg,
@@ -1219,6 +1248,15 @@ class TradingConfig:
             cooldown_minutes=timing_raw.get("cooldown_minutes", 30),
             initial_capital=defaults_raw.get("initial_capital", 10000),
             per_market_indicators=per_market_ind,
+            ib_executor_enabled=ib_exec_raw.get("enabled", False),
+            ib_executor_host=ib_exec_raw.get("host", "127.0.0.1"),
+            ib_executor_port=ib_exec_raw.get("port", 7497),
+            ib_executor_client_id=ib_exec_raw.get("client_id", 10),
+            ib_executor_bracket_order_timeout=ib_exec_raw.get("bracket_order_timeout", 30),
+            ib_executor_contract_cache_ttl=ib_exec_raw.get("contract_cache_ttl", 86400),
+            ib_executor_use_native_trailing=ib_exec_raw.get("use_native_trailing", False),
+            ib_executor_dry_run=ib_exec_raw.get("dry_run", False),
+            _portfolio_executors=portfolio_executors,
         )
 
     @classmethod

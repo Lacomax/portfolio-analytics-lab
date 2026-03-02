@@ -38,6 +38,7 @@ from .dataclasses import (
     HybridCryptoConfig,
     HybridStockConfig,
     IBDataSourceConfig,
+    IBExecutorConfig,
     IBKRConfig,
     IBLiveV4Config,
     IndicatorsConfig,
@@ -231,6 +232,7 @@ class Config:
             "portfolio_exit_overrides",  # 2026-02-13: Per-portfolio exit param overrides (v3.52.0)
             "scan_markets",  # 2026-02-18: Which markets to scan for signals (v3.59.0)
             "auto_blacklist",  # 2026-02-21: Per-symbol rolling performance filter
+            "ib_executor",  # 2026-03-02: Unified IB executor integration (v3.103.0)
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -746,6 +748,21 @@ class Config:
                 ib_timeout_seconds=ds.get("ib_timeout_seconds", 15),
                 pacing_limit=ds.get("pacing_limit", 55),
             ),
+        )
+
+    @property
+    def ib_executor(self) -> IBExecutorConfig:
+        """IB executor configuration (v3.103.0 unified executor)."""
+        c = self._raw.get("ib_executor", {})
+        return IBExecutorConfig(
+            enabled=c.get("enabled", False),
+            host=c.get("host", "127.0.0.1"),
+            port=c.get("port", 7497),
+            client_id=c.get("client_id", 10),
+            bracket_order_timeout=c.get("bracket_order_timeout", 30),
+            contract_cache_ttl=c.get("contract_cache_ttl", 86400),
+            use_native_trailing=c.get("use_native_trailing", False),
+            dry_run=c.get("dry_run", False),
         )
 
     @property

@@ -1,8 +1,9 @@
-"""Tests for executor protocol and result dataclass."""
+"""Tests for executor protocol, result dataclass, and config integration."""
 
 from __future__ import annotations
 
 from src.core.executor import ExecutorResult
+from src.core.trading_config import TradingConfig
 from src.core.types import Position
 
 
@@ -97,3 +98,33 @@ class TestPositionIBExecution:
         )
         assert p.ib_execution is None
         assert p.is_crypto is True
+
+
+class TestExecutorConfig:
+    def test_default_executor_is_paper(self):
+        config = TradingConfig.from_config_yaml()
+        assert config.get_executor("CONSERVATIVE") == "paper"
+        assert config.get_executor("HYBRID") == "paper"
+        assert config.get_executor("SMART") == "paper"
+        assert config.get_executor("CARVER") == "paper"
+        assert config.get_executor("MAX") == "paper"
+
+    def test_ib_executor_defaults(self):
+        config = TradingConfig.from_config_yaml()
+        assert config.ib_executor_enabled is False
+        assert config.ib_executor_host == "127.0.0.1"
+        assert config.ib_executor_port == 7497
+        assert config.ib_executor_client_id == 10
+        assert config.ib_executor_dry_run is False
+        assert config.ib_executor_bracket_order_timeout == 30
+        assert config.ib_executor_contract_cache_ttl == 86400
+        assert config.ib_executor_use_native_trailing is False
+
+    def test_unknown_portfolio_defaults_to_paper(self):
+        config = TradingConfig.from_config_yaml()
+        assert config.get_executor("NONEXISTENT") == "paper"
+
+    def test_executor_case_insensitive(self):
+        config = TradingConfig.from_config_yaml()
+        assert config.get_executor("conservative") == "paper"
+        assert config.get_executor("Conservative") == "paper"

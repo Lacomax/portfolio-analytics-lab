@@ -42,15 +42,19 @@ entry:
   conservative:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 45            # Staged CPCV 2026-02-16: raised from 40 (all markets converge on 45)
+    executor: paper          # paper | ib | both
   hybrid:
     min_quality: "GOOD"      # EXCELLENT or GOOD (uses CARVER for stocks, SMART for crypto)
     min_score: 45            # Staged CPCV 2026-02-16: lowered from 50 (all markets converge on 45)
+    executor: paper          # paper | ib | both
   smart:
     min_quality: "GOOD"      # EXCELLENT or GOOD (same as conservative)
     min_score: 45            # Staged CPCV 2026-02-16: raised from 40 (all markets converge on 45)
+    executor: paper          # paper | ib | both
   carver:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 45            # Staged CPCV 2026-02-16: raised from 40 (all markets converge on 45)
+    executor: paper          # paper | ib | both  (change to 'both' for IB execution)
   # HYBRID: dynamic R:R for both crypto and stocks
   # Crypto = same as MAX. Stocks = CARVER filters + dynamic R:R.
   hybrid_crypto:
@@ -1050,6 +1054,21 @@ ib_live_v4:
   heartbeat_file: "data/heartbeat_ib_live_v4.json"
 
 # =============================================================================
+# UNIFIED IB EXECUTOR (v3.103.0 — replaces ib_live_v4 per-portfolio)
+# =============================================================================
+# Controls whether portfolios route entries/exits through IB.
+# Per-portfolio 'executor' field (under entry: or max:) selects: paper | ib | both
+ib_executor:
+  enabled: false                      # Master switch for IB execution
+  host: "127.0.0.1"
+  port: 7497                          # 7497=TWS Paper, 7496=TWS Live, 4002=Gateway Paper
+  client_id: 10
+  bracket_order_timeout: 30           # Seconds to wait for bracket child IDs
+  contract_cache_ttl: 86400           # Cache qualified contracts for 24h
+  use_native_trailing: false          # Use IB TRAIL orders for stops
+  dry_run: false                      # Log decisions but don't place orders
+
+# =============================================================================
 # ANALYTICS SETTINGS
 # =============================================================================
 analytics:
@@ -1342,6 +1361,7 @@ multi_timeframe:
 # Full results: docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md
 max:
   enabled: true                       # Enable MAX portfolio
+  executor: paper                     # paper | ib | both
 
   # Entry thresholds (per asset class)
   entry:

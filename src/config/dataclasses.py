@@ -1033,6 +1033,25 @@ class SignalAwareTrailingV2Config:
 
 
 # =============================================================================
+# IB EXECUTOR (v3.103.0 unified executor integration)
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class IBExecutorConfig:
+    """Configuration for unified IB executor integration."""
+
+    enabled: bool = False
+    host: str = "127.0.0.1"
+    port: int = 7497
+    client_id: int = 10
+    bracket_order_timeout: int = 30
+    contract_cache_ttl: int = 86400
+    use_native_trailing: bool = False
+    dry_run: bool = False
+
+
+# =============================================================================
 # ENTRY CONFIG
 # =============================================================================
 
