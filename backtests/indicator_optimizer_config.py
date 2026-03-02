@@ -1,4 +1,4 @@
-"""Parameter ranges, constraints, and market groups for NSGA-II indicator optimization.
+"""Parameter ranges, constraints, and market groups for NSGA-III indicator optimization.
 
 This module defines:
 - INDICATOR_PARAMS: The 20 optimizable indicator parameters with ranges
@@ -64,7 +64,8 @@ CONSTRAINTS: list[tuple[str, str, str]] = [
     ("kama_fast", "<", "kama_slow"),  # KAMA fast constant < slow constant
 ]
 
-# NSGA-II defaults
+# NSGA-III defaults (pop_size auto-aligned to Das-Dennis ref_dirs count)
+N_OBJECTIVES = 3
 DEFAULT_POP_SIZE = 150
 DEFAULT_N_GEN = 50
 DEFAULT_SEED = 42

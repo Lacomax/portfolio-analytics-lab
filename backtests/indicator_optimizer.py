@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""NSGA-II indicator parameter optimizer -- per-market signal param optimization.
+"""NSGA-III indicator parameter optimizer -- per-market signal param optimization.
 
 Optimizes upstream indicator parameters (MACD, RSI, BB, EMA, ROC, KAMA, OBV)
-per market using multi-objective genetic algorithm.  Uses forward-returns
-correlation as fast proxy, validated via CPCV staged engine.
+per market using NSGA-III with Das-Dennis reference directions for 3-objective
+optimization.  Uses forward-returns correlation as fast proxy, validated via
+CPCV staged engine.
 
 Usage:
     python backtests/indicator_optimizer.py                        # Full run (8 markets)
@@ -46,6 +47,7 @@ from backtests.indicator_optimizer_config import (
     MAX_NOISE,
     MIN_BARS_FOR_SIGNAL,
     MIN_HIT_RATE,
+    N_OBJECTIVES,
     RESTART_INJECT_RATIO,
     RESTART_MAX,
     RESTART_PATIENCE,
@@ -178,7 +180,7 @@ class RestartOnStagnation:
         n_inject = int(n_pop * self.inject_ratio)
         n_keep = n_pop - n_inject
 
-        # pop is already sorted by NSGA-II rank + crowding distance
+        # pop is already sorted by non-domination rank (best individuals first)
         survivors = pop[:n_keep]
 
         # Generate fresh random individuals via the problem's sampling
@@ -1787,6 +1789,27 @@ def _compute_constraint_violations(params: dict) -> list[float]:
     ]
 
 
+def _get_ref_dirs(n_obj: int, target_pop: int) -> np.ndarray:
+    """Compute Das-Dennis reference directions closest to target population size.
+
+    NSGA-III requires reference directions on the objective simplex. The number of
+    directions is determined by n_partitions via C(p + n_obj - 1, n_obj - 1).
+    We find the largest p whose direction count does not exceed target_pop.
+    """
+    from math import comb
+
+    from pymoo.util.ref_dirs import get_reference_directions
+
+    best_p = 1
+    for p in range(1, 50):
+        n = comb(p + n_obj - 1, n_obj - 1)
+        if n <= target_pop:
+            best_p = p
+        else:
+            break
+    return get_reference_directions("das-dennis", n_obj, n_partitions=best_p)
+
+
 def run_market_optimization_fast(
     market: str,
     symbols: list[str],
@@ -1800,18 +1823,18 @@ def run_market_optimization_fast(
     cv_mode: str = "none",
     n_folds: int = CV_N_FOLDS,
 ) -> MarketResult:
-    """Run NSGA-II with fast evaluation + optional multiprocessing.
+    """Run NSGA-III with fast evaluation + optional multiprocessing.
 
     Args:
         cv_mode: Cross-validation mode.
             "none" — original behavior (all data, no CV).
-            "holdout" — NSGA-II trains on folds [0..K-2], post-hoc OOS on fold K-1.
-            "full" — NSGA-II objective = averaged OOS across all K folds.
+            "holdout" — trains on folds [0..K-2], post-hoc OOS on fold K-1.
+            "full" — objective = averaged OOS across all K folds.
         n_folds: Number of temporal folds for CV modes.
     """
     import multiprocessing as mp
 
-    from pymoo.algorithms.moo.nsga2 import NSGA2
+    from pymoo.algorithms.moo.nsga3 import NSGA3
     from pymoo.core.mixed import (
         MixedVariableDuplicateElimination,
         MixedVariableMating,
@@ -1904,8 +1927,11 @@ def run_market_optimization_fast(
 
     problem = BatchIndicatorProblem()
 
-    algorithm = NSGA2(
-        pop_size=pop_size,
+    ref_dirs = _get_ref_dirs(N_OBJECTIVES, pop_size)
+    actual_pop = len(ref_dirs)
+    algorithm = NSGA3(
+        ref_dirs=ref_dirs,
+        pop_size=actual_pop,
         sampling=MixedVariableSampling(),
         mating=MixedVariableMating(
             eliminate_duplicates=MixedVariableDuplicateElimination(),
@@ -1920,7 +1946,7 @@ def run_market_optimization_fast(
             f"  {mode_label.get(cv_mode, cv_mode)} Optimizing: "
             f"{market} ({len(symbols)} symbols, {n_workers} workers)"
         )
-        print(f"  Pop: {pop_size}, Gen: {n_gen}")
+        print(f"  Pop: {actual_pop} (ref_dirs for {N_OBJECTIVES} obj), Gen: {n_gen}")
         print(f"{'=' * 60}")
 
     callback = RestartOnStagnation()
@@ -2114,7 +2140,7 @@ def _decode_pymoo_solution(x_dict: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Phase 1: NSGA-II per market
+# Phase 1: NSGA-III per market
 # ---------------------------------------------------------------------------
 
 
@@ -2128,8 +2154,8 @@ def run_market_optimization(
     seed: int = DEFAULT_SEED,
     verbose: bool = True,
 ) -> MarketResult:
-    """Run NSGA-II optimization for one market."""
-    from pymoo.algorithms.moo.nsga2 import NSGA2
+    """Run NSGA-III optimization for one market."""
+    from pymoo.algorithms.moo.nsga3 import NSGA3
     from pymoo.core.mixed import (
         MixedVariableDuplicateElimination,
         MixedVariableMating,
@@ -2177,9 +2203,12 @@ def run_market_optimization(
 
     problem = IndicatorProblem()
 
-    # NSGA-II with mixed-variable operators (int + float)
-    algorithm = NSGA2(
-        pop_size=pop_size,
+    # NSGA-III with Das-Dennis reference directions (int + float mixed vars)
+    ref_dirs = _get_ref_dirs(N_OBJECTIVES, pop_size)
+    actual_pop = len(ref_dirs)
+    algorithm = NSGA3(
+        ref_dirs=ref_dirs,
+        pop_size=actual_pop,
         sampling=MixedVariableSampling(),
         mating=MixedVariableMating(
             eliminate_duplicates=MixedVariableDuplicateElimination(),
@@ -2190,7 +2219,7 @@ def run_market_optimization(
     if verbose:
         print(f"\n{'=' * 60}")
         print(f"  Optimizing market: {market} ({len(symbols)} symbols)")
-        print(f"  Pop size: {pop_size}, Generations: {n_gen}")
+        print(f"  Pop: {actual_pop} (ref_dirs for {N_OBJECTIVES} obj), Gen: {n_gen}")
         print(f"{'=' * 60}")
 
     callback = RestartOnStagnation()
@@ -2468,7 +2497,7 @@ def _run_one_market(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NSGA-II Indicator Parameter Optimizer")
+    parser = argparse.ArgumentParser(description="NSGA-III Indicator Parameter Optimizer")
     parser.add_argument(
         "--market",
         type=str,
@@ -2521,7 +2550,7 @@ def main() -> None:
     parser.add_argument(
         "--cv-full",
         action="store_true",
-        help="Enable full CPCV: NSGA-II objective = averaged OOS across K folds (~5x slower)",
+        help="Enable full CPCV: NSGA-III objective = averaged OOS across K folds (~5x slower)",
     )
     parser.add_argument(
         "--n-folds",
