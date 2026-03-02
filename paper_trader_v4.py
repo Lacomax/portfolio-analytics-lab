@@ -37,6 +37,7 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any
 
 try:
     import filelock
@@ -170,6 +171,17 @@ _PORTFOLIO_ENTRY_CONFIG: dict[str, dict] = {
     },
     "max": {"method": "can_enter_max", "use_df": True, "smart": False, "carver": True},
 }
+
+
+def _should_init_ib(config: TradingConfig, portfolio_names: list[str]) -> bool:
+    """Check if any portfolio requires IB executor.
+
+    Returns True if ib_executor_enabled is True AND at least one portfolio
+    has executor set to 'ib' or 'both'.
+    """
+    if not config.ib_executor_enabled:
+        return False
+    return any(config.get_executor(p) in ("ib", "both") for p in portfolio_names)
 
 
 # =============================================================================
@@ -361,6 +373,48 @@ class PaperTraderV4:
         )
         self._logger.info("Loaded %s validated symbols", len(self.validated_symbols))
         self._logger.info("Circuit breakers: %s", "enabled" if cb_enabled else "disabled")
+
+        # Executor dispatch (unified executor support)
+        self._ib_executor: Any = None
+        if _should_init_ib(self.config, list(self.portfolios.keys())):
+            self._init_ib_connection()
+
+    def _init_ib_connection(self) -> None:
+        """Initialize IB connection for portfolios with executor: both/ib."""
+        try:
+            from src.ib_live.ib_executor import IBExecutor
+            from src.ibkr.connector import IBKRConnector
+
+            connector = IBKRConnector(
+                host=self.config.ib_executor_host,
+                port=self.config.ib_executor_port,
+                client_id=self.config.ib_executor_client_id,
+            )
+            if not connector.connect():
+                self._logger.warning(
+                    "IB connection failed -- IB executor disabled for this session"
+                )
+                return
+
+            self._ib_executor = IBExecutor(
+                connector=connector,
+                order_manager=None,  # Will be set up in Phase 2
+                order_monitor=None,  # Will be set up in Phase 2
+                contract_cache={},
+                config=self.config,
+                portfolio_name="",  # Set per-entry
+                dry_run=self.config.ib_executor_dry_run,
+            )
+            self._logger.info(
+                "IB executor initialized (host=%s, port=%d)",
+                self.config.ib_executor_host,
+                self.config.ib_executor_port,
+            )
+        except ImportError:
+            self._logger.info("IB modules not available -- IB executor disabled")
+        except Exception as e:
+            self._logger.error("Failed to init IB executor: %s", e, exc_info=True)
+            self._ib_executor = None
 
     def _load_validated_symbols(self) -> dict[str, str]:
         """Load validated symbols with their timeframes (crypto excluded)."""
@@ -627,6 +681,46 @@ class PaperTraderV4:
                             )
                             if entered:
                                 pf_cycle.append(symbol)
+
+                                # IB executor dispatch for dual-tracking portfolios
+                                if self._ib_executor is not None and self.config.get_executor(
+                                    pname.upper()
+                                ) in ("ib", "both"):
+                                    ib_result = self._ib_executor.enter(
+                                        symbol=symbol,
+                                        direction=signal_item.get("direction", "long"),
+                                        shares=signal_item.get("shares", 0),
+                                        entry_price=signal_item.get("entry_price", 0.0),
+                                        stop_loss=signal_item.get("stop_loss", 0.0),
+                                        target=signal_item.get("target", 0.0),
+                                        signal=signal_item,
+                                    )
+                                    pos = portfolio.positions.get(symbol)
+                                    if pos and ib_result.success:
+                                        pos.ib_execution = {
+                                            "fill_price": ib_result.fill_price,
+                                            "fill_shares": ib_result.fill_shares,
+                                            "commission": ib_result.commission,
+                                            "parent_order_id": (ib_result.order_ids or {}).get(
+                                                "parent"
+                                            ),
+                                            "stop_order_id": (ib_result.order_ids or {}).get("sl"),
+                                            "target_order_id": (ib_result.order_ids or {}).get(
+                                                "tp"
+                                            ),
+                                            "current_stop": signal_item.get("stop_loss", 0.0),
+                                            "status": "OPEN",
+                                        }
+                                    elif pos and not ib_result.success:
+                                        pos.ib_execution = {
+                                            "status": "FAILED",
+                                            "error": ib_result.error,
+                                        }
+                                        self._logger.warning(
+                                            "IB entry failed for %s: %s (paper position stands)",
+                                            symbol,
+                                            ib_result.error,
+                                        )
                         else:
                             self._log_decision("SKIP", pname.upper(), symbol, decision.reason)
 

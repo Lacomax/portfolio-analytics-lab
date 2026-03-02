@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 from src.core.executor import ExecutorResult
 from src.core.trading_config import TradingConfig
 from src.core.types import Position
@@ -128,3 +130,58 @@ class TestExecutorConfig:
         config = TradingConfig.from_config_yaml()
         assert config.get_executor("conservative") == "paper"
         assert config.get_executor("Conservative") == "paper"
+
+
+class TestShouldInitIB:
+    """Test _should_init_ib() helper function."""
+
+    def test_paper_only_no_ib(self):
+        config = MagicMock()
+        config.get_executor.return_value = "paper"
+        config.ib_executor_enabled = False
+        from paper_trader_v4 import _should_init_ib
+
+        assert (
+            _should_init_ib(config, ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]) is False
+        )
+
+    def test_both_portfolio_triggers_ib(self):
+        config = MagicMock()
+        config.get_executor.side_effect = lambda p: "both" if p == "CARVER" else "paper"
+        config.ib_executor_enabled = True
+        from paper_trader_v4 import _should_init_ib
+
+        assert _should_init_ib(config, ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]) is True
+
+    def test_ib_disabled_overrides_both(self):
+        config = MagicMock()
+        config.get_executor.return_value = "both"
+        config.ib_executor_enabled = False
+        from paper_trader_v4 import _should_init_ib
+
+        assert _should_init_ib(config, ["CARVER"]) is False
+
+    def test_ib_executor_only(self):
+        config = MagicMock()
+        config.get_executor.return_value = "ib"
+        config.ib_executor_enabled = True
+        from paper_trader_v4 import _should_init_ib
+
+        assert _should_init_ib(config, ["CARVER"]) is True
+
+    def test_empty_portfolio_list(self):
+        config = MagicMock()
+        config.ib_executor_enabled = True
+        from paper_trader_v4 import _should_init_ib
+
+        assert _should_init_ib(config, []) is False
+
+    def test_all_paper_with_ib_enabled(self):
+        config = MagicMock()
+        config.get_executor.return_value = "paper"
+        config.ib_executor_enabled = True
+        from paper_trader_v4 import _should_init_ib
+
+        assert (
+            _should_init_ib(config, ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]) is False
+        )
