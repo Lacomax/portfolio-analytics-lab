@@ -16,6 +16,7 @@ Usage:
     python daemon_watchdog.py --stop-all   # Stop all daemons
     python daemon_watchdog.py --restart <name>  # Restart specific daemon
     python daemon_watchdog.py --restart-all     # Restart all daemons
+    python daemon_watchdog.py --reset-portfolios  # Reset V4 paper portfolios to $10K
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from src.utils.file_io import safe_read_json
+from src.utils.file_io import safe_read_json, safe_write_json
 
 # Configure logging
 logging.basicConfig(
@@ -1040,6 +1041,99 @@ def check_existing_processes() -> dict[str, dict]:
     return status
 
 
+def _reset_v4_portfolios() -> None:
+    """Reset all V4 paper portfolios: stop daemon, clear state, restart.
+
+    Steps:
+    1. Kill paper_trader_v4 PID from heartbeat
+    2. Delete portfolio state (data/paper_trading_v4.json)
+    3. Delete decision log (data/v4_decisions.jsonl)
+    4. Reset circuit breaker to fresh $10K equity
+    5. Remove STOP_TRADING kill switch if present
+    6. Restart paper_trader_v4 daemon
+    """
+    base = Path(__file__).parent
+    print("\n=== RESET V4 PAPER PORTFOLIOS ===\n")
+
+    # Step 1: Kill paper_trader_v4 if running
+    heartbeat_file = HEARTBEAT_FILES["paper_trader_v4"]
+    if heartbeat_file.exists():
+        data = safe_read_json(heartbeat_file)
+        pid = int(data.get("pid", 0)) if data else 0
+        if pid and _is_pid_alive(pid):
+            print(f"  [1/6] Stopping paper_trader_v4 (PID {pid})...")
+            try:
+                if platform.system() == "Windows":
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(pid)],
+                        capture_output=True,
+                        timeout=5,
+                        check=False,
+                    )
+                else:
+                    os.kill(pid, signal.SIGTERM)
+                time.sleep(2)
+            except Exception as e:
+                print(f"    Warning: could not kill PID {pid}: {e}")
+        else:
+            print("  [1/6] paper_trader_v4 not running (skip)")
+    else:
+        print("  [1/6] No heartbeat found (skip)")
+
+    # Step 2: Delete portfolio state
+    state_file = base / "data" / "paper_trading_v4.json"
+    if state_file.exists():
+        state_file.unlink()
+        print(f"  [2/6] Deleted {state_file.name}")
+    else:
+        print(f"  [2/6] {state_file.name} not found (skip)")
+
+    # Step 3: Delete decision log
+    decisions_file = base / "data" / "v4_decisions.jsonl"
+    if decisions_file.exists():
+        decisions_file.unlink()
+        print(f"  [3/6] Deleted {decisions_file.name}")
+    else:
+        print(f"  [3/6] {decisions_file.name} not found (skip)")
+
+    # Step 4: Reset circuit breaker to fresh $10K
+    cb_file = base / "data" / "circuit_breaker_state.json"
+    now_iso = datetime.now(tz=UTC).isoformat()
+    fresh_cb = {
+        "day_start_equity": 10000.0,
+        "week_start_equity": 10000.0,
+        "peak_equity": 10000.0,
+        "day_start_timestamp": now_iso,
+        "week_start_timestamp": now_iso,
+        "halted_until": None,
+        "halt_reason": None,
+        "halt_breaker": None,
+        "trip_history": [],
+        "saved_at": now_iso,
+    }
+    success = safe_write_json(cb_file, fresh_cb, timeout=10.0, indent=2)
+    if success:
+        print("  [4/6] Reset circuit_breaker_state.json ($10K)")
+    else:
+        print("  [4/6] WARNING: Failed to write circuit_breaker_state.json")
+
+    # Step 5: Remove kill switch
+    if KILL_SWITCH_FILE.exists():
+        KILL_SWITCH_FILE.unlink()
+        print("  [5/6] Removed STOP_TRADING kill switch")
+    else:
+        print("  [5/6] No STOP_TRADING file (skip)")
+
+    # Step 6: Restart paper_trader_v4
+    print("  [6/6] Starting paper_trader_v4...")
+    watchdog = DaemonWatchdog()
+    watchdog.start_daemon("paper_trader_v4", skip_kill=True)
+    print("  [6/6] paper_trader_v4 started")
+
+    print("\n=== RESET COMPLETE ===")
+    print("All 5 portfolios reset to $10K. Decision log cleared.")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Daemon Watchdog - Auto-restart for Trading Daemons"
@@ -1063,6 +1157,11 @@ def main():
         "--health-check",
         action="store_true",
         help="Run comprehensive health check (disk, memory, daemons)",
+    )
+    parser.add_argument(
+        "--reset-portfolios",
+        action="store_true",
+        help="Reset all V4 paper portfolios (stop, clear state+cooling+CB, restart)",
     )
 
     args = parser.parse_args()
@@ -1229,6 +1328,10 @@ def main():
             print("HEALTH CHECK: ALL OK")
             print("=" * 60)
 
+        return
+
+    if args.reset_portfolios:
+        _reset_v4_portfolios()
         return
 
     if args.stop_all:
