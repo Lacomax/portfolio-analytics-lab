@@ -14,9 +14,10 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# TTL cache: {symbol: (result, timestamp)} — only caches non-None results
-_sector_cache: dict[str, tuple[str, float]] = {}
+# TTL cache: {symbol: (result, timestamp)} — caches both positive and negative results
+_sector_cache: dict[str, tuple[str | None, float]] = {}
 _SECTOR_CACHE_TTL = 86400  # 24 hours (sector mappings are stable)
+_NEGATIVE_CACHE_TTL = 21600  # 6 hours (symbols with no sector data, e.g. ETFs)
 
 # Persistent disk cache file
 _DISK_CACHE_FILE = Path(__file__).parent.parent.parent / "data" / "sector_cache.json"
@@ -83,9 +84,7 @@ def _load_disk_cache() -> None:
     from src.utils.file_io import safe_read_json
 
     try:
-        data: dict[str, object] | None = safe_read_json(
-            str(_DISK_CACHE_FILE), default=None
-        )
+        data: dict[str, object] | None = safe_read_json(str(_DISK_CACHE_FILE), default=None)
         if not data or not isinstance(data, dict):
             return
 
@@ -119,9 +118,7 @@ def _save_to_disk_cache(symbol: str, etf: str, timestamp: float) -> None:
     from src.utils.file_io import safe_read_json, safe_write_json
 
     try:
-        data: dict[str, object] = (
-            safe_read_json(str(_DISK_CACHE_FILE), default={}) or {}
-        )
+        data: dict[str, object] = safe_read_json(str(_DISK_CACHE_FILE), default={}) or {}
         data[symbol] = {"etf": etf, "timestamp": timestamp}
         safe_write_json(str(_DISK_CACHE_FILE), data)
     except Exception as e:
@@ -136,8 +133,8 @@ def auto_map_sector(symbol: str) -> str | None:
     """
     Auto-map symbol to sector proxy ETF using yfinance metadata.
 
-    Uses TTL cache (24h) to avoid repeated API calls. Only caches
-    successful lookups — failed lookups retry on next call.
+    Uses TTL cache (24h positive, 6h negative) to avoid repeated API calls.
+    Both successful and failed lookups are cached to prevent hammering Yahoo.
 
     Skips IB-format tickers (-FUT, -FX, -CFD) that will never
     have Yahoo sector data.
@@ -156,11 +153,12 @@ def auto_map_sector(symbol: str) -> str | None:
     if any(symbol.endswith(suffix) for suffix in _IB_ONLY_SUFFIXES):
         return None
 
-    # Check TTL cache first
+    # Check TTL cache first (positive results use full TTL, negative use shorter TTL)
     now = time.time()
     if symbol in _sector_cache:
         cached_result, cached_time = _sector_cache[symbol]
-        if now - cached_time < _SECTOR_CACHE_TTL:
+        ttl = _SECTOR_CACHE_TTL if cached_result is not None else _NEGATIVE_CACHE_TTL
+        if now - cached_time < ttl:
             return cached_result
     try:
         # Lazy import to avoid circular dependency
@@ -172,6 +170,7 @@ def auto_map_sector(symbol: str) -> str | None:
 
         if not info:
             logger.warning(f"Empty info for {symbol}, cannot auto-map")
+            _sector_cache[symbol] = (None, now)
             return None
 
         # Priority 1: Industry (more specific)
@@ -189,9 +188,7 @@ def auto_map_sector(symbol: str) -> str | None:
                 for industry_key, etf in YFINANCE_INDUSTRY_TO_ETF.items():
                     if industry_key.lower() in industry.lower():
                         result = etf
-                        logger.debug(
-                            f"Auto-mapped {symbol} -> {etf} (industry match: {industry})"
-                        )
+                        logger.debug(f"Auto-mapped {symbol} -> {etf} (industry match: {industry})")
                         break
 
         # Priority 2: Sector (broader)
@@ -205,17 +202,20 @@ def auto_map_sector(symbol: str) -> str | None:
             _save_to_disk_cache(symbol, result, now)
             return result
 
-        # No mapping found
+        # No mapping found — cache negative result to avoid repeated lookups
+        _sector_cache[symbol] = (None, now)
         if sector or industry:
-            logger.info(
-                f"No ETF mapping for {symbol} (sector: {sector}, industry: {industry})"
-            )
+            logger.info(f"No ETF mapping for {symbol} (sector: {sector}, industry: {industry})")
         else:
-            logger.info(f"No sector/industry metadata for {symbol}")
+            logger.debug(
+                f"No sector/industry metadata for {symbol} (cached {_NEGATIVE_CACHE_TTL}s)"
+            )
 
         return None
 
     except Exception as e:
+        # Cache network/API failures too (shorter TTL) to avoid hammering Yahoo
+        _sector_cache[symbol] = (None, now)
         logger.warning(f"Auto-mapping failed for {symbol}: {e}")
         return None
 
@@ -248,9 +248,7 @@ def get_cache_info() -> dict[str, int | float]:
         Dictionary with cache size and TTL
     """
     now = time.time()
-    valid = sum(
-        1 for _, (__, ts) in _sector_cache.items() if now - ts < _SECTOR_CACHE_TTL
-    )
+    valid = sum(1 for _, (__, ts) in _sector_cache.items() if now - ts < _SECTOR_CACHE_TTL)
     disk_size = 0
     if _DISK_CACHE_FILE.exists():
         try:
