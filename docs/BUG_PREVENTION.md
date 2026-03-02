@@ -1357,6 +1357,26 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Rule**: Never merge unevaluated `Population` objects into `algorithm.pop`. The `Evaluator().eval()` call is mandatory. This applies to any pymoo version — the survival operator always expects homogeneous `F` arrays.
 
+## 121. Telegram Unsent Notification Flood Loop (v3.103.0)
+
+- **Pattern**: When Telegram flood control hits (HTTP 429 / RetryAfter), `_send_with_retry` fails and the scheduler calls `persist_unsent_notification()` to save the message for retry. On the next 30-second check cycle, `get_unsent_notifications()` loads ALL persisted messages and retries them in a burst. If the flood control window has not expired, ALL messages fail again and are ALL re-persisted. This creates an amplifying loop: N unsent messages generate N flood errors per cycle, each re-persisted, forever.
+- **Severity**: HIGH — 250 queued messages produced 3,901 flood errors in one day. Log files grow uncontrollably, Telegram rate limit never clears, and legitimate notifications are blocked.
+- **When it triggers**: Any time many notifications queue up simultaneously (e.g., daemon restart with 5 portfolios x 10 positions = 50 status messages, or batch signal alerts during volatile market open).
+- **Fix**: (1) Rate-limit unsent retries to max 3 per cycle with exponential backoff between retries. (2) Drop messages older than `_UNSENT_MAX_AGE_SECONDS` (1h) instead of retrying. (3) On RetryAfter, respect the `retry_after` field from the Telegram API response and skip ALL sends until that time elapses.
+- **Rule**: Any retry-on-failure mechanism that re-persists failures for the same retry queue creates a potential infinite loop. Always cap retries per cycle AND enforce a cooldown that respects the upstream rate limit.
+
+## 122. Config 4-File Sync Extends to ib_executor Section (v3.103.0)
+
+- **Pattern**: The unified executor architecture added `ib_executor` as a new top-level section in `config.yaml` with 8 fields (enabled, host, port, client_id, bracket_order_timeout, contract_cache_ttl, use_native_trailing, dry_run) plus per-portfolio `executor: paper | ib | both` keys. All 4 config sync points must be updated:
+  1. `config.yaml` — `ib_executor:` section + `executor:` per portfolio
+  2. `src/config/dataclasses.py` — `IBExecutorConfig` frozen dataclass
+  3. `src/config/loader.py` — `ib_executor` property + `_known_sections` set
+  4. `src/core/trading_config.py` — `ib_executor_*` fields + `get_executor()` method + `_from_raw_dict()` parsing
+- **Severity**: MEDIUM — Missing a sync point means the field silently falls back to its default value. For `ib_executor_enabled`, the default is `False`, so IB execution silently disables itself. For `dry_run`, the default is `False`, so a missing sync could cause real orders when dry-run was intended.
+- **When it triggers**: Adding new fields to the `ib_executor` section or changing defaults.
+- **Fix**: Follow the existing 4-file sync pattern (Bug #1). Search all 4 files for `ib_executor` before declaring a config change complete.
+- **Rule**: The 4-file config sync rule (Bug #1) now covers `ib_executor` in addition to all other config sections. When adding ANY config field, grep all 4 files for the section name to verify consistency.
+
 ---
 
 ## Test Conventions
@@ -1448,6 +1468,8 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] New `.L` symbols: checked Yahoo `fast_info.currency` — GBP (pounds, fx=1.27) vs GBp (pence, fx=0.0127)?
 - [ ] User-facing `strftime()` calls convert to `Europe/Berlin` via `astimezone(munich_tz)` first?
 - [ ] P&L display: `Trade.pnl` used as GROSS (never `trade.pnl + fees`)?
+- [ ] New `ib_executor` config fields synced across all 4 files (config.yaml, dataclasses.py, loader.py, trading_config.py)?
+- [ ] Notification retry mechanisms capped per cycle (no unbounded retry-persist loops)?
 
 ## 72. ib_async.Forex() Positional Argument Trap (v3.82.0)
 

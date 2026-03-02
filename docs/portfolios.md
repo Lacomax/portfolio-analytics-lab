@@ -2,10 +2,10 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-02-27**: Reflects v3.100.1 (native IB trailing stops v3.95.0, adaptive algo entries v3.94.0, 424 total / 416 active validated symbols).
+**Updated 2026-03-02**: Reflects v3.103.0 (unified executor architecture, 424 total / 416 active validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
-V4 runs **five portfolios** simultaneously to compare different trading approaches:
+V4 runs **five portfolios** simultaneously to compare different trading approaches. Each portfolio can independently route execution via `executor: paper | ib | both` in `config.yaml` (see [docs/configuration.md](configuration.md#unified-ib-executor-v3-1030)).
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
@@ -84,9 +84,11 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 | **Stop ATR min** | 4.5 | 3.0 | 3.0 | 4.5 | 3.0 |
 | **Max entries/day** | - | - | 6 | 6 | - |
 
-### IB Live V4: Native Trailing Stops (v3.95.0)
+### IB Live: Native Trailing Stops (v3.95.0)
 
-For live trading via `ib_live_v4.py`, stocks, ETFs, and futures use **IB-native `TRAIL` bracket orders** instead of software-managed stop orders. Spot crypto remains software-managed (IB does not support bracket orders for crypto).
+For live trading via the unified executor (`executor: both` in config.yaml), stocks, ETFs, and futures use **IB-native `TRAIL` bracket orders** instead of software-managed stop orders. Spot crypto remains software-managed (IB does not support bracket orders for crypto).
+
+> **Note (v3.103.0)**: `ib_live_v4.py` is deprecated. IB execution is now routed through `paper_trader_v4.py` via the unified executor. Set `executor: both` per portfolio and `ib_executor.enabled: true` in config.yaml.
 
 | Behavior | Description |
 |----------|-------------|
@@ -98,7 +100,7 @@ For live trading via `ib_live_v4.py`, stocks, ETFs, and futures use **IB-native 
 
 **Why it matters**: Eliminates the 60-second software polling gap — IB's server tracks the trailing stop in real time.
 
-### IB Live V4: Adaptive Algo Entries (v3.94.0)
+### IB Live: Adaptive Algo Entries (v3.94.0)
 
 Entry orders for stocks, ETFs, and futures use IB's `Adaptive` algo strategy for better fill prices. IB works the bid-ask spread automatically; `lmtPrice` acts as a safety price cap. Spot crypto stays `MARKET` (no algo support).
 

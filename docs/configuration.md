@@ -695,21 +695,25 @@ entry:
   conservative:
     min_quality: "GOOD"          # EXCELLENT or GOOD required
     min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
+    executor: paper              # paper | ib | both (v3.103.0 unified executor)
 
   # HYBRID: CARVER (stocks) + SMART (crypto)
   hybrid:
     min_quality: "GOOD"
     min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
+    executor: paper              # paper | ib | both
 
   # SMART: CON filters + A1-A5 enhancements
   smart:
     min_quality: "GOOD"
     min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
+    executor: paper              # paper | ib | both
 
   # CARVER: ATR sizing + Half-Kelly + Regime
   carver:
     min_quality: "GOOD"
     min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
+    executor: paper              # paper | ib | both  (change to 'both' for IB execution)
 
   # Common filter for all portfolios
   min_risk_reward: 1.2           # Minimum Risk:Reward ratio (was 1.1, then 1.0)
@@ -1408,6 +1412,7 @@ MAX is the CPCV-optimized portfolio with differentiated parameters for crypto vs
 ```yaml
 max:
   enabled: true
+  executor: paper                     # paper | ib | both (v3.103.0 unified executor)
 
   # Entry thresholds (per asset class)
   entry:
@@ -1518,6 +1523,78 @@ class MaxConfig:
     stock_max_hold_hours: int = 48
     use_carver_sizing: bool = True
 ```
+
+---
+
+## Unified IB Executor (v3.103.0)
+
+Controls whether portfolios route entries and exits through Interactive Brokers. The unified executor replaces the standalone `ib_live_v4.py` daemon with per-portfolio execution routing inside `paper_trader_v4.py`.
+
+### Per-Portfolio Executor Field
+
+Each portfolio has an `executor` field in its `entry:` section (or `max:` section for MAX):
+
+| Value | Behavior |
+|-------|----------|
+| `paper` | Paper trading only (default). Entries/exits update JSON state file. |
+| `ib` | IB execution only. Orders placed via IB API; paper state not updated. |
+| `both` | Dual tracking. Paper state updated AND IB orders placed. Enables TCA comparison. |
+
+### ib_executor Section
+
+```yaml
+ib_executor:
+  enabled: false                      # Master switch for IB execution
+  host: "127.0.0.1"                   # IB TWS/Gateway host
+  port: 7497                          # 7497=TWS Paper, 7496=TWS Live, 4002=Gateway Paper
+  client_id: 10                       # IB client ID (fixed, with zombie wait)
+  bracket_order_timeout: 30           # Seconds to wait for bracket child IDs
+  contract_cache_ttl: 86400           # Cache qualified contracts for 24h
+  use_native_trailing: false          # Use IB TRAIL orders for stops
+  dry_run: false                      # Log decisions but don't place orders
+```
+
+**Important**: Even if a portfolio has `executor: both`, orders are only placed if `ib_executor.enabled: true`. The master switch takes precedence.
+
+### Dataclass
+
+```python
+# src/config/dataclasses.py
+@dataclass(frozen=True)
+class IBExecutorConfig:
+    enabled: bool = False
+    host: str = "127.0.0.1"
+    port: int = 7497
+    client_id: int = 10
+    bracket_order_timeout: int = 30
+    contract_cache_ttl: int = 86400
+    use_native_trailing: bool = False
+    dry_run: bool = False
+```
+
+### Architecture
+
+The unified executor uses the **Strategy pattern** via `BaseExecutor` protocol (`src/core/executor.py`):
+
+| Component | File | Responsibility |
+|-----------|------|----------------|
+| `BaseExecutor` | `src/core/executor.py` | Protocol: `enter()`, `exit()`, `modify_stop()` |
+| `ExecutorResult` | `src/core/executor.py` | Standardized return: fill_price, fill_shares, commission, order_ids |
+| `PaperExecutor` | `src/paper_trading/paper_executor.py` | JSON state file updates |
+| `IBExecutor` | `src/ib_live/ib_executor.py` | IB API order placement + bracket orders |
+| `reconciler` | `src/ib_live/reconciler.py` | Startup IB vs paper position reconciliation |
+
+When `executor: both`, `paper_trader_v4.py` calls `PaperExecutor.enter()` first (paper state), then `IBExecutor.enter()` (IB API). The `ib_execution` dict on the Position records real IB fill prices and order IDs for TCA comparison.
+
+### Startup Reconciliation
+
+On startup with `ib_executor.enabled: true`, the reconciler compares paper positions against IB positions:
+
+| State | Paper | IB | Action |
+|-------|-------|-----|--------|
+| SYNC | Has position | Has position | Normal — verify sizes match |
+| CLOSE_PAPER | Has position | No position | Close paper position (IB already exited) |
+| ORPHAN_IB | No position | Has position | Log warning — manual review needed |
 
 ---
 

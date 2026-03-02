@@ -1,15 +1,16 @@
-# Trading Bot v3.102.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.103.0 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-01. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-02. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.100.1 --- Complete Pipeline Workflow**
+**Trading Bot v3.103.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
+- **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
 - 416 active symbols across 8 market types (long + short strategies)
 - 5 portfolios: CONSERVATIVE, HYBRID, SMART, CARVER, MAX
 - $10,000 initial capital per portfolio
@@ -35,13 +36,27 @@
 |  VIX / Heat / DD  |     |  Trailing stops   |     |  Futures / CFD /  |
 |  Correlation      |     |  Partial exits    |     |  Forex sizing     |
 +-------------------+     +-------------------+     +-------------------+
+                                   |
+                                   v
+                          +-------------------+
+                          | EXECUTOR DISPATCH | (v3.103.0)
+                          | paper | ib | both |
+                          | PaperExecutor     |
+                          | IBExecutor        |
+                          +-------------------+
 ```
+
+**Unified Executor Architecture (v3.103.0)**: `paper_trader_v4.py` is the sole decision engine.
+Each portfolio has a configurable `executor: paper | ib | both` setting. When `executor: both`,
+entries and exits are dispatched to both `PaperExecutor` (JSON state) and `IBExecutor` (IB API)
+simultaneously. IB-backed positions carry an `ib_execution` dict for TCA tracking (real fill
+prices, commissions, order IDs). `ib_live_v4.py` is **deprecated** (archived).
 
 **Key Files**:
 
 | Stage | File | LOC |
 |-------|------|-----|
-| Scan Loop | `paper_trader_v4.py` | 961 |
+| Scan Loop + Decision Engine | `paper_trader_v4.py` | ~1,000 |
 | Scanner | `src/paper_trading/scanner.py` | ~400 |
 | Signal Scorer | `src/signals/unified_scorer.py` | ~900 |
 | CFD Index Scorer | `src/signals/cfd_scorer.py` | ~260 |
@@ -49,6 +64,10 @@
 | Position Sizer | `src/core/position_sizer.py` | ~300 |
 | Exit Engine | `src/core/exit_engine.py` | ~460 |
 | Exit Pipeline | `src/paper_trading/exit_pipeline.py` | ~1,000 |
+| Executor Protocol | `src/core/executor.py` | ~80 |
+| Paper Executor | `src/paper_trading/paper_executor.py` | ~120 |
+| IB Executor | `src/ib_live/ib_executor.py` | ~300 |
+| IB Reconciler | `src/ib_live/reconciler.py` | ~200 |
 | Circuit Breaker | `src/risk/circuit_breaker.py` | ~720 |
 | Config | `config.yaml` | ~1,400 |
 
@@ -87,6 +106,9 @@ run_cycle() Step Order:
   6. Save State      (Flush portfolio state to data/paper_trading_v4.json)
   7. Scan Signals    (Batch-fetch OHLCV, score all 416 symbols)
   8. Try Entries     (Per signal x per portfolio, sorted by |score| desc)
+     └─ Executor dispatch: paper → PaperExecutor (JSON state)
+                           ib    → IBExecutor (IB API + bracket orders)
+                           both  → PaperExecutor + IBExecutor in parallel
   9. Save State      (Final state flush)
 ```
 
@@ -1124,9 +1146,9 @@ Logic: When trail stop hit, check for opposing signal. If NO opposing signal (ab
 
 **ALL 5 layers must pass** to hold overnight. Any failure -> force EOD close.
 
-**IB Live Parity** (v3.86.0+): IB Live V4 now uses the same 5-layer overnight holding
-logic as the paper trader (enabled + Mon-Thu + P&L >= -2% + VIX <= 30). Previously IB Live
-did not have overnight hold checks.
+**IB Execution Parity** (v3.86.0+, unified in v3.103.0): IB execution uses the same 5-layer
+overnight holding logic (enabled + Mon-Thu + P&L >= -2% + VIX <= 30). Since v3.103.0, this
+is automatic because `paper_trader_v4.py` is the sole decision engine for both paper and IB.
 
 **Overnight Financing Estimates** (v3.100.6): Positions held overnight incur estimated financing costs, computed by `count_overnights()` and `calculate_overnight_fee()` in `src/core/commission.py`. Rates are configurable per asset type under `config.yaml: overnight_holding.overnight_financing`:
 
@@ -1184,7 +1206,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.100.1 --- COMPLETE PIPELINE
+                    TRADING BOT v3.103.0 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)
@@ -1221,6 +1243,13 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 +-----------------------------------------------------------------------------+
   |
   v
++--[4b. EXECUTOR DISPATCH (v3.103.0)]----------------------------------------+
+|  Per-portfolio: executor=paper | ib | both                                  |
+|  PaperExecutor: JSON state write | IBExecutor: IB API bracket orders       |
+|  Both: parallel dispatch, ib_execution dict for TCA tracking               |
++-----------------------------------------------------------------------------+
+  |
+  v
 +--[5. EXIT ENGINE]------------------------------------------------------------+
 |  8-priority check: Stop -> Time(96h/24h/720h) -> Breakeven -> Trail -> Tgt |
 |  Trail: ratchet-only, ATR mult per-portfolio (1.0x-3.0x)                    |
@@ -1242,20 +1271,30 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 
 ---
 
-## Slide 46: IB Live V4 --- Entry Flow + 3-Layer Stop Protection
+## Slide 46: IB Execution --- Unified Executor + 3-Layer Stop Protection
 
-**Entry Flow** (`src/ib_live/entry_executor.py`):
+> **v3.103.0**: IB execution is now handled by `IBExecutor` (adapter over `src/ib_live/entry_executor.py`)
+> dispatched from `paper_trader_v4.py`. The standalone `ib_live_v4.py` daemon is **deprecated**.
 
-1. Signal passes all 26 entry filters (same as paper trader)
-2. Contract prequalification with scoped timeout (`reqContractDetails` + `whatIf` margin check). `RequestTimeout=10` per call; early abort after 10 consecutive failures (v3.100.0, Bug #113). Auto-recovery on `secdefil` reconnect (Error 2158).
-3. **Stop direction guard (v3.91.0, Bug #106)**: Rejects if `stop_loss >= entry_price` for LONG or `stop_loss <= entry_price` for SHORT. Prevents the bracket SELL STP from triggering immediately on fill, which would close the position and potentially create an unintended SHORT.
-4. Tick-size rounding (`round_to_tick_protective` -- rounds stop away from price)
-5. **Adaptive algo entry (v3.94.0)**: Non-crypto entries use IB `Adaptive` algo (`algoStrategy='Adaptive'`, priority `Normal`). IB works the bid-ask spread; `lmtPrice` acts as safety cap. Timeout: 45s, then fallback to MKT. Crypto stays MKT (no algo support). Config: `use_adaptive_orders: true`, `adaptive_timeout: 45`.
-6. Place bracket order: parent Adaptive LMT + child stop. Stop type depends on `use_native_trailing` (see below).
-7. `wait_for_fill()` -- blocks until parent order fills (async safety, Bug Prevention #5)
-8. **Real commission capture (v3.96.0)**: After fill, `get_real_commission()` extracts actual commission from `trade.fills[].commissionReport` (2s timeout, filters IB sentinel 1e308). Overwrites estimated commission on Position when available. Config: `use_real_commissions: true`.
-9. Track stop order in OrderMonitor (Layer 2)
-10. Write state to `data/ib_live_v4.json`
+**Entry Flow** (via `IBExecutor.execute_entry()` -> `src/ib_live/entry_executor.py`):
+
+1. Signal passes all 26 entry filters in `paper_trader_v4.py` (single decision engine)
+2. `paper_trader_v4.py` dispatches to executor based on portfolio config (`executor: paper | ib | both`)
+3. Contract prequalification with scoped timeout (`reqContractDetails` + `whatIf` margin check). `RequestTimeout=10` per call; early abort after 10 consecutive failures (v3.100.0, Bug #113). Auto-recovery on `secdefil` reconnect (Error 2158).
+4. **Stop direction guard (v3.91.0, Bug #106)**: Rejects if `stop_loss >= entry_price` for LONG or `stop_loss <= entry_price` for SHORT. Prevents the bracket SELL STP from triggering immediately on fill, which would close the position and potentially create an unintended SHORT.
+5. Tick-size rounding (`round_to_tick_protective` -- rounds stop away from price)
+6. **Adaptive algo entry (v3.94.0)**: Non-crypto entries use IB `Adaptive` algo (`algoStrategy='Adaptive'`, priority `Normal`). IB works the bid-ask spread; `lmtPrice` acts as safety cap. Timeout: 45s, then fallback to MKT. Crypto stays MKT (no algo support). Config: `use_adaptive_orders: true`, `adaptive_timeout: 45`.
+7. Place bracket order: parent Adaptive LMT + child stop. Stop type depends on `use_native_trailing` (see below).
+8. `wait_for_fill()` -- blocks until parent order fills (async safety, Bug Prevention #5)
+9. **Real commission capture (v3.96.0)**: After fill, `get_real_commission()` extracts actual commission from `trade.fills[].commissionReport` (2s timeout, filters IB sentinel 1e308). Overwrites estimated commission on Position when available. Config: `use_real_commissions: true`.
+10. `ExecutorResult` returned with fill_price, fill_shares, commission, order_ids
+11. Paper position updated with `ib_execution` dict (real fill data for TCA tracking)
+12. Track stop order in OrderMonitor (Layer 2)
+13. Write state to `data/paper_trading_v4.json` (unified state file)
+
+**Startup Reconciliation (v3.103.0)**: `src/ib_live/reconciler.py` compares paper vs IB positions
+on startup. Three outcomes: SYNC (paper matches IB), CLOSE_PAPER (paper position has no IB
+counterpart -- close it), ORPHAN_IB (IB position not tracked in paper -- log warning).
 
 **Native IB Trailing Stops (v3.95.0)**:
 
@@ -1297,8 +1336,6 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 
 **Conditional Orders with PriceCondition (v3.98.0)**: When a signal's current price is >N% from the entry level, a dormant LMT order with IB `PriceCondition` is placed instead of an immediate entry. Order sits idle until trigger price is touched, then executes with bracket children (SL/TP). Managed by `ConditionalTracker` (~190 LOC, TTL expiry, max 5 pending per portfolio). Config: `conditional_orders_enabled: false` (opt-in), `conditional_ttl_minutes: 30`, `conditional_trigger_pct: 0.3`.
 
-**Startup Reconciliation (v3.100.6)**: On startup, `_periodic_reconciliation()` runs immediately after IB connect and before the STARTED Telegram notification. This ensures the startup message shows current equity/positions from IB rather than stale values from the state file.
-
 **Buying Power Rejection Cache (v3.93.0)**: `IBKRInsufficientFundsError` now propagates from `create_order()` instead of being swallowed by generic `except Exception`. Entry executor catches it, logs the rejection (required vs available amounts), and caches the symbol in `entry_rejection_cache` (24h TTL). Prevents retry spam: Bug #110 showed 262 errors over 6 hours for IBJP225-CFD.
 
 **qualifyContracts Timeout + Recovery (v3.100.0)**: Scoped `RequestTimeout=10` per `qualifyContracts()` call prevents indefinite hang when IB's `secdefil` server is down. Early abort after 10 consecutive failures (~100s vs 65 min). Auto-recovery: `secdefil_recovered` flag on Error 2158 triggers watchlist reload + re-qualification.
@@ -1307,4 +1344,7 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 
 **IB primaryExchange by Country of Registration (v3.100.1)**: IB assigns `primaryExchange` based on ISIN country prefix, not listing exchange. Stellantis NV (NL ISIN) routes to AEB (Amsterdam), not BVME (Milan), despite trading on Borsa Italiana. Same pattern: EXOR NV→AEB, ASML→AEB. Fix: `ib_exchange: "AEB"` in symbol_registry.json for cross-listed stocks whose ISIN differs from listing country (Bug #114).
 
-**State**: `data/ib_live_v4.json` | **Logs**: `logs/ib_live_v4.log`
+**Heartbeat IB Status (v3.103.0)**: Paper trader heartbeat (`data/heartbeat_v4.json`) now includes `ib_executor.connected` and `dry_run` fields. Telegram `/status` reads IB state from this unified heartbeat, falling back to legacy `heartbeat_ib_live_v4.json`.
+
+**State**: `data/paper_trading_v4.json` (unified) | **Logs**: `logs/paper_trader_v4.log`
+**Deprecated**: `data/ib_live_v4.json` and `logs/ib_live_v4.log` (legacy, from standalone `ib_live_v4.py`)

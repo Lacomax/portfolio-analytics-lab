@@ -1,35 +1,36 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-02-27 — v3.100.7
+**Updated**: 2026-03-02 — v3.103.0
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.100.7, 3,471+ tests, 424 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.103.0, 3,514+ tests, 424 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
 | 1 | Base de Datos Local (SQLite OHLCV + trades) | **75% done** | Parquet TTL cache = primary. Dead SQLite OHLCV store deleted (v3.64). Trade state still in JSON. → **V4-DB** |
 | 2 | Mejoras Backtesting (walk-forward, VectorBT) | **90% done** | CPCV 5-fold + NSGA-II optimizer (20 params, Spearman+hit rate, vectorized, GPU) + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
-| 4 | Integración IB TWS (live trading) | **99% done** | IB Live V4 fully operational: adaptive algo entries (v3.94), native trailing stops (v3.95), real commissions + PnL streaming (v3.96), IB Scanner candidates (v3.97), conditional orders (v3.98), reconnect resilience (v3.99-v3.100), overnight financing + /trades filtering + /slippage IB-only (v3.100.2-v3.100.7). Missing: multi-portfolio. → **IB-3** |
+| 4 | Integración IB TWS (live trading) | **99% done** | IB Live V4 fully operational + Unified Executor (v3.103.0): paper_trader_v4 is sole decision engine, IB execution via `executor: paper | ib | both` per portfolio. `ib_live_v4.py` deprecated. Remaining: production validation + regime-based rotation. → **IB-3** |
 | 5 | Optimización Código (indicators, profiling) | **85% done** | Indicator optimizer 750x speedup (v3.62.0) + vectorized scoring + L3 lazy cache + GPU support (v3.101.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Full strict linting (v3.79.0). Async scanner pending. → **V4-ASYNC** |
 | 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **97% done** | Dashboard v2 (v3.76.0), CI/CD pipeline + strict linting (v3.78+v3.79), security audit (v3.81.0: 96 fixes). Cloud deferred. **V4-CICD DONE.** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
 
 ---
 
-## Next Sprint — Data Collection Phase (March-April 2026)
+## Next Sprint — Unified Executor Validation (March-April 2026)
 
-No major code changes. Focus on IB Live stability and data accumulation.
+Validate v3.103.0 unified executor in production. Focus on IB parity and data accumulation.
 
 | Task | Frequency | Description |
 |------|-----------|-------------|
-| IB Live daily | Daily | Run CARVER portfolio during market hours |
-| Paper vs IB parity | Weekly | Compare paper trader P&L vs IB Live P&L |
+| Unified executor validation | Daily | Run paper_trader_v4 with `executor: both` for CARVER, verify IB fills match paper |
+| Paper vs IB parity | Weekly | Compare dual-tracked paper vs IB fill prices, commissions, and P&L |
 | Slippage monitoring | Weekly | Compare actual slippage vs TCA model predictions (target: < 0.2%) |
 | CPCV re-run | ~May 15 | Quarterly re-optimization with 3 months of new data |
+| Remove ib_live_v4.py fallback | v3.104.0 | Delete deprecated `ib_live_v4.py` after 1+ month of stable unified executor |
 
 ---
 
@@ -41,7 +42,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 |----|--------|-------------|--------|------------|
 | V4-DB | **SQLite Trade Database** | Replace JSON state files with SQLite. JSON is fragile, un-queryable, causes backup file spam. Follow `signal_store.py` pattern (already uses SQLite). Schema: positions, trades, snapshots, decisions. Migration script for existing JSON data. | 2-3 days | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
-| V4-MULTI | **Multi-Portfolio IB Live** | Currently runs 1 of 5 portfolios, wasting 80% of validated signals. Run 2-3 portfolios concurrently with shared IB connection. Requires trade database (V4-DB) for cross-portfolio position tracking. | 3-4 days | V4-DB |
+| V4-MULTI | **Multi-Portfolio IB Live** | **Phase 1 DONE** (v3.103.0): Unified executor enables per-portfolio `executor: both` routing through single paper_trader_v4 process. Phase 2 remaining: concurrent IB execution across 2-3 portfolios with shared connection + cross-portfolio position tracking (requires V4-DB). | 1-2 days | V4-DB |
 | ~~V4-CICD~~ | ~~**CI/CD Pipeline**~~ | **DONE** (v3.78.0 + v3.79.0): GitHub Actions 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%). Pre-commit 12 hooks. Ruff 28 rule groups. | — | — |
 
 ### Execution Order
@@ -83,6 +84,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.103.0: Unified Executor Architecture — paper_trader_v4 is sole decision engine, IB execution via `executor: paper | ib | both` per portfolio. BaseExecutor protocol + PaperExecutor + IBExecutor adapters. Dual tracking (paper + IB fills), startup reconciliation, hybrid exits. `ib_live_v4.py` deprecated. +70 tests. | v3.103.0 |
+| — | v3.102.0: CfdIndexScorer (Template Method, 3 hooks over UnifiedSignalScorer). NSGA-II convergence restart (RestartOnStagnation, patience=5, max 3). +33 tests. | v3.102.0 |
 | — | v3.101.0: NSGA-II optimizer expanded 9→20 params, Pearson→Spearman + thresholded hit rate objectives, vectorized scoring, L3 lazy cache, GPU support (--gpu flag). | v3.101.0 |
 | — | v3.100.2-v3.100.7: Overnight financing estimates, /trades date/symbol filtering, /slippage IB-only mode, COOLING timezone fix, dashboard improvements. | v3.100.7 |
 | — | v3.100.1 STLAM.MI exchange fix: Dutch company → AEB (not BVME). Bug #109 follow-up. | v3.100.1 |

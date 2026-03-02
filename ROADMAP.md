@@ -1,26 +1,26 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-02-27
+**Last Updated:** 2026-03-02
 
 ---
 
-## Current State (v3.100.7)
+## Current State (v3.103.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.100.7 |
-| **Tests** | 3,471+ passing / ~98s dev loop (8 slow-deselected) |
+| **Version** | v3.103.0 |
+| **Tests** | 3,514+ passing / ~98s dev loop (8 slow-deselected) |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%) |
 | **Symbols** | 424 validated (416 active) across 8 instrument types |
-| **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) + 1 IB Live |
-| **IB Live** | CARVER portfolio active — adaptive algo entries, native trailing stops, real commissions, PnL streaming, IB Scanner candidates, conditional orders, robust reconnect, overnight financing estimates |
+| **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) with per-portfolio IB execution via unified executor |
+| **IB Live** | Unified executor (v3.103.0): paper_trader_v4 is sole decision engine, `executor: paper | ib | both` per portfolio. `ib_live_v4.py` deprecated. Dual tracking, startup reconciliation, hybrid exits. |
 | **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST |
 | **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, gzip, ETag) |
 | **Telegram** | 16 commands, file-based IPC, per-strategy overrides, /trades filtering, /slippage IB-only |
 | **Security** | Full audit v3.81.0: 10 HIGH + 42 MED + 44 LOW fixed (0 CRIT) |
-| **Architecture** | God files decomposed, 78 typed config dataclasses, registry pattern |
+| **Architecture** | God files decomposed, 78 typed config dataclasses, registry pattern, BaseExecutor strategy pattern |
 
 ### Origin: 7-Area Brainstorming → Today
 
@@ -31,7 +31,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 | Local Database | 75% | Parquet TTL cache (primary), dead SQLite removed (v3.64). JSON state files remain → v4.0.0 |
 | Backtesting | 90% | CPCV 5-fold + NSGA-II (20 params, Spearman+hit rate, vectorized, GPU) + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
-| IB TWS Integration | 99% | IB Live V4 fully operational: adaptive algo entries (v3.94), native trailing stops (v3.95), real commissions + PnL streaming (v3.96), IB Scanner (v3.97), conditional orders (v3.98), robust reconnect (v3.99-v3.100), overnight financing + Telegram improvements (v3.100.2-v3.100.7). Missing: multi-portfolio |
+| IB TWS Integration | 99% | Unified Executor (v3.103.0): paper_trader_v4 is sole decision engine with per-portfolio `executor: both` routing. `ib_live_v4.py` deprecated. All IB API features retained (adaptive algo, native trailing, real commissions, PnL streaming, IB Scanner, conditional orders, robust reconnect). Missing: concurrent multi-portfolio execution |
 | Code Optimization | 85% | Indicator optimizer 750x + vectorized scoring + L3 lazy cache + GPU support (v3.101.0), dead code removed (v3.64), test suite 3.6x faster (v3.73), strict linting (v3.79). Async scanner pending |
 | Future Roadmap | 90% | Dashboard v2 (v3.76), CI/CD pipeline (v3.78), pre-commit + strict linting (v3.79). Cloud deferred. |
 | Architecture PPTX | Deferred | `docs/` folder is comprehensive |
@@ -165,17 +165,27 @@ Completed 2026-02-27. Critical IB stability fixes + Telegram/dashboard improveme
 
 ---
 
-## Phase 2: Data Collection (March — April 2026)
+## ~~Phase 1: v3.101-v3.103 — Optimizer + CFD Scorer + Unified Executor~~ [Done]
 
-**Goal**: Accumulate 3 months of IB Live trading data for validation.
+Completed 2026-03-02. Three releases:
+- v3.101.0: NSGA-II optimizer expanded 9->20 params, Spearman objective, vectorized scoring + GPU (`--gpu`), L3 lazy cache. Pop 150, 50 gen, 6-bar forward returns.
+- v3.102.0: CfdIndexScorer (Template Method, 3 hooks over UnifiedSignalScorer) for CFD index instruments. NSGA-II convergence restart (RestartOnStagnation, patience=5, max 3).
+- v3.103.0: **Unified Executor Architecture** — paper_trader_v4 is sole decision engine. BaseExecutor protocol with PaperExecutor + IBExecutor adapters. Per-portfolio `executor: paper | ib | both` config. Dual tracking (paper + IB fills), startup reconciliation, hybrid exits (IB brackets + software trailing). `ib_live_v4.py` deprecated. +70 tests.
 
-- IB Live runs daily (CARVER portfolio, market hours)
-- Compare IB Live P&L vs paper trader P&L (parity validation)
+---
+
+## Phase 2: Unified Executor Validation + Data Collection (March — April 2026)
+
+**Goal**: Validate unified executor in production. Accumulate IB Live trading data.
+
+- Run paper_trader_v4 with `executor: both` for CARVER (unified executor validation)
+- Compare dual-tracked paper vs IB fill prices and commissions (parity validation)
 - Monitor slippage vs TCA model predictions (target: < 0.2% per trade)
 - CPCV quarterly re-run (~May 15, 2026)
+- Remove `ib_live_v4.py` in v3.104.0 after stable validation period
 - Decision point: capital scaling based on live performance
 
-**No major code changes during this phase** — stability is the priority.
+**Focus**: Production validation of unified executor, not new features.
 
 ---
 
@@ -202,13 +212,13 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest remain
 **Effort**: 2 days (~200 LOC + 30 tests)
 **Target**: Scan time < 1 minute for full watchlist.
 
-### Pillar 3: Multi-Portfolio IB Live (V4-MULTI)
+### Pillar 3: Multi-Portfolio IB Live (V4-MULTI) — Phase 1 DONE
 
 **Problem**: Running 1 of 5 portfolios wastes 80% of validated signals.
-**Solution**: Run 2-3 portfolios concurrently with shared IB connection. Cross-portfolio position tracking via trade database.
-**Effort**: 3-4 days
+**Phase 1 DONE** (v3.103.0): Unified executor enables per-portfolio `executor: both` routing through single paper_trader_v4 process. BaseExecutor protocol with PaperExecutor + IBExecutor adapters. Dual tracking, startup reconciliation, hybrid exits.
+**Phase 2 remaining**: Concurrent IB execution across 2-3 portfolios with shared connection + cross-portfolio position tracking.
+**Effort**: 1-2 days (reduced from 3-4 — unified executor already provides the routing layer)
 **Depends on**: V4-DB (cross-portfolio queries)
-**Approach**: Single `ib_api_next` connection, multiple portfolio state machines, shared order router with portfolio tagging.
 
 ### ~~Pillar 4: CI/CD Pipeline (V4-CICD)~~ DONE (v3.78.0 + v3.79.0)
 
@@ -267,20 +277,20 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
-| **Portfolios** | 5 paper + 1 IB Live | 5 + 1 | Done |
-| **Tests Passing** | 100% | 100% (3,471+ v3.100.7, ~98s dev loop) | Done |
+| **Portfolios** | 5 paper + per-portfolio IB | 5 + unified executor | Done |
+| **Tests Passing** | 100% | 100% (3,514+ v3.103.0, ~98s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes) | Done |
 | **Test Coverage** | 80%+ | ~78% (75% enforced in CI) | Close |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
-| **IB Live Running** | Yes | CARVER active (adaptive algo, native trailing, real commissions, PnL streaming, IB Scanner, conditional orders, overnight financing) | Done |
+| **IB Live Running** | Yes | Unified executor (v3.103.0): per-portfolio `executor: both`, dual tracking, startup reconciliation | Done |
 | **Bug Patterns** | 30+ | 108+ in `docs/BUG_PREVENTION.md` | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
-| **v4.0.0: Multi-IB** | 2-3 portfolios | 1 portfolio | Planned (July 2026) |
+| **v4.0.0: Multi-IB** | 2-3 portfolios | Phase 1 done (unified executor, v3.103.0) | In Progress |
 | **v4.0.0: CI/CD** | Automated gate | 4 CI jobs + 12 pre-commit hooks (v3.78+v3.79) | **Done** |
 
 ---
@@ -305,6 +315,9 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.94-v3.96 (IB API Phase 1-3: adaptive algo, native trailing, real commissions, PnL streaming)~~ DONE
 - ~~Ship v3.97-v3.98 (IB API Phase 4A-4B: IB Scanner candidates, conditional orders)~~ DONE
 - ~~Ship v3.99-v3.100.7 (IB stability + polish: reconnect event loop fix, qualifyContracts hang fix, STLAM.MI, overnight financing, /trades filtering, /slippage IB-only, COOLING timezone fix)~~ DONE
+- ~~Ship v3.101-v3.103 (NSGA-II 20-param optimizer, CfdIndexScorer, Unified Executor Architecture)~~ DONE
+- Validate unified executor in production (`executor: both` for CARVER)
+- Remove deprecated `ib_live_v4.py` in v3.104.0
 - Run CPCV quarterly re-optimization
 - Decide on capital scaling based on live performance
 

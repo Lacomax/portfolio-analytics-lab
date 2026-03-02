@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Hybrid exit model**: IB bracket orders (hardware stops) at entry + software trailing that modifies brackets via `IBExecutor.modify_stop()`
 - **Startup reconciliation** (`src/ib_live/reconciler.py`): Compares paper vs IB positions on startup (SYNC / CLOSE_PAPER / ORPHAN_IB)
 - **Config**: `executor: paper | ib | both` per portfolio section, `ib_executor` top-level section with connection params
+- **`--reset-portfolios`** flag on `daemon_watchdog.py`: Single command to stop paper_trader_v4, clear state (portfolio JSON + decisions log + circuit breaker), remove kill switch, and restart. Replaces 3 manual steps.
+- **Telegram `/status` IB heartbeat**: Paper trader heartbeat now includes `ib_executor.connected` + `dry_run`. Telegram `_check_ib_v4_heartbeat()` reads from `heartbeat_v4.json` first, falls back to legacy `heartbeat_ib_live_v4.json`.
 
 ### Deprecated
 - **`ib_live_v4.py`**: Archived to `archive/ib_live_v4_pre_unification.py`. Use `paper_trader_v4.py` with `executor: both` instead. Will be removed in v3.104.0.

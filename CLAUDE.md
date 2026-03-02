@@ -37,6 +37,7 @@ python telegram_daemon.py                      # Start Telegram bot
 python daemon_watchdog.py                      # Auto-restart daemons
 python daemon_watchdog.py --restart-all        # Restart known PIDs (after code changes)
 python daemon_watchdog.py --kill-zombies       # Kill ALL trading processes (after battery loss)
+python daemon_watchdog.py --reset-portfolios   # Reset V4 paper portfolios to $10K
 python scripts/serve_dashboard.py               # Dashboard server (http://localhost:8050)
 
 # ANALYSIS & BACKTEST
@@ -134,14 +135,14 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `config.yaml` | **Single source of truth** - all constants |
 | `src/config/` | Config package (78 dataclasses + loader + validation) |
 | `data/paper_trading_v4.json` | V4 portfolio state |
-| `data/ib_live_v4.json` | IB Live V4 state |
+| `data/ib_live_v4.json` | IB Live V4 state (DEPRECATED -- legacy reads only) |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
 | `data/validated_watchlist.json` | Validated symbols (424 total) |
 | `data/symbol_registry.json` | **Centralized symbol metadata** (431 symbols, all fields) |
 | `src/core/symbol_registry.py` | **Symbol registry loader** (~790 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
-| `src/ib_live/` | IB Live V4 extracted modules (11 modules) |
+| `src/ib_live/` | IB Live V4 extracted modules (13 modules, incl ib_executor + reconciler) |
 | `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
@@ -295,7 +296,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Design Patterns
 
-**Required**: Dataclasses for DTOs, Factory methods (`TradingConfig.from_yaml()`), Dependency injection
+**Required**: Dataclasses for DTOs, Factory methods (`TradingConfig.from_yaml()`), Dependency injection, Strategy pattern (`BaseExecutor` protocol for paper/IB execution)
 **Prohibited**: God classes (>500 LOC), `sys.path.insert`, Generic `except Exception: pass`, Duplicate types
 
 ---
