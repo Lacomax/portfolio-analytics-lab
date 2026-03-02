@@ -54,7 +54,7 @@ entry:
   carver:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 45            # Staged CPCV 2026-02-16: raised from 40 (all markets converge on 45)
-    executor: paper          # paper | ib | both  (change to 'both' for IB execution)
+    executor: both           # paper | ib | both
   # HYBRID: dynamic R:R for both crypto and stocks
   # Crypto = same as MAX. Stocks = CARVER filters + dynamic R:R.
   hybrid_crypto:
@@ -1060,7 +1060,7 @@ ib_live_v4:
 # Controls whether portfolios route entries/exits through IB.
 # Per-portfolio 'executor' field (under entry: or max:) selects: paper | ib | both
 ib_executor:
-  enabled: false                      # Master switch for IB execution
+  enabled: true                       # Master switch for IB execution
   host: "127.0.0.1"
   port: 7497                          # 7497=TWS Paper, 7496=TWS Live, 4002=Gateway Paper
   client_id: 10

@@ -62,7 +62,12 @@ class IBExecutor:
 
     @property
     def is_connected(self) -> bool:
-        """Check if IB connection is available."""
+        """Check if IB connection is available (for heartbeat/status display)."""
+        return self._connector is not None
+
+    @property
+    def is_operational(self) -> bool:
+        """Check if IB executor can place/modify orders (connector + order_manager)."""
         return self._connector is not None and self._order_manager is not None
 
     def enter(
@@ -77,7 +82,7 @@ class IBExecutor:
         **ctx: Any,
     ) -> ExecutorResult:
         """Enter position via IB bracket order."""
-        if not self.is_connected:
+        if not self.is_operational:
             return ExecutorResult(
                 success=False,
                 fill_price=None,
@@ -118,7 +123,7 @@ class IBExecutor:
         **ctx: Any,
     ) -> ExecutorResult:
         """Exit position via IB close order."""
-        if not self.is_connected:
+        if not self.is_operational:
             return ExecutorResult(
                 success=False,
                 fill_price=None,
@@ -148,7 +153,7 @@ class IBExecutor:
         **ctx: Any,
     ) -> bool:
         """Modify bracket stop order price on IB."""
-        if not self.is_connected:
+        if not self.is_operational:
             return False
 
         stop_order_id = self._stop_order_ids.get(symbol)

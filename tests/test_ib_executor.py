@@ -98,9 +98,21 @@ class TestIBExecutorEnter:
         assert result.error is not None
         assert "IB timeout" in result.error
 
-    def test_is_connected_true_when_both_set(self) -> None:
+    def test_is_connected_true_when_connector_set(self) -> None:
         executor = _make_executor()
         assert executor.is_connected is True
+
+    def test_is_connected_true_without_order_manager(self) -> None:
+        executor = IBExecutor(
+            connector=MagicMock(),
+            order_manager=None,
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.is_connected is True
+        assert executor.is_operational is False
 
     def test_is_connected_false_when_connector_none(self) -> None:
         executor = IBExecutor(
@@ -113,16 +125,9 @@ class TestIBExecutorEnter:
         )
         assert executor.is_connected is False
 
-    def test_is_connected_false_when_order_manager_none(self) -> None:
-        executor = IBExecutor(
-            connector=MagicMock(),
-            order_manager=None,
-            order_monitor=None,
-            contract_cache={},
-            config=MagicMock(),
-            portfolio_name="CARVER",
-        )
-        assert executor.is_connected is False
+    def test_is_operational_true_when_both_set(self) -> None:
+        executor = _make_executor()
+        assert executor.is_operational is True
 
 
 class TestIBExecutorModifyStop:
