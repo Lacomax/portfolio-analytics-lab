@@ -91,6 +91,7 @@ class ExitPipeline:
         portfolios: dict[str, Portfolio],
         logger_instance: logging.Logger | None = None,
         current_vix_getter: Callable[[], float] | None = None,
+        ib_executor: Any = None,
     ):
         self.config = config
         self.scanner = scanner
@@ -100,8 +101,51 @@ class ExitPipeline:
         self.portfolios = portfolios
         self._logger = logger_instance or logger
         self._current_vix_getter = current_vix_getter
+        self._ib_executor = ib_executor
 
         self._cfg = get_config()
+
+    # =========================================================================
+    # IB SYNC HELPERS
+    # =========================================================================
+
+    def _sync_ib_stop(self, symbol: str, position: Position) -> None:
+        """Sync trailing stop to IB bracket if position is IB-backed."""
+        if (
+            self._ib_executor is None
+            or position.ib_execution is None
+            or position.ib_execution.get("status") != "OPEN"
+        ):
+            return
+
+        current_ib_stop = position.ib_execution.get("current_stop", 0.0)
+        if abs(position.stop_loss - current_ib_stop) > 0.01:
+            success = self._ib_executor.modify_stop(symbol, position.stop_loss)
+            if success:
+                position.ib_execution["current_stop"] = position.stop_loss
+                self._logger.debug("IB stop synced: %s -> %.2f", symbol, position.stop_loss)
+
+    def _sync_ib_exit(
+        self, symbol: str, position: Position, reason: str, exit_price: float
+    ) -> None:
+        """Notify IB executor when an IB-backed position is closed."""
+        if (
+            self._ib_executor is None
+            or position.ib_execution is None
+            or position.ib_execution.get("status") != "OPEN"
+        ):
+            return
+
+        ib_result = self._ib_executor.exit(symbol, position.shares, reason, exit_price)
+        if ib_result.success:
+            position.ib_execution["status"] = "CLOSED"
+            self._logger.info("IB exit synced: %s reason=%s", symbol, reason)
+        else:
+            self._logger.warning(
+                "IB exit failed for %s: %s (paper exit proceeds)",
+                symbol,
+                ib_result.error,
+            )
 
     # =========================================================================
     # FULL POSITION EXIT
@@ -937,6 +981,9 @@ class ExitPipeline:
                     # Main exit check via core
                     exit_reason, exit_price = self.update_position(pname, symbol, position, price)
 
+                    # Sync trailing stop to IB bracket
+                    self._sync_ib_stop(symbol, position)
+
                     if exit_reason:
                         # Signal-aware trailing check
                         if "TRAILING_STOP" in str(exit_reason):
@@ -959,6 +1006,9 @@ class ExitPipeline:
 
             # Execute exits
             for symbol, reason, exit_price in symbols_to_exit:
+                # Notify IB executor before paper exit
+                if symbol in portfolio.positions and exit_price is not None:
+                    self._sync_ib_exit(symbol, portfolio.positions[symbol], reason, exit_price)
                 self.exit_position(portfolio, symbol, reason, exit_price)
 
     # =========================================================================
