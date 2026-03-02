@@ -486,27 +486,42 @@ class TradingTelegramBot:
         return await async_read_json(ib_state_file)
 
     def _check_ib_v4_heartbeat(self) -> tuple[bool, dict[str, Any] | None]:
-        """Check if IB Live V4 is running.
+        """Check if IB executor is connected via paper_trader_v4 heartbeat.
 
         Returns:
-            (is_running, heartbeat_data) — is_running is True if heartbeat < 5min old.
-            Timeout is 300s (not 120s) because IB startup (connect + qualify 420+
-            symbols) can take 2-3 min, and OneDrive file locking can cause
-            intermittent write failures that skip 1-2 heartbeat cycles.
+            (is_connected, heartbeat_data) — reads ib_executor section from
+            paper_trader_v4 heartbeat. Falls back to legacy heartbeat_ib_live_v4.json.
         """
-        hb_path = Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json"
-        if not hb_path.exists():
-            return False, None
-        try:
-            hb_data = json.loads(hb_path.read_text(encoding="utf-8"))
-            last_hb = datetime.fromisoformat(hb_data.get("timestamp", ""))
-            if last_hb.tzinfo is None:
-                last_hb = last_hb.replace(tzinfo=UTC)
-            age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
-            return age_secs < 300, hb_data
-        except Exception as e:
-            logger.debug(f"Could not parse IB V4 heartbeat: {e}")
-            return False, None
+        # Primary: read from unified paper_trader_v4 heartbeat
+        hb_path = Path(__file__).parent / "data" / "heartbeat_v4.json"
+        if hb_path.exists():
+            try:
+                hb_data = json.loads(hb_path.read_text(encoding="utf-8"))
+                last_hb = datetime.fromisoformat(hb_data.get("timestamp", ""))
+                if last_hb.tzinfo is None:
+                    last_hb = last_hb.replace(tzinfo=UTC)
+                age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
+                if age_secs < 300:
+                    ib_info = hb_data.get("ib_executor")
+                    if ib_info and ib_info.get("connected"):
+                        return True, {"status": "running", "dry_run": ib_info.get("dry_run", False)}
+            except Exception as e:
+                logger.debug(f"Could not parse V4 heartbeat for IB status: {e}")
+
+        # Fallback: legacy ib_live_v4 heartbeat (deprecated)
+        legacy_path = Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json"
+        if legacy_path.exists():
+            try:
+                hb_data = json.loads(legacy_path.read_text(encoding="utf-8"))
+                last_hb = datetime.fromisoformat(hb_data.get("timestamp", ""))
+                if last_hb.tzinfo is None:
+                    last_hb = last_hb.replace(tzinfo=UTC)
+                age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
+                return age_secs < 300, hb_data
+            except Exception as e:
+                logger.debug(f"Could not parse legacy IB heartbeat: {e}")
+
+        return False, None
 
     def _extract_ib_positions(self, state: dict[str, Any]) -> list[dict[str, Any]]:
         """Extract positions from IB Live V4 state (IBPositionBridge format -> flat list).

@@ -592,7 +592,12 @@ class StateManager:
     # HEARTBEAT
     # =========================================================================
 
-    def write_heartbeat(self, status: str, portfolios: dict[str, Portfolio]) -> None:
+    def write_heartbeat(
+        self,
+        status: str,
+        portfolios: dict[str, Portfolio],
+        ib_executor: Any = None,
+    ) -> None:
         """Write heartbeat file."""
         try:
             data: dict[str, object] = {
@@ -605,6 +610,12 @@ class StateManager:
                 data[name] = {
                     "positions": len(portfolio.positions),
                     "equity": portfolio.get_equity(),
+                }
+            # IB executor status for Telegram /status display
+            if ib_executor is not None:
+                data["ib_executor"] = {
+                    "connected": ib_executor.is_connected,
+                    "dry_run": getattr(ib_executor, "_dry_run", False),
                 }
             atomic_write_json(str(self.heartbeat_file), data)
         except Exception as e:

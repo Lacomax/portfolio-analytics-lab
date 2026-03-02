@@ -541,7 +541,11 @@ class PaperTraderV4:
 
     def _write_heartbeat(self, status: str) -> None:
         """Write heartbeat file - delegates to StateManager."""
-        self._state_manager.write_heartbeat(status=status, portfolios=self.portfolios)
+        self._state_manager.write_heartbeat(
+            status=status,
+            portfolios=self.portfolios,
+            ib_executor=self._ib_executor,
+        )
 
     def scan_for_signals(self) -> list[dict]:
         """Scan all symbols - delegates to Scanner.
