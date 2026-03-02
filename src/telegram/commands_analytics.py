@@ -437,14 +437,8 @@ async def cmd_metrics(
         portfolio_keys = ["conservative", "hybrid", "smart", "carver", "max"]
         pf_names = ["CON", "HYB", "SMT", "CVR", "MAX"]
 
-        # Load IB Live V4 as 6th portfolio
-        ib_state = await bot._read_ib_live_v4_state()
-        if ib_state:
-            ib_trades = ib_state.get("trades", [])
-            if ib_trades:
-                portfolio_keys.append("ib_live")
-                pf_names.append("IB")
-                portfolios_data["ib_live"] = bot._build_ib_portfolio_data(ib_state)
+        # NOTE (v3.103.0): IB removed as separate portfolio — IB data is embedded
+        # in paper portfolios via ib_execution. No separate IB column needed.
 
         # Calculate all metrics for each portfolio
         all_metrics: dict[str, dict[str, Any]] = {}
@@ -893,14 +887,8 @@ async def cmd_daily(
         pf_keys = ["conservative", "hybrid", "smart", "carver", "max"]
         pf_short = ["CON", "HYB", "SMT", "CVR", "MAX"]
 
-        # Load IB Live V4 as 6th portfolio
-        ib_state = await bot._read_ib_live_v4_state()
-        if ib_state:
-            ib_trades_list = ib_state.get("trades", [])
-            if ib_trades_list:
-                pf_keys.append("ib_live")
-                pf_short.append("IB")
-                portfolios["ib_live"] = bot._build_ib_portfolio_data(ib_state)
+        # NOTE (v3.103.0): IB removed as separate portfolio — IB data is embedded
+        # in paper portfolios via ib_execution. No separate IB column needed.
 
         # Build daily P&L map: {date: {portfolio: (gross_pnl, comm_fees, on_fees, trades)}}
         daily_data: dict[str, dict[str, tuple[float, float, float, int]]] = {}
@@ -1058,19 +1046,25 @@ async def cmd_slippage(
         return
 
     try:
-        ib_state = await bot._read_ib_live_v4_state()
-        if not ib_state:
-            await bot._safe_reply(
-                update, "IB Live no disponible. /slippage solo analiza trades reales."
-            )
+        # Read IB trades from paper state (trades with ib_execution data)
+        state = await bot._get_cached_state()
+        if state is None:
+            await bot._safe_reply(update, "V4 no ha iniciado aun")
             return
 
-        ib_trades: list[dict[str, Any]] = ib_state.get("trades", [])
+        portfolios_data = _extract_portfolios(state)
+        ib_trades: list[dict[str, Any]] = [
+            t
+            for _pk in ("conservative", "hybrid", "smart", "carver", "max")
+            for t in portfolios_data.get(_pk, {}).get("trades_history", [])
+            if t.get("ib_execution")
+        ]
+
         if not ib_trades:
             await bot._safe_reply(update, "No hay trades IB en historial.")
             return
 
-        portfolio_name = ib_state.get("portfolio", "LIVE")
+        portfolio_name = "UNIFIED"
 
         # Analyze each trade: slippage + fees
         analyzed: list[dict[str, Any]] = []

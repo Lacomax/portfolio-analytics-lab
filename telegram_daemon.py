@@ -481,9 +481,66 @@ class TradingTelegramBot:
     # =========================================================================
 
     async def _read_ib_live_v4_state(self) -> dict[str, Any] | None:
-        """Read IB Live V4 state file."""
-        ib_state_file = Path(__file__).parent / "data" / "ib_live_v4.json"
-        return await async_read_json(ib_state_file)
+        """Read IB execution data from unified paper_trading_v4 state.
+
+        Since v3.103.0, IB execution is unified into paper_trader_v4.
+        Extracts positions/trades with ib_execution across all portfolios.
+        Returns data in legacy bridge format for compatibility with
+        _extract_ib_positions() and _build_ib_portfolio_data().
+        """
+        state = await self._get_cached_state()
+        if state is None:
+            return None
+
+        portfolios = state.get("portfolios", state)
+        ib_positions: dict[str, Any] = {}
+        ib_trades: list[dict[str, Any]] = []
+        total_commissions = 0.0
+
+        for pname in ("conservative", "hybrid", "smart", "carver", "max"):
+            pdata = portfolios.get(pname, {})
+
+            # Scan position_details list for IB-tagged positions
+            for pos in pdata.get("position_details", []):
+                ib_exec = pos.get("ib_execution")
+                if not ib_exec:
+                    continue
+                sym = pos.get("symbol", "")
+                if not sym:
+                    continue
+                # Wrap in bridge format for _extract_ib_positions() compatibility
+                order_ids = ib_exec.get("order_ids", {})
+                ib_positions[sym] = {
+                    "position": pos,
+                    "orders": {
+                        "state": ib_exec.get("status", "OPEN"),
+                        "sl_order_id": order_ids.get("sl") if isinstance(order_ids, dict) else None,
+                        "tp_order_id": order_ids.get("tp") if isinstance(order_ids, dict) else None,
+                    },
+                    "last_ib_stop_price": ib_exec.get("current_stop", 0),
+                    "_portfolio": pname,  # track source portfolio for /close
+                }
+
+            # Scan trades_history for IB-tagged trades
+            for trade in pdata.get("trades_history", []):
+                if trade.get("ib_execution"):
+                    ib_trades.append(trade)
+                    total_commissions += trade.get("entry_commission", 0) + trade.get(
+                        "exit_commission", 0
+                    )
+
+        if not ib_positions and not ib_trades:
+            return None
+
+        return {
+            "portfolio": "UNIFIED",
+            "positions": ib_positions,
+            "trades": ib_trades,
+            "cash": 0,
+            "equity": 0,
+            "initial_capital": 10000,
+            "total_commissions": total_commissions,
+        }
 
     def _check_ib_v4_heartbeat(self) -> tuple[bool, dict[str, Any] | None]:
         """Check if IB executor is connected via paper_trader_v4 heartbeat.

@@ -160,9 +160,7 @@ async def test_cmd_close_single_paper(
         return fn(*args, **kwargs)
 
     with (
-        patch(
-            "src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly
-        ),
+        patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
         patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
@@ -178,21 +176,27 @@ async def test_cmd_close_single_ib(mock_update, mock_context, mock_bot):
 
     mock_update.message.text = "/close AAPL IB"
 
-    ib_positions = [
+    ib_positions_flat = [
         {"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10}
     ]
+    # Bridge format: dict keyed by symbol (v3.103.0 unified executor)
+    ib_positions_bridge = {
+        "AAPL": {
+            "position": {"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10},
+            "orders": {"state": "OPEN"},
+            "_portfolio": "carver",
+        }
+    }
     mock_bot._read_ib_live_v4_state = AsyncMock(
-        return_value={"portfolio": "CARVER", "positions": ib_positions}
+        return_value={"portfolio": "UNIFIED", "positions": ib_positions_bridge}
     )
-    mock_bot._extract_ib_positions = MagicMock(return_value=ib_positions)
+    mock_bot._extract_ib_positions = MagicMock(return_value=ib_positions_flat)
 
     async def run_directly(fn, *args, **kwargs):
         return fn(*args, **kwargs)
 
     with (
-        patch(
-            "src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly
-        ),
+        patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
         patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
@@ -204,9 +208,7 @@ async def test_cmd_close_single_ib(mock_update, mock_context, mock_bot):
 
 
 @pytest.mark.asyncio
-async def test_cmd_close_all_portfolio(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
+async def test_cmd_close_all_portfolio(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_close ALL CON should queue all conservative positions for close."""
     from src.telegram.commands_actions import cmd_close
 
@@ -217,9 +219,7 @@ async def test_cmd_close_all_portfolio(
         return fn(*args, **kwargs)
 
     with (
-        patch(
-            "src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly
-        ),
+        patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
         patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
@@ -236,22 +236,33 @@ async def test_cmd_close_all_ib(mock_update, mock_context, mock_bot):
 
     mock_update.message.text = "/close ALL IB"
 
-    ib_positions = [
+    ib_positions_flat = [
         {"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10},
         {"symbol": "NVDA", "direction": "long", "entry_price": 800.0, "shares": 3},
     ]
+    # Bridge format: dict keyed by symbol (v3.103.0 unified executor)
+    ib_positions_bridge = {
+        "AAPL": {
+            "position": {"symbol": "AAPL", "direction": "long", "entry_price": 150.0, "shares": 10},
+            "orders": {"state": "OPEN"},
+            "_portfolio": "carver",
+        },
+        "NVDA": {
+            "position": {"symbol": "NVDA", "direction": "long", "entry_price": 800.0, "shares": 3},
+            "orders": {"state": "OPEN"},
+            "_portfolio": "carver",
+        },
+    }
     mock_bot._read_ib_live_v4_state = AsyncMock(
-        return_value={"portfolio": "CARVER", "positions": ib_positions}
+        return_value={"portfolio": "UNIFIED", "positions": ib_positions_bridge}
     )
-    mock_bot._extract_ib_positions = MagicMock(return_value=ib_positions)
+    mock_bot._extract_ib_positions = MagicMock(return_value=ib_positions_flat)
 
     async def run_directly(fn, *args, **kwargs):
         return fn(*args, **kwargs)
 
     with (
-        patch(
-            "src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly
-        ),
+        patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
         patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
@@ -263,9 +274,7 @@ async def test_cmd_close_all_ib(mock_update, mock_context, mock_bot):
 
 
 @pytest.mark.asyncio
-async def test_cmd_close_not_found(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
+async def test_cmd_close_not_found(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_close with symbol not in any portfolio should say not found."""
     from src.telegram.commands_actions import cmd_close
 

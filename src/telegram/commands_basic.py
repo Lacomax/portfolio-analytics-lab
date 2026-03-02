@@ -289,7 +289,7 @@ async def cmd_status(
 
 
 async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -> str:
-    """Format full status with all stats and open positions table (6 portfolios incl IB)."""
+    """Format full status with all stats and open positions table (5 portfolios)."""
     import random
 
     portfolios = _extract_portfolios(state)
@@ -299,13 +299,9 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     carver = portfolios.get("carver", {})
     max_portfolio = portfolios.get("max", {})
 
-    # Load IB Live V4 state (6th portfolio)
-    ib_state = await bot._read_ib_live_v4_state()
-    ib_pdata = bot._build_ib_portfolio_data(ib_state) if ib_state else None
-    has_ib = ib_pdata is not None
-
-    # Column names — IB always shown (dots if offline)
-    col_names = ["CON", "HYB", "SMT", "CVR", "MAX", "IB"]
+    # NOTE (v3.103.0): IB removed as 6th column — IB data is embedded in paper
+    # portfolios via ib_execution. Connection status shown in header bar.
+    col_names = ["CON", "HYB", "SMT", "CVR", "MAX"]
 
     # Collect all symbols from all portfolios
     all_positions: dict[str, dict[str, Any]] = {}
@@ -316,8 +312,6 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         ("CVR", carver),
         ("MAX", max_portfolio),
     ]
-    if has_ib:
-        paper_portfolios.append(("IB", ib_pdata))
 
     for pname, pdata in paper_portfolios:
         for pos in pdata.get("position_details", []):
@@ -338,8 +332,6 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         "CVR": bot._calc_portfolio_stats(carver, live_prices),
         "MAX": bot._calc_portfolio_stats(max_portfolio, live_prices),
     }
-    if has_ib:
-        stats["IB"] = bot._calc_portfolio_stats(ib_pdata, live_prices)  # type: ignore[arg-type]
 
     # Helper for money formatting with proper spacing
     def fmt_eq(val: float) -> str:
@@ -352,10 +344,10 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         return f"{-val:>+5.0f}"  # Show as negative
 
     _dot = "\u00b7"
-    dot5 = f"{_dot:>5}"  # Dot placeholder for missing IB
+    dot5 = f"{_dot:>5}"  # Dot placeholder for missing columns
 
     def _col(key: str, formatter: Callable[[float], str]) -> str:
-        """Build one row of values across all 6 columns."""
+        """Build one row of values across all 5 columns."""
         parts: list[str] = []
         for name in col_names:
             if name in stats:
@@ -436,10 +428,12 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
         for symbol in sorted(all_positions.keys(), key=market_sort_key):
             pos_data = all_positions[symbol]
-            # Track IB CLOSING positions for footnote
-            ib_pos = pos_data.get("IB")
-            if ib_pos and ib_pos.get("ib_state") == "CLOSING":
-                closing_symbols.append(symbol)
+            # Track IB CLOSING positions for footnote (check all portfolios)
+            for ppos in pos_data.values():
+                ib_exec = ppos.get("ib_execution") if isinstance(ppos, dict) else None
+                if ib_exec and ib_exec.get("status") == "CLOSING":
+                    closing_symbols.append(symbol)
+                    break
             sym_short = symbol[:6].ljust(6)
             row = f"{sym_short}"
             for pname in col_names:
@@ -543,9 +537,8 @@ async def cmd_positions(
         carver_positions = carver.get("position_details", [])
         max_positions = max_portfolio.get("position_details", [])
 
-        # IB Live V4 positions
-        ib_state = await bot._read_ib_live_v4_state()
-        ib_positions = bot._extract_ib_positions(ib_state) if ib_state else []
+        # NOTE (v3.103.0): IB positions are embedded in paper portfolios via
+        # ib_execution field. No separate IB section needed.
 
         if (
             not con_positions
@@ -553,7 +546,6 @@ async def cmd_positions(
             and not smart_positions
             and not carver_positions
             and not max_positions
-            and not ib_positions
         ):
             await bot._safe_reply(update, "No hay posiciones abiertas")
             return
@@ -566,7 +558,6 @@ async def cmd_positions(
             + smart_positions
             + carver_positions
             + max_positions
-            + ib_positions
         ]
         live_prices = await bot._fetch_prices_with_timeout(list(set(all_symbols)))
 
@@ -638,10 +629,13 @@ async def cmd_positions(
                 entry_display, dur_str = format_entry_time(entry_time_str)
 
                 # Indicator: shield=protected/secured, half=partial done,
-                # hourglass=CLOSING (close order pending fill)
+                # chain=IB tracked, hourglass=CLOSING
                 indicator = ""
-                if pos.get("ib_state") == "CLOSING":
+                ib_exec = pos.get("ib_execution")
+                if ib_exec and ib_exec.get("status") == "CLOSING":
                     indicator = "\u23f3"
+                elif ib_exec and ib_exec.get("status") == "OPEN":
+                    indicator = "\U0001f517"  # 🔗 IB tracked
                 elif at_breakeven:
                     indicator = "\U0001f6e1"
                 if partial_exit_done:
@@ -714,11 +708,6 @@ async def cmd_positions(
         msg += format_positions(smart_positions, "SMT")
         msg += format_positions(carver_positions, "CVR")
         msg += format_positions(max_positions, "MAX")
-
-        # IB Live V4 positions (already loaded above)
-        if ib_positions:
-            ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"  # type: ignore[union-attr]
-            msg += format_positions(ib_positions, ib_label)
 
         await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
@@ -910,33 +899,35 @@ async def cmd_trades(
                     )
                     sections.append(s)
 
-        # IB Live V4 trades (skip if filtering for a paper portfolio)
+        # IB trades: filter paper trades that have ib_execution data
         if not filter_key or filter_key == "_ib_live":
-            ib_state = await bot._read_ib_live_v4_state()
-            if ib_state:
-                ib_trades_list = ib_state.get("trades", [])
-                if ib_trades_list:
-                    ib_label = f"IB {ib_state.get('portfolio', 'LIVE')}"
-                    from src.utils.trade_stats import calc_closed_trades_stats
+            ib_trades_list: list[dict[str, Any]] = [
+                t
+                for _pk in ("conservative", "hybrid", "smart", "carver", "max")
+                for t in portfolios.get(_pk, {}).get("trades_history", [])
+                if t.get("ib_execution")
+            ]
+            if ib_trades_list:
+                from src.utils.trade_stats import calc_closed_trades_stats
 
-                    ib_stats = calc_closed_trades_stats(ib_trades_list)
-                    wins = ib_stats["win_count"]
-                    losses = ib_stats["loss_count"]
-                    total = ib_stats["total_positions"]
-                    decisive = wins + losses
-                    wr = (wins / decisive * 100) if decisive > 0 else 0.0
-                    realized_gross = sum(
-                        t.get("pnl", 0) + t.get("entry_commission", 0) + t.get("exit_commission", 0)
-                        for t in ib_trades_list
-                    )
-                    s = (
-                        f"<b>{ib_label}</b>: {total} trades | "
-                        f"{wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
-                    )
-                    s += format_trades_list(
-                        ib_trades_list, max_count=None if show_all else _TG_MAX_TRADES_DISPLAY
-                    )
-                    sections.append(s)
+                ib_stats = calc_closed_trades_stats(ib_trades_list)
+                wins = ib_stats["win_count"]
+                losses = ib_stats["loss_count"]
+                total = ib_stats["total_positions"]
+                decisive = wins + losses
+                wr = (wins / decisive * 100) if decisive > 0 else 0.0
+                realized_gross = sum(
+                    t.get("pnl", 0) + t.get("entry_commission", 0) + t.get("exit_commission", 0)
+                    for t in ib_trades_list
+                )
+                s = (
+                    f"<b>IB UNIFIED</b>: {total} trades | "
+                    f"{wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
+                )
+                s += format_trades_list(
+                    ib_trades_list, max_count=None if show_all else _TG_MAX_TRADES_DISPLAY
+                )
+                sections.append(s)
 
         if not sections:
             no_trades_msg = "No hay trades en historial"

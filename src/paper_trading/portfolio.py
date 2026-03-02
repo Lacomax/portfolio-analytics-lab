@@ -238,6 +238,7 @@ class Portfolio:
                     "multiplier": p.multiplier,
                     "contract_month": p.contract_month,
                     "margin_cost": p.margin_cost,
+                    "ib_execution": p.ib_execution,
                 }
                 for p in self.positions.values()
             ],
@@ -264,6 +265,7 @@ class Portfolio:
                     "position_id": t.position_id,
                     "multiplier": t.multiplier,
                     "contract_month": t.contract_month,
+                    "ib_execution": t.ib_execution,
                 }
                 for t in self.trades
             ],

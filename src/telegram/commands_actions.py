@@ -147,20 +147,24 @@ async def cmd_close(
                 await bot._safe_reply(update, f"Unknown portfolio: {html.escape(portfolio_filter)}")
                 return
 
-            # IB Live V4: close all positions
+            # IB: close all positions with ib_execution across paper portfolios
             if target_portfolio == "_ib_live_v4":
                 ib_state = await bot._read_ib_live_v4_state()
                 if not ib_state:
-                    await bot._safe_reply(update, "IB Live V4 state not found.")
+                    await bot._safe_reply(update, "No hay posiciones IB activas.")
                     return
                 ib_positions = bot._extract_ib_positions(ib_state)
                 if not ib_positions:
-                    await bot._safe_reply(update, "No IB positions to close.")
+                    await bot._safe_reply(update, "No hay posiciones IB para cerrar.")
                     return
-                ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
+                # Write to close_requests.json (paper_trader_v4 processes this)
+                close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
                 ib_requests = [
                     {
                         "symbol": p["symbol"],
+                        "portfolio": ib_state["positions"]
+                        .get(p["symbol"], {})
+                        .get("_portfolio", ""),
                         "requested_at": datetime.now(tz=UTC).isoformat(),
                         "reason": "MANUAL_TELEGRAM_ALL",
                     }
@@ -169,13 +173,13 @@ async def cmd_close(
 
                 await asyncio.to_thread(
                     _locked_json_update,
-                    ib_close_file,
+                    close_request_file,
                     lambda existing: existing + ib_requests,
                 )
                 msg = f"<b>CLOSE ALL IB</b>\n\nQueued {len(ib_requests)} IB positions:\n<pre>"
                 for r in ib_requests:
                     msg += f"  {r['symbol'][:10]}\n"
-                msg += "</pre>\n<i>Will be processed in next IB scan cycle.</i>"
+                msg += "</pre>\n<i>Will be processed in next scan cycle.</i>"
                 await bot._safe_reply(update, msg)
                 await bot._invalidate_state_cache()
                 return
@@ -237,11 +241,11 @@ async def cmd_close(
             await bot._safe_reply(update, "Invalid symbol format.")
             return
 
-        # IB Live V4: single-symbol close
+        # IB: single-symbol close (finds position with ib_execution in paper state)
         if portfolio_filter and portfolio_map.get(portfolio_filter) == "_ib_live_v4":
             ib_state = await bot._read_ib_live_v4_state()
             if not ib_state:
-                await bot._safe_reply(update, "IB Live V4 state not found.")
+                await bot._safe_reply(update, "No hay posiciones IB activas.")
                 return
             ib_positions = bot._extract_ib_positions(ib_state)
             found = [p for p in ib_positions if p.get("symbol") == symbol]
@@ -251,16 +255,19 @@ async def cmd_close(
                     update, f"No IB position for {symbol}.\nIB symbols: {all_ib_syms}"
                 )
                 return
-            ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
+            # Write to close_requests.json (paper_trader_v4 processes this)
+            close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
+            bridge = ib_state["positions"].get(symbol, {})
             ib_req = {
                 "symbol": symbol,
+                "portfolio": bridge.get("_portfolio", ""),
                 "requested_at": datetime.now(tz=UTC).isoformat(),
                 "reason": "MANUAL_TELEGRAM",
             }
 
             await asyncio.to_thread(
                 _locked_json_update,
-                ib_close_file,
+                close_request_file,
                 lambda existing: [*existing, ib_req],
             )
             pos = found[0]
@@ -268,7 +275,7 @@ async def cmd_close(
                 f"<b>Close request queued (IB)</b>\n\n"
                 f"\U0001f4e4 IB: {symbol} {pos.get('direction', 'long').upper()}\n"
                 f"   {float(pos.get('shares', 0)):.2f} shares @ ${float(pos.get('entry_price', 0)):.2f}\n\n"
-                f"<i>Will be processed in next IB scan cycle.</i>"
+                f"<i>Will be processed in next scan cycle.</i>"
             )
             await bot._safe_reply(update, msg)
             return
@@ -350,34 +357,8 @@ async def cmd_close(
             msg += f"\U0001f4e4 {c['portfolio']}: {c['symbol']} {c['direction'].upper()}\n"
             msg += f"   {c['shares']:.2f} shares @ ${c['entry_price']:.2f}\n"
 
-        # Also close from IB if no specific portfolio was requested
-        # (previously /close SYMBOL only closed paper, requiring separate
-        # /close SYMBOL IB — now it closes both automatically)
-        if not portfolio_filter:
-            ib_state = await bot._read_ib_live_v4_state()
-            if ib_state:
-                ib_positions = bot._extract_ib_positions(ib_state)
-                ib_found = [p for p in ib_positions if p.get("symbol") == symbol]
-                if ib_found:
-                    ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
-                    ib_req = {
-                        "symbol": symbol,
-                        "requested_at": datetime.now(tz=UTC).isoformat(),
-                        "reason": "MANUAL_TELEGRAM",
-                    }
-
-                    await asyncio.to_thread(
-                        _locked_json_update,
-                        ib_close_file,
-                        lambda existing: [*existing, ib_req],
-                    )
-                    ib_pos = ib_found[0]
-                    msg += (
-                        f"\U0001f4e4 IB: {symbol} "
-                        f"{ib_pos.get('direction', 'long').upper()}\n"
-                        f"   {float(ib_pos.get('shares', 0)):.2f} shares "
-                        f"@ ${float(ib_pos.get('entry_price', 0)):.2f}\n"
-                    )
+        # NOTE (v3.103.0): IB auto-close removed — IB positions are paper positions
+        # with ib_execution. Closing from paper automatically handles IB side.
 
         msg += "\n<i>Will be processed in next scan cycle.</i>"
 

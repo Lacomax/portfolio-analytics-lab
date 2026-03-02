@@ -325,6 +325,9 @@ class Trade:
     # --- Signal component analysis (for score optimizer backtest) ---
     components: dict[str, float] | None = None  # Individual component scores
 
+    # --- IB execution data (dual tracking: paper + IB fill details) ---
+    ib_execution: dict[str, Any] | None = None  # IB fill data for TCA comparison
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Trade":
         """Create Trade from dict, filtering unknown fields and parsing datetimes.

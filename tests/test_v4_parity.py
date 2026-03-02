@@ -174,9 +174,7 @@ def _make_portfolio_with_data(
 class TestPortfolioJsonParity:
     """Verify that Portfolio.to_dict() produces the exact v3 JSON schema."""
 
-    def test_top_level_keys(
-        self, sample_position_long, sample_trade_win, sample_trade_loss
-    ):
+    def test_top_level_keys(self, sample_position_long, sample_trade_win, sample_trade_loss):
         """to_dict() must contain ALL top-level keys that v3 produces."""
         portfolio = _make_portfolio_with_data(
             positions=[sample_position_long],
@@ -267,6 +265,7 @@ class TestPortfolioJsonParity:
             "multiplier",
             "contract_month",
             "margin_cost",
+            "ib_execution",
         }
         actual_fields = set(pos_dict.keys())
         missing = expected_fields - actual_fields
@@ -302,6 +301,7 @@ class TestPortfolioJsonParity:
             "position_id",
             "multiplier",
             "contract_month",
+            "ib_execution",
         }
         actual_fields = set(trade_dict.keys())
         missing = expected_fields - actual_fields
@@ -402,9 +402,7 @@ class TestPortfolioJsonParity:
 
     def test_win_loss_counting(self, sample_trade_win, sample_trade_loss):
         """wins/losses/win_rate should be computed correctly."""
-        portfolio = _make_portfolio_with_data(
-            trades=[sample_trade_win, sample_trade_loss]
-        )
+        portfolio = _make_portfolio_with_data(trades=[sample_trade_win, sample_trade_loss])
         d = portfolio.to_dict()
         assert d["total_trades"] == 2
         assert d["wins"] == 1
@@ -451,9 +449,7 @@ class TestPortfolioJsonParity:
 class TestPortfolioSnapshot:
     """Verify that to_snapshot() produces correct PortfolioSnapshot."""
 
-    def test_snapshot_basic_fields(
-        self, trading_config, sample_position_long, sample_trade_win
-    ):
+    def test_snapshot_basic_fields(self, trading_config, sample_position_long, sample_trade_win):
         """Snapshot should have name, equity, cash, num_positions."""
         portfolio = _make_portfolio_with_data(
             positions=[sample_position_long],
@@ -503,13 +499,9 @@ class TestPortfolioSnapshot:
 
         assert set(snap.open_symbols) == {"AAPL", "BTC-USD"}
 
-    def test_snapshot_recent_trades(
-        self, trading_config, sample_trade_win, sample_trade_loss
-    ):
+    def test_snapshot_recent_trades(self, trading_config, sample_trade_win, sample_trade_loss):
         """Snapshot should include recent trades for Kelly calculation."""
-        portfolio = _make_portfolio_with_data(
-            trades=[sample_trade_win, sample_trade_loss]
-        )
+        portfolio = _make_portfolio_with_data(trades=[sample_trade_win, sample_trade_loss])
         snap = portfolio.to_snapshot(trading_config)
 
         assert len(snap.recent_trades) == 2
@@ -726,9 +718,7 @@ class TestStateRoundTrip:
                 "paper_trader_v4.DECISIONS_FILE",
                 state_file.parent / "v4_decisions.jsonl",
             ),
-            patch(
-                "paper_trader_v4.SIGNALS_FILE", state_file.parent / "v4_signals.json"
-            ),
+            patch("paper_trader_v4.SIGNALS_FILE", state_file.parent / "v4_signals.json"),
             patch("paper_trader_v4.UnifiedSignalScorer", return_value=mock_strategy),
             patch("src.paper_trading.state_manager.FILE_LOCK_AVAILABLE", False),
         ):
@@ -907,9 +897,7 @@ class TestStateRoundTrip:
 
         trader.save_state()
         # set_default_vix=False so _load_state's value is not overwritten
-        trader2 = self._create_trader_with_mocks(
-            trading_config, state_file, set_default_vix=False
-        )
+        trader2 = self._create_trader_with_mocks(trading_config, state_file, set_default_vix=False)
 
         assert trader2.scan_count == 42
         assert trader2.current_regime == "BULL"
@@ -1021,9 +1009,7 @@ class TestCoreTypeCompatibility:
             num_positions=0,
         )
         for field_name in required_fields:
-            assert hasattr(
-                snap, field_name
-            ), f"PortfolioSnapshot missing field: {field_name}"
+            assert hasattr(snap, field_name), f"PortfolioSnapshot missing field: {field_name}"
 
     def test_position_get_pnl_method_exists(self):
         """Position must have get_pnl() method."""
@@ -1104,9 +1090,7 @@ class TestFilePaths:
         from paper_trader_v4 import STATE_FILE
 
         assert "v4" in str(STATE_FILE), f"STATE_FILE should contain 'v4': {STATE_FILE}"
-        assert "v3" not in str(
-            STATE_FILE
-        ), f"STATE_FILE should NOT contain 'v3': {STATE_FILE}"
+        assert "v3" not in str(STATE_FILE), f"STATE_FILE should NOT contain 'v3': {STATE_FILE}"
 
     def test_v4_heartbeat_file_path(self):
         """V4 should use heartbeat_v4.json, not v3."""

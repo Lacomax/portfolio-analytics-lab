@@ -172,39 +172,11 @@ async def test_cmd_metrics_no_state(mock_update, mock_context, mock_bot):
 
 
 @pytest.mark.asyncio
-async def test_cmd_metrics_with_ib(mock_update, mock_context, mock_bot):
-    """cmd_metrics with IB trades should include 6th column."""
+async def test_cmd_metrics_without_ib_column(mock_update, mock_context, mock_bot):
+    """cmd_metrics should show 5 columns (IB removed as separate column in v3.103.0)."""
     from src.telegram.commands_analytics import cmd_metrics
 
     mock_bot._get_cached_state = AsyncMock(return_value=SAMPLE_STATE)
-
-    ib_state = {
-        "portfolio": "CARVER",
-        "trades": [
-            {
-                "symbol": "NVDA",
-                "direction": "long",
-                "entry_price": 800.0,
-                "shares": 2,
-                "pnl": 30.0,
-                "pnl_pct": 1.9,
-                "exit_reason": "TARGET_HIT",
-                "entry_time": "2026-02-13T10:00:00",
-                "exit_time": "2026-02-13T15:00:00",
-                "entry_commission": 2.0,
-                "exit_commission": 2.0,
-                "mae": -1.0,
-                "mfe": 2.0,
-            }
-        ],
-    }
-    mock_bot._read_ib_live_v4_state = AsyncMock(return_value=ib_state)
-    mock_bot._build_ib_portfolio_data = MagicMock(
-        return_value={
-            "trades_history": ib_state["trades"],
-            "position_details": [],
-        }
-    )
 
     mock_alpha = MagicMock()
     mock_alpha.sharpe_30d = 0.5
@@ -221,7 +193,9 @@ async def test_cmd_metrics_with_ib(mock_update, mock_context, mock_bot):
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
-    assert "IB" in reply_text
+    # IB is no longer a separate column — data is embedded in paper portfolios
+    assert "CON" in reply_text
+    assert "CVR" in reply_text
 
 
 @pytest.mark.asyncio
@@ -343,8 +317,8 @@ async def test_cmd_daily_no_trades(mock_update, mock_context, mock_bot, tmp_path
 
 
 @pytest.mark.asyncio
-async def test_cmd_daily_with_ib(mock_update, mock_context, mock_bot, tmp_path):
-    """cmd_daily with IB trades should include IB column."""
+async def test_cmd_daily_without_ib_column(mock_update, mock_context, mock_bot, tmp_path):
+    """cmd_daily should show 5 columns (IB removed as separate column in v3.103.0)."""
     from datetime import datetime
 
     from src.telegram.commands_analytics import cmd_daily
@@ -378,31 +352,6 @@ async def test_cmd_daily_with_ib(mock_update, mock_context, mock_bot, tmp_path):
         }
     }
 
-    ib_state = {
-        "portfolio": "CARVER",
-        "trades": [
-            {
-                "symbol": "NVDA",
-                "direction": "long",
-                "entry_price": 800.0,
-                "shares": 2,
-                "pnl": 30.0,
-                "exit_reason": "TARGET_HIT",
-                "entry_time": recent_time,
-                "exit_time": recent_time,
-                "entry_commission": 2.0,
-                "exit_commission": 2.0,
-            }
-        ],
-    }
-    mock_bot._read_ib_live_v4_state = AsyncMock(return_value=ib_state)
-    mock_bot._build_ib_portfolio_data = MagicMock(
-        return_value={
-            "trades_history": ib_state["trades"],
-            "position_details": [],
-        }
-    )
-
     state_file = tmp_path / "paper_trading_v4.json"
     state_file.write_text(json.dumps(state_with_recent), encoding="utf-8")
 
@@ -412,7 +361,8 @@ async def test_cmd_daily_with_ib(mock_update, mock_context, mock_bot, tmp_path):
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
     assert "DAILY" in reply_text
-    assert "IB" in reply_text
+    # IB no longer a separate column — data embedded in paper portfolios
+    assert "CON" in reply_text
 
 
 # ===========================================================================
@@ -464,60 +414,108 @@ async def test_cmd_analyze_invalid_symbol(mock_update, mock_context, mock_bot):
 
 @pytest.mark.asyncio
 async def test_cmd_slippage_no_ib(mock_update, mock_context, mock_bot):
-    """cmd_slippage with no IB Live state should say IB not available."""
+    """cmd_slippage with no IB trades in paper state should say no IB trades."""
     from src.telegram.commands_analytics import cmd_slippage
 
-    mock_bot._read_ib_live_v4_state = AsyncMock(return_value=None)
+    # State exists but no trades have ib_execution
+    state_no_ib = {
+        "portfolios": {
+            "conservative": {
+                "equity": 10000,
+                "cash": 10000,
+                "position_details": [],
+                "trades_history": [],
+            },
+            "hybrid": {
+                "equity": 10000,
+                "cash": 10000,
+                "position_details": [],
+                "trades_history": [],
+            },
+            "smart": {"equity": 10000, "cash": 10000, "position_details": [], "trades_history": []},
+            "carver": {
+                "equity": 10000,
+                "cash": 10000,
+                "position_details": [],
+                "trades_history": [],
+            },
+            "max": {"equity": 10000, "cash": 10000, "position_details": [], "trades_history": []},
+        }
+    }
+    mock_bot._get_cached_state = AsyncMock(return_value=state_no_ib)
 
     await cmd_slippage(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
-    assert "IB Live no disponible" in reply_text
+    assert "No hay trades IB" in reply_text
 
 
 @pytest.mark.asyncio
 async def test_cmd_slippage_success(mock_update, mock_context, mock_bot):
-    """cmd_slippage with IB trades should show execution quality report."""
+    """cmd_slippage with IB trades in paper state should show execution quality report."""
     from src.telegram.commands_analytics import cmd_slippage
 
-    ib_state = {
-        "portfolio": "CARVER",
-        "trades": [
-            {
-                "symbol": "AAPL",
-                "direction": "long",
-                "pnl": 10,
-                "shares": 5,
-                "entry_price": 150.0,
-                "signal_price": 149.5,
-                "entry_commission": 1.25,
-                "exit_commission": 1.25,
-                "entry_time": "2026-02-13T10:30:00",
-                "exit_time": "2026-02-13T14:00:00",
+    # Paper state with IB-executed trades in carver portfolio
+    state_with_ib = {
+        "portfolios": {
+            "conservative": {
+                "equity": 10000,
+                "cash": 10000,
+                "position_details": [],
+                "trades_history": [],
             },
-            {
-                "symbol": "MSFT",
-                "direction": "long",
-                "pnl": -5,
-                "shares": 3,
-                "entry_price": 400.0,
-                "signal_price": 399.0,
-                "entry_commission": 1.50,
-                "exit_commission": 1.50,
-                "entry_time": "2026-02-13T11:00:00",
-                "exit_time": "2026-02-13T15:00:00",
+            "hybrid": {
+                "equity": 10000,
+                "cash": 10000,
+                "position_details": [],
+                "trades_history": [],
             },
-        ],
+            "smart": {"equity": 10000, "cash": 10000, "position_details": [], "trades_history": []},
+            "carver": {
+                "equity": 10000,
+                "cash": 9000,
+                "position_details": [],
+                "trades_history": [
+                    {
+                        "symbol": "AAPL",
+                        "direction": "long",
+                        "pnl": 10,
+                        "shares": 5,
+                        "entry_price": 150.0,
+                        "signal_price": 149.5,
+                        "entry_commission": 1.25,
+                        "exit_commission": 1.25,
+                        "entry_time": "2026-02-13T10:30:00",
+                        "exit_time": "2026-02-13T14:00:00",
+                        "ib_execution": {"fill_price": 150.0, "status": "FILLED"},
+                    },
+                    {
+                        "symbol": "MSFT",
+                        "direction": "long",
+                        "pnl": -5,
+                        "shares": 3,
+                        "entry_price": 400.0,
+                        "signal_price": 399.0,
+                        "entry_commission": 1.50,
+                        "exit_commission": 1.50,
+                        "entry_time": "2026-02-13T11:00:00",
+                        "exit_time": "2026-02-13T15:00:00",
+                        "ib_execution": {"fill_price": 400.0, "status": "FILLED"},
+                    },
+                ],
+            },
+            "max": {"equity": 10000, "cash": 10000, "position_details": [], "trades_history": []},
+        }
     }
-    mock_bot._read_ib_live_v4_state = AsyncMock(return_value=ib_state)
+    mock_bot._get_cached_state = AsyncMock(return_value=state_with_ib)
 
     await cmd_slippage(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
     assert "EXECUTION QUALITY" in reply_text
-    assert "CARVER" in reply_text
+    assert "UNIFIED" in reply_text
     assert "2 trades" in reply_text
     assert "Slippage" in reply_text
     assert "Fees" in reply_text

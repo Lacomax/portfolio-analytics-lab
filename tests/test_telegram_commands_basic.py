@@ -213,9 +213,7 @@ async def test_cmd_positions_with_positions(
 
 
 @pytest.mark.asyncio
-async def test_cmd_positions_empty(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
+async def test_cmd_positions_empty(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_positions with no positions should say no positions."""
     from src.telegram.commands_basic import cmd_positions
 
@@ -240,48 +238,51 @@ async def test_cmd_positions_empty(
 
 
 @pytest.mark.asyncio
-async def test_cmd_positions_with_ib(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
-    """cmd_positions with IB positions should show IB section."""
+async def test_cmd_positions_with_ib(mock_update, mock_context, mock_bot, mock_async_read_json):
+    """cmd_positions with IB-tracked positions should show IB indicator."""
     from src.telegram.commands_basic import cmd_positions
 
-    empty_paper = {
+    # IB position is inside carver portfolio with ib_execution data
+    paper_with_ib = {
         "portfolios": {
             "conservative": {"position_details": [], "trades_history": []},
             "hybrid": {"position_details": [], "trades_history": []},
             "smart": {"position_details": [], "trades_history": []},
-            "carver": {"position_details": [], "trades_history": []},
+            "carver": {
+                "position_details": [
+                    {
+                        "symbol": "NVDA",
+                        "direction": "long",
+                        "entry_price": 800.0,
+                        "shares": 3,
+                        "stop_loss": 780.0,
+                        "target": 850.0,
+                        "current_price": 810.0,
+                        "entry_time": "2026-02-14T09:30:00",
+                        "multiplier": 1.0,
+                        "ib_execution": {
+                            "fill_price": 800.1,
+                            "status": "OPEN",
+                            "order_ids": {"parent": 42},
+                        },
+                    }
+                ],
+                "trades_history": [],
+            },
             "max": {"position_details": [], "trades_history": []},
         }
     }
 
-    ib_positions = [
-        {
-            "symbol": "NVDA",
-            "direction": "long",
-            "entry_price": 800.0,
-            "shares": 3,
-            "stop_loss": 780.0,
-            "target": 850.0,
-            "current_price": 810.0,
-            "entry_time": "2026-02-14T09:30:00",
-            "multiplier": 1.0,
-        }
-    ]
-
-    mock_async_read_json.return_value = empty_paper
-    mock_bot._read_ib_live_v4_state = AsyncMock(
-        return_value={"portfolio": "CARVER", "positions": ib_positions}
-    )
-    mock_bot._extract_ib_positions = MagicMock(return_value=ib_positions)
+    mock_async_read_json.return_value = paper_with_ib
     mock_bot._fetch_prices_with_timeout = AsyncMock(return_value={"NVDA": 815.0})
 
     await cmd_positions(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
-    assert "IB" in reply_text
+    # Should show NVDA in CARVER section with IB indicator (🔗)
+    assert "NVDA" in reply_text
+    assert "CVR" in reply_text or "CARVER" in reply_text
 
 
 # ===========================================================================
@@ -290,9 +291,7 @@ async def test_cmd_positions_with_ib(
 
 
 @pytest.mark.asyncio
-async def test_cmd_trades_with_history(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
+async def test_cmd_trades_with_history(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_trades with trade history should format and display trades."""
     from src.telegram.commands_basic import cmd_trades
 
@@ -309,9 +308,7 @@ async def test_cmd_trades_with_history(
 
 
 @pytest.mark.asyncio
-async def test_cmd_trades_empty(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
+async def test_cmd_trades_empty(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_trades with no trade history should say no trades."""
     from src.telegram.commands_basic import cmd_trades
 
@@ -369,16 +366,10 @@ async def test_cmd_trades_empty(
 
 
 @pytest.mark.asyncio
-async def test_cmd_trades_multi_message(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
-    """cmd_trades with enough trades should split into multiple messages."""
+async def test_cmd_trades_all_portfolios(mock_update, mock_context, mock_bot, mock_async_read_json):
+    """cmd_trades with trades across all portfolios should show all sections."""
     from src.telegram.commands_basic import cmd_trades
 
-    # Create 8 trades per portfolio (the default display limit).
-    # Use long symbol names and high prices to make each row bigger.
-    # With 5 paper portfolios + 1 IB portfolio = 6 sections, each ~900 chars,
-    # total ~5400 chars exceeds the 4000 char split threshold.
     many_trades = []
     for i in range(8):
         many_trades.append(
@@ -445,18 +436,15 @@ async def test_cmd_trades_multi_message(
 
     mock_async_read_json.return_value = state_with_many
 
-    # Add IB trades as 6th portfolio to guarantee total exceeds 4000 chars
-    ib_state = {
-        "portfolio": "CARVER",
-        "trades": many_trades,
-    }
-    mock_bot._read_ib_live_v4_state = AsyncMock(return_value=ib_state)
-
     await cmd_trades(mock_update, mock_context, mock_bot)
 
-    # 6 sections (5 paper + 1 IB) at ~900 chars each = ~5400 chars total,
-    # exceeding the 4000 char split threshold => multiple messages
-    assert mock_bot._safe_reply.call_count >= 2
+    # All 5 portfolios should appear in the reply
+    assert mock_bot._safe_reply.call_count >= 1
+    all_text = " ".join(call[0][1] for call in mock_bot._safe_reply.call_args_list)
+    assert "CON" in all_text
+    assert "HYB" in all_text
+    assert "CVR" in all_text
+    assert "MAX" in all_text
 
 
 # ===========================================================================

@@ -108,12 +108,12 @@ class TestExecutorConfig:
         assert config.get_executor("CONSERVATIVE") == "paper"
         assert config.get_executor("HYBRID") == "paper"
         assert config.get_executor("SMART") == "paper"
-        assert config.get_executor("CARVER") == "paper"
+        assert config.get_executor("CARVER") == "both"  # Active IB portfolio
         assert config.get_executor("MAX") == "paper"
 
     def test_ib_executor_defaults(self):
         config = TradingConfig.from_config_yaml()
-        assert config.ib_executor_enabled is False
+        assert config.ib_executor_enabled is True
         assert config.ib_executor_host == "127.0.0.1"
         assert config.ib_executor_port == 7497
         assert config.ib_executor_client_id == 10
