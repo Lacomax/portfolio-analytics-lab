@@ -455,6 +455,25 @@ class PaperTraderV4:
             "Circuit breaker tripped: %s - %s", trip.breaker_type.name, trip.message
         )
 
+    def _on_ib_orphan(self, order_id: int, symbol: str, reason: str) -> None:
+        """Handle IB orphaned/filled orders -- sync to paper positions."""
+        if "Filled" in reason and self._ib_executor is not None:
+            for portfolio in self.portfolios.values():
+                if symbol in portfolio.positions:
+                    pos = portfolio.positions[symbol]
+                    self._ib_executor.on_bracket_filled(
+                        symbol,
+                        pos.current_price or pos.entry_price,
+                        reason,
+                        portfolio.positions,
+                    )
+                    break
+        self._logger.info("IB orphan event: order=%d symbol=%s reason=%s", order_id, symbol, reason)
+
+    def _on_ib_error(self, *args: object) -> None:
+        """Handle IB error events."""
+        self._logger.warning("IB error: %s", args)
+
     # =========================================================================
     # DELEGATED METHODS (backward compatibility)
     # =========================================================================

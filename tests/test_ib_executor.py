@@ -218,6 +218,81 @@ class TestIBExecutorTracking:
         executor.shutdown()  # Should not raise
 
 
+class TestIBFillCallback:
+    def test_bracket_fill_updates_paper_position(self) -> None:
+        """When IB stop fills, paper position should be marked closed."""
+        from src.core.types import Position
+
+        executor = _make_executor()
+        position = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=145.0,
+            target=160.0,
+        )
+        position.ib_execution = {
+            "fill_price": 150.1,
+            "current_stop": 148.0,
+            "status": "OPEN",
+        }
+        executor.track_stop_order("AAPL", 43)
+
+        positions: dict[str, object] = {"AAPL": position}
+        executor.on_bracket_filled("AAPL", 147.95, "STP_FILLED", positions)
+
+        assert position.ib_execution["status"] == "CLOSED"
+        assert position.ib_execution["exit_fill_price"] == 147.95
+        assert position.ib_execution["exit_reason"] == "STP_FILLED"
+        assert "AAPL" not in executor._stop_order_ids
+
+    def test_bracket_fill_unknown_symbol_logs_warning(self) -> None:
+        """Unknown symbol should log warning, not crash."""
+        executor = _make_executor()
+        executor.on_bracket_filled("UNKNOWN", 100.0, "STP_FILLED", {})
+        # Should not raise
+
+    def test_bracket_fill_no_ib_execution_is_noop(self) -> None:
+        """Position without ib_execution should be silently skipped."""
+        from src.core.types import Position
+
+        executor = _make_executor()
+        position = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=145.0,
+            target=160.0,
+        )
+        # No ib_execution set
+        positions: dict[str, object] = {"AAPL": position}
+        executor.on_bracket_filled("AAPL", 147.95, "STP_FILLED", positions)
+        assert position.ib_execution is None
+
+    def test_tca_slippage_from_fill(self) -> None:
+        """Can calculate TCA slippage from fill callback data."""
+        from src.core.types import Position
+
+        executor = _make_executor()
+        position = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=148.0,
+            target=160.0,
+        )
+        position.ib_execution = {"current_stop": 148.0, "status": "OPEN"}
+
+        executor.on_bracket_filled("AAPL", 147.95, "STP_FILLED", {"AAPL": position})
+
+        assert position.ib_execution is not None
+        slippage = position.ib_execution["exit_fill_price"] - 148.0
+        assert abs(slippage - (-0.05)) < 0.01
+
+
 class TestIBExecutorEntryIntegration:
     def test_execute_entry_delegates_to_entry_executor(self) -> None:
         """Verify _execute_entry calls the existing entry_executor module."""

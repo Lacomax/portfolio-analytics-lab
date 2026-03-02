@@ -185,6 +185,30 @@ class IBExecutor:
         """Remove stop order tracking (called after exit)."""
         self._stop_order_ids.pop(symbol, None)
 
+    def on_bracket_filled(
+        self,
+        symbol: str,
+        fill_price: float,
+        reason: str,
+        positions: dict[str, Any],
+    ) -> None:
+        """Callback when IB bracket order fills (stop or target).
+
+        Updates paper Position's ib_execution for dual tracking / TCA.
+        """
+        pos = positions.get(symbol)
+        if pos is None:
+            logger.warning("on_bracket_filled: %s not in positions", symbol)
+            return
+
+        if hasattr(pos, "ib_execution") and pos.ib_execution is not None:
+            pos.ib_execution["status"] = "CLOSED"
+            pos.ib_execution["exit_fill_price"] = fill_price
+            pos.ib_execution["exit_reason"] = reason
+            logger.info("IB bracket filled: %s @ %.2f (%s)", symbol, fill_price, reason)
+
+        self.untrack_stop_order(symbol)
+
     def _execute_entry(
         self,
         symbol: str,
