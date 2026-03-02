@@ -1,0 +1,218 @@
+"""Tests for IBExecutor -- IB API adapter behind BaseExecutor protocol."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+from src.core.executor import ExecutorResult
+from src.ib_live.ib_executor import IBExecutor
+
+
+def _make_executor(**overrides: object) -> IBExecutor:
+    """Factory for IBExecutor with sensible test defaults."""
+    defaults: dict[str, object] = {
+        "connector": MagicMock(),
+        "order_manager": MagicMock(),
+        "order_monitor": MagicMock(),
+        "contract_cache": {},
+        "config": MagicMock(),
+        "portfolio_name": "CARVER",
+    }
+    defaults.update(overrides)
+    return IBExecutor(**defaults)
+
+
+class TestIBExecutorEnter:
+    def test_enter_without_connection_returns_failure(self) -> None:
+        """If IB is not connected, enter should fail gracefully."""
+        executor = IBExecutor(
+            connector=None,
+            order_manager=None,
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        signal = {"symbol": "AAPL", "score": 55, "atr": 3.0}
+        result = executor.enter(
+            symbol="AAPL",
+            direction="long",
+            shares=10,
+            entry_price=150.0,
+            stop_loss=145.0,
+            target=160.0,
+            signal=signal,
+        )
+        assert result.success is False
+        assert "not connected" in (result.error or "").lower()
+
+    def test_enter_success_returns_fill_data(self) -> None:
+        """Successful entry returns fill price and order IDs."""
+        executor = _make_executor()
+
+        # Mock the internal _execute_entry to return success
+        executor._execute_entry = MagicMock(  # type: ignore[assignment]
+            return_value=ExecutorResult(
+                success=True,
+                fill_price=150.1,
+                fill_shares=10,
+                commission=2.0,
+                order_ids={"parent": 42, "sl": 43, "tp": 44},
+                error=None,
+            )
+        )
+
+        signal = {"symbol": "AAPL", "score": 55, "atr": 3.0}
+        result = executor.enter(
+            symbol="AAPL",
+            direction="long",
+            shares=10,
+            entry_price=150.0,
+            stop_loss=145.0,
+            target=160.0,
+            signal=signal,
+        )
+        assert result.success is True
+        assert result.fill_price == 150.1
+        assert result.order_ids is not None
+        assert result.order_ids["parent"] == 42
+
+    def test_enter_exception_returns_failure(self) -> None:
+        """If _execute_entry raises, enter catches and returns failure."""
+        executor = _make_executor()
+        executor._execute_entry = MagicMock(  # type: ignore[assignment]
+            side_effect=RuntimeError("IB timeout"),
+        )
+
+        signal: dict[str, object] = {"symbol": "AAPL", "score": 55}
+        result = executor.enter(
+            symbol="AAPL",
+            direction="long",
+            shares=10,
+            entry_price=150.0,
+            stop_loss=145.0,
+            target=160.0,
+            signal=signal,
+        )
+        assert result.success is False
+        assert result.error is not None
+        assert "IB timeout" in result.error
+
+    def test_is_connected_true_when_both_set(self) -> None:
+        executor = _make_executor()
+        assert executor.is_connected is True
+
+    def test_is_connected_false_when_connector_none(self) -> None:
+        executor = IBExecutor(
+            connector=None,
+            order_manager=MagicMock(),
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.is_connected is False
+
+    def test_is_connected_false_when_order_manager_none(self) -> None:
+        executor = IBExecutor(
+            connector=MagicMock(),
+            order_manager=None,
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.is_connected is False
+
+
+class TestIBExecutorModifyStop:
+    def test_modify_stop_without_connection_returns_false(self) -> None:
+        executor = IBExecutor(
+            connector=None,
+            order_manager=None,
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.modify_stop("AAPL", 148.0) is False
+
+    def test_modify_stop_calls_order_manager(self) -> None:
+        order_manager = MagicMock()
+        order_manager.modify_order.return_value = True
+
+        executor = _make_executor(order_manager=order_manager)
+        executor._stop_order_ids = {"AAPL": 43}
+
+        result = executor.modify_stop("AAPL", 148.0)
+        assert result is True
+        order_manager.modify_order.assert_called_once_with(43, 148.0)
+
+    def test_modify_stop_no_tracked_order_returns_false(self) -> None:
+        executor = _make_executor()
+        # No stop order tracked for MSFT
+        result = executor.modify_stop("MSFT", 300.0)
+        assert result is False
+
+    def test_modify_stop_order_manager_fails_returns_false(self) -> None:
+        order_manager = MagicMock()
+        order_manager.modify_order.return_value = False
+
+        executor = _make_executor(order_manager=order_manager)
+        executor._stop_order_ids = {"AAPL": 43}
+
+        result = executor.modify_stop("AAPL", 148.0)
+        assert result is False
+
+    def test_modify_stop_exception_returns_false(self) -> None:
+        order_manager = MagicMock()
+        order_manager.modify_order.side_effect = RuntimeError("IB error")
+
+        executor = _make_executor(order_manager=order_manager)
+        executor._stop_order_ids = {"AAPL": 43}
+
+        result = executor.modify_stop("AAPL", 148.0)
+        assert result is False
+
+
+class TestIBExecutorExit:
+    def test_exit_without_connection_returns_failure(self) -> None:
+        executor = IBExecutor(
+            connector=None,
+            order_manager=None,
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        result = executor.exit("AAPL", 10, "TRAILING_STOP", 155.0)
+        assert result.success is False
+
+    def test_exit_exception_returns_failure(self) -> None:
+        executor = _make_executor()
+        executor._execute_exit = MagicMock(  # type: ignore[assignment]
+            side_effect=RuntimeError("exit error"),
+        )
+
+        result = executor.exit("AAPL", 10, "STOP_LOSS", 140.0)
+        assert result.success is False
+        assert result.error is not None
+        assert "exit error" in result.error
+
+
+class TestIBExecutorTracking:
+    def test_track_and_untrack_stop_order(self) -> None:
+        executor = _make_executor()
+        executor.track_stop_order("AAPL", 43)
+        assert executor._stop_order_ids["AAPL"] == 43
+
+        executor.untrack_stop_order("AAPL")
+        assert "AAPL" not in executor._stop_order_ids
+
+    def test_untrack_nonexistent_is_noop(self) -> None:
+        executor = _make_executor()
+        executor.untrack_stop_order("MSFT")  # Should not raise
+
+    def test_shutdown_does_not_raise(self) -> None:
+        executor = _make_executor()
+        executor.shutdown()  # Should not raise
