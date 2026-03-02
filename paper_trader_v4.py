@@ -410,6 +410,38 @@ class PaperTraderV4:
                 self.config.ib_executor_host,
                 self.config.ib_executor_port,
             )
+
+            # Reconcile IB positions against paper state
+            try:
+                ib_positions: dict[str, dict[str, Any]] = {}
+                for ib_pos in connector.ib.positions():
+                    sym = ib_pos.contract.symbol
+                    ib_positions[sym] = {
+                        "shares": float(ib_pos.position),
+                        "avg_cost": float(ib_pos.avgCost),
+                    }
+
+                from src.ib_live.reconciler import reconcile_positions
+
+                for pname, portfolio in self.portfolios.items():
+                    if self.config.get_executor(pname.upper()) in ("ib", "both"):
+                        ib_backed = {
+                            s: p
+                            for s, p in portfolio.positions.items()
+                            if p.ib_execution is not None
+                        }
+                        actions = reconcile_positions(ib_backed, ib_positions)
+                        for action in actions:
+                            self._logger.info(
+                                "Reconcile [%s] %s: %s — %s",
+                                pname,
+                                action.symbol,
+                                action.action,
+                                action.details,
+                            )
+            except Exception as e:
+                self._logger.warning("IB reconciliation failed: %s", e)
+
         except ImportError:
             self._logger.info("IB modules not available -- IB executor disabled")
         except Exception as e:
