@@ -27,14 +27,10 @@ python paper_trader_v4.py                      # Run V4 (auto mode, 5min scan)
 python paper_trader_v4.py --status             # Portfolio status
 python paper_trader_v4.py --reset              # Reset all portfolios
 
-# IB LIVE V4 (3-layer stop protection stocks+futures, software stops spot crypto)
-python ib_live_v4.py                           # Run CARVER (default)
-python ib_live_v4.py --portfolio SMART         # Run specific portfolio
-python ib_live_v4.py --status                  # Show status
-python ib_live_v4.py --dry-run                 # Log decisions, no orders
-python ib_live_v4.py --close-all               # Close all IB positions + reset
-python ib_live_v4.py --reset                   # Reset state file only
-python ib_live_v4.py --import-positions        # Import IB positions into state
+# IB LIVE (unified — paper_trader_v4 with executor: both)
+# Set executor: both in config.yaml for portfolios that should trade on IB
+# paper_trader_v4.py auto-connects to IB and dispatches orders
+# ib_live_v4.py is DEPRECATED (v3.103.0) — kept as fallback
 
 # TELEGRAM / DAEMON / DASHBOARD
 python telegram_daemon.py                      # Start Telegram bot
@@ -125,8 +121,12 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | File | Purpose |
 |------|---------|
 | `paper_trader_v4.py` | V4: 5-portfolio trader (PRODUCTION) |
-| `ib_live_v4.py` | IB Live V4: 3-layer stop protection |
+| `ib_live_v4.py` | DEPRECATED -- use paper_trader_v4 with executor: both |
 | `telegram_daemon.py` | Telegram bot |
+| `src/core/executor.py` | BaseExecutor protocol + ExecutorResult |
+| `src/ib_live/ib_executor.py` | IBExecutor adapter (IB API behind BaseExecutor) |
+| `src/paper_trading/paper_executor.py` | PaperExecutor adapter (JSON state behind BaseExecutor) |
+| `src/ib_live/reconciler.py` | Startup IB <-> paper position reconciliation |
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
 | `scripts/dashboard_static/index.html` | Static HTML shell (client-side rendering) |
@@ -233,8 +233,8 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-02-27**: v3.100.6 — Overnight financing estimates (`ON:$X` in /trades, `ON` row in /status + /daily). Fixed /daily GROSS P&L inflation bug. IB startup now reconciles before STARTED notification.
-**2026-03-01**: v3.101.0 — NSGA-II optimizer: 9→20 params, Spearman objective, vectorized scoring + GPU (`--gpu`), L3 lazy cache.
+**2026-03-02**: v3.103.0 — Unified Executor: paper_trader_v4 is sole decision engine, IB execution via configurable executor per portfolio (`executor: paper | ib | both`). Dual tracking (paper + IB fills), hybrid exits (IB bracket + software trailing), startup reconciliation. `ib_live_v4.py` deprecated.
+**2026-03-01**: v3.101.0 — NSGA-II optimizer: 9->20 params, Spearman objective, vectorized scoring + GPU (`--gpu`), L3 lazy cache.
 **2026-03-01**: v3.102.0 — CfdIndexScorer: dedicated scorer for CFD indices (Template Method, 3 hooks). NSGA-II convergence restart (`RestartOnStagnation` callback, patience=5, max 3 restarts).
 
 ---

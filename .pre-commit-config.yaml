@@ -11,11 +11,13 @@ repos:
         entry: ruff check --fix
         language: system
         types: [python]
+        exclude: "^archive/"
       - id: ruff-format
         name: ruff-format
         entry: ruff format --check
         language: system
         types: [python]
+        exclude: "^archive/"
 
   # Basic file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks

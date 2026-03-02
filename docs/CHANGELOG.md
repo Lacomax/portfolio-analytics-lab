@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.103.0 (2026-03-02) — Unified Executor Architecture
+
+### Added
+- **Unified signal pipeline**: `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
+- **`BaseExecutor` protocol** (`src/core/executor.py`): Strategy pattern with `PaperExecutor` (JSON state) and `IBExecutor` (IB API)
+- **`ExecutorResult` dataclass**: Standardized return type with fill_price, fill_shares, commission, order_ids
+- **Dual tracking**: Every IB-backed position has `ib_execution` dict with real fill prices and order IDs for TCA comparison
+- **Hybrid exit model**: IB bracket orders (hardware stops) at entry + software trailing that modifies brackets via `IBExecutor.modify_stop()`
+- **Startup reconciliation** (`src/ib_live/reconciler.py`): Compares paper vs IB positions on startup (SYNC / CLOSE_PAPER / ORPHAN_IB)
+- **Config**: `executor: paper | ib | both` per portfolio section, `ib_executor` top-level section with connection params
+
+### Deprecated
+- **`ib_live_v4.py`**: Archived to `archive/ib_live_v4_pre_unification.py`. Use `paper_trader_v4.py` with `executor: both` instead. Will be removed in v3.104.0.
+- **`ib_live_v4` removed from `daemon_watchdog.py`**: No longer monitored as separate daemon
+
+### New Files
+- `src/core/executor.py` -- BaseExecutor Protocol + ExecutorResult
+- `src/paper_trading/paper_executor.py` -- PaperExecutor adapter
+- `src/ib_live/ib_executor.py` -- IBExecutor adapter
+- `src/ib_live/reconciler.py` -- Startup reconciliation
+
+### Tests
+- +70 tests across 5 new test files (test_executor_protocol, test_paper_executor, test_ib_executor, test_unified_executor_integration, test_exit_pipeline_ib, test_reconciler)
+
+---
+
 ## v3.102.0 (2026-03-01) — Feat: CfdIndexScorer
 
 ### Added

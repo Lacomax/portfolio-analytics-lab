@@ -151,9 +151,9 @@ class TestHeartbeat:
         from daemon_watchdog import HEARTBEAT_FILES
 
         # V3 removed 2026-02-03: V4 is now the primary paper trader
+        # ib_live_v4 removed v3.103.0: unified executor in paper_trader_v4
         expected_daemons = [
             "paper_trader_v4",
-            "ib_live_v4",
             "telegram_daemon",
         ]
 
@@ -254,9 +254,9 @@ class TestDaemonConfig:
         from daemon_watchdog import DAEMONS
 
         # V3 removed 2026-02-03: V4 is now the primary paper trader
+        # ib_live_v4 removed v3.103.0: unified executor in paper_trader_v4
         expected_daemons = [
             "paper_trader_v4",
-            "ib_live_v4",
             "telegram_daemon",
         ]
 

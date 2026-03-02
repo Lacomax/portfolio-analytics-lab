@@ -7,7 +7,6 @@ Monitors and automatically restarts crashed daemons.
 Daemons monitored:
 - paper_trader_v4.py: Paper trading (V4 - 5 portfolios: CON/HYB/SMART/CARVER/MAX, uses src/core)
 - telegram_daemon.py: Telegram bot
-- ib_live_v4.py: IB Live V4 Trader (src/core integrated, 3-layer stop protection)
 - scripts/serve_dashboard.py: Live HTML dashboard (port 8050, F5 refresh)
 
 Usage:
@@ -60,13 +59,6 @@ DAEMONS: dict[str, dict[str, Any]] = {
         "restart_delay": 15,  # longer delay for Telegram API
         "max_restarts": 3,
     },
-    "ib_live_v4": {
-        "script": "ib_live_v4.py",
-        "description": "IB Live Trader V4 (src/core)",
-        "required": True,  # v3.46.0: auto-restart to maintain stop protection
-        "restart_delay": 20,  # longer delay for IBKR reconnection
-        "max_restarts": 3,
-    },
     "dashboard": {
         "script": "scripts/serve_dashboard.py",
         "args": ["--no-browser"],
@@ -107,7 +99,6 @@ CHECK_INTERVAL = _watchdog_cfg["check_interval"]
 HEARTBEAT_TIMEOUT = _watchdog_cfg["heartbeat_timeout"]  # From config.yaml, default 2 minutes
 HEARTBEAT_FILES = {
     "paper_trader_v4": Path(__file__).parent / "data" / "heartbeat_v4.json",
-    "ib_live_v4": Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json",
     "telegram_daemon": Path(__file__).parent / "data" / "heartbeat_telegram.json",
     "dashboard": Path(__file__).parent / "data" / "heartbeat_dashboard.json",
 }
@@ -1285,8 +1276,6 @@ def main():
         data_dir = Path(__file__).resolve().parent / "data"
         for state_file in [
             "paper_trading_v4.json",
-            "paper_trading_ib_live.json",
-            "ib_live_v4.json",
             "v4_signals.json",
         ]:
             path = data_dir / state_file

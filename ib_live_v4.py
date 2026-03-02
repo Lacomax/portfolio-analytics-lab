@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# DEPRECATED (v3.103.0): Use paper_trader_v4.py with executor: both
+# Kept as fallback. Will be removed in v3.104.0.
 """
 IB LIVE V4 TRADER — Thin Orchestrator
 ======================================
