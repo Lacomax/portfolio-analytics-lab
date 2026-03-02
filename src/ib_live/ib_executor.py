@@ -20,6 +20,10 @@ from src.core.executor import ExecutorResult
 logger = logging.getLogger(__name__)
 
 
+def _noop_log_decision(*args: Any, **kwargs: Any) -> None:
+    """No-op fallback when log_decision_fn is not provided."""
+
+
 class IBExecutor:
     """Execute trades via Interactive Brokers API."""
 
@@ -192,8 +196,78 @@ class IBExecutor:
         signal: dict[str, Any],
         **ctx: Any,
     ) -> ExecutorResult:
-        """Internal entry logic -- placeholder for Phase 1 integration (Task 7)."""
-        raise NotImplementedError("IBExecutor._execute_entry -- connect in Task 7")
+        """Delegate to existing entry_executor.execute_entry()."""
+        from src.ib_live import entry_executor
+
+        state = ctx.get("state")
+        if state is None:
+            return ExecutorResult(
+                success=False,
+                fill_price=None,
+                fill_shares=None,
+                commission=0.0,
+                order_ids=None,
+                error="IB executor requires state in ctx",
+            )
+
+        success, _crypto_disabled = entry_executor.execute_entry(
+            symbol=symbol,
+            signal=signal,
+            shares=shares,
+            positions=ctx.get("positions", {}),
+            trades=ctx.get("trades", []),
+            state=state,
+            config=self._config,
+            connector=self._connector,
+            order_manager=self._order_manager,
+            order_monitor=self._order_monitor,
+            contract_cache=self._contract_cache,
+            portfolio_name=self._portfolio_name,
+            dry_run=self._dry_run,
+            positions_lock=self._positions_lock,
+            recently_closed=ctx.get("recently_closed", {}),
+            price_fetcher=ctx.get("price_fetcher"),
+            bracket_order_timeout=self._config.ib_executor_bracket_order_timeout,
+            crypto_disabled_info=(False, ""),
+            notify_entry_fn=ctx.get("notify_entry_fn"),
+            notify_fn=self._notify_fn,
+            log_decision_fn=self._log_decision_fn or _noop_log_decision,
+            save_state_fn=self._save_state_fn or (lambda: None),
+            recalculate_equity_fn=ctx.get("recalculate_equity_fn", lambda: (0, 0)),
+            logger=logger,
+            use_native_trailing=self._config.ib_executor_use_native_trailing,
+            use_real_commissions=True,
+        )
+
+        if success:
+            bridge = ctx.get("positions", {}).get(symbol)
+            order_ids = None
+            if bridge and hasattr(bridge, "orders"):
+                order_ids = {
+                    "parent": bridge.orders.parent_order_id,
+                    "sl": bridge.orders.sl_order_id,
+                    "tp": bridge.orders.tp_order_id,
+                }
+                if bridge.orders.sl_order_id:
+                    self.track_stop_order(symbol, bridge.orders.sl_order_id)
+
+            return ExecutorResult(
+                success=True,
+                fill_price=bridge.position.entry_price if bridge else entry_price,
+                fill_shares=float(bridge.position.shares) if bridge else shares,
+                commission=bridge.orders.ib_entry_commission if bridge else 0.0,
+                order_ids=order_ids,
+                error=None,
+            )
+
+        return ExecutorResult(
+            success=False,
+            fill_price=None,
+            fill_shares=None,
+            commission=0.0,
+            order_ids=None,
+            error="entry_executor rejected",
+        )
 
     def _execute_exit(
         self,

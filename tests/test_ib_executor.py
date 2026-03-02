@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from src.core.executor import ExecutorResult
 from src.ib_live.ib_executor import IBExecutor
@@ -216,3 +216,94 @@ class TestIBExecutorTracking:
     def test_shutdown_does_not_raise(self) -> None:
         executor = _make_executor()
         executor.shutdown()  # Should not raise
+
+
+class TestIBExecutorEntryIntegration:
+    def test_execute_entry_delegates_to_entry_executor(self) -> None:
+        """Verify _execute_entry calls the existing entry_executor module."""
+        executor = _make_executor(
+            contract_cache={"AAPL": MagicMock()},
+        )
+
+        with patch("src.ib_live.entry_executor.execute_entry") as mock_ee_fn:
+            mock_ee_fn.return_value = (True, None)
+            signal = {
+                "symbol": "AAPL",
+                "score": 55,
+                "atr": 3.0,
+                "stop_loss": 145.0,
+                "target": 160.0,
+            }
+            result = executor._execute_entry(
+                "AAPL",
+                "long",
+                10,
+                150.0,
+                145.0,
+                160.0,
+                signal,
+                state=MagicMock(),
+            )
+            mock_ee_fn.assert_called_once()
+            assert result.success is True
+
+    def test_execute_entry_failure_returns_error(self) -> None:
+        """Verify failed entry returns proper ExecutorResult."""
+        executor = _make_executor()
+
+        with patch("src.ib_live.entry_executor.execute_entry") as mock_ee_fn:
+            mock_ee_fn.return_value = (False, None)
+            signal: dict[str, object] = {"symbol": "AAPL", "score": 55}
+            result = executor._execute_entry(
+                "AAPL",
+                "long",
+                10,
+                150.0,
+                145.0,
+                160.0,
+                signal,
+                state=MagicMock(),
+            )
+            assert result.success is False
+            assert result.error == "entry_executor rejected"
+
+    def test_execute_entry_extracts_order_ids_from_bridge(self) -> None:
+        """Verify order IDs are extracted from bridge.orders after entry."""
+        executor = _make_executor()
+
+        # Create mock bridge that entry_executor would add
+        bridge = MagicMock()
+        bridge.position.entry_price = 150.2
+        bridge.position.shares = 10
+        bridge.orders.parent_order_id = 100
+        bridge.orders.sl_order_id = 101
+        bridge.orders.tp_order_id = 102
+        bridge.orders.ib_entry_commission = 1.50
+
+        positions: dict[str, object] = {}
+
+        def fake_execute_entry(**kwargs: object) -> tuple[bool, None]:
+            # Simulate entry_executor adding bridge to positions
+            positions["AAPL"] = bridge
+            return (True, None)
+
+        with patch("src.ib_live.entry_executor.execute_entry") as mock_ee_fn:
+            mock_ee_fn.side_effect = fake_execute_entry
+            signal: dict[str, object] = {"symbol": "AAPL", "score": 55, "atr": 3.0}
+            result = executor._execute_entry(
+                "AAPL",
+                "long",
+                10,
+                150.0,
+                145.0,
+                160.0,
+                signal,
+                positions=positions,
+                state=MagicMock(),
+            )
+            assert result.success is True
+            assert result.fill_price == 150.2
+            assert result.fill_shares == 10
+            assert result.commission == 1.50
+            assert result.order_ids == {"parent": 100, "sl": 101, "tp": 102}
+            assert executor._stop_order_ids["AAPL"] == 101
