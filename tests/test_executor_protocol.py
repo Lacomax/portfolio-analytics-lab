@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.core.executor import ExecutorResult
+from src.core.types import Position
 
 
 class TestExecutorResult:
@@ -43,3 +44,56 @@ class TestExecutorResult:
         assert r.success is True
         assert r.fill_price is None
         assert r.order_ids is None
+
+
+class TestPositionIBExecution:
+    def test_default_ib_execution_is_none(self):
+        p = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=145.0,
+            target=160.0,
+        )
+        assert p.ib_execution is None
+
+    def test_ib_execution_with_data(self):
+        ib_data = {
+            "fill_price": 150.1,
+            "fill_shares": 10,
+            "fill_time": "2026-03-02T12:00:03Z",
+            "commission": 2.41,
+            "parent_order_id": 142,
+            "stop_order_id": 143,
+            "target_order_id": 144,
+            "current_stop": 145.0,
+            "status": "OPEN",
+        }
+        p = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=145.0,
+            target=160.0,
+            ib_execution=ib_data,
+        )
+        assert p.ib_execution is not None
+        assert p.ib_execution["fill_price"] == 150.1
+        assert p.ib_execution["status"] == "OPEN"
+
+    def test_ib_execution_does_not_break_existing_tests(self):
+        """Backward compat — old code creating Position without ib_execution still works."""
+        p = Position(
+            symbol="BTC-USD",
+            direction="long",
+            entry_price=50000.0,
+            shares=0.1,
+            stop_loss=48000.0,
+            target=55000.0,
+            is_crypto=True,
+            multiplier=1.0,
+        )
+        assert p.ib_execution is None
+        assert p.is_crypto is True
