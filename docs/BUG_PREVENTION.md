@@ -1489,6 +1489,42 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Rule**: In telegram modules, always use `_cfg._raw` for ad-hoc config lookups. Only `paper_trader_v4.py` and `src/ib_live/` modules have access to `TradingConfig`.
 
+## 124. IB Equity Metric Selection — net_liquidation vs gross_position_value (v3.107.0)
+
+- **Pattern**: IB's `accountSummary()` exposes three metrics that all sound like "equity" but differ by up to 25x. Using the wrong one makes IB-tracked portfolios appear to have wildly different equity than paper portfolios:
+  - `net_liquidation` (~$124K) = full IB account value (all cash + all open positions). Wrong: includes uninvested cash, not comparable to $10K paper portfolio allocations.
+  - `abs(market_value)` (~$30K) = sum of absolute market values per position. Wrong: uses NOTIONAL for futures (e.g., MYM micro Dow ≈ $24K notional but only ≈$1K margin), inflating equity 10-30x for futures-heavy portfolios.
+  - `gross_position_value` (~$5K) = IB's own margin-aware valuation. Correct: accounts for margin on futures, comparable to paper portfolio equity.
+- **Severity**: HIGH — Using `net_liquidation` showed $124K IB equity vs $10K paper equity in Telegram `/status`, causing user confusion and incorrect risk calculations.
+- **When it triggers**: Any time IB account summary is read for portfolio equity display or risk calculations in portfolios that hold futures or have large uninvested cash balances.
+- **Fix**:
+  ```python
+  # WRONG — full account, not comparable to paper portfolio slice
+  equity = account_summary.get("NetLiquidation", 0)
+
+  # WRONG — futures notional inflates values 10-30x
+  equity = sum(abs(pos.market_value) for pos in ib_positions)
+
+  # CORRECT — margin-aware, comparable to paper equity
+  equity = account_summary.get("GrossPositionValue", 0)
+  ```
+- **Rule**: Always use `gross_position_value` (IB tag: `"GrossPositionValue"`) from `accountSummary()` for IB equity display. Never use `net_liquidation` (full account) or `abs(market_value)` (futures notional inflation). When in doubt, cross-check against the paper portfolio equity for the same symbols.
+
+## 125. Heartbeat Field Passthrough — Intermediate Repackagers Drop New Fields (v3.107.0)
+
+- **Pattern**: When a new field is added to a shared data structure (e.g., the IB heartbeat JSON), ALL intermediate consumers that repackage the data must be updated. In v3.107.0, `account` was added to the IB heartbeat. `_check_ib_v4_heartbeat()` in `telegram_daemon.py` constructed a filtered dict containing only `{"status": ..., "dry_run": ..., "positions": ...}`, silently dropping `account`. The Dashboard read the heartbeat file directly and saw the new field correctly. Telegram commands read through `_check_ib_v4_heartbeat()` and fell back to the wrong equity calculation.
+- **Severity**: HIGH — Caused Telegram `/status` to display incorrect IB equity (fell back to `net_liquidation` ≈ $124K) while the Dashboard showed the correct `gross_position_value` (≈ $5K). Data inconsistency across two UI surfaces from a single source.
+- **When it triggers**: Whenever a field is added to a shared data structure that is consumed via intermediate wrapper/parser functions rather than directly. Intermediate functions that build explicit dicts (allowlists) silently drop any field not listed.
+- **Fix**: Either (a) update the intermediate repackager to include the new field explicitly, or (b) use `**rest` / `dict(original)` spread to forward all fields and only override what is needed:
+  ```python
+  # WRONG — allowlist silently drops new fields
+  return {"status": hb["status"], "dry_run": hb["dry_run"], "positions": hb["positions"]}
+
+  # CORRECT — forward all fields, override only what changes
+  return {**hb, "positions": _enrich_positions(hb["positions"])}
+  ```
+- **Rule**: When adding fields to shared data structures (heartbeats, state dicts, API responses), grep for ALL readers and verify they propagate the new field. Prefer spread (`{**original, "key": new_val}`) over explicit allowlist dicts in pass-through functions to avoid silent field loss.
+
 ## 72. ib_async.Forex() Positional Argument Trap (v3.82.0)
 
 - **Pattern**: `ib_async.Forex(pair, exchange, symbol, currency)` — the first positional arg is `pair` (6-char string like "EURCHF"), NOT `symbol`. Calling `Forex("EUR", "IDEALPRO", "CHF")` maps pair="EUR" → `assert len(pair)==6` → AssertionError with empty message.

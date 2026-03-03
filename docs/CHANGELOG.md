@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.107.0 (2026-03-03) — fix: IB equity uses gross_position_value + heartbeat account data
+
+### Fixed
+- **IB equity source in Telegram `/status`**: Now uses `gross_position_value` from IB account summary — the correct margin-aware valuation showing only capital deployed by the bot (~$5K). Previously used `net_liquidation` (~$124K, full account) or `abs(market_value)` (~$30K, inflates futures notional). Bug prevented accurate per-portfolio IB column display.
+- **`telegram_daemon._check_ib_v4_heartbeat()`**: Was silently dropping the `account` field from the heartbeat, causing fallback to the wrong equity calculation. Field now passed through to all callers.
+- **`_refresh_live_prices()` skips IB Live portfolio**: Portfolio backed by IB uses IB's own valuation; Yahoo price recalculation was overwriting the correct IB equity with stale/incorrect values.
+- **Orphan IB positions alert via Telegram**: `paper_trader_v4` reconciliation now sends a Telegram alert when orphan IB positions are detected on startup (previously silent).
+
+### Added
+- **`IBExecutor.get_ib_account_summary()`**: New method wrapping `connector.get_account_summary()`. Returns structured dict with `net_liquidation`, `total_cash`, `gross_position_value`, `maintenance_margin`, `available_funds`.
+- **Heartbeat enriched with IB account data**: `paper_trader_v4` writes an `ib_executor.account` section (from `get_ib_account_summary()`) into `heartbeat_v4.json` alongside the existing `positions` section on every scan cycle.
+- **Dashboard reads `heartbeat_v4.json` for IB data**: Replaces stale `ib_live_v4.json` (not written since v3.103.0). IB equity, cash, and positions are all sourced from the heartbeat.
+- **Dashboard IB equity curve**: Combines legacy `ib_live_v4.json` trade history (64 trades) with future unified executor trades (via `ib_execution` field), providing a continuous equity curve across the v3.103.0 architecture transition.
+
+### Files Changed
+- `src/ib_live/ib_executor.py` — `get_ib_account_summary()` method
+- `src/paper_trading/state_manager.py` — heartbeat enriched with `ib_executor.account`; `_refresh_live_prices()` IB portfolio skip
+- `src/telegram/commands_basic.py` — `/status` IB column uses `gross_position_value`; `_check_ib_v4_heartbeat()` passes `account` field
+- `scripts/serve_dashboard.py` — reads `heartbeat_v4.json` for IB data; IB equity curve combines legacy + unified trades
+- `telegram_daemon.py` — `_check_ib_v4_heartbeat()` account field passthrough
+- `paper_trader_v4.py` — orphan IB position Telegram alert on reconciliation
+- +15 files reformatted by ruff
+
+---
+
 ## v3.105.0 (2026-03-02) — ForexScorer + CarryScorer
 
 ### Added

@@ -1344,7 +1344,29 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 
 **IB primaryExchange by Country of Registration (v3.100.1)**: IB assigns `primaryExchange` based on ISIN country prefix, not listing exchange. Stellantis NV (NL ISIN) routes to AEB (Amsterdam), not BVME (Milan), despite trading on Borsa Italiana. Same pattern: EXOR NV→AEB, ASML→AEB. Fix: `ib_exchange: "AEB"` in symbol_registry.json for cross-listed stocks whose ISIN differs from listing country (Bug #114).
 
-**Heartbeat IB Status (v3.103.0)**: Paper trader heartbeat (`data/heartbeat_v4.json`) now includes `ib_executor.connected` and `dry_run` fields. Telegram `/status` reads IB state from this unified heartbeat, falling back to legacy `heartbeat_ib_live_v4.json`.
+**Heartbeat IB Status (v3.103.0 / v3.104.0)**: Paper trader heartbeat (`data/heartbeat_v4.json`) includes an `ib_executor` section with connection state and live account snapshot:
+
+```json
+{
+  "ib_executor": {
+    "connected": true,
+    "dry_run": false,
+    "account": {
+      "net_liquidation": 52341.87,
+      "total_cash": 18200.00,
+      "gross_position_value": 34141.87,
+      "maintenance_margin": 6800.00,
+      "available_funds": 11400.00
+    }
+  }
+}
+```
+
+- `account` fields are snapshots from IB `reqAccountSummary()`, written each heartbeat cycle while connected.
+- **Telegram `/status` IB column (v3.104.0)**: Reads `heartbeat_v4.json`. IB equity shown as `gross_position_value` (open position market value), **not** `net_liquidation`. This avoids inflating the IB equity column with cash held in the account.
+- Falls back to legacy `heartbeat_ib_live_v4.json` if `heartbeat_v4.json` is missing or the `ib_executor` key is absent.
+
+**Dashboard IB data (v3.104.0)**: `serve_dashboard.py` reads `data/heartbeat_v4.json` for live IB account data. The IB equity curve on the dashboard **combines** trades from `data/ib_live_v4.json` (legacy, pre-v3.103.0 standalone daemon fills) **and** the unified executor trades in `data/paper_trading_v4.json` (positions with `ib_execution` dict set). `data/ib_live_v4.json` itself is stale (no longer written) --- it is read once at startup for historical continuity only.
 
 **State**: `data/paper_trading_v4.json` (unified) | **Logs**: `logs/paper_trader_v4.log`
-**Deprecated**: `data/ib_live_v4.json` and `logs/ib_live_v4.log` (legacy, from standalone `ib_live_v4.py`)
+**Deprecated**: `data/ib_live_v4.json` and `logs/ib_live_v4.log` (legacy, from standalone `ib_live_v4.py` --- read-only for historical IB equity curve; never written after v3.103.0)

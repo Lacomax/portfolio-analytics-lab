@@ -236,9 +236,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-03**: v3.107.0 — IB equity fix: heartbeat enriched with IB account data (gross_position_value, net_liquidation, total_cash). Telegram + Dashboard use `gross_position_value` for IB equity (margin-aware, ~$5K) instead of net_liquidation (full account ~$124K) or abs(market_value) (futures notional ~$30K). Dashboard reads heartbeat_v4.json instead of stale ib_live_v4.json.
 **2026-03-02**: v3.105.0 — ForexScorer + CarryScorer: dedicated forex scorer (Template Method, 3 hooks + carry overlay ±30). CarryScorer provides interest rate differentials + cross-asset momentum (DXY, oil, copper, gold, VIX, credit, US 10Y) for all 39 forex pairs. Technical scoring downweighted 0.5x (no proven edge per NSGA-III).
 **2026-03-02**: v3.104.0 — IB positions visible in Telegram: `get_ib_positions()` snapshots TWS via heartbeat, 6th IB column in `/status`, IB section in `/positions`, `/close IB` uses heartbeat + IB→Yahoo symbol mapping. Fixed `Config.get_executor()` AttributeError.
-**2026-03-02**: v3.103.0 — Unified Executor: paper_trader_v4 is sole decision engine, IB execution via configurable executor per portfolio (`executor: paper | ib | both`). Dual tracking (paper + IB fills), hybrid exits (IB bracket + software trailing), startup reconciliation. `ib_live_v4.py` deprecated.
 
 ---
 
@@ -352,6 +352,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 28. **Event loop crash on IB reconnect (v3.99.0)**: `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async `connectedEvent` callback → "event loop already running" → 0 symbols qualified → bot dead until restart. Fix: deferred `_needs_requalify` flag, main loop qualifies outside event loop. Rule: NEVER call sync ib_async methods from event callbacks.
 29. **qualifyContracts infinite hang on secdefil outage (v3.100.0)**: `ib_async.IB.RequestTimeout=0` (default, no timeout). When `secdefil` disconnected (Error 2157), each `reqContractDetails()` blocks forever. ~386 symbols = hours-long hang. Fix: `RequestTimeout=10` + `TimeoutError` catch. Rule: always set non-zero `RequestTimeout` on `ib_async.IB()` objects.
 30. **Config vs TradingConfig (v3.104.0)**: `telegram_daemon._cfg` is `Config` (no `get_executor()`). Use `_cfg._raw.get("entry", {}).get(pname, {}).get("executor", "paper")` for executor lookup. Only `paper_trader_v4` has `TradingConfig`.
+31. **IB equity = gross_position_value (v3.107.0)**: NOT `net_liquidation` (full account) or `abs(market_value)` (futures notional). `accountSummary().gross_position_value` is margin-aware. Also: when adding fields to heartbeat, verify ALL downstream readers pass them through.
 
 ---
 
