@@ -74,7 +74,7 @@ def _locked_json_update(filepath: Path, updater_fn: "Callable[[list[Any]], list[
         _write(updater_fn(_read_existing()))
 
 
-def _build_ib_to_yahoo_map(
+def _build_ib_to_yahoo_map(  # pyright: ignore[reportUnusedFunction]  # used by tests
     ib_state: dict[str, Any] | None,
 ) -> dict[str, tuple[str, str]]:
     """Build IB contract symbol → (Yahoo symbol, portfolio) mapping from paper state.
@@ -173,19 +173,15 @@ async def cmd_close(
                 if not ib_hb_positions:
                     await bot._safe_reply(update, "No hay posiciones IB activas.")
                     return
-                # Map IB symbols → Yahoo symbols via paper state
-                ib_state = await bot._read_ib_live_v4_state()
-                ib_to_yahoo = _build_ib_to_yahoo_map(ib_state)
-                # Build close requests
-                close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
+                # Write IB symbols directly (flatten_position uses IB contract symbols)
+                ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
                 ib_requests = []
                 for p in ib_hb_positions:
                     ib_sym = p.get("symbol", "")
-                    yahoo_sym, portfolio = ib_to_yahoo.get(ib_sym, (ib_sym, ""))
                     ib_requests.append(
                         {
-                            "symbol": yahoo_sym,
-                            "portfolio": portfolio,
+                            "symbol": ib_sym,
+                            "shares": p.get("shares", 0),
                             "requested_at": datetime.now(tz=UTC).isoformat(),
                             "reason": "MANUAL_TELEGRAM_ALL",
                         }
@@ -193,7 +189,7 @@ async def cmd_close(
 
                 await asyncio.to_thread(
                     _locked_json_update,
-                    close_request_file,
+                    ib_close_file,
                     lambda existing: existing + ib_requests,
                 )
                 msg = f"<b>CLOSE ALL IB</b>\n\nQueued {len(ib_requests)} IB positions:\n<pre>"
@@ -268,25 +264,23 @@ async def cmd_close(
             ib_hb_positions = ib_hb.get("positions", []) if ib_connected and ib_hb else []
             # Search by IB symbol (exact match) or Yahoo symbol via paper state
             ib_state = await bot._read_ib_live_v4_state()
-            ib_to_yahoo = _build_ib_to_yahoo_map(ib_state)
             # Try direct match in heartbeat (user typed IB symbol like GLEN)
             found_hb = [p for p in ib_hb_positions if p.get("symbol") == symbol]
             if found_hb:
-                yahoo_sym, portfolio = ib_to_yahoo.get(symbol, (symbol, ""))
-                close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
+                ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
+                p = found_hb[0]
+                shares = p.get("shares", 0)
                 ib_req = {
-                    "symbol": yahoo_sym,
-                    "portfolio": portfolio,
+                    "symbol": symbol,
+                    "shares": shares,
                     "requested_at": datetime.now(tz=UTC).isoformat(),
                     "reason": "MANUAL_TELEGRAM",
                 }
                 await asyncio.to_thread(
                     _locked_json_update,
-                    close_request_file,
+                    ib_close_file,
                     lambda existing: [*existing, ib_req],
                 )
-                p = found_hb[0]
-                shares = p.get("shares", 0)
                 msg = (
                     f"<b>Close request queued (IB)</b>\n\n"
                     f"\U0001f4e4 IB: {symbol} {'LONG' if shares > 0 else 'SHORT'}\n"
@@ -296,27 +290,30 @@ async def cmd_close(
                 await bot._safe_reply(update, msg)
                 return
             # Fallback: try Yahoo symbol in paper state (user typed GLEN.L)
+            # Extract IB symbol from Yahoo symbol (e.g. GLEN.L → GLEN)
             if ib_state:
                 ib_positions = bot._extract_ib_positions(ib_state)
                 found_paper = [p for p in ib_positions if p.get("symbol") == symbol]
                 if found_paper:
-                    bridge = ib_state["positions"].get(symbol, {})
-                    close_request_file = PROJECT_ROOT / "data" / "close_requests.json"
+                    # Convert Yahoo symbol back to IB symbol for flatten_position
+                    ib_symbol = symbol.split(".")[0].split("-")[0]
+                    ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
                     ib_req = {
-                        "symbol": symbol,
-                        "portfolio": bridge.get("_portfolio", ""),
+                        "symbol": ib_symbol,
+                        "shares": float(found_paper[0].get("shares", 0)),
                         "requested_at": datetime.now(tz=UTC).isoformat(),
                         "reason": "MANUAL_TELEGRAM",
                     }
                     await asyncio.to_thread(
                         _locked_json_update,
-                        close_request_file,
+                        ib_close_file,
                         lambda existing: [*existing, ib_req],
                     )
                     pos = found_paper[0]
                     msg = (
                         f"<b>Close request queued (IB)</b>\n\n"
-                        f"\U0001f4e4 IB: {symbol} {pos.get('direction', 'long').upper()}\n"
+                        f"\U0001f4e4 IB: {ib_symbol} ({symbol})"
+                        f" {pos.get('direction', 'long').upper()}\n"
                         f"   {float(pos.get('shares', 0)):.2f} shares"
                         f" @ ${float(pos.get('entry_price', 0)):.2f}\n\n"
                         f"<i>Will be processed in next scan cycle.</i>"

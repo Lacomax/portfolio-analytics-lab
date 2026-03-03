@@ -101,6 +101,59 @@ class IBExecutor:
             logger.debug("get_ib_positions failed", exc_info=True)
             return []
 
+    def flatten_position(self, symbol: str) -> tuple[bool, str]:
+        """Close a TWS position by placing a MKT order to flatten.
+
+        Uses ib.portfolio() to find the already-qualified Contract,
+        so no contract re-qualification needed.  Works for ANY position
+        in the account (including manually opened TWS positions).
+
+        Returns (success, message).
+        """
+        if self._connector is None:
+            return False, "IB not connected"
+        try:
+            # Find position in live portfolio
+            target = None
+            for item in self._connector.ib.portfolio():
+                if item.contract.symbol == symbol and abs(float(item.position)) > 1e-9:
+                    target = item
+                    break
+            if target is None:
+                return False, f"{symbol} not found in IB portfolio"
+
+            shares = float(target.position)
+            action = "SELL" if shares > 0 else "BUY"
+            qty = abs(shares)
+            # IB rejects fractional shares for non-crypto
+            if target.contract.secType != "CRYPTO":
+                qty = int(qty)
+
+            from ib_async import MarketOrder
+
+            order = MarketOrder(action=action, totalQuantity=qty)
+            order.tif = "GTC"
+
+            trade = self._connector.ib.placeOrder(target.contract, order)
+            logger.info(
+                "IB flatten %s: %s %s shares, orderId=%s",
+                symbol,
+                action,
+                qty,
+                trade.order.orderId,
+            )
+
+            # Brief wait for fill (market orders usually fill instantly)
+            self._connector.ib.sleep(3)
+
+            if trade.orderStatus.status == "Filled":
+                fill_price = trade.orderStatus.avgFillPrice
+                return True, f"Filled @ {fill_price:.2f}"
+            return True, f"Order placed (status: {trade.orderStatus.status})"
+        except Exception as e:
+            logger.error("flatten_position(%s) failed: %s", symbol, e, exc_info=True)
+            return False, str(e)
+
     def enter(
         self,
         symbol: str,

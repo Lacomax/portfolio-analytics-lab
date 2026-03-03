@@ -29,6 +29,7 @@ This file is the thin orchestrator: __init__, run_cycle, run, and main().
 
 import argparse
 import atexit
+import json
 import logging
 import os
 import signal
@@ -655,6 +656,77 @@ class PaperTraderV4:
         return "SIDEWAYS"
 
     # =========================================================================
+    # IB CLOSE REQUESTS
+    # =========================================================================
+
+    def _process_ib_close_requests(self) -> None:
+        """Process IB-specific close requests from Telegram.
+
+        Reads data/ib_close_requests.json (written by /close SYM IB or /close ALL IB),
+        calls IBExecutor.flatten_position() for each, clears the file, and sends
+        a Telegram notification with results.
+        """
+        close_file = Path("data/ib_close_requests.json")
+        if not close_file.exists():
+            return
+        try:
+            lock_ctx: Any = (
+                filelock.FileLock(str(close_file) + ".lock", timeout=5)
+                if FILE_LOCK_AVAILABLE
+                else nullcontext()
+            )
+            with lock_ctx:
+                raw = close_file.read_text(encoding="utf-8").strip()
+                requests: list[dict[str, Any]] = json.loads(raw) if raw else []
+                if not requests:
+                    return
+
+            # Filter stale requests (>1h)
+            now = datetime.now(tz=UTC)
+            fresh: list[dict[str, Any]] = []
+            for req in requests:
+                req_at = req.get("requested_at", "")
+                if req_at:
+                    try:
+                        age = (now - datetime.fromisoformat(req_at)).total_seconds()
+                        if age > 3600:
+                            self._logger.debug(
+                                "Skipping stale IB close request: %s (age %.0fs)", req, age
+                            )
+                            continue
+                    except (ValueError, TypeError):
+                        pass
+                fresh.append(req)
+
+            results: list[str] = []
+            for req in fresh:
+                symbol = req.get("symbol", "")
+                if not symbol:
+                    continue
+                ok, msg = self._ib_executor.flatten_position(symbol)
+                status = "OK" if ok else "FAIL"
+                results.append(f"{symbol}: {status} — {msg}")
+                self._logger.info("IB close request %s: %s — %s", symbol, status, msg)
+
+            # Clear file
+            with lock_ctx:
+                close_file.write_text("[]", encoding="utf-8")
+
+            # Notify via Telegram
+            if results:
+                from src.utils.notification_queue import add_notification
+
+                add_notification(
+                    {
+                        "type": "SYSTEM",
+                        "portfolio": "IB CLOSE",
+                        "message": "\n".join(results),
+                    }
+                )
+        except Exception as e:
+            self._logger.error("Error processing IB close requests: %s", e)
+
+    # =========================================================================
     # MAIN CYCLE + RUN
     # =========================================================================
 
@@ -690,6 +762,10 @@ class PaperTraderV4:
 
             # Process close requests from Telegram
             self._exit_pipeline.process_close_requests()
+
+            # Process IB close requests from Telegram
+            if self._ib_executor and self._ib_executor.is_connected:
+                self._process_ib_close_requests()
 
             # Update all positions
             self._exit_pipeline.update_all_positions()

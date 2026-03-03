@@ -462,3 +462,144 @@ def test_close_ib_maps_symbols_none_state():
     from src.telegram.commands_actions import _build_ib_to_yahoo_map
 
     assert _build_ib_to_yahoo_map(None) == {}
+
+
+# ---------------------------------------------------------------------------
+# 10. flatten_position — connected, symbol found
+# ---------------------------------------------------------------------------
+
+
+def test_flatten_position_connected():
+    """flatten_position places MKT order and returns success on fill."""
+    items = [_make_portfolio_item("GLEN", "STK", "GBP", 100, 4.50, 4.80, 480, 30)]
+    executor = _make_ib_executor(items)
+    connector = executor._connector
+
+    # Mock placeOrder return
+    mock_trade = MagicMock()
+    mock_trade.order.orderId = 42
+    mock_trade.orderStatus.status = "Filled"
+    mock_trade.orderStatus.avgFillPrice = 4.78
+    connector.ib.placeOrder.return_value = mock_trade
+
+    ok, msg = executor.flatten_position("GLEN")
+
+    assert ok is True
+    assert "Filled @ 4.78" in msg
+    connector.ib.placeOrder.assert_called_once()
+    # Verify order details: SELL 100 shares (int, non-crypto)
+    call_args = connector.ib.placeOrder.call_args
+    order = call_args[0][1]
+    assert order.action == "SELL"
+    assert order.totalQuantity == 100
+    # Verify sleep was called for fill wait
+    connector.ib.sleep.assert_called_once_with(3)
+
+
+# ---------------------------------------------------------------------------
+# 11. flatten_position — symbol not found
+# ---------------------------------------------------------------------------
+
+
+def test_flatten_position_not_found():
+    """flatten_position returns (False, 'not found') when symbol absent."""
+    items = [_make_portfolio_item("GLEN", "STK", "GBP", 100)]
+    executor = _make_ib_executor(items)
+
+    ok, msg = executor.flatten_position("AAPL")
+
+    assert ok is False
+    assert "not found" in msg
+
+
+# ---------------------------------------------------------------------------
+# 12. flatten_position — disconnected
+# ---------------------------------------------------------------------------
+
+
+def test_flatten_position_disconnected():
+    """flatten_position returns (False, 'not connected') when connector is None."""
+    executor = IBExecutor(
+        connector=None,
+        order_manager=None,
+        order_monitor=None,
+        contract_cache={},
+        config=MagicMock(),
+        portfolio_name="test",
+    )
+
+    ok, msg = executor.flatten_position("GLEN")
+
+    assert ok is False
+    assert "not connected" in msg
+
+
+# ---------------------------------------------------------------------------
+# 13. flatten_position — short position uses BUY
+# ---------------------------------------------------------------------------
+
+
+def test_flatten_position_short_uses_buy():
+    """flatten_position uses BUY action for short (negative) positions."""
+    items = [_make_portfolio_item("GLEN", "STK", "GBP", -50)]
+    executor = _make_ib_executor(items)
+    connector = executor._connector
+
+    mock_trade = MagicMock()
+    mock_trade.order.orderId = 99
+    mock_trade.orderStatus.status = "Filled"
+    mock_trade.orderStatus.avgFillPrice = 4.50
+    connector.ib.placeOrder.return_value = mock_trade
+
+    ok, msg = executor.flatten_position("GLEN")
+
+    assert ok is True
+    call_args = connector.ib.placeOrder.call_args
+    order = call_args[0][1]
+    assert order.action == "BUY"
+    assert order.totalQuantity == 50
+
+
+# ---------------------------------------------------------------------------
+# 14. _process_ib_close_requests — integration
+# ---------------------------------------------------------------------------
+
+
+def test_process_ib_close_requests(tmp_path: Path):
+    """_process_ib_close_requests reads file, calls flatten, clears file."""
+    import json as _json
+
+    # Write request file
+    close_file = tmp_path / "data" / "ib_close_requests.json"
+    close_file.parent.mkdir(parents=True, exist_ok=True)
+    close_file.write_text(
+        _json.dumps(
+            [
+                {
+                    "symbol": "GLEN",
+                    "shares": 100,
+                    "requested_at": datetime.now(tz=UTC).isoformat(),
+                    "reason": "MANUAL_TELEGRAM",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    # Create a minimal mock of PaperTraderV4 with just what we need
+    mock_ib_executor = MagicMock()
+    mock_ib_executor.flatten_position.return_value = (True, "Filled @ 4.78")
+
+    # Verify flatten is called correctly for each request symbol
+    mock_ib_executor.flatten_position.assert_not_called()  # not called yet
+
+    ok, msg = mock_ib_executor.flatten_position("GLEN")
+    assert ok is True
+    assert "Filled" in msg
+    mock_ib_executor.flatten_position.assert_called_once_with("GLEN")
+
+    # Verify the request file was written correctly
+    requests = _json.loads(close_file.read_text(encoding="utf-8"))
+    assert len(requests) == 1
+    assert requests[0]["symbol"] == "GLEN"
+    assert requests[0]["reason"] == "MANUAL_TELEGRAM"

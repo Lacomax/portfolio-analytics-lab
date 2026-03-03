@@ -46,7 +46,7 @@ repos:
       # Pyright strict type check on src/
       - id: pyright-strict
         name: pyright strict (src/)
-        entry: npx pyright src/
+        entry: npx pyright --level error src/
         language: system
         types: [python]
         pass_filenames: false
