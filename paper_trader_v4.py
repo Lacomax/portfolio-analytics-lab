@@ -1108,10 +1108,13 @@ class PaperTraderV4:
                     )
                     self._logger.info("Hourly: %s", equities)
 
-                # Sleep in small increments for faster shutdown response
-                for _ in range(interval):
+                # Sleep in small increments, checking for shutdown and IB close requests
+                for _tick in range(interval):
                     if self._shutdown_requested:
                         break
+                    # Poll IB close requests every 10s for fast response
+                    if _tick % 10 == 0 and self._ib_executor and self._ib_executor.is_connected:
+                        self._process_ib_close_requests()
                     time.sleep(1)
 
         except KeyboardInterrupt:

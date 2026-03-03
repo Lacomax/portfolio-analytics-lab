@@ -150,10 +150,21 @@ class IBExecutor:
 
             from ib_async import MarketOrder
 
+            # Fix Error 321: portfolio() contracts have primaryExchange but not exchange.
+            # IB requires exchange for order routing.
+            contract = target.contract
+            if not contract.exchange:
+                if contract.secType in ("STK", "OPT"):
+                    contract.exchange = "SMART"
+                elif contract.primaryExchange:
+                    contract.exchange = contract.primaryExchange
+                else:
+                    contract.exchange = "SMART"
+
             order = MarketOrder(action=action, totalQuantity=qty)
             order.tif = "GTC"
 
-            trade = self._connector.ib.placeOrder(target.contract, order)
+            trade = self._connector.ib.placeOrder(contract, order)
             logger.info(
                 "IB flatten %s: %s %s shares, orderId=%s",
                 symbol,
