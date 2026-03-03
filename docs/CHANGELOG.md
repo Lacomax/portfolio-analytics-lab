@@ -30,6 +30,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## v3.107.1 (2026-03-03)
+
+### Fixed
+- **`flatten_position()` Error 321 "Orderbörse fehlt"**: IB portfolio contracts have `primaryExchange` but not `exchange` attribute. Now sets `exchange = "SMART"` for stocks/options, or `primaryExchange` for futures/forex before `placeOrder()` to prevent missing exchange errors.
+- **`/close ALL IB` response time**: Previously waited up to 5 minutes (next scan cycle) for main loop to poll close requests. Main loop now polls `ib_close_requests.json` every 10 seconds during sleep, reducing response time from ~300s to <10s.
+
+### Files Changed
+- `src/ib_live/ib_executor.py` — exchange routing fix in `flatten_position()`
+- `paper_trader_v4.py` — 10s polling for IB close requests during main loop sleep
+
+---
+
 ## v3.105.0 (2026-03-02) — ForexScorer + CarryScorer
 
 ### Added

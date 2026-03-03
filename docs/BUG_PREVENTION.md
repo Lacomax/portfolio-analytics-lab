@@ -1543,3 +1543,28 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Use `Forex(pair="EURUSD", exchange="IDEALPRO")` — the `pair` kwarg is the correct API. The `symbol`+`currency` keyword approach also fails `qualifyContracts()` (discovered in Bug #109, v3.92.0).
 - **Rule**: For `ib_async.Forex()`, ALWAYS use the `pair` kwarg. For `Stock()`, use keyword args: `Stock(symbol=..., exchange=..., currency=..., primaryExchange=...)`.
 - **Related**: Bug #43 (IB order field assertion failures), Bug #37 (contract validation), Bug #109 (connector.py Forex fix).
+
+## 126. portfolio() Contracts Missing Exchange for placeOrder (v3.107.1)
+
+- **Pattern**: `ib.portfolio()` returns contracts with `primaryExchange` (where the instrument lists) populated, but `exchange` (routing destination) left empty. `placeOrder()` requires `exchange` to be set — without it, IB returns Error 321 "Orderbörse fehlt" (order exchange missing). Contracts from `portfolio()` cannot be passed directly to `placeOrder()` without first setting the routing exchange.
+- **Severity**: HIGH — Orders silently fail with Error 321. IB logs the error, but if error handling is generic or incomplete, the order appears to succeed locally (fills state dict) while never reaching IB. Reconciliation mismatch → phantom positions.
+- **When it triggers**: When reading positions from `ib.portfolio()` (done during startup reconciliation or heartbeat updates) and immediately using those contracts for `placeOrder()` calls (e.g., closing positions from portfolio data).
+- **Examples**:
+  ```python
+  # WRONG — contract from portfolio() has empty exchange field
+  positions = ib.portfolio()
+  for pos in positions:
+      contract = pos.contract  # exchange="" (empty)
+      ib.placeOrder(contract, sell_order)  # Error 321: Orderbörse fehlt
+
+  # CORRECT — set exchange before placeOrder
+  for pos in positions:
+      contract = pos.contract
+      if contract.secType in ["STK", "OPT"]:
+          contract.exchange = "SMART"  # IB smart routing
+      else:  # FUT, CASH, CFD
+          contract.exchange = contract.primaryExchange  # Use listing exchange
+      ib.placeOrder(contract, sell_order)  # OK
+  ```
+- **Rule**: After reading contracts from `ib.portfolio()`, ALWAYS set `contract.exchange` before passing to `placeOrder()`. For stocks/ETFs/options, use "SMART" routing. For futures/forex/CFDs, use the `primaryExchange` value (if available) or the known exchange from symbol_registry.
+- **Related**: Bug #43 (IB order field assertion), Bug #72 (Forex API), reconciler.py startup position handling
