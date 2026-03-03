@@ -359,15 +359,11 @@ for sym, e in sorted_registry.items():
         for partner in e["correlated_with"]:
             partner_entry = sorted_registry.get(partner)
             if not partner_entry:
-                print(
-                    f"WARNING: {sym} lists {partner} as correlated but {partner} not in registry"
-                )
+                print(f"WARNING: {sym} lists {partner} as correlated but {partner} not in registry")
             elif (
                 "correlated_with" not in partner_entry
                 or sym not in partner_entry["correlated_with"]
             ):
-                print(
-                    f"WARNING: Asymmetric correlation: {sym} -> {partner} but not reverse"
-                )
+                print(f"WARNING: Asymmetric correlation: {sym} -> {partner} but not reverse")
 
 print("\nDone!")

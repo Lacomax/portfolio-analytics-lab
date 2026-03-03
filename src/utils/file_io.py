@@ -258,9 +258,7 @@ def atomic_write_json(
                 f"Atomic rename failed for {path} after retries, "
                 f"using NON-ATOMIC direct write (data integrity risk)"
             )
-            path.write_text(
-                json.dumps(data, indent=indent, default=default), encoding=encoding
-            )
+            path.write_text(json.dumps(data, indent=indent, default=default), encoding=encoding)
             if temp_file.exists():
                 temp_file.unlink()
             return True

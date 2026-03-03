@@ -27,9 +27,9 @@ def calculate_indicators(df):
     df["bb_lower"] = df["bb_ma"] - 2 * df["bb_std"]
 
     # ATR
-    tr = pd.concat(
-        [high - low, abs(high - close.shift()), abs(low - close.shift())], axis=1
-    ).max(axis=1)
+    tr = pd.concat([high - low, abs(high - close.shift()), abs(low - close.shift())], axis=1).max(
+        axis=1
+    )
     df["atr"] = tr.rolling(14).mean()
 
     # EMAs
@@ -75,35 +75,23 @@ def backtest_strategy(df, strategy_func, stop_mult=1.5, target_mult=2.0, min_bar
             if position["type"] == "long":
                 if row["close"] <= position["stop"]:
                     exit_signal = True
-                    pnl = (row["close"] - position["entry"]) / position[
-                        "entry"
-                    ] * 100 - cost_pct
+                    pnl = (row["close"] - position["entry"]) / position["entry"] * 100 - cost_pct
                 elif row["close"] >= position["target"]:
                     exit_signal = True
-                    pnl = (row["close"] - position["entry"]) / position[
-                        "entry"
-                    ] * 100 - cost_pct
+                    pnl = (row["close"] - position["entry"]) / position["entry"] * 100 - cost_pct
                 elif bars_held >= max_bars:
                     exit_signal = True
-                    pnl = (row["close"] - position["entry"]) / position[
-                        "entry"
-                    ] * 100 - cost_pct
+                    pnl = (row["close"] - position["entry"]) / position["entry"] * 100 - cost_pct
             else:
                 if row["close"] >= position["stop"]:
                     exit_signal = True
-                    pnl = (position["entry"] - row["close"]) / position[
-                        "entry"
-                    ] * 100 - cost_pct
+                    pnl = (position["entry"] - row["close"]) / position["entry"] * 100 - cost_pct
                 elif row["close"] <= position["target"]:
                     exit_signal = True
-                    pnl = (position["entry"] - row["close"]) / position[
-                        "entry"
-                    ] * 100 - cost_pct
+                    pnl = (position["entry"] - row["close"]) / position["entry"] * 100 - cost_pct
                 elif bars_held >= max_bars:
                     exit_signal = True
-                    pnl = (position["entry"] - row["close"]) / position[
-                        "entry"
-                    ] * 100 - cost_pct
+                    pnl = (position["entry"] - row["close"]) / position["entry"] * 100 - cost_pct
 
             if exit_signal:
                 trades.append({"pnl": pnl})
@@ -192,9 +180,7 @@ def ema_crossover(data, row, prev, stop_mult, target_mult):
             "stop": row["close"] - atr * stop_mult,
             "target": row["close"] + atr * target_mult,
         }
-    elif (
-        prev["ema9"] > prev["ema21"] and row["ema9"] < row["ema21"] and row["rsi"] > 35
-    ):
+    elif prev["ema9"] > prev["ema21"] and row["ema9"] < row["ema21"] and row["rsi"] > 35:
         return {
             "type": "short",
             "stop": row["close"] + atr * stop_mult,
@@ -272,12 +258,7 @@ def stoch_crossover(data, row, prev, stop_mult, target_mult):
 
 def trend_pullback(data, row, prev, stop_mult, target_mult):
     """Enter on pullback in trend direction."""
-    if (
-        pd.isna(row["ema21"])
-        or pd.isna(row["ema50"])
-        or pd.isna(row["atr"])
-        or pd.isna(row["rsi"])
-    ):
+    if pd.isna(row["ema21"]) or pd.isna(row["ema50"]) or pd.isna(row["atr"]) or pd.isna(row["rsi"]):
         return None
     atr = row["atr"]
     # Uptrend: EMA21 > EMA50, price pulled back to EMA21, RSI oversold-ish
@@ -362,9 +343,7 @@ def run_symbol_backtest(symbol, days=60, interval="5m"):
                     }
                 )
                 status = "**GOOD**" if wr >= 55 and pf >= 1.0 else ""
-                print(
-                    f"{name:<20} {stop}/{target:<8} {trades:>8} {wr:>7.1f}% {pf:>8.2f} {status}"
-                )
+                print(f"{name:<20} {stop}/{target:<8} {trades:>8} {wr:>7.1f}% {pf:>8.2f} {status}")
 
     return results
 

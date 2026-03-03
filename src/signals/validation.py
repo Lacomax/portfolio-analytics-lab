@@ -32,9 +32,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 # Valid directions per unified_scorer.py
-VALID_DIRECTIONS = frozenset(
-    ["STRONG_LONG", "LONG", "NEUTRAL", "SHORT", "STRONG_SHORT"]
-)
+VALID_DIRECTIONS = frozenset(["STRONG_LONG", "LONG", "NEUTRAL", "SHORT", "STRONG_SHORT"])
 
 # Valid entry qualities per unified_scorer.py
 VALID_ENTRY_QUALITIES = frozenset(["EXCELLENT", "GOOD", "FAIR", "POOR"])
@@ -99,9 +97,7 @@ def validate_signal(
     score = signal.get("score")
     if _is_nan_or_none(score):
         if log_rejections:
-            logger.warning(
-                f"[SIGNAL_REJECT] {sym} - Score is NaN/None/invalid: {score}"
-            )
+            logger.warning(f"[SIGNAL_REJECT] {sym} - Score is NaN/None/invalid: {score}")
         return False
 
     if not (MIN_SCORE <= float(score) <= MAX_SCORE):  # type: ignore[arg-type]
@@ -122,9 +118,7 @@ def validate_signal(
     entry_quality = signal.get("entry_quality")
     if entry_quality not in VALID_ENTRY_QUALITIES:
         if log_rejections:
-            logger.warning(
-                f"[SIGNAL_REJECT] {sym} - Invalid entry_quality: {entry_quality}"
-            )
+            logger.warning(f"[SIGNAL_REJECT] {sym} - Invalid entry_quality: {entry_quality}")
         return False
 
     # Validate price (can be 'price' or 'entry_price' depending on context)
@@ -153,9 +147,7 @@ def validate_signal(
     if risk_reward is not None:
         if _is_nan_or_none(risk_reward):
             if log_rejections:
-                logger.warning(
-                    f"[SIGNAL_REJECT] {sym} - Invalid risk_reward: {risk_reward}"
-                )
+                logger.warning(f"[SIGNAL_REJECT] {sym} - Invalid risk_reward: {risk_reward}")
             return False
         if strict and (risk_reward < MIN_RR_RATIO or risk_reward > MAX_RR_RATIO):
             if log_rejections:

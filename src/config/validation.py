@@ -111,9 +111,7 @@ def validate_config(config: dict[str, Any]) -> None:
                     f"indicators.{period_name} must be an int, got {type(period_value).__name__}: {period_value}"
                 )
             elif period_value <= 0:
-                errors.append(
-                    f"indicators.{period_name} must be > 0, got {period_value}"
-                )
+                errors.append(f"indicators.{period_name} must be > 0, got {period_value}")
 
     bollinger_std = indicators.get("bollinger_std", 2.0)
     if not isinstance(bollinger_std, (int, float)):
@@ -150,9 +148,7 @@ def validate_config(config: dict[str, Any]) -> None:
     for path, value in percentage_fields:
         if value is not None:
             if not isinstance(value, (int, float)):
-                errors.append(
-                    f"{path} must be a number, got {type(value).__name__}: {value}"
-                )
+                errors.append(f"{path} must be a number, got {type(value).__name__}: {value}")
             elif not 0 <= value <= 1:
                 errors.append(f"{path} must be between 0 and 1, got {value}")
 
@@ -182,9 +178,7 @@ def validate_config(config: dict[str, Any]) -> None:
 
         # Order validation
         thresholds = [vix_low, vix_moderate, vix_elevated, vix_high, vix_panic]
-        if all(isinstance(t, int | float) for t in thresholds) and thresholds != sorted(
-            thresholds
-        ):
+        if all(isinstance(t, int | float) for t in thresholds) and thresholds != sorted(thresholds):
             errors.append(
                 f"vix_thresholds must be in ascending order (low < moderate < elevated < high < panic), got: {thresholds}"
             )
@@ -240,9 +234,7 @@ def validate_config(config: dict[str, Any]) -> None:
                     f"exit.trailing_stop.{asset_type} must be a number, got {type(ts_value).__name__}: {ts_value}"
                 )
             elif ts_value <= 0:
-                errors.append(
-                    f"exit.trailing_stop.{asset_type} must be > 0, got {ts_value}"
-                )
+                errors.append(f"exit.trailing_stop.{asset_type} must be > 0, got {ts_value}")
 
     # =========================================================================
     # CIRCUIT BREAKERS VALIDATION
@@ -255,9 +247,7 @@ def validate_config(config: dict[str, Any]) -> None:
                 f"circuit_breakers.daily_loss_pct must be a number, got {type(daily_loss).__name__}: {daily_loss}"
             )
         elif daily_loss <= 0:
-            errors.append(
-                f"circuit_breakers.daily_loss_pct must be > 0, got {daily_loss}"
-            )
+            errors.append(f"circuit_breakers.daily_loss_pct must be > 0, got {daily_loss}")
 
         weekly_loss = cb.get("weekly_loss_pct", 5.0)
         if not isinstance(weekly_loss, (int, float)):
@@ -265,9 +255,7 @@ def validate_config(config: dict[str, Any]) -> None:
                 f"circuit_breakers.weekly_loss_pct must be a number, got {type(weekly_loss).__name__}: {weekly_loss}"
             )
         elif weekly_loss <= 0:
-            errors.append(
-                f"circuit_breakers.weekly_loss_pct must be > 0, got {weekly_loss}"
-            )
+            errors.append(f"circuit_breakers.weekly_loss_pct must be > 0, got {weekly_loss}")
 
         max_dd = cb.get("max_drawdown_pct", 10.0)
         if not isinstance(max_dd, (int, float)):
@@ -275,14 +263,12 @@ def validate_config(config: dict[str, Any]) -> None:
                 f"circuit_breakers.max_drawdown_pct must be a number, got {type(max_dd).__name__}: {max_dd}"
             )
         elif max_dd <= 0:
-            errors.append(
-                f"circuit_breakers.max_drawdown_pct must be > 0, got {max_dd}"
-            )
+            errors.append(f"circuit_breakers.max_drawdown_pct must be > 0, got {max_dd}")
 
         # Circuit breaker thresholds should be in ascending order
-        if all(
-            isinstance(v, int | float) for v in [daily_loss, weekly_loss, max_dd]
-        ) and not (daily_loss <= weekly_loss <= max_dd):
+        if all(isinstance(v, int | float) for v in [daily_loss, weekly_loss, max_dd]) and not (
+            daily_loss <= weekly_loss <= max_dd
+        ):
             errors.append(
                 f"circuit_breakers thresholds should be in ascending order (daily <= weekly <= max_drawdown), got: daily={daily_loss}, weekly={weekly_loss}, max_dd={max_dd}"
             )
@@ -293,9 +279,7 @@ def validate_config(config: dict[str, Any]) -> None:
                 f"circuit_breakers.vix_halt_level must be a number, got {type(vix_halt).__name__}: {vix_halt}"
             )
         elif vix_halt <= 0:
-            errors.append(
-                f"circuit_breakers.vix_halt_level must be > 0, got {vix_halt}"
-            )
+            errors.append(f"circuit_breakers.vix_halt_level must be > 0, got {vix_halt}")
 
         portfolio_heat = cb.get("portfolio_heat_max_pct", 6.0)
         if not isinstance(portfolio_heat, (int, float)):
@@ -328,9 +312,7 @@ def validate_config(config: dict[str, Any]) -> None:
             f"risk.emergency_drawdown_pct must be a number, got {type(emergency_dd).__name__}: {emergency_dd}"
         )
     elif emergency_dd <= 0 or emergency_dd > 100:
-        errors.append(
-            f"risk.emergency_drawdown_pct must be between 0 and 100, got {emergency_dd}"
-        )
+        errors.append(f"risk.emergency_drawdown_pct must be between 0 and 100, got {emergency_dd}")
 
     # =========================================================================
     # ENTRY VALIDATION
@@ -356,9 +338,7 @@ def validate_config(config: dict[str, Any]) -> None:
             f"daemon.heartbeat_timeout_seconds must be a number, got {type(heartbeat_timeout).__name__}: {heartbeat_timeout}"
         )
     elif heartbeat_timeout <= 0:
-        errors.append(
-            f"daemon.heartbeat_timeout_seconds must be > 0, got {heartbeat_timeout}"
-        )
+        errors.append(f"daemon.heartbeat_timeout_seconds must be > 0, got {heartbeat_timeout}")
 
     daemon_scan_interval = daemon.get("scan_interval_seconds", 300)
     if not isinstance(daemon_scan_interval, (int, float)):
@@ -366,9 +346,7 @@ def validate_config(config: dict[str, Any]) -> None:
             f"daemon.scan_interval_seconds must be a number, got {type(daemon_scan_interval).__name__}: {daemon_scan_interval}"
         )
     elif daemon_scan_interval <= 0:
-        errors.append(
-            f"daemon.scan_interval_seconds must be > 0, got {daemon_scan_interval}"
-        )
+        errors.append(f"daemon.scan_interval_seconds must be > 0, got {daemon_scan_interval}")
 
     # =========================================================================
     # SCORING WEIGHTS VALIDATION (must sum to ~1.0)
@@ -395,9 +373,7 @@ def validate_config(config: dict[str, Any]) -> None:
             if len(weight_values) == 5:
                 total = sum(weight_values)
                 if not 0.99 <= total <= 1.01:  # Allow small floating point tolerance
-                    errors.append(
-                        f"scoring.{weights_key} weights must sum to 1.0, got {total:.4f}"
-                    )
+                    errors.append(f"scoring.{weights_key} weights must sum to 1.0, got {total:.4f}")
 
     # =========================================================================
     # CARVER VALIDATION
@@ -420,9 +396,7 @@ def validate_config(config: dict[str, Any]) -> None:
                 f"carver.kelly_max_fraction must be a number, got {type(kelly_max).__name__}: {kelly_max}"
             )
         elif kelly_max <= 0 or kelly_max > 1:
-            errors.append(
-                f"carver.kelly_max_fraction must be between 0 and 1, got {kelly_max}"
-            )
+            errors.append(f"carver.kelly_max_fraction must be between 0 and 1, got {kelly_max}")
 
     # =========================================================================
     # CONSTANTS VALIDATION
@@ -435,9 +409,7 @@ def validate_config(config: dict[str, Any]) -> None:
             f"constants.trading_days_per_year must be an int, got {type(trading_days).__name__}: {trading_days}"
         )
     elif trading_days <= 0:
-        errors.append(
-            f"constants.trading_days_per_year must be > 0, got {trading_days}"
-        )
+        errors.append(f"constants.trading_days_per_year must be > 0, got {trading_days}")
 
     # =========================================================================
     # DATA SOURCE VALIDATION
@@ -446,9 +418,7 @@ def validate_config(config: dict[str, Any]) -> None:
 
     primary = data_source.get("primary", "auto")
     if primary not in ["auto", "ibkr", "yahoo"]:
-        errors.append(
-            f"data_source.primary must be 'auto', 'ibkr', or 'yahoo', got '{primary}'"
-        )
+        errors.append(f"data_source.primary must be 'auto', 'ibkr', or 'yahoo', got '{primary}'")
 
     ibkr = data_source.get("ibkr", {})
     ibkr_port = ibkr.get("port", 4002)
@@ -457,9 +427,7 @@ def validate_config(config: dict[str, Any]) -> None:
             f"data_source.ibkr.port must be an int, got {type(ibkr_port).__name__}: {ibkr_port}"
         )
     elif ibkr_port <= 0 or ibkr_port > 65535:
-        errors.append(
-            f"data_source.ibkr.port must be between 1 and 65535, got {ibkr_port}"
-        )
+        errors.append(f"data_source.ibkr.port must be between 1 and 65535, got {ibkr_port}")
 
     # =========================================================================
     # CORRELATED PAIRS SYMMETRY CHECK (non-fatal warning)

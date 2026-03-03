@@ -64,9 +64,7 @@ def is_leveraged_etf(symbol: str) -> bool:
         _cfg = get_config()
         leveraged_etfs = set(_cfg.leveraged_etfs)
     except Exception as e:
-        logger.warning(
-            "Config load failed for leveraged ETFs, using hardcoded fallback: %s", e
-        )
+        logger.warning("Config load failed for leveraged ETFs, using hardcoded fallback: %s", e)
         # Fallback to hardcoded list if config fails
         leveraged_etfs = {
             "SOXL",

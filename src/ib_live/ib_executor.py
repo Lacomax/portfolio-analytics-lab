@@ -101,6 +101,25 @@ class IBExecutor:
             logger.debug("get_ib_positions failed", exc_info=True)
             return []
 
+    def get_ib_account_summary(self) -> dict[str, float]:
+        """Snapshot of IB account-level data for heartbeat."""
+        if self._connector is None:
+            return {}
+        try:
+            info = self._connector.get_account_summary()
+            if info is None:
+                return {}
+            return {
+                "net_liquidation": info.net_liquidation,
+                "total_cash": info.total_cash,
+                "gross_position_value": info.gross_position_value,
+                "maintenance_margin": info.maintenance_margin,
+                "available_funds": info.available_funds,
+            }
+        except Exception:
+            logger.debug("get_ib_account_summary failed", exc_info=True)
+            return {}
+
     def flatten_position(self, symbol: str) -> tuple[bool, str]:
         """Close a TWS position by placing a MKT order to flatten.
 

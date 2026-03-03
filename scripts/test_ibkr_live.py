@@ -31,9 +31,7 @@ import time
 from src.ibkr.connector import IBKRConnector
 from src.ibkr.exceptions import IBKRConnectionError
 
-logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 
@@ -204,19 +202,14 @@ def test_paper_orders():
 
     try:
         # Connect
-        connector = IBKRConnector(
-            host="127.0.0.1", port=4002, client_id=99, readonly=False
-        )
+        connector = IBKRConnector(host="127.0.0.1", port=4002, client_id=99, readonly=False)
 
         if not connector.connect():
             print("[FAIL] Could not connect")
             return False
 
         # Verify paper account
-        if (
-            "paper" not in connector.account_id.lower()
-            and "dU" not in connector.account_id
-        ):
+        if "paper" not in connector.account_id.lower() and "dU" not in connector.account_id:
             print(f"[WARN] Account {connector.account_id} may not be paper trading!")
             print("       Proceeding with caution...")
 
@@ -313,9 +306,7 @@ def test_validation_improvements():
         from src.ibkr.orders import OrderManager, OrderRequest, OrderType
 
         # Connect
-        connector = IBKRConnector(
-            host="127.0.0.1", port=4002, client_id=99, readonly=False
-        )
+        connector = IBKRConnector(host="127.0.0.1", port=4002, client_id=99, readonly=False)
 
         if not connector.connect():
             print("[FAIL] Could not connect")
@@ -385,14 +376,10 @@ def test_validation_improvements():
 def main():
     """Main test runner."""
     parser = argparse.ArgumentParser(description="IBKR Live Validation")
-    parser.add_argument(
-        "--connection", action="store_true", help="Only connection tests"
-    )
+    parser.add_argument("--connection", action="store_true", help="Only connection tests")
     parser.add_argument("--data", action="store_true", help="Only data tests")
     parser.add_argument("--orders", action="store_true", help="Only order tests")
-    parser.add_argument(
-        "--validation", action="store_true", help="Only validation tests"
-    )
+    parser.add_argument("--validation", action="store_true", help="Only validation tests")
 
     args = parser.parse_args()
 

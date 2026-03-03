@@ -6,7 +6,7 @@ Serves a static HTML shell + JavaScript app that fetches /api/data (JSON)
 and renders all dashboard sections in the browser. Auto-refreshes every 60s
 via lightweight JSON fetch (~15-50KB) instead of full HTML (~556KB).
 
-Reads paper_trading_v4.json, ib_live_v4.json, v4_signals.json on every request.
+Reads paper_trading_v4.json, heartbeat_v4.json, v4_signals.json on every request.
 Fetches OHLCV candles from Yahoo for open positions (5-min cache).
 
 Usage:
@@ -37,7 +37,7 @@ from src.utils.file_io import safe_read_json
 DATA_DIR = PROJECT_ROOT / "data"
 STATE_FILE = DATA_DIR / "paper_trading_v4.json"
 SIGNALS_FILE = DATA_DIR / "v4_signals.json"
-IB_STATE_FILE = DATA_DIR / "ib_live_v4.json"
+V4_HEARTBEAT_FILE = DATA_DIR / "heartbeat_v4.json"
 HEARTBEAT_FILE = DATA_DIR / "heartbeat_dashboard.json"
 
 _STATIC_DIR = Path(__file__).parent / "dashboard_static"
@@ -334,10 +334,12 @@ def _refresh_live_prices(portfolios: dict, ib_positions: list) -> None:
         if s in live:
             pos["current_price"] = live[s]
 
-    # Recalculate paper portfolio equity with live prices
-    for pdata in portfolios.values():
+    # Recalculate paper portfolio equity with live prices (skip IB — uses net_liquidation)
+    for pname, pdata in portfolios.items():
         if not isinstance(pdata, dict):
             continue
+        if pname == "ib_live":
+            continue  # IB equity comes from net_liquidation, not recalculation
         positions = pdata.get("position_details", [])
         if not positions:
             continue
@@ -355,63 +357,90 @@ def collect_data() -> dict:
     """Read all JSON files and aggregate into a single dict for the API."""
     state = load_json(STATE_FILE)
     signals = load_json(SIGNALS_FILE)
-    ib_state = load_json(IB_STATE_FILE)
 
     portfolios = state.get("portfolios", state)
     metadata = state.get("metadata", {})
 
-    # Extract IB positions
+    # Extract IB data from heartbeat (replaces stale ib_live_v4.json)
+    hb_data = load_json(V4_HEARTBEAT_FILE)
+    ib_exec = hb_data.get("ib_executor", {}) if hb_data else {}
+
     ib_positions: list[dict] = []
-    ib_trades: list[dict] = []
-    if ib_state and ib_state.get("positions"):
-        ib_trades = ib_state.get("trades", [])
-        for sym, bridge in ib_state.get("positions", {}).items():
-            orders = bridge.get("orders", {})
-            order_state = orders.get("state", "UNKNOWN")
-            if order_state in ("CLOSED", "CANCELLED"):
-                continue
-            pos = bridge.get("position", {})
-            pos["symbol"] = sym
-            pos["ib_state"] = order_state
-            ib_positions.append(pos)
+    if ib_exec and ib_exec.get("connected"):
+        ib_account = ib_exec.get("account", {})
+        ib_positions_raw = ib_exec.get("positions", [])
 
-    # Fetch live Yahoo prices for ALL open positions (paper + IB)
-    _refresh_live_prices(portfolios, ib_positions)
+        ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
+        # Use gross_position_value from account summary (IB's margin-aware valuation).
+        # NOT net_liquidation (full account) or abs(market_value) (inflates futures).
+        ib_gpv = ib_account.get("gross_position_value", 0)
+        if not ib_gpv:
+            ib_gpv = sum(abs(p.get("market_value", 0)) for p in ib_positions_raw)
 
-    # Add IB Live as a portfolio
-    if ib_state:
-        ib_initial = ib_state.get("initial_capital", 10000)
-        ib_cash = ib_state.get("cash", 0)
-        ib_pos_value = _calc_position_value(ib_positions)
-        ib_equity = ib_cash + ib_pos_value
-        ib_pnl = ib_equity - ib_initial
-        ib_wins = sum(1 for t in ib_trades if t.get("pnl", 0) > 0)
-        ib_losses = sum(1 for t in ib_trades if t.get("pnl", 0) <= 0)
+        # Transform heartbeat positions to dashboard format
+        for p in ib_positions_raw:
+            shares = p.get("shares", 0)
+            ib_positions.append(
+                {
+                    "symbol": p.get("symbol", ""),
+                    "direction": "long" if shares > 0 else "short",
+                    "entry_price": p.get("avg_cost", 0),
+                    "current_price": p.get("market_price", p.get("avg_cost", 0)),
+                    "shares": abs(shares),
+                    "multiplier": 1,
+                    "margin_cost": 0,
+                    "unrealized_pnl": p.get("unrealized_pnl", 0),
+                    "sec_type": p.get("sec_type", "STK"),
+                    "currency": p.get("currency", "USD"),
+                }
+            )
+
+        # Collect IB trades: unified executor trades (ib_execution field) +
+        # legacy ib_live_v4.json trade history (pre-unification)
+        ib_trades: list[dict] = [
+            t
+            for pk in ("conservative", "hybrid", "smart", "carver", "max")
+            for t in portfolios.get(pk, {}).get("trades_history", [])
+            if isinstance(t, dict) and t.get("ib_execution")
+        ]
+        legacy_ib = load_json(DATA_DIR / "ib_live_v4.json")
+        if legacy_ib:
+            ib_trades.extend(legacy_ib.get("trades", []))
+        ib_wins = sum(1 for t in ib_trades if _n(t.get("pnl"), 0) > 0)
+        ib_losses = sum(1 for t in ib_trades if _n(t.get("pnl"), 0) <= 0)
+        ib_realized = sum(_n(t.get("pnl"), 0) for t in ib_trades)
+        ib_total_pnl = ib_realized + ib_unrealized
+        ib_commissions = sum(
+            _n(t.get("entry_commission"), 0) + _n(t.get("exit_commission"), 0) for t in ib_trades
+        )
         ib_wr = (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0
 
         portfolios["ib_live"] = {
-            "name": f"IB LIVE ({ib_state.get('portfolio', 'CARVER')})",
-            "initial_capital": float(ib_initial),
-            "equity": ib_equity,
-            "cash": ib_cash,
-            "total_pnl": ib_pnl,
-            "pnl_pct": (ib_pnl / ib_initial) * 100 if ib_initial else 0,
+            "name": "IB LIVE",
+            "initial_capital": ib_gpv,
+            "equity": ib_gpv,
+            "cash": 0,
+            "total_pnl": ib_total_pnl,
+            "pnl_pct": 0,
             "total_trades": len(ib_trades),
             "wins": ib_wins,
             "losses": ib_losses,
             "win_rate": ib_wr,
-            "max_drawdown": 0.0,
-            "total_commissions": ib_state.get("total_commissions", 0),
+            "max_drawdown": 0,
+            "total_commissions": ib_commissions,
             "open_positions": len(ib_positions),
-            "consecutive_losses": ib_state.get("consecutive_losses", 0),
+            "consecutive_losses": 0,
             "cooling_until": None,
             "loss_times": [],
-            "peak_equity": ib_state.get("peak_equity", ib_equity),
-            "day_start_equity": ib_state.get("day_start_equity", ib_initial),
-            "day_start_date": ib_state.get("day_start_date", ""),
+            "peak_equity": ib_gpv,
+            "day_start_equity": ib_gpv,
+            "day_start_date": "",
             "position_details": ib_positions,
             "trades_history": ib_trades,
         }
+
+    # Fetch live Yahoo prices for ALL open positions (paper + IB)
+    _refresh_live_prices(portfolios, ib_positions)
 
     # Aggregate positions and trades with portfolio metadata
     all_positions = []

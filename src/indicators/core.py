@@ -185,9 +185,7 @@ def stochastic(
     return k_values, d_values
 
 
-def williams_r(
-    high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14
-) -> np.ndarray:
+def williams_r(high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14) -> np.ndarray:
     """
     Williams %R.
 
@@ -218,9 +216,7 @@ def williams_r(
     return result
 
 
-def cci(
-    high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 20
-) -> np.ndarray:
+def cci(high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 20) -> np.ndarray:
     """
     Commodity Channel Index.
 
@@ -298,9 +294,7 @@ def macd(
         alpha = 2.0 / (signal_period + 1)
         # Initialize with SMA of first signal_period valid MACD values
         start_idx = first_valid + signal_period - 1
-        signal_line[start_idx] = np.mean(
-            macd_line[first_valid : first_valid + signal_period]
-        )
+        signal_line[start_idx] = np.mean(macd_line[first_valid : first_valid + signal_period])
         # Continue EMA calculation
         for i in range(start_idx + 1, n):
             signal_line[i] = alpha * macd_line[i] + (1 - alpha) * signal_line[i - 1]
@@ -370,9 +364,7 @@ def adx(
 
     for i in range(period + 1, n):
         atr_smooth[i] = atr_smooth[i - 1] - (atr_smooth[i - 1] / period) + tr[i]
-        plus_dm_smooth[i] = (
-            plus_dm_smooth[i - 1] - (plus_dm_smooth[i - 1] / period) + plus_dm[i]
-        )
+        plus_dm_smooth[i] = plus_dm_smooth[i - 1] - (plus_dm_smooth[i - 1] / period) + plus_dm[i]
         minus_dm_smooth[i] = (
             minus_dm_smooth[i - 1] - (minus_dm_smooth[i - 1] / period) + minus_dm[i]
         )
@@ -433,9 +425,7 @@ def bollinger_bands(
     return upper, middle, lower
 
 
-def atr(
-    high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14
-) -> np.ndarray:
+def atr(high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14) -> np.ndarray:
     """
     Average True Range.
 
@@ -482,9 +472,7 @@ def atr(
     return result
 
 
-def efficiency_ratio(
-    data: ArrayLike, period: int = 10, min_floor: float = 0.05
-) -> float:
+def efficiency_ratio(data: ArrayLike, period: int = 10, min_floor: float = 0.05) -> float:
     """
     Perry Kaufman Efficiency Ratio (H2 FIX: centralized implementation).
 
@@ -563,9 +551,7 @@ def obv(close: ArrayLike, volume: ArrayLike) -> np.ndarray:
     return result
 
 
-def vwap(
-    high: ArrayLike, low: ArrayLike, close: ArrayLike, volume: ArrayLike
-) -> np.ndarray:
+def vwap(high: ArrayLike, low: ArrayLike, close: ArrayLike, volume: ArrayLike) -> np.ndarray:
     """
     Volume Weighted Average Price.
 
@@ -670,9 +656,7 @@ def atr_scalar(df: pd.DataFrame, period: int = 14) -> float:
         last = arr[~np.isnan(arr)]
         return float(last[-1]) if len(last) > 0 else 0.0
     except Exception as e:
-        logger.warning(
-            "atr_scalar(%s, %d) failed: %s", getattr(df, "name", "?"), period, e
-        )
+        logger.warning("atr_scalar(%s, %d) failed: %s", getattr(df, "name", "?"), period, e)
         return 0.0
 
 
@@ -694,7 +678,5 @@ def efficiency_ratio_from_df(df: pd.DataFrame, period: int = 10) -> float:
         close = df["close"] if "close" in df.columns else df["Close"]
         return efficiency_ratio(close, period)  # pyright: ignore[reportArgumentType]
     except Exception as e:
-        logger.warning(
-            "efficiency_ratio_from_df(%s) failed: %s", getattr(df, "name", "?"), e
-        )
+        logger.warning("efficiency_ratio_from_df(%s) failed: %s", getattr(df, "name", "?"), e)
         return 0.5

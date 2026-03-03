@@ -109,9 +109,7 @@ MAX_LEVERAGED_ETFS = _cfg.sector_limits.max_leveraged
 LEVERAGED_ETFS = set(_cfg.leveraged_etfs)
 
 _excluded_cfg = _cfg._raw.get("excluded_symbols", {})
-EXCLUDED_QUANTUM = set(
-    _excluded_cfg.get("quantum", ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"])
-)
+EXCLUDED_QUANTUM = set(_excluded_cfg.get("quantum", ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]))
 EXCLUDED_CRYPTO = set(_excluded_cfg.get("crypto", ["DOGE-USD", "GALA-USD", "ETC-USD"]))
 EXCLUDED_SYMBOLS = EXCLUDED_QUANTUM | EXCLUDED_CRYPTO
 QUANTUM_SYMBOLS = EXCLUDED_QUANTUM  # Legacy alias

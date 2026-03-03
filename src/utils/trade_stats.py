@@ -203,9 +203,7 @@ def calc_profit_factor(trades: list[dict[str, Any]]) -> float:
     stats = calc_closed_trades_stats(trades)
 
     total_wins = stats["avg_win"] * stats["win_count"] if stats["win_count"] > 0 else 0
-    total_losses = (
-        abs(stats["avg_loss"] * stats["loss_count"]) if stats["loss_count"] > 0 else 0
-    )
+    total_losses = abs(stats["avg_loss"] * stats["loss_count"]) if stats["loss_count"] > 0 else 0
 
     if total_losses == 0:
         return float("inf") if total_wins > 0 else 0.0

@@ -272,9 +272,7 @@ async def main(args):
         if bracket_result.get("bracket_supported") is True:
             logger.info("DECISION: Bracket orders SUPPORTED — use hardware stops")
         elif bracket_result.get("bracket_supported") is False:
-            logger.info(
-                "DECISION: Bracket orders FAILED — need software stops (like crypto)"
-            )
+            logger.info("DECISION: Bracket orders FAILED — need software stops (like crypto)")
         elif bracket_result.get("bracket_supported") == "dry_run":
             logger.info("DRY RUN — run without --dry-run to test actual orders")
         else:
@@ -293,9 +291,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--port", type=int, default=4002, help="IB Gateway port (4002=paper, 4001=live)"
     )
-    parser.add_argument(
-        "--qualify", action="store_true", help="Only qualify contracts, no orders"
-    )
+    parser.add_argument("--qualify", action="store_true", help="Only qualify contracts, no orders")
     parser.add_argument(
         "--dry-run", action="store_true", help="Log decisions without placing orders"
     )

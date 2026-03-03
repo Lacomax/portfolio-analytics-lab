@@ -21,9 +21,7 @@ from src.utils.file_io import safe_read_json
 logger = logging.getLogger(__name__)
 
 # Default watchlist path (project root / data / validated_watchlist.json)
-_DEFAULT_WATCHLIST_PATH = (
-    Path(__file__).parent.parent.parent / "data" / "validated_watchlist.json"
-)
+_DEFAULT_WATCHLIST_PATH = Path(__file__).parent.parent.parent / "data" / "validated_watchlist.json"
 
 # Watchlist keys → timeframe mapping (single source of truth)
 _WATCHLIST_KEYS: list[tuple[str, str]] = [

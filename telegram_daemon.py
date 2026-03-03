@@ -575,6 +575,7 @@ class TradingTelegramBot:
                             "status": "running",
                             "dry_run": ib_info.get("dry_run", False),
                             "positions": ib_info.get("positions", []),
+                            "account": ib_info.get("account", {}),
                         }
             except Exception as e:
                 logger.debug(f"Could not parse V4 heartbeat for IB status: {e}")

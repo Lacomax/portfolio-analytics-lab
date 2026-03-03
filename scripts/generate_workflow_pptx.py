@@ -188,12 +188,8 @@ def slide_title(prs):
     )
 
     # Date
-    date_box = add_shape_box(
-        slide, Inches(5), Inches(6.8), Inches(3), Inches(0.5), BG_DARK
-    )
-    set_text(
-        date_box, "February 2026", size=14, color=MUTED_GRAY, align=PP_ALIGN.CENTER
-    )
+    date_box = add_shape_box(slide, Inches(5), Inches(6.8), Inches(3), Inches(0.5), BG_DARK)
+    set_text(date_box, "February 2026", size=14, color=MUTED_GRAY, align=PP_ALIGN.CENTER)
 
 
 def slide_overview(prs):
@@ -239,9 +235,7 @@ def slide_overview(prs):
         ("Dashboard (scripts/)", "Static HTML + JS, JSON API server."),
     ]
     for name, desc in layers:
-        add_para(
-            tf, f"   {name}", size=13, color=ACCENT_CYAN, bold=True, space_before=Pt(6)
-        )
+        add_para(tf, f"   {name}", size=13, color=ACCENT_CYAN, bold=True, space_before=Pt(6))
         add_para(tf, f"      {desc}", size=11, color=LIGHT_GRAY, space_before=Pt(1))
 
 
@@ -288,9 +282,7 @@ def slide_high_level_flow(prs):
         box.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
 
     # Labels
-    label_box = add_shape_box(
-        slide, Inches(0.4), Inches(5.8), Inches(12), Inches(1.2), BG_CARD
-    )
+    label_box = add_shape_box(slide, Inches(0.4), Inches(5.8), Inches(12), Inches(1.2), BG_CARD)
     tf = set_text(
         label_box,
         "Cycle: Every 5 minutes",
@@ -316,9 +308,7 @@ def slide_startup(prs):
     """Slide 4: Boot sequence."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     set_slide_bg(slide, BG_MEDIUM)
-    add_title_bar(
-        slide, "Step 1: Startup & Initialization", "paper_trader_v4.py main()"
-    )
+    add_title_bar(slide, "Step 1: Startup & Initialization", "paper_trader_v4.py main()")
 
     steps = [
         (
@@ -356,9 +346,7 @@ def slide_startup(prs):
         left = Inches(0.3 + i * 3.2)
         add_step_number(slide, left, Inches(1.6), i + 1, color)
 
-        box = add_shape_box(
-            slide, left, Inches(2.2), Inches(2.9), Inches(4.5), BG_CARD, color
-        )
+        box = add_shape_box(slide, left, Inches(2.2), Inches(2.9), Inches(4.5), BG_CARD, color)
         tf = set_text(box, title, size=16, color=color, bold=True)
         for line in desc.split("\n"):
             add_para(tf, f"  {line}", size=11, color=LIGHT_GRAY, space_before=Pt(6))
@@ -377,9 +365,7 @@ def slide_scan_cycle(prs):
     """Slide 5: The scan cycle."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     set_slide_bg(slide, BG_MEDIUM)
-    add_title_bar(
-        slide, "Step 2: Scan Cycle (Every 5 Minutes)", "scanner.py: scan_for_signals()"
-    )
+    add_title_bar(slide, "Step 2: Scan Cycle (Every 5 Minutes)", "scanner.py: scan_for_signals()")
 
     # Left: Data fetching
     box1 = add_shape_box(
@@ -453,9 +439,7 @@ def slide_scan_cycle(prs):
     box3 = add_shape_box(
         slide, Inches(8.9), Inches(1.5), Inches(4), Inches(5.5), BG_CARD, ACCENT_ORANGE
     )
-    tf = set_text(
-        box3, "C. Detect Market Regime", size=18, color=ACCENT_ORANGE, bold=True
-    )
+    tf = set_text(box3, "C. Detect Market Regime", size=18, color=ACCENT_ORANGE, bold=True)
     regime_items = [
         "MarketRegimeDetector:",
         "  VIX level (fear/greed)",
@@ -489,9 +473,7 @@ def slide_entry_pipeline(prs):
     """Slide 6: Entry pipeline."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     set_slide_bg(slide, BG_MEDIUM)
-    add_title_bar(
-        slide, "Step 3: Entry Pipeline", "entry_pipeline.py + src/core/entry_filters.py"
-    )
+    add_title_bar(slide, "Step 3: Entry Pipeline", "entry_pipeline.py + src/core/entry_filters.py")
 
     # Filters cascade
     filters = [
@@ -551,9 +533,7 @@ def slide_entry_pipeline(prs):
         left = Inches(0.2 + i * 3.25)
         add_step_number(slide, left, Inches(1.5), i + 1, color)
 
-        box = add_shape_box(
-            slide, left, Inches(2.1), Inches(3.05), Inches(5.0), BG_CARD, color
-        )
+        box = add_shape_box(slide, left, Inches(2.1), Inches(3.05), Inches(5.0), BG_CARD, color)
         tf = set_text(box, title, size=14, color=color, bold=True)
         for item in items:
             add_para(tf, f"   {item}", size=10, color=LIGHT_GRAY, space_before=Pt(5))
@@ -572,9 +552,7 @@ def slide_exit_pipeline(prs):
     """Slide 7: Exit pipeline."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     set_slide_bg(slide, BG_MEDIUM)
-    add_title_bar(
-        slide, "Step 4: Exit Pipeline", "exit_pipeline.py + src/core/exit_engine.py"
-    )
+    add_title_bar(slide, "Step 4: Exit Pipeline", "exit_pipeline.py + src/core/exit_engine.py")
 
     # Exit types
     exit_types = [
@@ -614,9 +592,7 @@ def slide_exit_pipeline(prs):
 
     for i, (title, color, desc) in enumerate(exit_types):
         left = Inches(0.3 + i * 3.2)
-        box = add_shape_box(
-            slide, left, Inches(1.5), Inches(3.0), Inches(2.5), BG_CARD, color
-        )
+        box = add_shape_box(slide, left, Inches(1.5), Inches(3.0), Inches(2.5), BG_CARD, color)
         tf = set_text(box, title, size=18, color=color, bold=True)
         for line in desc.split("\n"):
             add_para(tf, f"  {line}", size=12, color=LIGHT_GRAY, space_before=Pt(5))
@@ -741,9 +717,7 @@ def slide_portfolios(prs):
 
     for i, (name, _abbr, color, subtitle, features) in enumerate(portfolios):
         left = Inches(0.2 + i * 2.55)
-        box = add_shape_box(
-            slide, left, Inches(1.5), Inches(2.4), Inches(5.5), BG_CARD, color
-        )
+        box = add_shape_box(slide, left, Inches(1.5), Inches(2.4), Inches(5.5), BG_CARD, color)
         tf = set_text(box, name, size=16, color=color, bold=True, align=PP_ALIGN.CENTER)
         add_para(tf, subtitle, size=11, color=MUTED_GRAY, space_before=Pt(2))
         add_para(tf, "", size=6)
@@ -786,9 +760,7 @@ def slide_ib_live(prs):
         ("constants.py", "IB-specific thresholds + client_id=10"),
     ]
     for name, desc in arch_items:
-        add_para(
-            tf, f"  {name}", size=12, color=ACCENT_CYAN, bold=True, space_before=Pt(5)
-        )
+        add_para(tf, f"  {name}", size=12, color=ACCENT_CYAN, bold=True, space_before=Pt(5))
         add_para(tf, f"     {desc}", size=10, color=LIGHT_GRAY, space_before=Pt(1))
 
     # Right: 3-layer stop protection
@@ -817,9 +789,7 @@ def slide_ib_live(prs):
         ),
     ]
     for name, desc in layers:
-        add_para(
-            tf, f"  {name}", size=12, color=ACCENT_ORANGE, bold=True, space_before=Pt(6)
-        )
+        add_para(tf, f"  {name}", size=12, color=ACCENT_ORANGE, bold=True, space_before=Pt(6))
         add_para(tf, f"     {desc}", size=11, color=LIGHT_GRAY, space_before=Pt(2))
 
     # Right bottom: Crypto
@@ -843,9 +813,7 @@ def slide_monitoring(prs):
     """Slide 10: Telegram + Dashboard."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     set_slide_bg(slide, BG_MEDIUM)
-    add_title_bar(
-        slide, "Monitoring & Control", "telegram_daemon.py + serve_dashboard.py"
-    )
+    add_title_bar(slide, "Monitoring & Control", "telegram_daemon.py + serve_dashboard.py")
 
     # Left: Telegram
     box1 = add_shape_box(
@@ -872,9 +840,7 @@ def slide_monitoring(prs):
         ("/resume", "Resume trading"),
     ]
     for cmd, desc in commands:
-        add_para(
-            tf, f"  {cmd}", size=13, color=ACCENT_CYAN, bold=True, space_before=Pt(5)
-        )
+        add_para(tf, f"  {cmd}", size=13, color=ACCENT_CYAN, bold=True, space_before=Pt(5))
         add_para(tf, f"     {desc}", size=11, color=LIGHT_GRAY, space_before=Pt(1))
 
     # Right: Dashboard
@@ -1020,9 +986,7 @@ def slide_config_system(prs):
     for i, (name, color, desc) in enumerate(files):
         left = Inches(0.2 + i * 3.25)
         add_step_number(slide, left, Inches(1.5), i + 1, color)
-        box = add_shape_box(
-            slide, left, Inches(2.1), Inches(3.05), Inches(2.8), BG_CARD, color
-        )
+        box = add_shape_box(slide, left, Inches(2.1), Inches(3.05), Inches(2.8), BG_CARD, color)
         tf = set_text(box, name, size=14, color=color, bold=True)
         for line in desc.split("\n"):
             add_para(tf, f"  {line}", size=11, color=LIGHT_GRAY, space_before=Pt(5))
@@ -1063,9 +1027,7 @@ def slide_testing(prs):
     """Slide 13: Testing & CI/CD."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     set_slide_bg(slide, BG_MEDIUM)
-    add_title_bar(
-        slide, "Testing & Quality", "3,410 tests | ruff + mypy + pyright = 0 errors"
-    )
+    add_title_bar(slide, "Testing & Quality", "3,410 tests | ruff + mypy + pyright = 0 errors")
 
     # Test stats
     box1 = add_shape_box(
@@ -1218,9 +1180,7 @@ def slide_file_structure(prs):
 
     for i, (title, color, items) in enumerate(cols):
         left = Inches(0.2 + i * 4.3)
-        box = add_shape_box(
-            slide, left, Inches(1.4), Inches(4.1), Inches(5.8), BG_CARD, color
-        )
+        box = add_shape_box(slide, left, Inches(1.4), Inches(4.1), Inches(5.8), BG_CARD, color)
         tf = set_text(box, title, size=16, color=color, bold=True)
         for item in items:
             add_para(tf, f"  {item}", size=10, color=LIGHT_GRAY, space_before=Pt(3))
@@ -1232,9 +1192,7 @@ def slide_summary(prs):
     set_slide_bg(slide, BG_DARK)
 
     # Title
-    title_box = add_shape_box(
-        slide, Inches(2), Inches(0.8), Inches(9), Inches(1.2), BG_DARK
-    )
+    title_box = add_shape_box(slide, Inches(2), Inches(0.8), Inches(9), Inches(1.2), BG_DARK)
     set_text(
         title_box,
         "Trading Bot v3.78.0 — Summary",
@@ -1265,9 +1223,7 @@ def slide_summary(prs):
         tf.paragraphs[-1].alignment = PP_ALIGN.CENTER
 
     # Bottom
-    bottom_box = add_shape_box(
-        slide, Inches(1.5), Inches(6.0), Inches(10), Inches(1.0), BG_CARD
-    )
+    bottom_box = add_shape_box(slide, Inches(1.5), Inches(6.0), Inches(10), Inches(1.0), BG_CARD)
     tf = set_text(
         bottom_box,
         "Next: Data Collection Phase (March-April 2026)",

@@ -338,16 +338,18 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     }
 
     # Build IB stats from heartbeat positions (TWS live data)
+    # Use gross_position_value from account summary (IB's own margin-aware valuation).
+    # NOT net_liquidation (full account) or abs(market_value) (inflates futures notional).
     if ib_positions_raw:
         ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
-        # Cost basis = abs(shares) * avg_cost — always positive, even for shorts.
-        # market_value is negative for shorts in IB (shares * price), which makes
-        # the sum meaningless. Cost basis + unrealized = true portfolio value.
-        ib_cost_basis = sum(
-            abs(p.get("shares", 0)) * p.get("avg_cost", 0) for p in ib_positions_raw
-        )
+        ib_account = ib_hb.get("account", {}) if ib_hb else {}
+        ib_equity = ib_account.get("gross_position_value", 0)
+        # Fallback: sum abs(market_value) — may overcount futures notional
+        if not ib_equity:
+            ib_equity = sum(abs(p.get("market_value", 0)) for p in ib_positions_raw)
+
         stats["IB"] = {
-            "equity": ib_cost_basis + ib_unrealized,
+            "equity": ib_equity,
             "cash": 0,
             "realized": 0,
             "unrealized": ib_unrealized,

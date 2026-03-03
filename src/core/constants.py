@@ -175,9 +175,7 @@ CURRENCY_TO_USD: dict[str, float] = {
 # rates, CFD registry lookup, and proper fallback. Re-exported via src.core.__init__.
 
 
-def validate_currency_rates(
-    live_rates: dict[str, float], threshold_pct: float = 5.0
-) -> list[str]:
+def validate_currency_rates(live_rates: dict[str, float], threshold_pct: float = 5.0) -> list[str]:
     """Compare static CURRENCY_TO_USD rates against live rates.
 
     Pure function (no I/O). Caller is responsible for fetching live rates.

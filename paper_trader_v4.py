@@ -414,17 +414,25 @@ class PaperTraderV4:
 
             # Reconcile IB positions against paper state
             try:
+                from src.ib_live.helpers import ib_symbol_to_yahoo
+
                 ib_positions: dict[str, dict[str, Any]] = {}
                 for ib_pos in connector.ib.positions():
-                    sym = ib_pos.contract.symbol
-                    ib_positions[sym] = {
+                    ib_sym = ib_pos.contract.symbol
+                    pos_data = {
                         "shares": float(ib_pos.position),
                         "avg_cost": float(ib_pos.avgCost),
                     }
+                    yahoo_sym = ib_symbol_to_yahoo(
+                        ib_sym, pos_data, self.validated_symbols, self._logger
+                    )
+                    key = yahoo_sym if yahoo_sym else ib_sym
+                    ib_positions[key] = pos_data
 
                 from src.ib_live.reconciler import reconcile_positions
 
                 reconciled_any = False
+                all_orphans: list[tuple[str, str]] = []  # (symbol, portfolio)
                 for pname, portfolio in self.portfolios.items():
                     if self.config.get_executor(pname.upper()) in ("ib", "both"):
                         # Include ALL positions (not just ib_execution ones)
@@ -439,6 +447,8 @@ class PaperTraderV4:
                                 action.action,
                                 action.details,
                             )
+                            if action.action == "ORPHAN_IB":
+                                all_orphans.append((action.symbol, pname))
                             # Restore ib_execution for SYNC'd positions that lost it
                             if action.action == "SYNC" and action.symbol in portfolio.positions:
                                 pos = portfolio.positions[action.symbol]
@@ -463,6 +473,23 @@ class PaperTraderV4:
                 if reconciled_any:
                     self.save_state()
                     self._logger.info("Saved restored ib_execution data to disk")
+
+                # Telegram alert for orphan IB positions
+                if all_orphans:
+                    # Deduplicate: same IB position appears as orphan in each portfolio
+                    seen: set[str] = set()
+                    lines = ["<b>IB ORPHAN POSITIONS</b>\n"]
+                    lines.append("Positions in TWS not tracked by paper trader:")
+                    for sym, _pname in all_orphans:
+                        if sym in seen:
+                            continue
+                        seen.add(sym)
+                        ib_data = ib_positions.get(sym, {})
+                        shares = ib_data.get("shares", "?")
+                        avg = ib_data.get("avg_cost", 0)
+                        lines.append(f"  {sym}: {shares} shares @ {avg:.2f}")
+                    lines.append("\nReview in TWS or /close SYM IB.")
+                    self.telegram.send("\n".join(lines))
             except Exception as e:
                 self._logger.warning("IB reconciliation failed: %s", e)
 

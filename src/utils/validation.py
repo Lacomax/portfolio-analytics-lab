@@ -116,9 +116,7 @@ class OHLCVValidator:
             if count > 0:
                 pct = count / len(df) * 100
                 if pct > 10:
-                    result.add_error(
-                        f"{symbol}: Column '{col}' has {pct:.1f}% NaN values"
-                    )
+                    result.add_error(f"{symbol}: Column '{col}' has {pct:.1f}% NaN values")
                 elif pct > 1:
                     result.add_warning(
                         f"{symbol}: Column '{col}' has {count} NaN values ({pct:.1f}%)"
@@ -131,15 +129,11 @@ class OHLCVValidator:
 
         invalid_open = ((df["open"] > df["high"]) | (df["open"] < df["low"])).sum()
         if invalid_open > 0:
-            result.add_warning(
-                f"{symbol}: {invalid_open} bars have open outside H/L range"
-            )
+            result.add_warning(f"{symbol}: {invalid_open} bars have open outside H/L range")
 
         invalid_close = ((df["close"] > df["high"]) | (df["close"] < df["low"])).sum()
         if invalid_close > 0:
-            result.add_warning(
-                f"{symbol}: {invalid_close} bars have close outside H/L range"
-            )
+            result.add_warning(f"{symbol}: {invalid_close} bars have close outside H/L range")
 
         # Check for negative values
         negative_prices = (df[["open", "high", "low", "close"]] < 0).any().any()
@@ -155,9 +149,7 @@ class OHLCVValidator:
             returns = df[col].pct_change(fill_method=None).abs()
             extreme = (returns > 0.5).sum()  # 50% single-bar moves
             if extreme > 0:
-                result.add_warning(
-                    f"{symbol}: {extreme} extreme price moves (>50%) in '{col}'"
-                )
+                result.add_warning(f"{symbol}: {extreme} extreme price moves (>50%) in '{col}'")
 
         # Check for gaps in data
         if hasattr(df.index, "to_pydatetime") or isinstance(df.index, pd.DatetimeIndex):
@@ -217,9 +209,7 @@ class SignalValidator:
         if not isinstance(score, (int, float)):
             result.add_error(f"Score must be numeric, got {type(score)}")
         elif score < self.min_score or score > self.max_score:
-            result.add_error(
-                f"Score {score} out of range [{self.min_score}, {self.max_score}]"
-            )
+            result.add_error(f"Score {score} out of range [{self.min_score}, {self.max_score}]")
 
         # Validate direction
         direction = signal.get("direction", "").upper()
