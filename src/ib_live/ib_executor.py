@@ -63,12 +63,30 @@ class IBExecutor:
     @property
     def is_connected(self) -> bool:
         """Check if IB connection is available (for heartbeat/status display)."""
-        return self._connector is not None
+        return self._connector is not None and self._connector.is_connected()
 
     @property
     def is_operational(self) -> bool:
         """Check if IB executor can place/modify orders (connector + order_manager)."""
         return self._connector is not None and self._order_manager is not None
+
+    def ensure_connected(self) -> bool:
+        """Check connection health and reconnect if needed.
+
+        Delegates to connector.ensure_connected() which handles:
+        - Deferred _needs_reconnect flag (set by IB error callbacks)
+        - is_connection_alive() heartbeat via reqCurrentTime()
+        - Clean disconnect + fresh connect() on failure
+
+        Returns True if connected (or successfully reconnected).
+        """
+        if self._connector is None:
+            return False
+        try:
+            return bool(self._connector.ensure_connected())
+        except Exception:
+            logger.debug("IBExecutor.ensure_connected() failed", exc_info=True)
+            return False
 
     def get_ib_positions(self) -> list[dict[str, Any]]:
         """Snapshot of real TWS positions for heartbeat display.

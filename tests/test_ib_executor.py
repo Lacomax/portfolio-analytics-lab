@@ -8,10 +8,19 @@ from src.core.executor import ExecutorResult
 from src.ib_live.ib_executor import IBExecutor
 
 
+def _make_connector(**overrides: object) -> MagicMock:
+    """Factory for a mock connector with is_connected() returning True."""
+    c = MagicMock()
+    c.is_connected.return_value = True
+    for k, v in overrides.items():
+        setattr(c, k, v)
+    return c
+
+
 def _make_executor(**overrides: object) -> IBExecutor:
     """Factory for IBExecutor with sensible test defaults."""
     defaults: dict[str, object] = {
-        "connector": MagicMock(),
+        "connector": _make_connector(),
         "order_manager": MagicMock(),
         "order_monitor": MagicMock(),
         "contract_cache": {},
@@ -104,7 +113,7 @@ class TestIBExecutorEnter:
 
     def test_is_connected_true_without_order_manager(self) -> None:
         executor = IBExecutor(
-            connector=MagicMock(),
+            connector=_make_connector(),
             order_manager=None,
             order_monitor=None,
             contract_cache={},
@@ -113,6 +122,20 @@ class TestIBExecutorEnter:
         )
         assert executor.is_connected is True
         assert executor.is_operational is False
+
+    def test_is_connected_false_when_connector_disconnected(self) -> None:
+        """Connector exists but TCP socket is down — is_connected should be False."""
+        connector = _make_connector()
+        connector.is_connected.return_value = False
+        executor = IBExecutor(
+            connector=connector,
+            order_manager=MagicMock(),
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.is_connected is False
 
     def test_is_connected_false_when_connector_none(self) -> None:
         executor = IBExecutor(
@@ -221,6 +244,40 @@ class TestIBExecutorTracking:
     def test_shutdown_does_not_raise(self) -> None:
         executor = _make_executor()
         executor.shutdown()  # Should not raise
+
+
+class TestIBExecutorReconnect:
+    def test_ensure_connected_delegates_to_connector(self) -> None:
+        """ensure_connected() should call connector.ensure_connected()."""
+        connector = _make_connector()
+        connector.ensure_connected.return_value = True
+        executor = _make_executor(connector=connector)
+        assert executor.ensure_connected() is True
+        connector.ensure_connected.assert_called_once()
+
+    def test_ensure_connected_returns_false_when_connector_none(self) -> None:
+        executor = IBExecutor(
+            connector=None,
+            order_manager=None,
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.ensure_connected() is False
+
+    def test_ensure_connected_returns_false_on_reconnect_failure(self) -> None:
+        connector = _make_connector()
+        connector.ensure_connected.return_value = False
+        executor = _make_executor(connector=connector)
+        assert executor.ensure_connected() is False
+
+    def test_ensure_connected_catches_exception(self) -> None:
+        """If connector.ensure_connected() raises, return False gracefully."""
+        connector = _make_connector()
+        connector.ensure_connected.side_effect = RuntimeError("TWS crashed")
+        executor = _make_executor(connector=connector)
+        assert executor.ensure_connected() is False
 
 
 class TestIBFillCallback:

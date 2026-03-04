@@ -55,6 +55,7 @@ def _make_portfolio_item(
 def _make_ib_executor(portfolio_items: list[SimpleNamespace] | None = None) -> IBExecutor:
     """Create an IBExecutor with a mocked connector."""
     connector = MagicMock()
+    connector.is_connected.return_value = True
     connector.ib.portfolio.return_value = portfolio_items or []
     return IBExecutor(
         connector=connector,

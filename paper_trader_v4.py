@@ -765,6 +765,15 @@ class PaperTraderV4:
         try:
             self._logger.info("--- Cycle %s ---", self.scan_count)
 
+            # IB auto-reconnect check (once per cycle)
+            if self._ib_executor is not None:
+                was_connected = self._ib_executor.is_connected
+                now_connected = self._ib_executor.ensure_connected()
+                if was_connected and not now_connected:
+                    self._logger.warning("IB disconnected — entries will be paper-only this cycle")
+                elif not was_connected and now_connected:
+                    self._logger.info("IB reconnected successfully")
+
             # Update regime periodically
             now = datetime.now(tz=UTC)
             if (
