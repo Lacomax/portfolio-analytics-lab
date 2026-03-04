@@ -1470,6 +1470,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] P&L display: `Trade.pnl` used as GROSS (never `trade.pnl + fees`)?
 - [ ] New `ib_executor` config fields synced across all 4 files (config.yaml, dataclasses.py, loader.py, trading_config.py)?
 - [ ] Notification retry mechanisms capped per cycle (no unbounded retry-persist loops)?
+- [ ] Tests that write IPC/state files patch `PROJECT_ROOT` (or equivalent base path) to `tmp_path`?
 
 ## 123. Config vs TradingConfig — _cfg Has No get_executor() (v3.104.0)
 
@@ -1568,3 +1569,62 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Rule**: After reading contracts from `ib.portfolio()`, ALWAYS set `contract.exchange` before passing to `placeOrder()`. For stocks/ETFs/options, use "SMART" routing. For futures/forex/CFDs, use the `primaryExchange` value (if available) or the known exchange from symbol_registry.
 - **Related**: Bug #43 (IB order field assertion), Bug #72 (Forex API), reconciler.py startup position handling
+
+## 127. Test File I/O Isolation — IPC Files Must Use tmp_path (v3.108.0)
+
+- **Pattern**: Tests that exercise code paths which write IPC files (e.g., `ib_close_requests.json`, `close_requests.json`) write to the **real** `data/` directory unless the base path is patched. On paper_trader restart (or while the daemon is running), `_process_ib_close_requests()` reads those files, finds phantom symbol entries written by tests, and sends spurious Telegram notifications like "IB CLOSE AAPL: FAIL".
+- **Severity**: HIGH — Phantom close requests pollute live trading state. With OneDrive sync, the corrupted file can persist across machine reboots and survive process restarts.
+- **Incident**: `test_cmd_close_single_ib` and `test_cmd_close_all_ib` in `tests/test_ib_heartbeat_positions.py` wrote AAPL and NVDA entries to the real `data/ib_close_requests.json`. After the test suite finished, a paper_trader restart read those entries and broadcast "IB CLOSE AAPL: FAIL" to Telegram.
+- **Root cause**: `src/telegram/commands_actions.py` uses a module-level `PROJECT_ROOT` constant to build IPC file paths. Tests do not patch `PROJECT_ROOT`, so all file writes land in the real data directory.
+- **Fix**: Patch `PROJECT_ROOT` in each test that triggers IPC file writes:
+  ```python
+  # CORRECT — redirects all IPC file writes to isolated tmp directory
+  def test_cmd_close_single_ib(tmp_path):
+      with patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path):
+          # now ib_close_requests.json is written to tmp_path, not data/
+          ...
+
+  # WRONG — writes to real data/ib_close_requests.json
+  def test_cmd_close_single_ib():
+      ...  # no path patch, IPC file goes to production data directory
+  ```
+- **Rule**: Any test that exercises a code path which **writes files** must patch the base path constant to `tmp_path`. Apply this proactively when writing tests for: `commands_actions.py` (`/close`), `exit_pipeline.py` (close requests), state managers, and any other module that constructs file paths from `PROJECT_ROOT` or similar constants.
+- **Prevention**: When reviewing new tests, search for file-writing code paths in the function under test. If found, confirm a path patch is present. The pattern to look for: `PROJECT_ROOT / "data" / "*.json"` — any such construction in production code must be patchable in tests.
+
+## 128. IB Cash Formula Must Include Realized P&L and Fees (v3.108.0)
+
+- **Pattern**: IB portfolio cash was computed as `initial_capital - open_position_cost`, ignoring closed-trade realized P&L and fees. This creates an impossible state: with 0 open positions and realized losses, cash equals `$10,000` while equity shows `$8,700` (since equity includes realized losses). Cash > equity is arithmetically impossible and signals a formula error.
+- **Severity**: HIGH — Incorrect cash misleads the portfolio heat check (too much apparent free cash → allows oversized entries), the `/status` display (shows wrong "free cash"), and any circuit breaker that relies on cash as a liquidity proxy.
+- **Affected files**: Both `src/telegram/commands_basic.py` (Telegram `/status` IB column) and `scripts/serve_dashboard.py` (dashboard IB equity panel) used the same broken formula.
+- **Correct formula**:
+  ```python
+  # WRONG — ignores realized P&L and fees
+  cash = initial_capital - sum(pos["cost"] for pos in open_positions)
+
+  # CORRECT — mirrors paper executor cash ledger
+  realized = sum(t.get("pnl", 0) for t in closed_trades)
+  fees     = sum(t.get("fees", 0) for t in closed_trades)
+  open_cost = sum(pos.get("cost", 0) for pos in open_positions)
+  cash = initial_capital + realized - fees - open_cost
+  ```
+- **Invariant to enforce**: `cash + position_value == equity` at all times. If this does not hold after computing cash, the formula is wrong.
+- **Rule**: IB cash is a ledger value. Start with `initial_capital`, add realized P&L, subtract fees, subtract the capital currently locked in open positions. Never derive cash purely from open positions without accounting for the history of realized trades. The paper executor's `exit_pipeline.py` is the reference — IB display code must produce an identical cash figure given the same trade history.
+- **Related**: Bug #98 (equity double-counted unrealized P&L), Bug #31 (margin instrument equity formula), Bug #58 (Telegram equity must use live P&L).
+
+## 129. IB Column Visibility Gate: Connected State, Not Position Count (v3.108.0)
+
+- **Pattern**: Telegram `/status` gated the IB column on `if ib_positions_raw:` — the column was hidden entirely when IB had 0 open positions. This caused equity, cash, realized P&L, and connection status to disappear from the display the moment the last IB position closed, even though IB was still connected and actively tracking the portfolio.
+- **Severity**: MEDIUM — Users lose visibility into IB account state (equity, realized P&L, connection health) precisely after exiting all positions, which is when the realized P&L summary is most relevant. Also masks the case where IB is connected but positions were missed (reconciliation gap).
+- **Root cause**: Conflated "has positions" with "is connected". An empty position list is a valid and common IB state (fully flat portfolio, between trades).
+- **Fix**: Gate the IB column on `if ib_connected:` (derived from heartbeat freshness or explicit connection flag), not on position count. Operations on an empty list (`sum([])`, `len([])`, `for x in []`) are always safe no-ops:
+  ```python
+  # WRONG — hides IB column when position list is empty
+  if ib_positions_raw:
+      rows.append(build_ib_column(ib_positions_raw))
+
+  # CORRECT — shows IB column whenever IB is connected
+  if ib_connected:
+      rows.append(build_ib_column(ib_positions_raw))  # safe even if ib_positions_raw == []
+  ```
+- **Rule**: UI visibility gates must reflect **connection state**, not **data emptiness**. An empty result set is valid data — hiding the column on empty data breaks the display for legitimate states (flat portfolio, post-trade summary). Reserve hiding for truly disconnected / unavailable services.
+- **Related**: Bug #124 (IB equity metric selection), Bug #125 (heartbeat field passthrough).

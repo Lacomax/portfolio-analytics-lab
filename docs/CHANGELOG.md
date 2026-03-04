@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.108.0 (2026-03-04) — Archive ib_live_v4 + IB fixes + test isolation
+
+### Changed
+- **Archive `ib_live_v4.py`**: Moved from root to `archive/ib_live_v4.py`. Deprecated since v3.103.0 (unified executor). Root file removed, `__pycache__` cleaned.
+- **Remove dead tests**: `TestHealImportedPositions` (4 tests) in `test_ib_reconciliation.py` tested `_heal_imported_positions()` from the now-archived `ib_live_v4.py`.
+- **Remove legacy heartbeat fallback**: Removed `heartbeat_ib_live_v4.json` fallback from `telegram_daemon.py:_check_ib_v4_heartbeat()`. This file has not been written since v3.103.0.
+- **Clean monitor scripts**: Removed `get_ib_positions()` function, IB CARVER sections, and legacy log/heartbeat entries from `scripts/monitor_loop.py` and `scripts/monitor_loop.sh`.
+
+### Fixed
+- **IB column hidden in `/status` when 0 positions**: Gate changed from `if ib_positions_raw:` to `if ib_connected:` in `src/telegram/commands_basic.py` (lines 307, 342). IB column now appears whenever IB is connected, even with 0 open positions — showing equity, cash, and trade stats.
+- **IB cash formula**: Both Telegram `/status` (`commands_basic.py`) and dashboard (`serve_dashboard.py`) computed IB cash as `$10K - open_position_cost`, ignoring realized P&L and fees. Fixed: `$10K + realized - fees - open_position_cost`. Without this fix, IB with losses showed cash > equity (impossible).
+- **Dashboard IB→Yahoo symbol mapping**: `serve_dashboard.py` was passing raw IB symbols (e.g. GLEN, SREN, MYM) directly to Yahoo Finance, causing "possibly delisted" errors (263 occurrences). Fixed with `(ib_symbol, currency) → internal_key` reverse mapping from REGISTRY. Handles collisions (e.g. RIO→RIO.AX vs RIO→RIO.L).
+- **Test isolation for `/close IB`**: `test_cmd_close_single_ib` and `test_cmd_close_all_ib` in `test_telegram_commands_actions.py` were writing AAPL/NVDA to the real `data/ib_close_requests.json` due to missing `PROJECT_ROOT` mock. On restart, `paper_trader_v4` processed these phantom requests and sent "IB CLOSE AAPL: FAIL" to Telegram. Fixed: tests now patch `PROJECT_ROOT` to `tmp_path`.
+
+### Added
+- **`test_status_ib_connected_no_positions`**: New test verifying IB column appears in `/status` when IB is connected but has 0 open positions.
+
+### Tests
+- 3707 passed (4 removed from `test_ib_reconciliation.py`, 1 added to `test_ib_heartbeat_positions.py`), 0 failures.
+
+### Files Changed
+- `archive/ib_live_v4.py` — moved from root (was `ib_live_v4.py`)
+- `src/telegram/commands_basic.py` — IB column gate fix (`ib_connected`); IB cash formula fix
+- `scripts/serve_dashboard.py` — IB→Yahoo symbol mapping via REGISTRY; IB cash formula fix
+- `scripts/dashboard_static/app.js` — dashboard IB symbol mapping support
+- `telegram_daemon.py` — removed `heartbeat_ib_live_v4.json` fallback
+- `scripts/monitor_loop.py` — removed legacy IB CARVER sections and dead function
+- `scripts/monitor_loop.sh` — removed legacy IB log/heartbeat entries
+- `tests/test_ib_heartbeat_positions.py` — new `test_status_ib_connected_no_positions` test
+- `tests/test_ib_reconciliation.py` — removed `TestHealImportedPositions` (4 tests)
+- `tests/test_telegram_commands_actions.py` — patched `PROJECT_ROOT` to `tmp_path`
+
+---
+
 ## v3.107.0 (2026-03-03) — fix: IB equity uses gross_position_value + heartbeat account data
 
 ### Fixed

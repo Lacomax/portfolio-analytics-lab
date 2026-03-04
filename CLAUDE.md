@@ -30,7 +30,7 @@ python paper_trader_v4.py --reset              # Reset all portfolios
 # IB LIVE (unified — paper_trader_v4 with executor: both)
 # Set executor: both in config.yaml for portfolios that should trade on IB
 # paper_trader_v4.py auto-connects to IB and dispatches orders
-# ib_live_v4.py is DEPRECATED (v3.103.0) — kept as fallback
+# ib_live_v4.py ARCHIVED to archive/ (v3.108.0)
 
 # TELEGRAM / DAEMON / DASHBOARD
 python telegram_daemon.py                      # Start Telegram bot
@@ -122,7 +122,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | File | Purpose |
 |------|---------|
 | `paper_trader_v4.py` | V4: 5-portfolio trader (PRODUCTION) |
-| `ib_live_v4.py` | DEPRECATED -- use paper_trader_v4 with executor: both |
+| `archive/ib_live_v4.py` | ARCHIVED (v3.108.0) — was deprecated v3.103.0 |
 | `telegram_daemon.py` | Telegram bot |
 | `src/core/executor.py` | BaseExecutor protocol + ExecutorResult |
 | `src/ib_live/ib_executor.py` | IBExecutor adapter (IB API behind BaseExecutor) |
@@ -236,9 +236,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-04**: v3.108.0 — Archive ib_live_v4.py + IB fixes: cash formula includes realized P&L, /status IB column shows when connected (not just with positions), dashboard IB→Yahoo symbol mapping via compound key, test isolation for /close IB. Monitor scripts cleaned.
 **2026-03-03**: v3.107.0-1 — IB equity fix: heartbeat enriched with IB account data, uses `gross_position_value` for IB equity. Dashboard reads heartbeat_v4.json. v3.107.1: flatten_position exchange routing fix (Error 321), `/close ALL IB` responds in <10s (was 5min).
 **2026-03-02**: v3.105.0 — ForexScorer + CarryScorer: dedicated forex scorer (Template Method, 3 hooks + carry overlay ±30). CarryScorer provides interest rate differentials + cross-asset momentum (DXY, oil, copper, gold, VIX, credit, US 10Y) for all 39 forex pairs. Technical scoring downweighted 0.5x (no proven edge per NSGA-III).
-**2026-03-02**: v3.104.0 — IB positions visible in Telegram: `get_ib_positions()` snapshots TWS via heartbeat, 6th IB column in `/status`, IB section in `/positions`, `/close IB` uses heartbeat + IB→Yahoo symbol mapping. Fixed `Config.get_executor()` AttributeError.
 
 ---
 
@@ -353,6 +353,8 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 29. **qualifyContracts infinite hang on secdefil outage (v3.100.0)**: `ib_async.IB.RequestTimeout=0` (default, no timeout). When `secdefil` disconnected (Error 2157), each `reqContractDetails()` blocks forever. ~386 symbols = hours-long hang. Fix: `RequestTimeout=10` + `TimeoutError` catch. Rule: always set non-zero `RequestTimeout` on `ib_async.IB()` objects.
 30. **Config vs TradingConfig (v3.104.0)**: `telegram_daemon._cfg` is `Config` (no `get_executor()`). Use `_cfg._raw.get("entry", {}).get(pname, {}).get("executor", "paper")` for executor lookup. Only `paper_trader_v4` has `TradingConfig`.
 31. **IB equity = gross_position_value (v3.107.0)**: NOT `net_liquidation` (full account) or `abs(market_value)` (futures notional). `accountSummary().gross_position_value` is margin-aware. Also: when adding fields to heartbeat, verify ALL downstream readers pass them through. Also: `ib.portfolio()` contracts lack `exchange` field — set `SMART` (stocks) or `primaryExchange` (futures) before `placeOrder()` (Error 321).
+32. **Test IPC file isolation (v3.108.0)**: Tests writing IPC files (e.g. `ib_close_requests.json`) must patch `PROJECT_ROOT` to `tmp_path`. Without isolation, phantom AAPL/NVDA close requests written during tests leak into production data directory and trigger real IB close orders.
+33. **IB cash includes realized P&L (v3.108.0)**: `cash = 10K + realized - fees - open_position_cost`, NOT just `10K - open_position_cost`. Omitting realized P&L causes cash to go negative after profitable closes, blocking new entries incorrectly.
 
 ---
 

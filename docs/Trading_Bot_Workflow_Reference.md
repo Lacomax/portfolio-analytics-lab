@@ -1,13 +1,13 @@
-# Trading Bot v3.103.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.108.0 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-02. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-04. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.103.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.108.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -50,7 +50,7 @@
 Each portfolio has a configurable `executor: paper | ib | both` setting. When `executor: both`,
 entries and exits are dispatched to both `PaperExecutor` (JSON state) and `IBExecutor` (IB API)
 simultaneously. IB-backed positions carry an `ib_execution` dict for TCA tracking (real fill
-prices, commissions, order IDs). `ib_live_v4.py` is **deprecated** (archived).
+prices, commissions, order IDs). `ib_live_v4.py` is **deprecated** (archived to `archive/ib_live_v4.py`, v3.108.0).
 
 **Key Files**:
 
@@ -1274,7 +1274,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 46: IB Execution --- Unified Executor + 3-Layer Stop Protection
 
 > **v3.103.0**: IB execution is now handled by `IBExecutor` (adapter over `src/ib_live/entry_executor.py`)
-> dispatched from `paper_trader_v4.py`. The standalone `ib_live_v4.py` daemon is **deprecated**.
+> dispatched from `paper_trader_v4.py`. The standalone `ib_live_v4.py` daemon is **deprecated** (archived to `archive/ib_live_v4.py`, v3.108.0).
 
 **Entry Flow** (via `IBExecutor.execute_entry()` -> `src/ib_live/entry_executor.py`):
 
@@ -1363,10 +1363,10 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 ```
 
 - `account` fields are snapshots from IB `reqAccountSummary()`, written each heartbeat cycle while connected.
-- **Telegram `/status` IB column (v3.104.0)**: Reads `heartbeat_v4.json`. IB equity shown as `gross_position_value` (open position market value), **not** `net_liquidation`. This avoids inflating the IB equity column with cash held in the account.
-- Falls back to legacy `heartbeat_ib_live_v4.json` if `heartbeat_v4.json` is missing or the `ib_executor` key is absent.
+- **Telegram `/status` IB column (v3.104.0+)**: Reads `heartbeat_v4.json`. IB equity shown as `gross_position_value` (margin-aware open position value), **not** `net_liquidation` (full account) nor `abs(market_value)` (futures notional). Cash available is estimated as `$10K + realized - fees - open_position_cost` (v3.108.0 corrected formula).
+- The legacy fallback to `heartbeat_ib_live_v4.json` was **removed in v3.108.0**. `heartbeat_v4.json` is now the sole heartbeat source.
 
 **Dashboard IB data (v3.104.0)**: `serve_dashboard.py` reads `data/heartbeat_v4.json` for live IB account data. The IB equity curve on the dashboard **combines** trades from `data/ib_live_v4.json` (legacy, pre-v3.103.0 standalone daemon fills) **and** the unified executor trades in `data/paper_trading_v4.json` (positions with `ib_execution` dict set). `data/ib_live_v4.json` itself is stale (no longer written) --- it is read once at startup for historical continuity only.
 
 **State**: `data/paper_trading_v4.json` (unified) | **Logs**: `logs/paper_trader_v4.log`
-**Deprecated**: `data/ib_live_v4.json` and `logs/ib_live_v4.log` (legacy, from standalone `ib_live_v4.py` --- read-only for historical IB equity curve; never written after v3.103.0)
+**Deprecated**: `data/ib_live_v4.json` and `logs/ib_live_v4.log` (legacy, from standalone `ib_live_v4.py` archived to `archive/ib_live_v4.py` in v3.108.0 --- read-only for historical IB equity curve; never written after v3.103.0)

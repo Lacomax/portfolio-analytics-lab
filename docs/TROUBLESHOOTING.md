@@ -143,11 +143,11 @@ tail -50 logs/paper_trader_v4.log
 # - Same 3-layer stop protection as stocks/ETFs (L1/L2/L3)
 # - EU clients can trade ETH exposure via CME Micro Ether with full stop protection
 
-# Check V4 logs for stop recovery events:
-tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
+# Check V4 logs for stop recovery events (ib_live_v4.log is legacy — archived v3.103.0):
+tail -100 logs/paper_trader_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
 
 # Check native trailing stop tightening events:
-tail -100 logs/ib_live_v4.log | grep "TRAIL\|tighten\|modify_trailing"
+tail -100 logs/paper_trader_v4.log | grep "TRAIL\|tighten\|modify_trailing"
 
 # Manual replacement stops (use ib_async, NOT ib_insync):
 python -c "
@@ -173,6 +173,10 @@ ib.disconnect()
 
 ### IB Live V4 daemon not running / keeps dying?
 ```bash
+# NOTE (v3.103.0): ib_live_v4.py is DEPRECATED and archived to archive/ib_live_v4.py.
+# IB execution is now handled by paper_trader_v4.py with executor: both.
+# IB status is in heartbeat_v4.json under the "ib_executor" key.
+
 # v3.30.1 resilience: The daemon should NEVER die silently.
 # - Infinite retry on IB connection failure (exponential backoff, no max attempts)
 # - Connection health check every 10 cycles (configurable: connection_check_cycles)
@@ -181,35 +185,40 @@ ib.disconnect()
 # - Windows SIGBREAK support (SIGTERM does not work on Windows)
 # - Heartbeat reports status: running / connecting / reconnecting / error
 
-# Check heartbeat status:
-cat data/heartbeat_ib_live_v4.json
+# Check heartbeat status (IB account data is in the "ib_executor" / "account" section):
+cat data/heartbeat_v4.json
 
-# Check for reconnection events:
-tail -200 logs/ib_live_v4.log | grep "CONNECT\|HEALTH\|reconnect"
+# NOTE: data/heartbeat_ib_live_v4.json is a LEGACY file no longer written (archived v3.103.0).
+
+# Check for reconnection events (logs now go to paper_trader_v4.log):
+tail -200 logs/paper_trader_v4.log | grep "CONNECT\|HEALTH\|reconnect"
 
 # Check for OrderMonitor thread restarts:
-tail -200 logs/ib_live_v4.log | grep "OrderMonitor thread died"
+tail -200 logs/paper_trader_v4.log | grep "OrderMonitor thread died"
 
 # Check for frozen OrderMonitor (alive but not checking):
-tail -200 logs/ib_live_v4.log | grep "MONITOR"
+tail -200 logs/paper_trader_v4.log | grep "MONITOR"
 
 # IB farm status messages (2104/2106/2107/2108/2119) are now INFO, not ERROR.
-tail -100 logs/ib_live_v4.log | grep "Farm Status"
+tail -100 logs/paper_trader_v4.log | grep "Farm Status"
 
 # Error 2158 (secdefil disconnected) triggers auto-recovery in v3.100.0:
 # - Sets secdefil_recovered flag when received with 0 symbols
 # - Main loop detects flag → reloads watchlist + re-qualifies contracts
 # - See "IB Error 2158 / secdefil disconnect" section below
-tail -100 logs/ib_live_v4.log | grep "2158\|secdefil\|re-qualif"
+tail -100 logs/paper_trader_v4.log | grep "2158\|secdefil\|re-qualif"
 ```
 
 ### IB paper account has stale positions?
 ```bash
-# Option 1: Programmatic close + reset (recommended)
-python ib_live_v4.py --close-all
+# NOTE (v3.103.0): ib_live_v4.py --close-all / --reset are no longer available.
+# Use paper_trader_v4.py or Telegram /close commands instead.
 
-# Option 2: Reset state only (if IB account already clean)
-python ib_live_v4.py --reset
+# Option 1: Close via Telegram (recommended)
+# /close ALL IB   ← closes all open IB positions via the unified executor
+
+# Option 2: Reset paper state only (if IB account already clean)
+python paper_trader_v4.py --reset
 
 # Option 3: IB Client Portal reset (nuclear - resets entire paper account)
 # Login → Settings → Paper Trading → Reset Account
@@ -219,16 +228,31 @@ python ib_live_v4.py --reset
 ```bash
 # v3.39.6: Phantom positions are now auto-detected and auto-removed.
 # Reconciliation checks every cycle and auto-removes after 3 consecutive misses:
-tail -100 logs/ib_live_v4.log | grep "RECONCILE\|phantom"
+tail -100 logs/paper_trader_v4.log | grep "RECONCILE\|phantom"
 
 # Orphan recovery stops after 5 failures per position:
-tail -100 logs/ib_live_v4.log | grep "ORPHAN.*STOPPING"
+tail -100 logs/paper_trader_v4.log | grep "ORPHAN.*STOPPING"
 
-# Manual check: compare state vs IB positions
-python ib_live_v4.py --status
+# Manual check: compare state vs IB positions via Telegram
+# /positions   ← shows both paper and IB columns
 
 # Note: EU IB accounts cannot trade spot crypto (no bracket order support, SEBI/exchange
 # restrictions). Max crypto positions = 0. Crypto futures (MET-FUT) are supported.
+```
+
+### Phantom IB close requests on startup ("IB CLOSE AAPL: FAIL" for symbols never traded)?
+```bash
+# Symptom: Bot logs "IB CLOSE AAPL: FAIL" (or similar) immediately after restart for symbols
+# you never actually opened. This means data/ib_close_requests.json was contaminated —
+# most commonly by test runs that write mock close requests to the live data file.
+
+# Check the file:
+cat data/ib_close_requests.json
+
+# Fix: clear it to an empty list
+echo "[]" > data/ib_close_requests.json
+
+# To avoid recurrence: ensure tests use tmp_path or mock the file path, not the real data/ file.
 ```
 
 ### IB Error Codes Reference (v3.94.0–v3.100.0)
@@ -242,7 +266,7 @@ python ib_live_v4.py --status
 # Error 1102 "Connectivity has been restored" — DATA MAINTAINED (orders preserved).
 #   - connector.data_lost_on_reconnect = False
 #   - Normal reconnect path; order state is intact
-tail -200 logs/ib_live_v4.log | grep "1101\|1102\|data_lost"
+tail -200 logs/paper_trader_v4.log | grep "1101\|1102\|data_lost"
 
 # --- Error 2158 / secdefil disconnect (v3.100.0) ---
 # Symptom: qualifyContracts() starts returning empty results at startup or after restart.
@@ -252,7 +276,7 @@ tail -200 logs/ib_live_v4.log | grep "1101\|1102\|data_lost"
 #   - After 10 consecutive failures → early abort (instead of blocking for 65+ min)
 #   - Error 2158 received with 0 symbols → secdefil_recovered flag set → main loop
 #     reloads watchlist and re-qualifies (deferred, outside event loop)
-tail -100 logs/ib_live_v4.log | grep "2158\|secdefil\|qualify.*timeout\|early abort"
+tail -100 logs/paper_trader_v4.log | grep "2158\|secdefil\|qualify.*timeout\|early abort"
 
 # If bot shows many "qualify timeout" warnings at startup:
 # - Check IB Gateway logs for secdefil connection status
@@ -264,14 +288,14 @@ tail -100 logs/ib_live_v4.log | grep "2158\|secdefil\|qualify.*timeout\|early ab
 #   when reqAccountSummary is called again with the same ticker ID.
 # Impact: Account summary data may not refresh after 2nd+ reconnect.
 # Workaround: Restart IB Gateway to clear subscription state.
-tail -100 logs/ib_live_v4.log | grep "Error 322\|Duplicate ticker"
+tail -100 logs/paper_trader_v4.log | grep "Error 322\|Duplicate ticker"
 
 # --- Event loop crash on reconnect (fixed v3.99.0) ---
 # Was: "RuntimeError: This event loop is already running" on every IB reconnect.
 # Root cause: qualifyContracts() called inside connectedEvent callback (loop already running).
 # Fix: Deferred _needs_requalify flag; main loop runs re-qualification outside event loop.
 # If you see this error on versions < v3.99.0, upgrade to resolve.
-tail -100 logs/ib_live_v4.log | grep "event loop already running\|_needs_requalify"
+tail -100 logs/paper_trader_v4.log | grep "event loop already running\|_needs_requalify"
 ```
 
 ### Adaptive Orders Not Filling / MKT Fallback?
@@ -285,7 +309,7 @@ tail -100 logs/ib_live_v4.log | grep "event loop already running\|_needs_requali
 #   adaptive_timeout: 45        # seconds before fallback to MKT
 #
 # Check if Adaptive orders are timing out and falling back to MKT:
-tail -100 logs/ib_live_v4.log | grep "ADAPTIVE\|adaptive.*timeout\|MKT fallback"
+tail -100 logs/paper_trader_v4.log | grep "ADAPTIVE\|adaptive.*timeout\|MKT fallback"
 
 # Common causes of adaptive timeout:
 # - Market closed / low liquidity → order never fills within 45s
@@ -320,7 +344,7 @@ grep "adaptive_timeout\|adaptive_priority" config.yaml
 grep "ib_pnl_streaming\|use_real_commissions" config.yaml
 
 # To see recent divergence events:
-grep "PNL_DIVERGENCE" logs/ib_live_v4.log | tail -10
+grep "PNL_DIVERGENCE" logs/paper_trader_v4.log | tail -10
 
 # If divergence persists after reconnect, restart the bot to resync from state file.
 ```
@@ -347,7 +371,8 @@ For automated Gateway startup via IBC, see `ibc/config.ini.template` and `start_
 
 ```bash
 # Quick check — are IB data requests failing?
-grep "Error 162\|YAHOO=" logs/ib_live_v4_stderr.log | tail -10
+# NOTE: logs/ib_live_v4_stderr.log is a legacy file (archived v3.103.0); use paper_trader_v4.log.
+grep "Error 162\|YAHOO=" logs/paper_trader_v4.log | tail -10
 
 # Current config — is IB data enabled?
 grep "prefer_ib" config.yaml
@@ -489,7 +514,7 @@ The COOLING notification (smart cooldown after 3 consecutive losses) previously 
 Previously, `/daily` was double-counting fees in the GROSS P&L calculation. The formula `gross_pnl = trade.pnl + total_fees` was adding fees to already-GROSS P&L (since `trade.pnl` is stored gross), inflating the displayed values.
 
 - **Fixed in v3.100.6**: Formula corrected to `gross_pnl = trade.pnl`. Labels renamed from Real/Net to match `/status` terminology.
-- **If /daily still looks wrong**: Check that `trade.pnl` in `data/paper_trading_v4.json` or `data/ib_live_v4.json` is stored as GROSS (before fees). The fee subtraction happens at display time, not in the stored value.
+- **If /daily still looks wrong**: Check that `trade.pnl` in `data/paper_trading_v4.json` is stored as GROSS (before fees). The fee subtraction happens at display time, not in the stored value. (`data/ib_live_v4.json` is a legacy file, no longer actively written since v3.103.0.)
 
 ---
 
@@ -720,7 +745,7 @@ python daemon_watchdog.py --kill-zombies
 
 # This finds and kills any python process running:
 # - paper_trader_v4.py
-# - ib_live_v4.py
+# - ib_live_v4.py  (archived, but may still be running if not cleaned up)
 # - telegram_daemon.py
 # - Any orphaned Python trading processes
 # Use this when PIDs in heartbeat files are stale or wrong.
