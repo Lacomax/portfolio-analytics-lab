@@ -236,9 +236,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-04**: v3.109.0 — IB auto-reconnect + always-visible IB column: `IBExecutor.is_connected` checks real TCP socket state (was always True). New `ensure_connected()` per-cycle reconnect. Telegram `/status` + dashboard always show IB column when configured (🔴 disconnected vs ⚫ off). Dashboard equity curve persists after IB reset.
 **2026-03-04**: v3.108.0 — Archive ib_live_v4.py + IB fixes: cash formula includes realized P&L, /status IB column shows when connected (not just with positions), dashboard IB→Yahoo symbol mapping via compound key, test isolation for /close IB. Monitor scripts cleaned.
 **2026-03-03**: v3.107.0-1 — IB equity fix: heartbeat enriched with IB account data, uses `gross_position_value` for IB equity. Dashboard reads heartbeat_v4.json. v3.107.1: flatten_position exchange routing fix (Error 321), `/close ALL IB` responds in <10s (was 5min).
-**2026-03-02**: v3.105.0 — ForexScorer + CarryScorer: dedicated forex scorer (Template Method, 3 hooks + carry overlay ±30). CarryScorer provides interest rate differentials + cross-asset momentum (DXY, oil, copper, gold, VIX, credit, US 10Y) for all 39 forex pairs. Technical scoring downweighted 0.5x (no proven edge per NSGA-III).
 
 ---
 
@@ -319,7 +319,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 123-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 131-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -355,6 +355,8 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 31. **IB equity = gross_position_value (v3.107.0)**: NOT `net_liquidation` (full account) or `abs(market_value)` (futures notional). `accountSummary().gross_position_value` is margin-aware. Also: when adding fields to heartbeat, verify ALL downstream readers pass them through. Also: `ib.portfolio()` contracts lack `exchange` field — set `SMART` (stocks) or `primaryExchange` (futures) before `placeOrder()` (Error 321).
 32. **Test IPC file isolation (v3.108.0)**: Tests writing IPC files (e.g. `ib_close_requests.json`) must patch `PROJECT_ROOT` to `tmp_path`. Without isolation, phantom AAPL/NVDA close requests written during tests leak into production data directory and trigger real IB close orders.
 33. **IB cash includes realized P&L (v3.108.0)**: `cash = 10K + realized - fees - open_position_cost`, NOT just `10K - open_position_cost`. Omitting realized P&L causes cash to go negative after profitable closes, blocking new entries incorrectly.
+34. **IBExecutor.is_connected must delegate to connector (v3.109.0)**: `self._connector is not None` is always True — must call `connector.is_connected()` for real TCP socket check. Heartbeat inherits this property for status display.
+35. **"Configured" vs "connected" gate (v3.109.0)**: IB column/portfolio must show when `ib_executor` exists in heartbeat (configured), not just when `connected: true`. Historical data (trades, P&L, win rate) doesn't need live connection. Same pattern existed in Telegram, dashboard API, and equity curve JS.
 
 ---
 

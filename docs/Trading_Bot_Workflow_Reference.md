@@ -1332,6 +1332,8 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 
 **Reconnection Data-Loss Awareness (v3.96.0)**: Error 1101 (data lost) vs 1102 (data maintained) sets `_data_lost_on_reconnect` flag. Callers can re-verify orders after reconnection.
 
+**Auto-Reconnect via `ensure_connected()` (v3.108.0)**: `paper_trader_v4.py` calls `ensure_connected()` at the start of every scan cycle (~60s). If TWS/Gateway drops the connection, the bot logs `"IB disconnected — entries will be paper-only this cycle"` and continues operating in paper-only mode for that cycle. When TWS returns, the next `ensure_connected()` call re-establishes the connection and logs `"IB reconnected successfully"`. This means the bot never halts due to IB outages --- it degrades gracefully to paper-only and self-heals when TWS is back.
+
 **IB Scanner as Complementary Source (v3.97.0)**: `connector.query_scanner()` queries IB's built-in scanner (`reqScannerData`, one-shot) for intraday movers (TOP_PERC_GAIN, MOST_ACTIVE). Candidates merge into the standard scan pipeline (qualify -> fetch -> score -> filter -> enter). Config: `ib_scanner_enabled: false` (opt-in), `ib_scanner_max_candidates: 10`.
 
 **Conditional Orders with PriceCondition (v3.98.0)**: When a signal's current price is >N% from the entry level, a dormant LMT order with IB `PriceCondition` is placed instead of an immediate entry. Order sits idle until trigger price is touched, then executes with bracket children (SL/TP). Managed by `ConditionalTracker` (~190 LOC, TTL expiry, max 5 pending per portfolio). Config: `conditional_orders_enabled: false` (opt-in), `conditional_ttl_minutes: 30`, `conditional_trigger_pct: 0.3`.
@@ -1363,7 +1365,7 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 ```
 
 - `account` fields are snapshots from IB `reqAccountSummary()`, written each heartbeat cycle while connected.
-- **Telegram `/status` IB column (v3.104.0+)**: Reads `heartbeat_v4.json`. IB equity shown as `gross_position_value` (margin-aware open position value), **not** `net_liquidation` (full account) nor `abs(market_value)` (futures notional). Cash available is estimated as `$10K + realized - fees - open_position_cost` (v3.108.0 corrected formula).
+- **Telegram `/status` IB column (v3.104.0+ / v3.108.0)**: The IB column is **always visible** when at least one portfolio has `executor: ib` or `executor: both` configured. Three connection states are shown: connected (active, live data), disconnected (TWS down, bot running paper-only), off (no IB executor configured). Reads `heartbeat_v4.json`. IB equity shown as `gross_position_value` (margin-aware open position value), **not** `net_liquidation` (full account) nor `abs(market_value)` (futures notional). Cash available is estimated as `$10K + realized - fees - open_position_cost` (v3.108.0 corrected formula).
 - The legacy fallback to `heartbeat_ib_live_v4.json` was **removed in v3.108.0**. `heartbeat_v4.json` is now the sole heartbeat source.
 
 **Dashboard IB data (v3.104.0)**: `serve_dashboard.py` reads `data/heartbeat_v4.json` for live IB account data. The IB equity curve on the dashboard **combines** trades from `data/ib_live_v4.json` (legacy, pre-v3.103.0 standalone daemon fills) **and** the unified executor trades in `data/paper_trading_v4.json` (positions with `ib_execution` dict set). `data/ib_live_v4.json` itself is stale (no longer written) --- it is read once at startup for historical continuity only.

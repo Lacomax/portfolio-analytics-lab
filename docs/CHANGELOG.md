@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.109.0 (2026-03-04) — IB auto-reconnect + always-visible IB column
+
+### Fixed
+- **IB auto-reconnect on disconnect**: `IBExecutor.is_connected` now checks actual TCP socket state via `connector.is_connected()` — was only checking object existence (always True even when TCP was down). New `ensure_connected()` method delegates to connector's reconnect logic (deferred flags, heartbeat check, clean reconnect).
+- **Main loop reconnect cycle**: `paper_trader_v4.py` calls `ensure_connected()` once per 5-min cycle with state-transition logging ("IB disconnected" / "IB reconnected"). Heartbeat now correctly reports `connected: false` when IB TCP socket is down.
+- **`/status` always shows IB column when configured**: `_check_ib_v4_heartbeat()` now returns IB data even when disconnected (was returning None). Status bar has 3 states: 🟢 IB (connected), 🔴 IB disconnected (configured but offline), ⚫ IB off (not configured). Trade stats visible regardless of connection state.
+- **Dashboard always shows IB portfolio when configured**: `serve_dashboard.py` split IB block — live positions require connection, but trade history + portfolio stats always shown when `ib_executor` exists. `app.js` exempts `ib_live` from "skip empty portfolio" filter so equity curve persists after reset.
+
+### Added
+- **`IBExecutor.ensure_connected()`**: New method wrapping connector's reconnect logic with deferred flag handling and heartbeat check.
+
+### Files Changed
+- `src/ib_live/ib_executor.py` — `is_connected` checks TCP socket; new `ensure_connected()` method
+- `paper_trader_v4.py` — calls `ensure_connected()` per cycle; state-transition logging
+- `telegram_daemon.py` — `_check_ib_v4_heartbeat()` returns data when disconnected
+- `src/telegram/commands_basic.py` — 3-state IB status bar (🟢/🔴/⚫)
+- `scripts/serve_dashboard.py` — split IB block: history always, live positions only when connected
+- `scripts/dashboard_static/app.js` — exempt `ib_live` from empty portfolio filter
+- `tests/test_ib_executor.py` — tests for `is_connected` TCP check and `ensure_connected()`
+- `tests/test_ib_heartbeat_positions.py` — tests for disconnected IB heartbeat data
+
+---
+
 ## v3.108.0 (2026-03-04) — Archive ib_live_v4 + IB fixes + test isolation
 
 ### Changed

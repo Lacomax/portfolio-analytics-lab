@@ -240,6 +240,26 @@ tail -100 logs/paper_trader_v4.log | grep "ORPHAN.*STOPPING"
 # restrictions). Max crypto positions = 0. Crypto futures (MET-FUT) are supported.
 ```
 
+### IB column missing from /status or dashboard?
+```bash
+# Check heartbeat for IB connection state:
+cat data/heartbeat_v4.json | python -m json.tool | grep connected
+
+# If "connected": false — TWS/Gateway is not running or not reachable.
+# Check TWS is running on the expected port (default 7497 for paper, 7496 for live):
+# The bot auto-reconnects every ~60s cycle via ensure_connected().
+# Log messages to look for:
+tail -50 logs/paper_trader_v4.log | grep "IB disconnected\|IB reconnected\|ensure_connected"
+
+# If the "ib_executor" section is ENTIRELY MISSING from heartbeat_v4.json,
+# no portfolio has executor: ib or executor: both configured.
+# Fix: in config.yaml, set executor: both (or ib) for at least one portfolio:
+#   entry:
+#     CONSERVATIVE:
+#       executor: both
+# Then restart: python daemon_watchdog.py --restart-all
+```
+
 ### Phantom IB close requests on startup ("IB CLOSE AAPL: FAIL" for symbols never traded)?
 ```bash
 # Symptom: Bot logs "IB CLOSE AAPL: FAIL" (or similar) immediately after restart for symbols

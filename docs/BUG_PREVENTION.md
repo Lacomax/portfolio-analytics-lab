@@ -1471,6 +1471,8 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] New `ib_executor` config fields synced across all 4 files (config.yaml, dataclasses.py, loader.py, trading_config.py)?
 - [ ] Notification retry mechanisms capped per cycle (no unbounded retry-persist loops)?
 - [ ] Tests that write IPC/state files patch `PROJECT_ROOT` (or equivalent base path) to `tmp_path`?
+- [ ] IB visibility: UI gates on "configured" (show historical data) vs "connected" (add live data), never hides entire section on disconnect?
+- [ ] Adapter `is_connected` properties delegate to wrapped object's socket/status check, not just `is not None`?
 
 ## 123. Config vs TradingConfig — _cfg Has No get_executor() (v3.104.0)
 
@@ -1628,3 +1630,46 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Rule**: UI visibility gates must reflect **connection state**, not **data emptiness**. An empty result set is valid data — hiding the column on empty data breaks the display for legitimate states (flat portfolio, post-trade summary). Reserve hiding for truly disconnected / unavailable services.
 - **Related**: Bug #124 (IB equity metric selection), Bug #125 (heartbeat field passthrough).
+
+## 130. IBExecutor.is_connected Checked Object Existence, Not Socket State (v3.109.0)
+
+- **Pattern**: `IBExecutor.is_connected` was implemented as `return self._connector is not None` — a simple null check on the wrapper object. Since `_connector` is assigned during `__init__`, this returned `True` permanently after construction, even when the IB TCP socket had been down for hours. Heartbeat was silently reporting `connected: true` the entire time, masking connectivity failures from the dashboard, Telegram `/status`, and the reconciler.
+- **Severity**: HIGH — False `connected: true` in heartbeat makes all downstream consumers (dashboard, Telegram, monitoring scripts) believe IB is online. No alerts fire for disconnection. The reconciler skips requalification because it thinks the connection is healthy. Positions can drift unreconciled indefinitely.
+- **Root cause**: Adapter pattern shortcut — checking whether the adapter *has* a reference to the wrapped object instead of *asking* the wrapped object its actual state.
+- **Fix**: Delegate to the connector's own connection check, which inspects the actual TCP socket state:
+  ```python
+  # WRONG — always True after __init__
+  @property
+  def is_connected(self) -> bool:
+      return self._connector is not None
+
+  # CORRECT — delegates to wrapped object's socket-level check
+  @property
+  def is_connected(self) -> bool:
+      return self._connector is not None and self._connector.is_connected()
+  ```
+- **Rule**: Adapter/wrapper properties that report connection state MUST delegate to the wrapped object's own status method, never just check wrapper-level field existence. The wrapper existing says nothing about the underlying resource's liveness. This applies to any adapter pattern: database connections, API clients, message queues.
+- **Detection**: Search for `is not None` patterns in `is_connected` properties. If the property doesn't call through to the wrapped object, it is likely a false-positive bug.
+- **Related**: Bug #124 (IB equity metric selection), Bug #125 (heartbeat field passthrough), Bug #129 (IB column visibility gate).
+
+## 131. "Connected" Gate Hiding Configured-but-Offline Features (v3.109.0)
+
+- **Pattern**: Telegram `/status`, dashboard API, and the equity curve JS all used `connected == True` as the gate to SHOW the IB column/portfolio. When IB disconnected (or Bug #130 reported false disconnection), the entire IB section disappeared — losing historical trade data, equity curve, win rate, and realized P&L from view. The data still existed in state files, but the UI hid it.
+- **Severity**: MEDIUM — Historical IB data (closed trades, realized P&L, equity curve) is valuable whether or not IB is currently connected. Hiding the entire section on disconnect means users lose visibility into their IB portfolio precisely when they most need it (investigating why IB went offline, reviewing last trades before disconnect).
+- **Root cause**: Conflated two distinct concepts: "IB is configured for this deployment" vs "IB TCP socket is alive right now". Used a single boolean `connected` for both, then gated all UI rendering on it.
+- **Fix**: Separate "configured" from "connected" in all consumers:
+  ```python
+  # WRONG — hides all IB data when socket is down
+  if ib_data.get("connected"):
+      show_ib_column(ib_data)
+
+  # CORRECT — show IB section if configured, annotate live status
+  ib_configured = "ib_executor" in heartbeat  # or ib_data is not None
+  if ib_configured:
+      show_ib_column(ib_data, connected=ib_data.get("connected", False))
+      # "connected" only controls: live positions, unrealized P&L, real-time equity
+      # Always show: historical trades, realized P&L, equity curve, win rate
+  ```
+- **Same bug in 3 files**: `src/telegram/commands_basic.py`, `scripts/serve_dashboard.py`, and `scripts/dashboard_static/app.js` all had the same `connected`-gated rendering. When fixing visibility logic, always grep for the pattern across ALL consumers — if one file had the bug, the others likely do too.
+- **Rule**: "Configured" means always show with historical data. "Connected" means additionally show live data (open positions, unrealized P&L, real-time price updates). Never hide an entire feature section based on transient connection state. The UI should degrade gracefully: show what is available, annotate what is stale or unavailable.
+- **Related**: Bug #129 (IB column gated on position count), Bug #130 (false `connected` from adapter null check), Bug #124 (IB equity metric selection).
