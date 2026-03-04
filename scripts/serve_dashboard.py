@@ -367,22 +367,34 @@ def collect_data() -> dict:
 
     ib_positions: list[dict] = []
     if ib_exec and ib_exec.get("connected"):
-        ib_account = ib_exec.get("account", {})
         ib_positions_raw = ib_exec.get("positions", [])
 
         ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
-        # Use gross_position_value from account summary (IB's margin-aware valuation).
-        # NOT net_liquidation (full account) or abs(market_value) (inflates futures).
-        ib_gpv = ib_account.get("gross_position_value", 0)
-        if not ib_gpv:
-            ib_gpv = sum(abs(p.get("market_value", 0)) for p in ib_positions_raw)
+
+        # Build (ib_symbol, currency) → internal key reverse mapping for Yahoo
+        # price lookups.  Heartbeat stores IB symbols (GLEN) but Yahoo needs
+        # suffixed tickers (GLEN.L).  Compound key avoids collisions like
+        # RIO→RIO.AX(AUD) vs RIO→RIO.L(GBP).
+        from src.core.symbol_registry import REGISTRY
+
+        ib_to_key: dict[tuple[str, str], str] = {}
+        ib_to_key_simple: dict[str, str] = {}
+        for key, entry in REGISTRY.items():
+            compound = (entry.ib_symbol, entry.currency)
+            if compound not in ib_to_key:
+                ib_to_key[compound] = key
+            if entry.ib_symbol not in ib_to_key_simple:
+                ib_to_key_simple[entry.ib_symbol] = key
 
         # Transform heartbeat positions to dashboard format
         for p in ib_positions_raw:
             shares = p.get("shares", 0)
+            ib_sym = p.get("symbol", "")
+            ib_ccy = p.get("currency", "")
+            resolved = ib_to_key.get((ib_sym, ib_ccy)) or ib_to_key_simple.get(ib_sym, ib_sym)
             ib_positions.append(
                 {
-                    "symbol": p.get("symbol", ""),
+                    "symbol": resolved,
                     "direction": "long" if shares > 0 else "short",
                     "entry_price": p.get("avg_cost", 0),
                     "current_price": p.get("market_price", p.get("avg_cost", 0)),
@@ -415,13 +427,20 @@ def collect_data() -> dict:
         )
         ib_wr = (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0
 
+        # IB equity = $10K baseline (same as paper) + realized + unrealized - fees
+        ib_net_pnl = ib_total_pnl - ib_commissions
+        ib_equity = 10_000 + ib_net_pnl
+
         portfolios["ib_live"] = {
             "name": "IB LIVE",
-            "initial_capital": ib_gpv,
-            "equity": ib_gpv,
-            "cash": 0,
-            "total_pnl": ib_total_pnl,
-            "pnl_pct": 0,
+            "initial_capital": 10_000,
+            "equity": ib_equity,
+            "cash": 10_000
+            + ib_realized
+            - ib_commissions
+            - sum(abs(p.get("shares", 0)) * p.get("avg_cost", 0) for p in ib_positions_raw),
+            "total_pnl": ib_net_pnl,
+            "pnl_pct": ib_net_pnl / 100,  # pct of 10K
             "total_trades": len(ib_trades),
             "wins": ib_wins,
             "losses": ib_losses,
@@ -432,8 +451,8 @@ def collect_data() -> dict:
             "consecutive_losses": 0,
             "cooling_until": None,
             "loss_times": [],
-            "peak_equity": ib_gpv,
-            "day_start_equity": ib_gpv,
+            "peak_equity": ib_equity,
+            "day_start_equity": ib_equity,
             "day_start_date": "",
             "position_details": ib_positions,
             "trades_history": ib_trades,

@@ -477,7 +477,7 @@ class TradingTelegramBot:
         return spy_regime, crypto_regime
 
     # =========================================================================
-    # IB Live V4 Helpers
+    # IB Execution Helpers (unified executor, v3.103.0+)
     # =========================================================================
 
     async def _read_ib_live_v4_state(self) -> dict[str, Any] | None:
@@ -557,9 +557,8 @@ class TradingTelegramBot:
 
         Returns:
             (is_connected, heartbeat_data) — reads ib_executor section from
-            paper_trader_v4 heartbeat. Falls back to legacy heartbeat_ib_live_v4.json.
+            paper_trader_v4 heartbeat.
         """
-        # Primary: read from unified paper_trader_v4 heartbeat
         hb_path = Path(__file__).parent / "data" / "heartbeat_v4.json"
         if hb_path.exists():
             try:
@@ -580,26 +579,13 @@ class TradingTelegramBot:
             except Exception as e:
                 logger.debug(f"Could not parse V4 heartbeat for IB status: {e}")
 
-        # Fallback: legacy ib_live_v4 heartbeat (deprecated)
-        legacy_path = Path(__file__).parent / "data" / "heartbeat_ib_live_v4.json"
-        if legacy_path.exists():
-            try:
-                hb_data = json.loads(legacy_path.read_text(encoding="utf-8"))
-                last_hb = datetime.fromisoformat(hb_data.get("timestamp", ""))
-                if last_hb.tzinfo is None:
-                    last_hb = last_hb.replace(tzinfo=UTC)
-                age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
-                return age_secs < 300, hb_data
-            except Exception as e:
-                logger.debug(f"Could not parse legacy IB heartbeat: {e}")
-
         return False, None
 
     def _extract_ib_positions(self, state: dict[str, Any]) -> list[dict[str, Any]]:
-        """Extract positions from IB Live V4 state (IBPositionBridge format -> flat list).
+        """Extract positions from unified IB state (IBPositionBridge format -> flat list).
 
-        Converts the dict-of-bridges format used by ib_live_v4.py into a flat
-        list of position dicts compatible with the telegram display functions.
+        Converts the dict-of-bridges format into a flat list of position dicts
+        compatible with the telegram display functions.
 
         Includes CLOSING positions (close order submitted but not filled —
         position is still real, cash not returned). Matches dashboard behavior.

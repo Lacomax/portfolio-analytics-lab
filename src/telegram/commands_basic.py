@@ -304,7 +304,7 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     # Fetch IB heartbeat early for both column + status bar (single call)
     ib_connected, ib_hb = bot._check_ib_v4_heartbeat()
     ib_positions_raw = ib_hb.get("positions", []) if ib_connected and ib_hb else []
-    if ib_positions_raw:
+    if ib_connected:
         col_names.append("IB")
 
     # Collect all symbols from all portfolios
@@ -337,31 +337,63 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         "MAX": bot._calc_portfolio_stats(max_portfolio, live_prices),
     }
 
-    # Build IB stats from heartbeat positions (TWS live data)
-    # Use gross_position_value from account summary (IB's own margin-aware valuation).
-    # NOT net_liquidation (full account) or abs(market_value) (inflates futures notional).
-    if ib_positions_raw:
+    # Build IB stats from heartbeat positions + realized P&L from closed trades.
+    # IB equity = $10K (same baseline as paper) + realized + unrealized - fees.
+    if ib_connected:
         ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
-        ib_account = ib_hb.get("account", {}) if ib_hb else {}
-        ib_equity = ib_account.get("gross_position_value", 0)
-        # Fallback: sum abs(market_value) — may overcount futures notional
-        if not ib_equity:
-            ib_equity = sum(abs(p.get("market_value", 0)) for p in ib_positions_raw)
+
+        # Collect realized P&L from IB trades: unified executor + legacy ib_live_v4
+        ib_trades_list: list[dict[str, Any]] = [
+            t
+            for pdata in portfolios.values()
+            for t in pdata.get("trades_history", [])
+            if isinstance(t, dict) and t.get("ib_execution")
+        ]
+        # Include legacy trades from pre-unification ib_live_v4.json
+        try:
+            import json
+
+            legacy_path = Path(__file__).resolve().parent.parent.parent / "data" / "ib_live_v4.json"
+            if legacy_path.exists():
+                legacy_data = json.loads(legacy_path.read_text(encoding="utf-8"))
+                ib_trades_list.extend(legacy_data.get("trades", []))
+        except Exception:
+            pass  # Legacy file missing or corrupt — skip
+
+        ib_realized = 0.0
+        ib_fees = 0.0
+        ib_trades_count = len(ib_trades_list)
+        ib_wins = 0
+        ib_losses = 0
+        for t in ib_trades_list:
+            pnl = t.get("pnl", 0) or 0
+            ib_realized += pnl
+            ib_fees += (t.get("entry_commission", 0) or 0) + (t.get("exit_commission", 0) or 0)
+            if pnl > 0:
+                ib_wins += 1
+            elif pnl < 0:
+                ib_losses += 1
+
+        ib_total = ib_realized + ib_unrealized - ib_fees
+        ib_equity = 10_000 + ib_total
 
         stats["IB"] = {
             "equity": ib_equity,
-            "cash": 0,
-            "realized": 0,
+            "cash": 10_000
+            + ib_realized
+            - ib_fees
+            - sum(abs(p.get("shares", 0)) * p.get("avg_cost", 0) for p in ib_positions_raw),
+            "realized": ib_realized,
             "unrealized": ib_unrealized,
-            "fees": 0,
+            "fees": ib_fees,
             "overnight": 0,
-            "total": ib_unrealized,
+            "total": ib_total,
             "positions": len(ib_positions_raw),
-            "trades": 0,
-            "wins": 0,
-            "losses": 0,
+            "trades": ib_trades_count,
+            "wins": ib_wins,
+            "losses": ib_losses,
             "breakevens": 0,
-            "win_rate": 0,
+            "win_rate": (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0,
             "avg_win": 0,
             "avg_loss": 0,
             "heat": 0,

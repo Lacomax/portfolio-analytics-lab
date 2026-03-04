@@ -39,7 +39,9 @@ def _make_portfolio_item(
     unrealized_pnl: float = 30.0,
 ) -> SimpleNamespace:
     """Create a mock PortfolioItem matching ib_async's interface."""
-    contract = SimpleNamespace(symbol=symbol, secType=sec_type, currency=currency)
+    contract = SimpleNamespace(
+        symbol=symbol, secType=sec_type, currency=currency, exchange="", primaryExchange=""
+    )
     return SimpleNamespace(
         contract=contract,
         position=position,
@@ -307,8 +309,8 @@ async def test_status_with_ib_column():
 
 
 @pytest.mark.asyncio
-async def test_status_without_ib_column():
-    """/status format_full_status shows only 5 columns when IB has no positions."""
+async def test_status_ib_connected_no_positions():
+    """/status shows IB column when connected even with 0 positions."""
     from src.telegram.commands_basic import format_full_status
 
     state = {
@@ -337,6 +339,7 @@ async def test_status_without_ib_column():
     }
 
     bot = MagicMock()
+    # IB connected but 0 positions — column should still appear
     bot._check_ib_v4_heartbeat.return_value = (
         True,
         {"status": "running", "dry_run": False, "positions": []},
@@ -364,8 +367,69 @@ async def test_status_without_ib_column():
 
     msg = await format_full_status(state, bot)
 
-    # Header line should NOT contain "IB" as a column
-    # (but IB may appear in status bar — check column header specifically)
+    # IB column should appear when connected (even with 0 positions)
+    header_line = msg.split("\n")[2]
+    columns_in_header = header_line.split()
+    assert "IB" in columns_in_header
+
+
+@pytest.mark.asyncio
+async def test_status_without_ib_column():
+    """/status shows only 5 columns when IB is disconnected."""
+    from src.telegram.commands_basic import format_full_status
+
+    state = {
+        "portfolios": {
+            "conservative": {
+                "position_details": [],
+                "trades_history": [],
+                "cash": 10000,
+                "equity": 10000,
+            },
+            "hybrid": {
+                "position_details": [],
+                "trades_history": [],
+                "cash": 10000,
+                "equity": 10000,
+            },
+            "smart": {"position_details": [], "trades_history": [], "cash": 10000, "equity": 10000},
+            "carver": {
+                "position_details": [],
+                "trades_history": [],
+                "cash": 10000,
+                "equity": 10000,
+            },
+            "max": {"position_details": [], "trades_history": [], "cash": 10000, "equity": 10000},
+        }
+    }
+
+    bot = MagicMock()
+    # IB disconnected — column should NOT appear
+    bot._check_ib_v4_heartbeat.return_value = (False, None)
+    bot._calc_portfolio_stats.return_value = {
+        "equity": 10000,
+        "cash": 10000,
+        "realized": 0,
+        "unrealized": 0,
+        "fees": 0,
+        "overnight": 0,
+        "total": 0,
+        "positions": 0,
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "breakevens": 0,
+        "win_rate": 0,
+        "avg_win": 0,
+        "avg_loss": 0,
+        "heat": 0,
+        "sharpe": 0,
+    }
+    bot._fetch_prices_with_timeout = AsyncMock(return_value={})
+
+    msg = await format_full_status(state, bot)
+
+    # Header line should NOT contain "IB" when disconnected
     header_line = msg.split("\n")[2]  # 3rd line after title + blank
     columns_in_header = header_line.split()
     assert "IB" not in columns_in_header

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Monitor loop: check logs for errors/warnings + CARVER IB positions
+# Monitor loop: check logs for errors/warnings + paper trader positions
 # Runs 20 iterations, 30 minutes apart
 
 LOGDIR="/c/Users/user/OneDrive/Dokumente/13_Claude.ai/tradebot"
@@ -15,44 +15,15 @@ for i in $(seq 1 20); do
     echo "║  CHECK #$i/20 — $(date '+%Y-%m-%d %H:%M:%S')                        ║" >> "$REPORT_FILE"
     echo "╚══════════════════════════════════════════════════════════════╝" >> "$REPORT_FILE"
 
-    # --- IB Live CARVER positions ---
-    echo "" >> "$REPORT_FILE"
-    echo "── IB CARVER POSITIONS ──" >> "$REPORT_FILE"
-    python "$LOGDIR/ib_live_v4.py" --status 2>/dev/null | head -30 >> "$REPORT_FILE" 2>&1
-    echo "" >> "$REPORT_FILE"
-
     # --- Paper trader positions ---
+    echo "" >> "$REPORT_FILE"
     echo "── PAPER TRADER POSITIONS ──" >> "$REPORT_FILE"
     python "$LOGDIR/paper_trader_v4.py" --status 2>/dev/null | head -40 >> "$REPORT_FILE" 2>&1
     echo "" >> "$REPORT_FILE"
 
-    # --- IB Live ERRORS (last 30 min) ---
-    echo "── IB LIVE ERRORS (last 30 min) ──" >> "$REPORT_FILE"
-    if [ -f "$LOGDIR/logs/ib_live_v4.log" ]; then
-        CUTOFF=$(date -d '30 minutes ago' '+%Y-%m-%d %H:%M' 2>/dev/null || date -v-30M '+%Y-%m-%d %H:%M' 2>/dev/null || echo "")
-        if [ -n "$CUTOFF" ]; then
-            grep -E "\[ERROR\]" "$LOGDIR/logs/ib_live_v4.log" | awk -v cutoff="$CUTOFF" '$0 >= cutoff' | tail -20 >> "$REPORT_FILE"
-        else
-            tail -500 "$LOGDIR/logs/ib_live_v4.log" | grep -E "\[ERROR\]" | tail -20 >> "$REPORT_FILE"
-        fi
-    else
-        echo "  (log file not found)" >> "$REPORT_FILE"
-    fi
-    echo "" >> "$REPORT_FILE"
-
-    # --- IB Live WARNINGS (last 30 min) ---
-    echo "── IB LIVE WARNINGS (last 30 min) ──" >> "$REPORT_FILE"
-    if [ -f "$LOGDIR/logs/ib_live_v4.log" ]; then
-        if [ -n "$CUTOFF" ]; then
-            grep -E "\[WARNING\]" "$LOGDIR/logs/ib_live_v4.log" | awk -v cutoff="$CUTOFF" '$0 >= cutoff' | tail -20 >> "$REPORT_FILE"
-        else
-            tail -500 "$LOGDIR/logs/ib_live_v4.log" | grep -E "\[WARNING\]" | tail -20 >> "$REPORT_FILE"
-        fi
-    fi
-    echo "" >> "$REPORT_FILE"
-
     # --- Paper Trader ERRORS (last 30 min) ---
     echo "── PAPER TRADER ERRORS (last 30 min) ──" >> "$REPORT_FILE"
+    CUTOFF=$(date -d '30 minutes ago' '+%Y-%m-%d %H:%M' 2>/dev/null || date -v-30M '+%Y-%m-%d %H:%M' 2>/dev/null || echo "")
     if [ -f "$LOGDIR/logs/paper_trader_v4.log" ]; then
         if [ -n "$CUTOFF" ]; then
             grep -E "\[ERROR\]" "$LOGDIR/logs/paper_trader_v4.log" | awk -v cutoff="$CUTOFF" '$0 >= cutoff' | tail -20 >> "$REPORT_FILE"
@@ -70,26 +41,6 @@ for i in $(seq 1 20); do
         else
             tail -500 "$LOGDIR/logs/paper_trader_v4.log" | grep -E "\[WARNING\]" | tail -20 >> "$REPORT_FILE"
         fi
-    fi
-    echo "" >> "$REPORT_FILE"
-
-    # --- IB CARVER new entries/exits (last 30 min) ---
-    echo "── IB DECISIONS (last 30 min) ──" >> "$REPORT_FILE"
-    if [ -f "$LOGDIR/data/ib_live_v4_decisions.jsonl" ]; then
-        tail -200 "$LOGDIR/data/ib_live_v4_decisions.jsonl" | python -c "
-import sys, json
-from collections import Counter
-lines = []
-for l in sys.stdin:
-    try: lines.append(json.loads(l.strip()))
-    except: pass
-entries = [l for l in lines if l.get('type') == 'ENTRY']
-skips = Counter(l.get('reason','')[:60] for l in lines if l.get('type') == 'SKIP')
-print(f'  ENTRY decisions: {len(entries)}')
-for e in entries: print(f'    -> {e.get(\"symbol\")} score={e.get(\"score\",\"?\")}')
-print(f'  SKIP reasons (top 10):')
-for k,v in skips.most_common(10): print(f'    {v:>3}x {k}')
-" >> "$REPORT_FILE" 2>&1
     fi
     echo "" >> "$REPORT_FILE"
 
@@ -123,6 +74,9 @@ print(f'  Status: {h.get(\"status\")} | PID: {h.get(\"pid\")} | TS: {h.get(\"tim
 for pf in ['conservative','hybrid','smart','carver','max']:
     p = h.get(pf, {})
     print(f'  {pf:>12}: {p.get(\"positions\",0)} pos, \${p.get(\"equity\",0):,.2f}')
+ib = h.get('ib_executor', {})
+if ib:
+    print(f'  IB executor: connected={ib.get(\"connected\")} positions={len(ib.get(\"positions\",[]))}')
 " >> "$REPORT_FILE" 2>&1
     fi
 

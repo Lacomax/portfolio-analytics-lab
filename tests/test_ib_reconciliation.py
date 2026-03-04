@@ -143,17 +143,13 @@ class TestImportIBPositionMarketHours:
         }
 
         with patch("src.ib_live.reconciliation.TradingCalendar") as mock_calendar_class:
-            with patch(
-                "src.ib_live.reconciliation._place_protective_stop"
-            ) as mock_place_stop:
+            with patch("src.ib_live.reconciliation._place_protective_stop") as mock_place_stop:
                 mock_calendar = MagicMock()
                 mock_calendar.is_market_open.return_value = True
                 mock_calendar_class.return_value = mock_calendar
                 mock_place_stop.return_value = 123
 
-                with patch(
-                    "src.ib_live.reconciliation.calculate_commission"
-                ) as mock_commission:
+                with patch("src.ib_live.reconciliation.calculate_commission") as mock_commission:
                     mock_commission.return_value = 1.5
 
                     equity_before = 10000.0
@@ -204,9 +200,7 @@ class TestImportIBPositionMarketHours:
             mock_calendar.is_market_open.return_value = False
             mock_calendar_class.return_value = mock_calendar
 
-            with patch(
-                "src.ib_live.reconciliation.calculate_commission"
-            ) as mock_commission:
+            with patch("src.ib_live.reconciliation.calculate_commission") as mock_commission:
                 mock_commission.return_value = 2.5
 
                 equity_before = 10000.0
@@ -266,9 +260,7 @@ class TestImportIBPositionMarketHours:
                 )
                 mock_get_cfd.return_value = mock_cfd_spec
 
-                with patch(
-                    "src.ib_live.reconciliation.calculate_commission"
-                ) as mock_commission:
+                with patch("src.ib_live.reconciliation.calculate_commission") as mock_commission:
                     mock_commission.return_value = 5.0
 
                     equity_before = 10000.0
@@ -313,8 +305,6 @@ class TestImportIBPositionMarketHours:
             "avg_cost": 85.0,
             "currency": "EUR",
         }
-
-        import logging
 
         caplog.set_level(logging.WARNING)
 
@@ -367,8 +357,6 @@ class TestPeriodicReconciliationMarketHours:
         trades = []
         recon_missing_counts = {}
 
-        import logging
-
         caplog.set_level(logging.WARNING)
 
         # Mock connector returning an untracked position
@@ -383,9 +371,7 @@ class TestPeriodicReconciliationMarketHours:
         mock_connector.get_positions.return_value = ib_positions
 
         with patch("src.ib_live.reconciliation.TradingCalendar") as mock_calendar_class:
-            with patch(
-                "src.ib_live.reconciliation.ib_symbol_to_yahoo"
-            ) as mock_ib_to_yahoo:
+            with patch("src.ib_live.reconciliation.ib_symbol_to_yahoo") as mock_ib_to_yahoo:
                 mock_calendar = MagicMock()
                 mock_calendar.is_market_open.return_value = False
                 mock_calendar_class.return_value = mock_calendar
@@ -492,8 +478,6 @@ class TestImportIBPositionEdgeCases:
             "currency": "USD",
         }
 
-        import logging
-
         caplog.set_level(logging.WARNING)
 
         equity_before = 10000.0
@@ -557,9 +541,7 @@ class TestImportATRAndTarget:
 
         with patch("src.ib_live.reconciliation.TradingCalendar") as mock_cal:
             mock_cal.return_value.is_market_open.return_value = True
-            with patch(
-                "src.ib_live.reconciliation._place_protective_stop"
-            ) as mock_stop:
+            with patch("src.ib_live.reconciliation._place_protective_stop") as mock_stop:
                 mock_stop.return_value = 123
                 with patch(
                     "src.ib_live.reconciliation.calculate_commission",
@@ -601,9 +583,7 @@ class TestImportATRAndTarget:
 
         with patch("src.ib_live.reconciliation.TradingCalendar") as mock_cal:
             mock_cal.return_value.is_market_open.return_value = True
-            with patch(
-                "src.ib_live.reconciliation._place_protective_stop"
-            ) as mock_stop:
+            with patch("src.ib_live.reconciliation._place_protective_stop") as mock_stop:
                 mock_stop.return_value = 123
                 with patch(
                     "src.ib_live.reconciliation.calculate_commission",
@@ -753,9 +733,7 @@ class TestImportATRAndTarget:
                     "src.ib_live.reconciliation.calculate_commission",
                     return_value=2.0,
                 ):
-                    with patch(
-                        "src.core.futures_registry.get_contract_spec"
-                    ) as mock_spec:
+                    with patch("src.core.futures_registry.get_contract_spec") as mock_spec:
                         mock_spec.return_value = SimpleNamespace(
                             margin_per_contract=1000.0,
                             multiplier=100.0,
@@ -828,178 +806,5 @@ class TestImportATRAndTarget:
         assert "TP=$" in notifications[0]
 
 
-# =============================================================================
-# Tests: Auto-heal imported positions (ib_live_v4.py)
-# =============================================================================
-
-
-class TestHealImportedPositions:
-    """Test _heal_imported_positions() in IBLiveTraderV4."""
-
-    def test_heal_sets_atr_and_target(self):
-        """Heal should back-fill ATR and target for IMPORTED positions with atr=0."""
-        from src.core.types import Position
-        from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
-
-        pos = Position(
-            symbol="AAPL",
-            direction="long",
-            entry_price=150.0,
-            shares=10,
-            stop_loss=142.5,
-            target=0,
-            atr=0,
-            signal_quality="IMPORTED",
-        )
-        bridge = IBPositionBridge(
-            position=pos,
-            orders=IBOrderState(parent_order_id=0, sl_order_id=None),
-        )
-
-        mock_fetcher = MagicMock()
-        import numpy as np
-        import pandas as pd
-
-        n = 20
-        mock_df = pd.DataFrame(
-            {
-                "high": np.full(n, 155.0),
-                "low": np.full(n, 150.0),
-                "close": np.full(n, 152.0),
-            }
-        )
-        mock_fetcher.fetch_batch.return_value = {"AAPL": mock_df}
-
-        # Create minimal trader mock
-        trader = MagicMock()
-        trader.positions = {"AAPL": bridge}
-        trader.data_fetcher = mock_fetcher
-        trader.validated_symbols = {"AAPL": "5m"}
-        trader.logger = logging.getLogger("test_heal")
-        trader.save_state = MagicMock()
-
-        # Call the real method
-        from ib_live_v4 import IBLiveTraderV4
-
-        with patch.object(IBLiveTraderV4, "__init__", lambda self, *a, **kw: None):
-            t = IBLiveTraderV4.__new__(IBLiveTraderV4)
-            t.positions = trader.positions
-            t.data_fetcher = trader.data_fetcher
-            t.validated_symbols = trader.validated_symbols
-            t.logger = trader.logger
-            t.save_state = trader.save_state
-
-            t._heal_imported_positions()
-
-        assert pos.atr > 0, "ATR should be healed"
-        assert pos.target > pos.entry_price, "LONG target should be above entry"
-        trader.save_state.assert_called()
-
-    def test_heal_skips_non_imported_positions(self):
-        """Heal should skip positions that were not IMPORTED."""
-        from src.core.types import Position
-        from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
-
-        pos = Position(
-            symbol="AAPL",
-            direction="long",
-            entry_price=150.0,
-            shares=10,
-            stop_loss=142.5,
-            target=160.0,
-            atr=5.0,
-            signal_quality="EXCELLENT",
-        )
-        bridge = IBPositionBridge(
-            position=pos,
-            orders=IBOrderState(parent_order_id=0, sl_order_id=None),
-        )
-
-        from ib_live_v4 import IBLiveTraderV4
-
-        with patch.object(IBLiveTraderV4, "__init__", lambda self, *a, **kw: None):
-            t = IBLiveTraderV4.__new__(IBLiveTraderV4)
-            t.positions = {"AAPL": bridge}
-            t.data_fetcher = MagicMock()
-            t.validated_symbols = {"AAPL": "5m"}
-            t.logger = logging.getLogger("test_heal")
-            t.save_state = MagicMock()
-
-            t._heal_imported_positions()
-
-        # Should not have been modified
-        assert pos.atr == 5.0
-        assert pos.target == 160.0
-        t.save_state.assert_not_called()
-
-    def test_heal_skips_already_healed(self):
-        """Heal should skip imported positions that already have atr>0."""
-        from src.core.types import Position
-        from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
-
-        pos = Position(
-            symbol="AAPL",
-            direction="long",
-            entry_price=150.0,
-            shares=10,
-            stop_loss=142.5,
-            target=165.0,
-            atr=5.0,
-            signal_quality="IMPORTED",
-        )
-        bridge = IBPositionBridge(
-            position=pos,
-            orders=IBOrderState(parent_order_id=0, sl_order_id=None),
-        )
-
-        from ib_live_v4 import IBLiveTraderV4
-
-        with patch.object(IBLiveTraderV4, "__init__", lambda self, *a, **kw: None):
-            t = IBLiveTraderV4.__new__(IBLiveTraderV4)
-            t.positions = {"AAPL": bridge}
-            t.data_fetcher = MagicMock()
-            t.validated_symbols = {"AAPL": "5m"}
-            t.logger = logging.getLogger("test_heal")
-            t.save_state = MagicMock()
-
-            t._heal_imported_positions()
-
-        # Should not have been modified (already healed)
-        t.data_fetcher.fetch_batch.assert_not_called()
-        t.save_state.assert_not_called()
-
-    def test_heal_skips_fallback_healed(self):
-        """Heal should skip IMPORTED positions that have target>0 but atr=0 (fallback)."""
-        from src.core.types import Position
-        from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
-
-        pos = Position(
-            symbol="MCL-FUT",
-            direction="short",
-            entry_price=66.0,
-            shares=1,
-            stop_loss=69.3,
-            target=62.7,  # Fallback target set, but atr=0
-            atr=0,
-            signal_quality="IMPORTED",
-        )
-        bridge = IBPositionBridge(
-            position=pos,
-            orders=IBOrderState(parent_order_id=0, sl_order_id=None),
-        )
-
-        from ib_live_v4 import IBLiveTraderV4
-
-        with patch.object(IBLiveTraderV4, "__init__", lambda self, *a, **kw: None):
-            t = IBLiveTraderV4.__new__(IBLiveTraderV4)
-            t.positions = {"MCL-FUT": bridge}
-            t.data_fetcher = MagicMock()
-            t.validated_symbols = {"MCL-FUT": "4h"}
-            t.logger = logging.getLogger("test_heal")
-            t.save_state = MagicMock()
-
-            t._heal_imported_positions()
-
-        # Should NOT re-heal (target already set from fallback)
-        t.data_fetcher.fetch_batch.assert_not_called()
-        t.save_state.assert_not_called()
+# TestHealImportedPositions removed (v3.108.0): tested _heal_imported_positions()
+# in ib_live_v4.py which has been archived. Functionality not used by unified executor.

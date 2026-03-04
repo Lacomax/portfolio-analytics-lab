@@ -171,11 +171,12 @@ async def test_cmd_close_single_paper(
 
 
 @pytest.mark.asyncio
-async def test_cmd_close_single_ib(mock_update, mock_context, mock_bot):
+async def test_cmd_close_single_ib(mock_update, mock_context, mock_bot, tmp_path):
     """cmd_close AAPL IB should attempt to write IB close request."""
     from src.telegram.commands_actions import cmd_close
 
     mock_update.message.text = "/close AAPL IB"
+    (tmp_path / "data").mkdir(exist_ok=True)
 
     # Heartbeat returns real IB position (new v3.104.0 path)
     mock_bot._check_ib_v4_heartbeat = MagicMock(
@@ -210,6 +211,7 @@ async def test_cmd_close_single_ib(mock_update, mock_context, mock_bot):
     with (
         patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
         patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
+        patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
 
@@ -242,11 +244,12 @@ async def test_cmd_close_all_portfolio(mock_update, mock_context, mock_bot, mock
 
 
 @pytest.mark.asyncio
-async def test_cmd_close_all_ib(mock_update, mock_context, mock_bot):
+async def test_cmd_close_all_ib(mock_update, mock_context, mock_bot, tmp_path):
     """cmd_close ALL IB should queue all IB positions for close."""
     from src.telegram.commands_actions import cmd_close
 
     mock_update.message.text = "/close ALL IB"
+    (tmp_path / "data").mkdir(exist_ok=True)
 
     # Heartbeat returns real IB positions (v3.104.0)
     mock_bot._check_ib_v4_heartbeat = MagicMock(
@@ -284,6 +287,7 @@ async def test_cmd_close_all_ib(mock_update, mock_context, mock_bot):
     with (
         patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
         patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
+        patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
 

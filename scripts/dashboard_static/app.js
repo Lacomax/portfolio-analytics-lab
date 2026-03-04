@@ -1347,9 +1347,13 @@ function renderHeatmap(data) {
   if (!container) return;
   const trades = data.all_trades || [];
 
-  // Build per-portfolio daily P&L
+  // Build per-portfolio daily P&L — pre-populate ALL portfolios so none are missing
   const pfDaily = {};
   const pfSet = new Set();
+  for (const pn of PORTFOLIO_ORDER) {
+    const short = PORTFOLIO_SHORT[pn];
+    if (short && data.portfolios && data.portfolios[pn]) { pfSet.add(short); pfDaily[short] = {}; }
+  }
   for (const t of trades) {
     const xt = t.exit_time;
     if (!xt) continue;
@@ -1502,21 +1506,18 @@ function _renderHeatmapGrid(pfFilter) {
 
 let _exitChart = null;
 let _heatBarChart = null;
+let _exitTrades = []; // cached trades for exit reason filter
 
-function renderAnalytics(data) {
-  const container = document.getElementById("analytics");
-  if (!container) return;
-  const portfolios = data.portfolios || {};
-  const trades = data.all_trades || [];
-  const heatThreshold = (data.config_meta || {}).heat_threshold || 6.0;
+function _renderExitChart(filter) {
+  let filtered = _exitTrades;
+  if (filter === "WIN") filtered = _exitTrades.filter(t => n(t.pnl) > 0);
+  else if (filter === "LOSE") filtered = _exitTrades.filter(t => n(t.pnl) <= 0);
 
-  // Exit reasons
   const ec = {};
-  for (const t of trades) {
+  for (const t of filtered) {
     const r = t.exit_reason || "UNKNOWN";
     ec[r] = (ec[r] || 0) + 1;
   }
-  // Sort by EXIT_ORDER
   const ordered = [];
   const seen = new Set();
   for (const key of EXIT_ORDER) {
@@ -1532,7 +1533,6 @@ function renderAnalytics(data) {
   const rawValues = ordered.map(([, v]) => v);
   const rawColors = ordered.map(([r]) => exitReasonColor(r));
 
-  // Merge small categories (<3% of total) into "Other"
   const totalExits = rawValues.reduce((a, b) => a + b, 0);
   const threshold = totalExits * 0.03;
   const exitLabels = [], exitValues = [], exitColors = [];
@@ -1552,6 +1552,30 @@ function renderAnalytics(data) {
     exitColors.push("#6e7681");
   }
 
+  if (_exitChart) { _exitChart.destroy(); _exitChart = null; }
+  const exitCv = document.getElementById("ch-exit");
+  if (!exitCv) return;
+  if (exitLabels.length > 0) {
+    _exitChart = new Chart(exitCv, {
+      type: "doughnut",
+      data: { labels: exitLabels, datasets: [{ data: exitValues, backgroundColor: exitColors, borderWidth: 0, hoverOffset: 8 }] },
+      options: { responsive: true, maintainAspectRatio: false, cutout: "60%", plugins: { legend: { position: "right", labels: { boxWidth: 10, padding: 10, font: { size: 10 } } } } }
+    });
+  } else {
+    exitCv.parentElement.innerHTML = '<div class="ch"><canvas id="ch-exit"></canvas></div><p style="text-align:center;color:#6e7681;padding-top:40px">No ' + (filter === "WIN" ? "winning" : filter === "LOSE" ? "losing" : "") + ' trades yet</p>';
+  }
+}
+
+function renderAnalytics(data) {
+  const container = document.getElementById("analytics");
+  if (!container) return;
+  const portfolios = data.portfolios || {};
+  const trades = data.all_trades || [];
+  const heatThreshold = (data.config_meta || {}).heat_threshold || 6.0;
+
+  // Exit reasons — cache trades for filter re-render
+  _exitTrades = trades;
+
   // Portfolio heat
   const hl = [], hv = [], hc = [];
   for (const pn of PORTFOLIO_ORDER) {
@@ -1567,7 +1591,13 @@ function renderAnalytics(data) {
   container.innerHTML =
     '<div class="section-hdr"><h2>Analytics</h2></div>' +
     '<div class="ag">' +
-      '<div class="cc"><h3>Exit Reasons</h3><div class="ch"><canvas id="ch-exit" role="img" aria-label="Exit reasons donut chart"></canvas></div></div>' +
+      '<div class="cc"><h3>Exit Reasons</h3>' +
+        '<div class="filter-row" id="exit-filter-row">' +
+          '<span class="filter-btn active" data-exitf="ALL">All</span>' +
+          '<span class="filter-btn" data-exitf="WIN" style="color:#3fb950;border-color:#3fb950">Win</span>' +
+          '<span class="filter-btn" data-exitf="LOSE" style="color:#f85149;border-color:#f85149">Lose</span>' +
+        '</div>' +
+        '<div class="ch"><canvas id="ch-exit" role="img" aria-label="Exit reasons donut chart"></canvas></div></div>' +
       '<div class="cc"><h3>Portfolio Heat</h3><div class="ch"><canvas id="ch-heat" role="img" aria-label="Portfolio heat bar chart"></canvas></div></div>' +
     '</div>';
 
@@ -1576,20 +1606,25 @@ function renderAnalytics(data) {
     Chart.defaults.color = "#8b949e";
     Chart.defaults.borderColor = "#30363d";
 
-    // Exit reasons donut
-    if (_exitChart) { _exitChart.destroy(); _exitChart = null; }
-    const exitCv = document.getElementById("ch-exit");
-    if (exitCv) {
-      if (exitLabels.length > 0) {
-        _exitChart = new Chart(exitCv, {
-          type: "doughnut",
-          data: { labels: exitLabels, datasets: [{ data: exitValues, backgroundColor: exitColors, borderWidth: 0, hoverOffset: 8 }] },
-          options: { responsive: true, maintainAspectRatio: false, cutout: "60%", plugins: { legend: { position: "right", labels: { boxWidth: 10, padding: 10, font: { size: 10 } } } } }
-        });
-      } else {
-        exitCv.parentElement.innerHTML = '<p style="text-align:center;color:#6e7681;padding-top:100px">No trades yet</p>';
+    // Exit reasons donut — render with saved filter
+    let exitFilter = "ALL";
+    try { exitFilter = localStorage.getItem("df_exit_filter") || "ALL"; } catch { /* ok */ }
+    _renderExitChart(exitFilter);
+
+    // Bind exit filter buttons
+    document.getElementById("exit-filter-row")?.querySelectorAll(".filter-btn").forEach(btn => {
+      if (btn.dataset.exitf === exitFilter) {
+        document.getElementById("exit-filter-row").querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
       }
-    }
+      btn.addEventListener("click", () => {
+        document.getElementById("exit-filter-row").querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const f = btn.dataset.exitf;
+        try { localStorage.setItem("df_exit_filter", f); } catch { /* ok */ }
+        _renderExitChart(f);
+      });
+    });
 
     // Heat bar chart
     if (_heatBarChart) { _heatBarChart.destroy(); _heatBarChart = null; }
