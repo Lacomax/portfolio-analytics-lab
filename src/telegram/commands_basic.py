@@ -303,8 +303,8 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
     # Fetch IB heartbeat early for both column + status bar (single call)
     ib_connected, ib_hb = bot._check_ib_v4_heartbeat()
-    ib_positions_raw = ib_hb.get("positions", []) if ib_connected and ib_hb else []
-    if ib_connected:
+    ib_positions_raw = ib_hb.get("positions", []) if ib_hb else []
+    if ib_hb is not None:
         col_names.append("IB")
 
     # Collect all symbols from all portfolios
@@ -339,7 +339,7 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
     # Build IB stats from heartbeat positions + realized P&L from closed trades.
     # IB equity = $10K (same baseline as paper) + realized + unrealized - fees.
-    if ib_connected:
+    if ib_hb is not None:
         ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
 
         # Collect realized P&L from IB trades: unified executor + legacy ib_live_v4
@@ -563,6 +563,8 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
                 elif ib_hb.get("cooling_minutes"):
                     ib_alert = f" COOL {ib_hb['cooling_minutes']}m"
             status_line += f" | \U0001f7e2 IB{ib_dry}{ib_alert}"
+    elif ib_hb is not None:
+        status_line += " | \U0001f534 IB disconnected"
     else:
         status_line += " | \u26ab IB off"
 

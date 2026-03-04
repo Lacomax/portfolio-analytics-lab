@@ -569,12 +569,13 @@ class TradingTelegramBot:
                 age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
                 if age_secs < 300:
                     ib_info = hb_data.get("ib_executor")
-                    if ib_info and ib_info.get("connected"):
-                        return True, {
-                            "status": "running",
+                    if ib_info is not None:
+                        connected = bool(ib_info.get("connected"))
+                        return connected, {
+                            "status": "running" if connected else "disconnected",
                             "dry_run": ib_info.get("dry_run", False),
-                            "positions": ib_info.get("positions", []),
-                            "account": ib_info.get("account", {}),
+                            "positions": ib_info.get("positions", []) if connected else [],
+                            "account": ib_info.get("account", {}) if connected else {},
                         }
             except Exception as e:
                 logger.debug(f"Could not parse V4 heartbeat for IB status: {e}")
