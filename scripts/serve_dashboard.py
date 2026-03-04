@@ -366,9 +366,11 @@ def collect_data() -> dict:
     ib_exec = hb_data.get("ib_executor", {}) if hb_data else {}
 
     ib_positions: list[dict] = []
-    if ib_exec and ib_exec.get("connected"):
-        ib_positions_raw = ib_exec.get("positions", [])
+    ib_connected = bool(ib_exec and ib_exec.get("connected"))
 
+    # Live positions only available when IB is connected
+    if ib_connected:
+        ib_positions_raw = ib_exec.get("positions", [])
         ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
 
         # Build (ib_symbol, currency) → internal key reverse mapping for Yahoo
@@ -406,7 +408,12 @@ def collect_data() -> dict:
                     "currency": p.get("currency", "USD"),
                 }
             )
+    else:
+        ib_positions_raw = []
+        ib_unrealized = 0
 
+    # Always show IB portfolio when configured (even if disconnected)
+    if ib_exec:
         # Collect IB trades: unified executor trades (ib_execution field) +
         # legacy ib_live_v4.json trade history (pre-unification)
         ib_trades: list[dict] = [

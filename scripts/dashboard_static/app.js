@@ -626,7 +626,7 @@ function renderEquityCurve(data) {
     const trades = [...(pd.trades_history || [])].sort((a, b) => (a.exit_time || "").localeCompare(b.exit_time || ""));
     const initial = pd.initial_capital || 10000;
     const eqNow = pd.equity || initial;
-    if (!trades.length && Math.abs(eqNow - initial) < 0.01) continue;
+    if (!trades.length && Math.abs(eqNow - initial) < 0.01 && pname !== "ib_live") continue;
     pfTrades[pname] = trades;
     pfInitials[pname] = initial;
     for (const t of trades) {
