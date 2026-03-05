@@ -1,13 +1,13 @@
-# Trading Bot v3.108.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.112.0 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-04. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-05. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.108.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.112.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -1280,6 +1280,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 
 1. Signal passes all 26 entry filters in `paper_trader_v4.py` (single decision engine)
 2. `paper_trader_v4.py` dispatches to executor based on portfolio config (`executor: paper | ib | both`)
+2a. **Entry reconnect (v3.112.0)**: For `ib`/`both` portfolios, calls `IBExecutor.ensure_connected()` before dispatch to recover from scan-induced disconnections (scan takes 3-10 min, TWS drops idle connections). If reconnect fails, position gets `ib_execution = {"status": "FAILED", "error": "IB disconnected at entry time"}` and paper position stands.
 3. Contract prequalification with scoped timeout (`reqContractDetails` + `whatIf` margin check). `RequestTimeout=10` per call; early abort after 10 consecutive failures (v3.100.0, Bug #113). Auto-recovery on `secdefil` reconnect (Error 2158).
 4. **Stop direction guard (v3.91.0, Bug #106)**: Rejects if `stop_loss >= entry_price` for LONG or `stop_loss <= entry_price` for SHORT. Prevents the bracket SELL STP from triggering immediately on fill, which would close the position and potentially create an unintended SHORT.
 5. Tick-size rounding (`round_to_tick_protective` -- rounds stop away from price)
@@ -1292,9 +1293,11 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 12. Track stop order in OrderMonitor (Layer 2)
 13. Write state to `data/paper_trading_v4.json` (unified state file)
 
-**Startup Reconciliation (v3.103.0)**: `src/ib_live/reconciler.py` compares paper vs IB positions
-on startup. Three outcomes: SYNC (paper matches IB), CLOSE_PAPER (paper position has no IB
-counterpart -- close it), ORPHAN_IB (IB position not tracked in paper -- log warning).
+**Startup Reconciliation (v3.103.0, updated v3.112.0)**: `src/ib_live/reconciler.py` compares paper vs IB positions on startup. Four outcomes:
+- **SYNC**: paper matches IB — reconciled
+- **CLOSE_PAPER**: paper position has successful `ib_execution` but no IB counterpart — IB filled offline, close paper copy
+- **PAPER_ONLY** (v3.112.0): paper position was never sent to IB (`ib_execution is None` or `status: "FAILED"`) — leave as paper-only, no action needed
+- **ORPHAN_IB**: IB position not tracked in paper — log warning
 
 **Native IB Trailing Stops (v3.95.0)**:
 

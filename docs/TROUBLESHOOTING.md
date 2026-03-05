@@ -144,7 +144,7 @@ tail -50 logs/paper_trader_v4.log
 # - EU clients can trade ETH exposure via CME Micro Ether with full stop protection
 
 # Check V4 logs for stop recovery events (ib_live_v4.log is legacy — archived v3.103.0):
-tail -100 logs/paper_trader_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
+tail -100 logs/paper_trader_v4.log | grep "ORPHAN\|PROTECT\|SYNC\|PAPER_ONLY"
 
 # Check native trailing stop tightening events:
 tail -100 logs/paper_trader_v4.log | grep "TRAIL\|tighten\|modify_trailing"
@@ -316,6 +316,22 @@ tail -100 logs/paper_trader_v4.log | grep "Error 322\|Duplicate ticker"
 # Fix: Deferred _needs_requalify flag; main loop runs re-qualification outside event loop.
 # If you see this error on versions < v3.99.0, upgrade to resolve.
 tail -100 logs/paper_trader_v4.log | grep "event loop already running\|_needs_requalify"
+```
+
+### IB Entries Failing Silently? (v3.112.0)
+```bash
+# Symptom: Paper positions open, but IB positions never appear (executor: both configured).
+# Root cause: IB TWS drops connection during 3-10 min Yahoo scan (Error 1100 idle timeout).
+# v3.112.0 fix: ensure_connected() before IB entry dispatch (auto-reconnect).
+#
+# Diagnostics:
+tail -100 logs/paper_trader_v4.log | grep "IB disconnected at entry time\|IB not connected at entry"
+
+# Check if positions have FAILED ib_execution:
+python -c "import json; d=json.load(open('data/paper_trading_v4.json')); [print(s, p.get('ib_execution',{}).get('status','N/A')) for pf in d.get('portfolios',{}).values() for s,p in pf.get('positions',{}).items()]"
+
+# PAPER_ONLY in reconciliation log means position was never on IB (expected and safe):
+tail -100 logs/paper_trader_v4.log | grep "PAPER_ONLY"
 ```
 
 ### Adaptive Orders Not Filling / MKT Fallback?
