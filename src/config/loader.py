@@ -283,10 +283,10 @@ class Config:
             max_total=p.get("max_total", 10),  # Was 5, config.yaml says 10
             max_stocks=p.get("max_stocks", 9),  # Was 3, config.yaml says 9
             max_crypto=p.get("max_crypto", 0),
-            max_position_pct=p.get("max_position_pct", 0.20),
+            max_position_pct=p.get("max_position_pct", 0.15),
             max_us_stocks=p.get("max_us_stocks", 2),
             max_international=p.get("max_international", 7),
-            max_crypto_weekend=p.get("max_crypto_weekend", 2),
+            max_crypto_weekend=p.get("max_crypto_weekend", 0),
             max_futures=p.get("max_futures", 4),
             max_forex=p.get("max_forex", 3),
             max_cfds=p.get("max_cfds", 3),
@@ -707,7 +707,7 @@ class Config:
             enabled=c.get("enabled", True),
             portfolio=c.get("portfolio", "CARVER"),
             host=c.get("host", "127.0.0.1"),
-            port=c.get("port", 4002),
+            port=c.get("port", 7497),
             client_id=c.get("client_id", 10),
             timeout=c.get("timeout", 30),
             use_virtual_equity=c.get("use_virtual_equity", True),
@@ -998,7 +998,7 @@ class Config:
         f = cr.get("filters", {})
         return CryptoConfig(
             correlation_threshold=cr.get("correlation_threshold", 0.90),
-            max_hold_hours=cr.get("max_hold_hours", 24),
+            max_hold_hours=cr.get("max_hold_hours", 96),
             priority=cr.get("priority", None),  # Uses default list in __post_init__
             filters=CryptoFiltersConfig(
                 min_score=f.get("min_score", 55),
@@ -1340,7 +1340,7 @@ class Config:
         return ScanMarkets(
             us_stocks=raw.get("us_stocks", True),
             international=raw.get("international", True),
-            crypto=raw.get("crypto", True),
+            crypto=raw.get("crypto", False),
             futures=raw.get("futures", True),
             forex=raw.get("forex", True),
             cfd_indices=raw.get("cfd_indices", True),

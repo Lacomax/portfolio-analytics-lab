@@ -699,9 +699,9 @@ class TestApplyVixScorePenalty:
         assert penalty == 0
 
     def test_negative_score_with_penalty(self):
-        """Negative scores also get penalized."""
+        """Negative scores get dampened toward zero (magnitude reduced)."""
         penalized, penalty = apply_vix_score_penalty(-50, vix_level=27.0)
-        assert penalized == -60
+        assert penalized == -40
         assert penalty == -10
 
     def test_low_score_penalized_below_threshold(self):

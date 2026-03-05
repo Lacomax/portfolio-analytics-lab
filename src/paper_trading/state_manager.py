@@ -617,12 +617,14 @@ class StateManager:
                 try:
                     ib_positions = ib_executor.get_ib_positions()
                 except Exception:
-                    pass
+                    self._logger.debug("Failed to fetch IB positions for heartbeat", exc_info=True)
                 ib_account: dict[str, float] = {}
                 try:
                     ib_account = ib_executor.get_ib_account_summary()
                 except Exception:
-                    pass
+                    self._logger.debug(
+                        "Failed to fetch IB account summary for heartbeat", exc_info=True
+                    )
                 data["ib_executor"] = {
                     "connected": ib_executor.is_connected,
                     "dry_run": getattr(ib_executor, "_dry_run", False),

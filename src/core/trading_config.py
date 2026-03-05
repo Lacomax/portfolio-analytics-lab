@@ -44,7 +44,7 @@ class PositionLimits:
     max_us_stocks: int = 2
     max_international: int = 7
     max_crypto: int = 0
-    max_crypto_weekend: int = 2
+    max_crypto_weekend: int = 0
     max_futures: int = 4
     max_forex: int = 3
     max_cfds: int = 3
@@ -163,7 +163,7 @@ class CarverConfig:
 class CryptoConfig:
     """Crypto-specific filter overrides."""
 
-    max_hold_hours: int = 24
+    max_hold_hours: int = 96
     correlation_threshold: float = 0.90
     min_score: int = 55
     min_rr_ratio: float = 1.1
@@ -221,7 +221,7 @@ class MaxEntryConfig:
     """MAX portfolio entry thresholds per asset class."""
 
     min_quality: str = "GOOD"
-    min_score: int = 50  # CPCV 2026-02-13 rerun
+    min_score: int = 45  # Staged CPCV 2026-02-16: all markets converge on 45
     # Dynamic R:R based on volatility
     dynamic_rr: bool = True
     rr_high_vol: float = 2.0  # R:R when volatility HIGH
@@ -246,7 +246,7 @@ class MaxConfig:
         default_factory=lambda: MaxEntryConfig(
             min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
             rr_high_vol=2.0,
-            rr_normal_vol=1.5,
+            rr_normal_vol=1.7,  # CPCV 2026-02-14: matches YAML
             rr_low_vol=1.2,
         )
     )
@@ -254,7 +254,7 @@ class MaxConfig:
         default_factory=lambda: MaxEntryConfig(
             min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
             rr_high_vol=2.5,
-            rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
+            rr_normal_vol=1.9,  # Staged CPCV 2026-02-16: confirmed optimal
             rr_low_vol=1.5,
         )
     )
@@ -848,11 +848,11 @@ class TradingConfig:
             max_us_stocks=pos_raw.get("max_us_stocks", 2),
             max_international=pos_raw.get("max_international", 7),
             max_crypto=pos_raw.get("max_crypto", 0),
-            max_crypto_weekend=pos_raw.get("max_crypto_weekend", 2),
+            max_crypto_weekend=pos_raw.get("max_crypto_weekend", 0),
             max_futures=pos_raw.get("max_futures", 4),
             max_forex=pos_raw.get("max_forex", 3),
             max_cfds=pos_raw.get("max_cfds", 3),
-            max_position_pct=_safe_pct_convert(pos_raw.get("max_position_pct", 0.20)),
+            max_position_pct=_safe_pct_convert(pos_raw.get("max_position_pct", 0.15)),
             min_position_value=pos_raw.get("min_position_value", 200.0),
             commission_threshold_pct=pos_raw.get("commission_threshold_pct", 1.5),
             min_profit_fee_ratio=pos_raw.get("min_profit_fee_ratio", 3.0),
@@ -919,7 +919,7 @@ class TradingConfig:
         crypto_raw = raw.get("crypto", {})
         crypto_filters = crypto_raw.get("filters", {})
         crypto_cfg = CryptoConfig(
-            max_hold_hours=crypto_raw.get("max_hold_hours", 24),
+            max_hold_hours=crypto_raw.get("max_hold_hours", 96),
             correlation_threshold=crypto_raw.get("correlation_threshold", 0.90),
             min_score=crypto_filters.get("min_score", 55),
             min_rr_ratio=crypto_filters.get("min_rr_ratio", 1.1),
@@ -1059,7 +1059,7 @@ class TradingConfig:
                 min_score=max_stock_raw.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=max_stock_raw.get("dynamic_rr", True),
                 rr_high_vol=max_stock_raw.get("rr_high_vol", 2.5),
-                rr_normal_vol=max_stock_raw.get("rr_normal_vol", 1.7),
+                rr_normal_vol=max_stock_raw.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
                 rr_low_vol=max_stock_raw.get("rr_low_vol", 1.5),
                 min_rr_ratio=max_stock_raw.get("min_rr_ratio", 1.5),
             )
@@ -1139,7 +1139,7 @@ class TradingConfig:
         scan_markets_cfg = ScanMarkets(
             us_stocks=scan_raw.get("us_stocks", True),
             international=scan_raw.get("international", True),
-            crypto=scan_raw.get("crypto", True),
+            crypto=scan_raw.get("crypto", False),
             futures=scan_raw.get("futures", True),
             forex=scan_raw.get("forex", True),
             cfd_indices=scan_raw.get("cfd_indices", True),

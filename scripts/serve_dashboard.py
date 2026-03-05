@@ -523,7 +523,9 @@ def collect_data() -> dict:
             "portfolio_heat_max_pct", 6.0
         )
     except Exception:
-        pass
+        logging.getLogger(__name__).debug(
+            "Could not load config for heat_threshold — using default 6.0", exc_info=True
+        )
 
     return {
         "portfolios": portfolios,
@@ -680,7 +682,7 @@ def _heartbeat_loop(port: int) -> None:
             }
             HEARTBEAT_FILE.write_text(json.dumps(data), encoding="utf-8")
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("Failed to write dashboard heartbeat", exc_info=True)
         time.sleep(30)
 
 

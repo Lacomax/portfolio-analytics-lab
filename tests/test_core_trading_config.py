@@ -38,9 +38,7 @@ class TestTradingConfigDefaults:
     def test_default_exit_config(self):
         config = TradingConfig()
         assert config.exit.atr_trail_stock == 2.0  # CPCV 2026-02-13 converged
-        assert (
-            config.exit.atr_trail_crypto == 2.0
-        )  # CPCV 2026-02-13 (4/5 portfolios converged)
+        assert config.exit.atr_trail_crypto == 2.0  # CPCV 2026-02-13 (4/5 portfolios converged)
         assert config.exit.atr_trail_leveraged == 3.0
         assert config.exit.breakeven_pct == 1.0  # CPCV 2026-02-13 converged
         assert config.exit.tiered_enabled is True
@@ -67,7 +65,7 @@ class TestTradingConfigDefaults:
 
     def test_default_crypto_config(self):
         config = TradingConfig()
-        assert config.crypto.max_hold_hours == 24
+        assert config.crypto.max_hold_hours == 96
         assert config.crypto.correlation_threshold == 0.90
         assert config.crypto.min_score == 55
 
@@ -141,9 +139,7 @@ class TestFromOverrides:
         assert config.positions.max_total == 10
 
     def test_override_positions(self):
-        config = TradingConfig.from_overrides(
-            positions=PositionLimits(max_total=5, max_crypto=1)
-        )
+        config = TradingConfig.from_overrides(positions=PositionLimits(max_total=5, max_crypto=1))
         assert config.positions.max_total == 5
         assert config.positions.max_crypto == 1
 
@@ -237,9 +233,7 @@ class TestGetATRTrailMultiplier:
         config = TradingConfig()
         stock = config.get_atr_trail_multiplier("AAPL")
         crypto = config.get_atr_trail_multiplier("BTC-USD")
-        assert (
-            stock >= crypto
-        ), f"BUG: stock={stock}, crypto={crypto} — should be stock >= crypto"
+        assert stock >= crypto, f"BUG: stock={stock}, crypto={crypto} — should be stock >= crypto"
 
     def test_leveraged_wider_than_stock(self):
         """Leveraged (3.0) > Stock (2.0) = Crypto (2.0)."""
@@ -267,9 +261,7 @@ class TestFromConfigYaml:
         """Config.yaml should have the correct CPCV 2026-02-13 converged ATR values."""
         config = TradingConfig.from_config_yaml()
         assert config.exit.atr_trail_stock == 2.0  # CPCV 2026-02-13 converged
-        assert (
-            config.exit.atr_trail_crypto == 2.0
-        )  # CPCV 2026-02-13 (4/5 portfolios converged)
+        assert config.exit.atr_trail_crypto == 2.0  # CPCV 2026-02-13 (4/5 portfolios converged)
         assert config.exit.atr_trail_leveraged == 3.0
 
     def test_yaml_leveraged_etfs_loaded(self):
@@ -413,9 +405,7 @@ class TestSubConfigTypes:
             config.commissions,
         ]
         for cfg in frozen_configs:
-            assert hasattr(
-                cfg, "__dataclass_fields__"
-            ), f"{type(cfg)} is not a dataclass"
+            assert hasattr(cfg, "__dataclass_fields__"), f"{type(cfg)} is not a dataclass"
 
 
 # =============================================================================

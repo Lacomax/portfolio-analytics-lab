@@ -375,10 +375,14 @@ def _move_to_breakeven(position: Position) -> None:
 
     if position.direction == "long":
         breakeven_price = position.entry_price + commission_per_price_unit
-        position.trailing_stop = max(position.trailing_stop or 0, breakeven_price)
+        position.trailing_stop = max(
+            position.trailing_stop if position.trailing_stop is not None else 0, breakeven_price
+        )
     else:
         breakeven_price = position.entry_price - commission_per_price_unit
-        current_stop = position.trailing_stop if position.trailing_stop else position.entry_price
+        current_stop = (
+            position.trailing_stop if position.trailing_stop is not None else position.entry_price
+        )
         position.trailing_stop = min(current_stop, breakeven_price)
 
     position.at_breakeven = True
@@ -438,8 +442,8 @@ def _check_target_hit(
     current_price: float,
 ) -> ExitDecision | None:
     """Check if target price has been reached."""
-    # Guard: skip target check if target is 0 or not set
-    if not position.target or position.target <= 0:
+    # Guard: skip target check if target is not set or non-positive
+    if position.target is None or position.target <= 0:
         return None
 
     if position.direction == "long":

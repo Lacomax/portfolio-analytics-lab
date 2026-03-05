@@ -44,6 +44,7 @@ try:
     _ind_cfg = _cfg._raw.get("indicators", {})
     _scoring_cfg = _cfg._raw.get("scoring", {})
 except Exception:
+    logger.warning("Could not load config for indicator defaults — using fallbacks", exc_info=True)
     _ind_cfg = {}
     _scoring_cfg = {}
 

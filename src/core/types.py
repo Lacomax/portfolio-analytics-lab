@@ -181,11 +181,21 @@ class Position:
 
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
-        if self.lowest_price <= 0:
+        import math
+
+        # NaN guard (Bug Prevention #11): IEEE 754 NaN comparisons return False
+        if math.isnan(self.entry_price):
+            msg = f"NaN entry_price for {self.symbol}"
+            raise ValueError(msg)
+        if math.isnan(self.shares):
+            msg = f"NaN shares for {self.symbol}"
+            raise ValueError(msg)
+
+        if self.lowest_price <= 0 or math.isnan(self.lowest_price):
             self.lowest_price = self.entry_price
-        if self.highest_price <= 0:
+        if self.highest_price <= 0 or math.isnan(self.highest_price):
             self.highest_price = self.entry_price
-        if self.current_price <= 0:
+        if self.current_price <= 0 or math.isnan(self.current_price):
             self.current_price = self.entry_price
         if self.original_shares <= 0 and self.shares > 0:
             self.original_shares = self.shares

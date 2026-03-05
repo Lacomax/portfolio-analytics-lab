@@ -167,10 +167,15 @@ def apply_vix_score_penalty(
     if vix_level < vix_high_threshold:
         return score, 0
 
-    # VIX 30-35: -20, VIX 25-30: -10
-    penalty = -20 if vix_level >= vix_very_high_threshold else -10
-    penalized_score = score + penalty
-    return penalized_score, penalty
+    # VIX 30-35: -20, VIX 25-30: -10 — dampen magnitude in BOTH directions
+    penalty_abs = 20 if vix_level >= vix_very_high_threshold else 10
+    if score > 0:
+        penalized_score = score - penalty_abs
+    elif score < 0:
+        penalized_score = score + penalty_abs  # Reduce magnitude (toward zero)
+    else:
+        penalized_score = score
+    return penalized_score, -penalty_abs
 
 
 def check_excluded(
@@ -384,7 +389,11 @@ def check_symbol_performance(
         if last_trade.exit_time is not None:
             from datetime import UTC, datetime
 
-            hours_since = (datetime.now(tz=UTC) - last_trade.exit_time).total_seconds() / 3600
+            exit_time = last_trade.exit_time
+            # Normalize naive datetimes to UTC (Bug Prevention: tz-aware comparison)
+            if exit_time.tzinfo is None:
+                exit_time = exit_time.replace(tzinfo=UTC)
+            hours_since = (datetime.now(tz=UTC) - exit_time).total_seconds() / 3600
             if hours_since < ab.cooldown_hours:
                 return False, (
                     f"AUTO_BLACKLIST ({consecutive} consecutive losses, "

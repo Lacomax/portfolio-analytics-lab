@@ -513,7 +513,8 @@ def check_io_entry_criteria(
             if should_close:
                 return False, f"EOD: {eod_reason}", state_updates
         except Exception as e:
-            _log.debug("EOD check error for %s: %s", symbol, e)
+            _log.warning("EOD check error for %s: %s — REJECTING (fail-close)", symbol, e)
+            return False, f"EOD check error: {e}", state_updates
 
     # Recently closed cooldown
     if symbol in recently_closed:
@@ -531,7 +532,10 @@ def check_io_entry_criteria(
             if not can_trade:
                 return False, f"Sector: {sector_reason}", state_updates
         except Exception as e:
-            _log.warning("Sector regime check failed for %s: %s", symbol, e)
+            _log.warning(
+                "Sector regime check failed for %s: %s — REJECTING (fail-close)", symbol, e
+            )
+            return False, f"Sector check error: {e}", state_updates
 
     # Calendar safety: FOMC, CPI, earnings, etc.
     # Exempt: crypto, crypto futures, CME futures, forex, CFD indices
@@ -541,7 +545,10 @@ def check_io_entry_criteria(
             if hasattr(window, "can_trade") and not window.can_trade:
                 return False, f"Calendar: {window.reason}", state_updates
         except Exception as e:
-            _log.warning("Calendar safety check failed for %s: %s", symbol, e)
+            _log.warning(
+                "Calendar safety check failed for %s: %s — REJECTING (fail-close)", symbol, e
+            )
+            return False, f"Calendar check error: {e}", state_updates
 
     # Explicit market-open guard (LOW-A8: defense-in-depth)
     # Futures are NOT exempt — is_market_open() handles exchange-specific hours
@@ -554,7 +561,8 @@ def check_io_entry_criteria(
             if not calendar.is_market_open(symbol):
                 return False, f"Market closed for {symbol}", state_updates
         except Exception as e:
-            _log.debug("Market open check error for %s: %s", symbol, e)
+            _log.warning("Market open check error for %s: %s — REJECTING (fail-close)", symbol, e)
+            return False, f"Market open check error: {e}", state_updates
 
     return True, "OK", state_updates
 

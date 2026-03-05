@@ -7,7 +7,6 @@ determining the IB executor status. Previously duplicated in
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -73,8 +72,12 @@ def check_ib_heartbeat(
         return IbHeartbeatStatus()
 
     try:
-        hb_data = json.loads(heartbeat_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError) as exc:
+        from src.utils.file_io import safe_read_json
+
+        hb_data = safe_read_json(heartbeat_path)
+        if hb_data is None:
+            return IbHeartbeatStatus()
+    except Exception as exc:
         logger.debug("Could not read heartbeat: %s", exc)
         return IbHeartbeatStatus()
 

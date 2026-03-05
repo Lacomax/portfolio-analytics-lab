@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.113.0 (2026-03-06) — Deep Audit v8: 10-agent parallel audit + 28 fixes
+
+### Fixed
+- **NaN bypass in Position** (CRIT): `Position.__post_init__` now raises `ValueError` on NaN entry_price/shares, normalizes NaN lowest/highest/current_price to entry_price. IEEE 754 `NaN <= 0` returns False, bypassing all guards.
+- **VIX penalty amplifying SHORTs** (CRIT): `apply_vix_score_penalty()` now dampens magnitude toward zero in both directions. Previously, negative scores were amplified (−50 → −60 instead of −40).
+- **Timezone-naive crash in auto-blacklist** (CRIT): `check_symbol_performance()` now normalizes naive `exit_time` to UTC before `datetime.now(tz=UTC)` comparison.
+- **IB entry shares/price mismatch** (CRIT): IB entry now reads shares/price/stop/target from paper position (not raw signal values, which may differ after sizing/rounding).
+- **IB scanner fail-open** (CRIT): All 4 entry filter exception handlers in `scanner.py` changed from `return True` (fail-open) to `return False` (fail-close) with WARNING log.
+- **TOCTOU in IB close requests** (CRIT): Read + clear now atomic under single FileLock. Previously, new requests written between read and clear were silently lost.
+- **IB heartbeat FileLock** (HIGH): `ib_status.py` now uses `safe_read_json()` (FileLock-protected) instead of raw `json.loads(read_text())`.
+- **NaN guard on shares**: Added `math.isnan(shares)` to `enter_position()` guard in `entry_pipeline.py`.
+- **Falsy→None checks** (4 fixes): `exit_engine.py` target/trailing_stop, `exit_pipeline.py` exit_price_override, `validation.py` price — all changed from `if x` to `if x is not None` to avoid treating 0.0 as missing.
+- **Silent try/except blocks**: Added logging to 4 silent exception handlers in unified_scorer, state_manager, and serve_dashboard.
+
+### Changed
+- **Config default sync** (12 items): All Python fallback defaults now match `config.yaml`. Key: `crypto.max_hold_hours` 24→96, `max_crypto_weekend` 2→0, `max_position_pct` 0.20→0.15, `scan_markets.crypto` True→False.
+
+### Added
+- `findings/AUDIT_2026-03-06.md` — Consolidated audit report (11 CRITs, 40 HIGHs, 34 MEDs, 16 LOWs found; 7 CRITs + 7 HIGHs + 2 MEDs + 12 config syncs fixed)
+- Bug Prevention patterns #136-#140
+
 ## v3.112.0 (2026-03-05) — Fix IB entries failing after scan-induced disconnection
 
 ### Fixed

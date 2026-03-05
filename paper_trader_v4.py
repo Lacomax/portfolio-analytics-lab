@@ -702,11 +702,14 @@ class PaperTraderV4:
                 if FILE_LOCK_AVAILABLE
                 else nullcontext()
             )
+            # Read + clear atomically under single lock to avoid TOCTOU
             with lock_ctx:
                 raw = close_file.read_text(encoding="utf-8").strip()
                 requests: list[dict[str, Any]] = json.loads(raw) if raw else []
                 if not requests:
                     return
+                # Clear immediately — new requests written after this are safe
+                close_file.write_text("[]", encoding="utf-8")
 
             # Filter stale requests (>1h)
             now = datetime.now(tz=UTC)
@@ -734,10 +737,6 @@ class PaperTraderV4:
                 status = "OK" if ok else "FAIL"
                 results.append(f"{symbol}: {status} — {msg}")
                 self._logger.info("IB close request %s: %s — %s", symbol, status, msg)
-
-            # Clear file
-            with lock_ctx:
-                close_file.write_text("[]", encoding="utf-8")
 
             # Notify via Telegram
             if results:
@@ -891,16 +890,35 @@ class PaperTraderV4:
                                             symbol,
                                         )
                                     else:
+                                        # Use paper position values (sized, FX-converted)
+                                        # not raw signal values (Audit v8 CRIT-03)
+                                        _pos = portfolio.positions.get(symbol)
+                                        _ib_shares = (
+                                            _pos.shares if _pos else signal_item.get("shares", 0)
+                                        )
+                                        _ib_entry = (
+                                            _pos.entry_price
+                                            if _pos
+                                            else signal_item.get("entry_price", 0.0)
+                                        )
+                                        _ib_stop = (
+                                            _pos.stop_loss
+                                            if _pos
+                                            else signal_item.get("stop_loss", 0.0)
+                                        )
+                                        _ib_target = (
+                                            _pos.target if _pos else signal_item.get("target", 0.0)
+                                        )
                                         ib_result = self._ib_executor.enter(
                                             symbol=symbol,
                                             direction=signal_item.get("direction", "long"),
-                                            shares=signal_item.get("shares", 0),
-                                            entry_price=signal_item.get("entry_price", 0.0),
-                                            stop_loss=signal_item.get("stop_loss", 0.0),
-                                            target=signal_item.get("target", 0.0),
+                                            shares=_ib_shares,
+                                            entry_price=_ib_entry,
+                                            stop_loss=_ib_stop,
+                                            target=_ib_target,
                                             signal=signal_item,
                                         )
-                                        pos = portfolio.positions.get(symbol)
+                                        pos = _pos
                                         if pos and ib_result.success:
                                             pos.ib_execution = {
                                                 "fill_price": ib_result.fill_price,
@@ -915,7 +933,7 @@ class PaperTraderV4:
                                                 "target_order_id": (ib_result.order_ids or {}).get(
                                                     "tp"
                                                 ),
-                                                "current_stop": signal_item.get("stop_loss", 0.0),
+                                                "current_stop": _ib_stop,
                                                 "status": "OPEN",
                                             }
                                         elif pos and not ib_result.success:

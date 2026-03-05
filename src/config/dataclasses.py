@@ -20,7 +20,7 @@ class PositionConfig:
     max_position_pct: float
     max_us_stocks: int = 2
     max_international: int = 7
-    max_crypto_weekend: int = 2
+    max_crypto_weekend: int = 0
     max_futures: int = 4
     max_forex: int = 3
     max_cfds: int = 3
@@ -403,7 +403,7 @@ class MaxConfig:
     enabled: bool = True
     entry_crypto: MaxEntryAssetConfig = field(
         default_factory=lambda: MaxEntryAssetConfig(
-            min_score=50,  # CPCV 2026-02-13 rerun: raised to 50
+            min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
             rr_high_vol=2.0,
             rr_normal_vol=1.7,  # CPCV 2026-02-14
             rr_low_vol=1.2,
@@ -412,9 +412,9 @@ class MaxConfig:
     )
     entry_stock: MaxEntryAssetConfig = field(
         default_factory=lambda: MaxEntryAssetConfig(
-            min_score=55,  # CPCV 2026-02-12: raised from 45 (quality filter stocks)
+            min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
             rr_high_vol=2.5,
-            rr_normal_vol=1.7,  # CPCV 2026-02-11: lowered from 2.0
+            rr_normal_vol=1.9,  # Staged CPCV 2026-02-16: confirmed optimal
             rr_low_vol=1.5,
             min_rr_ratio=1.5,
         )
@@ -531,7 +531,7 @@ class CryptoConfig:
     """Crypto evaluation settings."""
 
     correlation_threshold: float = 0.90
-    max_hold_hours: int = 24
+    max_hold_hours: int = 96
     priority: list[str] = field(
         default_factory=lambda: [
             "BTC-USD",
@@ -544,6 +544,7 @@ class CryptoConfig:
             "BCH-USD",
             "XRP-USD",
             "ADA-USD",
+            "DOGE-USD",
             "SUI-USD",
         ]
     )
@@ -967,7 +968,7 @@ class IBLiveV4Config:
     enabled: bool = True
     portfolio: str = "CARVER"
     host: str = "127.0.0.1"
-    port: int = 4002
+    port: int = 7497
     client_id: int = 10
     timeout: int = 30
     use_virtual_equity: bool = True
@@ -1264,7 +1265,7 @@ class ScanMarkets:
 
     us_stocks: bool = True
     international: bool = True
-    crypto: bool = True
+    crypto: bool = False
     futures: bool = True
     forex: bool = True
     cfd_indices: bool = True

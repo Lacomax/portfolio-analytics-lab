@@ -237,9 +237,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-06**: v3.113.0 — Deep Audit v8: 10-agent parallel audit. 7 CRITs fixed (NaN Position bypass, VIX penalty direction, timezone crash, IB entry shares mismatch, scanner fail-open, TOCTOU close requests, heartbeat FileLock). 7 HIGHs fixed (falsy→None checks, silent except logging). 12 config default syncs. 3,761 tests pass. See `findings/AUDIT_2026-03-06.md`.
 **2026-03-05**: v3.112.0 — Fix IB entries failing after scan-induced disconnection: `ensure_connected()` before IB entry dispatch (scan takes 3-10 min, TWS drops idle connections). `is_operational` now checks live TCP socket, not just object refs. Reconciler emits `PAPER_ONLY` (not `CLOSE_PAPER`) for positions never sent to IB. +7 tests.
 **2026-03-05**: v3.111.0 — Test suite optimization + IB status centralization: xdist `-n auto` (98s→38s). Entry filter tests 3→1 file (171 tests). Hybrid fetcher tests 1→3 files. New `src/utils/ib_status.py` centralizes heartbeat reading (was duplicated in telegram+dashboard). +5 IBExecutorConfig parity tests. +45 total new tests.
-**2026-03-05**: v3.110.1 — Entry state persistence + IB heartbeat staleness: `save_state()` after each entry (not cycle end) prevents duplicate entries on watchdog kill. IB heartbeat stale (>300s) returns `{status: stale}` not `None` — new 🟡 IB stale indicator. +2 tests.
 
 ---
 
@@ -320,7 +320,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 131-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 140-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -362,6 +362,9 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 37. **Persist state after each entry, not cycle end (v3.110.1)**: `save_state()` only at cycle end means entries are lost if process killed mid-scan. Watchdog kill after 4h hang → restart loads stale state → duplicate entries. Always `save_state()` immediately after each successful entry.
 38. **IB heartbeat status must use shared module (v3.111.0)**: All code reading `heartbeat_v4.json` for IB status MUST use `check_ib_heartbeat()` from `src/utils/ib_status`. Never inline heartbeat parsing — duplicated logic caused 5 bugs (dashboard missing staleness check, telegram/dashboard/JS all divergent).
 39. **IB connection drops during long scans (v3.112.0)**: `ensure_connected()` at cycle start doesn't survive 3-10 min Yahoo scan. Must re-verify connection before IB entry dispatch. Also: `is_operational` must check live socket (`connector.is_connected()`), not just object refs. Reconciler must emit `PAPER_ONLY` (not `CLOSE_PAPER`) for positions with `ib_execution is None` or `status == "FAILED"`.
+40. **NaN in Position dataclass (v3.113.0)**: `Position.__post_init__` must `math.isnan()` guard `entry_price` and `shares`. IEEE 754 NaN bypasses all `<= 0` guards. Corrupt NaN propagates to equity, P&L, sizing.
+41. **VIX penalty direction (v3.113.0)**: `apply_vix_score_penalty()` must dampen magnitude toward zero in BOTH directions. Subtracting from negative scores amplifies them. Test with positive AND negative inputs.
+42. **Falsy checks on optional numerics (v3.113.0)**: `if x:` treats `0.0` as False. Use `if x is not None:` for price, stop_loss, target, trailing_stop, exit_price_override, risk_reward.
 
 ---
 

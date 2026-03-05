@@ -717,7 +717,7 @@ class EntryPipeline:
                 f"Signal missing entry_price or shares for {symbol}. Keys: {list(signal.keys())}"
             )
             return False
-        if shares <= 0 or entry_price <= 0 or math.isnan(entry_price):
+        if shares <= 0 or entry_price <= 0 or math.isnan(entry_price) or math.isnan(shares):
             self._logger.warning(
                 f"Invalid shares/price for {symbol}: shares={shares}, price={entry_price}"
             )

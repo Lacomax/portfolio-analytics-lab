@@ -180,7 +180,7 @@ _POSITION_DEFAULTS = [
     ("max_total", 10),
     ("max_stocks", 9),
     ("max_crypto", 0),
-    ("max_position_pct", 0.20),
+    ("max_position_pct", 0.15),
     ("max_us_stocks", 2),
     ("max_international", 7),
     ("max_futures", 4),
@@ -329,7 +329,7 @@ class TestConfigDefaults:
         assert self.cfg.crypto.correlation_threshold == 0.90
 
     def test_crypto_max_hold_hours(self):
-        assert self.cfg.crypto.max_hold_hours == 24
+        assert self.cfg.crypto.max_hold_hours == 96
 
     def test_crypto_filters_min_score(self):
         assert self.cfg.crypto.filters.min_score == 55

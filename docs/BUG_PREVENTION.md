@@ -1726,3 +1726,33 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   2. `is_operational` now checks `connector.is_connected()` for live TCP socket state.
   3. Reconciler emits `PAPER_ONLY` (not `CLOSE_PAPER`) when `ib_execution is None` or `status == "FAILED"`.
 - **Rule**: Any code that uses IB connection after a long operation (scan, qualification, batch fetch) MUST re-verify connection with `ensure_connected()` before proceeding. Never assume a connection that was alive 5+ minutes ago is still alive. Also: `is_operational`/`is_connected` properties must always delegate to actual socket state, never just check object existence (see also Bug #34).
+
+## 136. NaN Bypass in Position Dataclass (v3.113.0, Audit v8)
+
+- **Pattern**: `Position.__post_init__` had no NaN guards. IEEE 754 makes `NaN <= 0` return `False`, so NaN entry_price/shares bypass all `if price <= 0` guards. NaN propagates to equity calculation, P&L, and sizing — corrupting portfolio state silently.
+- **Fix**: Added `math.isnan()` checks in `__post_init__`. NaN `entry_price` or `shares` raises `ValueError`. NaN `lowest_price`/`highest_price`/`current_price` normalized to `entry_price`.
+- **Rule**: Any numeric field in Position that participates in arithmetic (P&L, equity, sizing) MUST be NaN-guarded at construction time. Use `math.isnan()` explicitly — relying on comparison operators is unsound with IEEE 754.
+
+## 137. VIX Penalty Must Dampen Both Directions (v3.113.0, Audit v8)
+
+- **Pattern**: `apply_vix_score_penalty()` subtracted penalty from score regardless of sign. For negative scores (SHORT signals), this amplified magnitude (−50 − 10 = −60) instead of dampening it (−50 + 10 = −40). Made SHORT entries MORE likely during high VIX — opposite of intended safety behavior.
+- **Fix**: Check score sign: positive scores subtract penalty, negative scores add penalty (toward zero).
+- **Rule**: Any modifier that dampens signal strength must reduce absolute magnitude, not just subtract. Test with both positive AND negative input scores.
+
+## 138. Falsy Checks on Numeric Fields (v3.113.0, Audit v8)
+
+- **Pattern**: `if position.target:` or `if exit_price_override:` treats `0.0` as `False` in Python. Legitimate zero values (e.g., a target at exactly $0.00 for a short) are silently ignored.
+- **Fix**: Use `if x is not None:` for all optional numeric fields.
+- **Rule**: Never use `if x` or `if not x` to check optional numeric values. Always use `is not None` / `is None`. This applies to: price, stop_loss, target, trailing_stop, exit_price_override, risk_reward, and any other float field.
+
+## 139. IB Scanner Entry Filters Must Fail-Close (v3.113.0, Audit v8)
+
+- **Pattern**: IB `scanner.py` had 4 exception handlers (EOD check, sector regime, calendar safety, market-open) that caught exceptions and returned `True` (pass). Any exception in entry filtering logic silently allowed the entry through.
+- **Fix**: All 4 handlers now `return False` with `WARNING` log on exception.
+- **Rule**: All entry filter exception handlers MUST reject (return False). This is the same principle as Bug #12 (fail-close not fail-open) but specifically for the IB scanner which had its own copy of filter logic.
+
+## 140. TOCTOU on IB Close Requests File (v3.113.0, Audit v8)
+
+- **Pattern**: `_process_ib_close_requests()` read `ib_close_requests.json` under lock, released lock, processed requests, then re-acquired lock to clear. New requests written by Telegram `/close SYM IB` between the release and re-acquire were silently deleted without being processed.
+- **Fix**: Atomic read + clear under single lock acquisition. Process the snapshot after releasing.
+- **Rule**: Read-then-clear patterns on shared IPC files MUST be atomic under a single lock. Same principle as Bug #13 (TOCTOU single-lock) but for IPC files between processes.

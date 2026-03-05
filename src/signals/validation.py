@@ -122,7 +122,8 @@ def validate_signal(
         return False
 
     # Validate price (can be 'price' or 'entry_price' depending on context)
-    price = signal.get("price") or signal.get("entry_price")
+    # Use `is not None` to avoid treating price=0.0 as missing (Audit v8 H09)
+    price = signal.get("price") if signal.get("price") is not None else signal.get("entry_price")
     if _is_nan_or_none(price) or float(price) <= 0:  # type: ignore[arg-type]
         if log_rejections:
             logger.warning(f"[SIGNAL_REJECT] {sym} - Invalid price: {price}")
