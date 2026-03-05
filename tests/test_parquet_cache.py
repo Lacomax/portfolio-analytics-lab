@@ -45,8 +45,8 @@ def cache(temp_cache_dir):
 
 @pytest.fixture
 def sample_ohlcv_df():
-    """Create sample OHLCV DataFrame."""
-    dates = pd.date_range(start="2026-01-01", periods=100, freq="1h")
+    """Create sample OHLCV DataFrame with recent dates (within retention window)."""
+    dates = pd.date_range(end=pd.Timestamp.now().floor("h"), periods=100, freq="1h")
     return pd.DataFrame(
         {
             "date": dates,
