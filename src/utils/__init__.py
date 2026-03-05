@@ -17,6 +17,10 @@ from .file_io import (
     safe_read_json,
     safe_write_json,
 )
+from .ib_status import (
+    IbHeartbeatStatus,
+    check_ib_heartbeat,
+)
 from .math_utils import (
     clamp,
     safe_divide,
@@ -56,40 +60,34 @@ __all__ = [
     "CircuitBreakerConfig",
     "CircuitBreakerState",
     "CircuitOpenError",
+    "IbHeartbeatStatus",
     "RateLimitError",
     "RateLimiter",
-    # Retry & Circuit Breaker
     "RetryConfig",
-    # Trade statistics
     "TradeStatsResult",
     "append_jsonl",
     "atomic_write_json",
     "calc_closed_trades_stats",
     "calc_portfolio_pnl",
-    # P&L calculator
     "calc_position_pnl",
     "calc_position_pnl_from_dict",
     "calc_position_pnl_net",
     "calc_profit_factor",
     "calc_trade_pnl",
     "calc_win_rate",
+    "check_ib_heartbeat",
     "clamp",
     "get_currency_for_symbol",
     "get_fx_rate",
-    # Symbol display
     "get_market_prefix",
-    # Currency conversion
     "get_price_in_usd",
     "read_jsonl",
     "retry_with_backoff",
-    # Timeout
     "run_with_timeout",
-    # Math utilities
     "safe_divide",
     "safe_file_lock",
     "safe_pct_change",
     "safe_ratio",
-    # File I/O
     "safe_read_json",
     "safe_write_json",
 ]

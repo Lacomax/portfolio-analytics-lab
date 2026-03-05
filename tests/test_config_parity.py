@@ -29,6 +29,7 @@ import pytest
 
 # ── src/config.py (runtime Config class, mutable dataclasses) ──
 import src.config as cfg_module
+import src.config.dataclasses as cfg_dataclasses
 
 # ── src/core/trading_config.py (frozen dataclasses for backtest/core) ──
 import src.core.trading_config as tc_module
@@ -1041,3 +1042,94 @@ class TestConfigYamlSectionCoverage:
         assert result is not None, (
             f"Config.{property_name} returned None for config.yaml section '{yaml_section}'."
         )
+
+
+# =============================================================================
+# IB Executor Config — 4-file sync validation
+# =============================================================================
+# IBExecutorConfig lives in 3 places:
+#   1. src/config/dataclasses.py   → IBExecutorConfig dataclass
+#   2. src/config/loader.py        → Config.ib_executor property
+#   3. src/core/trading_config.py  → TradingConfig.ib_executor_* fields
+# These tests ensure all 3 stay in sync.
+
+
+class TestIBExecutorConfigParity:
+    """Every IBExecutorConfig field must exist in TradingConfig with matching name."""
+
+    def test_dataclass_fields_map_to_trading_config(self):
+        """IBExecutorConfig fields must have ib_executor_<name> in TradingConfig."""
+        ib_fields = _field_names(cfg_dataclasses.IBExecutorConfig)
+        tc_fields = _field_names(tc_module.TradingConfig)
+        for field_name in ib_fields:
+            tc_name = f"ib_executor_{field_name}"
+            assert tc_name in tc_fields, (
+                f"IBExecutorConfig.{field_name} has no matching "
+                f"TradingConfig.{tc_name}. Add it to trading_config.py."
+            )
+
+    def test_trading_config_ib_fields_map_back(self):
+        """All TradingConfig.ib_executor_* fields must exist in IBExecutorConfig."""
+        ib_fields = _field_names(cfg_dataclasses.IBExecutorConfig)
+        tc_fields = _field_names(tc_module.TradingConfig)
+        tc_ib_fields = {f for f in tc_fields if f.startswith("ib_executor_")}
+        for tc_name in tc_ib_fields:
+            dataclass_name = tc_name.removeprefix("ib_executor_")
+            assert dataclass_name in ib_fields, (
+                f"TradingConfig.{tc_name} has no matching "
+                f"IBExecutorConfig.{dataclass_name}. Add it to dataclasses.py."
+            )
+
+    def test_field_count_matches(self):
+        """IBExecutorConfig and TradingConfig IB fields must have same count."""
+        ib_count = len(_field_names(cfg_dataclasses.IBExecutorConfig))
+        tc_ib_count = len(
+            {f for f in _field_names(tc_module.TradingConfig) if f.startswith("ib_executor_")}
+        )
+        assert ib_count == tc_ib_count, (
+            f"Field count mismatch: IBExecutorConfig has {ib_count}, "
+            f"TradingConfig has {tc_ib_count} ib_executor_* fields."
+        )
+
+
+class TestIBExecutorConfigValues:
+    """Load config via both paths and compare field values."""
+
+    @pytest.fixture(scope="class")
+    def cfg(self):
+        return cfg_module.get_config()
+
+    @pytest.fixture(scope="class")
+    def tc(self):
+        return tc_module.TradingConfig.from_config_yaml()
+
+    @pytest.fixture(scope="class")
+    def ib_fields(self):
+        return [f.name for f in dataclasses.fields(cfg_dataclasses.IBExecutorConfig)]
+
+    def test_values_match_per_field(self, cfg, tc, ib_fields):
+        """Each IBExecutorConfig field value must match TradingConfig."""
+        ib_cfg = cfg.ib_executor
+        for field_name in ib_fields:
+            cfg_val = getattr(ib_cfg, field_name)
+            tc_val = getattr(tc, f"ib_executor_{field_name}")
+            assert cfg_val == tc_val, (
+                f"IBExecutorConfig.{field_name}={cfg_val!r} != "
+                f"TradingConfig.ib_executor_{field_name}={tc_val!r}"
+            )
+
+
+class TestIBExecutorDefaultsMatch:
+    """When config.yaml has no ib_executor section, both paths produce identical defaults."""
+
+    def test_defaults_match(self):
+        """IBExecutorConfig() defaults must match TradingConfig defaults."""
+        ib_defaults = cfg_dataclasses.IBExecutorConfig()
+        tc_defaults = tc_module.TradingConfig()
+        for f in dataclasses.fields(cfg_dataclasses.IBExecutorConfig):
+            ib_val = getattr(ib_defaults, f.name)
+            tc_val = getattr(tc_defaults, f"ib_executor_{f.name}")
+            assert ib_val == tc_val, (
+                f"Default mismatch: IBExecutorConfig.{f.name}={ib_val!r} != "
+                f"TradingConfig.ib_executor_{f.name}={tc_val!r}"
+            )

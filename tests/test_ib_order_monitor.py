@@ -12,6 +12,8 @@ import pytest
 
 from src.ibkr.order_monitor import OrderMonitor
 
+pytestmark = pytest.mark.ib
+
 
 @dataclass
 class MockOrderInfo:

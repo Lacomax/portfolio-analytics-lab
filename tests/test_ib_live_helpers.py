@@ -46,6 +46,8 @@ from src.ib_live.state_manager import (
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 from tests.conftest import make_position as _make_position_base
 
+pytestmark = pytest.mark.ib
+
 # =============================================================================
 # Helpers — factory functions for test data
 # =============================================================================

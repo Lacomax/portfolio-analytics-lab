@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class ReconcileAction:
     symbol: str
-    action: str  # SYNC | CLOSE_PAPER | ORPHAN_IB
+    action: str  # SYNC | CLOSE_PAPER | ORPHAN_IB | PAPER_ONLY
     details: str = ""
 
 
@@ -34,13 +34,25 @@ def reconcile_positions(
         if in_paper and in_ib:
             actions.append(ReconcileAction(symbol, "SYNC", "Both have position"))
         elif in_paper and not in_ib:
-            actions.append(
-                ReconcileAction(
-                    symbol,
-                    "CLOSE_PAPER",
-                    "IB filled offline — close paper position",
+            pos = paper_positions[symbol]
+            ib_exec = getattr(pos, "ib_execution", None)
+            # Only CLOSE_PAPER if IB entry was actually successful (Bug #39)
+            if ib_exec is None or ib_exec.get("status") == "FAILED":
+                actions.append(
+                    ReconcileAction(
+                        symbol,
+                        "PAPER_ONLY",
+                        "Position was never sent to IB (no ib_execution or FAILED)",
+                    )
                 )
-            )
+            else:
+                actions.append(
+                    ReconcileAction(
+                        symbol,
+                        "CLOSE_PAPER",
+                        "IB filled offline — close paper position",
+                    )
+                )
         elif not in_paper and in_ib:
             actions.append(
                 ReconcileAction(

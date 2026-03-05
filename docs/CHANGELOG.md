@@ -5,6 +5,81 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.112.0 (2026-03-05) — Fix IB entries failing after scan-induced disconnection
+
+### Fixed
+- **IB entry reconnect**: Added `ensure_connected()` before IB entry dispatch in `paper_trader_v4.py`. Scan takes 3-10 min fetching 387+ Yahoo symbols; IB TWS drops connection during idle (Error 1100). Previously, paper entry succeeded but IB entry silently failed every cycle.
+- **`is_operational` socket check**: `IBExecutor.is_operational` now checks `connector.is_connected()` (live TCP socket), not just Python object references. Previously returned `True` even when disconnected (Bug Prevention #34 variant).
+- **Reconciler PAPER_ONLY**: `reconcile_positions()` now emits `PAPER_ONLY` (not `CLOSE_PAPER`) for positions with `ib_execution is None` or `status == "FAILED"`. Prevents false CLOSE_PAPER actions for positions never sent to IB.
+
+### Added
+- 7 new tests: 3 `is_operational` edge cases + 4 reconciler `PAPER_ONLY` scenarios
+
+### Files Changed
+- `paper_trader_v4.py` — pre-entry `ensure_connected()` + FAILED ib_execution on disconnect
+- `src/ib_live/ib_executor.py` — `is_operational` includes `is_connected()` check
+- `src/ib_live/reconciler.py` — `PAPER_ONLY` action for positions never on IB
+- `tests/test_ib_executor.py` — +3 `is_operational` tests
+- `tests/test_reconciler.py` — +4 `PAPER_ONLY` tests, updated 2 existing assertions
+- `docs/BUG_PREVENTION.md` — Pattern #135
+
+## v3.111.0 (2026-03-05) — Test suite optimization + IB status centralization
+
+### Changed
+- **pytest-xdist parallel execution**: Dev loop now runs with `-n auto` (38s vs 98s serial, ~60% faster). Added `ib` marker for unit-only loop (`-m "not slow and not ib"` ~25s).
+- **Entry filter tests consolidated**: 3 files → 1 (`test_core_entry_filters.py`, 171 tests, 0 removed). Deleted `test_entry_filters_dynamic_rr.py` and `test_entry_filters_extended.py`.
+- **Hybrid fetcher tests split**: 1 monolith (2,801 LOC) → 3 files (`test_hybrid_fetcher.py` 90 tests, `test_hybrid_fetcher_utils.py` 42 tests, `test_hybrid_fetcher_batch.py` 13 tests).
+- **IB heartbeat status centralized**: New `src/utils/ib_status.py` with `IbHeartbeatStatus` dataclass and `check_ib_heartbeat()`. Refactored `telegram_daemon.py` and `scripts/serve_dashboard.py` to delegate. Dashboard now properly handles stale heartbeats (was missing).
+
+### Added
+- `src/utils/ib_status.py` — shared IB heartbeat status reader (single source of truth)
+- `tests/test_ib_status.py` — 8 tests for IB heartbeat status module
+- `tests/test_config_parity.py` — 5 IBExecutorConfig parity tests (field mapping + value comparison + default validation)
+- `pytestmark = pytest.mark.ib` on all 11 `test_ib_*.py` files (367 tests)
+- `tests/test_hybrid_fetcher_utils.py` — utility function tests extracted
+- `tests/test_hybrid_fetcher_batch.py` — batch fetch tests extracted
+
+### Metrics
+- Dev loop: 98s → 38s (xdist `-n auto`)
+- Test count: 3,710 → 3,755 (+45 new tests, 0 removed)
+- IB status implementations: 3 (duplicated) → 1 (shared)
+- Config sync validation: +5 IB parity tests
+
+### Files Changed
+- `pyproject.toml` — `-n auto` in addopts, `ib` marker
+- `src/utils/ib_status.py` — NEW: shared IB heartbeat reader
+- `src/utils/__init__.py` — export `IbHeartbeatStatus`, `check_ib_heartbeat`
+- `telegram_daemon.py` — delegate `_check_ib_v4_heartbeat()` to shared module
+- `scripts/serve_dashboard.py` — use `check_ib_heartbeat()` + staleness fix
+- `tests/test_ib_status.py` — NEW: 8 tests
+- `tests/test_config_parity.py` — +5 IBExecutorConfig parity tests
+- `tests/test_core_entry_filters.py` — merged 171 tests from 3 files
+- `tests/test_hybrid_fetcher.py` — split to 3 files (90+42+13 = 145 tests)
+- `tests/test_hybrid_fetcher_utils.py` — NEW: utility tests
+- `tests/test_hybrid_fetcher_batch.py` — NEW: batch tests
+- 11 `tests/test_ib_*.py` files — added `pytestmark = pytest.mark.ib`
+
+---
+
+## v3.110.1 (2026-03-05) — Entry state persistence + IB heartbeat staleness
+
+### Fixed
+- **Entry state persistence**: `save_state()` now runs immediately after each successful entry, not just at cycle end. Previously, if the process was killed mid-scan (e.g., by watchdog after a 4+ hour hang), entries were lost from memory — restart loaded stale state and re-entered the same positions (MET-FUT duplicate entry, 2026-03-05 ~04:10 CET).
+- **IB heartbeat staleness differentiation**: `_check_ib_v4_heartbeat()` now returns `(False, {"status": "stale"})` when heartbeat is >300s old but IB was configured. Previously returned `(False, None)` — indistinguishable from "IB not configured" — causing status bar to flip-flop between 🟢 and ⚫ during long scans.
+- **Status bar stale state**: New 🟡 IB stale indicator for when heartbeat is old but IB was configured. Distinguishes from 🔴 disconnected (fresh heartbeat, TCP down) and ⚫ off (not configured).
+
+### Added
+- Mid-entry heartbeat write after signal processing loop to prevent watchdog staleness during entry processing.
+
+### Files Changed
+- `paper_trader_v4.py` — `save_state()` after each entry + mid-entry heartbeat
+- `telegram_daemon.py` — `_check_ib_v4_heartbeat()` stale branch returns dict
+- `src/telegram/commands_basic.py` — 🟡 IB stale status bar state
+- `tests/test_ib_heartbeat_positions.py` — 2 stale-heartbeat tests
+- `docs/BUG_PREVENTION.md` — Pattern #133
+
+---
+
 ## v3.110.0 (2026-03-05) — Fix overnight market EOD false positive
 
 ### Fixed

@@ -361,12 +361,14 @@ def collect_data() -> dict:
     portfolios = state.get("portfolios", state)
     metadata = state.get("metadata", {})
 
-    # Extract IB data from heartbeat (replaces stale ib_live_v4.json)
-    hb_data = load_json(V4_HEARTBEAT_FILE)
-    ib_exec = hb_data.get("ib_executor", {}) if hb_data else {}
+    # Extract IB data from heartbeat (shared module — single source of truth)
+    from src.utils.ib_status import check_ib_heartbeat
+
+    ib_hb = check_ib_heartbeat(V4_HEARTBEAT_FILE)
+    ib_exec = ib_hb.raw_ib_executor  # non-empty when configured
 
     ib_positions: list[dict] = []
-    ib_connected = bool(ib_exec and ib_exec.get("connected"))
+    ib_connected = ib_hb.connected
 
     # Live positions only available when IB is connected
     if ib_connected:
@@ -413,7 +415,7 @@ def collect_data() -> dict:
         ib_unrealized = 0
 
     # Always show IB portfolio when configured (even if disconnected)
-    if ib_exec:
+    if ib_hb.configured:
         # Collect IB trades: unified executor trades (ib_execution field) +
         # legacy ib_live_v4.json trade history (pre-unification)
         ib_trades: list[dict] = [

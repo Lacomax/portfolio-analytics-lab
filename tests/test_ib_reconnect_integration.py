@@ -33,6 +33,8 @@ from src.ibkr.connector import ConnectionStatus, IBKRConnector
 from src.ibkr.orders import OrderManager
 from src.ibkr.position_bridge import IBPositionBridge
 
+pytestmark = pytest.mark.ib
+
 # =============================================================================
 # Fixtures
 # =============================================================================
@@ -216,9 +218,7 @@ class TestStartOrderMonitor:
             assert result is not None
             # Should have tracked 2 stop orders (AAPL=101, MSFT=102)
             assert monitor_instance.track.call_count == 2
-            track_calls = {
-                call.args[0] for call in monitor_instance.track.call_args_list
-            }
+            track_calls = {call.args[0] for call in monitor_instance.track.call_args_list}
             assert 101 in track_calls
             assert 102 in track_calls
             monitor_instance.start.assert_called_once()

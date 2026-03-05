@@ -14,6 +14,8 @@ import pytest
 
 import telegram_daemon
 
+pytestmark = pytest.mark.ib
+
 
 def _mock_cfg_with_executor(carver_executor: str = "paper") -> MagicMock:
     """Create a mock _cfg with _raw that mirrors config.yaml structure.

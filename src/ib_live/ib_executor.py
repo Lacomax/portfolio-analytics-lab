@@ -67,8 +67,12 @@ class IBExecutor:
 
     @property
     def is_operational(self) -> bool:
-        """Check if IB executor can place/modify orders (connector + order_manager)."""
-        return self._connector is not None and self._order_manager is not None
+        """Check if IB executor can place/modify orders (connector + order_manager + live socket)."""
+        return (
+            self._connector is not None
+            and self._order_manager is not None
+            and self._connector.is_connected()
+        )
 
     def ensure_connected(self) -> bool:
         """Check connection health and reconnect if needed.

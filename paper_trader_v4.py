@@ -871,46 +871,64 @@ class PaperTraderV4:
                             )
                             if entered:
                                 pf_cycle.append(symbol)
+                                self.save_state()  # Persist immediately — protects against process kill
 
                                 # IB executor dispatch for dual-tracking portfolios
                                 if self._ib_executor is not None and self.config.get_executor(
                                     pname.upper()
                                 ) in ("ib", "both"):
-                                    ib_result = self._ib_executor.enter(
-                                        symbol=symbol,
-                                        direction=signal_item.get("direction", "long"),
-                                        shares=signal_item.get("shares", 0),
-                                        entry_price=signal_item.get("entry_price", 0.0),
-                                        stop_loss=signal_item.get("stop_loss", 0.0),
-                                        target=signal_item.get("target", 0.0),
-                                        signal=signal_item,
-                                    )
-                                    pos = portfolio.positions.get(symbol)
-                                    if pos and ib_result.success:
-                                        pos.ib_execution = {
-                                            "fill_price": ib_result.fill_price,
-                                            "fill_shares": ib_result.fill_shares,
-                                            "commission": ib_result.commission,
-                                            "parent_order_id": (ib_result.order_ids or {}).get(
-                                                "parent"
-                                            ),
-                                            "stop_order_id": (ib_result.order_ids or {}).get("sl"),
-                                            "target_order_id": (ib_result.order_ids or {}).get(
-                                                "tp"
-                                            ),
-                                            "current_stop": signal_item.get("stop_loss", 0.0),
-                                            "status": "OPEN",
-                                        }
-                                    elif pos and not ib_result.success:
-                                        pos.ib_execution = {
-                                            "status": "FAILED",
-                                            "error": ib_result.error,
-                                        }
+                                    # Reconnect if connection dropped during scan (Bug #39)
+                                    if not self._ib_executor.ensure_connected():
+                                        pos = portfolio.positions.get(symbol)
+                                        if pos:
+                                            pos.ib_execution = {
+                                                "status": "FAILED",
+                                                "error": "IB disconnected at entry time",
+                                            }
                                         self._logger.warning(
-                                            "IB entry failed for %s: %s (paper position stands)",
+                                            "IB not connected at entry time for %s"
+                                            " (paper position stands)",
                                             symbol,
-                                            ib_result.error,
                                         )
+                                    else:
+                                        ib_result = self._ib_executor.enter(
+                                            symbol=symbol,
+                                            direction=signal_item.get("direction", "long"),
+                                            shares=signal_item.get("shares", 0),
+                                            entry_price=signal_item.get("entry_price", 0.0),
+                                            stop_loss=signal_item.get("stop_loss", 0.0),
+                                            target=signal_item.get("target", 0.0),
+                                            signal=signal_item,
+                                        )
+                                        pos = portfolio.positions.get(symbol)
+                                        if pos and ib_result.success:
+                                            pos.ib_execution = {
+                                                "fill_price": ib_result.fill_price,
+                                                "fill_shares": ib_result.fill_shares,
+                                                "commission": ib_result.commission,
+                                                "parent_order_id": (ib_result.order_ids or {}).get(
+                                                    "parent"
+                                                ),
+                                                "stop_order_id": (ib_result.order_ids or {}).get(
+                                                    "sl"
+                                                ),
+                                                "target_order_id": (ib_result.order_ids or {}).get(
+                                                    "tp"
+                                                ),
+                                                "current_stop": signal_item.get("stop_loss", 0.0),
+                                                "status": "OPEN",
+                                            }
+                                        elif pos and not ib_result.success:
+                                            pos.ib_execution = {
+                                                "status": "FAILED",
+                                                "error": ib_result.error,
+                                            }
+                                            self._logger.warning(
+                                                "IB entry failed for %s: %s"
+                                                " (paper position stands)",
+                                                symbol,
+                                                ib_result.error,
+                                            )
                         else:
                             self._log_decision("SKIP", pname.upper(), symbol, decision.reason)
 
@@ -922,6 +940,9 @@ class PaperTraderV4:
                             e,
                             exc_info=True,
                         )
+
+            # Keep watchdog happy after entry processing
+            self._write_heartbeat("running")
 
             # Save state
             self.save_state()

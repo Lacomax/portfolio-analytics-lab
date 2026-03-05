@@ -23,6 +23,8 @@ import pytest
 
 from src.ib_live.ib_executor import IBExecutor
 
+pytestmark = pytest.mark.ib
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -668,3 +670,74 @@ def test_process_ib_close_requests(tmp_path: Path):
     assert len(requests) == 1
     assert requests[0]["symbol"] == "GLEN"
     assert requests[0]["reason"] == "MANUAL_TELEGRAM"
+
+
+# ---------------------------------------------------------------------------
+# Stale heartbeat returns dict (not None) when IB was configured
+# ---------------------------------------------------------------------------
+
+
+def test_ib_heartbeat_stale_returns_dict(tmp_path: Path):
+    """Stale heartbeat with ib_executor returns (False, {status: stale}), not (False, None)."""
+    # Write a heartbeat that is 10 minutes old (stale)
+    from datetime import timedelta
+
+    import telegram_daemon
+
+    hb_data = {
+        "daemon": "paper_trader_v4",
+        "status": "running",
+        "timestamp": (datetime.now(tz=UTC) - timedelta(minutes=10)).isoformat(),
+        "ib_executor": {
+            "connected": True,
+            "dry_run": False,
+            "positions": [{"symbol": "GLEN", "shares": 100, "unrealized_pnl": 30}],
+            "account": {"gross_position_value": 5000},
+        },
+    }
+    hb_path = tmp_path / "data" / "heartbeat_v4.json"
+    hb_path.parent.mkdir(parents=True, exist_ok=True)
+    hb_path.write_text(json.dumps(hb_data), encoding="utf-8")
+
+    bot = MagicMock(spec=telegram_daemon.TradingTelegramBot)
+    original_method = telegram_daemon.TradingTelegramBot._check_ib_v4_heartbeat
+
+    with patch(
+        "telegram_daemon.Path",
+        side_effect=lambda x: tmp_path / Path(x).name if x == telegram_daemon.__file__ else Path(x),
+    ):
+        connected, info = original_method(bot)
+
+    assert connected is False
+    assert info is not None
+    assert info["status"] == "stale"
+    assert info["positions"] == []  # Don't trust stale positions
+    assert info["account"] == {}  # Don't trust stale account
+
+
+def test_ib_heartbeat_stale_no_ib_returns_none(tmp_path: Path):
+    """Stale heartbeat without ib_executor returns (False, None)."""
+    from datetime import timedelta
+
+    import telegram_daemon
+
+    hb_data = {
+        "daemon": "paper_trader_v4",
+        "status": "running",
+        "timestamp": (datetime.now(tz=UTC) - timedelta(minutes=10)).isoformat(),
+    }
+    hb_path = tmp_path / "data" / "heartbeat_v4.json"
+    hb_path.parent.mkdir(parents=True, exist_ok=True)
+    hb_path.write_text(json.dumps(hb_data), encoding="utf-8")
+
+    bot = MagicMock(spec=telegram_daemon.TradingTelegramBot)
+    original_method = telegram_daemon.TradingTelegramBot._check_ib_v4_heartbeat
+
+    with patch(
+        "telegram_daemon.Path",
+        side_effect=lambda x: tmp_path / Path(x).name if x == telegram_daemon.__file__ else Path(x),
+    ):
+        connected, info = original_method(bot)
+
+    assert connected is False
+    assert info is None

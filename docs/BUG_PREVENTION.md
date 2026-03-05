@@ -1691,3 +1691,38 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
       return False, "Market open"
   ```
 - **Rule**: Any function that compares current time against `close_time` MUST check `market_hours.overnight` first. Overnight sessions wrap midnight — `t >= close_time` means "past close" for daytime markets but "mid-session" for overnight ones. When adding new time-of-day checks, always look at how `is_market_open()` handles the same market.
+
+## 133. Persist State After Each Entry, Not Just Cycle End (v3.110.1)
+
+- **Pattern**: `save_state()` only ran at the end of the scan cycle (~5-10 min). If the process was killed mid-scan (watchdog timeout, crash, battery loss), all entries made during that cycle were lost from disk. On restart, the bot loaded stale state and re-entered the same symbols — creating duplicate positions and confusing `/status` (positions missing until next `save_state()`).
+- **Severity**: HIGH — Duplicate entries risk double exposure. Missing positions in `/status` cause operator confusion and incorrect manual closes.
+- **Root cause**: `save_state()` was at the end of `run_cycle()` (line ~927), but entries happened in a loop above (line ~872). A 4+ hour hang during scan meant entries at 02:57 UTC never persisted — watchdog killed at ~06:10 UTC, restart entered MET-FUT again.
+- **Fix**: Add `self.save_state()` immediately after each successful entry, before IB dispatch:
+  ```python
+  if entered:
+      pf_cycle.append(symbol)
+      self.save_state()  # Persist immediately — protects against process kill
+      # IB executor dispatch follows...
+  ```
+- **Rule**: Any operation that modifies portfolio state (entry, exit, stop modification) should persist to disk immediately, not batch at cycle end. The overhead of an extra `save_state()` (~1ms with FileLock + atomic write) is negligible compared to the risk of losing state on process kill.
+
+## 134. IB Heartbeat Status Must Use Shared Module (v3.111.0)
+
+- **Pattern**: IB heartbeat status logic (read `heartbeat_v4.json`, check age, determine connected/stale/off) was duplicated in `telegram_daemon.py` (`_check_ib_v4_heartbeat()`) and `scripts/serve_dashboard.py` (`collect_data()`). Bugs #129-131 required fixing the same logic in 3+ places. The dashboard copy lacked staleness checking entirely — showing IB as "connected" with 2-hour-old heartbeat data.
+- **Severity**: MEDIUM — Stale heartbeat data displayed as live causes incorrect operator decisions. Divergent logic means fixing one consumer doesn't fix others.
+- **Fix**: Created `src/utils/ib_status.py` with `check_ib_heartbeat()` as the single source of truth. Both consumers delegate to it. Added `IbHeartbeatStatus` frozen dataclass with `configured`, `connected`, `stale`, `status` fields.
+- **Rule**: Any logic that reads `heartbeat_v4.json` for IB status MUST use `check_ib_heartbeat()` from `src/utils/ib_status`. Never inline heartbeat parsing. The shared module handles all edge cases (missing file, corrupt JSON, stale timestamp, timezone-naive timestamps).
+
+## 135. IB Connection Drops During Long Scans (v3.112.0)
+
+- **Pattern**: `ensure_connected()` is called once at cycle start, then the scanner runs for 3-10 minutes (Yahoo batch fetch of 387+ symbols). IB TWS drops the connection during this idle period (Error 1100, idle timeout). By entry time, `IBExecutor.enter()` finds IB disconnected and fails silently. Paper entry succeeds, IB entry never executes — every cycle, every portfolio.
+- **Severity**: HIGH — CARVER with `executor: both` never enters IB positions. No error in logs unless specifically looking for "IB entry failed" warnings. Operator thinks IB is trading when it's not.
+- **Root cause (3 layers)**:
+  1. No `ensure_connected()` before IB entry dispatch (only at cycle start)
+  2. `is_operational` checked object references (`self._connector is not None`) not live socket (`self._connector.is_connected()`) — returned True when disconnected
+  3. Reconciler emitted `CLOSE_PAPER` for positions with `ib_execution is None` or `status == "FAILED"` — positions never sent to IB were flagged for closure
+- **Fix**:
+  1. Added `ensure_connected()` right before the IB entry block in `paper_trader_v4.py`. Fast path (<100ms reqCurrentTime) when connected, slow path (5-30s reconnect) when dropped. If reconnect fails, paper position gets `ib_execution = {"status": "FAILED", "error": "IB disconnected at entry time"}`.
+  2. `is_operational` now checks `connector.is_connected()` for live TCP socket state.
+  3. Reconciler emits `PAPER_ONLY` (not `CLOSE_PAPER`) when `ib_execution is None` or `status == "FAILED"`.
+- **Rule**: Any code that uses IB connection after a long operation (scan, qualification, batch fetch) MUST re-verify connection with `ensure_connected()` before proceeding. Never assume a connection that was alive 5+ minutes ago is still alive. Also: `is_operational`/`is_connected` properties must always delegate to actual socket state, never just check object existence (see also Bug #34).

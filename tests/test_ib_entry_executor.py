@@ -30,6 +30,8 @@ from src.ib_live.trader_state import TraderState
 from src.ibkr.orders import OrderType, TimeInForce
 from src.ibkr.position_bridge import IBPositionBridge
 
+pytestmark = pytest.mark.ib
+
 # =============================================================================
 # Fixtures — reusable test data
 # =============================================================================

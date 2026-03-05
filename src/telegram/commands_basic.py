@@ -564,7 +564,11 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
                     ib_alert = f" COOL {ib_hb['cooling_minutes']}m"
             status_line += f" | \U0001f7e2 IB{ib_dry}{ib_alert}"
     elif ib_hb is not None:
-        status_line += " | \U0001f534 IB disconnected"
+        ib_status = ib_hb.get("status", "disconnected")
+        if ib_status == "stale":
+            status_line += " | \U0001f7e1 IB stale"
+        else:
+            status_line += " | \U0001f534 IB disconnected"
     else:
         status_line += " | \u26ab IB off"
 

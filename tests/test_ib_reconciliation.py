@@ -22,6 +22,8 @@ import pytest
 
 from src.ib_live.reconciliation import import_ib_position, periodic_reconciliation
 
+pytestmark = pytest.mark.ib
+
 # =============================================================================
 # Test Fixtures
 # =============================================================================

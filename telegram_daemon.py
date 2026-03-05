@@ -556,31 +556,23 @@ class TradingTelegramBot:
         """Check if IB executor is connected via paper_trader_v4 heartbeat.
 
         Returns:
-            (is_connected, heartbeat_data) — reads ib_executor section from
-            paper_trader_v4 heartbeat.
+            (is_connected, heartbeat_data) — delegates to shared
+            ``src.utils.ib_status.check_ib_heartbeat()``.
         """
-        hb_path = Path(__file__).parent / "data" / "heartbeat_v4.json"
-        if hb_path.exists():
-            try:
-                hb_data = json.loads(hb_path.read_text(encoding="utf-8"))
-                last_hb = datetime.fromisoformat(hb_data.get("timestamp", ""))
-                if last_hb.tzinfo is None:
-                    last_hb = last_hb.replace(tzinfo=UTC)
-                age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
-                if age_secs < 300:
-                    ib_info = hb_data.get("ib_executor")
-                    if ib_info is not None:
-                        connected = bool(ib_info.get("connected"))
-                        return connected, {
-                            "status": "running" if connected else "disconnected",
-                            "dry_run": ib_info.get("dry_run", False),
-                            "positions": ib_info.get("positions", []) if connected else [],
-                            "account": ib_info.get("account", {}) if connected else {},
-                        }
-            except Exception as e:
-                logger.debug(f"Could not parse V4 heartbeat for IB status: {e}")
+        from src.utils.ib_status import check_ib_heartbeat
 
-        return False, None
+        hb_path = Path(__file__).parent / "data" / "heartbeat_v4.json"
+        ib = check_ib_heartbeat(hb_path)
+        if not ib.configured:
+            return False, None
+        # Map status to legacy "running" string for backward compat
+        legacy_status = "running" if ib.connected else ib.status
+        return ib.connected, {
+            "status": legacy_status,
+            "dry_run": ib.dry_run,
+            "positions": ib.positions,
+            "account": ib.account,
+        }
 
     def _extract_ib_positions(self, state: dict[str, Any]) -> list[dict[str, Any]]:
         """Extract positions from unified IB state (IBPositionBridge format -> flat list).

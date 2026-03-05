@@ -128,6 +128,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `src/ib_live/ib_executor.py` | IBExecutor adapter (IB API behind BaseExecutor) |
 | `src/paper_trading/paper_executor.py` | PaperExecutor adapter (JSON state behind BaseExecutor) |
 | `src/ib_live/reconciler.py` | Startup IB <-> paper position reconciliation |
+| `src/utils/ib_status.py` | **Shared IB heartbeat status reader** (single source of truth) |
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
 | `scripts/dashboard_static/index.html` | Static HTML shell (client-side rendering) |
@@ -236,9 +237,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-05**: v3.110.0 — Fix overnight market EOD false positive: `should_close_for_eod()` naive `t >= close_time` blocked all futures/forex/CFDs during active overnight sessions (84/102 signals showed `~~~~~`). Now checks `market_hours.overnight` flag. +5 tests.
-**2026-03-04**: v3.109.0 — IB auto-reconnect + always-visible IB column: `IBExecutor.is_connected` checks real TCP socket state (was always True). New `ensure_connected()` per-cycle reconnect. Telegram `/status` + dashboard always show IB column when configured (🔴 disconnected vs ⚫ off). Dashboard equity curve persists after IB reset.
-**2026-03-04**: v3.108.0 — Archive ib_live_v4.py + IB fixes: cash formula includes realized P&L, /status IB column shows when connected (not just with positions), dashboard IB→Yahoo symbol mapping via compound key, test isolation for /close IB. Monitor scripts cleaned.
+**2026-03-05**: v3.112.0 — Fix IB entries failing after scan-induced disconnection: `ensure_connected()` before IB entry dispatch (scan takes 3-10 min, TWS drops idle connections). `is_operational` now checks live TCP socket, not just object refs. Reconciler emits `PAPER_ONLY` (not `CLOSE_PAPER`) for positions never sent to IB. +7 tests.
+**2026-03-05**: v3.111.0 — Test suite optimization + IB status centralization: xdist `-n auto` (98s→38s). Entry filter tests 3→1 file (171 tests). Hybrid fetcher tests 1→3 files. New `src/utils/ib_status.py` centralizes heartbeat reading (was duplicated in telegram+dashboard). +5 IBExecutorConfig parity tests. +45 total new tests.
+**2026-03-05**: v3.110.1 — Entry state persistence + IB heartbeat staleness: `save_state()` after each entry (not cycle end) prevents duplicate entries on watchdog kill. IB heartbeat stale (>300s) returns `{status: stale}` not `None` — new 🟡 IB stale indicator. +2 tests.
 
 ---
 
@@ -358,6 +359,9 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 34. **IBExecutor.is_connected must delegate to connector (v3.109.0)**: `self._connector is not None` is always True — must call `connector.is_connected()` for real TCP socket check. Heartbeat inherits this property for status display.
 35. **"Configured" vs "connected" gate (v3.109.0)**: IB column/portfolio must show when `ib_executor` exists in heartbeat (configured), not just when `connected: true`. Historical data (trades, P&L, win rate) doesn't need live connection. Same pattern existed in Telegram, dashboard API, and equity curve JS.
 36. **EOD check must respect overnight flag (v3.110.0)**: `should_close_for_eod()` naive `t >= close_time` marks overnight markets (CME, FOREX, CBOT, etc.) as closed during active sessions. Must check `market_hours.overnight` and use `in_session = (t >= open_time) or (t < close_time)`. Any new time-of-day check must mirror `is_market_open()` logic.
+37. **Persist state after each entry, not cycle end (v3.110.1)**: `save_state()` only at cycle end means entries are lost if process killed mid-scan. Watchdog kill after 4h hang → restart loads stale state → duplicate entries. Always `save_state()` immediately after each successful entry.
+38. **IB heartbeat status must use shared module (v3.111.0)**: All code reading `heartbeat_v4.json` for IB status MUST use `check_ib_heartbeat()` from `src/utils/ib_status`. Never inline heartbeat parsing — duplicated logic caused 5 bugs (dashboard missing staleness check, telegram/dashboard/JS all divergent).
+39. **IB connection drops during long scans (v3.112.0)**: `ensure_connected()` at cycle start doesn't survive 3-10 min Yahoo scan. Must re-verify connection before IB entry dispatch. Also: `is_operational` must check live socket (`connector.is_connected()`), not just object refs. Reconciler must emit `PAPER_ONLY` (not `CLOSE_PAPER`) for positions with `ib_execution is None` or `status == "FAILED"`.
 
 ---
 

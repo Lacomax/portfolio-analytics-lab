@@ -52,6 +52,8 @@ from src.ib_live.exit_executor import (
 from src.ib_live.trader_state import TraderState
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 
+pytestmark = pytest.mark.ib
+
 # =============================================================================
 # Factory helpers for test data
 # =============================================================================

@@ -1,6 +1,10 @@
 """Tests for ibkr/symbol_router.py — Yahoo → IB symbol translation."""
 
+import pytest
+
 from src.core.symbol_registry import parse_symbol
+
+pytestmark = pytest.mark.ib
 
 
 class TestParseSymbolUS:

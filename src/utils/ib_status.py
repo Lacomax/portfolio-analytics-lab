@@ -1,0 +1,123 @@
+"""Shared IB heartbeat status reader — single source of truth.
+
+Centralizes the logic for reading ``data/heartbeat_v4.json`` and
+determining the IB executor status. Previously duplicated in
+``telegram_daemon.py`` and ``scripts/serve_dashboard.py``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+#: Heartbeat older than this is considered stale (seconds).
+STALE_THRESHOLD_SECS: int = 300
+
+
+@dataclass(frozen=True)
+class IbHeartbeatStatus:
+    """Immutable snapshot of IB executor status from heartbeat file."""
+
+    configured: bool = False
+    """True when ``ib_executor`` section exists in heartbeat."""
+
+    connected: bool = False
+    """True when configured AND fresh AND ``connected: true``."""
+
+    stale: bool = False
+    """True when configured but heartbeat age > STALE_THRESHOLD_SECS."""
+
+    status: Literal["connected", "disconnected", "stale", "off"] = "off"
+    """Human-readable status string for UI consumers."""
+
+    dry_run: bool = False
+    """Whether IB executor is in dry-run (paper) mode."""
+
+    positions: list[dict[str, Any]] = field(default_factory=list)
+    """Live IB positions (empty when stale or disconnected)."""
+
+    account: dict[str, Any] = field(default_factory=dict)
+    """IB account summary (empty when stale or disconnected)."""
+
+    raw_ib_executor: dict[str, Any] = field(default_factory=dict)
+    """Raw ``ib_executor`` dict from heartbeat for downstream consumers."""
+
+
+def check_ib_heartbeat(
+    heartbeat_path: Path,
+    stale_threshold: int = STALE_THRESHOLD_SECS,
+) -> IbHeartbeatStatus:
+    """Read heartbeat_v4.json and determine IB status.
+
+    Parameters
+    ----------
+    heartbeat_path:
+        Path to ``heartbeat_v4.json``.
+    stale_threshold:
+        Seconds after which heartbeat is considered stale. Default 300.
+
+    Returns
+    -------
+    IbHeartbeatStatus
+        Immutable status snapshot.
+    """
+    if not heartbeat_path.exists():
+        return IbHeartbeatStatus()
+
+    try:
+        hb_data = json.loads(heartbeat_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.debug("Could not read heartbeat: %s", exc)
+        return IbHeartbeatStatus()
+
+    ib_info = hb_data.get("ib_executor")
+    if ib_info is None:
+        return IbHeartbeatStatus()
+
+    # Parse timestamp to determine freshness
+    try:
+        last_hb = datetime.fromisoformat(hb_data.get("timestamp", ""))
+        if last_hb.tzinfo is None:
+            last_hb = last_hb.replace(tzinfo=UTC)
+        age_secs = (datetime.now(tz=UTC) - last_hb).total_seconds()
+    except (ValueError, TypeError):
+        # Corrupt or missing timestamp — treat as stale
+        age_secs = stale_threshold + 1
+
+    dry_run = bool(ib_info.get("dry_run", False))
+
+    if age_secs < stale_threshold:
+        connected = bool(ib_info.get("connected"))
+        status: Literal["connected", "disconnected", "stale", "off"] = (
+            "connected" if connected else "disconnected"
+        )
+        return IbHeartbeatStatus(
+            configured=True,
+            connected=connected,
+            stale=False,
+            status=status,
+            dry_run=dry_run,
+            positions=ib_info.get("positions", []) if connected else [],
+            account=ib_info.get("account", {}) if connected else {},
+            raw_ib_executor=ib_info,
+        )
+
+    # Stale heartbeat — IB was configured but data is too old
+    return IbHeartbeatStatus(
+        configured=True,
+        connected=False,
+        stale=True,
+        status="stale",
+        dry_run=dry_run,
+        positions=[],
+        account={},
+        raw_ib_executor=ib_info,
+    )

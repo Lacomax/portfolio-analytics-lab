@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.core.executor import ExecutorResult
 from src.ib_live.ib_executor import IBExecutor
+
+pytestmark = pytest.mark.ib
 
 
 def _make_connector(**overrides: object) -> MagicMock:
@@ -151,6 +155,35 @@ class TestIBExecutorEnter:
     def test_is_operational_true_when_both_set(self) -> None:
         executor = _make_executor()
         assert executor.is_operational is True
+
+    def test_is_operational_false_when_connector_disconnected(self) -> None:
+        """Bug #39: is_operational must check live TCP socket, not just object refs."""
+        connector = _make_connector()
+        connector.is_connected.return_value = False
+        executor = _make_executor(connector=connector)
+        assert executor.is_operational is False
+
+    def test_is_operational_false_when_connector_none(self) -> None:
+        executor = IBExecutor(
+            connector=None,
+            order_manager=MagicMock(),
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.is_operational is False
+
+    def test_is_operational_false_when_order_manager_none(self) -> None:
+        executor = IBExecutor(
+            connector=_make_connector(),
+            order_manager=None,
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.is_operational is False
 
 
 class TestIBExecutorModifyStop:

@@ -7,6 +7,8 @@ import pytest
 from src.core.types import Position
 from src.ibkr.position_bridge import IBOrderState, IBPositionBridge
 
+pytestmark = pytest.mark.ib
+
 
 @pytest.fixture
 def sample_position():
