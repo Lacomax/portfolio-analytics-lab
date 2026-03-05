@@ -236,9 +236,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-05**: v3.110.0 — Fix overnight market EOD false positive: `should_close_for_eod()` naive `t >= close_time` blocked all futures/forex/CFDs during active overnight sessions (84/102 signals showed `~~~~~`). Now checks `market_hours.overnight` flag. +5 tests.
 **2026-03-04**: v3.109.0 — IB auto-reconnect + always-visible IB column: `IBExecutor.is_connected` checks real TCP socket state (was always True). New `ensure_connected()` per-cycle reconnect. Telegram `/status` + dashboard always show IB column when configured (🔴 disconnected vs ⚫ off). Dashboard equity curve persists after IB reset.
 **2026-03-04**: v3.108.0 — Archive ib_live_v4.py + IB fixes: cash formula includes realized P&L, /status IB column shows when connected (not just with positions), dashboard IB→Yahoo symbol mapping via compound key, test isolation for /close IB. Monitor scripts cleaned.
-**2026-03-03**: v3.107.0-1 — IB equity fix: heartbeat enriched with IB account data, uses `gross_position_value` for IB equity. Dashboard reads heartbeat_v4.json. v3.107.1: flatten_position exchange routing fix (Error 321), `/close ALL IB` responds in <10s (was 5min).
 
 ---
 
@@ -357,6 +357,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 33. **IB cash includes realized P&L (v3.108.0)**: `cash = 10K + realized - fees - open_position_cost`, NOT just `10K - open_position_cost`. Omitting realized P&L causes cash to go negative after profitable closes, blocking new entries incorrectly.
 34. **IBExecutor.is_connected must delegate to connector (v3.109.0)**: `self._connector is not None` is always True — must call `connector.is_connected()` for real TCP socket check. Heartbeat inherits this property for status display.
 35. **"Configured" vs "connected" gate (v3.109.0)**: IB column/portfolio must show when `ib_executor` exists in heartbeat (configured), not just when `connected: true`. Historical data (trades, P&L, win rate) doesn't need live connection. Same pattern existed in Telegram, dashboard API, and equity curve JS.
+36. **EOD check must respect overnight flag (v3.110.0)**: `should_close_for_eod()` naive `t >= close_time` marks overnight markets (CME, FOREX, CBOT, etc.) as closed during active sessions. Must check `market_hours.overnight` and use `in_session = (t >= open_time) or (t < close_time)`. Any new time-of-day check must mirror `is_market_open()` logic.
 
 ---
 

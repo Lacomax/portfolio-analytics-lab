@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import time
 
 import pytest
+from freezegun import freeze_time
 
 from src.calendar.trading_calendar import (
     MARKET_HOURS,
@@ -107,9 +108,7 @@ class TestGetMarketForSymbol:
 
     # -- US (default) --
 
-    @pytest.mark.parametrize(
-        "symbol", ["AAPL", "MSFT", "GOOGL", "PLTR", "SOXS", "LABD", "HOOD"]
-    )
+    @pytest.mark.parametrize("symbol", ["AAPL", "MSFT", "GOOGL", "PLTR", "SOXS", "LABD", "HOOD"])
     def test_us_symbols(self, symbol):
         assert get_market_for_symbol(symbol) == "US"
 
@@ -129,9 +128,9 @@ class TestMarketHoursDefinitions:
         for market in unique_markets:
             if market == "CRYPTO":
                 continue  # Crypto is 24/7, handled separately
-            assert (
-                market in MARKET_HOURS
-            ), f"Market '{market}' from SYMBOL_MARKET_MAP has no entry in MARKET_HOURS."
+            assert market in MARKET_HOURS, (
+                f"Market '{market}' from SYMBOL_MARKET_MAP has no entry in MARKET_HOURS."
+            )
 
     def test_us_market_hours(self):
         """US market should open at 9:30 and close at 16:00."""
@@ -183,6 +182,49 @@ class TestShouldCloseForEod:
     def test_various_crypto_never_close(self, calendar, symbol):
         should_close, _ = calendar.should_close_for_eod(symbol)
         assert should_close is False
+
+    # -- Overnight markets (CME, FOREX, CBOT_GRAIN) --
+
+    # -- Overnight markets (CME, FOREX, CBOT_GRAIN) --
+    # Note: freeze_time uses UTC; March 4, 2026 is EST (UTC-5, DST starts Mar 8)
+
+    @freeze_time("2026-03-05 03:00:00")  # = 22:00 ET Wednesday
+    def test_cme_overnight_session_not_eod(self, calendar):
+        """CME at 22:00 ET is mid-session (open 18:00, close 17:00) — NOT EOD."""
+        should_close, reason = calendar.should_close_for_eod("ES-FUT")
+        assert should_close is False
+        assert "Market open" in reason
+
+    @freeze_time("2026-03-04 21:35:00")  # = 16:35 ET Wednesday
+    def test_cme_eod_window(self, calendar):
+        """CME at 16:35 ET is 25 min before 17:00 close — in EOD window."""
+        should_close, reason = calendar.should_close_for_eod("ES-FUT", minutes_before_close=30)
+        assert should_close is True
+        assert "closes" in reason.lower() or "CME" in reason
+
+    @freeze_time("2026-03-04 22:30:00")  # = 17:30 ET Wednesday
+    def test_cme_past_close_in_break(self, calendar):
+        """CME at 17:30 ET is in daily maintenance break — market closed."""
+        should_close, reason = calendar.should_close_for_eod("ES-FUT")
+        assert should_close is True
+        assert "closed" in reason.lower()
+
+    @freeze_time("2026-03-04 07:00:00")  # = 02:00 ET Wednesday
+    def test_forex_overnight_not_eod(self, calendar):
+        """Forex at 02:00 ET midweek is in session — NOT EOD."""
+        should_close, _reason = calendar.should_close_for_eod("EURUSD-FX")
+        assert should_close is False
+
+    @freeze_time("2026-03-05 02:00:00")  # = 21:00 ET Wednesday
+    def test_cbot_grain_overnight(self, calendar):
+        """CBOT Grain at 21:00 ET is in evening session (open 20:00) — NOT EOD."""
+        from unittest.mock import patch
+
+        with patch(
+            "src.calendar.trading_calendar.get_market_for_symbol", return_value="CBOT_GRAIN"
+        ):
+            should_close, _reason = calendar.should_close_for_eod("ZC-FUT")
+            assert should_close is False
 
 
 # =============================================================================

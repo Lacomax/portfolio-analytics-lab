@@ -1673,3 +1673,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Same bug in 3 files**: `src/telegram/commands_basic.py`, `scripts/serve_dashboard.py`, and `scripts/dashboard_static/app.js` all had the same `connected`-gated rendering. When fixing visibility logic, always grep for the pattern across ALL consumers — if one file had the bug, the others likely do too.
 - **Rule**: "Configured" means always show with historical data. "Connected" means additionally show live data (open positions, unrealized P&L, real-time price updates). Never hide an entire feature section based on transient connection state. The UI should degrade gracefully: show what is available, annotate what is stale or unavailable.
 - **Related**: Bug #129 (IB column gated on position count), Bug #130 (false `connected` from adapter null check), Bug #124 (IB equity metric selection).
+
+## 132. EOD Check Must Respect Overnight Session Flag (v3.110.0)
+
+- **Pattern**: `should_close_for_eod()` used a naive `if t >= close_time: return True` fallback that assumed daytime sessions. For overnight markets (CME, FOREX, CBOT, NYMEX, COMEX, CFE, ICEEU, NYBOT) where `open_time > close_time` (e.g., 18:00→17:00 ET), any time after 17:00 was flagged as "Market closed" even though the market was in its active overnight session. This blocked 84 of 102 signals with `~~~~~` (cool/EOD) in `/signals` and rejected real entries in `entry_pipeline.py`.
+- **Severity**: HIGH — False EOD detection blocked ALL entries for futures, forex, and CFDs during active trading hours. Every 5-minute scan cycle marked these instruments as closed.
+- **Root cause**: `is_market_open()` (line 665) correctly used `in_session = (t >= open_time) or (t < close_time)` for overnight markets, but `should_close_for_eod()` was written later without the same overnight logic. Classic case of duplicated time-of-day check missing a constraint the original had.
+- **Fix**: Check `market_hours.overnight` before the close/EOD window logic:
+  ```python
+  if market_hours.overnight:
+      in_session = (t >= market_hours.open_time) or (t < close_time)
+      if not in_session:
+          return True, f"Market closed ({market})"
+      # EOD window only in pre-close part of session (t < close_time)
+      if t < close_time and eod_start <= t:
+          return True, f"{market} closes {close_time_str}"
+      return False, "Market open"
+  ```
+- **Rule**: Any function that compares current time against `close_time` MUST check `market_hours.overnight` first. Overnight sessions wrap midnight — `t >= close_time` means "past close" for daytime markets but "mid-session" for overnight ones. When adding new time-of-day checks, always look at how `is_market_open()` handles the same market.

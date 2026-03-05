@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.110.0 (2026-03-05) — Fix overnight market EOD false positive
+
+### Fixed
+- **`should_close_for_eod()` false positive on overnight markets**: Naive `t >= close_time` fallback marked CME, FOREX, CBOT, NYMEX, COMEX, CFE, ICEEU, NYBOT as "Market closed" during active overnight sessions. 84 of 102 signals showed `~~~~~` (cool/EOD), blocking all futures/forex/CFD entries. Now checks `market_hours.overnight` flag and uses correct `in_session = (t >= open_time) or (t < close_time)` logic, matching `is_market_open()`.
+
+### Files Changed
+- `src/calendar/trading_calendar.py` — overnight-aware EOD + close checks in `should_close_for_eod()`
+- `tests/test_trading_calendar.py` — 5 new tests: CME mid-session, CME EOD window, CME maintenance break, Forex overnight, CBOT Grain evening session
+- `docs/BUG_PREVENTION.md` — Added pattern #132: EOD check must respect overnight flag
+
+---
+
 ## v3.109.0 (2026-03-04) — IB auto-reconnect + always-visible IB column
 
 ### Fixed

@@ -831,25 +831,38 @@ class TradingCalendar:
         eod_start_minutes = close_minutes - minutes_before_close
         eod_start = time(eod_start_minutes // 60, eod_start_minutes % 60)
 
-        # Check if we're in the EOD window (last N minutes before close)
-        if eod_start <= t < close_time:
-            # 2026-01-22: Convert close time to user's timezone (Europe/Berlin)
+        # Helper: format close time in user timezone
+        def _format_close_time() -> str:
             close_time_str = close_time.strftime("%H:%M")
             if PYTZ_AVAILABLE and USER_TZ and tz:
                 try:
-                    # Create a datetime with the close time in the market's timezone
                     close_dt = now.replace(
                         hour=close_time.hour,
                         minute=close_time.minute,
                         second=0,
                         microsecond=0,
                     )
-                    # Convert to user's timezone
                     close_dt_local = close_dt.astimezone(USER_TZ)
                     close_time_str = close_dt_local.strftime("%H:%M")
                 except Exception:
                     logger.debug("Timezone conversion fallback for %s", market, exc_info=True)
-            return True, f"{market} closes {close_time_str}"
+            return close_time_str
+
+        # For overnight markets (CME, FOREX, CBOT, etc.), session spans midnight:
+        # in_session = (t >= open_time) or (t < close_time)
+        if market_hours.overnight:
+            in_session = (t >= market_hours.open_time) or (t < close_time)
+            if not in_session:
+                return True, f"Market closed ({market})"
+            # EOD window: only when approaching close_time from within session
+            # (i.e., t is in the pre-close part: t < close_time)
+            if t < close_time and eod_start <= t:
+                return True, f"{market} closes {_format_close_time()}"
+            return False, "Market open"
+
+        # Daytime markets: standard EOD window check
+        if eod_start <= t < close_time:
+            return True, f"{market} closes {_format_close_time()}"
 
         # Also close if market already closed (position somehow still open)
         if t >= close_time:
