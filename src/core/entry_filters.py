@@ -128,9 +128,15 @@ def check_neutral_guard(signal: dict[str, Any]) -> tuple[bool, str]:
 
 
 def get_direction(signal: dict[str, Any]) -> str:
-    """Get trade direction from signal score."""
+    """Get trade direction from signal score.
+
+    Returns "long" for positive scores, "short" for negative,
+    and "long" for zero (neutral guard should block score=0 upstream).
+    """
     score = signal.get("score", 0)
-    return "long" if score > 0 else "short"
+    if score >= 0:
+        return "long"
+    return "short"
 
 
 def apply_vix_score_penalty(

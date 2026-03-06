@@ -282,7 +282,7 @@ class IBKRConnector:
                     self.ib.disconnect()
                     logger.info("IB disconnected (atexit cleanup)")
                 except Exception:
-                    pass  # Best-effort cleanup
+                    logger.debug("atexit cleanup failed", exc_info=True)
 
         atexit.register(_cleanup)
 

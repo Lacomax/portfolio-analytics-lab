@@ -1511,3 +1511,61 @@ class TestEdgeCases:
 
         result = pipeline.enter_position(portfolio, signal)
         assert result is False
+
+
+# =============================================================================
+# Forex JPY min cost (margin-based, not notional)
+# =============================================================================
+
+
+class TestForexJpyMinCost:
+    """Forex min_cost must use margin-based calculation, not raw notional.
+
+    Bug: price_usd * min_lot for USDJPY-FX = 155 * 1000 = $155,000 — absurdly high,
+    blocking all forex entries with < $155K cash.
+    Fix: min_cost = min_lot * (margin_pct / 100) = 1000 * 0.03 = $30.
+    """
+
+    @freeze_time(FROZEN_TIME)
+    def test_jpy_forex_not_blocked_by_notional(self):
+        """USDJPY-FX with $200 cash should NOT be blocked (margin ~$30)."""
+        pipeline = _make_pipeline()
+        portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
+        portfolio.cash = 200.0
+        portfolio.day_start_equity = portfolio.get_equity()
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
+
+        signal = _make_signal(
+            symbol="USDJPY-FX",
+            entry_price=155.0,
+            stop_loss=153.0,
+            target=159.0,
+            atr=1.5,
+        )
+
+        ok, reason = pipeline.check_base_entry_criteria(signal, portfolio)
+        # Should NOT say "Insufficient cash" — $200 > $30 margin
+        if not ok:
+            assert "Insufficient cash" not in reason
+
+    @freeze_time(FROZEN_TIME)
+    def test_eurusd_forex_margin_based_cost(self):
+        """EURUSD-FX min cost should also be margin-based, not price * min_lot."""
+        pipeline = _make_pipeline()
+        portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
+        portfolio.cash = 100.0
+        portfolio.day_start_equity = portfolio.get_equity()
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
+
+        signal = _make_signal(
+            symbol="EURUSD-FX",
+            entry_price=1.08,
+            stop_loss=1.07,
+            target=1.10,
+            atr=0.008,
+        )
+
+        ok, reason = pipeline.check_base_entry_criteria(signal, portfolio)
+        # $100 cash > $30 margin (1000 * 3%) — should NOT be insufficient
+        if not ok:
+            assert "Insufficient cash" not in reason

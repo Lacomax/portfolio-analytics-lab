@@ -259,7 +259,9 @@ class CfdIndexScorer(UnifiedSignalScorer):
         details["ibs_modifier"] = ibs_modifier
 
         # BB bandwidth squeeze: narrowing bands signal imminent mean reversion
-        bb_width = row["bb_width"] if not np.isnan(row.get("bb_width", np.nan)) else 0.0
+        bb_width = (
+            row["bb_width"] if "bb_width" in row.index and not np.isnan(row["bb_width"]) else 0.0
+        )
         bb_width_history = df["bb_width"].dropna()
         if len(bb_width_history) >= 20 and bb_width > 0:
             bb_width_pctl = float((bb_width_history < bb_width).mean() * 100)

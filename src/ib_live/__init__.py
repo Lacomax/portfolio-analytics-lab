@@ -10,5 +10,4 @@ Modules:
 - scanner: Signal scanning + entry orchestration
 - entry_executor: IB order placement + sizing + fill
 - exit_executor: Trailing stops, exits, partials, rolls
-- status_printer: print_status CLI output
 """

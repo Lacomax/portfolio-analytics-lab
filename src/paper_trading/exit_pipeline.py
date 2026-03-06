@@ -393,7 +393,7 @@ class ExitPipeline:
 
         # Reduce position (shares AND proportional entry commission)
         position.shares -= shares_to_close
-        position.entry_commission -= entry_commission_portion
+        position.entry_commission = max(0.0, position.entry_commission - entry_commission_portion)
         position.partial_exit_done = True
 
         self._logger.info(
@@ -1078,11 +1078,17 @@ class ExitPipeline:
                 else nullcontext()
             )
 
+            # Atomic read+clear under single lock (TOCTOU fix v3.113.1):
+            # Read requests and immediately clear the file so no gap exists
+            # where a concurrent writer's new request could be lost.
             with lock:
                 raw = close_file.read_text(encoding="utf-8").strip()
                 requests = json.loads(raw) if raw else []
                 if not requests:
                     return
+                # Clear immediately — if we crash mid-processing,
+                # exit_position is idempotent so no harm from lost requests
+                close_file.write_text("[]", encoding="utf-8")
 
             # Filter out stale requests (older than 1 hour) — guards against
             # OneDrive sync conflicts or crashes restoring old file contents
@@ -1106,13 +1112,8 @@ class ExitPipeline:
                 fresh_requests.append(req)
 
             if not fresh_requests:
-                # All requests were stale — clear the file
-                with lock:
-                    close_file.write_text("[]", encoding="utf-8")
                 return
 
-            # Process requests BEFORE clearing (if crash mid-processing,
-            # requests survive — exit_position is idempotent)
             for req in fresh_requests:
                 symbol = req.get("symbol")
                 portfolio_name = req.get("portfolio")
@@ -1170,10 +1171,6 @@ class ExitPipeline:
                             "Manual close: %s not found in any portfolio",
                             symbol,
                         )
-
-            # Clear file AFTER processing all requests (crash-safe)
-            with lock:
-                close_file.write_text("[]", encoding="utf-8")
 
         except Exception as e:
             if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):

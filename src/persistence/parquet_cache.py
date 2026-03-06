@@ -48,6 +48,7 @@ Updated: 2026-02-05 - P2-13/P2-14 race condition fixes
 
 import json
 import logging
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -125,6 +126,7 @@ class ParquetCache:
 
         # Load freshness metadata
         self._freshness: dict[str, dict[str, str | int]] = self._load_freshness()
+        self._freshness_lock = threading.Lock()
 
     def _ensure_directories(self) -> None:
         """Create cache directories if they don't exist."""
@@ -167,8 +169,10 @@ class ParquetCache:
         temp_path = path.with_suffix(".tmp")
 
         try:
+            with self._freshness_lock:
+                freshness_copy = dict(self._freshness)
             with self._get_freshness_lock(), temp_path.open("w") as f:
-                json.dump(self._freshness, f, indent=2, default=str)
+                json.dump(freshness_copy, f, indent=2, default=str)
             # Atomic rename (works on Windows with Path.replace)
             temp_path.replace(path)
         except Timeout:
@@ -405,7 +409,8 @@ class ParquetCache:
                     # Note: If this fails after parquet rename, the parquet file exists
                     # but will be treated as "stale" on next access, triggering a refetch.
                     # This is the safe failure mode (data loss is impossible, worst case is refetch).
-                    self._freshness[key] = metadata
+                    with self._freshness_lock:
+                        self._freshness[key] = metadata
                     self._save_freshness()
 
                     logger.info(f"Cached {len(df)} bars for {symbol}/{interval}")
@@ -438,7 +443,8 @@ class ParquetCache:
             Datetime of last bar, or None if not cached
         """
         key = self._get_cache_key(symbol, interval)
-        meta = self._freshness.get(key)
+        with self._freshness_lock:
+            meta = self._freshness.get(key)
 
         if meta and "last_bar_timestamp" in meta:
             try:
@@ -465,7 +471,8 @@ class ParquetCache:
             True if cache is stale or missing, False if fresh
         """
         key = self._get_cache_key(symbol, interval)
-        meta = self._freshness.get(key)
+        with self._freshness_lock:
+            meta = self._freshness.get(key)
 
         # No cache exists
         if not meta:
@@ -582,7 +589,9 @@ class ParquetCache:
         # Get date range from freshness metadata
         oldest = None
         newest = None
-        for meta in self._freshness.values():
+        with self._freshness_lock:
+            freshness_snapshot = list(self._freshness.values())
+        for meta in freshness_snapshot:
             try:
                 bar_dt = datetime.fromisoformat(str(meta.get("last_bar_timestamp", "")))
                 if oldest is None or bar_dt < oldest:
@@ -626,8 +635,9 @@ class ParquetCache:
                             if path.exists():  # Re-check after acquiring lock
                                 path.unlink()
                                 deleted += 1
-                            if key in self._freshness:
-                                del self._freshness[key]
+                            with self._freshness_lock:
+                                if key in self._freshness:
+                                    del self._freshness[key]
                     except Timeout:
                         logger.warning(
                             f"Timeout acquiring lock for {symbol}/{interval} during clear"
@@ -642,9 +652,10 @@ class ParquetCache:
                         if path.exists():  # Re-check after acquiring lock
                             path.unlink()
                             deleted += 1
-                        key = name
-                        if key in self._freshness:
-                            del self._freshness[key]
+                        with self._freshness_lock:
+                            key = name
+                            if key in self._freshness:
+                                del self._freshness[key]
                 except Timeout:
                     logger.warning(f"Timeout acquiring lock for {name} during clear")
 
@@ -679,7 +690,8 @@ class ParquetCache:
             except OSError:
                 pass  # Lock file may still be held
 
-        self._freshness = {}
+        with self._freshness_lock:
+            self._freshness = {}
         self._save_freshness()
 
         return deleted

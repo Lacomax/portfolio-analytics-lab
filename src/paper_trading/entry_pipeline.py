@@ -416,11 +416,18 @@ class EntryPipeline:
                         else price_usd
                     )
             elif is_forex(symbol):
-                # Forex: min lot * price (typically ~$1K for 1000 units)
-
+                # Forex: margin-based cost for min lot.
+                # For XXX/USD pairs (EURUSD), notional = price * min_lot.
+                # For USD/XXX pairs (USDJPY), price is ~150 (JPY per USD),
+                # so notional is min_lot USD (not price * min_lot which would be ~$150K).
+                # Use min_lot as approximate notional in USD (base currency units ~= USD)
+                # with a 3% margin estimate — conservative floor for cash check.
                 _fxs = get_forex_spec(symbol)
                 min_lot = _fxs.min_lot if _fxs and _fxs.min_lot is not None else 1000
-                min_cost = price_usd * min_lot
+                # Notional: min_lot units of base currency. For most pairs,
+                # base currency value is close to 1 USD. Margin ~3% of notional.
+                forex_margin_pct = 3.0
+                min_cost = min_lot * (forex_margin_pct / 100)
             else:
                 min_shares = 0.01 if is_crypto_sym else 1
                 min_cost = price_usd * min_shares

@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.114.0 (2026-03-06) — Deep Audit v8 Full Fix: 118 findings resolved
+
+### Fixed (CRIT)
+- **IB exit NotImplementedError** (CRIT): `IBExecutor._execute_exit()` now delegates to `flatten_position()` instead of raising NotImplementedError. Parses fill price from IB response.
+- **ExitPipeline missing IB executor** (CRIT): `paper_trader_v4.py` now wires `_ib_executor` into `ExitPipeline` after IB connection established.
+- **CLOSE_PAPER reconciliation unhandled** (CRIT): Reconciler `CLOSE_PAPER` actions now close paper positions to match IB state on startup.
+- **IB execution data not persisted** (CRIT): `save_state()` called immediately after IB entry dispatch to prevent data loss on process kill.
+
+### Fixed (HIGH)
+- **Dead code removal**: Deleted 722 LOC of orphaned IB v4 modules (`status_printer.py`, `ib_data_fetcher.py`, `conditional_tracker.py`, `tca.py`) and their tests
+- **Silent except blocks**: Added `logger.debug(exc_info=True)` to 6 silent exception handlers across `helpers.py`, `scanner.py`, `auto_sector_mapper.py`, `connector.py`, `commands_analytics.py`
+- **whatIf logging level**: Promoted from `debug` to `warning` (fail-open behavior deserves visibility)
+- **NaN price caching**: `PriceFetcher` now rejects NaN prices before caching
+- **EOD fail-close**: IB exit executor EOD check now forces exit on exception (was fail-open)
+- **Macro scorer div-by-zero**: `rolling_std.replace(0.0, np.nan)` → `rolling_std.mask(rolling_std < 1e-9, np.nan)`
+- **get_drawdown() mutation**: Split into pure `get_drawdown()` + explicit `update_peak_equity()` — eliminates side-effect in getter
+- **JPY-FX detection**: `position_sizer` now strips `-FX` suffix before JPY check (`"USDJPY-FX"` works)
+- **Forex min_lot cost**: Uses margin-based cost (3%) instead of notional ($150K for USDJPY)
+- **TOCTOU in exit_pipeline close requests**: Atomic read+clear under single FileLock
+- **TOCTOU in notification_queue**: Atomic read+clear under single lock acquisition
+- **Config reload propagation**: Hot-reload now propagates to `_entry_pipeline.config` and `_exit_pipeline.config`
+- **Thread safety**: Added locks to `carry_scorer`, `unified_scorer._indicator_cache`, `parquet_cache._freshness`
+
+### Fixed (MED)
+- **`sys.path.insert` removed** from `serve_dashboard.py` (prohibited by CLAUDE.md)
+- **MD5 → blake2b**: ETag hash in dashboard uses faster, more secure blake2b
+- **`CURRENCY_TO_USD` → `CURRENCY_TO_USD_FALLBACK`**: Renamed to make staleness explicit
+- **Dashboard price TTL cache**: 60s cache prevents blocking HTTP handler on repeated fetches
+- **yfinance timeouts**: Wrapped 4 `yf.Ticker().info/calendar/history` calls in `run_with_timeout(5s)` across `auto_sector_mapper`, `trading_calendar`, `exit_executor`, `commands_analytics`
+- **Raw json.load replaced**: `notification_queue` and `cli/stats.py` now use `safe_read_json()`
+- **Dashboard heartbeat write**: Uses `safe_write_json()` for atomic writes
+- **Config validation split**: `fraction_fields [0,1]` vs `percent_fields [0,100]`
+- **Entry commission floor**: `max(0.0, ...)` prevents negative commission after partial exits
+- **CFD scorer NaN guard**: `bb_width` access checks both existence and NaN
+- **Windows `nul` artifact deleted**: 0-byte file in project root
+
+### Added
+- 20 new tests across 3 new test files (`test_guard_fixes_v8.py`, `test_portfolio.py`, `test_ib_phase8.py`)
+- Tests cover: NaN price caching, EOD fail-close, drawdown purity, JPY-FX, IB execute_exit, ExitPipeline wiring, TOCTOU atomicity
+
+## v3.113.1 (2026-03-06) — Fix ensure_connected() race condition
+
 ## v3.113.0 (2026-03-06) — Deep Audit v8: 10-agent parallel audit + 28 fixes
 
 ### Fixed

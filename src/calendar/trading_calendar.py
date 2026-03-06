@@ -583,8 +583,14 @@ class TradingCalendar:
         try:
             import yfinance as yf
 
-            ticker = yf.Ticker(symbol)
-            cal = ticker.calendar
+            from src.utils.timeout import run_with_timeout
+
+            cal = run_with_timeout(
+                lambda: yf.Ticker(symbol).calendar,
+                timeout=5.0,
+                default=None,
+                label=f"earnings({symbol})",
+            )
             if (
                 cal is not None
                 and hasattr(cal, "empty")

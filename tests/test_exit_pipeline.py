@@ -152,17 +152,13 @@ class TestExitPosition:
     def test_normal_stock_exit_long(self):
         """Normal long stock exit: position removed, trade created, cash updated."""
         portfolio = _make_portfolio("SMART", 10000.0)
-        pos = _make_position(
-            symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0
-        )
+        pos = _make_position(symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0)
         portfolio.positions["AAPL"] = pos
         portfolio.cash -= 150.0 * 10  # 8500 cash
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
 
-        result = pipeline.exit_position(
-            portfolio, "AAPL", "TARGET", exit_price_override=160.0
-        )
+        result = pipeline.exit_position(portfolio, "AAPL", "TARGET", exit_price_override=160.0)
 
         assert result is True
         assert "AAPL" not in portfolio.positions
@@ -195,9 +191,7 @@ class TestExitPosition:
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
 
-        result = pipeline.exit_position(
-            portfolio, "TSLA", "STOP_LOSS", exit_price_override=180.0
-        )
+        result = pipeline.exit_position(portfolio, "TSLA", "STOP_LOSS", exit_price_override=180.0)
 
         assert result is True
         trade = portfolio.trades[0]
@@ -221,9 +215,7 @@ class TestExitPosition:
 
         pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
 
-        result = pipeline.exit_position(
-            portfolio, "MES-FUT", "TARGET", exit_price_override=5050.0
-        )
+        result = pipeline.exit_position(portfolio, "MES-FUT", "TARGET", exit_price_override=5050.0)
 
         assert result is True
         trade = portfolio.trades[0]
@@ -302,9 +294,7 @@ class TestExitPosition:
         portfolio.cash -= 2200.0
 
         pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
-        pipeline.exit_position(
-            portfolio, "MNQ-FUT", "TARGET", exit_price_override=18100.0
-        )
+        pipeline.exit_position(portfolio, "MNQ-FUT", "TARGET", exit_price_override=18100.0)
 
         trade = portfolio.trades[0]
         # P&L = (18100 - 18000) * 1 * 2.0 = 200
@@ -322,16 +312,12 @@ class TestPartialExitPosition:
     def test_partial_50pct_stock(self):
         """50% partial exit: shares reduced, trade is_partial=True."""
         portfolio = _make_portfolio("SMART", 10000.0)
-        pos = _make_position(
-            symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0
-        )
+        pos = _make_position(symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0)
         portfolio.positions["AAPL"] = pos
         portfolio.cash -= 150.0 * 10
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
-        result = pipeline.partial_exit_position(
-            portfolio, "AAPL", 5.0, "PARTIAL_PROFIT"
-        )
+        result = pipeline.partial_exit_position(portfolio, "AAPL", 5.0, "PARTIAL_PROFIT")
 
         assert result is True
         # Position still exists with reduced shares
@@ -349,9 +335,7 @@ class TestPartialExitPosition:
     def test_partial_cash_returned_for_long_stock(self):
         """Partial exit returns correct cash for long stock position."""
         portfolio = _make_portfolio("SMART", 10000.0)
-        pos = _make_position(
-            symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0
-        )
+        pos = _make_position(symbol="AAPL", entry_price=150.0, shares=10, current_price=160.0)
         portfolio.positions["AAPL"] = pos
         portfolio.cash = 8500.0  # after buying 10 shares at 150
 
@@ -527,9 +511,7 @@ class TestCheckSmartExits:
 
     def test_partial_exit_triggered_at_threshold(self):
         """Partial exit fires when P&L exceeds SMART partial threshold."""
-        config = _make_config(
-            smart=SmartConfig(partial_exit_pct=1.5, partial_exit_fraction=0.5)
-        )
+        config = _make_config(smart=SmartConfig(partial_exit_pct=1.5, partial_exit_fraction=0.5))
         portfolio = _make_portfolio("SMART")
         # Position with +2.0% profit (above 1.5% threshold)
         pos = _make_position(
@@ -591,9 +573,7 @@ class TestCheckSmartExits:
 
     def test_trailing_stop_moved_to_breakeven_after_partial(self):
         """After SMART partial exit, trailing stop moves to entry price (long)."""
-        config = _make_config(
-            smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5)
-        )
+        config = _make_config(smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5))
         portfolio = _make_portfolio("SMART")
         pos = _make_position(
             symbol="AAPL",
@@ -749,9 +729,7 @@ class TestCheckHybridExits:
 
     def test_crypto_delegates_to_smart_exits(self):
         """HYBRID crypto symbols delegate to check_smart_exits."""
-        config = _make_config(
-            smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5)
-        )
+        config = _make_config(smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5))
         portfolio = _make_portfolio("HYBRID")
         pos = _make_position(
             symbol="BTC-USD",
@@ -800,9 +778,7 @@ class TestCheckCarverExits:
 
     def test_carver_partial_exit_triggered(self):
         """CARVER partial exit uses SMART threshold."""
-        config = _make_config(
-            smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5)
-        )
+        config = _make_config(smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5))
         portfolio = _make_portfolio("CARVER")
         pos = _make_position(
             symbol="AAPL",
@@ -850,9 +826,7 @@ class TestUpdatePosition:
     def test_no_eod_for_crypto(self):
         """Crypto symbols skip the EOD check entirely."""
         portfolio = _make_portfolio("SMART")
-        pos = _make_position(
-            symbol="BTC-USD", entry_price=60000.0, current_price=61000.0
-        )
+        pos = _make_position(symbol="BTC-USD", entry_price=60000.0, current_price=61000.0)
         portfolio.positions["BTC-USD"] = pos
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
@@ -1231,9 +1205,7 @@ class TestCfdEodClose:
     def test_eod_close_for_cfd_jp_market(self):
         """CFD index position is closed when should_close_for_eod returns True."""
         portfolio = _make_portfolio("SMART")
-        pos = _make_position(
-            symbol="IBJP225-CFD", entry_price=38000.0, current_price=38100.0
-        )
+        pos = _make_position(symbol="IBJP225-CFD", entry_price=38000.0, current_price=38100.0)
         portfolio.positions["IBJP225-CFD"] = pos
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
@@ -1251,9 +1223,7 @@ class TestCfdEodClose:
     def test_friday_close_for_cfd(self):
         """CFD index position triggers Friday close when in window."""
         portfolio = _make_portfolio("SMART")
-        pos = _make_position(
-            symbol="IBJP225-CFD", entry_price=38000.0, current_price=38100.0
-        )
+        pos = _make_position(symbol="IBJP225-CFD", entry_price=38000.0, current_price=38100.0)
         portfolio.positions["IBJP225-CFD"] = pos
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
@@ -1312,3 +1282,76 @@ class TestCfdEodClose:
         # With price below stop, should get TRAILING_STOP exit
         assert reason is not None
         assert "STOP" in reason
+
+
+class TestCloseRequestsTOCTOU:
+    """Verify close_requests.json read+clear is atomic under single lock."""
+
+    def test_exit_pipeline_toctou_atomic(self, tmp_path):
+        """Read and clear happen under the same lock acquisition.
+
+        After process_close_requests finishes, the file should be empty
+        (cleared inside the lock) and processing should have happened.
+        No gap between read and clear where concurrent writes could be lost.
+        """
+        portfolio = _make_portfolio("SMART")
+        pos = _make_position(symbol="AAPL", current_price=155.0)
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.scanner.get_current_price.return_value = 155.0
+
+        close_file = tmp_path / "close_requests.json"
+        close_file.write_text(
+            json.dumps(
+                [
+                    {
+                        "symbol": "AAPL",
+                        "portfolio": "smart",
+                        "requested_at": datetime.now(tz=UTC).isoformat(),
+                    }
+                ]
+            )
+        )
+
+        lock_acquisitions = []
+
+        # Track how many times the lock context is entered
+        # to verify read+clear happens in a SINGLE acquisition
+        try:
+            import filelock as _fl
+
+            class TrackingLock(_fl.FileLock):
+                def __enter__(self):
+                    lock_acquisitions.append("acquire")
+                    return super().__enter__()
+
+            with (
+                patch("src.paper_trading.exit_pipeline.Path", return_value=close_file),
+                patch("src.paper_trading.exit_pipeline.filelock") as mock_fl,
+            ):
+                mock_fl.FileLock = TrackingLock
+                mock_fl.Timeout = _fl.Timeout
+                with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", True):
+                    pipeline.process_close_requests()
+        except ImportError:
+            # filelock not installed — fall back to verifying behavior without lock tracking
+            with patch("src.paper_trading.exit_pipeline.Path", return_value=close_file):
+                with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", False):
+                    pipeline.process_close_requests()
+
+        # The position should have been closed
+        assert "AAPL" not in portfolio.positions
+        assert len(portfolio.trades) == 1
+
+        # The file should have been cleared (inside the lock, atomically with read)
+        remaining = json.loads(close_file.read_text())
+        assert remaining == []
+
+        # If filelock was available, only ONE lock acquisition should have happened
+        # (read+clear in same `with lock:` block, not separate acquisitions)
+        if lock_acquisitions:
+            assert len(lock_acquisitions) == 1, (
+                f"Expected 1 lock acquisition (atomic read+clear), got {len(lock_acquisitions)}"
+            )

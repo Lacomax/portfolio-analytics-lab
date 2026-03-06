@@ -9,7 +9,7 @@ Constants:
     BULL_ETFS           - Bull leveraged ETF symbols
     SECTOR_MAP          - Symbol-to-sector mapping for concentration limits
     SECTOR_CORRELATIONS - Leveraged ETF sector correlation data
-    CURRENCY_TO_USD     - Exchange suffix to USD conversion rates
+    CURRENCY_TO_USD_FALLBACK - Exchange suffix to USD conversion rates (stale fallback)
 
 Functions:
     get_price_in_usd()  - Convert local currency price to USD
@@ -138,7 +138,8 @@ SECTOR_CORRELATIONS: dict[str, dict[str, str | int]] = {
 # Last updated: 2026-02-06. Review quarterly or when position sizing seems off.
 # Most complete version: from paper_trader_v4.py (includes .JO, .SN, .BA)
 
-CURRENCY_TO_USD: dict[str, float] = {
+# Fallback rates — stale, use live FX when available
+CURRENCY_TO_USD_FALLBACK: dict[str, float] = {
     # Japanese Yen (1 JPY ~ 0.0067 USD at ~150 JPY/USD)
     ".T": 0.0067,
     # Hong Kong Dollar (1 HKD ~ 0.128 USD at ~7.8 HKD/USD)
@@ -176,7 +177,7 @@ CURRENCY_TO_USD: dict[str, float] = {
 
 
 def validate_currency_rates(live_rates: dict[str, float], threshold_pct: float = 5.0) -> list[str]:
-    """Compare static CURRENCY_TO_USD rates against live rates.
+    """Compare static CURRENCY_TO_USD_FALLBACK rates against live rates.
 
     Pure function (no I/O). Caller is responsible for fetching live rates.
 
@@ -188,7 +189,7 @@ def validate_currency_rates(live_rates: dict[str, float], threshold_pct: float =
         List of warning strings for any rates drifting beyond threshold.
     """
     warnings: list[str] = []
-    for suffix, static_rate in CURRENCY_TO_USD.items():
+    for suffix, static_rate in CURRENCY_TO_USD_FALLBACK.items():
         if suffix in live_rates:
             live = live_rates[suffix]
             if static_rate <= 0:

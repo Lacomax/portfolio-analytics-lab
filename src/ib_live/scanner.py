@@ -1099,7 +1099,7 @@ def scan_and_enter(ctx: ScanContext) -> dict[str, Any]:
         try:
             ctx.heartbeat_fn()
         except Exception:
-            pass
+            _log.debug("batch heartbeat failed", exc_info=True)
 
     # ── Process fetched data & score ────────────────────────────────
     for tf, tf_symbols in by_timeframe.items():

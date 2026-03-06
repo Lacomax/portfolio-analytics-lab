@@ -65,8 +65,8 @@ def _rolling_zscore(series: pd.Series, window: int = ZSCORE_WINDOW) -> pd.Series
     rolling_mean = series.rolling(window=window).mean()
     rolling_std = series.rolling(window=window).std()
 
-    # Replace zero std with NaN to avoid inf
-    rolling_std = rolling_std.replace(0.0, np.nan)
+    # Replace zero/near-zero std with NaN to avoid division-by-zero
+    rolling_std = rolling_std.mask(rolling_std < 1e-9, np.nan)
 
     zscore = (series - rolling_mean) / rolling_std
     zscore = zscore.fillna(0.0)

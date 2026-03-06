@@ -122,9 +122,10 @@ def validate_config(config: dict[str, Any]) -> None:
         errors.append(f"indicators.bollinger_std must be > 0, got {bollinger_std}")
 
     # =========================================================================
-    # PERCENTAGE RANGE VALIDATION (0 to 1)
+    # FRACTION RANGE VALIDATION (0 to 1)
+    # These config values are stored as fractions (e.g. 0.15 = 15%).
     # =========================================================================
-    percentage_fields = [
+    fraction_fields = [
         (
             "positions.max_position_pct",
             config.get("positions", {}).get("max_position_pct"),
@@ -137,7 +138,6 @@ def validate_config(config: dict[str, Any]) -> None:
             "crypto.correlation_threshold",
             config.get("crypto", {}).get("correlation_threshold"),
         ),
-        ("carver.atr_risk_pct", config.get("carver", {}).get("atr_risk_pct")),
         ("carver.max_position_pct", config.get("carver", {}).get("max_position_pct")),
         (
             "entry.min_efficiency_ratio",
@@ -145,12 +145,28 @@ def validate_config(config: dict[str, Any]) -> None:
         ),
     ]
 
-    for path, value in percentage_fields:
+    for path, value in fraction_fields:
         if value is not None:
             if not isinstance(value, (int, float)):
                 errors.append(f"{path} must be a number, got {type(value).__name__}: {value}")
             elif not 0 <= value <= 1:
                 errors.append(f"{path} must be between 0 and 1, got {value}")
+
+    # =========================================================================
+    # PERCENTAGE RANGE VALIDATION (0 to 100)
+    # These config values are stored as whole percentages (e.g. 1.0 = 1%),
+    # and the code divides by 100 when using them as multipliers.
+    # =========================================================================
+    percent_fields = [
+        ("carver.atr_risk_pct", config.get("carver", {}).get("atr_risk_pct")),
+    ]
+
+    for path, value in percent_fields:
+        if value is not None:
+            if not isinstance(value, (int, float)):
+                errors.append(f"{path} must be a number, got {type(value).__name__}: {value}")
+            elif not 0 <= value <= 100:
+                errors.append(f"{path} must be between 0 and 100, got {value}")
 
     # =========================================================================
     # VIX THRESHOLDS ORDER VALIDATION (must be ascending)

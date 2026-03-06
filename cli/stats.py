@@ -22,6 +22,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.utils.file_io import safe_read_json
+
 # =============================================================================
 # SYMBOL CLASSIFICATION
 # =============================================================================
@@ -144,10 +146,9 @@ def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
         print(f"Error: {data_file} not found")
         sys.exit(1)
 
-    try:
-        data = json.loads(data_file.read_text())
-    except json.JSONDecodeError as e:
-        print(f"Error: Failed to parse {data_file}: {e}")
+    data = safe_read_json(str(data_file), default=None)
+    if data is None:
+        print(f"Error: Failed to parse {data_file}")
         sys.exit(1)
 
     pf_name_map = {

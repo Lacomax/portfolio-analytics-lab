@@ -7,6 +7,7 @@ Thread-safe implementation with TTL-based caching.
 """
 
 import logging
+import math
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
@@ -161,6 +162,10 @@ class PriceFetcher:
                     return None
 
                 price = float(hist["Close"].iloc[-1])
+                # Guard: NaN prices must not be cached (Bug Prevention #11)
+                if math.isnan(price):
+                    logger.warning("NaN price for %s, not caching", symbol)
+                    return None
                 # Update cache (thread-safe)
                 with self._lock:
                     self._cache[symbol] = (price, datetime.now(tz=UTC))

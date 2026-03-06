@@ -128,9 +128,22 @@ class Portfolio:
                 positions_value += p.shares * (2 * p.entry_price - p.current_price) * p.multiplier
         return self.cash + positions_value
 
-    def get_drawdown(self) -> float:
+    def update_peak_equity(self) -> None:
+        """Ratchet peak_equity upward if current equity exceeds it.
+
+        Call this before get_drawdown() wherever the old mutation side-effect
+        was expected (e.g., in the main trading loop, before serialization).
+        """
         equity = self.get_equity()
         self.peak_equity = max(self.peak_equity, equity)
+
+    def get_drawdown(self) -> float:
+        """Calculate current drawdown percentage from peak_equity.
+
+        Pure getter — does NOT mutate peak_equity. Call update_peak_equity()
+        first if you need the ratchet effect.
+        """
+        equity = self.get_equity()
         if self.peak_equity > 0:
             return ((self.peak_equity - equity) / self.peak_equity) * 100
         return 0.0
@@ -180,6 +193,7 @@ class Portfolio:
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dict - IDENTICAL JSON schema as v3 for compatibility."""
+        self.update_peak_equity()
         equity = self.get_equity()
         total_pnl = equity - self.initial_capital
         # Exclude partial exits from win/loss count to avoid inflating win rate

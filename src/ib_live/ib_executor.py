@@ -465,8 +465,34 @@ class IBExecutor:
         exit_price: float,
         **ctx: Any,
     ) -> ExecutorResult:
-        """Internal exit logic -- placeholder for Phase 2."""
-        raise NotImplementedError("IBExecutor._execute_exit -- connect in Phase 2")
+        """Internal exit logic — delegates to flatten_position()."""
+        success, msg = self.flatten_position(symbol)
+        if success:
+            # Parse fill price from "Filled @ X.XX" message
+            fill_price = exit_price  # fallback to software price
+            if "Filled @" in msg:
+                try:
+                    fill_price = float(msg.split("Filled @ ")[1])
+                except (IndexError, ValueError):
+                    pass
+            logger.info("IB exit %s: %s (reason=%s)", symbol, msg, reason)
+            return ExecutorResult(
+                success=True,
+                fill_price=fill_price,
+                fill_shares=shares,
+                commission=0.0,  # IB reports commission async
+                order_ids=None,
+                error=None,
+            )
+        logger.warning("IB exit failed %s: %s (reason=%s)", symbol, msg, reason)
+        return ExecutorResult(
+            success=False,
+            fill_price=None,
+            fill_shares=None,
+            commission=0.0,
+            order_ids=None,
+            error=msg,
+        )
 
     def shutdown(self) -> None:
         """Clean shutdown of thread pool."""

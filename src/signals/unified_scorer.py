@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -296,6 +297,7 @@ class UnifiedSignalScorer:
 
         # Indicator cache for repeated calculations (M2)
         self._indicator_cache: dict[int, pd.DataFrame] = {}
+        self._cache_lock = threading.Lock()
 
         # Cross-asset macro scorer (AUDUSD-FX only)
         self._macro_scorer = MacroScorer()
@@ -330,7 +332,8 @@ class UnifiedSignalScorer:
 
     def clear_cache(self) -> None:
         """Clear the indicator cache (M2). Useful for testing or memory management."""
-        self._indicator_cache.clear()
+        with self._cache_lock:
+            self._indicator_cache.clear()
 
     def _validate_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
         """
@@ -418,8 +421,9 @@ class UnifiedSignalScorer:
         cache_key = 0
         if use_cache:
             cache_key = self._get_cache_key(df, symbol)
-            if cache_key in self._indicator_cache:
-                return self._indicator_cache[cache_key].copy()
+            with self._cache_lock:
+                if cache_key in self._indicator_cache:
+                    return self._indicator_cache[cache_key].copy()
 
         # EMAs
         df["ema_fast"] = df["close"].ewm(span=self.ema_fast, adjust=False).mean()
@@ -530,11 +534,12 @@ class UnifiedSignalScorer:
 
         # Store in cache (M2)
         if use_cache:
-            # Limit cache size to prevent memory issues
-            # 100 entries = ~100 symbols * ~50KB each = ~5MB max memory usage
-            if len(self._indicator_cache) > 100:
-                self._indicator_cache.clear()
-            self._indicator_cache[cache_key] = df.copy()
+            with self._cache_lock:
+                # Limit cache size to prevent memory issues
+                # 100 entries = ~100 symbols * ~50KB each = ~5MB max memory usage
+                if len(self._indicator_cache) > 100:
+                    self._indicator_cache.clear()
+                self._indicator_cache[cache_key] = df.copy()
 
         return df
 

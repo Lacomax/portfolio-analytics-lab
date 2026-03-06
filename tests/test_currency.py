@@ -246,9 +246,9 @@ class TestFallbackRates:
 
         config_defaults = CurrencyConfig()
         for suffix, rate in FALLBACK_RATES.items():
-            assert (
-                suffix in config_defaults.rates
-            ), f"Fallback suffix {suffix} not in CurrencyConfig defaults"
+            assert suffix in config_defaults.rates, (
+                f"Fallback suffix {suffix} not in CurrencyConfig defaults"
+            )
             assert config_defaults.rates[suffix] == rate, (
                 f"Rate mismatch for {suffix}: "
                 f"fallback={rate}, config_default={config_defaults.rates[suffix]}"
@@ -308,20 +308,19 @@ class TestConfigIntegration:
         for suffix, rate in FALLBACK_RATES.items():
             assert suffix in cfg.currency.rates, f"Config missing suffix {suffix}"
             assert cfg.currency.rates[suffix] == pytest.approx(rate, rel=0.01), (
-                f"Rate mismatch for {suffix}: "
-                f"config={cfg.currency.rates[suffix]}, fallback={rate}"
+                f"Rate mismatch for {suffix}: config={cfg.currency.rates[suffix]}, fallback={rate}"
             )
 
 
 class TestBackwardCompatibility:
     """Test that src/core re-exports still work (for backtests)."""
 
-    def test_core_constants_still_has_currency_to_usd(self):
-        """src/core/constants.py CURRENCY_TO_USD must still exist."""
-        from src.core.constants import CURRENCY_TO_USD
+    def test_core_constants_still_has_currency_to_usd_fallback(self):
+        """src/core/constants.py CURRENCY_TO_USD_FALLBACK must still exist."""
+        from src.core.constants import CURRENCY_TO_USD_FALLBACK
 
-        assert isinstance(CURRENCY_TO_USD, dict)
-        assert len(CURRENCY_TO_USD) >= 10
+        assert isinstance(CURRENCY_TO_USD_FALLBACK, dict)
+        assert len(CURRENCY_TO_USD_FALLBACK) >= 10
 
     def test_core_package_reexports_get_price_in_usd(self):
         """src.core re-exports get_price_in_usd from src.utils.currency."""

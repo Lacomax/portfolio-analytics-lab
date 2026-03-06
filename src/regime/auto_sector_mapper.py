@@ -164,9 +164,15 @@ def auto_map_sector(symbol: str) -> str | None:
         # Lazy import to avoid circular dependency
         import yfinance as yf
 
-        # Fetch ticker metadata
-        ticker = yf.Ticker(symbol)
-        info = ticker.info
+        from src.utils.timeout import run_with_timeout
+
+        # Fetch ticker metadata (with timeout to prevent blocking on slow responses)
+        info = run_with_timeout(
+            lambda: yf.Ticker(symbol).info,
+            timeout=5.0,
+            default=None,
+            label=f"sector_map({symbol})",
+        )
 
         if not info:
             logger.warning(f"Empty info for {symbol}, cannot auto-map")
@@ -257,7 +263,7 @@ def get_cache_info() -> dict[str, int | float]:
             disk_data = safe_read_json(str(_DISK_CACHE_FILE), default={}) or {}
             disk_size = len(disk_data)
         except Exception:
-            pass
+            logger.debug("sector cache stats failed", exc_info=True)
     return {
         "size": len(_sector_cache),
         "valid": valid,

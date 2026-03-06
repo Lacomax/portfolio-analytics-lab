@@ -21,7 +21,6 @@ import json
 import logging
 import re
 import subprocess
-import sys
 import threading
 import time
 import webbrowser
@@ -30,9 +29,8 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.utils.file_io import safe_read_json
+from src.utils.file_io import safe_read_json, safe_write_json
 
 DATA_DIR = PROJECT_ROOT / "data"
 STATE_FILE = DATA_DIR / "paper_trading_v4.json"
@@ -265,6 +263,35 @@ def calc_heat(positions: list, equity: float) -> float:
 
 # ── Live price helpers ───────────────────────────────────────────────────
 
+_price_cache: dict[str, float] = {}  # symbol -> USD price
+_price_cache_ts: float = 0.0
+_price_cache_lock = threading.Lock()
+_PRICE_TTL = 60.0  # seconds
+
+
+def _get_cached_prices(symbols: list[str]) -> dict[str, float]:
+    """Fetch live prices with a 60s TTL cache to avoid blocking HTTP handlers."""
+    global _price_cache_ts
+    now = time.time()
+    with _price_cache_lock:
+        if now - _price_cache_ts < _PRICE_TTL and all(s in _price_cache for s in symbols):
+            return {s: _price_cache[s] for s in symbols if s in _price_cache}
+
+    try:
+        from src.core.symbol_registry import get_price_in_usd
+        from src.utils.price_fetcher import fetch_live_prices
+
+        raw = fetch_live_prices(symbols)
+        live = {s: get_price_in_usd(p, s) for s, p in raw.items()}
+    except Exception as e:
+        logging.getLogger(__name__).warning("Live price fetch failed: %s", e, exc_info=True)
+        return {}
+
+    with _price_cache_lock:
+        _price_cache.update(live)
+        _price_cache_ts = now
+    return live
+
 
 def _calc_position_value(positions: list) -> float:
     """Sum position values (margin-aware).
@@ -310,15 +337,7 @@ def _refresh_live_prices(portfolios: dict, ib_positions: list) -> None:
     if not syms:
         return
 
-    try:
-        from src.core.symbol_registry import get_price_in_usd
-        from src.utils.price_fetcher import fetch_live_prices
-
-        raw = fetch_live_prices(list(syms))
-        live = {s: get_price_in_usd(p, s) for s, p in raw.items()}
-    except Exception as e:
-        logging.getLogger(__name__).warning("Live price refresh failed: %s", e, exc_info=True)
-        return
+    live = _get_cached_prices(list(syms))
 
     if not live:
         return
@@ -621,8 +640,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             data = collect_data()
             json_bytes = json.dumps(data, default=str).encode("utf-8")
 
-            # ETag from MD5 of JSON content
-            etag = '"' + hashlib.md5(json_bytes).hexdigest()[:16] + '"'
+            # ETag from blake2b of JSON content (faster + more secure than MD5)
+            etag = '"' + hashlib.blake2b(json_bytes, digest_size=16).hexdigest() + '"'
             if self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
@@ -680,7 +699,7 @@ def _heartbeat_loop(port: int) -> None:
                 "pid": os.getpid(),
                 "port": port,
             }
-            HEARTBEAT_FILE.write_text(json.dumps(data), encoding="utf-8")
+            safe_write_json(str(HEARTBEAT_FILE), data)
         except Exception:
             logging.getLogger(__name__).debug("Failed to write dashboard heartbeat", exc_info=True)
         time.sleep(30)

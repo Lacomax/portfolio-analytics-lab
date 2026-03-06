@@ -161,7 +161,7 @@ def prequalify_contracts(
             try:
                 heartbeat_fn()
             except Exception:
-                pass
+                _log.debug("heartbeat write failed", exc_info=True)
 
     # Retry failed symbols once after 2s (handles transient IB timeouts)
     # Skip retry if we aborted early — secdefil is down, retrying is pointless
@@ -240,7 +240,7 @@ def whatif_check(
                 return False, warn
         return True, ""
     except Exception as e:
-        _log.debug("whatIf check failed: %s", e)
+        _log.warning("whatIf check failed: %s", e)
         return True, ""  # Fail open -- let real order try
 
 

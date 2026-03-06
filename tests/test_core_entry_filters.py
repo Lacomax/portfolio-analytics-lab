@@ -129,9 +129,13 @@ class TestGetDirection:
     def test_negative_score_short(self):
         assert get_direction({"score": -50}) == "short"
 
-    def test_zero_score_short(self):
-        """Zero → short (0 is not > 0)."""
-        assert get_direction({"score": 0}) == "short"
+    def test_zero_score_long(self):
+        """Zero → long (safe default; neutral guard blocks score=0 upstream)."""
+        assert get_direction({"score": 0}) == "long"
+
+    def test_missing_score_long(self):
+        """Missing score defaults to 0 → long."""
+        assert get_direction({}) == "long"
 
 
 class TestCheckExcluded:

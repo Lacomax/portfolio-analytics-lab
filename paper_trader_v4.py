@@ -411,6 +411,8 @@ class PaperTraderV4:
                 self.config.ib_executor_host,
                 self.config.ib_executor_port,
             )
+            # Wire IB executor into exit pipeline for IB-backed exits
+            self._exit_pipeline._ib_executor = self._ib_executor
 
             # Reconcile IB positions against paper state
             try:
@@ -449,6 +451,22 @@ class PaperTraderV4:
                             )
                             if action.action == "ORPHAN_IB":
                                 all_orphans.append((action.symbol, pname))
+                            # IB closed offline — close paper position to match
+                            if action.action == "CLOSE_PAPER":
+                                pos = portfolio.positions.get(action.symbol)
+                                if pos:
+                                    self._exit_pipeline.exit_position(
+                                        portfolio,
+                                        action.symbol,
+                                        "RECONCILE_CLOSE",
+                                        exit_price_override=pos.current_price or pos.entry_price,
+                                    )
+                                    reconciled_any = True
+                                    self._logger.info(
+                                        "CLOSE_PAPER: closed %s [%s] (IB position gone)",
+                                        action.symbol,
+                                        pname,
+                                    )
                             # Restore ib_execution for SYNC'd positions that lost it
                             if action.action == "SYNC" and action.symbol in portfolio.positions:
                                 pos = portfolio.positions[action.symbol]
@@ -947,6 +965,8 @@ class PaperTraderV4:
                                                 symbol,
                                                 ib_result.error,
                                             )
+                                        # Persist IB execution data immediately (Bug Prevention #37)
+                                        self.save_state()
                         else:
                             self._log_decision("SKIP", pname.upper(), symbol, decision.reason)
 
@@ -987,6 +1007,7 @@ class PaperTraderV4:
             pnl_pct = (total_pnl / portfolio.initial_capital) * 100
             wins = sum(1 for t in portfolio.trades if t.pnl >= 0)
             wr = (wins / len(portfolio.trades) * 100) if portfolio.trades else 0
+            portfolio.update_peak_equity()
             dd = portfolio.get_drawdown()
 
             print(f"\n  [{portfolio.name}]")
@@ -1094,7 +1115,10 @@ class PaperTraderV4:
                         if config_watcher.check_and_reload():
                             self.config = TradingConfig.from_config_yaml()
                             _reload_module_config()
-                            self._logger.info("Config reloaded (TradingConfig + _cfg)")
+                            # Propagate new config to sub-components (v3.113.1)
+                            self._entry_pipeline.config = self.config
+                            self._exit_pipeline.config = self.config
+                            self._logger.info("Config reloaded (TradingConfig + _cfg + pipelines)")
                     except Exception as e:
                         self._logger.error("Config reload error: %s", e)
                     last_config_check = time_module.time()

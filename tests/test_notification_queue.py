@@ -914,3 +914,83 @@ class TestQueueCycle:
         # Verify sent list accumulated
         data = json.loads(tmp_notification_file.read_text(encoding="utf-8"))
         assert len(data["sent"]) == 4  # 3 + 1
+
+
+# =============================================================================
+# TOCTOU atomicity tests
+# =============================================================================
+
+
+class TestUnsentNotificationsAtomic:
+    """Verify unsent notification read+clear is atomic under single lock."""
+
+    def test_notification_queue_atomic(self, tmp_path):
+        """get_unsent_notifications reads and clears under a single lock.
+
+        After calling get_unsent_notifications, the file should be empty
+        and the returned data should contain all valid entries.
+        """
+        from datetime import UTC, datetime
+
+        from src.utils.notification_queue import get_unsent_notifications
+
+        unsent_file = tmp_path / "unsent_notifications.json"
+
+        with patch("src.utils.notification_queue.UNSENT_FILE", unsent_file):
+            # Write some unsent notifications
+            now = datetime.now(tz=UTC).isoformat()
+            data = [
+                {"message": "Test msg 1", "failed_at": now},
+                {"message": "Test msg 2", "failed_at": now},
+            ]
+            unsent_file.write_text(json.dumps(data), encoding="utf-8")
+
+            # Read them — should return both and clear the file
+            result = get_unsent_notifications()
+
+            assert len(result) == 2
+            assert result[0]["message"] == "Test msg 1"
+            assert result[1]["message"] == "Test msg 2"
+
+            # File should be cleared
+            remaining = json.loads(unsent_file.read_text(encoding="utf-8"))
+            assert remaining == []
+
+    def test_notification_queue_atomic_empty_file(self, tmp_path):
+        """Empty unsent file returns empty list without error."""
+        from src.utils.notification_queue import get_unsent_notifications
+
+        unsent_file = tmp_path / "unsent_notifications.json"
+        unsent_file.write_text("[]", encoding="utf-8")
+
+        with patch("src.utils.notification_queue.UNSENT_FILE", unsent_file):
+            result = get_unsent_notifications()
+            assert result == []
+
+    def test_notification_queue_atomic_stale_filtered(self, tmp_path):
+        """Stale notifications (>1h) are filtered out, fresh ones returned."""
+        from datetime import timedelta
+
+        from src.utils.notification_queue import get_unsent_notifications
+
+        unsent_file = tmp_path / "unsent_notifications.json"
+        now = datetime.now(tz=UTC)
+        old = (now - timedelta(hours=2)).isoformat()
+        fresh = now.isoformat()
+
+        data = [
+            {"message": "Old msg", "failed_at": old},
+            {"message": "Fresh msg", "failed_at": fresh},
+        ]
+        unsent_file.write_text(json.dumps(data), encoding="utf-8")
+
+        with patch("src.utils.notification_queue.UNSENT_FILE", unsent_file):
+            result = get_unsent_notifications()
+
+            # Only the fresh one should be returned
+            assert len(result) == 1
+            assert result[0]["message"] == "Fresh msg"
+
+            # File should still be cleared (even stale entries removed)
+            remaining = json.loads(unsent_file.read_text(encoding="utf-8"))
+            assert remaining == []

@@ -115,14 +115,19 @@ def _rescore_symbol(symbol: str, config: TradingConfig, log: logging.Logger) -> 
 
         from src.core.symbol_registry import to_yahoo_ticker
         from src.utils.timeframe import get_timeframe
+        from src.utils.timeout import run_with_timeout
 
         scorer = _get_cached_scorer(symbol, config)
         yahoo_sym = to_yahoo_ticker(symbol)
         tf = get_timeframe(symbol, {})  # No validated_symbols → classification fallback
         period = "60d" if tf in ("4h", "1h") else "5d"
 
-        ticker = yf.Ticker(yahoo_sym)
-        df = ticker.history(period=period, interval=tf)
+        df = run_with_timeout(
+            lambda: yf.Ticker(yahoo_sym).history(period=period, interval=tf),
+            timeout=5.0,
+            default=None,
+            label=f"rescore({symbol})",
+        )
         if df is None or len(df) < 10:
             return 0
 
@@ -675,7 +680,36 @@ def update_position(
                         _log.info("[EOD] %s deferred -- close order pending", symbol)
                     return
         except Exception as e:
-            _log.warning("EOD check error for %s: %s", symbol, e)
+            # Fail-close: EOD exceptions force exit (Bug Prevention #12)
+            _log.warning("EOD check error for %s, forcing exit (fail-close): %s", symbol, e)
+            eod_price = pos.entry_price
+            if get_current_price is not None:
+                fetched = get_current_price(symbol)
+                if fetched > 0:
+                    eod_price = fetched
+            execute_full_exit(
+                bridge=bridge,
+                exit_reason=f"EOD_FAILCLOSE (error: {e})",
+                exit_price=eod_price,
+                positions=positions,
+                trades=trades,
+                recently_closed=recently_closed,
+                state=state,
+                config=config,
+                portfolio_name=portfolio_name,
+                get_contract=get_contract,
+                save_state=save_state,
+                notify=notify,
+                notify_exit=notify_exit,
+                log_decision=log_decision,
+                recalculate_equity=recalculate_equity,
+                order_manager=order_manager,
+                order_monitor=order_monitor,
+                dry_run=dry_run,
+                bracket_order_timeout=bracket_order_timeout,
+                log=_log,
+            )
+            return
 
     # Fetch current price (for normal exit evaluation — trailing, partials, etc.)
     if get_current_price is None:

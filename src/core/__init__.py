@@ -7,7 +7,7 @@ All state is passed in via parameters; all config via TradingConfig.
 
 Modules:
     types           - Position, Trade, PortfolioSnapshot dataclasses
-    constants       - INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD
+    constants       - INVERSE_ETFS, BULL_ETFS, SECTOR_MAP, CURRENCY_TO_USD_FALLBACK
     symbol_registry  - Asset type classification (crypto, leveraged, regional)
     commission      - Commission + spread + slippage calculation
     trading_config  - TradingConfig frozen dataclass with factory methods
@@ -28,7 +28,7 @@ from src.core.commission import (
 from src.core.constants import (
     ALL_LEVERAGED_ETFS,
     BULL_ETFS,
-    CURRENCY_TO_USD,
+    CURRENCY_TO_USD_FALLBACK,
     INVERSE_ETFS,
     SECTOR_CORRELATIONS,
     SECTOR_MAP,
@@ -72,7 +72,7 @@ from src.core.types import ExitDecision, PortfolioSnapshot, Position, Trade
 __all__ = [
     "ALL_LEVERAGED_ETFS",
     "BULL_ETFS",
-    "CURRENCY_TO_USD",
+    "CURRENCY_TO_USD_FALLBACK",
     # Constants
     "INVERSE_ETFS",
     "SECTOR_CORRELATIONS",

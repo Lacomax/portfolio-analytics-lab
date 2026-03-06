@@ -27,6 +27,7 @@ Computes ALL 39 pairs in one batch (one set of 8 Yahoo fetches per 15 min).
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -181,6 +182,7 @@ class CarryScorer:
     def __init__(self) -> None:
         self._pair_cache: dict[str, float] = {}  # symbol -> score
         self._cache_time: float = 0.0
+        self._lock = threading.RLock()
         self._check_rates_staleness()
 
     def get_carry_score(self, symbol: str) -> float:
@@ -188,12 +190,14 @@ class CarryScorer:
         if not is_forex(symbol):
             return 0.0
 
-        now = time.monotonic()
-        if self._pair_cache and (now - self._cache_time) < CACHE_TTL_SECONDS:
-            return self._pair_cache.get(symbol, 0.0)
+        with self._lock:
+            now = time.monotonic()
+            if self._pair_cache and (now - self._cache_time) < CACHE_TTL_SECONDS:
+                return self._pair_cache.get(symbol, 0.0)
 
         self._refresh_all_pairs()
-        return self._pair_cache.get(symbol, 0.0)
+        with self._lock:
+            return self._pair_cache.get(symbol, 0.0)
 
     def _refresh_all_pairs(self) -> None:
         """Batch-fetch cross-asset data, compute scores for all forex pairs."""
@@ -299,8 +303,9 @@ class CarryScorer:
             score = float(np.clip(composite * SCALE_FACTOR, -MAX_SCORE, MAX_SCORE))
             new_cache[sym] = score
 
-        self._pair_cache = new_cache
-        self._cache_time = time.monotonic()
+        with self._lock:
+            self._pair_cache = new_cache
+            self._cache_time = time.monotonic()
 
         n_cross = len(zscores)
         logger.info(

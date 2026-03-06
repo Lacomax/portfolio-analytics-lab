@@ -90,12 +90,25 @@ def get_unsent_notifications() -> list[dict[str, Any]]:
         List of dicts with ``message`` and ``failed_at`` keys.
     """
     try:
-        data: list[dict[str, Any]] = safe_read_json(str(UNSENT_FILE), default=[]) or []
-        if not data:
-            return []
-
-        # Clear the file immediately (caller will re-persist any that fail again)
-        safe_write_json(str(UNSENT_FILE), [])
+        # Atomic read+clear under single lock (TOCTOU fix v3.113.1):
+        # Separate safe_read_json + safe_write_json would release the lock
+        # between read and write, allowing a concurrent persist_unsent to
+        # write a new entry that gets immediately cleared.
+        lock = _get_lock()
+        with lock:
+            data: list[dict[str, Any]] = []
+            if UNSENT_FILE.exists():
+                try:
+                    raw = UNSENT_FILE.read_text(encoding="utf-8").strip()
+                    parsed = json.loads(raw) if raw else []
+                    if isinstance(parsed, list):
+                        data = parsed
+                except (json.JSONDecodeError, OSError) as e:
+                    logger.warning("Unsent file corrupt: %s", e)
+            if not data:
+                return []
+            # Clear immediately while still holding the lock
+            UNSENT_FILE.write_text("[]", encoding="utf-8")
 
         # Filter out stale notifications (older than 1 hour)
         now = datetime.now(tz=UTC)
@@ -618,8 +631,9 @@ def get_daily_summary_data(state_file: Path) -> dict[str, Any] | None:
         if not state_file.exists():
             return None
 
-        with state_file.open(encoding="utf-8") as f:
-            state = json.load(f)
+        state = safe_read_json(str(state_file), default=None)
+        if state is None:
+            return None
 
         summary = {}
 

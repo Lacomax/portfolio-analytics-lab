@@ -251,9 +251,16 @@ async def cmd_analyze(
                 try:
                     import yfinance as yf
 
-                    ticker = yf.Ticker(yahoo_symbol)
-                    info = ticker.info
-                    stock_name = info.get("shortName", info.get("longName", symbol))
+                    from src.utils.timeout import run_with_timeout
+
+                    info = run_with_timeout(
+                        lambda: yf.Ticker(yahoo_symbol).info,
+                        timeout=5.0,
+                        default=None,
+                        label=f"stock_name({symbol})",
+                    )
+                    if info:
+                        stock_name = info.get("shortName", info.get("longName", symbol))
                 except Exception:
                     logger.debug("Stock name lookup failed for %s", symbol, exc_info=True)
             if stock_name and len(stock_name) > 40:
@@ -558,6 +565,7 @@ async def cmd_metrics(
                         except ValueError:
                             trades_per_week = 0
                 except Exception:
+                    logger.debug("trades_per_week calculation failed", exc_info=True)
                     trades_per_week = 0
             else:
                 trades_per_week = 0
