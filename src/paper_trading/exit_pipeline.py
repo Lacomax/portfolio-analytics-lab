@@ -222,6 +222,7 @@ class ExitPipeline:
             target=position.target,
             is_partial=False,
             position_id=pos_id,
+            ib_execution=position.ib_execution,
         )
 
         portfolio.trades.append(trade)
@@ -371,6 +372,7 @@ class ExitPipeline:
             target=position.target,
             is_partial=True,
             position_id=pos_id,
+            ib_execution=position.ib_execution,
         )
 
         portfolio.trades.append(trade)
