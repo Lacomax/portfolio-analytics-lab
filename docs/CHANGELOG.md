@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.114.4 (2026-03-06) — E2E IB flow fixes: symbol mapping + exit sync + equity
+
+### Fixed (CRIT)
+- **flatten_position symbol mismatch**: Searched IB portfolio with Yahoo symbols (`ZC-FUT`, `GLEN.L`, `EURUSD-FX`) but IB uses raw symbols (`ZC`, `GLEN`, `EUR`). Only US stocks matched by coincidence. Now uses `parse_symbol()` to convert Yahoo→IB format.
+- **IB exit orphans on ROLL/SECTOR/MANUAL**: `_sync_ib_exit` was only called from `check_exits` flow. ROLL, SECTOR_MOVE, and MANUAL_TELEGRAM exits skipped IB sync, leaving orphan IB positions. Moved `_sync_ib_exit` inside `exit_position()` to cover all exit paths.
+- **IB equity missing historical P&L**: `exit_position()` and `partial_exit_position()` created Trade records without copying `position.ib_execution`. Telegram/dashboard filtered IB trades by `t.get("ib_execution")`, so all unified executor trades were invisible.
+
+### Added
+- Warning log for IB-backed partial exits (IB stays full, paper reduces shares)
+
 ## v3.114.3 (2026-03-06) — Fix IB direction inversion + rejected order handling
 
 ### Fixed (CRIT)

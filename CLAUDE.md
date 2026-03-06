@@ -236,7 +236,7 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-06**: v3.114.3 — CRIT: IB direction inversion fix. Unified scorer `STRONG_LONG`/`LONG` didn't match exact `"long"` check → ALL IB entries were SELL (inverted). Also: Inactive/Cancelled orders now return `success=False`. +4 tests.
+**2026-03-06**: v3.114.4 — E2E IB flow fixes: flatten_position Yahoo→IB symbol mapping (ZC-FUT→ZC, GLEN.L→GLEN). `_sync_ib_exit` moved inside `exit_position()` (was only called from check_exits → ROLL/SECTOR/MANUAL exits orphaned IB). Trade.ib_execution copied on exit (IB equity history).
 **2026-03-06**: v3.114.0 — Deep Audit v8 Full Fix: 118 findings resolved. 4 CRITs (IB exit NotImplementedError, ExitPipeline missing IB executor, CLOSE_PAPER reconciliation, IB state persistence). 13 HIGHs (dead code 722 LOC, silent excepts, NaN guards, TOCTOU, thread safety, config reload). 11 MEDs (blake2b, yfinance timeouts, safe_json). +20 tests.
 **2026-03-06**: v3.113.0 — Deep Audit v8: 10-agent parallel audit. 7 CRITs fixed (NaN Position bypass, VIX penalty direction, timezone crash, IB entry shares mismatch, scanner fail-open, TOCTOU close requests, heartbeat FileLock). 7 HIGHs fixed (falsy→None checks, silent except logging). 12 config default syncs. 3,761 tests pass. See `findings/AUDIT_2026-03-06.md`.
 
@@ -367,6 +367,9 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 43. **is_operational over-gating (v3.114.1)**: `is_operational` checked `order_manager is not None` but enter()/exit() don't need it. Blocked all IB entries with live connection. Fix: only check connector + socket.
 44. **IB direction inversion (v3.114.3)**: Unified scorer uses `STRONG_LONG`/`LONG`/`SHORT`/`STRONG_SHORT` but `_execute_entry()` matched exact `"long"`/`"buy"`. `"strong_long"` fell through to SELL. Fix: substring match `"long" in direction.lower()`. Always use paper position direction (`_pos.direction`) not raw signal direction.
 45. **IB Inactive orders = success (v3.114.3)**: `Inactive`/`Cancelled` orders returned `success=True`. Fix: check status after `sleep()`, return `success=False` for rejection statuses.
+46. **flatten_position Yahoo vs IB symbol (v3.114.4)**: `flatten_position()` receives Yahoo symbol (`ZC-FUT`, `GLEN.L`) but IB portfolio uses raw (`ZC`, `GLEN`). Only US stocks matched. Fix: `parse_symbol()` to convert before matching.
+47. **_sync_ib_exit must be inside exit_position (v3.114.4)**: Was only called from `check_exits`. ROLL, SECTOR_MOVE, MANUAL_TELEGRAM exits skipped IB sync → orphan IB positions. Fix: call inside `exit_position()` for ALL exit paths.
+48. **Trade.ib_execution not copied on exit (v3.114.4)**: `exit_position()` created Trade without `ib_execution`. IB equity calculation filtered by `t.get("ib_execution")` → all unified trades invisible. Fix: copy from Position to Trade.
 
 ---
 

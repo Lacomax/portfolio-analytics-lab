@@ -1786,3 +1786,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: When IB rejects a MKT order (status `Inactive`, `Cancelled`, `ApiCancelled`), `_execute_entry()` returned `success=True` with the paper price as fallback. This set `ib_execution.status = "OPEN"` for positions that IB never actually opened, causing reconciliation to see "OPEN in paper, not in IB" → `CLOSE_PAPER`.
 - **Fix**: Check `trade.orderStatus.status` after `ib.sleep(3)`. If Inactive/Cancelled/ApiCancelled, return `success=False` with error message.
 - **Rule**: After `placeOrder()` + `sleep()`, always check for rejection statuses before assuming success. Only `Filled`, `Submitted`, `PreSubmitted` indicate the order was accepted.
+
+## 146. flatten_position Yahoo vs IB Symbol Format (v3.114.4)
+
+- **Pattern**: `flatten_position()` received Yahoo-format symbols (`ZC-FUT`, `GLEN.L`, `EURUSD-FX`) but searched `ib.portfolio()` with `item.contract.symbol` which uses IB format (`ZC`, `GLEN`, `EUR`). Only US stocks matched by coincidence since both formats are identical (e.g., `PLTR`).
+- **Fix**: Use `parse_symbol()` from `symbol_router.py` to convert Yahoo→IB format before portfolio matching. Match on both `symbol` and `secType` for precision.
+- **Rule**: IB API always uses raw symbols. Yahoo uses suffixed format. Any function searching IB portfolio must convert Yahoo→IB first. Use `parse_symbol()` which handles ALL types (futures, forex, CFDs, international, crypto).
+
+## 147. IB Exit Sync Must Be Inside exit_position (v3.114.4)
+
+- **Pattern**: `_sync_ib_exit()` was called externally before `exit_position()` only in the `check_exits` flow. ROLL exits, SECTOR_MOVE exits, and MANUAL_TELEGRAM exits called `exit_position()` directly without IB sync, leaving orphan positions on IB.
+- **Fix**: Moved `_sync_ib_exit()` call inside `exit_position()` itself, before the position is removed. Guards (`ib_execution is None` or `status != "OPEN"`) prevent double-sync.
+- **Rule**: Cross-system sync operations must be in the shared exit path (`exit_position`), not sprinkled at call sites. When adding a new exit path, the sync is automatically included.
+
+## 148. Trade.ib_execution Not Copied on Exit (v3.114.4)
+
+- **Pattern**: `exit_position()` created `Trade` records with 14 fields from `Position` but omitted `ib_execution`. Telegram `/status` and dashboard filtered IB trades by `t.get("ib_execution")`, making all unified executor trades invisible. IB equity = $10K + unrealized only.
+- **Fix**: Add `ib_execution=position.ib_execution` to both `exit_position()` and `partial_exit_position()` Trade creation.
+- **Rule**: When a Position exits and becomes a Trade, ALL metadata fields must be copied — especially cross-system tracking fields like `ib_execution`. The Trade is the permanent record; the Position is transient.
