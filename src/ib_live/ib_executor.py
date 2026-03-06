@@ -87,7 +87,18 @@ class IBExecutor:
         if self._connector is None:
             return False
         try:
-            return bool(self._connector.ensure_connected())
+            result = bool(self._connector.ensure_connected())
+            # Verify connection is still alive after ensure_connected
+            actually_connected = self._connector.is_connected()
+            if result and not actually_connected:
+                logger.error(
+                    "BUG: ensure_connected()=True but is_connected()=False! "
+                    "ib=%s, ib.isConnected=%s, needs_reconnect=%s",
+                    self._connector.ib is not None,
+                    self._connector.ib.isConnected() if self._connector.ib else "N/A",
+                    getattr(self._connector, "_needs_reconnect", "N/A"),
+                )
+            return result and actually_connected
         except Exception:
             logger.debug("IBExecutor.ensure_connected() failed", exc_info=True)
             return False
@@ -219,6 +230,18 @@ class IBExecutor:
     ) -> ExecutorResult:
         """Enter position via IB bracket order."""
         if not self.is_operational:
+            # Debug: log WHY is_operational is False after ensure_connected
+            _c = self._connector
+            _ib = _c.ib if _c else None
+            logger.warning(
+                "is_operational=False: connector=%s, order_mgr=%s, "
+                "ib=%s, ib.isConnected=%s, needs_reconnect=%s",
+                _c is not None,
+                self._order_manager is not None,
+                _ib is not None,
+                _ib.isConnected() if _ib else "N/A",
+                getattr(_c, "_needs_reconnect", "N/A"),
+            )
             return ExecutorResult(
                 success=False,
                 fill_price=None,

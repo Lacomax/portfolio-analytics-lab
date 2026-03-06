@@ -499,28 +499,36 @@ class IBKRConnector:
 
         logger.warning("[WARN] Connection not alive, attempting reconnect...")
 
-        # Disconnect cleanly first (cancel subscriptions to avoid Error 322)
+        # Set _reconnecting to suppress _on_disconnected from re-setting
+        # _needs_reconnect during the disconnect+reconnect cycle
+        self._reconnecting = True
         try:
-            if self.ib:
-                self._cancel_active_subscriptions()
-                self.ib.disconnect()
-        except Exception:
-            pass  # Ignore disconnect errors during reconnect
+            # Disconnect cleanly first (cancel subscriptions to avoid Error 322)
+            try:
+                if self.ib:
+                    self._cancel_active_subscriptions()
+                    self.ib.disconnect()
+            except Exception:
+                pass  # Ignore disconnect errors during reconnect
 
-        # Reset state
-        self.ib = None
-        self.status = ConnectionStatus.DISCONNECTED
+            # Reset state
+            self.ib = None
+            self.status = ConnectionStatus.DISCONNECTED
 
-        # Try to reconnect
-        try:
-            result = self.connect()
-            if result and self._data_lost_on_reconnect:
-                logger.warning("[RECONNECT] Data lost (1101/504) — callers should re-verify orders")
-            self._data_lost_on_reconnect = False  # Reset after reconnect attempt
-            return result
-        except IBKRConnectionError as e:
-            logger.error(f"[ERR] Reconnection failed: {e}")
-            return False
+            # Try to reconnect
+            try:
+                result = self.connect()
+                if result and self._data_lost_on_reconnect:
+                    logger.warning(
+                        "[RECONNECT] Data lost (1101/504) — callers should re-verify orders"
+                    )
+                self._data_lost_on_reconnect = False  # Reset after reconnect attempt
+                return result
+            except IBKRConnectionError as e:
+                logger.error(f"[ERR] Reconnection failed: {e}")
+                return False
+        finally:
+            self._reconnecting = False
 
     def reconnect(self) -> bool:
         """
