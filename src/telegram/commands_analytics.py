@@ -1100,6 +1100,32 @@ async def cmd_slippage(
 
             total_fees = entry_fee + exit_fee
 
+            # IB vs Paper slippage (real fill vs Yahoo price)
+            ib_exec = t.get("ib_execution") or {}
+            ib_entry_fill = ib_exec.get("fill_price")
+            ib_entry_paper = ib_exec.get("entry_paper_price", entry_price)
+            ib_exit_fill = ib_exec.get("exit_fill_price")
+            ib_exit_paper = ib_exec.get("exit_paper_price")
+
+            ib_entry_slip_usd = 0.0
+            ib_exit_slip_usd = 0.0
+            has_ib_entry = ib_entry_fill is not None and ib_entry_paper > 0
+            has_ib_exit = (
+                ib_exit_fill is not None and ib_exit_paper is not None and ib_exit_paper > 0
+            )
+
+            if has_ib_entry and ib_entry_fill is not None:
+                if direction == "long":
+                    ib_entry_slip_usd = (ib_entry_fill - ib_entry_paper) * shares * multiplier
+                else:
+                    ib_entry_slip_usd = (ib_entry_paper - ib_entry_fill) * shares * multiplier
+
+            if has_ib_exit and ib_exit_fill is not None and ib_exit_paper is not None:
+                if direction == "long":
+                    ib_exit_slip_usd = (ib_exit_paper - ib_exit_fill) * shares * multiplier
+                else:
+                    ib_exit_slip_usd = (ib_exit_fill - ib_exit_paper) * shares * multiplier
+
             analyzed.append(
                 {
                     "symbol": t.get("symbol", ""),
@@ -1112,6 +1138,10 @@ async def cmd_slippage(
                     "exit_fee": exit_fee,
                     "total_fees": total_fees,
                     "entry_time": t.get("entry_time", ""),
+                    "ib_entry_slip": ib_entry_slip_usd,
+                    "ib_exit_slip": ib_exit_slip_usd,
+                    "has_ib_entry": has_ib_entry,
+                    "has_ib_exit": has_ib_exit,
                 }
             )
 
@@ -1200,7 +1230,20 @@ async def cmd_slippage(
             msg += f"Best hour: {best_hr[0]:02d}:00 ({best_avg:+.3f}%)\n"
             msg += f"Worst hour: {worst_hr[0]:02d}:00 ({worst_avg:+.3f}%)\n"
 
-        msg += "\n<i>Slip=signal vs fill | Fees=entry+exit | Paper excluded</i>"
+        # IB vs Paper slippage section
+        with_ib = [a for a in analyzed if a["has_ib_entry"] or a["has_ib_exit"]]
+        if with_ib:
+            ib_entry_total = sum(a["ib_entry_slip"] for a in with_ib if a["has_ib_entry"])
+            ib_exit_total = sum(a["ib_exit_slip"] for a in with_ib if a["has_ib_exit"])
+            ib_total = ib_entry_total + ib_exit_total
+            n_entry = sum(1 for a in with_ib if a["has_ib_entry"])
+            n_exit = sum(1 for a in with_ib if a["has_ib_exit"])
+            msg += "\n<b>IB vs PAPER (real fill vs Yahoo)</b>\n"
+            msg += f"<code>Entry slip: ${ib_entry_total:+,.1f} ({n_entry} trades)</code>\n"
+            msg += f"<code>Exit slip:  ${ib_exit_total:+,.1f} ({n_exit} trades)</code>\n"
+            msg += f"<code>Total:      ${ib_total:+,.1f}</code>\n"
+
+        msg += "\n<i>Slip=signal vs fill | IB=real vs Yahoo | Paper excluded</i>"
 
         await bot._safe_reply(update, bot._truncate_message(msg))
 

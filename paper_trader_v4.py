@@ -947,6 +947,7 @@ class PaperTraderV4:
                                         if pos and ib_result.success:
                                             pos.ib_execution = {
                                                 "fill_price": ib_result.fill_price,
+                                                "entry_paper_price": _ib_entry,
                                                 "fill_shares": ib_result.fill_shares,
                                                 "commission": ib_result.commission,
                                                 "parent_order_id": (ib_result.order_ids or {}).get(

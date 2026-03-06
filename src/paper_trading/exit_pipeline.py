@@ -139,7 +139,18 @@ class ExitPipeline:
         ib_result = self._ib_executor.exit(symbol, position.shares, reason, exit_price)
         if ib_result.success:
             position.ib_execution["status"] = "CLOSED"
-            self._logger.info("IB exit synced: %s reason=%s", symbol, reason)
+            position.ib_execution["exit_fill_price"] = ib_result.fill_price
+            position.ib_execution["exit_paper_price"] = exit_price
+            position.ib_execution["exit_commission"] = ib_result.commission
+            position.ib_execution["exit_reason"] = reason
+            self._logger.info(
+                "IB exit synced: %s reason=%s ib_fill=%.4f paper=%.4f slippage=%.4f",
+                symbol,
+                reason,
+                ib_result.fill_price or 0.0,
+                exit_price,
+                (ib_result.fill_price or exit_price) - exit_price,
+            )
         else:
             self._logger.warning(
                 "IB exit failed for %s: %s (paper exit proceeds)",

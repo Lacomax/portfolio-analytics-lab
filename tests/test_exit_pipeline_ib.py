@@ -168,6 +168,49 @@ class TestExitPipelineIBExitSync:
 
         ib_executor.exit.assert_called_once_with("AAPL", 10, "TRAILING_STOP", 155.0)
         assert position.ib_execution["status"] == "CLOSED"
+        # TCA fields: IB fill vs paper (Yahoo) price
+        assert position.ib_execution["exit_fill_price"] == 155.0
+        assert position.ib_execution["exit_paper_price"] == 155.0
+        assert position.ib_execution["exit_commission"] == 1.0
+        assert position.ib_execution["exit_reason"] == "TRAILING_STOP"
+
+    def test_exit_captures_ib_slippage(self):
+        """IB exit should capture fill price vs paper price for TCA."""
+        ib_executor = MagicMock()
+        ib_executor.exit.return_value = ExecutorResult(
+            success=True,
+            fill_price=154.80,  # IB fills 20c worse than paper
+            fill_shares=10,
+            commission=1.50,
+            order_ids=None,
+            error=None,
+        )
+
+        position = Position(
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10,
+            stop_loss=148.0,
+            target=160.0,
+        )
+        position.ib_execution = {"status": "OPEN", "current_stop": 148.0}
+
+        from src.paper_trading.exit_pipeline import ExitPipeline
+
+        ep = ExitPipeline.__new__(ExitPipeline)
+        ep._ib_executor = ib_executor
+        ep._logger = MagicMock()
+        # Paper (Yahoo) price is 155.0, IB fills at 154.80
+        ep._sync_ib_exit("AAPL", position, "TARGET", 155.0)
+
+        assert position.ib_execution["exit_fill_price"] == 154.80
+        assert position.ib_execution["exit_paper_price"] == 155.0
+        assert position.ib_execution["exit_commission"] == 1.50
+        # Slippage logged in info message
+        ep._logger.info.assert_called_once()
+        log_msg = ep._logger.info.call_args[0][0]
+        assert "slippage" in log_msg
 
     def test_paper_only_exit_no_ib_call(self):
         """Paper-only position exit should not call IB."""
