@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **117 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **143 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -150,7 +150,6 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `src/signals/carry_scorer.py` | Forex carry + cross-asset momentum scorer (±30, all 39 pairs) |
 | `src/signals/forex_scorer.py` | Forex scorer (Template Method, carry overlay + 0.5x technical) |
 | `src/signals/cfd_scorer.py` | CFD index scorer (Template Method, 3 hooks over UnifiedSignalScorer) |
-| `src/analytics/tca.py` | Transaction cost analysis |
 | `src/risk/var_calculator.py` | VaR/CVaR calculator |
 | `backtests/indicator_optimizer.py` | NSGA-II per-market indicator optimizer (20 params, Spearman + GPU) |
 | `backtests/indicator_optimizer_config.py` | 20-param ranges, constraints, market groups |
@@ -237,9 +236,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-06**: v3.114.1 — Fix IB entries blocked: is_operational no longer requires order_manager. enter()/exit() only need connector+socket. modify_stop() has own guard.
 **2026-03-06**: v3.114.0 — Deep Audit v8 Full Fix: 118 findings resolved. 4 CRITs (IB exit NotImplementedError, ExitPipeline missing IB executor, CLOSE_PAPER reconciliation, IB state persistence). 13 HIGHs (dead code 722 LOC, silent excepts, NaN guards, TOCTOU, thread safety, config reload). 11 MEDs (blake2b, yfinance timeouts, safe_json). +20 tests.
 **2026-03-06**: v3.113.0 — Deep Audit v8: 10-agent parallel audit. 7 CRITs fixed (NaN Position bypass, VIX penalty direction, timezone crash, IB entry shares mismatch, scanner fail-open, TOCTOU close requests, heartbeat FileLock). 7 HIGHs fixed (falsy→None checks, silent except logging). 12 config default syncs. 3,761 tests pass. See `findings/AUDIT_2026-03-06.md`.
-**2026-03-05**: v3.112.0 — Fix IB entries failing after scan-induced disconnection: `ensure_connected()` before IB entry dispatch (scan takes 3-10 min, TWS drops idle connections). `is_operational` now checks live TCP socket, not just object refs. Reconciler emits `PAPER_ONLY` (not `CLOSE_PAPER`) for positions never sent to IB. +7 tests.
 
 ---
 
@@ -365,6 +364,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 40. **NaN in Position dataclass (v3.113.0)**: `Position.__post_init__` must `math.isnan()` guard `entry_price` and `shares`. IEEE 754 NaN bypasses all `<= 0` guards. Corrupt NaN propagates to equity, P&L, sizing.
 41. **VIX penalty direction (v3.113.0)**: `apply_vix_score_penalty()` must dampen magnitude toward zero in BOTH directions. Subtracting from negative scores amplifies them. Test with positive AND negative inputs.
 42. **Falsy checks on optional numerics (v3.113.0)**: `if x:` treats `0.0` as False. Use `if x is not None:` for price, stop_loss, target, trailing_stop, exit_price_override, risk_reward.
+43. **is_operational over-gating (v3.114.1)**: `is_operational` checked `order_manager is not None` but enter()/exit() don't need it. Blocked all IB entries with live connection. Fix: only check connector + socket.
 
 ---
 

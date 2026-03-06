@@ -1295,7 +1295,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 
 **Startup Reconciliation (v3.103.0, updated v3.112.0)**: `src/ib_live/reconciler.py` compares paper vs IB positions on startup. Four outcomes:
 - **SYNC**: paper matches IB — reconciled
-- **CLOSE_PAPER**: paper position has successful `ib_execution` but no IB counterpart — IB filled offline, close paper copy
+- **CLOSE_PAPER**: paper position has successful `ib_execution` but no IB counterpart — IB filled offline, close paper copy. Handled automatically by ExitPipeline (receives `ib_executor` reference, v3.114.0)
 - **PAPER_ONLY** (v3.112.0): paper position was never sent to IB (`ib_execution is None` or `status: "FAILED"`) — leave as paper-only, no action needed
 - **ORPHAN_IB**: IB position not tracked in paper — log warning
 

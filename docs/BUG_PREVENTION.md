@@ -1756,3 +1756,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: `_process_ib_close_requests()` read `ib_close_requests.json` under lock, released lock, processed requests, then re-acquired lock to clear. New requests written by Telegram `/close SYM IB` between the release and re-acquire were silently deleted without being processed.
 - **Fix**: Atomic read + clear under single lock acquisition. Process the snapshot after releasing.
 - **Rule**: Read-then-clear patterns on shared IPC files MUST be atomic under a single lock. Same principle as Bug #13 (TOCTOU single-lock) but for IPC files between processes.
+
+## 141. is_operational Over-Gating Blocks All IB Entries (v3.114.1)
+
+- **Pattern**: `IBExecutor.is_operational` checked `order_manager is not None`, but `enter()` and `exit()` don't use `order_manager` (they use `entry_executor` and `flatten_position`). `paper_trader_v4.py` passes `order_manager=None`. Result: all IB entries/exits blocked even with a live connection.
+- **Fix**: `is_operational` only checks `connector` + live socket. Methods needing `order_manager` have their own guard.
+- **Rule**: `is_operational` should gate on the minimum dependencies for the most common operations (enter/exit). Optional subsystems (order_manager for stop modifications) must guard themselves at the call site, not block the entire executor.
+
+## 142. get_drawdown() Side-Effect Mutation (v3.114.0, Audit v8 Full Fix)
+
+- **Pattern**: `get_drawdown()` mutated `peak_equity` as a side-effect. Callers expected idempotency — calling it twice could yield different results because the first call updated internal state.
+- **Fix**: Split into pure `get_drawdown()` (read-only) + explicit `update_peak_equity()` (mutation).
+- **Rule**: Getter methods (`get_*`) MUST be pure — no side-effects, no state mutation. If a method both reads and writes, split it into a pure getter and an explicit updater. Callers should never fear that reading a value changes internal state.
+
+## 143. Thread-Unsafe Caches in Concurrent Daemon (v3.114.0, Audit v8 Full Fix)
+
+- **Pattern**: `carry_scorer._pair_cache`, `unified_scorer._indicator_cache`, and `parquet_cache._freshness` had no thread locks. Telegram daemon runs concurrent handlers (via `python-telegram-bot` thread pool), causing potential dict mutation during iteration and stale reads.
+- **Fix**: Added `threading.RLock()` to `carry_scorer` and `unified_scorer`, `threading.Lock()` to `parquet_cache`, wrapping all read/write access.
+- **Rule**: Any module-level or instance-level cache dict accessed from Telegram command handlers MUST be protected with a threading lock. The Telegram daemon is multi-threaded — assume concurrent access to all shared state.

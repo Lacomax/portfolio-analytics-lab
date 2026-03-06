@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.114.1 (2026-03-06) — Fix IB entries blocked by order_manager gate
+
+### Fixed
+- **is_operational over-gating** (CRIT): `IBExecutor.is_operational` required `order_manager is not None`, but `paper_trader_v4` passes `order_manager=None`. This blocked ALL IB entries/exits even with live connection. Fix: `is_operational` only checks connector + live socket; `modify_stop()` has its own order_manager guard.
+
 ## v3.114.0 (2026-03-06) — Deep Audit v8 Full Fix: 118 findings resolved
 
 ### Fixed (CRIT)

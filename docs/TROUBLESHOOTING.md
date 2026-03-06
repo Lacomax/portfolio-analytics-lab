@@ -334,6 +334,26 @@ python -c "import json; d=json.load(open('data/paper_trading_v4.json')); [print(
 tail -100 logs/paper_trader_v4.log | grep "PAPER_ONLY"
 ```
 
+### IB entries all fail with "IB not connected" but heartbeat shows connected=true? (v3.114.1)
+```bash
+# Symptom: heartbeat_v4.json shows connected: true, but ALL IB entries fail
+# with "IB not connected" or "IB not operational" errors.
+#
+# Root cause (pre-v3.114.1): is_operational required order_manager to be set,
+# but order_manager is initialized lazily. Entries/exits were blocked even when
+# connector and ib.isConnected() were both True.
+#
+# Diagnostics:
+tail -100 logs/paper_trader_v4.log | grep "is_operational\|IB not connected\|IB not operational"
+
+# Check if connector reports True but entries still fail:
+# Look for: "connector=True, ib.isConnected=True" with subsequent entry failures
+tail -200 logs/paper_trader_v4.log | grep "operational"
+
+# v3.114.1 fix: is_operational no longer requires order_manager for enter/exit.
+# Connection health is determined by connector + ib.isConnected() only.
+```
+
 ### Adaptive Orders Not Filling / MKT Fallback?
 ```bash
 # v3.94.0: Entry orders use IB Adaptive algo (algoStrategy='Adaptive') by default.
