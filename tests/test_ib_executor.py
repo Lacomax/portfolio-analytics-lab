@@ -125,7 +125,8 @@ class TestIBExecutorEnter:
             portfolio_name="CARVER",
         )
         assert executor.is_connected is True
-        assert executor.is_operational is False
+        # v3.114.1: is_operational no longer requires order_manager
+        assert executor.is_operational is True
 
     def test_is_connected_false_when_connector_disconnected(self) -> None:
         """Connector exists but TCP socket is down — is_connected should be False."""
@@ -174,7 +175,8 @@ class TestIBExecutorEnter:
         )
         assert executor.is_operational is False
 
-    def test_is_operational_false_when_order_manager_none(self) -> None:
+    def test_is_operational_true_when_order_manager_none(self) -> None:
+        """v3.114.1: is_operational only needs connector + socket, not order_manager."""
         executor = IBExecutor(
             connector=_make_connector(),
             order_manager=None,
@@ -183,7 +185,19 @@ class TestIBExecutorEnter:
             config=MagicMock(),
             portfolio_name="CARVER",
         )
-        assert executor.is_operational is False
+        assert executor.is_operational is True
+
+    def test_modify_stop_returns_false_when_order_manager_none(self) -> None:
+        """v3.114.1: modify_stop has its own order_manager guard."""
+        executor = IBExecutor(
+            connector=_make_connector(),
+            order_manager=None,
+            order_monitor=None,
+            contract_cache={},
+            config=MagicMock(),
+            portfolio_name="CARVER",
+        )
+        assert executor.modify_stop("AAPL", 145.0) is False
 
 
 class TestIBExecutorModifyStop:
@@ -389,40 +403,42 @@ class TestIBFillCallback:
 
 
 class TestIBExecutorEntryIntegration:
-    def test_execute_entry_delegates_to_entry_executor(self) -> None:
-        """Verify _execute_entry calls the existing entry_executor module."""
-        executor = _make_executor(
-            contract_cache={"AAPL": MagicMock()},
+    """v3.114.2: _execute_entry uses direct MKT order via get_contract + placeOrder."""
+
+    def test_execute_entry_places_mkt_order(self) -> None:
+        """Verify _execute_entry qualifies contract and places MKT order."""
+        mock_contract = MagicMock()
+        mock_contract.secType = "STK"
+        executor = _make_executor(contract_cache={"AAPL": mock_contract})
+
+        # Mock placeOrder to return filled trade
+        mock_trade = MagicMock()
+        mock_trade.order.orderId = 42
+        mock_trade.orderStatus.status = "Filled"
+        mock_trade.orderStatus.avgFillPrice = 150.25
+        executor._connector.ib.placeOrder.return_value = mock_trade
+
+        signal: dict[str, object] = {"symbol": "AAPL", "score": 55}
+        result = executor._execute_entry(
+            "AAPL",
+            "long",
+            10,
+            150.0,
+            145.0,
+            160.0,
+            signal,
         )
+        assert result.success is True
+        assert result.fill_price == 150.25
+        assert result.fill_shares == 10.0
+        assert result.order_ids == {"parent": 42}
+        executor._connector.ib.placeOrder.assert_called_once()
 
-        with patch("src.ib_live.entry_executor.execute_entry") as mock_ee_fn:
-            mock_ee_fn.return_value = (True, None)
-            signal = {
-                "symbol": "AAPL",
-                "score": 55,
-                "atr": 3.0,
-                "stop_loss": 145.0,
-                "target": 160.0,
-            }
-            result = executor._execute_entry(
-                "AAPL",
-                "long",
-                10,
-                150.0,
-                145.0,
-                160.0,
-                signal,
-                state=MagicMock(),
-            )
-            mock_ee_fn.assert_called_once()
-            assert result.success is True
+    def test_execute_entry_contract_failure(self) -> None:
+        """Verify failed contract qualification returns error."""
+        executor = _make_executor(contract_cache={})
 
-    def test_execute_entry_failure_returns_error(self) -> None:
-        """Verify failed entry returns proper ExecutorResult."""
-        executor = _make_executor()
-
-        with patch("src.ib_live.entry_executor.execute_entry") as mock_ee_fn:
-            mock_ee_fn.return_value = (False, None)
+        with patch("src.ib_live.helpers.get_contract", return_value=None):
             signal: dict[str, object] = {"symbol": "AAPL", "score": 55}
             result = executor._execute_entry(
                 "AAPL",
@@ -432,48 +448,51 @@ class TestIBExecutorEntryIntegration:
                 145.0,
                 160.0,
                 signal,
-                state=MagicMock(),
             )
             assert result.success is False
-            assert result.error == "entry_executor rejected"
+            assert "qualify" in (result.error or "").lower()
 
-    def test_execute_entry_extracts_order_ids_from_bridge(self) -> None:
-        """Verify order IDs are extracted from bridge.orders after entry."""
-        executor = _make_executor()
+    def test_execute_entry_dry_run(self) -> None:
+        """Verify dry_run returns success without placing order."""
+        executor = _make_executor(dry_run=True)
+        signal: dict[str, object] = {"symbol": "AAPL", "score": 55}
+        result = executor._execute_entry(
+            "AAPL",
+            "long",
+            10,
+            150.0,
+            145.0,
+            160.0,
+            signal,
+        )
+        assert result.success is True
+        assert result.fill_price == 150.0
+        executor._connector.ib.placeOrder.assert_not_called()
 
-        # Create mock bridge that entry_executor would add
-        bridge = MagicMock()
-        bridge.position.entry_price = 150.2
-        bridge.position.shares = 10
-        bridge.orders.parent_order_id = 100
-        bridge.orders.sl_order_id = 101
-        bridge.orders.tp_order_id = 102
-        bridge.orders.ib_entry_commission = 1.50
+    def test_execute_entry_short_direction(self) -> None:
+        """Verify short direction uses SELL action."""
+        mock_contract = MagicMock()
+        mock_contract.secType = "STK"
+        executor = _make_executor(contract_cache={"AAPL": mock_contract})
 
-        positions: dict[str, object] = {}
+        mock_trade = MagicMock()
+        mock_trade.order.orderId = 43
+        mock_trade.orderStatus.status = "Filled"
+        mock_trade.orderStatus.avgFillPrice = 149.0
+        executor._connector.ib.placeOrder.return_value = mock_trade
 
-        def fake_execute_entry(**kwargs: object) -> tuple[bool, None]:
-            # Simulate entry_executor adding bridge to positions
-            positions["AAPL"] = bridge
-            return (True, None)
-
-        with patch("src.ib_live.entry_executor.execute_entry") as mock_ee_fn:
-            mock_ee_fn.side_effect = fake_execute_entry
-            signal: dict[str, object] = {"symbol": "AAPL", "score": 55, "atr": 3.0}
-            result = executor._execute_entry(
-                "AAPL",
-                "long",
-                10,
-                150.0,
-                145.0,
-                160.0,
-                signal,
-                positions=positions,
-                state=MagicMock(),
-            )
-            assert result.success is True
-            assert result.fill_price == 150.2
-            assert result.fill_shares == 10
-            assert result.commission == 1.50
-            assert result.order_ids == {"parent": 100, "sl": 101, "tp": 102}
-            assert executor._stop_order_ids["AAPL"] == 101
+        signal: dict[str, object] = {"symbol": "AAPL", "score": -55}
+        result = executor._execute_entry(
+            "AAPL",
+            "short",
+            10,
+            150.0,
+            155.0,
+            140.0,
+            signal,
+        )
+        assert result.success is True
+        # Verify SELL action was used
+        call_args = executor._connector.ib.placeOrder.call_args
+        order_arg = call_args[1].get("order", call_args[0][1])
+        assert order_arg.action == "SELL"

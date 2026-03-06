@@ -20,10 +20,6 @@ from src.core.executor import ExecutorResult
 logger = logging.getLogger(__name__)
 
 
-def _noop_log_decision(*args: Any, **kwargs: Any) -> None:
-    """No-op fallback when log_decision_fn is not provided."""
-
-
 class IBExecutor:
     """Execute trades via Interactive Brokers API."""
 
@@ -385,78 +381,117 @@ class IBExecutor:
         signal: dict[str, Any],
         **ctx: Any,
     ) -> ExecutorResult:
-        """Delegate to existing entry_executor.execute_entry()."""
-        from src.ib_live import entry_executor
+        """Place a MKT order to enter a position on IB.
 
-        state = ctx.get("state")
-        if state is None:
+        Uses get_contract() for contract qualification and ib.placeOrder()
+        directly. The paper trader manages stops in software — no IB bracket
+        orders needed here.
+        """
+        if self._connector is None:
             return ExecutorResult(
                 success=False,
                 fill_price=None,
                 fill_shares=None,
                 commission=0.0,
                 order_ids=None,
-                error="IB executor requires state in ctx",
+                error="IB not connected",
             )
 
-        success, _crypto_disabled = entry_executor.execute_entry(
-            symbol=symbol,
-            signal=signal,
-            shares=shares,
-            positions=ctx.get("positions", {}),
-            trades=ctx.get("trades", []),
-            state=state,
-            config=self._config,
-            connector=self._connector,
-            order_manager=self._order_manager,
-            order_monitor=self._order_monitor,
-            contract_cache=self._contract_cache,
-            portfolio_name=self._portfolio_name,
-            dry_run=self._dry_run,
-            positions_lock=self._positions_lock,
-            recently_closed=ctx.get("recently_closed", {}),
-            price_fetcher=ctx.get("price_fetcher"),
-            bracket_order_timeout=self._config.ib_executor_bracket_order_timeout,
-            crypto_disabled_info=(False, ""),
-            notify_entry_fn=ctx.get("notify_entry_fn"),
-            notify_fn=self._notify_fn,
-            log_decision_fn=self._log_decision_fn or _noop_log_decision,
-            save_state_fn=self._save_state_fn or (lambda: None),
-            recalculate_equity_fn=ctx.get("recalculate_equity_fn", lambda: (0, 0)),
-            logger=logger,
-            use_native_trailing=self._config.ib_executor_use_native_trailing,
-            use_real_commissions=True,
-        )
-
-        if success:
-            bridge = ctx.get("positions", {}).get(symbol)
-            order_ids = None
-            if bridge and hasattr(bridge, "orders"):
-                order_ids = {
-                    "parent": bridge.orders.parent_order_id,
-                    "sl": bridge.orders.sl_order_id,
-                    "tp": bridge.orders.tp_order_id,
-                }
-                if bridge.orders.sl_order_id:
-                    self.track_stop_order(symbol, bridge.orders.sl_order_id)
-
+        if self._dry_run:
+            logger.info(
+                "IB DRY RUN entry: %s %s %s shares @ ~%.2f", direction, symbol, shares, entry_price
+            )
             return ExecutorResult(
                 success=True,
-                fill_price=bridge.position.entry_price if bridge else entry_price,
-                fill_shares=float(bridge.position.shares) if bridge else shares,
-                commission=bridge.orders.ib_entry_commission if bridge else 0.0,
-                order_ids=order_ids,
+                fill_price=entry_price,
+                fill_shares=shares,
+                commission=0.0,
+                order_ids=None,
                 error=None,
             )
 
-        return ExecutorResult(
-            success=False,
-            fill_price=None,
-            fill_shares=None,
-            commission=0.0,
-            order_ids=None,
-            error="entry_executor rejected",
-        )
+        try:
+            from src.ib_live.helpers import get_contract
+
+            contract = get_contract(symbol, self._contract_cache, self._connector, logger)
+            if not contract:
+                return ExecutorResult(
+                    success=False,
+                    fill_price=None,
+                    fill_shares=None,
+                    commission=0.0,
+                    order_ids=None,
+                    error=f"Failed to qualify contract for {symbol}",
+                )
+
+            from ib_async import MarketOrder
+
+            action = "BUY" if direction.lower() in ("long", "buy") else "SELL"
+            qty = abs(shares)
+            # IB rejects fractional shares for non-crypto
+            if getattr(contract, "secType", "") != "CRYPTO":
+                qty = int(qty)
+            if qty < 1:
+                return ExecutorResult(
+                    success=False,
+                    fill_price=None,
+                    fill_shares=None,
+                    commission=0.0,
+                    order_ids=None,
+                    error=f"Quantity too small: {qty} shares for {symbol}",
+                )
+
+            order = MarketOrder(action=action, totalQuantity=qty)
+            order.tif = "GTC"
+
+            trade = self._connector.ib.placeOrder(contract, order)
+            logger.info(
+                "IB entry %s: %s %s shares, orderId=%s",
+                symbol,
+                action,
+                qty,
+                trade.order.orderId,
+            )
+
+            # Wait for fill (MKT orders usually fill instantly)
+            self._connector.ib.sleep(3)
+
+            if trade.orderStatus.status == "Filled":
+                fill_price = trade.orderStatus.avgFillPrice
+                logger.info("IB entry filled: %s @ %.2f", symbol, fill_price)
+                return ExecutorResult(
+                    success=True,
+                    fill_price=fill_price,
+                    fill_shares=float(qty),
+                    commission=0.0,  # IB reports async
+                    order_ids={"parent": trade.order.orderId},
+                    error=None,
+                )
+
+            # Order placed but not yet filled
+            logger.info(
+                "IB entry order placed: %s (status: %s)",
+                symbol,
+                trade.orderStatus.status,
+            )
+            return ExecutorResult(
+                success=True,
+                fill_price=entry_price,  # use paper price as fallback
+                fill_shares=float(qty),
+                commission=0.0,
+                order_ids={"parent": trade.order.orderId},
+                error=None,
+            )
+        except Exception as e:
+            logger.error("IB _execute_entry(%s) failed: %s", symbol, e, exc_info=True)
+            return ExecutorResult(
+                success=False,
+                fill_price=None,
+                fill_shares=None,
+                commission=0.0,
+                order_ids=None,
+                error=str(e),
+            )
 
     def _execute_exit(
         self,
