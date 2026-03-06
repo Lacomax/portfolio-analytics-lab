@@ -156,15 +156,34 @@ class IBExecutor:
         so no contract re-qualification needed.  Works for ANY position
         in the account (including manually opened TWS positions).
 
+        Args:
+            symbol: Yahoo-format symbol (e.g. "PLTR", "ZC-FUT", "GLEN.L", "EURUSD-FX")
+
         Returns (success, message).
         """
         if self._connector is None:
             return False, "IB not connected"
         try:
+            # Convert Yahoo symbol to IB symbol for portfolio matching
+            from src.ibkr.symbol_router import parse_symbol
+
+            ib_params = parse_symbol(symbol)
+            ib_sym = ib_params["symbol"]
+            ib_sec_type = ib_params.get("sec_type", "STK")
+
             # Find position in live portfolio
             target = None
             for item in self._connector.ib.portfolio():
-                if item.contract.symbol == symbol and abs(float(item.position)) > 1e-9:
+                contract_sym = item.contract.symbol
+                contract_type = item.contract.secType
+                if abs(float(item.position)) < 1e-9:
+                    continue
+                # Match by IB symbol + security type
+                if contract_sym == ib_sym and contract_type == ib_sec_type:
+                    target = item
+                    break
+                # Fallback: match by original Yahoo symbol (US stocks)
+                if contract_sym == symbol:
                     target = item
                     break
             if target is None:

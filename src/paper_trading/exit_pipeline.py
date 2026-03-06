@@ -169,6 +169,9 @@ class ExitPipeline:
             self._logger.error(f"Invalid exit price {price} for {symbol}, skipping exit")
             return False
 
+        # Sync IB exit for ALL exit paths (ROLL, SECTOR_MOVE, MANUAL, etc.)
+        self._sync_ib_exit(symbol, position, reason, price)
+
         # Commission using core
         commission = calculate_commission(
             position.shares,
@@ -316,6 +319,15 @@ class ExitPipeline:
 
         if shares_to_close >= position.shares:
             return self.exit_position(portfolio, symbol, reason)
+
+        # Warn: IB position remains at full size during partial exits
+        if position.ib_execution is not None and position.ib_execution.get("status") == "OPEN":
+            self._logger.warning(
+                "IB partial exit not synced: %s (paper -%s, IB still full). "
+                "IB flatten on full exit will close all shares.",
+                symbol,
+                shares_to_close,
+            )
 
         # Commission using core
         exit_commission = calculate_commission(
@@ -1006,11 +1018,8 @@ class ExitPipeline:
                 except Exception as e:
                     self._logger.error(f"[{pname}] Error updating {symbol}: {e}", exc_info=True)
 
-            # Execute exits
+            # Execute exits (exit_position handles IB sync internally)
             for symbol, reason, exit_price in symbols_to_exit:
-                # Notify IB executor before paper exit
-                if symbol in portfolio.positions and exit_price is not None:
-                    self._sync_ib_exit(symbol, portfolio.positions[symbol], reason, exit_price)
                 self.exit_position(portfolio, symbol, reason, exit_price)
 
     # =========================================================================
