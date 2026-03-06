@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.114.5 (2026-03-06) — IB TCA slippage tracking
+
+### Added
+- **IB vs Paper price tracking**: Store IB fill prices alongside paper (Yahoo) prices in `ib_execution` dict for both entry and exit
+- New `ib_execution` fields: `entry_paper_price`, `exit_fill_price`, `exit_paper_price`, `exit_commission`, `exit_reason`
+- `/slippage` Telegram command now shows "IB vs PAPER" section comparing real IB fills to Yahoo theoretical prices
+- Enables Transaction Cost Analysis: measure real execution quality vs theoretical paper prices
+- +2 tests (TCA exit sync, slippage capture)
+
+### Files
+- `exit_pipeline.py`, `paper_trader_v4.py`, `commands_analytics.py`, `test_exit_pipeline_ib.py`
+
 ## v3.114.4 (2026-03-06) — E2E IB flow fixes: symbol mapping + exit sync + equity
 
 ### Fixed (CRIT)
@@ -23,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 - +4 tests: STRONG_LONG→BUY, STRONG_SHORT→SELL, Inactive rejection, Cancelled rejection
+
+## v3.114.2 (2026-03-06) — IB entry uses direct MKT order
+
+### Fixed
+- **Rewrote `_execute_entry()`**: Uses direct `placeOrder()` with MKT order instead of deleted `entry_executor` module
+
+### Files
+- `ib_executor.py`
 
 ## v3.114.1 (2026-03-06) — Fix IB entries blocked by order_manager gate
 

@@ -1804,3 +1804,9 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: `exit_position()` created `Trade` records with 14 fields from `Position` but omitted `ib_execution`. Telegram `/status` and dashboard filtered IB trades by `t.get("ib_execution")`, making all unified executor trades invisible. IB equity = $10K + unrealized only.
 - **Fix**: Add `ib_execution=position.ib_execution` to both `exit_position()` and `partial_exit_position()` Trade creation.
 - **Rule**: When a Position exits and becomes a Trade, ALL metadata fields must be copied — especially cross-system tracking fields like `ib_execution`. The Trade is the permanent record; the Position is transient.
+
+## 149. IB TCA Slippage Not Tracked (v3.114.5)
+
+- **Pattern**: `_sync_ib_exit()` discarded `ExecutorResult.fill_price` — only set `status: "CLOSED"`. Entry `fill_price` was saved but `entry_paper_price` (Yahoo) was missing. Exit had no IB fill data at all. This made Transaction Cost Analysis (TCA) impossible: `/slippage` couldn't compare IB fill prices vs paper (Yahoo) prices to measure real slippage.
+- **Fix**: Entry now stores both `fill_price` (IB) and `entry_paper_price` (Yahoo). Exit stores `exit_fill_price`, `exit_paper_price`, `exit_commission`, and `exit_reason` in the `ib_execution` dict. `/slippage` compares IB vs Paper prices for real slippage measurement.
+- **Rule**: Every field in `ExecutorResult` must be persisted in `ib_execution` for downstream TCA analysis. When adding new fields to `ExecutorResult`, always update both the entry and exit persistence paths to store them.

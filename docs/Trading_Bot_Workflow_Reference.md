@@ -49,8 +49,8 @@
 **Unified Executor Architecture (v3.103.0)**: `paper_trader_v4.py` is the sole decision engine.
 Each portfolio has a configurable `executor: paper | ib | both` setting. When `executor: both`,
 entries and exits are dispatched to both `PaperExecutor` (JSON state) and `IBExecutor` (IB API)
-simultaneously. IB-backed positions carry an `ib_execution` dict for TCA tracking (real fill
-prices, commissions, order IDs). `ib_live_v4.py` is **deprecated** (archived to `archive/ib_live_v4.py`, v3.108.0).
+simultaneously. IB-backed positions carry an `ib_execution` dict for TCA tracking (IB fill prices,
+paper/Yahoo prices, commissions, order IDs --- both entry and exit sides). `ib_live_v4.py` is **deprecated** (archived to `archive/ib_live_v4.py`, v3.108.0).
 
 **Key Files**:
 
@@ -1246,7 +1246,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 +--[4b. EXECUTOR DISPATCH (v3.103.0)]----------------------------------------+
 |  Per-portfolio: executor=paper | ib | both                                  |
 |  PaperExecutor: JSON state write | IBExecutor: IB API bracket orders       |
-|  Both: parallel dispatch, ib_execution dict for TCA tracking               |
+|  Both: parallel dispatch, ib_execution dict for TCA (entry+exit fill vs Yahoo) |
 +-----------------------------------------------------------------------------+
   |
   v
@@ -1289,9 +1289,11 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 8. `wait_for_fill()` -- blocks until parent order fills (async safety, Bug Prevention #5)
 9. **Real commission capture (v3.96.0)**: After fill, `get_real_commission()` extracts actual commission from `trade.fills[].commissionReport` (2s timeout, filters IB sentinel 1e308). Overwrites estimated commission on Position when available. Config: `use_real_commissions: true`.
 10. `ExecutorResult` returned with fill_price, fill_shares, commission, order_ids
-11. Paper position updated with `ib_execution` dict (real fill data for TCA tracking)
+11. Paper position updated with `ib_execution` dict (real fill data for TCA tracking). Entry-side fields: `fill_price` (IB), `entry_paper_price` (Yahoo at decision time), `commission`, `order_id`, `status`
 12. Track stop order in OrderMonitor (Layer 2)
 13. Write state to `data/paper_trading_v4.json` (unified state file)
+
+**Exit-side TCA (v3.114.4)**: When `_sync_ib_exit()` runs inside `exit_position()`, the `ib_execution` dict is enriched with exit-side fields: `exit_fill_price` (IB), `exit_paper_price` (Yahoo at exit time), `exit_commission`. This enables full round-trip TCA: entry slippage = `fill_price - entry_paper_price`, exit slippage = `exit_fill_price - exit_paper_price`. The `ib_execution` dict is copied from Position to Trade on exit so historical TCA data is preserved in the trade log.
 
 **Startup Reconciliation (v3.103.0, updated v3.112.0)**: `src/ib_live/reconciler.py` compares paper vs IB positions on startup. Four outcomes:
 - **SYNC**: paper matches IB — reconciled
