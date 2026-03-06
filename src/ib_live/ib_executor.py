@@ -67,12 +67,12 @@ class IBExecutor:
 
     @property
     def is_operational(self) -> bool:
-        """Check if IB executor can place/modify orders (connector + order_manager + live socket)."""
-        return (
-            self._connector is not None
-            and self._order_manager is not None
-            and self._connector.is_connected()
-        )
+        """Check if IB executor can place orders (connector + live socket).
+
+        Note: order_manager is only needed for modify_stop(), not for
+        enter() or exit() which use entry_executor / flatten_position().
+        """
+        return self._connector is not None and self._connector.is_connected()
 
     def ensure_connected(self) -> bool:
         """Check connection health and reconnect if needed.
@@ -234,10 +234,8 @@ class IBExecutor:
             _c = self._connector
             _ib = _c.ib if _c else None
             logger.warning(
-                "is_operational=False: connector=%s, order_mgr=%s, "
-                "ib=%s, ib.isConnected=%s, needs_reconnect=%s",
+                "is_operational=False: connector=%s, ib=%s, ib.isConnected=%s, needs_reconnect=%s",
                 _c is not None,
-                self._order_manager is not None,
                 _ib is not None,
                 _ib.isConnected() if _ib else "N/A",
                 getattr(_c, "_needs_reconnect", "N/A"),
@@ -313,6 +311,9 @@ class IBExecutor:
     ) -> bool:
         """Modify bracket stop order price on IB."""
         if not self.is_operational:
+            return False
+        if self._order_manager is None:
+            logger.debug("IBExecutor.modify_stop(%s): no order_manager configured", symbol)
             return False
 
         stop_order_id = self._stop_order_ids.get(symbol)
