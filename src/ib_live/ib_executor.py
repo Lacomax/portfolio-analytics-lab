@@ -426,7 +426,8 @@ class IBExecutor:
 
             from ib_async import MarketOrder
 
-            action = "BUY" if direction.lower() in ("long", "buy") else "SELL"
+            # Unified scorer uses STRONG_LONG/LONG/SHORT/STRONG_SHORT
+            action = "BUY" if "long" in direction.lower() or direction.lower() == "buy" else "SELL"
             qty = abs(shares)
             # IB rejects fractional shares for non-crypto
             if getattr(contract, "secType", "") != "CRYPTO":
@@ -468,11 +469,29 @@ class IBExecutor:
                     error=None,
                 )
 
-            # Order placed but not yet filled
+            # Check for rejected/inactive orders
+            status = trade.orderStatus.status
+            if status in ("Inactive", "Cancelled", "ApiCancelled"):
+                logger.warning(
+                    "IB entry REJECTED: %s (status: %s, orderId=%s)",
+                    symbol,
+                    status,
+                    trade.order.orderId,
+                )
+                return ExecutorResult(
+                    success=False,
+                    fill_price=None,
+                    fill_shares=None,
+                    commission=0.0,
+                    order_ids={"parent": trade.order.orderId},
+                    error=f"IB order {status} for {symbol}",
+                )
+
+            # Order placed but not yet filled (Submitted, PreSubmitted)
             logger.info(
                 "IB entry order placed: %s (status: %s)",
                 symbol,
-                trade.orderStatus.status,
+                status,
             )
             return ExecutorResult(
                 success=True,

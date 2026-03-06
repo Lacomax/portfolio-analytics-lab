@@ -927,9 +927,16 @@ class PaperTraderV4:
                                         _ib_target = (
                                             _pos.target if _pos else signal_item.get("target", 0.0)
                                         )
+                                        # Use paper position direction (always "long"/"short")
+                                        # NOT signal direction (STRONG_LONG/LONG/SHORT etc.)
+                                        _ib_direction = (
+                                            _pos.direction
+                                            if _pos
+                                            else signal_item.get("direction", "long")
+                                        )
                                         ib_result = self._ib_executor.enter(
                                             symbol=symbol,
-                                            direction=signal_item.get("direction", "long"),
+                                            direction=_ib_direction,
                                             shares=_ib_shares,
                                             entry_price=_ib_entry,
                                             stop_loss=_ib_stop,

@@ -496,3 +496,73 @@ class TestIBExecutorEntryIntegration:
         call_args = executor._connector.ib.placeOrder.call_args
         order_arg = call_args[1].get("order", call_args[0][1])
         assert order_arg.action == "SELL"
+
+    def test_execute_entry_strong_long_maps_to_buy(self) -> None:
+        """v3.114.3: STRONG_LONG from unified scorer must map to BUY."""
+        mock_contract = MagicMock()
+        mock_contract.secType = "STK"
+        executor = _make_executor(contract_cache={"PLTR": mock_contract})
+
+        mock_trade = MagicMock()
+        mock_trade.order.orderId = 50
+        mock_trade.orderStatus.status = "Filled"
+        mock_trade.orderStatus.avgFillPrice = 157.27
+        executor._connector.ib.placeOrder.return_value = mock_trade
+
+        signal: dict[str, object] = {"symbol": "PLTR", "score": 65}
+        result = executor._execute_entry("PLTR", "STRONG_LONG", 10, 156.86, 153.50, 163.59, signal)
+        assert result.success is True
+        call_args = executor._connector.ib.placeOrder.call_args
+        order_arg = call_args[1].get("order", call_args[0][1])
+        assert order_arg.action == "BUY"
+
+    def test_execute_entry_strong_short_maps_to_sell(self) -> None:
+        """v3.114.3: STRONG_SHORT from unified scorer must map to SELL."""
+        mock_contract = MagicMock()
+        mock_contract.secType = "STK"
+        executor = _make_executor(contract_cache={"AAPL": mock_contract})
+
+        mock_trade = MagicMock()
+        mock_trade.order.orderId = 51
+        mock_trade.orderStatus.status = "Filled"
+        mock_trade.orderStatus.avgFillPrice = 149.0
+        executor._connector.ib.placeOrder.return_value = mock_trade
+
+        signal: dict[str, object] = {"symbol": "AAPL", "score": -65}
+        result = executor._execute_entry("AAPL", "STRONG_SHORT", 10, 150.0, 155.0, 140.0, signal)
+        assert result.success is True
+        call_args = executor._connector.ib.placeOrder.call_args
+        order_arg = call_args[1].get("order", call_args[0][1])
+        assert order_arg.action == "SELL"
+
+    def test_execute_entry_inactive_order_returns_failure(self) -> None:
+        """v3.114.3: Inactive (rejected) IB orders must return success=False."""
+        mock_contract = MagicMock()
+        mock_contract.secType = "FUT"
+        executor = _make_executor(contract_cache={"ZW-FUT": mock_contract})
+
+        mock_trade = MagicMock()
+        mock_trade.order.orderId = 52
+        mock_trade.orderStatus.status = "Inactive"
+        executor._connector.ib.placeOrder.return_value = mock_trade
+
+        signal: dict[str, object] = {"symbol": "ZW-FUT", "score": 55}
+        result = executor._execute_entry("ZW-FUT", "long", 1, 602.75, 568.56, 660.20, signal)
+        assert result.success is False
+        assert "Inactive" in (result.error or "")
+
+    def test_execute_entry_cancelled_order_returns_failure(self) -> None:
+        """v3.114.3: Cancelled IB orders must return success=False."""
+        mock_contract = MagicMock()
+        mock_contract.secType = "STK"
+        executor = _make_executor(contract_cache={"AAPL": mock_contract})
+
+        mock_trade = MagicMock()
+        mock_trade.order.orderId = 53
+        mock_trade.orderStatus.status = "Cancelled"
+        executor._connector.ib.placeOrder.return_value = mock_trade
+
+        signal: dict[str, object] = {"symbol": "AAPL", "score": 55}
+        result = executor._execute_entry("AAPL", "long", 10, 150.0, 145.0, 160.0, signal)
+        assert result.success is False
+        assert "Cancelled" in (result.error or "")
