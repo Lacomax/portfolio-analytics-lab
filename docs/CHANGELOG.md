@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.114.3 (2026-03-06) — Fix IB direction inversion + rejected order handling
+
+### Fixed (CRIT)
+- **IB direction inversion**: Unified scorer uses `STRONG_LONG`/`LONG`/`SHORT`/`STRONG_SHORT` but `_execute_entry()` only matched exact `"long"`/`"buy"`, causing ALL IB entries to default to SELL (inverted positions). Fixed with substring match (`"long" in direction.lower()`). Also use paper position direction (`_pos.direction`) instead of raw signal direction.
+- **Inactive orders treated as success**: IB orders with status `Inactive`/`Cancelled`/`ApiCancelled` now return `success=False` instead of `True`, preventing phantom `ib_execution.status="OPEN"` on rejected orders (e.g., ZW-FUT/ZC-FUT near expiry).
+
+### Tests
+- +4 tests: STRONG_LONG→BUY, STRONG_SHORT→SELL, Inactive rejection, Cancelled rejection
+
 ## v3.114.1 (2026-03-06) — Fix IB entries blocked by order_manager gate
 
 ### Fixed

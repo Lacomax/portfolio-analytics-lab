@@ -1774,3 +1774,15 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: `carry_scorer._pair_cache`, `unified_scorer._indicator_cache`, and `parquet_cache._freshness` had no thread locks. Telegram daemon runs concurrent handlers (via `python-telegram-bot` thread pool), causing potential dict mutation during iteration and stale reads.
 - **Fix**: Added `threading.RLock()` to `carry_scorer` and `unified_scorer`, `threading.Lock()` to `parquet_cache`, wrapping all read/write access.
 - **Rule**: Any module-level or instance-level cache dict accessed from Telegram command handlers MUST be protected with a threading lock. The Telegram daemon is multi-threaded — assume concurrent access to all shared state.
+
+## 144. IB Direction Inversion — Signal vs Position Direction (v3.114.3)
+
+- **Pattern**: Unified scorer sets `signal.direction` to compound strings (`STRONG_LONG`, `LONG`, `SHORT`, `STRONG_SHORT`). `_execute_entry()` checked `direction.lower() in ("long", "buy")` — exact match. `"strong_long"` didn't match `("long", "buy")`, so ALL entries defaulted to SELL, creating inverted IB positions (paper LONG, IB SHORT).
+- **Fix**: (1) Use substring match `"long" in direction.lower()`. (2) Use paper position's direction (`_pos.direction` which is always `"long"`/`"short"`) instead of raw signal direction.
+- **Rule**: When passing values across system boundaries (scorer → executor), always verify the actual enum/string values. Use the paper Position's direction (normalized to `"long"`/`"short"`) instead of raw signal data which uses a different vocabulary.
+
+## 145. IB Inactive/Rejected Orders Treated as Success (v3.114.3)
+
+- **Pattern**: When IB rejects a MKT order (status `Inactive`, `Cancelled`, `ApiCancelled`), `_execute_entry()` returned `success=True` with the paper price as fallback. This set `ib_execution.status = "OPEN"` for positions that IB never actually opened, causing reconciliation to see "OPEN in paper, not in IB" → `CLOSE_PAPER`.
+- **Fix**: Check `trade.orderStatus.status` after `ib.sleep(3)`. If Inactive/Cancelled/ApiCancelled, return `success=False` with error message.
+- **Rule**: After `placeOrder()` + `sleep()`, always check for rejection statuses before assuming success. Only `Filled`, `Submitted`, `PreSubmitted` indicate the order was accepted.
