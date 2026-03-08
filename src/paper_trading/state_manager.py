@@ -597,6 +597,7 @@ class StateManager:
         status: str,
         portfolios: dict[str, Portfolio],
         ib_executor: Any = None,
+        ib_configured: bool = False,
     ) -> None:
         """Write heartbeat file."""
         try:
@@ -612,6 +613,9 @@ class StateManager:
                     "equity": portfolio.get_equity(),
                 }
             # IB executor status + live positions + account data for Telegram/Dashboard
+            # Bug #35 fix: write ib_executor section when configured, even if
+            # connection failed (TWS not running). Historical trades + equity
+            # must remain visible in /status and dashboard.
             if ib_executor is not None:
                 ib_positions: list[dict[str, object]] = []
                 try:
@@ -630,6 +634,15 @@ class StateManager:
                     "dry_run": getattr(ib_executor, "_dry_run", False),
                     "positions": ib_positions,
                     "account": ib_account,
+                }
+            elif ib_configured:
+                # IB configured but connection failed — still write section
+                # so Telegram/Dashboard show IB column with historical data
+                data["ib_executor"] = {
+                    "connected": False,
+                    "dry_run": False,
+                    "positions": [],
+                    "account": {},
                 }
             atomic_write_json(str(self.heartbeat_file), data)
         except Exception as e:

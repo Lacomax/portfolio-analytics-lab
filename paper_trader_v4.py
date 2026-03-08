@@ -377,7 +377,8 @@ class PaperTraderV4:
 
         # Executor dispatch (unified executor support)
         self._ib_executor: Any = None
-        if _should_init_ib(self.config, list(self.portfolios.keys())):
+        self._ib_configured = _should_init_ib(self.config, list(self.portfolios.keys()))
+        if self._ib_configured:
             self._init_ib_connection()
 
     def _init_ib_connection(self) -> None:
@@ -614,6 +615,7 @@ class PaperTraderV4:
             status=status,
             portfolios=self.portfolios,
             ib_executor=self._ib_executor,
+            ib_configured=self._ib_configured,
         )
 
     def scan_for_signals(self) -> list[dict]:
