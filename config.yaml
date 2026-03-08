@@ -1389,9 +1389,9 @@ max:
       min_rr_ratio: 1.2               # Absolute minimum (fallback if dynamic disabled)
     stock:
       min_quality: "GOOD"
-      min_score: 45                   # Staged CPCV 2026-02-16: lowered from 55 (all markets converge on 45)
+      min_score: 40                   # Relaxed from 45: no crypto in EU IB, stocks need wider funnel
       dynamic_rr: true                # Enable dynamic R:R based on volatility
-      rr_high_vol: 2.5                # R:R when VIX > 25 or volatility HIGH
+      rr_high_vol: 2.0                # Relaxed from 2.5: align with crypto R:R (no crypto available)
       rr_normal_vol: 1.9              # Staged CPCV 2026-02-16: confirmed optimal
       rr_low_vol: 1.5                 # R:R when VIX < 15 (complacent)
       min_rr_ratio: 1.5               # Absolute minimum (fallback if dynamic disabled)
