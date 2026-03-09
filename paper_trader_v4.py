@@ -790,8 +790,14 @@ class PaperTraderV4:
                 now_connected = self._ib_executor.ensure_connected()
                 if was_connected and not now_connected:
                     self._logger.warning("IB disconnected — entries will be paper-only this cycle")
+                    self.telegram.send(
+                        "<b>IB DISCONNECTED</b>\n\n"
+                        "Entries will be paper-only until reconnected.\n"
+                        "Check TWS is running and API port is open."
+                    )
                 elif not was_connected and now_connected:
                     self._logger.info("IB reconnected successfully")
+                    self.telegram.send("<b>IB RECONNECTED</b>")
 
             # Update regime periodically
             now = datetime.now(tz=UTC)
@@ -908,6 +914,11 @@ class PaperTraderV4:
                                             "IB not connected at entry time for %s"
                                             " (paper position stands)",
                                             symbol,
+                                        )
+                                        self.telegram.send(
+                                            f"<b>IB ENTRY FAILED</b>\n\n"
+                                            f"{symbol} ({pname}): IB disconnected at entry time.\n"
+                                            f"Paper position stands — no IB order placed."
                                         )
                                     else:
                                         # Use paper position values (sized, FX-converted)
