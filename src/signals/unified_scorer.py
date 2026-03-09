@@ -1000,6 +1000,26 @@ class UnifiedSignalScorer:
         composite_score = float(np.clip(composite_score + macro_score, -100, 100))
         return composite_score, macro_score
 
+    def _classify_quality(self, confidence: float, abs_score: float) -> str:
+        """Hook: classify entry quality from confidence and absolute score.
+
+        Base thresholds (stocks/crypto):
+            EXCELLENT: confidence >= 0.8 AND |score| >= 40
+            GOOD:      confidence >= 0.6 AND |score| >= 25
+            FAIR:      confidence >= 0.4 OR  |score| >= 15
+            POOR:      else
+
+        Override in subclasses (ForexScorer, CfdIndexScorer) to use
+        market-appropriate thresholds.
+        """
+        if confidence >= 0.8 and abs_score >= 40:
+            return "EXCELLENT"
+        if confidence >= 0.6 and abs_score >= 25:
+            return "GOOD"
+        if confidence >= 0.4 or abs_score >= 15:
+            return "FAIR"
+        return "POOR"
+
     def generate_signal(self, df: pd.DataFrame, symbol: str = "UNKNOWN") -> TradingSignal:
         """
         Generate a unified trading signal.
@@ -1115,15 +1135,8 @@ class UnifiedSignalScorer:
         if abs(composite_score) > 50:
             confidence = min(confidence * 1.2, 1.0)
 
-        # Determine entry quality
-        if confidence >= 0.8 and abs(composite_score) >= 40:
-            entry_quality = "EXCELLENT"
-        elif confidence >= 0.6 and abs(composite_score) >= 25:
-            entry_quality = "GOOD"
-        elif confidence >= 0.4 or abs(composite_score) >= 15:
-            entry_quality = "FAIR"
-        else:
-            entry_quality = "POOR"
+        # Determine entry quality (hook: overridable per market type)
+        entry_quality = self._classify_quality(confidence, abs(composite_score))
 
         # Calculate stop loss and target with volatility-adjusted ATR
         # Default ATR = 2% of price when not available (typical daily volatility for stocks)

@@ -171,3 +171,23 @@ class ForexScorer(UnifiedSignalScorer):
 
         composite_score = float(np.clip(composite_score + carry_score, -100, 100))
         return composite_score, carry_score
+
+    def _classify_quality(self, confidence: float, abs_score: float) -> str:
+        """Forex quality: lower thresholds to compensate for 0.5x technical scaling.
+
+        Forex scores range ~[-60, +60] vs stocks ~[-100, +100] due to
+        TECHNICAL_SCALE = 0.5. Without adjustment, forex never reaches EXCELLENT.
+
+        Forex thresholds:
+            EXCELLENT: confidence >= 0.6 AND |score| >= 25
+            GOOD:      confidence >= 0.4 AND |score| >= 15
+            FAIR:      confidence >= 0.3 OR  |score| >= 10
+            POOR:      else
+        """
+        if confidence >= 0.6 and abs_score >= 25:
+            return "EXCELLENT"
+        if confidence >= 0.4 and abs_score >= 15:
+            return "GOOD"
+        if confidence >= 0.3 or abs_score >= 10:
+            return "FAIR"
+        return "POOR"

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.116.1 (2026-03-09) — Forex quality thresholds (EXCELLENT now reachable)
+
+### Added
+- **`_classify_quality()` hook** in `UnifiedSignalScorer`: 4th Template Method hook for per-market entry quality classification. Base class uses stock thresholds (EXCELLENT >= 40, GOOD >= 25).
+- **ForexScorer override**: Lower thresholds (EXCELLENT >= 25, GOOD >= 15) to compensate for 0.5x `TECHNICAL_SCALE` that caps forex scores at ~60. Previously forex was structurally limited to FAIR/GOOD.
+- **+8 tests**: Quality threshold tests for forex vs stock classification in `test_forex_scorer.py`.
+
+### Files
+- `src/signals/unified_scorer.py`, `src/signals/forex_scorer.py`, `tests/test_forex_scorer.py`
+
 ## v3.116.0 (2026-03-09) — Per-portfolio kill switches (emergency halt isolation)
 
 ### Added

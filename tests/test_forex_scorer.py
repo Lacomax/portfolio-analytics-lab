@@ -99,6 +99,7 @@ class TestForexScorerInit:
         assert hasattr(forex_scorer, "_select_weights")
         assert hasattr(forex_scorer, "_neutralize_volume")
         assert hasattr(forex_scorer, "_apply_post_composition")
+        assert hasattr(forex_scorer, "_classify_quality")
 
     def test_uses_optimizer_params(self, forex_scorer):
         """ForexScorer should use NSGA-II optimized RSI period."""
@@ -261,3 +262,47 @@ class TestBackwardCompat:
 
         scorer = ForexScorer(rsi_period=20)
         assert scorer.rsi_period == 20
+
+
+# ============================================================================
+# TestForexQualityThresholds
+# ============================================================================
+class TestForexQualityThresholds:
+    """Validate forex-specific quality classification (lower thresholds)."""
+
+    def test_forex_excellent_at_lower_score(self, forex_scorer):
+        """Forex EXCELLENT: confidence >= 0.6 AND |score| >= 25 (vs 0.8/40 for stocks)."""
+        assert forex_scorer._classify_quality(0.6, 25) == "EXCELLENT"
+        assert forex_scorer._classify_quality(0.7, 30) == "EXCELLENT"
+
+    def test_forex_good_at_lower_score(self, forex_scorer):
+        """Forex GOOD: confidence >= 0.4 AND |score| >= 15 (vs 0.6/25 for stocks)."""
+        assert forex_scorer._classify_quality(0.4, 15) == "GOOD"
+        assert forex_scorer._classify_quality(0.5, 20) == "GOOD"
+
+    def test_forex_fair(self, forex_scorer):
+        """Forex FAIR: confidence >= 0.3 OR |score| >= 10."""
+        assert forex_scorer._classify_quality(0.3, 5) == "FAIR"
+        assert forex_scorer._classify_quality(0.1, 10) == "FAIR"
+
+    def test_forex_poor(self, forex_scorer):
+        """Forex POOR: below all thresholds."""
+        assert forex_scorer._classify_quality(0.2, 5) == "POOR"
+
+    def test_stock_excellent_requires_higher_score(self, unified_scorer):
+        """Stock EXCELLENT requires |score| >= 40 (forex only needs 25)."""
+        # This is GOOD for stocks but would be EXCELLENT for forex
+        assert unified_scorer._classify_quality(0.8, 30) == "GOOD"
+        # This IS EXCELLENT for stocks
+        assert unified_scorer._classify_quality(0.8, 40) == "EXCELLENT"
+
+    def test_stock_good_requires_higher_score(self, unified_scorer):
+        """Stock GOOD requires |score| >= 25 (forex only needs 15)."""
+        # Score 20 is FAIR for stocks but GOOD for forex
+        assert unified_scorer._classify_quality(0.6, 20) == "FAIR"
+        assert unified_scorer._classify_quality(0.6, 25) == "GOOD"
+
+    def test_hook_method_exists(self, forex_scorer):
+        """ForexScorer should have _classify_quality hook."""
+        assert hasattr(forex_scorer, "_classify_quality")
+        assert callable(forex_scorer._classify_quality)
