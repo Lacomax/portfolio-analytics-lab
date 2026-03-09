@@ -4,21 +4,21 @@
 
 ---
 
-## Current State (v3.115.0)
+## Current State (v3.116.2)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.115.0 |
-| **Tests** | 3,710+ passing / ~98s dev loop (7 slow-deselected) |
+| **Version** | v3.116.2 |
+| **Tests** | 3,778+ passing / ~98s dev loop (9 slow-deselected) |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%) |
 | **Symbols** | 424 validated (416 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) with per-portfolio IB execution via unified executor |
-| **IB Live** | Unified executor (v3.103.0): paper_trader_v4 is sole decision engine, `executor: paper | ib | both` per portfolio. `ib_live_v4.py` archived (v3.108.0). IB display parity across all Telegram commands (v3.115.0). Dual tracking, startup reconciliation, hybrid exits. |
+| **IB Live** | Unified executor (v3.103.0): paper_trader_v4 is sole decision engine, `executor: paper | ib | both` per portfolio. `ib_live_v4.py` archived (v3.108.0). IB display parity across all Telegram commands (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry scaling (v3.116.1-v3.116.2). Dual tracking, startup reconciliation, hybrid exits. |
 | **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST |
 | **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, gzip, ETag) |
-| **Telegram** | 16 commands, file-based IPC, per-strategy overrides, /trades filtering, /slippage IB-only, /daily+/metrics IB column |
+| **Telegram** | 16 commands, file-based IPC, per-strategy overrides, /trades filtering, /slippage IB-only, /daily+/metrics IB column, per-portfolio /pause /resume (v3.116.0) |
 | **Security** | Full audit v3.81.0: 10 HIGH + 42 MED + 44 LOW fixed (0 CRIT). Deep Audit v8 (v3.114.0): 118 findings resolved |
 | **Architecture** | God files decomposed, 78 typed config dataclasses, registry pattern, BaseExecutor strategy pattern |
 
@@ -174,15 +174,18 @@ Completed 2026-03-02. Three releases:
 
 ---
 
-## ~~Phase 1: v3.104-v3.115 — IB Hardening + Display Parity~~ [Done]
+## ~~Phase 1: v3.104-v3.116.2 — IB Hardening + Display Parity + Kill Switches + Forex~~ [Done]
 
-Completed 2026-03-09. Extensive IB integration hardening from Deep Audit v8 through display parity:
+Completed 2026-03-09. Extensive IB integration hardening from Deep Audit v8 through display parity, plus per-portfolio kill switches and forex scoring fixes:
 - v3.108.0: Archive `ib_live_v4.py`, IB equity = `gross_position_value`, shared IB heartbeat module (`src/utils/ib_status`), IB cash includes realized P&L, test IPC file isolation
 - v3.109-v3.113: `is_connected` delegates to connector, "configured" vs "connected" gate separation, EOD overnight flag, persist state after each entry, IB connection re-verify before entry dispatch, NaN Position guards, VIX penalty direction fix
 - v3.114.0: Deep Audit v8 — 118 findings (4 CRITs: IB exit NotImplementedError, ExitPipeline missing IB executor, CLOSE_PAPER reconciliation, IB state persistence). +20 tests
 - v3.114.1-v3.114.5: IB direction inversion fix, flatten_position Yahoo->IB symbol mapping, _sync_ib_exit inside exit_position, Trade.ib_execution copied on exit, IB TCA slippage tracking
 - v3.114.6-v3.114.9: IB heartbeat when configured but disconnected, MAX stock thresholds relaxed, Telegram IB disconnect/reconnect alerts, IB heat+Sharpe in /status
 - v3.115.0: 6 IB display bugs — Trade multiplier persisted, /status IB cash+entry_price normalized, /positions IB enriched, /daily+/metrics IB column, /slippage display-time multiplier correction
+- v3.116.0: Per-portfolio kill switches — emergency halt pauses only affected portfolio (was global). `/pause SMT` `/resume SMT`. +15 tests
+- v3.116.1: Forex quality thresholds — `_classify_quality()` 4th Template Method hook. ForexScorer: EXCELLENT >= 25, GOOD >= 15. +8 tests
+- v3.116.2: Forex min_score scaling — `FOREX_MIN_SCORE_SCALE = 0.5` in entry_filters.py. +6 tests
 
 ---
 
@@ -198,6 +201,8 @@ Completed 2026-03-09. Extensive IB integration hardening from Deep Audit v8 thro
 - ~~IB display parity across Telegram commands~~ **DONE** (v3.115.0: multiplier, cash, entry price, /daily+/metrics IB column, /slippage)
 - ~~Telegram IB disconnect/reconnect alerts~~ **DONE** (v3.114.8)
 - ~~IB heartbeat visible when configured but disconnected~~ **DONE** (v3.114.6)
+- ~~Per-portfolio kill switches~~ **DONE** (v3.116.0: emergency halt isolates one portfolio, `/pause SMT` `/resume SMT`)
+- ~~Forex entry thresholds scaled for 0.5x technical scores~~ **DONE** (v3.116.1-v3.116.2: quality thresholds + min_score scaling)
 - Decision point: capital scaling based on live performance
 
 **Focus**: Production validation of unified executor, not new features.
@@ -293,15 +298,15 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + per-portfolio IB | 5 + unified executor | Done |
-| **Tests Passing** | 100% | 100% (3,710+ v3.115.0, ~98s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,778+ v3.116.2, ~98s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes + v3.114.0: 118 findings) | Done |
 | **Test Coverage** | 80%+ | ~78% (75% enforced in CI) | Close |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
-| **IB Live Running** | Yes | Unified executor (v3.103.0), archived ib_live_v4 (v3.108.0), IB display parity (v3.115.0) | Done |
-| **Bug Patterns** | 30+ | 108+ in `docs/BUG_PREVENTION.md` | Done |
+| **IB Live Running** | Yes | Unified executor (v3.103.0), archived ib_live_v4 (v3.108.0), IB display parity (v3.115.0), kill switches (v3.116.0) | Done |
+| **Bug Patterns** | 30+ | 152 in `docs/BUG_PREVENTION.md` | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
@@ -331,7 +336,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.97-v3.98 (IB API Phase 4A-4B: IB Scanner candidates, conditional orders)~~ DONE
 - ~~Ship v3.99-v3.100.7 (IB stability + polish: reconnect event loop fix, qualifyContracts hang fix, STLAM.MI, overnight financing, /trades filtering, /slippage IB-only, COOLING timezone fix)~~ DONE
 - ~~Ship v3.101-v3.103 (NSGA-II 20-param optimizer, CfdIndexScorer, Unified Executor Architecture)~~ DONE
-- ~~Ship v3.104-v3.115 (IB hardening: Deep Audit v8, direction inversion, symbol mapping, TCA slippage, display parity, Telegram IB alerts)~~ DONE
+- ~~Ship v3.104-v3.116.2 (IB hardening: Deep Audit v8, direction inversion, symbol mapping, TCA slippage, display parity, Telegram IB alerts, per-portfolio kill switches, forex quality + entry scaling)~~ DONE
 - ~~Remove deprecated `ib_live_v4.py`~~ DONE (v3.108.0: archived)
 - Validate unified executor in production (`executor: both` for CARVER)
 - Run CPCV quarterly re-optimization

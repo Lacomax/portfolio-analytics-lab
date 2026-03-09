@@ -1300,7 +1300,7 @@ pytest tests/test_reddit_strategy.py::test_orb_breakout --showlocals
 # After fix, run all tests
 pytest
 
-# Expected: ~3,514 passed in ~60s (8 slow tests deselected by default)
+# Expected: ~3,778 passed in ~60s (9 slow tests deselected by default)
 ```
 
 ---

@@ -2,7 +2,7 @@
 
 Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.79.0
+**Current Version**: v3.116.2
 
 ## Quick Start
 
@@ -280,5 +280,5 @@ python daemon_watchdog.py --stop-all
 
 ---
 
-**Version**: v3.79.0
-**Last Updated**: 2026-02-21
+**Version**: v3.116.2
+**Last Updated**: 2026-03-09

@@ -465,7 +465,7 @@ tradebot/
 |   |   +-- position_sizer.py   # Equity %, ATR, Kelly, margin sizing
 |   |   +-- commission.py       # Fee calculations
 |   |   +-- trading_config.py   # Frozen config (TradingConfig)
-|   |   +-- symbol_registry.py  # Symbol registry loader (431 symbols, replaces old modules)
+|   |   +-- symbol_registry.py  # Symbol registry loader (424 symbols, replaces old modules)
 |   |   +-- symbol_classifier.py # is_crypto(), is_futures() (deprecated, kept for compat)
 |   |   +-- futures_registry.py # Contract specs (deprecated, kept for generation script)
 |   |   +-- futures_roll.py     # Auto-roll logic
@@ -529,7 +529,7 @@ tradebot/
 +-- data/                       # Runtime state (JSON files)
 +-- logs/                       # Rotating log files
 +-- backtests/                  # Backtest scripts
-+-- tests/                      # 3,514 tests
++-- tests/                      # 3,787 tests
 +-- docs/                       # Documentation
 ```
 

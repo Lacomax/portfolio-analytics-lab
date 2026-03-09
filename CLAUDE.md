@@ -104,13 +104,13 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 - **Stop Loss**: 1.5-2.5x ATR (volatility-adaptive)
 - **Breakeven**: +1.0% profit -> stop moves to entry
 - **Trailing Stop**: 2.0x ATR (stocks), 2.0x ATR (crypto), 3.0x ATR (leveraged ETFs)
-- **Tiered Trailing**: Tightens at +1.5% (1.0x ATR) and +3% (0.75x ATR)
+- **Tiered Trailing**: Tightens at +2.0% (1.2x ATR) and +4% (0.85x ATR)
 - **Target**: 3x ATR from entry
-- **Time Exit**: Crypto 96h (MAX 24h), stocks 720h (SMART 48h)
+- **Time Exit**: Crypto 96h (MAX 24h), stocks 720h (MAX 48h)
 - **Signal-Aware** (HYBRID/SMART/CARVER): Re-evaluates signal before exit, max 2 resets
 
 ### Circuit Breakers
-- Daily loss -2% / Weekly loss -5% / Max drawdown -10% -> Halt entries
+- Daily loss -3% / Weekly loss -5% / Max drawdown -10% -> Halt entries
 - VIX > 35 / Portfolio heat > 6% -> No new entries
 
 **Full config reference**: `docs/configuration.md`
@@ -141,7 +141,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
 | `data/validated_watchlist.json` | Validated symbols (424 total) |
-| `data/symbol_registry.json` | **Centralized symbol metadata** (431 symbols, all fields) |
+| `data/symbol_registry.json` | **Centralized symbol metadata** (424 symbols, all fields) |
 | `src/core/symbol_registry.py` | **Symbol registry loader** (~790 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (13 modules, incl ib_executor + reconciler) |
@@ -323,7 +323,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 151-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 152-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
