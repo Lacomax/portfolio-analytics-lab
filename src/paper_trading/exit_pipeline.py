@@ -237,6 +237,8 @@ class ExitPipeline:
             is_partial=False,
             position_id=pos_id,
             ib_execution=position.ib_execution,
+            multiplier=position.multiplier,
+            contract_month=position.contract_month,
         )
 
         portfolio.trades.append(trade)
@@ -396,6 +398,8 @@ class ExitPipeline:
             is_partial=True,
             position_id=pos_id,
             ib_execution=position.ib_execution,
+            multiplier=position.multiplier,
+            contract_month=position.contract_month,
         )
 
         portfolio.trades.append(trade)

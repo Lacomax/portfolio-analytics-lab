@@ -391,12 +391,23 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
                     ib_heat_risk += abs(entry - stop) * shares * multiplier
         ib_heat_pct = (ib_heat_risk / ib_equity * 100) if ib_equity > 0 else 0
 
+        # IB cash: use account data from heartbeat when available (margin-aware)
+        ib_account = ib_hb.get("account", {}) if ib_hb else {}
+        if ib_account.get("available_funds"):
+            # Real IB available funds (from TWS accountSummary)
+            # Normalize to $10K baseline: IB account has different capital base
+            ib_cash = ib_equity - ib_unrealized
+        else:
+            # Estimate: equity minus unrealized P&L locked in positions
+            ib_cash = ib_equity - ib_unrealized
+
+        # Avg win/loss for IB trades
+        ib_win_pnls = [t.get("pnl", 0) for t in ib_trades_list if (t.get("pnl", 0) or 0) > 0]
+        ib_loss_pnls = [t.get("pnl", 0) for t in ib_trades_list if (t.get("pnl", 0) or 0) < 0]
+
         stats["IB"] = {
             "equity": ib_equity,
-            "cash": 10_000
-            + ib_realized
-            - ib_fees
-            - sum(abs(p.get("shares", 0)) * p.get("avg_cost", 0) for p in ib_positions_raw),
+            "cash": ib_cash,
             "realized": ib_realized,
             "unrealized": ib_unrealized,
             "fees": ib_fees,
@@ -408,23 +419,33 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             "losses": ib_losses,
             "breakevens": 0,
             "win_rate": (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0,
-            "avg_win": 0,
-            "avg_loss": 0,
+            "avg_win": sum(ib_win_pnls) / len(ib_win_pnls) if ib_win_pnls else 0,
+            "avg_loss": sum(ib_loss_pnls) / len(ib_loss_pnls) if ib_loss_pnls else 0,
             "heat": ib_heat_pct,
             "sharpe": calc_sharpe_ratio(ib_trades_list),
         }
         # Add IB positions to position P&L table
+        # IB avg_cost for futures includes multiplier (e.g. M2K price 2523 x 5 = 12646)
+        # Normalize to real entry price using symbol_registry multiplier
+        from src.core.symbol_registry import get as _get_registry
+
         for ib_pos in ib_positions_raw:
             sym = ib_pos.get("symbol", "")
             if sym not in all_positions:
                 all_positions[sym] = {}
             shares = ib_pos.get("shares", 0)
+            avg_cost = ib_pos.get("avg_cost", 0)
+            # Derive real entry price: avg_cost / multiplier for futures
+            sec_type = ib_pos.get("sec_type", "STK")
+            reg_entry = _get_registry(f"{sym}-FUT") if sec_type == "FUT" else _get_registry(sym)
+            mult = reg_entry.multiplier if reg_entry and reg_entry.multiplier else 1.0
+            real_entry = avg_cost / mult if mult > 0 else avg_cost
             all_positions[sym]["IB"] = {
                 "symbol": sym,
                 "direction": "long" if shares > 0 else "short",
-                "entry_price": ib_pos.get("avg_cost", 0),
+                "entry_price": real_entry,
                 "shares": abs(shares),
-                "multiplier": 1.0,
+                "multiplier": mult,
                 "_ib_pnl": ib_pos.get("unrealized_pnl", 0),
             }
 
@@ -814,8 +835,10 @@ async def cmd_positions(
         msg += format_positions(carver_positions, "CVR")
         msg += format_positions(max_positions, "MAX")
 
-        # IB Live section from TWS heartbeat
+        # IB Live section from TWS heartbeat (same format as paper positions)
         if ib_positions_list:
+            from src.core.symbol_registry import get as _get_reg
+
             ib_total_pnl = sum(p.get("unrealized_pnl", 0) for p in ib_positions_list)
             msg += f"\n<b>IB LIVE ({len(ib_positions_list)})</b> ${ib_total_pnl:+,.0f}\n<pre>"
             for p in ib_positions_list:
@@ -825,7 +848,17 @@ async def cmd_positions(
                 pnl = p.get("unrealized_pnl", 0)
                 avg = p.get("avg_cost", 0)
                 cur = p.get("currency", "USD")[:3]
-                msg += f"  {sym:<8} {d} {abs(shares):>5.0f} @{avg:>8.2f} {cur} {pnl:>+7.0f}\n"
+                sec_type = p.get("sec_type", "STK")
+                # Normalize avg_cost for futures (IB includes multiplier)
+                reg = _get_reg(f"{sym}-FUT") if sec_type == "FUT" else _get_reg(sym)
+                mult = reg.multiplier if reg and reg.multiplier else 1.0
+                real_price = avg / mult if mult > 0 else avg
+                mkt_price = p.get("market_price", real_price)
+                # Show entry price, market price and P&L (like paper positions)
+                entry_s = f"@{real_price:.2f}" if real_price < 100 else f"@{real_price:.0f}"
+                mkt_s = f">{mkt_price:.2f}" if mkt_price < 100 else f">{mkt_price:.0f}"
+                mult_s = f" x{mult:.0f}" if mult > 1 else ""
+                msg += f"  {sym:<8} {d} {abs(shares):>3.0f} {entry_s:>8}{mkt_s:>8} {cur} {pnl:>+7.0f}{mult_s}\n"
             msg += "</pre>"
 
         await bot._safe_reply(update, bot._truncate_message(msg))
@@ -932,6 +965,13 @@ async def cmd_trades(
                 mae_pct = trade.get("mae", 0)
                 mfe_pct = trade.get("mfe", 0)
                 multiplier = trade.get("multiplier", 1.0)
+                # Display-time multiplier correction for historical trades (stored as 1.0)
+                if multiplier == 1.0 and symbol:
+                    from src.core.symbol_registry import get as _get_reg_sym
+
+                    _reg = _get_reg_sym(symbol)
+                    if _reg and _reg.multiplier and _reg.multiplier > 1.0:
+                        multiplier = _reg.multiplier
                 stop_loss = trade.get("stop_loss", 0)
                 target = trade.get("target", 0)
 

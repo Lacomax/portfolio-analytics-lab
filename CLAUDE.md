@@ -236,9 +236,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-09**: v3.115.0 — Fix 6 IB display bugs: Trade multiplier persisted from Position (root cause), /status IB cash/entry_price normalized (avg_cost/multiplier), /positions IB shows real prices+market, /daily+/metrics get IB column, /slippage display-time multiplier correction, avg_win/avg_loss for IB.
 **2026-03-06**: v3.114.5 — IB TCA slippage tracking: store real IB fill prices alongside Yahoo paper prices in `ib_execution` dict (`entry_paper_price`, `exit_fill_price`, `exit_paper_price`). `/slippage` shows IB vs Paper comparison. +2 tests.
 **2026-03-06**: v3.114.4 — E2E IB flow fixes: flatten_position Yahoo→IB symbol mapping (ZC-FUT→ZC, GLEN.L→GLEN). `_sync_ib_exit` moved inside `exit_position()` (was only called from check_exits → ROLL/SECTOR/MANUAL exits orphaned IB). Trade.ib_execution copied on exit (IB equity history).
-**2026-03-06**: v3.114.0 — Deep Audit v8 Full Fix: 118 findings resolved. 4 CRITs (IB exit NotImplementedError, ExitPipeline missing IB executor, CLOSE_PAPER reconciliation, IB state persistence). 13 HIGHs (dead code 722 LOC, silent excepts, NaN guards, TOCTOU, thread safety, config reload). 11 MEDs (blake2b, yfinance timeouts, safe_json). +20 tests.
 
 ---
 
@@ -371,6 +371,8 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 47. **_sync_ib_exit must be inside exit_position (v3.114.4)**: Was only called from `check_exits`. ROLL, SECTOR_MOVE, MANUAL_TELEGRAM exits skipped IB sync → orphan IB positions. Fix: call inside `exit_position()` for ALL exit paths.
 48. **Trade.ib_execution not copied on exit (v3.114.4)**: `exit_position()` created Trade without `ib_execution`. IB equity calculation filtered by `t.get("ib_execution")` → all unified trades invisible. Fix: copy from Position to Trade.
 49. **IB TCA slippage not tracked (v3.114.5)**: `_sync_ib_exit()` discarded IB fill price. Fix: store `exit_fill_price`/`exit_paper_price`/`exit_commission` in `ib_execution` dict. Entry stores `entry_paper_price`. Rule: persist all ExecutorResult fields for TCA.
+50. **Trade() missing Position fields (v3.115.0)**: `exit_pipeline.py` created `Trade()` without `multiplier=position.multiplier` or `contract_month`. All trades defaulted to 1.0. Cascaded to wrong MFE/MAE $, overnight notional, slippage in all Telegram commands. Rule: always pass ALL derivative-specific fields when creating Trade from Position.
+51. **IB avg_cost includes multiplier for futures (v3.115.0)**: IB `avg_cost` for futures = price x multiplier (e.g. M2K 2523 x 5 = 12646). Never use directly as entry price or position cost. Normalize: `real_price = avg_cost / registry.multiplier`.
 
 ---
 

@@ -1810,3 +1810,15 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: `_sync_ib_exit()` discarded `ExecutorResult.fill_price` — only set `status: "CLOSED"`. Entry `fill_price` was saved but `entry_paper_price` (Yahoo) was missing. Exit had no IB fill data at all. This made Transaction Cost Analysis (TCA) impossible: `/slippage` couldn't compare IB fill prices vs paper (Yahoo) prices to measure real slippage.
 - **Fix**: Entry now stores both `fill_price` (IB) and `entry_paper_price` (Yahoo). Exit stores `exit_fill_price`, `exit_paper_price`, `exit_commission`, and `exit_reason` in the `ib_execution` dict. `/slippage` compares IB vs Paper prices for real slippage measurement.
 - **Rule**: Every field in `ExecutorResult` must be persisted in `ib_execution` for downstream TCA analysis. When adding new fields to `ExecutorResult`, always update both the entry and exit persistence paths to store them.
+
+## 150. Trade() Missing Position Fields — Multiplier/ContractMonth (v3.115.0)
+
+- **Pattern**: `exit_pipeline.py` created `Trade()` without passing `multiplier=position.multiplier` or `contract_month=position.contract_month`. Trade dataclass defaults both to 1.0 and "" respectively. This caused cascading display errors: wrong MAE/MFE $ in `/trades`, wrong overnight notional in `/daily`, wrong slippage $ in `/slippage`, wrong IB heat in `/status`.
+- **Fix**: Pass `multiplier=position.multiplier` and `contract_month=position.contract_month` in both `Trade()` constructor calls (full exit and partial exit). For historical trades already saved with multiplier=1.0, added display-time correction using symbol_registry lookup.
+- **Rule**: When creating `Trade()` from a `Position`, explicitly pass ALL derivative-specific fields (multiplier, contract_month, margin_cost). Rely on defaults ONLY for stock/ETF positions where 1.0 is genuinely correct. Test with futures trades to verify fields propagate.
+
+## 151. IB avg_cost Includes Multiplier for Futures (v3.115.0)
+
+- **Pattern**: IB `portfolio()` returns `avg_cost` that includes multiplier for futures (e.g. M2K price 2523 x multiplier 5 = avg_cost 12646). Using `shares * avg_cost` as position cost gives inflated numbers. Displaying `avg_cost` as entry price shows wrong value. Computing slippage with `avg_cost` gives -$10K instead of -$2.
+- **Fix**: In Telegram commands, look up real multiplier from `symbol_registry.get()` and divide `avg_cost / multiplier` to get true entry price. For cash calculation, use `equity - unrealized` instead of `10K + realized - fees - shares*avg_cost`.
+- **Rule**: NEVER use IB `avg_cost` directly as entry price or position cost for futures. Always normalize: `real_price = avg_cost / multiplier`. This is IB-specific — paper trading stores raw prices.

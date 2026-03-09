@@ -441,17 +441,25 @@ async def cmd_metrics(
             return
 
         portfolios_data = _extract_portfolios(state)
-        portfolio_keys = ["conservative", "hybrid", "smart", "carver", "max"]
-        pf_names = ["CON", "HYB", "SMT", "CVR", "MAX"]
+        portfolio_keys = ["conservative", "hybrid", "smart", "carver", "max", "ib"]
+        pf_names = ["CON", "HYB", "SMT", "CVR", "MAX", "IB"]
 
-        # NOTE (v3.103.0): IB removed as separate portfolio — IB data is embedded
-        # in paper portfolios via ib_execution. No separate IB column needed.
+        # Collect IB trades from all portfolios (trades with ib_execution)
+        ib_trades_all = [
+            t
+            for pk in ("conservative", "hybrid", "smart", "carver", "max")
+            for t in portfolios_data.get(pk, {}).get("trades_history", [])
+            if t.get("ib_execution")
+        ]
 
         # Calculate all metrics for each portfolio
         all_metrics: dict[str, dict[str, Any]] = {}
         for pf_key, pf_short in zip(portfolio_keys, pf_names, strict=False):
-            pdata = portfolios_data.get(pf_key, {})
-            trades = pdata.get("trades_history", [])
+            if pf_key == "ib":
+                trades = ib_trades_all
+            else:
+                pdata = portfolios_data.get(pf_key, {})
+                trades = pdata.get("trades_history", [])
 
             trade_stats = calc_closed_trades_stats(trades)
             wins_count = trade_stats["win_count"]
@@ -891,18 +899,15 @@ async def cmd_daily(
         state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         portfolios = _extract_portfolios(state)
 
-        # Collect trades for all portfolios
-        pf_keys = ["conservative", "hybrid", "smart", "carver", "max"]
-        pf_short = ["CON", "HYB", "SMT", "CVR", "MAX"]
-
-        # NOTE (v3.103.0): IB removed as separate portfolio — IB data is embedded
-        # in paper portfolios via ib_execution. No separate IB column needed.
+        # Collect trades for all portfolios (+ IB column from ib_execution trades)
+        pf_keys = ["conservative", "hybrid", "smart", "carver", "max", "ib"]
+        pf_short = ["CON", "HYB", "SMT", "CVR", "MAX", "IB"]
 
         # Build daily P&L map: {date: {portfolio: (gross_pnl, comm_fees, on_fees, trades)}}
         daily_data: dict[str, dict[str, tuple[float, float, float, int]]] = {}
         today = datetime.now(tz=UTC).date()
 
-        for pf_name in pf_keys:
+        for pf_name in [k for k in pf_keys if k != "ib"]:
             pf = portfolios.get(pf_name, {})
             trades = pf.get("trades_history", [])
 
@@ -940,6 +945,46 @@ async def cmd_daily(
                     daily_data[date_key][pf_name] = (
                         cur_pnl + gross_pnl,
                         cur_fees + comm_fees,
+                        cur_on + on_fee,
+                        cur_trades + 1,
+                    )
+                except (ValueError, TypeError):
+                    continue
+
+        # IB column: aggregate trades with ib_execution from all portfolios
+        for pf_name in [k for k in pf_keys if k != "ib"]:
+            pf = portfolios.get(pf_name, {})
+            for trade in pf.get("trades_history", []):
+                if not trade.get("ib_execution"):
+                    continue
+                exit_time_str = trade.get("exit_time", "")
+                if not exit_time_str:
+                    continue
+                try:
+                    exit_dt = datetime.fromisoformat(exit_time_str)
+                    trade_date = exit_dt.date()
+                    days_ago = (today - trade_date).days
+                    if days_ago > days:
+                        continue
+                    date_key = trade_date.strftime("%Y-%m-%d")
+                    if date_key not in daily_data:
+                        daily_data[date_key] = dict.fromkeys(pf_keys, (0.0, 0.0, 0.0, 0))
+                    entry_fee = trade.get("entry_commission", 0)
+                    exit_fee = trade.get("exit_commission", 0)
+                    gross_pnl = trade.get("pnl", 0)
+                    on_nights = count_overnights(trade.get("entry_time", ""), exit_time_str)
+                    # Display-time multiplier correction for historical trades
+                    mult = float(trade.get("multiplier", 1.0) or 1.0)
+                    notional = (
+                        float(trade.get("shares", 0)) * float(trade.get("entry_price", 0)) * mult
+                    )
+                    on_fee = calculate_overnight_fee(trade.get("symbol", ""), notional, on_nights)
+                    cur_pnl, cur_fees, cur_on, cur_trades = daily_data[date_key].get(
+                        "ib", (0.0, 0.0, 0.0, 0)
+                    )
+                    daily_data[date_key]["ib"] = (
+                        cur_pnl + gross_pnl,
+                        cur_fees + entry_fee + exit_fee,
                         cur_on + on_fee,
                         cur_trades + 1,
                     )
@@ -1075,6 +1120,8 @@ async def cmd_slippage(
         portfolio_name = "UNIFIED"
 
         # Analyze each trade: slippage + fees
+        from src.core.symbol_registry import get as _get_reg_entry
+
         analyzed: list[dict[str, Any]] = []
         for t in ib_trades:
             signal_price = t.get("signal_price", 0)
@@ -1082,6 +1129,12 @@ async def cmd_slippage(
             shares = t.get("shares", 0)
             direction = t.get("direction", "long")
             multiplier = t.get("multiplier", 1.0)
+            # Display-time multiplier correction for historical trades (stored as 1.0)
+            sym = t.get("symbol", "")
+            if multiplier == 1.0 and sym:
+                reg = _get_reg_entry(sym)
+                if reg and reg.multiplier and reg.multiplier > 1.0:
+                    multiplier = reg.multiplier
             entry_fee = t.get("entry_commission", 0)
             exit_fee = t.get("exit_commission", 0)
 

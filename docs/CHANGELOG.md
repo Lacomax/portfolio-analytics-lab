@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.115.0 (2026-03-09) — Fix 6 IB display bugs across all Telegram commands
+
+### Fixed (CRIT)
+- **Trade multiplier not persisted**: `exit_pipeline.py` created `Trade()` without `multiplier=position.multiplier` — all trades defaulted to 1.0. Cascaded to wrong MFE/MAE $, wrong overnight notional, wrong slippage in `/trades`, `/daily`, `/slippage`. Also passes `contract_month`.
+- **/status negative IB cash**: Used `shares * avg_cost` for position cost, but IB `avg_cost` for futures already includes multiplier (e.g. M2K 2523 x 5 = 12646). Now computes cash as `equity - unrealized`.
+- **/status IB entry_price wrong**: Displayed raw `avg_cost` (multiplier-included) as entry price. Now normalizes via `avg_cost / registry.multiplier`.
+- **/positions IB section minimal**: Only showed avg_cost + P&L. Now shows real entry price, market price, multiplier indicator, same detail level as paper positions.
+- **/slippage -$10K entry slippage**: Historical trades had `multiplier=1.0` making `(entry - signal) * shares * 1.0` huge for futures. Added display-time correction from symbol_registry.
+
+### Added
+- **IB column in /daily**: 6th column aggregating trades with `ib_execution` from all portfolios
+- **IB column in /metrics**: Full metrics calculation (win rate, expectancy, Sharpe, etc.) for IB trades
+- **Display-time multiplier correction**: `/trades`, `/daily`, `/slippage` look up real multiplier from symbol_registry when stored value is 1.0
+- **IB avg_win/avg_loss in /status**: Were hardcoded to 0, now calculated from trade history
+
+### Files
+- `exit_pipeline.py`, `commands_basic.py`, `commands_analytics.py`
+
 ## v3.114.5 (2026-03-06) — IB TCA slippage tracking
 
 ### Added
