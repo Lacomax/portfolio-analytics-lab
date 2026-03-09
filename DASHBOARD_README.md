@@ -207,13 +207,14 @@ Reusable table component used by Positions, Trades, and Signals sections.
 
 The dashboard reads from:
 - `data/paper_trading_v4.json` - V4 portfolio state (equity, positions, trades)
-- `data/ib_live_v4.json` - IB Live portfolio state
+- `data/ib_live_v4.json` - IB Live portfolio state (legacy, read-only for historical equity curve)
 - `data/v4_signals.json` - Real-time signal scanner results
 - `data/symbol_names.json` - Human-readable symbol names
+- `data/heartbeat_v4.json` - IB executor connection status + account data (v3.103.0+)
 
 Live OHLCV candles are fetched from Yahoo Finance by the server (15-min interval, 5-day lookback, 5-min cache per symbol).
 
-**Note**: The trading bot (`paper_trader_v4.py` or `ib_live_v4.py`) must be running to generate data.
+**Note**: The trading bot (`paper_trader_v4.py`) must be running to generate data. IB execution is handled via `executor: both` in config.yaml (standalone `ib_live_v4.py` was archived in v3.108.0).
 
 ## Performance
 

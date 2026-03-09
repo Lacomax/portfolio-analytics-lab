@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **143 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **151 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -76,7 +76,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | **HYBRID** | EXCELLENT/GOOD | >= 45 | CARVER (stocks) + SMART (crypto) |
 | **SMART** | EXCELLENT/GOOD | > 45 | CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 45 | ATR sizing + Half-Kelly + Regime |
-| **MAX** | EXCELLENT/GOOD | >= 45 | CPCV-optimized, 22 symbols, crypto-focused |
+| **MAX** | EXCELLENT/GOOD | >= 40 (stock) / >= 45 (crypto) | CPCV-optimized, per-asset-class parameters |
 
 **Shared features**: $10K capital, same fees, ATR trailing stops, correlation filter (0.70 stocks, 0.90 crypto), smart cooldown (3 losses > $3 = 30min pause), R:R >= 1.2. **Details**: `docs/portfolios.md`
 
@@ -236,9 +236,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-09**: v3.115.0 — Fix 6 IB display bugs: Trade multiplier persisted from Position (root cause), /status IB cash/entry_price normalized (avg_cost/multiplier), /positions IB shows real prices+market, /daily+/metrics get IB column, /slippage display-time multiplier correction, avg_win/avg_loss for IB.
+**2026-03-09**: v3.115.0 — Fix 6 IB display bugs: Trade multiplier persisted from Position (root cause), /status IB cash/entry_price normalized (avg_cost/multiplier), /positions IB shows real prices+market, /daily+/metrics get 6th IB column, /slippage display-time multiplier correction, avg_win/avg_loss+heat+sharpe for IB. Also: Telegram alerts on IB disconnect/reconnect/entry failure (v3.114.8). IB heartbeat written even when TWS offline (v3.114.6). MAX stock thresholds relaxed: min_score 45->40, rr_high_vol 2.5->2.0 (v3.114.7).
 **2026-03-06**: v3.114.5 — IB TCA slippage tracking: store real IB fill prices alongside Yahoo paper prices in `ib_execution` dict (`entry_paper_price`, `exit_fill_price`, `exit_paper_price`). `/slippage` shows IB vs Paper comparison. +2 tests.
-**2026-03-06**: v3.114.4 — E2E IB flow fixes: flatten_position Yahoo→IB symbol mapping (ZC-FUT→ZC, GLEN.L→GLEN). `_sync_ib_exit` moved inside `exit_position()` (was only called from check_exits → ROLL/SECTOR/MANUAL exits orphaned IB). Trade.ib_execution copied on exit (IB equity history).
+**2026-03-06**: v3.114.0 — Deep Audit v8 Full Fix: 118 findings resolved. 4 CRITs (IB exit NotImplementedError, ExitPipeline missing IB executor, CLOSE_PAPER reconciliation, IB state persistence). 13 HIGHs (dead code 722 LOC, silent excepts, NaN guards, TOCTOU, thread safety, config reload). 11 MEDs (blake2b, yfinance timeouts, safe_json). +20 tests.
 
 ---
 
@@ -319,7 +319,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 140-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 151-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

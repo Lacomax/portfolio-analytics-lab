@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-03-02**: Reflects v3.103.0 (unified executor architecture, 424 total / 416 active validated symbols).
+**Updated 2026-03-09**: Reflects v3.115.0 (MAX stock thresholds relaxed, 424 total / 416 active validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches. Each portfolio can independently route execution via `executor: paper | ib | both` in `config.yaml` (see [docs/configuration.md](configuration.md#unified-ib-executor-v3-1030)).
@@ -13,7 +13,7 @@ V4 runs **five portfolios** simultaneously to compare different trading approach
 | **HYBRID** | EXCELLENT/GOOD | >= 45 | Uses CARVER for stocks, SMART/MAX for crypto |
 | **SMART** | EXCELLENT/GOOD | > 45 | All CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 45 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
-| **MAX** | EXCELLENT/GOOD | >= 45 | CPCV-optimized, crypto-focused, per-asset-class parameters |
+| **MAX** | EXCELLENT/GOOD | >= 40 (stock) / >= 45 (crypto) | CPCV-optimized, per-asset-class parameters |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -263,8 +263,8 @@ Added 2026-01-27. Uses differentiated parameters for crypto vs stocks based on C
 
 | Feature | Crypto | Stocks |
 |---------|--------|--------|
-| **Min Score** | 45 | 45 |
-| **R:R Ratio** | Dynamic 2.0/1.7/1.2 | Dynamic 2.5/1.9/1.5 |
+| **Min Score** | 45 | 40 |
+| **R:R Ratio** | Dynamic 2.0/1.7/1.2 | Dynamic 2.0/1.9/1.5 |
 | **Min R:R** | 1.2 | 1.5 |
 | **Trailing Stop** | 2.0x ATR | 2.5x ATR |
 | **Breakeven** | +1.25% | +0.5% |
@@ -386,9 +386,9 @@ This prevents low-quality memecoins from blocking high-quality majors.
 |--------|-----|-----|-----|-----|-----|
 | **Philosophy** | Safety | Best-of | Enhanced CON | Volatility | CPCV-Optimized |
 | **Filters** | Maximum | Hybrid | CON + A1-A5 | Regime + Kelly | Per-asset-class |
-| **Score Threshold** | 45 | 45 | 45 | 45 | 45 |
+| **Score Threshold** | 45 | 45 | 45 | 45 | 45 (crypto) / 40 (stock) |
 | **Breakeven** | 0.75% | 0.5% | 0.75% | 0.75% | 1.25% (crypto) / 0.5% (stock) |
-| **Best For** | Choppy | Diversified | Balanced | Pro | Crypto-focused |
+| **Best For** | Choppy | Diversified | Balanced | Pro | CPCV-optimized |
 | **Trade Frequency** | Low | Medium | Low | Medium | Medium |
 | **Risk Level** | Low | Medium | Low-Medium | Medium | Medium |
 

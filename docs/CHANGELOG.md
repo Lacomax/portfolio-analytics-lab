@@ -23,6 +23,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Files
 - `exit_pipeline.py`, `commands_basic.py`, `commands_analytics.py`
 
+## v3.114.9 (2026-03-09) — Fix IB heat + Sharpe in /status
+
+### Fixed
+- **IB heat hardcoded to 0**: Now calculated from paper positions with `ib_execution` (they have stop_loss data)
+- **IB Sharpe hardcoded to 0**: Now calculated from IB trade history via `calc_sharpe_ratio()`
+
+### Files
+- `commands_basic.py`
+
+## v3.114.8 (2026-03-09) — Telegram alerts on IB disconnect/reconnect/entry failure
+
+### Added
+- **IB disconnect alert**: Immediate Telegram notification when IB drops connection mid-session
+- **IB reconnect alert**: Notification when IB connection restored
+- **IB entry failure alert**: Notification when IB entry fails due to disconnection at order time
+- Critical for live trading — operator must act on IB connection loss
+
+### Files
+- `paper_trader_v4.py`
+
+## v3.114.7 (2026-03-08) — Relax MAX stock thresholds
+
+### Changed
+- **MAX stock min_score**: 45 -> 40 (no crypto available in EU IB, stocks need wider funnel)
+- **MAX stock rr_high_vol**: 2.5 -> 2.0 (align with crypto R:R since no crypto available)
+- MAX had 0 trades ever (6,757 SKIPs) because it was crypto-focused but EU IB has max_crypto=0
+
+### Files
+- `config.yaml`
+
+## v3.114.6 (2026-03-08) — Write IB heartbeat when configured but disconnected
+
+### Fixed
+- **IB column disappeared when TWS offline**: Heartbeat only wrote `ib_executor` section when connection was active. Now writes `{connected: false}` when IB is configured but TWS is not running, preserving historical equity/trades visibility in /status and dashboard (Bug #35 fix)
+
+### Files
+- `paper_trader_v4.py`, `state_manager.py`
+
 ## v3.114.5 (2026-03-06) — IB TCA slippage tracking
 
 ### Added

@@ -1,13 +1,13 @@
-# Trading Bot v3.112.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.115.0 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-05. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-09. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.112.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.115.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -1370,7 +1370,10 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 ```
 
 - `account` fields are snapshots from IB `reqAccountSummary()`, written each heartbeat cycle while connected.
-- **Telegram `/status` IB column (v3.104.0+ / v3.108.0)**: The IB column is **always visible** when at least one portfolio has `executor: ib` or `executor: both` configured. Three connection states are shown: connected (active, live data), disconnected (TWS down, bot running paper-only), off (no IB executor configured). Reads `heartbeat_v4.json`. IB equity shown as `gross_position_value` (margin-aware open position value), **not** `net_liquidation` (full account) nor `abs(market_value)` (futures notional). Cash available is estimated as `$10K + realized - fees - open_position_cost` (v3.108.0 corrected formula).
+- **Telegram `/status` IB column (v3.104.0+ / v3.115.0)**: The IB column is **always visible** when at least one portfolio has `executor: ib` or `executor: both` configured (v3.114.6: heartbeat writes `ib_executor` section even when TWS is offline). Three connection states: connected, disconnected (historical data still visible), off (no IB configured). Reads `heartbeat_v4.json`. IB equity = `$10K + realized + unrealized - fees`. IB cash = `equity - unrealized` (v3.115.0 fix: was `shares * avg_cost` which inflated for futures with multiplier). IB entry prices normalized by `avg_cost / registry.multiplier` for futures. Heat, Sharpe, avg_win, avg_loss now calculated from real trade data (v3.114.9+, were hardcoded to 0).
+- **Telegram `/daily` and `/metrics` IB column (v3.115.0)**: Both commands now show a 6th **IB** column aggregating trades with `ib_execution` from all portfolios. Previously 5 columns (CON/HYB/SMT/CVR/MAX only).
+- **Telegram `/positions` IB section (v3.115.0)**: Shows real entry price (normalized by multiplier), market price, and multiplier indicator (`x5`, `x10`) for futures. Previously showed only raw `avg_cost` and P&L.
+- **Telegram alerts (v3.114.8)**: Sends immediate notifications on IB disconnect, reconnect, and entry failure. Critical for operator awareness during live trading.
 - The legacy fallback to `heartbeat_ib_live_v4.json` was **removed in v3.108.0**. `heartbeat_v4.json` is now the sole heartbeat source.
 
 **Dashboard IB data (v3.104.0)**: `serve_dashboard.py` reads `data/heartbeat_v4.json` for live IB account data. The IB equity curve on the dashboard **combines** trades from `data/ib_live_v4.json` (legacy, pre-v3.103.0 standalone daemon fills) **and** the unified executor trades in `data/paper_trading_v4.json` (positions with `ib_execution` dict set). `data/ib_live_v4.json` itself is stale (no longer written) --- it is read once at startup for historical continuity only.

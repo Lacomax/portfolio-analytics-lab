@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-03-02 — v3.103.0
+**Updated**: 2026-03-09 — v3.115.0
 
 ---
 
@@ -13,7 +13,7 @@ The original 7-area brainstorming list from early in the project has been reconc
 | 1 | Base de Datos Local (SQLite OHLCV + trades) | **75% done** | Parquet TTL cache = primary. Dead SQLite OHLCV store deleted (v3.64). Trade state still in JSON. → **V4-DB** |
 | 2 | Mejoras Backtesting (walk-forward, VectorBT) | **90% done** | CPCV 5-fold + NSGA-II optimizer (20 params, Spearman+hit rate, vectorized, GPU) + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
-| 4 | Integración IB TWS (live trading) | **99% done** | IB Live V4 fully operational + Unified Executor (v3.103.0): paper_trader_v4 is sole decision engine, IB execution via `executor: paper | ib | both` per portfolio. `ib_live_v4.py` deprecated. Remaining: production validation + regime-based rotation. → **IB-3** |
+| 4 | Integración IB TWS (live trading) | **99% done** | Unified Executor (v3.103.0): paper_trader_v4 is sole decision engine, IB execution via `executor: paper | ib | both` per portfolio. `ib_live_v4.py` archived (v3.108.0). IB display parity across all Telegram commands (v3.115.0): multiplier, cash, entry price, /daily+/metrics IB column. Remaining: production validation + regime-based rotation. → **IB-3** |
 | 5 | Optimización Código (indicators, profiling) | **85% done** | Indicator optimizer 750x speedup (v3.62.0) + vectorized scoring + L3 lazy cache + GPU support (v3.101.0). Dead SQLite code removed (v3.64). Test suite 3.6x faster (v3.73.0). Full strict linting (v3.79.0). Async scanner pending. → **V4-ASYNC** |
 | 6 | Roadmap Futuro (dashboard, CI/CD, cloud) | **97% done** | Dashboard v2 (v3.76.0), CI/CD pipeline + strict linting (v3.78+v3.79), security audit (v3.81.0: 96 fixes). Cloud deferred. **V4-CICD DONE.** |
 | 7 | PPTX Arquitectura (architecture diagram) | **Deferred** | `docs/` folder is comprehensive (portfolios.md, configuration.md, BUG_PREVENTION.md). Not needed. |
@@ -22,7 +22,7 @@ The original 7-area brainstorming list from early in the project has been reconc
 
 ## Next Sprint — Unified Executor Validation (March-April 2026)
 
-Validate v3.103.0 unified executor in production. Focus on IB parity and data accumulation.
+Validate unified executor in production. Focus on IB parity and data accumulation. IB display parity achieved (v3.115.0).
 
 | Task | Frequency | Description |
 |------|-----------|-------------|
@@ -30,7 +30,7 @@ Validate v3.103.0 unified executor in production. Focus on IB parity and data ac
 | Paper vs IB parity | Weekly | Compare dual-tracked paper vs IB fill prices, commissions, and P&L |
 | Slippage monitoring | Weekly | Compare actual slippage vs TCA model predictions (target: < 0.2%) |
 | CPCV re-run | ~May 15 | Quarterly re-optimization with 3 months of new data |
-| Remove ib_live_v4.py fallback | v3.104.0 | Delete deprecated `ib_live_v4.py` after 1+ month of stable unified executor |
+| ~~Remove ib_live_v4.py fallback~~ | ~~v3.104.0~~ | **DONE** (v3.108.0): Archived to `archive/ib_live_v4.py` |
 
 ---
 
@@ -42,7 +42,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 |----|--------|-------------|--------|------------|
 | V4-DB | **SQLite Trade Database** | Replace JSON state files with SQLite. JSON is fragile, un-queryable, causes backup file spam. Follow `signal_store.py` pattern (already uses SQLite). Schema: positions, trades, snapshots, decisions. Migration script for existing JSON data. | 2-3 days | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
-| V4-MULTI | **Multi-Portfolio IB Live** | **Phase 1 DONE** (v3.103.0): Unified executor enables per-portfolio `executor: both` routing through single paper_trader_v4 process. Phase 2 remaining: concurrent IB execution across 2-3 portfolios with shared connection + cross-portfolio position tracking (requires V4-DB). | 1-2 days | V4-DB |
+| V4-MULTI | **Multi-Portfolio IB Live** | **Phase 1 DONE** (v3.103.0): Unified executor, `ib_live_v4.py` archived (v3.108.0), IB display parity (v3.115.0). Phase 2 remaining: concurrent IB execution across 2-3 portfolios with shared connection + cross-portfolio position tracking (requires V4-DB). | 1-2 days | V4-DB |
 | ~~V4-CICD~~ | ~~**CI/CD Pipeline**~~ | **DONE** (v3.78.0 + v3.79.0): GitHub Actions 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%). Pre-commit 12 hooks. Ruff 28 rule groups. | — | — |
 
 ### Execution Order
@@ -84,6 +84,10 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.115.0: 6 IB display bugs fixed — Trade multiplier persisted, /status IB cash+entry_price normalized, /positions IB enriched, /daily+/metrics IB column, /slippage display-time multiplier correction. | v3.115.0 |
+| — | v3.114.6-v3.114.9: IB heartbeat when configured but disconnected, MAX stock thresholds relaxed (min_score 45->40, rr_high_vol 2.5->2.0), Telegram alerts on IB disconnect/reconnect/entry failure, IB heat+Sharpe in /status (was hardcoded to 0). | v3.114.9 |
+| — | v3.114.0-v3.114.5: Deep Audit v8 (118 findings, 4 CRITs), IB direction inversion fix, flatten_position Yahoo->IB symbol mapping, _sync_ib_exit inside exit_position (all exit paths), Trade.ib_execution copied on exit, IB TCA slippage tracking. +26 tests. | v3.114.5 |
+| — | v3.108.0-v3.113.1: Archive ib_live_v4.py, IB equity=gross_position_value, shared IB heartbeat module, IB cash includes realized P&L, IB connection re-verify before entry dispatch, NaN Position guards, VIX penalty direction fix, ensure_connected race fix. | v3.113.1 |
 | — | v3.103.0: Unified Executor Architecture — paper_trader_v4 is sole decision engine, IB execution via `executor: paper | ib | both` per portfolio. BaseExecutor protocol + PaperExecutor + IBExecutor adapters. Dual tracking (paper + IB fills), startup reconciliation, hybrid exits. `ib_live_v4.py` deprecated. +70 tests. | v3.103.0 |
 | — | v3.102.0: CfdIndexScorer (Template Method, 3 hooks over UnifiedSignalScorer). NSGA-II convergence restart (RestartOnStagnation, patience=5, max 3). +33 tests. | v3.102.0 |
 | — | v3.101.0: NSGA-II optimizer expanded 9→20 params, Pearson→Spearman + thresholded hit rate objectives, vectorized scoring, L3 lazy cache, GPU support (--gpu flag). | v3.101.0 |

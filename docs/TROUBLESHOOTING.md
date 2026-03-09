@@ -242,10 +242,16 @@ tail -100 logs/paper_trader_v4.log | grep "ORPHAN.*STOPPING"
 
 ### IB column missing from /status or dashboard?
 ```bash
+# v3.114.6+: The IB column is visible whenever IB is CONFIGURED, even if TWS is offline.
+# The heartbeat writes an ib_executor section with connected: false when TWS is down,
+# so historical equity/trades remain visible. You also receive Telegram alerts on
+# IB disconnect/reconnect/entry failure (v3.114.8).
+
 # Check heartbeat for IB connection state:
 cat data/heartbeat_v4.json | python -m json.tool | grep connected
 
 # If "connected": false — TWS/Gateway is not running or not reachable.
+# The IB column still appears with historical data (trades, equity, win rate).
 # Check TWS is running on the expected port (default 7497 for paper, 7496 for live):
 # The bot auto-reconnects every ~60s cycle via ensure_connected().
 # Log messages to look for:

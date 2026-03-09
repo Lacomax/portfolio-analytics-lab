@@ -1426,9 +1426,9 @@ max:
       min_rr_ratio: 1.2          # Absolute minimum (fallback)
     stock:
       min_quality: "GOOD"
-      min_score: 45              # Staged CPCV 2026-02-16: all markets converge on 45
+      min_score: 40              # Relaxed from 45 (v3.114.7): no crypto in EU IB, stocks need wider funnel
       dynamic_rr: true
-      rr_high_vol: 2.5           # Stricter for stocks
+      rr_high_vol: 2.0           # Relaxed from 2.5 (v3.114.7): align with crypto R:R (no crypto available)
       rr_normal_vol: 1.9         # Staged CPCV 2026-02-16: confirmed optimal
       rr_low_vol: 1.5            # Higher floor than crypto
       min_rr_ratio: 1.5          # Absolute minimum (fallback)
