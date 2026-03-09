@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.116.0 (2026-03-09) — Per-portfolio kill switches (emergency halt isolation)
+
+### Added
+- **Per-portfolio pause/resume**: `src/utils/pause_manager.py` — centralized pause state via `data/paused_portfolios.json`. FileLock-protected, supports short names (CON/HYB/SMT/CVR/MAX/IB/ALL).
+- **`/pause [portfolio]`**: `/pause` = global ALL, `/pause SMT` = pause SMART only, `/pause CON CVR` = multiple. IB pause via `/pause IB`.
+- **`/resume [portfolio]`**: `/resume` = resume ALL (global + per-portfolio), `/resume SMT` = resume single. Shows remaining paused portfolios.
+- **Per-portfolio emergency halt**: Drawdown >= 10% now pauses ONLY the affected portfolio. Other portfolios continue scanning and trading. Telegram notification includes `/resume` instructions.
+- **Status shows paused portfolios**: `/status` header marks paused columns with `!` prefix (e.g., `!SMT`). Status line shows "Paused: SMT CVR" or "ALL PAUSED".
+- **IB pause check**: `_ib` pause key prevents IB order dispatch without pausing paper portfolios.
+- **15 new tests**: `test_pause_manager.py` (resolve names, pause/resume, display, persistence, corrupt file handling)
+
+### Changed
+- **Emergency halt no longer global**: Was: any portfolio drawdown >= 10% creates `STOP_TRADING` file, halting ALL 5 portfolios. Now: only pauses the offending portfolio via `pause_portfolio()`.
+- **STOP_TRADING kept for global pause**: `/pause` (no args) still creates `STOP_TRADING` for backward compatibility. Per-portfolio pause uses separate JSON file.
+
+### Files
+- NEW: `src/utils/pause_manager.py`, `tests/test_pause_manager.py`
+- `paper_trader_v4.py`, `src/paper_trading/state_manager.py`
+- `src/telegram/commands_actions.py`, `src/telegram/commands_basic.py`, `telegram_daemon.py`
+- `tests/test_telegram_commands_actions.py`
+
 ## v3.115.0 (2026-03-09) — Fix 6 IB display bugs across all Telegram commands
 
 ### Fixed (CRIT)

@@ -427,25 +427,72 @@ async def cmd_pause(
     _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
-    """Pause trading: creates STOP_TRADING file to halt all new entries."""
+    """Pause trading: global or per-portfolio.
+
+    Usage:
+        /pause        - Pause ALL (global kill switch)
+        /pause ALL    - Pause ALL (global kill switch)
+        /pause SMT    - Pause SMART only
+        /pause CVR    - Pause CARVER only
+        /pause CON HYB - Pause multiple portfolios
+        /pause IB     - Pause IB execution
+    """
     if not bot._has_message(update):
         return
     if not bot._is_authorized(update):
         return
+    assert update.message is not None  # narrowed by _has_message
     try:
-        stop_file = PROJECT_ROOT / "STOP_TRADING"
-        stop_file.write_text(
-            f"PAUSED via Telegram\nTime: {datetime.now(tz=UTC).isoformat()}\nUser: Manual pause\n"
+        from src.utils.pause_manager import (
+            PORTFOLIO_KEYS,
+            _resolve_name,
+            pause_all,
+            pause_portfolio,
         )
-        await bot._safe_reply(
-            update,
-            "\u23f8\ufe0f <b>Trading PAUSED</b>\n\n"
-            "\u2022 No new entries will be taken\n"
-            "\u2022 Existing positions still managed\n"
-            "\u2022 Use /resume to restart\n\n"
-            "<i>STOP_TRADING file created</i>",
-        )
-        logger.info("Trading paused via Telegram command")
+
+        text = (update.message.text or "").strip()
+        parts = text.split()[1:]  # Remove "/pause"
+
+        if not parts or (len(parts) == 1 and parts[0].upper() == "ALL"):
+            # Global pause: STOP_TRADING + all portfolios
+            stop_file = PROJECT_ROOT / "STOP_TRADING"
+            stop_file.write_text(
+                f"PAUSED via Telegram\nTime: {datetime.now(tz=UTC).isoformat()}\nUser: Manual\n"
+            )
+            pause_all("Manual Telegram pause (ALL)")
+            await bot._safe_reply(
+                update,
+                "\u23f8\ufe0f <b>ALL Trading PAUSED</b>\n\n"
+                "\u2022 No new entries for any portfolio\n"
+                "\u2022 Existing positions still managed\n"
+                "\u2022 Use /resume to restart\n",
+            )
+            logger.info("ALL trading paused via Telegram")
+        else:
+            # Per-portfolio pause
+            paused_names = []
+            unknown = []
+            for arg in parts:
+                key = _resolve_name(arg)
+                if key in PORTFOLIO_KEYS or key == "_ib":
+                    pause_portfolio(key, "Manual Telegram pause")
+                    paused_names.append(key.upper() if key != "_ib" else "IB")
+                else:
+                    unknown.append(html.escape(arg))
+
+            msg = ""
+            if paused_names:
+                names_str = ", ".join(paused_names)
+                msg += f"\u23f8\ufe0f <b>PAUSED: {names_str}</b>\n\n"
+                msg += "\u2022 No new entries for paused portfolios\n"
+                msg += "\u2022 Exits still managed\n"
+                msg += f"\u2022 Use /resume {' '.join(p for p in parts if _resolve_name(p) in PORTFOLIO_KEYS or _resolve_name(p) == '_ib')} to restart\n"
+            if unknown:
+                msg += f"\nUnknown: {', '.join(unknown)}. Use: CON HYB SMT CVR MAX IB ALL"
+            if msg:
+                await bot._safe_reply(update, msg)
+            logger.info("Portfolios paused via Telegram: %s", paused_names)
+
     except Exception as e:
         logger.exception(f"Error in cmd_pause: {e}")
         await bot._safe_reply(update, bot._format_error("pausar trading"))
@@ -461,28 +508,89 @@ async def cmd_resume(
     _context: ContextTypes.DEFAULT_TYPE,
     bot: "TradingTelegramBot",
 ) -> None:
-    """Resume trading: removes STOP_TRADING file to allow new entries."""
+    """Resume trading: global or per-portfolio.
+
+    Usage:
+        /resume       - Resume ALL (remove global + all per-portfolio pauses)
+        /resume ALL   - Resume ALL
+        /resume SMT   - Resume SMART only
+        /resume CVR   - Resume CARVER only
+        /resume IB    - Resume IB execution
+    """
     if not bot._has_message(update):
         return
     if not bot._is_authorized(update):
         return
+    assert update.message is not None  # narrowed by _has_message
     try:
-        stop_file = PROJECT_ROOT / "STOP_TRADING"
-        if stop_file.exists():
-            stop_file.unlink()
-            await bot._safe_reply(
-                update,
-                "\u25b6\ufe0f <b>Trading RESUMED</b>\n\n"
-                "\u2022 New entries are now allowed\n"
-                "\u2022 Normal trading operations restored\n\n"
-                "<i>STOP_TRADING file removed</i>",
-            )
-            logger.info("Trading resumed via Telegram command")
+        from src.utils.pause_manager import (
+            PORTFOLIO_KEYS,
+            _resolve_name,
+            get_paused_portfolios,
+            resume_all,
+            resume_portfolio,
+        )
+
+        text = (update.message.text or "").strip()
+        parts = text.split()[1:]  # Remove "/resume"
+
+        if not parts or (len(parts) == 1 and parts[0].upper() == "ALL"):
+            # Global resume: remove STOP_TRADING + all per-portfolio pauses
+            stop_file = PROJECT_ROOT / "STOP_TRADING"
+            was_global = stop_file.exists()
+            if was_global:
+                stop_file.unlink()
+            count = resume_all()
+
+            if was_global or count > 0:
+                await bot._safe_reply(
+                    update,
+                    "\u25b6\ufe0f <b>ALL Trading RESUMED</b>\n\n"
+                    "\u2022 New entries now allowed\n"
+                    "\u2022 Normal operations restored\n"
+                    + (f"\u2022 {count} portfolio(s) unpaused\n" if count else ""),
+                )
+                logger.info(
+                    "ALL trading resumed via Telegram (global=%s, portfolios=%d)", was_global, count
+                )
+            else:
+                await bot._safe_reply(
+                    update,
+                    "\u2139\ufe0f Nothing was paused.",
+                )
         else:
-            await bot._safe_reply(
-                update,
-                "\u2139\ufe0f Trading was not paused.\nNo STOP_TRADING file found.",
-            )
+            # Per-portfolio resume
+            resumed = []
+            not_paused = []
+            unknown = []
+            for arg in parts:
+                key = _resolve_name(arg)
+                if key in PORTFOLIO_KEYS or key == "_ib":
+                    if resume_portfolio(key):
+                        resumed.append(key.upper() if key != "_ib" else "IB")
+                    else:
+                        not_paused.append(key.upper() if key != "_ib" else "IB")
+                else:
+                    unknown.append(html.escape(arg))
+
+            msg = ""
+            if resumed:
+                msg += f"\u25b6\ufe0f <b>RESUMED: {', '.join(resumed)}</b>\n"
+            if not_paused:
+                msg += f"\n\u2139\ufe0f Already running: {', '.join(not_paused)}\n"
+            if unknown:
+                msg += f"\nUnknown: {', '.join(unknown)}. Use: CON HYB SMT CVR MAX IB ALL"
+
+            # Check if there are still paused portfolios
+            remaining = get_paused_portfolios()
+            if remaining:
+                still = [k.upper() for k in remaining]
+                msg += f"\n\nStill paused: {', '.join(still)}"
+
+            if msg:
+                await bot._safe_reply(update, msg)
+            logger.info("Portfolios resumed via Telegram: %s", resumed)
+
     except Exception as e:
         logger.exception(f"Error in cmd_resume: {e}")
         await bot._safe_reply(update, bot._format_error("reanudar trading"))

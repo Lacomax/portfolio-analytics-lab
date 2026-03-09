@@ -69,7 +69,6 @@ from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
 # Paper trading module imports
 from src.paper_trading.constants import (
     DECISIONS_FILE,
-    EMERGENCY_HALT_SLEEP_SECONDS,
     HEARTBEAT_FILE,
     HEARTBEAT_INTERVAL,
     KILL_SWITCH_FILE,
@@ -91,6 +90,8 @@ from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher
+from src.utils.pause_manager import is_paused as _is_portfolio_paused
+from src.utils.pause_manager import pause_portfolio as _pause_portfolio
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
 from src.utils.watchlist import load_validated_symbols
 
@@ -866,6 +867,10 @@ class PaperTraderV4:
 
                 for pname, portfolio in self.portfolios.items():
                     try:
+                        # Skip entries for paused portfolios (per-portfolio kill switch)
+                        if _is_portfolio_paused(pname):
+                            continue
+
                         pf_cycle = cycle_entries[pname]
                         pcfg = _PORTFOLIO_ENTRY_CONFIG[pname]
 
@@ -899,9 +904,12 @@ class PaperTraderV4:
                                 self.save_state()  # Persist immediately — protects against process kill
 
                                 # IB executor dispatch for dual-tracking portfolios
-                                if self._ib_executor is not None and self.config.get_executor(
-                                    pname.upper()
-                                ) in ("ib", "both"):
+                                # Skip if IB is paused via per-portfolio kill switch
+                                if (
+                                    self._ib_executor is not None
+                                    and not _is_portfolio_paused("_ib")
+                                    and self.config.get_executor(pname.upper()) in ("ib", "both")
+                                ):
                                     # Reconnect if connection dropped during scan (Bug #39)
                                     if not self._ib_executor.ensure_connected():
                                         pos = portfolio.positions.get(symbol)
@@ -1111,22 +1119,26 @@ class PaperTraderV4:
                 if getattr(self, "_kill_switch_notified", False):
                     self._kill_switch_notified = False
 
-                # Emergency drawdown halt check
+                # Emergency drawdown halt check (per-portfolio, not global)
                 if self.scan_count > 0:
                     try:
-                        emergency_triggered = False
                         for pname, portfolio in self.portfolios.items():
+                            if _is_portfolio_paused(pname):
+                                continue  # Already paused, skip check
                             ok, reason = self._entry_pipeline.check_emergency_halt(portfolio)
                             if not ok:
-                                self._logger.warning("Emergency halt: %s - %s", pname, reason)
-                                KILL_SWITCH_FILE.write_text(f"EMERGENCY HALT: {pname} - {reason}")
-                                self.telegram.send(f"EMERGENCY HALT: {pname}\n{reason}")
-                                emergency_triggered = True
-                                break
-                        if emergency_triggered:
-                            self._write_heartbeat("emergency_halt")
-                            time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
-                            continue
+                                self._logger.warning(
+                                    "Emergency halt: %s - %s (pausing portfolio only)",
+                                    pname,
+                                    reason,
+                                )
+                                _pause_portfolio(pname, reason)
+                                self.telegram.send(
+                                    f"<b>EMERGENCY HALT: {pname.upper()}</b>\n"
+                                    f"{reason}\n\n"
+                                    f"Only {pname.upper()} paused. Other portfolios continue.\n"
+                                    f"Use /resume {pname.upper()} to restart."
+                                )
                     except Exception as e:
                         self._logger.error("Emergency halt check error: %s", e, exc_info=True)
 

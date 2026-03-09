@@ -129,6 +129,7 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `src/paper_trading/paper_executor.py` | PaperExecutor adapter (JSON state behind BaseExecutor) |
 | `src/ib_live/reconciler.py` | Startup IB <-> paper position reconciliation |
 | `src/utils/ib_status.py` | **Shared IB heartbeat status reader** (single source of truth) |
+| `src/utils/pause_manager.py` | **Per-portfolio pause state** (data/paused_portfolios.json) |
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
 | `scripts/dashboard_static/index.html` | Static HTML shell (client-side rendering) |
@@ -172,7 +173,8 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 | `/slippage` | Transaction cost analysis |
 | `/close SYM` | Close paper position |
 | `/close SYM IB` | Close IB Live position |
-| `/pause` `/resume` | Kill switch |
+| `/pause [ALL\|CON\|SMT\|...]` | Pause all or per-portfolio |
+| `/resume [ALL\|CON\|SMT\|...]` | Resume all or per-portfolio |
 
 **Signal Flags**: lowercase (c/h/s/k/m) = holding. `.` = passes checks. `-` = no signal. `!` = correlation. `€` = no cash. `*` = max positions. `#` = risk halt. `~` = cool/EOD.
 
@@ -236,9 +238,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-09**: v3.115.0 — Fix 6 IB display bugs: Trade multiplier persisted from Position (root cause), /status IB cash/entry_price normalized (avg_cost/multiplier), /positions IB shows real prices+market, /daily+/metrics get 6th IB column, /slippage display-time multiplier correction, avg_win/avg_loss+heat+sharpe for IB. Also: Telegram alerts on IB disconnect/reconnect/entry failure (v3.114.8). IB heartbeat written even when TWS offline (v3.114.6). MAX stock thresholds relaxed: min_score 45->40, rr_high_vol 2.5->2.0 (v3.114.7).
+**2026-03-09**: v3.116.0 — Per-portfolio kill switches: Emergency halt pauses ONLY the affected portfolio (was: global halt for all 5). New `src/utils/pause_manager.py` with `data/paused_portfolios.json`. `/pause SMT` `/resume SMT` per-portfolio. `/status` shows paused columns with `!` prefix. IB pause via `/pause IB`. +15 tests.
+**2026-03-09**: v3.115.0 — Fix 6 IB display bugs: Trade multiplier persisted from Position (root cause), /status IB cash/entry_price normalized, /positions IB same format as paper, /daily+/metrics get 6th IB column, /slippage display-time multiplier correction.
 **2026-03-06**: v3.114.5 — IB TCA slippage tracking: store real IB fill prices alongside Yahoo paper prices in `ib_execution` dict (`entry_paper_price`, `exit_fill_price`, `exit_paper_price`). `/slippage` shows IB vs Paper comparison. +2 tests.
-**2026-03-06**: v3.114.0 — Deep Audit v8 Full Fix: 118 findings resolved. 4 CRITs (IB exit NotImplementedError, ExitPipeline missing IB executor, CLOSE_PAPER reconciliation, IB state persistence). 13 HIGHs (dead code 722 LOC, silent excepts, NaN guards, TOCTOU, thread safety, config reload). 11 MEDs (blake2b, yfinance timeouts, safe_json). +20 tests.
 
 ---
 

@@ -111,7 +111,8 @@ async def cmd_start(
         "/close SYM [PORT] - Cerrar pos\n"
         "/close SYM IB - Cerrar pos IB\n"
         "/close ALL PORT - Cerrar portfolio\n"
-        "/pause /resume - Pausar/reanudar\n\n"
+        "/pause [ALL|CON|SMT|...] - Pausar\n"
+        "/resume [ALL|CON|SMT|...] - Reanudar\n\n"
         "/help full - Ver detalles\n"
     )
     await update.message.reply_text(  # type: ignore[union-attr]
@@ -307,6 +308,11 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     ib_positions_raw = ib_hb.get("positions", []) if ib_hb else []
     if ib_hb is not None:
         col_names.append("IB")
+
+    # Per-portfolio pause state (used in header + status line)
+    from src.utils.pause_manager import get_paused_portfolios
+
+    paused_portfolios = get_paused_portfolios()
 
     # Collect all symbols from all portfolios
     all_positions: dict[str, dict[str, Any]] = {}
@@ -523,7 +529,22 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         return " ".join(parts)
 
     # Build message - 6 columns (5 chars each + spaces)
-    header_cols = " ".join(f"{n:>5}" for n in col_names)
+    # Mark paused portfolios in header
+    _short_to_full = {
+        "CON": "conservative",
+        "HYB": "hybrid",
+        "SMT": "smart",
+        "CVR": "carver",
+        "MAX": "max",
+    }
+    header_labels = []
+    for n in col_names:
+        full_name = _short_to_full.get(n, "")
+        if full_name and full_name in paused_portfolios:
+            header_labels.append(f"{'!' + n:>5}")  # !SMT = paused
+        else:
+            header_labels.append(f"{n:>5}")
+    header_cols = " ".join(header_labels)
     sep_width = 6 + len(header_cols)  # label + columns
     msg = "<b>\U0001f4ca PORTFOLIO STATUS</b>\n\n<pre>"
     msg += f"{'':6}{header_cols}\n"
@@ -586,12 +607,15 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
     # System status indicators
     stop_file = Path(__file__).parent.parent.parent / "STOP_TRADING"
-    is_paused = stop_file.exists()
+    is_global_paused = stop_file.exists()
 
     # Reuse IB heartbeat fetched above (no second call)
     status_line = ""
-    if is_paused:
-        status_line += "\u23f8\ufe0f PAUSED"
+    if is_global_paused:
+        status_line += "\u23f8\ufe0f ALL PAUSED"
+    elif paused_portfolios:
+        paused_short = [k[:3].upper() for k in paused_portfolios if k != "_ib"]
+        status_line += f"\u23f8\ufe0f Paused: {' '.join(paused_short)}"
     else:
         status_line += "\u25b6\ufe0f Running"
 

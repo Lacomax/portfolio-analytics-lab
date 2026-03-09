@@ -607,11 +607,20 @@ class StateManager:
                 "timestamp": datetime.now(tz=UTC).isoformat(),
                 "pid": os.getpid(),
             }
+            # Per-portfolio pause state for /status display
+            from src.utils.pause_manager import get_paused_portfolios
+
+            paused_map = get_paused_portfolios()
+
             for name, portfolio in portfolios.items():
-                data[name] = {
+                pf_data: dict[str, object] = {
                     "positions": len(portfolio.positions),
                     "equity": portfolio.get_equity(),
                 }
+                if name in paused_map:
+                    pf_data["paused"] = True
+                    pf_data["pause_reason"] = paused_map[name].get("reason", "")
+                data[name] = pf_data
             # IB executor status + live positions + account data for Telegram/Dashboard
             # Bug #35 fix: write ib_executor section when configured, even if
             # connection failed (TWS not running). Historical trades + equity

@@ -341,9 +341,14 @@ async def test_cmd_pause_creates_file(mock_update, mock_context, mock_bot, tmp_p
     from src.telegram.commands_actions import cmd_pause
 
     stop_file = tmp_path / "STOP_TRADING"
+    paused_file = tmp_path / "paused_portfolios.json"
 
-    # Patch PROJECT_ROOT so STOP_TRADING is created in tmp_path
-    with patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path):
+    # Patch PROJECT_ROOT and pause_manager file so both are in tmp_path
+    with (
+        patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
+        patch("src.utils.pause_manager.PAUSED_FILE", paused_file),
+        patch("src.utils.pause_manager._LOCK_FILE", tmp_path / "paused.lock"),
+    ):
         await cmd_pause(mock_update, mock_context, mock_bot)
 
     assert stop_file.exists()
@@ -362,9 +367,14 @@ async def test_cmd_resume_removes_file(mock_update, mock_context, mock_bot, tmp_
 
     stop_file = tmp_path / "STOP_TRADING"
     stop_file.write_text("PAUSED via test")
+    paused_file = tmp_path / "paused_portfolios.json"
 
-    # Patch PROJECT_ROOT so STOP_TRADING is found in tmp_path
-    with patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path):
+    # Patch PROJECT_ROOT and pause_manager file
+    with (
+        patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
+        patch("src.utils.pause_manager.PAUSED_FILE", paused_file),
+        patch("src.utils.pause_manager._LOCK_FILE", tmp_path / "paused.lock"),
+    ):
         await cmd_resume(mock_update, mock_context, mock_bot)
 
     assert not stop_file.exists()
@@ -379,11 +389,14 @@ async def test_cmd_resume_not_paused(mock_update, mock_context, mock_bot, tmp_pa
     from src.telegram.commands_actions import cmd_resume
 
     # Do NOT create STOP_TRADING file -- simulating not-paused state
+    # Also patch pause_manager PAUSED_FILE to tmp_path so it finds no paused portfolios
 
-    # Patch PROJECT_ROOT so STOP_TRADING is looked up in tmp_path
-    with patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path):
+    with (
+        patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
+        patch("src.utils.pause_manager.PAUSED_FILE", tmp_path / "paused_portfolios.json"),
+    ):
         await cmd_resume(mock_update, mock_context, mock_bot)
 
     mock_bot._safe_reply.assert_called_once()
     reply_text = mock_bot._safe_reply.call_args[0][1]
-    assert "not paused" in reply_text or "No STOP_TRADING" in reply_text
+    assert "Nothing was paused" in reply_text or "not paused" in reply_text

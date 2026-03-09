@@ -1325,15 +1325,23 @@ class TradingTelegramBot:
 
         # System status indicators
         stop_file = Path(__file__).parent / "STOP_TRADING"
-        is_paused = stop_file.exists()
+        is_global_paused = stop_file.exists()
+
+        # Per-portfolio pause state
+        from src.utils.pause_manager import get_paused_portfolios
+
+        paused_portfolios = get_paused_portfolios()
 
         # Check IB Live V4 trader status (2026-02-06: migrated to V4 heartbeat)
         ib_running, ib_hb = self._check_ib_v4_heartbeat()
 
         # FIX (2026-02-04): Simplified status line - removed V4 sync section (V4 is now primary)
         status_line = ""
-        if is_paused:
-            status_line += "⏸️ PAUSED"
+        if is_global_paused:
+            status_line += "⏸️ ALL PAUSED"
+        elif paused_portfolios:
+            paused_short = [k[:3].upper() for k in paused_portfolios if k != "_ib"]
+            status_line += f"⏸️ Paused: {' '.join(paused_short)}"
         else:
             status_line += "▶️ Running"
 
