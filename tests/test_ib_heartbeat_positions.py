@@ -445,7 +445,7 @@ async def test_status_without_ib_column():
 
 @pytest.mark.asyncio
 async def test_positions_shows_ib_section():
-    """/positions cmd_positions includes IB LIVE section from heartbeat."""
+    """/positions cmd_positions includes IB section from heartbeat."""
     from src.telegram.commands_basic import cmd_positions
 
     state = {
@@ -488,11 +488,11 @@ async def test_positions_shows_ib_section():
     with patch("telegram_daemon.async_read_json", new_callable=AsyncMock, return_value=state):
         await cmd_positions(update, context, bot)
 
-    # Check that _safe_reply was called with IB LIVE section
+    # Check that _safe_reply was called with IB section (same format as paper)
     call_args = bot._safe_reply.call_args
     assert call_args is not None
     msg = call_args[0][1]
-    assert "IB LIVE" in msg
+    assert "<b>IB (1)</b>" in msg
     assert "GLEN" in msg
 
 

@@ -238,6 +238,12 @@ def short_exit_reason(reason: str) -> str:
         return "PRO"
     if "ROLL" in reason_upper:
         return "ROL"
+    if "FRIDAY" in reason_upper:
+        return "FRI"
+    if "RECONCIL" in reason_upper:
+        return "REC"
+    if "SECTOR" in reason_upper:
+        return "SEC"
     return reason_upper[:3]
 
 

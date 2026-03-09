@@ -391,15 +391,25 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
                     ib_heat_risk += abs(entry - stop) * shares * multiplier
         ib_heat_pct = (ib_heat_risk / ib_equity * 100) if ib_equity > 0 else 0
 
-        # IB cash: use account data from heartbeat when available (margin-aware)
+        # IB cash: equity minus unrealized minus margin locked for open positions
+        # Paper equivalent: cash = 10K + realized - fees - margin_of_open_positions
         ib_account = ib_hb.get("account", {}) if ib_hb else {}
-        if ib_account.get("available_funds"):
-            # Real IB available funds (from TWS accountSummary)
-            # Normalize to $10K baseline: IB account has different capital base
-            ib_cash = ib_equity - ib_unrealized
+        ib_margin_locked = 0.0
+        if ib_account.get("maintenance_margin"):
+            # Use real margin from IB account (most accurate)
+            ib_margin_locked = float(ib_account["maintenance_margin"])
         else:
-            # Estimate: equity minus unrealized P&L locked in positions
-            ib_cash = ib_equity - ib_unrealized
+            # Estimate from symbol registry
+            from src.core.symbol_registry import get as _get_reg_margin
+
+            for p in ib_positions_raw:
+                sec_type = p.get("sec_type", "STK")
+                sym = p.get("symbol", "")
+                _suf = {"FUT": "-FUT", "CASH": "-FX", "CFD": "-CFD"}.get(sec_type, "")
+                _r = _get_reg_margin(f"{sym}{_suf}") or _get_reg_margin(sym)
+                if _r and _r.margin_per_contract:
+                    ib_margin_locked += _r.margin_per_contract * abs(p.get("shares", 0))
+        ib_cash = ib_equity - ib_unrealized - ib_margin_locked
 
         # Avg win/loss for IB trades
         ib_win_pnls = [t.get("pnl", 0) for t in ib_trades_list if (t.get("pnl", 0) or 0) > 0]
@@ -835,31 +845,63 @@ async def cmd_positions(
         msg += format_positions(carver_positions, "CVR")
         msg += format_positions(max_positions, "MAX")
 
-        # IB Live section from TWS heartbeat (same format as paper positions)
+        # IB section — build synthetic position dicts from heartbeat, reuse format_positions()
         if ib_positions_list:
             from src.core.symbol_registry import get as _get_reg
 
-            ib_total_pnl = sum(p.get("unrealized_pnl", 0) for p in ib_positions_list)
-            msg += f"\n<b>IB LIVE ({len(ib_positions_list)})</b> ${ib_total_pnl:+,.0f}\n<pre>"
+            _sec_type_suffix = {"FUT": "-FUT", "CASH": "-FX", "CRYPTO": "-USD", "CFD": "-CFD"}
+            ib_synth_positions: list[dict[str, Any]] = []
             for p in ib_positions_list:
-                sym = p.get("symbol", "?")[:8]
-                shares = p.get("shares", 0)
-                d = "L" if shares > 0 else "S"
-                pnl = p.get("unrealized_pnl", 0)
-                avg = p.get("avg_cost", 0)
-                cur = p.get("currency", "USD")[:3]
+                ib_sym = p.get("symbol", "?")
                 sec_type = p.get("sec_type", "STK")
-                # Normalize avg_cost for futures (IB includes multiplier)
-                reg = _get_reg(f"{sym}-FUT") if sec_type == "FUT" else _get_reg(sym)
+                suffix = _sec_type_suffix.get(sec_type, "")
+                yahoo_sym = f"{ib_sym}{suffix}"
+                reg = _get_reg(yahoo_sym) or _get_reg(ib_sym)
                 mult = reg.multiplier if reg and reg.multiplier else 1.0
-                real_price = avg / mult if mult > 0 else avg
-                mkt_price = p.get("market_price", real_price)
-                # Show entry price, market price and P&L (like paper positions)
-                entry_s = f"@{real_price:.2f}" if real_price < 100 else f"@{real_price:.0f}"
-                mkt_s = f">{mkt_price:.2f}" if mkt_price < 100 else f">{mkt_price:.0f}"
-                mult_s = f" x{mult:.0f}" if mult > 1 else ""
-                msg += f"  {sym:<8} {d} {abs(shares):>3.0f} {entry_s:>8}{mkt_s:>8} {cur} {pnl:>+7.0f}{mult_s}\n"
-            msg += "</pre>"
+                avg_cost = p.get("avg_cost", 0)
+                real_entry = avg_cost / mult if mult > 0 else avg_cost
+                shares = p.get("shares", 0)
+                # Cross-reference with paper positions to get entry_time/stop/target
+                paper_match = None
+                for pdata in [con, hybrid, smart, carver, max_portfolio]:
+                    for pp in pdata.get("position_details", []):
+                        ib_exec = pp.get("ib_execution")
+                        if (
+                            ib_exec
+                            and ib_exec.get("status") == "OPEN"
+                            and ib_sym in pp.get("symbol", "")
+                        ):
+                            paper_match = pp
+                            break
+                    if paper_match:
+                        break
+                ib_synth_positions.append(
+                    {
+                        "symbol": yahoo_sym,
+                        "direction": "long" if shares > 0 else "short",
+                        "entry_price": paper_match.get("entry_price", real_entry)
+                        if paper_match
+                        else real_entry,
+                        "current_price": p.get("market_price", real_entry),
+                        "shares": abs(shares),
+                        "multiplier": mult,
+                        "at_breakeven": paper_match.get("at_breakeven", False)
+                        if paper_match
+                        else False,
+                        "trailing_stop": paper_match.get("trailing_stop") if paper_match else None,
+                        "stop_loss": paper_match.get("stop_loss") if paper_match else None,
+                        "target": paper_match.get("target", 0) if paper_match else 0,
+                        "partial_exit_done": paper_match.get("partial_exit_done", False)
+                        if paper_match
+                        else False,
+                        "entry_time": paper_match.get("entry_time", "") if paper_match else "",
+                        "contract_month": paper_match.get("contract_month", "")
+                        if paper_match
+                        else "",
+                        "ib_execution": {"status": "OPEN"},
+                    }
+                )
+            msg += format_positions(ib_synth_positions, "IB")
 
         await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:
@@ -1080,7 +1122,7 @@ async def cmd_trades(
                     for t in ib_trades_list
                 )
                 s = (
-                    f"<b>IB UNIFIED</b>: {total} trades | "
+                    f"<b>IB</b>: {total} trades | "
                     f"{wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
                 )
                 s += format_trades_list(
@@ -1096,7 +1138,7 @@ async def cmd_trades(
             return
 
         # Pack sections into messages that fit Telegram's 4096 char limit
-        legend = "\n<i>[SL=stop MAE/MFE=worst/best$ ON=overnight TP=target PE=partial]</i>"
+        legend = "\n<i>[SL=stop MAE/MFE=worst/best$ ON=overnight TP=target PE=partial TRL=trailing FRI=friday REC=reconcile TGT=target STP=stop TIM=time EOD=eod]</i>"
         title = f"TRADES {filter_label}" if filter_label else "TRADES RECIENTES"
         header = f"<b>\U0001f4dc {title}</b>\n\n"
         messages: list[str] = []
