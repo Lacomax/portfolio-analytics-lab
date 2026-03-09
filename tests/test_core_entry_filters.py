@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from src.core.entry_filters import (
+    FOREX_MIN_SCORE_SCALE,
     apply_vix_score_penalty,
     can_enter_carver,
     can_enter_conservative,
@@ -1393,4 +1394,57 @@ class TestAllPortfoliosMaxPositions:
         snap = make_snapshot(name="MAX", num_positions=10, open_symbols=[])
         config = make_config_crypto(positions=PositionLimits(max_total=10))
         result = can_enter_max(signal, snap, config)
+        assert result.can_enter
+
+
+# =============================================================================
+# Forex Min Score Scaling (v3.116.2)
+# =============================================================================
+
+
+class TestForexMinScoreScaling:
+    """Forex scores are halved by TECHNICAL_SCALE (0.5x).
+    Entry min_score thresholds must scale proportionally."""
+
+    def test_scale_constant_is_half(self):
+        assert FOREX_MIN_SCORE_SCALE == 0.5
+
+    def test_forex_score_23_passes_con(self):
+        """Forex score=23 should pass CON (min_score=45, scaled to 22)."""
+        signal = make_signal(symbol="EURUSD-FX", score=23, risk_reward=2.0, efficiency_ratio=0.35)
+        snap = make_snapshot(open_symbols=[])
+        config = make_config()
+        result = can_enter_conservative(signal, snap, config)
+        assert result.can_enter
+
+    def test_forex_score_21_rejected_con(self):
+        """Forex score=21 should fail CON (min_score=45, scaled to 22)."""
+        signal = make_signal(symbol="EURUSD-FX", score=21, risk_reward=2.0, efficiency_ratio=0.35)
+        snap = make_snapshot(open_symbols=[])
+        config = make_config()
+        result = can_enter_conservative(signal, snap, config)
+        assert not result.can_enter
+
+    def test_stock_score_23_rejected_con(self):
+        """Stock score=23 should still fail CON (min_score=45, no scaling)."""
+        signal = make_signal(symbol="SAP.DE", score=23, risk_reward=2.0)
+        snap = make_snapshot(open_symbols=[])
+        config = make_config()
+        result = can_enter_conservative(signal, snap, config)
+        assert not result.can_enter
+
+    def test_forex_score_23_passes_smart(self):
+        """Forex score=23 should pass SMART (min_score=45, scaled to 22)."""
+        signal = make_signal(symbol="GBPUSD-FX", score=23, risk_reward=2.0, efficiency_ratio=0.35)
+        snap = make_snapshot(open_symbols=[])
+        config = make_config()
+        result = can_enter_smart(signal, snap, config)
+        assert result.can_enter
+
+    def test_forex_score_23_passes_carver(self):
+        """Forex score=23 should pass CARVER (min_score=45, scaled to 22)."""
+        signal = make_signal(symbol="USDJPY-FX", score=23, risk_reward=2.0, efficiency_ratio=0.35)
+        snap = make_snapshot(open_symbols=[])
+        config = make_config()
+        result = can_enter_carver(signal, snap, config)
         assert result.can_enter

@@ -67,6 +67,10 @@ from src.core.trading_config import (
 )
 from src.core.types import PortfolioSnapshot
 
+# Forex scores are halved by TECHNICAL_SCALE (0.5x) in forex_scorer.py.
+# Entry min_score thresholds must scale proportionally.
+FOREX_MIN_SCORE_SCALE = 0.5
+
 # =============================================================================
 # Quality Hierarchy (M3: full ordering)
 # =============================================================================
@@ -570,12 +574,15 @@ def _common_entry_checks(
     if not ok:
         return EntryDecision(False, _fmt(label, reason))
 
+    # Forex scores are halved by TECHNICAL_SCALE (0.5x) — scale threshold down
+    effective_min_score = int(min_score * FOREX_MIN_SCORE_SCALE) if is_forex(symbol) else min_score
+
     # Check score against penalized version
-    if abs(penalized_score) < min_score:
+    if abs(penalized_score) < effective_min_score:
         penalty_msg = f" (VIX penalty: {penalty})" if penalty != 0 else ""
         return EntryDecision(
             False,
-            _fmt(label, f"Score {abs(penalized_score)} below {min_score}{penalty_msg}"),
+            _fmt(label, f"Score {abs(penalized_score)} below {effective_min_score}{penalty_msg}"),
         )
 
     ok, reason = check_neutral_guard(signal)

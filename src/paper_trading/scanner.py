@@ -34,7 +34,11 @@ from src.core import (
     is_crypto,
     is_leveraged_etf,
 )
-from src.core.entry_filters import get_dynamic_rr, get_hybrid_dynamic_rr
+from src.core.entry_filters import (
+    FOREX_MIN_SCORE_SCALE,
+    get_dynamic_rr,
+    get_hybrid_dynamic_rr,
+)
 from src.core.symbol_registry import (
     CORRELATED_PAIRS,
     get_market_group,
@@ -718,7 +722,13 @@ class Scanner:
                 else:
                     regime_ok = regime in ["BEAR", "SIDEWAYS"]
 
-            if regime_ok and quality in ("EXCELLENT", "GOOD") and score >= 40 and rr >= 1.1:
+            _prefetch_min = 20 if is_forex(sym) else 40
+            if (
+                regime_ok
+                and quality in ("EXCELLENT", "GOOD")
+                and score >= _prefetch_min
+                and rr >= 1.1
+            ):
                 symbols_to_prefetch.add(str(sym))
 
         symbols_to_prefetch.discard("")
@@ -866,6 +876,7 @@ class Scanner:
             # slightly (e.g. no cash/correlation/cooldown checks here).
             _portfolio_criteria: dict[str, bool] = {}
             _base_ok = regime_ok and sector_regime_ok and quality in ("EXCELLENT", "GOOD")
+            _is_fx = is_forex(sym)
             for _pn in self.portfolios:
                 if not _base_ok:
                     _portfolio_criteria[_pn] = False
@@ -876,7 +887,12 @@ class Scanner:
                     if entry_cfg is None:
                         _portfolio_criteria[_pn] = False
                         continue
-                    if abs(score) < entry_cfg.min_score:
+                    _ms = (
+                        int(entry_cfg.min_score * FOREX_MIN_SCORE_SCALE)
+                        if _is_fx
+                        else entry_cfg.min_score
+                    )
+                    if abs(score) < _ms:
                         _portfolio_criteria[_pn] = False
                         continue
                     vix = current_vix or 20.0
@@ -893,7 +909,10 @@ class Scanner:
                         h_cfg = self.config.hybrid_crypto
                     else:
                         h_cfg = self.config.hybrid_stock
-                    if abs(score) < h_cfg.min_score:
+                    _ms = (
+                        int(h_cfg.min_score * FOREX_MIN_SCORE_SCALE) if _is_fx else h_cfg.min_score
+                    )
+                    if abs(score) < _ms:
                         _portfolio_criteria[_pn] = False
                         continue
                     vix = current_vix or 20.0
@@ -905,7 +924,12 @@ class Scanner:
                         continue
                 else:
                     thresholds = self.config.get_entry_thresholds(_pn)
-                    if abs(score) < thresholds.min_score:
+                    _ms = (
+                        int(thresholds.min_score * FOREX_MIN_SCORE_SCALE)
+                        if _is_fx
+                        else thresholds.min_score
+                    )
+                    if abs(score) < _ms:
                         _portfolio_criteria[_pn] = False
                         continue
                     if rr > 0 and rr < self.config.risk.min_risk_reward:

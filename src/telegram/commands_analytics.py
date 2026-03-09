@@ -399,7 +399,12 @@ async def cmd_analyze(
 
         # Conclusion — quick actionable summary
         all_filters_ok = er_ok and vol_ok and rr_ok
-        if signal.score >= 45 and signal.entry_quality in ("EXCELLENT", "GOOD") and all_filters_ok:
+        _entry_score = 23 if symbol.endswith("-FX") else 45  # Forex: TECHNICAL_SCALE 0.5x
+        if (
+            signal.score >= _entry_score
+            and signal.entry_quality in ("EXCELLENT", "GOOD")
+            and all_filters_ok
+        ):
             verdict = "ENTRY CANDIDATE"
         elif signal.score >= 20 and rr_ok:
             verdict = "WATCHLIST"

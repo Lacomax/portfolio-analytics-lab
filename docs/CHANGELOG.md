@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.116.2 (2026-03-09) — Forex entry score thresholds (min_score scaled for 0.5x)
+
+### Fixed
+- **Forex min_score scaling**: Entry score thresholds are now halved for forex symbols (`FOREX_MIN_SCORE_SCALE = 0.5`). ForexScorer's `TECHNICAL_SCALE = 0.5` halves scores (e.g., 46 → 23), but `min_score` was 45 for all portfolios — forex signals could never enter. Now: CON/SMART/CARVER min_score 45 → 22 for forex, MAX/HYBRID scaled similarly.
+- **Scanner pre-fetch + UI flags**: Forex symbols now use scaled score threshold in correlation pre-fetch and per-portfolio `/signals` flag computation.
+- **`/analyze` verdict**: "ENTRY CANDIDATE" threshold lowered from 45 to 23 for forex symbols.
+
+### Added
+- `FOREX_MIN_SCORE_SCALE` constant in `entry_filters.py` (0.5, matches `forex_scorer.TECHNICAL_SCALE`)
+- **+6 tests**: Forex vs stock min_score scaling for CON/SMART/CARVER portfolios.
+
+### Files
+- `src/core/entry_filters.py`, `src/paper_trading/scanner.py`, `src/telegram/commands_analytics.py`, `tests/test_core_entry_filters.py`
+
 ## v3.116.1 (2026-03-09) — Forex quality thresholds (EXCELLENT now reachable)
 
 ### Added
