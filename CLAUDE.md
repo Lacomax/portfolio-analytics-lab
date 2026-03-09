@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **151 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **152 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -185,6 +185,8 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 **Score Range**: -100 to +100. Entry Quality: EXCELLENT (>=60) > GOOD (>=40) > FAIR (>=20) > POOR (<20)
 - `+40 to +100` = STRONG_LONG, `+15 to +39` = LONG, `-14 to +14` = NEUTRAL
 - **AUDUSD-FX macro modifier**: ±20 additive (BHP+copper+VIX composite z-score). See `src/signals/macro_scorer.py`.
+- **Forex quality thresholds** (v3.116.1): ForexScorer overrides `_classify_quality()` — EXCELLENT >= 25, GOOD >= 15, FAIR >= 10/0.3 (vs default 40/25/15). Forex uses 0.5x TECHNICAL_SCALE so raw scores are lower.
+- **Forex min_score scaling** (v3.116.2): `FOREX_MIN_SCORE_SCALE = 0.5` in `entry_filters.py`. Entry `min_score` (45) scaled to 22 for forex symbols. Scanner pre-fetch, UI flags, and `/analyze` verdict also scaled.
 
 ---
 
@@ -238,9 +240,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-09**: v3.116.2 — Forex entry `min_score` scaled by `FOREX_MIN_SCORE_SCALE = 0.5` (45->22) in `entry_filters.py`. Scanner pre-fetch + UI flags + `/analyze` verdict also scaled. +6 tests.
+**2026-03-09**: v3.116.1 — Forex quality thresholds: `_classify_quality()` 4th Template Method hook in `UnifiedSignalScorer`. ForexScorer override: EXCELLENT >= 25, GOOD >= 15, FAIR >= 10 (vs 40/25/15 default). +8 tests.
 **2026-03-09**: v3.116.0 — Per-portfolio kill switches: Emergency halt pauses ONLY the affected portfolio (was: global halt for all 5). New `src/utils/pause_manager.py` with `data/paused_portfolios.json`. `/pause SMT` `/resume SMT` per-portfolio. `/status` shows paused columns with `!` prefix. IB pause via `/pause IB`. +15 tests.
-**2026-03-09**: v3.115.0 — Fix 6 IB display bugs: Trade multiplier persisted from Position (root cause), /status IB cash/entry_price normalized, /positions IB same format as paper, /daily+/metrics get 6th IB column, /slippage display-time multiplier correction.
-**2026-03-06**: v3.114.5 — IB TCA slippage tracking: store real IB fill prices alongside Yahoo paper prices in `ib_execution` dict (`entry_paper_price`, `exit_fill_price`, `exit_paper_price`). `/slippage` shows IB vs Paper comparison. +2 tests.
 
 ---
 
@@ -375,6 +377,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 49. **IB TCA slippage not tracked (v3.114.5)**: `_sync_ib_exit()` discarded IB fill price. Fix: store `exit_fill_price`/`exit_paper_price`/`exit_commission` in `ib_execution` dict. Entry stores `entry_paper_price`. Rule: persist all ExecutorResult fields for TCA.
 50. **Trade() missing Position fields (v3.115.0)**: `exit_pipeline.py` created `Trade()` without `multiplier=position.multiplier` or `contract_month`. All trades defaulted to 1.0. Cascaded to wrong MFE/MAE $, overnight notional, slippage in all Telegram commands. Rule: always pass ALL derivative-specific fields when creating Trade from Position.
 51. **IB avg_cost includes multiplier for futures (v3.115.0)**: IB `avg_cost` for futures = price x multiplier (e.g. M2K 2523 x 5 = 12646). Never use directly as entry price or position cost. Normalize: `real_price = avg_cost / registry.multiplier`.
+52. **Forex score scale mismatch (v3.116.1-v3.116.2)**: Forex uses 0.5x `TECHNICAL_SCALE` so raw scores ~half of stocks. Quality thresholds AND `min_score` entry filter must both be scaled. Forgetting either blocks all forex entries (too-high min_score) or misclassifies quality. Rule: when adding asset-class-specific score scaling, update BOTH `_classify_quality()` in the scorer AND `FOREX_MIN_SCORE_SCALE` in `entry_filters.py`.
 
 ---
 

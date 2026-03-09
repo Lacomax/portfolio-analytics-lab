@@ -41,7 +41,7 @@ from backtests.market_params import MarketParams, SimConfig
 from src.core.commission import calculate_commission
 
 # Lazy imports moved to module level (were inside function bodies)
-from src.core.entry_filters import check_position_limits
+from src.core.entry_filters import FOREX_MIN_SCORE_SCALE, check_position_limits
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
 from src.core.position_sizer import calculate_cfd_size, calculate_forex_size
 from src.core.symbol_registry import (
@@ -741,9 +741,14 @@ class UnifiedSimulator:
         if quality not in ("EXCELLENT", "GOOD"):
             return
 
-        # B6. Score filter
+        # B6. Score filter (forex: scale min_score by 0.5x to match TECHNICAL_SCALE)
         score = abs(signal.get("score", 0))
-        if score < market_params.min_score:
+        effective_min_score = (
+            int(market_params.min_score * FOREX_MIN_SCORE_SCALE)
+            if is_forex(symbol)
+            else market_params.min_score
+        )
+        if score < effective_min_score:
             return
 
         # B7. R:R filter (dynamic for HYBRID/MAX)

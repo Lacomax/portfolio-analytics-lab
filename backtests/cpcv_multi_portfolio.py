@@ -925,6 +925,7 @@ def _staged_precompute_worker(args_tuple):
     import numpy as np
 
     from backtests.unified_engine import SymbolData
+    from src.core.symbol_registry import is_cfd_index, is_forex
     from src.indicators.core import atr as calculate_atr
     from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -946,13 +947,19 @@ def _staged_precompute_worker(args_tuple):
         idx = df.index
     timestamps = [ts.to_pydatetime() for ts in idx]
 
-    # Generate signals (respecting signal_every_n spacing)
-    # Use per-market optimized indicator params when available (from Step 1)
-    scorer = (
-        UnifiedSignalScorer.from_params(indicator_params)
-        if indicator_params
-        else UnifiedSignalScorer()
-    )
+    # Generate signals — use market-specific scorer (matches production scanner)
+    if is_forex(symbol):
+        from src.signals.forex_scorer import ForexScorer
+
+        scorer = ForexScorer(**(indicator_params or {}))
+    elif is_cfd_index(symbol):
+        from src.signals.cfd_scorer import CfdIndexScorer
+
+        scorer = CfdIndexScorer(**(indicator_params or {}))
+    elif indicator_params:
+        scorer = UnifiedSignalScorer.from_params(indicator_params)
+    else:
+        scorer = UnifiedSignalScorer()
     signals: dict[int, dict] = {}
 
     for i in range(50, len(df)):

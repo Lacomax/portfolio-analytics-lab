@@ -286,6 +286,12 @@ scoring:
   quality_good: 40            # Score >= 40 = GOOD
   quality_fair: 20            # Score >= 20 = FAIR
   # Below 20 = POOR (no entry)
+
+  # Forex-specific quality thresholds (ForexScorer, v3.116.1)
+  # Forex scores are halved by TECHNICAL_SCALE (0.5x), so lower thresholds apply:
+  # EXCELLENT: confidence >= 0.6 AND |score| >= 25  (vs stock 60)
+  # GOOD:     confidence >= 0.4 AND |score| >= 15  (vs stock 40)
+  # FAIR:     confidence >= 0.3 OR  |score| >= 10  (vs stock 20)
 ```
 
 ---
@@ -727,6 +733,8 @@ entry:
     min_efficiency_ratio: 0.20   # Stricter ER filter
     require_sector_regime: true  # Must have favorable sector regime
 ```
+
+> **Forex min_score scaling (v3.116.2)**: Forex scores are halved by `TECHNICAL_SCALE = 0.5` in `ForexScorer`. To compensate, entry filters apply `FOREX_MIN_SCORE_SCALE = 0.5` to all portfolio `min_score` thresholds for forex symbols. Effective forex min_score: CON/HYBRID/SMART/CARVER = 22, MAX stock = 20. Constant defined in `src/core/entry_filters.py`.
 
 **Accessing in Python** (via `TradingConfig`):
 

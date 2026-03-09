@@ -1822,3 +1822,9 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: IB `portfolio()` returns `avg_cost` that includes multiplier for futures (e.g. M2K price 2523 x multiplier 5 = avg_cost 12646). Using `shares * avg_cost` as position cost gives inflated numbers. Displaying `avg_cost` as entry price shows wrong value. Computing slippage with `avg_cost` gives -$10K instead of -$2.
 - **Fix**: In Telegram commands, look up real multiplier from `symbol_registry.get()` and divide `avg_cost / multiplier` to get true entry price. For cash calculation, use `equity - unrealized` instead of `10K + realized - fees - shares*avg_cost`.
 - **Rule**: NEVER use IB `avg_cost` directly as entry price or position cost for futures. Always normalize: `real_price = avg_cost / multiplier`. This is IB-specific — paper trading stores raw prices.
+
+## 152. Forex Entry min_score Not Scaled for TECHNICAL_SCALE (v3.116.2)
+
+- **Pattern**: `ForexScorer` applies `TECHNICAL_SCALE = 0.5` to composite scores (proven no technical edge on forex), so a stock score of 46 becomes 23 for forex. But `entry_filters.py` used stock thresholds (`min_score=45`) for all asset classes. Forex signals with GOOD quality, R:R=2.0, ER=0.35 were always rejected ("Score 23 below 45") — making forex entries effectively impossible despite valid carry/macro signals.
+- **Fix**: Added `FOREX_MIN_SCORE_SCALE = 0.5` in `entry_filters.py` that scales `min_score` for forex symbols (e.g. 45 -> 22), matching the scorer's `TECHNICAL_SCALE` factor. Forex signals now pass entry filters when they meet the proportionally-adjusted threshold.
+- **Rule**: When a scorer applies a scaling factor to scores for a specific market type, entry filter thresholds must scale proportionally. Otherwise the threshold becomes unreachable for that market. Any new `*_SCALE` constant in a scorer must have a matching scale applied in `entry_filters.py`.

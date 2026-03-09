@@ -1,4 +1,4 @@
-# Trading Bot v3.115.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.116.2 --- Complete Pipeline Workflow Reference
 
 > Updated 2026-03-09. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
@@ -7,7 +7,7 @@
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.115.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.116.2 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -69,6 +69,7 @@ paper/Yahoo prices, commissions, order IDs --- both entry and exit sides). `ib_l
 | IB Executor | `src/ib_live/ib_executor.py` | ~300 |
 | IB Reconciler | `src/ib_live/reconciler.py` | ~200 |
 | Circuit Breaker | `src/risk/circuit_breaker.py` | ~720 |
+| Pause Manager | `src/utils/pause_manager.py` | ~200 |
 | Config | `config.yaml` | ~1,400 |
 
 ---
@@ -492,12 +493,16 @@ stop/target logic (stop above entry, target below entry).
 
 **Quality** (from score threshold, `config.yaml:616-620`):
 
-| Quality | Threshold |
-|---------|-----------|
-| EXCELLENT | abs(score) >= 60 |
-| GOOD | abs(score) >= 40 |
-| FAIR | abs(score) >= 20 |
-| POOR | abs(score) < 20 |
+| Quality | Stock/Crypto Threshold | Forex Threshold (v3.116.1) |
+|---------|------------------------|---------------------------|
+| EXCELLENT | confidence >= 0.8 AND abs(score) >= 40 | confidence >= 0.6 AND abs(score) >= 25 |
+| GOOD | confidence >= 0.6 AND abs(score) >= 25 | confidence >= 0.4 AND abs(score) >= 15 |
+| FAIR | confidence >= 0.4 OR abs(score) >= 15 | confidence >= 0.3 OR abs(score) >= 10 |
+| POOR | else | else |
+
+**Forex quality thresholds are lower** because `ForexScorer` applies `TECHNICAL_SCALE = 0.5`
+(halving the technical component), so forex scores range ~[-60, +60] vs stocks ~[-100, +100].
+Without adjustment, forex would never reach EXCELLENT quality.
 
 **Confidence** (fraction of components agreeing):
 - `base = same_sign_count / 4` (of trend, momentum, volatility, volume)
@@ -600,7 +605,7 @@ heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
 | Check | Threshold | Action |
 |-------|-----------|--------|
 | B4: Daily loss | -3.0% | Halt entries for portfolio until next day |
-| B5: Emergency drawdown | -10.0% | Kill switch (halt + 60s sleep loop) |
+| B5: Emergency drawdown | -10.0% | Pause affected portfolio only (v3.116.0, `/resume` to restart) |
 
 ---
 
@@ -679,6 +684,12 @@ heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
 
 **Score after VIX**: `penalized_score = raw_score + vix_penalty` (penalty is negative)
 - Example: raw score 50, VIX=27 -> penalized = 50 - 10 = 40
+
+**Forex min_score scaling (v3.116.2)**: Forex entry `min_score` is scaled by `FOREX_MIN_SCORE_SCALE = 0.5`
+(`entry_filters.py`). This matches the `TECHNICAL_SCALE = 0.5` applied by `ForexScorer`, which halves
+technical scores. Without this scaling, forex would rarely pass the score threshold.
+- Example: portfolio min_score = 45 -> effective forex min_score = 22
+- Applied in both `check_score()` and scanner portfolio-criteria checks
 
 ---
 
@@ -767,7 +778,7 @@ heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
 | 12 | Sector Regime | Y | Y | Y | Y | Y |
 | 13 | Calendar Safety | Y | Y | Y | Y | Y |
 | 14 | Quality >= GOOD | Y | Y | Y | Y | Y |
-| 15 | Score >= 45 | Y | Y | Y | Y | Y |
+| 15 | Score >= 45 (forex: 0.5x) | Y | Y | Y | Y | Y |
 | 16 | Neutral Guard | Y | Y | Y | Y | Y |
 | 17 | No Existing Position | Y | Y | Y | Y | Y |
 | 18 | Position Limits | Y | Y | Y | Y | Y |
@@ -1124,7 +1135,13 @@ Logic: When trail stop hit, check for opposing signal. If NO opposing signal (ab
 | **B3b: Weekly Loss** | -5.0% | NO | -- | Monday (weekly_reset_day=0) |
 | **B3c: Max Drawdown** | -10.0% | NO | -- | Manual reset |
 | **B4: Daily Loss** | -3.0% | YES (per-portfolio) | Per-portfolio | Next day |
-| **B5: Emergency DD** | -10.0% | YES (per-portfolio) | Per-portfolio | Kill switch (60s sleep) |
+| **B5: Emergency DD** | -10.0% | YES (per-portfolio) | Per-portfolio | Pause portfolio via `pause_manager` (v3.116.0) |
+
+**Per-Portfolio Kill Switches (v3.116.0)**: Emergency drawdown halt (B5) now pauses ONLY the
+affected portfolio via `src/utils/pause_manager.py` (`data/paused_portfolios.json`). Other
+portfolios continue trading. Previously, B5 triggered a global halt for all 5 portfolios.
+Resume via `/resume SMT` (Telegram) or `resume_portfolio("smart")` (API). `/status` shows
+paused portfolios with `!` prefix. `/pause ALL` and `/resume ALL` also available.
 
 **State Persistence**: `persist_state: true` (survives daemon restarts)
 
@@ -1206,7 +1223,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.103.0 --- COMPLETE PIPELINE
+                    TRADING BOT v3.116.2 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)
@@ -1231,7 +1248,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 |  26 checks in 4 layers --- ALL must pass                                    |
 |  L1: CB(VIX>35,Heat>6%) + Cooling(3x$3=30m) + Corr(0.70/0.90) + VIX size  |
 |  L2: Sector regime + Calendar (opening/closing/lunch buffers)               |
-|  L3: Quality>=GOOD + Score>=45 + Limits(10/9/2/7/0/4/3/3) + Comm + P:F>=3x |
+|  L3: Quality>=GOOD + Score>=45(forex 0.5x) + Limits(10/9/2/7/0/4/3/3) + Comm + P:F>=3x |
 |  L4: R:R(1.2/dynamic) + ER(0.20) + A2(momentum) + A3(volume 1.3x)         |
 +-----------------------------------------------------------------------------+
   |
@@ -1259,7 +1276,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
   |
   v
 +--[6. RISK MANAGEMENT]-------------------------------------------------------+
-|  CB: VIX>=35 halt, Heat>=6% halt | Per-portfolio: daily -3%, DD -10%       |
+|  CB: VIX>=35 halt, Heat>=6% halt | Per-portfolio: daily -3%, DD -10%(pause) |
 |  Overnight: 5-layer (enabled+allow+weekday+loss-2%+VIX30) | Fri=close     |
 |  Correlation: 0.70/0.90 Pearson | Sector: 1.5% move -> force exit          |
 |  Limits: 10 total, 2/sector, 1 leveraged, 0 crypto (EU IB)                |

@@ -24,6 +24,7 @@ All portfolios share:
 - B1 Correlation filter (no entry if correlation > 0.70)
 - B1b Crypto correlation uses 0.90 threshold
 - B2 Smart Cooldown (3 consecutive losses > $3 = 30min pause)
+- Per-portfolio kill switch: `/pause SMT` halts one portfolio, others continue (v3.116.0)
 - B5 Risk:Reward filter (no entry if R:R < 1.2)
 - Crypto time exit: 96h global (MAX 24h)
 - Commission-aware entry filter: skip if round-trip commission > 1.5% of position value
@@ -309,6 +310,20 @@ Per-symbol rolling performance filter that temporarily blocks consistently losin
 ### Daily Entry Limit (v3.78.0)
 
 SMART and CARVER portfolios are capped at **6 entries per day** via `max_entries_per_day: 6`. Performance analysis showed these portfolios were making 11 entries/day, causing $279-$292 in commission drag. Other portfolios (CON, HYBRID, MAX) have no daily cap.
+
+### Forex Entry Threshold Scaling (v3.116.1-v3.116.2)
+
+Forex scores are inherently lower than stock scores because `ForexScorer` applies a 0.5x technical scaling (`TECHNICAL_SCALE = 0.5`). Two adjustments compensate:
+
+1. **Quality thresholds** (`ForexScorer._classify_quality`): EXCELLENT >= 25 (vs stock 60), GOOD >= 15 (vs stock 40), FAIR >= 10 (vs stock 20)
+2. **Min score scaling** (`FOREX_MIN_SCORE_SCALE = 0.5`): Entry min_score thresholds are halved for forex symbols
+
+| Portfolio | Stock min_score | Forex effective min_score |
+|-----------|----------------|--------------------------|
+| CON/HYBRID/SMART/CARVER | 45 | 22 |
+| MAX (stock path) | 40 | 20 |
+
+Without this scaling, forex pairs would never pass entry filters because their scores rarely exceed 30-40.
 
 ---
 
