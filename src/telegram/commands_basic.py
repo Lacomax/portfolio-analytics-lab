@@ -36,6 +36,7 @@ from src.telegram.formatters import (
     short_exit_reason,
 )
 from src.utils.symbol_utils import get_market_prefix
+from src.utils.trade_stats import calc_sharpe_ratio
 from telegram import ReplyKeyboardMarkup, Update
 
 if TYPE_CHECKING:
@@ -377,6 +378,19 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         ib_total = ib_realized + ib_unrealized - ib_fees
         ib_equity = 10_000 + ib_total
 
+        # Calculate IB heat from paper positions with ib_execution (they have stop_loss)
+        ib_heat_risk = 0.0
+        for pdata in portfolios.values():
+            for pos in pdata.get("position_details", []):
+                ib_exec = pos.get("ib_execution") if isinstance(pos, dict) else None
+                if ib_exec and ib_exec.get("status") == "OPEN":
+                    entry = pos.get("entry_price", 0)
+                    stop = pos.get("trailing_stop") or pos.get("stop_loss", entry)
+                    shares = pos.get("shares", 0)
+                    multiplier = pos.get("multiplier", 1.0)
+                    ib_heat_risk += abs(entry - stop) * shares * multiplier
+        ib_heat_pct = (ib_heat_risk / ib_equity * 100) if ib_equity > 0 else 0
+
         stats["IB"] = {
             "equity": ib_equity,
             "cash": 10_000
@@ -396,8 +410,8 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             "win_rate": (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0,
             "avg_win": 0,
             "avg_loss": 0,
-            "heat": 0,
-            "sharpe": 0,
+            "heat": ib_heat_pct,
+            "sharpe": calc_sharpe_ratio(ib_trades_list),
         }
         # Add IB positions to position P&L table
         for ib_pos in ib_positions_raw:
