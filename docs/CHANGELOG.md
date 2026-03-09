@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.117.0 (2026-03-09) — Drawdown override: /resume respects manual operator override
+
+### Added
+- **Drawdown override system**: When `/resume` is used on a drawdown-halted portfolio, the acknowledged drawdown level is stored. The emergency halt won't re-trigger until drawdown worsens by +5 percentage points (DRAWDOWN_RE_HALT_BUFFER). Equity recovery below threshold clears the override automatically.
+- `data/drawdown_overrides.json` — per-portfolio override state file
+- `set_drawdown_override()`, `get_drawdown_override()`, `clear_drawdown_override()`, `should_override_halt()` in `src/utils/pause_manager.py`
+- **+15 tests**: DrawdownOverride test class covering buffer logic, auto-set on resume, resume_all, persistence, short name resolution.
+
+### Fixed
+- `/resume SMART` no longer immediately re-halted on next scan cycle when drawdown still >= 10%. Now requires drawdown to worsen by +5pp before re-triggering.
+- `resume_all()` also sets overrides for all drawdown-halted portfolios.
+- `entry_pipeline._check_emergency_halt()` respects drawdown overrides (entries allowed while override active).
+
+### Files
+- `src/utils/pause_manager.py`, `paper_trader_v4.py`, `src/paper_trading/entry_pipeline.py`, `tests/test_pause_manager.py`
+
 ## v3.116.2 (2026-03-09) — Forex entry score thresholds (min_score scaled for 0.5x)
 
 ### Fixed

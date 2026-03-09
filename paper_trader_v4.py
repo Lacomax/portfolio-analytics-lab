@@ -90,8 +90,10 @@ from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher
+from src.utils.pause_manager import clear_drawdown_override as _clear_dd_override
 from src.utils.pause_manager import is_paused as _is_portfolio_paused
 from src.utils.pause_manager import pause_portfolio as _pause_portfolio
+from src.utils.pause_manager import should_override_halt as _should_override_halt
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
 from src.utils.watchlist import load_validated_symbols
 
@@ -1127,11 +1129,16 @@ class PaperTraderV4:
                                 continue  # Already paused, skip check
                             ok, reason = self._entry_pipeline.check_emergency_halt(portfolio)
                             if not ok:
+                                # Check if user /resume'd and acknowledged this drawdown
+                                current_dd = portfolio.get_drawdown()
+                                if _should_override_halt(pname, current_dd):
+                                    continue  # User acknowledged — don't re-pause
                                 self._logger.warning(
                                     "Emergency halt: %s - %s (pausing portfolio only)",
                                     pname,
                                     reason,
                                 )
+                                _clear_dd_override(pname)  # Consumed by new halt
                                 _pause_portfolio(pname, reason)
                                 self.telegram.send(
                                     f"<b>EMERGENCY HALT: {pname.upper()}</b>\n"
@@ -1139,6 +1146,9 @@ class PaperTraderV4:
                                     f"Only {pname.upper()} paused. Other portfolios continue.\n"
                                     f"Use /resume {pname.upper()} to restart."
                                 )
+                            else:
+                                # Drawdown recovered below threshold — clear override
+                                _clear_dd_override(pname)
                     except Exception as e:
                         self._logger.error("Emergency halt check error: %s", e, exc_info=True)
 

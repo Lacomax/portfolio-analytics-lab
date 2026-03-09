@@ -241,7 +241,11 @@ class EntryPipeline:
         return True, "OK"
 
     def _check_emergency_halt(self, portfolio: Portfolio) -> tuple[bool, str]:
-        """Check B5: Emergency drawdown halt."""
+        """Check B5: Emergency drawdown halt.
+
+        Respects drawdown overrides set by /resume — if user acknowledged
+        the drawdown level, entries are allowed until it worsens by 5pp.
+        """
         num_positions = len(portfolio.positions)
 
         if num_positions == 0 and portfolio.cash < portfolio.peak_equity * 0.7:
@@ -253,6 +257,11 @@ class EntryPipeline:
 
         drawdown = portfolio.get_drawdown()
         if drawdown >= self.config.risk.emergency_drawdown_pct:
+            # Check if user /resume acknowledged this drawdown level
+            from src.utils.pause_manager import should_override_halt
+
+            if should_override_halt(portfolio.name, drawdown):
+                return True, "OK (drawdown override active)"
             return (
                 False,
                 f"Emergency halt (drawdown {drawdown:.1f}% >= {self.config.risk.emergency_drawdown_pct}%)",

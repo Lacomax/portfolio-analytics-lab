@@ -240,9 +240,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-09**: v3.117.0 — Drawdown override: `/resume` on drawdown-halted portfolio stores acknowledged level. Halt won't re-trigger until drawdown worsens by +5pp (`DRAWDOWN_RE_HALT_BUFFER`). Entry pipeline also respects override. `data/drawdown_overrides.json`. +15 tests.
 **2026-03-09**: v3.116.2 — Forex entry `min_score` scaled by `FOREX_MIN_SCORE_SCALE = 0.5` (45->22) in `entry_filters.py`. Scanner pre-fetch + UI flags + `/analyze` verdict also scaled. +6 tests.
-**2026-03-09**: v3.116.1 — Forex quality thresholds: `_classify_quality()` 4th Template Method hook in `UnifiedSignalScorer`. ForexScorer override: EXCELLENT >= 25, GOOD >= 15, FAIR >= 10 (vs 40/25/15 default). +8 tests.
-**2026-03-09**: v3.116.0 — Per-portfolio kill switches: Emergency halt pauses ONLY the affected portfolio (was: global halt for all 5). New `src/utils/pause_manager.py` with `data/paused_portfolios.json`. `/pause SMT` `/resume SMT` per-portfolio. `/status` shows paused columns with `!` prefix. IB pause via `/pause IB`. +15 tests.
+**2026-03-09**: v3.116.0 — Per-portfolio kill switches: Emergency halt pauses ONLY the affected portfolio (was: global halt for all 5). New `src/utils/pause_manager.py` with `data/paused_portfolios.json`. `/pause SMT` `/resume SMT` per-portfolio. +15 tests.
 
 ---
 

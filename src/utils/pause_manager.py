@@ -5,6 +5,10 @@ Per-Portfolio Pause Manager
 Centralized read/write for per-portfolio pause state.
 Uses data/paused_portfolios.json as the single source of truth.
 
+Drawdown overrides: When a user /resume-s a drawdown-halted portfolio,
+the acknowledged drawdown level is stored in data/drawdown_overrides.json.
+The halt won't re-trigger until drawdown worsens by DRAWDOWN_RE_HALT_BUFFER (5pp).
+
 Thread-safe via FileLock (same pattern as state_manager.py).
 
 Usage:
@@ -12,13 +16,14 @@ Usage:
 
     pause_portfolio("smart", "Emergency halt (drawdown 10.3%)")
     is_paused("smart")  # True
-    resume_portfolio("smart")
+    resume_portfolio("smart")  # Sets drawdown override automatically
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -38,6 +43,14 @@ logger = logging.getLogger(__name__)
 # File paths
 PAUSED_FILE = Path("data/paused_portfolios.json")
 _LOCK_FILE = Path("data/paused_portfolios.json.lock")
+
+# Drawdown override: after /resume, don't re-halt unless drawdown worsens by this much
+OVERRIDE_FILE = Path("data/drawdown_overrides.json")
+_OVERRIDE_LOCK_FILE = Path("data/drawdown_overrides.json.lock")
+DRAWDOWN_RE_HALT_BUFFER = 5.0  # percentage points
+
+# Regex to extract drawdown % from halt reason string
+_DRAWDOWN_RE = re.compile(r"drawdown\s+([\d.]+)%")
 
 # Short name -> full portfolio key mapping
 _SHORT_TO_FULL: dict[str, str] = {
@@ -150,6 +163,9 @@ def pause_all(reason: str = "Manual pause") -> None:
 def resume_portfolio(name: str) -> bool:
     """Resume a single portfolio.
 
+    If the portfolio was paused due to a drawdown halt, automatically sets a
+    drawdown override so the halt doesn't re-trigger on the next cycle.
+
     Args:
         name: Portfolio name (short or full)
 
@@ -159,9 +175,21 @@ def resume_portfolio(name: str) -> bool:
     with _get_lock():
         data = _read_paused()
         if key in data:
+            reason = data[key].get("reason", "")
             del data[key]
             _write_paused(data)
             logger.info("Portfolio resumed: %s", key)
+            # Auto-set drawdown override if paused for drawdown
+            match = _DRAWDOWN_RE.search(reason)
+            if match:
+                dd_pct = float(match.group(1))
+                set_drawdown_override(key, dd_pct)
+                logger.info(
+                    "Drawdown override set for %s at %.1f%% (re-halt at %.1f%%)",
+                    key,
+                    dd_pct,
+                    dd_pct + DRAWDOWN_RE_HALT_BUFFER,
+                )
             return True
     return False
 
@@ -169,12 +197,22 @@ def resume_portfolio(name: str) -> bool:
 def resume_all() -> int:
     """Resume all paused portfolios.
 
+    Sets drawdown overrides for any drawdown-halted portfolios.
+
     Returns: Number of portfolios that were resumed.
     """
     with _get_lock():
         data = _read_paused()
         count = len(data)
         if count > 0:
+            # Set overrides for drawdown-halted portfolios before clearing
+            for key, info in data.items():
+                reason = info.get("reason", "") if isinstance(info, dict) else ""
+                match = _DRAWDOWN_RE.search(reason)
+                if match:
+                    dd_pct = float(match.group(1))
+                    set_drawdown_override(key, dd_pct)
+                    logger.info("Drawdown override set for %s at %.1f%%", key, dd_pct)
             _write_paused({})
             logger.info("All portfolios resumed (%d were paused)", count)
         return count
@@ -194,3 +232,91 @@ def get_paused_display() -> str:
         short = _full_to_short.get(key, key.upper())
         names.append(short)
     return " ".join(sorted(names))
+
+
+# =========================================================================
+# Drawdown Override System
+# =========================================================================
+
+
+def _get_override_lock() -> Any:
+    """Get lock for drawdown overrides file."""
+    if _HAS_FILELOCK:
+        return filelock.FileLock(str(_OVERRIDE_LOCK_FILE), timeout=5)
+    from contextlib import nullcontext
+
+    return nullcontext()
+
+
+def _read_overrides() -> dict[str, Any]:
+    """Read drawdown overrides from JSON file."""
+    if not OVERRIDE_FILE.exists():
+        return {}
+    try:
+        data = json.loads(OVERRIDE_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {}
+        return data
+    except (json.JSONDecodeError, OSError) as e:
+        logger.warning("Failed to read drawdown_overrides.json: %s", e)
+        return {}
+
+
+def _write_overrides(data: dict[str, Any]) -> None:
+    """Write drawdown overrides to JSON file."""
+    OVERRIDE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    OVERRIDE_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def set_drawdown_override(name: str, drawdown_pct: float) -> None:
+    """Record that user acknowledged a drawdown level via /resume.
+
+    The emergency halt won't re-trigger until drawdown exceeds
+    acknowledged_drawdown + DRAWDOWN_RE_HALT_BUFFER.
+    """
+    key = _resolve_name(name)
+    with _get_override_lock():
+        data = _read_overrides()
+        data[key] = {
+            "acknowledged_drawdown": drawdown_pct,
+            "time": datetime.now(tz=UTC).isoformat(),
+        }
+        _write_overrides(data)
+
+
+def get_drawdown_override(name: str) -> float | None:
+    """Get the acknowledged drawdown level for a portfolio.
+
+    Returns: The drawdown % that was acknowledged, or None if no override.
+    """
+    key = _resolve_name(name)
+    with _get_override_lock():
+        data = _read_overrides()
+        entry = data.get(key)
+        if isinstance(entry, dict) and "acknowledged_drawdown" in entry:
+            result: float = float(entry["acknowledged_drawdown"])
+            return result
+        return None
+
+
+def clear_drawdown_override(name: str) -> None:
+    """Clear drawdown override for a portfolio (equity recovered)."""
+    key = _resolve_name(name)
+    with _get_override_lock():
+        data = _read_overrides()
+        if key in data:
+            del data[key]
+            _write_overrides(data)
+            logger.info("Drawdown override cleared for %s (recovered)", key)
+
+
+def should_override_halt(name: str, current_drawdown: float) -> bool:
+    """Check if a drawdown halt should be overridden (user acknowledged it).
+
+    Returns True if the halt should be SKIPPED (override active and drawdown
+    hasn't worsened beyond the buffer).
+    """
+    override = get_drawdown_override(name)
+    if override is None:
+        return False
+    return current_drawdown < override + DRAWDOWN_RE_HALT_BUFFER
