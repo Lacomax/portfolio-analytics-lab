@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.117.4 (2026-03-10) — Mid-cycle heartbeat: prevent stale IB during long scans
+
+### Fixed
+- **Heartbeat stale during entry evaluation**: Cycle took 10+ min (3.7 min Yahoo scan + 5 min entry evaluation for 208 signals × 5 portfolios) but heartbeat only written at cycle start/end. `STALE_THRESHOLD_SECS=300` triggered after 5 min → Telegram showed "IB stale" + empty IB positions despite live connection.
+- Added 2 heartbeat writes: post-scan (after `scan_for_signals()`) and every 50 signals during entry loop. Max gap between heartbeats now ~2-3 min, well under 5 min threshold.
+
+### Files
+- `paper_trader_v4.py`
+
 ## v3.117.3 (2026-03-10) — NSGA-II forex CPCV result: no technical edge (documented)
 
 ### Documented

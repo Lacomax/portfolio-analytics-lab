@@ -850,6 +850,10 @@ class PaperTraderV4:
             signals = self.scan_for_signals()
             self.last_scan_time = datetime.now(tz=UTC)
 
+            # Post-scan heartbeat: scan takes 3-5 min, keep heartbeat fresh
+            # before entry evaluation which takes another 5+ min (Bug #22)
+            self._write_heartbeat("running")
+
             # Sort signals by absolute score
             signals = sorted(
                 signals,
@@ -864,9 +868,16 @@ class PaperTraderV4:
             # Track entries per portfolio this cycle for intra-cycle correlation
             cycle_entries: dict[str, list[str]] = {pname: [] for pname in self.portfolios}
 
+            _signal_count = 0
             for signal_item in signals:
                 symbol = signal_item.get("symbol", "")
                 df = signal_item.get("_df")
+
+                # Mid-entry heartbeat every 50 signals (~2 min) to prevent
+                # staleness during 200+ signal evaluation (Bug #22)
+                _signal_count += 1
+                if _signal_count % 50 == 0:
+                    self._write_heartbeat("running")
 
                 for pname, portfolio in self.portfolios.items():
                     try:

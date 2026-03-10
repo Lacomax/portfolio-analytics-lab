@@ -240,9 +240,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-10**: v3.117.4 — Mid-cycle heartbeat: post-scan + every 50 signals. Cycle was 10+ min → IB stale after 5 min threshold. Now max 2-3 min between heartbeats.
+**2026-03-10**: v3.117.2 — Futures expiry validator (`src/ib_live/expiry_validator.py`): compares IB's `lastTradeDateOrContractMonth` vs local rule, alerts if delta > 2 days. +18 tests.
 **2026-03-10**: v3.117.1 — CBOT grain expiry fix (`biz_day_before_15th`), drawdown override feedback loop guard, IB entry failure Telegram notifications. +5 tests.
-**2026-03-09**: v3.117.0 — Drawdown override: `/resume` on drawdown-halted portfolio stores acknowledged level. Halt won't re-trigger until drawdown worsens by +5pp (`DRAWDOWN_RE_HALT_BUFFER`). Entry pipeline also respects override. `data/drawdown_overrides.json`. +15 tests.
-**2026-03-09**: v3.116.2 — Forex entry `min_score` scaled by `FOREX_MIN_SCORE_SCALE = 0.5` (45->22) in `entry_filters.py`. Scanner pre-fetch + UI flags + `/analyze` verdict also scaled. +6 tests.
 
 ---
 
