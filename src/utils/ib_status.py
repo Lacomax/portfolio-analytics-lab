@@ -118,8 +118,8 @@ def check_ib_heartbeat(
             stale=False,
             status=status,
             dry_run=dry_run,
-            positions=last_positions if connected else [],
-            account=last_account if connected else {},
+            positions=last_positions,
+            account=last_account,
             raw_ib_executor=ib_info,
         )
 

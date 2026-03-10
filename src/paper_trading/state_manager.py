@@ -31,7 +31,7 @@ from src.paper_trading.constants import (
     CURRENT_SCHEMA_VERSION,
     FILE_LOCK_TIMEOUT,
 )
-from src.utils.file_io import append_jsonl, atomic_write_json, safe_write_json
+from src.utils.file_io import append_jsonl, atomic_write_json, safe_read_json, safe_write_json
 
 if TYPE_CHECKING:
     import threading
@@ -645,13 +645,26 @@ class StateManager:
                     "account": ib_account,
                 }
             elif ib_configured:
-                # IB configured but connection failed — still write section
-                # so Telegram/Dashboard show IB column with historical data
+                # IB configured but connection failed — preserve last-known
+                # positions/account from previous heartbeat so Telegram/Dashboard
+                # can display historical IB data with a staleness indicator.
+                prev_positions: list[dict[str, object]] = []
+                prev_account: dict[str, object] = {}
+                try:
+                    prev_hb = safe_read_json(self.heartbeat_file)
+                    if prev_hb and isinstance(prev_hb.get("ib_executor"), dict):
+                        prev_ib = prev_hb["ib_executor"]
+                        prev_positions = prev_ib.get("positions", [])
+                        prev_account = prev_ib.get("account", {})
+                except Exception:
+                    self._logger.debug(
+                        "Could not read previous heartbeat for IB data", exc_info=True
+                    )
                 data["ib_executor"] = {
                     "connected": False,
                     "dry_run": False,
-                    "positions": [],
-                    "account": {},
+                    "positions": prev_positions,
+                    "account": prev_account,
                 }
             atomic_write_json(str(self.heartbeat_file), data)
         except Exception as e:

@@ -14,7 +14,7 @@ Covers:
 """
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -221,9 +221,7 @@ class TestLoadState:
         # Check recently closed
         assert "MSFT" in con.recently_closed
 
-    def test_load_missing_file_returns_defaults(
-        self, sm: StateManager, portfolios: dict
-    ):
+    def test_load_missing_file_returns_defaults(self, sm: StateManager, portfolios: dict):
         """Missing state file returns default metadata."""
         metadata = sm.load_state(portfolios, initial_capital=10000.0)
 
@@ -608,9 +606,7 @@ class TestMigrateState:
 
 
 class TestSaveState:
-    def test_save_and_reload_roundtrip(
-        self, sm: StateManager, portfolios: dict, state_paths: dict
-    ):
+    def test_save_and_reload_roundtrip(self, sm: StateManager, portfolios: dict, state_paths: dict):
         """Save state, then load it back and verify data integrity."""
         # Add a position to conservative
         portfolios["conservative"].positions["AAPL"] = Position(
@@ -648,9 +644,7 @@ class TestSaveState:
         assert fresh_portfolios["conservative"].cash == 8500.0
         assert "AAPL" in fresh_portfolios["conservative"].positions
 
-    def test_save_creates_backup(
-        self, sm: StateManager, portfolios: dict, state_paths: dict
-    ):
+    def test_save_creates_backup(self, sm: StateManager, portfolios: dict, state_paths: dict):
         """Saving creates a backup of the previous state file."""
         # Create initial state
         state_paths["state_file"].write_text("{}", encoding="utf-8")
@@ -682,9 +676,7 @@ class TestSaveState:
             )
         assert result is False
 
-    def test_save_retries_on_os_error(
-        self, sm: StateManager, portfolios: dict, state_paths: dict
-    ):
+    def test_save_retries_on_os_error(self, sm: StateManager, portfolios: dict, state_paths: dict):
         """Save retries on OSError before succeeding."""
         call_count = 0
         original_save = sm._save_state_internal
@@ -755,10 +747,7 @@ class TestRotateDecisionsFile:
         state_paths["decisions_file"].write_text("small content\n", encoding="utf-8")
         sm._rotate_decisions_file()
         # File should still have content
-        assert (
-            state_paths["decisions_file"].read_text(encoding="utf-8")
-            == "small content\n"
-        )
+        assert state_paths["decisions_file"].read_text(encoding="utf-8") == "small content\n"
 
     def test_rotation_over_limit(self, sm: StateManager, state_paths: dict):
         """File over 10MB is rotated."""
@@ -785,9 +774,7 @@ class TestRotateDecisionsFile:
 
 
 class TestWriteHeartbeat:
-    def test_heartbeat_creation(
-        self, sm: StateManager, portfolios: dict, state_paths: dict
-    ):
+    def test_heartbeat_creation(self, sm: StateManager, portfolios: dict, state_paths: dict):
         """Heartbeat file is created with correct structure."""
         sm.write_heartbeat("running", portfolios)
 
@@ -801,9 +788,7 @@ class TestWriteHeartbeat:
         assert data["conservative"]["positions"] == 0
         assert data["conservative"]["equity"] == 10000.0
 
-    def test_heartbeat_with_positions(
-        self, sm: StateManager, portfolios: dict, state_paths: dict
-    ):
+    def test_heartbeat_with_positions(self, sm: StateManager, portfolios: dict, state_paths: dict):
         """Heartbeat includes position counts."""
         portfolios["conservative"].positions["AAPL"] = Position(
             symbol="AAPL",
@@ -820,6 +805,49 @@ class TestWriteHeartbeat:
 
         data = json.loads(state_paths["heartbeat_file"].read_text(encoding="utf-8"))
         assert data["conservative"]["positions"] == 1
+
+    def test_heartbeat_ib_configured_preserves_prior_data(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """When ib_configured=True but no executor, preserve prior heartbeat IB data."""
+        # Write initial heartbeat with IB data (simulating a connected state)
+        hb_file = state_paths["heartbeat_file"]
+        prior_ib = {
+            "connected": True,
+            "dry_run": False,
+            "positions": [{"symbol": "ES", "shares": 1, "unrealized_pnl": 100.0}],
+            "account": {"gross_position_value": 5200.0, "net_liquidation": 125000.0},
+        }
+        prior_data = {
+            "daemon": "paper_trader_v4",
+            "status": "running",
+            "timestamp": datetime.now(tz=UTC).isoformat(),
+            "ib_executor": prior_ib,
+        }
+        hb_file.write_text(json.dumps(prior_data), encoding="utf-8")
+
+        # Now write heartbeat with ib_configured=True but no executor (disconnected)
+        sm.write_heartbeat("running", portfolios, ib_configured=True)
+
+        data = json.loads(hb_file.read_text(encoding="utf-8"))
+        assert "ib_executor" in data
+        assert data["ib_executor"]["connected"] is False
+        # Prior positions and account preserved
+        assert len(data["ib_executor"]["positions"]) == 1
+        assert data["ib_executor"]["positions"][0]["symbol"] == "ES"
+        assert data["ib_executor"]["account"]["gross_position_value"] == 5200.0
+
+    def test_heartbeat_ib_configured_no_prior_heartbeat(
+        self, sm: StateManager, portfolios: dict, state_paths: dict
+    ):
+        """When ib_configured=True, no prior heartbeat exists — returns empty."""
+        sm.write_heartbeat("running", portfolios, ib_configured=True)
+
+        data = json.loads(state_paths["heartbeat_file"].read_text(encoding="utf-8"))
+        assert "ib_executor" in data
+        assert data["ib_executor"]["connected"] is False
+        assert data["ib_executor"]["positions"] == []
+        assert data["ib_executor"]["account"] == {}
 
 
 # =============================================================================
@@ -871,12 +899,7 @@ class TestSignalsAndDecisions:
         sm.log_decision("EXIT", "CON", "AAPL")
         sm.log_decision("SKIP", "CARVER", "MSFT")
 
-        lines = (
-            state_paths["decisions_file"]
-            .read_text(encoding="utf-8")
-            .strip()
-            .split("\n")
-        )
+        lines = state_paths["decisions_file"].read_text(encoding="utf-8").strip().split("\n")
         assert len(lines) == 3
 
 

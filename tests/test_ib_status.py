@@ -65,7 +65,8 @@ class TestCheckIbHeartbeatConnected:
         assert len(result.positions) == 1
         assert result.account["gross_position_value"] == 5000.0
 
-    def test_disconnected(self, tmp_path: Path) -> None:
+    def test_disconnected_no_prior_data(self, tmp_path: Path) -> None:
+        """Fresh heartbeat, disconnected, no prior positions — returns empty."""
         hb = tmp_path / "heartbeat_v4.json"
         hb.write_text(
             json.dumps(
@@ -83,6 +84,34 @@ class TestCheckIbHeartbeatConnected:
         assert result.dry_run is True
         assert result.positions == []
         assert result.account == {}
+
+    def test_disconnected_preserves_last_known_data(self, tmp_path: Path) -> None:
+        """Fresh heartbeat, disconnected, but positions/account in heartbeat — preserved."""
+        hb = tmp_path / "heartbeat_v4.json"
+        positions = [{"symbol": "ES", "shares": 1, "unrealized_pnl": -50.0}]
+        account = {"gross_position_value": 3200.0, "net_liquidation": 125000.0}
+        hb.write_text(
+            json.dumps(
+                {
+                    "timestamp": datetime.now(tz=UTC).isoformat(),
+                    "ib_executor": {
+                        "connected": False,
+                        "dry_run": False,
+                        "positions": positions,
+                        "account": account,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = check_ib_heartbeat(hb)
+        assert result.configured is True
+        assert result.connected is False
+        assert result.status == "disconnected"
+        assert result.stale is False
+        assert len(result.positions) == 1
+        assert result.positions[0]["symbol"] == "ES"
+        assert result.account["gross_position_value"] == 3200.0
 
 
 class TestCheckIbHeartbeatStale:
