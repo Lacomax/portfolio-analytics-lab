@@ -32,7 +32,12 @@ class IbHeartbeatStatus:
     """True when configured AND fresh AND ``connected: true``."""
 
     stale: bool = False
-    """True when configured but heartbeat age > STALE_THRESHOLD_SECS."""
+    """True when configured but heartbeat age > STALE_THRESHOLD_SECS.
+
+    When stale, ``positions`` and ``account`` still contain the **last known**
+    data from the heartbeat.  Consumers should display this data with a
+    staleness indicator rather than hiding it.
+    """
 
     status: Literal["connected", "disconnected", "stale", "off"] = "off"
     """Human-readable status string for UI consumers."""
@@ -41,10 +46,10 @@ class IbHeartbeatStatus:
     """Whether IB executor is in dry-run (paper) mode."""
 
     positions: list[dict[str, Any]] = field(default_factory=list)
-    """Live IB positions (empty when stale or disconnected)."""
+    """IB positions — last known data.  Populated when configured, even if stale."""
 
     account: dict[str, Any] = field(default_factory=dict)
-    """IB account summary (empty when stale or disconnected)."""
+    """IB account summary — last known data.  Populated when configured, even if stale."""
 
     raw_ib_executor: dict[str, Any] = field(default_factory=dict)
     """Raw ``ib_executor`` dict from heartbeat for downstream consumers."""
@@ -97,6 +102,11 @@ def check_ib_heartbeat(
 
     dry_run = bool(ib_info.get("dry_run", False))
 
+    # Always preserve last-known positions and account data so consumers
+    # can display them with a staleness indicator instead of hiding IB entirely.
+    last_positions = ib_info.get("positions", [])
+    last_account = ib_info.get("account", {})
+
     if age_secs < stale_threshold:
         connected = bool(ib_info.get("connected"))
         status: Literal["connected", "disconnected", "stale", "off"] = (
@@ -108,19 +118,20 @@ def check_ib_heartbeat(
             stale=False,
             status=status,
             dry_run=dry_run,
-            positions=ib_info.get("positions", []) if connected else [],
-            account=ib_info.get("account", {}) if connected else {},
+            positions=last_positions if connected else [],
+            account=last_account if connected else {},
             raw_ib_executor=ib_info,
         )
 
-    # Stale heartbeat — IB was configured but data is too old
+    # Stale heartbeat — IB was configured but data is too old.
+    # Still return last-known positions/account for display purposes.
     return IbHeartbeatStatus(
         configured=True,
         connected=False,
         stale=True,
         status="stale",
         dry_run=dry_run,
-        positions=[],
-        account={},
+        positions=last_positions,
+        account=last_account,
         raw_ib_executor=ib_info,
     )

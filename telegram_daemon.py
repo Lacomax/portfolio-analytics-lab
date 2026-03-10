@@ -558,6 +558,11 @@ class TradingTelegramBot:
         Returns:
             (is_connected, heartbeat_data) — delegates to shared
             ``src.utils.ib_status.check_ib_heartbeat()``.
+
+            ``heartbeat_data`` is returned whenever IB is *configured* (not just
+            connected), so consumers can display last-known positions/equity
+            even when the heartbeat is stale.  The ``"stale"`` key indicates
+            whether the data is fresh or not.
         """
         from src.utils.ib_status import check_ib_heartbeat
 
@@ -572,6 +577,7 @@ class TradingTelegramBot:
             "dry_run": ib.dry_run,
             "positions": ib.positions,
             "account": ib.account,
+            "stale": ib.stale,
         }
 
     def _extract_ib_positions(self, state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1345,11 +1351,16 @@ class TradingTelegramBot:
         else:
             status_line += "▶️ Running"
 
-        if ib_running and ib_hb:
+        if ib_hb is not None:
             ib_portfolio = ib_hb.get("portfolio", "?")
             ib_eq = ib_hb.get("equity", 0)
             ib_dry = " DRY" if ib_hb.get("dry_run") else ""
-            status_line += f" | 🟢 IB {ib_portfolio}{ib_dry} ${ib_eq:,.0f}"
+            if ib_running:
+                status_line += f" | 🟢 IB {ib_portfolio}{ib_dry} ${ib_eq:,.0f}"
+            elif ib_hb.get("stale"):
+                status_line += f" | 🟡 IB (stale){ib_dry} ${ib_eq:,.0f}"
+            else:
+                status_line += f" | 🔴 IB disc{ib_dry} ${ib_eq:,.0f}"
         else:
             status_line += " | ⚫ IB off"
 

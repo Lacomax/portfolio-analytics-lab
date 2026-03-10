@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.117.5 (2026-03-10) — IB always visible: show last-known data when stale
+
+### Fixed
+- **IB data hidden when stale**: `check_ib_heartbeat()` returned `positions=[]`, `account={}` when heartbeat was stale (>5 min old). Telegram showed "IB off" and hid all IB positions/equity during normal scan cycles. Now returns last-known positions and account data regardless of staleness.
+- **Telegram status line**: Shows `🟡 IB (stale)` with equity instead of `⚫ IB off` when stale.
+- **Telegram /status**: IB column header shows `IB?` when stale data, all stats still displayed.
+- **Telegram /positions**: IB positions section shows with `IB (stale)` label instead of being hidden.
+- **Dashboard**: Uses `ib_hb.positions` directly (populated even when stale), shows positions from last known state.
+
+### Files
+- `src/utils/ib_status.py`, `telegram_daemon.py`, `src/telegram/commands_basic.py`, `scripts/serve_dashboard.py`, `tests/test_ib_status.py`, `tests/test_ib_heartbeat_positions.py`
+
 ## v3.117.4 (2026-03-10) — Mid-cycle heartbeat: prevent stale IB during long scans
 
 ### Fixed

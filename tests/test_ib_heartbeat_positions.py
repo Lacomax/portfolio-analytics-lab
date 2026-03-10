@@ -678,7 +678,7 @@ def test_process_ib_close_requests(tmp_path: Path):
 
 
 def test_ib_heartbeat_stale_returns_dict(tmp_path: Path):
-    """Stale heartbeat with ib_executor returns (False, {status: stale}), not (False, None)."""
+    """Stale heartbeat preserves last-known positions/account for display."""
     # Write a heartbeat that is 10 minutes old (stale)
     from datetime import timedelta
 
@@ -711,8 +711,11 @@ def test_ib_heartbeat_stale_returns_dict(tmp_path: Path):
     assert connected is False
     assert info is not None
     assert info["status"] == "stale"
-    assert info["positions"] == []  # Don't trust stale positions
-    assert info["account"] == {}  # Don't trust stale account
+    assert info["stale"] is True
+    # Last-known data preserved for display (not discarded)
+    assert len(info["positions"]) == 1
+    assert info["positions"][0]["symbol"] == "GLEN"
+    assert info["account"]["gross_position_value"] == 5000
 
 
 def test_ib_heartbeat_stale_no_ib_returns_none(tmp_path: Path):

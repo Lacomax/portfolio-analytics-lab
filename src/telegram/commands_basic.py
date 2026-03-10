@@ -305,9 +305,10 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
     # Fetch IB heartbeat early for both column + status bar (single call)
     ib_connected, ib_hb = bot._check_ib_v4_heartbeat()
+    ib_stale = ib_hb.get("stale", False) if ib_hb else False
     ib_positions_raw = ib_hb.get("positions", []) if ib_hb else []
     if ib_hb is not None:
-        col_names.append("IB")
+        col_names.append("IB?" if ib_stale else "IB")
 
     # Per-portfolio pause state (used in header + status line)
     from src.utils.pause_manager import get_paused_portfolios
@@ -695,9 +696,10 @@ async def cmd_positions(
         carver_positions = carver.get("position_details", [])
         max_positions = max_portfolio.get("position_details", [])
 
-        # IB positions from heartbeat (real TWS data)
-        ib_connected, ib_hb = bot._check_ib_v4_heartbeat()
-        ib_positions_list = ib_hb.get("positions", []) if ib_connected and ib_hb else []
+        # IB positions from heartbeat (real TWS data — shown even when stale)
+        _ib_connected, ib_hb = bot._check_ib_v4_heartbeat()
+        ib_stale = ib_hb.get("stale", False) if ib_hb else False
+        ib_positions_list = ib_hb.get("positions", []) if ib_hb else []
 
         if (
             not con_positions
@@ -925,7 +927,8 @@ async def cmd_positions(
                         "ib_execution": {"status": "OPEN"},
                     }
                 )
-            msg += format_positions(ib_synth_positions, "IB")
+            ib_label = "IB (stale)" if ib_stale else "IB"
+            msg += format_positions(ib_synth_positions, ib_label)
 
         await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:

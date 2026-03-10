@@ -109,8 +109,10 @@ class TestCheckIbHeartbeatStale:
         assert result.connected is False
         assert result.stale is True
         assert result.status == "stale"
-        assert result.positions == []  # Stale positions discarded
-        assert result.account == {}  # Stale account discarded
+        # Stale still returns last-known data for display
+        assert len(result.positions) == 1
+        assert result.positions[0]["symbol"] == "AAPL"
+        assert result.account["net_liquidation"] == 100000
 
     def test_corrupt_timestamp_treated_as_stale(self, tmp_path: Path) -> None:
         hb = tmp_path / "heartbeat_v4.json"

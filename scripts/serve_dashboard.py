@@ -384,16 +384,14 @@ def collect_data() -> dict:
     from src.utils.ib_status import check_ib_heartbeat
 
     ib_hb = check_ib_heartbeat(V4_HEARTBEAT_FILE)
-    ib_exec = ib_hb.raw_ib_executor  # non-empty when configured
 
     ib_positions: list[dict] = []
-    ib_connected = ib_hb.connected
 
-    # Live positions only available when IB is connected
-    if ib_connected:
-        ib_positions_raw = ib_exec.get("positions", [])
-        ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
+    # Show IB positions whenever available (connected OR stale — last known data)
+    ib_positions_raw = ib_hb.positions  # populated even when stale
+    ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
 
+    if ib_positions_raw:
         # Build (ib_symbol, currency) → internal key reverse mapping for Yahoo
         # price lookups.  Heartbeat stores IB symbols (GLEN) but Yahoo needs
         # suffixed tickers (GLEN.L).  Compound key avoids collisions like
@@ -429,9 +427,6 @@ def collect_data() -> dict:
                     "currency": p.get("currency", "USD"),
                 }
             )
-    else:
-        ib_positions_raw = []
-        ib_unrealized = 0
 
     # Always show IB portfolio when configured (even if disconnected)
     if ib_hb.configured:
