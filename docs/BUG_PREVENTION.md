@@ -1828,3 +1828,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: `ForexScorer` applies `TECHNICAL_SCALE = 0.5` to composite scores (proven no technical edge on forex), so a stock score of 46 becomes 23 for forex. But `entry_filters.py` used stock thresholds (`min_score=45`) for all asset classes. Forex signals with GOOD quality, R:R=2.0, ER=0.35 were always rejected ("Score 23 below 45") — making forex entries effectively impossible despite valid carry/macro signals.
 - **Fix**: Added `FOREX_MIN_SCORE_SCALE = 0.5` in `entry_filters.py` that scales `min_score` for forex symbols (e.g. 45 -> 22), matching the scorer's `TECHNICAL_SCALE` factor. Forex signals now pass entry filters when they meet the proportionally-adjusted threshold.
 - **Rule**: When a scorer applies a scaling factor to scores for a specific market type, entry filter thresholds must scale proportionally. Otherwise the threshold becomes unreachable for that market. Any new `*_SCALE` constant in a scorer must have a matching scale applied in `entry_filters.py`.
+
+## 153. CBOT Grain Futures Wrong Expiry Rule (v3.117.1)
+
+- **Pattern**: ZW/ZC/ZS used `last_business_day` (end of month) but real CME last trading day is the business day before the 15th of the delivery month. With `roll_days=15`, the bot calculated roll_date = March 16 for a March contract, so on March 6 it still used the March contract. IB rejected with Error 201 (physical delivery restriction near FND).
+- **Fix**: New expiry rule `biz_day_before_15th` in `futures_roll.py`. Updated `symbol_registry.json` + `futures_registry.py` for ZW/ZC/ZS. With correct expiry (March 13) and roll_days=15, March 6 correctly selects April contract.
+- **Rule**: Always verify futures expiry rules against the exchange rulebook (CME, CBOT, COMEX, NYMEX). "Last business day" is rarely correct for physically-delivered commodities. Check FND (First Notice Date) and LTD (Last Trading Day) on the exchange website.
+
+## 154. Drawdown Override Feedback Loop (v3.117.1)
+
+- **Pattern**: `/resume` sets drawdown override → next scan: `entry_pipeline._check_emergency_halt()` returns `ok=True` (override masks drawdown) → main loop else branch interprets `ok=True` as "recovered" → clears override → next scan: no override, drawdown re-triggers halt. 1-cycle feedback loop.
+- **Fix**: Main loop only clears override when `current_dd < emergency_drawdown_pct` (true recovery), not when entry check returns ok (which could mean override is active).
+- **Rule**: When a bypass/override system returns "ok" to the caller, the caller must NOT interpret "ok" as "condition resolved". Check the underlying condition directly before clearing the override.
+
+## 155. IB Entry Failure Not Reported to User (v3.117.1)
+
+- **Pattern**: `executor: both` creates paper position + dispatches IB order. If IB rejects (Error 201, margin, permissions), only a `logger.warning()` was emitted. No Telegram notification. User discovers discrepancy days later when paper has position but IB doesn't.
+- **Fix**: Added `telegram.send()` with `IB ENTRY FAILED` alert including error details. User can then manually intervene or close the paper-only position.
+- **Rule**: Any failure in a dual-execution path (paper+IB) that leaves the two systems diverged MUST notify the user immediately. Silent paper-only fallback is unacceptable for `executor: both` portfolios.

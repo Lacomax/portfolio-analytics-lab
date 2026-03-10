@@ -996,6 +996,12 @@ class PaperTraderV4:
                                                 symbol,
                                                 ib_result.error,
                                             )
+                                            self.telegram.send(
+                                                f"<b>IB ENTRY FAILED</b>\n\n"
+                                                f"{symbol} ({pname.upper()}): "
+                                                f"{ib_result.error}\n"
+                                                f"Paper position stands — no IB order."
+                                            )
                                         # Persist IB execution data immediately (Bug Prevention #37)
                                         self.save_state()
                         else:
@@ -1147,8 +1153,11 @@ class PaperTraderV4:
                                     f"Use /resume {pname.upper()} to restart."
                                 )
                             else:
-                                # Drawdown recovered below threshold — clear override
-                                _clear_dd_override(pname)
+                                # Only clear override if drawdown truly recovered
+                                # (not just masked by override returning ok=True)
+                                current_dd = portfolio.get_drawdown()
+                                if current_dd < self.config.risk.emergency_drawdown_pct:
+                                    _clear_dd_override(pname)
                     except Exception as e:
                         self._logger.error("Emergency halt check error: %s", e, exc_info=True)
 

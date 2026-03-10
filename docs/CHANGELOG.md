@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.117.1 (2026-03-10) — CBOT grain expiry fix + IB failure notifications + override guard
+
+### Fixed
+- **CBOT grain expiry rule**: ZW/ZC/ZS futures used `last_business_day` (end of month) but real CME expiry is business day before the 15th. Wrong expiry → wrong roll date → bot sent March contract to IB on March 6 → IB Error 201 (physical delivery restriction). New rule `biz_day_before_15th` matches CME rulebook.
+- **Drawdown override feedback loop**: `/resume` on drawdown-halted portfolio set override, but main loop cleared it on next cycle (entry_pipeline returned ok=True from override → else branch cleared override). Now only clears override when drawdown truly recovers below threshold.
+- **IB entry failure Telegram notification**: When IB rejects an entry order (Error 201, margin, etc.), paper position was created but user was never notified. Now sends `IB ENTRY FAILED` Telegram alert with error details.
+
+### Added
+- New expiry rule `biz_day_before_15th` in `futures_roll.py` for CBOT grains (ZW/ZC/ZS)
+- +5 tests: `biz_day_before_15th` date calculation (3 months), roll logic with FND, front month selection
+
+### Files
+- `src/core/futures_roll.py`, `data/symbol_registry.json`, `src/core/futures_registry.py`, `paper_trader_v4.py`, `tests/test_futures_forex.py`
+
 ## v3.117.0 (2026-03-09) — Drawdown override: /resume respects manual operator override
 
 ### Added

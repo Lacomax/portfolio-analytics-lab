@@ -396,6 +396,57 @@ class TestFuturesRollGeneralized:
         assert expiry.month == 2
         assert expiry == date(2026, 2, 25)
 
+    def test_biz_day_before_15th_march_2026(self):
+        """CBOT grains (ZW/ZC/ZS): business day before the 15th."""
+        expiry = get_expiry_date("202603", expiry_rule="biz_day_before_15th")
+        assert expiry.month == 3
+        assert expiry.weekday() < 5
+        # March 15, 2026 = Sunday -> 14th = Saturday -> 13th = Friday
+        assert expiry == date(2026, 3, 13)
+
+    def test_biz_day_before_15th_may_2026(self):
+        """May 15, 2026 = Friday -> expiry = May 14 (Thursday)."""
+        expiry = get_expiry_date("202605", expiry_rule="biz_day_before_15th")
+        assert expiry == date(2026, 5, 14)
+
+    def test_biz_day_before_15th_july_2026(self):
+        """July 15, 2026 = Wednesday -> expiry = July 14 (Tuesday)."""
+        expiry = get_expiry_date("202607", expiry_rule="biz_day_before_15th")
+        assert expiry == date(2026, 7, 14)
+
+    def test_should_roll_grain_before_fnd(self):
+        """CBOT grain with roll_days=15: March expiry=13th, roll by Feb 26."""
+        # Feb 20 is well before roll date (Feb 26) — no roll
+        needed, _ = should_roll(
+            "202603",
+            date(2026, 2, 20),
+            roll_days=15,
+            expiry_rule="biz_day_before_15th",
+            cycle="monthly",
+        )
+        assert needed is False
+
+        # Feb 27 is past roll date (13 - 15 = Feb 26) — should roll
+        needed, next_month = should_roll(
+            "202603",
+            date(2026, 2, 27),
+            roll_days=15,
+            expiry_rule="biz_day_before_15th",
+            cycle="monthly",
+        )
+        assert needed is True
+        assert next_month == "202604"
+
+    def test_front_month_grain_march_6(self):
+        """On March 6, grain front month should be April (not March)."""
+        result = get_front_month(
+            date(2026, 3, 6),
+            roll_days=15,
+            cycle="monthly",
+            expiry_rule="biz_day_before_15th",
+        )
+        assert result == "202604"
+
     def test_seventh_last_biz_day_march_2026(self):
         """CBOT rule: 7th-to-last business day of contract month."""
         expiry = get_expiry_date("202603", expiry_rule="seventh_last_biz_day")
@@ -678,16 +729,12 @@ class TestConfigSync:
     """Test three-file config sync for futures/forex."""
 
     def test_config_py_has_max_futures(self):
-        pc = PositionConfig(
-            max_total=10, max_stocks=9, max_crypto=4, max_position_pct=20.0
-        )
+        pc = PositionConfig(max_total=10, max_stocks=9, max_crypto=4, max_position_pct=20.0)
         assert hasattr(pc, "max_futures")
         assert pc.max_futures == 4
 
     def test_config_py_has_max_forex(self):
-        pc = PositionConfig(
-            max_total=10, max_stocks=9, max_crypto=4, max_position_pct=20.0
-        )
+        pc = PositionConfig(max_total=10, max_stocks=9, max_crypto=4, max_position_pct=20.0)
         assert hasattr(pc, "max_forex")
         assert pc.max_forex == 3
 

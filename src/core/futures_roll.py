@@ -162,6 +162,15 @@ def get_expiry_date(
                 count += 1
         return d
 
+    if expiry_rule == "biz_day_before_15th":
+        # Business day before the 15th of the contract month
+        # (CBOT grains: ZW/ZC/ZS — last trading day per CME rulebook)
+        fifteenth = date(year, month, 15)
+        d = fifteenth - timedelta(days=1)  # 14th
+        while d.weekday() >= 5:  # Walk back past weekends
+            d -= timedelta(days=1)
+        return d
+
     if expiry_rule == "seventh_last_biz_day":
         # 7th-to-last business day of contract month (CBOT: 10Y/ZN T-Notes)
         _, last_day = calendar.monthrange(year, month)

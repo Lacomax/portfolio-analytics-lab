@@ -240,9 +240,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-10**: v3.117.1 — CBOT grain expiry fix (`biz_day_before_15th`), drawdown override feedback loop guard, IB entry failure Telegram notifications. +5 tests.
 **2026-03-09**: v3.117.0 — Drawdown override: `/resume` on drawdown-halted portfolio stores acknowledged level. Halt won't re-trigger until drawdown worsens by +5pp (`DRAWDOWN_RE_HALT_BUFFER`). Entry pipeline also respects override. `data/drawdown_overrides.json`. +15 tests.
 **2026-03-09**: v3.116.2 — Forex entry `min_score` scaled by `FOREX_MIN_SCORE_SCALE = 0.5` (45->22) in `entry_filters.py`. Scanner pre-fetch + UI flags + `/analyze` verdict also scaled. +6 tests.
-**2026-03-09**: v3.116.0 — Per-portfolio kill switches: Emergency halt pauses ONLY the affected portfolio (was: global halt for all 5). New `src/utils/pause_manager.py` with `data/paused_portfolios.json`. `/pause SMT` `/resume SMT` per-portfolio. +15 tests.
 
 ---
 
@@ -323,7 +323,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 152-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 155-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -378,6 +378,9 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 50. **Trade() missing Position fields (v3.115.0)**: `exit_pipeline.py` created `Trade()` without `multiplier=position.multiplier` or `contract_month`. All trades defaulted to 1.0. Cascaded to wrong MFE/MAE $, overnight notional, slippage in all Telegram commands. Rule: always pass ALL derivative-specific fields when creating Trade from Position.
 51. **IB avg_cost includes multiplier for futures (v3.115.0)**: IB `avg_cost` for futures = price x multiplier (e.g. M2K 2523 x 5 = 12646). Never use directly as entry price or position cost. Normalize: `real_price = avg_cost / registry.multiplier`.
 52. **Forex score scale mismatch (v3.116.1-v3.116.2)**: Forex uses 0.5x `TECHNICAL_SCALE` so raw scores ~half of stocks. Quality thresholds AND `min_score` entry filter must both be scaled. Forgetting either blocks all forex entries (too-high min_score) or misclassifies quality. Rule: when adding asset-class-specific score scaling, update BOTH `_classify_quality()` in the scorer AND `FOREX_MIN_SCORE_SCALE` in `entry_filters.py`.
+53. **CBOT grain wrong expiry rule (v3.117.1)**: ZW/ZC/ZS expiry = biz day before 15th (NOT last_business_day). Wrong expiry → wrong roll date → IB Error 201 near FND. Always verify futures expiry against exchange rulebook.
+54. **Drawdown override feedback loop (v3.117.1)**: Override makes entry_pipeline return ok=True → caller clears override → re-halt. Don't clear overrides based on "ok" status; check underlying condition directly.
+55. **IB entry failure silent (v3.117.1)**: `executor: both` IB rejection only logged WARNING, no Telegram. User finds discrepancy days later. Any dual-execution divergence MUST notify user immediately.
 
 ---
 
