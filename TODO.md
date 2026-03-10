@@ -73,7 +73,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | Task | Frequency | Next Due |
 |------|-----------|----------|
-| CPCV Re-run | Quarterly | ~2026-05-15 |
+| CPCV Re-run | Quarterly | ~2026-05-15 (skip `--market forex` — 12h for noise, OOS=+0.002, see v3.117.3) |
 | Symbol Validation | Monthly | `python scripts/weekly_symbol_validator.py` |
 | Config Parameter Review | Monthly | If alpha decaying per /metrics |
 | Docs/CHANGELOG Update | Per release | — |

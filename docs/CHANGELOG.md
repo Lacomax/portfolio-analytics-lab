@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.117.3 (2026-03-10) — NSGA-II forex CPCV result: no technical edge (documented)
+
+### Documented
+- **NSGA-II forex full CPCV result**: OOS corr=+0.002, hit=52.5%, IS/OOS ratio=7.81x **OVERFIT**. Previous IS-only staged run (2026-02-22) showed corr=+0.069, but full CPCV reveals technical indicators have zero predictive power on forex OOS. Params NOT applied. Forex edge confirmed to come from carry/macro scoring, not technical indicators.
+- Updated `docs/Trading_Bot_Workflow_Reference.md` (Slide 11), `ROADMAP.md`, `TODO.md` with findings.
+- **Recommendation**: Future NSGA-II runs should use `--market stock` or `--market crypto` only. Forex optimization is 12h of compute for noise.
+
 ## v3.117.2 (2026-03-10) — Futures expiry validator (IB vs local rule comparison)
 
 ### Added

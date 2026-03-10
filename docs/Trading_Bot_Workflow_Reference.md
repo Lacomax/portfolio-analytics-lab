@@ -341,6 +341,8 @@ All other symbols use `UnifiedSignalScorer` directly.
 | `bollinger_period` | 20 | **10** | **11** |
 | `bollinger_std` | 2.0 | **1.534** | **2.352** |
 
+**Forex params status**: Applied from 2026-02-22 staged run (IS corr=+0.069). Full CPCV re-run (2026-03-10) showed OOS corr=+0.002 with IS/OOS=7.81x overfit. Params remain in config as they do no harm (`TECHNICAL_SCALE = 0.5` already dampens technical signal to near-zero for forex). Removing them is optional — the real forex edge is carry+macro scoring, not indicator tuning.
+
 **CFD Index optimized params** (v3.102.0, `CfdIndexScorer`):
 
 | Parameter | CFD Value | vs Global |
@@ -356,10 +358,10 @@ All other symbols use `UnifiedSignalScorer` directly.
 | `bollinger_std` | **1.21** | 2.0 |
 
 **Markets using global defaults** (no edge found in NSGA-II):
-- Asian (corr=-0.011), European (corr=-0.010), Futures (corr=-0.023)
+- Asian (corr=-0.075 OOS), European (corr=-0.010), Futures (corr=-0.040 OOS)
 
-**Forex edge**: corr=+0.069, hit=52.5%, noise=0.056 (best overall)
-**US Stock edge**: corr=+0.025, hit=51.4%, noise=0.074 (modest)
+**Forex**: OOS corr=+0.002, hit=52.5%, IS/OOS ratio=7.81 **OVERFIT** (2026-03-10 full CPCV). Previous IS-only run showed corr=+0.069 but OOS collapsed to noise. **DO NOT apply optimized forex params** — forex edge comes from carry/macro, not technicals (see `TECHNICAL_SCALE = 0.5`).
+**US Stock edge**: corr=+0.025, hit=51.4%, noise=0.074 (modest, params applied)
 
 ---
 

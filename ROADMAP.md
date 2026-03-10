@@ -16,7 +16,7 @@
 | **Symbols** | 424 validated (416 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) with per-portfolio IB execution via unified executor |
 | **IB Live** | Unified executor (v3.103.0): paper_trader_v4 is sole decision engine, `executor: paper | ib | both` per portfolio. `ib_live_v4.py` archived (v3.108.0). IB display parity across all Telegram commands (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry scaling (v3.116.1-v3.116.2). Dual tracking, startup reconciliation, hybrid exits. |
-| **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST |
+| **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST. NSGA-II forex full CPCV (2026-03-10): OOS=+0.002, OVERFIT 7.8x — no params applied |
 | **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, gzip, ETag) |
 | **Telegram** | 16 commands, file-based IPC, per-strategy overrides, /trades filtering, /slippage IB-only, /daily+/metrics IB column, per-portfolio /pause /resume (v3.116.0) |
 | **Security** | Full audit v3.81.0: 10 HIGH + 42 MED + 44 LOW fixed (0 CRIT). Deep Audit v8 (v3.114.0): 118 findings resolved |
