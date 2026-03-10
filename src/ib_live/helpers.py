@@ -304,6 +304,9 @@ def get_contract(
     contract_cache: dict[str, Any],
     connector: IBKRConnector | None,
     _log: logging.Logger | None = None,
+    *,
+    expiry_validation_cache: dict[str, bool] | None = None,
+    notify_fn: Callable[[str], None] | None = None,
 ) -> Any | None:
     """Get or create an IB contract (cached).
 
@@ -311,11 +314,17 @@ def get_contract(
     ``ibkr.symbol_router.create_ib_contract()`` and stores it in
     *contract_cache*.  Subsequent calls return the cached object.
 
+    When *expiry_validation_cache* is provided, validates futures expiry
+    dates against IB's actual ``lastTradeDateOrContractMonth`` and alerts
+    via *notify_fn* if our calculated date diverges by >2 days.
+
     Args:
         symbol: Yahoo-format symbol (e.g. 'AAPL', 'BTC-USD', 'MES').
         contract_cache: Mutable dict of symbol -> IB contract.
         connector: Connected IBKRConnector (or None).
-        log: Logger instance (falls back to module logger).
+        _log: Logger instance (falls back to module logger).
+        expiry_validation_cache: Optional dict for caching validated months.
+        notify_fn: Optional Telegram callback for expiry mismatch alerts.
 
     Returns:
         Qualified IB contract, or None if creation/qualification failed.
@@ -329,6 +338,11 @@ def get_contract(
     contract = create_ib_contract(symbol, connector)
     if contract:
         contract_cache[symbol] = contract
+        # Validate futures expiry dates against IB's actual last trade date
+        if expiry_validation_cache is not None:
+            from src.ib_live.expiry_validator import validate_futures_expiry
+
+            validate_futures_expiry(symbol, contract, expiry_validation_cache, _log, notify_fn)
     return contract
 
 

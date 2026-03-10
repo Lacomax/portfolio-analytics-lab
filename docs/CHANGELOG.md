@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.117.2 (2026-03-10) — Futures expiry validator (IB vs local rule comparison)
+
+### Added
+- **Futures expiry validator** (`src/ib_live/expiry_validator.py`): After IB qualifies a futures contract, compares IB's actual `lastTradeDateOrContractMonth` against our calculated expiry from `futures_roll.get_expiry_date()`. If delta > 2 days, logs WARNING + sends **Telegram alert** with details. In-memory cache prevents duplicate alerts.
+- `get_contract()` in `helpers.py` now accepts optional `expiry_validation_cache` and `notify_fn` for automatic validation on contract creation.
+- `IBExecutor` wired with `notify_fn=self.telegram.send` — expiry mismatches surface to user immediately.
+- **+18 tests**: Parse IB dates, skip conditions, exact match, minor delta, large delta alert, cache key per contract month, grain contract validation.
+
+### Files
+- `src/ib_live/expiry_validator.py` (new), `src/ib_live/helpers.py`, `src/ib_live/ib_executor.py`, `paper_trader_v4.py`, `tests/test_expiry_validator.py` (new)
+
 ## v3.117.1 (2026-03-10) — CBOT grain expiry fix + IB failure notifications + override guard
 
 ### Fixed

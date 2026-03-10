@@ -53,6 +53,9 @@ class IBExecutor:
         # Track stop order IDs per symbol for modify_stop()
         self._stop_order_ids: dict[str, int] = {}
 
+        # Cache for futures expiry validation (prevents duplicate Telegram alerts)
+        self._expiry_validation_cache: dict[str, bool] = {}
+
         # Thread pool for async IB operations
         self._thread_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ib_exec")
 
@@ -432,7 +435,14 @@ class IBExecutor:
         try:
             from src.ib_live.helpers import get_contract
 
-            contract = get_contract(symbol, self._contract_cache, self._connector, logger)
+            contract = get_contract(
+                symbol,
+                self._contract_cache,
+                self._connector,
+                logger,
+                expiry_validation_cache=self._expiry_validation_cache,
+                notify_fn=self._notify_fn,
+            )
             if not contract:
                 return ExecutorResult(
                     success=False,

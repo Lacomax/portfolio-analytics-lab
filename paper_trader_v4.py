@@ -409,6 +409,7 @@ class PaperTraderV4:
                 config=self.config,
                 portfolio_name="",  # Set per-entry
                 dry_run=self.config.ib_executor_dry_run,
+                notify_fn=self.telegram.send,
             )
             self._logger.info(
                 "IB executor initialized (host=%s, port=%d)",

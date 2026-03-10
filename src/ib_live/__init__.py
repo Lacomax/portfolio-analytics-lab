@@ -10,4 +10,5 @@ Modules:
 - scanner: Signal scanning + entry orchestration
 - entry_executor: IB order placement + sizing + fill
 - exit_executor: Trailing stops, exits, partials, rolls
+- expiry_validator: Futures expiry date validation against IB contract details
 """
