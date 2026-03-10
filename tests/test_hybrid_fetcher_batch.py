@@ -1,6 +1,8 @@
 """Tests for hybrid_fetcher batch fetch operations: fetch_batch routing, caching,
 error paths, IB-only filtering, and per-symbol parsing edge cases."""
 
+from __future__ import annotations
+
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -13,6 +15,37 @@ from src.market_data.hybrid_fetcher import (
 )
 from src.market_data.ohlcv_cache import OHLCVCache
 from tests.test_hybrid_fetcher import _make_fetcher, _make_ohlcv
+
+
+class _MemoryCache:
+    """In-memory OHLCV cache for tests that avoids parquet disk I/O.
+
+    Under pytest-xdist, parquet writes can silently fail on Windows due to
+    antivirus scanning, OneDrive sync, or I/O contention.  ``OHLCVCache.put()``
+    swallows exceptions, so the test never notices the write failed — then
+    ``get()`` returns None and the batch path calls ``yf.download``.
+
+    This class provides the same ``get/put/invalidate`` interface but stores
+    DataFrames in a plain dict, making cache-dependent tests deterministic
+    regardless of I/O conditions.
+    """
+
+    def __init__(self) -> None:
+        self._data: dict[tuple[str, str], pd.DataFrame] = {}
+
+    def get(self, symbol: str, timeframe: str) -> pd.DataFrame | None:
+        return self._data.get((symbol, timeframe))
+
+    def put(self, symbol: str, timeframe: str, df: pd.DataFrame | None) -> None:
+        if df is not None and not df.empty:
+            self._data[(symbol, timeframe)] = df
+
+    def invalidate(self, symbol: str | None = None) -> None:
+        if symbol:
+            self._data = {k: v for k, v in self._data.items() if k[0] != symbol}
+        else:
+            self._data.clear()
+
 
 # =============================================================================
 # Batch fetch tests
@@ -213,9 +246,11 @@ class TestFetchBatchIBOnlyFiltering:
         """When all symbols are in OHLCV cache, yf.download is never called."""
         mock_yf = MagicMock()
         cached_df = _make_ohlcv(n=30)
-        # Pre-populate cache for both symbols
-        fetcher._ohlcv_cache.put("AAPL", "5m", cached_df)
-        fetcher._ohlcv_cache.put("MSFT", "5m", cached_df)
+        # Use in-memory cache to avoid parquet I/O flakiness under xdist
+        mem_cache = _MemoryCache()
+        mem_cache.put("AAPL", "5m", cached_df)
+        mem_cache.put("MSFT", "5m", cached_df)
+        fetcher._ohlcv_cache = mem_cache
 
         with patch.dict("sys.modules", {"yfinance": mock_yf}):
             results = fetcher.fetch_batch(["AAPL", "MSFT"], interval="5m", period="1d")
@@ -740,9 +775,11 @@ class TestFetchBatchCachePartial:
         n = 55
         dates = pd.date_range(end=pd.Timestamp.now(), periods=n, freq="5min")
 
-        # Pre-populate cache for AAPL
+        # Use in-memory cache to avoid parquet I/O flakiness under xdist
         cached_df = _make_ohlcv(n=40, base_price=175.0)
-        fetcher._ohlcv_cache.put("AAPL", "5m", cached_df)
+        mem_cache = _MemoryCache()
+        mem_cache.put("AAPL", "5m", cached_df)
+        fetcher._ohlcv_cache = mem_cache
 
         # MSFT will need to be fetched
         msft_df = pd.DataFrame(
@@ -802,6 +839,9 @@ class TestFetchBatchCachesResults:
             index=dates,
         )
         batch_df = pd.concat({"AAPL": aapl_df}, axis=1)
+
+        # Use in-memory cache to avoid parquet I/O flakiness under xdist
+        fetcher._ohlcv_cache = _MemoryCache()
 
         mock_yf = MagicMock()
         mock_yf.download.return_value = batch_df
