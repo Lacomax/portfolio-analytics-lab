@@ -2,7 +2,7 @@
 
 Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.116.2
+**Current Version**: v3.117.5
 
 ## Quick Start
 
@@ -246,7 +246,7 @@ python scripts/serve_dashboard.py
 
 ### No data showing
 - **Error**: "Failed to load dashboard data"
-- **Fix**: Make sure `paper_trader_v4.py` or `ib_live_v4.py` is running
+- **Fix**: Make sure `paper_trader_v4.py` is running (IB execution via `executor: both` in config.yaml)
 - **Check**: `cat data/paper_trading_v4.json`
 
 ### Stale data (not refreshing)
@@ -280,5 +280,5 @@ python daemon_watchdog.py --stop-all
 
 ---
 
-**Version**: v3.116.2
-**Last Updated**: 2026-03-09
+**Version**: v3.117.5
+**Last Updated**: 2026-03-10

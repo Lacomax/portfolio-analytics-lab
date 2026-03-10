@@ -1,13 +1,13 @@
-# Trading Bot v3.116.2 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.117.5 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-09. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-10. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.116.2 --- Complete Pipeline Workflow**
+**Trading Bot v3.117.5 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -88,7 +88,7 @@ paper/Yahoo prices, commissions, order IDs --- both entry and exit sides). `ib_l
 | Exit Checks | 8 in priority order |
 | NSGA-II Optimized Params | 20 params per market, 2 markets (forex, us_stock) with custom overrides |
 | Config Dataclasses | 78 frozen dataclasses |
-| Tests | 3,787 passing, 0 failures |
+| Tests | 3,817 passing, 0 failures |
 | Type Checking | ruff 0 / mypy strict 0 / pyright strict 0 errors |
 
 ---
@@ -687,7 +687,7 @@ heat = SUM(|entry_price - effective_stop| * shares * multiplier) / equity * 100
 **Score after VIX**: `penalized_score = raw_score + vix_penalty` (penalty is negative)
 - Example: raw score 50, VIX=27 -> penalized = 50 - 10 = 40
 
-**Forex min_score scaling (v3.116.2)**: Forex entry `min_score` is scaled by `FOREX_MIN_SCORE_SCALE = 0.5`
+**Forex min_score scaling (v3.117.5)**: Forex entry `min_score` is scaled by `FOREX_MIN_SCORE_SCALE = 0.5`
 (`entry_filters.py`). This matches the `TECHNICAL_SCALE = 0.5` applied by `ForexScorer`, which halves
 technical scores. Without this scaling, forex would rarely pass the score threshold.
 - Example: portfolio min_score = 45 -> effective forex min_score = 22
@@ -1225,7 +1225,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.116.2 --- COMPLETE PIPELINE
+                    TRADING BOT v3.117.5 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)

@@ -2,16 +2,16 @@
 
 ## System Overview
 
-The trading bot runs as 4 independent daemons coordinated through file-based IPC, plus an optional HTML dashboard:
+The trading bot runs as 3 independent daemons coordinated through file-based IPC, plus an optional HTML dashboard. IB execution is handled via the unified executor in `paper_trader_v4.py` (set `executor: both` per portfolio in config.yaml). `ib_live_v4.py` was archived in v3.108.0.
 
 ```
-+---------------------+     +---------------------+     +---------------------+
-|  paper_trader_v4.py |     |    ib_live_v4.py     |     |  telegram_daemon.py |
-|  (5-min scan cycle) |     |  (IB Live, 1 port.)  |     |  (Telegram bot)     |
-|                     |     |                      |     |                     |
-| CON/HYB/SMT/CVR/MAX|     | CARVER (default)     |     | /status /signals    |
-| Paper trading       |     | Real IB orders       |     | /close /pause       |
-+----------+----------+     +----------+-----------+     +----------+----------+
++---------------------+                                  +---------------------+
+|  paper_trader_v4.py |                                  |  telegram_daemon.py |
+|  (5-min scan cycle) |                                  |  (Telegram bot)     |
+|                     |                                  |                     |
+| CON/HYB/SMT/CVR/MAX|                                  | /status /signals    |
+| Paper + IB executor |                                  | /close /pause       |
++----------+----------+                                  +----------+----------+
            |                           |                            |
            |    File-based IPC (JSON)  |                            |
            +--------+------------------+----------------------------+
@@ -20,7 +20,7 @@ The trading bot runs as 4 independent daemons coordinated through file-based IPC
     |               data/                                       |
     |                                                           |
     |  paper_trading_v4.json  -- 5-portfolio state              |
-    |  ib_live_v4.json        -- IB Live state                  |
+    |  ib_live_v4.json        -- IB Live state (legacy reads)    |
     |  v4_signals.json        -- scanned signals (all symbols)  |
     |  close_requests.json    -- Telegram close requests        |
     |  ib_close_requests.json -- Telegram IB close requests     |
@@ -38,7 +38,7 @@ The trading bot runs as 4 independent daemons coordinated through file-based IPC
     +---------------+----------------+
     |  daemon_watchdog.py            |
     |  Auto-restart manager          |
-    |  Monitors all 4 daemons        |
+    |  Monitors all 3 daemons        |
     +--------------------------------+
 
     +--------------------------------+
@@ -54,8 +54,8 @@ The trading bot runs as 4 independent daemons coordinated through file-based IPC
 
 | Daemon | Script | Purpose | Cycle |
 |--------|--------|---------|-------|
-| **Paper Trader** | `paper_trader_v4.py` | 5-portfolio paper trading | Every 5 min |
-| **IB Live** | `ib_live_v4.py` | Real IB orders (1 portfolio) | Every 60 sec |
+| **Paper Trader** | `paper_trader_v4.py` | 5-portfolio paper trading + unified IB executor | Every 5 min |
+| **IB Live** | ~~`ib_live_v4.py`~~ | ARCHIVED (v3.108.0) — IB execution now via unified executor in paper_trader_v4.py | — |
 | **Telegram** | `telegram_daemon.py` | Monitoring + commands | Event-driven |
 | **Watchdog** | `daemon_watchdog.py` | Auto-restart crashed daemons | Every 30 sec |
 | **Dashboard** | `scripts/serve_dashboard.py` | HTML dashboard (F5 refresh) | On request |
@@ -121,6 +121,8 @@ data/v4_decisions.jsonl     (audit trail)
 ---
 
 ## IB Live Data Cascade
+
+> **Note (v3.103.0+)**: IB execution is now handled via the unified executor in `paper_trader_v4.py`. The data cascade below describes the IB data fetching layer used by the executor.
 
 IB Live uses a 3-tier data fetcher that wraps HybridFetcher with IB-native data sources:
 
@@ -257,18 +259,18 @@ All daemons are **separate OS processes** communicating exclusively through JSON
 | File | Writer | Reader | Purpose |
 |------|--------|--------|---------|
 | `paper_trading_v4.json` | paper_trader | telegram, dashboard | Portfolio state |
-| `ib_live_v4.json` | ib_live | telegram, dashboard | IB Live state |
+| `ib_live_v4.json` | (legacy) | telegram, dashboard | IB Live state (legacy reads only) |
 | `v4_signals.json` | paper_trader | telegram | Signal flags for `/signals` |
 | `close_requests.json` | telegram | paper_trader | Paper close commands |
-| `ib_close_requests.json` | telegram | ib_live | IB close commands |
+| `ib_close_requests.json` | telegram | paper_trader (unified executor) | IB close commands |
 | `heartbeat_v4.json` | paper_trader | watchdog, telegram | Liveness check |
-| `heartbeat_ib_live_v4.json` | ib_live | watchdog | Liveness check |
+| `heartbeat_ib_live_v4.json` | (legacy) | watchdog | Liveness check (legacy) |
 | `heartbeat_telegram.json` | telegram | watchdog | Liveness check |
 | `heartbeat_dashboard.json` | dashboard | watchdog | Liveness check |
 | `v4_decisions.jsonl` | paper_trader | (audit) | Decision log (append-only) |
 | `telegram_sent.log` | telegram | (debug) | Outgoing message log |
 | `circuit_breaker_state.json` | paper_trader | paper_trader | CB halt state |
-| `circuit_breaker_ib_carver.json` | ib_live | ib_live | IB CB halt state |
+| `circuit_breaker_ib_carver.json` | (legacy) | (legacy) | IB CB halt state (legacy) |
 
 ---
 
@@ -283,7 +285,6 @@ python daemon_watchdog.py
 # Or start individually
 python paper_trader_v4.py &
 python telegram_daemon.py &
-python ib_live_v4.py &
 python scripts/serve_dashboard.py &
 ```
 
@@ -293,7 +294,6 @@ python scripts/serve_dashboard.py &
 # Start hidden (no console window)
 Start-Process python -ArgumentList 'paper_trader_v4.py' -WindowStyle Hidden
 Start-Process python -ArgumentList 'telegram_daemon.py' -WindowStyle Hidden
-Start-Process python -ArgumentList 'ib_live_v4.py' -WindowStyle Hidden
 
 # Or use watchdog (recommended)
 python daemon_watchdog.py
@@ -427,7 +427,7 @@ risk:               # Correlation thresholds, R:R minimums
 scoring:            # Signal quality thresholds per portfolio
 stops:              # ATR multipliers, breakeven thresholds, trailing tiers
 portfolio_exit_overrides:  # Per-portfolio stop/exit overrides
-ib_live_v4:         # IB connection, data source, fill timeouts
+ib_executor:        # IB connection, data source, fill timeouts (unified executor)
 scan_markets:       # Enable/disable market groups (us, international, crypto, etc.)
 circuit_breaker:    # Daily/weekly/drawdown halt thresholds
 ```
@@ -453,7 +453,7 @@ src/core/trading_config.py       # Add to frozen class + _from_raw_dict()
 tradebot/
 |
 +-- paper_trader_v4.py          # Thin orchestrator (961 LOC)
-+-- ib_live_v4.py               # Thin orchestrator (1,155 LOC)
++-- archive/ib_live_v4.py        # ARCHIVED (v3.108.0)
 +-- telegram_daemon.py          # Telegram bot (2,098 LOC)
 +-- daemon_watchdog.py          # Auto-restart manager
 |
@@ -484,7 +484,7 @@ tradebot/
 |   |   +-- portfolio.py        # Portfolio state container
 |   |   +-- constants.py        # Infrastructure constants
 |   |
-|   +-- ib_live/                # IB Live modules (14 files)
+|   +-- ib_live/                # IB Live modules (15 files)
 |   |   +-- scanner.py          # Signal scanning + entry orchestration (IB Scanner v3.97)
 |   |   +-- entry_executor.py   # IB order placement + sizing (Adaptive v3.94, TRAIL v3.95, real commissions v3.96)
 |   |   +-- exit_executor.py    # Trailing stops, exits, partials
@@ -529,7 +529,7 @@ tradebot/
 +-- data/                       # Runtime state (JSON files)
 +-- logs/                       # Rotating log files
 +-- backtests/                  # Backtest scripts
-+-- tests/                      # 3,787 tests
++-- tests/                      # 3,817 tests
 +-- docs/                       # Documentation
 ```
 
@@ -551,7 +551,7 @@ tradebot/
 | `docs/configuration.md` | Complete config.yaml parameter reference |
 | `docs/portfolios.md` | Detailed portfolio strategy documentation |
 | `docs/data_sources.md` | IBKR + Yahoo setup guide |
-| `docs/BUG_PREVENTION.md` | 108 recurring bug patterns + PR checklist |
+| `docs/BUG_PREVENTION.md` | 155 recurring bug patterns + PR checklist |
 | `docs/TROUBLESHOOTING.md` | Quick diagnostics + IB troubleshooting |
 | `docs/signal_scoring.md` | Signal scoring methodology |
 | `docs/analytics.md` | Alpha decay + TCA + VaR/CVaR documentation |

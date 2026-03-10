@@ -1074,16 +1074,16 @@ class EntryConfig:
     """
 
     conservative: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=40)  # CPCV 2026-02-11
+        default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
     )
     hybrid: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=50)  # CPCV 2026-02-14
+        default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
     )
     smart: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=40)  # CPCV 2026-02-11
+        default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
     )
     carver: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=40)  # CPCV 2026-02-11
+        default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
     )
     hybrid_crypto: HybridCryptoConfig = field(default_factory=HybridCryptoConfig)
     hybrid_stock: HybridStockConfig = field(default_factory=HybridStockConfig)

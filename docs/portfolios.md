@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-03-09**: Reflects v3.116.2 (MAX stock thresholds relaxed, forex quality + entry scaling, per-portfolio kill switches, 424 total / 416 active validated symbols).
+**Updated 2026-03-10**: Reflects v3.117.5 (futures expiry validator, mid-cycle heartbeat, IB always visible when stale, drawdown override, MAX stock thresholds relaxed, forex quality + entry scaling, per-portfolio kill switches, 424 total / 416 active validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches. Each portfolio can independently route execution via `executor: paper | ib | both` in `config.yaml` (see [docs/configuration.md](configuration.md#unified-ib-executor-v3-1030)).

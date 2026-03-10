@@ -1,9 +1,9 @@
 # Trading Bot Architecture
 
-**Last Updated**: 2026-02-21
-**Architecture Grade**: A++ (verified by 18-agent audit)
-**Version**: v3.79.0
-**Tests**: 3,411 passing (dev loop), 8 slow-deselected
+**Last Updated**: 2026-03-10
+**Architecture Grade**: A++ (verified by 18-agent audit + Deep Audit v8)
+**Version**: v3.117.5
+**Tests**: 3,817 passing (dev loop), 9 slow-deselected
 **Type Checking**: ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0
 **Pre-commit**: 12 hooks | **CI/CD**: 4 jobs (ruff, mypy, pyright, pytest+coverage>=75%)
 
@@ -55,12 +55,12 @@
 
 | Daemon | Purpose | Portfolios | State File |
 |--------|---------|------------|------------|
-| `paper_trader_v4.py` | **PRIMARY** paper trader | CON, HYBRID, SMART, CARVER, MAX | `data/paper_trading_v4.json` |
-| `ib_live_v4.py` | IB Live V4 (3-layer stops) | Configurable (--portfolio) | `data/ib_live_v4.json` |
+| `paper_trader_v4.py` | **PRIMARY** paper trader + unified executor | CON, HYBRID, SMART, CARVER, MAX | `data/paper_trading_v4.json` |
+| `archive/ib_live_v4.py` | ARCHIVED (v3.108.0) — was deprecated v3.103.0 | — | `data/ib_live_v4.json` (legacy reads only) |
 | `telegram_daemon.py` | Bot interface | N/A (monitoring) | N/A |
 | `daemon_watchdog.py` | Process manager | N/A | `data/heartbeat_*.json` |
 
-> **Note**: `paper_trader_v3.py` was archived to `archive/v3_deprecated_2026-02-05/` on 2026-02-05. V4 is now the primary trader with full dependency injection support.
+> **Note**: `ib_live_v4.py` was archived to `archive/` on v3.108.0. IB execution is now handled via the unified executor in `paper_trader_v4.py` (set `executor: both` per portfolio in config.yaml). V3 was archived to `archive/v3_deprecated_2026-02-05/`.
 
 ### Core Modules (src/core/)
 
@@ -75,10 +75,11 @@
 | `position_sizer.py` | Standard, SMART A5, and CARVER ATR+Kelly sizing |
 | `kelly.py` | Half-Kelly fraction calculation |
 | `commission.py` | Commission + spread + non-linear slippage model |
-| `symbol_classifier.py` | Asset type classification (crypto, leveraged, regional) |
-| `symbol_registry.py` | Centralized symbol metadata (452 symbols) |
-| `futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) |
-| `futures_roll.py` | Auto-roll logic (4 expiry rules) |
+| `symbol_classifier.py` | Asset type classification (crypto, leveraged, regional) — deprecated |
+| `symbol_registry.py` | Centralized symbol metadata (424 symbols, ~784 LOC) |
+| `futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
+| `futures_roll.py` | Auto-roll logic (5 expiry rules incl. biz_day_before_15th) |
+| `executor.py` | BaseExecutor protocol + ExecutorResult |
 | `constants.py` | Shared constants (never duplicate locally) |
 
 ### Supporting Modules (src/)
@@ -93,8 +94,8 @@
 | `src/config/` | Config loader + 78 dataclass definitions | All modules |
 | `src/utils/` | File I/O, notifications, retry, timeout wrapper | All modules |
 | `src/analytics/` | Transaction cost analysis (TCA) | Backtests, Telegram |
-| `src/paper_trading/` | V4 paper trading extracted modules (6 modules) | paper_trader_v4.py |
-| `src/ib_live/` | IB Live V4 extracted modules (11 modules) | ib_live_v4.py |
+| `src/paper_trading/` | V4 paper trading extracted modules (8 modules) | paper_trader_v4.py |
+| `src/ib_live/` | IB Live V4 extracted modules (15 modules, incl ib_executor + reconciler + expiry_validator) | paper_trader_v4.py (unified executor) |
 | `src/telegram/` | Telegram bot extracted modules (7 modules) | telegram_daemon.py |
 | `src/dashboard/` | Dashboard data generation | serve_dashboard.py |
 | `scripts/serve_dashboard.py` | Dashboard server (port 8050, static + JSON API) | Browser |
@@ -106,7 +107,7 @@
 ### Signal to Entry
 
 ```
-Watchlist (444 active symbols)
+Watchlist (416 active symbols)
         |
         v
 +------------------+
@@ -262,8 +263,8 @@ sys.path.insert(0, ...)  # PROHIBITED
 | `ib_live_v4.json` | IB Live V4 state | FileLock protected |
 | `v4_signals.json` | Cached signal scan results | Refreshed every 5 min |
 | `v4_decisions.jsonl` | Decision audit log (ENTER/SKIP/EXIT) | Append-only, rotated |
-| `validated_watchlist.json` | 452 validated tradeable symbols (444 active) | Weekly refresh |
-| `symbol_registry.json` | Centralized symbol metadata (all fields) | Regenerated on change |
+| `validated_watchlist.json` | 424 validated tradeable symbols (416 active) | Weekly refresh |
+| `symbol_registry.json` | Centralized symbol metadata (424 symbols, all fields) | Regenerated on change |
 | `heartbeat_v4.json` | Daemon health check | Updated every cycle |
 | `circuit_breaker_state.json` | Risk limits state | Per circuit breaker |
 
@@ -287,11 +288,11 @@ sys.path.insert(0, ...)  # PROHIBITED
 
 | Portfolio | Entry Filter | Sizing | Key Feature |
 |-----------|--------------|--------|-------------|
-| **CONSERVATIVE** | Score > 40, quality GOOD+ | Standard (20% max) | All defensive filters |
+| **CONSERVATIVE** | Score > 45, quality GOOD+ | Standard (15% max) | All defensive filters |
 | **HYBRID** | CARVER (stocks) + SMART (crypto) | Per asset type | Best of both |
-| **SMART** | Score > 40 + A1-A5 enhancements | A5 volume-weighted | Partial exits at +1.5% |
-| **CARVER** | Score > 40 + regime check | ATR + Half-Kelly | Volatility targeting |
-| **MAX** | CPCV-optimized params | CPCV sizing | 22 symbols, crypto-focused |
+| **SMART** | Score > 45 + A1-A5 enhancements | A5 volume-weighted | Partial exits at +1.5% |
+| **CARVER** | Score > 45 + regime check | ATR + Half-Kelly | Volatility targeting |
+| **MAX** | CPCV-optimized params | CPCV sizing | Per-asset-class parameters |
 
 ---
 
@@ -299,7 +300,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 
 | Trigger | Threshold | Action |
 |---------|-----------|--------|
-| Daily Loss | -2% | Halt new entries |
+| Daily Loss | -3% | Halt new entries |
 | Weekly Loss | -5% | Halt new entries |
 | Max Drawdown | -10% | Halt indefinitely |
 | VIX Panic | > 35 | No new entries |
@@ -328,7 +329,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 3,411 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
+4. **Testability**: 3,817 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
 
 ---
 
@@ -377,5 +378,5 @@ PaperTraderV4(
 
 ---
 
-*Last Updated: 2026-02-21*
+*Last Updated: 2026-03-10*
 *Architecture Grade: A++*

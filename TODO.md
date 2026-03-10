@@ -1,12 +1,12 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-03-09 — v3.116.2
+**Updated**: 2026-03-10 — v3.117.5
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.116.2, 3,787+ tests, 424 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.117.5, 3,817 tests, 424 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
@@ -22,7 +22,7 @@ The original 7-area brainstorming list from early in the project has been reconc
 
 ## Next Sprint — Unified Executor Validation (March-April 2026)
 
-Validate unified executor in production. Focus on IB parity and data accumulation. IB display parity achieved (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry thresholds scaled (v3.116.1-v3.116.2).
+Validate unified executor in production. Focus on IB parity and data accumulation. IB display parity achieved (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry thresholds scaled (v3.116.1-v3.116.2). Futures expiry validator (v3.117.2). Mid-cycle heartbeat (v3.117.4). IB always visible when stale (v3.117.5).
 
 | Task | Frequency | Description |
 |------|-----------|-------------|
@@ -84,6 +84,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.117.0-v3.117.5: Drawdown override system (+15 tests), CBOT grain expiry fix + IB failure alerts (+5), futures expiry validator (+18), NSGA-II forex CPCV documented, mid-cycle heartbeat, IB always visible when stale. | v3.117.5 |
 | — | v3.116.0-v3.116.2: Per-portfolio kill switches (emergency halt isolates one portfolio), forex quality thresholds (_classify_quality hook), forex min_score scaling (FOREX_MIN_SCORE_SCALE=0.5). +29 tests. | v3.116.2 |
 | — | v3.115.0: 6 IB display bugs fixed — Trade multiplier persisted, /status IB cash+entry_price normalized, /positions IB enriched, /daily+/metrics IB column, /slippage display-time multiplier correction. | v3.115.0 |
 | — | v3.114.6-v3.114.9: IB heartbeat when configured but disconnected, MAX stock thresholds relaxed (min_score 45->40, rr_high_vol 2.5->2.0), Telegram alerts on IB disconnect/reconnect/entry failure, IB heat+Sharpe in /status (was hardcoded to 0). | v3.114.9 |
@@ -129,7 +130,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | — | CPCV backtest engine (5-fold, 80K combos, incremental metrics) | v3.52-v3.54 |
 | — | IB Live V4: 3-layer stops, futures, CFDs, crypto software stops, fill confirmation | v3.39-v3.50 |
 | — | Test suite optimization: 8,021→3,321 tests/186s→51s dev loop (4,741 parity tests collapsed to 49 bulk-loop, pytest-xdist, @slow markers) | v3.73.0 |
-| — | 3,787+ tests passing, ruff 0 (28 rules), mypy --strict 0, pyright strict 0 (full project, 100+ files) | v3.62.0–v3.116.2 |
+| — | 3,817 tests passing, ruff 0 (28 rules), mypy --strict 0, pyright strict 0 (full project, 100+ files) | v3.62.0–v3.117.5 |
 
 ---
 

@@ -15,12 +15,16 @@
 |--------|---------|
 | `types.py` | Core dataclasses: Position, Trade, PortfolioSnapshot, ExitDecision |
 | `trading_config.py` | Frozen TradingConfig with factory methods |
-| `entry_filters.py` | Entry decision logic per portfolio (CON/HYBRID/SMART/CARVER) |
+| `entry_filters.py` | Entry decision logic per portfolio (CON/HYBRID/SMART/CARVER/MAX) |
 | `exit_engine.py` | Exit logic: stops, trailing, breakeven, targets, time exits |
 | `position_sizer.py` | Standard, SMART A5, and CARVER ATR+Kelly sizing |
 | `kelly.py` | Half-Kelly fraction calculation |
 | `commission.py` | Commission + spread + non-linear slippage model |
-| `symbol_classifier.py` | Asset type classification (crypto, leveraged, regional) |
+| `symbol_classifier.py` | Asset type classification (crypto, leveraged, regional) — deprecated |
+| `symbol_registry.py` | Centralized symbol metadata (424 symbols, ~784 LOC) |
+| `futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated |
+| `futures_roll.py` | Auto-roll logic (5 expiry rules) |
+| `executor.py` | BaseExecutor protocol + ExecutorResult |
 
 ## Key Types
 

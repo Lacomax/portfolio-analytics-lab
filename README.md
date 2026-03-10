@@ -1,10 +1,10 @@
-# Trading Bot v3.79.0
+# Trading Bot v3.117.5
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3411](https://img.shields.io/badge/tests-3411%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 3817](https://img.shields.io/badge/tests-3817%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -15,11 +15,12 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Alpha Decay Monitor** - Detect strategy degradation (30d vs 6m comparison)
 - **Telegram Bot** - 12 commands for mobile monitoring (/status, /positions, /alpha, etc.)
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
-- **452 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 11 CME Futures + 4 Forex + 10 CFD Indices
+- **424 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 44 Futures + 39 Forex + 10 CFD Indices + 11 UCITS ETFs
+- **Unified Executor** - Paper + IB execution via `executor: paper | ib | both` per portfolio (v3.103.0)
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%)
-- **3,411 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
+- **3,817 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -87,10 +88,10 @@ V4 runs **five portfolios simultaneously** to compare different trading strategi
 | Portfolio | Entry Criteria | Key Features |
 |-----------|----------------|--------------|
 | **CONSERVATIVE** | EXCELLENT/GOOD, score > 45 | Regime + Calendar + Sector limits + No Quantum |
-| **HYBRID** | EXCELLENT/GOOD, score >= 40 | CARVER for stocks, SMART for crypto |
+| **HYBRID** | EXCELLENT/GOOD, score >= 45 | CARVER for stocks, SMART for crypto |
 | **SMART** | EXCELLENT/GOOD, score > 45 | All CON + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD, score > 45 | ATR volatility targeting + Half-Kelly + Regime transitions |
-| **MAX** | EXCELLENT/GOOD, score >= 40 | CPCV-optimized, 22 symbols, crypto-focused |
+| **MAX** | EXCELLENT/GOOD, score >= 40 (stock) / >= 45 (crypto) | CPCV-optimized, per-asset-class parameters |
 
 *Note: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22 based on performance analysis. MAX portfolio added 2026-01-27.*
 
@@ -175,11 +176,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed documentation.
 
 ---
 
-## Validated Symbols (452 Total, 444 Active)
+## Validated Symbols (424 Total, 416 Active)
 
 | Category | Count | Examples |
 |----------|-------|----------|
-| US Stocks | 110 | BA, GE, MRNA, HUBS, TZA |
+| US Stocks | 110+4 ADRs | BA, GE, MRNA, HUBS, INFY |
 | Crypto | 9 | BTC-USD, ETH-USD, SOL-USD |
 | European | 154 | BA.L, RIO.L, TEF.MC, ENEL.MI |
 | Asian | 73 | 9984.T, D05.SI, 1810.HK |
@@ -202,13 +203,13 @@ positions:
   max_total: 10          # Max 10 positions per portfolio
   max_stocks: 9          # Max 9 stock positions
   max_crypto: 0          # Max 0 crypto (EU IB: no spot crypto)
-  max_position_pct: 0.20 # Max 20% per position
+  max_position_pct: 0.15 # Max 15% per position
 
 exit:
-  breakeven_pct: 0.75    # Move stop to entry at +0.75%
+  breakeven_pct: 1.0     # Move stop to entry at +1.0%
   trailing_stop:
     stock: 2.0           # 2.0x ATR for stocks
-    crypto: 1.5          # 1.5x ATR for crypto
+    crypto: 2.0          # 2.0x ATR for crypto
 
 risk:
   daily_loss_limit_pct: -3.0
@@ -230,7 +231,7 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (3,411 tests, ~57s, skips @pytest.mark.slow)
+# Dev loop (3,817 tests, ~98s, skips @pytest.mark.slow)
 pytest
 
 # Full suite including slow tests
@@ -266,7 +267,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 80+ recurring bug patterns |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 155 recurring bug patterns |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -290,11 +291,13 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
-- **v3.79.0** (2026-02-21): Full strict linting (ruff 28 rules, mypy strict, pyright strict, pre-commit 12 hooks, 3,411 tests)
-- **v3.78.0** (2026-02-21): Improvement Day (6 performance fixes, CI/CD pipeline, +52 tests)
-- **v3.77.0** (2026-02-21): Deep Audit v6 (5 CRITs + 18 HIGHs fixed, 13 files deleted)
-- **v3.76.0** (2026-02-21): Dashboard v2 (gzip, ETag caching, wider layout)
+- **v3.117.5** (2026-03-10): IB always visible — show last-known data when stale
+- **v3.117.2** (2026-03-10): Futures expiry validator — compare local rules vs IB contract details
+- **v3.116.0** (2026-03-09): Per-portfolio kill switches — emergency halt isolates one portfolio
+- **v3.115.0** (2026-03-09): IB display parity — 6 bug fixes across all Telegram commands
+- **v3.103.0** (2026-03-02): Unified Executor Architecture — paper_trader_v4 is sole decision engine
+- **v3.81.0** (2026-02-22): Security Audit — 96 fixes (10 HIGH), NaN guards, TOCTOU, fail-close
+- **v3.79.0** (2026-02-21): Full strict linting (ruff 28 rules, mypy strict, pyright strict, 3,411 tests)
 - **v3.38.0** (2026-02-07): V4 architecture, 5-portfolio system, IB Live V4
-- **v3.0.0** (2026-01-13): V3 architecture, IBKR HybridFetcher, 4-portfolio system
 
 Full history in [docs/CHANGELOG.md](docs/CHANGELOG.md).
