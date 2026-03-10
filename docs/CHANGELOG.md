@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.117.6 (2026-03-10) — IB disconnected preserves last-known positions + account
+
+### Fixed
+- **IB data lost on fresh+disconnected heartbeat**: `state_manager.py` wrote heartbeat with empty IB positions/account when IB was configured but disconnected. v3.117.5 fixed the stale case (old heartbeat with data) but not the fresh+disconnected case (new heartbeat, no prior data carried forward). Now reads previous heartbeat and preserves last-known `ib_positions` and `ib_account` when writing disconnected status.
+- **`check_ib_heartbeat()` cleared data on disconnected**: `ib_status.py` only returned `last_positions`/`last_account` when `connected=True` or stale. When `connected=False` (explicit disconnect), it returned empty lists/dicts. Now returns last-known data regardless of connection flag.
+
+### Files
+- `src/paper_trading/state_manager.py`, `src/utils/ib_status.py`, `tests/test_ib_status.py`, `tests/test_state_manager.py`
+
 ## v3.117.5 (2026-03-10) — IB always visible: show last-known data when stale
 
 ### Fixed

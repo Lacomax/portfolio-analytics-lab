@@ -1846,3 +1846,9 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: `executor: both` creates paper position + dispatches IB order. If IB rejects (Error 201, margin, permissions), only a `logger.warning()` was emitted. No Telegram notification. User discovers discrepancy days later when paper has position but IB doesn't.
 - **Fix**: Added `telegram.send()` with `IB ENTRY FAILED` alert including error details. User can then manually intervene or close the paper-only position.
 - **Rule**: Any failure in a dual-execution path (paper+IB) that leaves the two systems diverged MUST notify the user immediately. Silent paper-only fallback is unacceptable for `executor: both` portfolios.
+
+## 156. IB Disconnected Heartbeat Loses Last-Known Data (v3.117.6)
+
+- **Pattern**: `state_manager.py` writes heartbeat every cycle. When IB is configured but disconnected, it wrote empty `ib_positions=[]` and `ib_account={}`. v3.117.5 fixed the stale path (`check_ib_heartbeat()` returning data from old heartbeats) but `state_manager` was still overwriting good data with empty data on each fresh write. Similarly, `check_ib_heartbeat()` in `ib_status.py` only preserved `last_positions`/`last_account` for stale or connected states — explicit `connected=False` returned empty.
+- **Fix**: `state_manager.py` reads the previous heartbeat before writing and carries forward `ib_positions`/`ib_account` when current status is disconnected. `ib_status.py` returns `last_positions`/`last_account` regardless of connection flag.
+- **Rule**: When preserving data across connection states, handle ALL state transitions (connected->stale AND connected->disconnected), not just one. Any heartbeat writer that can overwrite shared state must read-before-write to preserve data from prior connected sessions. Test all three states: connected (fresh data), stale (old data), disconnected (no data source).

@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **155 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **156 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -240,9 +240,9 @@ tail -50 data/telegram_sent.log
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-10**: v3.117.6 — IB disconnected preserves last-known positions + account. state_manager reads previous heartbeat; ib_status returns data regardless of connection flag. +3 tests.
+**2026-03-10**: v3.117.5 — IB always visible: show last-known data when stale. Telegram/dashboard show IB positions even when heartbeat >5 min old.
 **2026-03-10**: v3.117.4 — Mid-cycle heartbeat: post-scan + every 50 signals. Cycle was 10+ min → IB stale after 5 min threshold. Now max 2-3 min between heartbeats.
-**2026-03-10**: v3.117.2 — Futures expiry validator (`src/ib_live/expiry_validator.py`): compares IB's `lastTradeDateOrContractMonth` vs local rule, alerts if delta > 2 days. +18 tests.
-**2026-03-10**: v3.117.1 — CBOT grain expiry fix (`biz_day_before_15th`), drawdown override feedback loop guard, IB entry failure Telegram notifications. +5 tests.
 
 ---
 
@@ -381,6 +381,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 53. **CBOT grain wrong expiry rule (v3.117.1)**: ZW/ZC/ZS expiry = biz day before 15th (NOT last_business_day). Wrong expiry → wrong roll date → IB Error 201 near FND. Always verify futures expiry against exchange rulebook.
 54. **Drawdown override feedback loop (v3.117.1)**: Override makes entry_pipeline return ok=True → caller clears override → re-halt. Don't clear overrides based on "ok" status; check underlying condition directly.
 55. **IB entry failure silent (v3.117.1)**: `executor: both` IB rejection only logged WARNING, no Telegram. User finds discrepancy days later. Any dual-execution divergence MUST notify user immediately.
+56. **IB disconnected heartbeat data loss (v3.117.6)**: `state_manager` overwrote last-known IB data with empty on fresh+disconnected write. `ib_status` only preserved data for stale/connected, not disconnected. When preserving data across connection states, handle ALL transitions (connected->stale AND connected->disconnected). Test all three states.
 
 ---
 
