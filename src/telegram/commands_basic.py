@@ -447,14 +447,17 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         from src.core.symbol_registry import get as _get_registry
 
         for ib_pos in ib_positions_raw:
-            sym = ib_pos.get("symbol", "")
+            raw_sym = ib_pos.get("symbol", "")
+            sec_type = ib_pos.get("sec_type", "STK")
+            # Convert IB symbol to our nomenclature (e.g. MET → MET-FUT)
+            _suf2 = {"FUT": "-FUT", "CASH": "-FX", "CFD": "-CFD"}.get(sec_type, "")
+            sym = f"{raw_sym}{_suf2}"
             if sym not in all_positions:
                 all_positions[sym] = {}
             shares = ib_pos.get("shares", 0)
             avg_cost = ib_pos.get("avg_cost", 0)
             # Derive real entry price: avg_cost / multiplier for futures
-            sec_type = ib_pos.get("sec_type", "STK")
-            reg_entry = _get_registry(f"{sym}-FUT") if sec_type == "FUT" else _get_registry(sym)
+            reg_entry = _get_registry(sym) or _get_registry(raw_sym)
             mult = reg_entry.multiplier if reg_entry and reg_entry.multiplier else 1.0
             real_entry = avg_cost / mult if mult > 0 else avg_cost
             all_positions[sym]["IB"] = {
