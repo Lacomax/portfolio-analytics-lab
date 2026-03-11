@@ -43,6 +43,8 @@ data_source:
 
 **Recommended**: Use IB Gateway (ports 4001/4002) for automated trading - lighter weight than TWS.
 
+**TWS Offline (Stable) required for IBC**: The project uses IBC (IB Controller) v3.23.0 to manage TWS lifecycle (auto-login, 2FA retry, daily restarts). IBC requires **TWS Offline (Stable)** — the self-updating TWS uses a different launcher and lacks static JARs, so it does NOT work with IBC. TWS Offline installed at `C:\Jts\1037\`. See `docs/TROUBLESHOOTING.md` for IBC setup details.
+
 ---
 
 ## Symbol Mapping (Yahoo → IBKR)

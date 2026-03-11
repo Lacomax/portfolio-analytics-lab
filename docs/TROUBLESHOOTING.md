@@ -423,7 +423,85 @@ Configure these in Gateway UI (Edit → Configuration → API → Settings):
 6. **Disable "Auto-Logoff" timer** (Edit → Configuration → Lock and Exit)
 7. **Optional (TWS 10.28+)**: Enable "Maintain and resubmit orders when connection is restored"
 
-For automated Gateway startup via IBC, see `ibc/config.ini.template` and `start_gateway_ibc.bat`.
+For automated TWS startup via IBC, see below.
+
+### IBC (IB Controller) — Automated TWS Lifecycle (v3.23.0)
+
+IBC manages TWS startup, login, 2FA, daily restarts, and dialog dismissal automatically.
+
+**Installation**:
+- IBC: `C:\IBC` (v3.23.0)
+- TWS Offline (Stable): `C:\Jts\1037\` (build 1037, v10.37)
+- Config: `%USERPROFILE%\Documents\IBC\config.ini`
+
+**Key commands**:
+```bash
+C:\IBC\StartTWS.bat                          # Start TWS via IBC (auto-login + 2FA)
+C:\IBC\StartTWS.bat /INLINE                  # Start via Task Scheduler
+C:\IBC\Stop.bat                              # Stop TWS via IBC
+C:\IBC\Restart.bat                           # Restart TWS (no 2FA needed)
+C:\IBC\ReconnectData.bat                     # Reconnect market data feeds
+```
+
+**Restart schedule**:
+- **Mon-Sat 22:45**: Auto-restart (IBC handles login, NO 2FA needed)
+- **Sunday 10:00**: Cold restart (2FA confirmation required on phone)
+- **After power loss**: 2FA confirmation required on phone
+
+**IBC command server**: Port 7462 — accepts STOP, RESTART, RECONNECTDATA commands from Python scripts.
+
+#### TWS login error after auto-restart
+```bash
+# Check IBC logs for the most recent session:
+type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
+
+# Common causes:
+# - 2FA not confirmed on phone (Sunday restart or after power loss)
+# - TWS credentials changed — update config.ini [Logon] section
+# - TWS auto-update applied — IBC requires TWS Offline (Stable), not self-updating
+```
+
+#### IB stale/disconnected in Telegram but TWS should be running
+```bash
+# 1. Check if TWS process is running:
+tasklist | findstr /i "java tws"
+
+# 2. If not running, start via IBC:
+C:\IBC\StartTWS.bat
+
+# 3. If running but bot can't connect, check API settings in TWS:
+#    - Edit → Global Configuration → API → Settings
+#    - "Enable ActiveX and Socket Clients" = checked
+#    - Socket port = 7497 (paper) or 7496 (live)
+
+# 4. Force reconnect market data (if connected but data stale):
+C:\IBC\ReconnectData.bat
+```
+
+#### Error 1004 / 1107 — Wrong TWS version or launcher
+```bash
+# Symptom: IB connection fails with Error 1004 or Error 1107 after startup.
+#
+# Common cause: IBC is launching the self-updating TWS instead of TWS Offline.
+# The self-updating TWS (C:\Jts\) uses a different launcher and dynamic JARs
+# that IBC cannot control. IBC requires TWS Offline (Stable) with static JARs.
+#
+# Fix: Verify IBC config.ini points to the correct TWS path:
+#   [IBController]
+#   TwsPath=C:\Jts\1037
+#
+# Also verify TWS Offline is installed at C:\Jts\1037\ (not just C:\Jts\).
+# Download TWS Offline (Stable) from: https://www.interactivebrokers.com/en/trading/tws-offline-stable.php
+```
+
+#### `wmic` deprecation warning on Windows 11
+```bash
+# Symptom: "wmic is deprecated" warning in IBC logs on Windows 11.
+# Impact: Cosmetic only — IBC still functions correctly.
+# IBC uses wmic to detect Java processes. Microsoft deprecated wmic in
+# Windows 11 but it still works. Future IBC versions may switch to PowerShell.
+# Action: Ignore this warning.
+```
 
 ### IB Historical Data Not Working (Error 162 / All symbols timeout)?
 

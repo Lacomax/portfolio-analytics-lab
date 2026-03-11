@@ -61,6 +61,16 @@ pytest -m slow                                 # Only NSGA-II optimizer tests
 pytest -m "" -n auto                           # Full suite parallel (xdist)
 python -m pytest tests/test_foo.py -x -q       # Single file
 
+# IB CONNECTION (IBC v3.23.0 + TWS Offline 1037)
+C:\IBC\StartTWS.bat                          # Start TWS via IBC (auto-login + 2FA)
+C:\IBC\StartTWS.bat /INLINE                  # Start via Task Scheduler
+C:\IBC\Stop.bat                              # Stop TWS via IBC
+C:\IBC\Restart.bat                           # Restart TWS (no 2FA needed Mon-Sat 22:45)
+C:\IBC\ReconnectData.bat                     # Reconnect market data
+# IBC config: %USERPROFILE%\Documents\IBC\config.ini
+# TWS Offline installed: C:\Jts\1037\ (self-updating C:\Jts\ NOT used by IBC)
+# 2FA required: Sunday cold restart (10:00) + after power loss only
+
 # WINDOWS DAEMON MANAGEMENT
 # Start: Start-Process python -ArgumentList 'paper_trader_v4.py' -WindowStyle Hidden
 # Stop:  python daemon_watchdog.py --stop-all
@@ -209,6 +219,8 @@ TELEGRAM_BOT_TOKEN=your-token
 TELEGRAM_CHAT_ID=your-chat-id
 ```
 
+**IBC config**: `%USERPROFILE%\Documents\IBC\config.ini` (TWS credentials, auto-restart schedule, command server port 7462)
+
 ---
 
 ## Validated Symbols (424 Total, 416 Active)
@@ -234,15 +246,18 @@ tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
 
 # Telegram debug (what was sent)?
 tail -50 data/telegram_sent.log
+
+# IBC logs (TWS auto-login, restart, 2FA)?
+type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 ```
 
 ---
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
+**2026-03-11**: infra — IBC v3.23.0 + TWS Offline 1037 for automated TWS lifecycle management. Auto-login, 2FA retry, daily restart 22:45 (no 2FA), Sunday cold restart 10:00 (2FA). Command server port 7462.
 **2026-03-10**: v3.117.6 — IB disconnected preserves last-known positions + account. state_manager reads previous heartbeat; ib_status returns data regardless of connection flag. +3 tests.
 **2026-03-10**: v3.117.5 — IB always visible: show last-known data when stale. Telegram/dashboard show IB positions even when heartbeat >5 min old.
-**2026-03-10**: v3.117.4 — Mid-cycle heartbeat: post-scan + every 50 signals. Cycle was 10+ min → IB stale after 5 min threshold. Now max 2-3 min between heartbeats.
 
 ---
 

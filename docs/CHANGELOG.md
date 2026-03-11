@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## infra (2026-03-11) — IBC v3.23.0 + TWS Offline 1037 for automated TWS lifecycle management
+
+### Added
+- **IBC (IB Controller) v3.23.0** installed at `C:\IBC` with config at `%USERPROFILE%\Documents\IBC\config.ini`. Manages TWS lifecycle: auto-login, 2FA retry, dialog dismissal, and command server on port 7462 (STOP/RESTART/RECONNECTDATA).
+- **TWS Offline (Stable) v10.37 (build 1037)** installed at `C:\Jts\1037\`. Required by IBC — the self-updating TWS (v10.44 in `C:\Jts\`) uses a different launcher and lacks static JARs, so it does NOT work with IBC.
+- **Automated restarts**: Mon-Sat auto-restart at 22:45 (no 2FA needed). Sunday cold restart at 10:00 (requires 2FA confirmation on phone). After power loss, 2FA also needed.
+- **IBC commands**: `StartTWS.bat`, `Stop.bat`, `Restart.bat`, `ReconnectData.bat`. `/INLINE` flag for Task Scheduler.
+- Updated CLAUDE.md (Quick Commands, Environment Variables, Quick Diagnostics), docs/TROUBLESHOOTING.md, docs/data_sources.md.
+
 ## v3.117.6 (2026-03-10) — IB disconnected preserves last-known positions + account
 
 ### Fixed

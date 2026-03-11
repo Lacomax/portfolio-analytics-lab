@@ -214,7 +214,7 @@ The dashboard reads from:
 
 Live OHLCV candles are fetched from Yahoo Finance by the server (15-min interval, 5-day lookback, 5-min cache per symbol).
 
-**Note**: The trading bot (`paper_trader_v4.py`) must be running to generate data. IB execution is handled via `executor: both` in config.yaml (standalone `ib_live_v4.py` was archived in v3.108.0).
+**Note**: The trading bot (`paper_trader_v4.py`) must be running to generate data. IB execution is handled via `executor: both` in config.yaml (standalone `ib_live_v4.py` was archived in v3.108.0). TWS lifecycle (startup, login, daily restarts) is managed by IBC — see `docs/TROUBLESHOOTING.md`.
 
 ## Performance
 
