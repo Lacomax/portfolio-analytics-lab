@@ -120,7 +120,7 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 - **Signal-Aware** (HYBRID/SMART/CARVER): Re-evaluates signal before exit, max 2 resets
 
 ### Circuit Breakers
-- Daily loss -3% / Weekly loss -5% / Max drawdown -10% -> Halt entries
+- Daily loss -3% / Weekly loss -5% / Max drawdown -10% (realized from initial_capital, not peak equity) -> Halt entries
 - VIX > 35 / Portfolio heat > 6% -> No new entries
 
 **Full config reference**: `docs/configuration.md`
@@ -209,6 +209,9 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | **Fees** | All entry + exit + estimated | ALL broker fees |
 | **Total** | Realized + Unrealized - Fees | NET P&L |
 | **Equity** | $10,000 + Total | Current equity |
+| **Realized Equity** | initial_capital + Realized - Fees | For drawdown circuit breaker (excludes unrealized) |
+
+**`get_realized_equity()`**: Used by drawdown circuit breaker. Returns `initial_capital + sum(closed trade P&L) - sum(fees)`. Excludes unrealized P&L to avoid peak equity ratchet trap (see bug #57).
 
 ---
 
@@ -257,7 +260,7 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 **2026-03-11**: infra — IBC v3.23.0 + TWS Offline 1037 for automated TWS lifecycle management. Auto-login, 2FA retry, daily restart 22:45 (no 2FA), Sunday cold restart 10:00 (2FA). Command server port 7462.
 **2026-03-10**: v3.117.6 — IB disconnected preserves last-known positions + account. state_manager reads previous heartbeat; ib_status returns data regardless of connection flag. +3 tests.
-**2026-03-10**: v3.117.5 — IB always visible: show last-known data when stale. Telegram/dashboard show IB positions even when heartbeat >5 min old.
+**2026-03-15**: v3.118.0 — Drawdown circuit breaker uses realized equity from initial_capital (closed trades only). Prevents peak equity ratchet trap where profitable portfolios were halted.
 
 ---
 
@@ -397,6 +400,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 54. **Drawdown override feedback loop (v3.117.1)**: Override makes entry_pipeline return ok=True → caller clears override → re-halt. Don't clear overrides based on "ok" status; check underlying condition directly.
 55. **IB entry failure silent (v3.117.1)**: `executor: both` IB rejection only logged WARNING, no Telegram. User finds discrepancy days later. Any dual-execution divergence MUST notify user immediately.
 56. **IB disconnected heartbeat data loss (v3.117.6)**: `state_manager` overwrote last-known IB data with empty on fresh+disconnected write. `ib_status` only preserved data for stale/connected, not disconnected. When preserving data across connection states, handle ALL transitions (connected->stale AND connected->disconnected). Test all three states.
+57. **Peak equity ratchet trap (v3.118.0)**: Drawdown must use initial_capital reference, not peak_equity. Realized equity = initial_capital + sum(closed trade P&L - fees). Unrealized P&L excluded. Peak equity ratchet causes profitable portfolios to hit -10% drawdown halt after a winning streak correction, even when still above initial capital.
 
 ---
 

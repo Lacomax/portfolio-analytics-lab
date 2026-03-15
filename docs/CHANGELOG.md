@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.118.0 (2026-03-15) — Drawdown circuit breaker uses realized equity from initial capital
+
+### Fixed
+- **Peak equity ratchet trap**: Drawdown circuit breaker used `peak_equity`-based mark-to-market calculation, which ratcheted up after big gains. Partial reversion then triggered emergency halt even while portfolio was still profitable. `portfolio.get_drawdown()` now calculates realized drawdown from `initial_capital` using closed trades only.
+- **Emergency halt guard**: `entry_pipeline.py` now compares against `initial_capital` instead of `peak_equity` for the circuit breaker threshold.
+- **Negative drawdown**: Drawdown clamped to 0% when realized equity >= initial capital (no negative drawdown values).
+
+### Added
+- **`portfolio.get_realized_equity()`**: New method returning `initial_capital + sum(trade.pnl - fees)` for closed trades only (no unrealized P&L).
+- `peak_equity` and `update_peak_equity()` retained for informational tracking but no longer used by circuit breaker logic.
+
+### Files
+- `src/paper_trading/portfolio.py`, `src/paper_trading/entry_pipeline.py`, `tests/test_portfolio.py`, `tests/test_entry_pipeline.py`
+
 ## infra (2026-03-11) — IBC v3.23.0 + TWS Offline 1037 for automated TWS lifecycle management
 
 ### Added
