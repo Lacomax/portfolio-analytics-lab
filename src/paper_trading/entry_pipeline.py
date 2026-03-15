@@ -248,10 +248,10 @@ class EntryPipeline:
         """
         num_positions = len(portfolio.positions)
 
-        if num_positions == 0 and portfolio.cash < portfolio.peak_equity * 0.7:
+        if num_positions == 0 and portfolio.cash < portfolio.initial_capital * 0.7:
             self._logger.warning(
                 f"[{portfolio.name}] Skipping emergency check: positions=0 but "
-                f"cash=${portfolio.cash:.2f} << peak=${portfolio.peak_equity:.2f}"
+                f"cash=${portfolio.cash:.2f} << initial=${portfolio.initial_capital:.2f}"
             )
             return True, "Skipped (positions not loaded)"
 

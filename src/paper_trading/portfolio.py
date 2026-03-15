@@ -137,16 +137,32 @@ class Portfolio:
         equity = self.get_equity()
         self.peak_equity = max(self.peak_equity, equity)
 
-    def get_drawdown(self) -> float:
-        """Calculate current drawdown percentage from peak_equity.
+    def get_realized_equity(self) -> float:
+        """Calculate equity from closed trades only (no unrealized P&L).
 
-        Pure getter — does NOT mutate peak_equity. Call update_peak_equity()
-        first if you need the ratchet effect.
+        realized_equity = initial_capital + sum(gross_pnl - fees) for all closed trades.
+        Ignores open position fluctuations entirely.
         """
-        equity = self.get_equity()
-        if self.peak_equity > 0:
-            return ((self.peak_equity - equity) / self.peak_equity) * 100
-        return 0.0
+        return self.initial_capital + sum(
+            t.pnl - t.entry_commission - t.exit_commission for t in self.trades
+        )
+
+    def get_drawdown(self) -> float:
+        """Calculate realized drawdown percentage from initial_capital.
+
+        Uses closed-trade P&L only — ignores unrealized gains/losses from
+        open positions.  Returns 0.0 when realized equity >= initial capital
+        (no negative drawdown).
+
+        This prevents the "peak equity ratchet trap" where a big unrealized
+        gain raises peak_equity, and a partial reversion triggers halt even
+        though the portfolio is still profitable overall.
+        """
+        if self.initial_capital <= 0:
+            return 0.0
+        realized = self.get_realized_equity()
+        dd = ((self.initial_capital - realized) / self.initial_capital) * 100
+        return max(0.0, dd)
 
     def count_by_type(self) -> dict[str, int]:
         """Count positions by market type using core classifiers."""

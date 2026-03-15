@@ -506,35 +506,60 @@ class TestCheckEmergencyHalt:
         ok, reason = pipeline._check_emergency_halt(portfolio)
         assert ok is True
 
-    def test_above_threshold_blocks(self):
-        """Drawdown at or above emergency limit -> entry blocked."""
+    @patch("src.utils.pause_manager.should_override_halt", return_value=False)
+    def test_above_threshold_blocks(self, _mock_override):
+        """Realized drawdown at or above emergency limit -> entry blocked."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.peak_equity = 10000.0
-        # Cash dropped to $8,900 -> 11% drawdown (> 10% default)
-        portfolio.cash = 8900.0
+        # Add losing trades totaling -$1,100 net -> 11% realized drawdown
+        portfolio.trades = [
+            Trade(
+                symbol="AAPL",
+                direction="long",
+                entry_price=150.0,
+                exit_price=140.0,
+                shares=10.0,
+                pnl=-100.0,
+                pnl_pct=-0.67,
+                exit_reason="stop_loss",
+                entry_commission=1.0,
+                exit_commission=1.0,
+            ),
+            Trade(
+                symbol="TSLA",
+                direction="long",
+                entry_price=200.0,
+                exit_price=150.0,
+                shares=20.0,
+                pnl=-1000.0,
+                pnl_pct=-5.0,
+                exit_reason="stop_loss",
+                entry_commission=1.0,
+                exit_commission=1.0,
+            ),
+        ]
+        # Realized equity = 10000 + (-100 - 2) + (-1000 - 2) = 8896 -> 11.04%
 
         ok, reason = pipeline._check_emergency_halt(portfolio)
         assert ok is False
         assert "Emergency halt" in reason
 
     def test_zero_positions_low_cash_skips_check(self):
-        """Zero positions with cash << peak -> skip (state not loaded)."""
+        """Zero positions with cash << initial_capital -> skip (state not loaded)."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.peak_equity = 10000.0
-        # Cash very low (< 70% of peak) with zero positions -> skip
+        # Cash very low (< 70% of initial_capital) with zero positions -> skip
         portfolio.cash = 5000.0
 
         ok, reason = pipeline._check_emergency_halt(portfolio)
         assert ok is True
         assert "Skipped" in reason
 
-    def test_positions_present_low_cash_blocks(self):
-        """With positions present, low cash triggers halt (not skipped)."""
+    @patch("src.utils.pause_manager.should_override_halt", return_value=False)
+    def test_positions_present_with_realized_losses_blocks(self, _mock_override):
+        """With positions + realized losses exceeding threshold -> halt."""
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
-        portfolio.peak_equity = 10000.0
         portfolio.cash = 5000.0
         # Add a position so it's not "zero positions" case
         portfolio.positions["AAPL"] = Position(
@@ -544,12 +569,24 @@ class TestCheckEmergencyHalt:
             shares=10,
             stop_loss=145.0,
             target=165.0,
-            current_price=130.0,  # significant unrealized loss
+            current_price=130.0,
         )
+        # Add realized losses: -$1,500 net -> 15% realized drawdown
+        portfolio.trades = [
+            Trade(
+                symbol="MSFT",
+                direction="long",
+                entry_price=300.0,
+                exit_price=250.0,
+                shares=30.0,
+                pnl=-1500.0,
+                pnl_pct=-16.7,
+                exit_reason="stop_loss",
+            ),
+        ]
 
         ok, reason = pipeline._check_emergency_halt(portfolio)
-        # With position, equity = cash + positions value
-        # 5000 + 10 * 130 = 6300 -> drawdown = (10000-6300)/10000 = 37%
+        # Realized equity = 10000 - 1500 = 8500 -> 15% drawdown
         assert ok is False
         assert "Emergency halt" in reason
 
