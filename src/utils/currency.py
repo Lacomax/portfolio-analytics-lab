@@ -213,8 +213,9 @@ def get_fx_rate(symbol: str) -> float:
 def get_price_in_usd(price: float, symbol: str) -> float:
     """Convert a local currency price to USD based on the symbol's exchange suffix.
 
-    This is the main function callers should use for position sizing and
-    cash-availability checks on international stocks.
+    .. deprecated::
+        Use ``src.core.symbol_registry.get_price_in_usd()`` instead.
+        This module is kept for ``scripts/generate_symbol_registry.py`` and tests.
 
     Args:
         price: Price in local currency (as returned by Yahoo Finance)
@@ -237,6 +238,10 @@ def get_price_in_usd(price: float, symbol: str) -> float:
 
 def get_usd_to_native(usd_price: float, symbol: str) -> float:
     """Convert a USD price to the instrument's native (trading) currency.
+
+    .. deprecated::
+        Use ``src.core.symbol_registry.get_usd_to_native()`` instead.
+        This module is kept for ``scripts/generate_symbol_registry.py`` and tests.
 
     Inverse of get_price_in_usd(). Used when sending prices to IB API
     which expects native currency (Bug Prevention #28).

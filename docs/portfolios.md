@@ -169,7 +169,7 @@ Named after Rob Carver's systematic trading approach. Uses volatility-adjusted p
 |---------|-------------|--------|
 | **ATR Risk** | Risk 1% of equity per trade | `atr_risk_pct: 1.0` |
 | **ATR Stop** | Stop at 1.5x ATR distance | `atr_multiplier: 1.5` |
-| **Max Position** | Max 20% of equity | `max_position_pct: 0.20` |
+| **Max Position** | Max 15% of equity | `max_position_pct: 0.15` |
 | **Half-Kelly** | Kelly criterion with 0.5x multiplier | `kelly_max_fraction: 0.10` |
 | **Regime Transitions** | Adjust size based on market phase | See multipliers below |
 

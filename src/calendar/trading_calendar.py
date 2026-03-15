@@ -23,6 +23,9 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
+
+logger = logging.getLogger(__name__)
 
 # Load config for volatility windows
 try:
@@ -32,43 +35,29 @@ try:
     OPENING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_opening_minutes
     CLOSING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_closing_minutes
 except Exception as e:
-    import logging as _log
-
-    _log.getLogger(__name__).warning(
-        "Config load failed for trading_calendar, using defaults: %s", e
-    )
+    logger.warning("Config load failed for trading_calendar, using defaults: %s", e)
     OPENING_VOLATILITY_MINUTES = 30
     CLOSING_VOLATILITY_MINUTES = 30
 
-try:
-    import pytz
-
-    ET = pytz.timezone("US/Eastern")
-    CET = pytz.timezone("Europe/Paris")  # Also covers Frankfurt, Milan, Madrid
-    GMT = pytz.timezone("Europe/London")
-    JST = pytz.timezone("Asia/Tokyo")
-    SGT = pytz.timezone("Asia/Singapore")
-    HKT = pytz.timezone("Asia/Hong_Kong")
-    IST = pytz.timezone("Asia/Kolkata")
-    KST = pytz.timezone("Asia/Seoul")
-    AEST = pytz.timezone("Australia/Sydney")
-    SAST = pytz.timezone("Africa/Johannesburg")
-    ART = pytz.timezone("America/Argentina/Buenos_Aires")
-    CLT = pytz.timezone("America/Santiago")  # Chile Standard Time
-    # Southeast Asia / China
-    ICT = pytz.timezone("Asia/Bangkok")  # Thailand (UTC+7)
-    WIB = pytz.timezone("Asia/Jakarta")  # Indonesia (UTC+7)
-    CST_CN = pytz.timezone("Asia/Shanghai")  # China Standard Time (UTC+8)
-    TWN = pytz.timezone("Asia/Taipei")  # Taiwan (UTC+8)
-    # User's local timezone (Munich, Germany)
-    USER_TZ = pytz.timezone("Europe/Berlin")
-    PYTZ_AVAILABLE = True
-except ImportError:
-    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = CLT = None  # type: ignore[assignment]
-    ICT = WIB = CST_CN = TWN = USER_TZ = None  # type: ignore[assignment]
-    PYTZ_AVAILABLE = False
-
-logger = logging.getLogger(__name__)
+ET = ZoneInfo("US/Eastern")
+CET = ZoneInfo("Europe/Paris")  # Also covers Frankfurt, Milan, Madrid
+GMT = ZoneInfo("Europe/London")
+JST = ZoneInfo("Asia/Tokyo")
+SGT = ZoneInfo("Asia/Singapore")
+HKT = ZoneInfo("Asia/Hong_Kong")
+IST = ZoneInfo("Asia/Kolkata")
+KST = ZoneInfo("Asia/Seoul")
+AEST = ZoneInfo("Australia/Sydney")
+SAST = ZoneInfo("Africa/Johannesburg")
+ART = ZoneInfo("America/Argentina/Buenos_Aires")
+CLT = ZoneInfo("America/Santiago")  # Chile Standard Time
+# Southeast Asia / China
+ICT = ZoneInfo("Asia/Bangkok")  # Thailand (UTC+7)
+WIB = ZoneInfo("Asia/Jakarta")  # Indonesia (UTC+7)
+CST_CN = ZoneInfo("Asia/Shanghai")  # China Standard Time (UTC+8)
+TWN = ZoneInfo("Asia/Taipei")  # Taiwan (UTC+8)
+# User's local timezone (Munich, Germany)
+USER_TZ = ZoneInfo("Europe/Berlin")
 
 
 @dataclass
@@ -87,7 +76,7 @@ class MarketHours:
 
     open_time: time
     close_time: time
-    timezone: Any  # pytz timezone
+    timezone: ZoneInfo
     lunch_start: time | None = None
     lunch_end: time | None = None
     name: str = ""
@@ -656,14 +645,11 @@ class TradingCalendar:
         tz = market_hours.timezone
 
         # Get current time in market timezone
-        if PYTZ_AVAILABLE and tz:
-            now = datetime.now(tz)
-            if dt:
-                if dt.tzinfo is None:
-                    dt = tz.localize(dt)  # pyright: ignore[reportOptionalMemberAccess]
-                now = dt.astimezone(tz)  # pyright: ignore[reportOptionalMemberAccess]
-        else:
-            now = dt or datetime.now(tz=UTC)
+        now = datetime.now(tz)
+        if dt:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=tz)
+            now = dt.astimezone(tz)
 
         t = now.time()
         weekday = now.weekday()  # 0=Monday ... 6=Sunday
@@ -728,14 +714,11 @@ class TradingCalendar:
         tz = market_hours.timezone
 
         # Get time in market timezone
-        if PYTZ_AVAILABLE and tz:
-            now = datetime.now(tz)
-            if dt:
-                if dt.tzinfo is None:
-                    dt = tz.localize(dt)  # pyright: ignore[reportOptionalMemberAccess]
-                now = dt.astimezone(tz)  # pyright: ignore[reportOptionalMemberAccess]
-        else:
-            now = dt or datetime.now(tz=UTC)
+        now = datetime.now(tz)
+        if dt:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=tz)
+            now = dt.astimezone(tz)
 
         t = now.time()
         weekday = now.weekday()
@@ -820,7 +803,7 @@ class TradingCalendar:
         tz = market_hours.timezone
 
         # Get current time in market timezone
-        now = datetime.now(tz) if PYTZ_AVAILABLE and tz else datetime.now(tz=UTC)
+        now = datetime.now(tz)
 
         # Weekend: daytime markets (stocks, CFDs) should close;
         # overnight markets (CME, FOREX) remain open on Friday evening
@@ -840,7 +823,7 @@ class TradingCalendar:
         # Helper: format close time in user timezone
         def _format_close_time() -> str:
             close_time_str = close_time.strftime("%H:%M")
-            if PYTZ_AVAILABLE and USER_TZ and tz:
+            if USER_TZ:
                 try:
                     close_dt = now.replace(
                         hour=close_time.hour,
@@ -896,7 +879,7 @@ class TradingCalendar:
         market_hours = MARKET_HOURS.get(market, MARKET_HOURS["US"])
         tz = market_hours.timezone
 
-        now = datetime.now(tz) if PYTZ_AVAILABLE and tz else datetime.now(tz=UTC)
+        now = datetime.now(tz)
 
         is_open = self.is_market_open(symbol)
 
@@ -979,7 +962,7 @@ class TradingCalendar:
                 # Calculate next safe time based on market
                 market_hours = MARKET_HOURS.get(market, MARKET_HOURS["US"])
                 tz = market_hours.timezone
-                now_local = datetime.now(tz) if PYTZ_AVAILABLE and tz else now
+                now_local = datetime.now(tz)
                 t = now_local.time()
 
                 open_time = market_hours.open_time
@@ -1016,7 +999,7 @@ class TradingCalendar:
 
         # CPI (wait until after 10:00 ET) - mainly affects US
         if self.is_cpi_day() and market in ["US", "CRYPTO"]:
-            now_et = datetime.now(ET) if PYTZ_AVAILABLE and ET else now
+            now_et = datetime.now(ET)
             if now_et.hour < 10:
                 warnings.append("CPI release at 8:30 AM ET")
                 if now_et.hour < 9:
@@ -1026,7 +1009,7 @@ class TradingCalendar:
 
         # NFP (wait until after 10:00 ET) - mainly affects US
         if self.is_nfp_day() and market in ["US", "CRYPTO"]:
-            now_et = datetime.now(ET) if PYTZ_AVAILABLE and ET else now
+            now_et = datetime.now(ET)
             if now_et.hour < 10:
                 warnings.append("NFP release at 8:30 AM ET")
                 if now_et.hour < 9:
@@ -1079,7 +1062,7 @@ class TradingCalendar:
             return True, "Crypto - 24/7 market, no overnight gap risk"
 
         # Get current day of week in Eastern Time
-        now = datetime.now(ET) if PYTZ_AVAILABLE and ET else datetime.now(tz=UTC)
+        now = datetime.now(ET)
 
         weekday = now.weekday()  # 0=Monday, 4=Friday, 5=Saturday, 6=Sunday
 
@@ -1127,7 +1110,7 @@ class TradingCalendar:
         tz = market_hours.timezone
 
         # Get current time in market's timezone
-        now = datetime.now(tz) if PYTZ_AVAILABLE and tz else datetime.now(tz=UTC)
+        now = datetime.now(tz)
 
         # Not Friday
         if now.weekday() != 4:

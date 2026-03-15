@@ -19,6 +19,7 @@ import math
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from telegram.ext import ContextTypes
 
@@ -65,18 +66,9 @@ def _set_config(  # pyright: ignore[reportUnusedFunction]  # called from telegra
     _TG_MAX_SECTORS_DISPLAY = max_sectors
 
 
-# Timezone and calendar imports (optional)
-MUNICH_TZ: Any = None
-ET_TZ: Any = None
-PYTZ_AVAILABLE = False
-try:
-    import pytz  # type: ignore[import-untyped,unused-ignore]
-
-    MUNICH_TZ = pytz.timezone("Europe/Berlin")
-    ET_TZ = pytz.timezone("US/Eastern")
-    PYTZ_AVAILABLE = True
-except ImportError:
-    pass
+# Timezone constants
+MUNICH_TZ = ZoneInfo("Europe/Berlin")
+ET_TZ = ZoneInfo("US/Eastern")
 
 try:
     from src.regime.market_regime import (  # noqa: F401
@@ -178,7 +170,7 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
             return ("??", "--", 999999)
 
         market_tz = mh.timezone
-        if not market_tz or not PYTZ_AVAILABLE:
+        if not market_tz:
             return ("??", "--", 999999)
 
         local_now = datetime.now(market_tz)
@@ -219,7 +211,7 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
                 else:
                     # Weekday during the daily break (close_t <= t < open_t)
                     next_open = datetime.combine(local_now.date(), open_t)
-                next_open = market_tz.localize(next_open)
+                next_open = next_open.replace(tzinfo=market_tz)
                 mins = int((next_open - local_now).total_seconds() // 60)
                 return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
 
@@ -230,7 +222,7 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
             else:
                 # Morning side (after midnight): close is today
                 close_dt = datetime.combine(local_now.date(), close_t)
-            close_dt = market_tz.localize(close_dt)
+            close_dt = close_dt.replace(tzinfo=market_tz)
             mins = int((close_dt - local_now).total_seconds() // 60)
             return ("OPEN", f"closes in {format_countdown(mins)}", mins)
 
@@ -245,7 +237,7 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
                 local_now.date() + timedelta(days=days_until_monday),
                 open_t,
             )
-            next_open = market_tz.localize(next_open)
+            next_open = next_open.replace(tzinfo=market_tz)
             mins = int((next_open - local_now).total_seconds() // 60)
             return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
 
@@ -263,14 +255,14 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
         # Before market open
         if t < open_t:
             open_dt = datetime.combine(local_now.date(), open_t)
-            open_dt = market_tz.localize(open_dt)
+            open_dt = open_dt.replace(tzinfo=market_tz)
             mins = int((open_dt - local_now).total_seconds() // 60)
             return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
 
         # Opening volatility (open <= t < start)
         if open_t <= t < start_t:
             start_dt = datetime.combine(local_now.date(), start_t)
-            start_dt = market_tz.localize(start_dt)
+            start_dt = start_dt.replace(tzinfo=market_tz)
             mins = int((start_dt - local_now).total_seconds() // 60)
             return ("WAIT", f"starts trading in {format_countdown(mins)}", mins)
 
@@ -279,21 +271,21 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
         lunch_end = mh.lunch_end
         if lunch_start and lunch_end and lunch_start <= t < lunch_end:
             lunch_end_dt = datetime.combine(local_now.date(), lunch_end)
-            lunch_end_dt = market_tz.localize(lunch_end_dt)
+            lunch_end_dt = lunch_end_dt.replace(tzinfo=market_tz)
             mins = int((lunch_end_dt - local_now).total_seconds() // 60)
             return ("WAIT", f"resumes in {format_countdown(mins)}", mins)
 
         # Trading window (start <= t < stop)
         if start_t <= t < stop_t:
             close_dt = datetime.combine(local_now.date(), close_t)
-            close_dt = market_tz.localize(close_dt)
+            close_dt = close_dt.replace(tzinfo=market_tz)
             mins = int((close_dt - local_now).total_seconds() // 60)
             return ("OPEN", f"closes in {format_countdown(mins)}", mins)
 
         # Closing volatility (stop <= t < close)
         if stop_t <= t < close_t:
             close_dt = datetime.combine(local_now.date(), close_t)
-            close_dt = market_tz.localize(close_dt)
+            close_dt = close_dt.replace(tzinfo=market_tz)
             mins = int((close_dt - local_now).total_seconds() // 60)
             return ("WAIT", f"closes in {format_countdown(mins)}", mins)
 
@@ -302,7 +294,7 @@ def _get_market_state_for_signal(symbol: str) -> tuple[str, str, int]:
         while next_day.weekday() >= 5:
             next_day += timedelta(days=1)
         next_open = datetime.combine(next_day, open_t)
-        next_open = market_tz.localize(next_open)
+        next_open = next_open.replace(tzinfo=market_tz)
         mins = int((next_open - local_now).total_seconds() // 60)
         return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
 
@@ -646,23 +638,17 @@ async def cmd_signals(
         if cal.is_fomc_day():
             event_warnings.append("FOMC (CON bloqueado)")
         if cal.is_cpi_day():
-            if PYTZ_AVAILABLE and ET_TZ:
-                now_et = datetime.now(ET_TZ)
-                if now_et.hour < 10:
-                    event_warnings.append("CPI (CON espera 10:00 ET)")
-                else:
-                    event_warnings.append("CPI (post-release)")
+            now_et = datetime.now(ET_TZ)
+            if now_et.hour < 10:
+                event_warnings.append("CPI (CON espera 10:00 ET)")
             else:
-                event_warnings.append("CPI dia")
+                event_warnings.append("CPI (post-release)")
         if cal.is_nfp_day():
-            if PYTZ_AVAILABLE and ET_TZ:
-                now_et = datetime.now(ET_TZ)
-                if now_et.hour < 10:
-                    event_warnings.append("NFP (CON espera 10:00 ET)")
-                else:
-                    event_warnings.append("NFP (post-release)")
+            now_et = datetime.now(ET_TZ)
+            if now_et.hour < 10:
+                event_warnings.append("NFP (CON espera 10:00 ET)")
             else:
-                event_warnings.append("NFP dia")
+                event_warnings.append("NFP (post-release)")
         if event_warnings:
             msg += f"<b>EVENTOS:</b> {' | '.join(event_warnings)}\n"
 
@@ -1083,12 +1069,8 @@ async def cmd_calendar(
     try:
         cal = bot._get_trading_calendar()
 
-        if PYTZ_AVAILABLE and MUNICH_TZ and ET_TZ:
-            now_munich = datetime.now(MUNICH_TZ)
-            now_et = datetime.now(ET_TZ)
-        else:
-            now_munich = datetime.now(tz=UTC)
-            now_et = datetime.now(tz=UTC)
+        now_munich = datetime.now(MUNICH_TZ)
+        now_et = datetime.now(ET_TZ)
 
         markets_info = [
             ("Crypto", "BTC-USD", "CRYPTO"),
@@ -1108,12 +1090,12 @@ async def cmd_calendar(
             if market_code == "CRYPTO":
                 return "24/7"
             mh = MARKET_HOURS.get(market_code)
-            if not mh or not PYTZ_AVAILABLE or not mh.timezone:
+            if not mh or not mh.timezone:
                 return "--:--"
             market_tz = mh.timezone
             local_now = datetime.now(market_tz)
             dt = datetime.combine(local_now.date(), t)
-            dt = market_tz.localize(dt)
+            dt = dt.replace(tzinfo=market_tz)
             munich_dt = dt.astimezone(MUNICH_TZ)
             return str(munich_dt.strftime("%H:%M"))
 
@@ -1154,7 +1136,7 @@ async def cmd_calendar(
                 return ("OPEN", "--", 999999)
 
             mh = MARKET_HOURS.get(market_code)
-            if not mh or not PYTZ_AVAILABLE or not mh.timezone:
+            if not mh or not mh.timezone:
                 return ("??", "--", 999999)
 
             market_tz = mh.timezone
@@ -1189,14 +1171,14 @@ async def cmd_calendar(
                     next_open = datetime.combine(
                         local_now.date() + timedelta(days=days_ahead), open_t
                     )
-                    next_open = market_tz.localize(next_open)
+                    next_open = next_open.replace(tzinfo=market_tz)
                     mins = int((next_open - local_now).total_seconds() // 60)
                     return ("CLOSED", f"open {format_countdown(mins)}", mins)
 
                 if in_daily_break:
                     # In daily break (e.g. 17:00-18:00 ET for CME)
                     next_open = datetime.combine(local_now.date(), open_t)
-                    next_open = market_tz.localize(next_open)
+                    next_open = next_open.replace(tzinfo=market_tz)
                     mins = int((next_open - local_now).total_seconds() // 60)
                     return ("WAIT", f"reopen {format_countdown(mins)}", mins)
 
@@ -1207,7 +1189,7 @@ async def cmd_calendar(
                 else:
                     # Before close: break is today's close_t
                     break_dt = datetime.combine(local_now.date(), close_t)
-                break_dt = market_tz.localize(break_dt)
+                break_dt = break_dt.replace(tzinfo=market_tz)
                 mins = int((break_dt - local_now).total_seconds() // 60)
                 return ("OPEN", f"break {format_countdown(mins)}", mins)
 
@@ -1220,7 +1202,7 @@ async def cmd_calendar(
                     local_now.date() + timedelta(days=days_until_monday),
                     open_t,
                 )
-                next_open = market_tz.localize(next_open)
+                next_open = next_open.replace(tzinfo=market_tz)
                 mins = int((next_open - local_now).total_seconds() // 60)
                 return ("CLOSED", f"open {format_countdown(mins)}", mins)
 
@@ -1236,31 +1218,31 @@ async def cmd_calendar(
 
             if t < open_t:
                 open_dt = datetime.combine(local_now.date(), open_t)
-                open_dt = market_tz.localize(open_dt)
+                open_dt = open_dt.replace(tzinfo=market_tz)
                 mins = int((open_dt - local_now).total_seconds() // 60)
                 return ("CLOSED", f"open {format_countdown(mins)}", mins)
 
             if open_t <= t < start_t:
                 start_dt = datetime.combine(local_now.date(), start_t)
-                start_dt = market_tz.localize(start_dt)
+                start_dt = start_dt.replace(tzinfo=market_tz)
                 mins = int((start_dt - local_now).total_seconds() // 60)
                 return ("WAIT", f"start {format_countdown(mins)}", mins)
 
             if mh.lunch_start and mh.lunch_end and mh.lunch_start <= t < mh.lunch_end:
                 lunch_end_dt = datetime.combine(local_now.date(), mh.lunch_end)
-                lunch_end_dt = market_tz.localize(lunch_end_dt)
+                lunch_end_dt = lunch_end_dt.replace(tzinfo=market_tz)
                 mins = int((lunch_end_dt - local_now).total_seconds() // 60)
                 return ("WAIT", f"lunch {format_countdown(mins)}", mins)
 
             if start_t <= t < stop_t:
                 stop_dt = datetime.combine(local_now.date(), stop_t)
-                stop_dt = market_tz.localize(stop_dt)
+                stop_dt = stop_dt.replace(tzinfo=market_tz)
                 mins = int((stop_dt - local_now).total_seconds() // 60)
                 return ("OPEN", f"stop {format_countdown(mins)}", mins)
 
             if stop_t <= t < close_t:
                 close_dt = datetime.combine(local_now.date(), close_t)
-                close_dt = market_tz.localize(close_dt)
+                close_dt = close_dt.replace(tzinfo=market_tz)
                 mins = int((close_dt - local_now).total_seconds() // 60)
                 return ("WAIT", f"close {format_countdown(mins)}", mins)
 
@@ -1268,7 +1250,7 @@ async def cmd_calendar(
             while next_day.weekday() >= 5:
                 next_day += timedelta(days=1)
             next_open = datetime.combine(next_day, open_t)
-            next_open = market_tz.localize(next_open)
+            next_open = next_open.replace(tzinfo=market_tz)
             mins = int((next_open - local_now).total_seconds() // 60)
             return ("CLOSED", f"open {format_countdown(mins)}", mins)
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from src.core.types import Position
+    from src.core import Position
 
 logger = logging.getLogger(__name__)
 

@@ -33,7 +33,7 @@ class TestTradingConfigDefaults:
         assert config.positions.max_us_stocks == 2
         assert config.positions.max_international == 7
         assert config.positions.max_crypto == 0
-        assert config.positions.max_position_pct == 20.0
+        assert config.positions.max_position_pct == 15.0
 
     def test_default_exit_config(self):
         config = TradingConfig()

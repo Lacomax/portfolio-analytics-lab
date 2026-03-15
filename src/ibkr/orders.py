@@ -1197,7 +1197,8 @@ class OrderManager:
             # Process IB events to let new orders register
             try:
                 self.ib.sleep(poll_interval)
-            except Exception:
+            except Exception as e:
+                logger.debug("ib.sleep fallback (bracket poll): %s", e)
                 _time.sleep(poll_interval)  # Fallback when IB event loop unavailable
 
         # Timeout
@@ -1236,7 +1237,8 @@ class OrderManager:
             # Process IB events to receive status updates
             try:
                 self.ib.sleep(poll_interval)
-            except Exception:
+            except Exception as e:
+                logger.debug("ib.sleep fallback (fill poll): %s", e)
                 _time.sleep(poll_interval)  # Fallback when IB event loop unavailable
 
             status = trade.orderStatus.status
@@ -1295,7 +1297,8 @@ class OrderManager:
                     return total
             try:
                 self.ib.sleep(0.3)
-            except Exception:
+            except Exception as e:
+                logger.debug("ib.sleep fallback (commission poll): %s", e)
                 _time.sleep(0.3)
 
         # Final check after timeout

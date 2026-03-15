@@ -12,8 +12,7 @@ from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
-import pytz
+from zoneinfo import ZoneInfo
 
 from src.utils.file_io import atomic_write_json, safe_read_json, safe_write_json
 from src.utils.symbol_utils import get_market_prefix
@@ -484,9 +483,9 @@ def format_notification_message(notif: dict[str, Any]) -> str:
             try:
                 exit_dt = datetime.fromisoformat(timestamp)
                 # Convert to Munich time (Europe/Berlin)
-                munich_tz = pytz.timezone("Europe/Berlin")
+                munich_tz = ZoneInfo("Europe/Berlin")
                 if exit_dt.tzinfo is None:
-                    exit_dt = pytz.utc.localize(exit_dt)
+                    exit_dt = exit_dt.replace(tzinfo=UTC)
                 exit_dt = exit_dt.astimezone(munich_tz)
                 time_str = exit_dt.strftime("%H:%M")
             except (ValueError, TypeError) as e:
@@ -499,11 +498,11 @@ def format_notification_message(notif: dict[str, Any]) -> str:
             try:
                 # Handle both ISO string and Unix timestamp (float)
                 if isinstance(entry_time_str, (int, float)):
-                    entry_dt = datetime.fromtimestamp(entry_time_str, tz=pytz.utc)
+                    entry_dt = datetime.fromtimestamp(entry_time_str, tz=UTC)
                 else:
                     entry_dt = datetime.fromisoformat(str(entry_time_str))
                     if entry_dt.tzinfo is None:
-                        entry_dt = pytz.utc.localize(entry_dt)
+                        entry_dt = entry_dt.replace(tzinfo=UTC)
                 duration = exit_dt - entry_dt
                 total_mins = int(duration.total_seconds() // 60)
                 if total_mins >= 1440:  # 24 hours
@@ -568,9 +567,9 @@ def format_notification_message(notif: dict[str, Any]) -> str:
         # Parse time and convert UTC -> Munich (Europe/Berlin)
         try:
             dt = datetime.fromisoformat(cooling_until)
-            munich_tz = pytz.timezone("Europe/Berlin")
+            munich_tz = ZoneInfo("Europe/Berlin")
             if dt.tzinfo is None:
-                dt = pytz.utc.localize(dt)
+                dt = dt.replace(tzinfo=UTC)
             dt = dt.astimezone(munich_tz)
             time_str = dt.strftime("%H:%M")
         except (ValueError, TypeError):

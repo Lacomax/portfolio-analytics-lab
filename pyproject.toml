@@ -19,7 +19,6 @@ dependencies = [
     # Configuration
     "pyyaml>=6.0.1",
     "python-dotenv>=1.0.0",
-    "pytz>=2024.1",
     # Interactive Brokers
     "ib-async>=2.0.0",
     # Telegram (job-queue includes async + APScheduler)
@@ -39,7 +38,6 @@ visualization = [
     "scipy>=1.14.0",
 ]
 backtesting = [
-    "polars>=1.0.0",
     "pymoo>=0.6.0",
     "scipy>=1.14.0",
 ]
@@ -266,12 +264,8 @@ module = [
     "telegram.ext.*",
     "chromadb.*",
     "filelock.*",
-    "pytz.*",
     "websockets.*",
     "aiohttp.*",
-    "polars.*",
-    "deap.*",
-    "plotly.*",
     "pandas.*",
     "numpy.*",
     "scipy.*",

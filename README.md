@@ -1,10 +1,10 @@
-# Trading Bot v3.117.5
+# Trading Bot v3.118.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3817](https://img.shields.io/badge/tests-3817%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 3779](https://img.shields.io/badge/tests-3779%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -13,14 +13,14 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **V4 Portfolio System** - 5 portfolios (CON/HYBRID/SMART/CARVER/MAX) after 2026-01-22 reduction + MAX added 2026-01-27
 - **HybridFetcher** - IBKR real-time primary + Yahoo fallback with exponential backoff
 - **Alpha Decay Monitor** - Detect strategy degradation (30d vs 6m comparison)
-- **Telegram Bot** - 12 commands for mobile monitoring (/status, /positions, /alpha, etc.)
+- **Telegram Bot** - 15 commands for mobile monitoring (/status, /positions, /signals, etc.)
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
 - **424 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 44 Futures + 39 Forex + 10 CFD Indices + 11 UCITS ETFs
 - **Unified Executor** - Paper + IB execution via `executor: paper | ib | both` per portfolio (v3.103.0)
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%)
-- **3,817 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
+- **3,779 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -231,7 +231,7 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (3,817 tests, ~98s, skips @pytest.mark.slow)
+# Dev loop (3,779 tests, ~98s, skips @pytest.mark.slow)
 pytest
 
 # Full suite including slow tests
@@ -267,7 +267,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 155 recurring bug patterns |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 157 recurring bug patterns |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -291,8 +291,8 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.118.0** (2026-03-15): Drawdown circuit breaker uses realized equity from initial_capital
 - **v3.117.5** (2026-03-10): IB always visible — show last-known data when stale
-- **v3.117.2** (2026-03-10): Futures expiry validator — compare local rules vs IB contract details
 - **v3.116.0** (2026-03-09): Per-portfolio kill switches — emergency halt isolates one portfolio
 - **v3.115.0** (2026-03-09): IB display parity — 6 bug fixes across all Telegram commands
 - **v3.103.0** (2026-03-02): Unified Executor Architecture — paper_trader_v4 is sole decision engine

@@ -48,7 +48,7 @@ class PositionLimits:
     max_futures: int = 4
     max_forex: int = 3
     max_cfds: int = 3
-    max_position_pct: float = 20.0  # percentage (20 = 20%)
+    max_position_pct: float = 15.0  # percentage (15 = 15%)
     min_position_value: float = 200.0  # reject positions below this USD value
     commission_threshold_pct: float = 1.5  # skip if round-trip commission > X% of value
     min_profit_fee_ratio: float = 3.0  # skip if expected target profit < Nx round-trip commission

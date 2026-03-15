@@ -505,7 +505,8 @@ class ExitPipeline:
                     current_vix = self._current_vix_getter()
                 else:
                     current_vix = 35.0  # fail-close: no getter = assume high
-            except Exception:
+            except Exception as e:
+                logger.debug("VIX getter failed (fail-close): %s", e)
                 current_vix = 35.0  # fail-close: getter error = assume high
         return current_vix <= vix_threshold
 

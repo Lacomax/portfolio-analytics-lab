@@ -4,7 +4,7 @@
 
 Python trading bot for paper trading with 5 portfolio strategies.
 **Paper Trading V4**: 5 portfolios (CON/HYBRID/SMART/CARVER/MAX) - **PRODUCTION VERSION**
-**2026-02-05**: V3 archived to `archive/v3_deprecated_2026-02-05/`
+**2026-02-05**: V3 archived (individual files in `archive/`)
 
 **Documentation**:
 - `TODO.md` - Backlog and next sprint priorities
@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **156 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **157 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -143,7 +143,7 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
 | `scripts/dashboard_static/index.html` | Static HTML shell (client-side rendering) |
-| `scripts/dashboard_static/app.js` | Client-side dashboard renderer (~1,800 LOC) |
+| `scripts/dashboard_static/app.js` | Client-side dashboard renderer (~1,850 LOC) |
 | `config.yaml` | **Single source of truth** - all constants |
 | `src/config/` | Config package (78 dataclasses + loader + validation) |
 | `data/paper_trading_v4.json` | V4 portfolio state |
@@ -152,9 +152,9 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `data/v4_decisions.jsonl` | V4 decisions log |
 | `data/validated_watchlist.json` | Validated symbols (424 total) |
 | `data/symbol_registry.json` | **Centralized symbol metadata** (424 symbols, all fields) |
-| `src/core/symbol_registry.py` | **Symbol registry loader** (~790 LOC, replaces 7 old modules) |
+| `src/core/symbol_registry.py` | **Symbol registry loader** (~784 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
-| `src/ib_live/` | IB Live V4 extracted modules (13 modules, incl ib_executor + reconciler) |
+| `src/ib_live/` | IB Live V4 extracted modules (15 modules, incl ib_executor + reconciler) |
 | `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
 | `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
@@ -341,7 +341,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 155-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 157-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -352,7 +352,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 6. **IB fractional shares**: `int(shares)` for stocks/ETFs/futures (only crypto keeps decimals)
 7. **Futures sizing**: Margin-based, NOT notional. `max_value / margin_per_contract`
 8. **Watchlist keys**: New instrument type -> update loader + `/signals` grouping + watchlist JSON
-9. **max_position_pct stored as 20.0**: Always divide by 100 when using as multiplier
+9. **max_position_pct stored as 15.0**: Always divide by 100 when using as multiplier
 10. **IB partial/full exit cash parity**: Margin instruments must return `margin_cost * shares + PnL`, not notional
 11. **NaN price guards**: `math.isnan(price)` before position creation — IEEE 754 makes `NaN <= 0` return False, bypassing guards (v3.81.0)
 12. **Fail-close, not fail-open**: Entry filter exceptions must REJECT (return False), never silently pass. EOD/sector/calendar checks defaulted to pass-on-error before v3.81.0

@@ -2,6 +2,8 @@
 
 Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid them proactively.**
 
+> **Note on legacy references**: Some patterns mention `ib_live_v4.py` or `symbol_classifier.py` — these refer to archived/deprecated modules. The current implementations are: `src/ib_live/` package (unified executor, v3.103.0+) and `src/core/symbol_registry.py` (v3.71.0+). Historical patterns remain for design lessons.
+
 ## 1. Function Argument Mismatches (5+ occurrences)
 - **Pattern**: Wrong argument order in notification calls
 - **Examples**: v3.28.18, v3.28.7 - entry/exit notification args wrong order
@@ -472,7 +474,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
 - **Pattern**: `symbol_classifier.py` classifies `.OL`/`.AT`/`.LS`/`.HE` as EUROPEAN (for position counting), but `SYMBOL_MARKET_MAP` in `trading_calendar.py` didn't include these suffixes → `get_market_for_symbol()` defaulted to "US". Result: US market hours applied, entries after actual market close, stale Yahoo data, $0 P&L trades.
 - **Fix**: Added `.OL`, `.HE`, `.LS`, `.AT` → "EU" in `SYMBOL_MARKET_MAP`.
-- **Rule**: When adding new exchange suffixes to `symbol_classifier.py`, also add to `SYMBOL_MARKET_MAP` in `trading_calendar.py`. These are TWO INDEPENDENT classification systems that must stay in sync.
+- **Rule**: When adding new exchange suffixes to `data/symbol_registry.json` (and `src/core/symbol_registry.py`), also add to `SYMBOL_MARKET_MAP` in `trading_calendar.py`. These are TWO INDEPENDENT classification systems that must stay in sync. *(Note: `symbol_classifier.py` is deprecated since v3.71.0 — use `src/core/symbol_registry.py` as primary.)*
 
 ## 58. Telegram Equity Must Use Live P&L, Not Stored State (v3.57.5)
 

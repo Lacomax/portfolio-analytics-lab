@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Files
 - `src/paper_trading/portfolio.py`, `src/paper_trading/entry_pipeline.py`, `tests/test_portfolio.py`, `tests/test_entry_pipeline.py`
 
+## v3.117.7 (2026-03-11) — IB /status position table uses our symbol nomenclature
+
+### Fixed
+- **IB raw symbols in /status**: IB returns raw symbol "MET" but paper portfolios use "MET-FUT". `/status` position table showed them as separate rows. Now applies sec_type suffix (FUT→-FUT, CASH→-FX, CFD→-CFD) to IB symbols so they merge into the same row as paper positions.
+
 ## infra (2026-03-11) — IBC v3.23.0 + TWS Offline 1037 for automated TWS lifecycle management
 
 ### Added

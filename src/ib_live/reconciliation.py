@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from src.calendar.trading_calendar import TradingCalendar
+from src.core import Position, Trade
 from src.core.commission import calculate_commission
 from src.core.symbol_registry import (
     get_cfd_spec,
@@ -41,7 +42,6 @@ from src.core.symbol_registry import (
     is_futures,
     parse_symbol,
 )
-from src.core.types import Position, Trade
 from src.ibkr.orders import (
     OrderManager,
     OrderRequest,

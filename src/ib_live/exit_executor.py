@@ -33,6 +33,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.core import ExitDecision, Position, Trade
 from src.core.commission import calculate_commission
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
 from src.core.futures_roll import should_roll
@@ -46,7 +47,6 @@ from src.core.symbol_registry import (
     is_forex,
     is_futures,
 )
-from src.core.types import ExitDecision, Position, Trade
 from src.ibkr.orders import (
     OrderManager,
     OrderRequest,

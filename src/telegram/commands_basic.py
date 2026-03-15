@@ -365,8 +365,8 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             if legacy_path.exists():
                 legacy_data = json.loads(legacy_path.read_text(encoding="utf-8"))
                 ib_trades_list.extend(legacy_data.get("trades", []))
-        except Exception:
-            pass  # Legacy file missing or corrupt — skip
+        except Exception as e:
+            logger.debug("Legacy ib_live_v4.json read failed: %s", e)
 
         ib_realized = 0.0
         ib_fees = 0.0

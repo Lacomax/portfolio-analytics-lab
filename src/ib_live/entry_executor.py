@@ -29,6 +29,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.core import Position
 from src.core.commission import calculate_commission
 from src.core.futures_roll import get_front_month
 from src.core.symbol_registry import (
@@ -43,7 +44,6 @@ from src.core.symbol_registry import (
     is_forex,
     is_futures,
 )
-from src.core.types import Position
 from src.ib_live.helpers import get_contract, whatif_check
 from src.ibkr.exceptions import IBKRInsufficientFundsError
 from src.ibkr.orders import (

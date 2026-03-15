@@ -17,18 +17,10 @@ from datetime import UTC, datetime, time, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
-MUNICH_TZ: Any = None
-ET_TZ: Any = None
-PYTZ_AVAILABLE = False
-try:
-    import pytz  # type: ignore[import-untyped,unused-ignore]
-
-    MUNICH_TZ = pytz.timezone("Europe/Berlin")
-    ET_TZ = pytz.timezone("US/Eastern")
-    PYTZ_AVAILABLE = True
-except ImportError:
-    pass
+MUNICH_TZ = ZoneInfo("Europe/Berlin")
+ET_TZ = ZoneInfo("US/Eastern")
 
 # File locking for safe concurrent access
 try:
@@ -37,9 +29,7 @@ try:
     FILE_LOCK_AVAILABLE = True
 except ImportError:
     FILE_LOCK_AVAILABLE = False
-    import logging as _log
-
-    _log.critical(  # noqa: LOG015
+    logging.critical(  # noqa: LOG015
         "filelock not installed - state file access will NOT be atomic! Run: pip install filelock"
     )
 
@@ -1040,10 +1030,9 @@ class TradingTelegramBot:
         logger.info("Startup status scheduled")
 
         # Daily summary at configured hour (Munich time)
-        if PYTZ_AVAILABLE and MUNICH_TZ:
-            daily_time = time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
-            job_queue.run_daily(self.send_daily_summary, time=daily_time, name="daily_summary")
-            logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
+        daily_time = time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
+        job_queue.run_daily(self.send_daily_summary, time=daily_time, name="daily_summary")
+        logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
 
         # Heartbeat (every 60 seconds so watchdog can monitor)
         job_queue.run_repeating(

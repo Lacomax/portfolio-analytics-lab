@@ -2,8 +2,8 @@
 
 **Last Updated**: 2026-03-10
 **Architecture Grade**: A++ (verified by 18-agent audit + Deep Audit v8)
-**Version**: v3.117.5
-**Tests**: 3,817 passing (dev loop), 9 slow-deselected
+**Version**: v3.118.0
+**Tests**: 3,779 passing (dev loop), 9 slow-deselected
 **Type Checking**: ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0
 **Pre-commit**: 12 hooks | **CI/CD**: 4 jobs (ruff, mypy, pyright, pytest+coverage>=75%)
 
@@ -60,7 +60,7 @@
 | `telegram_daemon.py` | Bot interface | N/A (monitoring) | N/A |
 | `daemon_watchdog.py` | Process manager | N/A | `data/heartbeat_*.json` |
 
-> **Note**: `ib_live_v4.py` was archived to `archive/` on v3.108.0. IB execution is now handled via the unified executor in `paper_trader_v4.py` (set `executor: both` per portfolio in config.yaml). V3 was archived to `archive/v3_deprecated_2026-02-05/`.
+> **Note**: `ib_live_v4.py` was archived to `archive/` on v3.108.0. IB execution is now handled via the unified executor in `paper_trader_v4.py` (set `executor: both` per portfolio in config.yaml). V3 was archived (individual files in `archive/`).
 
 ### Core Modules (src/core/)
 
@@ -95,7 +95,7 @@
 | `src/utils/` | File I/O, notifications, retry, timeout wrapper | All modules |
 | `src/analytics/` | Transaction cost analysis (TCA) | Backtests, Telegram |
 | `src/paper_trading/` | V4 paper trading extracted modules (8 modules) | paper_trader_v4.py |
-| `src/ib_live/` | IB Live V4 extracted modules (15 modules, incl ib_executor + reconciler + expiry_validator) | paper_trader_v4.py (unified executor) |
+| `src/ib_live/` | IB Live V4 extracted modules (15 .py files, incl ib_executor + reconciler + expiry_validator) | paper_trader_v4.py (unified executor) |
 | `src/telegram/` | Telegram bot extracted modules (7 modules) | telegram_daemon.py |
 | `src/dashboard/` | Dashboard data generation | serve_dashboard.py |
 | `scripts/serve_dashboard.py` | Dashboard server (port 8050, static + JSON API) | Browser |
@@ -320,7 +320,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 
 ### Required for IBKR (optional)
 
-- `ib_insync` - Interactive Brokers API
+- `ib_async` - Interactive Brokers API
 
 ---
 
@@ -329,7 +329,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 3,817 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
+4. **Testability**: 3,779 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
 
 ---
 
@@ -342,7 +342,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 
 ### Code Organization
 - Archived 40+ orphan modules to `archive/src_unused_2026-02-05/`
-- Archived V3 paper trader to `archive/v3_deprecated_2026-02-05/`
+- Archived V3 paper trader (individual files in `archive/`)
 - Consolidated regime detectors (kept MarketRegimeDetector, archived RegimeDetector)
 
 ### Dependency Injection (V4)
@@ -366,7 +366,7 @@ PaperTraderV4(
 ### God File Decomposition (DONE)
 - `paper_trader_v4.py`: 4,100 -> 961 LOC, extracted to `src/paper_trading/` (6 modules)
 - `telegram_daemon.py`: 5,100 -> 2,098 LOC, extracted to `src/telegram/` (7 modules)
-- `ib_live_v4.py`: 4,003 -> 1,155 LOC, extracted to `src/ib_live/` (11 modules)
+- `ib_live_v4.py`: 4,003 -> 1,155 LOC, extracted to `src/ib_live/` (15 modules)
 - `src/config.py`: 2,747 LOC -> `src/config/` package (6 modules)
 
 ### Code Quality (v3.79.0)

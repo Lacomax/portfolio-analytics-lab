@@ -490,23 +490,13 @@ def run_simple_backtest(df: pd.DataFrame, symbol: str) -> tuple[float, float, in
 
 
 def calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
-    """Calculate Average True Range."""
-    if len(df) < period + 1:
-        return 0.0
+    """Calculate Average True Range.
 
-    high = df["high"].values
-    low = df["low"].values
-    close = df["close"].values
+    Delegates to src.indicators.core.atr_scalar() — the canonical implementation.
+    """
+    from src.indicators.core import atr_scalar
 
-    tr_list = []
-    for i in range(1, len(df)):
-        tr = max(high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1]))
-        tr_list.append(tr)
-
-    if len(tr_list) < period:
-        return sum(tr_list) / len(tr_list) if tr_list else 0.0
-
-    return sum(tr_list[-period:]) / period
+    return atr_scalar(df, period)
 
 
 def simulate_trade_with_stops(

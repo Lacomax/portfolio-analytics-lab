@@ -26,7 +26,6 @@ Usage:
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -109,6 +108,10 @@ _ZEROHASH_CRYPTOS = {
 def parse_symbol(symbol: str) -> dict[str, str]:
     """Parse Yahoo-style symbol to IBKR contract parameters.
 
+    Delegates to ``src.core.symbol_registry.parse_symbol()`` for registered
+    symbols (424+).  Falls back to local heuristics only for unregistered
+    symbols that have LSE-specific quirks (period suffixes, hyphen-to-dot).
+
     Args:
         symbol: Yahoo Finance symbol (e.g. "AAPL", "BA.L", "BTC-USD", "MET-FUT", "IBUS500-CFD")
 
@@ -116,81 +119,15 @@ def parse_symbol(symbol: str) -> dict[str, str]:
         Dict with keys: symbol, sec_type, exchange, currency
         For futures, also includes: last_trade_date (from get_front_month)
     """
-    # CFD indices (IBUS500-CFD, IBDE40-CFD, etc. → CFD/exchange from registry)
-    if symbol.endswith("-CFD"):
-        from src.core.symbol_registry import get_cfd_spec
+    from src.core.symbol_registry import get as registry_get
+    from src.core.symbol_registry import parse_symbol as registry_parse
 
-        spec = get_cfd_spec(symbol)
-        if spec:
-            return {
-                "symbol": spec.ib_symbol,
-                "sec_type": "CFD",
-                "exchange": spec.ib_exchange,
-                "currency": spec.currency,
-            }
-        # Fallback for unregistered CFDs
-        base = symbol.replace("-CFD", "")
-        return {
-            "symbol": base,
-            "sec_type": "CFD",
-            "exchange": "SMART",
-            "currency": "USD",
-        }
+    # Registry-first: covers all 424+ registered symbols with correct IB params
+    entry = registry_get(symbol)
+    if entry:
+        return registry_parse(symbol)
 
-    # Futures (all: MET-FUT, MES-FUT, etc. -> FUT/exchange from registry)
-    if symbol.endswith("-FUT"):
-        from src.core.futures_roll import get_front_month
-        from src.core.symbol_registry import get_contract_spec
-
-        futures_spec = get_contract_spec(symbol)
-        if futures_spec:
-            front_month = get_front_month(
-                datetime.now(tz=UTC).date(),
-                roll_days=futures_spec.roll_days,
-                cycle=futures_spec.cycle or "quarterly",
-                expiry_rule=futures_spec.expiry_rule or "third_friday",
-            )
-            result = {
-                "symbol": futures_spec.ib_symbol,
-                "sec_type": "FUT",
-                "exchange": futures_spec.ib_exchange,
-                "currency": futures_spec.currency,
-                "last_trade_date": front_month,
-            }
-            if futures_spec.trading_class:
-                result["trading_class"] = futures_spec.trading_class
-            return result
-        # Fallback for unregistered futures
-        base = symbol.replace("-FUT", "")
-        front_month = get_front_month(datetime.now(tz=UTC).date())
-        return {
-            "symbol": base,
-            "sec_type": "FUT",
-            "exchange": "CME",
-            "currency": "USD",
-            "last_trade_date": front_month,
-        }
-
-    # Forex (EURUSD-FX -> CASH/IDEALPRO)
-    if symbol.endswith("-FX"):
-        from src.core.symbol_registry import get_forex_spec
-
-        pair = symbol.replace("-FX", "")
-        forex_spec = get_forex_spec(symbol)
-        if forex_spec:
-            return {
-                "symbol": forex_spec.ib_base or pair[:3],
-                "sec_type": "CASH",
-                "exchange": "IDEALPRO",
-                "currency": forex_spec.ib_quote or pair[3:],
-            }
-        # Fallback: parse from symbol name
-        return {
-            "symbol": pair[:3],
-            "sec_type": "CASH",
-            "exchange": "IDEALPRO",
-            "currency": pair[3:],
-        }
+    # --- Fallback for unregistered symbols (LSE-specific quirks) ---
 
     if "." in symbol:
         suffix = symbol.split(".")[-1]
@@ -210,17 +147,6 @@ def parse_symbol(symbol: str) -> dict[str, str]:
         exchange = _EXCHANGE_MAP.get(suffix, "SMART")
         currency = _CURRENCY_MAP.get(suffix, "USD")
 
-        # Check registry for symbol/exchange/currency overrides (e.g. UCITS ETFs on LSEETF)
-        from src.core.symbol_registry import get
-
-        entry = get(symbol)
-        if entry and entry.ib_symbol:
-            base_symbol = entry.ib_symbol
-        if entry and entry.ib_exchange:
-            exchange = entry.ib_exchange
-        if entry and entry.currency:
-            currency = entry.currency
-
         return {
             "symbol": base_symbol,
             "sec_type": "STK",
@@ -236,13 +162,11 @@ def parse_symbol(symbol: str) -> dict[str, str]:
         elif base in _ZEROHASH_CRYPTOS:
             exchange = "ZEROHASH"
         else:
-            # Not available on IB — still return params so caller can try
-            # (qualifyContracts will fail and block the entry)
             logger.warning(
                 "%s not in known IB crypto exchanges — may fail qualification",
                 symbol,
             )
-            exchange = "PAXOS"  # default attempt
+            exchange = "PAXOS"
         return {
             "symbol": base,
             "sec_type": "CRYPTO",

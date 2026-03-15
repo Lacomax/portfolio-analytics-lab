@@ -35,6 +35,7 @@ try:
 except ImportError:
     _FILE_LOCK_AVAILABLE = False
 
+from src.core import PortfolioSnapshot, Trade
 from src.core.symbol_registry import (
     get_fx_rate,
     is_asian,
@@ -47,7 +48,6 @@ from src.core.symbol_registry import (
     is_futures,
     is_leveraged_etf,
 )
-from src.core.types import PortfolioSnapshot, Trade
 from src.ibkr.position_bridge import IBPositionBridge
 from src.utils.file_io import append_jsonl, safe_read_json, safe_write_json
 
@@ -152,7 +152,8 @@ def load_state(
             ep = bridge.position.entry_price
             try:
                 fx = get_fx_rate(sym)
-            except Exception:
+            except Exception as e:
+                logger.debug("get_fx_rate(%s) failed, assuming 1.0: %s", sym, e)
                 fx = 1.0
             if fx != 1.0 and ep > 10_000:
                 _log.warning(

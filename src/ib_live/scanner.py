@@ -84,8 +84,8 @@ from src.ib_live.state_manager import build_snapshot
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from src.core import Trade
     from src.core.trading_config import TradingConfig
-    from src.core.types import Trade
     from src.ibkr.position_bridge import IBPositionBridge
 
 logger = logging.getLogger(__name__)

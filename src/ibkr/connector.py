@@ -421,8 +421,8 @@ class IBKRConnector:
                 for req_id in pending_req_ids:
                     try:
                         client.cancelAccountSummary(req_id)
-                    except Exception:
-                        pass  # Best-effort cleanup
+                    except Exception as e:
+                        logger.debug("Best-effort cancel of req %s failed: %s", req_id, e)
                 if pending_req_ids:
                     logger.debug(
                         "[DISCONNECT] Cancelled %d pending subscriptions",
@@ -508,8 +508,8 @@ class IBKRConnector:
                 if self.ib:
                     self._cancel_active_subscriptions()
                     self.ib.disconnect()
-            except Exception:
-                pass  # Ignore disconnect errors during reconnect
+            except Exception as e:
+                logger.debug("Disconnect error during reconnect: %s", e)
 
             # Reset state
             self.ib = None
@@ -888,8 +888,8 @@ class IBKRConnector:
             if contract is not None:
                 try:
                     self.ib.cancelMktData(contract)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("cancelMktData cleanup failed: %s", e)
 
     def get_historical_data(
         self,

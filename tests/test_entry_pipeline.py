@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from freezegun import freeze_time
 
-from src.core.trading_config import TradingConfig
+from src.core.trading_config import PositionLimits, TradingConfig
 from src.core.types import Position, Trade
 
 # Frozen time for deterministic cooling period tests
@@ -1088,7 +1088,9 @@ class TestEnterPosition:
     @patch("src.paper_trading.entry_pipeline.get_fx_rate", return_value=1.0)
     def test_futures_sizing_uses_registry(self, mock_fx):
         """Futures entry uses registry for sizing and multiplier."""
-        pipeline = _make_pipeline()
+        # Use 20% max_position_pct so MES-FUT margin ($1800) fits within cap
+        config = TradingConfig(positions=PositionLimits(max_position_pct=20.0))
+        pipeline = _make_pipeline(config=config)
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         signal = _make_signal(
             symbol="MES-FUT",
