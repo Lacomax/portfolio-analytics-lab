@@ -801,16 +801,21 @@ async def cmd_positions(
 
                 # Indicator: shield=protected/secured, half=partial done,
                 # chain=IB tracked, hourglass=CLOSING
+                # Combine IB chain with other indicators (e.g. ½🔗)
                 indicator = ""
                 ib_exec = pos.get("ib_execution")
-                if ib_exec and ib_exec.get("status") == "CLOSING":
+                is_ib_open = ib_exec and ib_exec.get("status") == "OPEN"
+                is_ib_closing = ib_exec and ib_exec.get("status") == "CLOSING"
+                if is_ib_closing:
                     indicator = "\u23f3"
-                elif ib_exec and ib_exec.get("status") == "OPEN":
+                elif partial_exit_done:
+                    indicator = "\u00bd"
+                    if is_ib_open:
+                        indicator += "\U0001f517"
+                elif is_ib_open:
                     indicator = "\U0001f517"  # 🔗 IB tracked
                 elif at_breakeven:
                     indicator = "\U0001f6e1"
-                if partial_exit_done:
-                    indicator = "\u00bd"
 
                 # Format two-row layout
                 mkt = get_market_prefix(symbol)
