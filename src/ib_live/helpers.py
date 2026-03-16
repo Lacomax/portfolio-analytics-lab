@@ -236,7 +236,7 @@ def whatif_check(
         state = trade.orderState
         if state and state.warningText:
             warn = state.warningText
-            if any(k in warn.upper() for k in ("UNAVAILABLE", "MARGIN", "INVALID")):
+            if any(k in warn.upper() for k in ("UNAVAILABLE", "MARGIN", "INVALID", "CAP", "2161")):
                 return False, warn
         return True, ""
     except Exception as e:

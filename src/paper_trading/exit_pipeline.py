@@ -233,7 +233,7 @@ class ExitPipeline:
         # Sync IB exit for ALL exit paths (ROLL, SECTOR_MOVE, MANUAL, etc.)
         self._sync_ib_exit(symbol, position, reason, price)
 
-        # Commission using core
+        # Commission using core (paper estimate)
         commission = calculate_commission(
             position.shares,
             price,
@@ -241,6 +241,12 @@ class ExitPipeline:
             self.config.commissions,
             self.config.leveraged_etfs,
         )
+        # Add real IB exit commission to portfolio totals (if captured)
+        ib_exit_comm = (
+            position.ib_execution.get("exit_commission", 0) if position.ib_execution else 0
+        )
+        if ib_exit_comm and ib_exit_comm > 0:
+            portfolio.total_commissions += ib_exit_comm
 
         # P&L (multiplier-aware for futures/forex)
         if position.direction == "long":

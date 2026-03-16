@@ -552,8 +552,25 @@ def execute_entry(
             return False, None
 
         action = "BUY" if direction == "long" else "SELL"
-        # Crypto futures use DAY TIF (like stocks), spot crypto uses GTC
-        tif = TimeInForce.GTC if is_spot_crypto else TimeInForce.DAY
+        # GTC for crypto + European stocks (LSE/EU reject DAY MarketOrders with Warning 2161)
+        # DAY for US stocks and derivatives
+        _eu_suffixes = (
+            ".L",
+            ".DE",
+            ".PA",
+            ".MI",
+            ".AS",
+            ".HE",
+            ".OL",
+            ".AT",
+            ".LS",
+            ".BR",
+            ".ZU",
+            ".ST",
+            ".VI",
+        )
+        is_european_stock = symbol.endswith(_eu_suffixes)
+        tif = TimeInForce.GTC if (is_spot_crypto or is_european_stock) else TimeInForce.DAY
 
         # Pre-validate via whatIf (catches margin/account issues)
         whatif_ok, whatif_reason = whatif_check(

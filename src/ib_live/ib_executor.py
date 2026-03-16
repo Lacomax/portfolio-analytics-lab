@@ -494,48 +494,49 @@ class IBExecutor:
                 trade.order.orderId,
             )
 
-            # Wait for fill (MKT orders usually fill instantly)
-            self._connector.ib.sleep(3)
+            # Poll for fill (up to 10s, checking every 0.5s)
+            for _ in range(20):
+                self._connector.ib.sleep(0.5)
+                if trade.orderStatus.status == "Filled":
+                    fill_price = trade.orderStatus.avgFillPrice
+                    commission = sum(
+                        f.commissionReport.commission
+                        for f in trade.fills
+                        if f.commissionReport.commission < 1e9
+                    )
+                    logger.info(
+                        "IB entry filled: %s @ %.4f comm=%.2f", symbol, fill_price, commission
+                    )
+                    return ExecutorResult(
+                        success=True,
+                        fill_price=fill_price,
+                        fill_shares=float(qty),
+                        commission=commission,
+                        order_ids={"parent": trade.order.orderId},
+                        error=None,
+                    )
+                if trade.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled"):
+                    logger.warning(
+                        "IB entry REJECTED: %s (status: %s, orderId=%s)",
+                        symbol,
+                        trade.orderStatus.status,
+                        trade.order.orderId,
+                    )
+                    return ExecutorResult(
+                        success=False,
+                        fill_price=None,
+                        fill_shares=None,
+                        commission=0.0,
+                        order_ids={"parent": trade.order.orderId},
+                        error=f"IB order {trade.orderStatus.status} for {symbol}",
+                    )
 
-            if trade.orderStatus.status == "Filled":
-                fill_price = trade.orderStatus.avgFillPrice
-                logger.info("IB entry filled: %s @ %.2f", symbol, fill_price)
-                return ExecutorResult(
-                    success=True,
-                    fill_price=fill_price,
-                    fill_shares=float(qty),
-                    commission=0.0,  # IB reports async
-                    order_ids={"parent": trade.order.orderId},
-                    error=None,
-                )
-
-            # Check for rejected/inactive orders
+            # Timeout — order may still fill later
             status = trade.orderStatus.status
-            if status in ("Inactive", "Cancelled", "ApiCancelled"):
-                logger.warning(
-                    "IB entry REJECTED: %s (status: %s, orderId=%s)",
-                    symbol,
-                    status,
-                    trade.order.orderId,
-                )
-                return ExecutorResult(
-                    success=False,
-                    fill_price=None,
-                    fill_shares=None,
-                    commission=0.0,
-                    order_ids={"parent": trade.order.orderId},
-                    error=f"IB order {status} for {symbol}",
-                )
-
-            # Order placed but not yet filled (Submitted, PreSubmitted)
-            logger.info(
-                "IB entry order placed: %s (status: %s)",
-                symbol,
-                status,
-            )
+            logger.warning("IB entry %s: timeout after 10s (status=%s)", symbol, status)
             return ExecutorResult(
                 success=True,
-                fill_price=entry_price,  # use paper price as fallback
+                fill_price=entry_price,  # fallback to paper price
                 fill_shares=float(qty),
                 commission=0.0,
                 order_ids={"parent": trade.order.orderId},

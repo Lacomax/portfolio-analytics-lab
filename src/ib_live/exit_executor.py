@@ -2001,7 +2001,7 @@ def execute_partial_exit(
         exit_reason="PARTIAL_PROFIT",
         entry_time=pos.entry_time,
         exit_time=datetime.now(tz=UTC),
-        entry_commission=0,
+        entry_commission=pos.entry_commission,
         exit_commission=exit_commission,
         signal_quality=pos.signal_quality,
         signal_score=pos.signal_score,
