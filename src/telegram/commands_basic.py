@@ -1032,7 +1032,12 @@ async def cmd_trades(
                 return f"{p:.2f}"
             return f"{p:.4f}"
 
-        def format_trades_list(trades: list[dict[str, Any]], max_count: int | None = None) -> str:
+        def format_trades_list(
+            trades: list[dict[str, Any]],
+            max_count: int | None = None,
+            *,
+            use_ib_fills: bool = False,
+        ) -> str:
             if not trades:
                 return "<pre>  Sin trades\n</pre>"
 
@@ -1045,6 +1050,19 @@ async def cmd_trades(
                 exit_reason = short_exit_reason(trade.get("exit_reason", ""))
                 shares = trade.get("shares", 0)
                 entry_price = trade.get("entry_price", 0)
+
+                # IB section: use IB fill prices for P&L when available
+                if use_ib_fills:
+                    ib_exec = trade.get("ib_execution", {})
+                    ib_entry = ib_exec.get("fill_price") or ib_exec.get("entry_fill_price")
+                    ib_exit = ib_exec.get("exit_fill_price")
+                    if ib_entry and ib_entry > 0 and ib_exit and ib_exit > 0:
+                        mult = trade.get("multiplier", 1.0) or 1.0
+                        if direction == "L":
+                            pnl = (ib_exit - ib_entry) * shares * mult
+                        else:
+                            pnl = (ib_entry - ib_exit) * shares * mult
+                        entry_price = ib_entry
                 mae_pct = trade.get("mae", 0)
                 mfe_pct = trade.get("mfe", 0)
                 multiplier = trade.get("multiplier", 1.0)
@@ -1167,7 +1185,9 @@ async def cmd_trades(
                     f"{wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
                 )
                 s += format_trades_list(
-                    ib_trades_list, max_count=None if show_all else _TG_MAX_TRADES_DISPLAY
+                    ib_trades_list,
+                    max_count=None if show_all else _TG_MAX_TRADES_DISPLAY,
+                    use_ib_fills=True,
                 )
                 sections.append(s)
 

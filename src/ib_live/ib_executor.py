@@ -224,13 +224,24 @@ class IBExecutor:
                 trade.order.orderId,
             )
 
-            # Brief wait for fill (market orders usually fill instantly)
-            self._connector.ib.sleep(3)
+            # Poll for fill (up to 10s, checking every 0.5s)
+            for _ in range(20):
+                self._connector.ib.sleep(0.5)
+                if trade.orderStatus.status == "Filled":
+                    fill_price = trade.orderStatus.avgFillPrice
+                    commission = sum(
+                        f.commissionReport.commission
+                        for f in trade.fills
+                        if f.commissionReport.commission < 1e9
+                    )
+                    return True, f"Filled @ {fill_price:.4f} comm={commission:.2f}"
+                if trade.orderStatus.status in ("Cancelled", "Inactive", "ApiCancelled"):
+                    return False, f"Order rejected: {trade.orderStatus.status}"
 
-            if trade.orderStatus.status == "Filled":
-                fill_price = trade.orderStatus.avgFillPrice
-                return True, f"Filled @ {fill_price:.2f}"
-            return True, f"Order placed (status: {trade.orderStatus.status})"
+            # Timeout — order may still fill later
+            status = trade.orderStatus.status
+            logger.warning("flatten %s: timeout after 10s (status=%s)", symbol, status)
+            return True, f"Order placed (status: {status})"
         except Exception as e:
             logger.error("flatten_position(%s) failed: %s", symbol, e, exc_info=True)
             return False, str(e)
@@ -552,11 +563,18 @@ class IBExecutor:
         """Internal exit logic — delegates to flatten_position()."""
         success, msg = self.flatten_position(symbol)
         if success:
-            # Parse fill price from "Filled @ X.XX" message
+            # Parse fill price and commission from "Filled @ X.XXXX comm=Y.YY"
             fill_price = exit_price  # fallback to software price
+            commission = 0.0
             if "Filled @" in msg:
                 try:
-                    fill_price = float(msg.split("Filled @ ")[1])
+                    parts = msg.split("Filled @ ")[1]
+                    if " comm=" in parts:
+                        price_str, comm_str = parts.split(" comm=")
+                        fill_price = float(price_str)
+                        commission = float(comm_str)
+                    else:
+                        fill_price = float(parts)
                 except (IndexError, ValueError):
                     pass
             logger.info("IB exit %s: %s (reason=%s)", symbol, msg, reason)
@@ -564,7 +582,7 @@ class IBExecutor:
                 success=True,
                 fill_price=fill_price,
                 fill_shares=shares,
-                commission=0.0,  # IB reports commission async
+                commission=commission,
                 order_ids=None,
                 error=None,
             )

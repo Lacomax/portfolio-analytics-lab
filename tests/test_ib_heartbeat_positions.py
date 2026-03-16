@@ -547,20 +547,21 @@ def test_flatten_position_connected():
     mock_trade.order.orderId = 42
     mock_trade.orderStatus.status = "Filled"
     mock_trade.orderStatus.avgFillPrice = 4.78
+    mock_trade.fills = []  # No fill objects for commission calc
     connector.ib.placeOrder.return_value = mock_trade
 
     ok, msg = executor.flatten_position("GLEN")
 
     assert ok is True
-    assert "Filled @ 4.78" in msg
+    assert "Filled @ 4.7800" in msg
     connector.ib.placeOrder.assert_called_once()
     # Verify order details: SELL 100 shares (int, non-crypto)
     call_args = connector.ib.placeOrder.call_args
     order = call_args[0][1]
     assert order.action == "SELL"
     assert order.totalQuantity == 100
-    # Verify sleep was called for fill wait
-    connector.ib.sleep.assert_called_once_with(3)
+    # Verify sleep was called for fill polling (0.5s intervals)
+    connector.ib.sleep.assert_called_with(0.5)
 
 
 # ---------------------------------------------------------------------------
