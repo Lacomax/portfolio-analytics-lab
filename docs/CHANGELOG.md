@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.118.2 (2026-03-16) — Defer IB exit orders when stock market is closed
+
+### Fixed
+- **IB exit after market close**: Trailing stop triggered ~10 min after LSE close, `_sync_ib_exit()` placed MarketOrder that sat unfilled until next open. Now checks `is_market_open()` before placing IB exit orders for stocks. When market is closed, defers the exit to `data/ib_close_requests.json` for processing at next open.
+
+### Files
+- `paper_trader_v4.py`, `src/paper_trading/exit_pipeline.py`
+
+## v3.118.1 (2026-03-16) — /status unifies IB stock symbols + /positions shows partial exit chain
+
+### Fixed
+- **IB raw symbols in /status**: IB returns raw "SHEL" but paper uses "SHEL.L". Position table showed separate rows for the same position. Now matches IB STK symbols to existing paper position keys by prefix (e.g., "SHEL" matches "SHEL.L").
+- **/positions IB chain indicator**: `/positions` now combines IB chain status with partial exit indicator, showing `½🔗` for positions that have both an IB execution and a partial exit.
+
+### Files
+- `src/telegram/commands_basic.py`
+
 ## v3.118.0 (2026-03-15) — Drawdown circuit breaker uses realized equity from initial capital
 
 ### Fixed

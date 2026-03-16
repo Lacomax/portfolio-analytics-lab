@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **157 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **159 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -258,9 +258,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-11**: infra — IBC v3.23.0 + TWS Offline 1037 for automated TWS lifecycle management. Auto-login, 2FA retry, daily restart 22:45 (no 2FA), Sunday cold restart 10:00 (2FA). Command server port 7462.
 **2026-03-10**: v3.117.6 — IB disconnected preserves last-known positions + account. state_manager reads previous heartbeat; ib_status returns data regardless of connection flag. +3 tests.
 **2026-03-15**: v3.118.0 — Drawdown circuit breaker uses realized equity from initial_capital (closed trades only). Prevents peak equity ratchet trap where profitable portfolios were halted.
+**2026-03-16**: v3.118.2 — IB exit defers when market closed. /status unifies IB+paper symbols. /positions shows half-chain for IB+partial.
 
 ---
 
@@ -341,7 +341,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 157-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 159-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

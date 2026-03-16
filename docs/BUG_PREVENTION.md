@@ -1860,3 +1860,15 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: Drawdown circuit breaker used `peak_equity` (high-water mark) as reference. When a portfolio had a big profitable day (e.g. grain futures +$1,916), peak_equity ratcheted up. Subsequent normal losses triggered -10% drawdown from peak even though the portfolio was +14.5% above initial capital. SMART was halted 6 times in 4 days while profitable. The ratchet only goes up, so every new profit peak raises the bar for what counts as "acceptable" drawdown.
 - **Fix**: Changed to realized drawdown from `initial_capital`. Formula: `max(0, (initial_capital - realized_equity) / initial_capital)` where `realized_equity = initial_capital + sum(trade.pnl - fees)` for closed trades only. Ignores unrealized P&L from open positions.
 - **Rule**: Drawdown circuit breakers should measure against a FIXED reference (initial capital), not a ratcheting one (peak equity), unless you specifically want a high-water mark strategy (e.g., hedge fund fee calculation). A ratcheting reference turns profitable portfolios into halt machines — every new high raises the threshold, making normal volatility look like a crisis.
+
+## 158. IB Exit Orders Sent After Market Close (v3.118.2)
+
+- **Pattern**: Trailing stop triggered ~10 minutes after LSE close (16:30 London). `_sync_ib_exit()` placed a MarketOrder for SHEL.L that sat unfilled in IB queue until next market open — unpredictable fill at open price, potentially gapped.
+- **Fix**: `_sync_ib_exit()` now calls `is_market_open()` before placing IB exit orders for stocks. When the market is closed, the exit is deferred to `data/ib_close_requests.json` and processed at the next scan cycle when the market is open.
+- **Rule**: Always verify market hours before placing IB orders for stocks/ETFs/international. Futures and forex may trade nearly 24h, but stock exchanges have strict hours. An unfilled MarketOrder queued after-hours will fill at unpredictable open prices. Defer to IPC file and process when market reopens.
+
+## 159. IB Stock Symbols Not Unified with Paper Yahoo Symbols in /status (v3.118.1)
+
+- **Pattern**: IB returns raw symbol "SHEL" but paper portfolios use Yahoo-format "SHEL.L". `/status` position table showed them as separate rows — one from paper state, one from IB heartbeat — causing confusion about duplicate positions.
+- **Fix**: Match IB STK symbols to existing paper position keys by prefix. When IB symbol "SHEL" matches paper key "SHEL.L", they merge into one row in the position table.
+- **Rule**: IB API uses raw symbols (no suffix), Yahoo uses suffixed format (.L, .T, .DE, -FUT, -FX). Any display that merges paper + IB data must unify symbol formats before comparison. For STK type, match by prefix; for FUT/CASH/CFD, use sec_type suffix mapping (see also Bug #25 in CLAUDE.md, Bug #146).

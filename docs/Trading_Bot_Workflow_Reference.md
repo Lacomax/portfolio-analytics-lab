@@ -1,13 +1,13 @@
-# Trading Bot v3.117.5 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.118.2 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-10. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-16. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.117.5 --- Complete Pipeline Workflow**
+**Trading Bot v3.118.2 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -1313,6 +1313,8 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 13. Write state to `data/paper_trading_v4.json` (unified state file)
 
 **Exit-side TCA (v3.114.4)**: When `_sync_ib_exit()` runs inside `exit_position()`, the `ib_execution` dict is enriched with exit-side fields: `exit_fill_price` (IB), `exit_paper_price` (Yahoo at exit time), `exit_commission`. This enables full round-trip TCA: entry slippage = `fill_price - entry_paper_price`, exit slippage = `exit_fill_price - exit_paper_price`. The `ib_execution` dict is copied from Position to Trade on exit so historical TCA data is preserved in the trade log.
+
+**Deferred IB Exit for Closed Markets (v3.118.2)**: `_sync_ib_exit()` checks `is_market_open()` before placing IB exit orders for stocks. If the market is closed (e.g., trailing stop triggered 10 min after LSE close), the exit is written to `data/ib_close_requests.json` instead of placing an immediate MarketOrder. The deferred request is processed at the next scan cycle when the market reopens. This prevents unfilled after-hours MarketOrders that would execute at unpredictable open prices. Futures and forex (nearly 24h markets) are not affected by this check.
 
 **Startup Reconciliation (v3.103.0, updated v3.112.0)**: `src/ib_live/reconciler.py` compares paper vs IB positions on startup. Four outcomes:
 - **SYNC**: paper matches IB — reconciled
