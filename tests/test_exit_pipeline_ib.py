@@ -164,6 +164,8 @@ class TestExitPipelineIBExitSync:
         ep = ExitPipeline.__new__(ExitPipeline)
         ep._ib_executor = ib_executor
         ep._logger = MagicMock()
+        ep.calendar = MagicMock()
+        ep.calendar.is_market_open.return_value = True
         ep._sync_ib_exit("AAPL", position, "TRAILING_STOP", 155.0)
 
         ib_executor.exit.assert_called_once_with("AAPL", 10, "TRAILING_STOP", 155.0)
@@ -201,6 +203,8 @@ class TestExitPipelineIBExitSync:
         ep = ExitPipeline.__new__(ExitPipeline)
         ep._ib_executor = ib_executor
         ep._logger = MagicMock()
+        ep.calendar = MagicMock()
+        ep.calendar.is_market_open.return_value = True
         # Paper (Yahoo) price is 155.0, IB fills at 154.80
         ep._sync_ib_exit("AAPL", position, "TARGET", 155.0)
 
@@ -261,6 +265,8 @@ class TestExitPipelineIBExitSync:
         ep = ExitPipeline.__new__(ExitPipeline)
         ep._ib_executor = ib_executor
         ep._logger = MagicMock()
+        ep.calendar = MagicMock()
+        ep.calendar.is_market_open.return_value = True
         ep._sync_ib_exit("AAPL", position, "STOP_LOSS", 148.0)
 
         # IB was called

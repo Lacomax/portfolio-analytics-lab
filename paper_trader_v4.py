@@ -710,6 +710,17 @@ class PaperTraderV4:
     # IB CLOSE REQUESTS
     # =========================================================================
 
+    def _is_market_open_for_close(self, symbol: str) -> bool:
+        """Check if the market is open for a symbol (derivatives always True)."""
+        from src.core.symbol_registry import is_cfd_index
+        from src.core.symbol_registry import is_crypto as _is_crypto
+        from src.core.symbol_registry import is_forex as _is_forex
+        from src.core.symbol_registry import is_futures as _is_futures
+
+        if _is_crypto(symbol) or _is_futures(symbol) or _is_forex(symbol) or is_cfd_index(symbol):
+            return True
+        return bool(self.calendar.is_market_open(symbol))
+
     def _process_ib_close_requests(self) -> None:
         """Process IB-specific close requests from Telegram.
 
@@ -753,14 +764,39 @@ class PaperTraderV4:
                 fresh.append(req)
 
             results: list[str] = []
+            deferred: list[dict[str, Any]] = []
             for req in fresh:
                 symbol = req.get("symbol", "")
                 if not symbol:
+                    continue
+                # Skip deferred exits if market is still closed
+                is_deferred = "DEFERRED_" in req.get("reason", "")
+                if is_deferred and not self._is_market_open_for_close(symbol):
+                    deferred.append(req)
                     continue
                 ok, msg = self._ib_executor.flatten_position(symbol)
                 status = "OK" if ok else "FAIL"
                 results.append(f"{symbol}: {status} — {msg}")
                 self._logger.info("IB close request %s: %s — %s", symbol, status, msg)
+
+            # Re-queue deferred requests that still can't execute
+            if deferred:
+                requeue_file = Path("data/ib_close_requests.json")
+                requeue_lock: Any = (
+                    filelock.FileLock(str(requeue_file) + ".lock", timeout=5)
+                    if FILE_LOCK_AVAILABLE
+                    else nullcontext()
+                )
+                with requeue_lock:
+                    existing: list[dict[str, Any]] = []
+                    if requeue_file.exists():
+                        try:
+                            raw2 = requeue_file.read_text(encoding="utf-8").strip()
+                            existing = json.loads(raw2) if raw2 else []
+                        except (json.JSONDecodeError, OSError):
+                            existing = []
+                    existing.extend(deferred)
+                    requeue_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
 
             # Notify via Telegram
             if results:

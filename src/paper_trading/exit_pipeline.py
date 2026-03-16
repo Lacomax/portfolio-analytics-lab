@@ -128,12 +128,34 @@ class ExitPipeline:
     def _sync_ib_exit(
         self, symbol: str, position: Position, reason: str, exit_price: float
     ) -> None:
-        """Notify IB executor when an IB-backed position is closed."""
+        """Notify IB executor when an IB-backed position is closed.
+
+        If the symbol's market is closed, queues the exit to
+        ``data/ib_close_requests.json`` for deferred processing at next open.
+        """
         if (
             self._ib_executor is None
             or position.ib_execution is None
             or position.ib_execution.get("status") != "OPEN"
         ):
+            return
+
+        # Check market hours — derivatives (futures/forex/CFD) trade ~23h, skip check
+        if (
+            self.calendar
+            and not is_crypto(symbol)
+            and not is_futures(symbol)
+            and not is_forex(symbol)
+            and not is_crypto_futures(symbol)
+            and not self.calendar.is_market_open(symbol)
+        ):
+            self._queue_ib_close_request(symbol, reason)
+            position.ib_execution["status"] = "PENDING_EXIT"
+            self._logger.warning(
+                "IB exit deferred: %s market closed, queued for next open (reason=%s)",
+                symbol,
+                reason,
+            )
             return
 
         ib_result = self._ib_executor.exit(symbol, position.shares, reason, exit_price)
@@ -157,6 +179,34 @@ class ExitPipeline:
                 symbol,
                 ib_result.error,
             )
+
+    def _queue_ib_close_request(self, symbol: str, reason: str) -> None:
+        """Write a deferred close request to ib_close_requests.json."""
+        close_file = Path("data/ib_close_requests.json")
+        lock_ctx: Any = (
+            filelock.FileLock(str(close_file) + ".lock", timeout=5)
+            if FILE_LOCK_AVAILABLE
+            else nullcontext()
+        )
+        try:
+            with lock_ctx:
+                existing: list[dict[str, Any]] = []
+                if close_file.exists():
+                    try:
+                        raw = close_file.read_text(encoding="utf-8").strip()
+                        existing = json.loads(raw) if raw else []
+                    except (json.JSONDecodeError, OSError):
+                        existing = []
+                existing.append(
+                    {
+                        "symbol": symbol,
+                        "requested_at": datetime.now(tz=UTC).isoformat(),
+                        "reason": f"DEFERRED_{reason}",
+                    }
+                )
+                close_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+        except Exception as e:
+            self._logger.debug("Failed to queue IB close request: %s", e, exc_info=True)
 
     # =========================================================================
     # FULL POSITION EXIT
