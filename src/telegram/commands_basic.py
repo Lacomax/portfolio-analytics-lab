@@ -452,6 +452,12 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             # Convert IB symbol to our nomenclature (e.g. MET → MET-FUT)
             _suf2 = {"FUT": "-FUT", "CASH": "-FX", "CFD": "-CFD"}.get(sec_type, "")
             sym = f"{raw_sym}{_suf2}"
+            # STK: match IB raw symbol to paper Yahoo symbol (e.g. SHEL → SHEL.L)
+            if not _suf2:
+                for paper_sym in list(all_positions.keys()):
+                    if paper_sym.startswith(f"{raw_sym}.") or paper_sym == raw_sym:
+                        sym = paper_sym
+                        break
             if sym not in all_positions:
                 all_positions[sym] = {}
             shares = ib_pos.get("shares", 0)
