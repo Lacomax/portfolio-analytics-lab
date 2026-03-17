@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.118.5 (2026-03-17) — IB fill price normalization + /slippage corrupted data filter
+
+### Fixed
+- **IB fill price in local currency**: IB `avgFillPrice` returns prices in local currency (GBp for LSE, JPY for TSE) but paper positions store USD-converted prices. Entry and exit `_sync_ib` paths now apply `get_fx_rate()` to IB fill prices before storing in `ib_execution` dict, so TCA slippage comparison is apples-to-apples.
+- **Reconciler uses paper entry_price**: Reconciled positions (IB position exists at startup but no `ib_execution` dict) now use the paper `entry_price` as `fill_price` instead of IB `avg_cost` (which includes multiplier for futures and is in local currency). Prevents corrupted TCA data for reconciled positions.
+- **/slippage filters corrupted historical data**: `/slippage` now skips trades with `reconciled` flag (no real IB fill to compare) and applies a 2x ratio sanity check (|IB fill / paper price| must be between 0.5 and 2.0). Historical trades with unconverted local-currency fills no longer corrupt aggregate slippage statistics.
+
+### Files
+- `src/ib_live/ib_executor.py`, `src/ib_live/reconciler.py`, `src/telegram/commands_analytics.py`, `paper_trader_v4.py`
+
+## v3.118.4 (2026-03-17) — 6 IB execution bugs: commission, TIF, whatif, partial exit
+
+### Fixed
+- **IB entry commission=0.0 hardcoded**: `execute_entry()` hardcoded `commission=0.0` instead of capturing real commission from `trade.fills[].commissionReport`. Now polls up to 10s for fill (was 3s sleep) and extracts actual commission from fill reports.
+- **EU stocks DAY TIF rejected**: LSE and European exchanges reject DAY time-in-force for certain order types (IB Warning 2161). Now detects EU stock suffixes (.L, .DE, .AS, .PA, .MI, .MC, .BR, .LS, .HE, .ST, .CO, .OL) and uses GTC instead of DAY.
+- **whatIf catches Warning 2161**: `whatIf` margin check now catches IB Warning 2161 (order would be rejected) in addition to Error codes, preventing entry attempts that would fail.
+- **IB exit commission aggregated**: Exit-side IB commission from `ib_execution.exit_commission` is now included in portfolio fee totals, not just paper-estimated commission.
+- **Partial exit preserves entry_commission**: When a partial exit creates a residual position, the `entry_commission` from `ib_execution` is carried forward to the residual position (pro-rated by remaining shares).
+
+### Files
+- `src/ib_live/entry_executor.py`, `src/ib_live/ib_executor.py`, `src/paper_trading/exit_pipeline.py`, `src/paper_trading/portfolio.py`
+
+## v3.118.3 (2026-03-16) — /trades IB shows actual fill P&L + flatten_position polls for fill
+
+### Fixed
+- **/trades IB P&L**: `/trades` now shows IB actual fill P&L (from `ib_execution.fill_price` and `exit_fill_price`) alongside paper P&L when IB execution data is available, enabling direct comparison of paper vs real performance.
+- **flatten_position fill wait**: `flatten_position()` now polls up to 10s for order fill (was 3s sleep). Prevents stale fill data when IB takes longer to execute close orders.
+
+### Files
+- `src/telegram/commands_basic.py`, `src/ib_live/ib_executor.py`
+
 ## v3.118.2 (2026-03-16) — Defer IB exit orders when stock market is closed
 
 ### Fixed

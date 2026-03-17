@@ -1,4 +1,4 @@
-# Trading Bot v3.118.2
+# Trading Bot v3.118.5
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
@@ -267,7 +267,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 159 recurring bug patterns |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 162 recurring bug patterns |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -291,6 +291,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.118.5** (2026-03-17): IB fill price normalization + /slippage corrupted data filter + 6 IB execution fixes
 - **v3.118.2** (2026-03-16): IB exit defers when market closed + /status unifies IB+paper symbols
 - **v3.118.0** (2026-03-15): Drawdown circuit breaker uses realized equity from initial_capital
 - **v3.117.5** (2026-03-10): IB always visible — show last-known data when stale

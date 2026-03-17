@@ -1872,3 +1872,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: IB returns raw symbol "SHEL" but paper portfolios use Yahoo-format "SHEL.L". `/status` position table showed them as separate rows — one from paper state, one from IB heartbeat — causing confusion about duplicate positions.
 - **Fix**: Match IB STK symbols to existing paper position keys by prefix. When IB symbol "SHEL" matches paper key "SHEL.L", they merge into one row in the position table.
 - **Rule**: IB API uses raw symbols (no suffix), Yahoo uses suffixed format (.L, .T, .DE, -FUT, -FX). Any display that merges paper + IB data must unify symbol formats before comparison. For STK type, match by prefix; for FUT/CASH/CFD, use sec_type suffix mapping (see also Bug #25 in CLAUDE.md, Bug #146).
+
+## 160. IB Entry Commission Hardcoded + Insufficient Fill Wait (v3.118.4)
+
+- **Pattern**: `execute_entry()` hardcoded `commission=0.0` in `ExecutorResult` instead of reading `trade.fills[].commissionReport`. Additionally, only waited 3s for fill — insufficient for adaptive algo orders that may take up to 45s. Commission data was always zero in `ib_execution` dict, making TCA analysis useless and portfolio fee totals under-reported.
+- **Fix**: Poll up to 10s for fill completion (check `trade.fills` every 0.5s). After fill, extract actual commission from `fill.commissionReport.commission` (filter IB sentinel value 1e308). If no fills within timeout, fall back to estimated commission. Also aggregated `ib_execution.exit_commission` into portfolio fee totals.
+- **Rule**: Never hardcode commission=0.0 for IB orders. Always extract from `trade.fills[].commissionReport` after fill confirmation. Use polling (not fixed sleep) for fill wait — adaptive algo orders can take variable time. IB commission reports may arrive slightly after fill status; poll with reasonable timeout.
+
+## 161. IB avgFillPrice in Local Currency vs Paper USD (v3.118.5)
+
+- **Pattern**: IB `avgFillPrice` returns prices in the exchange's local currency (GBp for LSE, JPY for TSE, EUR for Euronext). Paper positions store USD-converted prices. Storing raw IB fill prices in `ib_execution.fill_price` without fx conversion made TCA slippage calculations meaningless (e.g., SHEL.L paper entry $32.50 vs IB fill 2650 GBp = apparent 8000% slippage). Reconciled positions used IB `avg_cost` (includes multiplier for futures) as entry price, compounding the error.
+- **Fix**: Apply `get_fx_rate()` to IB fill prices before storing in `ib_execution` dict (both entry and exit paths). Reconciler uses paper `entry_price` for reconciled positions instead of IB `avg_cost`. `/slippage` filters out reconciled trades (no real fill to compare) and applies 2x ratio sanity check.
+- **Rule**: IB fill prices are ALWAYS in local exchange currency. Convert to USD via `get_fx_rate(symbol)` before storing alongside paper (USD) prices. For reconciled positions (IB exists but no `ib_execution` at startup), use the paper entry price — IB `avg_cost` is unreliable (includes multiplier for futures, local currency for stocks).
+
+## 162. EU Stocks DAY TIF Rejected by LSE (v3.118.4)
+
+- **Pattern**: IB bracket orders used `tif='DAY'` for all stocks. LSE and some European exchanges reject DAY time-in-force for certain order types (IB Warning 2161: "order would be rejected"). The `whatIf` margin check didn't catch Warning 2161 (only checked Error codes), so entries proceeded and failed at order placement.
+- **Fix**: Detect EU stock suffixes (.L, .DE, .AS, .PA, .MI, .MC, .BR, .LS, .HE, .ST, .CO, .OL) and use `tif='GTC'` instead of `'DAY'`. Also updated `whatIf` to catch Warning 2161 alongside Error codes.
+- **Rule**: EU exchanges (LSE, Xetra, Euronext, etc.) may reject DAY TIF for bracket/attached orders. Always use GTC for EU stocks. When adding `whatIf` checks, catch both Error AND Warning message types — IB signals some rejections as Warnings, not Errors.

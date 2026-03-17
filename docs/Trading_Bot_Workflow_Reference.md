@@ -1,13 +1,13 @@
-# Trading Bot v3.118.2 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.118.5 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-16. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-17. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.118.2 --- Complete Pipeline Workflow**
+**Trading Bot v3.118.5 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -1300,24 +1300,24 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 1. Signal passes all 26 entry filters in `paper_trader_v4.py` (single decision engine)
 2. `paper_trader_v4.py` dispatches to executor based on portfolio config (`executor: paper | ib | both`)
 2a. **Entry reconnect (v3.112.0)**: For `ib`/`both` portfolios, calls `IBExecutor.ensure_connected()` before dispatch to recover from scan-induced disconnections (scan takes 3-10 min, TWS drops idle connections). If reconnect fails, position gets `ib_execution = {"status": "FAILED", "error": "IB disconnected at entry time"}` and paper position stands.
-3. Contract prequalification with scoped timeout (`reqContractDetails` + `whatIf` margin check). `RequestTimeout=10` per call; early abort after 10 consecutive failures (v3.100.0, Bug #113). Auto-recovery on `secdefil` reconnect (Error 2158).
+3. Contract prequalification with scoped timeout (`reqContractDetails` + `whatIf` margin check). `RequestTimeout=10` per call; early abort after 10 consecutive failures (v3.100.0, Bug #113). Auto-recovery on `secdefil` reconnect (Error 2158). `whatIf` also catches Warning 2161 (v3.118.4: EU exchanges reject certain TIF/order combos).
 4. **Stop direction guard (v3.91.0, Bug #106)**: Rejects if `stop_loss >= entry_price` for LONG or `stop_loss <= entry_price` for SHORT. Prevents the bracket SELL STP from triggering immediately on fill, which would close the position and potentially create an unintended SHORT.
 5. Tick-size rounding (`round_to_tick_protective` -- rounds stop away from price)
 6. **Adaptive algo entry (v3.94.0)**: Non-crypto entries use IB `Adaptive` algo (`algoStrategy='Adaptive'`, priority `Normal`). IB works the bid-ask spread; `lmtPrice` acts as safety cap. Timeout: 45s, then fallback to MKT. Crypto stays MKT (no algo support). Config: `use_adaptive_orders: true`, `adaptive_timeout: 45`.
-7. Place bracket order: parent Adaptive LMT + child stop. Stop type depends on `use_native_trailing` (see below).
-8. `wait_for_fill()` -- blocks until parent order fills (async safety, Bug Prevention #5)
-9. **Real commission capture (v3.96.0)**: After fill, `get_real_commission()` extracts actual commission from `trade.fills[].commissionReport` (2s timeout, filters IB sentinel 1e308). Overwrites estimated commission on Position when available. Config: `use_real_commissions: true`.
-10. `ExecutorResult` returned with fill_price, fill_shares, commission, order_ids
-11. Paper position updated with `ib_execution` dict (real fill data for TCA tracking). Entry-side fields: `fill_price` (IB), `entry_paper_price` (Yahoo at decision time), `commission`, `order_id`, `status`
+7. Place bracket order: parent Adaptive LMT + child stop. Stop type depends on `use_native_trailing` (see below). **EU stock TIF (v3.118.4)**: Detects EU suffixes (.L, .DE, .AS, .PA, .MI, .MC, .BR, .LS, .HE, .ST, .CO, .OL) and uses `tif='GTC'` instead of `'DAY'` (LSE rejects DAY for bracket orders, Warning 2161).
+8. `wait_for_fill()` -- polls up to 10s for parent order fill (v3.118.4: was 3s sleep; async safety, Bug Prevention #5)
+9. **Real commission capture (v3.96.0, improved v3.118.4)**: After fill, extracts actual commission from `trade.fills[].commissionReport` (polls up to 10s, filters IB sentinel 1e308). Overwrites estimated commission on Position when available. Config: `use_real_commissions: true`. **FX normalization (v3.118.5)**: IB fill prices converted from local exchange currency to USD via `get_fx_rate()` before storing.
+10. `ExecutorResult` returned with fill_price (fx-normalized), fill_shares, commission, order_ids
+11. Paper position updated with `ib_execution` dict (real fill data for TCA tracking). Entry-side fields: `fill_price` (IB, USD-normalized), `entry_paper_price` (Yahoo at decision time), `commission` (real from fills), `order_id`, `status`
 12. Track stop order in OrderMonitor (Layer 2)
 13. Write state to `data/paper_trading_v4.json` (unified state file)
 
-**Exit-side TCA (v3.114.4)**: When `_sync_ib_exit()` runs inside `exit_position()`, the `ib_execution` dict is enriched with exit-side fields: `exit_fill_price` (IB), `exit_paper_price` (Yahoo at exit time), `exit_commission`. This enables full round-trip TCA: entry slippage = `fill_price - entry_paper_price`, exit slippage = `exit_fill_price - exit_paper_price`. The `ib_execution` dict is copied from Position to Trade on exit so historical TCA data is preserved in the trade log.
+**Exit-side TCA (v3.114.4, updated v3.118.5)**: When `_sync_ib_exit()` runs inside `exit_position()`, the `ib_execution` dict is enriched with exit-side fields: `exit_fill_price` (IB, USD-normalized via `get_fx_rate()`), `exit_paper_price` (Yahoo at exit time), `exit_commission`. `flatten_position()` polls up to 10s for fill (v3.118.3: was 3s sleep). This enables full round-trip TCA: entry slippage = `fill_price - entry_paper_price`, exit slippage = `exit_fill_price - exit_paper_price`. The `ib_execution` dict is copied from Position to Trade on exit so historical TCA data is preserved in the trade log. **Partial exit (v3.118.4)**: `entry_commission` is pro-rated and carried forward to residual position.
 
-**Deferred IB Exit for Closed Markets (v3.118.2)**: `_sync_ib_exit()` checks `is_market_open()` before placing IB exit orders for stocks. If the market is closed (e.g., trailing stop triggered 10 min after LSE close), the exit is written to `data/ib_close_requests.json` instead of placing an immediate MarketOrder. The deferred request is processed at the next scan cycle when the market reopens. This prevents unfilled after-hours MarketOrders that would execute at unpredictable open prices. Futures and forex (nearly 24h markets) are not affected by this check.
+**Deferred IB Exit for Closed Markets (v3.118.5)**: `_sync_ib_exit()` checks `is_market_open()` before placing IB exit orders for stocks. If the market is closed (e.g., trailing stop triggered 10 min after LSE close), the exit is written to `data/ib_close_requests.json` instead of placing an immediate MarketOrder. The deferred request is processed at the next scan cycle when the market reopens. This prevents unfilled after-hours MarketOrders that would execute at unpredictable open prices. Futures and forex (nearly 24h markets) are not affected by this check.
 
-**Startup Reconciliation (v3.103.0, updated v3.112.0)**: `src/ib_live/reconciler.py` compares paper vs IB positions on startup. Four outcomes:
-- **SYNC**: paper matches IB — reconciled
+**Startup Reconciliation (v3.103.0, updated v3.118.5)**: `src/ib_live/reconciler.py` compares paper vs IB positions on startup. Four outcomes:
+- **SYNC**: paper matches IB — reconciled. Uses paper `entry_price` as `fill_price` in `ib_execution` dict (v3.118.5: IB `avg_cost` unreliable — includes multiplier for futures, local currency for stocks). Sets `reconciled: true` flag.
 - **CLOSE_PAPER**: paper position has successful `ib_execution` but no IB counterpart — IB filled offline, close paper copy. Handled automatically by ExitPipeline (receives `ib_executor` reference, v3.114.0)
 - **PAPER_ONLY** (v3.112.0): paper position was never sent to IB (`ib_execution is None` or `status: "FAILED"`) — leave as paper-only, no action needed
 - **ORPHAN_IB**: IB position not tracked in paper — log warning
