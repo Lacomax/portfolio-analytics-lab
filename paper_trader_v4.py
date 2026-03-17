@@ -477,8 +477,13 @@ class PaperTraderV4:
                                 pos = portfolio.positions[action.symbol]
                                 if pos.ib_execution is None:
                                     ib_data = ib_positions.get(action.symbol, {})
+                                    # Use paper entry_price for reconciled fill estimate.
+                                    # IB avg_cost is unreliable: includes multiplier for futures
+                                    # (bug #51: M2K 2523*5=12646) and is in local currency for
+                                    # international stocks (bug #14: SHEL.L in GBp not USD).
+                                    # Real IB fills are captured from avgFillPrice in _execute_entry.
                                     pos.ib_execution = {
-                                        "fill_price": ib_data.get("avg_cost"),
+                                        "fill_price": pos.entry_price,
                                         "fill_shares": int(ib_data.get("shares", 0)),
                                         "status": "OPEN",
                                         "order_ids": {},

@@ -224,11 +224,17 @@ class IBExecutor:
                 trade.order.orderId,
             )
 
+            # Convert IB fill from local currency to USD (paper uses USD)
+            from src.core.symbol_registry import get_fx_rate as _get_fx_exit
+
+            fx = _get_fx_exit(symbol)
+
             # Poll for fill (up to 10s, checking every 0.5s)
             for _ in range(20):
                 self._connector.ib.sleep(0.5)
                 if trade.orderStatus.status == "Filled":
-                    fill_price = trade.orderStatus.avgFillPrice
+                    fill_local = trade.orderStatus.avgFillPrice
+                    fill_price = fill_local * fx if fx != 1.0 else fill_local
                     commission = sum(
                         f.commissionReport.commission
                         for f in trade.fills
@@ -494,18 +500,29 @@ class IBExecutor:
                 trade.order.orderId,
             )
 
+            # Convert IB fill from local currency to USD (paper uses USD)
+            from src.core.symbol_registry import get_fx_rate as _get_fx
+
+            fx = _get_fx(symbol)
+
             # Poll for fill (up to 10s, checking every 0.5s)
             for _ in range(20):
                 self._connector.ib.sleep(0.5)
                 if trade.orderStatus.status == "Filled":
-                    fill_price = trade.orderStatus.avgFillPrice
+                    fill_price_local = trade.orderStatus.avgFillPrice
+                    fill_price = fill_price_local * fx if fx != 1.0 else fill_price_local
                     commission = sum(
                         f.commissionReport.commission
                         for f in trade.fills
                         if f.commissionReport.commission < 1e9
                     )
                     logger.info(
-                        "IB entry filled: %s @ %.4f comm=%.2f", symbol, fill_price, commission
+                        "IB entry filled: %s @ %.4f (local=%.4f fx=%.4f) comm=%.2f",
+                        symbol,
+                        fill_price,
+                        fill_price_local,
+                        fx,
+                        commission,
                     )
                     return ExecutorResult(
                         success=True,
