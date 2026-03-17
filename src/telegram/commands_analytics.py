@@ -1159,8 +1159,10 @@ async def cmd_slippage(
             total_fees = entry_fee + exit_fee
 
             # IB vs Paper slippage (real fill vs Yahoo price)
+            # Skip reconciled trades (fill_price is paper estimate, not real IB fill)
             ib_exec = t.get("ib_execution") or {}
-            ib_entry_fill = ib_exec.get("fill_price")
+            is_reconciled = ib_exec.get("reconciled", False)
+            ib_entry_fill = ib_exec.get("fill_price") if not is_reconciled else None
             ib_entry_paper = ib_exec.get("entry_paper_price", entry_price)
             ib_exit_fill = ib_exec.get("exit_fill_price")
             ib_exit_paper = ib_exec.get("exit_paper_price")
@@ -1173,16 +1175,25 @@ async def cmd_slippage(
             )
 
             if has_ib_entry and ib_entry_fill is not None:
-                if direction == "long":
-                    ib_entry_slip_usd = (ib_entry_fill - ib_entry_paper) * shares * multiplier
+                # Sanity check: skip if fill/paper ratio > 2x (corrupted pre-v3.118.5 data)
+                ratio = ib_entry_fill / ib_entry_paper if ib_entry_paper > 0 else 999
+                if 0.5 < ratio < 2.0:
+                    if direction == "long":
+                        ib_entry_slip_usd = (ib_entry_fill - ib_entry_paper) * shares * multiplier
+                    else:
+                        ib_entry_slip_usd = (ib_entry_paper - ib_entry_fill) * shares * multiplier
                 else:
-                    ib_entry_slip_usd = (ib_entry_paper - ib_entry_fill) * shares * multiplier
+                    has_ib_entry = False  # Exclude from count
 
             if has_ib_exit and ib_exit_fill is not None and ib_exit_paper is not None:
-                if direction == "long":
-                    ib_exit_slip_usd = (ib_exit_paper - ib_exit_fill) * shares * multiplier
+                ratio = ib_exit_fill / ib_exit_paper if ib_exit_paper > 0 else 999
+                if 0.5 < ratio < 2.0:
+                    if direction == "long":
+                        ib_exit_slip_usd = (ib_exit_paper - ib_exit_fill) * shares * multiplier
+                    else:
+                        ib_exit_slip_usd = (ib_exit_fill - ib_exit_paper) * shares * multiplier
                 else:
-                    ib_exit_slip_usd = (ib_exit_fill - ib_exit_paper) * shares * multiplier
+                    has_ib_exit = False  # Exclude from count
 
             analyzed.append(
                 {
