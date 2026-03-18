@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.118.6 (2026-03-18) — IB FAILED trades counted in IB P&L column
+
+### Fixed
+- **IB FAILED entries counted as IB trades**: When IB entry failed (connection lost at entry time), Position got `ib_execution: {"status": "FAILED"}`. On exit, Trade inherited this dict. `/status`, `/trades`, `/daily`, `/metrics`, `/slippage` and dashboard all filtered IB trades by `t.get("ib_execution")` (truthy for any dict) without checking `status != "FAILED"`. Result: phantom P&L in IB column (e.g., +$1,561 from a CARVER MGC-FUT that never existed in IB).
+
+### Files
+- `src/telegram/commands_basic.py` (2 fixes), `src/telegram/commands_analytics.py` (3 fixes), `scripts/serve_dashboard.py` (1 fix)
+
 ## v3.118.5 (2026-03-17) — IB fill price normalization + /slippage corrupted data filter
 
 ### Fixed

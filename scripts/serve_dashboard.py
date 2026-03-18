@@ -436,7 +436,9 @@ def collect_data() -> dict:
             t
             for pk in ("conservative", "hybrid", "smart", "carver", "max")
             for t in portfolios.get(pk, {}).get("trades_history", [])
-            if isinstance(t, dict) and t.get("ib_execution")
+            if isinstance(t, dict)
+            and t.get("ib_execution")
+            and t["ib_execution"].get("status") != "FAILED"
         ]
         legacy_ib = load_json(DATA_DIR / "ib_live_v4.json")
         if legacy_ib:

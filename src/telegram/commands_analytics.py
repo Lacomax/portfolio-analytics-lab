@@ -454,7 +454,7 @@ async def cmd_metrics(
             t
             for pk in ("conservative", "hybrid", "smart", "carver", "max")
             for t in portfolios_data.get(pk, {}).get("trades_history", [])
-            if t.get("ib_execution")
+            if t.get("ib_execution") and t["ib_execution"].get("status") != "FAILED"
         ]
 
         # Calculate all metrics for each portfolio
@@ -960,7 +960,8 @@ async def cmd_daily(
         for pf_name in [k for k in pf_keys if k != "ib"]:
             pf = portfolios.get(pf_name, {})
             for trade in pf.get("trades_history", []):
-                if not trade.get("ib_execution"):
+                ib_exec = trade.get("ib_execution")
+                if not ib_exec or ib_exec.get("status") == "FAILED":
                     continue
                 exit_time_str = trade.get("exit_time", "")
                 if not exit_time_str:
@@ -1115,7 +1116,7 @@ async def cmd_slippage(
             t
             for _pk in ("conservative", "hybrid", "smart", "carver", "max")
             for t in portfolios_data.get(_pk, {}).get("trades_history", [])
-            if t.get("ib_execution")
+            if t.get("ib_execution") and t["ib_execution"].get("status") != "FAILED"
         ]
 
         if not ib_trades:

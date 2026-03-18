@@ -258,9 +258,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-15**: v3.118.0 — Drawdown circuit breaker uses realized equity from initial_capital (closed trades only). Prevents peak equity ratchet trap where profitable portfolios were halted.
 **2026-03-16**: v3.118.2 — IB exit defers when market closed. /status unifies IB+paper symbols. /positions shows half-chain for IB+partial.
 **2026-03-17**: v3.118.5 — IB fill price normalization (fx_rate conversion for local-currency fills, reconciler uses paper entry_price). 6 IB bugs fixed: entry polls 10s+real commission, EU stocks GTC TIF, whatIf Warning 2161, exit commission aggregated. /slippage filters corrupted data.
+**2026-03-18**: v3.118.6 — IB FAILED entries excluded from IB P&L. Trades with `ib_execution.status == "FAILED"` were counting as real IB trades in /status, /trades, /daily, /metrics, /slippage, and dashboard.
 
 ---
 
@@ -341,7 +341,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 162-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 163-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -401,6 +401,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 55. **IB entry failure silent (v3.117.1)**: `executor: both` IB rejection only logged WARNING, no Telegram. User finds discrepancy days later. Any dual-execution divergence MUST notify user immediately.
 56. **IB disconnected heartbeat data loss (v3.117.6)**: `state_manager` overwrote last-known IB data with empty on fresh+disconnected write. `ib_status` only preserved data for stale/connected, not disconnected. When preserving data across connection states, handle ALL transitions (connected->stale AND connected->disconnected). Test all three states.
 57. **Peak equity ratchet trap (v3.118.0)**: Drawdown must use initial_capital reference, not peak_equity. Realized equity = initial_capital + sum(closed trade P&L - fees). Unrealized P&L excluded. Peak equity ratchet causes profitable portfolios to hit -10% drawdown halt after a winning streak correction, even when still above initial capital.
+58. **IB FAILED trades in IB P&L column (v3.118.6)**: `t.get("ib_execution")` is truthy for `{"status": "FAILED"}`. All IB trade collectors must add `and t["ib_execution"].get("status") != "FAILED"`. The heat check correctly used `status == "OPEN"` but P&L/trade counts didn't.
 
 ---
 

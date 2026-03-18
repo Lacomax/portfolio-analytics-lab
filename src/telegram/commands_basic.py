@@ -355,7 +355,9 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             t
             for pdata in portfolios.values()
             for t in pdata.get("trades_history", [])
-            if isinstance(t, dict) and t.get("ib_execution")
+            if isinstance(t, dict)
+            and t.get("ib_execution")
+            and t["ib_execution"].get("status") != "FAILED"
         ]
         # Include legacy trades from pre-unification ib_live_v4.json
         try:
@@ -1165,7 +1167,7 @@ async def cmd_trades(
                 t
                 for _pk in ("conservative", "hybrid", "smart", "carver", "max")
                 for t in portfolios.get(_pk, {}).get("trades_history", [])
-                if t.get("ib_execution")
+                if t.get("ib_execution") and t["ib_execution"].get("status") != "FAILED"
             ]
             if ib_trades_list:
                 from src.utils.trade_stats import calc_closed_trades_stats

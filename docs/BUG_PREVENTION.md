@@ -1885,6 +1885,12 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Apply `get_fx_rate()` to IB fill prices before storing in `ib_execution` dict (both entry and exit paths). Reconciler uses paper `entry_price` for reconciled positions instead of IB `avg_cost`. `/slippage` filters out reconciled trades (no real fill to compare) and applies 2x ratio sanity check.
 - **Rule**: IB fill prices are ALWAYS in local exchange currency. Convert to USD via `get_fx_rate(symbol)` before storing alongside paper (USD) prices. For reconciled positions (IB exists but no `ib_execution` at startup), use the paper entry price — IB `avg_cost` is unreliable (includes multiplier for futures, local currency for stocks).
 
+## 163. IB FAILED Trades Counted in IB P&L Column (v3.118.6)
+
+- **Pattern**: When IB entry fails (connection lost, rejection), Position gets `ib_execution: {"status": "FAILED"}`. On exit, `exit_pipeline.py` copies this dict to the Trade (line 295: `ib_execution=position.ib_execution`). All 6 IB trade collectors (`/status`, `/trades`, `/daily`, `/metrics`, `/slippage`, dashboard) filtered by `t.get("ib_execution")` which is truthy for `{"status": "FAILED"}`. Result: phantom trades inflating IB realized P&L, trade count, and win rate.
+- **Fix**: All 6 collectors now add `and t["ib_execution"].get("status") != "FAILED"` to the filter. The heat calculation (line 393) already correctly checked `status == "OPEN"`.
+- **Rule**: When filtering trades/positions by `ib_execution`, ALWAYS check status. Valid IB trade statuses: `OPEN`, `CLOSED`, `PENDING_EXIT`. `FAILED` means IB entry never happened — position is paper-only. Pattern: `t.get("ib_execution") and t["ib_execution"].get("status") != "FAILED"`.
+
 ## 162. EU Stocks DAY TIF Rejected by LSE (v3.118.4)
 
 - **Pattern**: IB bracket orders used `tif='DAY'` for all stocks. LSE and some European exchanges reject DAY time-in-force for certain order types (IB Warning 2161: "order would be rejected"). The `whatIf` margin check didn't catch Warning 2161 (only checked Error codes), so entries proceeded and failed at order placement.
