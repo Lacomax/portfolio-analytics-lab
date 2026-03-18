@@ -308,7 +308,7 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     ib_stale = ib_hb.get("stale", False) if ib_hb else False
     ib_positions_raw = ib_hb.get("positions", []) if ib_hb else []
     if ib_hb is not None:
-        col_names.append("IB?" if ib_stale else "IB")
+        col_names.append("IB")
 
     # Per-portfolio pause state (used in header + status line)
     from src.utils.pause_manager import get_paused_portfolios
@@ -552,7 +552,9 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     header_labels = []
     for n in col_names:
         full_name = _short_to_full.get(n, "")
-        if full_name and full_name in paused_portfolios:
+        if n == "IB" and ib_stale:
+            header_labels.append(f"{'IB?':>5}")
+        elif full_name and full_name in paused_portfolios:
             header_labels.append(f"{'!' + n:>5}")  # !SMT = paused
         else:
             header_labels.append(f"{n:>5}")
