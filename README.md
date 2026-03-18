@@ -1,4 +1,4 @@
-# Trading Bot v3.118.5
+# Trading Bot v3.118.6
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
@@ -291,6 +291,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.118.6** (2026-03-18): IB FAILED entries excluded from IB P&L column
 - **v3.118.5** (2026-03-17): IB fill price normalization + /slippage corrupted data filter + 6 IB execution fixes
 - **v3.118.2** (2026-03-16): IB exit defers when market closed + /status unifies IB+paper symbols
 - **v3.118.0** (2026-03-15): Drawdown circuit breaker uses realized equity from initial_capital

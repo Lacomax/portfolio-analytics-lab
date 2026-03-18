@@ -20,4 +20,4 @@ __all__ = [
     "parse_symbol",
 ]
 
-__version__ = "3.59.0"
+__version__ = "3.118.6"
