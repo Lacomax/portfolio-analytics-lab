@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-03-10**: Reflects v3.117.5 (futures expiry validator, mid-cycle heartbeat, IB always visible when stale, drawdown override, MAX stock thresholds relaxed, forex quality + entry scaling, per-portfolio kill switches, 424 total / 416 active validated symbols).
+**Updated 2026-03-18**: Reflects v3.119.0 (max_risk_at_stop_pct entry filter, CARVER futures stop_atr_minimum 2.5, /positions IB fill_price fix, IB FAILED trades excluded from P&L, futures expiry validator, mid-cycle heartbeat, IB always visible when stale, drawdown override, MAX stock thresholds relaxed, forex quality + entry scaling, per-portfolio kill switches, 424 total / 416 active validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches. Each portfolio can independently route execution via `executor: paper | ib | both` in `config.yaml` (see [docs/configuration.md](configuration.md#unified-ib-executor-v3-1030)).
@@ -82,7 +82,7 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 | **Trailing crypto** | 2.0x (global) | 2.0x (global) | 1.0x | 2.0x (global) | 2.0x |
 | **Tier1 trigger** | 2.0% (global) | 2.0% (global) | 2.0% (global) | 2.0% (global) | 2.0% (crypto), 2.0% (stock) |
 | **Partial exit** | 1.5% | 2.0% | 1.5% (global) | 2.0% | 1.5% (crypto) / 2.0% (stock) |
-| **Stop ATR min** | 4.5 | 3.0 | 3.0 | 4.5 | 3.0 |
+| **Stop ATR min** | 4.5 | 3.0 | 3.0 | 4.5 (2.5 for futures) | 3.0 |
 | **Max entries/day** | - | - | 6 | 6 | - |
 
 ### IB Live: Native Trailing Stops (v3.95.0)
@@ -324,6 +324,18 @@ Forex scores are inherently lower than stock scores because `ForexScorer` applie
 | MAX (stock path) | 40 | 20 |
 
 Without this scaling, forex pairs would never pass entry filters because their scores rarely exceed 30-40.
+
+### Risk-at-Stop Cap (v3.119.0)
+
+Blocks entries where the per-trade dollar risk exceeds 5% of equity, regardless of how the position was sized. This is distinct from the heat circuit breaker (cumulative portfolio risk) — it caps risk on a single trade.
+
+```
+risk_pct = |entry_price - stop_loss| * shares * multiplier / equity * 100
+```
+
+Configured via `positions.max_risk_at_stop_pct: 5.0`. Applies to all portfolios and all instrument types (futures multiplier included).
+
+**Why this matters**: Futures with wide ATR-based stops and high multipliers (e.g. M2K at 5x, NQ at 20x) can produce entries that risk 15-30% of equity per trade even when position sizing is correct. The heat check catches cumulative risk but not per-trade spikes before entry.
 
 ---
 

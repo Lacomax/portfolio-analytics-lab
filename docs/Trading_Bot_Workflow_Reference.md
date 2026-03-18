@@ -1,13 +1,13 @@
-# Trading Bot v3.118.5 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.119.0 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-17. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-03-18. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.118.5 --- Complete Pipeline Workflow**
+**Trading Bot v3.119.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -84,7 +84,7 @@ paper/Yahoo prices, commissions, order IDs --- both entry and exit sides). `ib_l
 | Scan Cycle | 300 seconds (5 minutes) |
 | Market Types | 8 (US, International, Leveraged, Crypto, Futures, Forex, CFD, UCITS) |
 | Indicator Columns | 26+ computed per bar |
-| Entry Filter Checks | 26 across 4 layers |
+| Entry Filter Checks | 27 across 4 layers |
 | Exit Checks | 8 in priority order |
 | NSGA-II Optimized Params | 20 params per market, 2 markets (forex, us_stock) with custom overrides |
 | Config Dataclasses | 78 frozen dataclasses |
@@ -547,7 +547,7 @@ Without adjustment, forex would never reach EXCELLENT quality.
 
 **Function**: `can_enter_*()` in `src/core/entry_filters.py`
 
-**26 checks in 4 layers --- ALL must pass**:
+**27 checks in 4 layers --- ALL must pass**:
 
 ```
 Layer 1: I/O Base (9 checks)
@@ -559,8 +559,8 @@ Layer 1: I/O Base (9 checks)
 Layer 2: Sector + Calendar (2 checks)
   Sector regime alignment + Calendar safety windows
 
-Layer 3: Common Core (10 checks)
-  Quality, Score, Neutral, Position, Limits, Commission, Profit:Fee, Blacklist, Daily, R:R/ER
+Layer 3: Common Core (11 checks)
+  Quality, Score, Neutral, Position, Limits, Commission, Profit:Fee, Blacklist, Daily, R:R/ER, Risk-at-Stop
 
 Layer 4: Portfolio-Specific (5 checks)
   Dynamic R:R, ER override, Regime ETF, A2 Momentum, A3 Volume
@@ -732,6 +732,12 @@ technical scores. Without this scaling, forex would rarely pass the score thresh
 - SMART: 6/day, CARVER: 6/day (`config.yaml:205,217`)
 - Others: no limit
 
+**Risk-at-Stop** (`check_max_risk_at_stop()`, v3.119.0, `config.yaml: max_risk_at_stop_pct: 5.0`):
+- `risk_pct = |entry_price - stop_loss| * shares * multiplier / equity * 100`
+- Block if `risk_pct > 5.0%`
+- Prevents oversized risk when stop is wide (e.g. futures with high ATR or large multiplier)
+- Complements heat filter: heat is cumulative portfolio risk, this is per-trade risk cap
+
 ---
 
 ## Slide 28: Layer 4 --- Portfolio-Specific
@@ -762,7 +768,7 @@ technical scores. Without this scaling, forex would rarely pass the score thresh
 
 ## Slide 29: Portfolio Filter Matrix
 
-**All 5 Portfolios x 26 Checks**:
+**All 5 Portfolios x 27 Checks**:
 
 | # | Check | CON | HYB | SMT | CRV | MAX |
 |---|-------|-----|-----|-----|-----|-----|
@@ -792,6 +798,7 @@ technical scores. Without this scaling, forex would rarely pass the score thresh
 | 24 | Efficiency Ratio | 0.20 | 0.20 | 0.20 | 0.20 | 0.20 |
 | 25 | A2 Momentum | -- | Crypto | Yes | -- | Yes |
 | 26 | A3 Volume 1.3x | -- | Crypto | Yes | -- | Yes |
+| 27 | Risk-at-Stop <= 5.0% | Y | Y | Y | Y | Y |
 
 ---
 
@@ -898,7 +905,7 @@ units = int(units / min_lot) * min_lot         (lot rounding: min_lot = 1000)
 | **CON** | 4.5 | 4.5 | 3.0 | 4.5 | 4.5 | 6.0 |
 | **HYBRID** | 3.0 | 4.5 | 3.0 | 3.0 | 3.0 | 6.0 |
 | **SMART** | 3.0 | 4.5 | 3.0 | 6.0 | 4.5 | -- |
-| **CARVER** | 4.5 | 4.5 | 6.0 | 4.5 | 4.5 | 6.0 |
+| **CARVER** | 4.5 | 4.5 | 6.0 | **2.5** | 4.5 | 6.0 |
 | **MAX** | 3.0 | -- | 3.0 | 6.0 | -- | 4.5 |
 
 Floor ensures stop is never tighter than `floor * ATR` from entry price.
@@ -1225,7 +1232,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.117.5 --- COMPLETE PIPELINE
+                    TRADING BOT v3.119.0 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)
@@ -1393,7 +1400,7 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 - `account` fields are snapshots from IB `reqAccountSummary()`, written each heartbeat cycle while connected.
 - **Telegram `/status` IB column (v3.104.0+ / v3.115.0)**: The IB column is **always visible** when at least one portfolio has `executor: ib` or `executor: both` configured (v3.114.6: heartbeat writes `ib_executor` section even when TWS is offline). Three connection states: connected, disconnected (historical data still visible), off (no IB configured). Reads `heartbeat_v4.json`. IB equity = `$10K + realized + unrealized - fees`. IB cash = `equity - unrealized` (v3.115.0 fix: was `shares * avg_cost` which inflated for futures with multiplier). IB entry prices normalized by `avg_cost / registry.multiplier` for futures. Heat, Sharpe, avg_win, avg_loss now calculated from real trade data (v3.114.9+, were hardcoded to 0).
 - **Telegram `/daily` and `/metrics` IB column (v3.115.0)**: Both commands now show a 6th **IB** column aggregating trades with `ib_execution` from all portfolios (v3.118.6: excludes `status: "FAILED"` — paper-only trades that never reached IB). Previously 5 columns (CON/HYB/SMT/CVR/MAX only).
-- **Telegram `/positions` IB section (v3.115.0)**: Shows real entry price (normalized by multiplier), market price, and multiplier indicator (`x5`, `x10`) for futures. Previously showed only raw `avg_cost` and P&L.
+- **Telegram `/positions` IB section (v3.115.0, updated v3.119.0)**: Shows real IB fill price (`ib_execution["fill_price"]`, USD-normalized) as entry price when available, falling back to paper entry price. Previously (v3.115.0) showed normalized `avg_cost / multiplier` which could diverge from actual fill price. Also shows market price and multiplier indicator (`x5`, `x10`) for futures.
 - **Telegram alerts (v3.114.8)**: Sends immediate notifications on IB disconnect, reconnect, and entry failure. Critical for operator awareness during live trading.
 - The legacy fallback to `heartbeat_ib_live_v4.json` was **removed in v3.108.0**. `heartbeat_v4.json` is now the sole heartbeat source.
 

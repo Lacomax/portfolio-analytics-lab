@@ -1,6 +1,6 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-03-10
+**Last Updated:** 2026-03-18
 
 ---
 
@@ -8,14 +8,14 @@
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.117.5 |
-| **Tests** | 3,817 passing / ~98s dev loop (9 slow-deselected) |
+| **Version** | v3.119.0 |
+| **Tests** | 3,817+ passing / ~98s dev loop (9 slow-deselected) |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%) |
 | **Symbols** | 424 validated (416 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) with per-portfolio IB execution via unified executor |
-| **IB Live** | Unified executor (v3.103.0): paper_trader_v4 is sole decision engine, `executor: paper | ib | both` per portfolio. `ib_live_v4.py` archived (v3.108.0). IB display parity across all Telegram commands (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry scaling (v3.116.1-v3.116.2). Futures expiry validator (v3.117.2). Mid-cycle heartbeat (v3.117.4). IB always visible when stale (v3.117.5). Dual tracking, startup reconciliation, hybrid exits. |
+| **IB Live** | Unified executor (v3.103.0): paper_trader_v4 is sole decision engine, `executor: paper | ib | both` per portfolio. `ib_live_v4.py` archived (v3.108.0). IB display parity across all Telegram commands (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry scaling (v3.116.1-v3.116.2). Futures expiry validator (v3.117.2). Mid-cycle heartbeat (v3.117.4). IB always visible when stale (v3.117.5). IB FAILED trades excluded from P&L/trades/metrics (v3.118.6). max_risk_at_stop_pct entry filter + CARVER futures stop_atr_minimum 2.5 + /positions fill_price (v3.119.0). Dual tracking, startup reconciliation, hybrid exits. |
 | **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST. NSGA-II forex full CPCV (2026-03-10): OOS=+0.002, OVERFIT 7.8x — no params applied |
 | **Dashboard** | `scripts/serve_dashboard.py` (port 8050, client-side rendering, gzip, ETag) |
 | **Telegram** | 16 commands, file-based IPC, per-strategy overrides, /trades filtering, /slippage IB-only, /daily+/metrics IB column, per-portfolio /pause /resume (v3.116.0), IB stale indicator (v3.117.5) |
@@ -208,6 +208,10 @@ Completed 2026-03-10. Extensive IB integration hardening from Deep Audit v8 thro
 - ~~IB heartbeat visible when configured but disconnected~~ **DONE** (v3.114.6)
 - ~~Per-portfolio kill switches~~ **DONE** (v3.116.0: emergency halt isolates one portfolio, `/pause SMT` `/resume SMT`)
 - ~~Forex entry thresholds scaled for 0.5x technical scores~~ **DONE** (v3.116.1-v3.116.2: quality thresholds + min_score scaling)
+- ~~IB FAILED trades excluded from all P&L/metrics/dashboard columns~~ **DONE** (v3.118.6: all collectors filter `status == "FAILED"`)
+- ~~Per-trade risk cap at entry~~ **DONE** (v3.119.0: `max_risk_at_stop_pct: 5.0` blocks >5% equity-at-risk per trade)
+- ~~CARVER futures stop floor over-wide~~ **DONE** (v3.119.0: `stop_atr_minimum: 2.5` market override for futures in CARVER)
+- ~~IB /positions shows avg_cost instead of fill_price~~ **DONE** (v3.119.0: uses `ib_execution["fill_price"]` when available)
 - Decision point: capital scaling based on live performance
 
 **Focus**: Production validation of unified executor, not new features.
@@ -303,15 +307,15 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + per-portfolio IB | 5 + unified executor | Done |
-| **Tests Passing** | 100% | 100% (3,817 v3.117.5, ~98s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,817+ v3.119.0, ~98s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes + v3.114.0: 118 findings) | Done |
 | **Test Coverage** | 80%+ | ~78% (75% enforced in CI) | Close |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
-| **IB Live Running** | Yes | Unified executor (v3.103.0), archived ib_live_v4 (v3.108.0), IB display parity (v3.115.0), kill switches (v3.116.0), futures expiry validator (v3.117.2), IB always visible (v3.117.5) | Done |
-| **Bug Patterns** | 30+ | 155 in `docs/BUG_PREVENTION.md` | Done |
+| **IB Live Running** | Yes | Unified executor (v3.103.0), archived ib_live_v4 (v3.108.0), IB display parity (v3.115.0), kill switches (v3.116.0), futures expiry validator (v3.117.2), IB always visible (v3.117.5), max_risk_at_stop_pct + /positions fill_price (v3.119.0) | Done |
+| **Bug Patterns** | 30+ | 164 in `docs/BUG_PREVENTION.md` | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
@@ -342,6 +346,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 - ~~Ship v3.99-v3.100.7 (IB stability + polish: reconnect event loop fix, qualifyContracts hang fix, STLAM.MI, overnight financing, /trades filtering, /slippage IB-only, COOLING timezone fix)~~ DONE
 - ~~Ship v3.101-v3.103 (NSGA-II 20-param optimizer, CfdIndexScorer, Unified Executor Architecture)~~ DONE
 - ~~Ship v3.104-v3.117.5 (IB hardening: Deep Audit v8, direction inversion, symbol mapping, TCA slippage, display parity, Telegram IB alerts, per-portfolio kill switches, forex quality + entry scaling, futures expiry validator, mid-cycle heartbeat, IB always visible)~~ DONE
+- ~~Ship v3.118.0-v3.119.0 (drawdown initial_capital reference, IB heartbeat data preservation, IB FAILED exclusions, max_risk_at_stop_pct entry filter, CARVER futures stop_atr_minimum 2.5, /positions fill_price)~~ DONE
 - ~~Remove deprecated `ib_live_v4.py`~~ DONE (v3.108.0: archived)
 - Validate unified executor in production (`executor: both` for CARVER)
 - Run CPCV quarterly re-optimization

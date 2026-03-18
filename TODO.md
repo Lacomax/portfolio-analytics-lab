@@ -1,12 +1,12 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-03-10 — v3.117.5
+**Updated**: 2026-03-18 — v3.119.0
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.117.5, 3,817 tests, 424 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.119.0, 3,817+ tests, 424 symbols, IB Live operational). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
@@ -22,7 +22,7 @@ The original 7-area brainstorming list from early in the project has been reconc
 
 ## Next Sprint — Unified Executor Validation (March-April 2026)
 
-Validate unified executor in production. Focus on IB parity and data accumulation. IB display parity achieved (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry thresholds scaled (v3.116.1-v3.116.2). Futures expiry validator (v3.117.2). Mid-cycle heartbeat (v3.117.4). IB always visible when stale (v3.117.5).
+Validate unified executor in production. Focus on IB parity and data accumulation. IB display parity achieved (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry thresholds scaled (v3.116.1-v3.116.2). Futures expiry validator (v3.117.2). Mid-cycle heartbeat (v3.117.4). IB always visible when stale (v3.117.5). IB FAILED trades excluded from P&L/trades/metrics (v3.118.6). max_risk_at_stop_pct entry filter + CARVER futures stop_atr_minimum 2.5 + /positions IB fill_price (v3.119.0).
 
 | Task | Frequency | Description |
 |------|-----------|-------------|
@@ -84,6 +84,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.119.0: max_risk_at_stop_pct: 5.0 entry filter (blocks trades risking >5% equity at stop, futures-multiplier aware). CARVER futures stop_atr_minimum: 2.5 market override. /positions IB shows fill_price instead of avg_cost/multiplier. Bug pattern #164. | v3.119.0 |
+| — | v3.118.0-v3.118.6: Drawdown uses initial_capital reference (not peak equity ratchet). IB heartbeat preserves last-known data on disconnect. /status IB column key fix. IB FAILED trades excluded from P&L, trade counts, /daily, /metrics, /slippage, dashboard. | v3.118.6 |
 | — | v3.117.0-v3.117.5: Drawdown override system (+15 tests), CBOT grain expiry fix + IB failure alerts (+5), futures expiry validator (+18), NSGA-II forex CPCV documented, mid-cycle heartbeat, IB always visible when stale. | v3.117.5 |
 | — | v3.116.0-v3.116.2: Per-portfolio kill switches (emergency halt isolates one portfolio), forex quality thresholds (_classify_quality hook), forex min_score scaling (FOREX_MIN_SCORE_SCALE=0.5). +29 tests. | v3.116.2 |
 | — | v3.115.0: 6 IB display bugs fixed — Trade multiplier persisted, /status IB cash+entry_price normalized, /positions IB enriched, /daily+/metrics IB column, /slippage display-time multiplier correction. | v3.115.0 |
