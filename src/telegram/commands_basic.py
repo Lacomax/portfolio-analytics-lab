@@ -919,13 +919,16 @@ async def cmd_positions(
                             break
                     if paper_match:
                         break
+                # IB entry price: prefer ib_execution.fill_price (fx-converted),
+                # else normalize avg_cost by multiplier (bug #51)
+                ib_fill_price = (
+                    paper_match.get("ib_execution", {}).get("fill_price") if paper_match else None
+                ) or real_entry
                 ib_synth_positions.append(
                     {
                         "symbol": yahoo_sym,
                         "direction": "long" if shares > 0 else "short",
-                        "entry_price": paper_match.get("entry_price", real_entry)
-                        if paper_match
-                        else real_entry,
+                        "entry_price": ib_fill_price,
                         "current_price": p.get("market_price", real_entry),
                         "shares": abs(shares),
                         "multiplier": mult,

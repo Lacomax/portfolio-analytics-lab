@@ -27,6 +27,7 @@ class PositionConfig:
     min_position_value: float = 200.0
     commission_threshold_pct: float = 1.5
     min_profit_fee_ratio: float = 3.0
+    max_risk_at_stop_pct: float = 5.0
 
 
 @dataclass

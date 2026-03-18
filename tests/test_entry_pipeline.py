@@ -1193,7 +1193,7 @@ class TestEnterPosition:
         pipeline = _make_pipeline()
         portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
         assert len(portfolio.positions) == 0
-        signal = _make_signal(symbol="MSFT", entry_price=300.0, shares=5)
+        signal = _make_signal(symbol="MSFT", entry_price=300.0, stop_loss=290.0, shares=5)
 
         with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
             pipeline.enter_position(portfolio, signal)
@@ -1362,6 +1362,98 @@ class TestEnterPosition:
 
         assert result is True
         assert "AAPL" in portfolio.positions
+
+    def test_risk_at_stop_rejects_excessive(self):
+        """Futures with wide stop creating >5% equity risk is rejected.
+
+        MGC-FUT: registry multiplier=10, margin=$1500.
+        Pipeline computes 1 contract (15% of $10K / $1500 margin).
+        Stop 68 points away: risk = 68 * 1 * 10 = $680 > 5% of $10K ($500).
+        """
+        config = TradingConfig(positions=PositionLimits(max_risk_at_stop_pct=5.0))
+        pipeline = _make_pipeline(config=config)
+        portfolio = Portfolio("CARVER", initial_capital=10000.0)
+        signal = _make_signal(
+            symbol="MGC-FUT",
+            entry_price=4868.0,
+            stop_loss=4800.0,
+            target=5000.0,
+            score=60,
+            atr=15.0,
+        )
+
+        with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
+            result = pipeline.enter_position(portfolio, signal)
+
+        assert result is False
+        assert "MGC-FUT" not in portfolio.positions
+
+    def test_risk_at_stop_allows_within_limit(self):
+        """Normal stock risk within 5% equity limit passes."""
+        config = TradingConfig(positions=PositionLimits(max_risk_at_stop_pct=5.0))
+        pipeline = _make_pipeline(config=config)
+        portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
+        # AAPL: $5 stop distance * 10 shares = $50 risk = 0.5% of $10K
+        signal = _make_signal(
+            symbol="AAPL",
+            entry_price=150.0,
+            stop_loss=145.0,
+            target=165.0,
+            score=60,
+            shares=10,
+        )
+
+        with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
+            result = pipeline.enter_position(portfolio, signal)
+
+        assert result is True
+        assert "AAPL" in portfolio.positions
+
+    def test_risk_at_stop_disabled_when_zero(self):
+        """Config max_risk_at_stop_pct=0.0 disables the check — wide stop passes."""
+        config = TradingConfig(positions=PositionLimits(max_risk_at_stop_pct=0.0))
+        pipeline = _make_pipeline(config=config)
+        portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
+        # Very wide stop but check disabled — $50 risk passes anyway for stocks
+        signal = _make_signal(
+            symbol="AAPL",
+            entry_price=150.0,
+            stop_loss=100.0,
+            target=200.0,
+            score=60,
+            shares=10,
+        )
+
+        with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
+            result = pipeline.enter_position(portfolio, signal)
+
+        # Risk check disabled (0.0), so risk-at-stop won't block.
+        # $500 risk / $10K = 5%, which would block at 5.0% — but disabled.
+        assert result is True
+        assert "AAPL" in portfolio.positions
+
+    def test_risk_at_stop_short_direction(self):
+        """SHORT position (stop > entry) calculates risk correctly via abs().
+
+        MGC-FUT SHORT: entry 4868, stop 4936 = 68 pts * 1 * 10 = $680 > $500.
+        """
+        config = TradingConfig(positions=PositionLimits(max_risk_at_stop_pct=5.0))
+        pipeline = _make_pipeline(config=config)
+        portfolio = Portfolio("CARVER", initial_capital=10000.0)
+        signal = _make_signal(
+            symbol="MGC-FUT",
+            entry_price=4868.0,
+            stop_loss=4936.0,
+            target=4750.0,
+            score=-60,
+            atr=15.0,
+        )
+
+        with patch("src.paper_trading.entry_pipeline.add_entry_notification"):
+            result = pipeline.enter_position(portfolio, signal)
+
+        assert result is False
+        assert "MGC-FUT" not in portfolio.positions
 
 
 # =============================================================================

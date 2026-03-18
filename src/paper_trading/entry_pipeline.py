@@ -1016,6 +1016,22 @@ class EntryPipeline:
                     )
                     return False
 
+        # Reject if risk at stop exceeds max % of equity
+        max_risk_pct = self.config.positions.max_risk_at_stop_pct
+        if max_risk_pct > 0:
+            stop_loss = signal.get("stop_loss", 0)
+            if stop_loss > 0 and entry_price > 0:
+                risk_at_stop = abs(entry_price - stop_loss) * shares * multiplier
+                equity = portfolio.get_equity()
+                max_risk_dollars = equity * (max_risk_pct / 100)
+                if risk_at_stop > max_risk_dollars:
+                    self._logger.info(
+                        f"[{portfolio.name}] SKIP {symbol}: risk at stop "
+                        f"${risk_at_stop:.0f} exceeds {max_risk_pct}% of "
+                        f"equity ${equity:.0f} (max ${max_risk_dollars:.0f})"
+                    )
+                    return False
+
         # Record signal price for TCA (before any live price update)
         signal_price = signal.get("signal_price", signal.get("entry_price", 0))
 

@@ -103,6 +103,7 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 - **Max CFDs**: 3 (index CFDs, separate pool)
 - **Per position**: Max 15% of equity, min $200 value
 - **Min profit/fee ratio**: `min_profit_fee_ratio: 3.0` — expected target profit must be >= 3x round-trip commission
+- **Max risk at stop**: `max_risk_at_stop_pct: 5.0` — abs(entry - stop) * shares * multiplier must be <= 5% of equity
 
 ### Market Priority (Scanner Order)
 1. **International** (European/Asian) - Best performer
@@ -258,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-16**: v3.118.2 — IB exit defers when market closed. /status unifies IB+paper symbols. /positions shows half-chain for IB+partial.
 **2026-03-17**: v3.118.5 — IB fill price normalization (fx_rate conversion for local-currency fills, reconciler uses paper entry_price). 6 IB bugs fixed: entry polls 10s+real commission, EU stocks GTC TIF, whatIf Warning 2161, exit commission aggregated. /slippage filters corrupted data.
 **2026-03-18**: v3.118.6 — IB FAILED entries excluded from IB P&L. Trades with `ib_execution.status == "FAILED"` were counting as real IB trades in /status, /trades, /daily, /metrics, /slippage, and dashboard.
+**2026-03-18**: v3.119.0 — Risk-at-stop cap (`max_risk_at_stop_pct: 5.0`), CARVER futures stop tightened (4.5→2.5 ATR), /positions IB fill price fix.
 
 ---
 
@@ -341,7 +342,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 163-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 164-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

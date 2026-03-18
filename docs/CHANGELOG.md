@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.119.0 (2026-03-18) — Risk-at-stop cap + CARVER futures stop + /positions IB fix
+
+### Added
+- **Risk-at-stop entry filter**: New `max_risk_at_stop_pct: 5.0` config in `positions:` section. Rejects entries where `abs(entry - stop) * shares * multiplier > equity * 5%`. Protects against wide-stop futures/CFDs creating outsized dollar risk despite passing position-size limits. Default 5% = $500 max risk on $10K equity. Set 0 to disable.
+- **CARVER futures stop_atr_minimum override**: `market_overrides.futures.stop_atr_minimum: 2.5` tightens CARVER's default 4.5x ATR floor for futures. Reduces risk per contract from ~$2,181 to ~$1,210 on MGC-FUT at current levels.
+
+### Fixed
+- **`/positions` IB entry price**: IB column now shows `ib_execution.fill_price` (fx-converted) instead of paper `entry_price`. Fallback to `avg_cost / multiplier` when fill_price is None.
+
+### Files
+- `config.yaml`, `src/config/dataclasses.py`, `src/config/loader.py`, `src/core/trading_config.py` (4-file config sync)
+- `src/paper_trading/entry_pipeline.py` (risk-at-stop filter)
+- `src/telegram/commands_basic.py` (/positions IB fix)
+- `tests/test_entry_pipeline.py` (+4 tests)
+
 ## v3.118.6 (2026-03-18) — IB FAILED trades counted in IB P&L column
 
 ### Fixed

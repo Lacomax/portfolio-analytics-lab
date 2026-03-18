@@ -44,6 +44,7 @@ positions:
   min_position_value: 200     # Skip entries with position value < $200
   commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
   min_profit_fee_ratio: 3.0     # Skip entry if expected target profit < Nx round-trip commission (0=disabled)
+  max_risk_at_stop_pct: 5.0    # Skip entry if risk at stop > N% of equity (0=disabled)
 ```
 
 ### Scan Markets

@@ -18,6 +18,7 @@ positions:
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
   commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
   min_profit_fee_ratio: 3.0     # Skip entry if expected target profit < Nx round-trip commission (0=disabled)
+  max_risk_at_stop_pct: 5.0    # Skip entry if risk at stop > N% of equity (0=disabled)
 
 # =============================================================================
 # SCAN MARKETS (which markets to scan for signals)
@@ -240,6 +241,8 @@ portfolio_exit_overrides:
     stop_atr_minimum: 4.5           # CPCV 2026-02-23: confirmed (us/eu/futures/cfd)
     max_entries_per_day: 20         # Raised from 6 to allow more entries per day
     market_overrides:
+      futures:
+        stop_atr_minimum: 2.5       # Tighter than CARVER default 4.5 for futures (risk cap)
       crypto:
         partial_exit_pct: 3.0       # CPCV 2026-02-16: crypto wants later partials (paused: EU IB)
         stop_atr_minimum: 6.0       # CPCV 2026-02-16: crypto wants widest stops (paused: EU IB)

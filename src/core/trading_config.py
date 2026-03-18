@@ -52,6 +52,7 @@ class PositionLimits:
     min_position_value: float = 200.0  # reject positions below this USD value
     commission_threshold_pct: float = 1.5  # skip if round-trip commission > X% of value
     min_profit_fee_ratio: float = 3.0  # skip if expected target profit < Nx round-trip commission
+    max_risk_at_stop_pct: float = 5.0  # skip if risk at stop > N% of equity
 
 
 @dataclass(frozen=True)
@@ -856,6 +857,7 @@ class TradingConfig:
             min_position_value=pos_raw.get("min_position_value", 200.0),
             commission_threshold_pct=pos_raw.get("commission_threshold_pct", 1.5),
             min_profit_fee_ratio=pos_raw.get("min_profit_fee_ratio", 3.0),
+            max_risk_at_stop_pct=pos_raw.get("max_risk_at_stop_pct", 5.0),
         )
 
         # Exit config
