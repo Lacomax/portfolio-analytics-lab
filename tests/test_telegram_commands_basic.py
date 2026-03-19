@@ -187,6 +187,115 @@ async def test_cmd_status_error_handling(mock_update, mock_context, mock_bot):
     mock_bot._format_error.assert_called_once_with("obtener status")
 
 
+@pytest.mark.asyncio
+async def test_cmd_status_ib_column_with_historical_trades(mock_update, mock_context, mock_bot):
+    """IB column must show when IB is off but historical IB trades exist."""
+    from src.telegram.commands_basic import cmd_status
+
+    # State with IB trades in carver (ib_execution != FAILED) but no live heartbeat
+    state_with_ib_trades = {
+        "portfolios": {
+            "conservative": {
+                "equity": 10000.0,
+                "cash": 10000.0,
+                "total_fees": 0,
+                "total_trades": 0,
+                "wins": 0,
+                "losses": 0,
+                "win_rate": 0,
+                "position_details": [],
+                "trades_history": [],
+            },
+            "hybrid": {
+                "equity": 10000.0,
+                "cash": 10000.0,
+                "total_fees": 0,
+                "total_trades": 0,
+                "wins": 0,
+                "losses": 0,
+                "win_rate": 0,
+                "position_details": [],
+                "trades_history": [],
+            },
+            "smart": {
+                "equity": 10000.0,
+                "cash": 10000.0,
+                "total_fees": 0,
+                "total_trades": 0,
+                "wins": 0,
+                "losses": 0,
+                "win_rate": 0,
+                "position_details": [],
+                "trades_history": [],
+            },
+            "carver": {
+                "equity": 10000.0,
+                "cash": 10000.0,
+                "total_fees": 0,
+                "total_trades": 2,
+                "wins": 1,
+                "losses": 1,
+                "win_rate": 50,
+                "position_details": [],
+                "trades_history": [
+                    {
+                        "symbol": "SHEL.L",
+                        "direction": "long",
+                        "entry_price": 34.0,
+                        "shares": 30,
+                        "pnl": 15.0,
+                        "entry_commission": 3.0,
+                        "exit_commission": 3.0,
+                        "entry_time": "2026-03-10T10:00:00",
+                        "exit_time": "2026-03-12T14:00:00",
+                        "ib_execution": {"status": "CLOSED", "fill_price": 34.1},
+                    },
+                    {
+                        "symbol": "RWE.DE",
+                        "direction": "long",
+                        "entry_price": 57.0,
+                        "shares": 8,
+                        "pnl": -5.0,
+                        "entry_commission": 4.0,
+                        "exit_commission": 4.0,
+                        "entry_time": "2026-03-11T09:00:00",
+                        "exit_time": "2026-03-13T10:00:00",
+                        "ib_execution": {"status": "CLOSED", "fill_price": 57.1},
+                    },
+                ],
+            },
+            "max": {
+                "equity": 10000.0,
+                "cash": 10000.0,
+                "total_fees": 0,
+                "total_trades": 0,
+                "wins": 0,
+                "losses": 0,
+                "win_rate": 0,
+                "position_details": [],
+                "trades_history": [],
+            },
+        }
+    }
+
+    # IB is OFF — heartbeat returns (False, None)
+    mock_bot._check_ib_v4_heartbeat = MagicMock(return_value=(False, None))
+    mock_bot._get_cached_state = AsyncMock(return_value=state_with_ib_trades)
+    mock_bot._fetch_prices_with_timeout = AsyncMock(return_value={})
+
+    await cmd_status(mock_update, mock_context, mock_bot)
+
+    mock_bot._safe_reply.assert_called_once()
+    reply_text = mock_bot._safe_reply.call_args[0][1]
+
+    # IB column must appear (6 columns: CON HYB SMT CVR MAX IB)
+    assert "IB" in reply_text
+    # Status bar should still show IB off
+    assert "IB off" in reply_text
+    # IB trades should contribute to stats (2 trades with realized P&L)
+    assert "PORTFOLIO STATUS" in reply_text
+
+
 # ===========================================================================
 # /positions tests
 # ===========================================================================

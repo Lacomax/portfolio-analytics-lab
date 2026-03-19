@@ -307,7 +307,29 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     ib_connected, ib_hb = bot._check_ib_v4_heartbeat()
     ib_stale = ib_hb.get("stale", False) if ib_hb else False
     ib_positions_raw = ib_hb.get("positions", []) if ib_hb else []
-    if ib_hb is not None:
+
+    # Collect IB trades BEFORE column gate — show IB column when historical
+    # trades exist even if IB is currently off (bug #35 "configured vs connected").
+    ib_trades_list: list[dict[str, Any]] = [
+        t
+        for pdata in portfolios.values()
+        for t in pdata.get("trades_history", [])
+        if isinstance(t, dict)
+        and t.get("ib_execution")
+        and t["ib_execution"].get("status") != "FAILED"
+    ]
+    try:
+        import json
+
+        legacy_path = Path(__file__).resolve().parent.parent.parent / "data" / "ib_live_v4.json"
+        if legacy_path.exists():
+            legacy_data = json.loads(legacy_path.read_text(encoding="utf-8"))
+            ib_trades_list.extend(legacy_data.get("trades", []))
+    except Exception as e:
+        logger.debug("Legacy ib_live_v4.json read failed: %s", e)
+
+    has_ib_data = ib_hb is not None or bool(ib_trades_list)
+    if has_ib_data:
         col_names.append("IB")
 
     # Per-portfolio pause state (used in header + status line)
@@ -347,28 +369,9 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
     # Build IB stats from heartbeat positions + realized P&L from closed trades.
     # IB equity = $10K (same baseline as paper) + realized + unrealized - fees.
-    if ib_hb is not None:
+    # Show IB column when historical trades exist, even if heartbeat has no ib_executor.
+    if has_ib_data:
         ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
-
-        # Collect realized P&L from IB trades: unified executor + legacy ib_live_v4
-        ib_trades_list: list[dict[str, Any]] = [
-            t
-            for pdata in portfolios.values()
-            for t in pdata.get("trades_history", [])
-            if isinstance(t, dict)
-            and t.get("ib_execution")
-            and t["ib_execution"].get("status") != "FAILED"
-        ]
-        # Include legacy trades from pre-unification ib_live_v4.json
-        try:
-            import json
-
-            legacy_path = Path(__file__).resolve().parent.parent.parent / "data" / "ib_live_v4.json"
-            if legacy_path.exists():
-                legacy_data = json.loads(legacy_path.read_text(encoding="utf-8"))
-                ib_trades_list.extend(legacy_data.get("trades", []))
-        except Exception as e:
-            logger.debug("Legacy ib_live_v4.json read failed: %s", e)
 
         ib_realized = 0.0
         ib_fees = 0.0

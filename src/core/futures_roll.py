@@ -190,6 +190,13 @@ def get_expiry_date(
     raise ValueError(f"Unknown expiry_rule: {expiry_rule!r}")
 
 
+# Named delivery-month schedules for non-standard cycles.
+_CYCLE_MONTHS: dict[str, list[int]] = {
+    "cbot_grain": [3, 5, 7, 9, 12],  # ZC/ZW: H K N U Z
+    "cbot_soybean": [1, 3, 5, 7, 8, 9, 11],  # ZS: F H K N Q U X
+}
+
+
 def get_next_contract_month(
     current_month: str,
     cycle: str = "monthly",
@@ -198,14 +205,26 @@ def get_next_contract_month(
 
     Args:
         current_month: "YYYYMM" format
-        cycle: "monthly" (every month) or "quarterly" (HMUZ: Mar/Jun/Sep/Dec)
+        cycle: "monthly", "quarterly" (HMUZ), "bimonthly_even",
+               "cbot_grain" (HKNUZ), or "cbot_soybean" (FHKNQUX)
 
     Returns:
         Next contract month in "YYYYMM" format.
     """
     year, month = _validate_contract_month(current_month)
 
-    if cycle == "monthly":
+    if cycle in _CYCLE_MONTHS:
+        months = _CYCLE_MONTHS[cycle]
+        # Find next delivery month strictly after current month
+        for m in months:
+            if m > month:
+                month = m
+                break
+        else:
+            # Wrap to first month of next year
+            year += 1
+            month = months[0]
+    elif cycle == "monthly":
         if month == 12:
             year += 1
             month = 1
@@ -302,7 +321,19 @@ def get_front_month(
     year = current_date.year
     month = current_date.month
 
-    if cycle == "quarterly":
+    if cycle in _CYCLE_MONTHS:
+        # Named cycle: find nearest delivery month >= current month
+        valid_months = _CYCLE_MONTHS[cycle]
+        candidate_month = None
+        candidate_year = year
+        for vm in valid_months:
+            if vm >= month:
+                candidate_month = vm
+                break
+        if candidate_month is None:
+            candidate_year = year + 1
+            candidate_month = valid_months[0]
+    elif cycle == "quarterly":
         # Find the nearest quarterly month >= current month
         quarterly_months = [3, 6, 9, 12]
         candidate_month = None
