@@ -829,8 +829,36 @@ class PaperTraderV4:
         try:
             self._logger.info("--- Cycle %s ---", self.scan_count)
 
-            # IB auto-reconnect check (once per cycle)
+            # IB nightly disconnect: proactively disconnect API during TWS
+            # server reset window to prevent "Unrecognized Username" auth loop.
+            # TWS disconnects ~04:30-06:30 CET; API connection during re-login
+            # interferes with TWS authentication (IBC issue #251).
+            in_reset_window = False
             if self._ib_executor is not None:
+                from zoneinfo import ZoneInfo
+
+                local_hour = datetime.now(tz=ZoneInfo("Europe/Berlin")).hour
+                in_reset_window = 4 <= local_hour < 7  # 04:00-06:59 CET
+                if in_reset_window:
+                    if self._ib_executor.is_connected:
+                        self._logger.info("IB nightly reset window (04-07 CET) — disconnecting API")
+                        try:
+                            self._ib_executor._connector.disconnect()
+                        except Exception:
+                            self._logger.debug("IB disconnect error", exc_info=True)
+                        if not getattr(self, "_nightly_disconnect_notified", False):
+                            self.telegram.send(
+                                "<b>IB NIGHTLY PAUSE</b>\n\n"
+                                "API disconnected for TWS server reset window (04-07 CET).\n"
+                                "Will reconnect automatically after 07:00."
+                            )
+                            self._nightly_disconnect_notified = True
+                # Outside reset window — clear notification flag
+                elif getattr(self, "_nightly_disconnect_notified", False):
+                    self._nightly_disconnect_notified = False
+
+            # IB auto-reconnect check (once per cycle, skip during reset window)
+            if self._ib_executor is not None and not in_reset_window:
                 was_connected = self._ib_executor.is_connected
                 now_connected = self._ib_executor.ensure_connected()
                 if was_connected and not now_connected:
