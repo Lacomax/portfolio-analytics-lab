@@ -676,7 +676,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: Most futures trade every month (`monthly`) or every quarter (`quarterly`). COMEX Micro Gold (MGC) and Silver (SIL) only trade even months: Feb, Apr, Jun, Aug, Oct, Dec.
 - **Prevention**: Use `roll_cycle="bimonthly_even"` in the futures registry for MGC and SIL. The roll logic must skip odd months when calculating the next contract expiry. `get_next_expiry(bimonthly_even)` returns the next even month's expiry.
 - **v3.68.0 bug**: MGC was configured as `monthly`, so the roll calculator generated a March contract (MGCJ26) which doesn't exist. IB rejected the contract qualification, and the scanner silently skipped MGC every cycle.
-- **Rule**: When adding a new futures contract to the registry, verify its delivery/expiry months on the exchange website. Common patterns: `monthly` (most), `quarterly` (index futures), `bimonthly_even` (COMEX metals).
+- **Rule**: When adding a new futures contract to the registry, verify its delivery/expiry months on the exchange website. Common patterns: `monthly` (most), `quarterly` (index futures), `bimonthly_even` (COMEX metals), `cbot_grain` (HKNUZ), `cbot_soybean` (FHKNQUX).
 
 ## 81. WQL/WMI Backslash Escape in Process Search (v3.70.0)
 
@@ -1450,7 +1450,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - [ ] IB futures `avgCost` divided by multiplier before storing as `entry_price`?
 - [ ] Board lot markets (.T, .HK): shares rounded UP to 100, then checked against max position value?
 - [ ] IB protective stop orders use TIF=GTC (not DAY)?
-- [ ] Futures registry `roll_cycle` matches actual exchange delivery months (monthly/quarterly/bimonthly_even)?
+- [ ] Futures registry `expiry_cycle` matches actual exchange delivery months (monthly/quarterly/bimonthly_even/cbot_grain/cbot_soybean)?
 - [ ] IB Error 201 on stop placement triggers software-stop fallback?
 - [ ] New slow tests (>5s) marked with `@pytest.mark.slow`?
 - [ ] DTZ changes: all downstream datetime comparisons have tz normalization guards?
@@ -1902,3 +1902,11 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: Position sizer enforces `max_position_pct` (15% of equity) as notional cap, but for margin-based instruments (futures, CFDs) the notional is the margin cost — not the actual dollar risk. A single MGC-FUT contract costs $1,500 margin (passes 15% check on $10K) but with CARVER's 4.5x ATR stop, the dollar risk at stop was $2,181 (21.8% of equity). No filter caught this because position sizing checks max notional exposure, not max risk.
 - **Fix**: Added `max_risk_at_stop_pct: 5.0` config + entry filter in `entry_pipeline.py` after shares/multiplier are finalized. Formula: `abs(entry - stop) * shares * multiplier > equity * max_risk_pct / 100`. Also tightened CARVER futures stop via `market_overrides.futures.stop_atr_minimum: 2.5` (was inheriting global 4.5).
 - **Rule**: Position size (notional/margin) and position risk (dollar loss at stop) are DIFFERENT things. Both must be capped. Margin-based instruments can have small notional but large risk when ATR stops are wide. Always validate both dimensions before entry.
+
+## 165. CBOT Grain Futures Wrong Delivery Cycle Causes IB Error 200 (v3.120.0)
+
+- **Pattern**: ZC-FUT (Corn) and ZW-FUT (Wheat) had `expiry_cycle: monthly` in `symbol_registry.json`, but CBOT grains only deliver in specific months (H/K/N/U/Z = Mar/May/Jul/Sep/Dec). `get_front_month()` with `monthly` cycle returned April 2026 for ZC — a nonexistent contract — causing IB Error 200 "No security definition found". Similarly, ZS-FUT (Soybeans) was `monthly` but only delivers in F/H/K/N/Q/U/X months.
+- **Severity**: HIGH — IB rejects the contract qualification, blocking all entries for the affected future. No fallback — the symbol is silently skipped every scan cycle until the current month happens to align with a real delivery month.
+- **Fix**: New named delivery-month schedules in `futures_roll.py`: `_CYCLE_MONTHS = {"cbot_grain": [3,5,7,9,12], "cbot_soybean": [1,3,5,7,8,9,11]}`. `get_front_month()` and `get_next_contract_month()` look up named cycles before falling through to generic monthly/quarterly logic. Symbol registry updated: ZC/ZW → `cbot_grain`, ZS → `cbot_soybean`.
+- **Rule**: When adding futures to the registry, verify the delivery/expiry months on the exchange website. Not all futures are monthly or quarterly. CBOT grains, softs (KC, CT, SB), and meats (HE, LE) all have non-standard delivery schedules. Using `monthly` for a non-monthly future generates phantom contract months that IB will reject. Common cycles: `monthly` (most), `quarterly` (HMUZ, equity indexes), `bimonthly_even` (COMEX micro metals), `cbot_grain` (HKNUZ), `cbot_soybean` (FHKNQUX).
+- **Related**: Bug #80 (MGC bimonthly_even cycle), Bug #153 (CBOT grain wrong expiry rule).

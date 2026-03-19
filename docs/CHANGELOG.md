@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.120.0 (2026-03-19) — CBOT grain delivery cycles + /status IB column fix
+
+### Added
+- **Named delivery-month schedules**: New `_CYCLE_MONTHS` dict in `futures_roll.py` supports `cbot_grain` (HKNUZ = Mar/May/Jul/Sep/Dec) and `cbot_soybean` (FHKNQUX = Jan/Mar/May/Jul/Aug/Sep/Nov) cycles. `get_front_month()` and `get_next_contract_month()` now resolve correct delivery months for non-monthly futures.
+- +1 test: `/status` IB column visible with historical IB trades when IB is off
+
+### Fixed
+- **CBOT grain `expiry_cycle` was `monthly`**: ZC-FUT (Corn) and ZW-FUT (Wheat) had `expiry_cycle: monthly`, so `get_front_month()` returned April 2026 — a nonexistent ZC contract — causing IB Error 200 (No security definition found). Changed to `cbot_grain`. ZS-FUT (Soybeans) changed from `monthly` to `cbot_soybean`.
+- **`/status` IB column hidden when IB off**: IB column vanished entirely when heartbeat had no `ib_executor` section (IB turned off), hiding historical trade stats, P&L, and win rate. Now gates on `has_ib_data = ib_hb is not None or bool(ib_trades_list)` — column shows whenever historical IB trades exist. Trade collection moved before the column gate.
+
+### Files
+- `src/core/futures_roll.py` (named delivery-month schedules)
+- `src/core/futures_registry.py` (parity update)
+- `data/symbol_registry.json` (ZC/ZW/ZS cycle fix)
+- `src/telegram/commands_basic.py` (/status IB column fix)
+- `tests/test_telegram_commands_basic.py` (+1 test)
+
 ## v3.119.0 (2026-03-18) — Risk-at-stop cap + CARVER futures stop + /positions IB fix
 
 ### Added

@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **162 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **165 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -157,7 +157,7 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (15 modules, incl ib_executor + reconciler) |
 | `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
-| `src/core/futures_roll.py` | Auto-roll logic (4 expiry rules) |
+| `src/core/futures_roll.py` | Auto-roll logic (8 expiry rules + named delivery cycles) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
 | `src/signals/carry_scorer.py` | Forex carry + cross-asset momentum scorer (±30, all 39 pairs) |
 | `src/signals/forex_scorer.py` | Forex scorer (Template Method, carry overlay + 0.5x technical) |
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-17**: v3.118.5 — IB fill price normalization (fx_rate conversion for local-currency fills, reconciler uses paper entry_price). 6 IB bugs fixed: entry polls 10s+real commission, EU stocks GTC TIF, whatIf Warning 2161, exit commission aggregated. /slippage filters corrupted data.
 **2026-03-18**: v3.118.6 — IB FAILED entries excluded from IB P&L. Trades with `ib_execution.status == "FAILED"` were counting as real IB trades in /status, /trades, /daily, /metrics, /slippage, and dashboard.
 **2026-03-18**: v3.119.0 — Risk-at-stop cap (`max_risk_at_stop_pct: 5.0`), CARVER futures stop tightened (4.5→2.5 ATR), /positions IB fill price fix.
+**2026-03-19**: v3.120.0 — CBOT grain delivery cycles (`cbot_grain`/`cbot_soybean` named schedules in futures_roll.py). ZC/ZW/ZS had `monthly` cycle causing IB Error 200 on phantom contract months. /status IB column now shows with historical trades even when IB is off.
 
 ---
 
@@ -342,7 +342,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 164-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 165-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -403,6 +403,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 56. **IB disconnected heartbeat data loss (v3.117.6)**: `state_manager` overwrote last-known IB data with empty on fresh+disconnected write. `ib_status` only preserved data for stale/connected, not disconnected. When preserving data across connection states, handle ALL transitions (connected->stale AND connected->disconnected). Test all three states.
 57. **Peak equity ratchet trap (v3.118.0)**: Drawdown must use initial_capital reference, not peak_equity. Realized equity = initial_capital + sum(closed trade P&L - fees). Unrealized P&L excluded. Peak equity ratchet causes profitable portfolios to hit -10% drawdown halt after a winning streak correction, even when still above initial capital.
 58. **IB FAILED trades in IB P&L column (v3.118.6)**: `t.get("ib_execution")` is truthy for `{"status": "FAILED"}`. All IB trade collectors must add `and t["ib_execution"].get("status") != "FAILED"`. The heat check correctly used `status == "OPEN"` but P&L/trade counts didn't.
+59. **CBOT grain wrong delivery cycle (v3.120.0)**: ZC/ZW/ZS had `expiry_cycle: monthly` but only deliver in specific months (grains: HKNUZ, soybeans: FHKNQUX). `get_front_month()` returned phantom months (e.g., April ZC) → IB Error 200. Always verify delivery months on exchange website when adding futures.
 
 ---
 
