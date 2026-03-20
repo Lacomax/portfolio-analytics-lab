@@ -126,7 +126,12 @@ class ExitPipeline:
                 self._logger.debug("IB stop synced: %s -> %.2f", symbol, position.stop_loss)
 
     def _sync_ib_exit(
-        self, symbol: str, position: Position, reason: str, exit_price: float
+        self,
+        symbol: str,
+        position: Position,
+        reason: str,
+        exit_price: float,
+        portfolio_name: str = "",
     ) -> None:
         """Notify IB executor when an IB-backed position is closed.
 
@@ -165,20 +170,60 @@ class ExitPipeline:
             position.ib_execution["exit_paper_price"] = exit_price
             position.ib_execution["exit_commission"] = ib_result.commission
             position.ib_execution["exit_reason"] = reason
+            _slip = (ib_result.fill_price or exit_price) - exit_price
             self._logger.info(
                 "IB exit synced: %s reason=%s ib_fill=%.4f paper=%.4f slippage=%.4f",
                 symbol,
                 reason,
                 ib_result.fill_price or 0.0,
                 exit_price,
-                (ib_result.fill_price or exit_price) - exit_price,
+                _slip,
             )
+            # Notify IB exit via Telegram
+            try:
+                _ib_entry = position.ib_execution.get("fill_price", position.entry_price)
+                _ib_pnl = (
+                    ((ib_result.fill_price or exit_price) - _ib_entry)
+                    * position.shares
+                    * position.multiplier
+                )
+                if position.direction == "short":
+                    _ib_pnl = -_ib_pnl
+                add_exit_notification(
+                    f"IB {portfolio_name}" if portfolio_name else "IB",
+                    symbol,
+                    _ib_pnl,
+                    (_ib_pnl / (position.entry_price * position.shares * position.multiplier) * 100)
+                    if position.entry_price > 0
+                    else 0,
+                    reason,
+                    _ib_entry,
+                    ib_result.fill_price or exit_price,
+                    position.direction,
+                    entry_time=position.entry_time.isoformat() if position.entry_time else "",
+                )
+            except Exception as e:
+                self._logger.debug("IB exit notification error: %s", e)
         else:
             self._logger.warning(
                 "IB exit failed for %s: %s (paper exit proceeds)",
                 symbol,
                 ib_result.error,
             )
+            # Notify IB exit failure via Telegram
+            try:
+                add_exit_notification(
+                    f"IB {portfolio_name}" if portfolio_name else "IB",
+                    symbol,
+                    0,
+                    0,
+                    f"IB EXIT FAILED: {ib_result.error}",
+                    position.entry_price,
+                    exit_price,
+                    position.direction,
+                )
+            except Exception as e:
+                self._logger.debug("IB exit failure notification error: %s", e)
 
     def _queue_ib_close_request(self, symbol: str, reason: str) -> None:
         """Write a deferred close request to ib_close_requests.json."""
@@ -231,7 +276,7 @@ class ExitPipeline:
             return False
 
         # Sync IB exit for ALL exit paths (ROLL, SECTOR_MOVE, MANUAL, etc.)
-        self._sync_ib_exit(symbol, position, reason, price)
+        self._sync_ib_exit(symbol, position, reason, price, portfolio.name)
 
         # Commission using core (paper estimate)
         commission = calculate_commission(

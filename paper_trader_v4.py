@@ -1066,6 +1066,21 @@ class PaperTraderV4:
                                                 "current_stop": _ib_stop,
                                                 "status": "OPEN",
                                             }
+                                            # Notify IB entry success
+                                            _slip = (ib_result.fill_price or _ib_entry) - _ib_entry
+                                            _comm = ib_result.commission or 0
+                                            self.telegram.send(
+                                                f"<b>IB ENTRY</b> {symbol}\n\n"
+                                                f"Portfolio: {pname.upper()}\n"
+                                                f"Direction: {_ib_direction.upper()}\n"
+                                                f"Shares: {ib_result.fill_shares or _ib_shares}\n"
+                                                f"Fill: ${ib_result.fill_price or _ib_entry:.4f}"
+                                                f" (paper ${_ib_entry:.4f},"
+                                                f" slip ${_slip:+.4f})\n"
+                                                f"Commission: ${_comm:.2f}\n"
+                                                f"Stop: ${_ib_stop:.4f}\n"
+                                                f"Target: ${_ib_target:.4f}"
+                                            )
                                         elif pos and not ib_result.success:
                                             pos.ib_execution = {
                                                 "status": "FAILED",

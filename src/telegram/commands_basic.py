@@ -458,9 +458,14 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             _suf2 = {"FUT": "-FUT", "CASH": "-FX", "CFD": "-CFD"}.get(sec_type, "")
             sym = f"{raw_sym}{_suf2}"
             # STK: match IB raw symbol to paper Yahoo symbol (e.g. SHEL → SHEL.L)
+            # LSE multi-part symbols: IB uses dots (BT.A) but Yahoo uses dashes (BT-A.L)
             if not _suf2:
+                _raw_dash = raw_sym.replace(".", "-")  # BT.A → BT-A
                 for paper_sym in list(all_positions.keys()):
-                    if paper_sym.startswith(f"{raw_sym}.") or paper_sym == raw_sym:
+                    if (
+                        paper_sym.startswith((f"{raw_sym}.", f"{_raw_dash}."))
+                        or paper_sym == raw_sym
+                    ):
                         sym = paper_sym
                         break
             if sym not in all_positions:
