@@ -346,6 +346,14 @@ async def cmd_close(
                 return
             portfolios_to_check = [target_portfolio]
 
+        # Try exact match first, then suffix expansion for truncated /status names
+        # (e.g. user types "USDCAD" but position is "USDCAD-FX", or "MET" for "MET-FUT")
+        _suffix_candidates = [symbol]
+        if not any(symbol.endswith(s) for s in ("-FX", "-FUT", "-CFD", "-USD")):
+            _suffix_candidates.extend(
+                [f"{symbol}-FX", f"{symbol}-FUT", f"{symbol}-CFD", f"{symbol}-USD"]
+            )
+
         for pname in portfolios_to_check:
             pdata = portfolios_dict.get(pname, {})
             positions = pdata.get("position_details", [])
@@ -355,11 +363,11 @@ async def cmd_close(
             for pos in positions:
                 pos_symbol = pos.get("symbol")
                 logger.info(f"Comparing {pos_symbol!r} == {symbol!r} -> {pos_symbol == symbol}")
-                if pos_symbol == symbol:
+                if pos_symbol in _suffix_candidates:
                     closed.append(
                         {
                             "portfolio": pname.upper(),
-                            "symbol": symbol,
+                            "symbol": pos_symbol,  # Use actual symbol, not user input
                             "direction": pos.get("direction", "long"),
                             "shares": pos.get("shares", 0),
                             "entry_price": pos.get("entry_price", 0),
