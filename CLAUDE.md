@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **165 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **166 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-18**: v3.118.6 — IB FAILED entries excluded from IB P&L. Trades with `ib_execution.status == "FAILED"` were counting as real IB trades in /status, /trades, /daily, /metrics, /slippage, and dashboard.
 **2026-03-18**: v3.119.0 — Risk-at-stop cap (`max_risk_at_stop_pct: 5.0`), CARVER futures stop tightened (4.5→2.5 ATR), /positions IB fill price fix.
 **2026-03-19**: v3.120.0 — CBOT grain delivery cycles (`cbot_grain`/`cbot_soybean` named schedules in futures_roll.py). ZC/ZW/ZS had `monthly` cycle causing IB Error 200 on phantom contract months. /status IB column now shows with historical trades even when IB is off.
+**2026-03-20**: v3.120.1 — IB entry/exit Telegram notifications (fill price, slippage, commission). /status LSE dot-dash symbol mismatch fix (IB `BT.A` vs Yahoo `BT-A.L` showing as duplicate rows).
 
 ---
 
@@ -342,7 +342,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 165-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 166-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

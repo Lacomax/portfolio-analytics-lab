@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.120.1 (2026-03-20) — IB entry/exit Telegram notifications + /status LSE symbol fix
+
+### Added
+- **IB entry success Telegram notification**: When `executor: both` IB entry succeeds, sends Telegram message with fill price, slippage vs paper price, commission, stop, and target. Previously only IB entry failures were notified — successes were silent, leaving user unaware of actual IB execution details.
+- **IB exit Telegram notifications**: IB exit success sends Telegram via `add_exit_notification` with portfolio "IB {portfolio_name}". IB exit failure sends notification so user knows paper exit proceeded but IB position may be orphaned.
+
+### Fixed
+- **`/status` LSE dot-dash symbol mismatch**: IB uses dots in symbols (e.g., `BT.A`) but Yahoo uses dashes (e.g., `BT-A.L`). `/status` position matching failed to merge these, showing duplicate rows (one from paper state, one from IB). Added `raw_sym.replace(".", "-")` conversion when matching IB positions to paper positions. Same root cause as bug pattern #46 (flatten_position Yahoo vs IB symbol).
+
+### Files
+- `paper_trader_v4.py` (IB entry success notification)
+- `src/paper_trading/exit_pipeline.py` (IB exit success/fail notifications, `_sync_ib_exit` accepts `portfolio_name`)
+- `src/telegram/commands_basic.py` (`/status` LSE dot-dash matching)
+
 ## v3.120.0 (2026-03-19) — CBOT grain delivery cycles + /status IB column fix
 
 ### Added
