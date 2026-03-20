@@ -22,7 +22,7 @@ class PositionConfig:
     max_international: int = 7
     max_crypto_weekend: int = 0
     max_futures: int = 4
-    max_forex: int = 3
+    max_forex: int = 0
     max_cfds: int = 3
     min_position_value: float = 200.0
     commission_threshold_pct: float = 1.5

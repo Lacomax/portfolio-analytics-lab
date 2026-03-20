@@ -701,7 +701,7 @@ class TestEntryFiltersPools:
     def test_config_has_max_futures_forex(self):
         tc = TradingConfig()
         assert tc.positions.max_futures == 4
-        assert tc.positions.max_forex == 3
+        assert tc.positions.max_forex == 0
 
     def test_forex_limits_frozen(self):
         fl = ForexLimits()
@@ -736,7 +736,7 @@ class TestConfigSync:
     def test_config_py_has_max_forex(self):
         pc = PositionConfig(max_total=10, max_stocks=9, max_crypto=4, max_position_pct=20.0)
         assert hasattr(pc, "max_forex")
-        assert pc.max_forex == 3
+        assert pc.max_forex == 0
 
     def test_config_py_has_forex_config(self):
         fc = ForexConfig()

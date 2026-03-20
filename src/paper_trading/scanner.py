@@ -546,6 +546,10 @@ class Scanner:
         if self.config.positions.max_crypto <= 0:
             symbols = [s for s in symbols if not is_crypto(s)]
 
+        # Skip forex entirely when max_forex=0 (IDEALPRO $25K minimum too high)
+        if self.config.positions.max_forex <= 0:
+            symbols = [s for s in symbols if not is_forex(s)]
+
         if not symbols:
             self._logger.warning("No symbols in validated_symbols")
             return []

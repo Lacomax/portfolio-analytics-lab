@@ -288,7 +288,7 @@ class Config:
             max_international=p.get("max_international", 7),
             max_crypto_weekend=p.get("max_crypto_weekend", 0),
             max_futures=p.get("max_futures", 4),
-            max_forex=p.get("max_forex", 3),
+            max_forex=p.get("max_forex", 0),
             max_cfds=p.get("max_cfds", 3),
             min_position_value=p.get("min_position_value", 200.0),
             commission_threshold_pct=p.get("commission_threshold_pct", 1.5),

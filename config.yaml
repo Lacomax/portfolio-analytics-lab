@@ -12,7 +12,7 @@ positions:
   max_crypto: 0              # Maximum crypto positions (EU IB: no spot crypto trading)
   max_crypto_weekend: 0      # Maximum crypto weekend (2026-01-22: reverted, weekend WR=0%)
   max_futures: 4             # Maximum non-crypto futures positions (separate pool)
-  max_forex: 3               # Maximum forex positions (separate pool)
+  max_forex: 0               # Maximum forex positions (IDEALPRO $25K minimum too high for $10K portfolios)
   max_cfds: 3                # Maximum CFD index positions (separate pool)
   max_position_pct: 0.15     # Maximum % of equity per position (15%)
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)

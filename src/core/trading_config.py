@@ -46,7 +46,7 @@ class PositionLimits:
     max_crypto: int = 0
     max_crypto_weekend: int = 0
     max_futures: int = 4
-    max_forex: int = 3
+    max_forex: int = 0
     max_cfds: int = 3
     max_position_pct: float = 15.0  # percentage (15 = 15%)
     min_position_value: float = 200.0  # reject positions below this USD value
@@ -851,7 +851,7 @@ class TradingConfig:
             max_crypto=pos_raw.get("max_crypto", 0),
             max_crypto_weekend=pos_raw.get("max_crypto_weekend", 0),
             max_futures=pos_raw.get("max_futures", 4),
-            max_forex=pos_raw.get("max_forex", 3),
+            max_forex=pos_raw.get("max_forex", 0),
             max_cfds=pos_raw.get("max_cfds", 3),
             max_position_pct=_safe_pct_convert(pos_raw.get("max_position_pct", 0.15)),
             min_position_value=pos_raw.get("min_position_value", 200.0),

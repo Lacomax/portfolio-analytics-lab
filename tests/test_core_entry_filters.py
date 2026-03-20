@@ -57,6 +57,13 @@ def make_config_crypto(**kwargs) -> TradingConfig:
     return make_config(**kwargs)
 
 
+def make_config_forex(**kwargs) -> TradingConfig:
+    """Wrapper: allow forex entries by default so scoring tests aren't blocked by max_forex=0."""
+    if "positions" not in kwargs:
+        kwargs["positions"] = PositionLimits(max_forex=3)
+    return make_config(**kwargs)
+
+
 # =============================================================================
 # Individual Filter Functions
 # =============================================================================
@@ -1413,7 +1420,7 @@ class TestForexMinScoreScaling:
         """Forex score=23 should pass CON (min_score=45, scaled to 22)."""
         signal = make_signal(symbol="EURUSD-FX", score=23, risk_reward=2.0, efficiency_ratio=0.35)
         snap = make_snapshot(open_symbols=[])
-        config = make_config()
+        config = make_config_forex()
         result = can_enter_conservative(signal, snap, config)
         assert result.can_enter
 
@@ -1421,7 +1428,7 @@ class TestForexMinScoreScaling:
         """Forex score=21 should fail CON (min_score=45, scaled to 22)."""
         signal = make_signal(symbol="EURUSD-FX", score=21, risk_reward=2.0, efficiency_ratio=0.35)
         snap = make_snapshot(open_symbols=[])
-        config = make_config()
+        config = make_config_forex()
         result = can_enter_conservative(signal, snap, config)
         assert not result.can_enter
 
@@ -1437,7 +1444,7 @@ class TestForexMinScoreScaling:
         """Forex score=23 should pass SMART (min_score=45, scaled to 22)."""
         signal = make_signal(symbol="GBPUSD-FX", score=23, risk_reward=2.0, efficiency_ratio=0.35)
         snap = make_snapshot(open_symbols=[])
-        config = make_config()
+        config = make_config_forex()
         result = can_enter_smart(signal, snap, config)
         assert result.can_enter
 
@@ -1445,6 +1452,6 @@ class TestForexMinScoreScaling:
         """Forex score=23 should pass CARVER (min_score=45, scaled to 22)."""
         signal = make_signal(symbol="USDJPY-FX", score=23, risk_reward=2.0, efficiency_ratio=0.35)
         snap = make_snapshot(open_symbols=[])
-        config = make_config()
+        config = make_config_forex()
         result = can_enter_carver(signal, snap, config)
         assert result.can_enter

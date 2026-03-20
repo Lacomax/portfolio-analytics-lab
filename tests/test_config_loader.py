@@ -184,7 +184,7 @@ _POSITION_DEFAULTS = [
     ("max_us_stocks", 2),
     ("max_international", 7),
     ("max_futures", 4),
-    ("max_forex", 3),
+    ("max_forex", 0),
     ("max_cfds", 3),
     ("min_position_value", 200.0),
 ]
