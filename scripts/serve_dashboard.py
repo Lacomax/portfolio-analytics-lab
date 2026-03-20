@@ -407,12 +407,27 @@ def collect_data() -> dict:
             if entry.ib_symbol not in ib_to_key_simple:
                 ib_to_key_simple[entry.ib_symbol] = key
 
+        # Build lookup: symbol → paper position fields for IB-backed positions
+        # Provides entry_time, stop_loss, target, trailing_stop for chart arrows + price lines
+        _ib_paper_data: dict[str, dict] = {}
+        for _pk in ("conservative", "hybrid", "smart", "carver", "max"):
+            for _pp in portfolios.get(_pk, {}).get("position_details", []):
+                _ib_ex = _pp.get("ib_execution") if isinstance(_pp, dict) else None
+                if _ib_ex and _ib_ex.get("status") == "OPEN":
+                    _ib_paper_data[_pp["symbol"]] = {
+                        "entry_time": _pp.get("entry_time", ""),
+                        "stop_loss": _pp.get("stop_loss", 0),
+                        "target": _pp.get("target", 0),
+                        "trailing_stop": _pp.get("trailing_stop", 0),
+                    }
+
         # Transform heartbeat positions to dashboard format
         for p in ib_positions_raw:
             shares = p.get("shares", 0)
             ib_sym = p.get("symbol", "")
             ib_ccy = p.get("currency", "")
             resolved = ib_to_key.get((ib_sym, ib_ccy)) or ib_to_key_simple.get(ib_sym, ib_sym)
+            _paper = _ib_paper_data.get(resolved, {})
             ib_positions.append(
                 {
                     "symbol": resolved,
@@ -425,6 +440,10 @@ def collect_data() -> dict:
                     "unrealized_pnl": p.get("unrealized_pnl", 0),
                     "sec_type": p.get("sec_type", "STK"),
                     "currency": p.get("currency", "USD"),
+                    "entry_time": _paper.get("entry_time", ""),
+                    "stop_loss": _paper.get("stop_loss", 0),
+                    "target": _paper.get("target", 0),
+                    "trailing_stop": _paper.get("trailing_stop", 0),
                 }
             )
 
