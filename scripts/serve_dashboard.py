@@ -416,9 +416,11 @@ def collect_data() -> dict:
                 if _ib_ex and _ib_ex.get("status") == "OPEN":
                     _ib_paper_data[_pp["symbol"]] = {
                         "entry_time": _pp.get("entry_time", ""),
+                        "entry_price": _pp.get("entry_price", 0),
                         "stop_loss": _pp.get("stop_loss", 0),
                         "target": _pp.get("target", 0),
                         "trailing_stop": _pp.get("trailing_stop", 0),
+                        "multiplier": _pp.get("multiplier", 1),
                     }
 
         # Transform heartbeat positions to dashboard format
@@ -428,14 +430,18 @@ def collect_data() -> dict:
             ib_ccy = p.get("currency", "")
             resolved = ib_to_key.get((ib_sym, ib_ccy)) or ib_to_key_simple.get(ib_sym, ib_sym)
             _paper = _ib_paper_data.get(resolved, {})
+            # Use paper entry_price + multiplier when available (IB avg_cost
+            # includes multiplier for futures — bug #51 — breaks heat calc)
+            _p_entry = _paper.get("entry_price") or p.get("avg_cost", 0)
+            _p_mult = _paper.get("multiplier", 1) or 1
             ib_positions.append(
                 {
                     "symbol": resolved,
                     "direction": "long" if shares > 0 else "short",
-                    "entry_price": p.get("avg_cost", 0),
+                    "entry_price": _p_entry,
                     "current_price": p.get("market_price", p.get("avg_cost", 0)),
                     "shares": abs(shares),
-                    "multiplier": 1,
+                    "multiplier": _p_mult,
                     "margin_cost": 0,
                     "unrealized_pnl": p.get("unrealized_pnl", 0),
                     "sec_type": p.get("sec_type", "STK"),
