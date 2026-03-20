@@ -242,7 +242,14 @@ class IBExecutor:
                     )
                     return True, f"Filled @ {fill_price:.4f} comm={commission:.2f}"
                 if trade.orderStatus.status in ("Cancelled", "Inactive", "ApiCancelled"):
-                    return False, f"Order rejected: {trade.orderStatus.status}"
+                    self._connector.ib.sleep(0.5)
+                    _reasons = [e.message for e in trade.log if e.message and e.errorCode > 0]
+                    _reason = (
+                        _reasons[-1].replace("<br>", " ").replace("<BR>", " ") if _reasons else ""
+                    )
+                    return False, f"Order rejected: {trade.orderStatus.status}" + (
+                        f": {_reason}" if _reason else ""
+                    )
 
             # Timeout — order may still fill later
             status = trade.orderStatus.status
@@ -533,11 +540,24 @@ class IBExecutor:
                         error=None,
                     )
                 if trade.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled"):
+                    # Brief wait for IB Error 201/etc to arrive (fires ~200ms after Inactive)
+                    self._connector.ib.sleep(0.5)
+                    # Extract rejection reason from trade log entries
+                    _reject_reasons = [
+                        e.message for e in trade.log if e.message and e.errorCode > 0
+                    ]
+                    _reason_str = _reject_reasons[-1] if _reject_reasons else ""
+                    # Clean up HTML tags from IB messages (e.g. <br>)
+                    _reason_str = _reason_str.replace("<br>", " ").replace("<BR>", " ")
+                    _error_msg = f"IB order {trade.orderStatus.status} for {symbol}" + (
+                        f": {_reason_str}" if _reason_str else ""
+                    )
                     logger.warning(
-                        "IB entry REJECTED: %s (status: %s, orderId=%s)",
+                        "IB entry REJECTED: %s (status: %s, orderId=%s, reason=%s)",
                         symbol,
                         trade.orderStatus.status,
                         trade.order.orderId,
+                        _reason_str or "unknown",
                     )
                     return ExecutorResult(
                         success=False,
@@ -545,7 +565,7 @@ class IBExecutor:
                         fill_shares=None,
                         commission=0.0,
                         order_ids={"parent": trade.order.orderId},
-                        error=f"IB order {trade.orderStatus.status} for {symbol}",
+                        error=_error_msg,
                     )
 
             # Timeout — order may still fill later
