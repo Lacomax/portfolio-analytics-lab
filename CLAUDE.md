@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-18**: v3.119.0 — Risk-at-stop cap (`max_risk_at_stop_pct: 5.0`), CARVER futures stop tightened (4.5→2.5 ATR), /positions IB fill price fix.
 **2026-03-19**: v3.120.0 — CBOT grain delivery cycles (`cbot_grain`/`cbot_soybean` named schedules in futures_roll.py). ZC/ZW/ZS had `monthly` cycle causing IB Error 200 on phantom contract months. /status IB column now shows with historical trades even when IB is off.
 **2026-03-20**: v3.120.1 — IB entry/exit Telegram notifications (fill price, slippage, commission). /status LSE dot-dash symbol mismatch fix (IB `BT.A` vs Yahoo `BT-A.L` showing as duplicate rows).
+**2026-03-20**: v3.120.2 — `/close` suffix expansion: truncated symbols from `/status` (e.g., `USDCAD` → `USDCAD-FX`) now auto-resolve via `-FX`/`-FUT`/`-CFD`/`-USD` suffix fallback.
 
 ---
 

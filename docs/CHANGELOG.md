@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.120.2 (2026-03-20) — /close suffix expansion for truncated symbols
+
+### Fixed
+- **`/close` failed on truncated symbols from `/status`**: `/status` truncates symbols to 6 chars for display (e.g., `USDCAD-FX` → `USDCAD`), so `/close USDCAD` failed with "No position found". Now if exact match fails, automatically tries appending `-FX`, `-FUT`, `-CFD`, `-USD` suffixes to find the real position. Close request uses the resolved full symbol (not user input). Same pattern covers `MET` → `MET-FUT`, `IBUS500` → `IBUS500-CFD`, etc.
+
+### Files
+- `src/telegram/commands_actions.py` (suffix expansion logic)
+
 ## v3.120.1 (2026-03-20) — IB entry/exit Telegram notifications + /status LSE symbol fix
 
 ### Added
