@@ -94,12 +94,12 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 
 ## Trading Rules (Critical)
 
-### Position Limits (Updated 2026-02-14)
+### Position Limits (Updated 2026-03-20)
 - **Max total**: 10 positions per portfolio
 - **Max stocks**: 9 (US: 2, International: 7)
 - **Max crypto**: 0 (EU IB: no spot crypto trading)
 - **Max futures**: 4 (CME, separate pool)
-- **Max forex**: 3 (major pairs, separate pool)
+- **Max forex**: 0 (IDEALPRO requires $25K minimum order — disabled for $10K portfolios)
 - **Max CFDs**: 3 (index CFDs, separate pool)
 - **Per position**: Max 15% of equity, min $200 value
 - **Min profit/fee ratio**: `min_profit_fee_ratio: 3.0` — expected target profit must be >= 3x round-trip commission
@@ -229,7 +229,7 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ## Validated Symbols (424 Total, 416 Active)
 
-US Stocks (110+4 ADRs), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. v3.85.0: 21 removed (Nordic/Korean). v3.92.0: 11 removed (10 .NS India + 6861.T), 4 India ADRs added (INFY/HDB/IBN/WIT). **Full list**: `data/validated_watchlist.json` (416 active, 8 crypto excluded from paper trader scan)
+US Stocks (110+4 ADRs), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. v3.85.0: 21 removed (Nordic/Korean). v3.92.0: 11 removed (10 .NS India + 6861.T), 4 India ADRs added (INFY/HDB/IBN/WIT). **Full list**: `data/validated_watchlist.json` (416 active, 8 crypto + 39 forex excluded from paper trader scan)
 
 ---
 
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-19**: v3.120.0 — CBOT grain delivery cycles (`cbot_grain`/`cbot_soybean` named schedules in futures_roll.py). ZC/ZW/ZS had `monthly` cycle causing IB Error 200 on phantom contract months. /status IB column now shows with historical trades even when IB is off.
 **2026-03-20**: v3.120.1 — IB entry/exit Telegram notifications (fill price, slippage, commission). /status LSE dot-dash symbol mismatch fix (IB `BT.A` vs Yahoo `BT-A.L` showing as duplicate rows).
 **2026-03-20**: v3.120.2 — `/close` suffix expansion: truncated symbols from `/status` (e.g., `USDCAD` → `USDCAD-FX`) now auto-resolve via `-FX`/`-FUT`/`-CFD`/`-USD` suffix fallback.
+**2026-03-20**: v3.121.0 — Forex trading disabled (`max_forex: 0`). IDEALPRO requires $25K minimum order size — impossible with $10K portfolios. 39 forex pairs skipped from scanner.
 
 ---
 

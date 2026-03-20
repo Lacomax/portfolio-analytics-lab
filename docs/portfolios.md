@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-03-18**: Reflects v3.119.0 (max_risk_at_stop_pct entry filter, CARVER futures stop_atr_minimum 2.5, /positions IB fill_price fix, IB FAILED trades excluded from P&L, futures expiry validator, mid-cycle heartbeat, IB always visible when stale, drawdown override, MAX stock thresholds relaxed, forex quality + entry scaling, per-portfolio kill switches, 424 total / 416 active validated symbols).
+**Updated 2026-03-20**: Reflects v3.121.0 (forex disabled — IDEALPRO $25K minimum, max_risk_at_stop_pct entry filter, CARVER futures stop_atr_minimum 2.5, /positions IB fill_price fix, IB FAILED trades excluded from P&L, futures expiry validator, mid-cycle heartbeat, IB always visible when stale, drawdown override, MAX stock thresholds relaxed, forex quality + entry scaling, per-portfolio kill switches, 424 total / 416 active validated symbols).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches. Each portfolio can independently route execution via `executor: paper | ib | both` in `config.yaml` (see [docs/configuration.md](configuration.md#unified-ib-executor-v3-1030)).
@@ -42,7 +42,7 @@ All portfolios share:
 | **International** | 7 | 55.8% WR - prioritized |
 | **Crypto** | 0 | EU IB: no spot crypto trading |
 | **Futures (CME)** | 4 | Separate pool, margin-based sizing |
-| **Forex** | 3 | Major pairs, separate pool |
+| **Forex** | 0 | IDEALPRO $25K min order — disabled |
 | **CFDs** | 3 | Index CFDs, separate pool |
 | **Per position** | Max 15% of equity | Min $200 value |
 

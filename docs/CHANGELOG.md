@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.121.0 (2026-03-20) — Forex trading disabled (IDEALPRO $25K minimum)
+
+### Changed
+- **Forex disabled**: `max_forex: 3` → `0`. IDEALPRO requires $25K minimum order size per trade — impossible with $10K paper portfolios. All 39 forex pairs are now skipped during scanner (same pattern as crypto skip). Forex scoring infrastructure (ForexScorer, carry_scorer, macro_scorer) remains for future use if capital increases.
+- **Config sync (4 files)**: `config.yaml`, `src/config/dataclasses.py`, `src/config/loader.py`, `src/core/trading_config.py` — all defaults updated to `max_forex: 0`.
+- **Scanner optimization**: `scanner.py` skips 39 forex pairs from Yahoo fetch when `max_forex == 0`, saving ~15s per scan cycle.
+
+### Files
+- `config.yaml`, `src/config/dataclasses.py`, `src/config/loader.py`, `src/core/trading_config.py` (4-file config sync)
+- `src/paper_trading/scanner.py` (forex skip logic)
+- `tests/test_config_loader.py`, `tests/test_core_entry_filters.py`, `tests/test_futures_forex.py` (5 tests updated, `make_config_forex()` helper)
+
 ## v3.120.2 (2026-03-20) — /close suffix expansion for truncated symbols
 
 ### Fixed

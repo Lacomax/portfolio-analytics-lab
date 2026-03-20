@@ -38,7 +38,7 @@ positions:
   max_international: 7        # Max international stock positions (55.8% WR - prioritized)
   max_crypto: 0               # Max crypto positions (EU IB: no spot crypto)
   max_futures: 4              # Max non-crypto futures positions (separate pool)
-  max_forex: 3                # Max forex positions (separate pool)
+  max_forex: 0                # Max forex positions (IDEALPRO $25K min — disabled)
   max_cfds: 3                 # Max CFD index positions (separate pool)
   max_position_pct: 0.15      # Max 15% equity per position
   min_position_value: 200     # Skip entries with position value < $200
