@@ -41,6 +41,7 @@ Composition example:
             return False, reason
 """
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -285,6 +286,9 @@ def check_risk_reward(
     """
     rr = signal.get("risk_reward", 0)
     threshold = crypto_min_rr if is_crypto_symbol else min_rr
+    # Reject NaN R:R — IEEE 754 NaN bypasses all comparisons (Bug Monkey H7)
+    if isinstance(rr, float) and math.isnan(rr):
+        return False, "NaN R:R"
     # Reject R:R <= 0 (invalid: target at or behind entry)
     if rr <= 0:
         return False, f"Invalid R:R ({rr:.2f})"

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import shutil
 import time
@@ -100,9 +101,10 @@ class StateManager:
 
     @staticmethod
     def safe_float(value: Any, default: float = 0.0) -> float:
-        """Safely convert value to float."""
+        """Safely convert value to float. Returns default for NaN (Bug Monkey C8)."""
         try:
-            return float(value) if value is not None else default
+            result = float(value) if value is not None else default
+            return default if math.isnan(result) else result
         except (ValueError, TypeError):
             return default
 

@@ -251,10 +251,11 @@ class IBExecutor:
                         f": {_reason}" if _reason else ""
                     )
 
-            # Timeout — order may still fill later
+            # Timeout — order NOT confirmed filled, report failure
+            # (Bug: Monkey H-IB1 — caller must not treat unconfirmed close as success)
             status = trade.orderStatus.status
             logger.warning("flatten %s: timeout after 10s (status=%s)", symbol, status)
-            return True, f"Order placed (status: {status})"
+            return False, f"Timeout (status: {status}) — order may still fill"
         except Exception as e:
             logger.error("flatten_position(%s) failed: %s", symbol, e, exc_info=True)
             return False, str(e)
@@ -568,16 +569,17 @@ class IBExecutor:
                         error=_error_msg,
                     )
 
-            # Timeout — order may still fill later
+            # Timeout — order may still fill later but we must NOT report success
+            # with a fake paper price (Bug: Monkey C5 — phantom fill corruption)
             status = trade.orderStatus.status
             logger.warning("IB entry %s: timeout after 10s (status=%s)", symbol, status)
             return ExecutorResult(
-                success=True,
-                fill_price=entry_price,  # fallback to paper price
-                fill_shares=float(qty),
+                success=False,
+                fill_price=None,
+                fill_shares=None,
                 commission=0.0,
                 order_ids={"parent": trade.order.orderId},
-                error=None,
+                error=f"Timeout after 10s (status={status})",
             )
         except Exception as e:
             logger.error("IB _execute_entry(%s) failed: %s", symbol, e, exc_info=True)

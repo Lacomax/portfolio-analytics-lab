@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import nullcontext
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -49,7 +49,13 @@ from src.core import (
     evaluate_exit,
     is_crypto,
 )
-from src.core.symbol_registry import get_price_in_usd, is_crypto_futures, is_forex, is_futures
+from src.core.symbol_registry import (
+    get_price_in_usd,
+    is_cfd_index,
+    is_crypto_futures,
+    is_forex,
+    is_futures,
+)
 from src.utils.automation import get_adaptive_atr_multiplier
 from src.utils.notification_queue import (
     add_exit_notification,
@@ -146,12 +152,14 @@ class ExitPipeline:
             return
 
         # Check market hours — derivatives (futures/forex/CFD) trade ~23h, skip check
+        # Bug Monkey C6: CFDs also trade ~23h, must skip calendar check
         if (
             self.calendar
             and not is_crypto(symbol)
             and not is_futures(symbol)
             and not is_forex(symbol)
             and not is_crypto_futures(symbol)
+            and not is_cfd_index(symbol)
             and not self.calendar.is_market_open(symbol)
         ):
             self._queue_ib_close_request(symbol, reason)
@@ -828,8 +836,21 @@ class ExitPipeline:
             if position.entry_time.tzinfo
             else position.entry_time.replace(tzinfo=UTC)
         )
-        hold_time = datetime.now(tz=UTC) - entry_time
+        now = datetime.now(tz=UTC)
+        hold_time = now - entry_time
         hold_hours = hold_time.total_seconds() / 3600
+        # Bug Monkey M-IB6: Subtract weekend hours for stocks to avoid
+        # premature Monday exits (Friday 3pm + 48h wall-clock = Sunday 3pm)
+        if not is_crypto_sym:
+            # Count full weekend days (Sat=5, Sun=6) in the hold period
+            weekend_days = 0
+            day = entry_time.date()
+            end_day = now.date()
+            while day <= end_day:
+                if day.weekday() in (5, 6):
+                    weekend_days += 1
+                day += timedelta(days=1)
+            hold_hours -= weekend_days * 24
         time_exit_min_profit = 1.0
         if hold_hours > max_hold_hours:
             pnl_pct = position.get_pnl_pct(current_price)

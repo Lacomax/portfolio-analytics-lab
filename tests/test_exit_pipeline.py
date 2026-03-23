@@ -662,14 +662,15 @@ class TestCheckMaxExits:
         assert result == "TIME_EXIT"
 
     def test_stock_time_exit_at_48h(self):
-        """Stock time exit after 48h (low profit)."""
+        """Stock time exit after 48h market time (low profit)."""
         portfolio = _make_portfolio("MAX")
+        # Use 97h to ensure >48h market time even with 2 weekend days subtracted
         pos = _make_position(
             symbol="MSFT",
             entry_price=400.0,
             shares=5,
             current_price=401.0,
-            entry_time=datetime.now(tz=UTC) - timedelta(hours=49),
+            entry_time=datetime.now(tz=UTC) - timedelta(hours=97),
             partial_exit_done=True,
         )
         portfolio.positions["MSFT"] = pos
@@ -1141,12 +1142,13 @@ class TestUpdateAllPositions:
     def test_max_portfolio_time_exit_in_loop(self):
         """MAX portfolio time exit is processed in update_all_positions."""
         portfolio = _make_portfolio("MAX")
+        # 97h ensures >48h market time even with 2 weekend days subtracted
         pos = _make_position(
             symbol="AAPL",
             entry_price=100.0,
             shares=10,
             current_price=100.5,
-            entry_time=datetime.now(tz=UTC) - timedelta(hours=49),
+            entry_time=datetime.now(tz=UTC) - timedelta(hours=97),
             partial_exit_done=True,
         )
         portfolio.positions["AAPL"] = pos

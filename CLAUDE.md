@@ -245,8 +245,8 @@ python daemon_watchdog.py --status && cat data/heartbeat_v4.json
 tail -20 data/v4_decisions.jsonl
 grep '"type":"SKIP"' data/v4_decisions.jsonl | tail -5
 
-# IB Live stop issues?
-tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
+# IB Live/sync issues?
+tail -100 logs/paper_trader_v4.log | grep "ORPHAN\|PROTECT\|SYNC\|reconcile"
 
 # Telegram debug (what was sent)?
 tail -50 data/telegram_sent.log
@@ -342,7 +342,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 166-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 167-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

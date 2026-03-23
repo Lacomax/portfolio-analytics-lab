@@ -21,6 +21,7 @@ Created: 2026-02-07
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -437,6 +438,9 @@ class Scanner:
                         continue
 
                     corr = combined["new"].corr(combined["existing"])  # pyright: ignore[reportArgumentType]
+                    # Bug Monkey M8: NaN correlation (zero-variance) must not pass
+                    if isinstance(corr, float) and math.isnan(corr):
+                        continue
                     if abs(corr) >= threshold:
                         return (
                             False,
@@ -501,6 +505,8 @@ class Scanner:
                     if len(combined) < MIN_CORRELATION_COMBINED:
                         continue
                     corr = combined["new"].corr(combined["existing"])  # pyright: ignore[reportArgumentType]
+                    if isinstance(corr, float) and math.isnan(corr):  # Bug Monkey M8
+                        continue
                     if abs(corr) >= threshold:
                         return False, f"Correlation with {existing_symbol} ({corr:.2f})"
                 except Exception as e:

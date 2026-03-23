@@ -520,6 +520,8 @@ class EntryPipeline:
             return EntryDecision(False, reason)
 
         snapshot = portfolio.to_snapshot(self.config)
+        vix = self._get_current_vix()
+        vix = vix if vix > 0 else 20.0
         return can_enter_conservative(
             signal=signal,
             snapshot=snapshot,
@@ -532,6 +534,7 @@ class EntryPipeline:
             max_per_sector=MAX_PER_SECTOR,
             max_leveraged=MAX_LEVERAGED_ETFS,
             leveraged_count=self._get_leveraged_count(portfolio),
+            vix_level=vix,
         )
 
     def can_enter_hybrid(
@@ -591,6 +594,8 @@ class EntryPipeline:
             return EntryDecision(False, reason)
 
         snapshot = portfolio.to_snapshot(self.config)
+        vix = self._get_current_vix()
+        vix = vix if vix > 0 else 20.0
         return can_enter_smart(
             signal=signal,
             snapshot=snapshot,
@@ -605,6 +610,7 @@ class EntryPipeline:
             max_leveraged=MAX_LEVERAGED_ETFS,
             leveraged_count=self._get_leveraged_count(portfolio),
             volume_avg_bars=VOLUME_AVG_BARS,
+            vix_level=vix,
         )
 
     def can_enter_carver(
@@ -625,6 +631,8 @@ class EntryPipeline:
             return EntryDecision(False, reason)
 
         snapshot = portfolio.to_snapshot(self.config)
+        vix = self._get_current_vix()
+        vix = vix if vix > 0 else 20.0
         return can_enter_carver(
             signal=signal,
             snapshot=snapshot,
@@ -637,6 +645,7 @@ class EntryPipeline:
             max_per_sector=MAX_PER_SECTOR,
             max_leveraged=MAX_LEVERAGED_ETFS,
             leveraged_count=self._get_leveraged_count(portfolio),
+            vix_level=vix,
         )
 
     def can_enter_max(
@@ -758,7 +767,7 @@ class EntryPipeline:
             signal["entry_price"] = entry_price
             signal["stop_loss"] = signal["stop_loss"] * fx_rate
             signal["target"] = signal["target"] * fx_rate
-            if signal.get("atr"):
+            if signal.get("atr") is not None:  # Bug Monkey H1: 0.0 is falsy
                 signal["atr"] = signal["atr"] * fx_rate
             if signal.get("signal_price"):
                 signal["signal_price"] = signal["signal_price"] * fx_rate
