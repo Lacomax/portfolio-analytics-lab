@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **166 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **167 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-20**: v3.120.1 — IB entry/exit Telegram notifications (fill price, slippage, commission). /status LSE dot-dash symbol mismatch fix (IB `BT.A` vs Yahoo `BT-A.L` showing as duplicate rows).
 **2026-03-20**: v3.120.2 — `/close` suffix expansion: truncated symbols from `/status` (e.g., `USDCAD` → `USDCAD-FX`) now auto-resolve via `-FX`/`-FUT`/`-CFD`/`-USD` suffix fallback.
 **2026-03-20**: v3.121.0 — Forex trading disabled (`max_forex: 0`). IDEALPRO requires $25K minimum order size — impossible with $10K portfolios. 39 forex pairs skipped from scanner.
+**2026-03-23**: v3.121.1 — `/status` IB column fix: LSE trailing-dot symbols (`AV.`, `BA.`, `BP.`, `NG.`, `RR.`) now correctly match paper positions via `rstrip(".")` before prefix comparison.
 
 ---
 

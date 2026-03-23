@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.121.1 (2026-03-23) — /status IB column LSE trailing-dot symbol fix
+
+### Fixed
+- **`/status` IB column missed LSE trailing-dot symbols**: IB reports some LSE symbols with a trailing dot (e.g., `AV.` for Aviva, `BA.` for BAE Systems). The `/status` matching code built `AV..` as prefix which never matched `AV.L`, causing duplicate rows (paper `AV.L` + IB `AV.`). Fix: `rstrip(".")` on IB raw symbol before constructing match prefix. Affects display only — `flatten_position`/reconciler use `parse_symbol()` from registry which already handles this correctly.
+
+### Files
+- `src/telegram/commands_basic.py` (`/status` trailing-dot fix)
+
 ## v3.121.0 (2026-03-20) — Forex trading disabled (IDEALPRO $25K minimum)
 
 ### Changed
