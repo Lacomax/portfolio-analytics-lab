@@ -459,11 +459,13 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             sym = f"{raw_sym}{_suf2}"
             # STK: match IB raw symbol to paper Yahoo symbol (e.g. SHEL → SHEL.L)
             # LSE multi-part symbols: IB uses dots (BT.A) but Yahoo uses dashes (BT-A.L)
+            # LSE trailing-dot symbols: IB reports AV., BA., BP., NG., RR. — strip before match
             if not _suf2:
-                _raw_dash = raw_sym.replace(".", "-")  # BT.A → BT-A
+                _raw_clean = raw_sym.rstrip(".")  # AV. → AV, BT.A → BT.A (only trailing)
+                _raw_dash = _raw_clean.replace(".", "-")  # BT.A → BT-A
                 for paper_sym in list(all_positions.keys()):
                     if (
-                        paper_sym.startswith((f"{raw_sym}.", f"{_raw_dash}."))
+                        paper_sym.startswith((f"{_raw_clean}.", f"{_raw_dash}."))
                         or paper_sym == raw_sym
                     ):
                         sym = paper_sym
