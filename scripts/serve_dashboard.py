@@ -369,6 +369,17 @@ def _refresh_live_prices(portfolios: dict, ib_positions: list) -> None:
         pdata["pnl_pct"] = (pdata["total_pnl"] / initial) * 100 if initial else 0
 
 
+def _count_consecutive_losses(trades: list) -> int:  # type: ignore[type-arg]
+    """Count consecutive losses from most recent trade backward."""
+    count = 0
+    for t in reversed(trades):
+        if _n(t.get("pnl"), 0) < 0:
+            count += 1
+        else:
+            break
+    return count
+
+
 # ── Collect all data ─────────────────────────────────────────────────────
 
 
@@ -495,10 +506,10 @@ def collect_data() -> dict:
             "wins": ib_wins,
             "losses": ib_losses,
             "win_rate": ib_wr,
-            "max_drawdown": 0,
+            "max_drawdown": max(0.0, (ib_commissions - ib_realized) / 100),  # dd% from $10K initial
             "total_commissions": ib_commissions,
             "open_positions": len(ib_positions),
-            "consecutive_losses": 0,
+            "consecutive_losses": _count_consecutive_losses(ib_trades),
             "cooling_until": None,
             "loss_times": [],
             "peak_equity": ib_equity,
