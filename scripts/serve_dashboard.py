@@ -539,7 +539,12 @@ def collect_data() -> dict:
             current_p = _n(pos.get("current_price"), 0)
             p_shares = _n(pos.get("shares"), 0)
             p_mult = _n(pos.get("multiplier"), 1)
-            if pos.get("direction", "long") == "long":
+            # IB positions: use TWS unrealized_pnl directly to avoid currency
+            # mismatch (entry_price=USD, market_price=local currency — bug #171)
+            ib_upnl = pos.get("unrealized_pnl")
+            if pname == "ib_live" and ib_upnl is not None:
+                computed_pnl = round(float(ib_upnl), 2)
+            elif pos.get("direction", "long") == "long":
                 computed_pnl = round((current_p - entry_p) * p_shares * p_mult, 2)
             else:
                 computed_pnl = round((entry_p - current_p) * p_shares * p_mult, 2)
