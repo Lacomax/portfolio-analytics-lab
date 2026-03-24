@@ -41,7 +41,7 @@ _POSITION_DATETIME_FIELDS = {"entry_time", "last_reset_time"}
 _TRADE_DATETIME_FIELDS = {"entry_time", "exit_time"}
 
 
-class ExitReason(str, Enum):
+class ExitReason(str, Enum):  # noqa: UP042
     """Canonical exit reason strings used across production and backtests."""
 
     STOP_LOSS = "STOP_LOSS"

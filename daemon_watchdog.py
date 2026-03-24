@@ -128,7 +128,7 @@ def _acquire_singleton_lock() -> bool:
         lock = None
 
     try:
-        ctx = lock if lock else __import__("contextlib").nullcontext()
+        ctx = lock or __import__("contextlib").nullcontext()
         with ctx:
             if PID_FILE.exists():
                 try:

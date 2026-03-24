@@ -87,7 +87,7 @@ CfdIndexSpec = SymbolEntry
 # =============================================================================
 
 
-class AssetType(str, Enum):
+class AssetType(str, Enum):  # noqa: UP042
     """Structured asset type classification."""
 
     CRYPTO_FUTURES = "crypto_futures"

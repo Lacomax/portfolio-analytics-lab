@@ -790,7 +790,7 @@ async def cmd_positions(
                 total_pnl += pnl
 
                 # Effective stop (trailing or fixed)
-                effective_stop = trailing_stop if trailing_stop else stop_loss
+                effective_stop = trailing_stop or stop_loss
 
                 # P&L at Stop Loss (multiplier-aware)
                 pnl_sl = 0

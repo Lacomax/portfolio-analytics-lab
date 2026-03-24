@@ -174,8 +174,8 @@ def get_ib_params(sym: str) -> dict[str, str]:
 
     # Stock
     if "." in sym:
-        suffix = sym.split(".")[-1]
-        base_symbol = sym.split(".")[0]
+        suffix = sym.rsplit(".", maxsplit=1)[-1]
+        base_symbol = sym.split(".", maxsplit=1)[0]
 
         if suffix == "L":
             base_symbol = base_symbol.replace("-", ".")

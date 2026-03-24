@@ -581,7 +581,7 @@ def get_market_group(symbol: str, leveraged_set: AbstractSet[str] | None = None)
 # =============================================================================
 
 
-class AssetType(str, Enum):
+class AssetType(str, Enum):  # noqa: UP042
     """Structured asset type classification."""
 
     CRYPTO_FUTURES = "crypto_futures"

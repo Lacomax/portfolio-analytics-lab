@@ -683,7 +683,7 @@ class Scanner:
                             max_position_pct = self.config.positions.max_position_pct
                             vix_adjustment = get_vix_adjustment()
                             max_position = equity * (max_position_pct / 100) * vix_adjustment
-                            signal_price = price if price else signal_obj.price
+                            signal_price = price or signal_obj.price
                             if signal_price > 0:
                                 price_usd = get_price_in_usd(signal_price, symbol)
                                 shares = max_position / price_usd

@@ -433,7 +433,7 @@ class PaperTraderV4:
                     yahoo_sym = ib_symbol_to_yahoo(
                         ib_sym, pos_data, self.validated_symbols, self._logger
                     )
-                    key = yahoo_sym if yahoo_sym else ib_sym
+                    key = yahoo_sym or ib_sym
                     ib_positions[key] = pos_data
 
                 from src.ib_live.reconciler import reconcile_positions

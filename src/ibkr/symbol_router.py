@@ -130,8 +130,8 @@ def parse_symbol(symbol: str) -> dict[str, str]:
     # --- Fallback for unregistered symbols (LSE-specific quirks) ---
 
     if "." in symbol:
-        suffix = symbol.split(".")[-1]
-        base_symbol = symbol.split(".")[0]
+        suffix = symbol.rsplit(".", maxsplit=1)[-1]
+        base_symbol = symbol.split(".", maxsplit=1)[0]
 
         if suffix == "L":
             # LSE: Yahoo uses hyphens but IB uses periods (BT-A.L → BT.A)

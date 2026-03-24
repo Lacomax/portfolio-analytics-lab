@@ -278,7 +278,7 @@ class MarketHours:
         else:
             next_close = datetime.combine(now.date(), close_time, tzinfo=UTC)
 
-        is_open = session.session_type not in [MarketSession.CLOSED]
+        is_open = session.session_type != MarketSession.CLOSED
 
         # Determine if trading is allowed
         trading_allowed = session.is_tradeable

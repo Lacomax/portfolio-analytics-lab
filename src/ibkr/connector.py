@@ -869,13 +869,13 @@ class IBKRConnector:
             # Extraer datos
             market_data = {
                 "symbol": symbol,
-                "bid": ticker.bid if ticker.bid else None,
-                "ask": ticker.ask if ticker.ask else None,
-                "last": ticker.last if ticker.last else None,
-                "close": ticker.close if ticker.close else None,
-                "volume": ticker.volume if ticker.volume else None,
-                "high": ticker.high if ticker.high else None,
-                "low": ticker.low if ticker.low else None,
+                "bid": ticker.bid or None,
+                "ask": ticker.ask or None,
+                "last": ticker.last or None,
+                "close": ticker.close or None,
+                "volume": ticker.volume or None,
+                "high": ticker.high or None,
+                "low": ticker.low or None,
                 "timestamp": datetime.now(tz=UTC),
             }
 

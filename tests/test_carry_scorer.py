@@ -34,7 +34,7 @@ from src.signals.carry_scorer import (
 # ---------------------------------------------------------------------------
 def _make_df(close_values: list[float] | np.ndarray, col_name: str = "Close") -> pd.DataFrame:
     """Build a minimal DataFrame with a Close column and DatetimeIndex."""
-    dates = pd.date_range(end="2026-03-01", periods=len(close_values), freq="B")
+    dates = pd.date_range(end="2026-02-27", periods=len(close_values), freq="B")
     return pd.DataFrame({col_name: close_values}, index=dates)
 
 

@@ -861,8 +861,8 @@ class HybridFetcher:
             elif "." in symbol:
                 # European/Asian stock
                 sec_type = "STK"
-                suffix = symbol.split(".")[-1]
-                base_symbol = symbol.split(".")[0]
+                suffix = symbol.rsplit(".", maxsplit=1)[-1]
+                base_symbol = symbol.split(".", maxsplit=1)[0]
 
                 # LSE symbols that need period suffix in IBKR
                 # (BP, BA need "BP.", "BA." but HSBA, RIO, BARC work without)
