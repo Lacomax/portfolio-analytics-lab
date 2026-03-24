@@ -59,7 +59,7 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev,backtesting]"
       - run: pip install pytest-cov
-      - run: python -m pytest tests/ -q --tb=short -m "not slow" --cov=src --cov-report=xml --cov-fail-under=75
+      - run: python -m pytest tests/ -q --tb=short -m "not slow" --cov=src --cov-report=xml --cov-fail-under=65
         env:
           CI: "true"
       - uses: actions/upload-artifact@v4

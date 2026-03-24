@@ -389,7 +389,7 @@ class ParquetCache:
                     df.to_parquet(
                         temp_path,
                         engine="pyarrow",
-                        compression=self.compression,  # pyright: ignore[reportArgumentType]
+                        compression=self.compression,  # pyright: ignore[reportCallIssue]
                         index=False,
                     )
 
