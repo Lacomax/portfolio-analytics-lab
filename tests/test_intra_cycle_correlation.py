@@ -36,13 +36,9 @@ def _make_ohlcv(
     """Create synthetic OHLCV DataFrame."""
     np.random.seed(seed)
     if trend == "up":
-        closes = (
-            base_price + np.linspace(0, 20, n_rows) + np.random.randn(n_rows) * noise
-        )
+        closes = base_price + np.linspace(0, 20, n_rows) + np.random.randn(n_rows) * noise
     elif trend == "down":
-        closes = (
-            base_price - np.linspace(0, 20, n_rows) + np.random.randn(n_rows) * noise
-        )
+        closes = base_price - np.linspace(0, 20, n_rows) + np.random.randn(n_rows) * noise
     else:
         closes = base_price + np.random.randn(n_rows) * noise
 
@@ -88,9 +84,7 @@ def _make_correlated_pair(n_rows: int = 60, correlation: float = 0.95, seed: int
                 "high": closes + np.abs(np_rng) * 1.5,
                 "low": closes - np.abs(np_rng) * 1.5,
                 "close": closes,
-                "volume": np.random.randint(1_000_000, 10_000_000, n_rows).astype(
-                    float
-                ),
+                "volume": np.random.randint(1_000_000, 10_000_000, n_rows).astype(float),
             },
             index=dates,
         )
@@ -122,9 +116,7 @@ def _make_uncorrelated_pair(n_rows: int = 60, seed: int = 42):
                 "high": closes + np.abs(np.random.randn(n_rows)) * 1.5,
                 "low": closes - np.abs(np.random.randn(n_rows)) * 1.5,
                 "close": closes,
-                "volume": np.random.randint(1_000_000, 10_000_000, n_rows).astype(
-                    float
-                ),
+                "volume": np.random.randint(1_000_000, 10_000_000, n_rows).astype(float),
             },
             index=dates,
         )
@@ -186,9 +178,7 @@ class TestIntraCycleCorrelation:
         portfolio = MagicMock()
         portfolio.positions = {}
 
-        can_enter, reason = scanner.check_correlation(
-            "AAPL", portfolio, additional_symbols=None
-        )
+        can_enter, reason = scanner.check_correlation("AAPL", portfolio, additional_symbols=None)
         assert can_enter is True
 
     def test_empty_additional_symbols(self):
@@ -197,9 +187,7 @@ class TestIntraCycleCorrelation:
         portfolio = MagicMock()
         portfolio.positions = {}
 
-        can_enter, reason = scanner.check_correlation(
-            "AAPL", portfolio, additional_symbols=[]
-        )
+        can_enter, reason = scanner.check_correlation("AAPL", portfolio, additional_symbols=[])
         assert can_enter is True
         assert "No existing" in reason
 
@@ -376,8 +364,7 @@ class TestIntraCycleCorrelation:
         )
         # Crypto uses 0.95 threshold; actual corr should be below 0.95
         assert can_enter is True, (
-            f"Expected entry allowed: actual_corr={actual_corr:.3f}, "
-            f"crypto_threshold=0.95"
+            f"Expected entry allowed: actual_corr={actual_corr:.3f}, crypto_threshold=0.95"
         )
 
 
@@ -391,9 +378,7 @@ class TestEntryPipelineCycleEntries:
 
     @patch("src.config.get_config")
     @patch("src.paper_trading.entry_pipeline.calculate_commission", return_value=1.0)
-    def test_cycle_entries_passed_to_correlation(
-        self, mock_commission, mock_get_config
-    ):
+    def test_cycle_entries_passed_to_correlation(self, mock_commission, mock_get_config):
         """check_base_entry_criteria passes cycle_entries to scanner.check_correlation."""
         from src.paper_trading.entry_pipeline import EntryPipeline
 
@@ -431,9 +416,7 @@ class TestEntryPipelineCycleEntries:
         portfolio.cash = 100000  # Plenty of cash
 
         cycle_entries = ["ETH-USD", "SOL-USD"]
-        pipeline.check_base_entry_criteria(
-            signal, portfolio, cycle_entries=cycle_entries
-        )
+        pipeline.check_base_entry_criteria(signal, portfolio, cycle_entries=cycle_entries)
 
         scanner.check_correlation.assert_called_once_with(
             "BTC-USD", portfolio, additional_symbols=cycle_entries
@@ -487,9 +470,7 @@ class TestEntryPipelineCycleEntries:
 
     @patch("src.config.get_config")
     @patch("src.paper_trading.entry_pipeline.calculate_commission", return_value=1.0)
-    def test_can_enter_conservative_forwards_cycle_entries(
-        self, mock_commission, mock_get_config
-    ):
+    def test_can_enter_conservative_forwards_cycle_entries(self, mock_commission, mock_get_config):
         """can_enter_conservative forwards cycle_entries to check_base_entry_criteria."""
         from src.paper_trading.entry_pipeline import EntryPipeline
 
@@ -541,6 +522,4 @@ class TestEntryPipelineCycleEntries:
         pipeline.check_base_entry_criteria.assert_called_once()
         call_args = pipeline.check_base_entry_criteria.call_args
         # cycle_entries is the 3rd positional arg
-        assert call_args[0][2] == ["MSFT"] or call_args[1].get("cycle_entries") == [
-            "MSFT"
-        ]
+        assert call_args[0][2] == ["MSFT"] or call_args[1].get("cycle_entries") == ["MSFT"]

@@ -339,9 +339,7 @@ class SimConfig:
             eod_close=False,  # Crypto trades 24/7
             position_size_pct=config.positions.max_position_pct,
             kelly_fraction=0.0,
-            momentum_bars=config.crypto.momentum_bars
-            if pf in ("smart", "max", "hybrid")
-            else 0,
+            momentum_bars=config.crypto.momentum_bars if pf in ("smart", "max", "hybrid") else 0,
             volume_multiplier=config.crypto.volume_multiplier
             if pf in ("smart", "max", "hybrid")
             else 0.0,
@@ -387,16 +385,12 @@ class SimConfig:
             partial_exit_pct=_market_partial_exit("us_stock"),
             partial_exit_fraction=config.smart.partial_exit_fraction,
             tiered_tier1_pct=tier1,
-            time_exit_hours=config.smart.max_hold_hours
-            if pf in ("smart", "hybrid")
-            else 0.0,
+            time_exit_hours=config.smart.max_hold_hours if pf in ("smart", "hybrid") else 0.0,
             eod_close=True,
             position_size_pct=config.positions.max_position_pct,
             kelly_fraction=0.0,
             momentum_bars=config.smart.momentum_bars if pf in ("smart", "max") else 0,
-            volume_multiplier=config.smart.volume_multiplier
-            if pf in ("smart", "max")
-            else 0.0,
+            volume_multiplier=config.smart.volume_multiplier if pf in ("smart", "max") else 0.0,
             stop_atr_minimum=_market_stop_atr_min("us_stock"),
         )
 
@@ -500,9 +494,7 @@ class SimConfig:
             position_size_pct=config.positions.max_position_pct,
             kelly_fraction=0.0,
             momentum_bars=config.smart.momentum_bars if pf in ("smart", "max") else 0,
-            volume_multiplier=config.smart.volume_multiplier
-            if pf in ("smart", "max")
-            else 0.0,
+            volume_multiplier=config.smart.volume_multiplier if pf in ("smart", "max") else 0.0,
             stop_atr_minimum=_market_stop_atr_min("leveraged"),
         )
 

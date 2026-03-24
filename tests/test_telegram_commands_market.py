@@ -138,9 +138,7 @@ SAMPLE_STATE = {
 
 
 @pytest.mark.asyncio
-async def test_cmd_signals_success(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
+async def test_cmd_signals_success(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_signals with valid signals data should display formatted output."""
     from src.telegram.commands_market import cmd_signals
 
@@ -162,9 +160,7 @@ async def test_cmd_signals_success(
 
 
 @pytest.mark.asyncio
-async def test_cmd_signals_no_data(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
+async def test_cmd_signals_no_data(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_signals with no signals file should show message."""
     from src.telegram.commands_market import cmd_signals
 
@@ -247,9 +243,7 @@ async def test_cmd_signals_closed_market_hidden(
 
 
 @pytest.mark.asyncio
-async def test_cmd_signals_fomc_warning(
-    mock_update, mock_context, mock_bot, mock_async_read_json
-):
+async def test_cmd_signals_fomc_warning(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_signals should show FOMC event warning on FOMC day."""
     from src.telegram.commands_market import cmd_signals
 
@@ -293,9 +287,7 @@ async def test_cmd_regime_global(mock_update, mock_context, mock_bot):
         sector_detector = MagicMock()
         sector_result = MagicMock()
         sector_result.value = "BULL"
-        sector_detector.get_sector_regime = MagicMock(
-            return_value=(sector_result, None)
-        )
+        sector_detector.get_sector_regime = MagicMock(return_value=(sector_result, None))
         mock_bot._get_sector_detector = MagicMock(return_value=sector_detector)
 
         with patch("src.telegram.commands_market.asyncio.to_thread") as mock_thread:
@@ -340,9 +332,7 @@ async def test_cmd_regime_symbol(mock_update, mock_context, mock_bot):
         ) as mock_show:
             await cmd_regime(mock_update, mock_context, mock_bot)
 
-        mock_show.assert_awaited_once_with(
-            mock_update, "AAPL", detector, sector_detector, mock_bot
-        )
+        mock_show.assert_awaited_once_with(mock_update, "AAPL", detector, sector_detector, mock_bot)
 
 
 @pytest.mark.asyncio

@@ -57,6 +57,7 @@ dev = [
     "mypy>=1.8.0",
     "pyright>=1.1.0",
     "types-PyYAML>=6.0.0",
+    "psutil>=5.9.0",
 ]
 
 [build-system]

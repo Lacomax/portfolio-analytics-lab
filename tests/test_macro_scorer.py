@@ -26,17 +26,13 @@ from src.signals.macro_scorer import (
 # ---------------------------------------------------------------------------
 
 
-def _make_df(
-    close_values: list[float] | np.ndarray, col_name: str = "Close"
-) -> pd.DataFrame:
+def _make_df(close_values: list[float] | np.ndarray, col_name: str = "Close") -> pd.DataFrame:
     """Build a minimal DataFrame with a Close column and DatetimeIndex."""
     dates = pd.date_range(end="2026-02-18", periods=len(close_values), freq="B")
     return pd.DataFrame({col_name: close_values}, index=dates)
 
 
-def _make_trending_df(
-    n: int = 90, start: float = 100.0, trend: float = 0.003
-) -> pd.DataFrame:
+def _make_trending_df(n: int = 90, start: float = 100.0, trend: float = 0.003) -> pd.DataFrame:
     """Return a DataFrame with a steady upward trend (useful for BHP/copper)."""
     np.random.seed(42)
     returns = trend + np.random.randn(n) * 0.01
@@ -51,9 +47,7 @@ def _make_flat_df(n: int = 90, value: float = 100.0, seed: int = 7) -> pd.DataFr
     return _make_df(prices)
 
 
-def _make_spiking_vix(
-    n: int = 90, base: float = 15.0, spike_start: int = 70
-) -> pd.DataFrame:
+def _make_spiking_vix(n: int = 90, base: float = 15.0, spike_start: int = 70) -> pd.DataFrame:
     """Return VIX data that spikes upward starting at *spike_start*."""
     np.random.seed(99)
     vix = np.full(n, base) + np.random.randn(n) * 0.5
@@ -433,9 +427,9 @@ class TestCreditSpread:
         score_neutral_credit = scorer_neutral_credit.get_macro_score("AUDUSD-FX")
 
         # Scores should be in the same direction; neutral credit adds 0 net contribution
-        assert (score_no_credit > 0) == (
-            score_neutral_credit > 0
-        ), f"Direction mismatch: {score_no_credit} vs {score_neutral_credit}"
+        assert (score_no_credit > 0) == (score_neutral_credit > 0), (
+            f"Direction mismatch: {score_no_credit} vs {score_neutral_credit}"
+        )
         assert -MAX_SCORE <= score_no_credit <= MAX_SCORE
         assert -MAX_SCORE <= score_neutral_credit <= MAX_SCORE
 
@@ -459,9 +453,7 @@ class TestCreditSpread:
         score = scorer.get_macro_score("AUDUSD-FX")
 
         # All components bullish -> expect positive score
-        assert (
-            score > 0.0
-        ), f"Expected positive score with all bullish inputs, got {score}"
+        assert score > 0.0, f"Expected positive score with all bullish inputs, got {score}"
         assert -MAX_SCORE <= score <= MAX_SCORE
         assert mock_fetch.call_count == 5
 
@@ -523,9 +515,9 @@ class TestCreditSpread:
     @patch("src.signals.macro_scorer._fetch_ticker_data")
     def test_credit_weight_constants(self, mock_fetch):
         """Verify the new weight constants sum correctly to 1.0."""
-        assert (
-            abs(COMMODITY_WEIGHT + RISK_WEIGHT + CREDIT_WEIGHT - 1.0) < 1e-9
-        ), f"Weights must sum to 1.0, got {COMMODITY_WEIGHT + RISK_WEIGHT + CREDIT_WEIGHT}"
+        assert abs(COMMODITY_WEIGHT + RISK_WEIGHT + CREDIT_WEIGHT - 1.0) < 1e-9, (
+            f"Weights must sum to 1.0, got {COMMODITY_WEIGHT + RISK_WEIGHT + CREDIT_WEIGHT}"
+        )
         assert COMMODITY_WEIGHT == pytest.approx(0.50)
         assert RISK_WEIGHT == pytest.approx(0.30)
         assert CREDIT_WEIGHT == pytest.approx(0.20)

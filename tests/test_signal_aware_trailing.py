@@ -91,9 +91,7 @@ class TestSignalAwareTrailingConfig:
         configured = {p.lower() for p in portfolios}
 
         # Check overlap (some expected portfolios should be configured)
-        assert len(expected & configured) > 0 or not signal_aware_cfg.get(
-            "enabled", False
-        )
+        assert len(expected & configured) > 0 or not signal_aware_cfg.get("enabled", False)
 
 
 class TestSignalAwareTrailingReset:
@@ -309,9 +307,7 @@ class TestEdgeCases:
         position = MockPosition(direction="long")
         new_score = 0  # Neutral
 
-        direction_valid = (
-            new_score > 0 if position.direction == "long" else new_score < 0
-        )
+        direction_valid = new_score > 0 if position.direction == "long" else new_score < 0
 
         assert direction_valid is False
 

@@ -245,9 +245,7 @@ def test_entry_sanity_allows_btc_price():
 
     # $100K BTC should NOT be rejected by the sanity check
     # (may fail for other reasons like insufficient cash, but NOT sanity)
-    sanity_errors = [
-        c for c in mock_logger.error.call_args_list if "sanity" in str(c).lower()
-    ]
+    sanity_errors = [c for c in mock_logger.error.call_args_list if "sanity" in str(c).lower()]
     assert len(sanity_errors) == 0, "BTC at $100K should pass sanity check"
 
 
@@ -320,9 +318,9 @@ def test_get_usd_to_native_roundtrip(symbol: str, native_price: float):
     usd = get_price_in_usd(native_price, symbol)
     roundtrip = get_usd_to_native(usd, symbol)
 
-    assert roundtrip == pytest.approx(
-        native_price, rel=1e-6
-    ), f"{symbol}: {native_price} → USD {usd} → native {roundtrip}"
+    assert roundtrip == pytest.approx(native_price, rel=1e-6), (
+        f"{symbol}: {native_price} → USD {usd} → native {roundtrip}"
+    )
 
 
 def test_get_usd_to_native_usd_passthrough():
@@ -400,9 +398,9 @@ def test_state_load_warns_on_high_price(caplog, tmp_path):
 
     # Should have warned about the high price
     warnings = [r for r in caplog.records if "seems high" in r.message]
-    assert (
-        len(warnings) >= 1
-    ), f"Expected warning about high price, got: {[r.message for r in caplog.records]}"
+    assert len(warnings) >= 1, (
+        f"Expected warning about high price, got: {[r.message for r in caplog.records]}"
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -496,12 +494,8 @@ def test_scanner_live_price_no_double_conversion():
     with (
         patch("src.ib_live.scanner.validate_signal", return_value=True),
         patch("src.ib_live.scanner.can_enter", return_value=always_enter),
-        patch(
-            "src.ib_live.scanner.check_io_entry_criteria", return_value=(True, "OK", {})
-        ),
-        patch(
-            "src.ib_live.scanner.check_intra_cycle_correlation", return_value=(True, "")
-        ),
+        patch("src.ib_live.scanner.check_io_entry_criteria", return_value=(True, "OK", {})),
+        patch("src.ib_live.scanner.check_intra_cycle_correlation", return_value=(True, "")),
     ):
         scan_and_enter(ctx)
 
@@ -516,9 +510,9 @@ def test_scanner_live_price_no_double_conversion():
         f"(expected ~{usd_price}, got {entry_price} which looks like "
         f"{usd_price} * FX_rate)"
     )
-    assert entry_price == pytest.approx(
-        usd_price, rel=0.01
-    ), f"entry_price={entry_price} should equal live price {usd_price}"
+    assert entry_price == pytest.approx(usd_price, rel=0.01), (
+        f"entry_price={entry_price} should equal live price {usd_price}"
+    )
 
 
 def test_get_currency_for_symbol_import_error_logs_error(caplog):

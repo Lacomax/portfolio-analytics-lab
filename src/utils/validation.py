@@ -163,7 +163,7 @@ class OHLCVValidator:
             "rows": len(df),
             "date_range": f"{df.index[0]} to {df.index[-1]}" if len(df) > 0 else "N/A",
             "price_range": f"${df['low'].min():.2f} - ${df['high'].max():.2f}",
-            "avg_volume": int(df["volume"].mean()) if "volume" in df.columns else 0,
+            "avg_volume": int(df["volume"].mean()) if "volume" in df.columns else 0,  # pyright: ignore[reportArgumentType]
         }
 
         return result

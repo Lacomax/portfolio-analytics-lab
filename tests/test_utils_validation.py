@@ -223,11 +223,7 @@ class TestOHLCVValidator:
         df.iloc[0, 0] = np.nan  # Just 1 NaN out of 5 = 20%
         result = validator.validate(df, "NANWARN")
         # May produce error or warning depending on threshold
-        assert (
-            result.is_valid is True
-            or len(result.warnings) > 0
-            or len(result.errors) > 0
-        )
+        assert result.is_valid is True or len(result.warnings) > 0 or len(result.errors) > 0
 
     def test_high_less_than_low(self, validator):
         """Bars with high < low should fail validation."""
@@ -441,9 +437,7 @@ class TestSignalValidator:
         }
         result = validator.validate(signal)
         # Should produce warning, not error
-        assert any(
-            "unusual" in w.lower() or "direction" in w.lower() for w in result.warnings
-        )
+        assert any("unusual" in w.lower() or "direction" in w.lower() for w in result.warnings)
 
     def test_valid_directions(self, validator):
         """All standard directions should be valid."""
@@ -520,9 +514,7 @@ class TestSignalValidator:
 
     def test_custom_required_fields(self):
         """Custom required fields should be validated."""
-        validator = SignalValidator(
-            required_fields=["symbol", "score", "direction", "confidence"]
-        )
+        validator = SignalValidator(required_fields=["symbol", "score", "direction", "confidence"])
         signal = {
             "symbol": "AAPL",
             "score": 45,
@@ -665,9 +657,7 @@ class TestEdgeCases:
         # However, the validator checks (score < min_score or score > max_score)
         # which for NaN returns (False or False) = False, so it passes!
         # This is a bug in the source code, but we test actual behavior
-        assert (
-            result.is_valid is True
-        )  # NaN passes the range check due to NaN comparison semantics
+        assert result.is_valid is True  # NaN passes the range check due to NaN comparison semantics
 
     def test_inf_in_signal_score(self):
         """Infinity score should fail validation."""

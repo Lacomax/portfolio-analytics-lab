@@ -541,9 +541,7 @@ class TestShouldHoldOvernight:
     def test_vix_getter_failure_falls_back_safe(self) -> None:
         """If VIX getter fails, use fail-close default (high VIX)."""
         pipeline = _make_exit_pipeline(protective_close_vix=30.0)
-        pipeline._current_vix_getter = lambda: (_ for _ in ()).throw(
-            Exception("timeout")
-        )
+        pipeline._current_vix_getter = lambda: (_ for _ in ()).throw(Exception("timeout"))
         pos = _make_position()
         with patch("src.paper_trading.exit_pipeline.datetime") as mock_dt:
             mock_dt.now.return_value = datetime(2026, 2, 17, 16, 0)

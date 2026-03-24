@@ -302,13 +302,9 @@ class TestCalculateDynamicThreshold:
         returns = [-0.05, -0.04, -0.03, -0.02, -0.01, 0.01, 0.02, 0.03, 0.04, 0.05]
 
         # With low multiplier
-        t1, _ = calculate_dynamic_threshold(
-            returns, static_threshold=2.0, var_multiplier=1.0
-        )
+        t1, _ = calculate_dynamic_threshold(returns, static_threshold=2.0, var_multiplier=1.0)
         # With high multiplier
-        t2, _ = calculate_dynamic_threshold(
-            returns, static_threshold=2.0, var_multiplier=5.0
-        )
+        t2, _ = calculate_dynamic_threshold(returns, static_threshold=2.0, var_multiplier=5.0)
         assert t2 >= t1
 
     def test_confidence_parameter(self):

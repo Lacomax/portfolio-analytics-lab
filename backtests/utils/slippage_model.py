@@ -153,14 +153,10 @@ class SlippageModel:
             slippage = self._calculate_fixed()
 
         elif self.config.model == SlippageModelType.LINEAR:
-            slippage = self._calculate_linear(
-                position_value, avg_daily_volume, avg_price
-            )
+            slippage = self._calculate_linear(position_value, avg_daily_volume, avg_price)
 
         elif self.config.model == SlippageModelType.NON_LINEAR:
-            slippage = self._calculate_nonlinear(
-                position_value, avg_daily_volume, avg_price
-            )
+            slippage = self._calculate_nonlinear(position_value, avg_daily_volume, avg_price)
 
         else:
             logger.warning(f"Unknown slippage model: {self.config.model}, using fixed")
@@ -322,9 +318,7 @@ def calculate_slippage(
     config = SlippageConfig(model=SlippageModelType(model))
     slippage_model = SlippageModel(config)
 
-    return slippage_model.calculate(
-        position_value, avg_daily_volume, avg_price, is_crypto
-    )
+    return slippage_model.calculate(position_value, avg_daily_volume, avg_price, is_crypto)
 
 
 if __name__ == "__main__":
@@ -344,18 +338,14 @@ if __name__ == "__main__":
     ]
 
     print("\nSlippage Estimates:")
-    print(
-        f"{'Description':<30} {'Position':<12} {'Volume':<12} {'Slippage':<10} {'$Cost'}"
-    )
+    print(f"{'Description':<30} {'Position':<12} {'Volume':<12} {'Slippage':<10} {'$Cost'}")
     print("-" * 80)
 
     for pos_val, vol, price, is_crypto, desc in test_cases:
         slippage = model.calculate(pos_val, vol, price, is_crypto=is_crypto)
         cost = pos_val * slippage
 
-        print(
-            f"{desc:<30} ${pos_val:>10,.0f} ${vol:>10,.0f} {slippage:>8.4%} ${cost:>6.2f}"
-        )
+        print(f"{desc:<30} ${pos_val:>10,.0f} ${vol:>10,.0f} {slippage:>8.4%} ${cost:>6.2f}")
 
     print("\nComparison of Models:")
     print(f"{'Model':<15} {'Slippage':<12} {'$Cost'}")

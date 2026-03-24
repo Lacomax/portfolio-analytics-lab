@@ -117,16 +117,14 @@ class TestCfdRegistry:
         """Every CFD maps to a Yahoo index ticker (^prefix)."""
         for sym, spec in CFD_REGISTRY.items():
             assert spec.yahoo_ticker, f"{sym} missing yahoo_ticker"
-            assert spec.yahoo_ticker.startswith(
-                "^"
-            ), f"{sym} yahoo_ticker should start with ^"
+            assert spec.yahoo_ticker.startswith("^"), f"{sym} yahoo_ticker should start with ^"
 
     def test_all_cfds_have_valid_margin(self):
         """Margin percentage must be realistic (1-20%)."""
         for sym, spec in CFD_REGISTRY.items():
-            assert (
-                1.0 <= spec.margin_pct <= 20.0
-            ), f"{sym} margin_pct out of range: {spec.margin_pct}"
+            assert 1.0 <= spec.margin_pct <= 20.0, (
+                f"{sym} margin_pct out of range: {spec.margin_pct}"
+            )
 
     def test_all_cfds_multiplier_is_one(self):
         """CFDs trade at 1:1 index value (multiplier=1.0)."""
@@ -408,9 +406,7 @@ class TestCfdCorrelations:
     def test_correlated_pairs_are_sets(self):
         """CORRELATED_PAIRS values must be sets for N-way clusters (bug #17)."""
         for sym, pairs in CORRELATED_PAIRS.items():
-            assert isinstance(
-                pairs, set
-            ), f"{sym} pairs should be set, got {type(pairs)}"
+            assert isinstance(pairs, set), f"{sym} pairs should be set, got {type(pairs)}"
 
 
 # =============================================================================
@@ -422,9 +418,7 @@ class TestCfdPositionCounting:
     """Test num_cfds in PortfolioSnapshot."""
 
     def test_snapshot_has_num_cfds(self):
-        snap = PortfolioSnapshot(
-            name="test", equity=10000, cash=5000, num_positions=1, num_cfds=2
-        )
+        snap = PortfolioSnapshot(name="test", equity=10000, cash=5000, num_positions=1, num_cfds=2)
         assert snap.num_cfds == 2
 
     def test_snapshot_num_cfds_default(self):
@@ -442,18 +436,14 @@ class TestCfdWatchlist:
 
     @pytest.mark.integration
     def test_watchlist_has_cfds_key(self):
-        watchlist_path = (
-            Path(__file__).parent.parent / "data" / "validated_watchlist.json"
-        )
+        watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
         with open(watchlist_path) as f:
             data = json.load(f)
         assert "validated_cfds_4h" in data
 
     @pytest.mark.integration
     def test_watchlist_has_10_cfds(self):
-        watchlist_path = (
-            Path(__file__).parent.parent / "data" / "validated_watchlist.json"
-        )
+        watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
         with open(watchlist_path) as f:
             data = json.load(f)
         cfds = data["validated_cfds_4h"]
@@ -461,9 +451,7 @@ class TestCfdWatchlist:
 
     @pytest.mark.integration
     def test_watchlist_cfd_symbols_match_registry(self):
-        watchlist_path = (
-            Path(__file__).parent.parent / "data" / "validated_watchlist.json"
-        )
+        watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
         with open(watchlist_path) as f:
             data = json.load(f)
         watchlist_cfds = set(data["validated_cfds_4h"])
@@ -699,9 +687,7 @@ class TestMarginCashAccounting:
 
         # Net P&L should be shares * price_change - commissions
         expected_pnl = (
-            shares * (exit_price - entry_price) * multiplier
-            - entry_commission
-            - exit_commission
+            shares * (exit_price - entry_price) * multiplier - entry_commission - exit_commission
         )
         actual_pnl = cash - 10_000.0
         assert actual_pnl == pytest.approx(expected_pnl)
@@ -724,9 +710,7 @@ class TestMarginCashAccounting:
         cash += margin_cost * shares + pnl - exit_commission
 
         expected_pnl = (
-            shares * (entry_price - exit_price) * multiplier
-            - entry_commission
-            - exit_commission
+            shares * (entry_price - exit_price) * multiplier - entry_commission - exit_commission
         )
         actual_pnl = cash - 10_000.0
         assert actual_pnl == pytest.approx(expected_pnl)

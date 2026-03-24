@@ -121,9 +121,7 @@ class TestValidateVixThresholdsOrder:
         }
         # Should not raise - validation passes
         result = validate_config(config)
-        assert (
-            result is None or result is True
-        )  # validate_config returns None on success
+        assert result is None or result is True  # validate_config returns None on success
 
     def test_vix_reversed_order_raises(self):
         """Reversed VIX thresholds should raise."""

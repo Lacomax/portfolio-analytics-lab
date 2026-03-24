@@ -138,9 +138,9 @@ class TestSymbolValidationParity:
         ]
         for symbol, expected in test_cases:
             result = _is_valid_symbol(symbol)
-            assert (
-                result == expected
-            ), f"_is_valid_symbol({symbol!r}) = {result}, expected {expected}"
+            assert result == expected, (
+                f"_is_valid_symbol({symbol!r}) = {result}, expected {expected}"
+            )
 
 
 # =============================================================================

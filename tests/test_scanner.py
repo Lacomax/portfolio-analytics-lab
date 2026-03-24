@@ -43,13 +43,9 @@ def _make_ohlcv(
     """
     np.random.seed(42)
     if trend == "up":
-        closes = (
-            base_price + np.linspace(0, 20, n_rows) + np.random.randn(n_rows) * noise
-        )
+        closes = base_price + np.linspace(0, 20, n_rows) + np.random.randn(n_rows) * noise
     elif trend == "down":
-        closes = (
-            base_price - np.linspace(0, 20, n_rows) + np.random.randn(n_rows) * noise
-        )
+        closes = base_price - np.linspace(0, 20, n_rows) + np.random.randn(n_rows) * noise
     else:
         closes = base_price + np.random.randn(n_rows) * noise
 

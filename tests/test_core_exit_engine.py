@@ -61,9 +61,7 @@ class TestStopLoss:
 
     def test_short_stop_loss_hit(self):
         """Short: price rises above stop → STOP_LOSS."""
-        p = make_position(
-            direction="short", entry_price=100.0, stop_loss=110.0, target=80.0
-        )
+        p = make_position(direction="short", entry_price=100.0, stop_loss=110.0, target=80.0)
         config = make_config()
         result = evaluate_exit(p, 111.0, config)
         assert result.should_exit
@@ -71,9 +69,7 @@ class TestStopLoss:
         assert result.exit_price == 111.0  # max(price, stop)
 
     def test_short_stop_not_hit(self):
-        p = make_position(
-            direction="short", entry_price=100.0, stop_loss=110.0, target=80.0
-        )
+        p = make_position(direction="short", entry_price=100.0, stop_loss=110.0, target=80.0)
         config = make_config()
         result = evaluate_exit(p, 105.0, config)
         assert not result.should_exit
@@ -87,9 +83,7 @@ class TestStopLoss:
 
     def test_gap_up_short_fill_at_price(self):
         """Short gap up: exit at max(current_price, stop)."""
-        p = make_position(
-            direction="short", entry_price=100.0, stop_loss=110.0, target=80.0
-        )
+        p = make_position(direction="short", entry_price=100.0, stop_loss=110.0, target=80.0)
         config = make_config()
         result = evaluate_exit(p, 120.0, config)  # Big gap up
         assert result.exit_price == 120.0  # Fill at actual price
@@ -119,9 +113,7 @@ class TestTargetExit:
         assert result.exit_price == 130.0  # Filled at target, not current
 
     def test_short_target_hit(self):
-        p = make_position(
-            direction="short", entry_price=100.0, stop_loss=110.0, target=80.0
-        )
+        p = make_position(direction="short", entry_price=100.0, stop_loss=110.0, target=80.0)
         config = make_config()
         result = evaluate_exit(p, 80.0, config)
         assert result.should_exit
@@ -420,9 +412,7 @@ class TestSmartTimeExit:
             symbol="AAPL",
             entry_time=entry_time,
         )
-        config = make_config(
-            smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0)
-        )
+        config = make_config(smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0))
         result = evaluate_exit(p, 100.50, config, now=now, portfolio_name="smart")
         assert result.should_exit
         assert result.exit_reason == "TIME_EXIT"
@@ -435,9 +425,7 @@ class TestSmartTimeExit:
             symbol="AAPL",
             entry_time=entry_time,
         )
-        config = make_config(
-            smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0)
-        )
+        config = make_config(smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0))
         # +2% profit → above min_profit → no time exit
         result = evaluate_exit(p, 102.0, config, now=now, portfolio_name="smart")
         # Should not time-exit because profitable
@@ -459,9 +447,7 @@ class TestSmartTimeExit:
         entry_time = datetime(2026, 1, 27, 10, 0, 0)
         now = entry_time + timedelta(hours=49)
         p = make_position(symbol="AAPL", entry_time=entry_time)
-        config = make_config(
-            smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0)
-        )
+        config = make_config(smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0))
         result = evaluate_exit(p, 100.50, config, now=now, portfolio_name="hybrid")
         assert result.should_exit
         assert result.exit_reason == "TIME_EXIT"
@@ -643,9 +629,7 @@ class TestErrorPaths:
     def test_partial_exit_with_zero_shares_skipped(self):
         """Partial exit with shares below minimum is rejected."""
         p = make_position(entry_price=100.0, shares=0.001)
-        config = make_config(
-            smart=SmartConfig(partial_exit_pct=1.0, min_partial_exit_shares=0.01)
-        )
+        config = make_config(smart=SmartConfig(partial_exit_pct=1.0, min_partial_exit_shares=0.01))
         result = check_smart_partial_exit(p, 105.0, config)
         # Half of 0.001 = 0.0005 < min 0.01 → no partial
         assert not result.should_exit

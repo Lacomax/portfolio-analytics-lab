@@ -674,9 +674,7 @@ class TestRealWorldScenarios:
         assert result["total_positions"] == 5
         assert result["win_count"] == 2  # CON_AAPL, HYBRID_BTC
         assert result["loss_count"] == 3  # SMART_GOOGL, CARVER_MSFT, HYBRID_ETH
-        assert result["realized_pnl"] == pytest.approx(
-            130.0
-        )  # 120 + 50 - 80 - 60 + 200 - 100
+        assert result["realized_pnl"] == pytest.approx(130.0)  # 120 + 50 - 80 - 60 + 200 - 100
 
     def test_crypto_weekend_trading(self):
         """Crypto trading over weekend with multiple partials."""

@@ -48,9 +48,7 @@ class TestCalcPositionPnl:
         assert result == pytest.approx(-100.0)
 
     def test_breakeven(self):
-        result = calc_position_pnl(
-            entry_price=50.0, current_price=50.0, shares=5, direction="long"
-        )
+        result = calc_position_pnl(entry_price=50.0, current_price=50.0, shares=5, direction="long")
         assert result == pytest.approx(0.0)
 
     def test_direction_case_insensitive_upper(self):
@@ -183,33 +181,23 @@ class TestCalcTradePnl:
     """Tests for calc_trade_pnl() for closed trades."""
 
     def test_long_winning_trade(self):
-        result = calc_trade_pnl(
-            entry_price=100.0, exit_price=120.0, shares=10, direction="long"
-        )
+        result = calc_trade_pnl(entry_price=100.0, exit_price=120.0, shares=10, direction="long")
         assert result == pytest.approx(200.0)
 
     def test_long_losing_trade(self):
-        result = calc_trade_pnl(
-            entry_price=100.0, exit_price=80.0, shares=10, direction="long"
-        )
+        result = calc_trade_pnl(entry_price=100.0, exit_price=80.0, shares=10, direction="long")
         assert result == pytest.approx(-200.0)
 
     def test_short_winning_trade(self):
-        result = calc_trade_pnl(
-            entry_price=100.0, exit_price=80.0, shares=10, direction="short"
-        )
+        result = calc_trade_pnl(entry_price=100.0, exit_price=80.0, shares=10, direction="short")
         assert result == pytest.approx(200.0)
 
     def test_short_losing_trade(self):
-        result = calc_trade_pnl(
-            entry_price=100.0, exit_price=120.0, shares=10, direction="short"
-        )
+        result = calc_trade_pnl(entry_price=100.0, exit_price=120.0, shares=10, direction="short")
         assert result == pytest.approx(-200.0)
 
     def test_breakeven_trade(self):
-        result = calc_trade_pnl(
-            entry_price=50.0, exit_price=50.0, shares=100, direction="long"
-        )
+        result = calc_trade_pnl(entry_price=50.0, exit_price=50.0, shares=100, direction="long")
         assert result == pytest.approx(0.0)
 
 
@@ -279,9 +267,7 @@ class TestCalcPortfolioPnl:
             },
         ]
         trades = [{"pnl": 50}]
-        result = calc_portfolio_pnl(
-            positions=positions, trades=trades, total_commissions=15.0
-        )
+        result = calc_portfolio_pnl(positions=positions, trades=trades, total_commissions=15.0)
 
         assert result["fees"] == pytest.approx(15.0)
         # total = 50 + 100 - 15 = 135

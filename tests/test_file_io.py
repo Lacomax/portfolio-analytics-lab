@@ -485,9 +485,7 @@ class TestThreadSafety:
             except Exception as e:
                 errors.append(e)
 
-        threads = [
-            threading.Thread(target=appender, args=(t,)) for t in range(n_threads)
-        ]
+        threads = [threading.Thread(target=appender, args=(t,)) for t in range(n_threads)]
         for t in threads:
             t.start()
         for t in threads:

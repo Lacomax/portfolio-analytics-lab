@@ -224,9 +224,7 @@ class TestCommissionEdgeCases:
         custom_lev = {"AAPL"}  # Treat AAPL as leveraged (unusual but tests the path)
         s = CommissionSchedule.from_production()
         result_normal = calculate_commission(100, 150.0, "AAPL", s, leveraged_set=set())
-        result_lev = calculate_commission(
-            100, 150.0, "AAPL", s, leveraged_set=custom_lev
-        )
+        result_lev = calculate_commission(100, 150.0, "AAPL", s, leveraged_set=custom_lev)
         # Leveraged has wider spread, so should cost more
         assert result_lev > result_normal
 

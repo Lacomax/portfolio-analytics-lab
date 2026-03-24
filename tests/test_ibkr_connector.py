@@ -150,16 +150,12 @@ class TestEventHandlers:
     def test_on_error_farm_inactive(self, connector):
         """Farm inactive codes (2107, 2108) set market_data_farm_ok=False."""
         connector.market_data_farm_ok = True
-        connector._on_error(
-            reqId=-1, errorCode=2108, errorString="inactive", contract=None
-        )
+        connector._on_error(reqId=-1, errorCode=2108, errorString="inactive", contract=None)
         assert connector.market_data_farm_ok is False
 
     def test_on_error_326_sets_flag(self, connector):
         """Error 326 (client ID in use) sets _error_326_seen flag."""
-        connector._on_error(
-            reqId=-1, errorCode=326, errorString="Client ID in use", contract=None
-        )
+        connector._on_error(reqId=-1, errorCode=326, errorString="Client ID in use", contract=None)
         assert connector._error_326_seen is True
 
     def test_on_error_critical_sets_deferred_reconnect_flag(self, connector):
@@ -172,9 +168,7 @@ class TestEventHandlers:
         connector.auto_reconnect = True
         connector._reconnecting = False
         connector._needs_reconnect = False
-        connector._on_error(
-            reqId=-1, errorCode=504, errorString="Not connected", contract=None
-        )
+        connector._on_error(reqId=-1, errorCode=504, errorString="Not connected", contract=None)
         assert connector._needs_reconnect is True
 
     def test_on_error_critical_no_flag_when_reconnecting(self, connector):
@@ -182,9 +176,7 @@ class TestEventHandlers:
         connector.auto_reconnect = True
         connector._reconnecting = True
         connector._needs_reconnect = False
-        connector._on_error(
-            reqId=-1, errorCode=504, errorString="Not connected", contract=None
-        )
+        connector._on_error(reqId=-1, errorCode=504, errorString="Not connected", contract=None)
         assert connector._needs_reconnect is False
 
     def test_on_error_callback(self, connector):
@@ -192,9 +184,7 @@ class TestEventHandlers:
         callback = MagicMock()
         connector.on_error_callback = callback
         connector.auto_reconnect = False
-        connector._on_error(
-            reqId=42, errorCode=200, errorString="Test error", contract=None
-        )
+        connector._on_error(reqId=42, errorCode=200, errorString="Test error", contract=None)
         callback.assert_called_once_with(42, 200, "Test error")
 
     def test_on_connected_callback(self, connector):

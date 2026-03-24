@@ -121,9 +121,7 @@ class TestIBGatewayCheck:
         mock_socket.connect_ex.return_value = 0
 
         with patch("socket.socket") as mock_socket_class:
-            mock_socket_class.return_value.__enter__ = MagicMock(
-                return_value=mock_socket
-            )
+            mock_socket_class.return_value.__enter__ = MagicMock(return_value=mock_socket)
             mock_socket_class.return_value.__exit__ = MagicMock(return_value=False)
 
             from telegram_daemon import check_ib_gateway
@@ -138,9 +136,7 @@ class TestIBGatewayCheck:
         mock_socket.connect_ex.return_value = 1  # Connection refused
 
         with patch("socket.socket") as mock_socket_class:
-            mock_socket_class.return_value.__enter__ = MagicMock(
-                return_value=mock_socket
-            )
+            mock_socket_class.return_value.__enter__ = MagicMock(return_value=mock_socket)
             mock_socket_class.return_value.__exit__ = MagicMock(return_value=False)
 
             from telegram_daemon import check_ib_gateway
@@ -167,9 +163,7 @@ class TestIBGatewayCheck:
         mock_socket.connect_ex.return_value = 0
 
         with patch("socket.socket") as mock_socket_class:
-            mock_socket_class.return_value.__enter__ = MagicMock(
-                return_value=mock_socket
-            )
+            mock_socket_class.return_value.__enter__ = MagicMock(return_value=mock_socket)
             mock_socket_class.return_value.__exit__ = MagicMock(return_value=False)
 
             with patch.dict(os.environ, {"IB_PORT": "7497"}):

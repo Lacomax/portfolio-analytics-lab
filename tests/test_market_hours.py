@@ -426,9 +426,7 @@ class TestCryptoMarket:
     def test_crypto_time_until_open_always_none(self, market_hours):
         """Crypto should always return None for time_until_open."""
         for hour in [0, 6, 12, 18, 23]:
-            result = market_hours.time_until_open(
-                MarketType.CRYPTO, datetime(2024, 1, 2, hour, 0)
-            )
+            result = market_hours.time_until_open(MarketType.CRYPTO, datetime(2024, 1, 2, hour, 0))
             assert result is None
 
     def test_crypto_next_trading_window(self, market_hours):
@@ -618,9 +616,7 @@ class TestGetNextTradingWindow:
     def test_weekend_to_monday(self, market_hours):
         """Weekend should return Monday's window."""
         saturday = datetime(2024, 1, 6, 12, 0)
-        start, end = market_hours.get_next_trading_window(
-            MarketType.US_EQUITY, saturday
-        )
+        start, end = market_hours.get_next_trading_window(MarketType.US_EQUITY, saturday)
         assert start.weekday() == 0  # Monday
 
     def test_friday_evening_returns_monday(self, market_hours):
@@ -642,9 +638,7 @@ class TestGetNextTradingWindow:
     def test_early_close_day(self, market_hours):
         """Early close day should have 1 PM end time."""
         christmas_eve = datetime(2024, 12, 24, 10, 0)
-        start, end = market_hours.get_next_trading_window(
-            MarketType.US_EQUITY, christmas_eve
-        )
+        start, end = market_hours.get_next_trading_window(MarketType.US_EQUITY, christmas_eve)
         assert end.hour == 13  # 1 PM early close
 
 
