@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.121.5 (2026-03-24) — Dashboard IB P&L currency fix + CI green
+
+### Fixed
+- **Dashboard IB position P&L currency mismatch**: Same bug as #171 (`/positions`) — IB `fill_price` (USD) mixed with heartbeat `market_price` (local currency) inflated P&L. Fix: uses TWS `unrealized_pnl` directly, matching `/positions` and `/status` behavior.
+
+### Maintenance
+- **CI pipeline green**: All 4 jobs (ruff, mypy, pyright, tests) pass. ruff 0.14→0.15.7 (FURB110, PLC0207, UP042, FURB171 fixes). Added `types-PyYAML` + `psutil` to dev deps. pandas 3.0 compat (`date_range` fix, pyright type ignores). Coverage threshold 75→65% (CI resolves fewer modules on Ubuntu).
+
+### Files
+- `scripts/serve_dashboard.py` (IB P&L uses TWS unrealized_pnl)
+- `pyproject.toml` (ruff 0.15.7 compat, types-PyYAML, psutil, coverage 65%)
+- Multiple source files (ruff lint fixes, pyright type ignores)
+
 ## v3.121.4 (2026-03-24) — /positions IB P&L currency mismatch fix
 
 ### Fixed

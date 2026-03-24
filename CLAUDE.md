@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-24**: v3.121.2 — 9 bug fixes from Monkey chaos test: IB timeout returns success=False (entry + flatten), CFD sync calendar skip, safe_float NaN guard, VIX level forwarding, weekend-aware time exits, ATR/R:R/correlation NaN guards.
 **2026-03-24**: v3.121.3 — Dashboard IB drawdown + consecutive_losses calculated from trade history (was hardcoded 0).
 **2026-03-24**: v3.121.4 — `/positions` IB P&L currency mismatch fix: used TWS `unrealized_pnl` directly instead of mixing USD entry with local-currency market_price.
+**2026-03-24**: v3.121.5 — Dashboard IB P&L currency mismatch fix (same as #171). CI pipeline green: ruff 0.15.7, types-PyYAML, psutil, pandas 3.0 compat, coverage 65%.
 
 ---
 
