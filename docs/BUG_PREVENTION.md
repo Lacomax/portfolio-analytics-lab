@@ -1922,3 +1922,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: IB reports some LSE stocks with a trailing dot in the symbol name (e.g., `AV.` for Aviva, `BA.` for BAE Systems, `BP.`, `NG.`, `RR.`). When `/status` builds a match prefix from the IB raw symbol, `AV.` + `.` produces `AV..` which never matches `AV.L`, causing duplicate rows (paper `AV.L` shown separately from IB `AV.`). This is distinct from Bug #166 (dot-vs-dash in multi-part names like `BT.A`) — here the dot IS the trailing character of a single-part symbol.
 - **Fix**: `rstrip(".")` on IB raw symbol before constructing the match prefix, so `AV.` becomes `AV` and prefix `AV.` correctly matches `AV.L`. Affects `/status` display only — `flatten_position` and reconciler use `parse_symbol()` from the symbol registry which already handles trailing dots.
 - **Rule**: Before string-matching IB raw symbols against Yahoo-format keys, always `rstrip(".")` to remove trailing dots. IB sometimes appends a dot to LSE symbols that are single-character or abbreviation tickers. This is a sibling of Bugs #46, #159, #166 — all part of the IB vs Yahoo symbol format divergence family.
+
+## 168. IB Timeout Must Return success=False (v3.121.2)
+
+- **Pattern**: `IBExecutor.enter()` and `flatten_position()` timeout paths returned `success=True` (entry: with fake paper price; flatten: without confirmed fill). Downstream code treated these as successful IB fills, creating ghost positions in paper state or leaving orphan IB positions that never actually closed.
+- **Fix**: Both timeout paths now return `success=False`. Entry timeout returns `ExecutorResult(success=False)`. `flatten_position` returns `False` on timeout without confirmed fill.
+- **Rule**: Any IB operation that waits for a fill MUST return `success=False` on timeout. Never report an unconfirmed fill as success — the cost of a false positive (phantom position, orphan) is far worse than a false negative (missed entry retried next cycle). See also Bug #45 (Inactive orders = success).
+
+## 169. _sync_ib_exit Must Check ALL Instrument Types for Calendar Skip (v3.121.2)
+
+- **Pattern**: `_sync_ib_exit()` had a skip-calendar-check list for instrument types that trade outside regular equity hours (futures, forex, crypto). CFD indices were missing from this list, so CFD exits were incorrectly blocked by the calendar validation check during off-hours.
+- **Fix**: Added `is_cfd_index()` to the skip-calendar-check condition in `_sync_ib_exit()`.
+- **Rule**: When adding a new instrument type to the trading bot, audit ALL skip-calendar and market-hours lists across the codebase (`_sync_ib_exit`, `is_market_open`, `should_close_for_eod`, scanner filters). Missing a single list creates silent off-hours blocking. See also Bug #36 (EOD check must respect overnight flag).
+
+## 170. Time Exit Must Subtract Non-Market Hours (v3.121.2)
+
+- **Pattern**: MAX portfolio time exit used wall-clock `timedelta` (e.g., 48h for stocks) which includes Saturday and Sunday. A Friday 3pm entry would trigger time exit Monday 3pm (48 wall-clock hours) despite only ~5 market hours elapsed. Premature Monday exits lost positions that hadn't had a chance to develop.
+- **Fix**: Stock time exit subtracts weekend hours (48h per full weekend) from the elapsed duration before comparing against the time limit.
+- **Rule**: Wall-clock `timedelta` != market time. Any time-based trading rule (time exits, cooldowns, hold periods) applied to instruments with limited trading hours must account for non-market periods. Crypto (24/7) is unaffected; stocks and futures need weekend/holiday subtraction. See also Bug #36 (EOD overnight flag).

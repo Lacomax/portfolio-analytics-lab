@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.121.2 (2026-03-24) — 9 bug fixes from Monkey chaos test (IB timeout, CFD sync, NaN guards)
+
+Monkey adversarial analysis (InsightsLoop methodology) found 17 verified bugs
+across 48 findings (31 false positives filtered). This commit fixes the 9 most impactful.
+
+### Fixed (HIGH)
+- **IB entry timeout returned success=True**: `IBExecutor.enter()` timeout path returned `success=True` with a fake paper price, causing paper state to record an "IB fill" that never happened. Now returns `success=False` on timeout.
+- **`flatten_position` returned True on timeout**: Timeout during IB flatten returned `True` without a confirmed fill, leaving orphan IB positions. Now returns `False` when fill is not confirmed.
+- **`_sync_ib_exit` skipped CFD index calendar check**: `is_cfd_index()` was missing from the skip-calendar-check instrument type list. CFD exits that should bypass calendar validation were incorrectly blocked.
+
+### Fixed (MEDIUM)
+- **`safe_float()` propagated NaN**: `safe_float(float("nan"))` returned NaN instead of the default value. Now rejects NaN inputs via `math.isnan()` guard.
+- **CON/SMART/CARVER passed `vix_level=0.0` to entry filters**: VIX level was not forwarded from scanner to entry pipeline for 3 portfolios. VIX circuit breaker (>35) was effectively disabled.
+- **MAX time exit counted weekend hours for stocks**: Wall-clock `timedelta` included Saturday/Sunday hours, causing premature Monday exits. Now subtracts non-market hours for stock positions.
+
+### Fixed (LOW — defensive)
+- **ATR falsy check**: `if atr:` treated `0.0` as `False`. Changed to `if atr is not None:` (Bug pattern #42 recurrence).
+- **NaN R:R bypassed `check_risk_reward`**: IEEE 754 NaN comparison (`NaN >= 1.2`) returns `False`, silently passing the filter. Added `math.isnan()` guard.
+- **NaN correlation passed filter**: Zero-variance price series produced `NaN` correlation. Now skipped instead of passing the correlation filter.
+
+### Files
+- `src/ib_live/ib_executor.py` (IB entry timeout + flatten_position timeout)
+- `src/paper_trading/exit_pipeline.py` (CFD sync skip-calendar, time exit weekend subtraction)
+- `src/paper_trading/state_manager.py` (safe_float NaN guard)
+- `src/paper_trading/entry_pipeline.py` (VIX level forwarding)
+- `src/core/entry_filters.py` (ATR falsy, NaN R:R, NaN correlation guards)
+- `src/paper_trading/scanner.py` (VIX level passthrough)
+- `tests/test_exit_pipeline.py` (new tests for CFD sync + weekend time exit)
+
 ## v3.121.1 (2026-03-23) — /status IB column LSE trailing-dot symbol fix
 
 ### Fixed
