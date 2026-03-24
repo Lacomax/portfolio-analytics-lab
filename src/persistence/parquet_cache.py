@@ -386,10 +386,10 @@ class ParquetCache:
 
                 try:
                     # Step 1: Write parquet to temp file
-                    df.to_parquet(
+                    df.to_parquet(  # pyright: ignore[reportCallIssue]
                         temp_path,
                         engine="pyarrow",
-                        compression=self.compression,  # pyright: ignore[reportCallIssue]
+                        compression=self.compression,  # pyright: ignore[reportArgumentType]
                         index=False,
                     )
 
