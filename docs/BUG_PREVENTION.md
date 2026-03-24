@@ -1940,3 +1940,9 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: MAX portfolio time exit used wall-clock `timedelta` (e.g., 48h for stocks) which includes Saturday and Sunday. A Friday 3pm entry would trigger time exit Monday 3pm (48 wall-clock hours) despite only ~5 market hours elapsed. Premature Monday exits lost positions that hadn't had a chance to develop.
 - **Fix**: Stock time exit subtracts weekend hours (48h per full weekend) from the elapsed duration before comparing against the time limit.
 - **Rule**: Wall-clock `timedelta` != market time. Any time-based trading rule (time exits, cooldowns, hold periods) applied to instruments with limited trading hours must account for non-market periods. Crypto (24/7) is unaffected; stocks and futures need weekend/holiday subtraction. See also Bug #36 (EOD overnight flag).
+
+## 171. IB Positions Currency Mismatch in P&L Calculation (v3.121.4)
+
+- **Pattern**: `/positions` calculated IB P&L as `(market_price - entry_price) * shares`, but `ib_execution.fill_price` is USD (FX-converted at fill time by IB) while heartbeat `market_price` is in local currency (EUR, GBP, AUD). Subtracting USD entry from EUR market price inflated P&L by the FX rate factor (~5x for EUR stocks, ~1.3x for GBP). The `/status` command was correct because it used TWS `unrealized_pnl` directly.
+- **Fix**: Pass TWS `unrealized_pnl` through as `_ib_unrealized_pnl` on the position dict and use it directly in `format_positions()` instead of computing P&L from mixed-currency prices.
+- **Rule**: IB `fill_price` (from `ib_execution`) is ALWAYS in the account's base currency (USD), not the instrument's trading currency. Heartbeat `market_price` is in the instrument's local currency. Never mix them in arithmetic. For IB position P&L, use TWS `unrealized_pnl` directly — it handles currency conversion internally. See also Bug #51 (IB avg_cost includes multiplier for futures).

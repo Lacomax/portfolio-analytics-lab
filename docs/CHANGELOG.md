@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.121.4 (2026-03-24) — /positions IB P&L currency mismatch fix
+
+### Fixed
+- **/positions IB P&L currency mismatch**: IB `fill_price` is USD (FX-converted at fill time) but heartbeat `market_price` is local currency (EUR, GBP, etc.). Mixing them inflated P&L by the FX rate factor (~5x for EUR stocks). Fix: pass TWS `unrealized_pnl` through as `_ib_unrealized_pnl` and use it directly in `format_positions()`, matching `/status` behavior.
+
+### Files
+- `src/telegram/commands_basic.py` (`format_positions()` uses TWS unrealized_pnl for IB positions)
+
 ## v3.121.3 (2026-03-24) — Dashboard IB drawdown + consecutive_losses calculated from trades
 
 ### Fixed
