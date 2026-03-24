@@ -27,6 +27,7 @@ import webbrowser
 from datetime import UTC, datetime
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).parent.parent
 
@@ -369,7 +370,7 @@ def _refresh_live_prices(portfolios: dict, ib_positions: list) -> None:
         pdata["pnl_pct"] = (pdata["total_pnl"] / initial) * 100 if initial else 0
 
 
-def _count_consecutive_losses(trades: list) -> int:  # type: ignore[type-arg]
+def _count_consecutive_losses(trades: list[dict[str, Any]]) -> int:
     """Count consecutive losses from most recent trade backward."""
     count = 0
     for t in reversed(trades):
