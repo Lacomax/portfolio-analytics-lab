@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.121.3 (2026-03-24) — Dashboard IB drawdown + consecutive_losses calculated from trades
+
+### Fixed
+- **Dashboard IB `max_drawdown` hardcoded 0**: Now calculated from realized P&L vs $10K initial capital, matching paper portfolio logic.
+- **Dashboard IB `consecutive_losses` hardcoded 0**: Now counted from most recent trades backward via `_count_consecutive_losses()` helper.
+
+### Files
+- `scripts/serve_dashboard.py` (`_count_consecutive_losses()` helper, IB drawdown calculation)
+
 ## v3.121.2 (2026-03-24) — 9 bug fixes from Monkey chaos test (IB timeout, CFD sync, NaN guards)
 
 Monkey adversarial analysis (InsightsLoop methodology) found 17 verified bugs

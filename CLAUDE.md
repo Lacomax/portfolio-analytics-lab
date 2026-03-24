@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-20**: v3.121.0 — Forex trading disabled (`max_forex: 0`). IDEALPRO requires $25K minimum order size — impossible with $10K portfolios. 39 forex pairs skipped from scanner.
 **2026-03-23**: v3.121.1 — `/status` IB column fix: LSE trailing-dot symbols (`AV.`, `BA.`, `BP.`, `NG.`, `RR.`) now correctly match paper positions via `rstrip(".")` before prefix comparison.
 **2026-03-24**: v3.121.2 — 9 bug fixes from Monkey chaos test: IB timeout returns success=False (entry + flatten), CFD sync calendar skip, safe_float NaN guard, VIX level forwarding, weekend-aware time exits, ATR/R:R/correlation NaN guards.
+**2026-03-24**: v3.121.3 — Dashboard IB drawdown + consecutive_losses calculated from trade history (was hardcoded 0).
 
 ---
 
