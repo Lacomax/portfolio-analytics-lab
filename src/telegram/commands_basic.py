@@ -772,16 +772,21 @@ async def cmd_positions(
                 if entry_price <= 0:
                     continue
 
-                # Calculate P&L (unified calculator, multiplier-aware)
-                from src.utils.pnl_calculator import calc_position_pnl as _calc_pnl
+                # Calculate P&L: use TWS unrealized_pnl for IB (avoids currency
+                # mismatch where entry is USD but market_price is local currency)
+                ib_pnl_override = pos.get("_ib_unrealized_pnl")
+                if ib_pnl_override is not None:
+                    pnl = float(ib_pnl_override)
+                else:
+                    from src.utils.pnl_calculator import calc_position_pnl as _calc_pnl
 
-                pnl = _calc_pnl(
-                    entry_price=entry_price,
-                    current_price=current,
-                    shares=shares,
-                    direction=direction,
-                    multiplier=mult,
-                )
+                    pnl = _calc_pnl(
+                        entry_price=entry_price,
+                        current_price=current,
+                        shares=shares,
+                        direction=direction,
+                        multiplier=mult,
+                    )
                 total_pnl += pnl
 
                 # Effective stop (trailing or fixed)
@@ -942,6 +947,9 @@ async def cmd_positions(
                         "current_price": p.get("market_price", real_entry),
                         "shares": abs(shares),
                         "multiplier": mult,
+                        # Use TWS unrealized_pnl directly — avoids currency mismatch
+                        # (ib_fill_price is USD, market_price is local currency)
+                        "_ib_unrealized_pnl": p.get("unrealized_pnl", 0),
                         "at_breakeven": paper_match.get("at_breakeven", False)
                         if paper_match
                         else False,
