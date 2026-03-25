@@ -481,26 +481,18 @@ def collect_data() -> dict:
         if legacy_ib:
             ib_trades.extend(legacy_ib.get("trades", []))
 
-        # Calculate IB P&L from IB fill prices, not paper pnl
-        def _ib_trade_pnl(t: dict) -> float:  # type: ignore[type-arg]
-            ib_exec = t.get("ib_execution", {})
-            ib_e = _n(ib_exec.get("fill_price") if ib_exec else None, 0)
-            ib_x = _n(ib_exec.get("exit_fill_price") if ib_exec else None, 0)
-            ib_s = _n(ib_exec.get("fill_shares") if ib_exec else None, 0) or _n(t.get("shares"), 0)
-            m = _n(t.get("multiplier"), 1.0)
-            d = t.get("direction", "long")
-            if ib_e and ib_x:
-                return (ib_x - ib_e) * ib_s * m if "long" in d.lower() else (ib_e - ib_x) * ib_s * m
-            return _n(t.get("pnl"), 0)  # fallback
-
-        ib_wins = sum(1 for t in ib_trades if _ib_trade_pnl(t) > 0)
-        ib_losses = sum(1 for t in ib_trades if _ib_trade_pnl(t) <= 0)
-        ib_realized = sum(_ib_trade_pnl(t) for t in ib_trades)
+        # Use paper P&L — IB fill prices are in local currency (GBp, EUR)
+        # and cannot be mixed without FX conversion
+        ib_wins = sum(1 for t in ib_trades if _n(t.get("pnl"), 0) > 0)
+        ib_losses = sum(1 for t in ib_trades if _n(t.get("pnl"), 0) <= 0)
+        ib_realized = sum(_n(t.get("pnl"), 0) for t in ib_trades)
         ib_total_pnl = ib_realized + ib_unrealized
 
         def _ib_trade_fees(t: dict) -> float:  # type: ignore[type-arg]
             ib_exec = t.get("ib_execution", {}) or {}
-            return _n(ib_exec.get("commission"), 0) + _n(ib_exec.get("exit_commission"), 0)
+            comm = _n(ib_exec.get("commission"), 0) or _n(t.get("entry_commission"), 0)
+            exit_comm = _n(ib_exec.get("exit_commission"), 0) or _n(t.get("exit_commission"), 0)
+            return comm + exit_comm
 
         ib_commissions = sum(_ib_trade_fees(t) for t in ib_trades)
         ib_wr = (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0

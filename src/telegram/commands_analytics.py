@@ -975,24 +975,19 @@ async def cmd_daily(
                     date_key = trade_date.strftime("%Y-%m-%d")
                     if date_key not in daily_data:
                         daily_data[date_key] = dict.fromkeys(pf_keys, (0.0, 0.0, 0.0, 0))
-                    # Use IB fill prices for P&L instead of paper pnl (bug: was
-                    # showing paper CARVER P&L in IB column — different fills/shares)
-                    ib_entry = float(ib_exec.get("fill_price") or 0)
-                    ib_exit = float(ib_exec.get("exit_fill_price") or 0)
-                    ib_shares = float(ib_exec.get("fill_shares") or trade.get("shares", 0))
-                    mult = float(trade.get("multiplier", 1.0) or 1.0)
-                    direction = trade.get("direction", "long")
-                    if ib_entry and ib_exit:
-                        if "long" in direction.lower():
-                            gross_pnl = (ib_exit - ib_entry) * ib_shares * mult
-                        else:
-                            gross_pnl = (ib_entry - ib_exit) * ib_shares * mult
-                    else:
-                        gross_pnl = trade.get("pnl", 0)  # fallback to paper
-                    entry_fee = float(ib_exec.get("commission") or 0)
-                    exit_fee = float(ib_exec.get("exit_commission") or 0)
+                    # Use paper P&L for IB — IB fill prices are in local currency
+                    # (GBp, EUR, JPY) and cannot be mixed without FX conversion.
+                    # Paper P&L is already FX-converted and consistent.
+                    gross_pnl = trade.get("pnl", 0)
+                    entry_fee = float(ib_exec.get("commission") or trade.get("entry_commission", 0))
+                    exit_fee = float(
+                        ib_exec.get("exit_commission") or trade.get("exit_commission", 0)
+                    )
                     on_nights = count_overnights(trade.get("entry_time", ""), exit_time_str)
-                    notional = ib_entry * ib_shares * mult
+                    mult = float(trade.get("multiplier", 1.0) or 1.0)
+                    notional = (
+                        float(trade.get("shares", 0)) * float(trade.get("entry_price", 0)) * mult
+                    )
                     on_fee = calculate_overnight_fee(trade.get("symbol", ""), notional, on_nights)
                     cur_pnl, cur_fees, cur_on, cur_trades = daily_data[date_key].get(
                         "ib", (0.0, 0.0, 0.0, 0)
