@@ -5,7 +5,7 @@
 # POSITION LIMITS
 # =============================================================================
 positions:
-  max_total: 10              # Maximum positions per portfolio
+  max_total: 12              # Maximum positions per portfolio
   max_stocks: 9              # Maximum stock positions total
   max_us_stocks: 2           # Maximum US stock positions (2026-01-22: limited due to 23.5% WR)
   max_international: 7       # Maximum international stock positions (prioritized: 55.8% WR, +$3934)
@@ -14,7 +14,7 @@ positions:
   max_futures: 4             # Maximum non-crypto futures positions (separate pool)
   max_forex: 0               # Maximum forex positions (IDEALPRO $25K minimum too high for $10K portfolios)
   max_cfds: 3                # Maximum CFD index positions (separate pool)
-  max_position_pct: 0.15     # Maximum % of equity per position (15%)
+  max_position_pct: 0.20     # Maximum % of equity per position (15%)
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
   commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
   min_profit_fee_ratio: 3.0     # Skip entry if expected target profit < Nx round-trip commission (0=disabled)
