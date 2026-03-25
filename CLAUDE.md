@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **171 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **173 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -94,14 +94,14 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 
 ## Trading Rules (Critical)
 
-### Position Limits (Updated 2026-03-20)
-- **Max total**: 10 positions per portfolio
+### Position Limits (Updated 2026-03-25)
+- **Max total**: 12 positions per portfolio
 - **Max stocks**: 9 (US: 2, International: 7)
 - **Max crypto**: 0 (EU IB: no spot crypto trading)
 - **Max futures**: 4 (CME, separate pool)
 - **Max forex**: 0 (IDEALPRO requires $25K minimum order — disabled for $10K portfolios)
 - **Max CFDs**: 3 (index CFDs, separate pool)
-- **Per position**: Max 15% of equity, min $200 value
+- **Per position**: Max 20% of equity, min $200 value
 - **Min profit/fee ratio**: `min_profit_fee_ratio: 3.0` — expected target profit must be >= 3x round-trip commission
 - **Max risk at stop**: `max_risk_at_stop_pct: 5.0` — abs(entry - stop) * shares * multiplier must be <= 5% of equity
 
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-24**: v3.121.3 — Dashboard IB drawdown + consecutive_losses calculated from trade history (was hardcoded 0).
-**2026-03-24**: v3.121.4 — `/positions` IB P&L currency mismatch fix: used TWS `unrealized_pnl` directly instead of mixing USD entry with local-currency market_price.
 **2026-03-24**: v3.121.5 — Dashboard IB P&L currency mismatch fix (same as #171). CI pipeline green: ruff 0.15.7, types-PyYAML, psutil, pandas 3.0 compat, coverage 65%.
+**2026-03-25**: v3.122.0 — IB partial exit sync (paper partials now close matching shares on IB). Config tune: max_total 12, max_position_pct 20%. IB realized P&L reverted to paper P&L (local currency mismatch without stored FX rates).
+**Bug prevention**: #172 (IB partial exit must sync), #173 (IB fill prices are local currency).
 
 ---
 

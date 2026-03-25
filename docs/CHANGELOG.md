@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.122.0 (2026-03-25) — IB partial exit sync + config tune
+
+### Added
+- **IB partial exit sync**: Paper partial exits now sync to IB broker side. `flatten_position()` supports `quantity` param for partial close. New `_sync_ib_partial_exit()` method in exit pipeline. Tracks `partial_exits[]` + `remaining_ib_shares` in `ib_execution` dict. `Trade.ib_execution` is now deep-copied (was shared reference causing state corruption).
+
+### Fixed
+- **IB realized P&L local currency mismatch**: Attempted using IB fill prices for realized P&L but reverted — IB fill prices are in local currency (GBp for LSE, EUR for Euronext) without stored FX rates, causing absurd values (e.g., -$254K). Paper P&L (already FX-converted) used until per-trade `fx_rate_at_fill` is stored.
+
+### Changed
+- **Config tune**: `max_total` 10 → 12 positions per portfolio, `max_position_pct` 15% → 20% of equity per position.
+
+### Files
+- `src/ib_live/ib_executor.py` (flatten_position quantity param, IB P&L revert)
+- `src/paper_trading/exit_pipeline.py` (_sync_ib_partial_exit, deep-copy ib_execution)
+- `config.yaml` (max_total 12, max_position_pct 20)
+- `tests/test_ib_phase8.py` (partial exit sync tests)
+
 ## v3.121.5 (2026-03-24) — Dashboard IB P&L currency fix + CI green
 
 ### Fixed
