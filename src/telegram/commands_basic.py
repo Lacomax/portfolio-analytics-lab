@@ -939,10 +939,11 @@ async def cmd_positions(
                             break
                     if paper_match:
                         break
-                # IB entry price: prefer ib_execution.fill_price (fx-converted),
-                # else normalize avg_cost by multiplier (bug #51)
+                # IB entry price: prefer paper entry (USD, consistent with paper
+                # stops/targets). Fallback to avg_cost/mult (local currency).
+                # ib_execution.fill_price is unreliable (bug #173)
                 ib_fill_price = (
-                    paper_match.get("ib_execution", {}).get("fill_price") if paper_match else None
+                    paper_match.get("entry_price") if paper_match else None
                 ) or real_entry
                 ib_synth_positions.append(
                     {
@@ -960,7 +961,7 @@ async def cmd_positions(
                         else False,
                         "trailing_stop": paper_match.get("trailing_stop") if paper_match else None,
                         "stop_loss": paper_match.get("stop_loss") if paper_match else None,
-                        "target": paper_match.get("target", 0) if paper_match else 0,
+                        "target": paper_match.get("target", 0) if paper_match else None,
                         "partial_exit_done": paper_match.get("partial_exit_done", False)
                         if paper_match
                         else False,
