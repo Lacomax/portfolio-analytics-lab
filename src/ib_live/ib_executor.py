@@ -282,11 +282,13 @@ class IBExecutor:
                 if trade.orderStatus.status == "Filled":
                     fill_local = trade.orderStatus.avgFillPrice
                     fill_price = fill_local * fx if fx != 1.0 else fill_local
-                    commission = sum(
+                    commission_local = sum(
                         f.commissionReport.commission
                         for f in trade.fills
                         if f.commissionReport.commission < 1e9
                     )
+                    # Commission is in contract currency — convert to USD
+                    commission = commission_local * fx if fx != 1.0 else commission_local
                     return True, f"Filled @ {fill_price:.4f} comm={commission:.2f}"
                 if trade.orderStatus.status in ("Cancelled", "Inactive", "ApiCancelled"):
                     self._connector.ib.sleep(0.5)
@@ -566,11 +568,13 @@ class IBExecutor:
                 if trade.orderStatus.status == "Filled":
                     fill_price_local = trade.orderStatus.avgFillPrice
                     fill_price = fill_price_local * fx if fx != 1.0 else fill_price_local
-                    commission = sum(
+                    commission_local = sum(
                         f.commissionReport.commission
                         for f in trade.fills
                         if f.commissionReport.commission < 1e9
                     )
+                    # Commission is in contract currency — convert to USD
+                    commission = commission_local * fx if fx != 1.0 else commission_local
                     logger.info(
                         "IB entry filled: %s @ %.4f (local=%.4f fx=%.4f) comm=%.2f",
                         symbol,
