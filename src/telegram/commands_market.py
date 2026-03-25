@@ -1232,9 +1232,15 @@ async def cmd_calendar(
                 lunch_end_dt = datetime.combine(local_now.date(), mh.lunch_end)
                 lunch_end_dt = lunch_end_dt.replace(tzinfo=market_tz)
                 mins = int((lunch_end_dt - local_now).total_seconds() // 60)
-                return ("WAIT", f"lunch {format_countdown(mins)}", mins)
+                return ("WAIT", f"end_lunch {format_countdown(mins)}", mins)
 
             if start_t <= t < stop_t:
+                # Show "lunch" as next step if lunch break comes before stop
+                if mh.lunch_start and mh.lunch_end and t < mh.lunch_start:
+                    lunch_dt = datetime.combine(local_now.date(), mh.lunch_start)
+                    lunch_dt = lunch_dt.replace(tzinfo=market_tz)
+                    mins = int((lunch_dt - local_now).total_seconds() // 60)
+                    return ("OPEN", f"lunch {format_countdown(mins)}", mins)
                 stop_dt = datetime.combine(local_now.date(), stop_t)
                 stop_dt = stop_dt.replace(tzinfo=market_tz)
                 mins = int((stop_dt - local_now).total_seconds() // 60)

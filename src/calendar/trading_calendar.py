@@ -91,7 +91,7 @@ MARKET_HOURS: dict[str, MarketHours] = {
         close_time=time(16, 0),
         timezone=ET,
         lunch_start=time(12, 0),
-        lunch_end=time(13, 0),
+        lunch_end=time(12, 45),
         name="NYSE/NASDAQ",
     ),
     # European Markets

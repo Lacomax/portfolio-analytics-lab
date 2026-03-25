@@ -897,7 +897,7 @@ market_hours:
   avoid_closing_minutes: 30     # Avoid last 30 min (closing volatility)
   eod_close_minutes: 15         # Close positions N minutes before market close (EOD_CLOSE)
   avoid_lunch_start: "12:00"
-  avoid_lunch_end: "13:00"
+  avoid_lunch_end: "12:45"
   friday_early_close: "14:00"   # Close early on Fridays
 
 # =============================================================================
