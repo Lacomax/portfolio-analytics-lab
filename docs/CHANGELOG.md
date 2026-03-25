@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.123.0 (2026-03-25) — Unified IB price handling + ADR symbol rename
+
+### Added
+- **FX rate in heartbeat positions**: IB heartbeat positions now include `fx_rate`, `entry_price_usd`, `current_price_usd`. All consumers (`/status`, `/positions`, dashboard) use USD-normalized prices for consistent display.
+- **Rich `/close IB` notification**: Exit notification now shows P&L, direction, and fill price instead of plain text confirmation.
+
+### Fixed
+- **IB prices unified to USD**: Heartbeat positions previously mixed local-currency market prices with USD fill prices, causing inflated P&L in display commands. All price fields now FX-converted to USD using contract currency mapping.
+- **IB commissions FX-converted to USD**: `commissionReport.commission` was stored in the contract's trading currency (e.g., NOK 49 stored as $49). Now multiplied by the appropriate fx rate before storing.
+- **FX rate source uses contract currency**: FX rate lookup now uses `contract.currency` (from IB) instead of symbol suffix heuristics. Avoids misclassification for ADRs and cross-listed instruments.
+- **`/positions` IB display consistency**: IB positions now use paper `entry_price` and stop levels for display, matching `/status` behavior.
+
+### Changed
+- **ADR symbol rename**: `GGAL.BA` → `GGAL`, `BMA.BA` → `BMA`, `MTN.JO` → `MTN`. Paper and IB now trade the same NYSE ADR instrument, eliminating currency mismatch between Buenos Aires/Johannesburg local tickers and USD-denominated ADRs.
+
+### Files
+- `src/ib_live/ib_executor.py` (fx_rate in heartbeat positions, commission FX conversion, contract currency lookup)
+- `src/telegram/commands_basic.py` (`/positions` IB display, rich `/close` notification)
+- `scripts/serve_dashboard.py` (USD-normalized IB prices)
+- `paper_trader_v4.py` (ADR symbol handling)
+- `src/core/symbol_classifier.py` (ADR symbol recognition)
+- `src/paper_trading/constants.py` (ADR symbol constants)
+- `data/symbol_registry.json` (GGAL.BA→GGAL, BMA.BA→BMA, MTN.JO→MTN)
+- `data/validated_watchlist.json` (ADR ticker updates)
+- `data/symbol_names.json` (ADR name updates)
+
 ## v3.122.1 (2026-03-25) — Calendar lunch display fixes + US lunch 45min
 
 ### Fixed
