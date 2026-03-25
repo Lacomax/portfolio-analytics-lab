@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.122.1 (2026-03-25) — Calendar lunch display fixes + US lunch 45min
+
+### Fixed
+- **Calendar lunch labels**: WAIT during lunch now shows "end_l 32m" (next step = lunch END, shortened to fit countdown). OPEN before lunch shows "lunch 2h" (next event = lunch START). Previously used wrong/missing labels.
+- **US lunch break reduced**: 60min → 45min (12:00-12:45 ET) to better reflect actual reduced-liquidity window.
+
+### Files
+- `src/telegram/commands_market.py` (lunch label logic: `end_lunch` → `end_l`, `lunch` label for pre-lunch)
+- `src/calendar/trading_calendar.py` (label key fixes)
+- `config.yaml` (US lunch 12:00-12:45 ET)
+
 ## v3.122.0 (2026-03-25) — IB partial exit sync + config tune
 
 ### Added

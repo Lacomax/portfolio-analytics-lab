@@ -259,8 +259,8 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-24**: v3.121.5 — Dashboard IB P&L currency mismatch fix (same as #171). CI pipeline green: ruff 0.15.7, types-PyYAML, psutil, pandas 3.0 compat, coverage 65%.
 **2026-03-25**: v3.122.0 — IB partial exit sync (paper partials now close matching shares on IB). Config tune: max_total 12, max_position_pct 20%. IB realized P&L reverted to paper P&L (local currency mismatch without stored FX rates).
+**2026-03-25**: v3.122.1 — Calendar lunch display fixes: WAIT shows "end_l 32m", OPEN shows "lunch 2h". US lunch reduced to 45min (12:00-12:45 ET).
 **Bug prevention**: #172 (IB partial exit must sync), #173 (IB fill prices are local currency).
 
 ---

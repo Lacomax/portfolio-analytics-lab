@@ -1,6 +1,6 @@
 [project]
 name = "tradebot"
-version = "3.122.0"
+version = "3.122.1"
 description = "Multi-portfolio algorithmic trading bot with paper trading, IB Live execution, and Telegram monitoring"
 readme = "README.md"
 requires-python = ">=3.10"
