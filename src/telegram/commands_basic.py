@@ -379,9 +379,24 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         ib_wins = 0
         ib_losses = 0
         for t in ib_trades_list:
-            pnl = t.get("pnl", 0) or 0
+            # Use IB fill prices for P&L, not paper pnl (different fills/shares)
+            ib_exec = t.get("ib_execution", {})
+            ib_entry = float(ib_exec.get("fill_price") or 0)
+            ib_exit = float(ib_exec.get("exit_fill_price") or 0)
+            ib_shares = float(ib_exec.get("fill_shares") or t.get("shares", 0))
+            mult = float(t.get("multiplier", 1.0) or 1.0)
+            direction = t.get("direction", "long")
+            if ib_entry and ib_exit:
+                if "long" in direction.lower():
+                    pnl = (ib_exit - ib_entry) * ib_shares * mult
+                else:
+                    pnl = (ib_entry - ib_exit) * ib_shares * mult
+            else:
+                pnl = t.get("pnl", 0) or 0  # fallback to paper
             ib_realized += pnl
-            ib_fees += (t.get("entry_commission", 0) or 0) + (t.get("exit_commission", 0) or 0)
+            ib_fees += float(ib_exec.get("commission") or 0) + float(
+                ib_exec.get("exit_commission") or 0
+            )
             if pnl > 0:
                 ib_wins += 1
             elif pnl < 0:
