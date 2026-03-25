@@ -112,21 +112,46 @@ class IBExecutor:
             return []
         try:
             from src.core.symbol_registry import get as _get_reg
-            from src.core.symbol_registry import get_fx_rate as _get_fx
+
+            # IB currency → USD conversion (hardcoded fallbacks, covers all traded currencies)
+            # IB reports prices in contract trading currency, NOT account base currency.
+            ccy_to_usd: dict[str, float] = {
+                "USD": 1.0,
+                "EUR": 1.08,
+                "GBP": 1.27,
+                "CHF": 1.13,
+                "AUD": 0.65,
+                "CAD": 0.72,
+                "JPY": 0.0067,
+                "NOK": 0.095,
+                "SEK": 0.097,
+                "DKK": 0.145,
+                "HKD": 0.128,
+                "SGD": 0.75,
+                "ZAR": 0.055,
+                "ARS": 0.0009,
+                "BRL": 0.175,
+                "INR": 0.012,
+                "KRW": 0.00072,
+                "TWD": 0.031,
+                "MXN": 0.058,
+                "CLP": 0.001,
+            }
 
             result = []
             for item in self._connector.ib.portfolio():
                 shares = float(item.position)
                 if abs(shares) < 1e-9:
                     continue
-                # Resolve Yahoo symbol for FX lookup
                 sec_type = item.contract.secType
                 raw_sym = item.contract.symbol
                 _suf = {"FUT": "-FUT", "CASH": "-FX", "CFD": "-CFD"}.get(sec_type, "")
                 yahoo_sym = f"{raw_sym}{_suf}"
                 reg = _get_reg(yahoo_sym) or _get_reg(raw_sym)
                 mult = reg.multiplier if reg and reg.multiplier else 1.0
-                fx = _get_fx(yahoo_sym) if _suf or reg else _get_fx(raw_sym)
+                # Use contract currency for FX conversion (not symbol suffix)
+                ccy = item.contract.currency or "USD"
+                fx = ccy_to_usd.get(ccy, 1.0)
                 avg_cost = float(item.averageCost)
                 mkt_price = float(item.marketPrice)
                 # IB avg_cost for futures includes multiplier (bug #51)
