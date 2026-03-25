@@ -779,10 +779,49 @@ class PaperTraderV4:
                 if is_deferred and not self._is_market_open_for_close(symbol):
                     deferred.append(req)
                     continue
+                # Read IB position BEFORE flatten (gone afterwards)
+                _ib_pre: dict[str, Any] = {}
+                try:
+                    for item in self._ib_executor._connector.ib.portfolio():
+                        if abs(float(item.position)) < 1e-9:
+                            continue
+                        if item.contract.symbol in symbol or symbol.startswith(
+                            item.contract.symbol
+                        ):
+                            _ib_pre = {
+                                "entry": item.averageCost,
+                                "shares": abs(float(item.position)),
+                                "direction": "long" if float(item.position) > 0 else "short",
+                            }
+                            break
+                except Exception:
+                    pass
+
                 ok, msg = self._ib_executor.flatten_position(symbol)
                 status = "OK" if ok else "FAIL"
                 results.append(f"{symbol}: {status} — {msg}")
                 self._logger.info("IB close request %s: %s — %s", symbol, status, msg)
+
+                # Rich exit notification with P&L
+                if ok and "Filled @" in msg and _ib_pre:
+                    try:
+                        from src.utils.notification_queue import add_exit_notification
+
+                        fill_price = float(msg.split("Filled @ ")[1].split(" ")[0])
+                        ib_entry = _ib_pre["entry"]
+                        ib_shares = _ib_pre["shares"]
+                        direction = _ib_pre["direction"]
+                        reason = req.get("reason", "MANUAL_CLOSE")
+                        if "long" in direction:
+                            pnl = (fill_price - ib_entry) * ib_shares
+                        else:
+                            pnl = (ib_entry - fill_price) * ib_shares
+                        pnl_pct = (pnl / (ib_entry * ib_shares) * 100) if ib_entry else 0
+                        add_exit_notification(
+                            "IB", symbol, pnl, pnl_pct, reason, ib_entry, fill_price, direction
+                        )
+                    except Exception as e:
+                        self._logger.debug("IB close rich notification failed: %s", e)
 
             # Re-queue deferred requests that still can't execute
             if deferred:
