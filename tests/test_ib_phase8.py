@@ -34,7 +34,7 @@ class TestExecuteExitDelegatesFlatten:
         assert result.success is True
         assert result.fill_price == 155.50
         assert result.fill_shares == 10
-        executor.flatten_position.assert_called_once_with("AAPL")
+        executor.flatten_position.assert_called_once_with("AAPL", quantity=10)
 
     def test_exit_success_no_fill_price(self):
         """Successful exit without fill price uses software exit price."""

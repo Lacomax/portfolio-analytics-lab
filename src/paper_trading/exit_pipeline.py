@@ -233,6 +233,72 @@ class ExitPipeline:
             except Exception as e:
                 self._logger.debug("IB exit failure notification error: %s", e)
 
+    def _sync_ib_partial_exit(
+        self, symbol: str, position: Position, shares_to_close: float, reason: str
+    ) -> None:
+        """Sync a partial exit to IB — close matching shares on broker side.
+
+        Tracks partial exits in ib_execution["partial_exits"] list and updates
+        remaining IB shares so the final exit only closes what's left.
+        """
+        if self._ib_executor is None:
+            return
+
+        ib_result = self._ib_executor.exit(symbol, shares_to_close, reason, position.current_price)
+        if ib_result.success:
+            ib_exec = position.ib_execution
+            if ib_exec is None:
+                return
+            # Track partial exit history
+            ib_exec.setdefault("partial_exits", []).append(
+                {
+                    "shares": ib_result.fill_shares or shares_to_close,
+                    "fill_price": ib_result.fill_price,
+                    "commission": ib_result.commission,
+                    "reason": reason,
+                }
+            )
+            # Update remaining IB shares for accurate final exit
+            orig = float(ib_exec.get("fill_shares") or 0)
+            closed = ib_result.fill_shares or shares_to_close
+            ib_exec["remaining_ib_shares"] = max(0, orig - closed)
+            self._logger.info(
+                "IB partial exit synced: %s -%s shares (remaining IB: %s)",
+                symbol,
+                closed,
+                ib_exec["remaining_ib_shares"],
+            )
+            # Telegram notification
+            self._send_ib_exit_notification(
+                symbol, ib_result, reason, position.entry_price, position.direction, partial=True
+            )
+        else:
+            self._logger.warning(
+                "IB partial exit FAILED for %s: %s (paper partial proceeds, IB desync)",
+                symbol,
+                ib_result.error,
+            )
+
+    def _send_ib_exit_notification(
+        self,
+        symbol: str,
+        ib_result: Any,
+        reason: str,
+        entry_price: float,
+        direction: str,
+        partial: bool = False,
+    ) -> None:
+        """Send Telegram notification for IB exit (partial or full)."""
+        try:
+            fill = ib_result.fill_price or entry_price
+            label = "IB PARTIAL" if partial else "IB"
+            pnl = (fill - entry_price) * (ib_result.fill_shares or 0)
+            if "short" in direction.lower():
+                pnl = -pnl
+            add_exit_notification(label, symbol, pnl, 0, reason, entry_price, fill, direction)
+        except Exception as e:
+            self._logger.debug("IB exit notification error: %s", e)
+
     def _queue_ib_close_request(self, symbol: str, reason: str) -> None:
         """Write a deferred close request to ib_close_requests.json."""
         close_file = Path("data/ib_close_requests.json")
@@ -345,7 +411,7 @@ class ExitPipeline:
             target=position.target,
             is_partial=False,
             position_id=pos_id,
-            ib_execution=position.ib_execution,
+            ib_execution=dict(position.ib_execution) if position.ib_execution else None,
             multiplier=position.multiplier,
             contract_month=position.contract_month,
         )
@@ -442,14 +508,13 @@ class ExitPipeline:
         if shares_to_close >= position.shares:
             return self.exit_position(portfolio, symbol, reason)
 
-        # Warn: IB position remains at full size during partial exits
-        if position.ib_execution is not None and position.ib_execution.get("status") == "OPEN":
-            self._logger.warning(
-                "IB partial exit not synced: %s (paper -%s, IB still full). "
-                "IB flatten on full exit will close all shares.",
-                symbol,
-                shares_to_close,
-            )
+        # Sync partial exit to IB (closes matching shares on IB side)
+        if (
+            self._ib_executor is not None
+            and position.ib_execution is not None
+            and position.ib_execution.get("status") == "OPEN"
+        ):
+            self._sync_ib_partial_exit(symbol, position, shares_to_close, reason)
 
         # Commission using core
         exit_commission = calculate_commission(
@@ -506,7 +571,7 @@ class ExitPipeline:
             target=position.target,
             is_partial=True,
             position_id=pos_id,
-            ib_execution=position.ib_execution,
+            ib_execution=dict(position.ib_execution) if position.ib_execution else None,
             multiplier=position.multiplier,
             contract_month=position.contract_month,
         )

@@ -152,8 +152,8 @@ class IBExecutor:
             logger.debug("get_ib_account_summary failed", exc_info=True)
             return {}
 
-    def flatten_position(self, symbol: str) -> tuple[bool, str]:
-        """Close a TWS position by placing a MKT order to flatten.
+    def flatten_position(self, symbol: str, quantity: float | None = None) -> tuple[bool, str]:
+        """Close a TWS position by placing a MKT order.
 
         Uses ib.portfolio() to find the already-qualified Contract,
         so no contract re-qualification needed.  Works for ANY position
@@ -161,6 +161,7 @@ class IBExecutor:
 
         Args:
             symbol: Yahoo-format symbol (e.g. "PLTR", "ZC-FUT", "GLEN.L", "EURUSD-FX")
+            quantity: Shares to close. None = close entire position (flatten).
 
         Returns (success, message).
         """
@@ -194,7 +195,8 @@ class IBExecutor:
 
             shares = float(target.position)
             action = "SELL" if shares > 0 else "BUY"
-            qty = abs(shares)
+            # Partial close: use requested quantity, capped at actual position
+            qty = min(abs(quantity), abs(shares)) if quantity is not None else abs(shares)
             # IB rejects fractional shares for non-crypto
             if target.contract.secType != "CRYPTO":
                 qty = int(qty)
@@ -601,7 +603,7 @@ class IBExecutor:
         **ctx: Any,
     ) -> ExecutorResult:
         """Internal exit logic — delegates to flatten_position()."""
-        success, msg = self.flatten_position(symbol)
+        success, msg = self.flatten_position(symbol, quantity=shares)
         if success:
             # Parse fill price and commission from "Filled @ X.XXXX comm=Y.YY"
             fill_price = exit_price  # fallback to software price
