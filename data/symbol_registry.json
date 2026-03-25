@@ -1543,21 +1543,6 @@
     "fallback_fx_rate": 0.65,
     "exchange_suffix": ".AX"
   },
-  "BMA.BA": {
-    "name": "Banco Macro",
-    "type": "stock",
-    "region": "emerging",
-    "market_group": "emerging",
-    "yahoo": "BMA.BA",
-    "ib_symbol": "BMA",
-    "ib_exchange": "SMART",
-    "ib_sec_type": "STK",
-    "currency": "USD",
-    "market_hours": "AR",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.001,
-    "exchange_suffix": ".BA"
-  },
   "BMNR": {
     "name": "Bitmine",
     "type": "stock",
@@ -2955,21 +2940,6 @@
     "market_hours": "US",
     "timeframe": "5m",
     "fallback_fx_rate": 1.0
-  },
-  "GGAL.BA": {
-    "name": "Grupo Galicia",
-    "type": "stock",
-    "region": "emerging",
-    "market_group": "emerging",
-    "yahoo": "GGAL.BA",
-    "ib_symbol": "GGAL",
-    "ib_exchange": "SMART",
-    "ib_sec_type": "STK",
-    "currency": "USD",
-    "market_hours": "AR",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.001,
-    "exchange_suffix": ".BA"
   },
   "GGB": {
     "name": "Gerdau",
@@ -4424,21 +4394,6 @@
     "market_hours": "US",
     "timeframe": "5m",
     "fallback_fx_rate": 1.0
-  },
-  "MTN.JO": {
-    "name": "MTN Group",
-    "type": "stock",
-    "region": "emerging",
-    "market_group": "emerging",
-    "yahoo": "MTN.JO",
-    "ib_symbol": "MTN",
-    "ib_exchange": "SMART",
-    "ib_sec_type": "STK",
-    "currency": "USD",
-    "market_hours": "ZA",
-    "timeframe": "1h",
-    "fallback_fx_rate": 0.055,
-    "exchange_suffix": ".JO"
   },
   "MTX.DE": {
     "name": "MTU Aero Engines",
@@ -6913,5 +6868,50 @@
     "expiry_rule": "biz_day_before_15th",
     "roll_days": 15,
     "asset_subclass": "commodity"
+  },
+  "GGAL": {
+    "name": "Grupo Galicia",
+    "type": "stock",
+    "region": "emerging",
+    "market_group": "emerging",
+    "yahoo": "GGAL",
+    "ib_symbol": "GGAL",
+    "ib_exchange": "SMART",
+    "ib_sec_type": "STK",
+    "currency": "USD",
+    "market_hours": "AR",
+    "timeframe": "1h",
+    "fallback_fx_rate": 1.0,
+    "exchange_suffix": ".BA"
+  },
+  "BMA": {
+    "name": "Banco Macro",
+    "type": "stock",
+    "region": "emerging",
+    "market_group": "emerging",
+    "yahoo": "BMA",
+    "ib_symbol": "BMA",
+    "ib_exchange": "SMART",
+    "ib_sec_type": "STK",
+    "currency": "USD",
+    "market_hours": "AR",
+    "timeframe": "1h",
+    "fallback_fx_rate": 1.0,
+    "exchange_suffix": ".BA"
+  },
+  "MTN": {
+    "name": "MTN Group",
+    "type": "stock",
+    "region": "emerging",
+    "market_group": "emerging",
+    "yahoo": "MTN",
+    "ib_symbol": "MTN",
+    "ib_exchange": "SMART",
+    "ib_sec_type": "STK",
+    "currency": "USD",
+    "market_hours": "ZA",
+    "timeframe": "1h",
+    "fallback_fx_rate": 1.0,
+    "exchange_suffix": ".JO"
   }
 }

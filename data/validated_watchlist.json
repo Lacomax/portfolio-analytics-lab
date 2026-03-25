@@ -435,9 +435,9 @@
     "RIO.AX"
   ],
   "validated_emerging_1h": [
-    "GGAL.BA",
-    "BMA.BA",
-    "MTN.JO"
+    "GGAL",
+    "BMA",
+    "MTN"
   ],
   "excellent": [],
   "excellent_4h": [],
@@ -1085,24 +1085,14 @@
       "profit_factor": 1.04,
       "timeframe": "1h"
     },
-    "GGAL.BA": {
-      "win_rate": 54.5,
-      "profit_factor": 1.35,
-      "timeframe": "1h"
-    },
-    "BMA.BA": {
-      "win_rate": 50.0,
-      "profit_factor": 1.24,
-      "timeframe": "1h"
-    },
     "TXAR.BA": {
       "win_rate": 52.3,
       "profit_factor": 1.43,
       "timeframe": "1h"
     },
     "GGAL": {
-      "win_rate": 47.3,
-      "profit_factor": 1.96,
+      "win_rate": 54.5,
+      "profit_factor": 1.35,
       "timeframe": "1h"
     },
     "YPF": {
@@ -1111,18 +1101,13 @@
       "timeframe": "1h"
     },
     "BMA": {
-      "win_rate": 53.2,
-      "profit_factor": 1.09,
+      "win_rate": 50.0,
+      "profit_factor": 1.24,
       "timeframe": "1h"
     },
     "SCCO": {
       "win_rate": 47.6,
       "profit_factor": 1.04,
-      "timeframe": "1h"
-    },
-    "MTN.JO": {
-      "win_rate": 57.5,
-      "profit_factor": 1.32,
       "timeframe": "1h"
     },
     "GOLD": {
@@ -1148,6 +1133,11 @@
     "COPEC.SN": {
       "win_rate": 51.4,
       "profit_factor": 1.11,
+      "timeframe": "1h"
+    },
+    "MTN": {
+      "win_rate": 57.5,
+      "profit_factor": 1.32,
       "timeframe": "1h"
     }
   },

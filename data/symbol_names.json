@@ -109,7 +109,6 @@
   "RIOT": "Riot Platforms",
   "CLSK": "CleanSpark",
   "IONQ": "IonQ",
-
   "BTC-USD": "Bitcoin",
   "ETH-USD": "Ethereum",
   "SOL-USD": "Solana",
@@ -122,7 +121,6 @@
   "DOGE-USD": "Dogecoin",
   "XRP-USD": "Ripple",
   "SUI-USD": "Sui",
-
   "MET-FUT": "Micro Ether",
   "MES-FUT": "Micro S&P 500",
   "MNQ-FUT": "Micro Nasdaq 100",
@@ -168,7 +166,6 @@
   "6A-FUT": "Australian Dollar",
   "6C-FUT": "Canadian Dollar",
   "M6E-FUT": "Micro Euro FX",
-
   "EURUSD-FX": "Euro/Dollar",
   "GBPUSD-FX": "Pound/Dollar",
   "USDJPY-FX": "Dollar/Yen",
@@ -208,7 +205,6 @@
   "EURPLN-FX": "Euro/Zloty",
   "EURCZK-FX": "Euro/Koruna",
   "EURHUF-FX": "Euro/Forint",
-
   "IBUS500-CFD": "S&P 500 CFD",
   "IBUS30-CFD": "Dow Jones CFD",
   "IBUST100-CFD": "Nasdaq 100 CFD",
@@ -219,7 +215,6 @@
   "IBAU200-CFD": "ASX 200 CFD",
   "IBJP225-CFD": "Nikkei 225 CFD",
   "IBHK50-CFD": "Hang Seng CFD",
-
   "HSBA.L": "HSBC",
   "RIO.L": "Rio Tinto",
   "RR.L": "Rolls-Royce",
@@ -257,7 +252,6 @@
   "EIMI.L": "iShares EM",
   "IGLN.L": "iShares Gold",
   "IBTM.L": "iShares $ Treasury 7-10Y",
-
   "RWE.DE": "RWE",
   "EXS1.DE": "Euro Stoxx 50 ETF",
   "DTE.DE": "Deutsche Telekom",
@@ -294,7 +288,6 @@
   "IS3N.DE": "iShares MSCI World",
   "XDWD.DE": "Xtrackers MSCI World",
   "VGWL.DE": "Vanguard All-World",
-
   "OR.PA": "L'Oreal",
   "AIR.PA": "Airbus",
   "BNP.PA": "BNP Paribas",
@@ -315,7 +308,6 @@
   "SGO.PA": "Saint-Gobain",
   "STMPA.PA": "STMicroelectronics",
   "CAP.PA": "Capgemini",
-
   "INGA.AS": "ING",
   "PRX.AS": "Prosus",
   "KPN.AS": "KPN",
@@ -326,7 +318,6 @@
   "ADYEN.AS": "Adyen",
   "WKL.AS": "Wolters Kluwer",
   "UNA.AS": "Unilever NV",
-
   "SAN.MC": "Santander",
   "TEF.MC": "Telefonica",
   "BBVA.MC": "BBVA",
@@ -340,7 +331,6 @@
   "CLNX.MC": "Cellnex",
   "MAP.MC": "MAPFRE",
   "ACS.MC": "ACS Group",
-
   "UBSG.SW": "UBS",
   "NESN.SW": "Nestle",
   "NOVN.SW": "Novartis",
@@ -351,7 +341,6 @@
   "SREN.SW": "Swiss Re",
   "LONN.SW": "Lonza",
   "GIVN.SW": "Givaudan",
-
   "ENEL.MI": "Enel",
   "UCG.MI": "UniCredit",
   "ISP.MI": "Intesa Sanpaolo",
@@ -369,34 +358,27 @@
   "RACE.MI": "Ferrari",
   "LDO.MI": "Leonardo",
   "G.MI": "Generali",
-
   "BCP.LS": "BCP",
   "EDP.LS": "EDP",
-
   "NHY.OL": "Norsk Hydro",
   "NAS.OL": "Norwegian Air",
   "ELK.OL": "Elkem",
   "VAR.OL": "Var Energi",
   "AUTO.OL": "AutoStore",
-
   "EUROB.AT": "Eurobank",
   "ALPHA.AT": "Alpha Bank",
-
   "NOKIA.HE": "Nokia",
   "NESTE.HE": "Neste",
-
   "NOVO-B.CO": "Novo Nordisk",
   "CARL-B.CO": "Carlsberg",
   "MAERSK-B.CO": "Maersk",
   "ORSTED.CO": "Orsted",
-
   "ERIC-B.ST": "Ericsson",
   "VOLV-B.ST": "Volvo",
   "ATCO-A.ST": "Atlas Copco",
   "ABB.ST": "ABB",
   "SAND.ST": "Sandvik",
   "HM-B.ST": "H&M",
-
   "9984.T": "SoftBank",
   "9432.T": "NTT",
   "6861.T": "Keyence",
@@ -416,7 +398,6 @@
   "4519.T": "Chugai Pharma",
   "6902.T": "Denso",
   "4661.T": "Oriental Land",
-
   "1810.HK": "Xiaomi",
   "1211.HK": "BYD",
   "3690.HK": "Meituan",
@@ -436,7 +417,6 @@
   "0388.HK": "HKEX",
   "0883.HK": "CNOOC",
   "9888.HK": "Baidu",
-
   "005930.KS": "Samsung",
   "000660.KS": "SK hynix",
   "005380.KS": "Hyundai Motor",
@@ -446,11 +426,9 @@
   "005490.KS": "POSCO",
   "035420.KS": "Naver",
   "035720.KS": "Kakao",
-
   "2409.TW": "AUO",
   "2337.TW": "Macronix",
   "3481.TW": "Innolux",
-
   "TCS.NS": "TCS",
   "IDEA.NS": "Vodafone Idea",
   "RELIANCE.NS": "Reliance",
@@ -462,7 +440,6 @@
   "ITC.NS": "ITC",
   "TMPV.NS": "Tata Motors PV",
   "ADANIENT.NS": "Adani Enterprises",
-
   "FMG.AX": "Fortescue",
   "BHP.AX": "BHP",
   "CBA.AX": "CommBank",
@@ -472,12 +449,10 @@
   "ANZ.AX": "ANZ",
   "WDS.AX": "Woodside Energy",
   "RIO.AX": "Rio Tinto AU",
-
   "O39.SI": "OCBC",
   "U11.SI": "UOB",
   "D05.SI": "DBS",
-
-  "GGAL.BA": "Grupo Galicia",
-  "BMA.BA": "Banco Macro",
-  "MTN.JO": "MTN Group"
+  "GGAL": "Grupo Galicia",
+  "BMA": "Banco Macro",
+  "MTN": "MTN Group"
 }

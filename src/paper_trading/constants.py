@@ -132,12 +132,10 @@ EUROPEAN_SYMBOLS = {
 }
 ASIAN_SYMBOLS = {"9988.HK", "0700.HK", "BABA", "JD", "PDD", "BIDU"}
 EMERGING_SYMBOLS = {
-    "GGAL.BA",
-    "BMA.BA",
     "GGAL",
     "YPF",
     "BMA",
-    "MTN.JO",
+    "MTN",
     "GOLD",
     "GFI",
     "HMY",

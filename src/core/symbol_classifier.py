@@ -444,6 +444,7 @@ EMERGING_SYMBOLS: set[str] = {
     "SOL.JO",
     "BTI.JO",
     "MTN.JO",
+    "MTN",  # MTN Group ADR (renamed from MTN.JO)
     # South Africa - US-traded ADRs
     "GOLD",
     "GFI",
@@ -459,9 +460,6 @@ EMERGING_SYMBOLS: set[str] = {
     "SUPV",
     "TEO",
     "LOMA",
-    # Argentina - Local (.BA) — GGAL/BMA have US ADRs above
-    "GGAL.BA",
-    "BMA.BA",
     # India - US-traded ADRs (NSE restricted to Indian residents)
     "INFY",
     "HDB",
@@ -563,6 +561,10 @@ def get_market_group(symbol: str, leveraged_set: AbstractSet[str] | None = None)
         return "crypto"
     if is_leveraged_etf(symbol, leveraged_set):
         return "leveraged"
+
+    # Emerging market ADRs renamed from .BA/.JO (traded on NYSE, classified as emerging)
+    if symbol in {"GGAL", "BMA", "MTN"}:
+        return "emerging"
 
     # Geographic classification by suffix
     suffix = symbol.rsplit(".", 1)[-1] if "." in symbol else ""
