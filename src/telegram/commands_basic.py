@@ -478,11 +478,14 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             if sym not in all_positions:
                 all_positions[sym] = {}
             shares = ib_pos.get("shares", 0)
-            avg_cost = ib_pos.get("avg_cost", 0)
-            # Derive real entry price: avg_cost / multiplier for futures
+            # Use USD-normalized prices from heartbeat (bug #173 unified fix)
             reg_entry = _get_registry(sym) or _get_registry(raw_sym)
             mult = reg_entry.multiplier if reg_entry and reg_entry.multiplier else 1.0
-            real_entry = avg_cost / mult if mult > 0 else avg_cost
+            real_entry = ib_pos.get("entry_price_usd") or (
+                ib_pos.get("avg_cost", 0) * ib_pos.get("fx_rate", 1.0) / mult
+                if mult > 0
+                else ib_pos.get("avg_cost", 0) * ib_pos.get("fx_rate", 1.0)
+            )
             all_positions[sym]["IB"] = {
                 "symbol": sym,
                 "direction": "long" if shares > 0 else "short",
@@ -922,8 +925,15 @@ async def cmd_positions(
                 yahoo_sym = f"{ib_sym}{suffix}"
                 reg = _get_reg(yahoo_sym) or _get_reg(ib_sym)
                 mult = reg.multiplier if reg and reg.multiplier else 1.0
-                avg_cost = p.get("avg_cost", 0)
-                real_entry = avg_cost / mult if mult > 0 else avg_cost
+                # Use USD-normalized prices from heartbeat (bug #173 unified fix)
+                real_entry = p.get("entry_price_usd") or (
+                    p.get("avg_cost", 0) * p.get("fx_rate", 1.0) / mult
+                    if mult > 0
+                    else p.get("avg_cost", 0) * p.get("fx_rate", 1.0)
+                )
+                current_usd = p.get("current_price_usd") or (
+                    p.get("market_price", 0) * p.get("fx_rate", 1.0)
+                )
                 shares = p.get("shares", 0)
                 # Cross-reference with paper positions to get entry_time/stop/target
                 paper_match = None
@@ -950,7 +960,7 @@ async def cmd_positions(
                         "symbol": yahoo_sym,
                         "direction": "long" if shares > 0 else "short",
                         "entry_price": ib_fill_price,
-                        "current_price": p.get("market_price", real_entry),
+                        "current_price": current_usd or real_entry,
                         "shares": abs(shares),
                         "multiplier": mult,
                         # Use TWS unrealized_pnl directly — avoids currency mismatch

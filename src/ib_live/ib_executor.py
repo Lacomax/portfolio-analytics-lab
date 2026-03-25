@@ -111,21 +111,41 @@ class IBExecutor:
         if self._connector is None:
             return []
         try:
+            from src.core.symbol_registry import get as _get_reg
+            from src.core.symbol_registry import get_fx_rate as _get_fx
+
             result = []
             for item in self._connector.ib.portfolio():
                 shares = float(item.position)
                 if abs(shares) < 1e-9:
                     continue
+                # Resolve Yahoo symbol for FX lookup
+                sec_type = item.contract.secType
+                raw_sym = item.contract.symbol
+                _suf = {"FUT": "-FUT", "CASH": "-FX", "CFD": "-CFD"}.get(sec_type, "")
+                yahoo_sym = f"{raw_sym}{_suf}"
+                reg = _get_reg(yahoo_sym) or _get_reg(raw_sym)
+                mult = reg.multiplier if reg and reg.multiplier else 1.0
+                fx = _get_fx(yahoo_sym) if _suf or reg else _get_fx(raw_sym)
+                avg_cost = float(item.averageCost)
+                mkt_price = float(item.marketPrice)
+                # IB avg_cost for futures includes multiplier (bug #51)
+                entry_usd = (avg_cost / mult) * fx if mult > 0 else avg_cost * fx
+                current_usd = mkt_price * fx
                 result.append(
                     {
-                        "symbol": item.contract.symbol,
-                        "sec_type": item.contract.secType,
+                        "symbol": raw_sym,
+                        "sec_type": sec_type,
                         "currency": item.contract.currency,
                         "shares": shares,
-                        "avg_cost": float(item.averageCost),
-                        "market_price": float(item.marketPrice),
+                        "avg_cost": avg_cost,
+                        "market_price": mkt_price,
                         "market_value": float(item.marketValue),
                         "unrealized_pnl": float(item.unrealizedPNL),
+                        # USD-normalized prices for consumers (bug #173 fix)
+                        "fx_rate": fx,
+                        "entry_price_usd": entry_usd,
+                        "current_price_usd": current_usd,
                     }
                 )
             return result

@@ -442,16 +442,20 @@ def collect_data() -> dict:
             ib_ccy = p.get("currency", "")
             resolved = ib_to_key.get((ib_sym, ib_ccy)) or ib_to_key_simple.get(ib_sym, ib_sym)
             _paper = _ib_paper_data.get(resolved, {})
-            # Use paper entry_price + multiplier when available (IB avg_cost
-            # includes multiplier for futures — bug #51 — breaks heat calc)
-            _p_entry = _paper.get("entry_price") or p.get("avg_cost", 0)
+            # Use USD-normalized prices from heartbeat (bug #173 unified fix)
+            _p_entry = (
+                _paper.get("entry_price") or p.get("entry_price_usd", 0) or p.get("avg_cost", 0)
+            )
             _p_mult = _paper.get("multiplier", 1) or 1
+            _current_usd = p.get("current_price_usd") or p.get("market_price", 0) * p.get(
+                "fx_rate", 1.0
+            )
             ib_positions.append(
                 {
                     "symbol": resolved,
                     "direction": "long" if shares > 0 else "short",
                     "entry_price": _p_entry,
-                    "current_price": p.get("market_price", p.get("avg_cost", 0)),
+                    "current_price": _current_usd or _p_entry,
                     "shares": abs(shares),
                     "multiplier": _p_mult,
                     "margin_cost": 0,
@@ -508,7 +512,11 @@ def collect_data() -> dict:
             "cash": 10_000
             + ib_realized
             - ib_commissions
-            - sum(abs(p.get("shares", 0)) * p.get("avg_cost", 0) for p in ib_positions_raw),
+            - sum(
+                abs(p.get("shares", 0))
+                * (p.get("entry_price_usd", 0) or p.get("avg_cost", 0) * p.get("fx_rate", 1.0))
+                for p in ib_positions_raw
+            ),
             "total_pnl": ib_net_pnl,
             "pnl_pct": ib_net_pnl / 100,  # pct of 10K
             "total_trades": len(ib_trades),
