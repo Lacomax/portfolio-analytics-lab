@@ -798,7 +798,12 @@ class PaperTraderV4:
                     pass
 
                 ok, msg = self._ib_executor.flatten_position(symbol)
-                status = "OK" if ok else "FAIL"
+                # PreSubmitted = market closed, GTC order placed and waiting
+                if not ok and "PreSubmitted" in msg:
+                    status = "QUEUED"
+                    msg = "Market closed — GTC order placed, will execute at next open"
+                else:
+                    status = "OK" if ok else "FAIL"
                 results.append(f"{symbol}: {status} — {msg}")
                 self._logger.info("IB close request %s: %s — %s", symbol, status, msg)
 

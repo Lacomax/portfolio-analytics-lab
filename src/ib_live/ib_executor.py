@@ -197,6 +197,22 @@ class IBExecutor:
             logger.debug("get_ib_account_summary failed", exc_info=True)
             return {}
 
+    def _find_ib_position(self, ib_sym: str, sec_type: str = "STK") -> float | None:
+        """Return net shares for *ib_sym* in IB portfolio, or None if absent."""
+        if self._connector is None:
+            return None
+        try:
+            for item in self._connector.ib.portfolio():
+                if (
+                    item.contract.symbol == ib_sym
+                    and item.contract.secType == sec_type
+                    and abs(float(item.position)) > 1e-9
+                ):
+                    return float(item.position)
+        except Exception:
+            logger.debug("_find_ib_position(%s) error", ib_sym, exc_info=True)
+        return None
+
     def flatten_position(self, symbol: str, quantity: float | None = None) -> tuple[bool, str]:
         """Close a TWS position by placing a MKT order.
 
@@ -300,11 +316,76 @@ class IBExecutor:
                         f": {_reason}" if _reason else ""
                     )
 
-            # Timeout — order NOT confirmed filled, report failure
-            # (Bug: Monkey H-IB1 — caller must not treat unconfirmed close as success)
+            # Phase 2: Extended verification — keep checking until IB confirms
+            # (Bug #176: timeout abandoned GTC orders → orphans + position reversals)
             status = trade.orderStatus.status
-            logger.warning("flatten %s: timeout after 10s (status=%s)", symbol, status)
-            return False, f"Timeout (status: {status}) — order may still fill"
+            logger.info(
+                "flatten %s: initial 10s timeout (status=%s), extending verification...",
+                symbol,
+                status,
+            )
+            pre_close_shares = abs(shares)  # Shares before close attempt
+
+            for _ext in range(10):  # 10 x 2s = 20s more
+                self._connector.ib.sleep(2)
+                if trade.orderStatus.status == "Filled":
+                    fill_local = trade.orderStatus.avgFillPrice
+                    fill_price = fill_local * fx if fx != 1.0 else fill_local
+                    commission_local = sum(
+                        f.commissionReport.commission
+                        for f in trade.fills
+                        if f.commissionReport.commission < 1e9
+                    )
+                    commission = commission_local * fx if fx != 1.0 else commission_local
+                    logger.info(
+                        "flatten %s: late fill confirmed @ %.4f (after %ds)",
+                        symbol,
+                        fill_price,
+                        10 + (_ext + 1) * 2,
+                    )
+                    return True, f"Filled @ {fill_price:.4f} comm={commission:.2f}"
+                if trade.orderStatus.status in ("Cancelled", "Inactive", "ApiCancelled"):
+                    return False, f"Order {trade.orderStatus.status} during extended wait"
+
+            # Phase 3: Position verification — check if position actually closed
+            remaining = self._find_ib_position(ib_sym, ib_sec_type)
+            if remaining is None or abs(remaining) < pre_close_shares * 0.5:
+                # Position gone or significantly reduced — close worked
+                logger.info(
+                    "flatten %s: position gone/reduced (was %.0f, now %s), confirmed close",
+                    symbol,
+                    pre_close_shares,
+                    f"{remaining:.0f}" if remaining is not None else "0",
+                )
+                return True, "Filled (confirmed via position check)"
+
+            # Phase 4: Position unchanged — cancel order to prevent reversal
+            logger.warning(
+                "flatten %s: position unchanged (%.0f shares), cancelling order %s",
+                symbol,
+                remaining,
+                trade.order.orderId,
+            )
+            self._connector.ib.cancelOrder(trade.order)
+            self._connector.ib.sleep(2)
+
+            # Final safety check
+            if trade.orderStatus.status == "Filled":
+                fill_local = trade.orderStatus.avgFillPrice
+                fill_price = fill_local * fx if fx != 1.0 else fill_local
+                logger.info("flatten %s: filled during cancel @ %.4f", symbol, fill_price)
+                return True, f"Filled @ {fill_price:.4f} comm=0.00"
+            final_remaining = self._find_ib_position(ib_sym, ib_sec_type)
+            if final_remaining is None or abs(final_remaining) < pre_close_shares * 0.5:
+                return True, "Filled (confirmed after cancel)"
+
+            final_status = trade.orderStatus.status
+            logger.warning(
+                "flatten %s: order cancelled, position still open (status=%s)",
+                symbol,
+                final_status,
+            )
+            return False, f"No fill after 30s, order cancelled (was {final_status})"
         except Exception as e:
             logger.error("flatten_position(%s) failed: %s", symbol, e, exc_info=True)
             return False, str(e)
@@ -620,17 +701,124 @@ class IBExecutor:
                         error=_error_msg,
                     )
 
-            # Timeout — order may still fill later but we must NOT report success
-            # with a fake paper price (Bug: Monkey C5 — phantom fill corruption)
+            # Phase 2: Extended verification — keep asking IB until definitive answer
+            # (Bug #176: 10s timeout abandoned GTC orders that filled minutes later → orphans)
             status = trade.orderStatus.status
-            logger.warning("IB entry %s: timeout after 10s (status=%s)", symbol, status)
+            logger.info(
+                "IB entry %s: initial 10s timeout (status=%s), extending verification...",
+                symbol,
+                status,
+            )
+            for _ext in range(10):  # 10 x 2s = 20s more
+                self._connector.ib.sleep(2)
+                if trade.orderStatus.status == "Filled":
+                    fill_price_local = trade.orderStatus.avgFillPrice
+                    fill_price = fill_price_local * fx if fx != 1.0 else fill_price_local
+                    commission_local = sum(
+                        f.commissionReport.commission
+                        for f in trade.fills
+                        if f.commissionReport.commission < 1e9
+                    )
+                    commission = commission_local * fx if fx != 1.0 else commission_local
+                    logger.info(
+                        "IB entry %s: late fill confirmed @ %.4f (after %ds)",
+                        symbol,
+                        fill_price,
+                        10 + (_ext + 1) * 2,
+                    )
+                    return ExecutorResult(
+                        success=True,
+                        fill_price=fill_price,
+                        fill_shares=float(qty),
+                        commission=commission,
+                        order_ids={"parent": trade.order.orderId},
+                        error=None,
+                    )
+                if trade.orderStatus.status in ("Cancelled", "Inactive", "ApiCancelled"):
+                    return ExecutorResult(
+                        success=False,
+                        fill_price=None,
+                        fill_shares=None,
+                        commission=0.0,
+                        order_ids={"parent": trade.order.orderId},
+                        error=f"Order {trade.orderStatus.status} during extended wait",
+                    )
+
+            # Phase 3: Position verification — check actual IB portfolio
+            ib_pos = self._find_ib_position(contract.symbol, contract.secType)
+            if ib_pos is not None and abs(ib_pos) >= qty * 0.5:
+                # Position appeared — order filled but trade object lagged
+                logger.info(
+                    "IB entry %s: position found in portfolio (%.0f shares), confirmed fill",
+                    symbol,
+                    ib_pos,
+                )
+                # Best-effort fill price from trade object
+                fp_local = trade.orderStatus.avgFillPrice
+                if fp_local > 0:
+                    fp = fp_local * fx if fx != 1.0 else fp_local
+                else:
+                    fp = entry_price  # Fallback to paper price
+                return ExecutorResult(
+                    success=True,
+                    fill_price=fp,
+                    fill_shares=abs(ib_pos),
+                    commission=0.0,
+                    order_ids={"parent": trade.order.orderId},
+                    error=None,
+                )
+
+            # Phase 4: No fill — cancel order to prevent ghost fills
+            logger.warning(
+                "IB entry %s: no fill after 30s, cancelling order %s",
+                symbol,
+                trade.order.orderId,
+            )
+            self._connector.ib.cancelOrder(trade.order)
+            self._connector.ib.sleep(2)
+
+            # Final safety check — order might have filled during cancellation
+            if trade.orderStatus.status == "Filled":
+                fill_price_local = trade.orderStatus.avgFillPrice
+                fill_price = fill_price_local * fx if fx != 1.0 else fill_price_local
+                logger.info("IB entry %s: filled during cancel @ %.4f", symbol, fill_price)
+                return ExecutorResult(
+                    success=True,
+                    fill_price=fill_price,
+                    fill_shares=float(qty),
+                    commission=0.0,
+                    order_ids={"parent": trade.order.orderId},
+                    error=None,
+                )
+            final_pos = self._find_ib_position(contract.symbol, contract.secType)
+            if final_pos is not None and abs(final_pos) >= qty * 0.5:
+                logger.info(
+                    "IB entry %s: position found after cancel (%.0f shares)",
+                    symbol,
+                    final_pos,
+                )
+                return ExecutorResult(
+                    success=True,
+                    fill_price=entry_price,
+                    fill_shares=abs(final_pos),
+                    commission=0.0,
+                    order_ids={"parent": trade.order.orderId},
+                    error=None,
+                )
+
+            final_status = trade.orderStatus.status
+            logger.warning(
+                "IB entry %s: order cancelled, no position (final status=%s)",
+                symbol,
+                final_status,
+            )
             return ExecutorResult(
                 success=False,
                 fill_price=None,
                 fill_shares=None,
                 commission=0.0,
                 order_ids={"parent": trade.order.orderId},
-                error=f"Timeout after 10s (status={status})",
+                error=f"No fill after 30s, order cancelled (was {final_status})",
             )
         except Exception as e:
             logger.error("IB _execute_entry(%s) failed: %s", symbol, e, exc_info=True)

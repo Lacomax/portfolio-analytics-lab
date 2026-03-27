@@ -266,12 +266,26 @@ async def cmd_close(
             ib_state = await bot._read_ib_live_v4_state()
             # Try direct match in heartbeat (user typed IB symbol like GLEN)
             found_hb = [p for p in ib_hb_positions if p.get("symbol") == symbol]
+            # Yahoo→IB fallback: FMG.AX→FMG, MET-FUT→MET (bug #46/#176)
+            ib_symbol_resolved = symbol
+            if not found_hb and ib_hb_positions:
+                try:
+                    from src.core.symbol_registry import parse_symbol
+
+                    params = parse_symbol(symbol)
+                    ib_sym = params.get("symbol", "")
+                    if ib_sym and ib_sym != symbol:
+                        found_hb = [p for p in ib_hb_positions if p.get("symbol") == ib_sym]
+                        if found_hb:
+                            ib_symbol_resolved = ib_sym
+                except Exception:
+                    pass
             if found_hb:
                 ib_close_file = PROJECT_ROOT / "data" / "ib_close_requests.json"
                 p = found_hb[0]
                 shares = p.get("shares", 0)
                 ib_req = {
-                    "symbol": symbol,
+                    "symbol": ib_symbol_resolved,
                     "shares": shares,
                     "requested_at": datetime.now(tz=UTC).isoformat(),
                     "reason": "MANUAL_TELEGRAM",
@@ -281,11 +295,28 @@ async def cmd_close(
                     ib_close_file,
                     lambda existing: [*existing, ib_req],
                 )
+                sym_label = (
+                    f"{ib_symbol_resolved} ({symbol})" if ib_symbol_resolved != symbol else symbol
+                )
+                # Market hours warning
+                mkt_note = ""
+                try:
+                    from src.utils.market_hours import is_market_open
+
+                    if not is_market_open(symbol):
+                        mkt_note = (
+                            "\n\n\u26a0\ufe0f Market closed — GTC order will execute at next open."
+                        )
+                except Exception:
+                    pass
                 msg = (
                     f"<b>Close request queued (IB)</b>\n\n"
-                    f"\U0001f4e4 IB: {symbol} {'LONG' if shares > 0 else 'SHORT'}\n"
-                    f"   {abs(shares):.2f} shares @ ${p.get('avg_cost', 0):.2f}\n\n"
+                    f"\U0001f4e4 IB: {sym_label}"
+                    f" {'LONG' if shares > 0 else 'SHORT'}\n"
+                    f"   {abs(shares):.2f} shares"
+                    f" @ ${p.get('avg_cost', 0):.2f}\n\n"
                     f"<i>Will be processed in next scan cycle.</i>"
+                    f"{mkt_note}"
                 )
                 await bot._safe_reply(update, msg)
                 return
