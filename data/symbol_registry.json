@@ -1049,7 +1049,9 @@
     "market_hours": "EU",
     "timeframe": "4h",
     "fallback_fx_rate": 1.0,
-    "exchange_suffix": ".AT"
+    "exchange_suffix": ".AT",
+    "active": false,
+    "excluded_reason": "IB Error 2161: Athens exchange rejects MKT orders (regulatory price cap)"
   },
   "ALV.DE": {
     "name": "Allianz",

@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **175 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **178 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-25**: v3.122.1 — Calendar lunch display fixes: WAIT shows "end_l 32m", OPEN shows "lunch 2h". US lunch reduced to 45min (12:00-12:45 ET).
 **2026-03-25**: v3.123.0 — Unified IB price handling: heartbeat positions include fx_rate + USD-normalized prices. FX rate from contract.currency (not suffix). IB commissions FX-converted. ADR rename (GGAL.BA/BMA.BA/MTN.JO → NYSE tickers). Rich `/close IB` notification.
-**Bug prevention**: #174 (IB commission currency mismatch), #175 (ADR dual-listing instrument mismatch).
+**2026-03-27**: v3.124.0 — IB order verification: 4-phase fill detection replaces 10s abandon. Prevents orphan positions from GTC orders filling after timeout. `/close SYM IB` Yahoo→IB symbol conversion. PreSubmitted status → QUEUED (not FAIL).
+**Bug prevention**: #176 (IB GTC order timeout orphans), #177 (Yahoo→IB symbol in /close IB), #178 (PreSubmitted = queued, not failure).
 
 ---
 
@@ -404,6 +404,9 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 57. **Peak equity ratchet trap (v3.118.0)**: Drawdown must use initial_capital reference, not peak_equity. Realized equity = initial_capital + sum(closed trade P&L - fees). Unrealized P&L excluded. Peak equity ratchet causes profitable portfolios to hit -10% drawdown halt after a winning streak correction, even when still above initial capital.
 58. **IB FAILED trades in IB P&L column (v3.118.6)**: `t.get("ib_execution")` is truthy for `{"status": "FAILED"}`. All IB trade collectors must add `and t["ib_execution"].get("status") != "FAILED"`. The heat check correctly used `status == "OPEN"` but P&L/trade counts didn't.
 59. **CBOT grain wrong delivery cycle (v3.120.0)**: ZC/ZW/ZS had `expiry_cycle: monthly` but only deliver in specific months (grains: HKNUZ, soybeans: FHKNQUX). `get_front_month()` returned phantom months (e.g., April ZC) → IB Error 200. Always verify delivery months on exchange website when adding futures.
+60. **IB GTC order timeout creates orphans (v3.124.0)**: `wait_for_fill()` abandoned GTC orders after 10s, but SNAP entries filled minutes later → untracked IB position. Fix: 4-phase verification (10s fast poll + 20s extended + `ib.positions()` check + cancel order + final verify). Never abandon a GTC order without cancelling AND verifying no position was created.
+61. **/close SYM IB must convert Yahoo→IB symbol (v3.124.0)**: `/close FMG.AX IB` failed because heartbeat uses IB symbols (`FMG`). Apply `parse_symbol()` before matching. See also Bug #46 (same pattern in `flatten_position`).
+62. **IB PreSubmitted status is not failure (v3.124.0)**: Orders submitted when market is closed enter `PreSubmitted` state. Treating as FAIL creates orphans when market opens and order fills. Return `QUEUED`, not `FAILED`. Only `Inactive`/`Cancelled` are true rejections. See also Bug #45 (inverse mistake).
 
 ---
 

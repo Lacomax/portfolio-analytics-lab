@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.124.0 (2026-03-27) — IB order verification: 4-phase fill detection
+
+### Fixed
+- **IB GTC order orphans after timeout**: `wait_for_fill()` abandoned GTC orders after 10s, but SNAP entries could fill minutes later. Untracked IB position became orphan. Now uses 4-phase verification: (1) fast poll 10s, (2) extended poll 20s at 2s intervals, (3) position verification via `ib.positions()`, (4) cancel order + final verify to prevent ghost fills.
+- **`/close SYM IB` failed for Yahoo symbols**: Yahoo-format symbols (e.g., `FMG.AX`) were not converted to IB format (`FMG`) before matching heartbeat positions. Added `parse_symbol()` conversion in the `/close IB` handler.
+- **IB PreSubmitted status reported as FAIL**: Orders in `PreSubmitted` state (market closed, GTC queued) were incorrectly reported as failed. Now returns `QUEUED` status with appropriate logging instead of treating as rejection.
+
+### Changed
+- **4-phase order verification replaces 10s abandon**: Entry and exit order fills now go through extended verification before declaring failure. Phase 1: fast poll (10s, same as before). Phase 2: extended poll (20s more, 2s intervals). Phase 3: position check via `ib.positions()` catches fills missed by event callbacks. Phase 4: cancel unfilled order + final position verify (prevents ghost fills from late-arriving executions).
+
+### Files
+- `src/ib_live/ib_executor.py` (4-phase verification in wait_for_fill)
+- `src/ib_live/entry_executor.py` (PreSubmitted → QUEUED handling)
+- `src/telegram/commands_actions.py` (`/close IB` parse_symbol conversion)
+
+### Bug Prevention
+- **#176**: IB GTC orders filling after timeout → orphan positions
+- **#177**: `/close SYM IB` must convert Yahoo→IB symbols via `parse_symbol()`
+- **#178**: IB `PreSubmitted` status = market closed, not failure
+
 ## v3.123.0 (2026-03-25) — Unified IB price handling + ADR symbol rename
 
 ### Added
