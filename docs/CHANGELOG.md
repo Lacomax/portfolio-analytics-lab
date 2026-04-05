@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.124.1 (2026-04-05) — TSE 100-share board lot validation
+
+### Fixed
+- **TSE 100-share board lot validation (IB Error 388)**: Scanner now rounds `.T` shares to 100-lot minimum and skips if one lot exceeds max position value. IB executor pre-rejects <100 shares before `placeOrder()` to avoid 30s timeout waste.
+
+### Files
+- `src/paper_trading/scanner.py` (100-lot rounding + skip logic)
+- `src/ib_live/ib_executor.py` (pre-reject <100 shares for .T symbols)
+
+### Bug Prevention
+- **#179**: TSE board lot minimum (IB Error 388)
+
 ## v3.124.0 (2026-03-27) — IB order verification: 4-phase fill detection
 
 ### Fixed

@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **178 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **179 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-25**: v3.123.0 — Unified IB price handling: heartbeat positions include fx_rate + USD-normalized prices. FX rate from contract.currency (not suffix). IB commissions FX-converted. ADR rename (GGAL.BA/BMA.BA/MTN.JO → NYSE tickers). Rich `/close IB` notification.
 **2026-03-27**: v3.124.0 — IB order verification: 4-phase fill detection replaces 10s abandon. Prevents orphan positions from GTC orders filling after timeout. `/close SYM IB` Yahoo→IB symbol conversion. PreSubmitted status → QUEUED (not FAIL).
-**Bug prevention**: #176 (IB GTC order timeout orphans), #177 (Yahoo→IB symbol in /close IB), #178 (PreSubmitted = queued, not failure).
+**2026-04-05**: v3.124.1 — TSE 100-share board lot validation (IB Error 388). Scanner rounds .T to 100-lot min, executor pre-rejects <100 shares.
+**Bug prevention**: #176-#178 (IB GTC orphans, Yahoo→IB symbol, PreSubmitted), #179 (TSE board lot).
 
 ---
 
@@ -407,6 +407,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 60. **IB GTC order timeout creates orphans (v3.124.0)**: `wait_for_fill()` abandoned GTC orders after 10s, but SNAP entries filled minutes later → untracked IB position. Fix: 4-phase verification (10s fast poll + 20s extended + `ib.positions()` check + cancel order + final verify). Never abandon a GTC order without cancelling AND verifying no position was created.
 61. **/close SYM IB must convert Yahoo→IB symbol (v3.124.0)**: `/close FMG.AX IB` failed because heartbeat uses IB symbols (`FMG`). Apply `parse_symbol()` before matching. See also Bug #46 (same pattern in `flatten_position`).
 62. **IB PreSubmitted status is not failure (v3.124.0)**: Orders submitted when market is closed enter `PreSubmitted` state. Treating as FAIL creates orphans when market opens and order fills. Return `QUEUED`, not `FAILED`. Only `Inactive`/`Cancelled` are true rejections. See also Bug #45 (inverse mistake).
+63. **TSE 100-share board lot (v3.124.1)**: TSE requires 100-share board lots. Scanner must round .T shares to 100 min and skip if one lot exceeds max_position. IB executor pre-rejects <100 before `placeOrder()`. Pattern was in archived `entry_executor.py` but wasn't ported to `ib_executor.py`.
 
 ---
 
