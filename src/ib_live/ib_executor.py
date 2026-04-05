@@ -625,6 +625,16 @@ class IBExecutor:
                     order_ids=None,
                     error=f"Quantity too small: {qty} shares for {symbol}",
                 )
+            # TSE (.T) requires 100-share board lots (IB Error 388)
+            if symbol.endswith(".T") and qty < 100:
+                return ExecutorResult(
+                    success=False,
+                    fill_price=None,
+                    fill_shares=None,
+                    commission=0.0,
+                    order_ids=None,
+                    error=f"TSE min lot 100, got {qty} for {symbol}",
+                )
 
             order = MarketOrder(action=action, totalQuantity=qty)
             order.tif = "GTC"

@@ -690,6 +690,11 @@ class Scanner:
                                 is_crypto_sym = is_crypto(symbol)
                                 if not is_crypto_sym:
                                     shares = int(shares)
+                                # TSE (.T) requires 100-share board lots (IB Error 388)
+                                if symbol.endswith(".T") and shares > 0:
+                                    shares = max(100, (shares // 100) * 100)
+                                    if shares * price_usd > max_position:
+                                        shares = 0  # One board lot exceeds max position
                                 signal["shares"] = (
                                     shares if shares >= (0.01 if is_crypto_sym else 1) else 0
                                 )
