@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **179 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **180 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-03-27**: v3.124.0 — IB order verification: 4-phase fill detection replaces 10s abandon. Prevents orphan positions from GTC orders filling after timeout. `/close SYM IB` Yahoo→IB symbol conversion. PreSubmitted status → QUEUED (not FAIL).
 **2026-04-05**: v3.124.1 — TSE 100-share board lot validation (IB Error 388). Scanner rounds .T to 100-lot min, executor pre-rejects <100 shares.
-**Bug prevention**: #176-#178 (IB GTC orphans, Yahoo→IB symbol, PreSubmitted), #179 (TSE board lot).
+**2026-04-09**: v3.125.0 — Auto-retry failed IB closes as DEFERRED (max 5, 24h TTL). Reconciler auto-queues ORPHAN_IB for close. Stale TTL split: 1h manual / 24h deferred.
+**Bug prevention**: #179 (TSE board lot), #180 (IB close not retried after market-closed cancel).
 
 ---
 
@@ -342,7 +342,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 167-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 180-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
@@ -408,6 +408,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 61. **/close SYM IB must convert Yahoo→IB symbol (v3.124.0)**: `/close FMG.AX IB` failed because heartbeat uses IB symbols (`FMG`). Apply `parse_symbol()` before matching. See also Bug #46 (same pattern in `flatten_position`).
 62. **IB PreSubmitted status is not failure (v3.124.0)**: Orders submitted when market is closed enter `PreSubmitted` state. Treating as FAIL creates orphans when market opens and order fills. Return `QUEUED`, not `FAILED`. Only `Inactive`/`Cancelled` are true rejections. See also Bug #45 (inverse mistake).
 63. **TSE 100-share board lot (v3.124.1)**: TSE requires 100-share board lots. Scanner must round .T shares to 100 min and skip if one lot exceeds max_position. IB executor pre-rejects <100 before `placeOrder()`. Pattern was in archived `entry_executor.py` but wasn't ported to `ib_executor.py`.
+64. **IB close not retried after market-closed cancel (v3.125.0)**: `flatten_position()` cancels when market closed, close request consumed and never retried. Orphan ASX stuck 12+ days. Fix: auto re-queue as DEFERRED (max 5, 24h TTL). Reconciler auto-queues ORPHAN_IB for close. Dedup against existing requests.
 
 ---
 

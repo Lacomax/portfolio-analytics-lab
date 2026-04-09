@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.125.0 (2026-04-09) — Auto-retry IB close requests + orphan auto-close
+
+### Added
+- **Auto-retry failed IB closes as DEFERRED**: Failed IB closes (e.g., market closed → order cancelled) now auto re-queue as `DEFERRED` with retry counter (max 5 retries, 24h TTL). Checked every 10s during sleep loop.
+- **Reconciler auto-queues ORPHAN_IB positions for close**: Orphan IB positions (no matching paper position) are now automatically written as `DEFERRED_ORPHAN` close requests instead of only sending a Telegram notification. Auto-closes when markets open.
+
+### Changed
+- **Stale close request TTL**: 1h for manual requests / 24h for DEFERRED requests (ASX needs 3h+ to reach market open from EU timezone).
+
+### Files
+- `paper_trader_v4.py` (DEFERRED re-queue on flatten fail, dedup, stale TTL split)
+
+### Bug Prevention
+- **#180**: IB close requests not retried after market-closed failure
+
 ## v3.124.1 (2026-04-05) — TSE 100-share board lot validation
 
 ### Fixed
