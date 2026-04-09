@@ -502,10 +502,11 @@ class PaperTraderV4:
                     self.save_state()
                     self._logger.info("Saved restored ib_execution data to disk")
 
-                # Telegram alert for orphan IB positions
+                # Auto-queue orphan IB positions for close + Telegram alert
                 if all_orphans:
                     # Deduplicate: same IB position appears as orphan in each portfolio
                     seen: set[str] = set()
+                    orphan_close_reqs: list[dict[str, Any]] = []
                     lines = ["<b>IB ORPHAN POSITIONS</b>\n"]
                     lines.append("Positions in TWS not tracked by paper trader:")
                     for sym, _pname in all_orphans:
@@ -516,8 +517,51 @@ class PaperTraderV4:
                         shares = ib_data.get("shares", "?")
                         avg = ib_data.get("avg_cost", 0)
                         lines.append(f"  {sym}: {shares} shares @ {avg:.2f}")
-                    lines.append("\nReview in TWS or /close SYM IB.")
+                        # Auto-queue close request (Bug #180)
+                        from src.core.symbol_registry import parse_symbol
+
+                        try:
+                            ib_sym = parse_symbol(sym).get("symbol", sym)
+                        except Exception:
+                            ib_sym = sym.split(".")[0].split("-")[0]
+                        orphan_close_reqs.append(
+                            {
+                                "symbol": ib_sym,
+                                "shares": float(shares) if isinstance(shares, (int, float)) else 0,
+                                "requested_at": datetime.now(tz=UTC).isoformat(),
+                                "reason": "DEFERRED_ORPHAN",
+                                "retry_count": 0,
+                            }
+                        )
+                    lines.append("\nAuto-closing orphans when markets open.")
                     self.telegram.send("\n".join(lines))
+
+                    # Write close requests (deduplicate against existing)
+                    if orphan_close_reqs:
+                        orphan_file = Path("data/ib_close_requests.json")
+                        _lock: Any = (
+                            filelock.FileLock(str(orphan_file) + ".lock", timeout=5)
+                            if FILE_LOCK_AVAILABLE
+                            else nullcontext()
+                        )
+                        with _lock:
+                            existing_reqs: list[dict[str, Any]] = []
+                            if orphan_file.exists():
+                                try:
+                                    _raw = orphan_file.read_text(encoding="utf-8").strip()
+                                    existing_reqs = json.loads(_raw) if _raw else []
+                                except (json.JSONDecodeError, OSError):
+                                    existing_reqs = []
+                            existing_syms = {r.get("symbol") for r in existing_reqs}
+                            for creq in orphan_close_reqs:
+                                if creq["symbol"] not in existing_syms:
+                                    existing_reqs.append(creq)
+                            orphan_file.write_text(
+                                json.dumps(existing_reqs, indent=2), encoding="utf-8"
+                            )
+                        self._logger.info(
+                            "Auto-queued %d orphan close requests", len(orphan_close_reqs)
+                        )
             except Exception as e:
                 self._logger.warning("IB reconciliation failed: %s", e)
 
@@ -751,7 +795,7 @@ class PaperTraderV4:
                 # Clear immediately — new requests written after this are safe
                 close_file.write_text("[]", encoding="utf-8")
 
-            # Filter stale requests (>1h)
+            # Filter stale requests (1h manual, 24h deferred)
             now = datetime.now(tz=UTC)
             fresh: list[dict[str, Any]] = []
             for req in requests:
@@ -759,7 +803,9 @@ class PaperTraderV4:
                 if req_at:
                     try:
                         age = (now - datetime.fromisoformat(req_at)).total_seconds()
-                        if age > 3600:
+                        is_deferred_req = "DEFERRED_" in req.get("reason", "")
+                        ttl = 86400 if is_deferred_req else 3600  # 24h vs 1h
+                        if age > ttl:
                             self._logger.debug(
                                 "Skipping stale IB close request: %s (age %.0fs)", req, age
                             )
@@ -806,6 +852,33 @@ class PaperTraderV4:
                     status = "OK" if ok else "FAIL"
                 results.append(f"{symbol}: {status} — {msg}")
                 self._logger.info("IB close request %s: %s — %s", symbol, status, msg)
+
+                # Auto re-queue failed closes for retry when market opens
+                # (Bug #180: ASX orphans stuck 12+ days because no retry)
+                if not ok and "order cancelled" in msg.lower():
+                    retries = req.get("retry_count", 0)
+                    if retries < 5:
+                        reason = req.get("reason", "MANUAL_TELEGRAM")
+                        if not reason.startswith("DEFERRED_"):
+                            reason = f"DEFERRED_{reason}"
+                        deferred.append(
+                            {
+                                "symbol": symbol,
+                                "shares": req.get("shares", 0),
+                                "requested_at": now.isoformat(),
+                                "reason": reason,
+                                "retry_count": retries + 1,
+                            }
+                        )
+                        self._logger.info(
+                            "IB close %s: re-queued as DEFERRED (retry %d/5)",
+                            symbol,
+                            retries + 1,
+                        )
+                    else:
+                        self._logger.warning(
+                            "IB close %s: max retries (5) reached, giving up", symbol
+                        )
 
                 # Rich exit notification with P&L
                 if ok and "Filled @" in msg and _ib_pre:
