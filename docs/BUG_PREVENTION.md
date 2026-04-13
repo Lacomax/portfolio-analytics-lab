@@ -2000,3 +2000,27 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: `flatten_position()` submits an IB close order, but the market is closed so IB cancels the order. The close request in `ib_close_requests.json` was consumed (removed) on the attempt, and never retried. Orphan ASX positions stuck for 12+ days because the paper position was already closed but the IB position remained open with no mechanism to retry the close. Same issue for any timezone-mismatched market (ASX opens 3h+ after EU business hours).
 - **Fix**: When `flatten_position()` fails AND the position is still open (unchanged), auto re-queue the close request as `DEFERRED_<reason>` with a retry counter (max 5). Reconciler also auto-queues `ORPHAN_IB` positions as `DEFERRED_ORPHAN` close requests (with Yahoo→IB symbol conversion) instead of only sending a Telegram notification. Deferred requests have 24h TTL (vs 1h for manual requests) to survive overnight/weekend gaps. Deduplication prevents multiple requests for the same symbol.
 - **Rule**: Any IB close mechanism that consumes the request on attempt MUST re-queue on failure if the position remains open. "Fire and forget" close requests are unsafe — IB order rejection (market closed, insufficient margin, contract expired) silently drops the close intent. Always verify position is actually closed after the attempt, and re-queue with backoff if not. See also Bug #46 (flatten_position Yahoo vs IB symbol) and Bug #47 (_sync_ib_exit must cover all exit paths).
+
+## 181. IB Close Retry Only Matched "order cancelled" (v3.126.0)
+
+- **Pattern**: Close retry condition was `"order cancelled" in msg.lower()` — a case-sensitive substring match. `flatten_position()` returns 5+ different failure messages: `"Order rejected: Cancelled: ..."`, `"Order Cancelled during extended wait"` (capital C), `"IB not connected"`, `"X not found in IB portfolio"`, `str(exception)`. Only `"No fill after 30s, order cancelled (was X)"` matched. All other failures silently dropped the close request.
+- **Fix**: Changed retry condition to `not ok` (any failure triggers retry), gated by `retry_count < 5`. Added Telegram notification when max retries exhausted.
+- **Rule**: Retry gates must match on failure STATE (`not ok`), not on specific error MESSAGE strings. Error messages are implementation details that change — the retry decision should depend on "did it work?" not "did it fail in a specific way?". If different failures need different handling, use a structured error type, not string matching.
+
+## 182. DEFERRED TTL Expired Before Market Open (v3.126.0)
+
+- **Pattern**: Deferred close requests had 24h TTL from creation. When re-queued because market was closed, `requested_at` was NOT updated. Sunday startup at 05:57 UTC → deferred request for ACS (BME) → market opens Monday 07:00 UTC → TTL expires 05:57 UTC Monday → request silently dropped via `logger.debug` 1 hour before market opens. Same issue for any market that opens >24h after process startup.
+- **Fix**: Reset `requested_at` to `now` every time a deferred request is re-queued due to market being closed. The 24h TTL now counts from the last attempt, not the original creation.
+- **Rule**: TTL for deferred/retry operations must reset on each deferral, not count from original creation. A request that was never attempted (because its market hasn't opened yet) should not expire before it gets a chance to execute. The TTL protects against stale requests, not against waiting for the right execution window.
+
+## 183. _sync_ib_exit Live-Market Failure Created Orphan Without Retry (v3.126.0)
+
+- **Pattern**: When `_sync_ib_exit()` calls `flatten_position()` with IB connected and market open, but the close fails (IB error, "not found", exception), the paper position is still deleted (`exit_position()` proceeds), but NO close request is queued. The IB position becomes a Type A orphan that is invisible until the next process restart (reconciliation only runs at startup).
+- **Fix**: Added `_queue_ib_close_request(symbol, reason)` call in the `else` branch of `_sync_ib_exit()` so failed live-market closes are retried.
+- **Rule**: Any code path that deletes a paper position while an IB counterpart exists MUST ensure the IB close is either confirmed or queued for retry. "Paper exit proceeds" is only safe if the IB close is guaranteed to eventually happen. See also Bug #47 (_sync_ib_exit must be inside exit_position for ALL exit paths).
+
+## 184. No Runtime Orphan Detection (v3.126.0)
+
+- **Pattern**: `reconcile_positions()` only ran at process startup. Orphans created during runtime (exit failures, connection drops, partial exit desync) accumulated invisibly until the next restart. The old `ib_live_v4.py` had `_periodic_reconciliation()` but it was not ported to `paper_trader_v4.py` during the unified executor migration (v3.103.0).
+- **Fix**: Added `_periodic_ib_reconciliation()` that runs every 30 minutes during `run_cycle()`. Compares `ib.positions()` against all IB-enabled portfolio positions and auto-queues new orphans as `DEFERRED_ORPHAN` close requests with deduplication.
+- **Rule**: Any system with dual-state (paper + broker) MUST have periodic runtime reconciliation, not just startup reconciliation. State drift is a runtime phenomenon — connection drops, async fills, timeout races all happen during operation. Startup-only reconciliation catches drift from the previous session but misses drift within the current session.

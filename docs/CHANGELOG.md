@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.126.0 (2026-04-13) — Robust IB orphan lifecycle: retry-all + periodic reconciliation
+
+### Fixed
+- **Retry ALL flatten failures, not just "order cancelled"**: Close retry condition broadened from exact `"order cancelled"` substring match to any `not ok` result. Previously, failures like `"Order rejected: Cancelled"` (capital C), `"IB not connected"`, `"not found in IB portfolio"`, and exceptions were silently dropped. Now all failures re-queue as DEFERRED (max 5 retries).
+- **TTL renewal on market-closed re-queue**: Deferred close requests now reset `requested_at` to current time when re-queued due to market being closed. Previously, the original timestamp was preserved, causing 24h TTL to expire before European markets opened (Sunday startup 05:57 UTC → Monday 07:00 UTC EU open = expired 1h before market).
+- **Live-market IB exit failure now queues retry**: `_sync_ib_exit()` failure path (IB connected, market open, flatten fails) now queues a `DEFERRED_<reason>` close request. Previously, the paper position was deleted but the IB position silently became an orphan with no retry mechanism.
+- **`_queue_ib_close_request` includes `retry_count: 0`**: Ensures consistent retry tracking from the first attempt.
+- **Max-retry Telegram alert**: When a close request exhausts 5 retries, a Telegram notification is sent requesting manual intervention (previously only logged WARNING).
+
+### Added
+- **Periodic runtime IB reconciliation**: New `_periodic_ib_reconciliation()` runs every 30 minutes during `run_cycle()`. Compares `ib.positions()` against paper state and auto-queues newly detected orphans. Previously, reconciliation only ran at process startup — runtime orphans (from exit failures, connection drops, etc.) accumulated invisibly until restart.
+
+### Files
+- `paper_trader_v4.py` (periodic reconciliation, TTL renewal, retry-all, Telegram alert on max retries)
+- `src/paper_trading/exit_pipeline.py` (retry queue on live-market failure, retry_count field)
+
+### Bug Prevention
+- **#181**: IB close retry only matched "order cancelled" (case-sensitive substring)
+- **#182**: DEFERRED TTL expired before market open (no timestamp renewal on re-queue)
+- **#183**: _sync_ib_exit live-market failure created orphan without retry
+- **#184**: No runtime orphan detection (reconciliation only at startup)
+
 ## v3.125.0 (2026-04-09) — Auto-retry IB close requests + orphan auto-close
 
 ### Added

@@ -283,6 +283,7 @@ class PaperTraderV4:
         self.crypto_regime = "UNKNOWN"
         self.scan_count = 0
         self.max_consecutive_errors = 5
+        self._last_ib_reconciliation: datetime | None = None
 
         # Close requests are read from data/close_requests.json by exit_pipeline
 
@@ -756,6 +757,118 @@ class PaperTraderV4:
         return "SIDEWAYS"
 
     # =========================================================================
+    # IB PERIODIC RECONCILIATION
+    # =========================================================================
+
+    def _periodic_ib_reconciliation(self) -> None:
+        """Detect new orphan IB positions at runtime (not just startup).
+
+        Compares IB portfolio() vs paper positions every 30 min.
+        New orphans are queued to ib_close_requests.json for auto-close.
+        """
+        if self._ib_executor is None or not self._ib_executor.is_connected:
+            return
+
+        now = datetime.now(tz=UTC)
+        if (
+            self._last_ib_reconciliation is not None
+            and (now - self._last_ib_reconciliation).total_seconds() < 1800
+        ):
+            return
+        self._last_ib_reconciliation = now
+
+        try:
+            from src.ib_live.helpers import ib_symbol_to_yahoo
+            from src.ib_live.reconciler import reconcile_positions
+
+            # Build IB position map (same logic as _init_ib_connection)
+            ib_positions: dict[str, dict[str, Any]] = {}
+            for ib_pos in self._ib_executor._connector.ib.positions():
+                if abs(float(ib_pos.position)) < 1e-9:
+                    continue
+                ib_sym = ib_pos.contract.symbol
+                pos_data = {
+                    "shares": float(ib_pos.position),
+                    "avg_cost": float(ib_pos.avgCost),
+                }
+                yahoo_sym = ib_symbol_to_yahoo(
+                    ib_sym, pos_data, self.validated_symbols, self._logger
+                )
+                key = yahoo_sym or ib_sym
+                ib_positions[key] = pos_data
+
+            if not ib_positions:
+                return
+
+            # Find orphans across all IB-enabled portfolios
+            new_orphans: list[tuple[str, dict[str, Any]]] = []
+            seen_paper: set[str] = set()
+            for pname, portfolio in self.portfolios.items():
+                if self.config.get_executor(pname.upper()) in ("ib", "both"):
+                    ib_backed = dict(portfolio.positions)
+                    actions = reconcile_positions(ib_backed, ib_positions)
+                    new_orphans.extend(
+                        (action.symbol, ib_positions[action.symbol])
+                        for action in actions
+                        if action.action == "ORPHAN_IB" and action.symbol not in seen_paper
+                    )
+                    seen_paper.update(ib_backed.keys())
+
+            if not new_orphans:
+                return
+
+            # Deduplicate against existing close requests
+            close_file = Path("data/ib_close_requests.json")
+            lock_ctx: Any = (
+                filelock.FileLock(str(close_file) + ".lock", timeout=5)
+                if FILE_LOCK_AVAILABLE
+                else nullcontext()
+            )
+            with lock_ctx:
+                existing_reqs: list[dict[str, Any]] = []
+                if close_file.exists():
+                    try:
+                        _raw = close_file.read_text(encoding="utf-8").strip()
+                        existing_reqs = json.loads(_raw) if _raw else []
+                    except (json.JSONDecodeError, OSError):
+                        existing_reqs = []
+                existing_syms = {r.get("symbol") for r in existing_reqs}
+
+                queued = 0
+                lines = ["<b>IB ORPHAN (runtime)</b>\n"]
+                for sym, ib_data in new_orphans:
+                    from src.core.symbol_registry import parse_symbol
+
+                    try:
+                        ib_sym = parse_symbol(sym).get("symbol", sym)
+                    except Exception:
+                        ib_sym = sym.split(".")[0].split("-")[0]
+                    if ib_sym in existing_syms:
+                        continue
+                    shares = ib_data.get("shares", 0)
+                    existing_reqs.append(
+                        {
+                            "symbol": ib_sym,
+                            "shares": float(shares),
+                            "requested_at": now.isoformat(),
+                            "reason": "DEFERRED_ORPHAN",
+                            "retry_count": 0,
+                        }
+                    )
+                    existing_syms.add(ib_sym)
+                    lines.append(f"  {sym}: {shares} shares (auto-close queued)")
+                    queued += 1
+
+                if queued > 0:
+                    close_file.write_text(json.dumps(existing_reqs, indent=2), encoding="utf-8")
+                    self.telegram.send("\n".join(lines))
+                    self._logger.warning(
+                        "Periodic reconciliation: %d new orphan(s) queued for close", queued
+                    )
+        except Exception as e:
+            self._logger.debug("Periodic IB reconciliation error: %s", e, exc_info=True)
+
+    # =========================================================================
     # IB CLOSE REQUESTS
     # =========================================================================
 
@@ -823,6 +936,9 @@ class PaperTraderV4:
                 # Skip deferred exits if market is still closed
                 is_deferred = "DEFERRED_" in req.get("reason", "")
                 if is_deferred and not self._is_market_open_for_close(symbol):
+                    # Renew requested_at so the 24h TTL doesn't expire before
+                    # the market opens (e.g. Sunday startup → Monday EU open)
+                    req["requested_at"] = now.isoformat()
                     deferred.append(req)
                     continue
                 # Read IB position BEFORE flatten (gone afterwards)
@@ -853,9 +969,10 @@ class PaperTraderV4:
                 results.append(f"{symbol}: {status} — {msg}")
                 self._logger.info("IB close request %s: %s — %s", symbol, status, msg)
 
-                # Auto re-queue failed closes for retry when market opens
+                # Auto re-queue ANY failed close for retry (not just "order cancelled")
                 # (Bug #180: ASX orphans stuck 12+ days because no retry)
-                if not ok and "order cancelled" in msg.lower():
+                # (Bug #181: only "order cancelled" matched — other failures silently dropped)
+                if not ok:
                     retries = req.get("retry_count", 0)
                     if retries < 5:
                         reason = req.get("reason", "MANUAL_TELEGRAM")
@@ -871,14 +988,33 @@ class PaperTraderV4:
                             }
                         )
                         self._logger.info(
-                            "IB close %s: re-queued as DEFERRED (retry %d/5)",
+                            "IB close %s: re-queued as DEFERRED (retry %d/5, error: %s)",
                             symbol,
                             retries + 1,
+                            msg,
                         )
                     else:
                         self._logger.warning(
-                            "IB close %s: max retries (5) reached, giving up", symbol
+                            "IB close %s: max retries (5) reached, giving up (last error: %s)",
+                            symbol,
+                            msg,
                         )
+                        try:
+                            from src.utils.notification_queue import add_notification
+
+                            add_notification(
+                                {
+                                    "type": "SYSTEM",
+                                    "portfolio": "IB CLOSE",
+                                    "message": (
+                                        f"FAILED to close {symbol} after 5 retries.\n"
+                                        f"Last error: {msg}\n"
+                                        "Manual intervention required."
+                                    ),
+                                }
+                            )
+                        except Exception:
+                            pass
 
                 # Rich exit notification with P&L
                 if ok and "Filled @" in msg and _ib_pre:
@@ -1010,6 +1146,9 @@ class PaperTraderV4:
                     self.last_regime_check = now
                 except Exception as e:
                     self._logger.debug("Regime check error: %s", e)
+
+            # Periodic IB reconciliation — detect runtime orphans (every 30 min)
+            self._periodic_ib_reconciliation()
 
             # Process close requests from Telegram
             self._exit_pipeline.process_close_requests()

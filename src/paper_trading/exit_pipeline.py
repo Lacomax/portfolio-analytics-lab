@@ -214,10 +214,12 @@ class ExitPipeline:
                 self._logger.debug("IB exit notification error: %s", e)
         else:
             self._logger.warning(
-                "IB exit failed for %s: %s (paper exit proceeds)",
+                "IB exit failed for %s: %s (paper exit proceeds, queuing retry)",
                 symbol,
                 ib_result.error,
             )
+            # Queue retry so the IB position doesn't become an orphan
+            self._queue_ib_close_request(symbol, reason)
             # Notify IB exit failure via Telegram
             try:
                 add_exit_notification(
@@ -225,7 +227,7 @@ class ExitPipeline:
                     symbol,
                     0,
                     0,
-                    f"IB EXIT FAILED: {ib_result.error}",
+                    f"IB EXIT FAILED: {ib_result.error} (retry queued)",
                     position.entry_price,
                     exit_price,
                     position.direction,
@@ -321,6 +323,7 @@ class ExitPipeline:
                         "symbol": symbol,
                         "requested_at": datetime.now(tz=UTC).isoformat(),
                         "reason": f"DEFERRED_{reason}",
+                        "retry_count": 0,
                     }
                 )
                 close_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")

@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-05**: v3.124.1 — TSE 100-share board lot validation (IB Error 388). Scanner rounds .T to 100-lot min, executor pre-rejects <100 shares.
 **2026-04-09**: v3.125.0 — Auto-retry failed IB closes as DEFERRED (max 5, 24h TTL). Reconciler auto-queues ORPHAN_IB for close. Stale TTL split: 1h manual / 24h deferred.
-**Bug prevention**: #179 (TSE board lot), #180 (IB close not retried after market-closed cancel).
+**2026-04-13**: v3.126.0 — Robust IB orphan lifecycle: retry ALL flatten failures (not just "order cancelled"), TTL renewal on market-closed re-queue, live-market exit failure queues retry, periodic runtime reconciliation every 30min.
+**Bug prevention**: #181 (retry string match), #182 (TTL expiry before market open), #183 (exit failure orphan), #184 (no runtime reconciliation).
 
 ---
 
@@ -409,6 +409,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 62. **IB PreSubmitted status is not failure (v3.124.0)**: Orders submitted when market is closed enter `PreSubmitted` state. Treating as FAIL creates orphans when market opens and order fills. Return `QUEUED`, not `FAILED`. Only `Inactive`/`Cancelled` are true rejections. See also Bug #45 (inverse mistake).
 63. **TSE 100-share board lot (v3.124.1)**: TSE requires 100-share board lots. Scanner must round .T shares to 100 min and skip if one lot exceeds max_position. IB executor pre-rejects <100 before `placeOrder()`. Pattern was in archived `entry_executor.py` but wasn't ported to `ib_executor.py`.
 64. **IB close not retried after market-closed cancel (v3.125.0)**: `flatten_position()` cancels when market closed, close request consumed and never retried. Orphan ASX stuck 12+ days. Fix: auto re-queue as DEFERRED (max 5, 24h TTL). Reconciler auto-queues ORPHAN_IB for close. Dedup against existing requests.
+65. **IB orphan lifecycle gaps (v3.126.0)**: Five combined issues caused orphan accumulation: (a) close retry only matched exact `"order cancelled"` string — other failures silently dropped; (b) deferred TTL expired before market open (no timestamp renewal); (c) `_sync_ib_exit` live-market failure created orphan without retry; (d) no runtime reconciliation (only at startup); (e) `_queue_ib_close_request` missing `retry_count`. Fix: retry ALL failures, renew TTL on re-queue, queue retry on exit failure, periodic reconciliation every 30min.
 
 ---
 
