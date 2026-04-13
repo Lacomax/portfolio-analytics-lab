@@ -1,6 +1,6 @@
-# Trading Bot v3.120.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.126.0 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-03-19. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-04-13. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
@@ -101,16 +101,17 @@ paper/Yahoo prices, commissions, order IDs --- both entry and exit sides). `ib_l
 run_cycle() Step Order:
   1. Update Regime   (SPY-based market regime + BTC crypto regime)
   2. Update VIX      (^VIX level for circuit breakers + R:R scaling)
-  3. Close Requests  (Process /close commands from data/close_requests.json)
-  4. Exit Check      (Run exit pipeline on ALL open positions)
-  5. Sector Check    (Force-close on major sector moves > 1.5%)
-  6. Save State      (Flush portfolio state to data/paper_trading_v4.json)
-  7. Scan Signals    (Batch-fetch OHLCV, score all 416 symbols)
-  8. Try Entries     (Per signal x per portfolio, sorted by |score| desc)
+  3. IB Reconcile    (Periodic runtime reconciliation every 30min, v3.126.0)
+  4. Close Requests  (Process /close + deferred IB close from data/ib_close_requests.json)
+  5. Exit Check      (Run exit pipeline on ALL open positions)
+  6. Sector Check    (Force-close on major sector moves > 1.5%)
+  7. Save State      (Flush portfolio state to data/paper_trading_v4.json)
+  8. Scan Signals    (Batch-fetch OHLCV, score all 416 symbols)
+  9. Try Entries     (Per signal x per portfolio, sorted by |score| desc)
      └─ Executor dispatch: paper → PaperExecutor (JSON state)
                            ib    → IBExecutor (IB API + bracket orders)
                            both  → PaperExecutor + IBExecutor in parallel
-  9. Save State      (Final state flush)
+ 10. Save State      (Final state flush)
 ```
 
 **Timing Constants** (`config.yaml` + `src/paper_trading/constants.py`):
@@ -1327,7 +1328,11 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 - **SYNC**: paper matches IB — reconciled. Uses paper `entry_price` as `fill_price` in `ib_execution` dict (v3.118.5: IB `avg_cost` unreliable — includes multiplier for futures, local currency for stocks). Sets `reconciled: true` flag.
 - **CLOSE_PAPER**: paper position has successful `ib_execution` but no IB counterpart — IB filled offline, close paper copy. Handled automatically by ExitPipeline (receives `ib_executor` reference, v3.114.0)
 - **PAPER_ONLY** (v3.112.0): paper position was never sent to IB (`ib_execution is None` or `status: "FAILED"`) — leave as paper-only, no action needed
-- **ORPHAN_IB**: IB position not tracked in paper — log warning
+- **ORPHAN_IB**: IB position not tracked in paper — auto-queued to `data/ib_close_requests.json` as `DEFERRED_ORPHAN` for close (v3.125.0). Telegram alert sent.
+
+**Periodic Runtime Reconciliation (v3.126.0)**: `_periodic_ib_reconciliation()` runs every 30 minutes inside `run_cycle()` (was startup-only before v3.126.0). Compares `ib.positions()` against all IB-enabled paper portfolios. New orphans are deduplicated against existing close requests and auto-queued as `DEFERRED_ORPHAN` with `retry_count: 0`. Telegram alert lists each new orphan with share count.
+
+**IB Close Request Retry (v3.125.0, updated v3.126.0)**: All failed `flatten_position()` calls (not just "order cancelled") are auto-re-queued as `DEFERRED_*` with `retry_count` incremented (max 5 retries, 24h TTL). Market-closed re-queues renew `requested_at` to prevent TTL expiry before market opens. Exit pipeline failures during live-market hours also queue retries. Telegram alert when max retries exhausted.
 
 **Native IB Trailing Stops (v3.95.0)**:
 

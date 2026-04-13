@@ -226,12 +226,18 @@ python paper_trader_v4.py --reset
 
 ### IB Live phantom positions (in state but not in IB)?
 ```bash
-# v3.39.6: Phantom positions are now auto-detected and auto-removed.
-# Reconciliation checks every cycle and auto-removes after 3 consecutive misses:
-tail -100 logs/paper_trader_v4.log | grep "RECONCILE\|phantom"
+# v3.39.6: Phantom paper positions are auto-detected and auto-removed.
+# Reconciliation checks at startup AND every 30 min at runtime (v3.126.0):
+tail -100 logs/paper_trader_v4.log | grep "RECONCILE\|phantom\|reconciliation"
 
-# Orphan recovery stops after 5 failures per position:
-tail -100 logs/paper_trader_v4.log | grep "ORPHAN.*STOPPING"
+# Orphan IB positions (in IB but not paper) are auto-queued for close (v3.125.0):
+tail -100 logs/paper_trader_v4.log | grep "ORPHAN\|DEFERRED_ORPHAN"
+
+# Close retry exhaustion (max 5 retries per symbol):
+tail -100 logs/paper_trader_v4.log | grep "max retries"
+
+# Check pending close requests:
+cat data/ib_close_requests.json
 
 # Manual check: compare state vs IB positions via Telegram
 # /positions   ← shows both paper and IB columns
@@ -272,10 +278,17 @@ tail -50 logs/paper_trader_v4.log | grep "IB disconnected\|IB reconnected\|ensur
 # you never actually opened. This means data/ib_close_requests.json was contaminated —
 # most commonly by test runs that write mock close requests to the live data file.
 
-# Check the file:
+# Check the file (may contain DEFERRED_ORPHAN or DEFERRED_* entries from auto-retry):
 cat data/ib_close_requests.json
 
-# Fix: clear it to an empty list
+# Note: since v3.125.0, legitimate DEFERRED entries appear here from:
+#   - Failed close retries (DEFERRED_STOP_LOSS, DEFERRED_TRAILING_STOP, etc.)
+#   - Orphan IB positions (DEFERRED_ORPHAN, auto-detected by reconciler)
+#   - Exit pipeline failures during live market (v3.126.0)
+# These have retry_count and requested_at fields. Don't clear these unless you're sure
+# the corresponding IB positions have been manually closed.
+
+# Fix (only if truly phantom / test contamination): clear it to an empty list
 echo "[]" > data/ib_close_requests.json
 
 # To avoid recurrence: ensure tests use tmp_path or mock the file path, not the real data/ file.

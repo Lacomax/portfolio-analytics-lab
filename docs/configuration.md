@@ -1591,19 +1591,22 @@ The unified executor uses the **Strategy pattern** via `BaseExecutor` protocol (
 | `ExecutorResult` | `src/core/executor.py` | Standardized return: fill_price, fill_shares, commission, order_ids |
 | `PaperExecutor` | `src/paper_trading/paper_executor.py` | JSON state file updates |
 | `IBExecutor` | `src/ib_live/ib_executor.py` | IB API order placement + bracket orders |
-| `reconciler` | `src/ib_live/reconciler.py` | Startup IB vs paper position reconciliation |
+| `reconciler` | `src/ib_live/reconciler.py` | Startup + periodic IB vs paper position reconciliation |
 
 When `executor: both`, `paper_trader_v4.py` calls `PaperExecutor.enter()` first (paper state), then `IBExecutor.enter()` (IB API). The `ib_execution` dict on the Position records real IB fill prices and order IDs for TCA comparison.
 
-### Startup Reconciliation
+### Reconciliation (Startup + Periodic)
 
-On startup with `ib_executor.enabled: true`, the reconciler compares paper positions against IB positions:
+On startup with `ib_executor.enabled: true`, the reconciler compares paper positions against IB positions. Since v3.126.0, reconciliation also runs periodically every 30 minutes at runtime via `_periodic_ib_reconciliation()`.
 
 | State | Paper | IB | Action |
 |-------|-------|-----|--------|
 | SYNC | Has position | Has position | Normal — verify sizes match |
 | CLOSE_PAPER | Has position | No position | Close paper position (IB already exited) |
-| ORPHAN_IB | No position | Has position | Log warning — manual review needed |
+| PAPER_ONLY | Has position (no IB execution) | No position | Leave as paper-only, no action needed |
+| ORPHAN_IB | No position | Has position | Auto-queue to `ib_close_requests.json` as `DEFERRED_ORPHAN` (v3.125.0) |
+
+**IB Close Request Lifecycle (v3.125.0+)**: Failed close attempts are auto-retried (max 5, 24h TTL). Market-closed re-queues renew TTL. Telegram alert on max retries exhausted.
 
 ---
 

@@ -188,11 +188,17 @@ The exit engine polls every ~60 seconds and manages stops in-process.
    - Crypto sector regime
    - VIX level
 
-2. PROCESS CLOSE REQUESTS
-   - Read data/close_requests.json (from Telegram /close command)
-   - Execute closes, clear processed requests
+2. IB PERIODIC RECONCILIATION (every 30 min, v3.126.0)
+   - Compare ib.positions() vs paper portfolios
+   - New orphans auto-queued to ib_close_requests.json as DEFERRED_ORPHAN
+   - Telegram alert for each new orphan detected
 
-3. EXIT PIPELINE
+3. PROCESS CLOSE REQUESTS
+   - Read data/close_requests.json (from Telegram /close command)
+   - Read data/ib_close_requests.json (Telegram + deferred retries + orphan auto-close)
+   - Execute closes, auto-retry failures (max 5, 24h TTL), clear processed requests
+
+4. EXIT PIPELINE
    - Update all open positions (fetch current prices)
    - Check stop losses, trailing stops, breakeven moves
    - Execute time exits, target exits, partial exits
@@ -262,7 +268,7 @@ All daemons are **separate OS processes** communicating exclusively through JSON
 | `ib_live_v4.json` | (legacy) | telegram, dashboard | IB Live state (legacy reads only) |
 | `v4_signals.json` | paper_trader | telegram | Signal flags for `/signals` |
 | `close_requests.json` | telegram | paper_trader | Paper close commands |
-| `ib_close_requests.json` | telegram | paper_trader (unified executor) | IB close commands |
+| `ib_close_requests.json` | telegram, paper_trader, exit_pipeline | paper_trader (unified executor) | IB close + deferred retries + orphan auto-close |
 | `heartbeat_v4.json` | paper_trader | watchdog, telegram | Liveness check |
 | `heartbeat_ib_live_v4.json` | (legacy) | watchdog | Liveness check (legacy) |
 | `heartbeat_telegram.json` | telegram | watchdog | Liveness check |
@@ -352,8 +358,8 @@ cat data/heartbeat_v4.json
 tail -20 data/v4_decisions.jsonl
 grep '"type":"SKIP"' data/v4_decisions.jsonl | tail -5
 
-# IB stop issues?
-tail -100 logs/ib_live_v4.log | grep "ORPHAN\|PROTECT\|SYNC"
+# IB stop/orphan issues?
+tail -100 logs/paper_trader_v4.log | grep "ORPHAN\|PROTECT\|SYNC\|reconciliation\|DEFERRED"
 
 # What did Telegram send?
 tail -50 data/telegram_sent.log
@@ -489,7 +495,7 @@ tradebot/
 |   |   +-- entry_executor.py   # IB order placement + sizing (Adaptive v3.94, TRAIL v3.95, real commissions v3.96)
 |   |   +-- exit_executor.py    # Trailing stops, exits, partials
 |   |   +-- connection_manager.py # IB connect/reconnect + PnL streaming (v3.96)
-|   |   +-- reconciliation.py   # Position sync with IB broker
+|   |   +-- reconciler.py       # Position sync with IB broker (startup + periodic)
 |   |   +-- state_manager.py    # Load/save/heartbeat
 |   |   +-- helpers.py          # Price, ATR, contract cache
 |   |   +-- notifications.py    # Telegram notification wrappers
