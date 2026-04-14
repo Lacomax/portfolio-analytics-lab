@@ -32,12 +32,9 @@ from src.core.entry_filters import (
     check_volume,
     get_direction,
     get_dynamic_rr,
-    get_hybrid_dynamic_rr,
 )
 from src.core.trading_config import (
     CryptoConfig,
-    HybridCryptoConfig,
-    HybridStockConfig,
     MaxEntryConfig,
     PositionLimits,
     TradingConfig,
@@ -813,66 +810,6 @@ class TestVixPenaltyIntegration:
 # =============================================================================
 
 
-class TestGetHybridDynamicRR:
-    """Test VIX-based R:R thresholds for HYBRID portfolio."""
-
-    def test_crypto_high_vol(self):
-        """VIX > 25 -> rr_high_vol (2.0 for crypto)."""
-        cfg = HybridCryptoConfig()
-        assert get_hybrid_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
-
-    def test_crypto_normal_vol(self):
-        """VIX 15-25 -> rr_normal_vol (1.7 for crypto, CPCV 2026-02-14)."""
-        cfg = HybridCryptoConfig()
-        assert get_hybrid_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.7
-
-    def test_crypto_low_vol(self):
-        """VIX < 15 -> rr_low_vol (1.2 for crypto)."""
-        cfg = HybridCryptoConfig()
-        assert get_hybrid_dynamic_rr(cfg, 12.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.2
-
-    def test_crypto_boundary_25(self):
-        """VIX == 25 -> normal (boundary: > 25 triggers high)."""
-        cfg = HybridCryptoConfig()
-        assert get_hybrid_dynamic_rr(cfg, 25.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.7
-
-    def test_crypto_boundary_15(self):
-        """VIX == 15 -> normal (boundary: < 15 triggers low)."""
-        cfg = HybridCryptoConfig()
-        assert get_hybrid_dynamic_rr(cfg, 15.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.7
-
-    def test_stock_high_vol(self):
-        """Stock path: VIX > 25 -> rr_high_vol (2.0)."""
-        cfg = HybridStockConfig()
-        assert get_hybrid_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
-
-    def test_stock_normal_vol(self):
-        """Stock path: VIX 15-25 -> rr_normal_vol (1.7, CPCV 2026-02-14)."""
-        cfg = HybridStockConfig()
-        assert get_hybrid_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.7
-
-    def test_stock_low_vol(self):
-        """Stock path: VIX < 15 -> rr_low_vol (1.2)."""
-        cfg = HybridStockConfig()
-        assert get_hybrid_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.2
-
-    def test_dynamic_rr_disabled_returns_normal(self):
-        """dynamic_rr=False -> always returns rr_normal_vol regardless of VIX."""
-        cfg = HybridCryptoConfig(dynamic_rr=False)
-        assert get_hybrid_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.7
-        assert get_hybrid_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.7
-
-    def test_extreme_vix_high(self):
-        """Very high VIX (50+) still returns high_vol threshold."""
-        cfg = HybridCryptoConfig()
-        assert get_hybrid_dynamic_rr(cfg, 50.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
-
-    def test_extreme_vix_low(self):
-        """Very low VIX (5) still returns low_vol threshold."""
-        cfg = HybridStockConfig()
-        assert get_hybrid_dynamic_rr(cfg, 5.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.2
-
-
 class TestGetDynamicRR:
     """Test VIX-based R:R thresholds for MAX portfolio."""
 
@@ -908,108 +845,6 @@ class TestGetDynamicRR:
         assert get_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW) == 3.0
         assert get_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW) == 2.0
         assert get_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW) == 1.0
-
-
-class TestCanEnterHybridDynamicRR:
-    """Test HYBRID entry decisions with VIX-aware R:R thresholds."""
-
-    def test_crypto_high_vix_good_rr_enters(self):
-        signal = make_signal(symbol="BTC-USD", risk_reward=2.5)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=30.0)
-        assert result.can_enter
-
-    def test_crypto_high_vix_low_rr_rejected(self):
-        signal = make_signal(symbol="BTC-USD", risk_reward=1.5)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=30.0)
-        assert not result.can_enter
-        assert "R:R" in result.reason
-        assert "VIX" in result.reason
-
-    def test_crypto_low_vix_relaxed_rr(self):
-        signal = make_signal(symbol="BTC-USD", risk_reward=1.3)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=12.0)
-        assert result.can_enter
-
-    def test_crypto_normal_vix_moderate_rr(self):
-        signal = make_signal(symbol="BTC-USD", risk_reward=1.8)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=20.0)
-        assert result.can_enter
-
-    def test_crypto_normal_vix_insufficient_rr(self):
-        signal = make_signal(symbol="BTC-USD", risk_reward=1.5)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=20.0)
-        assert not result.can_enter
-        assert "R:R" in result.reason
-
-    def test_stock_high_vix_good_rr_enters(self):
-        signal = make_signal(symbol="SAP.DE", risk_reward=2.5)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=30.0)
-        assert result.can_enter
-
-    def test_stock_high_vix_low_rr_rejected(self):
-        signal = make_signal(symbol="SAP.DE", risk_reward=1.5)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=30.0)
-        assert not result.can_enter
-        assert "R:R" in result.reason
-
-    def test_stock_normal_vix_moderate_rr(self):
-        signal = make_signal(symbol="SAP.DE", risk_reward=1.8)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=20.0)
-        assert result.can_enter
-
-    def test_stock_low_vix_relaxed_rr(self):
-        signal = make_signal(symbol="SAP.DE", risk_reward=1.5)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=12.0)
-        assert result.can_enter
-
-    def test_stock_low_vix_insufficient_rr(self):
-        signal = make_signal(symbol="SAP.DE", risk_reward=1.1)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=12.0)
-        assert not result.can_enter
-
-    def test_zero_rr_rejected(self):
-        """C1 FIX: R:R=0 is now rejected."""
-        signal = make_signal(symbol="BTC-USD", risk_reward=0)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=30.0)
-        assert not result.can_enter
-        assert "R:R" in result.reason
-
-    def test_default_vix_level(self):
-        """Default vix_level=20.0 uses normal_vol thresholds."""
-        signal = make_signal(symbol="BTC-USD", risk_reward=1.8)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config)
-        assert result.can_enter
-
-    def test_crypto_excluded_symbols_check(self):
-        signal = make_signal(symbol="IONQ-USD", risk_reward=3.0, score=65)
-        snap = make_snapshot()
-        config = make_config_crypto()
-        result = can_enter_hybrid(signal, snap, config, vix_level=20.0)
-        assert result.can_enter
 
 
 class TestCanEnterMaxDynamicRR:
@@ -1074,34 +909,6 @@ class TestCanEnterMaxDynamicRR:
         assert "volume" in result.reason.lower()
 
 
-class TestDynamicRRProperties:
-    """Property-based tests for dynamic R:R logic."""
-
-    def test_higher_vix_means_higher_rr_requirement(self):
-        cfg = HybridCryptoConfig()
-        low = get_hybrid_dynamic_rr(cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW)
-        normal = get_hybrid_dynamic_rr(cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW)
-        high = get_hybrid_dynamic_rr(cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW)
-        assert low <= normal <= high
-
-    def test_stock_higher_rr_than_crypto_at_same_vix(self):
-        crypto_cfg = HybridCryptoConfig()
-        stock_cfg = HybridStockConfig()
-        assert get_hybrid_dynamic_rr(
-            stock_cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW
-        ) >= get_hybrid_dynamic_rr(crypto_cfg, 20.0, VIX_RR_HIGH, VIX_RR_LOW)
-        assert get_hybrid_dynamic_rr(
-            stock_cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW
-        ) >= get_hybrid_dynamic_rr(crypto_cfg, 10.0, VIX_RR_HIGH, VIX_RR_LOW)
-
-    def test_both_use_same_high_vol_threshold(self):
-        crypto_cfg = HybridCryptoConfig()
-        stock_cfg = HybridStockConfig()
-        assert get_hybrid_dynamic_rr(
-            crypto_cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW
-        ) == get_hybrid_dynamic_rr(stock_cfg, 30.0, VIX_RR_HIGH, VIX_RR_LOW)
-
-
 # =============================================================================
 # Extended tests (merged from test_entry_filters_extended.py)
 # Renamed: TestGetDynamicRR -> TestGetDynamicRRCustomValues
@@ -1161,49 +968,6 @@ class TestGetDynamicRRCustomValues:
         cfg = self._make_entry_cfg(dynamic_rr=False)
         assert (
             get_dynamic_rr(cfg, vix_level=50.0, vix_high_threshold=25, vix_low_threshold=15) == 1.7
-        )
-
-
-class TestGetHybridDynamicRRCustomValues:
-    """Test HYBRID portfolio dynamic R:R with custom config values."""
-
-    def _make_entry_cfg(self, **kwargs) -> HybridCryptoConfig:
-        defaults = {
-            "min_score": 50,
-            "dynamic_rr": True,
-            "rr_high_vol": 2.0,
-            "rr_normal_vol": 1.3,
-            "rr_low_vol": 1.2,
-        }
-        defaults.update(kwargs)
-        return HybridCryptoConfig(**defaults)
-
-    def test_high_vix_returns_high(self):
-        cfg = self._make_entry_cfg()
-        assert (
-            get_hybrid_dynamic_rr(cfg, vix_level=30.0, vix_high_threshold=25, vix_low_threshold=15)
-            == 2.0
-        )
-
-    def test_low_vix_returns_low(self):
-        cfg = self._make_entry_cfg()
-        assert (
-            get_hybrid_dynamic_rr(cfg, vix_level=10.0, vix_high_threshold=25, vix_low_threshold=15)
-            == 1.2
-        )
-
-    def test_normal_vix_returns_normal(self):
-        cfg = self._make_entry_cfg()
-        assert (
-            get_hybrid_dynamic_rr(cfg, vix_level=20.0, vix_high_threshold=25, vix_low_threshold=15)
-            == 1.3
-        )
-
-    def test_dynamic_disabled(self):
-        cfg = self._make_entry_cfg(dynamic_rr=False)
-        assert (
-            get_hybrid_dynamic_rr(cfg, vix_level=50.0, vix_high_threshold=25, vix_low_threshold=15)
-            == 1.3
         )
 
 

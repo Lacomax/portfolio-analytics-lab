@@ -414,21 +414,6 @@ def test_build_portfolio_summary_table_none():
     assert isinstance(result, str)
 
 
-def test_build_portfolio_summary_table_dynamic_rr():
-    """_build_portfolio_summary_table should show * for dynamic R:R portfolios."""
-    from src.telegram.commands_market import _build_portfolio_summary_table
-
-    result = _build_portfolio_summary_table(SAMPLE_STATE, vix_level=20.0)
-    # HYB and MAX have dynamic R:R, should show * marker
-    lines = result.split("\n")
-    hyb_line = [line for line in lines if "HYB" in line]
-    max_line = [line for line in lines if "MAX" in line]
-    if hyb_line:
-        assert "*" in hyb_line[0]
-    if max_line:
-        assert "*" in max_line[0]
-
-
 def test_get_market_state_open():
     """_get_market_state_for_signal for crypto should always return OPEN."""
     from src.telegram.commands_market import _get_market_state_for_signal

@@ -32,8 +32,6 @@ from src.config.dataclasses import (
     ExitConfig,
     ForexConfig,
     FuturesConfig,
-    HybridCryptoConfig,
-    HybridStockConfig,
     IBLiveV4Config,
     IndicatorsConfig,
     LoggingConfig,
@@ -108,8 +106,6 @@ _PROPERTY_TYPE_CASES = [
     ("cooldown", CooldownConfig),
     ("crypto", CryptoConfig),
     ("score_thresholds", ScoreThresholdsConfig),
-    ("hybrid_crypto", HybridCryptoConfig),
-    ("hybrid_stock", HybridStockConfig),
     ("signal_thresholds", SignalThresholdsConfig),
     ("currency", CurrencyConfig),
     ("futures", FuturesConfig),
@@ -544,16 +540,6 @@ class TestConfigOverrides:
         cfg = _config_from_dict({"excluded_symbols": {"quantum": ["IONQ"], "crypto": []}})
         assert cfg.excluded_symbols.quantum == ["IONQ"]
         assert cfg.excluded_symbols.crypto == []
-
-    def test_hybrid_crypto_override(self):
-        cfg = _config_from_dict({"entry": {"hybrid_crypto": {"min_score": 55, "rr_high_vol": 2.5}}})
-        assert cfg.hybrid_crypto.min_score == 55
-        assert cfg.hybrid_crypto.rr_high_vol == 2.5
-
-    def test_hybrid_stock_override(self):
-        cfg = _config_from_dict({"entry": {"hybrid_stock": {"min_score": 50, "rr_low_vol": 1.5}}})
-        assert cfg.hybrid_stock.min_score == 50
-        assert cfg.hybrid_stock.rr_low_vol == 1.5
 
     def test_currency_override(self):
         cfg = _config_from_dict({"currency": {"rates": {".T": 0.007, ".L": 0.013}}})

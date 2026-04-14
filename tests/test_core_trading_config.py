@@ -718,7 +718,8 @@ class TestMarketOverridesFromYaml:
         assert len(ov.market_overrides) > 0
         us = ov.market_overrides.get("us_stock")
         assert us is not None
-        assert us.breakeven_pct == 0.75  # Staged CPCV 2026-02-16
+        # HYBRID redesign: us_stock override has no breakeven_pct (uses portfolio-level 0.5)
+        assert us.partial_exit_pct == 1.0  # SMART exits: earlier partials
 
 
 # =============================================================================

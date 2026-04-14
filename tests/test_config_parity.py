@@ -701,18 +701,6 @@ class TestNewTypedDataclasses:
         assert cfg.entry.carver.min_quality == "GOOD"
         assert cfg.entry.carver.min_score == 45  # Staged CPCV 2026-02-16
 
-    def test_entry_hybrid_crypto(self, cfg):
-        hc = cfg.entry.hybrid_crypto
-        assert isinstance(hc, cfg_module.HybridCryptoConfig)
-        assert hc.min_score == 45  # Staged CPCV 2026-02-16
-        assert hc.dynamic_rr is True
-
-    def test_entry_hybrid_stock(self, cfg):
-        hs = cfg.entry.hybrid_stock
-        assert isinstance(hs, cfg_module.HybridStockConfig)
-        assert hs.min_score == 45  # CPCV 2026-02-11: raised
-        assert hs.dynamic_rr is True
-
     def test_entry_us_stocks(self, cfg):
         us = cfg.entry.us_stocks
         assert isinstance(us, cfg_module.USStocksEntryConfig)
@@ -734,12 +722,6 @@ class TestNewTypedDataclasses:
         st = cfg.score_thresholds
         assert st.conservative_score == cfg.entry.conservative.min_score
         assert st.hybrid_score == cfg.entry.hybrid.min_score
-
-    def test_entry_backward_compat_hybrid_crypto(self, cfg):
-        """Old hybrid_crypto property should still work."""
-        old = cfg.hybrid_crypto
-        new = cfg.entry.hybrid_crypto
-        assert old.min_score == new.min_score
 
     def test_entry_backward_compat_min_risk_reward(self, cfg):
         """Old min_risk_reward property should still work."""
