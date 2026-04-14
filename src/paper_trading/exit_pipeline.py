@@ -817,9 +817,8 @@ class ExitPipeline:
         position: Position,
         current_price: float,
     ) -> None:
-        """Check HYBRID-specific exits (A1 for crypto only)."""
-        if is_crypto(symbol):
-            self.check_smart_exits(portfolio, symbol, position, current_price)
+        """HYBRID v2: SMART partial exits for all instruments."""
+        self.check_smart_exits(portfolio, symbol, position, current_price)
 
     def check_carver_exits(
         self,

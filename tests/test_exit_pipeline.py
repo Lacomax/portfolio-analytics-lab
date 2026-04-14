@@ -726,7 +726,7 @@ class TestCheckMaxExits:
 
 
 class TestCheckHybridExits:
-    """Tests for ExitPipeline.check_hybrid_exits (crypto delegates to smart)."""
+    """Tests for ExitPipeline.check_hybrid_exits (HYBRID v2: SMART exits for all instruments)."""
 
     def test_crypto_delegates_to_smart_exits(self):
         """HYBRID crypto symbols delegate to check_smart_exits."""
@@ -749,9 +749,9 @@ class TestCheckHybridExits:
         assert len(portfolio.trades) >= 1
         assert portfolio.trades[0].is_partial is True
 
-    def test_stocks_no_hybrid_specific_exits(self):
-        """HYBRID stock symbols get NO portfolio-specific exits from check_hybrid_exits."""
-        config = _make_config(smart=SmartConfig(partial_exit_pct=1.0))
+    def test_stocks_delegate_to_smart_exits(self):
+        """HYBRID v2: stock symbols also delegate to check_smart_exits (partial exits apply)."""
+        config = _make_config(smart=SmartConfig(partial_exit_pct=1.0, partial_exit_fraction=0.5))
         portfolio = _make_portfolio("HYBRID")
         pos = _make_position(
             symbol="AAPL",
@@ -761,12 +761,14 @@ class TestCheckHybridExits:
             partial_exit_done=False,
         )
         portfolio.positions["AAPL"] = pos
+        portfolio.cash = 9000.0
 
         pipeline = _make_exit_pipeline(config=config, portfolios={"hybrid": portfolio})
         pipeline.check_hybrid_exits(portfolio, "AAPL", pos, 105.0)
 
-        # No partial exits for stocks in HYBRID (only crypto delegates to smart)
-        assert len(portfolio.trades) == 0
+        # HYBRID v2: SMART partial exits apply to ALL instruments (5% profit > 1% threshold)
+        assert len(portfolio.trades) >= 1
+        assert portfolio.trades[0].is_partial is True
 
 
 # =============================================================================

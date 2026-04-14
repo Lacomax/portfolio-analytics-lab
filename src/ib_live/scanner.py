@@ -862,7 +862,7 @@ def calculate_shares(
             )
         return 0
 
-    if portfolio_name == "CARVER":
+    if portfolio_name in ("CARVER", "HYBRID"):
         shares = calculate_carver_size(
             equity=equity,
             entry_price=entry_price,

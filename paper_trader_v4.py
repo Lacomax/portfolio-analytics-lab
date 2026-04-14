@@ -158,8 +158,8 @@ _PORTFOLIO_ENTRY_CONFIG: dict[str, dict] = {
     "hybrid": {
         "method": "can_enter_hybrid",
         "use_df": True,
-        "smart": "crypto",
-        "carver": "stock",
+        "smart": False,
+        "carver": True,
     },
     "smart": {
         "method": "can_enter_smart",
