@@ -761,10 +761,11 @@ class PaperTraderV4:
     # =========================================================================
 
     def _periodic_ib_reconciliation(self) -> None:
-        """Detect new orphan IB positions at runtime (not just startup).
+        """Detect IB vs paper position drift at runtime (not just startup).
 
         Compares IB portfolio() vs paper positions every 30 min.
-        New orphans are queued to ib_close_requests.json for auto-close.
+        - ORPHAN_IB: IB has position, paper doesn't → queue auto-close
+        - CLOSE_PAPER: Paper has IB-backed position, IB doesn't → close paper
         """
         if self._ib_executor is None or not self._ib_executor.is_connected:
             return
@@ -797,27 +798,52 @@ class PaperTraderV4:
                 key = yahoo_sym or ib_sym
                 ib_positions[key] = pos_data
 
-            if not ib_positions:
-                return
-
-            # Find orphans across all IB-enabled portfolios
+            # Reconcile across all IB-enabled portfolios
             new_orphans: list[tuple[str, dict[str, Any]]] = []
+            closed_paper: list[str] = []
             seen_paper: set[str] = set()
+            state_changed = False
             for pname, portfolio in self.portfolios.items():
-                if self.config.get_executor(pname.upper()) in ("ib", "both"):
-                    ib_backed = dict(portfolio.positions)
-                    actions = reconcile_positions(ib_backed, ib_positions)
-                    new_orphans.extend(
-                        (action.symbol, ib_positions[action.symbol])
-                        for action in actions
-                        if action.action == "ORPHAN_IB" and action.symbol not in seen_paper
-                    )
-                    seen_paper.update(ib_backed.keys())
+                if self.config.get_executor(pname.upper()) not in ("ib", "both"):
+                    continue
+                ib_backed = dict(portfolio.positions)
+                actions = reconcile_positions(ib_backed, ib_positions)
+                for action in actions:
+                    if action.action == "ORPHAN_IB" and action.symbol not in seen_paper:
+                        new_orphans.append((action.symbol, ib_positions[action.symbol]))
+                    elif action.action == "CLOSE_PAPER":
+                        # IB position gone — close paper to match (same as startup)
+                        pos = portfolio.positions.get(action.symbol)
+                        if pos:
+                            self._exit_pipeline.exit_position(
+                                portfolio,
+                                action.symbol,
+                                "RECONCILE_CLOSE",
+                                exit_price_override=pos.current_price or pos.entry_price,
+                            )
+                            closed_paper.append(f"{action.symbol} [{pname.upper()}]")
+                            state_changed = True
+                            self._logger.info(
+                                "Periodic CLOSE_PAPER: closed %s [%s] (IB position gone)",
+                                action.symbol,
+                                pname,
+                            )
+                seen_paper.update(ib_backed.keys())
 
+            if state_changed:
+                self.save_state()
+
+            # Notify closed paper positions
+            if closed_paper:
+                lines = ["<b>IB RECONCILE (runtime)</b>\n"]
+                lines.append("Paper positions closed (IB position gone):")
+                lines.extend(f"  {s}" for s in closed_paper)
+                self.telegram.send("\n".join(lines))
+
+            # Queue orphan IB closes
             if not new_orphans:
                 return
 
-            # Deduplicate against existing close requests
             close_file = Path("data/ib_close_requests.json")
             lock_ctx: Any = (
                 filelock.FileLock(str(close_file) + ".lock", timeout=5)
@@ -863,7 +889,8 @@ class PaperTraderV4:
                     close_file.write_text(json.dumps(existing_reqs, indent=2), encoding="utf-8")
                     self.telegram.send("\n".join(lines))
                     self._logger.warning(
-                        "Periodic reconciliation: %d new orphan(s) queued for close", queued
+                        "Periodic reconciliation: %d new orphan(s) queued for close",
+                        queued,
                     )
         except Exception as e:
             self._logger.debug("Periodic IB reconciliation error: %s", e, exc_info=True)

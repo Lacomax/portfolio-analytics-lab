@@ -15,10 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Max-retry Telegram alert**: When a close request exhausts 5 retries, a Telegram notification is sent requesting manual intervention (previously only logged WARNING).
 
 ### Added
-- **Periodic runtime IB reconciliation**: New `_periodic_ib_reconciliation()` runs every 30 minutes during `run_cycle()`. Compares `ib.positions()` against paper state and auto-queues newly detected orphans. Previously, reconciliation only ran at process startup — runtime orphans (from exit failures, connection drops, etc.) accumulated invisibly until restart.
+- **Periodic runtime IB reconciliation**: New `_periodic_ib_reconciliation()` runs every 30 minutes during `run_cycle()`. Compares `ib.positions()` against paper state. Handles both directions: `ORPHAN_IB` (auto-queues close) and `CLOSE_PAPER` (closes paper position when IB position was closed manually in TWS). Previously, reconciliation only ran at process startup.
 
 ### Files
-- `paper_trader_v4.py` (periodic reconciliation, TTL renewal, retry-all, Telegram alert on max retries)
+- `paper_trader_v4.py` (periodic reconciliation with CLOSE_PAPER + ORPHAN_IB, TTL renewal, retry-all, Telegram alert on max retries)
 - `src/paper_trading/exit_pipeline.py` (retry queue on live-market failure, retry_count field)
 
 ### Bug Prevention
@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **#182**: DEFERRED TTL expired before market open (no timestamp renewal on re-queue)
 - **#183**: _sync_ib_exit live-market failure created orphan without retry
 - **#184**: No runtime orphan detection (reconciliation only at startup)
+- **#185**: Manual TWS close not detected at runtime (CLOSE_PAPER only at startup)
 
 ## v3.125.0 (2026-04-09) — Auto-retry IB close requests + orphan auto-close
 
