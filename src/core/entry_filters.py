@@ -28,7 +28,7 @@ Architecture:
 
     Portfolio decision functions:
         - can_enter_conservative() - composes pure filters
-        - can_enter_hybrid()       - CARVER for stocks, MAX-style dynamic R:R + A2/A3 for crypto
+        - can_enter_hybrid()       - SMART entry filters + CARVER sizing (applied in pipeline)
         - can_enter_smart()        - CON base + A2 + A3
         - can_enter_carver()       - same as CON
         - can_enter_max()          - CPCV-optimized with dynamic R:R
@@ -717,40 +717,8 @@ def _check_dynamic_rr(
 
 
 # =============================================================================
-# Dynamic R:R Helpers (VIX-based thresholds for HYBRID and MAX)
+# Dynamic R:R Helper (VIX-based thresholds for MAX)
 # =============================================================================
-
-
-def get_hybrid_dynamic_rr(
-    cfg: MaxEntryConfig,
-    vix_level: float,
-    vix_high_threshold: float,
-    vix_low_threshold: float,
-) -> float:
-    """Calculate dynamic R:R threshold for HYBRID based on VIX.
-
-    VIX Regimes:
-        - HIGH (>vix_high_threshold): rr_high_vol
-        - NORMAL (vix_low..vix_high): rr_normal_vol
-        - LOW (<vix_low_threshold): rr_low_vol
-
-    Args:
-        cfg: Config with rr_high_vol, rr_normal_vol, rr_low_vol, dynamic_rr
-        vix_level: Current VIX level
-        vix_high_threshold: VIX level above which high-vol R:R applies (default 25)
-        vix_low_threshold: VIX level below which low-vol R:R applies (default 15)
-
-    Returns:
-        Dynamic R:R threshold based on volatility regime
-    """
-    if not cfg.dynamic_rr:
-        return cfg.rr_normal_vol
-
-    if vix_level > vix_high_threshold:
-        return cfg.rr_high_vol
-    if vix_level < vix_low_threshold:
-        return cfg.rr_low_vol
-    return cfg.rr_normal_vol
 
 
 def get_dynamic_rr(
@@ -973,77 +941,34 @@ def can_enter_hybrid(
     max_leveraged: int = 1,
     leveraged_count: int = 0,
     volume_avg_bars: int = 21,
-    vix_level: float = 20.0,
+    vix_level: float = 0.0,
 ) -> EntryDecision:
-    """HYBRID entry decision: dynamic R:R for both crypto and stocks.
-
-    Crypto path: same as MAX (dynamic R:R 2.0/1.5/1.2 + A2/A3 filters).
-    Stocks path: CARVER filters + dynamic R:R (2.0/1.7/1.4).
-    """
-    symbol = signal.get("symbol", "")
-    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
-
-    # Common checks: quality uses global threshold, score is per-asset (below)
+    """HYBRID v2: SMART entry filters + CARVER sizing (applied in pipeline)."""
     thresholds = config.get_entry_thresholds("hybrid")
+
+    # Common checks
     reject = _common_entry_checks(
         signal,
         snapshot,
         config,
-        "HYBRID",
+        "",
         min_quality=thresholds.min_quality,
-        # Score: use per-asset threshold from hybrid config
-        min_score=(
-            config.max_portfolio.entry_crypto.min_score
-            if is_c
-            else config.max_portfolio.entry_stock.min_score
-        ),
+        min_score=thresholds.min_score,
         vix_level=vix_level,
     )
     if reject:
         return reject
 
+    symbol = signal.get("symbol", "")
     direction = get_direction(signal)
+    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
 
-    if is_c:
-        # ===== SAME AS MAX FOR CRYPTO =====
-        hc_cfg = config.max_portfolio.entry_crypto
-
-        # C1 FIX: Dynamic R:R with rr<=0 guard
-        min_rr = get_hybrid_dynamic_rr(hc_cfg, vix_level, config.vix.rr_high, config.vix.rr_low)
-        rr_reject = _check_dynamic_rr(signal, min_rr, "HYBRID", vix_level)
-        if rr_reject:
-            return rr_reject
-
-        # Efficiency ratio
-        ok, reason = check_efficiency_ratio(
-            signal,
-            config.get_er("hybrid", False),
-            is_c,
-            config.get_er("hybrid", True),
-            is_forex_symbol=is_forex(symbol),
-        )
-        if not ok:
-            return EntryDecision(False, _fmt("HYBRID", reason))
-
-        # A2 + A3 (crypto-relaxed)
-        a2a3_reject, volume_ratio = _check_a2_a3(
-            df, direction, is_c, config, "HYBRID", volume_avg_bars
-        )
-        if a2a3_reject:
-            return a2a3_reject
-
-        return EntryDecision(True, "OK", direction, volume_ratio)
-
-    # ===== CARVER CRITERIA FOR STOCKS + DYNAMIC R:R =====
-    hs_cfg = config.max_portfolio.entry_stock
-
-    # C1 FIX: Dynamic R:R with rr<=0 guard
-    min_rr = get_hybrid_dynamic_rr(hs_cfg, vix_level, config.vix.rr_high, config.vix.rr_low)
-    rr_reject = _check_dynamic_rr(signal, min_rr, "HYBRID", vix_level)
-    if rr_reject:
-        return rr_reject
-
-    # Efficiency ratio
+    # R:R and ER
+    ok, reason = check_risk_reward(
+        signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio
+    )
+    if not ok:
+        return EntryDecision(False, reason)
     ok, reason = check_efficiency_ratio(
         signal,
         config.get_er("hybrid", False),
@@ -1052,14 +977,14 @@ def can_enter_hybrid(
         is_forex_symbol=is_forex(symbol),
     )
     if not ok:
-        return EntryDecision(False, _fmt("HYBRID", reason))
+        return EntryDecision(False, reason)
 
     # Stock filters
     reject = _stock_filters(
         symbol,
         direction,
         config,
-        "HYBRID",
+        "",
         current_regime=current_regime,
         inverse_etfs=inverse_etfs,
         bull_etfs=bull_etfs,
@@ -1072,7 +997,13 @@ def can_enter_hybrid(
     if reject:
         return reject
 
-    return EntryDecision(True, "OK", direction)
+    # HYBRID additions: A2 + A3 (same as SMART)
+    a2a3_reject, volume_ratio = _check_a2_a3(df, direction, is_c, config, "", volume_avg_bars)
+    if a2a3_reject:
+        return a2a3_reject
+
+    # H1: return volume_ratio via EntryDecision, not signal mutation
+    return EntryDecision(True, "OK", direction, volume_ratio)
 
 
 def can_enter_carver(

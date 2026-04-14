@@ -339,17 +339,10 @@ def _get_current_rr(portfolio_key: str, cfg: "TradingConfig", vix_level: float) 
     Returns (rr_value_str, is_dynamic) where rr_value_str is formatted like '1.7'.
     For dynamic R:R portfolios, determines the active threshold from VIX.
     """
-    from src.core.entry_filters import get_dynamic_rr, get_hybrid_dynamic_rr
+    from src.core.entry_filters import get_dynamic_rr
 
     vix_high = cfg.vix.rr_high
     vix_low = cfg.vix.rr_low
-
-    if portfolio_key == "hybrid":
-        # HYBRID uses max_portfolio entry_stock thresholds (stock path only)
-        hs = cfg.max_portfolio.entry_stock
-        is_dynamic = hs.dynamic_rr
-        rr_val = get_hybrid_dynamic_rr(hs, vix_level, vix_high, vix_low)
-        return f"{rr_val:.1f}", is_dynamic
 
     if portfolio_key == "max":
         mx_s = cfg.max_portfolio.entry_stock
@@ -365,7 +358,7 @@ def _get_current_rr(portfolio_key: str, cfg: "TradingConfig", vix_level: float) 
         rr_val = max(rr_vals) if rr_vals else cfg.risk.min_risk_reward
         return f"{rr_val:.1f}", is_dynamic
 
-    # Static R:R portfolios (CON, SMART, CARVER)
+    # Static R:R portfolios (CON, HYBRID, SMART, CARVER)
     return f"{cfg.risk.min_risk_reward:.1f}", False
 
 

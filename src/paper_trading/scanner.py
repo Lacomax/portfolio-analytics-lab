@@ -38,7 +38,6 @@ from src.core import (
 from src.core.entry_filters import (
     FOREX_MIN_SCORE_SCALE,
     get_dynamic_rr,
-    get_hybrid_dynamic_rr,
 )
 from src.core.symbol_registry import (
     CORRELATED_PAIRS,
@@ -68,7 +67,6 @@ from src.utils.validation import OHLCVValidator
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from src.core.trading_config import MaxEntryConfig
     from src.market_data.hybrid_fetcher import HybridFetcher
     from src.paper_trading.portfolio import Portfolio
     from src.paper_trading.state_manager import StateManager
@@ -913,26 +911,6 @@ class Scanner:
                     vix = current_vix or 20.0
                     _min_rr = get_dynamic_rr(
                         entry_cfg, vix, self.config.vix.rr_high, self.config.vix.rr_low
-                    )
-                    if rr > 0 and rr < _min_rr:
-                        _portfolio_criteria[_pn] = False
-                        continue
-                elif _pn == "hybrid":
-                    # HYBRID: dynamic R:R for both crypto and stocks
-                    h_cfg: MaxEntryConfig
-                    if is_crypto_sym:
-                        h_cfg = self.config.max_portfolio.entry_crypto
-                    else:
-                        h_cfg = self.config.max_portfolio.entry_stock
-                    _ms = (
-                        int(h_cfg.min_score * FOREX_MIN_SCORE_SCALE) if _is_fx else h_cfg.min_score
-                    )
-                    if abs(score) < _ms:
-                        _portfolio_criteria[_pn] = False
-                        continue
-                    vix = current_vix or 20.0
-                    _min_rr = get_hybrid_dynamic_rr(
-                        h_cfg, vix, self.config.vix.rr_high, self.config.vix.rr_low
                     )
                     if rr > 0 and rr < _min_rr:
                         _portfolio_criteria[_pn] = False
