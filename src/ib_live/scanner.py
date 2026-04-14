@@ -748,8 +748,7 @@ def can_enter(
         "CARVER": can_enter_carver,
         "MAX": can_enter_max,
     }
-    func = dispatch.get(portfolio_name)
-    if func is None:
+    if portfolio_name not in dispatch:
         return EntryDecision(can_enter=False, reason=f"Unknown portfolio: {portfolio_name}")
 
     # SMART/HYBRID/MAX need df for A2/A3 momentum/volume checks
@@ -759,7 +758,8 @@ def can_enter(
     if portfolio_name in ("HYBRID", "MAX"):
         common_kw["vix_level"] = current_vix
 
-    return func(signal, snapshot, config, **common_kw)  # type: ignore[no-any-return, operator]
+    # mypy 1.19: needs no-any-return+operator; mypy 1.20: fixed, flags unused-ignore
+    return dispatch[portfolio_name](signal, snapshot, config, **common_kw)  # type: ignore[no-any-return, operator, unused-ignore]
 
 
 # =========================================================================
