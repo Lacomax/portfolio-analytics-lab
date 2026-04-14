@@ -61,8 +61,6 @@ from src.core.symbol_registry import (
     is_us_stock,
 )
 from src.core.trading_config import (
-    HybridCryptoConfig,
-    HybridStockConfig,
     MaxEntryConfig,
     TradingConfig,
 )
@@ -724,14 +722,12 @@ def _check_dynamic_rr(
 
 
 def get_hybrid_dynamic_rr(
-    cfg: HybridCryptoConfig | HybridStockConfig,
+    cfg: MaxEntryConfig,
     vix_level: float,
     vix_high_threshold: float,
     vix_low_threshold: float,
 ) -> float:
     """Calculate dynamic R:R threshold for HYBRID based on VIX.
-
-    Used for both crypto and stock paths (each with different thresholds).
 
     VIX Regimes:
         - HIGH (>vix_high_threshold): rr_high_vol
@@ -996,7 +992,11 @@ def can_enter_hybrid(
         "HYBRID",
         min_quality=thresholds.min_quality,
         # Score: use per-asset threshold from hybrid config
-        min_score=(config.hybrid_crypto.min_score if is_c else config.hybrid_stock.min_score),
+        min_score=(
+            config.max_portfolio.entry_crypto.min_score
+            if is_c
+            else config.max_portfolio.entry_stock.min_score
+        ),
         vix_level=vix_level,
     )
     if reject:
@@ -1006,7 +1006,7 @@ def can_enter_hybrid(
 
     if is_c:
         # ===== SAME AS MAX FOR CRYPTO =====
-        hc_cfg = config.hybrid_crypto
+        hc_cfg = config.max_portfolio.entry_crypto
 
         # C1 FIX: Dynamic R:R with rr<=0 guard
         min_rr = get_hybrid_dynamic_rr(hc_cfg, vix_level, config.vix.rr_high, config.vix.rr_low)
@@ -1035,7 +1035,7 @@ def can_enter_hybrid(
         return EntryDecision(True, "OK", direction, volume_ratio)
 
     # ===== CARVER CRITERIA FOR STOCKS + DYNAMIC R:R =====
-    hs_cfg = config.hybrid_stock
+    hs_cfg = config.max_portfolio.entry_stock
 
     # C1 FIX: Dynamic R:R with rr<=0 guard
     min_rr = get_hybrid_dynamic_rr(hs_cfg, vix_level, config.vix.rr_high, config.vix.rr_low)

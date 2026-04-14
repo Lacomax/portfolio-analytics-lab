@@ -345,14 +345,10 @@ def _get_current_rr(portfolio_key: str, cfg: "TradingConfig", vix_level: float) 
     vix_low = cfg.vix.rr_low
 
     if portfolio_key == "hybrid":
-        # HYBRID uses worst-case (higher) of stock vs crypto R:R
-        hs = cfg.hybrid_stock
-        hc = cfg.hybrid_crypto
-        is_dynamic = hs.dynamic_rr or hc.dynamic_rr
-        rr_stock = get_hybrid_dynamic_rr(hs, vix_level, vix_high, vix_low)
-        rr_crypto = get_hybrid_dynamic_rr(hc, vix_level, vix_high, vix_low)
-        # Show the higher threshold (binding constraint for stocks)
-        rr_val = max(rr_stock, rr_crypto)
+        # HYBRID uses max_portfolio entry_stock thresholds (stock path only)
+        hs = cfg.max_portfolio.entry_stock
+        is_dynamic = hs.dynamic_rr
+        rr_val = get_hybrid_dynamic_rr(hs, vix_level, vix_high, vix_low)
         return f"{rr_val:.1f}", is_dynamic
 
     if portfolio_key == "max":

@@ -35,8 +35,6 @@ from .dataclasses import (
     ExitConfig,
     ForexConfig,
     FuturesConfig,
-    HybridCryptoConfig,
-    HybridStockConfig,
     IBDataSourceConfig,
     IBExecutorConfig,
     IBKRConfig,
@@ -1033,30 +1031,6 @@ class Config:
         )
 
     @property
-    def hybrid_crypto(self) -> HybridCryptoConfig:
-        """HYBRID portfolio crypto path: same as MAX crypto."""
-        hc = self._raw.get("entry", {}).get("hybrid_crypto", {})
-        return HybridCryptoConfig(
-            min_score=hc.get("min_score", 45),  # Staged CPCV 2026-02-16
-            dynamic_rr=hc.get("dynamic_rr", True),
-            rr_high_vol=hc.get("rr_high_vol", 2.0),
-            rr_normal_vol=hc.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
-            rr_low_vol=hc.get("rr_low_vol", 1.2),
-        )
-
-    @property
-    def hybrid_stock(self) -> HybridStockConfig:
-        """HYBRID portfolio stock path: CARVER filters + dynamic R:R."""
-        hs = self._raw.get("entry", {}).get("hybrid_stock", {})
-        return HybridStockConfig(
-            min_score=hs.get("min_score", 45),
-            dynamic_rr=hs.get("dynamic_rr", True),
-            rr_high_vol=hs.get("rr_high_vol", 2.0),
-            rr_normal_vol=hs.get("rr_normal_vol", 1.7),  # User override from CPCV 1.9
-            rr_low_vol=hs.get("rr_low_vol", 1.2),
-        )
-
-    @property
     def us_stocks_entry(self) -> USStocksEntryConfig:
         """US stocks stricter entry filters."""
         us = self._raw.get("entry", {}).get("us_stocks", {})
@@ -1156,8 +1130,6 @@ class Config:
         hyb = e.get("hybrid", {})
         smt = e.get("smart", {})
         crv = e.get("carver", {})
-        hc = e.get("hybrid_crypto", {})
-        hs = e.get("hybrid_stock", {})
         us = e.get("us_stocks", {})
         return EntryConfig(
             conservative=EntryPortfolioConfig(
@@ -1175,20 +1147,6 @@ class Config:
             carver=EntryPortfolioConfig(
                 min_quality=crv.get("min_quality", "GOOD"),
                 min_score=crv.get("min_score", 45),
-            ),
-            hybrid_crypto=HybridCryptoConfig(
-                min_score=hc.get("min_score", 45),  # Staged CPCV 2026-02-16
-                dynamic_rr=hc.get("dynamic_rr", True),
-                rr_high_vol=hc.get("rr_high_vol", 2.0),
-                rr_normal_vol=hc.get("rr_normal_vol", 1.7),  # CPCV 2026-02-14
-                rr_low_vol=hc.get("rr_low_vol", 1.2),
-            ),
-            hybrid_stock=HybridStockConfig(
-                min_score=hs.get("min_score", 45),
-                dynamic_rr=hs.get("dynamic_rr", True),
-                rr_high_vol=hs.get("rr_high_vol", 2.0),
-                rr_normal_vol=hs.get("rr_normal_vol", 1.7),  # User override from CPCV 1.9
-                rr_low_vol=hs.get("rr_low_vol", 1.2),
             ),
             us_stocks=USStocksEntryConfig(
                 min_score=us.get("min_score", 50),

@@ -467,33 +467,6 @@ class PortfolioExitOverrides:
     market_overrides: dict[str, MarketExitOverrides] = field(default_factory=dict)
 
 
-# =============================================================================
-# PORTFOLIO-SPECIFIC: HYBRID
-# =============================================================================
-
-
-@dataclass
-class HybridCryptoConfig:
-    """HYBRID portfolio crypto path: same strategy as MAX crypto."""
-
-    min_score: int = 45  # Staged CPCV 2026-02-16
-    dynamic_rr: bool = True
-    rr_high_vol: float = 2.0  # Same as MAX crypto
-    rr_normal_vol: float = 1.7  # CPCV 2026-02-14
-    rr_low_vol: float = 1.2  # Same as MAX crypto
-
-
-@dataclass
-class HybridStockConfig:
-    """HYBRID portfolio stock path: CARVER filters + dynamic R:R."""
-
-    min_score: int = 45  # CPCV 2026-02-11: raised from 40
-    dynamic_rr: bool = True
-    rr_high_vol: float = 2.0  # VIX > 25
-    rr_normal_vol: float = 1.7  # User override from CPCV 1.9 (kept at 1.7)
-    rr_low_vol: float = 1.2  # CPCV 2026-02-11: lowered from 1.4
-
-
 @dataclass
 class ScoreThresholdsConfig:
     """Entry score thresholds per portfolio."""
@@ -1086,8 +1059,6 @@ class EntryConfig:
     carver: EntryPortfolioConfig = field(
         default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
     )
-    hybrid_crypto: HybridCryptoConfig = field(default_factory=HybridCryptoConfig)
-    hybrid_stock: HybridStockConfig = field(default_factory=HybridStockConfig)
     us_stocks: USStocksEntryConfig = field(default_factory=USStocksEntryConfig)
     min_risk_reward: float = 1.2
     min_efficiency_ratio: float = 0.2

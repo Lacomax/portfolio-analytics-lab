@@ -68,7 +68,7 @@ from src.utils.validation import OHLCVValidator
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from src.core.trading_config import HybridCryptoConfig, HybridStockConfig
+    from src.core.trading_config import MaxEntryConfig
     from src.market_data.hybrid_fetcher import HybridFetcher
     from src.paper_trading.portfolio import Portfolio
     from src.paper_trading.state_manager import StateManager
@@ -919,11 +919,11 @@ class Scanner:
                         continue
                 elif _pn == "hybrid":
                     # HYBRID: dynamic R:R for both crypto and stocks
-                    h_cfg: HybridCryptoConfig | HybridStockConfig
+                    h_cfg: MaxEntryConfig
                     if is_crypto_sym:
-                        h_cfg = self.config.hybrid_crypto
+                        h_cfg = self.config.max_portfolio.entry_crypto
                     else:
-                        h_cfg = self.config.hybrid_stock
+                        h_cfg = self.config.max_portfolio.entry_stock
                     _ms = (
                         int(h_cfg.min_score * FOREX_MIN_SCORE_SCALE) if _is_fx else h_cfg.min_score
                     )
