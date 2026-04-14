@@ -999,12 +999,15 @@ class PaperTraderV4:
                     pass
 
                 ok, msg = self._ib_executor.flatten_position(symbol)
-                # PreSubmitted = market closed, GTC order placed and waiting
+                # PreSubmitted = exchange closed, GTC order left active for next session.
+                # Do NOT retry — the GTC order will fill automatically when the
+                # exchange opens. Retrying creates duplicate orders + spam.
                 if not ok and "PreSubmitted" in msg:
                     status = "QUEUED"
-                    msg = "Market closed — GTC order placed, will execute at next open"
-                else:
-                    status = "OK" if ok else "FAIL"
+                    results.append(f"{symbol}: {status} — {msg}")
+                    self._logger.info("IB close request %s: QUEUED — %s", symbol, msg)
+                    continue
+                status = "OK" if ok else "FAIL"
                 results.append(f"{symbol}: {status} — {msg}")
                 self._logger.info("IB close request %s: %s — %s", symbol, status, msg)
 

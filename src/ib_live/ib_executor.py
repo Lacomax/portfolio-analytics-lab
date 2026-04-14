@@ -347,6 +347,24 @@ class IBExecutor:
                 if trade.orderStatus.status in ("Cancelled", "Inactive", "ApiCancelled"):
                     return False, f"Order {trade.orderStatus.status} during extended wait"
 
+            # PreSubmitted after 30s = exchange closed, GTC order queued for
+            # next session.  Leave the order active — cancelling it forces the
+            # caller to retry, creating a 5-retry spam loop until the market
+            # opens.  The GTC order will fill automatically at next open.
+            # (Bug #187: RIO on ASX mapped to RIO.L → calendar says LSE open
+            # but IB position is on ASX which is closed → PreSubmitted loop)
+            if trade.orderStatus.status == "PreSubmitted":
+                logger.info(
+                    "flatten %s: PreSubmitted after 30s — GTC order %s left active "
+                    "for next session (position on closed exchange)",
+                    symbol,
+                    trade.order.orderId,
+                )
+                return (
+                    False,
+                    f"PreSubmitted — GTC order {trade.order.orderId} queued for next session",
+                )
+
             # Phase 3: Position verification — check if position actually closed
             remaining = self._find_ib_position(ib_sym, ib_sec_type)
             if remaining is None or abs(remaining) < pre_close_shares * 0.5:
