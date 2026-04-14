@@ -962,12 +962,24 @@ class PaperTraderV4:
                     continue
                 # Skip deferred exits if market is still closed
                 is_deferred = "DEFERRED_" in req.get("reason", "")
-                if is_deferred and not self._is_market_open_for_close(symbol):
-                    # Renew requested_at so the 24h TTL doesn't expire before
-                    # the market opens (e.g. Sunday startup → Monday EU open)
-                    req["requested_at"] = now.isoformat()
-                    deferred.append(req)
-                    continue
+                if is_deferred:
+                    # Close requests use IB symbols (BHP) but calendar needs
+                    # Yahoo symbols (BHP.AX). Try Yahoo lookup first; if not
+                    # found, skip market check and let flatten handle it
+                    # (GTC orders queue as PreSubmitted when market is closed).
+                    yahoo_sym = req.get("yahoo_symbol", "")
+                    if not yahoo_sym:
+                        # Try reverse lookup: IB symbol → Yahoo
+                        from src.ib_live.helpers import ib_symbol_to_yahoo
+
+                        yahoo_sym = (
+                            ib_symbol_to_yahoo(symbol, {}, self.validated_symbols, self._logger)
+                            or symbol
+                        )
+                    if not self._is_market_open_for_close(yahoo_sym):
+                        req["requested_at"] = now.isoformat()
+                        deferred.append(req)
+                        continue
                 # Read IB position BEFORE flatten (gone afterwards)
                 _ib_pre: dict[str, Any] = {}
                 try:
