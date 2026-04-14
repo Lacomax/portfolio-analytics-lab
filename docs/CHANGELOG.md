@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.127.0 (2026-04-14) — HYBRID redesign: SMART entries + CARVER sizing
+
+### Changed
+- **HYBRID portfolio redesigned**: Replaced dual crypto/stock path (dynamic R:R, CARVER filters for stocks, MAX filters for crypto) with unified SMART+CARVER combination. Entry uses SMART's A3 volume filter + R:R + efficiency ratio + stock filters. Sizing uses CARVER's ATR targeting + Half-Kelly + Regime multiplier. Exits use SMART partial exit logic for all instruments.
+- **Removed HybridCryptoConfig/HybridStockConfig**: Dual-path config types deleted from 4-file config sync. get_hybrid_dynamic_rr() removed.
+- **HYBRID exit overrides**: Now match SMART (trailing 2.5x ATR stocks) + CARVER breakeven (0.5%).
+
+### Files
+- `config.yaml`, `src/config/dataclasses.py`, `src/config/loader.py`, `src/core/trading_config.py` (config sync)
+- `src/core/entry_filters.py` (can_enter_hybrid rewritten)
+- `paper_trader_v4.py`, `src/ib_live/scanner.py` (sizing → calculate_carver_size)
+- `src/paper_trading/exit_pipeline.py` (exits → check_smart_exits)
+- `src/paper_trading/scanner.py`, `src/telegram/commands_market.py` (dynamic R:R removed)
+- `backtests/market_params.py` (HYBRID no longer uses hybrid_crypto/hybrid_stock; uses thresholds + SMART A2/A3)
+- `docs/portfolios.md`, `CLAUDE.md`, `docs/Trading_Bot_Workflow_Reference.md` (documentation updated)
+
 ## v3.126.0 (2026-04-13) — Robust IB orphan lifecycle: retry-all + periodic reconciliation
 
 ### Fixed

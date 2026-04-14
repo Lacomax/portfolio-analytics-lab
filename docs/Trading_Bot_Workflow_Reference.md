@@ -745,23 +745,21 @@ technical scores. Without this scaling, forex would rarely pass the score thresh
 
 | Filter | Function | CON | HYBRID | SMART | CARVER | MAX |
 |--------|----------|-----|--------|-------|--------|-----|
-| R:R Static | `check_risk_reward()` | 1.2 | -- | 1.2 | 1.2 | -- |
-| R:R Dynamic | `get_*_dynamic_rr()` | -- | VIX-based | -- | -- | VIX-based |
+| R:R Static | `check_risk_reward()` | 1.2 | 1.2 | 1.2 | 1.2 | -- |
+| R:R Dynamic | `get_*_dynamic_rr()` | -- | -- | -- | -- | VIX-based |
 | ER Stock | `check_efficiency_ratio()` | 0.20 | 0.20 | 0.20 | 0.20 | 0.20 |
 | ER Crypto | `check_efficiency_ratio()` | 0.30 | 0.30 | 0.30 | 0.30 | 0.30 |
 | ER Forex | -- | Bypass | Bypass | Bypass | Bypass | Bypass |
 | Regime ETF | `check_regime_etf()` | Yes | Yes | Yes | Yes | Yes |
 | Sector Limit | `check_sector_limit()` | max 2 | max 2 | max 2 | max 2 | max 2 |
 | Leveraged Limit | `check_leveraged_limit()` | max 1 | max 1 | max 1 | max 1 | max 1 |
-| A2 Momentum | `check_momentum()` | No | Crypto only | Yes | No | Yes |
-| A3 Volume | `check_volume()` | No | Crypto only | 1.3x | No | 1.3x |
+| A2 Momentum | `check_momentum()` | No | Yes | Yes | No | Yes |
+| A3 Volume | `check_volume()` | No | 1.3x | 1.3x | No | 1.3x |
 
-**Dynamic R:R Table** (HYBRID + MAX):
+**Dynamic R:R Table** (MAX only — HYBRID redesigned to use static R:R in v3.127.0):
 
 | Portfolio | Asset | VIX > 25 | VIX 15-25 | VIX < 15 |
 |-----------|-------|----------|-----------|----------|
-| HYBRID crypto | crypto | 2.0 | 1.7 | 1.2 |
-| HYBRID stock | stock | 2.0 | 1.7 | 1.2 |
 | MAX crypto | crypto | 2.0 | 1.7 | 1.2 |
 | MAX stock | stock | 2.5 | 1.9 | 1.5 |
 
@@ -795,10 +793,10 @@ technical scores. Without this scaling, forex would rarely pass the score thresh
 | 20 | Profit:Fee >= 3.0x | Y | Y | Y | Y | Y |
 | 21 | Auto-Blacklist | Y | Y | Y | Y | Y |
 | 22 | Daily Entry Limit | -- | -- | 6/day | 6/day | -- |
-| 23 | R:R (static 1.2 / dynamic) | 1.2 | DYN | 1.2 | 1.2 | DYN |
+| 23 | R:R (static 1.2 / dynamic) | 1.2 | 1.2 | 1.2 | 1.2 | DYN |
 | 24 | Efficiency Ratio | 0.20 | 0.20 | 0.20 | 0.20 | 0.20 |
-| 25 | A2 Momentum | -- | Crypto | Yes | -- | Yes |
-| 26 | A3 Volume 1.3x | -- | Crypto | Yes | -- | Yes |
+| 25 | A2 Momentum | -- | Yes | Yes | -- | Yes |
+| 26 | A3 Volume 1.3x | -- | Yes | Yes | -- | Yes |
 | 27 | Risk-at-Stop <= 5.0% | Y | Y | Y | Y | Y |
 
 ---
@@ -822,7 +820,7 @@ shares = (equity * max_position_pct / 100) / entry_price
 - `shares = (10000 * 0.15) / 50 = 30 shares`
 - Position value = $1,500 (15% of equity)
 
-**Used by**: CONSERVATIVE, HYBRID (stocks), SMART (when A5 disabled)
+**Used by**: CONSERVATIVE, SMART (when A5 disabled)
 
 ---
 
@@ -976,7 +974,7 @@ Floor ensures stop is never tighter than `floor * ATR` from entry price.
 | Portfolio | Stock | Crypto | Leveraged | Forex | Source |
 |-----------|-------|--------|-----------|-------|--------|
 | **CON** | 2.0 | 2.0 | 3.0 | 2.0 | Global defaults |
-| **HYBRID** | **1.5** | 2.0 | 3.0 | 2.0 | `config.yaml:186` |
+| **HYBRID** | **2.5** | 2.0 | 3.0 | 2.0 | `config.yaml:186` |
 | **SMART** | **2.5** | **1.0** | 3.0 | 2.0 | `config.yaml:201-202` |
 | **CARVER** | 2.0 | 2.0 | 3.0 | 2.0 | Global defaults |
 | **MAX** | **2.5** | 2.0 | 3.0 | 2.0 | `config.yaml:1296` |

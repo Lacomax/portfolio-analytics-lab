@@ -83,7 +83,7 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | Portfolio | Quality | Score | Key Feature |
 |-----------|---------|-------|-------------|
 | **CONSERVATIVE** | EXCELLENT/GOOD | > 45 | All defensive filters, no quantum |
-| **HYBRID** | EXCELLENT/GOOD | >= 45 | CARVER (stocks) + SMART (crypto) |
+| **HYBRID** | EXCELLENT/GOOD | >= 45 | SMART entries (A3 volume) + CARVER sizing (ATR+Kelly+Regime) |
 | **SMART** | EXCELLENT/GOOD | > 45 | CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 45 | ATR sizing + Half-Kelly + Regime |
 | **MAX** | EXCELLENT/GOOD | >= 40 (stock) / >= 45 (crypto) | CPCV-optimized, per-asset-class parameters |
@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-09**: v3.125.0 — Auto-retry failed IB closes as DEFERRED (max 5, 24h TTL). Reconciler auto-queues ORPHAN_IB for close. Stale TTL split: 1h manual / 24h deferred.
 **2026-04-13**: v3.126.0 — Robust IB orphan lifecycle: retry ALL flatten failures (not just "order cancelled"), TTL renewal on market-closed re-queue, live-market exit failure queues retry, periodic runtime reconciliation every 30min.
-**Bug prevention**: #181 (retry string match), #182 (TTL expiry before market open), #183 (exit failure orphan), #184 (no runtime reconciliation).
+**2026-04-14**: v3.127.0 — HYBRID redesign: replaced dual CARVER(stocks)/MAX(crypto) path with unified SMART entries (A3 volume, static R:R) + CARVER sizing (ATR+Kelly+Regime). Removed HybridCryptoConfig/HybridStockConfig and get_hybrid_dynamic_rr().
+**Bug prevention**: #181–#185 (IB retry/orphan/reconciliation). Config sync: 4-file sync for HYBRID config removal.
 
 ---
 

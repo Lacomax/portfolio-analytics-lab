@@ -293,15 +293,13 @@ class SimConfig:
         er_stock = _get_er_stock()
         er_crypto = _get_er_crypto()
 
-        # HYBRID/MAX use dynamic R:R
-        use_dynamic_rr = pf in ("hybrid", "max")
+        # MAX uses dynamic R:R; HYBRID now uses static R:R (SMART entry path)
+        use_dynamic_rr = pf == "max"
 
         # Crypto params
         crypto_params = MarketParams(
             min_score=(
-                config.hybrid_crypto.min_score
-                if pf == "hybrid"
-                else config.max_portfolio.entry_crypto.min_score
+                config.max_portfolio.entry_crypto.min_score
                 if pf == "max" and config.max_portfolio.entry_crypto
                 else thresholds.min_score
             ),
@@ -310,23 +308,17 @@ class SimConfig:
             min_quality=thresholds.min_quality,
             dynamic_rr=use_dynamic_rr,
             rr_high_vol=(
-                config.hybrid_crypto.rr_high_vol
-                if pf == "hybrid"
-                else config.max_portfolio.entry_crypto.rr_high_vol
+                config.max_portfolio.entry_crypto.rr_high_vol
                 if pf == "max" and config.max_portfolio.entry_crypto
                 else 2.0
             ),
             rr_normal_vol=(
-                config.hybrid_crypto.rr_normal_vol
-                if pf == "hybrid"
-                else config.max_portfolio.entry_crypto.rr_normal_vol
+                config.max_portfolio.entry_crypto.rr_normal_vol
                 if pf == "max" and config.max_portfolio.entry_crypto
                 else 1.5
             ),
             rr_low_vol=(
-                config.hybrid_crypto.rr_low_vol
-                if pf == "hybrid"
-                else config.max_portfolio.entry_crypto.rr_low_vol
+                config.max_portfolio.entry_crypto.rr_low_vol
                 if pf == "max" and config.max_portfolio.entry_crypto
                 else 1.2
             ),
@@ -347,11 +339,10 @@ class SimConfig:
         )
 
         # US stock params
+        # HYBRID uses SMART entry path (A3 volume, static R:R) + CARVER sizing
         us_stock_params = MarketParams(
             min_score=(
-                config.hybrid_stock.min_score
-                if pf == "hybrid"
-                else config.max_portfolio.entry_stock.min_score
+                config.max_portfolio.entry_stock.min_score
                 if pf == "max" and config.max_portfolio.entry_stock
                 else thresholds.min_score
             ),
@@ -360,23 +351,17 @@ class SimConfig:
             min_quality=thresholds.min_quality,
             dynamic_rr=use_dynamic_rr,
             rr_high_vol=(
-                config.hybrid_stock.rr_high_vol
-                if pf == "hybrid"
-                else config.max_portfolio.entry_stock.rr_high_vol
+                config.max_portfolio.entry_stock.rr_high_vol
                 if pf == "max" and config.max_portfolio.entry_stock
                 else 2.0
             ),
             rr_normal_vol=(
-                config.hybrid_stock.rr_normal_vol
-                if pf == "hybrid"
-                else config.max_portfolio.entry_stock.rr_normal_vol
+                config.max_portfolio.entry_stock.rr_normal_vol
                 if pf == "max" and config.max_portfolio.entry_stock
                 else 1.5
             ),
             rr_low_vol=(
-                config.hybrid_stock.rr_low_vol
-                if pf == "hybrid"
-                else config.max_portfolio.entry_stock.rr_low_vol
+                config.max_portfolio.entry_stock.rr_low_vol
                 if pf == "max" and config.max_portfolio.entry_stock
                 else 1.2
             ),
@@ -389,8 +374,10 @@ class SimConfig:
             eod_close=True,
             position_size_pct=config.positions.max_position_pct,
             kelly_fraction=0.0,
-            momentum_bars=config.smart.momentum_bars if pf in ("smart", "max") else 0,
-            volume_multiplier=config.smart.volume_multiplier if pf in ("smart", "max") else 0.0,
+            momentum_bars=config.smart.momentum_bars if pf in ("smart", "max", "hybrid") else 0,
+            volume_multiplier=config.smart.volume_multiplier
+            if pf in ("smart", "max", "hybrid")
+            else 0.0,
             stop_atr_minimum=_market_stop_atr_min("us_stock"),
         )
 

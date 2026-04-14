@@ -10,7 +10,7 @@ V4 runs **five portfolios** simultaneously to compare different trading approach
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
 | **CONSERVATIVE** | EXCELLENT/GOOD | > 45 | + Regime + Calendar + Sector limits + No Quantum |
-| **HYBRID** | EXCELLENT/GOOD | >= 45 | Uses CARVER for stocks, SMART/MAX for crypto |
+| **HYBRID** | EXCELLENT/GOOD | >= 45 | SMART entries (A3 volume) + CARVER sizing (ATR+Kelly+Regime) |
 | **SMART** | EXCELLENT/GOOD | > 45 | All CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 45 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
 | **MAX** | EXCELLENT/GOOD | >= 40 (stock) / >= 45 (crypto) | CPCV-optimized, per-asset-class parameters |
@@ -228,33 +228,34 @@ Example: CARVER calculates 10 shares, but regime is "Bull Late":
 
 ---
 
-## HYBRID Portfolio (Best-of-Both)
+## HYBRID Portfolio (SMART+CARVER)
 
-HYBRID delegates to different strategies based on asset class:
+HYBRID combines SMART's entry quality filters with CARVER's volatility-aware sizing. Redesigned in v3.127.0 (was: CARVER filters for stocks, MAX filters for crypto with dynamic R:R).
 
-### Stocks: CARVER Filters + Dynamic R:R
+### Entry: SMART Filters
 
-Uses CARVER's regime-aware filters with VIX-based dynamic Risk:Reward:
-
-| Parameter | Value |
-|-----------|-------|
-| **Min score** | 45 |
-| **Dynamic R:R** | 2.0 (VIX > 25) / 1.7 (normal) / 1.2 (VIX < 15) |
-| **Trailing stop** | 1.5x ATR (override) |
-| **Breakeven** | 0.5% (override) |
-| **Tier1 trigger** | 2.0% (override) |
-
-### Crypto: Same as MAX Crypto
-
-Uses MAX-style dynamic R:R and enhanced filters for crypto:
+Uses the same entry path as SMART — CON base filters plus A2 momentum and A3 volume confirmation:
 
 | Parameter | Value |
 |-----------|-------|
 | **Min score** | 45 |
-| **Dynamic R:R** | 2.0 (high vol) / 1.7 (normal) / 1.2 (low vol) |
+| **R:R** | Static 1.2 (same as SMART) |
 | **A2 momentum** | 1 bar confirmation |
 | **A3 volume** | 1.3x multiplier |
-| **Time exit** | 96h max hold |
+| **Efficiency ratio** | 0.20 (stocks) / 0.30 (crypto) |
+
+### Sizing: CARVER ATR+Kelly+Regime
+
+Position size calculated via `calculate_carver_size()` instead of standard percentage:
+
+| Parameter | Value |
+|-----------|-------|
+| **ATR risk %** | 1% of equity per trade |
+| **Kelly** | Half-Kelly (max 10%), min 20 trades required |
+| **Regime multiplier** | 0.5x (Bull Late/Bear Early), 1.0x otherwise |
+| **Trailing stop** | 2.5x ATR (SMART override) |
+| **Breakeven** | 0.5% (CARVER override) |
+| **Partial exit** | 2.0% trigger, 50% of position |
 
 ---
 
@@ -422,7 +423,7 @@ This prevents low-quality memecoins from blocking high-quality majors.
 **When to use each:**
 
 - **CONSERVATIVE**: Uncertain markets, safety first, event-driven
-- **HYBRID**: Balanced approach, delegates to specialists (CARVER for stocks, MAX for crypto)
+- **HYBRID**: SMART entry quality + CARVER volatility-aware sizing — best of both signal and size disciplines
 - **SMART**: Want CON safety + profit optimization (A1-A5 enhancements)
 - **CARVER**: Professional volatility targeting, systematic
 - **MAX**: CPCV-optimized parameters, differentiated crypto/stock handling
