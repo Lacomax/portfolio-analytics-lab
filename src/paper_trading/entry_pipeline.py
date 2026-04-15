@@ -142,6 +142,10 @@ class EntryPipeline:
         self._current_regime_ref = current_regime_getter
         self._logger = logger_instance or logger
 
+        # Last reject reason from enter_position() — read by paper_trader_v4.py
+        # to log SKIP decisions when the filter passed but sizing/validation failed.
+        self.last_reject_reason: str = ""
+
         # Reference to infrastructure config for EOD minutes
         from src.config import get_config
 
@@ -737,7 +741,10 @@ class EntryPipeline:
         entry_price = signal.get("entry_price")
         shares = signal.get("shares")
 
+        self.last_reject_reason = ""  # Reset for this attempt
+
         if entry_price is None or shares is None:
+            self.last_reject_reason = "Missing entry_price or shares"
             self._logger.error(
                 f"Signal missing entry_price or shares for {symbol}. Keys: {list(signal.keys())}"
             )
@@ -799,15 +806,19 @@ class EntryPipeline:
         sl = signal.get("stop_loss", 0)
         if sl > 0 and entry_price > 0:
             if direction == "long" and sl >= entry_price:
+                self.last_reject_reason = (
+                    f"Stop ${sl:.2f} >= entry ${entry_price:.2f} (LONG, immediate trigger)"
+                )
                 self._logger.info(
-                    f"[{portfolio.name}] SKIP {symbol}: stop ${sl:.2f} >= "
-                    f"entry ${entry_price:.2f} for LONG (would trigger immediately)"
+                    "[%s] SKIP %s: %s", portfolio.name, symbol, self.last_reject_reason
                 )
                 return False
             if direction == "short" and sl <= entry_price:
+                self.last_reject_reason = (
+                    f"Stop ${sl:.2f} <= entry ${entry_price:.2f} (SHORT, immediate trigger)"
+                )
                 self._logger.info(
-                    f"[{portfolio.name}] SKIP {symbol}: stop ${sl:.2f} <= "
-                    f"entry ${entry_price:.2f} for SHORT (would trigger immediately)"
+                    "[%s] SKIP %s: %s", portfolio.name, symbol, self.last_reject_reason
                 )
                 return False
 
@@ -818,12 +829,14 @@ class EntryPipeline:
 
         # Determine multiplier for notional value calculations
         multiplier = 1.0  # default for stocks/crypto
+        _futures_margin: float = 0.0  # captured for diagnostic logging
         if is_futures_sym:
             equity = portfolio.get_equity()
             if is_crypto_futures(symbol):
                 # MET-FUT: use MET-specific config
                 met_cfg = self.config.met_futures
                 multiplier = met_cfg.multiplier
+                _futures_margin = met_cfg.margin_per_contract
                 shares = calculate_futures_size(
                     equity=equity,
                     price=entry_price,
@@ -836,6 +849,7 @@ class EntryPipeline:
                 spec = get_contract_spec(symbol)
                 if spec and spec.multiplier is not None and spec.margin_per_contract is not None:
                     multiplier = spec.multiplier
+                    _futures_margin = spec.margin_per_contract
                     shares = calculate_futures_size(
                         equity=equity,
                         price=entry_price,
@@ -844,10 +858,21 @@ class EntryPipeline:
                         margin_per_contract=spec.margin_per_contract,
                     )
                 else:
-                    self._logger.warning(f"No registry spec for {symbol}")
+                    self.last_reject_reason = f"No registry spec for {symbol}"
+                    self._logger.warning(self.last_reject_reason)
                     return False
             if shares <= 0:
-                self._logger.warning(f"Futures sizing returned 0 contracts for {symbol}")
+                _max_val = equity * (self.config.positions.max_position_pct / 100)
+                self.last_reject_reason = (
+                    f"Futures sizing=0 (margin ${_futures_margin:.0f} > "
+                    f"max ${_max_val:.0f} = {self.config.positions.max_position_pct:.0f}% of ${equity:.0f})"
+                )
+                self._logger.info(
+                    "[%s] %s: %s",
+                    portfolio.name,
+                    symbol,
+                    self.last_reject_reason,
+                )
                 return False
         elif is_forex_sym:
             # Forex: pip-based sizing
@@ -866,12 +891,14 @@ class EntryPipeline:
                     symbol=symbol,
                 )
             else:
-                self._logger.warning(
-                    f"Forex sizing failed for {symbol}: spec={fx_spec is not None}, atr={atr}"
+                self.last_reject_reason = (
+                    f"Forex sizing failed (spec={fx_spec is not None}, atr={atr})"
                 )
+                self._logger.warning("[%s] %s: %s", portfolio.name, symbol, self.last_reject_reason)
                 return False
             if shares <= 0:
-                self._logger.warning(f"Forex sizing returned 0 units for {symbol}")
+                self.last_reject_reason = f"Forex sizing=0 units for {symbol}"
+                self._logger.warning("[%s] %s: %s", portfolio.name, symbol, self.last_reject_reason)
                 return False
         elif is_cfd_sym:
             # CFD indices: margin-percentage sizing
@@ -887,10 +914,12 @@ class EntryPipeline:
                     max_notional_pct=self.config.cfd.max_notional_pct,
                 )
             else:
-                self._logger.warning(f"No registry spec for CFD {symbol}")
+                self.last_reject_reason = f"No registry spec for CFD {symbol}"
+                self._logger.warning(self.last_reject_reason)
                 return False
             if shares <= 0:
-                self._logger.warning(f"CFD sizing returned 0 contracts for {symbol}")
+                self.last_reject_reason = f"CFD sizing=0 contracts for {symbol}"
+                self._logger.warning("[%s] %s: %s", portfolio.name, symbol, self.last_reject_reason)
                 return False
 
         # A5: Dynamic position sizing for SMART portfolio
@@ -917,7 +946,11 @@ class EntryPipeline:
                 transition_mult,
             )
             if shares <= 0:
-                self._logger.warning(f"CARVER sizing returned 0 shares for {symbol}")
+                self.last_reject_reason = (
+                    f"CARVER sizing=0 shares (equity=${equity:.0f}, "
+                    f"price=${entry_price:.2f}, atr={signal['atr']:.4f})"
+                )
+                self._logger.info("[%s] %s: %s", portfolio.name, symbol, self.last_reject_reason)
                 return False
 
         # Compute per-contract margin cost (0 for stocks/crypto = use notional)

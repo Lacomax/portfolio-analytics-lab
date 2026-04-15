@@ -1398,6 +1398,13 @@ class PaperTraderV4:
                                             )
                                         # Persist IB execution data immediately (Bug Prevention #37)
                                         self.save_state()
+                            else:
+                                # Filter passed but enter_position() failed (sizing/validation)
+                                _reject = (
+                                    self._entry_pipeline.last_reject_reason
+                                    or "ENTER_FAILED (sizing/validation)"
+                                )
+                                self._log_decision("SKIP", pname.upper(), symbol, _reject)
                         else:
                             self._log_decision("SKIP", pname.upper(), symbol, decision.reason)
 
