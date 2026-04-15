@@ -363,7 +363,7 @@ All 5 portfolios (CON/HYBRID/SMART/CARVER/MAX) use the UnifiedSignalScorer. AGGR
 ### HYBRID
 - Quality: EXCELLENT or GOOD
 - Score: >= 45
-- Uses: CARVER filters for stocks, SMART filters for crypto
+- Uses: SMART entry filters (A3 volume, static R:R >= 1.2) + CARVER ATR+Kelly+Regime sizing
 
 ### SMART
 - Quality: EXCELLENT or GOOD

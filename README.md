@@ -88,7 +88,7 @@ V4 runs **five portfolios simultaneously** to compare different trading strategi
 | Portfolio | Entry Criteria | Key Features |
 |-----------|----------------|--------------|
 | **CONSERVATIVE** | EXCELLENT/GOOD, score > 45 | Regime + Calendar + Sector limits + No Quantum |
-| **HYBRID** | EXCELLENT/GOOD, score >= 45 | CARVER for stocks, SMART for crypto |
+| **HYBRID** | EXCELLENT/GOOD, score >= 45 | SMART entries (A3 volume) + CARVER sizing (ATR+Kelly+Regime) |
 | **SMART** | EXCELLENT/GOOD, score > 45 | All CON + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD, score > 45 | ATR volatility targeting + Half-Kelly + Regime transitions |
 | **MAX** | EXCELLENT/GOOD, score >= 40 (stock) / >= 45 (crypto) | CPCV-optimized, per-asset-class parameters |

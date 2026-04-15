@@ -1480,39 +1480,34 @@ git commit --no-verify -m "message"
 
 ---
 
-### Issue #17: Equity Mismatch Between Portfolios
+### Issue #17: HYBRID Equity Mismatch
 
 **Symptoms**:
 - HYBRID equity differs from expected
-- Delegation to SMART/CARVER not working
+- HYBRID sizing behaves differently from SMART or CARVER alone
+
+**Background (v3.127.0)**:
+HYBRID uses **SMART entry filters** (A3 volume, static R:R >= 1.2) combined with **CARVER ATR+Kelly+Regime sizing**. There is no per-asset-class delegation — all instruments go through the same entry path and CARVER-based position sizer.
 
 **Diagnostic**:
 ```bash
-# Check HYBRID positions
-cat data/paper_trading_v3.json | python -c "
+# Check HYBRID positions in V4 state
+cat data/paper_trading_v4.json | python -c "
 import json, sys
 state = json.load(sys.stdin)
-hybrid = state['hybrid']['positions']
+hybrid = state.get('hybrid', {}).get('positions', [])
 for p in hybrid:
-    print(f\"{p['symbol']:10} {p['direction']:5} {p['shares']}  delegated_to: ???\")
+    print(f\"{p['symbol']:10} {p['direction']:5} shares={p['shares']:.2f}  entry={p['entry_price']:.4f}\")
 "
+
+# Check recent HYBRID decisions
+grep '"portfolio":"hybrid"' data/v4_decisions.jsonl | tail -10
 ```
 
 **Solution**:
-- HYBRID doesn't store "delegated_to" flag in position
-- HYBRID uses SMART for crypto, CARVER for stocks
-- Check if crypto position uses SMART logic:
-  - Partial exit (A1) at +1.5%?
-  - Time-based exit (A4) at 48h?
-
-**Verify Delegation**:
-```bash
-# Compare HYBRID crypto results with SMART
-grep '"portfolio":"hybrid".*crypto' data/v3_decisions.jsonl | wc -l
-grep '"portfolio":"smart".*crypto' data/v3_decisions.jsonl | wc -l
-
-# Counts should be similar (HYBRID delegates to SMART for crypto)
-```
+- HYBRID applies SMART filters (A3 volume 1.3x, efficiency ratio 0.20) at entry
+- Sizing uses `calculate_carver_size()` — ATR risk 1%, Half-Kelly after 20 trades, regime multiplier
+- If HYBRID is holding fewer positions than expected, check regime multiplier (Bull Late / Bear Early = 0.5x reduces size, may fail min $200 value check)
 
 ---
 

@@ -704,7 +704,7 @@ entry:
     min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
     executor: paper              # paper | ib | both (v3.103.0 unified executor)
 
-  # HYBRID: CARVER (stocks) + SMART (crypto)
+  # HYBRID: SMART entries (A3 volume, static R:R) + CARVER sizing (ATR+Kelly+Regime) — v3.127.0
   hybrid:
     min_quality: "GOOD"
     min_score: 45                # Staged CPCV 2026-02-16: all markets converge on 45
@@ -891,7 +891,9 @@ max_entries = config.get_max_entries_per_day(portfolio_name="smart")
 
 ## Dynamic R:R Configuration
 
-HYBRID and MAX portfolios use VIX-based dynamic Risk:Reward thresholds instead of a static minimum. This adapts entry selectivity to current market volatility.
+MAX portfolio uses VIX-based dynamic Risk:Reward thresholds instead of a static minimum. This adapts entry selectivity to current market volatility.
+
+> **v3.127.0**: HYBRID no longer uses dynamic R:R. HYBRID was redesigned to use SMART entries (static R:R >= 1.2) combined with CARVER ATR+Kelly+Regime sizing. The former `hybrid_crypto` and `hybrid_stock` config sections and `HybridCryptoConfig`/`HybridStockConfig` dataclasses have been removed.
 
 ### How Dynamic R:R Works
 
@@ -909,29 +911,6 @@ The VIX thresholds `rr_high` and `rr_low` are defined globally in the `vix_thres
 vix_thresholds:
   rr_high: 25                   # VIX > 25: use rr_high_vol
   rr_low: 15                    # VIX < 15: use rr_low_vol
-```
-
-### HYBRID Dynamic R:R
-
-HYBRID uses separate configs for crypto and stock paths:
-
-```yaml
-entry:
-  # HYBRID crypto path (same strategy as MAX crypto)
-  hybrid_crypto:
-    min_score: 45                # Staged CPCV 2026-02-16
-    dynamic_rr: true             # VIX-based dynamic R:R
-    rr_high_vol: 2.0             # VIX > 25: tighter R:R
-    rr_normal_vol: 1.7           # CPCV 2026-02-14: raised from 1.3
-    rr_low_vol: 1.2              # VIX < 15: relaxed R:R
-
-  # HYBRID stock path (CARVER filters + dynamic R:R)
-  hybrid_stock:
-    min_score: 45                # CPCV 2026-02-11: raised from 40
-    dynamic_rr: true             # VIX-based dynamic R:R
-    rr_high_vol: 2.0             # VIX > 25
-    rr_normal_vol: 1.7           # 2026-02-20: lowered from 1.9 (was blocking EU stocks)
-    rr_low_vol: 1.2              # VIX < 15
 ```
 
 ### MAX Dynamic R:R
@@ -954,26 +933,6 @@ max:
       rr_normal_vol: 1.9         # Staged CPCV 2026-02-16: confirmed optimal
       rr_low_vol: 1.5            # VIX < 15 (still higher than crypto)
       min_rr_ratio: 1.5          # Absolute minimum (fallback)
-```
-
-**Dataclasses** (`src/core/trading_config.py`):
-
-```python
-@dataclass(frozen=True)
-class HybridCryptoConfig:
-    min_score: int = 45
-    dynamic_rr: bool = True
-    rr_high_vol: float = 2.0
-    rr_normal_vol: float = 1.7
-    rr_low_vol: float = 1.2
-
-@dataclass(frozen=True)
-class HybridStockConfig:
-    min_score: int = 45
-    dynamic_rr: bool = True
-    rr_high_vol: float = 2.0
-    rr_normal_vol: float = 1.7
-    rr_low_vol: float = 1.2
 ```
 
 ---

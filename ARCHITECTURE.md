@@ -289,7 +289,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 | Portfolio | Entry Filter | Sizing | Key Feature |
 |-----------|--------------|--------|-------------|
 | **CONSERVATIVE** | Score > 45, quality GOOD+ | Standard (15% max) | All defensive filters |
-| **HYBRID** | CARVER (stocks) + SMART (crypto) | Per asset type | Best of both |
+| **HYBRID** | SMART entries (A3 volume, static R:R) | CARVER ATR+Kelly+Regime | Best of both |
 | **SMART** | Score > 45 + A1-A5 enhancements | A5 volume-weighted | Partial exits at +1.5% |
 | **CARVER** | Score > 45 + regime check | ATR + Half-Kelly | Volatility targeting |
 | **MAX** | CPCV-optimized params | CPCV sizing | Per-asset-class parameters |

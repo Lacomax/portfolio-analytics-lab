@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **180 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **188 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -261,7 +261,7 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 **2026-04-13**: v3.126.0 — Robust IB orphan lifecycle: retry ALL flatten failures (not just "order cancelled"), TTL renewal on market-closed re-queue, live-market exit failure queues retry, periodic runtime reconciliation every 30min.
 **2026-04-14**: v3.127.0 — HYBRID redesign: replaced dual CARVER(stocks)/MAX(crypto) path with unified SMART entries (A3 volume, static R:R) + CARVER sizing (ATR+Kelly+Regime). Removed HybridCryptoConfig/HybridStockConfig and get_hybrid_dynamic_rr().
-**Bug prevention**: #181–#185 (IB retry/orphan/reconciliation). Config sync: 4-file sync for HYBRID config removal.
+**Bug prevention**: #181–#188 (IB retry/orphan/reconciliation + PreSubmitted + state corruption). Config sync: 4-file sync for HYBRID config removal.
 
 ---
 
