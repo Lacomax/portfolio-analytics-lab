@@ -2030,3 +2030,21 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: Periodic reconciliation (v3.126.0 initial) only detected `ORPHAN_IB` (IB has, paper doesn't). The inverse — `CLOSE_PAPER` (paper has IB-backed position, IB doesn't because user closed manually in TWS) — was only detected at process startup. Positions closed manually in TWS during runtime stayed open in the paper state indefinitely, showing stale P&L in `/status` and dashboard.
 - **Fix**: Extended `_periodic_ib_reconciliation()` to also handle `CLOSE_PAPER` actions: when an IB-backed paper position has no matching IB position, call `exit_position()` with reason `RECONCILE_CLOSE`. Sends Telegram notification listing which paper positions were closed.
 - **Rule**: Periodic reconciliation must handle ALL reconcile actions bidirectionally, not just one direction. Both `ORPHAN_IB` (IB → paper) and `CLOSE_PAPER` (paper → IB) drift must be detected and resolved at runtime. Any manual broker action (close, reduce, transfer) should be reflected in the paper state within one reconciliation interval (30 min).
+
+## 186. IB Close Market Hours Check Needs Yahoo Symbol (v3.126.0)
+
+- **Pattern**: Close requests stored IB symbols (`BHP`) but `_is_market_open_for_close()` needs Yahoo symbols (`BHP.AX`). Bare IB symbols always returned `market_closed=False`, causing deferred requests to loop forever (TTL renewal prevented expiry).
+- **Fix**: Use `ib_symbol_to_yahoo()` to convert IB → Yahoo before market hours check.
+- **Rule**: Any function that checks market hours must receive Yahoo-format symbols. IB symbols lack exchange suffixes needed for calendar lookup.
+
+## 187. PreSubmitted GTC Orders Must Not Be Cancelled (v3.126.0)
+
+- **Pattern**: `flatten_position()` cancelled orders stuck in `PreSubmitted` after 30s timeout. But `PreSubmitted` means "exchange closed, order queued for next session" — cancelling forced a retry loop (5 retries every 30 min). Root cause: RIO mapped to RIO.L (LSE open) but IB position was on ASX (closed).
+- **Fix**: Detect `PreSubmitted` after Phase 2 extended wait, leave GTC order active, return `QUEUED` status (no retry). Order fills automatically when exchange opens.
+- **Rule**: `PreSubmitted` is NOT a failure — it's a deferred success. Never cancel a GTC order in `PreSubmitted` state. The order is accepted by IB and will execute at next session open.
+
+## 188. Never Modify State File With Ad-Hoc Scripts (v3.127.0)
+
+- **Pattern**: Ad-hoc Python script used `json.dump(state, f, default=str)` to reset one portfolio. The `default=str` silently converted `datetime` objects and `None` values to strings, corrupting the JSON structure. On next daemon restart, `paper_trading_v4.py` failed to parse (`'list' object has no attribute 'items'`) and initialized ALL portfolios from scratch — destroying months of trade history for SMART (+$4,236), CARVER (+$4,332), and MAX.
+- **Fix**: Added daily backup snapshots (30-day retention) to `_save_state_internal()` in addition to rapid 5-save rotation. Daily backups survive corruption events and provide recovery window.
+- **Rule**: NEVER modify `paper_trading_v4.json` directly. Always use: (1) `safe_write_json()` from `src/utils/file_io` (handles serialization + locks + atomic writes), (2) `paper_trader_v4.py --reset` (knows the exact schema), or (3) the daemon's own `save_state()`. The `default=str` parameter in `json.dump` is DANGEROUS — it silently converts non-serializable types instead of failing, masking corruption until the next load. If you must modify state programmatically, use `safe_read_json()` + `safe_write_json()` and NEVER `default=str`.

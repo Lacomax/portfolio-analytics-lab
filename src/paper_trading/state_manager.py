@@ -489,13 +489,26 @@ class StateManager:
         )
 
         with lock:
-            # Create timestamped backup of existing state (keep last 5)
             if self.state_file.exists():
+                # Daily snapshot: one backup per day, kept for 30 days
+                # (Bug #188: rapid rotation lost data before recovery was possible)
+                today = datetime.now(tz=UTC).strftime("%Y%m%d")
+                daily_backup = self.state_file.parent / f"paper_trading_v4.{today}.daily"
+                if not daily_backup.exists():
+                    shutil.copy2(self.state_file, daily_backup)
+                    # Clean daily backups older than 30 days
+                    dailies = sorted(self.state_file.parent.glob("paper_trading_v4.*.daily"))
+                    for old_daily in dailies[:-30]:
+                        try:
+                            old_daily.unlink()
+                        except OSError:
+                            pass
+
+                # Rapid backup: last 5 saves for crash recovery
                 timestamp = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
                 backup_file = self.state_file.parent / f"paper_trading_v4.{timestamp}.backup"
                 shutil.copy2(self.state_file, backup_file)
 
-                # Clean old backups (keep last 5)
                 backups = sorted(self.state_file.parent.glob("paper_trading_v4.*.backup"))
                 for old_backup in backups[:-5]:
                     try:
