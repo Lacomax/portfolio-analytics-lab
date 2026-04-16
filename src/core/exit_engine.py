@@ -94,9 +94,13 @@ def evaluate_exit(
     # is correctly recorded as STOP_LOSS, not TIME_EXIT.  The stop is
     # evaluated at its PREVIOUS-cycle level; trailing-stop updates (steps
     # 5-7) happen after this check, which is correct.
-    stop = position.trailing_stop if position.trailing_stop is not None else position.stop_loss
-    # Guard: only check stop if we have a valid stop price (> 0)
-    if stop is not None and stop > 0:
+    # F004: A NaN trailing_stop must fall through to stop_loss rather than
+    # silently skip the stop check. IEEE 754 makes `NaN > 0` return False, so
+    # without the isnan check a corrupt trailing_stop disables the stop.
+    _ts = position.trailing_stop
+    stop = _ts if _ts is not None and not math.isnan(_ts) else position.stop_loss
+    # Guard: only check stop if we have a valid stop price (> 0 and not NaN)
+    if stop is not None and not math.isnan(stop) and stop > 0:
         stop_result = _check_stop_hit(position, current_price, stop)
         if stop_result:
             return stop_result
@@ -445,8 +449,11 @@ def _check_target_hit(
     current_price: float,
 ) -> ExitDecision | None:
     """Check if target price has been reached."""
-    # Guard: skip target check if target is not set or non-positive
-    if position.target is None or position.target <= 0:
+    # Guard: skip target check if target is not set, non-positive, or NaN.
+    # F003: Plain `<= 0` returns False for NaN; make intent explicit so future
+    # refactors cannot regress the latent IEEE 754 cascade that currently
+    # makes `current_price >= NaN` coincidentally False.
+    if position.target is None or math.isnan(position.target) or position.target <= 0:
         return None
 
     if position.direction == "long":

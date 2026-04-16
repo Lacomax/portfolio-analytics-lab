@@ -618,6 +618,40 @@ class TestErrorPaths:
         result = evaluate_exit(p, -10.0, config)
         assert not result.should_exit
 
+    def test_nan_target_does_not_trigger_target_exit(self):
+        """F003: NaN position.target must not bypass `target <= 0` guard.
+
+        Regression: plain `target <= 0` returns False for NaN. Without an
+        isnan check, _check_target_hit proceeds to `current_price >= target`
+        which also returns False for NaN -- but relying on this coincidence
+        breaks if the target or price is compared any other way downstream.
+        """
+        p = make_position(target=float("nan"))
+        config = make_config()
+        # Price that would normally trigger target (130.0) if target were set
+        result = evaluate_exit(p, 130.0, config)
+        assert not result.should_exit
+        # Also: a NaN target must never be reported as hit regardless of price
+        result2 = evaluate_exit(p, 1e9, config)
+        assert result2.exit_reason != "TARGET"
+
+    def test_nan_trailing_stop_does_not_skip_stop_check_on_underlying_stop_loss(self):
+        """F004: NaN trailing_stop must fall through to stop_loss, not skip check.
+
+        Regression: if trailing_stop is NaN and is picked as `stop`, the
+        subsequent `stop > 0` guard returns False for NaN, silently skipping
+        the stop check entirely. A NaN trailing_stop should behave the same
+        as None (use stop_loss instead).
+        """
+        # NaN trailing_stop + valid stop_loss: should still hit stop_loss
+        p = make_position(stop_loss=95.0, target=130.0)
+        p.trailing_stop = float("nan")
+        config = make_config()
+        # Price below stop_loss should trigger STOP_LOSS despite NaN trailing
+        result = evaluate_exit(p, 90.0, config)
+        assert result.should_exit
+        assert result.exit_reason == "STOP_LOSS"
+
     def test_nan_price_returns_no_exit_and_does_not_corrupt_position(self):
         """F001: NaN current_price must be rejected BEFORE update_price_tracking.
 
