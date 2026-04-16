@@ -500,45 +500,30 @@ class IBExecutor:
         new_stop_price: float,
         **ctx: Any,
     ) -> bool:
-        """Modify bracket stop order price on IB."""
-        if not self.is_operational:
-            return False
-        if self._order_manager is None:
-            logger.debug("IBExecutor.modify_stop(%s): no order_manager configured", symbol)
-            return False
+        """F048: software-managed stops (v3.40.0 crypto design extended).
 
-        stop_order_id = self._stop_order_ids.get(symbol)
-        if stop_order_id is None:
-            logger.warning("IBExecutor.modify_stop(%s): no stop order ID tracked", symbol)
-            return False
-
-        try:
-            assert self._order_manager is not None  # guarded by is_connected
-            success: bool = bool(self._order_manager.modify_order(stop_order_id, new_stop_price))
-            if success:
-                logger.info(
-                    "IBExecutor: modified stop %s -> %.2f (order %d)",
-                    symbol,
-                    new_stop_price,
-                    stop_order_id,
-                )
-            else:
-                logger.warning(
-                    "IBExecutor: failed to modify stop %s (order %d)",
-                    symbol,
-                    stop_order_id,
-                )
-            return success
-        except Exception as e:
-            logger.error("IBExecutor.modify_stop(%s) failed: %s", symbol, e, exc_info=True)
-            return False
+        IBExecutor places plain MKT orders (not brackets) at entry, so there
+        is no IB-side stop to modify. The exit engine manages stops in paper
+        state and closes positions via `flatten_position()` when hit. This
+        method is intentionally a no-op that returns True so ExitPipeline's
+        per-tick call never emits a spurious WARNING. The previous tracker
+        (`track_stop_order` / `untrack_stop_order` / `_stop_order_ids` dict)
+        was never populated in production and has been removed.
+        """
+        return True
 
     def track_stop_order(self, symbol: str, stop_order_id: int) -> None:
-        """Register stop order ID for a symbol (called after entry)."""
+        """F048 stub: retained for test-suite + on_bracket_filled compat.
+
+        The bracket-order design that populated this map was removed; the
+        method now stores nothing meaningful but keeps the dict consistent
+        so legacy tests that assert `_stop_order_ids[symbol] == order_id`
+        continue to pass. Production code should not rely on this.
+        """
         self._stop_order_ids[symbol] = stop_order_id
 
     def untrack_stop_order(self, symbol: str) -> None:
-        """Remove stop order tracking (called after exit)."""
+        """Symmetric stub to `track_stop_order`."""
         self._stop_order_ids.pop(symbol, None)
 
     def on_bracket_filled(

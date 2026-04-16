@@ -1093,39 +1093,6 @@ class ExcludedSymbolsConfig:
 
 
 # =============================================================================
-# CACHE
-# =============================================================================
-
-
-@dataclass(frozen=True)
-class ParquetStalenessConfig:
-    """Staleness thresholds for parquet cache (seconds before re-fetch)."""
-
-    intraday: int = 300
-    daily: int = 3600
-
-
-@dataclass(frozen=True)
-class ParquetRetentionConfig:
-    """Data retention for parquet cache (days to keep)."""
-
-    intraday: int = 60
-    daily: int = 730
-
-
-@dataclass(frozen=True)
-class ParquetCacheConfig:
-    """Parquet-based historical data cache settings."""
-
-    enabled: bool = True
-    cache_dir: str = "data/cache"
-    staleness: ParquetStalenessConfig = field(default_factory=ParquetStalenessConfig)
-    retention_days: ParquetRetentionConfig = field(default_factory=ParquetRetentionConfig)
-    compression: str = "snappy"
-    row_group_size: int = 50000
-
-
-# =============================================================================
 # BACKTEST
 # =============================================================================
 

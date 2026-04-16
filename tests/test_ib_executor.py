@@ -187,21 +187,24 @@ class TestIBExecutorEnter:
         )
         assert executor.is_operational is True
 
-    def test_modify_stop_returns_false_when_order_manager_none(self) -> None:
-        """v3.114.1: modify_stop has its own order_manager guard."""
-        executor = IBExecutor(
-            connector=_make_connector(),
-            order_manager=None,
-            order_monitor=None,
-            contract_cache={},
-            config=MagicMock(),
-            portfolio_name="CARVER",
-        )
-        assert executor.modify_stop("AAPL", 145.0) is False
-
 
 class TestIBExecutorModifyStop:
-    def test_modify_stop_without_connection_returns_false(self) -> None:
+    """F048: modify_stop is now a documented no-op that always returns True.
+
+    The previous implementation placed IB-side bracket stops and modified them
+    per trailing-tick. In the current software-managed-stops design
+    (v3.40.0 crypto pattern extended to all instruments), paper state owns
+    the stop and IBExecutor flattens on hit. modify_stop therefore has
+    nothing to do; returning True prevents ExitPipeline._sync_ib_stop from
+    logging a spurious WARNING every trailing update.
+    """
+
+    def test_modify_stop_is_noop_returning_true(self) -> None:
+        executor = _make_executor()
+        assert executor.modify_stop("AAPL", 148.0) is True
+
+    def test_modify_stop_noop_without_connection(self) -> None:
+        """Even without a connector the no-op still returns True harmlessly."""
         executor = IBExecutor(
             connector=None,
             order_manager=None,
@@ -210,44 +213,14 @@ class TestIBExecutorModifyStop:
             config=MagicMock(),
             portfolio_name="CARVER",
         )
-        assert executor.modify_stop("AAPL", 148.0) is False
+        assert executor.modify_stop("AAPL", 148.0) is True
 
-    def test_modify_stop_calls_order_manager(self) -> None:
+    def test_modify_stop_does_not_call_order_manager(self) -> None:
+        """Regression: modify_stop must not invoke order_manager.modify_order."""
         order_manager = MagicMock()
-        order_manager.modify_order.return_value = True
-
         executor = _make_executor(order_manager=order_manager)
-        executor._stop_order_ids = {"AAPL": 43}
-
-        result = executor.modify_stop("AAPL", 148.0)
-        assert result is True
-        order_manager.modify_order.assert_called_once_with(43, 148.0)
-
-    def test_modify_stop_no_tracked_order_returns_false(self) -> None:
-        executor = _make_executor()
-        # No stop order tracked for MSFT
-        result = executor.modify_stop("MSFT", 300.0)
-        assert result is False
-
-    def test_modify_stop_order_manager_fails_returns_false(self) -> None:
-        order_manager = MagicMock()
-        order_manager.modify_order.return_value = False
-
-        executor = _make_executor(order_manager=order_manager)
-        executor._stop_order_ids = {"AAPL": 43}
-
-        result = executor.modify_stop("AAPL", 148.0)
-        assert result is False
-
-    def test_modify_stop_exception_returns_false(self) -> None:
-        order_manager = MagicMock()
-        order_manager.modify_order.side_effect = RuntimeError("IB error")
-
-        executor = _make_executor(order_manager=order_manager)
-        executor._stop_order_ids = {"AAPL": 43}
-
-        result = executor.modify_stop("AAPL", 148.0)
-        assert result is False
+        executor.modify_stop("AAPL", 148.0)
+        order_manager.modify_order.assert_not_called()
 
 
 class TestIBExecutorExit:

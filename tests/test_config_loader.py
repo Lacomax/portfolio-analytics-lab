@@ -39,7 +39,6 @@ from src.config.dataclasses import (
     MarketPriorityConfig,
     MaxConfig,
     OvernightHoldingConfig,
-    ParquetCacheConfig,
     PathsConfig,
     PositionConfig,
     RegimeConfig,
@@ -117,7 +116,6 @@ _PROPERTY_TYPE_CASES = [
     ("excluded_symbols", ExcludedSymbolsConfig),
     ("signal_aware_trailing", SignalAwareTrailingConfig),
     ("signal_aware_trailing_v2", SignalAwareTrailingV2Config),
-    ("parquet_cache", ParquetCacheConfig),
     ("backtest", BacktestConfig),
     ("defaults", DefaultsConfig),
 ]
@@ -585,13 +583,6 @@ class TestConfigOverrides:
         cfg = _config_from_dict({"ib_live_v4": {"portfolio": "SMART", "client_id": 20}})
         assert cfg.ib_live_v4.portfolio == "SMART"
         assert cfg.ib_live_v4.client_id == 20
-
-    def test_parquet_cache_override(self):
-        cfg = _config_from_dict(
-            {"parquet_cache": {"enabled": False, "staleness": {"intraday": 600}}}
-        )
-        assert cfg.parquet_cache.enabled is False
-        assert cfg.parquet_cache.staleness.intraday == 600
 
 
 # ===========================================================================

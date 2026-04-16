@@ -1287,30 +1287,6 @@ signal_aware_trailing_v2:
 # =============================================================================
 # PARQUET CACHE (Historical Data Caching)
 # =============================================================================
-# Parquet-based data cache for efficient backtesting:
-# - ~10x smaller than SQLite (no corruption issues like 2026-01-23 WAL growth)
-# - Lock-free reads for parallel backtests
-# - Incremental updates (fetch only new bars)
-parquet_cache:
-  enabled: true
-  cache_dir: "data/cache"         # Directory for cached data files
-
-  # Staleness thresholds (seconds before re-fetch)
-  staleness:
-    intraday: 300                 # 5 minutes for intraday data (4h, 1h, 5m)
-    daily: 3600                   # 1 hour for daily data
-
-  # Data retention (days to keep in cache)
-  retention_days:
-    intraday: 60                  # 60 days of intraday data
-    daily: 730                    # 2 years of daily data
-
-  # Compression settings
-  compression: "snappy"           # snappy (fast) or gzip (smaller)
-
-  # Memory settings
-  row_group_size: 50000           # Rows per parquet row group
-
 # =============================================================================
 # ALERT MANAGER SETTINGS
 # =============================================================================

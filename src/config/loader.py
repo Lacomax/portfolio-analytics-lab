@@ -61,9 +61,6 @@ from .dataclasses import (
     OvernightLossVolatilityConfig,
     OvernightProtectiveConfig,
     OvernightStockConfig,
-    ParquetCacheConfig,
-    ParquetRetentionConfig,
-    ParquetStalenessConfig,
     PathsConfig,
     PortfolioExitOverrides,
     PositionConfig,
@@ -217,7 +214,6 @@ class Config:
             "alerts",
             "signal_caching",
             "market_data_cache",
-            "parquet_cache",  # 2026-02-08: Parquet-based historical data cache
             "market_priority",  # 2026-01-22: Market scanning order by performance
             "max",  # 2026-01-27: MAX portfolio with CPCV-optimized params
             "core_modules",  # 2026-01-27: Feature flag for src/core/ module integration
@@ -1222,27 +1218,6 @@ class Config:
             max_holds_per_position=sa2.get("max_holds_per_position", 3),
             cooldown_minutes=sa2.get("cooldown_minutes", 30),
             min_opposing_score=sa2.get("min_opposing_score", 25),
-        )
-
-    @property
-    def parquet_cache(self) -> ParquetCacheConfig:
-        """Parquet-based historical data cache settings."""
-        pc = self._raw.get("parquet_cache", {})
-        stale = pc.get("staleness", {})
-        ret = pc.get("retention_days", {})
-        return ParquetCacheConfig(
-            enabled=pc.get("enabled", True),
-            cache_dir=pc.get("cache_dir", "data/cache"),
-            staleness=ParquetStalenessConfig(
-                intraday=stale.get("intraday", 300),
-                daily=stale.get("daily", 3600),
-            ),
-            retention_days=ParquetRetentionConfig(
-                intraday=ret.get("intraday", 60),
-                daily=ret.get("daily", 730),
-            ),
-            compression=pc.get("compression", "snappy"),
-            row_group_size=pc.get("row_group_size", 50000),
         )
 
     @property

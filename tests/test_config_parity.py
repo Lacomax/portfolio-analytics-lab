@@ -810,35 +810,6 @@ class TestNewTypedDataclasses:
         with pytest.raises((dataclasses.FrozenInstanceError, AttributeError)):
             cfg.signal_aware_trailing_v2.enabled = False
 
-    # -- ParquetCacheConfig --
-
-    def test_parquet_cache_exists(self, cfg):
-        pc = cfg.parquet_cache
-        assert isinstance(pc, cfg_module.ParquetCacheConfig)
-
-    def test_parquet_cache_values(self, cfg):
-        pc = cfg.parquet_cache
-        assert pc.enabled is True
-        assert pc.cache_dir == "data/cache"
-        assert pc.compression == "snappy"
-        assert pc.row_group_size == 50000
-
-    def test_parquet_cache_staleness(self, cfg):
-        s = cfg.parquet_cache.staleness
-        assert isinstance(s, cfg_module.ParquetStalenessConfig)
-        assert s.intraday == 300
-        assert s.daily == 3600
-
-    def test_parquet_cache_retention(self, cfg):
-        r = cfg.parquet_cache.retention_days
-        assert isinstance(r, cfg_module.ParquetRetentionConfig)
-        assert r.intraday == 60
-        assert r.daily == 730
-
-    def test_parquet_cache_frozen(self, cfg):
-        with pytest.raises((dataclasses.FrozenInstanceError, AttributeError)):
-            cfg.parquet_cache.enabled = False
-
     # -- BacktestConfig --
 
     def test_backtest_config_exists(self, cfg):
@@ -999,7 +970,6 @@ class TestConfigYamlSectionCoverage:
         "max": "max_portfolio",
         "signal_aware_trailing": "signal_aware_trailing",
         "signal_aware_trailing_v2": "signal_aware_trailing_v2",
-        "parquet_cache": "parquet_cache",
         "backtest": "backtest",
         "leveraged_etfs": "leveraged_etfs",
         "scan_markets": "scan_markets",
