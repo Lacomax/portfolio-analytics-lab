@@ -472,6 +472,41 @@ class TestConfigOverrides:
         assert cfg.circuit_breakers.daily_loss_pct == 3.0
         assert cfg.circuit_breakers.vix_halt_level == 40.0
 
+    def test_circuit_breaker_toggles_and_var_fields_mapped(self):
+        """F013: Loader must propagate all circuit_breaker toggle/VaR fields.
+
+        Regression: loader.circuit_breakers was missing .get() calls for
+        check_daily_loss, check_weekly_loss, check_max_drawdown, check_vix,
+        check_heat, dynamic_var_mode, var_confidence, var_lookback_days,
+        var_multiplier. Ops toggling `check_vix: false` in YAML found the
+        breaker still active because the dataclass default (True) was used.
+        """
+        # Flip every toggle + set distinct VaR values; verify all propagate
+        overrides = {
+            "circuit_breakers": {
+                "check_daily_loss": True,
+                "check_weekly_loss": True,
+                "check_max_drawdown": True,
+                "check_vix": False,  # critical: default is True
+                "check_heat": False,  # critical: default is True
+                "dynamic_var_mode": True,
+                "var_confidence": 0.99,
+                "var_lookback_days": 120,
+                "var_multiplier": 3.5,
+            }
+        }
+        cfg = _config_from_dict(overrides)
+        cb = cfg.circuit_breakers
+        assert cb.check_daily_loss is True
+        assert cb.check_weekly_loss is True
+        assert cb.check_max_drawdown is True
+        assert cb.check_vix is False, "check_vix override must propagate"
+        assert cb.check_heat is False, "check_heat override must propagate"
+        assert cb.dynamic_var_mode is True
+        assert cb.var_confidence == 0.99
+        assert cb.var_lookback_days == 120
+        assert cb.var_multiplier == 3.5
+
     def test_cooldown_override(self):
         cfg = _config_from_dict(
             {"cooldown": {"loss_window_hours": 8.0, "cooldown_duration_minutes": 60}}

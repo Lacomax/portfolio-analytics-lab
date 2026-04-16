@@ -522,6 +522,19 @@ class Config:
             daily_reset_hour_utc=cb.get("daily_reset_hour_utc", 14),
             weekly_reset_day=cb.get("weekly_reset_day", 0),
             persist_state=cb.get("persist_state", True),
+            # F013: Previously unmapped toggle/VaR fields — YAML values were
+            # silently ignored, so ops thinking `check_vix: false` disabled the
+            # breaker actually ran with the dataclass default (True). Defaults
+            # mirror CircuitBreakerConfig (src/config/dataclasses.py:145-154).
+            check_daily_loss=cb.get("check_daily_loss", False),
+            check_weekly_loss=cb.get("check_weekly_loss", False),
+            check_max_drawdown=cb.get("check_max_drawdown", False),
+            check_vix=cb.get("check_vix", True),
+            check_heat=cb.get("check_heat", True),
+            dynamic_var_mode=cb.get("dynamic_var_mode", False),
+            var_confidence=cb.get("var_confidence", 0.95),
+            var_lookback_days=cb.get("var_lookback_days", 60),
+            var_multiplier=cb.get("var_multiplier", 2.0),
         )
 
     @property
