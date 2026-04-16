@@ -472,7 +472,10 @@ async def cmd_metrics(
             decisive = wins_count + losses_count
 
             # Basic stats
-            total_pnl = trade_stats["realized_pnl"]
+            # F026: TradeStatsResult returns GROSS sum — subtract fees here for net total.
+            total_pnl_gross = trade_stats["realized_pnl_gross"]
+            total_fees = sum(t.get("fees", 0) for t in trades)
+            total_pnl = total_pnl_gross - total_fees
             win_rate = (wins_count / decisive * 100) if decisive > 0 else 0
             avg_win = trade_stats["avg_win"]
             avg_loss = trade_stats["avg_loss"]

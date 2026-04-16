@@ -39,7 +39,7 @@ class TestSingleTrade:
         assert result["win_count"] == 1
         assert result["loss_count"] == 0
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == 100.0
+        assert result["realized_pnl_gross"] == 100.0
         assert result["avg_win"] == 100.0
         assert result["avg_loss"] == 0.0
 
@@ -51,7 +51,7 @@ class TestSingleTrade:
         assert result["win_count"] == 0
         assert result["loss_count"] == 1
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == -75.0
+        assert result["realized_pnl_gross"] == -75.0
         assert result["avg_win"] == 0.0
         assert result["avg_loss"] == -75.0
 
@@ -64,7 +64,7 @@ class TestSingleTrade:
         assert result["loss_count"] == 0
         assert result["breakeven_count"] == 1
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == 0.0
+        assert result["realized_pnl_gross"] == 0.0
 
     def test_multiple_independent_trades(self):
         """Multiple trades with different position_ids are counted separately."""
@@ -78,7 +78,7 @@ class TestSingleTrade:
         assert result["win_count"] == 2
         assert result["loss_count"] == 1
         assert result["total_positions"] == 3
-        assert result["realized_pnl"] == pytest.approx(125.0)
+        assert result["realized_pnl_gross"] == pytest.approx(125.0)
         assert result["avg_win"] == pytest.approx(87.5)  # (100 + 75) / 2
         assert result["avg_loss"] == -50.0
 
@@ -112,7 +112,7 @@ class TestPartialExitCombinations:
         assert result["win_count"] == 1
         assert result["loss_count"] == 0
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == pytest.approx(80.0)
+        assert result["realized_pnl_gross"] == pytest.approx(80.0)
         assert result["avg_win"] == pytest.approx(80.0)
 
     def test_partial_plus_final_combined_loss(self):
@@ -136,7 +136,7 @@ class TestPartialExitCombinations:
         assert result["win_count"] == 0
         assert result["loss_count"] == 1
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == pytest.approx(-50.0)
+        assert result["realized_pnl_gross"] == pytest.approx(-50.0)
         assert result["avg_loss"] == pytest.approx(-50.0)
 
     def test_partial_plus_final_net_breakeven(self):
@@ -161,7 +161,7 @@ class TestPartialExitCombinations:
         assert result["loss_count"] == 0
         assert result["breakeven_count"] == 1
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == pytest.approx(0.0)
+        assert result["realized_pnl_gross"] == pytest.approx(0.0)
 
     def test_multiple_partials_before_final(self):
         """Multiple partial exits before final exit are all combined."""
@@ -191,7 +191,7 @@ class TestPartialExitCombinations:
         assert result["win_count"] == 1
         assert result["loss_count"] == 0
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == pytest.approx(15.0)
+        assert result["realized_pnl_gross"] == pytest.approx(15.0)
 
     def test_partial_exit_with_large_final_loss(self):
         """Profitable partial cannot save a large final loss."""
@@ -214,7 +214,7 @@ class TestPartialExitCombinations:
         # Net: 500 - 800 = -300 -> LOSS
         assert result["win_count"] == 0
         assert result["loss_count"] == 1
-        assert result["realized_pnl"] == pytest.approx(-300.0)
+        assert result["realized_pnl_gross"] == pytest.approx(-300.0)
 
 
 # =============================================================================
@@ -236,7 +236,7 @@ class TestSameSymbolDifferentPositions:
         assert result["win_count"] == 1
         assert result["loss_count"] == 1
         assert result["total_positions"] == 2
-        assert result["realized_pnl"] == pytest.approx(50.0)
+        assert result["realized_pnl_gross"] == pytest.approx(50.0)
 
     def test_same_symbol_partials_different_positions(self):
         """Partial exits only combine within same position_id."""
@@ -273,7 +273,7 @@ class TestSameSymbolDifferentPositions:
         assert result["win_count"] == 1  # Position 1
         assert result["loss_count"] == 1  # Position 2
         assert result["total_positions"] == 2
-        assert result["realized_pnl"] == pytest.approx(-10.0)  # 20 - 30
+        assert result["realized_pnl_gross"] == pytest.approx(-10.0)  # 20 - 30
 
     def test_interleaved_trades_from_different_positions(self):
         """Trades can be interleaved in time but still group by position_id."""
@@ -310,7 +310,7 @@ class TestSameSymbolDifferentPositions:
         assert result["win_count"] == 1
         assert result["loss_count"] == 1
         assert result["total_positions"] == 2
-        assert result["realized_pnl"] == pytest.approx(-10.0)
+        assert result["realized_pnl_gross"] == pytest.approx(-10.0)
 
 
 # =============================================================================
@@ -356,7 +356,7 @@ class TestBackwardsCompatibility:
         # Both trades have same fallback position_id -> combined
         assert result["total_positions"] == 1
         assert result["win_count"] == 1
-        assert result["realized_pnl"] == pytest.approx(80.0)
+        assert result["realized_pnl_gross"] == pytest.approx(80.0)
 
     def test_mixed_trades_with_and_without_position_id(self):
         """Mix of new trades (with position_id) and old trades (without)."""
@@ -400,7 +400,7 @@ class TestEdgeCases:
         assert result["win_count"] == 0
         assert result["loss_count"] == 0
         assert result["total_positions"] == 0
-        assert result["realized_pnl"] == 0.0
+        assert result["realized_pnl_gross"] == 0.0
         assert result["avg_win"] == 0.0
         assert result["avg_loss"] == 0.0
         assert result["breakeven_count"] == 0
@@ -416,7 +416,7 @@ class TestEdgeCases:
 
         assert result["win_count"] == 3
         assert result["loss_count"] == 0
-        assert result["realized_pnl"] == pytest.approx(350.0)
+        assert result["realized_pnl_gross"] == pytest.approx(350.0)
         assert result["avg_win"] == pytest.approx(116.67, rel=0.01)
 
     def test_all_losses(self):
@@ -430,7 +430,7 @@ class TestEdgeCases:
 
         assert result["win_count"] == 0
         assert result["loss_count"] == 3
-        assert result["realized_pnl"] == pytest.approx(-225.0)
+        assert result["realized_pnl_gross"] == pytest.approx(-225.0)
         assert result["avg_loss"] == pytest.approx(-75.0)
 
     def test_all_breakeven(self):
@@ -467,7 +467,7 @@ class TestEdgeCases:
 
         assert result["win_count"] == 1
         assert result["loss_count"] == 1
-        assert result["realized_pnl"] == pytest.approx(20000.0)
+        assert result["realized_pnl_gross"] == pytest.approx(20000.0)
 
     def test_missing_pnl_field_defaults_to_zero(self):
         """Trade without pnl field defaults to 0."""
@@ -475,7 +475,7 @@ class TestEdgeCases:
         result = calc_closed_trades_stats(trades)
 
         assert result["breakeven_count"] == 1
-        assert result["realized_pnl"] == 0.0
+        assert result["realized_pnl_gross"] == 0.0
 
 
 # =============================================================================
@@ -611,7 +611,7 @@ class TestRealWorldScenarios:
         assert result["win_count"] == 0
         assert result["loss_count"] == 1
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == pytest.approx(-25.0)
+        assert result["realized_pnl_gross"] == pytest.approx(-25.0)
 
     def test_smart_portfolio_partial_exit_both_profitable(self):
         """SMART portfolio: Both partial and final are profitable.
@@ -641,7 +641,7 @@ class TestRealWorldScenarios:
         # Net: +75 + 150 = +225 -> WIN
         assert result["win_count"] == 1
         assert result["loss_count"] == 0
-        assert result["realized_pnl"] == pytest.approx(225.0)
+        assert result["realized_pnl_gross"] == pytest.approx(225.0)
 
     def test_mixed_portfolio_day(self):
         """Typical trading day with multiple portfolios and partial exits."""
@@ -674,7 +674,9 @@ class TestRealWorldScenarios:
         assert result["total_positions"] == 5
         assert result["win_count"] == 2  # CON_AAPL, HYBRID_BTC
         assert result["loss_count"] == 3  # SMART_GOOGL, CARVER_MSFT, HYBRID_ETH
-        assert result["realized_pnl"] == pytest.approx(130.0)  # 120 + 50 - 80 - 60 + 200 - 100
+        assert result["realized_pnl_gross"] == pytest.approx(
+            130.0
+        )  # 120 + 50 - 80 - 60 + 200 - 100
 
     def test_crypto_weekend_trading(self):
         """Crypto trading over weekend with multiple partials."""
@@ -707,7 +709,7 @@ class TestRealWorldScenarios:
         # ETH: -200 -> LOSS
         assert result["win_count"] == 1
         assert result["loss_count"] == 1
-        assert result["realized_pnl"] == pytest.approx(100.0)
+        assert result["realized_pnl_gross"] == pytest.approx(100.0)
 
 
 # =============================================================================
@@ -744,4 +746,4 @@ class TestErrorPaths:
         result = calc_closed_trades_stats(trades)
         # Both trades have same fallback "_" → combined into 1 position
         assert result["total_positions"] == 1
-        assert result["realized_pnl"] == pytest.approx(20.0)
+        assert result["realized_pnl_gross"] == pytest.approx(20.0)

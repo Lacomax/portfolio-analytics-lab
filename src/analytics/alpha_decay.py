@@ -63,7 +63,11 @@ def calculate_sharpe(
     if not trades:
         return 0.0
 
-    returns = [t.get("pnl_pct", 0) / 100 for t in trades]
+    # F021: Exclude breakevens (abs(pnl) <= $1) for consistency with
+    # calculate_win_rate and calculate_profit_factor. Keeping them inflated
+    # std (zero-return dilution) vs WR/PF which excluded them -- Sharpe
+    # looked artificially low for strategies with many scratch trades.
+    returns = [t.get("pnl_pct", 0) / 100 for t in trades if abs(t.get("pnl", 0)) > 1]
 
     if len(returns) < 2:
         return 0.0

@@ -26,7 +26,11 @@ from typing import Any, TypedDict
 class TradeStatsResult(TypedDict):
     """Result of calc_closed_trades_stats."""
 
-    realized_pnl: float  # Total P&L (NET, fees already subtracted)
+    # F026: Renamed from `realized_pnl` which claimed "NET, fees subtracted"
+    # but summed Trade.pnl (GROSS, bug #27 pattern). Explicit `_gross` suffix
+    # forces callers to consciously choose gross vs net and not rely on a
+    # misleading docstring.
+    realized_pnl_gross: float  # Sum of Trade.pnl (GROSS — fees NOT subtracted)
     win_count: int  # Number of winning positions
     loss_count: int  # Number of losing positions
     total_positions: int  # Total unique positions (win + loss + breakeven)
@@ -54,7 +58,7 @@ def calc_closed_trades_stats(trades: list[dict[str, Any]]) -> TradeStatsResult:
 
     Returns:
         TradeStatsResult with:
-            - realized_pnl: Sum of all trade P&L
+            - realized_pnl_gross: Sum of all trade P&L (GROSS — caller must subtract fees for net)
             - win_count: Positions with combined P&L > 0
             - loss_count: Positions with combined P&L < 0
             - total_positions: Total unique positions
@@ -65,7 +69,7 @@ def calc_closed_trades_stats(trades: list[dict[str, Any]]) -> TradeStatsResult:
     Examples:
         # Single winning trade
         >>> calc_closed_trades_stats([{"pnl": 100, "position_id": "AAPL_1"}])
-        {'realized_pnl': 100.0, 'win_count': 1, 'loss_count': 0, ...}
+        {'realized_pnl_gross': 100.0, 'win_count': 1, 'loss_count': 0, ...}
 
         # Partial exit followed by final exit
         >>> trades = [
@@ -73,16 +77,16 @@ def calc_closed_trades_stats(trades: list[dict[str, Any]]) -> TradeStatsResult:
         ...     {"pnl": -100, "position_id": "AAPL_1", "is_partial": False},
         ... ]
         >>> calc_closed_trades_stats(trades)
-        {'realized_pnl': -50.0, 'win_count': 0, 'loss_count': 1, ...}
+        {'realized_pnl_gross': -50.0, 'win_count': 0, 'loss_count': 1, ...}
     """
-    realized_pnl = 0.0
+    realized_pnl_gross = 0.0
 
     # Group trades by position_id to combine partials
     position_pnls: dict[str, float] = {}
 
     for t in trades:
         pnl = t.get("pnl", 0)
-        realized_pnl += pnl
+        realized_pnl_gross += pnl
 
         # Use position_id if available, else generate fallback from symbol+entry_time
         pos_id = t.get("position_id", "")
@@ -102,7 +106,7 @@ def calc_closed_trades_stats(trades: list[dict[str, Any]]) -> TradeStatsResult:
     avg_loss = sum(losses) / len(losses) if losses else 0.0
 
     return TradeStatsResult(
-        realized_pnl=realized_pnl,
+        realized_pnl_gross=realized_pnl_gross,
         win_count=len(wins),
         loss_count=len(losses),
         total_positions=len(position_pnls),
