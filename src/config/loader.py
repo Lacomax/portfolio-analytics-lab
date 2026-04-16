@@ -278,10 +278,10 @@ class Config:
         p = self._raw.get("positions", {})
         return PositionConfig(
             # 2026-01-31: Fixed defaults to match config.yaml
-            max_total=p.get("max_total", 10),  # Was 5, config.yaml says 10
+            max_total=p.get("max_total", 12),  # Was 5, config.yaml says 12
             max_stocks=p.get("max_stocks", 9),  # Was 3, config.yaml says 9
             max_crypto=p.get("max_crypto", 0),
-            max_position_pct=p.get("max_position_pct", 0.15),
+            max_position_pct=p.get("max_position_pct", 0.20),
             max_us_stocks=p.get("max_us_stocks", 2),
             max_international=p.get("max_international", 7),
             max_crypto_weekend=p.get("max_crypto_weekend", 0),
@@ -385,7 +385,7 @@ class Config:
             avoid_closing_minutes=m.get("avoid_closing_minutes", 30),
             eod_close_minutes=m.get("eod_close_minutes", 15),
             avoid_lunch_start=m.get("avoid_lunch_start", "12:00"),
-            avoid_lunch_end=m.get("avoid_lunch_end", "13:00"),
+            avoid_lunch_end=m.get("avoid_lunch_end", "12:45"),
             friday_early_close=m.get("friday_early_close", "14:00"),
         )
 
@@ -897,9 +897,9 @@ class Config:
             ),
             entry_stock=MaxEntryAssetConfig(
                 min_quality=entry_stock.get("min_quality", "GOOD"),
-                min_score=entry_stock.get("min_score", 45),  # Staged CPCV 2026-02-16
+                min_score=entry_stock.get("min_score", 40),  # Relaxed from 45: no crypto in EU IB
                 dynamic_rr=entry_stock.get("dynamic_rr", True),
-                rr_high_vol=entry_stock.get("rr_high_vol", 2.5),
+                rr_high_vol=entry_stock.get("rr_high_vol", 2.0),  # Relaxed from 2.5
                 rr_normal_vol=entry_stock.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
                 rr_low_vol=entry_stock.get("rr_low_vol", 1.5),
                 min_rr_ratio=entry_stock.get("min_rr_ratio", 1.5),

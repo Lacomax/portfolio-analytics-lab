@@ -1005,7 +1005,7 @@ class TestCanEnterMaxExtended:
         assert result.can_enter
 
     def test_stock_low_score_rejected(self):
-        signal = make_signal(symbol="AAPL", score=40)
+        signal = make_signal(symbol="AAPL", score=39)  # Below min_score=40
         snap = make_snapshot(name="MAX")
         config = make_config_crypto()
         result = can_enter_max(signal, snap, config)

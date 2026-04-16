@@ -173,10 +173,10 @@ class TestConfigEmptyDict:
 
 # -- Position defaults (attr_path, expected_value)
 _POSITION_DEFAULTS = [
-    ("max_total", 10),
+    ("max_total", 12),
     ("max_stocks", 9),
     ("max_crypto", 0),
-    ("max_position_pct", 0.15),
+    ("max_position_pct", 0.20),
     ("max_us_stocks", 2),
     ("max_international", 7),
     ("max_futures", 4),
@@ -649,7 +649,7 @@ class TestConfigFileLoading:
         cfg = Config(Path("/nonexistent/config.yaml"), strict=False)
         assert cfg.is_loaded is False
         # Properties still return valid defaults
-        assert cfg.positions.max_total == 10
+        assert cfg.positions.max_total == 12
 
     def test_missing_file_strict(self):
         """Strict mode: missing file raises ConfigValidationError."""
@@ -663,7 +663,7 @@ class TestConfigFileLoading:
             f.flush()
             cfg = Config(Path(f.name))
         assert cfg.is_loaded is False
-        assert cfg.positions.max_total == 10
+        assert cfg.positions.max_total == 12
 
     def test_invalid_yaml_strict(self):
         """Strict mode: invalid YAML raises ConfigValidationError."""

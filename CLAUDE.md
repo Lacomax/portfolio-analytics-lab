@@ -14,7 +14,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **188 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **189 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -342,7 +342,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ## Bug Prevention (Condensed)
 
-**Full 180-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
+**Full 189-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
 
 **Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py

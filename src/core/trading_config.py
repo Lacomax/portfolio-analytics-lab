@@ -39,7 +39,7 @@ class USStocksConfig:
 class PositionLimits:
     """Position limits per portfolio."""
 
-    max_total: int = 10
+    max_total: int = 12
     max_stocks: int = 9
     max_us_stocks: int = 2
     max_international: int = 7
@@ -224,8 +224,8 @@ class MaxConfig:
     )
     entry_stock: MaxEntryConfig = field(
         default_factory=lambda: MaxEntryConfig(
-            min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
-            rr_high_vol=2.5,
+            min_score=40,  # Relaxed from 45: no crypto in EU IB, stocks need wider funnel
+            rr_high_vol=2.0,  # Relaxed from 2.5: align with crypto R:R
             rr_normal_vol=1.9,  # Staged CPCV 2026-02-16: confirmed optimal
             rr_low_vol=1.5,
         )
@@ -809,7 +809,7 @@ class TradingConfig:
         # Position limits
         pos_raw = raw.get("positions", {})
         positions = PositionLimits(
-            max_total=pos_raw.get("max_total", 10),
+            max_total=pos_raw.get("max_total", 12),
             max_stocks=pos_raw.get("max_stocks", 9),
             max_us_stocks=pos_raw.get("max_us_stocks", 2),
             max_international=pos_raw.get("max_international", 7),
@@ -1023,9 +1023,9 @@ class TradingConfig:
         if max_stock_raw:
             max_entry_kwargs["entry_stock"] = MaxEntryConfig(
                 min_quality=max_stock_raw.get("min_quality", "GOOD"),
-                min_score=max_stock_raw.get("min_score", 45),  # Staged CPCV 2026-02-16
+                min_score=max_stock_raw.get("min_score", 40),  # Relaxed from 45: no crypto in EU IB
                 dynamic_rr=max_stock_raw.get("dynamic_rr", True),
-                rr_high_vol=max_stock_raw.get("rr_high_vol", 2.5),
+                rr_high_vol=max_stock_raw.get("rr_high_vol", 2.0),  # Relaxed from 2.5
                 rr_normal_vol=max_stock_raw.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
                 rr_low_vol=max_stock_raw.get("rr_low_vol", 1.5),
                 min_rr_ratio=max_stock_raw.get("min_rr_ratio", 1.5),

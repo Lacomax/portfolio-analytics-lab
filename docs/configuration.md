@@ -32,7 +32,7 @@ value = _section_cfg.get('param_name', default_value)
 
 ```yaml
 positions:
-  max_total: 10               # Max total positions per portfolio
+  max_total: 12               # Max total positions per portfolio
   max_stocks: 9               # Max stock positions
   max_us_stocks: 2            # Max US stock positions (23.5% WR - limited)
   max_international: 7        # Max international stock positions (55.8% WR - prioritized)
@@ -40,7 +40,7 @@ positions:
   max_futures: 4              # Max non-crypto futures positions (separate pool)
   max_forex: 0                # Max forex positions (IDEALPRO $25K min — disabled)
   max_cfds: 3                 # Max CFD index positions (separate pool)
-  max_position_pct: 0.15      # Max 15% equity per position
+  max_position_pct: 0.20      # Max 20% equity per position
   min_position_value: 200     # Skip entries with position value < $200
   commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
   min_profit_fee_ratio: 3.0     # Skip entry if expected target profit < Nx round-trip commission (0=disabled)
@@ -320,7 +320,7 @@ smart:
 carver:
   atr_risk_pct: 1.0            # Risk 1% equity per trade
   atr_multiplier: 1.5         # Stop at 1.5x ATR (was 2.0 - tighter initial stops)
-  max_position_pct: 0.2       # Max 20% of equity per position (same as default)
+  max_position_pct: 0.15      # Max 15% of equity per position (tighter than global 20%)
 
   # Half-Kelly sizing
   kelly_enabled: true
@@ -1351,7 +1351,7 @@ CARVER detects 7 market states and adjusts position size accordingly:
 class CarverConfig:
     atr_risk_pct: float = 1.0
     atr_multiplier: float = 1.5
-    max_position_pct: float = 20.0   # Stored as 20.0, divide by 100 when using
+    max_position_pct: float = 15.0   # Stored as 15.0, divide by 100 when using
     kelly_min_trades: int = 20
     kelly_default_fraction: float = 0.02
     kelly_max_fraction: float = 0.10

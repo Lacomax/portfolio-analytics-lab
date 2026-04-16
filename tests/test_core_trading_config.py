@@ -28,7 +28,7 @@ from src.core.trading_config import (
 class TestTradingConfigDefaults:
     def test_default_position_limits(self):
         config = TradingConfig()
-        assert config.positions.max_total == 10
+        assert config.positions.max_total == 12
         assert config.positions.max_stocks == 9
         assert config.positions.max_us_stocks == 2
         assert config.positions.max_international == 7
@@ -136,7 +136,7 @@ class TestFromOverrides:
         assert config.exit.atr_trail_stock == 2.0
         assert config.exit.atr_trail_crypto == 1.5
         # Non-overridden fields keep defaults
-        assert config.positions.max_total == 10
+        assert config.positions.max_total == 12
 
     def test_override_positions(self):
         config = TradingConfig.from_overrides(positions=PositionLimits(max_total=5, max_crypto=1))
@@ -369,7 +369,7 @@ class TestFromRawDict:
         """An empty raw dict should produce a TradingConfig with all defaults."""
         config = TradingConfig._from_raw_dict({})
         assert isinstance(config, TradingConfig)
-        assert config.positions.max_total == 10
+        assert config.positions.max_total == 12
         assert config.exit.atr_trail_stock == 2.0  # CPCV 2026-02-13 converged
         assert config.initial_capital == 10000.0
 

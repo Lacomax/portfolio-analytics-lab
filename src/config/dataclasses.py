@@ -413,8 +413,8 @@ class MaxConfig:
     )
     entry_stock: MaxEntryAssetConfig = field(
         default_factory=lambda: MaxEntryAssetConfig(
-            min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
-            rr_high_vol=2.5,
+            min_score=40,  # Relaxed from 45: no crypto in EU IB, stocks need wider funnel
+            rr_high_vol=2.0,  # Relaxed from 2.5: align with crypto R:R
             rr_normal_vol=1.9,  # Staged CPCV 2026-02-16: confirmed optimal
             rr_low_vol=1.5,
             min_rr_ratio=1.5,
@@ -632,7 +632,7 @@ class MarketHoursConfig:
     avoid_closing_minutes: int = 30
     eod_close_minutes: int = 15  # Close positions N min before market close
     avoid_lunch_start: str = "12:00"
-    avoid_lunch_end: str = "13:00"
+    avoid_lunch_end: str = "12:45"
     friday_early_close: str = "14:00"
 
 

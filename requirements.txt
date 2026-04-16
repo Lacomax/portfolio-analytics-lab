@@ -9,7 +9,6 @@ yfinance>=0.2.40
 # Configuration
 pyyaml>=6.0.1
 python-dotenv>=1.0.0
-pytz>=2024.1
 
 # Interactive Brokers
 ib-async>=2.0.0
@@ -26,7 +25,11 @@ filelock>=3.13.0
 # Parquet cache engine (used by src/persistence/parquet_cache + src/market_data/ohlcv_cache)
 pyarrow>=14.0.0
 
+# Process management (daemon_watchdog, telegram_daemon)
+psutil>=5.9.0
+
 # Note: Visualization deps (matplotlib, seaborn, scipy) optional: pip install -e .[visualization]
-# Note: Backtesting deps (polars, pymoo, scipy) optional: pip install -e .[backtesting]
+# Note: Backtesting deps (pymoo, scipy) optional: pip install -e .[backtesting]
+# Note: Presentation deps (python-pptx) optional: pip install -e .[presentation]
 # Note: GPU acceleration (cupy-cuda12x) optional: pip install -e .[gpu]
 # Note: Development deps (pytest, ruff, mypy) in requirements-dev.txt

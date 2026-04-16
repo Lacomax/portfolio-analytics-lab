@@ -1650,7 +1650,7 @@ python paper_trader_v3.py --status
 | `JSON decode error: Expecting property name` | Corrupted JSON | Restore from backup |
 | `Permission denied` | File lock held | Kill zombies |
 | `Insufficient bars (got 20, need 50)` | Not enough data | Check symbol validity |
-| `Max positions (10/10)` | Portfolio full (V4: max 10) | Wait for exit or close manually |
+| `Max positions (12/12)` | Portfolio full (V4: max 12) | Wait for exit or close manually |
 | `Correlation with X (0.85 > 0.70)` | B1 filter triggered | Wait for position to close |
 | `Cooling period active until HH:MM` | B2 filter after 3 losses | Wait or disable cooling |
 | `Daily loss limit (-2.0%)` | Circuit breaker | Wait until next day |

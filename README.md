@@ -200,10 +200,10 @@ All parameters in `config.yaml`:
 
 ```yaml
 positions:
-  max_total: 10          # Max 10 positions per portfolio
+  max_total: 12          # Max 12 positions per portfolio
   max_stocks: 9          # Max 9 stock positions
   max_crypto: 0          # Max 0 crypto (EU IB: no spot crypto)
-  max_position_pct: 0.15 # Max 15% per position
+  max_position_pct: 0.20 # Max 20% per position
 
 exit:
   breakeven_pct: 1.0     # Move stop to entry at +1.0%

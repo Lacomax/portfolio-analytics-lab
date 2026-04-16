@@ -204,7 +204,7 @@ def validate_config(config: dict[str, Any]) -> None:
     # =========================================================================
     positions = config.get("positions", {})
 
-    max_total = positions.get("max_total", 10)
+    max_total = positions.get("max_total", 12)
     if not isinstance(max_total, int):
         errors.append(
             f"positions.max_total must be an int, got {type(max_total).__name__}: {max_total}"

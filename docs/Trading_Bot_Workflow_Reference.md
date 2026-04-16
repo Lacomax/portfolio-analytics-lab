@@ -1,13 +1,13 @@
-# Trading Bot v3.126.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.128.0 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-04-13. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-04-16. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.120.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.128.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -702,13 +702,13 @@ technical scores. Without this scaling, forex would rarely pass the score thresh
 
 | Limit | Value | Note |
 |-------|-------|------|
-| Max total | 10 (+1 if European) | Per portfolio |
+| Max total | 12 | Per portfolio |
 | Max stocks | 9 | US + International |
 | Max US stocks | 2 | Poor WR (23.5%) |
 | Max international | 7 | Best WR (55.8%) |
 | Max crypto | 0 | EU IB restriction |
 | Max futures | 4 | Separate pool |
-| Max forex | 3 | Separate pool |
+| Max forex | 0 | IDEALPRO $25K min — disabled |
 | Max CFDs | 3 | Separate pool |
 
 **Commission Viability** (`check_commission_viable()`, `config.yaml:19`):
@@ -811,14 +811,14 @@ shares = (equity * max_position_pct / 100) / entry_price
 
 | Parameter | Value | Source |
 |-----------|-------|--------|
-| `max_position_pct` | 15% (stored as 0.15) | `config.yaml:17` |
+| `max_position_pct` | 20% (stored as 0.20) | `config.yaml:17` |
 | Min position value | $200 | `config.yaml:18` |
 | Safety: `entry_price > 0` | Required | Prevents division by zero |
 | Safety: `equity > 0` | Required | Prevents negative sizing |
 
 **Example**: $10,000 equity, $50 stock price
-- `shares = (10000 * 0.15) / 50 = 30 shares`
-- Position value = $1,500 (15% of equity)
+- `shares = (10000 * 0.20) / 50 = 40 shares`
+- Position value = $2,000 (20% of equity)
 
 **Used by**: CONSERVATIVE, SMART (when A5 disabled)
 
@@ -859,7 +859,7 @@ Step 4: Regime Transition Multiplier
 | BEAR_LATE | 0.5 |
 | SIDEWAYS | 0.7 |
 
-**Cap**: `carver.max_position_pct: 0.15` = max 15% of equity per position (same as global).
+**Cap**: `carver.max_position_pct: 0.15` = max 15% of equity per position (CARVER override; global is 20%).
 CARVER/MAX sizing can produce SMALLER positions than standard (ATR risk limits), but never larger.
 
 **Used by**: CARVER, MAX (when `sizing.use_carver: true`)
@@ -1217,11 +1217,11 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 
 | Limit | Value | Pool |
 |-------|-------|------|
-| Total per portfolio | 10 (+1 European) | Shared |
+| Total per portfolio | 12 | Shared |
 | Max stocks | 9 | US(2) + Intl(7) |
 | Max crypto | 0 | EU IB restriction |
 | Max futures | 4 | Separate pool |
-| Max forex | 3 | Separate pool |
+| Max forex | 0 | IDEALPRO $25K min — disabled |
 | Max CFDs | 3 | Separate pool |
 | Max per sector | 2 | `config.yaml:241` |
 | Max leveraged ETFs | 1 | `config.yaml:243` |
