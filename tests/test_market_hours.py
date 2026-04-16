@@ -780,3 +780,52 @@ class TestEdgeCases:
         """Custom timezone offset should be respected."""
         mh = MarketHours(timezone_offset=-8)  # PT
         assert mh.timezone_offset == -8
+
+
+# =============================================================================
+# F011: UTC-aware input must be converted to ET for session classification
+# =============================================================================
+
+
+class TestUtcAwareInputConvertedToEt:
+    """F011: Passing a UTC-aware datetime (as datetime.now(tz=UTC) does in
+    production) must produce the same session as passing the equivalent ET
+    wall-clock time naively. Historically the function read `now.time()` and
+    compared UTC hour-of-day against ET session boundaries.
+    """
+
+    def test_utc_aware_during_regular_ET_session(self, market_hours):
+        """19:00 UTC on a winter Tuesday = 14:00 EST = REGULAR session.
+
+        Before fix: `now.time()=19:00 UTC` -> falls in AFTER_HOURS window
+        (16:00-20:00). After fix: converted to 14:00 EST -> REGULAR.
+        """
+        from datetime import UTC
+
+        # 2024-12-03 is a Tuesday; US is in EST (UTC-5)
+        now_utc = datetime(2024, 12, 3, 19, 0, tzinfo=UTC)
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now_utc)
+        assert session.session_type == MarketSession.REGULAR, (
+            f"19:00 UTC in December = 14:00 EST (REGULAR), got {session.session_type.value}"
+        )
+
+    def test_utc_aware_after_hours_not_closed(self, market_hours):
+        """23:00 UTC Tuesday in winter = 18:00 EST = AFTER_HOURS.
+
+        Before fix: 23:00 UTC -> CLOSED (outside all sessions).
+        After fix: 18:00 EST -> AFTER_HOURS.
+        """
+        from datetime import UTC
+
+        now_utc = datetime(2024, 12, 3, 23, 0, tzinfo=UTC)
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now_utc)
+        assert session.session_type == MarketSession.AFTER_HOURS, (
+            f"23:00 UTC in December = 18:00 EST (AFTER_HOURS), got {session.session_type.value}"
+        )
+
+    def test_naive_et_input_still_works(self, market_hours):
+        """Backward compat: naive datetimes continue to be treated as ET."""
+        # Same value as before F011: naive 14:00 is interpreted as ET 14:00
+        now_naive = datetime(2024, 12, 3, 14, 0)
+        session = market_hours.get_current_session(MarketType.US_EQUITY, now_naive)
+        assert session.session_type == MarketSession.REGULAR

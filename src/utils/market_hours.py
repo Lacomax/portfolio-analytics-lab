@@ -10,8 +10,27 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from enum import Enum
 from typing import ClassVar
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
+
+# F011: US equity session times are defined in ET; callers (including tests)
+# may pass either a naive datetime (treated as ET, for backward compatibility)
+# or a timezone-aware datetime (converted to ET before extracting time-of-day).
+_ET = ZoneInfo("US/Eastern")
+
+
+def _as_et_time(dt: datetime) -> time:
+    """Return ET time-of-day from `dt`.
+
+    Naive datetimes are treated as ET (preserves test fixtures that pass
+    `datetime(2024, 1, 2, 9, 30)`). Aware datetimes are converted to ET
+    first so that `datetime.now(tz=UTC)` callers -- which is every
+    production path -- compare against the correct session windows.
+    """
+    if dt.tzinfo is not None:
+        return dt.astimezone(_ET).time()
+    return dt.time()
 
 
 class MarketSession(Enum):
@@ -169,7 +188,8 @@ class MarketHours:
         if now is None:
             now = datetime.now(tz=UTC)
 
-        current_time = now.time()
+        # F011: US_SESSIONS are ET times; compare against ET time-of-day.
+        current_time = _as_et_time(now)
 
         for session in self.US_SESSIONS:
             if session.start <= current_time < session.end:
@@ -265,8 +285,10 @@ class MarketHours:
         # Calculate next open/close
         next_open_val: datetime | None = None
         next_close: datetime | None = None
+        # F011: session boundary comparisons use ET time-of-day
+        now_et_time = _as_et_time(now)
         if session.session_type == MarketSession.CLOSED:
-            if now.time() < time(4, 0):
+            if now_et_time < time(4, 0):
                 # Before pre-market
                 next_open_val = datetime.combine(now.date(), time(4, 0), tzinfo=UTC)
             else:
