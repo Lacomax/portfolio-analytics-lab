@@ -12,6 +12,7 @@ with a single canonical function.
 Pure function: no I/O, no config access. All parameters passed in.
 """
 
+import math
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
@@ -165,7 +166,10 @@ def calculate_commission(
         schedule = CommissionSchedule.from_production()
 
     value = shares * price
-    if value <= 0:
+    # F002: NaN shares or price (corrupt upstream feed) bypass `<= 0` under
+    # IEEE 754; a NaN commission then fails open in check_commission_viable
+    # because `NaN > threshold` is False. Reject NaN explicitly.
+    if math.isnan(value) or value <= 0:
         return 0.0
 
     # Position size relative to typical retail trade

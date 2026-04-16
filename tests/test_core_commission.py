@@ -8,6 +8,8 @@ Golden values computed by hand from paper_trader_v3.py:1871-1925 logic:
     total = base + spread + slippage
 """
 
+import math
+
 import pytest
 
 from src.core.commission import (
@@ -211,6 +213,25 @@ class TestCommissionEdgeCases:
     def test_negative_value(self):
         """Negative value → 0 (shouldn't happen in practice)."""
         assert calculate_commission(-10, 100.0, "AAPL") == 0.0
+
+    def test_nan_shares_returns_zero(self):
+        """F002: NaN shares must be rejected, not returned as NaN commission.
+
+        Regression: `value <= 0` returns False for NaN (IEEE 754), letting NaN
+        propagate through to `size_ratio = NaN`, `base = NaN`, and finally
+        `slippage = NaN`. Downstream check_commission_viable() computes
+        comm_pct = roundtrip / position_value → NaN; `if comm_pct > threshold`
+        is False → entry passes (fail-open).
+        """
+        result = calculate_commission(float("nan"), 100.0, "AAPL")
+        assert result == 0.0
+        assert not math.isnan(result)
+
+    def test_nan_price_returns_zero(self):
+        """F002: NaN price must be rejected symmetrically with NaN shares."""
+        result = calculate_commission(10, float("nan"), "AAPL")
+        assert result == 0.0
+        assert not math.isnan(result)
 
     def test_custom_schedule(self):
         """Using a custom schedule overrides defaults."""
