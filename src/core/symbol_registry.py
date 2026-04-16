@@ -167,8 +167,56 @@ def _load_registry() -> dict[str, SymbolEntry]:
     return registry
 
 
-# Module-level registry — loaded once at import time
-REGISTRY: dict[str, SymbolEntry] = _load_registry()
+# F034: Lazy singleton cache. `REGISTRY` remains accessible as a module
+# attribute via the PEP 562 `__getattr__` hook below, so existing callers
+# `from src.core.symbol_registry import REGISTRY` keep working. The first
+# access triggers `_load_registry()` on demand; subsequent accesses hit
+# the cache. Tests can inject a mock via `set_registry_for_test()`.
+#
+# NOTE: The derived module-level constants below (FUTURES_REGISTRY,
+# FOREX_REGISTRY, CFD_REGISTRY, EUROPEAN_STOCKS, ASIAN_STOCKS,
+# EMERGING_STOCKS, CORRELATED_PAIRS) still force a load at import because
+# they compute from REGISTRY at module top. Converting them to lazy too is
+# a larger follow-up; for now the testability win applies only to callers
+# that import REGISTRY directly. See findings/backlog_2026-04-16.json F034.
+_REGISTRY_CACHE: dict[str, SymbolEntry] | None = None
+
+
+def get_registry() -> dict[str, SymbolEntry]:
+    """Lazy accessor for the symbol registry singleton.
+
+    Loads `data/symbol_registry.json` on first call; subsequent calls return
+    the cached dict. Prefer this over the module-level `REGISTRY` attribute
+    for new code — explicit call sites read more clearly than relying on the
+    PEP 562 import hook.
+    """
+    global _REGISTRY_CACHE
+    if _REGISTRY_CACHE is None:
+        _REGISTRY_CACHE = _load_registry()
+    return _REGISTRY_CACHE
+
+
+def set_registry_for_test(registry: dict[str, SymbolEntry] | None) -> None:
+    """Test-only singleton injection / reset.
+
+    Pass a custom dict to override the registry for the current process;
+    pass `None` to clear the cache so the next `get_registry()` re-loads
+    from disk. Production code must NOT call this.
+    """
+    global _REGISTRY_CACHE
+    _REGISTRY_CACHE = registry
+
+
+def __getattr__(name: str) -> Any:
+    """PEP 562 module-level lazy attribute hook.
+
+    Backward-compat shim so `from src.core.symbol_registry import REGISTRY`
+    continues to work without forcing the load at import time. Any other
+    attribute lookup falls through to AttributeError.
+    """
+    if name == "REGISTRY":
+        return get_registry()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # =============================================================================
@@ -184,7 +232,7 @@ def _build_correlated_pairs() -> dict[str, set[str]]:
     with MET-FUT which IS in the watchlist).
     """
     pairs: dict[str, set[str]] = {}
-    for sym, entry in REGISTRY.items():
+    for sym, entry in get_registry().items():
         if entry.correlated_with:
             pairs.setdefault(sym, set()).update(entry.correlated_with)
             # Ensure reverse mapping for symmetry
@@ -280,7 +328,8 @@ CRYPTO_FUTURES_SYMBOLS: set[str] = {"MET-FUT"}
 
 def get(symbol: str) -> SymbolEntry | None:
     """Look up a symbol in the registry."""
-    return REGISTRY.get(symbol) or REGISTRY.get(symbol.upper())
+    reg = get_registry()
+    return reg.get(symbol) or reg.get(symbol.upper())
 
 
 # =============================================================================
@@ -632,27 +681,29 @@ def get_cfd_spec(symbol: str) -> SymbolEntry | None:
 
 def get_all_futures_symbols() -> list[str]:
     """Get all registered futures symbols."""
-    return [sym for sym, e in REGISTRY.items() if e.type == "future"]
+    return [sym for sym, e in get_registry().items() if e.type == "future"]
 
 
 def get_all_forex_symbols() -> list[str]:
     """Get all registered forex symbols."""
-    return [sym for sym, e in REGISTRY.items() if e.type == "forex"]
+    return [sym for sym, e in get_registry().items() if e.type == "forex"]
 
 
 def get_all_cfd_symbols() -> list[str]:
     """Get all registered CFD index symbols."""
-    return [sym for sym, e in REGISTRY.items() if e.type == "cfd"]
+    return [sym for sym, e in get_registry().items() if e.type == "cfd"]
 
 
-# Legacy dict-style access (for callers that iterate FUTURES_REGISTRY.items())
+# Legacy dict-style access (for callers that iterate FUTURES_get_registry().items())
 FUTURES_REGISTRY: dict[str, SymbolEntry] = {
-    sym: e for sym, e in REGISTRY.items() if e.type == "future"
+    sym: e for sym, e in get_registry().items() if e.type == "future"
 }
 FOREX_REGISTRY: dict[str, SymbolEntry] = {
-    sym: e for sym, e in REGISTRY.items() if e.type == "forex"
+    sym: e for sym, e in get_registry().items() if e.type == "forex"
 }
-CFD_REGISTRY: dict[str, SymbolEntry] = {sym: e for sym, e in REGISTRY.items() if e.type == "cfd"}
+CFD_REGISTRY: dict[str, SymbolEntry] = {
+    sym: e for sym, e in get_registry().items() if e.type == "cfd"
+}
 
 
 # =============================================================================
@@ -746,22 +797,22 @@ def parse_symbol(symbol: str) -> dict[str, str]:
 
 def get_all_symbols() -> list[str]:
     """Get all registered symbol keys."""
-    return list(REGISTRY.keys())
+    return list(get_registry().keys())
 
 
 def get_symbols_by_type(sym_type: str) -> list[str]:
     """Get symbols filtered by type (stock/future/forex/cfd/crypto)."""
-    return [sym for sym, e in REGISTRY.items() if e.type == sym_type]
+    return [sym for sym, e in get_registry().items() if e.type == sym_type]
 
 
 def get_symbols_by_region(region: str) -> list[str]:
     """Get symbols filtered by region."""
-    return [sym for sym, e in REGISTRY.items() if e.region == region]
+    return [sym for sym, e in get_registry().items() if e.region == region]
 
 
 def get_symbols_by_timeframe(tf: str) -> list[str]:
     """Get symbols filtered by default timeframe."""
-    return [sym for sym, e in REGISTRY.items() if e.timeframe == tf]
+    return [sym for sym, e in get_registry().items() if e.timeframe == tf]
 
 
 # =============================================================================
@@ -771,13 +822,13 @@ def get_symbols_by_timeframe(tf: str) -> list[str]:
 # These sets contain UPPER-CASED symbols matching the old symbol_classifier.py format.
 # The old sets had 164/73/6 entries; ours are computed from the registry.
 EUROPEAN_SYMBOLS: set[str] = {
-    sym.upper() for sym, e in REGISTRY.items() if e.region == "european" and e.type == "stock"
+    sym.upper() for sym, e in get_registry().items() if e.region == "european" and e.type == "stock"
 }
 ASIAN_SYMBOLS: set[str] = {
-    sym.upper() for sym, e in REGISTRY.items() if e.region == "asian" and e.type == "stock"
+    sym.upper() for sym, e in get_registry().items() if e.region == "asian" and e.type == "stock"
 }
 EMERGING_SYMBOLS: set[str] = {
-    sym.upper() for sym, e in REGISTRY.items() if e.region == "emerging" and e.type == "stock"
+    sym.upper() for sym, e in get_registry().items() if e.region == "emerging" and e.type == "stock"
 }
 
 # Alias used in symbol_utils.py

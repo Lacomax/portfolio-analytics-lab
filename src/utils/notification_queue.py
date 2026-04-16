@@ -4,6 +4,29 @@ Telegram Notification Queue - Shared between paper_trader_v3 and telegram_daemon
 
 This module provides a file-based queue for proactive notifications.
 paper_trader_v3 writes notifications, telegram_daemon reads and sends them.
+
+Locking convention (F056) -- notification_queue owns its own FileLock
+(`_get_lock()`, a lock file at NOTIFICATION_FILE.with_suffix(".json.lock")).
+To prevent double-lock on the same path:
+
+- Read-modify-write sequences over NOTIFICATION_FILE (`add_notification`,
+  `get_pending_notifications`) hold `_get_lock()` across the whole operation
+  and use RAW I/O (Path.read_text / write_text / json.loads) plus
+  `atomic_write_json` INSIDE the held lock. `atomic_write_json` does NOT
+  acquire its own lock, so nesting is safe. Do NOT use `safe_read_json` /
+  `safe_write_json` here -- those acquire a FileLock on the same path and
+  would deadlock.
+
+- Read-modify-write sequences over UNSENT_FILE (`get_unsent_notifications`)
+  follow the same rule (raw I/O under `_get_lock()`).
+
+- Simple append-only operations on UNSENT_FILE (`persist_unsent_notification`)
+  use `safe_read_json` + `safe_write_json`, each of which handles its own
+  FileLock internally. These operations do NOT hold `_get_lock()`.
+
+If you extend this module, pick the appropriate strategy based on whether
+the operation is a simple append (safe_*) or a read-modify-write sequence
+that needs to be atomic as a whole (raw I/O under `_get_lock()`).
 """
 
 import json

@@ -250,6 +250,15 @@ class IBKRConnector:
         # Create fresh IB instance
         if self.ib is None:
             self.ib = IB()
+            # F042: bug #29 fixed qualifyContracts only (via a per-call timeout
+            # override that reverts). Hot-path calls ib.portfolio(), placeOrder,
+            # reqCurrentTime still ran with the default RequestTimeout=0
+            # (infinite) and could hang main loop on `secdefil` outage. Set a
+            # 30s persistent timeout covering ALL synchronous requests.
+            # Event-based subscriptions (tickers, orderStatus streaming) are
+            # unaffected per ib_async docs — RequestTimeout applies to
+            # `run_until_done` helpers and blocking one-shot requests only.
+            self.ib.RequestTimeout = 30
             self.ib.connectedEvent += self._on_connected
             self.ib.disconnectedEvent += self._on_disconnected
             self.ib.errorEvent += self._on_error
