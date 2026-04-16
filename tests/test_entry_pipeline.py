@@ -1016,6 +1016,63 @@ class TestGetDynamicRR:
 class TestEnterPosition:
     """Tests for enter_position."""
 
+    def test_smart_sizing_rounds_stock_shares_to_int(self):
+        """F006: SMART sizing on stock must int()-cast shares before persisting.
+
+        Regression: calculate_smart_size returns float (base * {0.25, 0.5,
+        0.75, 1.0}). Without int() cast, paper stores 12.75 shares while the
+        IB executor casts to 12 in _execute_entry -- persistent <1 share
+        paper-IB desync on every smart/carver stock entry.
+        """
+        pipeline = _make_pipeline()
+        portfolio = Portfolio("SMART", initial_capital=10000.0)
+        signal = _make_signal(
+            symbol="AAPL",
+            entry_price=50.0,
+            stop_loss=48.0,
+            target=55.0,
+            shares=5,
+            atr=2.0,
+            score=60,
+        )
+        with (
+            patch("src.paper_trading.entry_pipeline.calculate_smart_size", return_value=5.75),
+            patch("src.paper_trading.entry_pipeline.add_entry_notification"),
+        ):
+            result = pipeline.enter_position(portfolio, signal, use_smart_sizing=True)
+        assert result is True
+        pos = portfolio.positions["AAPL"]
+        # Position.shares is typed float, so check integer VALUE not type
+        assert pos.shares == int(pos.shares), (
+            f"SMART-sized stock shares must be integer-valued, got fractional {pos.shares}"
+        )
+        assert pos.shares == 5, f"Expected int(5.75)=5, got {pos.shares}"
+
+    def test_carver_sizing_rounds_stock_shares_to_int(self):
+        """F006: CARVER sizing on stock must int()-cast shares before persisting."""
+        pipeline = _make_pipeline()
+        portfolio = Portfolio("CARVER", initial_capital=10000.0)
+        signal = _make_signal(
+            symbol="AAPL",
+            entry_price=50.0,
+            stop_loss=48.0,
+            target=55.0,
+            shares=5,
+            atr=2.0,
+            score=60,
+        )
+        with (
+            patch("src.paper_trading.entry_pipeline.calculate_carver_size", return_value=5.75),
+            patch("src.paper_trading.entry_pipeline.add_entry_notification"),
+        ):
+            result = pipeline.enter_position(portfolio, signal, use_carver_sizing=True)
+        assert result is True
+        pos = portfolio.positions["AAPL"]
+        assert pos.shares == int(pos.shares), (
+            f"CARVER-sized stock shares must be integer-valued, got fractional {pos.shares}"
+        )
+        assert pos.shares == 5, f"Expected int(5.75)=5, got {pos.shares}"
+
     def test_valid_stock_entry(self):
         """Valid stock signal creates a position and deducts cash."""
         pipeline = _make_pipeline()

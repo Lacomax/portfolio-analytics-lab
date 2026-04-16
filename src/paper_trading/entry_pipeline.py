@@ -925,6 +925,11 @@ class EntryPipeline:
         # A5: Dynamic position sizing for SMART portfolio
         if use_smart_sizing and not is_futures_sym and not is_forex_sym and not is_cfd_sym:
             shares = calculate_smart_size(shares, score, self.config)
+            # F006: SMART returns float (base * {0.25, 0.5, 0.75, 1.0}); stocks/ETFs
+            # must round to int to match IB executor's int() cast (bug #6 pattern).
+            # Crypto keeps fractional.
+            if not is_crypto(symbol):
+                shares = float(int(shares))
 
         # CARVER: ATR-based volatility targeting + Kelly + Transition states
         if (
@@ -945,6 +950,9 @@ class EntryPipeline:
                 self.config,
                 transition_mult,
             )
+            # F006: CARVER returns float; stocks/ETFs must match IB's int() cast.
+            if not is_crypto(symbol):
+                shares = float(int(shares))
             if shares <= 0:
                 self.last_reject_reason = (
                     f"CARVER sizing=0 shares (equity=${equity:.0f}, "
