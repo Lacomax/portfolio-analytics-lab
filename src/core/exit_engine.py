@@ -25,6 +25,7 @@ Design:
     - Side effects (Telegram, logging, state save) handled by caller
 """
 
+import math
 from datetime import UTC, datetime
 
 from src.core.commission import calculate_commission
@@ -77,7 +78,9 @@ def evaluate_exit(
     ec = config.exit
 
     # --- Guard: reject invalid prices (bad data / API failure) ---
-    if current_price <= 0:
+    # IEEE 754: NaN <= 0 returns False, so NaN bypasses a plain <= 0 check
+    # and corrupts position tracking via update_price_tracking.
+    if math.isnan(current_price) or current_price <= 0:
         return ExitDecision(should_exit=False)
 
     # --- Update price tracking ---

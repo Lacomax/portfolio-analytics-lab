@@ -5,6 +5,7 @@ Covers: stop loss, trailing stop, breakeven, tiered trailing, target exit,
 time exit (crypto 24h, SMART 48h), partial exit (SMART A1).
 """
 
+import math
 from datetime import datetime, timedelta
 
 from src.core.exit_engine import (
@@ -616,6 +617,30 @@ class TestErrorPaths:
         config = make_config()
         result = evaluate_exit(p, -10.0, config)
         assert not result.should_exit
+
+    def test_nan_price_returns_no_exit_and_does_not_corrupt_position(self):
+        """F001: NaN current_price must be rejected BEFORE update_price_tracking.
+
+        IEEE 754 makes `NaN <= 0` return False, so a plain `<= 0` guard lets
+        NaN through. Then update_price_tracking sets current_price=NaN and the
+        stop/target checks return False for every comparison, silently skipping
+        exit evaluation while corrupting tracked state.
+        """
+        p = make_position(stop_loss=95.0)
+        config = make_config()
+        # Seed valid tracking state so we can detect corruption
+        p.current_price = 100.0
+        p.highest_price = 100.0
+        p.lowest_price = 100.0
+
+        result = evaluate_exit(p, float("nan"), config)
+
+        assert not result.should_exit
+        # Position state MUST NOT be corrupted by the NaN call
+        assert not math.isnan(p.current_price), "NaN price leaked into position.current_price"
+        assert p.current_price == 100.0
+        assert not math.isnan(p.highest_price)
+        assert not math.isnan(p.lowest_price)
 
     def test_zero_entry_price_breakeven_uses_base_pct(self):
         """Position with entry_price=0 returns base breakeven (no division error)."""
