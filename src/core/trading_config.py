@@ -426,6 +426,14 @@ class TradingConfig:
     Contains ALL parameters needed by the trading engine, exit engine,
     entry filters, and position sizers.
 
+    Scope (F055): TradingConfig intentionally does NOT carry
+    ``circuit_breakers``. That section of config.yaml is loaded by the
+    ``Config`` class (``src/config/loader.py``) and consumed directly by
+    ``CircuitBreakerManager``. If a backtest needs to simulate circuit
+    breaker halts, it must construct a ``Config`` / ``CircuitBreakerConfig``
+    pair separately rather than expecting ``TradingConfig.from_overrides``
+    to expose them.
+
     Usage:
         # Production
         config = TradingConfig.from_config_yaml()

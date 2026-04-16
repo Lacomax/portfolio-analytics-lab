@@ -319,8 +319,12 @@ class CircuitBreakerManager:
                 )
 
         # 3. Max drawdown check (disabled by default - B5 handles per-portfolio)
-        if getattr(self.config, "check_max_drawdown", False) and self.state.peak_equity > 0:
-            drawdown_pct = ((self.state.peak_equity - equity) / self.state.peak_equity) * 100
+        # F008: Reference is initial_capital, NOT peak_equity. A winning streak
+        # that lifted peak to 1.5x should NOT trigger halt on a normal drawdown
+        # back toward initial (bug #57 pattern, already fixed in paper_trading
+        # via get_realized_equity v3.118.0).
+        if getattr(self.config, "check_max_drawdown", False) and self._initial_capital > 0:
+            drawdown_pct = ((self._initial_capital - equity) / self._initial_capital) * 100
             if drawdown_pct >= self.config.max_drawdown_pct:
                 return self._trip_breaker(
                     BreakerType.MAX_DRAWDOWN,
@@ -514,11 +518,17 @@ class CircuitBreakerManager:
         """
         Manually reset all circuit breakers.
 
-        Use after max drawdown halt or to clear any halt state.
+        Use after max drawdown halt or to clear any halt state. The passed
+        equity becomes the new baseline for *all* breakers, including the
+        F008 initial_capital reference for max_drawdown — otherwise a post-DD
+        reset would immediately re-halt on the next check.
         """
         self.state.day_start_equity = equity
         self.state.week_start_equity = equity
         self.state.peak_equity = equity
+        # F008: re-anchor the drawdown baseline so the next check_all at
+        # `equity` does not report a drawdown vs the original initial_capital.
+        self._initial_capital = equity
         self.state.day_start_timestamp = datetime.now(tz=UTC)
         self.state.week_start_timestamp = datetime.now(tz=UTC)
         self._clear_halt()
@@ -545,8 +555,9 @@ class CircuitBreakerManager:
             ) * 100
 
         drawdown = 0.0
-        if self.state.peak_equity > 0:
-            drawdown = ((self.state.peak_equity - equity) / self.state.peak_equity) * 100
+        # F008: same reference semantics as check_all — drawdown vs initial_capital
+        if self._initial_capital > 0:
+            drawdown = ((self._initial_capital - equity) / self._initial_capital) * 100
 
         heat = self._calculate_portfolio_heat(equity, positions)
 

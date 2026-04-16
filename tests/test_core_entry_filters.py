@@ -350,10 +350,21 @@ class TestCheckVolume:
         assert not ok
         assert ratio == pytest.approx(0.5)
 
-    def test_volume_insufficient_data(self):
+    def test_volume_insufficient_bars_fails_closed(self):
+        """F027: DataFrame with fewer bars than volume_avg_bars fails closed
+        (bug-prevention #12). Previously this returned (True, 1.0) which let
+        fresh listings through without volume verification."""
         df = pd.DataFrame({"volume": [1000, 2000]})
         ok, ratio = check_volume(df, 1.3, 21)
-        assert ok  # Not enough data → passes
+        assert not ok
+        assert ratio == 0.0
+
+    def test_volume_none_df_skips_filter(self):
+        """F027: None DataFrame means caller explicitly skipped volume fetch
+        (not a data failure). Pass-through preserved."""
+        ok, ratio = check_volume(None, 1.3, 21)
+        assert ok
+        assert ratio == 1.0
 
 
 # =============================================================================
@@ -449,8 +460,11 @@ class TestCanEnterSmart:
         signal = make_signal(symbol="AAPL")
         snap = make_snapshot()
         config = make_config()
-        # Downtrending bars → momentum fails for long
-        df = pd.DataFrame({"close": [102.0, 101.0, 100.0], "volume": [1000] * 3})
+        # F027: provide 21+ bars so volume fail-close doesn't block the test.
+        closes = [100.0 + i * 0.5 for i in range(25)]
+        # Last bar = 2000 / avg of prior 20 = 1000 -> ratio 2.0 > 1.3x threshold
+        volumes = [1000] * 24 + [2000]
+        df = pd.DataFrame({"close": closes, "volume": volumes})
         result = can_enter_smart(signal, snap, config, df=df)
         # A2 is disabled by default (momentum_bars=0 in SmartConfig), so passes
         assert result.can_enter

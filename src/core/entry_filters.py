@@ -518,8 +518,16 @@ def check_volume(
     Returns:
         (True, volume_ratio) if volume OK, or (False, volume_ratio) if too low
     """
-    if df is None or len(df) < volume_avg_bars:
-        return True, 1.0  # Not enough data, don't filter
+    if df is None:
+        # Caller did not provide OHLCV data (intentional skip); don't filter.
+        return True, 1.0
+    if len(df) < volume_avg_bars:
+        # F027: fail-close per bug-prevention #12. Data WAS fetched but is
+        # too short to verify volume is above its N-bar average — reject
+        # rather than silently pass. Fresh listings are blocked until they
+        # accumulate volume_avg_bars (21) of history; acceptable trade-off
+        # vs trading illiquid newly-listed symbols without protection.
+        return False, 0.0
 
     vol_col = "volume" if "volume" in df.columns else "Volume"
     avg_volume = df[vol_col].iloc[-volume_avg_bars:-1].mean()

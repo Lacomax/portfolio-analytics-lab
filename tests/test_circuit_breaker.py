@@ -688,6 +688,33 @@ class TestCircuitBreakerManager:
 
             assert manager.state.day_start_equity == 10000.0
 
+    def test_max_drawdown_references_initial_capital_not_peak(self):
+        """F008: Drawdown halt must compare equity to initial_capital, not peak.
+
+        Regression: a winning streak that lifted peak to 1.5x initial should
+        NOT trigger MAX_DRAWDOWN halt on a normal correction back toward
+        initial. bug #57 pattern; paper_trading fixed in v3.118.0 via
+        get_realized_equity — circuit_breaker.py had to be brought in line.
+        """
+        # Isolate max_drawdown check (disable daily/weekly which would trip first)
+        cfg = MockCircuitBreakerConfig(
+            check_max_drawdown=True,
+            check_vix=False,
+            check_heat=False,
+        )
+        cfg.max_drawdown_pct = 10.0
+        mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
+        # Simulate session run-up: peak advances to 15000
+        mgr.check_all(equity=15000.0, vix=20.0, positions={})
+        assert mgr.state.peak_equity == 15000.0
+        # Correction to 9500: drop of ($15K-$9.5K)/$15K = 36.7% vs peak
+        # But drop vs initial is ($10K-$9.5K)/$10K = 5%, BELOW 10% threshold
+        can_trade, reason = mgr.check_all(equity=9500.0, vix=20.0, positions={})
+        assert can_trade is True, (
+            f"5% below initial should NOT halt (was {reason}). "
+            "Old peak-based formula would have halted at 36.7%."
+        )
+
     def test_peak_equity_sanity_cap_uses_initial_capital_not_current_peak(self, config):
         """F009: Sanity cap must reference initial_capital, not state.peak_equity.
 
@@ -847,19 +874,27 @@ class TestMaxDrawdownBreaker:
         assert mgr.state.halted_until is None  # No auto-resume
 
     def test_requires_manual_reset(self):
-        cfg = MockCircuitBreakerConfig(check_max_drawdown=True, check_vix=False, check_heat=False)
+        # F008: isolate max_drawdown (drops trip daily_loss first at 2% if enabled).
+        cfg = MockCircuitBreakerConfig(
+            check_max_drawdown=True,
+            check_daily_loss=False,
+            check_weekly_loss=False,
+            check_vix=False,
+            check_heat=False,
+        )
         mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
+        # Drawdown is vs initial_capital (10000). 8500 = 15% below initial.
         mgr.check_all(equity=12000.0, vix=20.0, positions={})
-        mgr.check_all(equity=10000.0, vix=20.0, positions={})  # 16.7% DD
+        mgr.check_all(equity=8500.0, vix=20.0, positions={})
 
         # Still halted
-        can_trade, _ = mgr.check_all(equity=10000.0, vix=20.0, positions={})
+        can_trade, _ = mgr.check_all(equity=8500.0, vix=20.0, positions={})
         assert can_trade is False
 
-        # Manual reset
-        mgr.manual_reset(equity=10000.0)
-        can_trade, _ = mgr.check_all(equity=10000.0, vix=20.0, positions={})
+        # Manual reset (resume at 8500 — reset re-anchors reference)
+        mgr.manual_reset(equity=8500.0)
+        can_trade, _ = mgr.check_all(equity=8500.0, vix=20.0, positions={})
         assert can_trade is True
 
     def test_drawdown_exactly_at_threshold(self):
@@ -1444,18 +1479,28 @@ class TestManualResetExpanded:
         assert manager.state.day_start_equity == 9000.0
         assert manager.state.week_start_equity == 9000.0
 
-    def test_manual_reset_allows_trading_again(self, all_checks_manager):
+    def test_manual_reset_allows_trading_again(self):
         """After manual reset, trading should resume."""
-        # Trip max drawdown
-        all_checks_manager.check_all(equity=12000.0, vix=20.0, positions={})
-        all_checks_manager.check_all(equity=10000.0, vix=20.0, positions={})
+        # F008: isolate max_drawdown (other breakers would trip at smaller drops).
+        cfg = MockCircuitBreakerConfig(
+            check_max_drawdown=True,
+            check_daily_loss=False,
+            check_weekly_loss=False,
+            check_vix=False,
+            check_heat=False,
+        )
+        mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0)
 
-        can_trade, _ = all_checks_manager.check_all(equity=10000.0, vix=20.0, positions={})
+        # Trip max drawdown: 8500 = 15% below initial (>10% threshold)
+        mgr.check_all(equity=12000.0, vix=20.0, positions={})
+        mgr.check_all(equity=8500.0, vix=20.0, positions={})
+
+        can_trade, _ = mgr.check_all(equity=8500.0, vix=20.0, positions={})
         assert can_trade is False
 
-        all_checks_manager.manual_reset(equity=10000.0)
+        mgr.manual_reset(equity=8500.0)
 
-        can_trade, _ = all_checks_manager.check_all(equity=10000.0, vix=20.0, positions={})
+        can_trade, _ = mgr.check_all(equity=8500.0, vix=20.0, positions={})
         assert can_trade is True
 
 
@@ -1669,15 +1714,19 @@ class TestCircuitBreakerIntegration:
 
     def test_recovery_from_max_drawdown(self):
         """Test manual reset after max drawdown halt."""
-        config = MockCircuitBreakerConfig()
-        config.check_max_drawdown = True
+        # F008: isolate max_drawdown; other breakers would trip first at 2%.
+        config = MockCircuitBreakerConfig(
+            check_max_drawdown=True,
+            check_daily_loss=False,
+            check_weekly_loss=False,
+        )
         manager = CircuitBreakerManager(config=config, initial_capital=10000.0)
 
-        # Hit max drawdown
-        manager.check_all(equity=11000.0, vix=20.0, positions={})  # New peak
-        manager.check_all(equity=9000.0, vix=20.0, positions={})  # 18% drawdown
+        # 8500 = 15% DD vs initial_capital (above 10% threshold).
+        manager.check_all(equity=11000.0, vix=20.0, positions={})
+        manager.check_all(equity=8500.0, vix=20.0, positions={})
 
-        can_trade, reason = manager.check_all(equity=9000.0, vix=20.0, positions={})
+        can_trade, reason = manager.check_all(equity=8500.0, vix=20.0, positions={})
         assert can_trade is False
         assert "manual reset" in reason.lower()
 
