@@ -733,6 +733,25 @@ class TestErrorPaths:
             regime, details = detector.get_trend_regime(df)
         assert regime == TrendRegime.SIDEWAYS
 
+    def test_nan_vix_returns_default_vix_level(self):
+        """F007: NaN last close on VIX must fall back to DEFAULT_VIX_LEVEL.
+
+        Regression: `_get_vix_level` returned `float(data['Close'].iloc[-1])`
+        without isna guard. A NaN VIX poisons downstream comparisons
+        (`vix >= VIX_HIGH` is False for NaN -- IEEE 754), silently bypassing
+        the EXTREME volatility regime AND the VIX halt circuit breaker.
+        """
+        from src.regime.market_regime import DEFAULT_VIX_LEVEL
+
+        detector = MarketRegimeDetector()
+        # Mock run_with_timeout to return a DataFrame whose last Close is NaN
+        df = pd.DataFrame({"Close": [20.0, 22.0, float("nan")]})
+        with patch("src.regime.market_regime.run_with_timeout", return_value=df):
+            vix = detector._get_vix_level()
+        assert vix == pytest.approx(float(DEFAULT_VIX_LEVEL))
+        # Explicit: must not be NaN
+        assert not np.isnan(vix)
+
     def test_sector_detector_empty_dataframe_returns_sideways(self):
         """SectorRegimeDetector with empty DataFrame returns SIDEWAYS."""
         detector = SectorRegimeDetector()

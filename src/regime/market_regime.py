@@ -163,7 +163,14 @@ class MarketRegimeDetector:
                 label="VIX history",
             )
             if data is not None and not data.empty and len(data) >= 1:
-                return float(data["Close"].iloc[-1])
+                last_close = data["Close"].iloc[-1]
+                # F007: NaN VIX would poison downstream comparisons
+                # (`vix >= VIX_HIGH` returns False for NaN under IEEE 754),
+                # silently bypassing EXTREME regime AND the VIX halt circuit
+                # breaker. Fall back to DEFAULT_VIX_LEVEL on NaN.
+                if pd.isna(last_close):
+                    return float(DEFAULT_VIX_LEVEL)
+                return float(last_close)
             return float(DEFAULT_VIX_LEVEL)
         except Exception as e:
             logger.error(f"Error fetching VIX: {e}")
