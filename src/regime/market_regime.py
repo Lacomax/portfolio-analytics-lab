@@ -252,10 +252,26 @@ class MarketRegimeDetector:
                 return (above_sma50 / total) * 100 if total > 0 else 50.0
             except Exception as e:
                 logger.warning(f"Batch download failed, falling back to sequential: {e}")
-                # Fallback to sequential (slow but reliable)
+                # Fallback to sequential (slow but reliable).
+                # F012: Cap total wall-clock time to avoid stalling the main
+                # loop for up to ~12 min (24 symbols * 30s) when Yahoo is
+                # rate-limited. Heartbeat writers will stale in the meantime
+                # (bug #22 pattern).
+                import time as _time_mod
+
+                budget_seconds = 90.0
                 above_sma50 = 0
                 total = 0
+                start = _time_mod.monotonic()
                 for symbol in symbols:
+                    if _time_mod.monotonic() - start > budget_seconds:
+                        logger.warning(
+                            "Breadth fallback budget (%.0fs) exhausted after %d/%d symbols",
+                            budget_seconds,
+                            total,
+                            len(symbols),
+                        )
+                        break
                     try:
                         df = run_with_timeout(
                             lambda s=symbol: yf.Ticker(s).history(period="60d"),
