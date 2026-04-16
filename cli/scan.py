@@ -256,7 +256,7 @@ def scan_market(
 def scan_simple(
     symbols: list[str] | None = None,
     min_score: float = 15,
-    _show_quotes: bool = False,
+    show_quotes: bool = False,  # noqa: ARG001 - public kwarg dispatched by main; reserved for future quote panel
     as_json: bool = False,
 ) -> list[dict]:
     """Simple signal scan."""

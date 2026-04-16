@@ -4,7 +4,10 @@ Tests for CLI tool pure functions.
 Tests pure functions from:
     - cli/stats.py — classify_symbol, calc_stats, calc_region_stats
     - cli/status.py — get_market_status (mocked)
+    - cli/scan.py — scan_simple signature compatibility
 """
+
+import inspect
 
 import pytest
 
@@ -152,3 +155,29 @@ class TestCalcRegionStats:
         assert result["losses"] == 1
         assert result["longs"] == 1
         assert result["shorts"] == 1
+
+
+# =============================================================================
+# scan_simple signature (cli/scan.py)
+# =============================================================================
+
+
+class TestScanSimpleSignature:
+    """F010: scan_simple must accept show_quotes= keyword (not _show_quotes=)."""
+
+    def test_accepts_show_quotes_keyword(self):
+        """Regression: main() dispatch calls scan_simple(show_quotes=...); the
+        function signature must match or the `simple` scan mode dies at call
+        time with TypeError."""
+        from cli.scan import scan_simple
+
+        sig = inspect.signature(scan_simple)
+        params = sig.parameters
+        assert "show_quotes" in params, (
+            f"scan_simple must accept show_quotes= keyword (main dispatches it). "
+            f"Got params: {list(params)}"
+        )
+        assert "_show_quotes" not in params, (
+            "scan_simple must not expose _show_quotes (ARG002 auto-rename). "
+            "Rename back with # noqa: ARG002 if the value is intentionally unused."
+        )
