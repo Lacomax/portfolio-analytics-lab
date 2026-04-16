@@ -653,6 +653,16 @@ class IBExecutor:
                     order_ids=None,
                     error=f"TSE min lot 100, got {qty} for {symbol}",
                 )
+            # F005: HKEX (.HK) most stocks use 1000-share board lots (IB Error 10318/388)
+            if symbol.endswith(".HK") and qty < 1000:
+                return ExecutorResult(
+                    success=False,
+                    fill_price=None,
+                    fill_shares=None,
+                    commission=0.0,
+                    order_ids=None,
+                    error=f"HKEX min lot 1000, got {qty} for {symbol}",
+                )
 
             order = MarketOrder(action=action, totalQuantity=qty)
             order.tif = "GTC"

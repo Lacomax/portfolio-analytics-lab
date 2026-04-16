@@ -469,6 +469,33 @@ class TestIBExecutorEntryIntegration:
         assert result.fill_price == 150.0
         executor._connector.ib.placeOrder.assert_not_called()
 
+    def test_execute_entry_rejects_hkex_below_1000_shares(self) -> None:
+        """F005: HKEX (.HK) requires 1000-share board lots (IB Error 10318/388).
+
+        Regression: pre-unification src/ib_live/entry_executor.py checked both
+        .T and .HK board lots; unified IBExecutor only checks .T, letting
+        0700.HK / 9988.HK orders of 100-999 shares reach IB and bounce.
+        """
+        mock_contract = MagicMock()
+        mock_contract.secType = "STK"
+        executor = _make_executor(contract_cache={"0700.HK": mock_contract})
+
+        signal: dict[str, object] = {"symbol": "0700.HK", "score": 55}
+        result = executor._execute_entry(
+            "0700.HK",
+            "long",
+            500,  # below HKEX 1000-share board lot
+            400.0,
+            390.0,
+            420.0,
+            signal,
+        )
+        assert result.success is False
+        assert result.error is not None
+        assert "HKEX" in result.error or "1000" in result.error or "lot" in result.error.lower()
+        # Ensure no order reached IB
+        executor._connector.ib.placeOrder.assert_not_called()
+
     def test_execute_entry_short_direction(self) -> None:
         """Verify short direction uses SELL action."""
         mock_contract = MagicMock()

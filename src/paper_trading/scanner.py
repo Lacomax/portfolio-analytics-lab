@@ -693,6 +693,11 @@ class Scanner:
                                     shares = max(100, (shares // 100) * 100)
                                     if shares * price_usd > max_position:
                                         shares = 0  # One board lot exceeds max position
+                                # F005: HKEX (.HK) requires 1000-share board lots (IB Error 10318/388)
+                                elif symbol.endswith(".HK") and shares > 0:
+                                    shares = max(1000, (shares // 1000) * 1000)
+                                    if shares * price_usd > max_position:
+                                        shares = 0  # One board lot exceeds max position
                                 signal["shares"] = (
                                     shares if shares >= (0.01 if is_crypto_sym else 1) else 0
                                 )
