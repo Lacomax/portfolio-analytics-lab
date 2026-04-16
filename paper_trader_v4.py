@@ -1128,6 +1128,8 @@ class PaperTraderV4:
             # server reset window to prevent "Unrecognized Username" auth loop.
             # TWS disconnects ~04:30-06:30 CET; API connection during re-login
             # interferes with TWS authentication (IBC issue #251).
+            # Bug #66: TWS reset can extend to ~07:20. Use 04:00-06:59 hard window
+            # plus 1100-cooldown (5min) to avoid reconnecting during instability.
             in_reset_window = False
             if self._ib_executor is not None:
                 from zoneinfo import ZoneInfo
@@ -1153,6 +1155,11 @@ class PaperTraderV4:
                     self._nightly_disconnect_notified = False
 
             # IB auto-reconnect check (once per cycle, skip during reset window)
+            # Bug #66: ensure_connected() has built-in 1100 cooldown (5 min) to
+            # avoid reconnecting during TWS instability post-reset. The cooldown
+            # lives in the connector so ALL callers (here + IB entry dispatch)
+            # respect it. If cooldown is active, ensure_connected() returns False
+            # immediately without blocking.
             if self._ib_executor is not None and not in_reset_window:
                 was_connected = self._ib_executor.is_connected
                 now_connected = self._ib_executor.ensure_connected()

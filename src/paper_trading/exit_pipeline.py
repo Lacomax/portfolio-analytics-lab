@@ -124,6 +124,13 @@ class ExitPipeline:
         ):
             return
 
+        # Bug #66: Skip IB stop sync if connection is down.
+        # During TWS instability, is_connected can flip rapidly.
+        # modify_stop() has its own guard, but checking here avoids
+        # unnecessary log noise from the OrderManager.
+        if not self._ib_executor.is_connected:
+            return
+
         current_ib_stop = position.ib_execution.get("current_stop", 0.0)
         if abs(position.stop_loss - current_ib_stop) > 0.01:
             success = self._ib_executor.modify_stop(symbol, position.stop_loss)

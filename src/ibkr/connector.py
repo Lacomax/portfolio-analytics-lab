@@ -188,6 +188,10 @@ class IBKRConnector:
         self._needs_reconnect: bool = False
         # Data-loss awareness: 1101 = data lost, 1102 = data maintained
         self._data_lost_on_reconnect: bool = False
+        # Bug #66: Timestamp of last Error 1100 — used by callers to enforce
+        # a cooldown before reconnecting (TWS server reset can cause rapid
+        # 1100 cycling for 5-10 min after the nightly window ends).
+        self._last_error_1100_time: float = 0.0
 
         # PnL streaming (reqPnL)
         self._pnl_callback: Callable[..., None] | None = None
@@ -473,7 +477,7 @@ class IBKRConnector:
             logger.warning(f"[WARN] Heartbeat error: {e}")
             return False
 
-    def ensure_connected(self) -> bool:
+    def ensure_connected(self, cooldown_seconds: float = 300.0) -> bool:
         """
         Ensure connection is alive, reconnect if needed.
 
@@ -482,6 +486,15 @@ class IBKRConnector:
         ib_async event loop callback (where blocking reconnect is not
         possible).
 
+        Bug #66: After Error 1100 (TWS connectivity lost), enforces a
+        cooldown before attempting reconnection. TWS server resets can
+        cause rapid 1100 cycling for 5-10 min; reconnecting during this
+        window leads to unstable connections and potential main loop hangs.
+
+        Args:
+            cooldown_seconds: Minimum seconds to wait after last 1100 before
+                reconnecting. Default 300s (5 min). Callers can override.
+
         Returns:
             True if connected (or reconnected successfully)
         """
@@ -489,8 +502,26 @@ class IBKRConnector:
 
         # Check deferred reconnect flag from _on_error() callback
         if self._needs_reconnect:
+            # Bug #66: Enforce cooldown after Error 1100 to let TWS stabilize.
+            # Without this, reconnecting into an unstable TWS causes rapid
+            # connect/disconnect cycling that can deadlock the main loop.
+            since_last_1100 = time.time() - self._last_error_1100_time
+            if self._last_error_1100_time > 0 and since_last_1100 < cooldown_seconds:
+                remaining = cooldown_seconds - since_last_1100
+                logger.info(
+                    "[RECONNECT] Error 1100 cooldown: %.0fs remaining (%.0fs/%.0fs elapsed). "
+                    "Skipping reconnect this cycle.",
+                    remaining,
+                    since_last_1100,
+                    cooldown_seconds,
+                )
+                # DON'T clear _needs_reconnect — retry next cycle
+                return False
+
             logger.warning("[RECONNECT] Deferred reconnect flag set — forcing reconnection...")
             self._needs_reconnect = False
+            # Clear the 1100 timestamp now that we're attempting reconnection
+            self._last_error_1100_time = 0.0
             # Fall through to the reconnect logic below
 
         # First check if connection is alive
@@ -1074,6 +1105,9 @@ class IBKRConnector:
             self._needs_reconnect = True
             # 1101 = data lost (must re-verify orders), 1100/504 = assume data lost
             self._data_lost_on_reconnect = errorCode in (1101, 504)
+            # Bug #66: Track last 1100 time for cooldown enforcement
+            if errorCode == 1100:
+                self._last_error_1100_time = time.time()
             logger.error(
                 "Critical error %d detected — deferred reconnect "
                 "flag set (data_lost=%s, will reconnect on next ensure_connected())",

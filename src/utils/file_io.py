@@ -19,7 +19,7 @@ Usage:
 import json
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -43,7 +43,7 @@ except ImportError:
 
 
 @contextmanager
-def safe_file_lock(path: str | Path, timeout: float = 10.0) -> Iterator[Any]:
+def safe_file_lock(path: str | Path, timeout: float = 10.0) -> Generator[Any]:
     """
     Context manager for safe file locking with timeout.
 

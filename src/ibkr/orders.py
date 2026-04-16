@@ -1088,11 +1088,25 @@ class OrderManager:
             if new_stop_price is not None:
                 order.auxPrice = round_to_tick_size(new_stop_price, tick_size) or new_stop_price
 
+            # Bug #66: Guard against stale/disconnected IB object.
+            # After reconnection, OrderManager.ib may reference the OLD
+            # IB instance. placeOrder() on a dead socket can block, and
+            # ib.sleep() on a stopped event loop can hang the main thread.
+            if not self.ib.isConnected():
+                logger.warning(
+                    "Order %d modify skipped — IB not connected (stale reference?)",
+                    order_id,
+                )
+                return False
+
             # Re-enviar orden modificada
             self.ib.placeOrder(trade.contract, order)
 
             # Allow time for IB async validation (50-200ms typical, up to 1s under load)
-            self.ib.sleep(1.0)
+            # Bug #66: Re-check connection before sleep — 1100 can fire between
+            # placeOrder and sleep, leaving ib.sleep() on a dying event loop.
+            if self.ib.isConnected():
+                self.ib.sleep(1.0)
 
             # Verify modification was accepted
             if trade.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled"):
@@ -1124,6 +1138,11 @@ class OrderManager:
         try:
             if order_id not in self.active_orders:
                 logger.warning(f"TRAIL order {order_id} not in active orders")
+                return False
+
+            # Bug #66: Guard against stale IB reference (same as modify_order)
+            if not self.ib.isConnected():
+                logger.warning("TRAIL order %d modify skipped — IB not connected", order_id)
                 return False
 
             trade = self.active_orders[order_id]

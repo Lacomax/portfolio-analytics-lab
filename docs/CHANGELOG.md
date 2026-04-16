@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.128.0 (2026-04-16) — Fix main loop hang during TWS server reset
+
+### Fixed
+- **Main loop hang after TWS nightly reset (Bug #66)**: TWS server reset can extend to ~07:20 CET, past the bot's 04-07 nightly window. Reconnecting during TWS instability caused rapid Error 1100 cycling (connect→1100→reconnect→1100 every ~30s), deadlocking the main trading loop while IB callbacks continued on the event loop thread. Process appeared alive (PID, updatePortfolio events) but no scan cycles, entries, or exits ran.
+- **5-minute cooldown after Error 1100**: `ensure_connected()` now enforces a 300s cooldown after the last Error 1100 before attempting reconnection. Returns False immediately during cooldown to prevent blocking the main thread with futile retry attempts.
+- **Stale IB reference guard in OrderManager**: `modify_order()` and `modify_trailing_amount()` now check `ib.isConnected()` before `placeOrder()` and `ib.sleep()`. After reconnection creates a new `IB()` instance, the OrderManager's reference to the old instance could hang on a dead event loop.
+- **Connection guard in `_sync_ib_stop()`**: Exit pipeline's trailing stop sync now checks `is_connected` before calling `modify_stop()`, preventing unnecessary IB calls during disconnection.
+
+### Files
+- `src/ibkr/connector.py` (1100 cooldown timestamp + `ensure_connected()` cooldown logic)
+- `src/ibkr/orders.py` (`isConnected()` guard in `modify_order()` + `modify_trailing_amount()`)
+- `src/paper_trading/exit_pipeline.py` (`is_connected` guard in `_sync_ib_stop()`)
+- `paper_trader_v4.py` (comments documenting cooldown behavior)
+
+### Bug Prevention
+- #189: Main loop hang after TWS server reset — never reconnect immediately after 1100, always guard `ib.sleep()`/`ib.placeOrder()` with `isConnected()`
+
 ## v3.127.0 (2026-04-14) — HYBRID redesign: SMART entries + CARVER sizing
 
 ### Changed

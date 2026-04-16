@@ -259,9 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-13**: v3.126.0 — Robust IB orphan lifecycle: retry ALL flatten failures (not just "order cancelled"), TTL renewal on market-closed re-queue, live-market exit failure queues retry, periodic runtime reconciliation every 30min.
 **2026-04-14**: v3.127.0 — HYBRID redesign: replaced dual CARVER(stocks)/MAX(crypto) path with unified SMART entries (A3 volume, static R:R) + CARVER sizing (ATR+Kelly+Regime). Removed HybridCryptoConfig/HybridStockConfig and get_hybrid_dynamic_rr().
-**Bug prevention**: #181–#188 (IB retry/orphan/reconciliation + PreSubmitted + state corruption). Config sync: 4-file sync for HYBRID config removal.
+**2026-04-16**: v3.128.0 — Fix main loop hang during TWS server reset. 5-min cooldown after Error 1100 prevents reconnect cycling. `isConnected()` guards in `modify_order()`/`modify_trailing_amount()`. `_sync_ib_stop()` connection check.
+**Bug prevention**: #189 (TWS reset main loop hang: 1100 cooldown + stale IB reference guard + ib.sleep() protection).
 
 ---
 
@@ -410,6 +410,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 63. **TSE 100-share board lot (v3.124.1)**: TSE requires 100-share board lots. Scanner must round .T shares to 100 min and skip if one lot exceeds max_position. IB executor pre-rejects <100 before `placeOrder()`. Pattern was in archived `entry_executor.py` but wasn't ported to `ib_executor.py`.
 64. **IB close not retried after market-closed cancel (v3.125.0)**: `flatten_position()` cancels when market closed, close request consumed and never retried. Orphan ASX stuck 12+ days. Fix: auto re-queue as DEFERRED (max 5, 24h TTL). Reconciler auto-queues ORPHAN_IB for close. Dedup against existing requests.
 65. **IB orphan lifecycle gaps (v3.126.0)**: Five combined issues caused orphan accumulation: (a) close retry only matched exact `"order cancelled"` string — other failures silently dropped; (b) deferred TTL expired before market open (no timestamp renewal); (c) `_sync_ib_exit` live-market failure created orphan without retry; (d) no runtime reconciliation (only at startup); (e) `_queue_ib_close_request` missing `retry_count`. Fix: retry ALL failures, renew TTL on re-queue, queue retry on exit failure, periodic reconciliation every 30min with ORPHAN_IB + CLOSE_PAPER handling.
+66. **Main loop hang after TWS server reset (v3.128.0)**: TWS reset extends past 07:00 CET, `ensure_connected()` reconnects into unstable TWS, rapid 1100 cycling deadlocks main loop. Fix: 5-min cooldown after 1100, `isConnected()` guard in `modify_order()`/`_sync_ib_stop()` before `ib.sleep()`/`placeOrder()`. Rule: never reconnect immediately after 1100, always guard ib_async calls with isConnected().
 
 ---
 
