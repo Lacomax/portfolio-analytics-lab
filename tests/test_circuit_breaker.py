@@ -688,6 +688,35 @@ class TestCircuitBreakerManager:
 
             assert manager.state.day_start_equity == 10000.0
 
+    def test_peak_equity_sanity_cap_uses_initial_capital_not_current_peak(self, config):
+        """F009: Sanity cap must reference initial_capital, not state.peak_equity.
+
+        Regression: max_sane_peak = self.state.peak_equity * 3. If peak has
+        advanced during the session (e.g. 1.5x initial), a second _load_state
+        call computes cap = 1.5x * 3 = 4.5x initial, allowing a corrupted
+        peak of 4x initial to slip through unchallenged. The cap must be
+        anchored to initial_capital regardless of current state.
+        """
+        with TemporaryDirectory() as tmpdir:
+            state_file = Path(tmpdir) / "peak_cap.json"
+            config.persist_state = True
+
+            manager = CircuitBreakerManager(
+                config=config, initial_capital=10000.0, state_file=state_file
+            )
+            # Simulate a legitimate session run-up to 1.5x initial
+            manager.state.peak_equity = 15000.0
+
+            # Write a CORRUPTED state file with peak = 4x initial
+            corrupted = {"peak_equity": 40000.0}
+            state_file.write_text(json.dumps(corrupted), encoding="utf-8")
+
+            # Reload should cap at 3x *initial_capital* (30000), not 3x *current peak* (45000)
+            manager._load_state()
+            assert manager.state.peak_equity <= 30000.0, (
+                f"40000 (4x initial) should have been capped; got {manager.state.peak_equity}"
+            )
+
 
 # ============================================================================
 # Daily Loss Circuit Breaker (detailed)

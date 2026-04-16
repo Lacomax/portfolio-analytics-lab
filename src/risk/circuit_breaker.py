@@ -200,6 +200,11 @@ class CircuitBreakerManager:
         self.config = config
         self.state_file = state_file
         self.on_trip = on_trip
+        # F009: Store initial_capital as a dedicated field so the peak_equity
+        # sanity cap in _load_state references the constant reference point
+        # instead of the drifting self.state.peak_equity (which would let the
+        # cap grow with the peak itself and admit corrupted values).
+        self._initial_capital = initial_capital
 
         # Initialize or load state
         self.state = CircuitBreakerState(
@@ -632,17 +637,18 @@ class CircuitBreakerManager:
             )
             loaded_peak = data.get("peak_equity", self.state.peak_equity)
             # Sanity check: cap peak_equity at 3x initial capital to prevent
-            # corrupted values from permanently breaking drawdown calculations
-            max_sane_peak = self.state.peak_equity * 3  # initial_capital * 3
+            # corrupted values from permanently breaking drawdown calculations.
+            # F009: Anchor the cap to self._initial_capital (constant) rather
+            # than self.state.peak_equity (drifts with session run-ups).
+            max_sane_peak = self._initial_capital * 3
             if loaded_peak > max_sane_peak:
                 logger.warning(
                     "peak_equity from disk ($%.2f) exceeds 3x initial ($%.2f) "
                     "— capping to initial. Likely corrupted state file.",
                     loaded_peak,
-                    self.state.peak_equity,
+                    self._initial_capital,
                 )
-                # Reset to initial_capital (set before _load_state is called)
-                loaded_peak = self.state.peak_equity
+                loaded_peak = self._initial_capital
             self.state.peak_equity = loaded_peak
 
             if data.get("day_start_timestamp"):
