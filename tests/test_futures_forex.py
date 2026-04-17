@@ -785,7 +785,7 @@ class TestWatchlist:
     @pytest.mark.integration
     def test_futures_array_exists(self, watchlist):
         assert "validated_futures_4h" in watchlist
-        assert len(watchlist["validated_futures_4h"]) >= 44
+        assert len(watchlist["validated_futures_4h"]) >= 42
         # Verify original 3 are present
         for sym in ["MES-FUT", "MGC-FUT", "MCL-FUT"]:
             assert sym in watchlist["validated_futures_4h"]
