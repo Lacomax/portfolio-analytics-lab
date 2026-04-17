@@ -326,6 +326,25 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ---
 
+## Code quality standards
+
+All checks enforced by `.pre-commit-config.yaml` + `.github/workflows/ci.yml`:
+
+| Tool | Config | Status |
+|------|--------|--------|
+| **ruff** | 40+ rule groups in `pyproject.toml [tool.ruff.lint]` with justified ignore list — do NOT migrate to `select = ["ALL"]` without a team decision | `ruff check src/ cli/ scripts/` must exit clean |
+| **mypy** | `strict = true` + `warn_return_any`, `disallow_any_generics`, `disallow_untyped_defs`, `disallow_untyped_calls`, `disallow_incomplete_defs`, `check_untyped_defs`, `no_implicit_optional`, `warn_redundant_casts`, `warn_unused_ignores`, `warn_no_return` | `mypy src/ --strict` must report 0 errors |
+| **pyright** | strict mode on `src/` | `pyright src/` must report 0 errors |
+| **pytest** | `-m "not slow" -n auto` by default | `pytest -q` must pass; CI enforces `--cov-fail-under=65` |
+
+**Type safety guidance**: prefer `Protocol` over `Any` for duck-typed arguments. See `CircuitBreakerConfigLike` (src/risk/circuit_breaker.py) and `SignalLike` (src/persistence/signal_store.py) as examples.
+
+**Archive policy**: `archive/` is excluded from pre-commit (top-level `exclude: "^archive/"`). Pre-unification modules stay there as-is — never edit them unless resurrecting.
+
+See `CONTRIBUTING.md` for local setup + PR checklist.
+
+---
+
 ## Golden Rules (DO NOT VIOLATE)
 
 1. **Read before Edit**: ALWAYS read a file before modifying it

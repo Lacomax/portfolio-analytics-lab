@@ -5,6 +5,67 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.129.0 (2026-04-17) — Audit cleanup: Phases 1–3b (37 of 64 findings)
+
+Three-phase audit of the full codebase (`src/`, `cli/`, `scripts/`, root daemons)
+against 64 findings catalogued in `findings/backlog_2026-04-16.json`.
+
+### Phase 1 — Detection (2026-04-16)
+Parallel 6-agent detection pass: 1 CRIT + 12 HIGH + 22 MED + 19 LOW + 10 UNCERTAIN.
+
+### Phase 2 — CRIT + HIGH fixes (12 findings)
+CRIT NaN-price bypass in `exit_engine.evaluate_exit` (F001) + 11 HIGH. Fixes
+cover NaN guards in commission/target/trailing_stop, HKEX 1000-share
+board-lot, SMART/CARVER integer rounding, VIX NaN default, circuit-breaker
+sanity cap, cli/scan.py keyword regression, market_hours UTC→ET, market-
+regime breadth fallback budget, loader.py 9 unmapped circuit-breaker fields.
++15 TDD tests.
+
+### Phase 3 — MED/LOW first pass (11 findings + 1 side effect, 4 clusters)
+- Cluster A (risk): drawdown vs `initial_capital` (F008), `check_volume`
+  fail-close (F027), TradingConfig scope docstring (F055).
+- Cluster C (analytics): `TradeStatsResult.realized_pnl` →
+  `realized_pnl_gross` (F026), breakeven exclusion uniformity (F021).
+- Cluster D (architecture): `symbol_registry.REGISTRY` lazy PEP 562 (F034),
+  `IBKRConnector.RequestTimeout = 30` (F042), notification_queue locking
+  convention documented (F056).
+- Cluster B (dead code): archived 7 ib_live pre-unification modules +
+  deleted ParquetCache + `modify_stop` no-op. **−9,209 LOC.**
+
+### Phase 3b — Tooling gap + MED/LOW residuals (13 findings)
+Gap analysis confirmed ruff/mypy/pyright/pytest/CI already in place (40
+curated rule groups, strict type checking, coverage floor 65%). Skipped the
+literal Phase 3b spec (`select = ["ALL"] + --unsafe-fixes`) to avoid
+regressing documented team decisions.
+- Batch 1 quick wins: archived `contract_mapper.py` (F049) + `notifications.py`
+  (F050), deleted 6 unused classes from `src/utils/retry.py` (F052),
+  dropped unused `_refresh` param (F054), documented YAML key mismatch (F045).
+- Batch 2 config defaults: `EntryThresholds.min_score` default 40 → 45
+  (F031), added `min_rr_ratio=1.5` to `MaxConfig.entry_stock` factory
+  (F032), `max_position_pct` fallback 0.15 → 0.20 (F033).
+- Batch 3 type safety: `Any` → `Protocol` for `CircuitBreakerManager.__init__`
+  (F046, `CircuitBreakerConfigLike`) and `SignalStore.save_signal` (F047,
+  `SignalLike`).
+- Batch 4 LOW correctness: `get_direction({"score": 0}) == ""` (F036),
+  `calculate_profit_factor` returns 999.99 sentinel (F039).
+- Pre-commit polish: promoted `exclude: "^archive/"` to top level.
+
+### Added
+- `CONTRIBUTING.md` — local setup, tooling reference, PR checklist.
+- `CLAUDE.md` § Code quality standards — ruff/mypy/pyright/pytest contract.
+- `findings/fase{1,2,3,3b}_report.md` — per-phase audit deliverables.
+
+### Remaining (deferred)
+20 MED/LOW findings untouched: IB executor hot-path correctness (F016-F018,
+F037) and market-data/regime correctness (F019-F025). These require
+individual decisions rather than batch cleanup. Triage in a follow-up
+session; backlog at `findings/backlog_2026-04-16.json` tracks per-ID status.
+
+### Tests
+3,420 passing, 0 regressions across all three phases. +15 TDD tests (Phase 2);
+Phase 3 Cluster B deletions (−320 ib_live legacy tests) balanced by new
+regression tests. Phase 3b added no tests (mostly cleanup).
+
 ## v3.128.0 (2026-04-16) — Fix main loop hang during TWS server reset
 
 ### Fixed
