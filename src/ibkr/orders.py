@@ -29,6 +29,7 @@ from src.ibkr.order_types import (
     OrderRequest,
     OrderSide,  # noqa: F401 — re-export for backward-compat imports
     OrderType,
+    TimeInForce,  # noqa: F401 — re-export for backward-compat imports
 )
 
 # Re-export tick sizing (extracted to src/ibkr/tick_sizing.py)
