@@ -158,13 +158,20 @@ class SignalStore:
         FIX (2026-02-05): Comprehensive validation using centralized validation module.
         """
 
-        # Helper to check if value is NaN or None
-        def _is_nan_or_none(value: Any) -> bool:
+        # Helper: coerce to finite float or None. Rejects None, NaN, inf, and
+        # anything not float-convertible. Returning `float | None` lets mypy
+        # narrow to `float` on the caller side via `if x is None:` — cleaner
+        # than a bool guard which mypy cannot track.
+        def _coerce_finite(value: Any) -> float | None:
             if value is None:
-                return True
-            if isinstance(value, float):
-                return math.isnan(value) or math.isinf(value)
-            return False
+                return None
+            try:
+                f = float(value)
+            except (TypeError, ValueError):
+                return None
+            if math.isnan(f) or math.isinf(f):
+                return None
+            return f
 
         # Get symbol for logging
         sym = getattr(signal, "symbol", "UNKNOWN")
@@ -172,12 +179,12 @@ class SignalStore:
         # FIX (2026-02-05): Comprehensive validation before saving
 
         # 1. Validate score (CRITICAL)
-        score = getattr(signal, "score", None)
-        if _is_nan_or_none(score):
+        score = _coerce_finite(getattr(signal, "score", None))
+        if score is None:
             logger.warning(f"[STORE_REJECT] {sym} - Score is NaN/None, refusing to save")
             return -1
 
-        if not (-100 <= float(score) <= 100):  # type: ignore[arg-type]
+        if not (-100 <= score <= 100):
             logger.warning(f"[STORE_REJECT] {sym} - Score {score} out of range [-100, 100]")
             return -1
 
@@ -189,30 +196,30 @@ class SignalStore:
             return -1
 
         # 3. Validate price
-        price = getattr(signal, "price", None)
-        if _is_nan_or_none(price) or float(price) <= 0:  # type: ignore[arg-type]
+        price = _coerce_finite(getattr(signal, "price", None))
+        if price is None or price <= 0:
             logger.warning(f"[STORE_REJECT] {sym} - Invalid price: {price}")
             return -1
 
         # 4. Validate stop_loss
-        stop_loss = getattr(signal, "stop_loss", None)
-        if _is_nan_or_none(stop_loss) or float(stop_loss) <= 0:  # type: ignore[arg-type]
+        stop_loss = _coerce_finite(getattr(signal, "stop_loss", None))
+        if stop_loss is None or stop_loss <= 0:
             logger.warning(f"[STORE_REJECT] {sym} - Invalid stop_loss: {stop_loss}")
             return -1
 
         # 5. Validate target
-        target = getattr(signal, "target", None)
-        if _is_nan_or_none(target) or float(target) <= 0:  # type: ignore[arg-type]
+        target = _coerce_finite(getattr(signal, "target", None))
+        if target is None or target <= 0:
             logger.warning(f"[STORE_REJECT] {sym} - Invalid target: {target}")
             return -1
 
         # 6. Validate risk_reward
-        risk_reward = getattr(signal, "risk_reward", None)
-        if _is_nan_or_none(risk_reward):
+        risk_reward = _coerce_finite(getattr(signal, "risk_reward", None))
+        if risk_reward is None:
             logger.warning(f"[STORE_REJECT] {sym} - Invalid risk_reward: {risk_reward}")
             return -1
 
-        if risk_reward is not None and (risk_reward < 0.5 or risk_reward > 10.0):
+        if risk_reward < 0.5 or risk_reward > 10.0:
             logger.warning(
                 f"[STORE_WARN] {sym} - Suspicious R:R {risk_reward:.3f} (expected 0.5-10.0)"
             )
@@ -221,33 +228,33 @@ class SignalStore:
         # 7. Cross-validate price/stop/target consistency
         is_long = direction in ("LONG", "STRONG_LONG")
         if is_long:
-            if float(stop_loss) >= float(price):  # type: ignore[arg-type]
+            if stop_loss >= price:
                 logger.warning(
                     f"[STORE_REJECT] {sym} - Long but stop_loss {stop_loss:.2f} >= price {price:.2f}"
                 )
                 return -1
-            if float(target) <= float(price):  # type: ignore[arg-type]
+            if target <= price:
                 logger.warning(
                     f"[STORE_REJECT] {sym} - Long but target {target:.2f} <= price {price:.2f}"
                 )
                 return -1
         elif direction in ("SHORT", "STRONG_SHORT"):
-            if float(stop_loss) <= float(price):  # type: ignore[arg-type]
+            if stop_loss <= price:
                 logger.warning(
                     f"[STORE_REJECT] {sym} - Short but stop_loss {stop_loss:.2f} <= price {price:.2f}"
                 )
                 return -1
-            if float(target) >= float(price):  # type: ignore[arg-type]
+            if target >= price:
                 logger.warning(
                     f"[STORE_REJECT] {sym} - Short but target {target:.2f} >= price {price:.2f}"
                 )
                 return -1
 
         # 8. Validate R:R calculation matches
-        risk = abs(float(price) - float(stop_loss))  # type: ignore[arg-type]
-        reward = abs(float(target) - float(price))  # type: ignore[arg-type]
+        risk = abs(price - stop_loss)
+        reward = abs(target - price)
         calculated_rr = reward / risk if risk > 0 else 0
-        if abs(calculated_rr - float(risk_reward)) > 0.1:  # type: ignore[arg-type, operator]
+        if abs(calculated_rr - risk_reward) > 0.1:
             logger.warning(
                 f"[STORE_WARN] {sym} - R:R mismatch: stored={risk_reward:.3f}, "
                 f"calculated={calculated_rr:.3f}"
