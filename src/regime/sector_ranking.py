@@ -173,6 +173,13 @@ class SectorMomentumRanker:
 
                 # Calculate momentum as weighted % change over different periods
                 current_price = float(close.iloc[-1])
+                # F020: NaN last close (stale data) would poison every pct_*d
+                # calculation below and produce momentum[sector] = NaN, which
+                # then sorts arbitrarily in sector_rank. Skip cleanly.
+                if pd.isna(current_price) or current_price <= 0:
+                    logger.warning("Invalid current_price for %s: %s", etf, current_price)
+                    momentum[sector] = 0.0
+                    continue
 
                 # 5-day change (weight: 50%)
                 pct_5d = 0.0

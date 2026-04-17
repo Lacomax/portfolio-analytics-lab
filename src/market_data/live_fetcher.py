@@ -221,25 +221,34 @@ class LiveMarketFetcher:
             if hist is None or hist.empty:
                 return None
 
+            # F022: yfinance may return either PascalCase ("Close") or lowercase
+            # ("close") columns depending on version / path. Normalize once.
+            hist.columns = [str(c).lower() for c in hist.columns]
+
             current_price = (
-                info.last_price if hasattr(info, "last_price") else hist["Close"].iloc[-1]
+                info.last_price if hasattr(info, "last_price") else hist["close"].iloc[-1]
             )
-            prev_close = hist["Close"].iloc[-2] if len(hist) > 1 else hist["Close"].iloc[-1]
+            prev_close = hist["close"].iloc[-2] if len(hist) > 1 else hist["close"].iloc[-1]
+
+            # F023: `if prev_close` is a Python falsy trap — returns False for
+            # both 0.0 and NaN. Guard explicitly so a NaN upstream value does
+            # not produce `change=NaN` alongside `change_pct=0` (inconsistent
+            # state downstream consumers would misinterpret).
+            if prev_close is None or pd.isna(prev_close) or prev_close <= 0:
+                return None
 
             quote = MarketQuote(
                 symbol=symbol,
                 price=float(current_price),  # pyright: ignore[reportArgumentType]
                 change=float(current_price - prev_close),
-                change_pct=float((current_price - prev_close) / prev_close * 100)
-                if prev_close
-                else 0,
-                volume=int(hist["Volume"].iloc[-1]),
+                change_pct=float((current_price - prev_close) / prev_close * 100),
+                volume=int(hist["volume"].iloc[-1]),
                 avg_volume=int(info.average_volume)  # pyright: ignore[reportAttributeAccessIssue]
                 if hasattr(info, "average_volume")
                 else 0,
-                high=float(hist["High"].iloc[-1]),
-                low=float(hist["Low"].iloc[-1]),
-                open=float(hist["Open"].iloc[-1]),
+                high=float(hist["high"].iloc[-1]),
+                low=float(hist["low"].iloc[-1]),
+                open=float(hist["open"].iloc[-1]),
                 prev_close=float(prev_close),
                 timestamp=datetime.now(tz=UTC),
                 bid=float(info.bid)  # pyright: ignore[reportAttributeAccessIssue, reportArgumentType]

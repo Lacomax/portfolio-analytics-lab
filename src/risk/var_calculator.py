@@ -119,8 +119,15 @@ def calculate_portfolio_var(
         symbol = pos.get("symbol", "")
         entry_price = pos.get("entry_price", 0)
         shares = pos.get("shares", 0)
+        # F024: derivative notional is entry_price * shares * multiplier
+        # (ES with mult=50 at $5K: 1 * $5K * 50 = $250K, not $5K). Without
+        # the multiplier, futures / forex / CFD positions enter the VaR
+        # weight formula at ~1/multiplier of their real exposure, causing
+        # portfolio VaR to understate real risk. Stocks/crypto use
+        # multiplier=1 so the change is a no-op for them.
+        multiplier = pos.get("multiplier", 1.0) or 1.0
         if entry_price > 0 and shares > 0:
-            weights[symbol] = (entry_price * shares) / equity
+            weights[symbol] = (entry_price * shares * multiplier) / equity
 
     if not weights:
         return 0.0

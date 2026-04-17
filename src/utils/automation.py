@@ -13,6 +13,8 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
+from src.utils.timeout import run_with_timeout
+
 logger = logging.getLogger(__name__)
 
 
@@ -56,7 +58,14 @@ def get_adaptive_atr_multiplier(
     try:
         # NOTE: Direct yf.download() call -- bypasses HybridFetcher rate limiter/cache.
         # Acceptable here as this is a one-off CLI utility, not used in daemon loops.
-        data = yf.download(symbol, period="1mo", progress=False)
+        # F025: wrap in run_with_timeout so a slow/unreachable Yahoo does not
+        # block the caller indefinitely (RequestTimeout default in yfinance
+        # is None).
+        data = run_with_timeout(
+            lambda: yf.download(symbol, period="1mo", progress=False),
+            timeout=30.0,
+            label=f"automation.adaptive_atr {symbol}",
+        )
         if data is None or data.empty or len(data) < historical_window:
             return base_multiplier
 
