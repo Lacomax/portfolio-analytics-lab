@@ -24,14 +24,12 @@ Usage:
 import logging
 import re
 import time
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from enum import Enum
-from functools import wraps
 from threading import Lock
-from typing import Any, TypeVar
+from typing import Any
 
 import pandas as pd
 
@@ -100,32 +98,6 @@ class RateLimiter:
     def reset_errors(self) -> None:
         """Reset error counter after successful call."""
         self.consecutive_errors = 0
-
-
-T = TypeVar("T")
-
-
-def rate_limited(
-    limiter: RateLimiter,
-) -> Callable[[Callable[..., T]], Callable[..., T]]:
-    """Decorator to apply rate limiting to a function."""
-
-    def decorator(func: Callable[..., T]) -> Callable[..., T]:
-        @wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> T:
-            limiter.wait_if_needed()
-            try:
-                result = func(*args, **kwargs)
-                limiter.reset_errors()
-                return result
-            except Exception as e:
-                logger.debug(f"Rate limited function error: {type(e).__name__}: {e}")
-                limiter.backoff_wait()
-                raise
-
-        return wrapper
-
-    return decorator
 
 
 class HybridFetcher:

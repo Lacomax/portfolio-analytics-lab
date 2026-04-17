@@ -115,12 +115,29 @@ def _save_to_disk_cache(symbol: str, etf: str, timestamp: float) -> None:
     Merges the new entry into the existing disk file. Thread-safe
     via ``safe_write_json`` file locking.
     """
-    from src.utils.file_io import safe_read_json, safe_write_json
+    # F044: bug #13 TOCTOU pattern. safe_read_json + safe_write_json each
+    # acquire their own FileLock on {path}.lock separately; two concurrent
+    # daemons (paper_trader + telegram + dashboard) could read the same
+    # pre-write state and then overwrite each other's entry. Hold a single
+    # lock across the read-modify-write to make the sequence atomic.
+    import json
+
+    from src.utils.file_io import safe_file_lock
 
     try:
-        data: dict[str, object] = safe_read_json(str(_DISK_CACHE_FILE), default={}) or {}
-        data[symbol] = {"etf": etf, "timestamp": timestamp}
-        safe_write_json(str(_DISK_CACHE_FILE), data)
+        with safe_file_lock(str(_DISK_CACHE_FILE)):
+            data: dict[str, object] = {}
+            if _DISK_CACHE_FILE.exists():
+                try:
+                    raw = _DISK_CACHE_FILE.read_text(encoding="utf-8").strip()
+                    parsed = json.loads(raw) if raw else {}
+                    if isinstance(parsed, dict):
+                        data = parsed
+                except (json.JSONDecodeError, OSError) as e:
+                    logger.debug("Sector disk cache corrupt, resetting: %s", e)
+            data[symbol] = {"etf": etf, "timestamp": timestamp}
+            _DISK_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _DISK_CACHE_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     except Exception as e:
         logger.debug("Failed to save sector disk cache entry: %s", e)
 

@@ -1,5 +1,5 @@
 """Tests for hybrid_fetcher utility functions: RateLimiter, DataSource, _period_to_days,
-_clean_bad_ticks, rate_limited decorator, _to_yahoo_ticker."""
+_clean_bad_ticks, _to_yahoo_ticker."""
 
 from unittest.mock import patch
 
@@ -11,7 +11,6 @@ from src.market_data.hybrid_fetcher import (
     DataSourceInfo,
     HybridFetcher,
     RateLimiter,
-    rate_limited,
 )
 from tests.test_hybrid_fetcher import _make_fetcher, _make_ohlcv
 
@@ -351,77 +350,9 @@ class TestCleanBadTicksExtended:
         assert len(result) == original_len
 
 
-# =============================================================================
-# rate_limited decorator
-# =============================================================================
-
-
-class TestRateLimitedDecorator:
-    """Tests for the rate_limited() decorator factory."""
-
-    def test_decorator_calls_wait_if_needed_before_function(self):
-        """rate_limited() calls wait_if_needed on the limiter before the wrapped fn."""
-        limiter = RateLimiter(max_per_minute=600, backoff_base=0.001)
-        call_order = []
-
-        original_wait = limiter.wait_if_needed
-
-        def tracking_wait():
-            call_order.append("wait")
-            original_wait()
-
-        limiter.wait_if_needed = tracking_wait
-
-        @rate_limited(limiter)
-        def sample_fn():
-            call_order.append("fn")
-            return 42
-
-        result = sample_fn()
-        assert result == 42
-        assert call_order == ["wait", "fn"]
-
-    def test_decorator_calls_reset_errors_on_success(self):
-        """rate_limited() calls reset_errors after successful execution."""
-        limiter = RateLimiter(max_per_minute=600, backoff_base=0.001)
-        limiter.consecutive_errors = 3
-
-        @rate_limited(limiter)
-        def sample_fn():
-            return "ok"
-
-        sample_fn()
-        assert limiter.consecutive_errors == 0
-
-    def test_decorator_calls_backoff_and_reraises_on_error(self):
-        """rate_limited() calls backoff_wait and re-raises the exception."""
-        limiter = RateLimiter(max_per_minute=600, backoff_base=0.0)
-        backoff_calls = []
-        original_backoff = limiter.backoff_wait
-
-        def tracking_backoff():
-            backoff_calls.append(1)
-            original_backoff()
-
-        limiter.backoff_wait = tracking_backoff
-
-        @rate_limited(limiter)
-        def failing_fn():
-            raise ValueError("network error")
-
-        with pytest.raises(ValueError, match="network error"):
-            failing_fn()
-        assert len(backoff_calls) == 1
-
-    def test_decorator_preserves_function_name(self):
-        """rate_limited() preserves the wrapped function's __name__."""
-        limiter = RateLimiter(max_per_minute=600)
-
-        @rate_limited(limiter)
-        def my_unique_function():
-            return None
-
-        assert my_unique_function.__name__ == "my_unique_function"
+# F028 (Phase 3b+): TestRateLimitedDecorator removed alongside the
+# `rate_limited` decorator itself — the decorator had no production
+# callers and was dead code confusing the public API surface.
 
 
 # =============================================================================

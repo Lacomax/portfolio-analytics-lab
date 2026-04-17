@@ -60,7 +60,7 @@ except ImportError:
             print(f"Warning: Could not read .env file: {e}")
 
 try:
-    from telegram.error import BadRequest, Forbidden, NetworkError, TimedOut
+    from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, TimedOut
     from telegram.ext import (
         Application,
         CallbackQueryHandler,
@@ -1872,6 +1872,24 @@ class TradingTelegramBot:
                 # User blocked bot - don't retry
                 logger.warning(f"Forbidden sending message: {e}")
                 return False
+            except RetryAfter as e:
+                # F030: Telegram flood control — honor the server-requested
+                # cooldown rather than dropping the message. Without this,
+                # burst traffic (daily summary + multiple ENTRY events firing
+                # together) hit the generic Exception handler and each message
+                # was lost.
+                wait_time = float(getattr(e, "retry_after", 5))
+                logger.warning(
+                    "Telegram RetryAfter (attempt %d/%d): sleeping %.1fs",
+                    attempt + 1,
+                    max_retries,
+                    wait_time,
+                )
+                if attempt < max_retries - 1:
+                    await asyncio.sleep(wait_time)
+                else:
+                    logger.error("RetryAfter exhausted after %d attempts", max_retries)
+                    return False
             except (NetworkError, TimedOut) as e:
                 # Network issues - retry with backoff
                 wait_time = 2**attempt  # 1, 2, 4 seconds

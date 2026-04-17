@@ -534,10 +534,14 @@ class DaemonWatchdog:
                 return True  # Assume stopped if we can't check
         else:
             for pattern in script_patterns:
+                # F029: bound subprocess so a hung pgrep cannot deadlock the
+                # watchdog's _verify_all_stopped loop. 5s matches the timeout
+                # applied on lines 369, 407, 458 elsewhere in this file.
                 pgrep_res = subprocess.run(
                     ["pgrep", "-f", str(pattern)],
                     capture_output=True,
                     check=False,
+                    timeout=5,
                 )
                 if pgrep_res.returncode == 0:
                     return False

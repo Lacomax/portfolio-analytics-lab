@@ -1187,9 +1187,12 @@ class UnifiedSignalScorer:
             target_multiplier *= TREND_MOMENTUM_BOOST
 
         # DEBUG: Log multipliers for diagnosis (2026-01-21)
-        logger.debug(
-            f"{symbol} target_multiplier={target_multiplier:.2f}, stop_multiplier={stop_multiplier:.2f}, atr_pct={atr_percentile:.0f}"
-        )
+        # F041: gate on isEnabledFor so a 400-symbol scan doesn't build
+        # 800 formatted strings per cycle when DEBUG is off.
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                f"{symbol} target_multiplier={target_multiplier:.2f}, stop_multiplier={stop_multiplier:.2f}, atr_pct={atr_percentile:.0f}"
+            )
 
         # Minimum stop distance: ATR-relative to preserve R:R ratio
         # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
@@ -1219,11 +1222,13 @@ class UnifiedSignalScorer:
         risk_reward = reward / risk if risk > 0 else 0
 
         # DEBUG: Log final stop/target calculation (2026-01-21)
-        stop_dist_atr = abs(price - stop_loss) / atr if atr > 0 else 0
-        target_dist_atr = abs(target - price) / atr if atr > 0 else 0
-        logger.debug(
-            f"{symbol} FINAL: price=${price:.2f}, stop=${stop_loss:.2f} ({stop_dist_atr:.2f}x), target=${target:.2f} ({target_dist_atr:.2f}x), RR={risk_reward:.3f}"
-        )
+        # F041: same isEnabledFor gate as the multipliers log above.
+        if logger.isEnabledFor(logging.DEBUG):
+            stop_dist_atr = abs(price - stop_loss) / atr if atr > 0 else 0
+            target_dist_atr = abs(target - price) / atr if atr > 0 else 0
+            logger.debug(
+                f"{symbol} FINAL: price=${price:.2f}, stop=${stop_loss:.2f} ({stop_dist_atr:.2f}x), target=${target:.2f} ({target_dist_atr:.2f}x), RR={risk_reward:.3f}"
+            )
 
         recommendation = self._generate_recommendation(
             direction,

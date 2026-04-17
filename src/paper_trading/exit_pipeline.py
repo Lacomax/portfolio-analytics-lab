@@ -282,11 +282,31 @@ class ExitPipeline:
                 symbol, ib_result, reason, position.entry_price, position.direction, partial=True
             )
         else:
+            # F043: partial-exit failure used to log-and-forget, leaving
+            # paper at reduced shares while IB retained the full position.
+            # Match _sync_ib_exit behaviour: queue a retry via the IB close
+            # request file and notify the user. The reconciler then has the
+            # info it needs to distinguish a failed partial from a fresh
+            # IB-only position.
             self._logger.warning(
-                "IB partial exit FAILED for %s: %s (paper partial proceeds, IB desync)",
+                "IB partial exit FAILED for %s: %s (queueing retry)",
                 symbol,
                 ib_result.error,
             )
+            self._queue_ib_close_request(symbol, f"DEFERRED_PARTIAL:{reason}")
+            try:
+                add_exit_notification(
+                    "IB",
+                    symbol,
+                    0,
+                    0,
+                    f"IB PARTIAL EXIT FAILED: {ib_result.error} (retry queued)",
+                    position.entry_price,
+                    position.current_price,
+                    position.direction,
+                )
+            except Exception as e:
+                self._logger.debug("IB partial-exit failure notification error: %s", e)
 
     def _send_ib_exit_notification(
         self,
