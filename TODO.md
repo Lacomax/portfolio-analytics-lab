@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-03-18 — v3.119.0
+**Updated**: 2026-04-17 — v3.130.0
 
 ---
 
@@ -84,6 +84,10 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.130.0: Audit cleanup complete (64 of 64 findings). IB executor hot-path (F016-F018, F037). market_regime cast(pd.Series) + signal_store _coerce_finite polish. | v3.130.0 |
+| — | v3.129.0: Audit cleanup Phases 1–3b (37 of 64 findings). CRIT NaN-price bypass + 12 HIGH + 24 MED/LOW fixes. -9,209 LOC (archived 7 ib_live legacy modules + ParquetCache). | v3.129.0 |
+| — | v3.125.0-v3.128.0: Auto-retry IB close requests + orphan auto-close, robust IB orphan lifecycle (retry-all + periodic reconciliation), TSE 100-share board lot, TWS reset main loop hang fix (5-min cooldown after Error 1100). | v3.128.0 |
+| — | v3.120.0-v3.124.1: CBOT grain delivery cycles, forex trading disabled (IDEALPRO $25K min), 9 Monkey chaos test fixes (IB timeout, CFD sync, NaN guards), IB price/ADR unification, IB partial exit sync, calendar lunch display, 4-phase IB fill detection, HYBRID redesign (SMART entries + CARVER sizing). | v3.124.x |
 | — | v3.119.0: max_risk_at_stop_pct: 5.0 entry filter (blocks trades risking >5% equity at stop, futures-multiplier aware). CARVER futures stop_atr_minimum: 2.5 market override. /positions IB shows fill_price instead of avg_cost/multiplier. Bug pattern #164. | v3.119.0 |
 | — | v3.118.0-v3.118.6: Drawdown uses initial_capital reference (not peak equity ratchet). IB heartbeat preserves last-known data on disconnect. /status IB column key fix. IB FAILED trades excluded from P&L, trade counts, /daily, /metrics, /slippage, dashboard. | v3.118.6 |
 | — | v3.117.0-v3.117.5: Drawdown override system (+15 tests), CBOT grain expiry fix + IB failure alerts (+5), futures expiry validator (+18), NSGA-II forex CPCV documented, mid-cycle heartbeat, IB always visible when stale. | v3.117.5 |
