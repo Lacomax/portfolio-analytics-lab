@@ -2,6 +2,11 @@
 # Install: pip install pre-commit && pre-commit install
 # Run manually: pre-commit run --all-files
 
+# Phase 3b: archive/ is excluded globally — `pre-commit run --all-files` would
+# otherwise scan archived pre-unification modules which are intentionally
+# preserved as-is (no formatting, no type-checking, no test coverage).
+exclude: "^archive/"
+
 repos:
   # Ruff - Fast Python linter and formatter (full strict rules)
   - repo: local
@@ -11,13 +16,11 @@ repos:
         entry: ruff check --fix
         language: system
         types: [python]
-        exclude: "^archive/"
       - id: ruff-format
         name: ruff-format
         entry: ruff format --check
         language: system
         types: [python]
-        exclude: "^archive/"
 
   # Basic file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
