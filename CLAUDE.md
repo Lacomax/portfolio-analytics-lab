@@ -168,6 +168,8 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 
 **Config sync warning (FOUR files!)**: When adding fields to `config.yaml`, also update: (1) `src/config/dataclasses.py` dataclass defaults, (2) `src/config/loader.py` `.get()` fallback defaults, (3) `src/core/trading_config.py` frozen class defaults + `_from_raw_dict()`. See bug prevention #1 in `docs/BUG_PREVENTION.md`.
 
+**Python version sync (FIVE files!)**: When changing Python version, update: (1) `pyproject.toml` `requires-python`, (2) `pyproject.toml` `[tool.ruff] target-version`, (3) `pyproject.toml` `[tool.mypy] python_version`, (4) `pyrightconfig.json` `pythonVersion`, (5) `.github/workflows/ci.yml` `python-version`. After upgrade, reinstall C-extension packages: `pip install --force-reinstall numpy pandas pyarrow yfinance mypy`.
+
 ---
 
 ## Telegram Commands
@@ -227,9 +229,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (424 Total, 416 Active)
+## Validated Symbols (424 Total, 414 Active)
 
-US Stocks (110+4 ADRs), Crypto (9), Crypto Futures (MET-FUT), Futures (44: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. v3.85.0: 21 removed (Nordic/Korean). v3.92.0: 11 removed (10 .NS India + 6861.T), 4 India ADRs added (INFY/HDB/IBN/WIT). **Full list**: `data/validated_watchlist.json` (416 active, 8 crypto + 39 forex excluded from paper trader scan)
+US Stocks (110+4 ADRs), Crypto (9), Crypto Futures (MET-FUT), Futures (42: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. v3.85.0: 21 removed (Nordic/Korean). v3.92.0: 11 removed (10 .NS India + 6861.T), 4 India ADRs added (INFY/HDB/IBN/WIT). v3.130.0: ZT-FUT/ZF-FUT deactivated (ATR too low for R:R validation). **Full list**: `data/validated_watchlist.json` (414 active, 8 crypto + 39 forex excluded from paper trader scan)
 
 ---
 
@@ -262,7 +264,7 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 **2026-04-16**: v3.128.0 — Fix main loop hang during TWS server reset. 5-min cooldown after Error 1100 prevents reconnect cycling. `isConnected()` guards in `modify_order()`/`modify_trailing_amount()`. `_sync_ib_stop()` connection check.
 **2026-04-17**: v3.129.0 — Audit cleanup Phases 1–3b (37/64 findings). CRIT NaN-price bypass + 12 HIGH + 24 MED/LOW fixes. −9,209 LOC (archived 7 ib_live legacy modules + ParquetCache). `CircuitBreakerConfigLike` / `SignalLike` Protocols. `exclude: "^archive/"` at pre-commit top level.
 **2026-04-17**: v3.130.0 — Audit cleanup complete (64/64 findings). IB executor hot-path (F016-F018, F037: `is_connected()` guards, authoritative fill_shares via `trade.orderStatus.filled`, `_last_flatten_result` dict replaces free-text). Plus market_regime cast(pd.Series) + signal_store `_coerce_finite` polish.
-**Bug prevention**: #189 (TWS reset main loop hang: 1100 cooldown + stale IB reference guard + ib.sleep() protection).
+**Bug prevention**: #190 (IB close request dedup: queue + re-queue paths must dedup by symbol to prevent unbounded growth).
 
 ---
 
@@ -336,7 +338,7 @@ All checks enforced by `.pre-commit-config.yaml` + `.github/workflows/ci.yml`:
 | **ruff** | 40+ rule groups in `pyproject.toml [tool.ruff.lint]` with justified ignore list — do NOT migrate to `select = ["ALL"]` without a team decision | `ruff check src/ cli/ scripts/` must exit clean |
 | **mypy** | `strict = true` + `warn_return_any`, `disallow_any_generics`, `disallow_untyped_defs`, `disallow_untyped_calls`, `disallow_incomplete_defs`, `check_untyped_defs`, `no_implicit_optional`, `warn_redundant_casts`, `warn_unused_ignores`, `warn_no_return` | `mypy src/ --strict` must report 0 errors |
 | **pyright** | strict mode on `src/` | `pyright src/` must report 0 errors |
-| **pytest** | `-m "not slow" -n auto` by default | `pytest -q` must pass; CI enforces `--cov-fail-under=65` |
+| **pytest** | `-m "not slow" -n auto` by default | `pytest -q` must pass; CI enforces `--cov-fail-under=80` |
 
 **Type safety guidance**: prefer `Protocol` over `Any` for duck-typed arguments. See `CircuitBreakerConfigLike` (src/risk/circuit_breaker.py) and `SignalLike` (src/persistence/signal_store.py) as examples.
 
