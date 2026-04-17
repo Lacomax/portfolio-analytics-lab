@@ -937,51 +937,6 @@ class IBDataSourceConfig:
     pacing_limit: int = 55
 
 
-@dataclass
-class IBLiveV4Config:
-    """IBKR Live V4 trader settings (ib_live_v4.py)."""
-
-    enabled: bool = True
-    portfolio: str = "CARVER"
-    host: str = "127.0.0.1"
-    port: int = 7497
-    client_id: int = 10
-    timeout: int = 30
-    use_virtual_equity: bool = True
-    virtual_initial_capital: float = 10000.0
-    scan_interval: int = 300
-    trailing_update_interval: int = 60
-    order_monitor_interval: int = 60
-    reconcile_interval: int = 300
-    bracket_order_timeout: int = 10
-    stop_max_failures: int = 3
-    order_max_retries: int = 3
-    fill_timeout_seconds: int = 30
-    max_reconnect_attempts: int = 5
-    zombie_wait_seconds: int = 30
-    connection_check_cycles: int = 10
-    state_file: str = "data/ib_live_v4.json"
-    decisions_file: str = "data/ib_live_v4_decisions.jsonl"
-    heartbeat_file: str = "data/heartbeat_ib_live_v4.json"
-    use_limit_orders: bool = True  # Try LMT at mid-price first (stocks/ETFs/futures/CFDs)
-    limit_order_timeout: int = 60  # Seconds to wait for LMT fill before MKT fallback
-    use_adaptive_orders: bool = True  # Use IB Adaptive algo for entries (better fills)
-    adaptive_priority: str = "Normal"  # Patient / Normal / Urgent
-    adaptive_timeout: int = 45  # Seconds before MKT fallback
-    use_native_trailing: bool = True  # Use IB native TRAIL orders for SL bracket child
-    use_real_commissions: bool = True  # Use IB commission reports when available
-    commission_report_timeout: int = 2  # Seconds to wait for IB commission report after fill
-    ib_pnl_streaming: bool = True  # Subscribe to IB reqPnL for account-level P&L
-    ib_scanner_enabled: bool = False
-    ib_scanner_codes: list[str] = field(default_factory=lambda: ["TOP_PERC_GAIN", "MOST_ACTIVE"])
-    ib_scanner_max_candidates: int = 10
-    conditional_orders_enabled: bool = False
-    conditional_ttl_minutes: int = 30
-    max_conditional_per_portfolio: int = 5
-    conditional_trigger_pct: float = 0.3
-    data_source: IBDataSourceConfig = field(default_factory=IBDataSourceConfig)
-
-
 # =============================================================================
 # SIGNAL-AWARE TRAILING (V1 + V2)
 # =============================================================================

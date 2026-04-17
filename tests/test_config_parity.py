@@ -964,7 +964,6 @@ class TestConfigYamlSectionCoverage:
         "signal_thresholds": "signal_thresholds",
         "market_hours": "market_hours",
         "overnight_holding": "overnight_holding",
-        "ib_live_v4": "ib_live_v4",
         "currency": "currency",
         "api": "api",
         "max": "max_portfolio",

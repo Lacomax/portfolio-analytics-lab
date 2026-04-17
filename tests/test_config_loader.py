@@ -32,7 +32,6 @@ from src.config.dataclasses import (
     ExitConfig,
     ForexConfig,
     FuturesConfig,
-    IBLiveV4Config,
     IndicatorsConfig,
     LoggingConfig,
     MarketHoursConfig,
@@ -97,7 +96,6 @@ _PROPERTY_TYPE_CASES = [
     ("daemon", DaemonConfig),
     ("logging", LoggingConfig),
     ("data_source", DataSourceConfig),
-    ("ib_live_v4", IBLiveV4Config),
     ("overnight_holding", OvernightHoldingConfig),
     ("smart", SmartConfig),
     ("carver", CarverConfig),
@@ -212,13 +210,6 @@ _COOLDOWN_DEFAULTS = [
     ("loss_window_hours", 4.0),
     ("min_loss_dollars", -3.0),
     ("consecutive_losses_threshold", 3),
-]
-
-# -- IB Live V4 defaults
-_IB_LIVE_DEFAULTS = [
-    ("client_id", 10),
-    ("portfolio", "CARVER"),
-    ("virtual_initial_capital", 10000.0),
 ]
 
 
@@ -347,16 +338,6 @@ class TestConfigDefaults:
 
     def test_daemon_scan_interval(self):
         assert self.cfg.daemon.scan_interval_seconds == 300
-
-    # -- IB Live V4 ----------------------------------------------------------
-    @pytest.mark.parametrize(
-        "attr,expected",
-        _IB_LIVE_DEFAULTS,
-        ids=[a for a, _ in _IB_LIVE_DEFAULTS],
-    )
-    def test_ib_live_v4_defaults(self, attr, expected):
-        """Empty config -> IB Live parameter matches production default."""
-        assert getattr(self.cfg.ib_live_v4, attr) == expected
 
     # -- Futures / Forex / CFD -----------------------------------------------
     def test_futures_mode(self):
@@ -578,11 +559,6 @@ class TestConfigOverrides:
         cfg = _config_from_dict({"currency": {"rates": {".T": 0.007, ".L": 0.013}}})
         assert cfg.currency.rates[".T"] == 0.007
         assert cfg.currency.rates[".L"] == 0.013
-
-    def test_ib_live_v4_override(self):
-        cfg = _config_from_dict({"ib_live_v4": {"portfolio": "SMART", "client_id": 20}})
-        assert cfg.ib_live_v4.portfolio == "SMART"
-        assert cfg.ib_live_v4.client_id == 20
 
 
 # ===========================================================================

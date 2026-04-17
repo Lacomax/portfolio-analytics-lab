@@ -940,75 +940,7 @@ market_data_cache:
   auto_vacuum: true           # Auto-reclaim space after cleanup
 
 # =============================================================================
-# IBKR LIVE V4 SETTINGS (LEGACY — ib_live_v4.py archived v3.108.0)
-# =============================================================================
-# V4: Single-portfolio IB trader using src/core for backtest/production parity
-# Fixes: stop order orphaning, client ID proliferation, no src/core usage
-ib_live_v4:
-  enabled: true
-  portfolio: "CARVER"               # One of: CONSERVATIVE, HYBRID, SMART, CARVER, MAX
-  host: "127.0.0.1"
-  port: 7497                        # TWS paper (4002=Gateway paper, 7496=TWS live)
-  client_id: 10                     # Fixed client ID (no random — prevents ghost clients)
-  timeout: 30                       # Connection timeout seconds
-
-  # Data source configuration
-  data_source:
-    prefer_ib: false                # Use IB for OHLCV when available (false = Yahoo only)
-    cache_ttl_seconds: 300          # OHLCV cache duration (5 min = 1 scan cycle)
-    ib_timeout_seconds: 15          # Per-request timeout for reqHistoricalData
-    pacing_limit: 55                # Max IB requests per 10 min window (IB limit ~60)
-
-  # Equity mode
-  use_virtual_equity: true          # Virtual tracking (for V4 paper comparison)
-  virtual_initial_capital: 10000    # Virtual starting capital (matches V4 portfolios)
-
-  # Scan intervals
-  scan_interval: 300                # Signal scan every 5 minutes
-  trailing_update_interval: 60      # Trailing stop sync every 1 minute
-
-  # Order reliability
-  order_monitor_interval: 60        # Check stop order health every 60 seconds
-  reconcile_interval: 300           # Reconcile state vs IB every 5 minutes
-  bracket_order_timeout: 10         # Max seconds to wait for bracket child IDs
-  stop_max_failures: 3              # Replace stop after this many consecutive failures
-  order_max_retries: 3              # Max retries on order placement failure
-  fill_timeout_seconds: 30          # Max wait for order fill
-
-  # Limit order settings (IB-1: LMT first, MKT fallback)
-  use_limit_orders: true            # Try LMT at mid-price first (stocks/ETFs/futures/CFDs)
-  limit_order_timeout: 60           # Seconds to wait for LMT fill before switching to MKT
-
-  # Adaptive algo orders (better fill prices via IB spread working)
-  use_adaptive_orders: true         # Use Adaptive algo instead of MKT for non-crypto entries
-  adaptive_priority: "Normal"       # Patient / Normal / Urgent
-  adaptive_timeout: 45              # Seconds before fallback to MKT (longer than LMT)
-  use_native_trailing: true         # Use IB TRAIL orders instead of software-managed STP
-  use_real_commissions: true        # Use IB commission reports when available
-  commission_report_timeout: 2     # Seconds to wait for IB commission report after fill
-  ib_pnl_streaming: true           # Subscribe to IB reqPnL for account-level P&L
-  ib_scanner_enabled: false          # Query IB scanner for intraday movers
-  ib_scanner_codes:                  # Scan codes to query
-    - "TOP_PERC_GAIN"
-    - "MOST_ACTIVE"
-  ib_scanner_max_candidates: 10      # Max symbols to add per scan cycle
-  conditional_orders_enabled: false   # Place conditional orders for far-from-entry signals
-  conditional_ttl_minutes: 30         # TTL for pending conditional orders
-  max_conditional_per_portfolio: 5    # Max pending conditional orders
-  conditional_trigger_pct: 0.3        # Price must be > 0.3% above entry to use conditional
-
-  # Reconnection
-  max_reconnect_attempts: 5
-  zombie_wait_seconds: 30           # Wait for zombie client to expire
-  connection_check_cycles: 10       # Check IB health every N main loop cycles
-
-  # State files
-  state_file: "data/ib_live_v4.json"
-  decisions_file: "data/ib_live_v4_decisions.jsonl"
-  heartbeat_file: "data/heartbeat_ib_live_v4.json"
-
-# =============================================================================
-# UNIFIED IB EXECUTOR (v3.103.0 — replaces ib_live_v4 per-portfolio)
+# UNIFIED IB EXECUTOR (v3.103.0) — per-portfolio IB routing
 # =============================================================================
 # Controls whether portfolios route entries/exits through IB.
 # Per-portfolio 'executor' field (under entry: or max:) selects: paper | ib | both

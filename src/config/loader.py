@@ -35,10 +35,8 @@ from .dataclasses import (
     ExitConfig,
     ForexConfig,
     FuturesConfig,
-    IBDataSourceConfig,
     IBExecutorConfig,
     IBKRConfig,
-    IBLiveV4Config,
     IndicatorsConfig,
     LoggingConfig,
     MarketExitOverrides,
@@ -218,7 +216,6 @@ class Config:
             "max",  # 2026-01-27: MAX portfolio with CPCV-optimized params
             "core_modules",  # 2026-01-27: Feature flag for src/core/ module integration
             "overnight_holding",  # 2026-01-31: Overnight holding strategy
-            "ib_live_v4",  # 2026-02-06: IB Live V4 src/core-integrated trader
             "currency",  # 2026-02-08: Currency conversion rates for international stocks
             "futures",  # 2026-02-08: CME crypto futures (MET), v3.44.0: 11 contracts
             "forex",  # 2026-02-09: Forex spot pairs (EURUSD, GBPUSD, USDJPY, AUDUSD)
@@ -703,58 +700,6 @@ class Config:
                 yahoo_max_per_minute=rate_cfg.get("yahoo_max_per_minute", 30),
                 ibkr_max_per_second=rate_cfg.get("ibkr_max_per_second", 50),
                 backoff_base_seconds=rate_cfg.get("backoff_base_seconds", 1.0),
-            ),
-        )
-
-    @property
-    def ib_live_v4(self) -> IBLiveV4Config:
-        """IB Live V4 trader configuration."""
-        c = self._raw.get("ib_live_v4", {})
-        ds = c.get("data_source", {})
-        return IBLiveV4Config(
-            enabled=c.get("enabled", True),
-            portfolio=c.get("portfolio", "CARVER"),
-            host=c.get("host", "127.0.0.1"),
-            port=c.get("port", 7497),
-            client_id=c.get("client_id", 10),
-            timeout=c.get("timeout", 30),
-            use_virtual_equity=c.get("use_virtual_equity", True),
-            virtual_initial_capital=c.get("virtual_initial_capital", 10000.0),
-            scan_interval=c.get("scan_interval", 300),
-            trailing_update_interval=c.get("trailing_update_interval", 60),
-            order_monitor_interval=c.get("order_monitor_interval", 60),
-            reconcile_interval=c.get("reconcile_interval", 300),
-            bracket_order_timeout=c.get("bracket_order_timeout", 10),
-            stop_max_failures=c.get("stop_max_failures", 3),
-            order_max_retries=c.get("order_max_retries", 3),
-            fill_timeout_seconds=c.get("fill_timeout_seconds", 30),
-            max_reconnect_attempts=c.get("max_reconnect_attempts", 5),
-            zombie_wait_seconds=c.get("zombie_wait_seconds", 30),
-            connection_check_cycles=c.get("connection_check_cycles", 10),
-            state_file=c.get("state_file", "data/ib_live_v4.json"),
-            decisions_file=c.get("decisions_file", "data/ib_live_v4_decisions.jsonl"),
-            heartbeat_file=c.get("heartbeat_file", "data/heartbeat_ib_live_v4.json"),
-            use_limit_orders=c.get("use_limit_orders", True),
-            limit_order_timeout=c.get("limit_order_timeout", 60),
-            use_adaptive_orders=c.get("use_adaptive_orders", True),
-            adaptive_priority=c.get("adaptive_priority", "Normal"),
-            adaptive_timeout=c.get("adaptive_timeout", 45),
-            use_native_trailing=c.get("use_native_trailing", True),
-            use_real_commissions=c.get("use_real_commissions", True),
-            commission_report_timeout=c.get("commission_report_timeout", 2),
-            ib_pnl_streaming=c.get("ib_pnl_streaming", True),
-            ib_scanner_enabled=c.get("ib_scanner_enabled", False),
-            ib_scanner_codes=c.get("ib_scanner_codes", ["TOP_PERC_GAIN", "MOST_ACTIVE"]),
-            ib_scanner_max_candidates=c.get("ib_scanner_max_candidates", 10),
-            conditional_orders_enabled=c.get("conditional_orders_enabled", False),
-            conditional_ttl_minutes=c.get("conditional_ttl_minutes", 30),
-            max_conditional_per_portfolio=c.get("max_conditional_per_portfolio", 5),
-            conditional_trigger_pct=c.get("conditional_trigger_pct", 0.3),
-            data_source=IBDataSourceConfig(
-                prefer_ib=ds.get("prefer_ib", False),
-                cache_ttl_seconds=ds.get("cache_ttl_seconds", 300),
-                ib_timeout_seconds=ds.get("ib_timeout_seconds", 15),
-                pacing_limit=ds.get("pacing_limit", 55),
             ),
         )
 

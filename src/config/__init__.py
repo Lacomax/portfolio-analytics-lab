@@ -49,8 +49,6 @@ from .dataclasses import (
     # Market Data & IB
     IBDataSourceConfig,
     IBKRConfig,
-    # IB Live V4
-    IBLiveV4Config,
     # Indicators & Scoring
     IndicatorsConfig,
     LoggingConfig,
@@ -158,7 +156,6 @@ __all__ = [
     "FuturesConfig",
     "IBDataSourceConfig",
     "IBKRConfig",
-    "IBLiveV4Config",
     "IndicatorsConfig",
     "LoggingConfig",
     "MarketHoursConfig",
