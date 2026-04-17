@@ -1,5 +1,5 @@
 """
-Tests for tick size lookup and rounding functions in src/ibkr/orders.py.
+Tests for tick size lookup and rounding functions in src/ibkr/tick_sizing.py.
 
 Coverage: get_tick_size(), round_to_tick_size(), _tick_decimals(),
           cache_ib_tick_table(), _ib_tick_cache
@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.ibkr.orders import (
+from src.ibkr.tick_sizing import (
     _ib_tick_cache,
     _tick_decimals,
     cache_ib_tick_table,

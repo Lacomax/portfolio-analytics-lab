@@ -31,8 +31,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from src.core.symbol_registry import get_price_in_usd, parse_symbol
-from src.ibkr.orders import cache_ib_tick_table
 from src.ibkr.symbol_router import create_ib_contract
+from src.ibkr.tick_sizing import cache_ib_tick_table
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
 from src.utils.timeframe import get_timeframe as _get_timeframe_shared
 from src.utils.watchlist import load_validated_symbols
