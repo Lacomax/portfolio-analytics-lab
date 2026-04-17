@@ -414,9 +414,17 @@ This macro modifier is **only applied to AUDUSD-FX**, not to other symbols. It u
 
 ---
 
-## Multi-Timeframe Adjustment (Optional)
+## Multi-Timeframe Adjustment (NOT CURRENTLY ACTIVE)
 
-When enabled (`multi_timeframe.enabled: true`):
+> **Status (2026-04-17)**: the multi-timeframe module was archived
+> 2026-02-11 with zero production callers. The `multi_timeframe:`
+> config block was also removed in v3.131.0 because the flag was
+> dead code. Documented here only as design intent for backlog item
+> BT-3 (feature restoration, ~3-5 days). The code below is the
+> archived behavior that would be resurrected from
+> `archive/src_unused_2026-02-11/indicators/multi_timeframe.py`.
+
+Intended behavior when restored:
 
 ```python
 # Check higher timeframe trend
@@ -428,8 +436,6 @@ elif mtf_trend == 'BEARISH' and signal.direction == 'long':
     signal.score *= 0.7  # -30% penalty
 # Neutral trend: no adjustment (1.0x)
 ```
-
-**Disabled by default** - Set `multi_timeframe.enabled: true` to activate.
 
 ---
 
