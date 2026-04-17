@@ -1,19 +1,19 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-03-18
+**Last Updated:** 2026-04-17
 
 ---
 
-## Current State (v3.117.5)
+## Current State (v3.130.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.119.0 |
-| **Tests** | 3,817+ passing / ~98s dev loop (9 slow-deselected) |
+| **Version** | v3.130.0 |
+| **Tests** | 3,416 passing / ~98s dev loop (9 slow-deselected) |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
-| **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%) |
-| **Symbols** | 424 validated (416 active) across 8 instrument types |
+| **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=80%) |
+| **Symbols** | 424 validated (421 active) across 8 instrument types |
 | **Portfolios** | 5 paper (CON/HYBRID/SMART/CARVER/MAX) with per-portfolio IB execution via unified executor |
 | **IB Live** | Unified executor (v3.103.0): paper_trader_v4 is sole decision engine, `executor: paper | ib | both` per portfolio. `ib_live_v4.py` archived (v3.108.0). IB display parity across all Telegram commands (v3.115.0). Per-portfolio kill switches (v3.116.0). Forex quality + entry scaling (v3.116.1-v3.116.2). Futures expiry validator (v3.117.2). Mid-cycle heartbeat (v3.117.4). IB always visible when stale (v3.117.5). IB FAILED trades excluded from P&L/trades/metrics (v3.118.6). max_risk_at_stop_pct entry filter + CARVER futures stop_atr_minimum 2.5 + /positions fill_price (v3.119.0). Dual tracking, startup reconciliation, hybrid exits. |
 | **CPCV** | Last run 2026-02-22 (staged, 452 symbols, 513 min), all 5 portfolios ROBUST. NSGA-II forex full CPCV (2026-03-10): OOS=+0.002, OVERFIT 7.8x — no params applied |
@@ -307,10 +307,10 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + per-portfolio IB | 5 + unified executor | Done |
-| **Tests Passing** | 100% | 100% (3,817+ v3.119.0, ~98s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,416 v3.130.0, ~98s dev loop) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes + v3.114.0: 118 findings) | Done |
-| **Test Coverage** | 80%+ | ~78% (75% enforced in CI) | Close |
+| **Test Coverage** | 80%+ | ~78% (80% enforced in CI) | Close |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |

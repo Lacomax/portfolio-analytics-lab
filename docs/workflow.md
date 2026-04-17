@@ -458,7 +458,7 @@ src/core/trading_config.py       # Add to frozen class + _from_raw_dict()
 ```
 tradebot/
 |
-+-- paper_trader_v4.py          # Thin orchestrator (961 LOC)
++-- paper_trader_v4.py          # Thin orchestrator (1,776 LOC)
 +-- archive/ib_live_v4.py        # ARCHIVED (v3.108.0)
 +-- telegram_daemon.py          # Telegram bot (2,098 LOC)
 +-- daemon_watchdog.py          # Auto-restart manager

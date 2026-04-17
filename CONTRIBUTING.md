@@ -62,7 +62,7 @@ python -m pytest tests/test_foo.py -x -q   # single file
 ```
 
 The default `addopts` in `pyproject.toml` runs `-m 'not slow' -n auto`. CI
-enforces a coverage floor of 65% via `--cov-fail-under=65`. When adding
+enforces a coverage floor of 80% via `--cov-fail-under=80`. When adding
 new code that is not covered, either add tests or raise the floor
 deliberately in `.github/workflows/ci.yml`.
 

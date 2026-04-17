@@ -4,7 +4,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3420](https://img.shields.io/badge/tests-3420%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 3416](https://img.shields.io/badge/tests-3416%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -15,12 +15,12 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Alpha Decay Monitor** - Detect strategy degradation (30d vs 6m comparison)
 - **Telegram Bot** - 15 commands for mobile monitoring (/status, /positions, /signals, etc.)
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
-- **424 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 44 Futures + 39 Forex + 10 CFD Indices + 11 UCITS ETFs
+- **424 Validated Symbols** - US, European, Asian, Emerging stocks + Crypto + 42 Futures + 39 Forex + 10 CFD Indices + 11 UCITS ETFs
 - **Unified Executor** - Paper + IB execution via `executor: paper | ib | both` per portfolio (v3.103.0)
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
-- **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%)
-- **3,420 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
+- **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=80%)
+- **3,416 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -176,7 +176,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed documentation.
 
 ---
 
-## Validated Symbols (424 Total, 416 Active)
+## Validated Symbols (424 Total, 421 Active)
 
 | Category | Count | Examples |
 |----------|-------|----------|
@@ -185,7 +185,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed documentation.
 | European | 154 | BA.L, RIO.L, TEF.MC, ENEL.MI |
 | Asian | 73 | 9984.T, D05.SI, 1810.HK |
 | Emerging | 3 | GGAL.BA, BMA.BA, MTN.JO |
-| Futures | 44 | MES, MNQ, MCL, MGC |
+| Futures | 42 active (44 total, ZT/ZF-FUT deactivated v3.130.0) | MES, MNQ, MCL, MGC |
 | Forex | 39 | EURUSD, GBPUSD, USDJPY |
 | CFD Indices | 10 | IBUS500, IBDE40, IBJP225 |
 | UCITS ETFs | 11 | VUSA.L, EQQQ.DE |
@@ -231,7 +231,7 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (3,420 tests, ~50s, skips @pytest.mark.slow)
+# Dev loop (3,416 tests, ~50s, skips @pytest.mark.slow)
 pytest
 
 # Full suite including slow tests
@@ -240,8 +240,8 @@ pytest -m ""
 # Parallel execution
 pytest -m "" -n auto
 
-# With coverage (75% minimum enforced)
-pytest --cov=src --cov-report=html --cov-fail-under=75
+# With coverage (80% minimum enforced)
+pytest --cov=src --cov-report=html --cov-fail-under=80
 
 # Linting (28 rule groups)
 ruff check .

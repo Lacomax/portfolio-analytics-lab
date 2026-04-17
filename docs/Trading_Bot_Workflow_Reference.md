@@ -88,7 +88,7 @@ paper/Yahoo prices, commissions, order IDs --- both entry and exit sides). `ib_l
 | Exit Checks | 8 in priority order |
 | NSGA-II Optimized Params | 20 params per market, 2 markets (forex, us_stock) with custom overrides |
 | Config Dataclasses | 78 frozen dataclasses |
-| Tests | 3,817 passing, 0 failures |
+| Tests | 3,416 passing, 0 failures |
 | Type Checking | ruff 0 / mypy strict 0 / pyright strict 0 errors |
 
 ---
@@ -1231,7 +1231,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.119.0 --- COMPLETE PIPELINE
+                    TRADING BOT v3.130.0 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)

@@ -150,12 +150,12 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `data/ib_live_v4.json` | IB Live V4 state (DEPRECATED -- legacy reads only) |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
-| `data/validated_watchlist.json` | Validated symbols (424 total, 414 active) |
-| `data/symbol_registry.json` | **Centralized symbol metadata** (424 symbols, 414 active) |
+| `data/validated_watchlist.json` | Validated symbols (424 total, 421 active) |
+| `data/symbol_registry.json` | **Centralized symbol metadata** (424 symbols, 421 active) |
 | `src/core/symbol_registry.py` | **Symbol registry loader** (~784 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (15 modules, incl ib_executor + reconciler) |
-| `src/core/futures_registry.py` | Contract specs (42 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
+| `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
 | `src/core/futures_roll.py` | Auto-roll logic (8 expiry rules + named delivery cycles) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
 | `src/signals/carry_scorer.py` | Forex carry + cross-asset momentum scorer (±30, all 39 pairs) |
@@ -228,9 +228,9 @@ TELEGRAM_CHAT_ID=your-chat-id
 
 ---
 
-## Validated Symbols (424 Total, 414 Active)
+## Validated Symbols (424 Total, 421 Active)
 
-US Stocks (110+4 ADRs), Crypto (9), Crypto Futures (MET-FUT), Futures (42: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. v3.85.0: 21 removed (Nordic/Korean). v3.92.0: 11 removed (10 .NS India + 6861.T), 4 India ADRs added (INFY/HDB/IBN/WIT). v3.130.0: ZT-FUT/ZF-FUT deactivated (ATR too low for R:R validation). **Full list**: `data/validated_watchlist.json` (414 active, 8 crypto + 39 forex excluded from paper trader scan)
+US Stocks (110+4 ADRs), Crypto (9), Crypto Futures (MET-FUT), Futures (43 active: CME/NYMEX/COMEX/CBOT/CFE/ICEEU/NYBOT; 42 in watchlist after ZT-FUT/ZF-FUT deactivation, excluding MET-FUT), Forex (39 pairs: majors/crosses/exotics), CFD Indices (10), UCITS ETFs (11: .L/.DE), European, Asian, Emerging. v3.85.0: 21 removed (Nordic/Korean). v3.92.0: 11 removed (10 .NS India + 6861.T), 4 India ADRs added (INFY/HDB/IBN/WIT). v3.130.0: ZT-FUT/ZF-FUT deactivated (ATR too low for R:R validation). Inactive: ALPHA.AT, ZT-FUT, ZF-FUT. **Full list**: `data/validated_watchlist.json` (421 active in registry, 8 crypto + 39 forex excluded from paper trader scan)
 
 ---
 
@@ -324,7 +324,8 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ## Design Patterns
 
 **Required**: Dataclasses for DTOs, Factory methods (`TradingConfig.from_yaml()`), Dependency injection, Strategy pattern (`BaseExecutor` protocol for paper/IB execution)
-**Prohibited**: God classes (>500 LOC), `sys.path.insert`, Generic `except Exception: pass`, Duplicate types
+**Prohibited**: Mixed-concern modules (enums + DTOs + logic all in one file — see `findings/LOC_AUDIT_2026-04-17.md`), `sys.path.insert`, Generic `except Exception: pass`, Duplicate types
+**Soft signal**: Files > 1,000 LOC should be reviewed for cohesion; decompose only when distinct concerns coexist (not size alone)
 
 ---
 

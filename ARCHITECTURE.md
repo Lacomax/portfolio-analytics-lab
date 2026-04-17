@@ -3,9 +3,9 @@
 **Last Updated**: 2026-04-17
 **Architecture Grade**: A++ (verified by 18-agent audit + Deep Audit v8 + audit backlog closure v3.130.0)
 **Version**: v3.130.0
-**Tests**: 3,779 passing (dev loop), 9 slow-deselected
+**Tests**: 3,416 passing (dev loop), 7 slow-deselected
 **Type Checking**: ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0
-**Pre-commit**: 12 hooks | **CI/CD**: 4 jobs (ruff, mypy, pyright, pytest+coverage>=75%)
+**Pre-commit**: 12 hooks | **CI/CD**: 4 jobs (ruff, mypy, pyright, pytest+coverage>=80%)
 
 ## System Overview
 
@@ -263,7 +263,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 | `ib_live_v4.json` | IB Live V4 state | FileLock protected |
 | `v4_signals.json` | Cached signal scan results | Refreshed every 5 min |
 | `v4_decisions.jsonl` | Decision audit log (ENTER/SKIP/EXIT) | Append-only, rotated |
-| `validated_watchlist.json` | 424 validated tradeable symbols (416 active) | Weekly refresh |
+| `validated_watchlist.json` | 424 validated tradeable symbols (421 active) | Weekly refresh |
 | `symbol_registry.json` | Centralized symbol metadata (424 symbols, all fields) | Regenerated on change |
 | `heartbeat_v4.json` | Daemon health check | Updated every cycle |
 | `circuit_breaker_state.json` | Risk limits state | Per circuit breaker |
@@ -329,7 +329,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 3,779 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
+4. **Testability**: 3,416 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
 
 ---
 
@@ -371,7 +371,7 @@ PaperTraderV4(
 
 ### Code Quality (v3.79.0)
 - **Pre-commit hooks**: 12 checks (ruff check+format, trailing-whitespace, end-of-file, check-yaml, check-json, large-files, merge-conflicts, private-key, mypy strict, pyright strict, pytest)
-- **CI/CD**: GitHub Actions with 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%)
+- **CI/CD**: GitHub Actions with 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=80%)
 - **Ruff**: 28 rule groups, line-length 100, target py3.11
 - **Mypy**: strict=true for full project (100 source files clean)
 - **Pyright**: strict mode, 0 errors
