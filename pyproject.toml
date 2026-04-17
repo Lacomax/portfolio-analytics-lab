@@ -285,12 +285,10 @@ filterwarnings = [
     "ignore::PendingDeprecationWarning",
 ]
 markers = [
-    "unit: Pure unit tests (no I/O, no network)",
     "integration: Tests that read real project files (config.yaml, watchlist.json)",
     "network: Tests that make live HTTP/API calls (yfinance, etc.)",
     "slow: Tests that take >5s (threading, large data)",
     "benchmark: Performance benchmark tests with timing assertions",
-    "ib: Tests for IB-specific code (mock-based, no live connection)",
 ]
 
 # Coverage configuration
