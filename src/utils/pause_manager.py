@@ -77,8 +77,14 @@ def _resolve_name(name: str) -> str:
     return _SHORT_TO_FULL.get(name.upper(), name.lower())
 
 
-def _read_paused() -> dict[str, Any]:
-    """Read paused portfolios from JSON file (under lock)."""
+def _read_paused_unlocked() -> dict[str, Any]:
+    """Read paused portfolios from JSON file.
+
+    F040: Caller MUST hold `_get_lock()` — the name suffix makes the
+    precondition explicit. All in-module callers wrap this in
+    ``with _get_lock():`` before the read to ensure the sequence is
+    atomic with any subsequent write.
+    """
     if not PAUSED_FILE.exists():
         return {}
     try:
@@ -89,6 +95,10 @@ def _read_paused() -> dict[str, Any]:
     except (json.JSONDecodeError, OSError) as e:
         logger.warning("Failed to read paused_portfolios.json: %s", e)
         return {}
+
+
+# Backwards-compat alias (remove after external callers migrate).
+_read_paused = _read_paused_unlocked
 
 
 def _write_paused(data: dict[str, Any]) -> None:

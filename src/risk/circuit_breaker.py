@@ -298,11 +298,16 @@ class CircuitBreakerManager:
                     f"Halted: {self.state.halt_reason} (resumes in {remaining})",
                 )
 
-        # Update peak equity
-        self.state.peak_equity = max(self.state.peak_equity, equity)
-
-        # Check for daily/weekly reset
+        # F038: Run the daily/weekly reset BEFORE updating peak_equity so
+        # the first check_all after a reset boundary computes daily/weekly
+        # loss against the fresh day_start_equity. Previously peak was
+        # updated first, which didn't actually corrupt state (peak is
+        # reset-independent) but left daily/weekly checks briefly comparing
+        # against yesterday's start on the tick that crossed midnight.
         self._check_reset(now, equity)
+
+        # Update peak equity after reset so the value tracks across boundaries.
+        self.state.peak_equity = max(self.state.peak_equity, equity)
 
         # 1. Daily loss check (disabled by default - B4 handles per-portfolio)
         if getattr(self.config, "check_daily_loss", False) and self.state.day_start_equity > 0:

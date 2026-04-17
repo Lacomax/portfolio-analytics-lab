@@ -88,8 +88,15 @@ def _get_rates() -> dict[str, float]:
         config_rates = cfg.currency.rates
         if config_rates and isinstance(config_rates, dict) and len(config_rates) > 0:
             return config_rates
-    except Exception as e:
-        logger.debug("Config load failed for currency rates, using fallback: %s", e)
+    except ImportError as e:
+        # F035: scope the except to ImportError so legitimate config load
+        # failures (malformed YAML, missing section, dataclass validation)
+        # are NOT silently masked. ImportError covers the only benign case
+        # we want to tolerate (a circular-import edge at startup); any
+        # other exception should surface so the operator sees the real
+        # problem instead of silently running on FALLBACK_RATES that
+        # "MUST stay in sync" per the module comment.
+        logger.debug("Config unavailable for currency rates, using fallback: %s", e)
     return FALLBACK_RATES
 
 
