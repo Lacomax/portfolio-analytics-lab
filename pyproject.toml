@@ -289,6 +289,7 @@ markers = [
     "network: Tests that make live HTTP/API calls (yfinance, etc.)",
     "slow: Tests that take >5s (threading, large data)",
     "benchmark: Performance benchmark tests with timing assertions",
+    "ib: Tests for IB-specific code (applied via module-level pytestmark)",
 ]
 
 # Coverage configuration
