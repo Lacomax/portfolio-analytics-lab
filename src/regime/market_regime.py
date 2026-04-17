@@ -12,7 +12,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -304,13 +304,15 @@ class MarketRegimeDetector:
             return TrendRegime.SIDEWAYS, {"reason": "Insufficient data"}
 
         # F019: don't mutate the caller's DataFrame. Compute SMAs as local
-        # series rather than assigning to new columns on df. The union-attr
-        # ignores are needed because pyright sees rolling().mean() as
-        # `Series | DataFrame | ndarray | ...`; at runtime rolling over a
-        # Series always yields a Series.
-        current_price = df["close"].iloc[-1]
-        sma50 = df["close"].rolling(50).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
-        sma200 = df["close"].rolling(200).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
+        # series rather than assigning new columns on df. `cast(pd.Series, ...)`
+        # narrows `.rolling(N).mean()` — whose return type the pandas stubs
+        # declare as `Series | DataFrame | ndarray | Any` — to the concrete
+        # Series pandas returns at runtime. Lets pyright track `.iloc[-1]`
+        # without an ignore comment.
+        close = df["close"]
+        current_price = close.iloc[-1]
+        sma50 = cast("pd.Series", close.rolling(50).mean()).iloc[-1]
+        sma200 = cast("pd.Series", close.rolling(200).mean()).iloc[-1]
 
         # Guard against NaN values (insufficient data for rolling calculation)
         if pd.isna(sma50) or pd.isna(sma200):
@@ -524,9 +526,11 @@ class SectorRegimeDetector:
                 return result
 
             # F019: compute as locals rather than mutating caller's df.
-            current_price = df["close"].iloc[-1]
-            sma50 = df["close"].rolling(50).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
-            sma100 = df["close"].rolling(100).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
+            # See get_trend_regime above for the cast() rationale.
+            close = df["close"]
+            current_price = close.iloc[-1]
+            sma50 = cast("pd.Series", close.rolling(50).mean()).iloc[-1]
+            sma100 = cast("pd.Series", close.rolling(100).mean()).iloc[-1]
 
             # Guard against NaN values
             if pd.isna(current_price) or pd.isna(sma50) or pd.isna(sma100):
@@ -566,9 +570,11 @@ class SectorRegimeDetector:
                 return result
 
             # F019: compute as locals rather than mutating caller's df.
-            current_price = df["close"].iloc[-1]
-            sma50 = df["close"].rolling(50).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
-            sma200 = df["close"].rolling(200).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
+            # See get_trend_regime above for the cast() rationale.
+            close = df["close"]
+            current_price = close.iloc[-1]
+            sma50 = cast("pd.Series", close.rolling(50).mean()).iloc[-1]
+            sma200 = cast("pd.Series", close.rolling(200).mean()).iloc[-1]
 
             # Guard against NaN values
             if pd.isna(current_price) or pd.isna(sma50) or pd.isna(sma200):
