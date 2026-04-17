@@ -4,7 +4,6 @@
 
 Python trading bot for paper trading with 5 portfolio strategies.
 **Paper Trading V4**: 5 portfolios (CON/HYBRID/SMART/CARVER/MAX) - **PRODUCTION VERSION**
-**2026-02-05**: V3 archived (individual files in `archive/`)
 
 **Documentation**:
 - `TODO.md` - Backlog and next sprint priorities
@@ -151,12 +150,12 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `data/ib_live_v4.json` | IB Live V4 state (DEPRECATED -- legacy reads only) |
 | `data/v4_signals.json` | Real-time scanned signals |
 | `data/v4_decisions.jsonl` | V4 decisions log |
-| `data/validated_watchlist.json` | Validated symbols (424 total) |
-| `data/symbol_registry.json` | **Centralized symbol metadata** (424 symbols, all fields) |
+| `data/validated_watchlist.json` | Validated symbols (424 total, 414 active) |
+| `data/symbol_registry.json` | **Centralized symbol metadata** (424 symbols, 414 active) |
 | `src/core/symbol_registry.py` | **Symbol registry loader** (~784 LOC, replaces 7 old modules) |
 | `data/telegram_sent.log` | Telegram message debug log |
 | `src/ib_live/` | IB Live V4 extracted modules (15 modules, incl ib_executor + reconciler) |
-| `src/core/futures_registry.py` | Contract specs (45 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
+| `src/core/futures_registry.py` | Contract specs (42 futures + 39 forex + 10 CFDs) — deprecated, kept for generation script |
 | `src/core/futures_roll.py` | Auto-roll logic (8 expiry rules + named delivery cycles) |
 | `src/signals/macro_scorer.py` | Cross-asset macro scorer (AUDUSD-FX only, ±20) |
 | `src/signals/carry_scorer.py` | Forex carry + cross-asset momentum scorer (±30, all 39 pairs) |
@@ -362,77 +361,23 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 ---
 
-## Bug Prevention (Condensed)
+## Bug Prevention (Top 15 — full 190-item guide in `docs/BUG_PREVENTION.md`)
 
-**Full 189-item guide + PR checklist**: `docs/BUG_PREVENTION.md`
-
-**Top recurring patterns**:
 1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info
-3. **DataFrame columns**: Case-insensitive access (`"close" if "close" in df else "Close"`)
-4. **Currency conversion**: International stocks (.T/.L/.JO) return local currency prices
-5. **IB orders are async**: ALWAYS `wait_for_fill()` before writing state (entry AND exit)
-6. **IB fractional shares**: `int(shares)` for stocks/ETFs/futures (only crypto keeps decimals)
-7. **Futures sizing**: Margin-based, NOT notional. `max_value / margin_per_contract`
-8. **Watchlist keys**: New instrument type -> update loader + `/signals` grouping + watchlist JSON
-9. **max_position_pct stored as 15.0**: Always divide by 100 when using as multiplier
-10. **IB partial/full exit cash parity**: Margin instruments must return `margin_cost * shares + PnL`, not notional
-11. **NaN price guards**: `math.isnan(price)` before position creation — IEEE 754 makes `NaN <= 0` return False, bypassing guards (v3.81.0)
-12. **Fail-close, not fail-open**: Entry filter exceptions must REJECT (return False), never silently pass. EOD/sector/calendar checks defaulted to pass-on-error before v3.81.0
-13. **TOCTOU on state files**: Read-then-write must be under a SINGLE FileLock acquisition. Separate lock/unlock between read and write creates race windows (v3.81.0: daemon_watchdog, IB state_manager, paper_trader --reset)
-14. **LSE GBP vs GBp**: UCITS ETFs (IBTM.L, VWRL.L) trade in GBP pounds, need fx_rate=1.27 not 0.0127 (pence rate). Check Yahoo `fast_info.currency` when adding .L symbols (v3.85.0)
-15. **Cent-quoted futures multiplier (v3.86.0)**: ZC/ZW/ZS/CT/KC/SB/HE/LE Yahoo quotes cents. Registry multiplier = point_value (contract_size ÷ 100), NOT raw contract size. 100x P&L error cascades to equity → sizing → peak_equity.
-16. **CBOT grain market hours (v3.87.0)**: ZC/ZW/ZS have 5h40m afternoon gap. Don't blanket-exempt futures from `is_market_open()` — verify per-exchange hours.
-17. **IB tick cache priority (v3.88.0)**: `get_tick_size()` hardcoded tables MUST be checked before IB tick cache. IB `reqMarketRule()` returns exchange-level rules too fine for specific contracts (CBOT 0.01 vs ZC/ZW 0.25).
-18. **Physical delivery roll_days (v3.90.0)**: Commodities/treasuries/metals need `roll_days: 15` (not 5) in symbol_registry. FND is 10-14 days before expiry. Cash-settled (ES/NQ/VIX/forex) keep 5.
-19. **Telegram /analyze Yahoo ticker (v3.90.0)**: `cmd_analyze` must use `to_yahoo_ticker()` before `LiveMarketFetcher`. Yahoo doesn't support 4h — fetch 1h and resample.
-20. **Bracket stop wrong side of entry (v3.91.0)**: LONG stop must be < entry, SHORT stop must be > entry. Stale signal stop_loss from prior chart level can be above entry, creating immediate bracket fill + phantom SHORT.
-21. **OrderMonitor must fire callback on fill (v3.91.0)**: Filled stops MUST fire `on_orphaned` with "Filled" reason to mark CLOSING. Silent untrack leaves position "OPEN" → exit engine places duplicate close → phantom position.
-22. **IB heartbeat stale during long operations (v3.91.0)**: Scan (8-9 min) and qualification (3+ min) block main loop. Must write heartbeat pre-scan, mid-scan, and mid-qualification (every 100 symbols) via `heartbeat_fn` callbacks.
-23. **Forex(symbol=, currency=) fails qualifyContracts (v3.92.0)**: Use `Forex(pair="EURUSD", exchange="IDEALPRO")` — NOT `Forex(symbol="EUR", currency="USD")`. The `symbol+currency` kwarg approach silently fails. See also Bug #72.
-24. **NSE stocks restricted to Indian residents (v3.92.0)**: SEBI restricts. Use NYSE ADRs instead (INFY, HDB, IBN, WIT). Verify exchange jurisdiction before adding international stocks.
-25. **Buying power rejection not cached (v3.93.0)**: `create_order()` generic `except Exception` swallowed `IBKRInsufficientFundsError` → returned `None` → scanner retried every 5 min (262 errors/6h). Fix: propagate exception, cache in `entry_rejection_cache` (24h TTL). Rule: specific persistent-condition exceptions must propagate, never be swallowed by generic handlers.
-26. **UTC timestamps in user-facing notifications (v3.100.7)**: `cooldown_until` and other timestamps stored as UTC must be converted to `Europe/Berlin` (CET/CEST) before display in Telegram messages. Raw UTC confuses users (e.g., "until 14:30" when local time is 15:30). Rule: all user-facing times go through `tz_convert("Europe/Berlin")` or equivalent.
-27. **/daily GROSS P&L double-counting fees (v3.100.6)**: `Trade.pnl` is already GROSS (exit - entry) * shares. Subtracting fees again in `/daily` aggregation double-counts. Rule: when summing `Trade.pnl`, that IS the gross figure — subtract `Trade.fees` separately for NET, never adjust gross.
-28. **Event loop crash on IB reconnect (v3.99.0)**: `_on_ib_reconnected()` called `qualifyContracts()` inside ib_async `connectedEvent` callback → "event loop already running" → 0 symbols qualified → bot dead until restart. Fix: deferred `_needs_requalify` flag, main loop qualifies outside event loop. Rule: NEVER call sync ib_async methods from event callbacks.
-29. **qualifyContracts infinite hang on secdefil outage (v3.100.0)**: `ib_async.IB.RequestTimeout=0` (default, no timeout). When `secdefil` disconnected (Error 2157), each `reqContractDetails()` blocks forever. ~386 symbols = hours-long hang. Fix: `RequestTimeout=10` + `TimeoutError` catch. Rule: always set non-zero `RequestTimeout` on `ib_async.IB()` objects.
-30. **Config vs TradingConfig (v3.104.0)**: `telegram_daemon._cfg` is `Config` (no `get_executor()`). Use `_cfg._raw.get("entry", {}).get(pname, {}).get("executor", "paper")` for executor lookup. Only `paper_trader_v4` has `TradingConfig`.
-31. **IB equity = gross_position_value (v3.107.0)**: NOT `net_liquidation` (full account) or `abs(market_value)` (futures notional). `accountSummary().gross_position_value` is margin-aware. Also: when adding fields to heartbeat, verify ALL downstream readers pass them through. Also: `ib.portfolio()` contracts lack `exchange` field — set `SMART` (stocks) or `primaryExchange` (futures) before `placeOrder()` (Error 321).
-32. **Test IPC file isolation (v3.108.0)**: Tests writing IPC files (e.g. `ib_close_requests.json`) must patch `PROJECT_ROOT` to `tmp_path`. Without isolation, phantom AAPL/NVDA close requests written during tests leak into production data directory and trigger real IB close orders.
-33. **IB cash includes realized P&L (v3.108.0)**: `cash = 10K + realized - fees - open_position_cost`, NOT just `10K - open_position_cost`. Omitting realized P&L causes cash to go negative after profitable closes, blocking new entries incorrectly.
-34. **IBExecutor.is_connected must delegate to connector (v3.109.0)**: `self._connector is not None` is always True — must call `connector.is_connected()` for real TCP socket check. Heartbeat inherits this property for status display.
-35. **"Configured" vs "connected" gate (v3.109.0)**: IB column/portfolio must show when `ib_executor` exists in heartbeat (configured), not just when `connected: true`. Historical data (trades, P&L, win rate) doesn't need live connection. Same pattern existed in Telegram, dashboard API, and equity curve JS.
-36. **EOD check must respect overnight flag (v3.110.0)**: `should_close_for_eod()` naive `t >= close_time` marks overnight markets (CME, FOREX, CBOT, etc.) as closed during active sessions. Must check `market_hours.overnight` and use `in_session = (t >= open_time) or (t < close_time)`. Any new time-of-day check must mirror `is_market_open()` logic.
-37. **Persist state after each entry, not cycle end (v3.110.1)**: `save_state()` only at cycle end means entries are lost if process killed mid-scan. Watchdog kill after 4h hang → restart loads stale state → duplicate entries. Always `save_state()` immediately after each successful entry.
-38. **IB heartbeat status must use shared module (v3.111.0)**: All code reading `heartbeat_v4.json` for IB status MUST use `check_ib_heartbeat()` from `src/utils/ib_status`. Never inline heartbeat parsing — duplicated logic caused 5 bugs (dashboard missing staleness check, telegram/dashboard/JS all divergent).
-39. **IB connection drops during long scans (v3.112.0)**: `ensure_connected()` at cycle start doesn't survive 3-10 min Yahoo scan. Must re-verify connection before IB entry dispatch. Also: `is_operational` must check live socket (`connector.is_connected()`), not just object refs. Reconciler must emit `PAPER_ONLY` (not `CLOSE_PAPER`) for positions with `ib_execution is None` or `status == "FAILED"`.
-40. **NaN in Position dataclass (v3.113.0)**: `Position.__post_init__` must `math.isnan()` guard `entry_price` and `shares`. IEEE 754 NaN bypasses all `<= 0` guards. Corrupt NaN propagates to equity, P&L, sizing.
-41. **VIX penalty direction (v3.113.0)**: `apply_vix_score_penalty()` must dampen magnitude toward zero in BOTH directions. Subtracting from negative scores amplifies them. Test with positive AND negative inputs.
-42. **Falsy checks on optional numerics (v3.113.0)**: `if x:` treats `0.0` as False. Use `if x is not None:` for price, stop_loss, target, trailing_stop, exit_price_override, risk_reward.
-43. **is_operational over-gating (v3.114.1)**: `is_operational` checked `order_manager is not None` but enter()/exit() don't need it. Blocked all IB entries with live connection. Fix: only check connector + socket.
-44. **IB direction inversion (v3.114.3)**: Unified scorer uses `STRONG_LONG`/`LONG`/`SHORT`/`STRONG_SHORT` but `_execute_entry()` matched exact `"long"`/`"buy"`. `"strong_long"` fell through to SELL. Fix: substring match `"long" in direction.lower()`. Always use paper position direction (`_pos.direction`) not raw signal direction.
-45. **IB Inactive orders = success (v3.114.3)**: `Inactive`/`Cancelled` orders returned `success=True`. Fix: check status after `sleep()`, return `success=False` for rejection statuses.
-46. **flatten_position Yahoo vs IB symbol (v3.114.4)**: `flatten_position()` receives Yahoo symbol (`ZC-FUT`, `GLEN.L`) but IB portfolio uses raw (`ZC`, `GLEN`). Only US stocks matched. Fix: `parse_symbol()` to convert before matching.
-47. **_sync_ib_exit must be inside exit_position (v3.114.4)**: Was only called from `check_exits`. ROLL, SECTOR_MOVE, MANUAL_TELEGRAM exits skipped IB sync → orphan IB positions. Fix: call inside `exit_position()` for ALL exit paths.
-48. **Trade.ib_execution not copied on exit (v3.114.4)**: `exit_position()` created Trade without `ib_execution`. IB equity calculation filtered by `t.get("ib_execution")` → all unified trades invisible. Fix: copy from Position to Trade.
-49. **IB TCA slippage not tracked (v3.114.5)**: `_sync_ib_exit()` discarded IB fill price. Fix: store `exit_fill_price`/`exit_paper_price`/`exit_commission` in `ib_execution` dict. Entry stores `entry_paper_price`. Rule: persist all ExecutorResult fields for TCA.
-50. **Trade() missing Position fields (v3.115.0)**: `exit_pipeline.py` created `Trade()` without `multiplier=position.multiplier` or `contract_month`. All trades defaulted to 1.0. Cascaded to wrong MFE/MAE $, overnight notional, slippage in all Telegram commands. Rule: always pass ALL derivative-specific fields when creating Trade from Position.
-51. **IB avg_cost includes multiplier for futures (v3.115.0)**: IB `avg_cost` for futures = price x multiplier (e.g. M2K 2523 x 5 = 12646). Never use directly as entry price or position cost. Normalize: `real_price = avg_cost / registry.multiplier`.
-52. **Forex score scale mismatch (v3.116.1-v3.116.2)**: Forex uses 0.5x `TECHNICAL_SCALE` so raw scores ~half of stocks. Quality thresholds AND `min_score` entry filter must both be scaled. Forgetting either blocks all forex entries (too-high min_score) or misclassifies quality. Rule: when adding asset-class-specific score scaling, update BOTH `_classify_quality()` in the scorer AND `FOREX_MIN_SCORE_SCALE` in `entry_filters.py`.
-53. **CBOT grain wrong expiry rule (v3.117.1)**: ZW/ZC/ZS expiry = biz day before 15th (NOT last_business_day). Wrong expiry → wrong roll date → IB Error 201 near FND. Always verify futures expiry against exchange rulebook.
-54. **Drawdown override feedback loop (v3.117.1)**: Override makes entry_pipeline return ok=True → caller clears override → re-halt. Don't clear overrides based on "ok" status; check underlying condition directly.
-55. **IB entry failure silent (v3.117.1)**: `executor: both` IB rejection only logged WARNING, no Telegram. User finds discrepancy days later. Any dual-execution divergence MUST notify user immediately.
-56. **IB disconnected heartbeat data loss (v3.117.6)**: `state_manager` overwrote last-known IB data with empty on fresh+disconnected write. `ib_status` only preserved data for stale/connected, not disconnected. When preserving data across connection states, handle ALL transitions (connected->stale AND connected->disconnected). Test all three states.
-57. **Peak equity ratchet trap (v3.118.0)**: Drawdown must use initial_capital reference, not peak_equity. Realized equity = initial_capital + sum(closed trade P&L - fees). Unrealized P&L excluded. Peak equity ratchet causes profitable portfolios to hit -10% drawdown halt after a winning streak correction, even when still above initial capital.
-58. **IB FAILED trades in IB P&L column (v3.118.6)**: `t.get("ib_execution")` is truthy for `{"status": "FAILED"}`. All IB trade collectors must add `and t["ib_execution"].get("status") != "FAILED"`. The heat check correctly used `status == "OPEN"` but P&L/trade counts didn't.
-59. **CBOT grain wrong delivery cycle (v3.120.0)**: ZC/ZW/ZS had `expiry_cycle: monthly` but only deliver in specific months (grains: HKNUZ, soybeans: FHKNQUX). `get_front_month()` returned phantom months (e.g., April ZC) → IB Error 200. Always verify delivery months on exchange website when adding futures.
-60. **IB GTC order timeout creates orphans (v3.124.0)**: `wait_for_fill()` abandoned GTC orders after 10s, but SNAP entries filled minutes later → untracked IB position. Fix: 4-phase verification (10s fast poll + 20s extended + `ib.positions()` check + cancel order + final verify). Never abandon a GTC order without cancelling AND verifying no position was created.
-61. **/close SYM IB must convert Yahoo→IB symbol (v3.124.0)**: `/close FMG.AX IB` failed because heartbeat uses IB symbols (`FMG`). Apply `parse_symbol()` before matching. See also Bug #46 (same pattern in `flatten_position`).
-62. **IB PreSubmitted status is not failure (v3.124.0)**: Orders submitted when market is closed enter `PreSubmitted` state. Treating as FAIL creates orphans when market opens and order fills. Return `QUEUED`, not `FAILED`. Only `Inactive`/`Cancelled` are true rejections. See also Bug #45 (inverse mistake).
-63. **TSE 100-share board lot (v3.124.1)**: TSE requires 100-share board lots. Scanner must round .T shares to 100 min and skip if one lot exceeds max_position. IB executor pre-rejects <100 before `placeOrder()`. Pattern was in archived `entry_executor.py` but wasn't ported to `ib_executor.py`.
-64. **IB close not retried after market-closed cancel (v3.125.0)**: `flatten_position()` cancels when market closed, close request consumed and never retried. Orphan ASX stuck 12+ days. Fix: auto re-queue as DEFERRED (max 5, 24h TTL). Reconciler auto-queues ORPHAN_IB for close. Dedup against existing requests.
-65. **IB orphan lifecycle gaps (v3.126.0)**: Five combined issues caused orphan accumulation: (a) close retry only matched exact `"order cancelled"` string — other failures silently dropped; (b) deferred TTL expired before market open (no timestamp renewal); (c) `_sync_ib_exit` live-market failure created orphan without retry; (d) no runtime reconciliation (only at startup); (e) `_queue_ib_close_request` missing `retry_count`. Fix: retry ALL failures, renew TTL on re-queue, queue retry on exit failure, periodic reconciliation every 30min with ORPHAN_IB + CLOSE_PAPER handling.
-66. **Main loop hang after TWS server reset (v3.128.0)**: TWS reset extends past 07:00 CET, `ensure_connected()` reconnects into unstable TWS, rapid 1100 cycling deadlocks main loop. Fix: 5-min cooldown after 1100, `isConnected()` guard in `modify_order()`/`_sync_ib_stop()` before `ib.sleep()`/`placeOrder()`. Rule: never reconnect immediately after 1100, always guard ib_async calls with isConnected().
+3. **NaN price guards**: `math.isnan(price)` before position creation — IEEE 754 makes `NaN <= 0` return False
+4. **Fail-close, not fail-open**: Entry filter exceptions must REJECT (return False), never silently pass
+5. **TOCTOU on state files**: Read-then-write must be under a SINGLE FileLock acquisition
+6. **IB orders are async**: ALWAYS `wait_for_fill()` before writing state (entry AND exit)
+7. **Falsy checks on optional numerics**: `if x:` treats `0.0` as False — use `if x is not None:` for prices/stops/targets
+8. **Cent-quoted futures multiplier**: ZC/ZW/ZS/CT/KC/SB/HE/LE — registry multiplier = point_value (contract_size ÷ 100), NOT raw size
+9. **IB symbol vs Yahoo symbol**: `flatten_position()` / `/close SYM IB` must convert Yahoo→IB via `parse_symbol()` before matching
+10. **Test IPC file isolation**: Tests writing IPC files must patch `PROJECT_ROOT` to `tmp_path` — phantom entries leak into production
+11. **IB heartbeat status via shared module**: ALL heartbeat readers MUST use `check_ib_heartbeat()` from `src/utils/ib_status`
+12. **EOD check must respect overnight flag**: `is_market_open()` logic for overnight markets (CME/FOREX/CBOT) — never use naive `t >= close_time`
+13. **Peak equity ratchet trap**: Drawdown uses `initial_capital` reference, NOT peak_equity. Excludes unrealized P&L
+14. **IB close request dedup**: Queue + re-queue paths must dedup by symbol to prevent unbounded growth (#190)
+15. **Main loop hang after TWS reset**: 5-min cooldown after Error 1100, `isConnected()` guard before all ib_async calls (#189)
 
 ---
 
