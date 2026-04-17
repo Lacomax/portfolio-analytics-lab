@@ -200,7 +200,6 @@ class Config:
             "signal_aware_trailing",  # Signal-aware trailing stop config (V1 - disabled)
             "signal_aware_trailing_v2",  # Signal-aware trailing V2 (hold if no opposing signal)
             "excluded_symbols",  # Symbols excluded from trading (quantum, poor performers)
-            "multi_timeframe",  # Multi-timeframe confirmation settings
             # Advanced modules configuration
             "analytics",
             "api",
