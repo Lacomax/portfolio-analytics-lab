@@ -940,51 +940,7 @@ market_data_cache:
   auto_vacuum: true           # Auto-reclaim space after cleanup
 
 # =============================================================================
-# IBKR LIVE SETTINGS (paper_trader_ib_live.py - V2 CARVER clone)
-# =============================================================================
-# V2: Clone of V3 CARVER portfolio with real IB execution
-# Data source: Yahoo Finance (free, via HybridFetcher)
-# Execution: IB Gateway (bracket orders: market + SL + TP)
-ibkr_live:
-  enabled: true                   # Enable IB live trading
-  # client_id: 12                 # Optional: Fixed client ID (comment out for auto-random 100-999)
-
-  # V2: Portfolio strategy (CARVER only, not HYBRID)
-  portfolio: "carver"             # Clone of V3 CARVER portfolio
-
-  # V2: Data source (Yahoo Finance for signals, IB for execution only)
-  use_yahoo: true                 # Use Yahoo Finance for signal generation (free)
-  use_ib_for_execution: true      # Use IB Gateway for order execution
-
-  # Scan and update intervals
-  scan_interval: 300              # Seconds between signal scans (5 min)
-  trailing_update_interval: 60    # Seconds between trailing stop updates (1 min)
-
-  # Position limits (same as V3 CARVER)
-  max_positions: 5                # Maximum concurrent positions
-
-  # Risk limits
-  daily_loss_limit_pct: -3.0      # Halt trading if daily loss exceeds -3%
-
-  # Virtual equity (for position sizing comparison with V3)
-  initial_equity: 10000           # $10K virtual equity (same as V3 portfolios)
-
-  # Comparison tracking (record V3 prices for post-analysis)
-  compare_with_v3: true           # Record V3 prices at entry time for comparison
-
-  # Order settings
-  connect_timeout: 15             # IBKR connection timeout in seconds
-  order_fill_timeout: 30          # Max seconds to wait for order fill
-  error_sleep_seconds: 30         # Sleep duration on error/reconnect
-  file_lock_timeout: 10           # File lock timeout for state file
-  order_max_retries: 3            # Max retry attempts on order failure
-  order_backoff_base: 2           # Exponential backoff base in seconds (2, 4, 8...)
-
-  # Watchlist source (validated symbols)
-  watchlist_source: "validated_watchlist.json"
-
-# =============================================================================
-# IBKR LIVE V4 SETTINGS (ib_live_v4.py - src/core integrated)
+# IBKR LIVE V4 SETTINGS (LEGACY — ib_live_v4.py archived v3.108.0)
 # =============================================================================
 # V4: Single-portfolio IB trader using src/core for backtest/production parity
 # Fixes: stop order orphaning, client ID proliferation, no src/core usage

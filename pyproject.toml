@@ -262,17 +262,12 @@ warn_no_return = true
 show_error_codes = true
 pretty = true
 
-# Third-party without stubs — we can't control this
+# Third-party without stubs — yfinance/pandas/filelock lack py.typed
 [[tool.mypy.overrides]]
 module = [
-    "ib_async.*",
     "yfinance.*",
-    "telegram.*",
-    "telegram.ext.*",
     "filelock.*",
     "pandas.*",
-    "numpy.*",
-    "matplotlib.*",
 ]
 ignore_missing_imports = true
 

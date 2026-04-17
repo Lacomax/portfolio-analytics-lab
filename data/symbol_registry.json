@@ -6756,7 +6756,8 @@
     "expiry_cycle": "quarterly",
     "expiry_rule": "seventh_last_biz_day",
     "roll_days": 15,
-    "asset_subclass": "rates"
+    "asset_subclass": "rates",
+    "active": false
   },
   "ZN-FUT": {
     "name": "10Y Note",
@@ -6833,7 +6834,8 @@
     "expiry_cycle": "quarterly",
     "expiry_rule": "seventh_last_biz_day",
     "roll_days": 15,
-    "asset_subclass": "rates"
+    "asset_subclass": "rates",
+    "active": false
   },
   "ZURN.SW": {
     "name": "Zurich Insurance",

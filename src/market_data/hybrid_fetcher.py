@@ -915,7 +915,7 @@ class HybridFetcher:
             df = pd.DataFrame(bars)
             df = df.rename(columns={"time": "datetime"})
             if "datetime" in df.columns:
-                df.set_index("datetime", inplace=True)
+                df = df.set_index("datetime")
             df = df[["open", "high", "low", "close", "volume"]]
 
             # Resample 1h → 4h if needed (IB doesn't support 4h bar size)

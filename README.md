@@ -231,7 +231,7 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (3,779 tests, ~98s, skips @pytest.mark.slow)
+# Dev loop (3,420 tests, ~50s, skips @pytest.mark.slow)
 pytest
 
 # Full suite including slow tests
@@ -267,7 +267,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 162 recurring bug patterns |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 190 recurring bug patterns |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -291,16 +291,15 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
-- **v3.118.6** (2026-03-18): IB FAILED entries excluded from IB P&L column
-- **v3.118.5** (2026-03-17): IB fill price normalization + /slippage corrupted data filter + 6 IB execution fixes
-- **v3.118.2** (2026-03-16): IB exit defers when market closed + /status unifies IB+paper symbols
-- **v3.118.0** (2026-03-15): Drawdown circuit breaker uses realized equity from initial_capital
-- **v3.117.5** (2026-03-10): IB always visible — show last-known data when stale
-- **v3.116.0** (2026-03-09): Per-portfolio kill switches — emergency halt isolates one portfolio
-- **v3.115.0** (2026-03-09): IB display parity — 6 bug fixes across all Telegram commands
-- **v3.103.0** (2026-03-02): Unified Executor Architecture — paper_trader_v4 is sole decision engine
+- **v3.130.0** (2026-04-17): Audit cleanup complete — 64/64 findings fixed, IB executor hot-path guards, NaN/falsy data-path hardening
+- **v3.128.0** (2026-04-16): Fix main loop hang during TWS server reset — 5-min cooldown after Error 1100, `isConnected()` guards
+- **v3.127.0** (2026-04-14): HYBRID redesign — SMART entries (A3 volume) + CARVER sizing (ATR+Kelly+Regime), unified path
+- **v3.118.0** (2026-03-15): Drawdown circuit breaker uses realized equity from initial_capital (not peak equity)
+- **v3.116.0** (2026-03-09): Per-portfolio kill switches — emergency halt isolates one portfolio via `/pause`/`/resume`
+- **v3.103.0** (2026-03-02): Unified Executor Architecture — paper_trader_v4 is sole decision engine, IB via `executor: both`
+- **v3.92.0** (2026-02-25): NSE stocks removed (SEBI restriction), 4 India ADRs added (INFY/HDB/IBN/WIT)
+- **v3.85.0** (2026-02-23): Symbol registry unification — `data/symbol_registry.json` single source of truth (424 symbols)
 - **v3.81.0** (2026-02-22): Security Audit — 96 fixes (10 HIGH), NaN guards, TOCTOU, fail-close
-- **v3.79.0** (2026-02-21): Full strict linting (ruff 28 rules, mypy strict, pyright strict, 3,411 tests)
-- **v3.38.0** (2026-02-07): V4 architecture, 5-portfolio system, IB Live V4
+- **v3.79.0** (2026-02-21): Full strict linting (ruff 28 rules, mypy strict, pyright strict)
 
 Full history in [docs/CHANGELOG.md](docs/CHANGELOG.md).
