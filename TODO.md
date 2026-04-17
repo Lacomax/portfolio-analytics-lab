@@ -65,6 +65,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | IB-3 | **Regime-Based Portfolio Rotation** — Auto-select IB portfolio based on market regime (CARVER in bear, MAX in bull). Requires V4-MULTI. |
 | SEC-1 | **Min Trail Distance Floor** — Tier 2 trailing (0.85x ATR) on very low-ATR instruments could be tighter than spread. Add min_trail_distance floor in exit_engine.py. Deferred from v3.81.0 security audit (S5-L6). |
 | SEC-2 | **OHLCV Cache Auto-Cleanup** — `cleanup_lru()` never called automatically, cache grows unbounded. Add periodic cleanup in `put()`. Deferred from v3.81.0 security audit (S4-L14). |
+| COV-1 | **src/market_data/ coverage 48% → 75%** — hybrid_fetcher 59% (regressed from v3.64 peak of 91%), live_fetcher 17%, ohlcv_cache 48%. Biggest gap: `fetch_batch()` 245 uncovered lines needing yfinance mocks. live_fetcher needs IB stub harness (separate task). See `findings/COVERAGE_GAP_2026-04-17.md`. |
 | ~~DASH-1~~ | ~~**Chart X-axis CET Timestamps**~~ — **DONE** (v3.74.0): Dashboard client-side rendering rewrite includes CET timestamp handling. |
 
 ---
