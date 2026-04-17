@@ -14,31 +14,44 @@ from unittest.mock import MagicMock
 class TestExecuteExitDelegatesFlatten:
     """Verify IBExecutor._execute_exit delegates to flatten_position."""
 
-    def _make_executor(self, flatten_return: tuple[bool, str]) -> MagicMock:
-        """Create a mock IBExecutor with flatten_position returning given result."""
+    def _make_executor(
+        self,
+        flatten_return: tuple[bool, str],
+        last_result: dict[str, float] | None = None,
+    ) -> MagicMock:
+        """Create a mock IBExecutor with flatten_position returning given result.
+
+        F037: `_execute_exit` now reads fill_price / commission / fill_shares
+        from `_last_flatten_result` (populated by flatten_position) rather than
+        string-parsing the message. Tests must set it explicitly on the mock.
+        """
         from src.ib_live.ib_executor import IBExecutor
 
-        # We need a real IBExecutor but with mocked internals
         executor = MagicMock(spec=IBExecutor)
         executor.flatten_position.return_value = flatten_return
-
-        # Call the real _execute_exit
+        executor._last_flatten_result = last_result
         executor._execute_exit = IBExecutor._execute_exit.__get__(executor)
         return executor
 
     def test_exit_success_with_fill_price(self):
-        """Successful exit parses fill price from flatten message."""
-        executor = self._make_executor((True, "Filled @ 155.50"))
+        """Successful exit reads fill_price from the structured result channel."""
+        executor = self._make_executor(
+            (True, "Filled @ 155.50"),
+            last_result={"fill_price": 155.50, "commission": 0.0, "fill_shares": 10.0},
+        )
         result = executor._execute_exit("AAPL", 10, "TRAILING_STOP", 155.0)
 
         assert result.success is True
         assert result.fill_price == 155.50
-        assert result.fill_shares == 10
+        assert result.fill_shares == 10.0
         executor.flatten_position.assert_called_once_with("AAPL", quantity=10)
 
     def test_exit_success_no_fill_price(self):
-        """Successful exit without fill price uses software exit price."""
-        executor = self._make_executor((True, "Order placed (status: Submitted)"))
+        """Successful exit without populated channel falls back to software exit price."""
+        executor = self._make_executor(
+            (True, "Order placed (status: Submitted)"),
+            last_result=None,
+        )
         result = executor._execute_exit("AAPL", 10, "EOD", 155.0)
 
         assert result.success is True

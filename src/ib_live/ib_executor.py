@@ -56,6 +56,13 @@ class IBExecutor:
         # Cache for futures expiry validation (prevents duplicate Telegram alerts)
         self._expiry_validation_cache: dict[str, bool] = {}
 
+        # F037: structured out-of-band channel from flatten_position to
+        # _execute_exit so the latter doesn't string-parse the (bool, str)
+        # message to recover fill_price / commission / fill_shares.
+        # Populated by flatten_position on every success; read then cleared
+        # by _execute_exit.  Keys: fill_price, commission, fill_shares.
+        self._last_flatten_result: dict[str, float] | None = None
+
         # Thread pool for async IB operations
         self._thread_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ib_exec")
 
@@ -226,8 +233,14 @@ class IBExecutor:
 
         Returns (success, message).
         """
-        if self._connector is None:
+        # F016: bug #66 pattern. Without this guard, if TWS drops between
+        # close requests paper_trader_v4 iterates, placeOrder() on a dead
+        # socket can block and ib.sleep() will hang the main thread.
+        # modify_order() added an equivalent guard in v3.128.0.
+        if self._connector is None or not self._connector.is_connected():
             return False, "IB not connected"
+        # Reset the structured result channel for this call (F037).
+        self._last_flatten_result = None
         try:
             # Convert Yahoo symbol to IB symbol for portfolio matching
             from src.ibkr.symbol_router import parse_symbol
@@ -278,6 +291,10 @@ class IBExecutor:
             order = MarketOrder(action=action, totalQuantity=qty)
             order.tif = "GTC"
 
+            # F016: re-check connection right before placeOrder (the portfolio
+            # iteration above can take seconds and TWS may have dropped).
+            if not self._connector.is_connected():
+                return False, "IB not connected (dropped before placeOrder)"
             trade = self._connector.ib.placeOrder(contract, order)
             logger.info(
                 "IB flatten %s: %s %s shares, orderId=%s",
@@ -294,6 +311,10 @@ class IBExecutor:
 
             # Poll for fill (up to 10s, checking every 0.5s)
             for _ in range(20):
+                # F016: guard each ib.sleep — a disconnect mid-poll would
+                # otherwise hang.
+                if not self._connector.is_connected():
+                    return False, "IB not connected (dropped during poll)"
                 self._connector.ib.sleep(0.5)
                 if trade.orderStatus.status == "Filled":
                     fill_local = trade.orderStatus.avgFillPrice
@@ -305,6 +326,16 @@ class IBExecutor:
                     )
                     # Commission is in contract currency — convert to USD
                     commission = commission_local * fx if fx != 1.0 else commission_local
+                    # F017 + F037: publish actual filled quantity + price
+                    # + commission so _execute_exit can use authoritative
+                    # values instead of string-parsing the return message
+                    # or echoing the requested qty.
+                    filled_qty = float(getattr(trade.orderStatus, "filled", 0) or qty)
+                    self._last_flatten_result = {
+                        "fill_price": fill_price,
+                        "commission": commission,
+                        "fill_shares": filled_qty,
+                    }
                     return True, f"Filled @ {fill_price:.4f} comm={commission:.2f}"
                 if trade.orderStatus.status in ("Cancelled", "Inactive", "ApiCancelled"):
                     self._connector.ib.sleep(0.5)
@@ -327,6 +358,9 @@ class IBExecutor:
             pre_close_shares = abs(shares)  # Shares before close attempt
 
             for _ext in range(10):  # 10 x 2s = 20s more
+                # F016: guard each ib.sleep.
+                if not self._connector.is_connected():
+                    return False, "IB not connected (dropped during extended poll)"
                 self._connector.ib.sleep(2)
                 if trade.orderStatus.status == "Filled":
                     fill_local = trade.orderStatus.avgFillPrice
@@ -337,6 +371,12 @@ class IBExecutor:
                         if f.commissionReport.commission < 1e9
                     )
                     commission = commission_local * fx if fx != 1.0 else commission_local
+                    filled_qty = float(getattr(trade.orderStatus, "filled", 0) or qty)
+                    self._last_flatten_result = {
+                        "fill_price": fill_price,
+                        "commission": commission,
+                        "fill_shares": filled_qty,
+                    }
                     logger.info(
                         "flatten %s: late fill confirmed @ %.4f (after %ds)",
                         symbol,
@@ -367,14 +407,32 @@ class IBExecutor:
 
             # Phase 3: Position verification — check if position actually closed
             remaining = self._find_ib_position(ib_sym, ib_sec_type)
-            if remaining is None or abs(remaining) < pre_close_shares * 0.5:
-                # Position gone or significantly reduced — close worked
+            # F018: threshold was `abs(remaining) < pre_close_shares * 0.5`
+            # which scales against the TOTAL pre-close position, not against
+            # the requested `qty`. A partial close of 30/100 that actually
+            # filled (remaining=70) registered as failure; a broken full
+            # close that silently filled 51/100 registered as success.
+            # Compare against the expected_remaining with a 10% slippage
+            # tolerance (rounded to 1 share) instead.
+            expected_remaining = max(0.0, pre_close_shares - qty)
+            tolerance = max(1.0, qty * 0.1)
+            if remaining is None or abs(abs(remaining) - expected_remaining) <= tolerance:
+                # Position closed to within tolerance of what we asked for.
                 logger.info(
-                    "flatten %s: position gone/reduced (was %.0f, now %s), confirmed close",
+                    "flatten %s: position verified (was %.0f, expected_remaining=%.0f, now %s)",
                     symbol,
                     pre_close_shares,
+                    expected_remaining,
                     f"{remaining:.0f}" if remaining is not None else "0",
                 )
+                # F017+F037: publish the requested qty as fill_shares here
+                # (authoritative would be trade.fills, but Filled status was
+                # never reached; position verification confirms shares moved).
+                self._last_flatten_result = {
+                    "fill_price": 0.0,  # no price info available without Filled status
+                    "commission": 0.0,
+                    "fill_shares": qty,
+                }
                 return True, "Filled (confirmed via position check)"
 
             # Phase 4: Position unchanged — cancel order to prevent reversal
@@ -391,10 +449,25 @@ class IBExecutor:
             if trade.orderStatus.status == "Filled":
                 fill_local = trade.orderStatus.avgFillPrice
                 fill_price = fill_local * fx if fx != 1.0 else fill_local
+                filled_qty = float(getattr(trade.orderStatus, "filled", 0) or qty)
+                self._last_flatten_result = {
+                    "fill_price": fill_price,
+                    "commission": 0.0,
+                    "fill_shares": filled_qty,
+                }
                 logger.info("flatten %s: filled during cancel @ %.4f", symbol, fill_price)
                 return True, f"Filled @ {fill_price:.4f} comm=0.00"
             final_remaining = self._find_ib_position(ib_sym, ib_sec_type)
-            if final_remaining is None or abs(final_remaining) < pre_close_shares * 0.5:
+            # F018: same expected-remaining threshold as Phase 3 above.
+            if (
+                final_remaining is None
+                or abs(abs(final_remaining) - expected_remaining) <= tolerance
+            ):
+                self._last_flatten_result = {
+                    "fill_price": 0.0,
+                    "commission": 0.0,
+                    "fill_shares": qty,
+                }
                 return True, "Filled (confirmed after cancel)"
 
             final_status = trade.orderStatus.status
@@ -687,10 +760,14 @@ class IBExecutor:
                         fx,
                         commission,
                     )
+                    # F017: use actual filled qty from IB. `trade.orderStatus.filled`
+                    # is authoritative; `qty` is what we asked for and can diverge
+                    # on partial fills. Falls back to qty if filled missing.
+                    _filled_qty = float(getattr(trade.orderStatus, "filled", 0) or qty)
                     return ExecutorResult(
                         success=True,
                         fill_price=fill_price,
-                        fill_shares=float(qty),
+                        fill_shares=_filled_qty,
                         commission=commission,
                         order_ids={"parent": trade.order.orderId},
                         error=None,
@@ -749,10 +826,14 @@ class IBExecutor:
                         fill_price,
                         10 + (_ext + 1) * 2,
                     )
+                    # F017: use actual filled qty from IB. `trade.orderStatus.filled`
+                    # is authoritative; `qty` is what we asked for and can diverge
+                    # on partial fills. Falls back to qty if filled missing.
+                    _filled_qty = float(getattr(trade.orderStatus, "filled", 0) or qty)
                     return ExecutorResult(
                         success=True,
                         fill_price=fill_price,
-                        fill_shares=float(qty),
+                        fill_shares=_filled_qty,
                         commission=commission,
                         order_ids={"parent": trade.order.orderId},
                         error=None,
@@ -865,25 +946,24 @@ class IBExecutor:
         """Internal exit logic — delegates to flatten_position()."""
         success, msg = self.flatten_position(symbol, quantity=shares)
         if success:
-            # Parse fill price and commission from "Filled @ X.XXXX comm=Y.YY"
-            fill_price = exit_price  # fallback to software price
-            commission = 0.0
-            if "Filled @" in msg:
-                try:
-                    parts = msg.split("Filled @ ")[1]
-                    if " comm=" in parts:
-                        price_str, comm_str = parts.split(" comm=")
-                        fill_price = float(price_str)
-                        commission = float(comm_str)
-                    else:
-                        fill_price = float(parts)
-                except (IndexError, ValueError):
-                    pass
+            # F037: read structured result published by flatten_position
+            # instead of string-parsing "Filled @ X.XXXX comm=Y.YY". Falls
+            # back to the software exit_price and shares if flatten took
+            # a branch that didn't populate _last_flatten_result (shouldn't
+            # happen on success, but defensive). `getattr` handles mocks
+            # in the test suite that replace flatten_position and never
+            # populate the channel.
+            details = getattr(self, "_last_flatten_result", None) or {}
+            fill_price = details.get("fill_price") or exit_price
+            commission = details.get("commission", 0.0)
+            # F017: use actual filled qty (from trade.orderStatus.filled
+            # via flatten_position), not the requested shares.
+            fill_shares = details.get("fill_shares", shares)
             logger.info("IB exit %s: %s (reason=%s)", symbol, msg, reason)
             return ExecutorResult(
                 success=True,
                 fill_price=fill_price,
-                fill_shares=shares,
+                fill_shares=fill_shares,
                 commission=commission,
                 order_ids=None,
                 error=None,

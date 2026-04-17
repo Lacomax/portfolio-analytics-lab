@@ -389,6 +389,10 @@ class TestIBExecutorEntryIntegration:
         mock_trade.order.orderId = 42
         mock_trade.orderStatus.status = "Filled"
         mock_trade.orderStatus.avgFillPrice = 150.25
+        # F017: _execute_entry now reads actual filled qty from IB rather
+        # than echoing the requested qty. Set it explicitly so the mock
+        # doesn't return a MagicMock (which float()-casts to 1.0).
+        mock_trade.orderStatus.filled = 10
         executor._connector.ib.placeOrder.return_value = mock_trade
 
         signal: dict[str, object] = {"symbol": "AAPL", "score": 55}
