@@ -44,6 +44,64 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+TRADING_QUOTES: tuple[str, ...] = (
+    # Livermore
+    "The market doesn't owe you anything.",
+    "In trading, the impossible happens about twice a year.",
+    "Markets are never wrong; opinions are. — Jesse Livermore",
+    "A loss never bothers me after I take it. I forget it overnight. — Jesse Livermore",
+    "Big money is not in the buying or selling, but in the waiting. — Jesse Livermore",
+    "There is nothing new in Wall Street. — Jesse Livermore",
+    "The game taught me the game, and didn't spare the rod. — Jesse Livermore",
+    # Buffett
+    "Risk comes from not knowing what you're doing. — Warren Buffett",
+    "Be fearful when others are greedy, and greedy when others are fearful. — Warren Buffett",
+    "The stock market transfers money from the active to the patient. — Warren Buffett",
+    "Price is what you pay. Value is what you get. — Warren Buffett",
+    "Our favorite holding period is forever. — Warren Buffett",
+    # Soros
+    "It's not whether you're right or wrong, but how much you make when right and lose when wrong. — George Soros",
+    "Markets are constantly in a state of uncertainty and flux. — George Soros",
+    "If investing is entertaining, you're probably not making money. — George Soros",
+    # Graham
+    "The intelligent investor sells to optimists and buys from pessimists. — Benjamin Graham",
+    "Short run: voting machine. Long run: weighing machine. — Benjamin Graham",
+    "The investor's chief problem is himself. — Benjamin Graham",
+    # Lynch
+    "The real key to making money in stocks is not to get scared out of them. — Peter Lynch",
+    "Know what you own, and know why you own it. — Peter Lynch",
+    "Far more money has been lost by investors preparing for corrections than in the corrections themselves. — Peter Lynch",
+    # Dalio
+    "He who lives by the crystal ball will eat shattered glass. — Ray Dalio",
+    "Pain + Reflection = Progress. — Ray Dalio",
+    "Diversifying well is the most important thing to invest well. — Ray Dalio",
+    # Tudor Jones / Seykota / Wyckoff
+    "The most important rule of trading is to play great defense, not great offense. — Paul Tudor Jones",
+    "Losers average losers. — Paul Tudor Jones",
+    "The elements of good trading are: cutting losses, cutting losses, and cutting losses. — Ed Seykota",
+    "The tape tells the truth, but only to those who have learned to read it. — Richard Wyckoff",
+    # Templeton
+    "Bulls markets are born on pessimism, grow on skepticism, mature on optimism, and die on euphoria. — John Templeton",
+    "The four most dangerous words in investing: 'this time it's different.' — John Templeton",
+    # Munger / Taleb / Keynes
+    "Invert, always invert. — Charlie Munger",
+    "The big money is not in the buying and the selling, but in the waiting. — Charlie Munger",
+    "Missing a train is only painful if you run after it. — Nassim Taleb",
+    "The market can stay irrational longer than you can stay solvent. — John Maynard Keynes",
+    # Proverbs / general wisdom
+    "The trend is your friend until the end.",
+    "Cut your losses short, let your winners run.",
+    "Plan your trade and trade your plan.",
+    "The stock doesn't know you own it.",
+    "Time in the market beats timing the market.",
+    "Bulls make money, bears make money, pigs get slaughtered.",
+    "Hope is not a strategy.",
+    "The bravest thing to do in markets is often nothing at all.",
+    "If you can't take a small loss, sooner or later you'll take the mother of all losses.",
+    "Your worst trades will teach you more than your best ones.",
+    "Good trades don't always work; bad trades sometimes do.",
+)
+
 # Telegram config constants - imported at module level to avoid circular imports
 # These are set once when telegram_daemon.py loads its config
 _TG_MAX_TRADES_DISPLAY = 8
@@ -675,15 +733,8 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
     msg += f"\n{status_line}"
 
-    # Quote of the day
-    quotes = [
-        "The market doesn't owe you anything.",
-        "In trading, the impossible happens about twice a year.",
-        "Risk comes from not knowing what you're doing.",
-        "The trend is your friend until the end.",
-        "Cut your losses short, let your winners run.",
-    ]
-    msg += f"\n\n\U0001f4a1 {random.choice(quotes)}"  # noqa: S311
+    # Quote of the day — see TRADING_QUOTES module-level constant
+    msg += f"\n\n\U0001f4a1 {random.choice(TRADING_QUOTES)}"  # noqa: S311
 
     return msg
 
