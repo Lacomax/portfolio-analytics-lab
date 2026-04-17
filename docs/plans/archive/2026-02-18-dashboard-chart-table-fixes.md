@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python (serve_dashboard.py — server-side HTML generation), JavaScript (script.js — client-side AJAX refresh + table features), Lightweight Charts v4.1.3 (candlestick rendering).
 
-**Design doc:** `docs/plans/2026-02-18-dashboard-chart-table-fixes-design.md`
+**Design doc:** `docs/plans/archive/2026-02-18-dashboard-chart-table-fixes-design.md`
 
 ---
 

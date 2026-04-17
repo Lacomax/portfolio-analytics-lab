@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, ib_async, ThreadPoolExecutor, dataclasses, Protocol typing
 
-**Design doc:** `docs/plans/2026-03-02-unified-executor-design.md`
+**Design doc:** `docs/plans/archive/2026-03-02-unified-executor-design.md`
 
 ---
 

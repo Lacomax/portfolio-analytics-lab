@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python dataclasses (frozen), JSON, no new dependencies.
 
-**Design Doc:** `docs/plans/2026-02-20-symbol-registry-design.md`
+**Design Doc:** `docs/plans/archive/2026-02-20-symbol-registry-design.md`
 
 ---
 

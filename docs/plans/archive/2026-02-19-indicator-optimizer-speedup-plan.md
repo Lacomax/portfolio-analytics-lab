@@ -10,7 +10,7 @@
 
 **Tech Stack:** numpy, pandas (startup only), scipy.stats.pearsonr, multiprocessing.Pool, pymoo
 
-**Design doc:** `docs/plans/2026-02-19-indicator-optimizer-speedup-design.md`
+**Design doc:** `docs/plans/archive/2026-02-19-indicator-optimizer-speedup-design.md`
 
 **Key file:** `backtests/indicator_optimizer.py` (only file modified)
 **Test file:** `tests/test_indicator_optimizer.py` (only test file modified)
