@@ -1,10 +1,10 @@
-# Trading Bot v3.118.6
+# Trading Bot v3.130.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3779](https://img.shields.io/badge/tests-3779%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 3420](https://img.shields.io/badge/tests-3420%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -20,7 +20,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%)
-- **3,779 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
+- **3,420 Tests** - 100% pass rate, ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 

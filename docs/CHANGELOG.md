@@ -56,6 +56,23 @@ finding. **Backlog is now fully closed — 0 pending.**
   `"Filled @ X.XX comm=Y.YY"` message. TCA no longer silently degrades on
   message rewording.
 
+### Batch 10 — Type-ignore polish (`572ad17`, `0f72ae1`)
+Pure type-annotation cleanup, zero runtime behavior change. Follow-up to
+the audit backlog closure — removes accumulated suppressions that mypy /
+pyright couldn't narrow through bool guards.
+- `market_regime`: 6 `# pyright: ignore[reportAttributeAccessIssue]`
+  replaced with `cast(pd.Series, ...)` in `get_trend_regime`,
+  `SectorRegimeDetector._trend_score_btc`, and `_trend_score_stocks`. The
+  cast targets the wide union (`Series | DataFrame | ndarray | Any`) that
+  pandas stubs declare for `.rolling(N).mean()` — intent-expressing and
+  auto-invalidating if the stubs ever narrow.
+- `signal_store`: `_is_nan_or_none(Any) -> bool` (non-TypeGuard helper)
+  replaced with `_coerce_finite(Any) -> float | None`. Eliminates 11
+  `# type: ignore[arg-type]` comments + ~11 redundant `float(x)` casts in
+  `save_signal`. Caller narrows cleanly via `if x is None:` on both
+  branches. `_coerce_finite` also absorbs `TypeError` / `ValueError` from
+  non-numeric inputs, closing a latent crash path.
+
 ### Tests
 3,420 passing, 0 regressions. Two existing test cases updated to match
 F017 and F037 contracts (mock_trade.orderStatus.filled, _last_flatten_result).

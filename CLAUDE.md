@@ -259,8 +259,9 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-14**: v3.127.0 — HYBRID redesign: replaced dual CARVER(stocks)/MAX(crypto) path with unified SMART entries (A3 volume, static R:R) + CARVER sizing (ATR+Kelly+Regime). Removed HybridCryptoConfig/HybridStockConfig and get_hybrid_dynamic_rr().
 **2026-04-16**: v3.128.0 — Fix main loop hang during TWS server reset. 5-min cooldown after Error 1100 prevents reconnect cycling. `isConnected()` guards in `modify_order()`/`modify_trailing_amount()`. `_sync_ib_stop()` connection check.
+**2026-04-17**: v3.129.0 — Audit cleanup Phases 1–3b (37/64 findings). CRIT NaN-price bypass + 12 HIGH + 24 MED/LOW fixes. −9,209 LOC (archived 7 ib_live legacy modules + ParquetCache). `CircuitBreakerConfigLike` / `SignalLike` Protocols. `exclude: "^archive/"` at pre-commit top level.
+**2026-04-17**: v3.130.0 — Audit cleanup complete (64/64 findings). IB executor hot-path (F016-F018, F037: `is_connected()` guards, authoritative fill_shares via `trade.orderStatus.filled`, `_last_flatten_result` dict replaces free-text). Plus market_regime cast(pd.Series) + signal_store `_coerce_finite` polish.
 **Bug prevention**: #189 (TWS reset main loop hang: 1100 cooldown + stale IB reference guard + ib.sleep() protection).
 
 ---

@@ -45,7 +45,7 @@ entry:
     min_score: 45            # Staged CPCV 2026-02-16: raised from 40 (all markets converge on 45)
     executor: paper          # paper | ib | both
   hybrid:
-    min_quality: "GOOD"      # EXCELLENT or GOOD (uses CARVER for stocks, SMART for crypto)
+    min_quality: "GOOD"      # EXCELLENT or GOOD (v3.127.0: unified SMART entries + CARVER sizing)
     min_score: 45            # Staged CPCV 2026-02-16: lowered from 50 (all markets converge on 45)
     executor: paper          # paper | ib | both
   smart:
@@ -1284,9 +1284,6 @@ signal_aware_trailing_v2:
   cooldown_minutes: 30            # Minimum time between holds
   min_opposing_score: 25          # Minimum opposing signal score to exit (higher = more conservative)
 
-# =============================================================================
-# PARQUET CACHE (Historical Data Caching)
-# =============================================================================
 # =============================================================================
 # ALERT MANAGER SETTINGS
 # =============================================================================
