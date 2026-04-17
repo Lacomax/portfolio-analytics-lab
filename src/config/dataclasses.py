@@ -256,6 +256,8 @@ class OvernightHoldingConfig:
     stocks: OvernightStockConfig = field(default_factory=OvernightStockConfig)
     crypto: OvernightCryptoConfig = field(default_factory=OvernightCryptoConfig)
     protective_close: OvernightProtectiveConfig = field(default_factory=OvernightProtectiveConfig)
+    # F045: YAML key is `overnight_financing` (see config.yaml); loader.py:780
+    # bridges the name. Renaming the dataclass field would break that mapping.
     financing: OvernightFinancingConfig = field(default_factory=OvernightFinancingConfig)
 
 

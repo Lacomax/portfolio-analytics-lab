@@ -224,7 +224,7 @@ def quick_status(as_json: bool = False) -> dict[str, Any]:
     return result
 
 
-def full_status(as_json: bool = False, _refresh: int = 0) -> dict[str, Any]:
+def full_status(as_json: bool = False) -> dict[str, Any]:
     """Full cockpit view with all details."""
     result = quick_status(as_json=True)
 
