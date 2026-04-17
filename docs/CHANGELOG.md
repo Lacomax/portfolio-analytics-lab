@@ -5,6 +5,61 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.130.0 (2026-04-17) — Audit cleanup complete: 64 of 64 findings fixed
+
+Follow-up to v3.129.0 (Phases 1-3b): resolved the 20 residual MED/LOW
+findings that were deferred for triage, plus the 1 previously-SKIPPED
+finding. **Backlog is now fully closed — 0 pending.**
+
+### Batch 5 — Data path NaN/falsy guards (`93f42da`)
+- F020: SectorMomentumRanker skips cleanly on NaN/<=0 current_price.
+- F022: LiveMarketFetcher.get_quote normalizes PascalCase ↔ lowercase columns.
+- F023: prev_close falsy-trap → explicit None / pd.isna / <=0 check.
+- F024: calculate_portfolio_var includes position.multiplier (fixes VaR
+  under-estimate for futures / CFD / forex).
+- F025: get_adaptive_atr_multiplier wraps yf.download in run_with_timeout(30s).
+
+### Batch 6 — Logic tweaks (`e26b0e9`)
+- F014: calculate_forex_size JPY detection via `endswith` (not `in`).
+- F015: calculate_kelly_fraction excludes breakevens (matches Phase 3 F021
+  decision for alpha_decay metrics).
+- F019: MarketRegime + SectorRegime compute rolling SMAs as locals,
+  no longer mutate caller's DataFrame.
+
+### Batch 7 — Resilience (`c6c7edd`)
+- F028: dead `rate_limited` decorator deleted from hybrid_fetcher.
+- F029: daemon_watchdog pgrep gets timeout=5.
+- F030: Telegram _send_with_retry handles RetryAfter flood-control.
+- F041: unified_scorer gates per-symbol debug logs behind isEnabledFor.
+- F043: `_sync_ib_partial_exit` failure queues DEFERRED_PARTIAL retry +
+  Telegram alert (bug #55 pattern applied to partials).
+- F044: auto_sector_mapper single-lock RMW prevents concurrent-daemon
+  lost-update (bug #13 TOCTOU).
+
+### Batch 8 — Arch/type residuals (`79a0c1d`)
+- F035: currency._get_rates narrows `except Exception` → `except ImportError`.
+- F038: CircuitBreakerManager runs _check_reset before updating peak_equity.
+- F040: `pause_manager._read_paused` renamed to `_read_paused_unlocked`
+  (contract explicit; backwards-compat alias kept).
+
+### Batch 9 — IB executor hot-path (`f145765`)
+- F016: `flatten_position` guards every ib.portfolio / placeOrder / ib.sleep
+  call with is_connected() (bug #66 pattern, modify_order had this since
+  v3.128.0).
+- F017: `fill_shares` read from `trade.orderStatus.filled` (authoritative)
+  instead of echoing the requested qty — removes paper/IB drift on partial
+  fills.
+- F018: Partial close verification uses `expected_remaining = pre_close - qty`
+  with 10 % slippage tolerance, not the scale-agnostic `pre_close * 0.5`.
+- F037: fill_price / commission / fill_shares travel via structured
+  `_last_flatten_result` dict instead of the free-text
+  `"Filled @ X.XX comm=Y.YY"` message. TCA no longer silently degrades on
+  message rewording.
+
+### Tests
+3,420 passing, 0 regressions. Two existing test cases updated to match
+F017 and F037 contracts (mock_trade.orderStatus.filled, _last_flatten_result).
+
 ## v3.129.0 (2026-04-17) — Audit cleanup: Phases 1–3b (37 of 64 findings)
 
 Three-phase audit of the full codebase (`src/`, `cli/`, `scripts/`, root daemons)
