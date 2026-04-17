@@ -66,7 +66,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | ~~SEC-1~~ | ~~**Min Trail Distance Floor**~~ — **CLOSED 2026-04-17** (commit `804e0c6`): trail distance now floored at 5 bps of entry in `exit_engine._update_trailing_stop`. |
 | ~~SEC-2~~ | ~~**OHLCV Cache Auto-Cleanup**~~ — **CLOSED 2026-04-17** (commit `bfaa94b`): `cleanup_lru()` auto-triggered every 100 `put()` calls. |
 | ~~COV-1~~ | ~~**src/market_data/ coverage 48% → 75%**~~ — **CLOSED 2026-04-17**: measurement artifact (scope-limited). Actual package coverage is 75% via full test scope (hybrid_fetcher 94%, ohlcv_cache 80%, live_fetcher 17%). |
-| COV-2 | **src/market_data/live_fetcher.py 17% → 70%** — needs an IB client stub harness to mock `reqMktData`/`reqHistoricalData`/`reqTickByTick`. Estimated 2-3 days. Deferred from COV-1. |
+| COV-2 | **src/market_data/live_fetcher.py 17% → 70%** — wraps `yfinance.Ticker` and `yfinance.download` with a 60s in-memory cache (NOT IB — earlier TODO claim was wrong). Needs yfinance-response mocks for `get_intraday_data`, `get_daily_data`, `get_quote`, `get_batch_quotes`, `get_market_momentum`, `scan_momentum`. Estimated ~4-6h (same pattern as existing `test_hybrid_fetcher_batch.py`). |
 | ~~DASH-1~~ | ~~**Chart X-axis CET Timestamps**~~ — **DONE** (v3.74.0): Dashboard client-side rendering rewrite includes CET timestamp handling. |
 
 ---
