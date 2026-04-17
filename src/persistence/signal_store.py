@@ -15,9 +15,33 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
+
+
+class SignalLike(Protocol):
+    """F047: Minimum shape accepted by `SignalStore.save_signal`.
+
+    Matches `src.signals.unified_scorer.TradingSignal` plus the fields the
+    store validates (price, stop_loss, target, risk_reward, confidence,
+    entry_quality, components, recommendation, timestamp). Defined as a
+    Protocol so test doubles can pass without inheriting from a concrete
+    class. Runtime validation in `save_signal` remains authoritative —
+    this type is primarily a documentation + IDE aid for new callers.
+    """
+
+    symbol: str
+    score: float
+    direction: str  # "STRONG_LONG" / "LONG" / "NEUTRAL" / "SHORT" / "STRONG_SHORT"
+    price: float
+    stop_loss: float
+    target: float
+    risk_reward: float
+    timestamp: Any  # datetime or isoformat string
+    confidence: float
+    entry_quality: str
+    recommendation: str
 
 
 @dataclass
@@ -124,7 +148,7 @@ class SignalStore:
 
             conn.commit()
 
-    def save_signal(self, signal: Any, components: dict[str, float] | None = None) -> int:
+    def save_signal(self, signal: SignalLike, components: dict[str, float] | None = None) -> int:
         """
         Save a signal from UnifiedSignalScorer.
 

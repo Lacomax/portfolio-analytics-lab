@@ -18,7 +18,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 from src.risk.var_calculator import (
     calculate_cvar,
@@ -30,6 +30,32 @@ from src.utils.file_io import safe_read_json, safe_write_json
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+
+class CircuitBreakerConfigLike(Protocol):
+    """F046: Structural protocol for CircuitBreakerManager's config param.
+
+    Matches `src.config.dataclasses.CircuitBreakerConfig` and the test-side
+    `MockCircuitBreakerConfig`. Defined as a Protocol (not a concrete import)
+    so tests can pass a lightweight mock and production a frozen dataclass
+    without a coupling cycle (`src.risk` would otherwise pull `src.config`).
+    """
+
+    enabled: bool
+    daily_loss_pct: float
+    weekly_loss_pct: float
+    max_drawdown_pct: float
+    vix_halt_level: float
+    portfolio_heat_max_pct: float
+    daily_reset_hour_utc: int
+    weekly_reset_day: int
+    persist_state: bool
+    check_daily_loss: bool
+    check_weekly_loss: bool
+    check_max_drawdown: bool
+    check_vix: bool
+    check_heat: bool
+
 
 # =============================================================================
 # TypedDicts for Type Safety
@@ -183,7 +209,7 @@ class CircuitBreakerManager:
 
     def __init__(
         self,
-        config: Any,  # CircuitBreakerConfig from src/config.py
+        config: CircuitBreakerConfigLike,
         initial_capital: float,
         state_file: Path | None = None,
         on_trip: Callable[[BreakerTrip], None] | None = None,
@@ -733,6 +759,12 @@ if __name__ == "__main__":
         daily_reset_hour_utc: int = 14
         weekly_reset_day: int = 0
         persist_state: bool = False
+        # F046: conform to CircuitBreakerConfigLike Protocol
+        check_daily_loss: bool = True
+        check_weekly_loss: bool = True
+        check_max_drawdown: bool = True
+        check_vix: bool = True
+        check_heat: bool = True
 
     print("Circuit Breaker Test")
     print("=" * 50)
