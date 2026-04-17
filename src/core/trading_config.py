@@ -60,7 +60,10 @@ class EntryThresholds:
     """Entry score/quality thresholds for a single portfolio."""
 
     min_quality: str = "GOOD"
-    min_score: int = 40
+    # F031: aligned with YAML + src/config/dataclasses.py EntryPortfolioConfig default.
+    # Any ad-hoc `EntryThresholds()` (tests, optimizers) now sees the production 45,
+    # not the looser 40.
+    min_score: int = 45
 
 
 @dataclass(frozen=True)
@@ -228,6 +231,7 @@ class MaxConfig:
             rr_high_vol=2.0,  # Relaxed from 2.5: align with crypto R:R
             rr_normal_vol=1.9,  # Staged CPCV 2026-02-16: confirmed optimal
             rr_low_vol=1.5,
+            min_rr_ratio=1.5,  # F032: align with YAML (1.5); class default 1.2 was too permissive.
         )
     )
 
@@ -826,7 +830,10 @@ class TradingConfig:
             max_futures=pos_raw.get("max_futures", 4),
             max_forex=pos_raw.get("max_forex", 0),
             max_cfds=pos_raw.get("max_cfds", 3),
-            max_position_pct=_safe_pct_convert(pos_raw.get("max_position_pct", 0.15)),
+            # F033: align fallback with config.yaml (0.20) and loader.py (0.20).
+            # Was 0.15 — would cap positions 25 % tighter than the rest of the system
+            # if the YAML positions section is ever missing during a partial load.
+            max_position_pct=_safe_pct_convert(pos_raw.get("max_position_pct", 0.20)),
             min_position_value=pos_raw.get("min_position_value", 200.0),
             commission_threshold_pct=pos_raw.get("commission_threshold_pct", 1.5),
             min_profit_fee_ratio=pos_raw.get("min_profit_fee_ratio", 3.0),
