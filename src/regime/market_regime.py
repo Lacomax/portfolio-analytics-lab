@@ -303,11 +303,14 @@ class MarketRegimeDetector:
         if df is None or len(df) < 200:
             return TrendRegime.SIDEWAYS, {"reason": "Insufficient data"}
 
-        df["sma50"] = df["close"].rolling(50).mean()
-        df["sma200"] = df["close"].rolling(200).mean()
+        # F019: don't mutate the caller's DataFrame. Compute SMAs as local
+        # series rather than assigning to new columns on df. The union-attr
+        # ignores are needed because pyright sees rolling().mean() as
+        # `Series | DataFrame | ndarray | ...`; at runtime rolling over a
+        # Series always yields a Series.
         current_price = df["close"].iloc[-1]
-        sma50 = df["sma50"].iloc[-1]
-        sma200 = df["sma200"].iloc[-1]
+        sma50 = df["close"].rolling(50).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
+        sma200 = df["close"].rolling(200).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
 
         # Guard against NaN values (insufficient data for rolling calculation)
         if pd.isna(sma50) or pd.isna(sma200):
@@ -520,11 +523,10 @@ class SectorRegimeDetector:
                 self.cache[cache_key] = (datetime.now(tz=UTC), result)
                 return result
 
-            df["sma50"] = df["close"].rolling(50).mean()
-            df["sma100"] = df["close"].rolling(100).mean()
+            # F019: compute as locals rather than mutating caller's df.
             current_price = df["close"].iloc[-1]
-            sma50 = df["sma50"].iloc[-1]
-            sma100 = df["sma100"].iloc[-1]
+            sma50 = df["close"].rolling(50).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
+            sma100 = df["close"].rolling(100).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
 
             # Guard against NaN values
             if pd.isna(current_price) or pd.isna(sma50) or pd.isna(sma100):
@@ -563,11 +565,10 @@ class SectorRegimeDetector:
                 self.cache[cache_key] = (datetime.now(tz=UTC), result)
                 return result
 
-            df["sma50"] = df["close"].rolling(50).mean()
-            df["sma200"] = df["close"].rolling(200).mean()
+            # F019: compute as locals rather than mutating caller's df.
             current_price = df["close"].iloc[-1]
-            sma50 = df["sma50"].iloc[-1]
-            sma200 = df["sma200"].iloc[-1]
+            sma50 = df["close"].rolling(50).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
+            sma200 = df["close"].rolling(200).mean().iloc[-1]  # pyright: ignore[reportAttributeAccessIssue]
 
             # Guard against NaN values
             if pd.isna(current_price) or pd.isna(sma50) or pd.isna(sma200):

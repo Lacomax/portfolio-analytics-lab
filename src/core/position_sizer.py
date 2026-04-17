@@ -269,7 +269,10 @@ def calculate_forex_size(
     # Explicit JPY check via symbol (preferred) or pip_size heuristic (fallback)
     # Strip -FX suffix first: "USDJPY-FX" -> "USDJPY" so endswith("JPY") works
     clean_symbol = symbol.upper().replace("-FX", "") if symbol else ""
-    is_jpy = ("JPY" in clean_symbol) if clean_symbol else pip_size >= 0.01
+    # F014: `in` would match base-JPY pairs (e.g. JPYKRW) where the pip
+    # formula below — pip_size / price — is NOT valid. Only XXX/JPY (JPY
+    # as quote) needs the price-scaled pip value.
+    is_jpy = clean_symbol.endswith("JPY") if clean_symbol else pip_size >= 0.01
     pip_value_per_unit = pip_size / price if is_jpy else pip_size
 
     units = risk_amount / (pip_value_per_unit * stop_pips)

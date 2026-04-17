@@ -39,8 +39,13 @@ def calculate_kelly_fraction(
     if len(trades_pnl) < min_trades:
         return default_fraction
 
+    # F015: exclude breakeven trades (pnl == 0) from both buckets. Treating
+    # zero-pnl as a loss under-estimates win_rate by a few percentage points
+    # when the strategy has many scratch trades, and matches the Phase 3
+    # F021 decision to exclude breakevens uniformly from alpha_decay
+    # Sharpe / win_rate / profit_factor.
     wins = [p for p in trades_pnl if p > 0]
-    losses = [p for p in trades_pnl if p <= 0]
+    losses = [p for p in trades_pnl if p < 0]
 
     if not wins or not losses:
         return default_fraction
