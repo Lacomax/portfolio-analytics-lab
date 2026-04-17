@@ -149,8 +149,6 @@ ignore = [
     "SIM108",   # if-else-block-instead-of-if-exp (9 hits) — readability over conciseness
     "RET504",   # unnecessary-assign (6 hits) — named returns aid debugging
     "S110",     # try-except-pass (8 hits) — intentional silent fallbacks in best-effort code
-    "UP040",    # PEP 695 type alias syntax — adopt after conda install python=3.12
-    "UP047",    # PEP 695 type params syntax — adopt after conda install python=3.12
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -274,11 +272,7 @@ module = [
     "filelock.*",
     "pandas.*",
     "numpy.*",
-    "scipy.*",
     "matplotlib.*",
-    "seaborn.*",
-    "pymoo.*",
-    "pyarrow.*",
 ]
 ignore_missing_imports = true
 

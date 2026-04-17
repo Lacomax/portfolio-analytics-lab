@@ -8,14 +8,13 @@ Returns are always numpy arrays for consistency and performance.
 """
 
 import logging
-from typing import TypeAlias
 
 import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-ArrayLike: TypeAlias = np.ndarray | pd.Series
+type ArrayLike = np.ndarray | pd.Series
 
 
 def _to_numpy(data: ArrayLike) -> np.ndarray:

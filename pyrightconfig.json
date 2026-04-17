@@ -6,7 +6,7 @@
     "validation",
     "scripts"
   ],
-  "pythonVersion": "3.11",
+  "pythonVersion": "3.12",
   "typeCheckingMode": "strict",
   "reportMissingTypeStubs": false,
 
