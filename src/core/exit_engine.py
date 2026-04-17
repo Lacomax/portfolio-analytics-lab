@@ -38,6 +38,14 @@ from src.core.symbol_registry import (
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, ExitReason, Position
 
+# SEC-1 (2026-04-17): minimum trail distance as fraction of entry price.
+# Floors trail distance in _update_trailing_stop() to prevent stops tighter
+# than typical bid-ask spreads on low-ATR instruments. 5 bps (0.05%) sits
+# below most major spreads (forex majors ~1bp, US blue-chips ~2bps) and
+# above pathological CFD/low-vol cases (~10-50bps), so only the tier-2
+# trailing on instruments with genuinely low ATR gets floored.
+_MIN_TRAIL_DISTANCE_PCT = 0.0005
+
 
 def evaluate_exit(
     position: Position,
@@ -396,7 +404,16 @@ def _move_to_breakeven(position: Position) -> None:
 
 
 def _update_trailing_stop(position: Position, atr_mult: float) -> None:
-    """Update ATR-based trailing stop."""
+    """Update ATR-based trailing stop.
+
+    SEC-1 (2026-04-17): trail distance is floored at
+    ``_MIN_TRAIL_DISTANCE_PCT`` of entry price to prevent stops tighter
+    than typical bid-ask spreads on low-ATR instruments (deferred from
+    v3.81.0 audit S5-L6). Without this floor, tier-2 trailing
+    (0.85x ATR) on very low-ATR CFDs or blue-chips could produce a
+    trail below the bid-ask spread and exit immediately on a normal
+    quote update.
+    """
     if position.atr > 0:
         trail_distance = position.atr * atr_mult
     else:
@@ -404,6 +421,10 @@ def _update_trailing_stop(position: Position, atr_mult: float) -> None:
         # Stops are in price units, NOT notional — do NOT divide by multiplier.
         # Bug fix v3.48.9: MCL (mult=100) was getting $0.014 trail → instant exit.
         trail_distance = position.entry_price * 0.02
+
+    # SEC-1: floor trail distance to avoid stops tighter than spread.
+    min_distance = position.entry_price * _MIN_TRAIL_DISTANCE_PCT
+    trail_distance = max(trail_distance, min_distance)
 
     if position.direction == "long":
         new_trail = position.highest_price - trail_distance
