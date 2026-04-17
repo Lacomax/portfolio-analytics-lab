@@ -1095,7 +1095,11 @@ class PaperTraderV4:
                             existing = json.loads(raw2) if raw2 else []
                         except (json.JSONDecodeError, OSError):
                             existing = []
-                    existing.extend(deferred)
+                    existing_syms = {r.get("symbol") for r in existing}
+                    for req in deferred:
+                        if req.get("symbol") not in existing_syms:
+                            existing.append(req)
+                            existing_syms.add(req.get("symbol"))
                     requeue_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
 
             # Notify via Telegram

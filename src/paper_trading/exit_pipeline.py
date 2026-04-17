@@ -345,6 +345,8 @@ class ExitPipeline:
                         existing = json.loads(raw) if raw else []
                     except (json.JSONDecodeError, OSError):
                         existing = []
+                if any(r.get("symbol") == symbol for r in existing):
+                    return
                 existing.append(
                     {
                         "symbol": symbol,
