@@ -28,6 +28,12 @@ TTL_MAP: dict[str, int] = {
 
 MAX_CACHE_MB = 500
 
+# Throttle: run cleanup_lru() once every N successful puts.
+# With ~200 symbols x 3 timeframes, one scan cycle produces ~600 puts, so
+# cleanup runs ~6 times/cycle at worst. Cheap enough (full-dir scan on ~10k
+# files takes <100 ms) to keep cache bounded without user intervention.
+CLEANUP_EVERY_N_PUTS = 100
+
 
 class OHLCVCache:
     """Parquet-based OHLCV disk cache with TTL."""
@@ -37,6 +43,7 @@ class OHLCVCache:
             cache_dir = Path(__file__).parent.parent.parent / "data" / "ohlcv_cache"
         self._dir = cache_dir
         self._dir.mkdir(parents=True, exist_ok=True)
+        self._puts_since_cleanup = 0
 
     def _cache_path(self, symbol: str, timeframe: str) -> Path:
         """Build the parquet file path for a symbol/timeframe pair."""
@@ -79,7 +86,12 @@ class OHLCVCache:
             return None
 
     def put(self, symbol: str, timeframe: str, df: pd.DataFrame | None) -> None:
-        """Write DataFrame to parquet cache. Ignores None or empty DataFrames."""
+        """Write DataFrame to parquet cache. Ignores None or empty DataFrames.
+
+        SEC-2 (2026-04-17): triggers throttled ``cleanup_lru()`` every
+        ``CLEANUP_EVERY_N_PUTS`` successful writes so the cache stays bounded
+        without a background task.
+        """
         if df is None or df.empty:
             return
         path = self._cache_path(symbol, timeframe)
@@ -87,6 +99,15 @@ class OHLCVCache:
             df.to_parquet(path)
         except Exception:
             logger.debug("Cache write error for %s/%s", symbol, timeframe, exc_info=True)
+            return
+
+        self._puts_since_cleanup += 1
+        if self._puts_since_cleanup >= CLEANUP_EVERY_N_PUTS:
+            self._puts_since_cleanup = 0
+            try:
+                self.cleanup_lru()
+            except Exception:
+                logger.debug("cleanup_lru error", exc_info=True)
 
     def get_or_fetch(
         self,
