@@ -1,32 +1,32 @@
 # Trading Bot - Core Requirements
 # Core data processing
-numpy>=2.0.0
-pandas>=2.0.0
+numpy>=2.1.0
+pandas>=2.2.0
 
-# Data provider
-yfinance>=0.2.40
+# Data provider — yfinance 1.x is a breaking rewrite vs 0.2.x
+yfinance>=1.0.0
 
 # Configuration
-pyyaml>=6.0.1
-python-dotenv>=1.0.0
+pyyaml>=6.0.2
+python-dotenv>=1.0.1
 
 # Interactive Brokers
-ib-async>=2.0.0
+ib-async>=2.1.0
 
-# Telegram notifications (job-queue includes async + APScheduler for scheduled jobs)
-python-telegram-bot[job-queue]>=21.0
+# Telegram notifications — 22.x is breaking vs 21.x, floor must match
+python-telegram-bot[job-queue]>=22.0
 
 # HTTP
-requests>=2.31.0
+requests>=2.32.0
 
 # File locking (concurrent state access)
-filelock>=3.13.0
+filelock>=3.16.0
 
 # Parquet cache engine (used by src/persistence/parquet_cache + src/market_data/ohlcv_cache)
-pyarrow>=14.0.0
+pyarrow>=18.0.0
 
 # Process management (daemon_watchdog, telegram_daemon)
-psutil>=5.9.0
+psutil>=6.0.0
 
 # Note: Visualization deps (matplotlib, seaborn, scipy) optional: pip install -e .[visualization]
 # Note: Backtesting deps (pymoo, scipy) optional: pip install -e .[backtesting]
