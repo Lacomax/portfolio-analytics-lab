@@ -65,6 +65,7 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = PROJECT_ROOT / "data" / "indicator_opt"
 OHLCV_CACHE_PATH = RESULTS_DIR / "ohlcv_cache.pkl"
+RESULTS_RETENTION_COUNT = 20
 
 # Module-level singleton so 15-min cache persists across _score_at_bar() calls
 _macro_scorer = MacroScorer()
@@ -2394,6 +2395,13 @@ def save_results(report: OptimizationReport) -> Path:
 
     with open(path, "w") as f:
         json.dump(data, f, indent=2)
+
+    old_results = sorted(RESULTS_DIR.glob("results_*.json"))
+    for old in old_results[:-RESULTS_RETENTION_COUNT]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
 
     return path
 
