@@ -63,8 +63,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | BT-2 | **Enhanced ORB + Fair Value Gap** — Add FVG detection to signal scoring + volume profile confirmation. Impact: +3-5% win rate. |
 | BT-3 | **Multi-Timeframe Restoration** — Implementation was archived 2026-02-11 (zero production callers). Config block removed 2026-04-17. To activate, must: resurrect `archive/src_unused_2026-02-11/indicators/multi_timeframe.py`, wire into `unified_scorer.py`, add higher-TF OHLCV fetch path, 4-file config sync, CPCV validate. Effort: ~3-5 days, **NOT a quick win** (earlier TODO claim was stale). |
 | IB-3 | **Regime-Based Portfolio Rotation** — Auto-select IB portfolio based on market regime (CARVER in bear, MAX in bull). Requires V4-MULTI. |
-| SEC-1 | **Min Trail Distance Floor** — Tier 2 trailing (0.85x ATR) on very low-ATR instruments could be tighter than spread. Add min_trail_distance floor in exit_engine.py. Deferred from v3.81.0 security audit (S5-L6). |
-| SEC-2 | **OHLCV Cache Auto-Cleanup** — `cleanup_lru()` never called automatically, cache grows unbounded. Add periodic cleanup in `put()`. Deferred from v3.81.0 security audit (S4-L14). |
+| ~~SEC-1~~ | ~~**Min Trail Distance Floor**~~ — **CLOSED 2026-04-17** (commit `804e0c6`): trail distance now floored at 5 bps of entry in `exit_engine._update_trailing_stop`. |
+| ~~SEC-2~~ | ~~**OHLCV Cache Auto-Cleanup**~~ — **CLOSED 2026-04-17** (commit `bfaa94b`): `cleanup_lru()` auto-triggered every 100 `put()` calls. |
 | ~~COV-1~~ | ~~**src/market_data/ coverage 48% → 75%**~~ — **CLOSED 2026-04-17**: measurement artifact (scope-limited). Actual package coverage is 75% via full test scope (hybrid_fetcher 94%, ohlcv_cache 80%, live_fetcher 17%). |
 | COV-2 | **src/market_data/live_fetcher.py 17% → 70%** — needs an IB client stub harness to mock `reqMktData`/`reqHistoricalData`/`reqTickByTick`. Estimated 2-3 days. Deferred from COV-1. |
 | ~~DASH-1~~ | ~~**Chart X-axis CET Timestamps**~~ — **DONE** (v3.74.0): Dashboard client-side rendering rewrite includes CET timestamp handling. |

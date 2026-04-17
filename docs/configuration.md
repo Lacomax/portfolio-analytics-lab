@@ -414,53 +414,6 @@ data_cleaning:
 
 ---
 
-## IB Live V4 Settings
-
-### Order Execution
-
-```yaml
-ib_live_v4:
-  # Adaptive algo orders (Phase 1, v3.94.0)
-  # Uses IB Adaptive algo for better fill prices via spread working
-  use_adaptive_orders: true       # Use Adaptive algo instead of MKT for non-crypto entries
-  adaptive_priority: "Normal"     # Patient / Normal / Urgent
-  adaptive_timeout: 45            # Seconds before fallback to MKT (longer than LMT)
-
-  # Native trailing stops (Phase 2, v3.95.0)
-  # Uses IB TRAIL orders instead of software-managed STP for stocks/ETFs/futures
-  use_native_trailing: true       # IB TRAIL orders (tightened at profit tiers via modify_trailing_amount)
-
-  # Real commissions & P&L streaming (Phase 3, v3.96.0)
-  use_real_commissions: true      # Use IB commission reports from trade.fills[].commissionReport
-  commission_report_timeout: 2    # Seconds to wait for IB commission report after fill
-  ib_pnl_streaming: true          # Subscribe to IB reqPnL for account-level P&L
-```
-
-### Conditional Orders (Phase 4, v3.97.0)
-
-```yaml
-ib_live_v4:
-  # Conditional orders for signals where price is far from entry level
-  conditional_orders_enabled: false    # Place conditional orders for far-from-entry signals
-  conditional_ttl_minutes: 30          # TTL for pending conditional orders
-  max_conditional_per_portfolio: 5     # Max pending conditional orders
-  conditional_trigger_pct: 0.3         # Price must be > 0.3% above entry to use conditional
-```
-
-### IB Scanner Integration (Phase 4A, v3.98.0)
-
-```yaml
-ib_live_v4:
-  # Query IB scanner for intraday movers to supplement watchlist
-  ib_scanner_enabled: false            # Query IB scanner for intraday movers
-  ib_scanner_codes:                    # Scan codes to query
-    - "TOP_PERC_GAIN"
-    - "MOST_ACTIVE"
-  ib_scanner_max_candidates: 10        # Max symbols to add per scan cycle
-```
-
----
-
 ## Telegram Bot Settings
 
 ```yaml
@@ -483,26 +436,6 @@ telegram:
   notify_exits: true
   notify_trailing_reset: true # Notify when trailing stop resets
   notify_circuit_breaker: true
-```
-
----
-
-## Multi-Timeframe Analysis (Optional)
-
-```yaml
-multi_timeframe:
-  enabled: false              # Disabled by default (experimental)
-
-  # Timeframe hierarchy
-  base_timeframe: "5m"        # Primary trading timeframe
-  confirmation_timeframe: "15m"  # Higher TF for confirmation
-
-  # Adjustment multipliers
-  confirm_boost: 1.3          # Boost score if 15m confirms 5m
-  contradict_penalty: 0.7     # Reduce if 15m contradicts
-
-  # Fallback behavior
-  fallback_if_missing: true   # Continue if higher TF unavailable
 ```
 
 ---

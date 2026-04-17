@@ -146,22 +146,27 @@ IBDataFetcher (src/ib_live/ib_data_fetcher.py)
 **Configuration** (`config.yaml`):
 
 ```yaml
-ib_live_v4:
-  data_source:
-    prefer_ib: false    # true = try IB first, false = Yahoo only
-    cache_ttl: 300      # seconds
+data_source:
+  primary: "yahoo"          # "yahoo", "ibkr", or "auto"
+  ibkr:
+    host: "127.0.0.1"
+    port: 4002              # 7497=TWS Paper, 7496=TWS Live, 4002=Gateway Paper
+    client_id: 1
+
+ib_executor:
+  enabled: true
+  use_native_trailing: false  # Use IB TRAIL orders for stops
 ```
 
-**IB Order Features** (v3.94-v3.98):
+**IB Order Features** (helpers still live in `src/ibkr/` — may be re-wired via `ib_executor:` config in future):
 
-| Feature | Config Key | Description |
-|---------|-----------|-------------|
-| Adaptive algo entries (v3.94) | `use_adaptive_orders: true` | `algoStrategy='Adaptive'` on LMT for better fills; falls back to MKT after `adaptive_timeout: 45`s |
-| Native IB trailing stops (v3.95) | `use_native_trailing: true` | Entry creates `TRAIL` bracket (`auxPrice`=ATR×mult); exit engine tightens via `modify_trailing_amount()` instead of software polling |
-| Real commissions (v3.96) | `use_real_commissions: true` | `get_real_commission()` reads `trade.fills[].commissionReport` with 2s timeout |
-| IB PnL streaming (v3.96) | `ib_pnl_streaming: true` | `reqPnL` streams account-level P&L into `TraderState.ib_realized_pnl`; divergence logged |
-| IB Scanner candidates (v3.97) | `ib_scanner_enabled: false` | `reqScannerSubscription` (TOP_PERC_GAIN/MOST_ACTIVE) adds intraday movers to watchlist |
-| Conditional orders (v3.98) | `conditional_orders_enabled: false` | `PriceCondition` order placed when price > `conditional_trigger_pct`% from entry; managed by `ConditionalTracker` with TTL |
+| Feature | Helper | Description |
+|---------|--------|-------------|
+| Native IB trailing stops | `ib_executor.use_native_trailing` | Entry creates `TRAIL` bracket; exit engine tightens via `modify_trailing_amount()` instead of software polling |
+| Adaptive algo entries | `OrderManager.create_order(ADAPTIVE)` | `algoStrategy='Adaptive'` on LMT for better fills; available in `src/ibkr/orders.py` |
+| Real commissions | `OrderManager.get_real_commission()` | Reads `trade.fills[].commissionReport` with 2s timeout |
+| IB PnL streaming | `IBConnector.subscribe_pnl()` | `reqPnL` streams account-level P&L |
+| Conditional orders | `OrderManager.place_conditional_order()` | `PriceCondition`-gated orders in `src/ibkr/orders.py` |
 
 **IB Stop Protection** (stocks/ETFs/futures):
 
@@ -489,6 +494,12 @@ tradebot/
 |   |   +-- state_manager.py    # Save/load/backup state
 |   |   +-- portfolio.py        # Portfolio state container
 |   |   +-- constants.py        # Infrastructure constants
+|   |
+|   +-- ibkr/                  # IB API wrappers (unified executor hot-path)
+|   |   +-- connector.py        # IBConnector (connect/reconnect, subscribe_pnl)
+|   |   +-- orders.py           # OrderManager + create_order/place_conditional_order/get_real_commission
+|   |   +-- order_types.py      # OrderType/OrderSide/TimeInForce + OrderRequest/OrderInfo (DTOs)
+|   |   +-- tick_sizing.py      # Exchange tick tables + round_to_tick helpers
 |   |
 |   +-- ib_live/                # IB Live modules (15 files)
 |   |   +-- scanner.py          # Signal scanning + entry orchestration (IB Scanner v3.97)

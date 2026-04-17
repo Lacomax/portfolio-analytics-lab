@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.131.0 (2026-04-17) — Security cleanup + orders.py decomposition + legacy removal
+
+Housekeeping release covering 13 commits after v3.130.0. No user-facing
+trading behavior changes — refactors, security patches, and dead-code
+pruning.
+
+### Security
+
+- **All 26 pip-audit CVEs cleared (26 → 0)**:
+  - HIGH: aiohttp 3.13.3 → 3.13.5 (10 CVEs), cryptography 46.0.4 → 46.0.7 (3 CVEs)
+  - MED/LOW: pillow 12.1 → 12.2, pyjwt 2.10 → 2.12.1, tornado 6.5.4 → 6.5.5,
+    pyasn1 0.6.2 → 0.6.3, python-multipart 0.0.21 → 0.0.26,
+    nbconvert 7.16.6 → 7.17.1, pytest 9.0.2 → 9.0.3, pip 25.3 → 26.0.1
+  - Dead deps removed: `streamlit` + `streamlit-autorefresh` (dashboard client-side since v3.74.0).
+  - New pin: `pip-audit>=2.10.0` in `requirements-dev.txt` + `pyproject.toml [dev]`.
+- **SEC-1** (`exit_engine._update_trailing_stop`): trail distance floored at 5 bps of entry price. Prevents stops tighter than bid-ask spread on low-ATR CFDs/blue-chips. Deferred from v3.81.0 audit (S5-L6).
+- **SEC-2** (`ohlcv_cache.put`): auto-trigger `cleanup_lru()` every 100 successful writes. Prevents unbounded cache growth. Deferred from v3.81.0 audit (S4-L14).
+
+### Refactor
+
+- **`src/ibkr/orders.py` decomposition** (1495 → 1014 LOC, -32%):
+  - `src/ibkr/tick_sizing.py` (new, ~392 LOC) — exchange tick tables (LSE/TSE/HK/KRX/FUTURES) + rounding helpers.
+  - `src/ibkr/order_types.py` (new, ~122 LOC) — OrderType/OrderSide/TimeInForce enums + OrderRequest/OrderInfo dataclasses.
+  - `orders.py` now single-concern OrderManager with backward-compat re-exports.
+
+### Legacy removal
+
+- `ib_live_v4:` config block + `IBLiveV4Config` dataclass + loader property removed (scaffolding that survived v3.108.0 module archive).
+- `multi_timeframe:` config block removed — the module was archived 2026-02-11 with zero callers; the config was orphaned dead code. BT-3 rescoped to feature restoration in TODO.
+- `requirements.lock` deleted — was pre-3.12 stale with dead `polars`/`pytz` refs.
+
+### Features
+
+- Telegram `/status` trading quotes expanded 5 → 45 (Livermore, Buffett, Soros, Graham, Lynch, Dalio, Tudor Jones, Templeton, Munger, Taleb, Keynes + proverbs). Moved to `TRADING_QUOTES` module-level constant in `commands_basic.py`.
+- `backtests/indicator_optimizer.save_results()`: retention keep-last-20 on `data/indicator_opt/results_*.json` (was unbounded).
+
+### Quality
+
+- COV-1 closed — reported 48% was a measurement artifact; actual `src/market_data/` package coverage is **75%** via full test scope (hybrid_fetcher 94%, ohlcv_cache 80%, live_fetcher 17%). COV-2 reopened for live_fetcher yfinance-mock work.
+- `pyproject.toml` pytest markers: `unit` removed (unused), `ib` retained (used via `pytestmark = pytest.mark.ib` in 5 test files — missed by initial grep).
+- LOC_AUDIT + COVERAGE_GAP findings added to `findings/` for historical reference.
+
+### Documentation
+
+- TODO.md header synced to v3.131.0.
+- 25 completed design/implementation plans archived to `docs/plans/archive/`.
+- `docs/configuration.md` + `docs/workflow.md` updated to reflect removed config sections and new `src/ibkr/` subtree.
+
+---
+
 ## v3.130.0 (2026-04-17) — Audit cleanup complete: 64 of 64 findings fixed
 
 Follow-up to v3.129.0 (Phases 1-3b): resolved the 20 residual MED/LOW
