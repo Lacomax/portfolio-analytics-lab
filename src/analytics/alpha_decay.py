@@ -115,8 +115,13 @@ def calculate_profit_factor(trades: list[dict[str, Any]]) -> float:
     gross_profit = sum(t.get("pnl", 0) for t in trades if t.get("pnl", 0) > 1)
     gross_loss = abs(sum(t.get("pnl", 0) for t in trades if t.get("pnl", 0) < -1))
 
+    # F039: Return a sentinel (999.99) instead of float('inf') when there
+    # are no losses. inf renders as 'inf' in format strings and breaks
+    # json.dumps unless allow_nan=True — the dashboard API has bitten us
+    # with NaN before (bug #11 pattern). 999.99 clearly signals "no losses"
+    # without breaking downstream numeric consumers.
     if gross_loss == 0:
-        return float("inf") if gross_profit > 0 else 0.0
+        return 999.99 if gross_profit > 0 else 0.0
 
     return float(gross_profit / gross_loss)
 

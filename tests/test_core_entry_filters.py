@@ -134,13 +134,14 @@ class TestGetDirection:
     def test_negative_score_short(self):
         assert get_direction({"score": -50}) == "short"
 
-    def test_zero_score_long(self):
-        """Zero → long (safe default; neutral guard blocks score=0 upstream)."""
-        assert get_direction({"score": 0}) == "long"
+    def test_zero_score_neutral(self):
+        """F036: Zero score returns "" (not "long"). Callers must filter
+        neutral signals via check_neutral_guard before asking for direction."""
+        assert get_direction({"score": 0}) == ""
 
-    def test_missing_score_long(self):
-        """Missing score defaults to 0 → long."""
-        assert get_direction({}) == "long"
+    def test_missing_score_neutral(self):
+        """F036: Missing score defaults to 0 and returns "" (neutral)."""
+        assert get_direction({}) == ""
 
 
 class TestCheckExcluded:

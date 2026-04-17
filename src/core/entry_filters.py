@@ -133,13 +133,18 @@ def check_neutral_guard(signal: dict[str, Any]) -> tuple[bool, str]:
 def get_direction(signal: dict[str, Any]) -> str:
     """Get trade direction from signal score.
 
-    Returns "long" for positive scores, "short" for negative,
-    and "long" for zero (neutral guard should block score=0 upstream).
+    F036: score == 0 now returns "" (not "long"). Callers MUST filter
+    neutral signals upstream (see `check_neutral_guard`). If a refactor
+    ever removes that upstream guard, a score of exactly 0 will surface
+    as an empty direction string — the downstream entry pipeline should
+    reject it — rather than silently defaulting to a long entry.
     """
     score = signal.get("score", 0)
-    if score >= 0:
+    if score > 0:
         return "long"
-    return "short"
+    if score < 0:
+        return "short"
+    return ""  # neutral — caller must handle
 
 
 def apply_vix_score_penalty(
