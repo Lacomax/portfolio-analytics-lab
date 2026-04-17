@@ -63,6 +63,7 @@ dev = [
     "mypy>=1.13.0",
     "pyright>=1.1.400",
     "types-PyYAML>=6.0.0",
+    "pip-audit>=2.10.0",
 ]
 
 [build-system]

@@ -16,3 +16,6 @@ ruff>=0.8.0
 mypy>=1.13.0
 pyright>=1.1.400
 types-PyYAML>=6.0.0
+
+# Security auditing (dependency CVE scans)
+pip-audit>=2.10.0
