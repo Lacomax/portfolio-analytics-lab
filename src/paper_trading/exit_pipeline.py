@@ -47,13 +47,10 @@ from src.core import (
     calculate_commission,
     check_smart_partial_exit,
     evaluate_exit,
-    is_crypto,
 )
+from src.core.asset_class import AssetClass
 from src.core.symbol_registry import (
     get_price_in_usd,
-    is_cfd_index,
-    is_crypto_futures,
-    is_forex,
     is_futures,
 )
 from src.utils.automation import get_adaptive_atr_multiplier
@@ -162,11 +159,7 @@ class ExitPipeline:
         # Bug Monkey C6: CFDs also trade ~23h, must skip calendar check
         if (
             self.calendar
-            and not is_crypto(symbol)
-            and not is_futures(symbol)
-            and not is_forex(symbol)
-            and not is_crypto_futures(symbol)
-            and not is_cfd_index(symbol)
+            and AssetClass.for_symbol(symbol).is_equity_like
             and not self.calendar.is_market_open(symbol)
         ):
             self._queue_ib_close_request(symbol, reason)
@@ -734,10 +727,14 @@ class ExitPipeline:
 
         # EOD check (I/O: calendar) — CLOSE positions near market close.
         # Semantically different from entry_pipeline's EOD check which
-        # REJECTS new entries.  CFDs are NOT exempt: they follow underlying
-        # exchange hours (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST).
-        # Note: is_futures() catches MET-FUT (crypto futures) via -FUT suffix.
-        if not is_crypto(symbol) and not is_futures(symbol) and not is_forex(symbol):
+        # REJECTS new entries. CFDs/equities follow exchange hours; crypto/
+        # futures/forex trade ~23h-24h and are exempt from EOD close.
+        _eod_ac = AssetClass.for_symbol(symbol)
+        _eod_exempt_for_close = _eod_ac.is_crypto_like or _eod_ac in (
+            AssetClass.FUTURES,
+            AssetClass.FOREX,
+        )
+        if not _eod_exempt_for_close:
             # Check if we should hold overnight instead of EOD close
             should_hold = self._should_hold_overnight(symbol, position)
 
@@ -894,7 +891,7 @@ class ExitPipeline:
 
         Returns exit reason if should close, None otherwise.
         """
-        is_crypto_sym = is_crypto(symbol) or is_crypto_futures(symbol)
+        is_crypto_sym = AssetClass.for_symbol(symbol).is_crypto_like
         position.current_price = current_price
 
         # --- Partial Profit Taking (delegates to core) ---
@@ -963,7 +960,7 @@ class ExitPipeline:
         self, position: Position, price: float
     ) -> tuple[str | None, float | None]:
         """Check protective close rules for overnight holding strategy."""
-        if is_crypto(position.symbol):
+        if AssetClass.for_symbol(position.symbol) == AssetClass.CRYPTO:
             return (None, None)
 
         oh_cfg = self._cfg._raw.get("overnight_holding", {})
@@ -1235,10 +1232,10 @@ class ExitPipeline:
                     if exit_reason:
                         # Signal-aware trailing check
                         if "TRAILING_STOP" in str(exit_reason):
+                            _trail_ac = AssetClass.for_symbol(symbol)
                             market_open = (
-                                is_crypto(symbol)
-                                or is_futures(symbol)
-                                or is_forex(symbol)
+                                _trail_ac.is_crypto_like
+                                or _trail_ac in (AssetClass.FUTURES, AssetClass.FOREX)
                                 or self.calendar.is_market_open(symbol)
                             )
                             if market_open:
