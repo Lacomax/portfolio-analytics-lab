@@ -47,18 +47,11 @@ from typing import Any
 
 import pandas as pd
 
+from src.core.asset_class import AssetClass
 from src.core.commission import calculate_commission
 from src.core.symbol_registry import (
-    is_asian,
-    is_cfd_index,
-    is_crypto,
-    is_crypto_futures,
-    is_emerging,
-    is_european,
     is_forex,
-    is_futures,
     is_leveraged_etf,
-    is_us_stock,
 )
 from src.core.trading_config import (
     MaxEntryConfig,
@@ -215,51 +208,47 @@ def check_position_limits(
     max total stocks. European symbols get +1 slot as priority.
     """
     limits = config.positions
+    asset_class = AssetClass.for_symbol(symbol)
 
-    # Max total (European symbols get +1 slot)
-    max_pos = limits.max_total + 1 if is_european(symbol) else limits.max_total
+    # Max total (European symbols get +1 slot for diversification priority)
+    max_pos = limits.max_total + 1 if asset_class == AssetClass.EUROPEAN_STOCK else limits.max_total
     if snapshot.num_positions >= max_pos:
         return False, "Max positions reached"
 
     # Spot crypto limit (crypto futures like MET-FUT use the futures pool)
-    is_spot_crypto = is_crypto(symbol) and not is_crypto_futures(symbol)
-    if is_spot_crypto and snapshot.num_crypto >= limits.max_crypto:
+    if asset_class == AssetClass.CRYPTO and snapshot.num_crypto >= limits.max_crypto:
         return False, "Max crypto positions"
 
     # ALL futures including crypto futures share the futures pool
-    # C4: is_futures() already covers is_crypto_futures() (both end in -FUT)
-    if is_futures(symbol):
+    if asset_class in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
         if snapshot.num_futures >= limits.max_futures:
             return False, f"Max futures positions ({limits.max_futures})"
         return True, "OK"  # Futures don't count against stock pools
 
     # Forex limit (separate pool)
-    if is_forex(symbol):
+    if asset_class == AssetClass.FOREX:
         if snapshot.num_forex >= limits.max_forex:
             return False, f"Max forex positions ({limits.max_forex})"
         return True, "OK"  # Forex doesn't count against stock pools
 
     # CFD index limit (separate pool)
-    if is_cfd_index(symbol):
+    if asset_class == AssetClass.CFD_INDEX:
         if snapshot.num_cfds >= limits.max_cfds:
             return False, f"Max CFD positions ({limits.max_cfds})"
         return True, "OK"  # CFDs don't count against stock pools
 
-    # US stocks limit (L2: using top-level import)
-    if is_us_stock(symbol) and snapshot.num_us_stocks >= limits.max_us_stocks:
+    # US stocks limit
+    if asset_class == AssetClass.US_STOCK and snapshot.num_us_stocks >= limits.max_us_stocks:
         return False, f"Max US stock positions ({limits.max_us_stocks})"
 
-    # International limit
-    if (
-        is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
-    ) and snapshot.num_international >= limits.max_international:
+    # International limit (European + Asian + Emerging)
+    if asset_class.is_international and snapshot.num_international >= limits.max_international:
         return False, f"Max international positions ({limits.max_international})"
 
-    # Total stock limit (crypto, futures, forex, CFD don't count as stocks)
+    # Total stock limit (crypto, futures, forex, CFD, leveraged ETFs excluded)
     if (
-        not is_crypto(symbol)
-        and not is_futures(symbol)
-        and not is_leveraged_etf(symbol, config.leveraged_etfs)
+        asset_class.is_equity_like
+        and asset_class != AssetClass.LEVERAGED_ETF
         and snapshot.num_stocks >= limits.max_stocks
     ):
         return False, "Max total stock positions"
@@ -817,7 +806,7 @@ def can_enter_conservative(
 
     symbol = signal.get("symbol", "")
     direction = get_direction(signal)
-    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
+    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
 
     # R:R and ER
     ok, reason = check_risk_reward(
@@ -894,7 +883,7 @@ def can_enter_smart(
 
     symbol = signal.get("symbol", "")
     direction = get_direction(signal)
-    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
+    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
 
     # R:R and ER
     ok, reason = check_risk_reward(
@@ -974,7 +963,7 @@ def can_enter_hybrid(
 
     symbol = signal.get("symbol", "")
     direction = get_direction(signal)
-    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
+    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
 
     # R:R and ER
     ok, reason = check_risk_reward(
@@ -1056,7 +1045,7 @@ def can_enter_carver(
 
     symbol = signal.get("symbol", "")
     direction = get_direction(signal)
-    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
+    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
 
     # R:R and ER
     ok, reason = check_risk_reward(
@@ -1145,7 +1134,7 @@ def can_enter_max(
         EntryDecision with allowed status, reason, and direction
     """
     symbol = signal.get("symbol", "")
-    is_c = is_crypto(symbol) and not is_crypto_futures(symbol)
+    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
 
     # Get asset-class-specific config
     entry_cfg = config.max_portfolio.entry_crypto if is_c else config.max_portfolio.entry_stock
