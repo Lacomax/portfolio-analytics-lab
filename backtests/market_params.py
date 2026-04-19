@@ -29,16 +29,7 @@ import itertools
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.core.symbol_registry import (
-    is_cfd_index,
-    is_crypto,
-    is_crypto_futures,
-    is_emerging,
-    is_european,
-    is_forex,
-    is_futures,
-    is_leveraged_etf,
-)
+from src.core.asset_class import AssetClass
 
 if TYPE_CHECKING:
     from src.core.trading_config import TradingConfig
@@ -169,27 +160,24 @@ class SimConfig:
         """Route symbol to its market params.
 
         Uses the same classification hierarchy as production's scanner.
+        v3.132.13: migrated to AssetClass -- 9 inline predicate calls +
+        1 lazy import collapsed to single polymorphic dispatch table.
         """
-        if is_crypto(symbol) or is_crypto_futures(symbol):
-            return self.crypto
-        if is_futures(symbol):
-            return self.futures
-        if is_forex(symbol):
-            return self.forex
-        if is_cfd_index(symbol):
-            return self.cfd
-        if is_leveraged_etf(symbol, self.leveraged_etfs):
-            return self.leveraged
-        if is_european(symbol):
-            return self.european
-        if is_emerging(symbol):
-            return self.emerging
-        # Asian uses same params as european by default
-        from src.core.symbol_registry import is_asian
-
-        if is_asian(symbol):
-            return self.asian
-        return self.us_stock
+        asset_class = AssetClass.for_symbol(symbol)
+        # Build dispatch dict once; enum-keyed, order-independent
+        dispatch = {
+            AssetClass.CRYPTO: self.crypto,
+            AssetClass.CRYPTO_FUTURES: self.crypto,
+            AssetClass.FUTURES: self.futures,
+            AssetClass.FOREX: self.forex,
+            AssetClass.CFD_INDEX: self.cfd,
+            AssetClass.LEVERAGED_ETF: self.leveraged,
+            AssetClass.EUROPEAN_STOCK: self.european,
+            AssetClass.EMERGING_STOCK: self.emerging,
+            AssetClass.ASIAN_STOCK: self.asian,
+            AssetClass.US_STOCK: self.us_stock,
+        }
+        return dispatch.get(asset_class, self.us_stock)
 
     def get_params_by_name(self, market: str) -> MarketParams:
         """Get MarketParams for a market category by name."""
