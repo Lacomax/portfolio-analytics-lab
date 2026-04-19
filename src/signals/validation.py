@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any
+from typing import Any, TypeGuard
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,18 @@ def _is_nan_or_none(value: Any) -> bool:
     if isinstance(value, float):
         return math.isnan(value) or math.isinf(value)
     return not isinstance(value, (int, float))
+
+
+def _is_valid_number(value: Any) -> TypeGuard[float]:
+    """TypeGuard: True if value is a finite int/float (narrows to float for mypy).
+
+    Used instead of `_is_nan_or_none(x) ... float(x)  # type: ignore` to let
+    mypy narrow the type after the guard, removing per-site type:ignore
+    suppressions.
+    """
+    if not isinstance(value, (int, float)):
+        return False
+    return not (isinstance(value, float) and (math.isnan(value) or math.isinf(value)))
 
 
 def validate_signal(
@@ -95,12 +107,12 @@ def validate_signal(
 
     # Validate score (CRITICAL - most common source of bad data)
     score = signal.get("score")
-    if _is_nan_or_none(score):
+    if not _is_valid_number(score):
         if log_rejections:
             logger.warning(f"[SIGNAL_REJECT] {sym} - Score is NaN/None/invalid: {score}")
         return False
 
-    if not (MIN_SCORE <= float(score) <= MAX_SCORE):  # type: ignore[arg-type]
+    if not (MIN_SCORE <= score <= MAX_SCORE):
         if log_rejections:
             logger.warning(
                 f"[SIGNAL_REJECT] {sym} - Score {score} out of range [{MIN_SCORE}, {MAX_SCORE}]"
@@ -124,7 +136,7 @@ def validate_signal(
     # Validate price (can be 'price' or 'entry_price' depending on context)
     # Use `is not None` to avoid treating price=0.0 as missing (Audit v8 H09)
     price = signal.get("price") if signal.get("price") is not None else signal.get("entry_price")
-    if _is_nan_or_none(price) or float(price) <= 0:  # type: ignore[arg-type]
+    if not _is_valid_number(price) or price <= 0:
         if log_rejections:
             logger.warning(f"[SIGNAL_REJECT] {sym} - Invalid price: {price}")
         return False
@@ -228,7 +240,7 @@ def sanitize_signal(signal: dict[str, Any]) -> dict[str, Any] | None:
 
     # Check critical fields - if any are bad, signal is not salvageable
     score = signal.get("score")
-    if _is_nan_or_none(score) or not (MIN_SCORE <= float(score) <= MAX_SCORE):  # type: ignore[arg-type]
+    if not _is_valid_number(score) or not (MIN_SCORE <= score <= MAX_SCORE):
         return None
 
     direction = signal.get("direction")
@@ -236,7 +248,7 @@ def sanitize_signal(signal: dict[str, Any]) -> dict[str, Any] | None:
         return None
 
     price = signal.get("price") or signal.get("entry_price")
-    if _is_nan_or_none(price) or float(price) <= 0:  # type: ignore[arg-type]
+    if not _is_valid_number(price) or price <= 0:
         return None
 
     # Create cleaned copy
@@ -248,10 +260,9 @@ def sanitize_signal(signal: dict[str, Any]) -> dict[str, Any] | None:
         if field in cleaned and _is_nan_or_none(cleaned[field]):
             del cleaned[field]
 
-    # Fix entry_quality if invalid
+    # Fix entry_quality if invalid (score narrowed to float above)
     if cleaned.get("entry_quality") not in VALID_ENTRY_QUALITIES:
-        # Default based on score magnitude
-        abs_score = abs(float(score))  # type: ignore[arg-type]
+        abs_score = abs(score)
         if abs_score >= 60:
             cleaned["entry_quality"] = "EXCELLENT"
         elif abs_score >= 40:

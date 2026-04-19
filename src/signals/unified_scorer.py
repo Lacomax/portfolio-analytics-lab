@@ -37,6 +37,19 @@ from src.config import get_config
 from src.core.symbol_registry import is_forex
 from src.signals.macro_scorer import MacroScorer
 
+
+def _as_float(value: Any, fallback: float = 0.0) -> float:
+    """Coerce a numeric value from a ``dict[str, Any]`` to float without
+    triggering mypy's arg-type warning on ``float(Any)``.
+
+    Returns ``fallback`` if the value is non-numeric. Used in hot-path score
+    composition where the source dict keys are heterogeneous by design.
+    """
+    if isinstance(value, (int, float)):
+        return float(value)
+    return fallback
+
+
 logger = logging.getLogger(__name__)
 
 # Load config values (lazy-safe — fallback to defaults if config.yaml unavailable)
@@ -1162,7 +1175,7 @@ class UnifiedSignalScorer:
         # Adjust ATR multiplier based on volatility regime
         # Multipliers loaded from config.yaml scoring.volatility_stops section
         _atr_pctl = volatility_details.get("atr_percentile", 50)
-        atr_percentile: float = float(_atr_pctl)  # type: ignore[arg-type]
+        atr_percentile = float(_atr_pctl) if isinstance(_atr_pctl, (int, float)) else 50.0
         if is_forex(symbol):  # Forex: fixed ATR-based stops for mean-reversion
             stop_multiplier = FOREX_STOP_MULT
             target_multiplier = FOREX_TARGET_MULT
@@ -1271,7 +1284,7 @@ class UnifiedSignalScorer:
                 "volume": volume_score,
                 "reversion": reversion_score,
                 "efficiency_ratio": er_value * 100,  # Scale to 0-100 for consistency
-                "kama_contribution": float(trend_details.get("kama_position_pct", 0))  # type: ignore[arg-type]
+                "kama_contribution": _as_float(trend_details.get("kama_position_pct", 0))
                 * 5,  # KAMA's contribution to score
                 "macro": macro_score,
             },

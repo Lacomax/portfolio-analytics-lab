@@ -51,6 +51,38 @@ Prefer `Protocol` over `Any` for duck-typed arguments (see
 `CircuitBreakerConfigLike` in `src/risk/circuit_breaker.py` and `SignalLike`
 in `src/persistence/signal_store.py` for examples).
 
+### Zero-`type:ignore` policy in `src/core/` and `src/signals/`
+
+v3.132.6: these two packages must have **zero `type: ignore[arg-type]`**
+on `float(x)` / numeric-coercion sites. The pattern is:
+
+```python
+# Wrong (requires per-site suppression):
+value = signal.get("score")  # Any
+if _is_nan_or_none(value):
+    return False
+if not (MIN <= float(value) <= MAX):  # type: ignore[arg-type]
+    ...
+
+# Right (TypeGuard narrows; mypy happy):
+value = signal.get("score")  # Any
+if not _is_valid_number(value):  # TypeGuard[float]
+    return False
+if not (MIN <= value <= MAX):  # mypy knows value: float
+    ...
+```
+
+The `_is_valid_number` helper in `src/signals/validation.py` is the
+canonical TypeGuard for signal numeric fields. The `_as_float` helper
+in `src/signals/unified_scorer.py` is the canonical coercion helper
+for hot-path score composition.
+
+Remaining 3 legitimate `type: ignore` in `src/core/types.py` are
+dataclass-via-dict construction (JSON deserialization contracts) and
+one monkey-patch (`Position.__init__` augmented for initial_shares
+tracking). Those are documented; new suppressions in these two
+packages should be rejected in review.
+
 ### Tests — pytest
 
 ```bash

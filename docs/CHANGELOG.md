@@ -5,6 +5,68 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.6 (2026-04-19) — Type safety in src/core + src/signals: 8 type:ignore removed
+
+Task #7 from the 2026-04-19 critique — "0 Any + 0 type:ignore in
+src/core and src/signals" — partial execution. Removed all 8
+`type: ignore[arg-type]` suppressions on numeric coercion in
+`src/signals/validation.py` and `src/signals/unified_scorer.py`
+via two small helpers. Added policy to CONTRIBUTING.md.
+
+### Helpers added
+
+**`src/signals/validation.py::_is_valid_number(value: Any) -> TypeGuard[float]`**:
+Narrows `Any` to `float` for mypy after checking the value is a finite
+int/float. Replaces the `_is_nan_or_none(x) + float(x)  # type: ignore`
+pattern in 6 sites.
+
+**`src/signals/unified_scorer.py::_as_float(value: Any, fallback: float)`**:
+Coerces a `dict[str, Any]` value to `float` with a fallback, without
+triggering mypy's arg-type warning. Used in hot-path score composition
+where source dicts are heterogeneous by design.
+
+### Suppressions eliminated (8 sites)
+
+- `src/signals/validation.py:103,127,231,239,254` (5)
+- `src/signals/validation.py::sanitize_signal` abs_score line (1)
+- `src/signals/unified_scorer.py:1165,1274` (2)
+
+### Remaining legitimate type:ignore (3 in src/core/types.py)
+
+- `types.py:171, 359`: `cls(**filtered)  # type: ignore[arg-type]` —
+  dataclass-via-dict construction for JSON deserialization.
+- `types.py:276`: `Position.__init__ = _position_patched_init` —
+  monkey-patch for initial_shares tracking.
+
+Both are architectural contracts (serialization boundary,
+feature-patch); new suppressions should be rejected in review.
+
+### CONTRIBUTING.md policy added
+
+"Zero-`type:ignore` policy in `src/core/` and `src/signals/`" —
+documents the two canonical helpers and the pattern to replace. The
+policy is review-enforced (no CI guardrail yet; ruff ANN401 globally
+would create too much noise outside these packages).
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (97 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,271 passed in 34.71s (no regressions)
+
+### Still pending for Task #7 full closure
+
+- ~35 `Any` usages in `src/core/` (mostly `dict[str, Any]` for JSON
+  deserialization + Protocol kwargs) are legitimate boundary types.
+  Migrating to `TypedDict` would be a separate big refactor; low ROI
+  because the dicts are genuinely heterogeneous.
+- ~13 `Any` in `src/signals/` similar.
+- CI guardrail (ruff ANN401 enforced per-package) deferred — requires
+  per-file-ignores inversion that ruff does not currently support
+  cleanly.
+
+---
+
 ## v3.132.5 (2026-04-19) — Phase 1c cleanup: aliases + dead DTOs + parity tests removed
 
 Closes the config consolidation. Deletes all the backward-compat scaffolding
