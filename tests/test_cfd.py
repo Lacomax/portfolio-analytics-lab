@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from src.config import CfdConfig
+from src.config import CfdLimits
 from src.core import Position
 from src.core.commission import calculate_commission
 from src.core.position_sizer import calculate_cfd_size, calculate_futures_size
@@ -38,7 +38,7 @@ from src.core.symbol_registry import (
     is_us_stock,
     parse_symbol,
 )
-from src.core.trading_config import CfdLimits, PositionLimits, TradingConfig
+from src.core.trading_config import PositionLimits, TradingConfig
 from src.core.types import PortfolioSnapshot
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.telegram.formatters import get_market, get_market_prefix
@@ -309,7 +309,7 @@ class TestCfdCommission:
 # =============================================================================
 
 
-class TestCfdConfigSync:
+class TestCfdLimitsSync:
     """Test config.yaml / src/config.py / src/core/trading_config.py sync."""
 
     def test_position_limits_has_max_cfds(self):
@@ -345,7 +345,7 @@ class TestCfdConfigSync:
         assert config.cfd.margin_buffer == 1.5
 
     def test_runtime_config_has_cfd(self):
-        cfg = CfdConfig()
+        cfg = CfdLimits()
         assert cfg.mode == "paper"
         assert cfg.max_hold_hours == 720
 

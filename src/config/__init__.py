@@ -1,136 +1,93 @@
 """
 Configuration package for Trading Bot.
 
-Split from monolithic src/config.py (2,747 LOC) into:
-- dataclasses.py: All 78 config dataclass definitions
+After v3.132.5 (Phase 1c cleanup): 6 Phase-1b backward-compat aliases and
+9 dead sub-configs removed. The canonical DTOs live in dataclasses.py and
+are re-exported from both this package and src.core.trading_config for
+production use.
+
+Modules:
+- dataclasses.py: All canonical config dataclass definitions (frozen)
 - validation.py: validate_config() fail-fast validation
 - loader.py: Config class with @property methods + PROJECT_ROOT/CONFIG_FILE
 - singleton.py: get_config() thread-safe singleton
 - exceptions.py: ConfigValidationError
-
-All symbols re-exported here for backward compatibility.
 """
 
-# Constants
-# All dataclasses (78 total)
 from .dataclasses import (
     AdaptiveAtrConfig,
-    # API & Defaults
     ApiConfig,
     AutoBlacklistConfig,
     BacktestConfig,
-    # Backtest
     BacktestDecisionLoggingConfig,
     BacktestMonteCarloConfig,
     BacktestSlippageConfig,
     BacktestWalkForwardConfig,
-    # Portfolio: CARVER
     CarverConfig,
-    CfdConfig,
     CfdLimits,
     CircuitBreakerConfig,
     CommissionRates,
     ConstantsConfig,
     CooldownConfig,
     CryptoConfig,
-    # Crypto
-    CryptoFiltersConfig,
     CurrencyConfig,
     DaemonConfig,
     DataSourceConfig,
     DefaultsConfig,
     EntryConfig,
-    # Entry Config
-    EntryPortfolioConfig,
     EntryThresholds,
     ExcludedSymbolsConfig,
     ExitConfig,
-    ForexConfig,
     ForexLimits,
     FuturesConfig,
-    # Market Data & IB
     IBDataSourceConfig,
     IBKRConfig,
-    # Indicators & Scoring
     IndicatorsConfig,
     LoggingConfig,
+    MarketExitOverrides,
     MarketHoursConfig,
-    # Market Priority & Exclusions
     MarketPriorityConfig,
-    MaxBreakevenConfig,
     MaxConfig,
-    # Portfolio: MAX
-    MaxEntryAssetConfig,
     MaxEntryConfig,
-    MaxPartialExitConfig,
-    MaxSizingConfig,
-    MaxTieredAssetConfig,
-    MaxTieredConfig,
-    MaxTimeExitsConfig,
-    MaxTrailingConfig,
-    # Futures / Forex / CFD
-    MetFuturesConfig,
     MetFuturesLimits,
     OvernightCryptoConfig,
+    OvernightFinancingConfig,
     OvernightFlatPositionConfig,
     OvernightHoldingConfig,
     OvernightLossVolatilityConfig,
     OvernightProtectiveConfig,
-    # Overnight Holding
     OvernightStockConfig,
     PathsConfig,
     PerMarketIndicatorParams,
-    # Per-portfolio exit overrides
     PortfolioExitOverrides,
-    # Position & Sizing
     PositionConfig,
     RateLimitConfig,
-    # Regime
     RegimeConfig,
-    # Risk & Circuit Breakers
     RiskConfig,
-    # Scan Markets
     ScanMarkets,
     ScoreThresholdsConfig,
     ScoringConfig,
     ScoringWeightsConfig,
     SectorLimitsConfig,
-    # Signal-Aware Trailing
     SignalAwareTrailingConfig,
     SignalAwareTrailingV2Config,
     SignalThresholdsConfig,
-    # Portfolio: SMART
     SmartConfig,
-    # Telegram
     TelegramConfig,
-    # Infrastructure
     TimingConfig,
-    # Exit & Trailing
-    TrailingStopConfig,
     USStocksConfig,
-    USStocksEntryConfig,
     VixThresholdsConfig,
 )
-
-# Exceptions
 from .exceptions import ConfigValidationError
-
-# Core class
 from .loader import CONFIG_FILE, PROJECT_ROOT, Config
-
-# Singleton
 from .singleton import get_config, reload_config
-
-# Validation
 from .validation import validate_config
 
 __all__ = [
     "CONFIG_FILE",
-    # Constants
     "PROJECT_ROOT",
     "AdaptiveAtrConfig",
     "ApiConfig",
-    # Dataclasses
     "AutoBlacklistConfig",
     "BacktestConfig",
     "BacktestDecisionLoggingConfig",
@@ -138,48 +95,36 @@ __all__ = [
     "BacktestSlippageConfig",
     "BacktestWalkForwardConfig",
     "CarverConfig",
-    "CfdConfig",
     "CfdLimits",
     "CircuitBreakerConfig",
     "CommissionRates",
-    # Core
     "Config",
     "ConfigValidationError",
     "ConstantsConfig",
     "CooldownConfig",
     "CryptoConfig",
-    "CryptoFiltersConfig",
     "CurrencyConfig",
     "DaemonConfig",
     "DataSourceConfig",
     "DefaultsConfig",
     "EntryConfig",
-    "EntryPortfolioConfig",
     "EntryThresholds",
     "ExcludedSymbolsConfig",
     "ExitConfig",
-    "ForexConfig",
     "ForexLimits",
     "FuturesConfig",
     "IBDataSourceConfig",
     "IBKRConfig",
     "IndicatorsConfig",
     "LoggingConfig",
+    "MarketExitOverrides",
     "MarketHoursConfig",
     "MarketPriorityConfig",
-    "MaxBreakevenConfig",
     "MaxConfig",
-    "MaxEntryAssetConfig",
     "MaxEntryConfig",
-    "MaxPartialExitConfig",
-    "MaxSizingConfig",
-    "MaxTieredAssetConfig",
-    "MaxTieredConfig",
-    "MaxTimeExitsConfig",
-    "MaxTrailingConfig",
-    "MetFuturesConfig",
     "MetFuturesLimits",
     "OvernightCryptoConfig",
+    "OvernightFinancingConfig",
     "OvernightFlatPositionConfig",
     "OvernightHoldingConfig",
     "OvernightLossVolatilityConfig",
@@ -203,9 +148,7 @@ __all__ = [
     "SmartConfig",
     "TelegramConfig",
     "TimingConfig",
-    "TrailingStopConfig",
     "USStocksConfig",
-    "USStocksEntryConfig",
     "VixThresholdsConfig",
     "get_config",
     "reload_config",

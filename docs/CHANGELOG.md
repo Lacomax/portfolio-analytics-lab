@@ -5,6 +5,95 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.5 (2026-04-19) — Phase 1c cleanup: aliases + dead DTOs + parity tests removed
+
+Closes the config consolidation. Deletes all the backward-compat scaffolding
+left over from Phases 1a-1c — aliases for renamed DTOs, dead sub-configs
+never consumed by production, and the 1,086-LOC parity test file whose
+entire reason-to-exist was catching divergence between the two config
+systems (now there is only one).
+
+### Deletions
+
+**6 backward-compat aliases (Phase 1b)**:
+- `EntryPortfolioConfig` (alias for `EntryThresholds`)
+- `USStocksEntryConfig` (alias for `USStocksConfig`)
+- `MaxEntryAssetConfig` (alias for `MaxEntryConfig`)
+- `MetFuturesConfig` (alias for `MetFuturesLimits`)
+- `ForexConfig` (alias for `ForexLimits`)
+- `CfdConfig` (alias for `CfdLimits`)
+
+**9 dead DTOs (never consumed by production)**:
+- 7 Max sub-configs: `MaxTrailingConfig`, `MaxBreakevenConfig`,
+  `MaxPartialExitConfig`, `MaxTieredConfig`, `MaxTieredAssetConfig`,
+  `MaxSizingConfig`, `MaxTimeExitsConfig` (flattened into `MaxConfig`
+  in v3.132.4)
+- `CryptoFiltersConfig` (flattened into `CryptoConfig` in v3.132.2)
+- `TrailingStopConfig` (flattened into `ExitConfig` in v3.132.2)
+
+**1 parity test file**: `tests/test_config_parity.py` (1,086 LOC, 138
+tests). Its purpose was detecting divergence between `src/config/dataclasses.py`
+and `src/core/trading_config.py`. After Phase 1c they are the same objects
+(`is`-identity); the file is architecturally obsolete.
+
+### Callsite migrations
+
+All 5 tests files using deprecated names migrated to canonical:
+- `tests/test_cfd.py`: `CfdConfig` → `CfdLimits` (2 sites)
+- `tests/test_futures_forex.py`: `ForexConfig` → `ForexLimits` (2 sites)
+- `tests/test_crypto_futures.py`: `MetFuturesConfig` → `MetFuturesLimits` (3 sites)
+- `tests/test_config_loader.py`: `CfdConfig`, `ForexConfig` → canonical (4 sites)
+- `src/config/loader.py`: `EntryPortfolioConfig`, `USStocksEntryConfig`,
+  `MetFuturesConfig`, `ForexConfig`, `CfdConfig` → canonical (internal
+  construction)
+- `src/config/dataclasses.py`: internal references in `EntryConfig`,
+  `FuturesConfig` field defaults → canonical
+
+### CLAUDE.md Golden Rule #3 updated
+
+**Before**: "Config sync (4 files!): config.yaml + dataclasses + loader +
+trading_config" — a *4-file* manual sync.
+
+**After**: "Config sync (2 files): config.yaml + src/config/dataclasses.py"
+— loader bridges; trading_config re-imports. The 4-file sync was
+technical debt; the 2-file sync is the architectural contract.
+
+### `src/config/__init__.py` simplified
+
+Rewrote the package __init__ to export only canonical names (no
+deprecated aliases). Import block + `__all__` reduced from ~100 LOC to
+~85 LOC.
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (97 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: **3,271 passed** in 35.03s (−138 from obsolete parity
+  tests removed; zero production regressions)
+
+### LOC impact
+
+- Code deleted: ~250 LOC (9 dead DTOs + 6 aliases + __init__ exports)
+- Tests deleted: 1,086 LOC (test_config_parity.py)
+- **Net LOC delta this commit: −1,336 LOC**
+
+### Phase 1c — FULLY CLOSED ✓
+
+All Phase 1c closure items from the 2026-04-19 plan are done:
+- [x] Delete aliases (Phase 1b compat: 6)
+- [x] Delete dead DTOs (9)
+- [x] Delete tests/test_config_parity.py
+- [x] Remove Golden Rule #3 from CLAUDE.md (now 2-file sync, not 4)
+
+Still pending (not blockers for downstream tasks):
+- Simplify `src/config/loader.py`: drop remaining redundant
+  `.get(k, default)` that replicate dataclass defaults.
+- Consolidate remaining DTO duplicates surfaced during cleanup:
+  `PositionConfig`/`PositionLimits`, `SmartConfig`, `CarverConfig` (not
+  originally listed in Phase 1 scope; discovered during inventory).
+
+---
+
 ## v3.132.4 (2026-04-19) — Config trinity Phase 1c CLOSED: MaxConfig + RiskConfig flat
 
 Continues v3.132.3. Closes Phase 1c — last 2 structural-collision DTOs

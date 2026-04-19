@@ -4,7 +4,7 @@ Tests for CME Micro Ether Futures (MET-FUT) support.
 Covers all phases of the crypto futures implementation:
   Phase 1: Symbol classification (is_crypto_futures, classify_asset, CORRELATED_PAIRS)
   Phase 2: Position/Trade contract_month field
-  Phase 3: Configuration (MetFuturesConfig, MetFuturesLimits)
+  Phase 3: Configuration (MetFuturesLimits, MetFuturesLimits)
   Phase 4: Auto-roll logic (futures_roll module)
   Phase 5: Commission calculation
   Phase 6: Position sizing (integer contracts)
@@ -21,7 +21,7 @@ from datetime import date
 import pytest
 
 from src.calendar.trading_calendar import get_market_for_symbol
-from src.config import FuturesConfig, MetFuturesConfig
+from src.config import FuturesConfig, MetFuturesLimits
 from src.core.commission import CommissionSchedule, calculate_commission
 from src.core.futures_roll import (
     get_expiry_date,
@@ -47,7 +47,7 @@ from src.core.symbol_registry import (
 from src.core.symbol_registry import (
     is_crypto_futures as classifier_is_crypto_futures,
 )
-from src.core.trading_config import MetFuturesLimits, TradingConfig
+from src.core.trading_config import TradingConfig
 from src.core.types import Position, Trade
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.telegram.formatters import (
@@ -188,10 +188,10 @@ class TestContractMonthField:
 
 
 class TestConfiguration:
-    """Test MetFuturesConfig and MetFuturesLimits."""
+    """Test MetFuturesLimits and MetFuturesLimits."""
 
     def test_met_futures_config_defaults(self):
-        cfg = MetFuturesConfig()
+        cfg = MetFuturesLimits()
         assert cfg.enabled is True
         assert cfg.multiplier == 0.1
         assert cfg.margin_per_contract == 500.0
@@ -550,7 +550,7 @@ class TestIntegration:
     def test_config_three_file_sync(self):
         """Verify all three config layers have met_futures."""
         # Layer 1: Config dataclass
-        cfg = MetFuturesConfig()
+        cfg = MetFuturesLimits()
         assert cfg.multiplier == 0.1
 
         # Layer 2: FuturesConfig container

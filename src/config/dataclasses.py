@@ -65,13 +65,6 @@ class SectorLimitsConfig:
 
 
 @dataclass
-class TrailingStopConfig:
-    stock: float
-    crypto: float
-    leveraged: float
-
-
-@dataclass
 class AdaptiveAtrConfig:
     """Adaptive ATR volatility adjustment settings (MED-02)."""
 
@@ -381,75 +374,6 @@ class MaxEntryConfig:
     min_rr_ratio: float = 1.2
 
 
-# Backward-compat alias (deprecated — use MaxEntryConfig)
-MaxEntryAssetConfig = MaxEntryConfig
-
-
-@dataclass
-class MaxTrailingConfig:
-    """MAX portfolio trailing stop ATR multipliers."""
-
-    crypto: float = 2.0  # CPCV 2026-02-14: matches global 2.0
-    stock: float = 2.5  # CPCV 2026-02-14: widened from 2.0
-    leveraged: float = 3.0
-
-
-@dataclass
-class MaxBreakevenConfig:
-    """MAX portfolio breakeven thresholds by asset class."""
-
-    crypto_pct: float = 1.25  # Staged CPCV 2026-02-16: raised from 0.75
-    stock_pct: float = 0.5  # CPCV 2026-02-16
-
-
-@dataclass
-class MaxPartialExitConfig:
-    """MAX portfolio partial exit settings."""
-
-    crypto_pct: float = 1.5  # Staged CPCV 2026-02-16: lowered from 2.0
-    stock_pct: float = 2.0  # CPCV 2026-02-13 rerun
-    exit_fraction: float = 0.5
-
-
-@dataclass
-class MaxTieredAssetConfig:
-    """MAX portfolio tiered trailing for a single asset class."""
-
-    tier1_profit_pct: float = 2.0
-    tier1_multiplier: float = 1.2
-    tier2_profit_pct: float = 4.0
-    tier2_multiplier: float = 0.85
-
-
-@dataclass
-class MaxTieredConfig:
-    """MAX portfolio tiered trailing settings."""
-
-    enabled: bool = True
-    crypto: MaxTieredAssetConfig = field(default_factory=MaxTieredAssetConfig)
-    stock: MaxTieredAssetConfig = field(default_factory=MaxTieredAssetConfig)
-
-
-@dataclass
-class MaxSizingConfig:
-    """MAX portfolio position sizing settings."""
-
-    use_carver: bool = True
-    atr_risk_pct: float = 1.0
-    kelly_enabled: bool = True
-    kelly_min_trades: int = 20
-    kelly_default: float = 0.02
-    kelly_max: float = 0.10
-
-
-@dataclass
-class MaxTimeExitsConfig:
-    """MAX portfolio time exit settings."""
-
-    crypto_max_hold_hours: int = 24
-    stock_max_hold_hours: int = 48
-
-
 @dataclass(frozen=True)
 class MaxConfig:
     """MAX portfolio settings (CPCV-optimized parameters).
@@ -569,18 +493,6 @@ class ScoreThresholdsConfig:
 # =============================================================================
 
 
-@dataclass
-class CryptoFiltersConfig:
-    """Crypto-specific filter overrides."""
-
-    min_score: int = 55
-    min_rr_ratio: float = 1.1
-    momentum_bars: int = 1
-    volume_multiplier: float = 1.3
-    use_regime_filter: bool = False
-    min_efficiency_ratio: float = 0.30
-
-
 @dataclass(frozen=True)
 class CryptoConfig:
     """Crypto evaluation settings.
@@ -630,10 +542,6 @@ class USStocksConfig:
     require_sector_regime: bool = True
 
 
-# Backward-compat alias (deprecated — use USStocksConfig)
-USStocksEntryConfig = USStocksConfig
-
-
 # =============================================================================
 # FUTURES / FOREX / CFD
 # =============================================================================
@@ -657,17 +565,13 @@ class MetFuturesLimits:
     max_hold_hours: int = 720  # Time exit for non-crypto futures
 
 
-# Backward-compat alias (deprecated — use MetFuturesLimits)
-MetFuturesConfig = MetFuturesLimits
-
-
 @dataclass
 class FuturesConfig:
     """Futures configuration (all contracts)."""
 
     mode: str = "paper"  # "paper" or "live"
     max_hold_hours: int = 720  # Time exit for non-crypto futures (v3.56.0: was 48)
-    met: MetFuturesConfig = field(default_factory=MetFuturesConfig)
+    met: MetFuturesLimits = field(default_factory=MetFuturesLimits)
 
 
 @dataclass(frozen=True)
@@ -684,10 +588,6 @@ class ForexLimits:
     trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
 
 
-# Backward-compat alias (deprecated — use ForexLimits)
-ForexConfig = ForexLimits
-
-
 @dataclass(frozen=True)
 class CfdLimits:
     """CFD index configuration.
@@ -700,10 +600,6 @@ class CfdLimits:
     margin_buffer: float = 1.2  # Buffer multiplier for margin
     trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
     max_notional_pct: float = 100.0  # Cap notional at 100% of equity
-
-
-# Backward-compat alias (deprecated — use CfdLimits)
-CfdConfig = CfdLimits
 
 
 # =============================================================================
@@ -1114,16 +1010,12 @@ class IBExecutorConfig:
 class EntryThresholds:
     """Entry score/quality thresholds for a single portfolio.
 
-    Consolidated in v4.0.0 from EntryPortfolioConfig (alias below).
+    Consolidated in v4.0.0 from EntryThresholds (alias below).
     F031: defaults aligned with YAML + production 45 (not the looser 40).
     """
 
     min_quality: str = "GOOD"
     min_score: int = 45
-
-
-# Backward-compat alias (deprecated — use EntryThresholds)
-EntryPortfolioConfig = EntryThresholds
 
 
 @dataclass(frozen=True)
@@ -1134,19 +1026,19 @@ class EntryConfig:
     US stocks stricter filters, and common filters.
     """
 
-    conservative: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
+    conservative: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_score=45)  # Staged CPCV 2026-02-16
     )
-    hybrid: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
+    hybrid: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_score=45)  # Staged CPCV 2026-02-16
     )
-    smart: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
+    smart: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_score=45)  # Staged CPCV 2026-02-16
     )
-    carver: EntryPortfolioConfig = field(
-        default_factory=lambda: EntryPortfolioConfig(min_score=45)  # Staged CPCV 2026-02-16
+    carver: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_score=45)  # Staged CPCV 2026-02-16
     )
-    us_stocks: USStocksEntryConfig = field(default_factory=USStocksEntryConfig)
+    us_stocks: USStocksConfig = field(default_factory=USStocksConfig)
     min_risk_reward: float = 1.2
     min_efficiency_ratio: float = 0.2
 

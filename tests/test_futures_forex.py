@@ -29,7 +29,7 @@ from src.calendar.trading_calendar import (
     MarketHours,
     get_market_for_symbol,
 )
-from src.config import ForexConfig, PositionConfig
+from src.config import ForexLimits, PositionConfig
 from src.core.commission import CommissionSchedule, calculate_commission
 from src.core.futures_roll import (
     get_expiry_date,
@@ -54,7 +54,7 @@ from src.core.symbol_registry import (
     is_us_stock,
     parse_symbol,
 )
-from src.core.trading_config import ForexLimits, TradingConfig
+from src.core.trading_config import TradingConfig
 from src.core.types import PortfolioSnapshot
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.telegram.formatters import get_market, get_market_prefix, market_sort_key
@@ -739,7 +739,7 @@ class TestConfigSync:
         assert pc.max_forex == 0
 
     def test_config_py_has_forex_config(self):
-        fc = ForexConfig()
+        fc = ForexLimits()
         assert fc.mode == "paper"
         assert fc.commission_bps == 0.20
 

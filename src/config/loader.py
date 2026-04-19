@@ -18,7 +18,7 @@ from .dataclasses import (
     BacktestSlippageConfig,
     BacktestWalkForwardConfig,
     CarverConfig,
-    CfdConfig,
+    CfdLimits,
     CircuitBreakerConfig,
     CommissionRates,
     ConstantsConfig,
@@ -29,10 +29,10 @@ from .dataclasses import (
     DataSourceConfig,
     DefaultsConfig,
     EntryConfig,
-    EntryPortfolioConfig,
+    EntryThresholds,
     ExcludedSymbolsConfig,
     ExitConfig,
-    ForexConfig,
+    ForexLimits,
     FuturesConfig,
     IBExecutorConfig,
     IBKRConfig,
@@ -43,7 +43,7 @@ from .dataclasses import (
     MarketPriorityConfig,
     MaxConfig,
     MaxEntryConfig,
-    MetFuturesConfig,
+    MetFuturesLimits,
     OvernightCryptoConfig,
     OvernightFinancingConfig,
     OvernightFlatPositionConfig,
@@ -68,7 +68,7 @@ from .dataclasses import (
     SmartConfig,
     TelegramConfig,
     TimingConfig,
-    USStocksEntryConfig,
+    USStocksConfig,
     VixThresholdsConfig,
 )
 from .exceptions import ConfigValidationError
@@ -967,10 +967,10 @@ class Config:
         )
 
     @property
-    def us_stocks_entry(self) -> USStocksEntryConfig:
+    def us_stocks_entry(self) -> USStocksConfig:
         """US stocks stricter entry filters."""
         us = self._raw.get("entry", {}).get("us_stocks", {})
-        return USStocksEntryConfig(
+        return USStocksConfig(
             min_score=us.get("min_score", 50),
             min_efficiency_ratio=us.get("min_efficiency_ratio", 0.20),
             require_sector_regime=us.get("require_sector_regime", True),
@@ -1004,7 +1004,7 @@ class Config:
         """Futures configuration (all contracts)."""
         f = self._raw.get("futures", {})
         met_raw = f.get("met", {})
-        met = MetFuturesConfig(
+        met = MetFuturesLimits(
             enabled=met_raw.get("enabled", True),
             multiplier=met_raw.get("multiplier", 0.1),
             margin_per_contract=met_raw.get("margin_per_contract", 500.0),
@@ -1019,10 +1019,10 @@ class Config:
         )
 
     @property
-    def forex(self) -> ForexConfig:
+    def forex(self) -> ForexLimits:
         """Forex configuration."""
         f = self._raw.get("forex", {})
-        return ForexConfig(
+        return ForexLimits(
             mode=f.get("mode", "paper"),
             commission_bps=f.get("commission_bps", 0.20),
             commission_min=f.get("commission_min", 2.00),
@@ -1031,10 +1031,10 @@ class Config:
         )
 
     @property
-    def cfd(self) -> CfdConfig:
+    def cfd(self) -> CfdLimits:
         """CFD index configuration."""
         c = self._raw.get("cfd", {})
-        return CfdConfig(
+        return CfdLimits(
             mode=c.get("mode", "paper"),
             max_hold_hours=c.get("max_hold_hours", 720),
             margin_buffer=c.get("margin_buffer", 1.2),
@@ -1068,23 +1068,23 @@ class Config:
         crv = e.get("carver", {})
         us = e.get("us_stocks", {})
         return EntryConfig(
-            conservative=EntryPortfolioConfig(
+            conservative=EntryThresholds(
                 min_quality=con.get("min_quality", "GOOD"),
                 min_score=con.get("min_score", 45),
             ),
-            hybrid=EntryPortfolioConfig(
+            hybrid=EntryThresholds(
                 min_quality=hyb.get("min_quality", "GOOD"),
                 min_score=hyb.get("min_score", 45),  # Staged CPCV 2026-02-16
             ),
-            smart=EntryPortfolioConfig(
+            smart=EntryThresholds(
                 min_quality=smt.get("min_quality", "GOOD"),
                 min_score=smt.get("min_score", 45),
             ),
-            carver=EntryPortfolioConfig(
+            carver=EntryThresholds(
                 min_quality=crv.get("min_quality", "GOOD"),
                 min_score=crv.get("min_score", 45),
             ),
-            us_stocks=USStocksEntryConfig(
+            us_stocks=USStocksConfig(
                 min_score=us.get("min_score", 50),
                 min_efficiency_ratio=us.get("min_efficiency_ratio", 0.20),
                 require_sector_regime=us.get("require_sector_regime", True),

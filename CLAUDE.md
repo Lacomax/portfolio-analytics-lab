@@ -352,7 +352,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 1. **Read before Edit**: ALWAYS read a file before modifying it
 2. **Test before Deploy**: ALWAYS `pytest tests/ -v` before commit
-3. **Config sync (4 files!)**: Change in config.yaml -> update src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
+3. **Config sync (2 files)**: Change in `config.yaml` → update `src/config/dataclasses.py` (canonical frozen DTOs). `src/config/loader.py` bridges YAML → DTO. `src/core/trading_config.py` just re-imports (v3.132.5: 4-file sync deuda pagada en Phase 1c cleanup).
 4. **One Position class**: Only in src/core/types.py, nowhere else
 5. **Pure core**: src/core/ must have NO I/O (network, filesystem, logging)
 6. **Restart after changes**: `daemon_watchdog.py --restart-all`
@@ -364,7 +364,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 ## Bug Prevention (Top 15 — full 190-item guide in `docs/BUG_PREVENTION.md`)
 
-1. **Config sync (FOUR files!)**: config.yaml + src/config/dataclasses.py + src/config/loader.py + src/core/trading_config.py
+1. **Config sync (2 files)**: config.yaml + src/config/dataclasses.py. Loader bridges; trading_config re-imports (v3.132.5).
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info
 3. **NaN price guards**: `math.isnan(price)` before position creation — IEEE 754 makes `NaN <= 0` return False
 4. **Fail-close, not fail-open**: Entry filter exceptions must REJECT (return False), never silently pass
