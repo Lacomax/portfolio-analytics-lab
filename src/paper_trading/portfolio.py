@@ -19,17 +19,12 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from src.core.asset_class import AssetClass
 from src.core.constants import SECTOR_MAP
 from src.core.symbol_registry import (
     ASIAN_SYMBOLS,
     EMERGING_SYMBOLS,
     EUROPEAN_SYMBOLS,
-    is_cfd_index,
-    is_crypto,
-    is_crypto_futures,
-    is_forex,
-    is_futures,
-    is_leveraged_etf,
 )
 from src.core.types import PortfolioSnapshot, Position, Trade
 
@@ -177,15 +172,16 @@ class Portfolio:
             "cfds": 0,
         }
         for symbol in self.positions:
-            if is_crypto(symbol) or is_crypto_futures(symbol):
+            asset_class = AssetClass.for_symbol(symbol)
+            if asset_class.is_crypto_like:
                 counts["crypto"] += 1
-            elif is_futures(symbol):
+            elif asset_class == AssetClass.FUTURES:
                 counts["futures"] += 1
-            elif is_forex(symbol):
+            elif asset_class == AssetClass.FOREX:
                 counts["forex"] += 1
-            elif is_cfd_index(symbol):
+            elif asset_class == AssetClass.CFD_INDEX:
                 counts["cfds"] += 1
-            elif is_leveraged_etf(symbol, self._leveraged_etfs):
+            elif asset_class == AssetClass.LEVERAGED_ETF:
                 counts["leveraged"] += 1
             elif (
                 symbol in EUROPEAN_SYMBOLS
