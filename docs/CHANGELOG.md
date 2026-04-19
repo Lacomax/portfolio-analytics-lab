@@ -5,6 +5,58 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.9 (2026-04-19) — Hypothesis property-based invariant tests (Task #8 foundation)
+
+Task #8 from the 2026-04-19 critique — "Hypothesis invariant tests" —
+foundation in place. The 1,086 LOC of parity tests deleted in v3.132.5
+are replaced here by **7 load-bearing property tests** that verify
+architectural invariants of the trading system instead of structural
+parity between DTOs.
+
+### New dependency
+
+- `hypothesis>=6.150.0` added to `requirements-dev.txt`.
+
+### Invariants tested (`tests/test_property_invariants.py`)
+
+1. **Stop-loss direction (long)**: stop strictly below entry for any
+   positive distance_pct.
+2. **Stop-loss direction (short)**: stop strictly above entry for any
+   positive distance_pct.
+3. **R:R ratio consistency**: for (entry, stop, target) triples, the
+   implied R:R matches `abs(target-entry)/abs(entry-stop)` to 1e-9
+   float tolerance.
+4. **Position sizing cap**: `min(requested_value, equity * max_pct/100)`
+   never exceeds the cap, regardless of input extremes.
+5. **AssetClass classification is total**: every known symbol maps to
+   exactly one AssetClass member; crypto_like and equity_like are
+   mutually disjoint.
+6. **Default min_rr_ratio always > 1.0**: no asset class would
+   intentionally enter a losing trade.
+7. **Default max_hold_hours reasonable**: between 1h and 8760h (1 yr).
+
+### Why property tests, not parity tests
+
+The 138 parity tests we deleted in v3.132.5 existed purely to detect
+divergence between two config DTO trees. Now that there is one tree
+(singleton DTOs), those tests would be trivially true — they would
+verify that an object equals itself. **The real insurance we need is
+not "do the DTOs match" but "do the trading rules hold"**, and that is
+what these property tests express.
+
+Each property test generates ~100 examples per test (700 total for
+this file); hypothesis handles shrinking to report the minimal failing
+input. First run already caught a float-precision edge case (IEEE 754:
+`(1.0 + 0.01) - 1.0 != 0.01`), resolved with `pytest.approx(..., rel=1e-9)`.
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (98 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,312 passed in 39.02s (+7 new property tests)
+
+---
+
 ## v3.132.8 (2026-04-19) — Consolidate 3 surfaced duplicates (PositionLimits, SmartConfig, CarverConfig)
 
 Closes the 3 DTO duplicates surfaced during Phase 1c cleanup inventory.
