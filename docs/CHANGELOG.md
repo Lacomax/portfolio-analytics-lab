@@ -5,6 +5,91 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.7 (2026-04-19) — AssetClass polymorphic enum (foundation for Task #5)
+
+Task #5 from the 2026-04-19 critique — "AssetClass polymorphic: eliminate
+139+ `is_crypto(...)` inline" — foundation in place. The full migration
+of 139 callsites is deferred to follow-up sessions (1-2 weeks of focused
+work), but the enum + factory + defaults are now available for new code
+and incremental migration.
+
+### New module: `src/core/asset_class.py`
+
+```python
+class AssetClass(Enum):
+    CRYPTO = "crypto"
+    CRYPTO_FUTURES = "crypto_futures"
+    FUTURES = "futures"
+    FOREX = "forex"
+    CFD_INDEX = "cfd_index"
+    LEVERAGED_ETF = "leveraged_etf"
+    EUROPEAN_STOCK = "european_stock"
+    ASIAN_STOCK = "asian_stock"
+    EMERGING_STOCK = "emerging_stock"
+    US_STOCK = "us_stock"
+
+    @classmethod
+    def for_symbol(cls, symbol: str) -> AssetClass: ...
+```
+
+### Properties (replace scattered `if is_crypto(x)` ladders)
+
+- `is_crypto_like`: True for spot crypto OR crypto futures (both 24/7)
+- `is_equity_like`: True for any stock class (US/Euro/Asian/Emerging/Leveraged)
+- `is_derivative`: True for futures, forex, CFDs
+- `is_international`: True for non-US equity markets
+
+### Polymorphic defaults (replace config lookup ladders)
+
+- `default_max_hold_hours`: 96h for crypto, 720h for everything else
+- `default_min_rr_ratio`: 1.1 for crypto, 1.2 otherwise
+- `default_min_efficiency_ratio`: 0.30 for crypto, 0.20 otherwise
+
+### Market category string
+
+- `market_category`: returns the string used as key in
+  `portfolio_exit_overrides.market_overrides` ("crypto", "futures",
+  "forex", etc.). Matches the legacy `_classify_market` output.
+
+### First migrated site: `src/core/trading_config.py::_classify_market`
+
+Replaced the 9-branch if/elif ladder (60+ LOC of imports + checks) with
+a 4-line delegation to `AssetClass.for_symbol(symbol).market_category`.
+The `leveraged_set` argument is kept for API compat but is no-op (the
+SymbolRegistry already knows which ETFs are leveraged).
+
+### 34 tests added
+
+`tests/test_asset_class.py` covers:
+- `for_symbol` classification across all 10 asset classes.
+- Predicate consistency (mutually disjoint where expected; covers all
+  enum values).
+- Default values match config.yaml baseline.
+- Market category strings match legacy `_classify_market` output.
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (98 source files, +1 new module)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,305 passed in 35.15s (+34 from new test file)
+
+### Follow-up migration (deferred, not blocking)
+
+139+ `is_crypto(symbol)` / `is_forex(symbol)` / `is_cfd_index(symbol)`
+inline sites across:
+- `src/core/entry_filters.py` (14 uses)
+- `src/paper_trading/entry_pipeline.py`, `exit_pipeline.py` (~54 uses)
+- `backtests/cpcv_multi_portfolio.py`, `unified_engine.py` (~50 uses)
+- `src/core/trading_config.py` methods `get_atr_trail_multiplier`,
+  `get_breakeven_pct`, `get_partial_exit_pct`, `get_er` (another ~20)
+
+These will migrate incrementally as touched sites use
+`AssetClass.for_symbol(symbol)` instead of the raw predicates. The goal
+is that 6-12 months from now the `is_crypto`/`is_forex` predicate
+imports become rare, read-only legacy.
+
+---
+
 ## v3.132.6 (2026-04-19) — Type safety in src/core + src/signals: 8 type:ignore removed
 
 Task #7 from the 2026-04-19 critique — "0 Any + 0 type:ignore in

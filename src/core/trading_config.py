@@ -172,48 +172,26 @@ def _safe_pct_convert(value: float) -> float:
     return min(value * 100, 100.0)
 
 
-def _classify_market(symbol: str, leveraged_set: frozenset[str] | None = None) -> str:
+def _classify_market(
+    symbol: str,
+    leveraged_set: frozenset[str] | None = None,  # noqa: ARG001 — kept for API compat
+) -> str:
     """Map symbol to CPCV market category key.
 
-    Used by per-market-per-portfolio overrides (v3.56.1).
-    Categories match SimConfig/MarketParams field names.
+    Used by per-market-per-portfolio overrides (v3.56.1). Categories match
+    SimConfig/MarketParams field names.
 
-    Args:
-        symbol: Trading symbol.
-        leveraged_set: Config's leveraged ETF set. Passed to is_leveraged_etf()
-                       so classification matches the config's definition.
+    v3.132.7: migrated to ``AssetClass.for_symbol(symbol).market_category``.
+    The ``leveraged_set`` argument is kept for API compatibility (the
+    SymbolRegistry already knows which ETFs are leveraged via the
+    ``leveraged_etf: True`` field on each entry, so the explicit set is
+    unnecessary). Callers that still pass it are silently ignored.
     """
     if not symbol:
         return ""
-    from src.core.symbol_registry import (
-        is_asian,
-        is_cfd_index,
-        is_crypto,
-        is_crypto_futures,
-        is_emerging,
-        is_european,
-        is_forex,
-        is_futures,
-        is_leveraged_etf,
-    )
+    from src.core.asset_class import AssetClass
 
-    if is_crypto(symbol) or is_crypto_futures(symbol):
-        return "crypto"
-    if is_futures(symbol):
-        return "futures"
-    if is_forex(symbol):
-        return "forex"
-    if is_cfd_index(symbol):
-        return "cfd"
-    if is_leveraged_etf(symbol, leveraged_set):
-        return "leveraged"
-    if is_european(symbol):
-        return "european"
-    if is_asian(symbol):
-        return "asian"
-    if is_emerging(symbol):
-        return "emerging"
-    return "us_stock"
+    return AssetClass.for_symbol(symbol).market_category
 
 
 @dataclass(frozen=True)
