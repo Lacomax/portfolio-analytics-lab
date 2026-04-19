@@ -35,6 +35,7 @@ from src.core import (
     is_crypto,
     is_leveraged_etf,
 )
+from src.core.asset_class import AssetClass
 from src.core.entry_filters import (
     FOREX_MIN_SCORE_SCALE,
     get_dynamic_rr,
@@ -44,7 +45,6 @@ from src.core.symbol_registry import (
     get_market_group,
     get_price_in_usd,
     is_cfd_index,
-    is_crypto_futures,
     is_forex,
     is_futures,
     is_international,
@@ -373,7 +373,7 @@ class Scanner:
                 return 0
             if is_leveraged_etf(s, leveraged_etfs):
                 return 1
-            if is_crypto(s):
+            if AssetClass.for_symbol(s) == AssetClass.CRYPTO:
                 return 2
             return 3
 
@@ -414,7 +414,7 @@ class Scanner:
         try:
             threshold = (
                 self.config.crypto.correlation_threshold
-                if is_crypto(symbol) or is_crypto_futures(symbol)
+                if AssetClass.for_symbol(symbol).is_crypto_like
                 else self.config.risk.correlation_threshold_stock
             )
 
@@ -473,7 +473,7 @@ class Scanner:
         try:
             threshold = (
                 self.config.crypto.correlation_threshold
-                if is_crypto(symbol)
+                if AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
                 else self.config.risk.correlation_threshold_stock
             )
 
@@ -548,11 +548,11 @@ class Scanner:
 
         # Skip crypto entirely when max_crypto=0 (EU IB: no spot crypto)
         if self.config.positions.max_crypto <= 0:
-            symbols = [s for s in symbols if not is_crypto(s)]
+            symbols = [s for s in symbols if AssetClass.for_symbol(s) != AssetClass.CRYPTO]
 
         # Skip forex entirely when max_forex=0 (IDEALPRO $25K minimum too high)
         if self.config.positions.max_forex <= 0:
-            symbols = [s for s in symbols if not is_forex(s)]
+            symbols = [s for s in symbols if AssetClass.for_symbol(s) != AssetClass.FOREX]
 
         if not symbols:
             self._logger.warning("No symbols in validated_symbols")
@@ -578,14 +578,11 @@ class Scanner:
                 # Filter by market hours
                 symbols_to_fetch = []
                 for symbol in sorted_symbols:
-                    # Crypto 24/7, CME/Forex/CFDs ~23h/day — skip stock hours check
-                    if (
-                        not is_crypto(symbol)
-                        and not is_futures(symbol)
-                        and not is_forex(symbol)
-                        and not is_cfd_index(symbol)
-                        and not self.calendar.is_market_open(symbol)
-                    ):
+                    # Crypto 24/7, CME/Forex/CFDs ~23h/day — skip stock hours check.
+                    # Equities (US/international/leveraged) respect market hours.
+                    if AssetClass.for_symbol(
+                        symbol
+                    ).is_equity_like and not self.calendar.is_market_open(symbol):
                         continue
                     symbols_to_fetch.append(symbol)
 
@@ -799,18 +796,19 @@ class Scanner:
         for sig in signals:
             sym = sig.get("symbol", "")
             df = sig.pop("_df", None)
-            is_crypto_sym = is_crypto(sym)
+            asset_class = AssetClass.for_symbol(sym)
+            is_crypto_sym = asset_class == AssetClass.CRYPTO
             direction = sig.get("direction", "")
             is_long = direction in ["LONG", "STRONG_LONG"]
 
             # Regime check — futures, forex, CFDs skip SPY regime (they ARE the market)
-            is_futures_sym = is_futures(sym) and not is_crypto_futures(sym)
-            is_forex_sym = is_forex(sym)
-            is_cfd_sym = is_cfd_index(sym)
+            is_futures_sym = asset_class == AssetClass.FUTURES  # excludes CRYPTO_FUTURES
+            is_forex_sym = asset_class == AssetClass.FOREX
+            is_cfd_sym = asset_class == AssetClass.CFD_INDEX
             regime = crypto_regime if is_crypto_sym else current_regime
             if direction == "NEUTRAL":
                 regime_ok = False
-            elif is_crypto_sym or is_futures_sym or is_forex_sym or is_cfd_sym:
+            elif asset_class.is_crypto_like or is_futures_sym or is_forex_sym or is_cfd_sym:
                 regime_ok = True  # Crypto/futures/forex/CFDs: always pass regime
             elif is_long:
                 regime_ok = regime in ["BULL", "SIDEWAYS"]
@@ -1024,14 +1022,19 @@ class Scanner:
                         if snapshot.num_positions >= limits.max_total:
                             reason = "Max positions reached"
                         elif (
-                            is_crypto_sym
-                            and not is_crypto_futures(sym)
+                            asset_class == AssetClass.CRYPTO
                             and snapshot.num_crypto >= limits.max_crypto
                         ):
                             reason = "Max crypto positions"
-                        elif is_crypto_futures(sym) and snapshot.num_futures >= limits.max_futures:
+                        elif (
+                            asset_class == AssetClass.CRYPTO_FUTURES
+                            and snapshot.num_futures >= limits.max_futures
+                        ):
                             reason = "Max futures positions"
-                        elif is_cfd_index(sym) and snapshot.num_cfds >= limits.max_cfds:
+                        elif (
+                            asset_class == AssetClass.CFD_INDEX
+                            and snapshot.num_cfds >= limits.max_cfds
+                        ):
                             reason = "Max CFD positions"
 
                     if not reason and portfolio.cash < 100:
