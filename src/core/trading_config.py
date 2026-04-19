@@ -33,6 +33,8 @@ from src.config.dataclasses import (
     PortfolioExitOverrides,
     ScanMarkets,
     SectorLimitsConfig,
+    SignalAwareTrailingConfig,
+    SignalAwareTrailingV2Config,
     USStocksConfig,
     VixThresholdsConfig,
 )
@@ -56,6 +58,8 @@ __all__ = [
     "PortfolioExitOverrides",
     "ScanMarkets",
     "SectorLimitsConfig",
+    "SignalAwareTrailingConfig",
+    "SignalAwareTrailingV2Config",
     "USStocksConfig",
     "VixThresholdsConfig",
 ]
@@ -183,20 +187,20 @@ class MaxConfig:
 
 @dataclass(frozen=True)
 class SignalAwareConfig:
-    """Signal-aware trailing stop settings (V1 and V2)."""
+    """Signal-aware trailing stop settings (compound wrapper for V1 + V2).
 
-    # V1: Reset trailing if signal supports
-    v1_enabled: bool = False
-    v1_max_resets: int = 2
-    v1_cooldown_minutes: int = 30
-    v1_min_score: int = 20
-    # V2: Hold unless opposing signal
-    v2_enabled: bool = True
-    v2_max_holds: int = 3
-    v2_cooldown_minutes: int = 30
-    v2_min_opposing_score: int = 25
-    # Portfolios that use signal-aware trailing
-    portfolios: frozenset[str] = frozenset({"hybrid", "smart", "carver"})
+    Consolidated in v3.132.3: two independent features as separate
+    sub-configs (SignalAwareTrailingConfig + SignalAwareTrailingV2Config
+    from src/config/dataclasses.py). Access: `sa.v1.enabled`, `sa.v2.enabled`
+    (was `sa.v1_enabled`/`sa.v2_enabled` pre-consolidation).
+
+    Each sub-config carries its own `portfolios` list because the YAML
+    has two independent sections (signal_aware_trailing.portfolios and
+    signal_aware_trailing_v2.portfolios) that can differ.
+    """
+
+    v1: SignalAwareTrailingConfig = field(default_factory=SignalAwareTrailingConfig)
+    v2: SignalAwareTrailingV2Config = field(default_factory=SignalAwareTrailingV2Config)
 
 
 @dataclass(frozen=True)
@@ -776,19 +780,25 @@ class TradingConfig:
             loss_window_hours=cd_raw.get("loss_window_hours", 4.0),
         )
 
-        # Signal-aware trailing
+        # Signal-aware trailing (v3.132.3: compound wrapper with v1/v2 sub-configs)
         sa1 = raw.get("signal_aware_trailing", {})
         sa2 = raw.get("signal_aware_trailing_v2", {})
+        default_portfolios = ["hybrid", "smart", "carver"]
         signal_aware_cfg = SignalAwareConfig(
-            v1_enabled=sa1.get("enabled", False),
-            v1_max_resets=sa1.get("max_resets_per_position", 2),
-            v1_cooldown_minutes=sa1.get("cooldown_minutes", 30),
-            v1_min_score=sa1.get("min_score_for_reset", 20),
-            v2_enabled=sa2.get("enabled", True),
-            v2_max_holds=sa2.get("max_holds_per_position", 3),
-            v2_cooldown_minutes=sa2.get("cooldown_minutes", 30),
-            v2_min_opposing_score=sa2.get("min_opposing_score", 25),
-            portfolios=frozenset(sa1.get("portfolios", ["hybrid", "smart", "carver"])),
+            v1=SignalAwareTrailingConfig(
+                enabled=sa1.get("enabled", False),
+                portfolios=sa1.get("portfolios", default_portfolios),
+                max_resets_per_position=sa1.get("max_resets_per_position", 2),
+                cooldown_minutes=sa1.get("cooldown_minutes", 30),
+                min_score_for_reset=sa1.get("min_score_for_reset", 20),
+            ),
+            v2=SignalAwareTrailingV2Config(
+                enabled=sa2.get("enabled", True),
+                portfolios=sa2.get("portfolios", default_portfolios),
+                max_holds_per_position=sa2.get("max_holds_per_position", 3),
+                cooldown_minutes=sa2.get("cooldown_minutes", 30),
+                min_opposing_score=sa2.get("min_opposing_score", 25),
+            ),
         )
 
         # Risk

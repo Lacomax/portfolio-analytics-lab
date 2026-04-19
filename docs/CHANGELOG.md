@@ -5,6 +5,82 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.3 (2026-04-19) — Config trinity Phase 1c: SignalAwareConfig compound wrapper
+
+Continues v3.132.2. Consolidates the 4th of 6 structural-collision DTOs
+(SignalAwareConfig). MaxConfig and RiskConfig remain undecided design
+calls — see plan.
+
+### SignalAwareConfig: combined → separate (compound wrapper)
+
+User design call: **separate** — V1 and V2 are independent features. The
+implementation keeps the `signal_aware` namespace on TradingConfig but
+switches from flat fields to two sub-configs:
+
+```python
+# Before (combined, flat)
+@dataclass(frozen=True)
+class SignalAwareConfig:
+    v1_enabled: bool = False
+    v1_max_resets: int = 2
+    ...
+    v2_enabled: bool = True
+    v2_max_holds: int = 3
+    ...
+    portfolios: frozenset[str] = ...  # shared
+
+# After (separate, compound wrapper)
+@dataclass(frozen=True)
+class SignalAwareConfig:
+    v1: SignalAwareTrailingConfig  # own portfolios field
+    v2: SignalAwareTrailingV2Config  # own portfolios field
+```
+
+Each sub-config carries its own `portfolios` list — the YAML already has
+two independent sections (`signal_aware_trailing.portfolios` and
+`signal_aware_trailing_v2.portfolios`) that can differ.
+
+### Callsite migration
+
+All 10 production callsites updated:
+
+- `src/paper_trading/exit_pipeline.py`: `try_signal_aware_reset()` +
+  `try_signal_aware_hold_v2()` — `sa.v1_X` → `sa.v1.X`, etc.
+- `backtests/unified_engine.py`: 3 reads in event loop migrated.
+- `tests/test_exit_pipeline.py`: 7 test constructors updated to the
+  compound form (`SignalAwareConfig(v1=SignalAwareTrailingConfig(...))`).
+
+### YAML surface unchanged
+
+`signal_aware_trailing` and `signal_aware_trailing_v2` YAML sections are
+untouched. Loader constructs each sub-config with its own fields.
+
+### Total consolidated: 16 of 17 DTOs
+
+After this commit:
+- Phase 1a: 5 (identical structure)
+- Phase 1b: 6 (identical structure, divergent names)
+- Phase 1c: 4 (structural-collision + design call) — CooldownConfig,
+  CryptoConfig, ExitConfig, SignalAwareConfig
+
+Remaining: **MaxConfig** (flat vs nested sub-configs) and **RiskConfig**
+(merge entry.* flat vs keep separate). Both need design calls.
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (97 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,408 passed in 36.21s (no regressions)
+
+### LOC impact
+
+Code only: −15 LOC (SignalAwareConfig body shrank from 15 lines to 2;
+`_from_raw_dict` grew by ~8 lines due to explicit sub-config construction;
+callsites had a slight net neutral change). Test updates added +10 LOC
+(verbose compound form).
+
+---
+
 ## v3.132.2 (2026-04-19) — Config trinity Phase 1c partial (3 of 6 structural collisions)
 
 Continues v3.132.1. Consolidates the 3 DTO pairs with clear design

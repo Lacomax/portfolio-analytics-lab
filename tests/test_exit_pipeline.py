@@ -27,6 +27,8 @@ import pytest
 
 from src.core.trading_config import (
     SignalAwareConfig,
+    SignalAwareTrailingConfig,
+    SignalAwareTrailingV2Config,
     SmartConfig,
     TradingConfig,
 )
@@ -920,11 +922,13 @@ class TestSignalAwareReset:
         """V1 reset succeeds when signal still supports the direction."""
         config = _make_config(
             signal_aware=SignalAwareConfig(
-                v1_enabled=True,
-                v1_max_resets=2,
-                v1_cooldown_minutes=5,
-                v1_min_score=10,
-                portfolios=frozenset({"smart"}),
+                v1=SignalAwareTrailingConfig(
+                    enabled=True,
+                    max_resets_per_position=2,
+                    cooldown_minutes=5,
+                    min_score_for_reset=10,
+                    portfolios=["smart"],
+                ),
             )
         )
         portfolio = _make_portfolio("SMART")
@@ -950,9 +954,11 @@ class TestSignalAwareReset:
         """No reset when trailing_resets >= max_resets."""
         config = _make_config(
             signal_aware=SignalAwareConfig(
-                v1_enabled=True,
-                v1_max_resets=2,
-                portfolios=frozenset({"smart"}),
+                v1=SignalAwareTrailingConfig(
+                    enabled=True,
+                    max_resets_per_position=2,
+                    portfolios=["smart"],
+                ),
             )
         )
         pos = _make_position(symbol="AAPL", trailing_resets=2)
@@ -965,8 +971,10 @@ class TestSignalAwareReset:
         assert result is False
 
     def test_no_reset_when_v1_disabled(self):
-        """No reset when v1_enabled is False."""
-        config = _make_config(signal_aware=SignalAwareConfig(v1_enabled=False))
+        """No reset when v1.enabled is False."""
+        config = _make_config(
+            signal_aware=SignalAwareConfig(v1=SignalAwareTrailingConfig(enabled=False))
+        )
         pos = _make_position(symbol="AAPL")
 
         pipeline = _make_exit_pipeline(
@@ -977,11 +985,10 @@ class TestSignalAwareReset:
         assert result is False
 
     def test_no_reset_for_non_signal_aware_portfolio(self):
-        """No reset for portfolios not in signal_aware.portfolios."""
+        """No reset for portfolios not in signal_aware.v1.portfolios."""
         config = _make_config(
             signal_aware=SignalAwareConfig(
-                v1_enabled=True,
-                portfolios=frozenset({"smart"}),
+                v1=SignalAwareTrailingConfig(enabled=True, portfolios=["smart"]),
             )
         )
         pos = _make_position(symbol="AAPL")
@@ -1007,11 +1014,13 @@ class TestSignalAwareHoldV2:
         """V2 hold succeeds when no opposing signal exists."""
         config = _make_config(
             signal_aware=SignalAwareConfig(
-                v2_enabled=True,
-                v2_max_holds=3,
-                v2_cooldown_minutes=5,
-                v2_min_opposing_score=25,
-                portfolios=frozenset({"smart"}),
+                v2=SignalAwareTrailingV2Config(
+                    enabled=True,
+                    max_holds_per_position=3,
+                    cooldown_minutes=5,
+                    min_opposing_score=25,
+                    portfolios=["smart"],
+                ),
             )
         )
         portfolio = _make_portfolio("SMART")
@@ -1031,10 +1040,12 @@ class TestSignalAwareHoldV2:
         """V2 does NOT hold when a strong opposing signal exists."""
         config = _make_config(
             signal_aware=SignalAwareConfig(
-                v2_enabled=True,
-                v2_max_holds=3,
-                v2_min_opposing_score=25,
-                portfolios=frozenset({"smart"}),
+                v2=SignalAwareTrailingV2Config(
+                    enabled=True,
+                    max_holds_per_position=3,
+                    min_opposing_score=25,
+                    portfolios=["smart"],
+                ),
             )
         )
         pos = _make_position(symbol="AAPL", direction="long", trailing_holds=0)
@@ -1053,9 +1064,11 @@ class TestSignalAwareHoldV2:
         """No hold when trailing_holds >= max_holds."""
         config = _make_config(
             signal_aware=SignalAwareConfig(
-                v2_enabled=True,
-                v2_max_holds=3,
-                portfolios=frozenset({"smart"}),
+                v2=SignalAwareTrailingV2Config(
+                    enabled=True,
+                    max_holds_per_position=3,
+                    portfolios=["smart"],
+                ),
             )
         )
         pos = _make_position(symbol="AAPL", trailing_holds=3)

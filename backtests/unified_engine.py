@@ -481,11 +481,16 @@ class UnifiedSimulator:
                 if (
                     exit_decision.exit_reason
                     and "TRAILING_STOP" in str(exit_decision.exit_reason)
-                    and portfolio_name.lower() in base_config.signal_aware.portfolios
-                    and sim_pos.trailing_resets < base_config.signal_aware.v1_max_resets
+                    and portfolio_name.lower() in base_config.signal_aware.v1.portfolios
+                    and sim_pos.trailing_resets
+                    < base_config.signal_aware.v1.max_resets_per_position
                 ):
                     sig = self._get_nearest_signal(sym_data, event.bar_index)
-                    if sig and abs(sig.get("score", 0)) >= base_config.signal_aware.v1_min_score:
+                    if (
+                        sig
+                        and abs(sig.get("score", 0))
+                        >= base_config.signal_aware.v1.min_score_for_reset
+                    ):
                         sig_dir = sig.get("direction", "")
                         pos_dir = sim_pos.position.direction
                         if (pos_dir == "long" and sig_dir in ("STRONG_LONG", "LONG")) or (

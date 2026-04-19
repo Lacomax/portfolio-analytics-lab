@@ -83,7 +83,7 @@ design call.
 | `CooldownConfig` | pair (low/high) over list | ✓ |
 | `CryptoConfig` | flat (filter fields inlined) | ✓ |
 | `ExitConfig` | flat trailing (atr_trail_*) over nested | ✓ |
-| `SignalAwareConfig` | separate (V1/V2 separate DTOs) | ⏸ deferred |
+| `SignalAwareConfig` | separate (V1/V2 sub-configs via compound wrapper) | ✓ |
 | `MaxConfig` | flat vs nested sub-configs | ⏸ undecided |
 | `RiskConfig` | flat entry-merge vs keep separate | ⏸ undecided |
 
@@ -109,6 +109,43 @@ design call.
 
 Dead classes: `CryptoFiltersConfig` kept for one release (Backward
 compat; loader no longer uses it). `TrailingStopConfig` kept likewise.
+
+### 2026-04-19 — Phase 1c: SignalAwareConfig compound wrapper
+
+4th structural-collision DTO consolidated. User decision: **separate**
+(V1 and V2 as independent features). Implementation: compound wrapper
+pattern — `SignalAwareConfig` stays on `TradingConfig.signal_aware`
+but now holds two sub-configs instead of flat `v1_*`/`v2_*` fields:
+
+```python
+@dataclass(frozen=True)
+class SignalAwareConfig:
+    v1: SignalAwareTrailingConfig  # from src/config/dataclasses
+    v2: SignalAwareTrailingV2Config  # from src/config/dataclasses
+```
+
+Each sub-config carries its own `portfolios` list (YAML has two
+independent sections: `signal_aware_trailing.portfolios` and
+`signal_aware_trailing_v2.portfolios`).
+
+**Callsite migration** (~10 sites):
+
+| Before | After |
+|--------|-------|
+| `sa.v1_enabled` | `sa.v1.enabled` |
+| `sa.v1_max_resets` | `sa.v1.max_resets_per_position` |
+| `sa.v1_cooldown_minutes` | `sa.v1.cooldown_minutes` |
+| `sa.v1_min_score` | `sa.v1.min_score_for_reset` |
+| `sa.v2_enabled` | `sa.v2.enabled` |
+| `sa.v2_max_holds` | `sa.v2.max_holds_per_position` |
+| `sa.v2_cooldown_minutes` | `sa.v2.cooldown_minutes` |
+| `sa.v2_min_opposing_score` | `sa.v2.min_opposing_score` |
+| `sa.portfolios` (V1) | `sa.v1.portfolios` |
+| `sa.portfolios` (V2) | `sa.v2.portfolios` |
+
+Files updated: `src/paper_trading/exit_pipeline.py` (reset + hold_v2),
+`backtests/unified_engine.py`, `tests/test_exit_pipeline.py` (7 test
+constructors).
 
 ### Phase 1c — remaining (still pending)
 

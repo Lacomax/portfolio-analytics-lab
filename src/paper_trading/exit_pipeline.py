@@ -1062,13 +1062,13 @@ class ExitPipeline:
         """
         sa = self.config.signal_aware
 
-        if not sa.v1_enabled:
+        if not sa.v1.enabled:
             return False
 
-        if portfolio_name.lower() not in sa.portfolios:
+        if portfolio_name.lower() not in sa.v1.portfolios:
             return False
 
-        if position.trailing_resets >= sa.v1_max_resets:
+        if position.trailing_resets >= sa.v1.max_resets_per_position:
             return False
 
         if position.last_reset_time:
@@ -1078,11 +1078,11 @@ class ExitPipeline:
                 else position.last_reset_time.replace(tzinfo=UTC)
             )
             elapsed = (datetime.now(tz=UTC) - _lrt).total_seconds() / 60
-            if elapsed < sa.v1_cooldown_minutes:
+            if elapsed < sa.v1.cooldown_minutes:
                 return False
 
         still_valid, score = self._check_signal_still_valid(symbol, position.direction)
-        if still_valid and abs(score) >= sa.v1_min_score:
+        if still_valid and abs(score) >= sa.v1.min_score_for_reset:
             position.trailing_resets += 1
             position.last_reset_time = datetime.now(tz=UTC)
 
@@ -1108,13 +1108,13 @@ class ExitPipeline:
         """Signal-aware V2: Hold unless opposing signal exists."""
         sa = self.config.signal_aware
 
-        if not sa.v2_enabled:
+        if not sa.v2.enabled:
             return False
 
-        if portfolio_name.lower() not in sa.portfolios:
+        if portfolio_name.lower() not in sa.v2.portfolios:
             return False
 
-        if position.trailing_holds >= sa.v2_max_holds:
+        if position.trailing_holds >= sa.v2.max_holds_per_position:
             return False
 
         if position.last_reset_time:
@@ -1124,13 +1124,13 @@ class ExitPipeline:
                 else position.last_reset_time.replace(tzinfo=UTC)
             )
             elapsed = (datetime.now(tz=UTC) - _lrt).total_seconds() / 60
-            if elapsed < sa.v2_cooldown_minutes:
+            if elapsed < sa.v2.cooldown_minutes:
                 return False
 
         _, score = self._check_signal_still_valid(symbol, position.direction)
 
-        is_opposing = (position.direction == "long" and score < -sa.v2_min_opposing_score) or (
-            position.direction == "short" and score > sa.v2_min_opposing_score
+        is_opposing = (position.direction == "long" and score < -sa.v2.min_opposing_score) or (
+            position.direction == "short" and score > sa.v2.min_opposing_score
         )
 
         if not is_opposing:
