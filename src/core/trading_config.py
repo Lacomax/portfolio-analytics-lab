@@ -19,7 +19,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
-from src.config.dataclasses import ScanMarkets
+from src.config.dataclasses import (
+    AutoBlacklistConfig,
+    MarketExitOverrides,
+    PortfolioExitOverrides,
+    ScanMarkets,
+    SectorLimitsConfig,
+    VixThresholdsConfig,
+)
 from src.core.commission import CommissionSchedule
 
 if TYPE_CHECKING:
@@ -84,38 +91,6 @@ class ExitConfig:
     tier1_multiplier: float = 1.2
     tier2_profit_pct: float = 4.0
     tier2_multiplier: float = 0.85
-
-
-@dataclass(frozen=True)
-class MarketExitOverrides:
-    """Per-market exit parameter overrides within a portfolio (v3.56.1).
-
-    Used by per-market-per-portfolio config: e.g. HYBRID us_stock breakeven
-    differs from HYBRID crypto breakeven.  None = use portfolio-level default.
-    """
-
-    breakeven_pct: float | None = None
-    stop_atr_minimum: float | None = None
-    partial_exit_pct: float | None = None
-
-
-@dataclass(frozen=True)
-class PortfolioExitOverrides:
-    """Per-portfolio exit parameter overrides (CPCV 2026-02-13).
-
-    None = use the global ExitConfig default.
-    """
-
-    trailing_stock: float | None = None
-    trailing_crypto: float | None = None
-    breakeven_pct: float | None = None
-    tier1_profit_pct: float | None = None
-    partial_exit_pct: float | None = None
-    er_stock: float | None = None
-    er_crypto: float | None = None
-    stop_atr_minimum: float | None = None  # Floor on stop ATR mult (v3.56.0)
-    max_entries_per_day: int | None = None  # None = no limit
-    market_overrides: dict[str, MarketExitOverrides] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -321,44 +296,6 @@ class RiskConfig:
     emergency_drawdown_pct: float = 10.0
     min_correlation_data_points: int = 20
     min_correlation_combined: int = 10
-
-
-@dataclass(frozen=True)
-class SectorLimitsConfig:
-    """Sector and asset-type position limits (CONSERVATIVE portfolio)."""
-
-    max_per_sector: int = 2  # Max positions per sector
-    max_quantum: int = 0  # Max quantum stocks (DISABLED)
-    max_leveraged: int = 1  # Max leveraged ETFs
-
-
-@dataclass(frozen=True)
-class VixThresholdsConfig:
-    """VIX-based trading thresholds and position multipliers."""
-
-    # VIX level thresholds
-    low: float = 15.0  # Below: Complacent market
-    moderate: float = 20.0  # 15-20: Mild volatility
-    elevated: float = 25.0  # 20-25: Elevated volatility
-    high: float = 30.0  # Above 30: HIGH FEAR
-    panic: float = 35.0  # Above 35: PANIC - exit only
-    # Dynamic R:R VIX thresholds (used by MAX/HYBRID for entry R:R decisions)
-    rr_high: float = 25.0  # VIX > this: use rr_high_vol
-    rr_low: float = 15.0  # VIX < this: use rr_low_vol
-    # Position size multipliers when VIX is elevated/high
-    elevated_position_mult: float = 0.50  # 50% size when VIX > elevated
-    high_position_mult: float = 0.25  # 25% size when VIX > high
-
-
-@dataclass(frozen=True)
-class AutoBlacklistConfig:
-    """Auto-blacklist symbols with poor rolling performance."""
-
-    enabled: bool = True
-    consecutive_losses: int = 4
-    loss_threshold: float = -100.0
-    lookback_trades: int = 20
-    cooldown_hours: float = 168.0  # 1 week
 
 
 def _safe_pct_convert(value: float) -> float:

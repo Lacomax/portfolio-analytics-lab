@@ -30,9 +30,14 @@ class PositionConfig:
     max_risk_at_stop_pct: float = 5.0
 
 
-@dataclass
+@dataclass(frozen=True)
 class AutoBlacklistConfig:
-    """Auto-blacklist symbols with poor rolling performance."""
+    """Auto-blacklist symbols with poor rolling performance.
+
+    Consolidated in v4.0.0: single definition used by both Config (loader)
+    and TradingConfig (core). Frozen because config objects are not mutated
+    in runtime; immutability prevents accidental state drift.
+    """
 
     enabled: bool = True
     consecutive_losses: int = 4
@@ -47,11 +52,17 @@ class EntryThresholds:
     min_score: int
 
 
-@dataclass
+@dataclass(frozen=True)
 class SectorLimitsConfig:
-    max_per_sector: int
-    max_quantum: int
-    max_leveraged: int
+    """Sector and asset-type position limits (CONSERVATIVE portfolio).
+
+    Consolidated in v4.0.0. Defaults added so ad-hoc construction works
+    without explicit args (tests/optimizers).
+    """
+
+    max_per_sector: int = 2  # Max positions per sector
+    max_quantum: int = 0  # Max quantum stocks (DISABLED)
+    max_leveraged: int = 1  # Max leveraged ETFs
 
 
 # =============================================================================
@@ -107,9 +118,12 @@ class RiskConfig:
     min_correlation_combined: int = 10  # Minimum combined data length for correlation
 
 
-@dataclass
+@dataclass(frozen=True)
 class VixThresholdsConfig:
-    """VIX-based position sizing thresholds."""
+    """VIX-based position sizing thresholds.
+
+    Consolidated in v4.0.0. Single definition; frozen (config not mutated).
+    """
 
     low: float = 15.0  # Below: Complacent market, normal trading
     moderate: float = 20.0  # 15-20: Mild volatility, normal trading
@@ -435,12 +449,14 @@ class MaxConfig:
 # =============================================================================
 
 
-@dataclass
+@dataclass(frozen=True)
 class MarketExitOverrides:
     """Per-market exit parameter overrides within a portfolio (v3.56.1).
 
     Used by per-market-per-portfolio config: e.g. HYBRID us_stock breakeven
     differs from HYBRID crypto breakeven.  None = use portfolio-level default.
+
+    Consolidated in v4.0.0: single definition; frozen (config not mutated).
     """
 
     breakeven_pct: float | None = None
@@ -448,13 +464,15 @@ class MarketExitOverrides:
     partial_exit_pct: float | None = None
 
 
-@dataclass
+@dataclass(frozen=True)
 class PortfolioExitOverrides:
     """Per-portfolio exit parameter overrides. None = use global default.
 
     CPCV optimization finds different optimal trailing/breakeven/tiered
     values per portfolio. This dataclass stores the overrides for portfolios
     that differ from the global ``exit`` settings.
+
+    Consolidated in v4.0.0: single definition; frozen (config not mutated).
     """
 
     trailing_stock: float | None = None

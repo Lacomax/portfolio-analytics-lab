@@ -385,6 +385,17 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 ## After Fixing Bugs / Adding Features
 
 1. **CHANGELOG.md** — Add entry with semantic version
-2. **BUG_PREVENTION.md** — If bug can recur, add pattern
-3. **Config sync** — If config.yaml changed, update all 4 files (see Golden Rule #3)
+2. **BUG_PREVENTION.md** — If bug can recur, add pattern. **If the pattern reaches 2+ occurrences, next fix is BLOCKED until `docs/templates/post_mortem.md` is filled with the architectural root cause and a canonical one-site fix.** See CONTRIBUTING.md "Recurring-bug post-mortem rule".
+3. **Config sync** — If config.yaml changed, update all 4 files (see Golden Rule #3). **Note**: the config trinity is slated for consolidation (#1 in 2026-04-19 critique) — the 4-file sync is technical debt, not a permanent contract.
 4. **Trading_Bot_Workflow_Reference.md** — Update `docs/Trading_Bot_Workflow_Reference.md` if any trading logic, config values, portfolio behavior, or pipeline flow changed
+
+---
+
+## Process Rules (2026-04-19) — audit moratorium + PR net-negative
+
+Following the critical review of 2026-04-19, two process rules are now in force:
+
+1. **Audit moratorium**: `findings/` is closed to new entries. Previous 37 audits moved to `archive/findings/`. No new `AGENT_0X.md`, `AUDIT_YYYY-MM-DD.md`, or phase-report markdowns. If you run a review, the output is a refactor PR, not a document. See `findings/README.md`.
+2. **PR net-negative**: until `src_LOC:test_LOC` drops from 1.7:1 to 1:1 by **elimination** (not by adding tests), every maintenance PR must delete more LOC than it adds. New-feature PRs exempt but still delete-first for the code they touch.
+
+Lift conditions and full policy in `CONTRIBUTING.md`.

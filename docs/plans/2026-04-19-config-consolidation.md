@@ -1,0 +1,224 @@
+# Plan — Consolidate config trinity into one frozen model
+
+**Date**: 2026-04-19
+**Status**: **Phase 1a executed (5 DTOs consolidated)**. Phase 1b pending dedicated session.
+**Est. effort remaining**: 2-3 days focused work for Phase 1b+1c (merger of colliding DTOs)
+**Risk**: HIGH — touches every module that reads config (≈80 files import `Config` or `TradingConfig`)
+**Owner**: the owner
+
+## Execution log
+
+### 2026-04-19 — Phase 1a executed (surgical, reversible)
+
+Consolidated the **5 DTOs that were structurally identical** between
+`src/config/dataclasses.py` and `src/core/trading_config.py`:
+
+1. `AutoBlacklistConfig` — identical fields + defaults
+2. `SectorLimitsConfig` — added missing defaults from `trading_config` side
+3. `VixThresholdsConfig` — identical
+4. `MarketExitOverrides` — identical (3 × `float | None`)
+5. `PortfolioExitOverrides` — identical (10 fields incl. nested `market_overrides`)
+
+**Actions**:
+- All 5 classes now defined as `@dataclass(frozen=True)` in
+  `src/config/dataclasses.py` (single source of truth).
+- `src/core/trading_config.py` re-imports them from there (no redefinition).
+- Runtime verified: `AutoBlacklistConfig is src.config.dataclasses.AutoBlacklistConfig`
+  (same object reference).
+- Checks clean: `mypy --strict` 0 errors, `ruff check` all passed,
+  `pyright` 0 errors, `pytest tests/test_config_parity.py tests/test_config_loader.py
+  tests/test_core_trading_config.py` 365 passed.
+
+**LOC impact**: −72 LOC (definitions deleted in `trading_config.py` replaced
+by 5-line import block). Parity tests for these 5 classes still pass but
+now trivially — they compare the class to itself.
+
+### Phase 1b — pending: DTOs with identical structure but different names
+
+Consolidable with a single rename + alias per pair, but requires touching
+≈15-30 call sites each. Best as single focused commits:
+
+| Pair | Current names | Proposed canonical |
+|------|---------------|---------------------|
+| Entry thresholds | `EntryThresholds` (tc) / `EntryPortfolioConfig` (cfg) | `EntryThresholds` |
+| US stocks filter | `USStocksConfig` (tc) / `USStocksEntryConfig` (cfg) | `USStocksConfig` |
+| MET Futures     | `MetFuturesLimits` (tc) / `MetFuturesConfig` (cfg) | `MetFuturesLimits` (tc adds `max_hold_hours`) |
+| Forex           | `ForexLimits` (tc) / `ForexConfig` (cfg) | `ForexLimits` |
+| CFD index       | `CfdLimits` (tc) / `CfdConfig` (cfg) | `CfdLimits` |
+| MAX entry asset | `MaxEntryConfig` (tc) / `MaxEntryAssetConfig` (cfg) | `MaxEntryConfig` |
+
+For each: rename in `dataclasses.py`, add `OldName = NewName` alias for one
+release, update call sites, delete alias in release +1.
+
+### Phase 1c — pending: DTOs with colliding structure (design decisions required)
+
+These share a name but differ internally. Each needs a design call before
+consolidation:
+
+| DTO | Structural difference | Design call |
+|-----|----------------------|-------------|
+| `ExitConfig` | `trading_config` is flat (`atr_trail_stock`); `dataclasses` is nested (`trailing_stop: TrailingStopConfig`) | Prefer flat — nested adds a wrapper with no benefit |
+| `CryptoConfig` | `trading_config` flattens `filters.*`; `dataclasses` keeps `filters: CryptoFiltersConfig` nested | Prefer flat |
+| `CooldownConfig` | `trading_config` uses `breakeven_range_low/high: float`; `dataclasses` uses `breakeven_range: list[float]` | Prefer float pair — list-of-two is anti-pattern |
+| `MaxConfig` | `trading_config` is flat (`trailing_crypto`, `breakeven_stock_pct`); `dataclasses` uses nested sub-configs (7 × `Max*Config`) | Undecided — nested is more extensible, flat is simpler |
+| `SignalAwareConfig` | `trading_config` combines V1+V2 (`v1_enabled`, `v2_enabled`); `dataclasses` keeps separate (`SignalAwareTrailingConfig`, `SignalAwareTrailingV2Config`) | Prefer separate — they are independent features |
+| `RiskConfig` | `trading_config` adds `min_risk_reward`, `min_efficiency_ratio` flattened from `entry.*` | Undecided — flattening mixes risk and entry semantics |
+
+## Why
+
+Today the project has **three paralel representations** of the same data:
+
+1. `config.yaml` (1,353 lines) — values
+2. `src/config/dataclasses.py` (73 classes, 1,168 LOC) — mutable DTOs with defaults
+3. `src/core/trading_config.py` (21 classes, 1,282 LOC) — frozen DTOs with defaults (redefine ~17 of the 73)
+
+Plus `src/config/loader.py` (1,270 LOC) applies `.get("key", default)` even when both dataclasses already have defaults — **quadruple source of truth** in edge paths.
+
+`tests/test_config_parity.py` exists (87 tests) **only** to catch the divergence this architecture creates. That test file is a symptom, not a solution.
+
+CLAUDE.md Golden Rule #3 documents "4-file config sync" as if it were a
+permanent rule. It is technical debt, not a contract.
+
+## Target state
+
+**One model, one module, no duplication.**
+
+```
+src/config/models.py        # 73 frozen dataclasses (merged from both sides)
+src/config/loader.py        # from_yaml(path) -> TradingConfig (no defaults)
+src/config/validation.py    # unchanged (post-construction checks)
+```
+
+**Removed:**
+
+```
+src/core/trading_config.py                # merged into src/config/models.py
+src/config/dataclasses.py                 # merged into src/config/models.py
+tests/test_config_parity.py               # replaced by property tests (#10)
+```
+
+`src/core/__init__.py` re-exports `TradingConfig` from `src.config` for one
+release as a deprecation shim, then is deleted.
+
+## Field-by-field mapping (from audit)
+
+### 17 duplicates to deduplicate
+
+| In `dataclasses.py`         | In `trading_config.py`   | Action |
+|-----------------------------|--------------------------|--------|
+| `PositionConfig`            | `PositionLimits`         | Merge → `PositionLimits` (trading_config name) |
+| `AutoBlacklistConfig`       | `AutoBlacklistConfig`    | Merge (same name, compare defaults) |
+| `EntryThresholds`           | `EntryThresholds`        | Merge (same name) |
+| `SectorLimitsConfig`        | `SectorLimitsConfig`     | Merge |
+| `ExitConfig`                | `ExitConfig`             | Merge (check field naming: `_mult` vs `_multiplier`) |
+| `RiskConfig`                | `RiskConfig`             | Merge |
+| `VixThresholdsConfig`       | `VixThresholdsConfig`    | Merge |
+| `CooldownConfig`            | `CooldownConfig`         | Merge |
+| `SmartConfig`               | `SmartConfig`            | Merge |
+| `CarverConfig`              | `CarverConfig`           | Merge (16 fields — field-name diff risk) |
+| `CryptoConfig`              | `CryptoConfig`           | Merge |
+| `MaxConfig`                 | `MaxConfig`              | Merge (MaxConfig has 7 sub-configs in dataclasses.py only) |
+| `MarketExitOverrides`       | `MarketExitOverrides`    | Merge |
+| `PortfolioExitOverrides`    | `PortfolioExitOverrides` | Merge |
+| `USStocksEntryConfig`       | `USStocksConfig`         | Merge → unify name as `USStocksConfig` |
+| `MetFuturesConfig`          | `MetFuturesLimits`       | Merge → `MetFuturesLimits` |
+| `ForexConfig`/`CfdConfig`   | `ForexLimits`/`CfdLimits`| Merge → `*Limits` names |
+
+### 56 classes moved as-is from `dataclasses.py`
+
+Everything not in the table above — `TrailingStopConfig`, `AdaptiveAtrConfig`,
+`CircuitBreakerConfig`, 7×`Overnight*Config`, 7×`Max*SubConfig`, 5×`Backtest*Config`,
+`TelegramConfig`, `TimingConfig`, `LoggingConfig`, `DaemonConfig`, `ApiConfig`,
+`IndicatorsConfig`, `ScoringConfig`, `SignalAwareTrailing*`, `IBExecutorConfig`,
+`IBKRConfig`, `DataSourceConfig`, `MarketHoursConfig`, `CurrencyConfig`,
+`RegimeConfig`, `EntryPortfolioConfig`, `EntryConfig`, `MarketPriorityConfig`,
+`ExcludedSymbolsConfig`, `PathsConfig`, `DefaultsConfig`, `ScanMarkets`,
+`CommissionRates`, `IBDataSourceConfig`, `RateLimitConfig`,
+`ConstantsConfig`, `PerMarketIndicatorParams`, `ScoringWeightsConfig`,
+`ScoreThresholdsConfig`, `CryptoFiltersConfig`, `SignalThresholdsConfig`,
+`MaxEntryAssetConfig`, `OvernightStockConfig`, `OvernightCryptoConfig`,
+`OvernightLossVolatilityConfig`, `OvernightFlatPositionConfig`,
+`OvernightProtectiveConfig`, `OvernightFinancingConfig`, `OvernightHoldingConfig`,
+`FuturesConfig`, `MaxEntryConfig`, `SignalAwareConfig`.
+
+All get `@dataclass(frozen=True)` — previously only ~15 of them were frozen.
+Mutability in config was never needed; it was an accident of who wrote
+which file first.
+
+### Golden rules during merge
+
+1. **Field names**: prefer the longer, more descriptive name (`_multiplier`
+   over `_mult`). The short forms in `trading_config.py` exist because
+   someone was hand-typing `_from_raw_dict()` and got tired. That is not a
+   reason.
+2. **Defaults**: values from `config.yaml` win. Dataclass defaults are for
+   `Config()` calls in tests only. If YAML and dataclass default disagree
+   today (F031/F033), the YAML is the true production value.
+3. **`.get(k, default)` in loader**: replaced by `yaml[k]` with
+   explicit `KeyError` if missing. No silent fallback. The strict=True
+   branch of `Config.__init__` is the only production path.
+4. **`TradingConfig.from_config_yaml()` and `from_overrides()`**: kept as
+   factory methods on the merged `TradingConfig`. Signature unchanged, so
+   call sites don't move.
+
+## Migration steps
+
+Steps are strictly ordered. Each ends with `pytest -q` green.
+
+1. **Create `src/config/models.py`** with all 73 classes, frozen,
+   one-time diff-review of field names against `dataclasses.py` +
+   `trading_config.py`. No imports from either — new file stands alone.
+2. **Rewrite `src/config/loader.py`**: `.get(k, default)` → `yaml[k]` with
+   schema validation at load time. Remove fallback defaults.
+3. **Re-export from `src/config/__init__.py`**: every old name is
+   re-exported from `models.py`. `TradingConfig` re-exported too.
+4. **Keep `src/core/trading_config.py` as a shim**: `from src.config.models
+   import *  # noqa: F401, F403` — one release of deprecation.
+5. **Delete `src/config/dataclasses.py`**. Imports from it already
+   re-exported via step 3 → zero call-site changes.
+6. **Run `pytest -q`**. Every failure is a real-world call-site that
+   assumed the old duplicated types. Fix them by pointing at the new
+   single name.
+7. **Delete `tests/test_config_parity.py`**. The parity problem no
+   longer exists. Do NOT migrate these tests — they test the absence of
+   a bug that the refactor removes.
+8. **Delete `src/core/trading_config.py`** (remove the shim) in the next
+   release cycle after step 7 is merged.
+9. **Update CLAUDE.md**: remove Golden Rule #3 (4-file sync). Add
+   "Config changes touch **2 files**: `config.yaml` + `src/config/models.py`".
+10. **Update CONTRIBUTING.md**: "Before opening a PR → step 5" drops the
+    4-file sync instruction.
+
+## Rollback
+
+Branch off `main`. All changes in one PR. If anything regresses in
+production paper-trading, `git revert` the PR — there is nothing
+catch-up work could break because the new model preserves every public
+name via re-exports until step 8.
+
+## What this does NOT do
+
+- Does not change any config value.
+- Does not rename any YAML key.
+- Does not change `TradingConfig.from_overrides()` signature.
+- Does not touch `src/config/validation.py` (post-construction checks
+  stay).
+- Does not change how tests construct config fixtures — they use the
+  same factory methods.
+
+## Done criteria
+
+- [ ] `src/config/models.py` exists, ~1,600 LOC (down from 1,168 + 1,282 = 2,450 combined)
+- [ ] `src/config/dataclasses.py` deleted
+- [ ] `src/core/trading_config.py` deleted
+- [ ] `tests/test_config_parity.py` deleted
+- [ ] `pytest -q` green, `mypy src/ --strict` 0 errors, `pyright src/` 0 errors
+- [ ] CLAUDE.md Golden Rule #3 removed (replaced by 2-file sync)
+- [ ] CHANGELOG.md has a v4.0.0 entry (breaking on import paths, but only
+      for code outside the project — internal re-exports preserve compat)
+
+## Expected LOC delta
+
+Before: 2,450 LOC in dataclasses.py + trading_config.py + 87 parity tests × ~12 LOC ≈ 3,500 LOC total
+After:  ~1,600 LOC in models.py + simplified loader (~700 from 1,270)  ≈ 2,300 LOC total
+**Net**: −1,200 LOC, **−34%**.

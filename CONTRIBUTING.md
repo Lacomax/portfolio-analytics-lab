@@ -88,8 +88,34 @@ deliberately in `.github/workflows/ci.yml`.
 5. If the change modifies `config.yaml`, update the 4-file sync per
    `CLAUDE.md` Golden Rule #3.
 
-## Audit backlog
+## Audit moratorium (2026-04-19)
 
-`findings/backlog_*.json` holds the running audit backlog with per-finding
-status (`FIXED` / `SKIPPED` / `PENDING`). When fixing a backlog item, flip
-its entry to `FIXED` with the commit SHA and a one-line `fix_notes`.
+`findings/` is closed to new entries. The 37 audit artifacts accumulated
+over ~3 months were moved to `archive/findings/` and are reference-only.
+See `findings/README.md` for rationale and lift conditions.
+
+**Policy**:
+1. No new `AGENT_0X.md`, `AUDIT_YYYY-MM-DD.md`, `PHASE_X_REPORT.md`, or
+   similar sweep outputs. If you run a review, the output must be a PR
+   that deletes LOC, not a markdown.
+2. **PR net-negative until convergence**: until `src_LOC : test_LOC`
+   drops from the current 1.7:1 (70,635 src / 42,281 tests) to 1:1 by
+   elimination, every maintenance PR must delete more LOC than it adds.
+   New-feature PRs are exempt but still subject to delete-first for the
+   code they touch.
+
+## Recurring-bug post-mortem rule
+
+When a pattern in `docs/BUG_PREVENTION.md` reaches **2 or more
+occurrences** (same symptom patched in 2+ versions), the next PR that
+patches it is **blocked** until a post-mortem (`docs/templates/post_mortem.md`)
+identifying the architectural root cause is committed alongside the fix.
+The post-mortem must propose a canonical fix that reduces the number of
+sites where the bug could recur from N to 1.
+
+Example canonical case: USD-vs-local-currency appeared in v3.45.3,
+v3.46.0, v3.47.1 as three distinct bugs (BUG_PREVENTION items #28, #35,
+#37). The correct response is one `to_usd(price, symbol)` helper at the
+scanner boundary plus a test that fails if any downstream path receives
+local-currency prices — not three local patches and three catalogue
+entries.

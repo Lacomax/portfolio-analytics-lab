@@ -5,6 +5,76 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.0 (2026-04-19) — Config trinity Phase 1a + process rules (moratorium + post-mortem)
+
+Architectural self-review + first-step consolidation. See
+`docs/plans/2026-04-19-config-consolidation.md` for the full plan.
+
+### Process rules
+
+- **Audit moratorium**: 37 artifacts in `findings/` (10 `AGENT_0X.md`, 7
+  `SECURITY_AUDIT_SX.md`, dated audits, phase reports, baseline snapshots)
+  moved to `archive/findings/` via `git mv` (history preserved).
+  `findings/README.md` documents lift conditions. `CONTRIBUTING.md` and
+  `CLAUDE.md` updated with the policy: **no new sweep-style markdowns in
+  `findings/`**; reviews must end in a refactor PR.
+- **PR net-negative**: until `src_LOC : test_LOC` ratio drops from 1.7:1 to
+  1:1 via elimination, every maintenance PR must delete more LOC than it
+  adds. New-feature PRs exempt but still delete-first for touched code.
+- **Recurring-bug post-mortem**: when a `BUG_PREVENTION.md` pattern reaches
+  2+ occurrences, the next fix PR is **blocked** until
+  `docs/templates/post_mortem.md` is filled with the architectural root
+  cause + canonical one-site fix. Canonical example: USD-vs-local-currency
+  (items #28/#35/#37 → one `to_usd(price, symbol)` helper at the scanner
+  boundary).
+
+### Config trinity consolidation — Phase 1a (surgical, reversible)
+
+Removed structural duplication for the **5 DTOs that were identical**
+between `src/config/dataclasses.py` (1,168 LOC, 73 classes) and
+`src/core/trading_config.py` (1,282 LOC, 21 classes):
+
+1. `AutoBlacklistConfig`
+2. `SectorLimitsConfig` — now with defaults (was required-all-args in
+   `dataclasses.py`)
+3. `VixThresholdsConfig`
+4. `MarketExitOverrides`
+5. `PortfolioExitOverrides`
+
+All five now defined as `@dataclass(frozen=True)` once in
+`src/config/dataclasses.py`; `src/core/trading_config.py` re-imports them.
+Runtime-verified identity (`AutoBlacklistConfig is dataclasses.AutoBlacklistConfig`).
+
+**LOC impact**: −72 LOC (5 class definitions deleted, replaced by 6-line
+import). Parity tests for these 5 classes still pass (trivially — same
+object compared to itself; they'll be deleted alongside Phase 1c).
+
+### What's still pending (in-progress Task #3)
+
+- **Phase 1b**: 6 DTO pairs with identical structure but different names
+  (`EntryThresholds`/`EntryPortfolioConfig`, `USStocksConfig`/`USStocksEntryConfig`,
+  `MetFuturesLimits`/`MetFuturesConfig`, `ForexLimits`/`ForexConfig`,
+  `CfdLimits`/`CfdConfig`, `MaxEntryConfig`/`MaxEntryAssetConfig`) — rename
+  + 1-release alias.
+- **Phase 1c**: 6 DTO pairs with colliding structure (`ExitConfig` flat vs
+  nested, `CryptoConfig`, `CooldownConfig`, `MaxConfig`, `SignalAwareConfig`,
+  `RiskConfig`) — each needs a design call. Document in
+  `docs/plans/2026-04-19-config-consolidation.md` Phase 1c table.
+- **Loader simplification**: drop redundant `.get(k, default)` in
+  `src/config/loader.py` (1,270 LOC) once the above are done.
+- **Delete `tests/test_config_parity.py`**: its purpose was to catch
+  divergence — zero divergence if there is one definition.
+
+### Verification
+
+- `pytest` (full dev loop): exit 0, 100% passed
+- `mypy --strict` on modified files: 0 errors
+- `ruff check` on modified files: all passed
+- `pyright` on modified files: 0 errors, 35 preexisting warnings
+- Changes to production trading behavior: **none**.
+
+---
+
 ## v3.131.0 (2026-04-17) — Security cleanup + orders.py decomposition + legacy removal
 
 Housekeeping release covering 13 commits after v3.130.0. No user-facing
