@@ -301,28 +301,26 @@ class TradingConfig:
         Checks per-portfolio overrides (CPCV 2026-02-13), then MAX dedicated
         config, then falls back to global exit settings.
 
+        v3.132.10: migrated to ``AssetClass.for_symbol(symbol)`` — replaces
+        5 inline ``is_*(symbol)`` branches with a single polymorphic dispatch.
+
         Args:
             symbol: Trading symbol.
             portfolio_name: Portfolio for per-portfolio overrides. Empty = global.
         """
-        from src.core.symbol_registry import (
-            is_cfd_index,
-            is_crypto,
-            is_crypto_futures,
-            is_forex,
-            is_futures,
-            is_leveraged_etf,
-        )
+        from src.core.asset_class import AssetClass
+
+        asset_class = AssetClass.for_symbol(symbol)
 
         # Leveraged / forex / CFD always use their own (no portfolio override)
-        if is_leveraged_etf(symbol, self.leveraged_etfs):
+        if asset_class == AssetClass.LEVERAGED_ETF:
             return self.exit.atr_trail_leveraged
-        if is_forex(symbol):
+        if asset_class == AssetClass.FOREX:
             return self.forex.trailing_atr_multiplier
-        if is_cfd_index(symbol):
+        if asset_class == AssetClass.CFD_INDEX:
             return self.cfd.trailing_atr_multiplier
 
-        is_crypto_sym = is_crypto(symbol) or is_crypto_futures(symbol)
+        is_crypto_sym = asset_class.is_crypto_like
 
         # MAX: use dedicated config (already has per-asset trailing)
         pf = portfolio_name.lower() if portfolio_name else ""
@@ -340,24 +338,23 @@ class TradingConfig:
                 if not is_crypto_sym and overrides.trailing_stock is not None:
                     return overrides.trailing_stock
 
-        # Global defaults
+        # Global defaults (stocks + futures share atr_trail_stock)
         if is_crypto_sym:
             return self.exit.atr_trail_crypto
-        if is_futures(symbol):
-            return self.exit.atr_trail_stock
         return self.exit.atr_trail_stock
 
     def get_breakeven_pct(self, portfolio_name: str = "", symbol: str = "") -> float:
         """Get breakeven profit % for a portfolio.
 
         Checks per-market override, then per-portfolio, then MAX, then global.
+        v3.132.10: migrated to AssetClass for crypto detection.
         """
+        from src.core.asset_class import AssetClass
+
         pf = portfolio_name.lower() if portfolio_name else ""
         if pf == "max":
             # MAX uses per-asset breakeven: crypto vs stock
-            from src.core.symbol_registry import is_crypto, is_crypto_futures
-
-            if symbol and (is_crypto(symbol) or is_crypto_futures(symbol)):
+            if symbol and AssetClass.for_symbol(symbol).is_crypto_like:
                 return self.max_portfolio.breakeven_crypto_pct
             if symbol:
                 return self.max_portfolio.breakeven_stock_pct

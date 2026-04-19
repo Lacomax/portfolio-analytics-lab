@@ -5,6 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.10 (2026-04-19) — AssetClass migration: get_atr_trail_multiplier + get_breakeven_pct
+
+Task #5 incremental progress — migrated 2 high-traffic `TradingConfig`
+getters from inline `is_crypto(x)`/`is_forex(x)`/`is_leveraged_etf(x)`
+predicate ladders to single `AssetClass.for_symbol(symbol)` dispatch.
+
+### Migrated methods
+
+**`TradingConfig.get_atr_trail_multiplier(symbol, portfolio_name)`**:
+- Before: 5 imports from `src/core/symbol_registry` + 5 inline
+  predicate branches (leveraged/forex/cfd/crypto/crypto-futures).
+- After: single `AssetClass.for_symbol(symbol)` call; `== AssetClass.X`
+  equality checks. The `is_crypto_like` property collapses the two
+  crypto variants into one check.
+- LOC delta: −5 (cleaner control flow without the imports block).
+
+**`TradingConfig.get_breakeven_pct(portfolio_name, symbol)`**:
+- Before: local import + 2 predicate calls (`is_crypto or is_crypto_futures`).
+- After: `AssetClass.for_symbol(symbol).is_crypto_like`.
+
+### Migration pattern (for remaining 130+ callsites)
+
+```python
+# Before:
+if is_crypto(symbol) or is_crypto_futures(symbol):
+    ...
+
+# After:
+if AssetClass.for_symbol(symbol).is_crypto_like:
+    ...
+```
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (98 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,312 passed in 38.60s (no regressions)
+
+### Pending
+
+The other 2 methods in the same file (`get_partial_exit_pct`, `get_er`)
+don't use the raw predicates, just `is_crypto_symbol: bool` argument —
+they are already "downstream" of the classification. Migration there
+is not needed.
+
+Remaining AssetClass migration (estimated 130+ callsites across
+`src/paper_trading/`, `backtests/`, `src/core/entry_filters.py`) will
+happen incrementally when those files are touched for other reasons.
+
+---
+
 ## v3.132.9 (2026-04-19) — Hypothesis property-based invariant tests (Task #8 foundation)
 
 Task #8 from the 2026-04-19 critique — "Hypothesis invariant tests" —
