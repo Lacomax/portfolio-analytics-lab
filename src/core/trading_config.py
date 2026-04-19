@@ -28,9 +28,11 @@ from src.config.dataclasses import (
     ExitConfig,
     ForexLimits,
     MarketExitOverrides,
+    MaxConfig,
     MaxEntryConfig,
     MetFuturesLimits,
     PortfolioExitOverrides,
+    RiskConfig,
     ScanMarkets,
     SectorLimitsConfig,
     SignalAwareTrailingConfig,
@@ -53,9 +55,11 @@ __all__ = [
     "ExitConfig",
     "ForexLimits",
     "MarketExitOverrides",
+    "MaxConfig",
     "MaxEntryConfig",
     "MetFuturesLimits",
     "PortfolioExitOverrides",
+    "RiskConfig",
     "ScanMarkets",
     "SectorLimitsConfig",
     "SignalAwareTrailingConfig",
@@ -134,58 +138,6 @@ class CarverConfig:
 
 
 @dataclass(frozen=True)
-class MaxConfig:
-    """MAX portfolio specific settings (CPCV-optimized parameters).
-
-    MAX uses differentiated parameters for crypto vs stocks based on
-    CPCV optimization with 22 symbols and 10,368 parameter combinations.
-    See: docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md
-    """
-
-    enabled: bool = True
-
-    # Entry thresholds per asset class (default_factory avoids frozen __post_init__)
-    entry_crypto: MaxEntryConfig = field(
-        default_factory=lambda: MaxEntryConfig(
-            min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
-            rr_high_vol=2.0,
-            rr_normal_vol=1.7,  # CPCV 2026-02-14: matches YAML
-            rr_low_vol=1.2,
-        )
-    )
-    entry_stock: MaxEntryConfig = field(
-        default_factory=lambda: MaxEntryConfig(
-            min_score=40,  # Relaxed from 45: no crypto in EU IB, stocks need wider funnel
-            rr_high_vol=2.0,  # Relaxed from 2.5: align with crypto R:R
-            rr_normal_vol=1.9,  # Staged CPCV 2026-02-16: confirmed optimal
-            rr_low_vol=1.5,
-            min_rr_ratio=1.5,  # F032: align with YAML (1.5); class default 1.2 was too permissive.
-        )
-    )
-
-    # Trailing stops (ATR multipliers)
-    trailing_crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
-    trailing_stock: float = 2.5  # CPCV 2026-02-14: widened from 2.0
-    trailing_leveraged: float = 3.0
-
-    # Breakeven thresholds
-    breakeven_crypto_pct: float = 1.25  # Staged CPCV 2026-02-16
-    breakeven_stock_pct: float = 0.5  # CPCV 2026-02-16: lowered (5/7 markets)
-
-    # Partial exit settings
-    partial_exit_crypto_pct: float = 1.5  # Staged CPCV 2026-02-16
-    partial_exit_stock_pct: float = 2.0  # CPCV 2026-02-13 converged
-    partial_exit_fraction: float = 0.5
-
-    # Time exits
-    crypto_max_hold_hours: int = 24
-    stock_max_hold_hours: int = 48
-
-    # Sizing (same as CARVER)
-    use_carver_sizing: bool = True
-
-
-@dataclass(frozen=True)
 class SignalAwareConfig:
     """Signal-aware trailing stop settings (compound wrapper for V1 + V2).
 
@@ -201,19 +153,6 @@ class SignalAwareConfig:
 
     v1: SignalAwareTrailingConfig = field(default_factory=SignalAwareTrailingConfig)
     v2: SignalAwareTrailingV2Config = field(default_factory=SignalAwareTrailingV2Config)
-
-
-@dataclass(frozen=True)
-class RiskConfig:
-    """Risk management settings."""
-
-    min_risk_reward: float = 1.2
-    min_efficiency_ratio: float = 0.2
-    correlation_threshold_stock: float = 0.70
-    daily_loss_limit_pct: float = -3.0
-    emergency_drawdown_pct: float = 10.0
-    min_correlation_data_points: int = 20
-    min_correlation_combined: int = 10
 
 
 def _safe_pct_convert(value: float) -> float:

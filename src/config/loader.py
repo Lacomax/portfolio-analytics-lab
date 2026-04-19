@@ -41,15 +41,8 @@ from .dataclasses import (
     MarketExitOverrides,
     MarketHoursConfig,
     MarketPriorityConfig,
-    MaxBreakevenConfig,
     MaxConfig,
-    MaxEntryAssetConfig,
-    MaxPartialExitConfig,
-    MaxSizingConfig,
-    MaxTieredAssetConfig,
-    MaxTieredConfig,
-    MaxTimeExitsConfig,
-    MaxTrailingConfig,
+    MaxEntryConfig,
     MetFuturesConfig,
     OvernightCryptoConfig,
     OvernightFinancingConfig,
@@ -360,15 +353,20 @@ class Config:
 
     @property
     def risk(self) -> RiskConfig:
-        """B1, B2, B4 & B5: Risk management settings."""
+        """Risk management settings (consolidated v3.132.4: flat).
+
+        min_risk_reward and min_efficiency_ratio pulled from YAML entry.*
+        section — these are cross-cutting filters used by risk/entry/scanner
+        logic. YAML surface unchanged; loader bridges the two sections.
+        """
         r = self._raw.get("risk", {})
+        e = self._raw.get("entry", {})
         return RiskConfig(
+            min_risk_reward=e.get("min_risk_reward", 1.2),
+            min_efficiency_ratio=e.get("min_efficiency_ratio", 0.2),
+            correlation_threshold_stock=r.get("correlation_threshold_stock", 0.70),
             daily_loss_limit_pct=r.get("daily_loss_limit_pct", -3.0),
             emergency_drawdown_pct=r.get("emergency_drawdown_pct", 10.0),
-            correlation_threshold_stock=r.get("correlation_threshold_stock", 0.70),
-            cooling_consecutive_losses=r.get("cooling_consecutive_losses", 3),
-            cooling_period_seconds=r.get("cooling_period_seconds", 7200),
-            # 2026-01-31: Added missing fields from config.yaml
             min_correlation_data_points=r.get("min_correlation_data_points", 20),
             min_correlation_combined=r.get("min_correlation_combined", 10),
         )
@@ -828,9 +826,17 @@ class Config:
 
     @property
     def max_portfolio(self) -> MaxConfig:
-        """MAX portfolio settings (CPCV-optimized parameters).
+        """MAX portfolio settings (CPCV-optimized parameters, flat).
 
-        Named max_portfolio to avoid shadowing built-in max().
+        Named max_portfolio to avoid shadowing built-in max(). v3.132.4:
+        flat construction -- previously built 7 nested sub-configs that
+        were not consumed by production code (all callsites read flat
+        fields via TradingConfig). YAML surface unchanged.
+
+        Currently-silenced YAML sections (defaults duplicate
+        CarverConfig/ExitConfig):
+        - max.tiered.*: duplicates global exit.trailing_stop.tiered
+        - max.sizing.kelly_*: duplicates carver.kelly_*
         """
         m = self._raw.get("max", {})
         entry_crypto = m.get("entry", {}).get("crypto", {})
@@ -838,15 +844,12 @@ class Config:
         trailing = m.get("trailing", {})
         breakeven = m.get("breakeven", {})
         partial_exit = m.get("partial_exit", {})
-        tiered = m.get("tiered", {})
-        tiered_crypto = tiered.get("crypto", {})
-        tiered_stock = tiered.get("stock", {})
-        sizing = m.get("sizing", {})
         time_exits = m.get("time_exits", {})
+        sizing = m.get("sizing", {})
 
         return MaxConfig(
             enabled=m.get("enabled", True),
-            entry_crypto=MaxEntryAssetConfig(
+            entry_crypto=MaxEntryConfig(
                 min_quality=entry_crypto.get("min_quality", "GOOD"),
                 min_score=entry_crypto.get("min_score", 45),  # Staged CPCV 2026-02-16
                 dynamic_rr=entry_crypto.get("dynamic_rr", True),
@@ -855,56 +858,26 @@ class Config:
                 rr_low_vol=entry_crypto.get("rr_low_vol", 1.2),
                 min_rr_ratio=entry_crypto.get("min_rr_ratio", 1.2),
             ),
-            entry_stock=MaxEntryAssetConfig(
+            entry_stock=MaxEntryConfig(
                 min_quality=entry_stock.get("min_quality", "GOOD"),
-                min_score=entry_stock.get("min_score", 40),  # Relaxed from 45: no crypto in EU IB
+                min_score=entry_stock.get("min_score", 40),  # Relaxed: no crypto in EU IB
                 dynamic_rr=entry_stock.get("dynamic_rr", True),
-                rr_high_vol=entry_stock.get("rr_high_vol", 2.0),  # Relaxed from 2.5
+                rr_high_vol=entry_stock.get("rr_high_vol", 2.0),
                 rr_normal_vol=entry_stock.get("rr_normal_vol", 1.9),  # Staged CPCV 2026-02-16
                 rr_low_vol=entry_stock.get("rr_low_vol", 1.5),
                 min_rr_ratio=entry_stock.get("min_rr_ratio", 1.5),
             ),
-            trailing=MaxTrailingConfig(
-                crypto=trailing.get("crypto", 2.0),
-                stock=trailing.get("stock", 2.5),  # CPCV 2026-02-14: widened
-                leveraged=trailing.get("leveraged", 3.0),
-            ),
-            breakeven=MaxBreakevenConfig(
-                crypto_pct=breakeven.get("crypto_pct", 1.25),  # Staged CPCV 2026-02-16
-                stock_pct=breakeven.get("stock_pct", 0.5),  # CPCV 2026-02-16
-            ),
-            partial_exit=MaxPartialExitConfig(
-                crypto_pct=partial_exit.get("crypto_pct", 1.5),  # Staged CPCV 2026-02-16
-                stock_pct=partial_exit.get("stock_pct", 2.0),  # CPCV 2026-02-13 rerun
-                exit_fraction=partial_exit.get("exit_fraction", 0.5),
-            ),
-            tiered=MaxTieredConfig(
-                enabled=tiered.get("enabled", True),
-                crypto=MaxTieredAssetConfig(
-                    tier1_profit_pct=tiered_crypto.get("tier1_profit_pct", 2.0),
-                    tier1_multiplier=tiered_crypto.get("tier1_multiplier", 1.2),
-                    tier2_profit_pct=tiered_crypto.get("tier2_profit_pct", 4.0),
-                    tier2_multiplier=tiered_crypto.get("tier2_multiplier", 0.85),
-                ),
-                stock=MaxTieredAssetConfig(
-                    tier1_profit_pct=tiered_stock.get("tier1_profit_pct", 2.0),
-                    tier1_multiplier=tiered_stock.get("tier1_multiplier", 1.2),
-                    tier2_profit_pct=tiered_stock.get("tier2_profit_pct", 4.0),
-                    tier2_multiplier=tiered_stock.get("tier2_multiplier", 0.85),
-                ),
-            ),
-            sizing=MaxSizingConfig(
-                use_carver=sizing.get("use_carver", True),
-                atr_risk_pct=sizing.get("atr_risk_pct", 1.0),
-                kelly_enabled=sizing.get("kelly_enabled", True),
-                kelly_min_trades=sizing.get("kelly_min_trades", 20),
-                kelly_default=sizing.get("kelly_default", 0.02),
-                kelly_max=sizing.get("kelly_max", 0.10),
-            ),
-            time_exits=MaxTimeExitsConfig(
-                crypto_max_hold_hours=time_exits.get("crypto_max_hold_hours", 24),
-                stock_max_hold_hours=time_exits.get("stock_max_hold_hours", 48),
-            ),
+            trailing_crypto=trailing.get("crypto", 2.0),
+            trailing_stock=trailing.get("stock", 2.5),  # CPCV 2026-02-14: widened
+            trailing_leveraged=trailing.get("leveraged", 3.0),
+            breakeven_crypto_pct=breakeven.get("crypto_pct", 1.25),  # Staged CPCV 2026-02-16
+            breakeven_stock_pct=breakeven.get("stock_pct", 0.5),  # CPCV 2026-02-16
+            partial_exit_crypto_pct=partial_exit.get("crypto_pct", 1.5),
+            partial_exit_stock_pct=partial_exit.get("stock_pct", 2.0),
+            partial_exit_fraction=partial_exit.get("exit_fraction", 0.5),
+            crypto_max_hold_hours=time_exits.get("crypto_max_hold_hours", 24),
+            stock_max_hold_hours=time_exits.get("stock_max_hold_hours", 48),
+            use_carver_sizing=sizing.get("use_carver", True),
         )
 
     @property

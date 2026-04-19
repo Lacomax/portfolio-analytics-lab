@@ -202,7 +202,10 @@ _RISK_DEFAULTS = [
     ("daily_loss_limit_pct", -3.0),
     ("emergency_drawdown_pct", 10.0),
     ("correlation_threshold_stock", 0.70),
-    ("cooling_period_seconds", 7200),
+    # v3.132.4: cooling_period_seconds removed from RiskConfig (dead code;
+    # CooldownConfig.cooldown_duration_minutes is the canonical source).
+    ("min_risk_reward", 1.2),
+    ("min_efficiency_ratio", 0.2),
 ]
 
 # -- Cooldown defaults
@@ -506,6 +509,7 @@ class TestConfigOverrides:
         assert cfg.carver.kelly_max_fraction == 0.03
 
     def test_max_portfolio_override(self):
+        # v3.132.4: MaxConfig flat — YAML keys unchanged, loader flattens.
         cfg = _config_from_dict(
             {
                 "max": {
@@ -516,8 +520,8 @@ class TestConfigOverrides:
             }
         )
         assert cfg.max_portfolio.entry_crypto.min_score == 60
-        assert cfg.max_portfolio.trailing.crypto == 3.0
-        assert cfg.max_portfolio.time_exits.crypto_max_hold_hours == 12
+        assert cfg.max_portfolio.trailing_crypto == 3.0
+        assert cfg.max_portfolio.crypto_max_hold_hours == 12
 
     def test_vix_thresholds_override(self):
         cfg = _config_from_dict({"vix_thresholds": {"low": 10.0, "panic": 40.0}})

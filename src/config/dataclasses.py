@@ -116,18 +116,27 @@ class ExitConfig:
 # =============================================================================
 
 
-@dataclass
+@dataclass(frozen=True)
 class RiskConfig:
-    """B1, B2, B4 & B5: Risk management settings."""
+    """Risk management settings (consolidated in v3.132.4).
 
-    daily_loss_limit_pct: float  # B4: Halt trading if daily loss exceeds this (e.g., -3.0)
-    emergency_drawdown_pct: float  # B5: Create STOP_TRADING if DD exceeds this (e.g., 10.0)
+    Flat structure: min_risk_reward + min_efficiency_ratio are pulled from
+    YAML entry.* section because they are cross-cutting filters used by
+    risk, entry, and scanner logic. Keeping them in EntryConfig forced
+    code to import two configs to apply one threshold.
+
+    Removed (dead code since CooldownConfig took over):
+    - cooling_consecutive_losses -> CooldownConfig.consecutive_losses_threshold
+    - cooling_period_seconds -> CooldownConfig.cooldown_duration_minutes * 60
+    """
+
+    min_risk_reward: float = 1.2  # Cross-cutting; flattened from entry.min_risk_reward
+    min_efficiency_ratio: float = 0.2  # Cross-cutting; flattened from entry.min_efficiency_ratio
     correlation_threshold_stock: float = 0.70  # B1: Max correlation between stock positions
-    cooling_consecutive_losses: int = 3  # B2: Consecutive losses to trigger cooling
-    cooling_period_seconds: int = 7200  # B2: Cooling period duration (2 hours)
-    # 2026-01-31: Added missing fields from config.yaml
-    min_correlation_data_points: int = 20  # Minimum data points for correlation calculation
-    min_correlation_combined: int = 10  # Minimum combined data length for correlation
+    daily_loss_limit_pct: float = -3.0  # B4: Halt trading if daily loss exceeds this
+    emergency_drawdown_pct: float = 10.0  # B5: STOP_TRADING if DD exceeds this
+    min_correlation_data_points: int = 20  # Min data points for correlation calculation
+    min_correlation_combined: int = 10  # Min combined data length for correlation
 
 
 @dataclass(frozen=True)
@@ -441,35 +450,59 @@ class MaxTimeExitsConfig:
     stock_max_hold_hours: int = 48
 
 
-@dataclass
+@dataclass(frozen=True)
 class MaxConfig:
-    """MAX portfolio settings (CPCV-optimized parameters)."""
+    """MAX portfolio settings (CPCV-optimized parameters).
+
+    Consolidated in v3.132.4: flat structure. Previously the class held
+    7 sub-configs (MaxTrailingConfig, MaxBreakevenConfig, etc.) that were
+    not consumed anywhere in production — all callsites read
+    config.max_portfolio.<flat-field> via TradingConfig. The sub-configs
+    are kept in this module as deprecated DTOs (unreferenced) for one
+    release before removal.
+
+    YAML surface unchanged: max.trailing.*, max.breakeven.*,
+    max.partial_exit.*, max.time_exits.* continue to be valid keys; the
+    loader flattens them into the fields below. Sections max.tiered and
+    max.sizing are currently silenced (their values duplicate CarverConfig
+    / ExitConfig defaults).
+    """
 
     enabled: bool = True
-    entry_crypto: MaxEntryAssetConfig = field(
-        default_factory=lambda: MaxEntryAssetConfig(
-            min_score=45,  # Staged CPCV 2026-02-16: all markets converge on 45
+    # Entry thresholds per asset class
+    entry_crypto: MaxEntryConfig = field(
+        default_factory=lambda: MaxEntryConfig(
+            min_score=45,
             rr_high_vol=2.0,
-            rr_normal_vol=1.7,  # CPCV 2026-02-14
+            rr_normal_vol=1.7,
             rr_low_vol=1.2,
-            min_rr_ratio=1.2,
         )
     )
-    entry_stock: MaxEntryAssetConfig = field(
-        default_factory=lambda: MaxEntryAssetConfig(
-            min_score=40,  # Relaxed from 45: no crypto in EU IB, stocks need wider funnel
-            rr_high_vol=2.0,  # Relaxed from 2.5: align with crypto R:R
-            rr_normal_vol=1.9,  # Staged CPCV 2026-02-16: confirmed optimal
+    entry_stock: MaxEntryConfig = field(
+        default_factory=lambda: MaxEntryConfig(
+            min_score=40,
+            rr_high_vol=2.0,
+            rr_normal_vol=1.9,
             rr_low_vol=1.5,
             min_rr_ratio=1.5,
         )
     )
-    trailing: MaxTrailingConfig = field(default_factory=MaxTrailingConfig)
-    breakeven: MaxBreakevenConfig = field(default_factory=MaxBreakevenConfig)
-    partial_exit: MaxPartialExitConfig = field(default_factory=MaxPartialExitConfig)
-    tiered: MaxTieredConfig = field(default_factory=MaxTieredConfig)
-    sizing: MaxSizingConfig = field(default_factory=MaxSizingConfig)
-    time_exits: MaxTimeExitsConfig = field(default_factory=MaxTimeExitsConfig)
+    # Trailing stops (ATR multipliers)
+    trailing_crypto: float = 2.0
+    trailing_stock: float = 2.5
+    trailing_leveraged: float = 3.0
+    # Breakeven thresholds
+    breakeven_crypto_pct: float = 1.25
+    breakeven_stock_pct: float = 0.5
+    # Partial exit settings
+    partial_exit_crypto_pct: float = 1.5
+    partial_exit_stock_pct: float = 2.0
+    partial_exit_fraction: float = 0.5
+    # Time exits
+    crypto_max_hold_hours: int = 24
+    stock_max_hold_hours: int = 48
+    # Sizing
+    use_carver_sizing: bool = True
 
 
 # =============================================================================

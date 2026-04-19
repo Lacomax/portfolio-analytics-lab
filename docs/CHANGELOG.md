@@ -5,6 +5,91 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.4 (2026-04-19) — Config trinity Phase 1c CLOSED: MaxConfig + RiskConfig flat
+
+Continues v3.132.3. Closes Phase 1c — last 2 structural-collision DTOs
+resolved. User design call: **flat** for both.
+
+### Total consolidated: 17/17 DTOs
+
+| Phase | DTOs | Examples |
+|-------|------|----------|
+| 1a | 5 | AutoBlacklistConfig, SectorLimitsConfig, VixThresholdsConfig, MarketExitOverrides, PortfolioExitOverrides |
+| 1b | 6 | EntryThresholds, USStocksConfig, MetFuturesLimits, ForexLimits, CfdLimits, MaxEntryConfig |
+| 1c | 6 | CooldownConfig, CryptoConfig, ExitConfig, SignalAwareConfig, **MaxConfig**, **RiskConfig** |
+
+### MaxConfig: flat (18 fields)
+
+All callsites already read `config.max_portfolio.X` flat via TradingConfig.
+The 7 nested sub-configs on `Config.max` (`MaxTrailingConfig`,
+`MaxBreakevenConfig`, `MaxPartialExitConfig`, `MaxTieredConfig`,
+`MaxTieredAssetConfig`, `MaxSizingConfig`, `MaxTimeExitsConfig`) had zero
+production consumers — verified with grep. They stay in the module as
+deprecated DTOs for one release before removal.
+
+- `src/config/dataclasses.py`: `MaxConfig` reshaped flat (identical to
+  `trading_config.MaxConfig`).
+- `src/config/loader.py`: `max_portfolio` property simplified from ~80
+  lines of nested construction to ~40 lines of flat fields.
+- `src/core/trading_config.py`: `MaxConfig` deleted locally, re-imported.
+
+### RiskConfig: flat (with cross-cutting entry filters)
+
+`min_risk_reward` + `min_efficiency_ratio` moved into `RiskConfig` as
+flat fields (they are cross-cutting filters used by risk, entry, and
+scanner logic; keeping them in EntryConfig forced two-config imports).
+
+Removed dead fields `cooling_consecutive_losses` and
+`cooling_period_seconds` — not read anywhere in code. `CooldownConfig`
+has been the canonical source since Phase 1a.
+
+- `src/config/dataclasses.py`: `RiskConfig` reshaped flat, dead fields
+  removed.
+- `src/config/loader.py`: `risk` property now bridges YAML `risk.*` and
+  `entry.min_risk_reward`/`entry.min_efficiency_ratio`.
+- `src/core/trading_config.py`: `RiskConfig` deleted locally,
+  re-imported.
+
+### YAML surface unchanged
+
+- `max.trailing.*`, `max.breakeven.*`, `max.partial_exit.*`,
+  `max.time_exits.*`, `max.sizing.use_carver` keys remain valid.
+- `max.tiered.*` and `max.sizing.kelly_*` sections are silenced
+  (values duplicate CarverConfig / ExitConfig defaults).
+- `risk.*`, `entry.min_risk_reward`, `entry.min_efficiency_ratio` keys
+  remain valid; loader bridges both sections into `RiskConfig`.
+- `risk.cooling_*` keys silenced (dead since 2026-02).
+
+### Callsite updates
+
+- `tests/test_config_loader.py::test_max_portfolio_override` migrated:
+  `cfg.max_portfolio.trailing.crypto` → `cfg.max_portfolio.trailing_crypto`.
+- `tests/test_config_loader.py` risk defaults: replaced
+  `cooling_period_seconds` test with `min_risk_reward` +
+  `min_efficiency_ratio` tests.
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (97 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,409 passed in 35.48s (no regressions; +1 test net from
+  splitting cooling_period_seconds into min_risk_reward + min_efficiency_ratio)
+
+### Phase 1c closure remaining work
+
+- **Delete aliases**: Phase 1b compat aliases (EntryPortfolioConfig,
+  USStocksEntryConfig, MaxEntryAssetConfig, MetFuturesConfig, ForexConfig,
+  CfdConfig) + deprecated `CryptoFiltersConfig`, `TrailingStopConfig`,
+  7 × `Max*Config` sub-configs.
+- **Delete `tests/test_config_parity.py`**: 1,086 LOC obsolete — all 17
+  DTOs are canonical singletons now (same-object on both sides).
+- **Simplify `src/config/loader.py`**: drop redundant `.get(k, default)`
+  that replicate dataclass defaults.
+- **Remove Golden Rule #3** from `CLAUDE.md` ("Config sync 4 files") —
+  now only 2 files (config.yaml + src/config/dataclasses.py).
+
+---
+
 ## v3.132.3 (2026-04-19) — Config trinity Phase 1c: SignalAwareConfig compound wrapper
 
 Continues v3.132.2. Consolidates the 4th of 6 structural-collision DTOs

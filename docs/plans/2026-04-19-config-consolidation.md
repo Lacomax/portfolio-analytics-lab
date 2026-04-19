@@ -84,8 +84,8 @@ design call.
 | `CryptoConfig` | flat (filter fields inlined) | ✓ |
 | `ExitConfig` | flat trailing (atr_trail_*) over nested | ✓ |
 | `SignalAwareConfig` | separate (V1/V2 sub-configs via compound wrapper) | ✓ |
-| `MaxConfig` | flat vs nested sub-configs | ⏸ undecided |
-| `RiskConfig` | flat entry-merge vs keep separate | ⏸ undecided |
+| `MaxConfig` | flat (18 fields, dead sub-configs deprecated) | ✓ |
+| `RiskConfig` | flat (min_risk_reward + min_efficiency_ratio from entry.*) | ✓ |
 
 **Executed canonical structures** (all `@dataclass(frozen=True)` in
 `src/config/dataclasses.py`):
@@ -147,7 +147,37 @@ Files updated: `src/paper_trading/exit_pipeline.py` (reset + hold_v2),
 `backtests/unified_engine.py`, `tests/test_exit_pipeline.py` (7 test
 constructors).
 
-### Phase 1c — remaining (still pending)
+### 2026-04-19 — Phase 1c complete: MaxConfig + RiskConfig flat
+
+User decision: **flat** for both. Phase 1c closed.
+
+**MaxConfig** (18 fields in trading_config → canonical flat in dataclasses.py):
+All callsites read `config.max_portfolio.X` flat (zero reads of the
+nested sub-configs `max.trailing`, `max.breakeven`, `max.tiered`,
+`max.sizing`, `max.time_exits`). The 7 old sub-configs
+(`MaxTrailingConfig`, `MaxBreakevenConfig`, `MaxPartialExitConfig`,
+`MaxTieredConfig`, `MaxTieredAssetConfig`, `MaxSizingConfig`,
+`MaxTimeExitsConfig`) stay in `src/config/dataclasses.py` as
+deprecated/unreferenced DTOs; loader no longer constructs them.
+
+YAML surface unchanged. `max.tiered.*` and `max.sizing.kelly_*` sections
+are silenced (their values duplicate CarverConfig/ExitConfig defaults;
+no code consumed them anyway — verified via zero-match grep).
+
+**RiskConfig**: flat with `min_risk_reward` + `min_efficiency_ratio`
+inlined from YAML `entry.*` section (cross-cutting filters used by
+risk, entry, and scanner logic). Removed dead fields:
+`cooling_consecutive_losses` and `cooling_period_seconds` — those were
+not read anywhere (only constructed by loader and asserted in a test);
+CooldownConfig has been the canonical source since 2026-02.
+
+Test `test_risk_defaults[cooling_period_seconds]` replaced by
+`min_risk_reward` / `min_efficiency_ratio` default-value tests.
+`test_max_portfolio_override` callsite migrated from nested
+(`cfg.max_portfolio.trailing.crypto`) to flat
+(`cfg.max_portfolio.trailing_crypto`).
+
+### Phase 1c — COMPLETE ✓ (17/17 DTOs consolidated)
 
 ### Phase 1c — pending: DTOs with colliding structure (design decisions required)
 
