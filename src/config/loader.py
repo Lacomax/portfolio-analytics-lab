@@ -53,7 +53,7 @@ from .dataclasses import (
     OvernightStockConfig,
     PathsConfig,
     PortfolioExitOverrides,
-    PositionConfig,
+    PositionLimits,
     RateLimitConfig,
     RegimeConfig,
     RiskConfig,
@@ -257,9 +257,9 @@ class Config:
         return self._loaded
 
     @property
-    def positions(self) -> PositionConfig:
+    def positions(self) -> PositionLimits:
         p = self._raw.get("positions", {})
-        return PositionConfig(
+        return PositionLimits(
             # 2026-01-31: Fixed defaults to match config.yaml
             max_total=p.get("max_total", 12),  # Was 5, config.yaml says 12
             max_stocks=p.get("max_stocks", 9),  # Was 3, config.yaml says 9

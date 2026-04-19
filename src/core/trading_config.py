@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.dataclasses import (
     AutoBlacklistConfig,
+    CarverConfig,
     CfdLimits,
     CooldownConfig,
     CryptoConfig,
@@ -32,21 +33,24 @@ from src.config.dataclasses import (
     MaxEntryConfig,
     MetFuturesLimits,
     PortfolioExitOverrides,
+    PositionLimits,
     RiskConfig,
     ScanMarkets,
     SectorLimitsConfig,
     SignalAwareTrailingConfig,
     SignalAwareTrailingV2Config,
+    SmartConfig,
     USStocksConfig,
     VixThresholdsConfig,
 )
 from src.core.commission import CommissionSchedule
 
-# Re-export consolidated config DTOs (v3.132.0 Phase 1a+1b+1c). Satisfies
+# Re-export consolidated config DTOs (v3.132.0 Phase 1a+1b+1c+1d). Satisfies
 # mypy strict `implicit_reexport = False`; ruff's PLC0414 rejects `X as X`
 # aliases so we use `__all__` — the PEP-compliant alternative.
 __all__ = [
     "AutoBlacklistConfig",
+    "CarverConfig",
     "CfdLimits",
     "CommissionSchedule",
     "CooldownConfig",
@@ -59,82 +63,19 @@ __all__ = [
     "MaxEntryConfig",
     "MetFuturesLimits",
     "PortfolioExitOverrides",
+    "PositionLimits",
     "RiskConfig",
     "ScanMarkets",
     "SectorLimitsConfig",
     "SignalAwareTrailingConfig",
     "SignalAwareTrailingV2Config",
+    "SmartConfig",
     "USStocksConfig",
     "VixThresholdsConfig",
 ]
 
 if TYPE_CHECKING:
     from src.config import Config
-
-
-@dataclass(frozen=True)
-class PositionLimits:
-    """Position limits per portfolio."""
-
-    max_total: int = 12
-    max_stocks: int = 9
-    max_us_stocks: int = 2
-    max_international: int = 7
-    max_crypto: int = 0
-    max_crypto_weekend: int = 0
-    max_futures: int = 4
-    max_forex: int = 0
-    max_cfds: int = 3
-    max_position_pct: float = 15.0  # percentage (15 = 15%)
-    min_position_value: float = 200.0  # reject positions below this USD value
-    commission_threshold_pct: float = 1.5  # skip if round-trip commission > X% of value
-    min_profit_fee_ratio: float = 3.0  # skip if expected target profit < Nx round-trip commission
-    max_risk_at_stop_pct: float = 5.0  # skip if risk at stop > N% of equity
-
-
-@dataclass(frozen=True)
-class SmartConfig:
-    """SMART portfolio specific settings (A1-A5)."""
-
-    partial_exit_pct: float = 1.5  # CPCV 2026-02-18: lowered from 2.5
-    momentum_bars: int = 0  # A2: DISABLED
-    volume_multiplier: float = 1.3  # A3: Volume filter
-    max_hold_hours: int = 720  # A4: Time exit (v3.56.0: was 48)
-    min_partial_exit_shares: float = 0.01
-    partial_exit_fraction: float = 0.5
-    time_exit_min_profit_pct: float = 1.0
-    # A5: Dynamic sizing
-    dynamic_sizing_enabled: bool = False
-    score_size_excellent: int = 80
-    score_size_good: int = 60
-    score_size_fair: int = 40
-
-
-@dataclass(frozen=True)
-class CarverConfig:
-    """CARVER portfolio specific settings (volatility targeting + Kelly)."""
-
-    atr_risk_pct: float = 1.0  # Risk 1% per trade
-    atr_multiplier: float = 1.5  # Stop at 1.5x ATR
-    max_position_pct: float = 15.0  # Capped same as global (was 20%)
-    # Kelly
-    kelly_min_trades: int = 20
-    kelly_default_fraction: float = 0.02
-    kelly_max_fraction: float = 0.10  # CPCV 2026-02-13 rerun: Half-Kelly
-    # Transition multipliers
-    bull_early_mult: float = 1.0
-    bull_established_mult: float = 1.0
-    bull_late_mult: float = 0.5
-    bear_early_mult: float = 1.0
-    bear_established_mult: float = 1.0
-    bear_late_mult: float = 0.5
-    sideways_mult: float = 0.7
-    # Transition detection
-    early_transition_days: int = 5
-    late_bull_rsi: float = 70.0
-    late_bear_rsi: float = 30.0
-    late_bull_sma_extension: float = 1.05
-    late_bear_sma_extension: float = 0.95
 
 
 @dataclass(frozen=True)
@@ -655,13 +596,13 @@ class TradingConfig:
             kelly_min_trades=carver_raw.get("kelly_min_trades", 20),
             kelly_default_fraction=carver_raw.get("kelly_default_fraction", 0.02),
             kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.10),
-            bull_early_mult=carver_raw.get("bull_early_multiplier", 1.0),
-            bull_established_mult=carver_raw.get("bull_established_multiplier", 1.0),
-            bull_late_mult=carver_raw.get("bull_late_multiplier", 0.5),
-            bear_early_mult=carver_raw.get("bear_early_multiplier", 1.0),
-            bear_established_mult=carver_raw.get("bear_established_multiplier", 1.0),
-            bear_late_mult=carver_raw.get("bear_late_multiplier", 0.5),
-            sideways_mult=carver_raw.get("sideways_multiplier", 0.7),
+            bull_early_multiplier=carver_raw.get("bull_early_multiplier", 1.0),
+            bull_established_multiplier=carver_raw.get("bull_established_multiplier", 1.0),
+            bull_late_multiplier=carver_raw.get("bull_late_multiplier", 0.5),
+            bear_early_multiplier=carver_raw.get("bear_early_multiplier", 1.0),
+            bear_established_multiplier=carver_raw.get("bear_established_multiplier", 1.0),
+            bear_late_multiplier=carver_raw.get("bear_late_multiplier", 0.5),
+            sideways_multiplier=carver_raw.get("sideways_multiplier", 0.7),
             early_transition_days=carver_raw.get("early_transition_days", 5),
             late_bull_rsi=carver_raw.get("late_bull_rsi", 70.0),
             late_bear_rsi=carver_raw.get("late_bear_rsi", 30.0),

@@ -302,12 +302,12 @@ def get_transition_multiplier(
     """
     carver = config.carver
     multipliers = {
-        "BULL_EARLY": carver.bull_early_mult,
-        "BULL_ESTABLISHED": carver.bull_established_mult,
-        "BULL_LATE": carver.bull_late_mult,
-        "BEAR_EARLY": carver.bear_early_mult,
-        "BEAR_ESTABLISHED": carver.bear_established_mult,
-        "BEAR_LATE": carver.bear_late_mult,
-        "SIDEWAYS": carver.sideways_mult,
+        "BULL_EARLY": carver.bull_early_multiplier,
+        "BULL_ESTABLISHED": carver.bull_established_multiplier,
+        "BULL_LATE": carver.bull_late_multiplier,
+        "BEAR_EARLY": carver.bear_early_multiplier,
+        "BEAR_ESTABLISHED": carver.bear_established_multiplier,
+        "BEAR_LATE": carver.bear_late_multiplier,
+        "SIDEWAYS": carver.sideways_multiplier,
     }
     return multipliers.get(transition_state, 1.0)

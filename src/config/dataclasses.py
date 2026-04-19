@@ -12,22 +12,32 @@ from pathlib import Path
 # =============================================================================
 
 
-@dataclass
-class PositionConfig:
-    max_total: int
-    max_stocks: int
-    max_crypto: int
-    max_position_pct: float
+@dataclass(frozen=True)
+class PositionLimits:
+    """Position limits per portfolio.
+
+    Consolidated in v3.132.8 (renamed from PositionConfig). Defaults added
+    for ad-hoc construction (tests / optimizers).
+    """
+
+    max_total: int = 12
+    max_stocks: int = 9
     max_us_stocks: int = 2
     max_international: int = 7
+    max_crypto: int = 0
     max_crypto_weekend: int = 0
     max_futures: int = 4
     max_forex: int = 0
     max_cfds: int = 3
+    max_position_pct: float = 15.0  # percentage (15 = 15%)
     min_position_value: float = 200.0
     commission_threshold_pct: float = 1.5
     min_profit_fee_ratio: float = 3.0
     max_risk_at_stop_pct: float = 5.0
+
+
+# Backward-compat alias (deprecated — use PositionLimits)
+PositionConfig = PositionLimits
 
 
 @dataclass(frozen=True)
@@ -303,9 +313,13 @@ class OvernightHoldingConfig:
 # =============================================================================
 
 
-@dataclass
+@dataclass(frozen=True)
 class SmartConfig:
-    """SMART portfolio settings (A1-A5 advanced trading features)."""
+    """SMART portfolio settings (A1-A5 advanced trading features).
+
+    Consolidated in v3.132.8: single frozen definition. Structurally
+    identical across both config systems pre-consolidation.
+    """
 
     partial_exit_pct: float = 1.5  # CPCV 2026-02-18: lowered from 2.5
     momentum_bars: int = 0  # A2: DISABLED (late entries miss moves)
@@ -325,19 +339,26 @@ class SmartConfig:
 # =============================================================================
 
 
-@dataclass
+@dataclass(frozen=True)
 class CarverConfig:
-    """CARVER portfolio settings (Volatility Targeting + Kelly + Transitions)."""
+    """CARVER portfolio settings (Volatility Targeting + Kelly + Transitions).
+
+    Consolidated in v3.132.8. Unified field naming to the `_multiplier`
+    form (longer, matches YAML keys exactly). `max_position_pct` is now
+    in whole-percentage form (`15.0` = 15%) matching PositionLimits and
+    YAML. Field renames applied to 7 callsites in `src/core/position_sizer.py`
+    and 1 test.
+    """
 
     # ATR-based position sizing
     atr_risk_pct: float = 1.0  # Risk 1% of equity per trade
     atr_multiplier: float = 1.5  # Stop at 1.5x ATR distance
-    max_position_pct: float = 0.15  # Capped same as global (was 0.2)
+    max_position_pct: float = 15.0  # percentage (15 = 15%), capped same as global
     # Half-Kelly criterion
     kelly_min_trades: int = 20  # Minimum trades before using Kelly
     kelly_default_fraction: float = 0.02  # Default 2% if not enough trades
     kelly_max_fraction: float = 0.10  # CPCV 2026-02-13 rerun: Half-Kelly optimal
-    # Transition state multipliers
+    # Transition state multipliers (matches YAML: bull_early_multiplier, etc.)
     bull_early_multiplier: float = 1.0
     bull_established_multiplier: float = 1.0
     bull_late_multiplier: float = 0.5

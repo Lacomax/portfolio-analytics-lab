@@ -5,6 +5,55 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.8 (2026-04-19) — Consolidate 3 surfaced duplicates (PositionLimits, SmartConfig, CarverConfig)
+
+Closes the 3 DTO duplicates surfaced during Phase 1c cleanup inventory.
+Applies the same Phase 1b/1c pattern (canonical in dataclasses.py,
+re-import from trading_config.py, backward-compat alias where needed).
+
+### PositionConfig → PositionLimits (Phase 1b-style rename)
+
+- Canonical: `PositionLimits` (trading_config's name — more descriptive
+  than `PositionConfig`; matches existing production callsites).
+- Alias: `PositionConfig = PositionLimits` for one release.
+- `src/config/loader.py::positions` property: type hint migrated.
+
+### SmartConfig (Phase 1a-style frozen merge)
+
+Structurally identical across both sides. Simply made frozen and
+re-imported from dataclasses. Zero callsite changes.
+
+### CarverConfig (Phase 1c-style structural collision)
+
+Two differences resolved in favor of the **longer name / YAML-matching**
+form:
+- `bull_early_mult` / `bear_late_mult` / `sideways_mult` (short) →
+  `bull_early_multiplier` / `bear_late_multiplier` / `sideways_multiplier`
+  (long). The long forms match the YAML keys exactly, eliminating the
+  `_multiplier` → `_mult` translation layer in `_from_raw_dict`.
+- `max_position_pct`: 0.15 (ratio) → 15.0 (percentage). Matches
+  PositionLimits and the YAML convention.
+
+**Callsite migration** (8 sites):
+- `src/core/position_sizer.py::get_transition_multiplier`: 7 field
+  reads from `carver.bull_early_mult` → `carver.bull_early_multiplier`.
+- `tests/test_core_position_sizer.py::test_custom_multipliers`: 2 kwargs.
+- `tests/test_core_trading_config.py`: 1 field read.
+- `src/core/trading_config.py::_from_raw_dict`: 7 kwargs in CarverConfig
+  construction simplified (now a 1-to-1 pass-through instead of rename).
+
+### Total DTOs consolidated: 20 (was 17)
+
+Phase 1a (5) + Phase 1b (6) + Phase 1c (6) + **Phase 1d (3)** = 20.
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (98 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,305 passed in 35.62s (no regressions)
+
+---
+
 ## v3.132.7 (2026-04-19) — AssetClass polymorphic enum (foundation for Task #5)
 
 Task #5 from the 2026-04-19 critique — "AssetClass polymorphic: eliminate

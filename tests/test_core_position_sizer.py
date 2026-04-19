@@ -288,8 +288,8 @@ class TestTransitionMultiplier:
     def test_custom_multipliers(self):
         config = make_config(
             carver=CarverConfig(
-                bull_early_mult=0.8,
-                sideways_mult=0.5,
+                bull_early_multiplier=0.8,
+                sideways_multiplier=0.5,
             )
         )
         assert get_transition_multiplier("BULL_EARLY", config) == 0.8

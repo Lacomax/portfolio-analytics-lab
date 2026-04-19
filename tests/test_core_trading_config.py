@@ -61,7 +61,7 @@ class TestTradingConfigDefaults:
         assert config.carver.kelly_min_trades == 20
         assert config.carver.kelly_default_fraction == 0.02
         assert config.carver.kelly_max_fraction == 0.10  # CPCV 2026-02-13 optimal
-        assert config.carver.sideways_mult == 0.7
+        assert config.carver.sideways_multiplier == 0.7
 
     def test_default_crypto_config(self):
         config = TradingConfig()
