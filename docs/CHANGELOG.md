@@ -5,6 +5,76 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.2 (2026-04-19) — Config trinity Phase 1c partial (3 of 6 structural collisions)
+
+Continues v3.132.1. Consolidates the 3 DTO pairs with clear design
+decisions; defers SignalAwareConfig (20+ production callsites);
+MaxConfig and RiskConfig remain undecided.
+
+### Structural consolidations (flat wins pattern)
+
+| DTO | Before | After |
+|-----|--------|-------|
+| `CooldownConfig` | `breakeven_range: list[float]` | `breakeven_range_low/high: float` pair |
+| `CryptoConfig` | nested `filters: CryptoFiltersConfig` | flat 9 fields (filter fields inlined + priority) |
+| `ExitConfig` | nested `trailing_stop: TrailingStopConfig` | flat `atr_trail_stock/crypto/leveraged` + tiered fields; `adaptive_atr` sub-config kept |
+
+All canonical classes are `@dataclass(frozen=True)` in
+`src/config/dataclasses.py`; `src/core/trading_config.py` re-imports.
+Total consolidated across Phases 1a+1b+1c: **15 DTOs** (5 + 6 + 4).
+`CryptoFiltersConfig` and `TrailingStopConfig` kept one release for
+backward compat (loader no longer constructs them).
+
+### YAML surface unchanged
+
+YAML keys (`cooldown.breakeven_range: [low, high]`, `crypto.filters.*`,
+`exit.trailing_stop.*`) remain as-is. Loader flattens on construction.
+Zero migration required for existing config.yaml files.
+
+### Parity tests adjusted
+
+- `TestCooldownConfigParity::test_breakeven_range_mapping` deleted
+  (obsolete — tested the exact divergence we just removed).
+- `TestCooldownConfigParity` class wholly deleted (same reason).
+- `test_crypto_filters_min_score` updated: `cfg.crypto.filters.X` →
+  `cfg.crypto.X` (flat access).
+- `test_crypto_override` updated similarly.
+- `test_exit_trailing_stop_stock/crypto/leveraged` updated:
+  `cfg.exit.trailing_stop.X` → `cfg.exit.atr_trail_X`.
+- `test_exit_trailing_stop_override` updated similarly.
+- `TestCryptoConfigParity.EXPECTED_TC_FIELDS` + `TestExitConfigParity`
+  extended with the new flat fields.
+- `TestFromConfigYamlValues::test_atr_trail_*` updated: both sides now
+  have flat field (no more translation needed).
+
+### Callsite update
+
+- `src/utils/automation.py:174`: log statement migrated from
+  `cfg.exit.trailing_stop.stock` to `cfg.exit.atr_trail_stock`.
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (97 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,408 passed in 37.15s (no regressions; 2 obsolete parity
+  tests removed)
+
+### Still pending
+
+- **SignalAwareConfig** (Phase 1c): V1+V2 combined → separate. Deferred:
+  ~20 production callsites (`exit_pipeline.py`, `unified_engine.py`,
+  tests). Needs dedicated session.
+- **MaxConfig** / **RiskConfig**: undecided design calls.
+  See `docs/plans/2026-04-19-config-consolidation.md`.
+
+### LOC impact this commit
+
+Code: net reduction ~40 LOC (3 class defs removed from trading_config,
+3 flat definitions in dataclasses). Aliases still carry a few lines
+each — final cleanup in Phase 1c closure.
+
+---
+
 ## v3.132.1 (2026-04-19) — Config trinity Phase 1b (6 name-collision consolidations)
 
 Continued from v3.132.0. Consolidates the 6 DTO pairs with identical

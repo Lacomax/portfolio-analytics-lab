@@ -84,12 +84,30 @@ class AdaptiveAtrConfig:
     low_vol_adjustment: float = 0.85
 
 
-@dataclass
+@dataclass(frozen=True)
 class ExitConfig:
-    breakeven_pct: float
-    trailing_stop: TrailingStopConfig
-    breakeven_buffer_multiplier: float = 1.2  # Buffer for dynamic breakeven
-    breakeven_ceiling_pct: float = 2.0  # Max breakeven threshold
+    """Exit parameters: ATR trailing multipliers, breakeven, tiered trailing.
+
+    Consolidated in v3.132.2: flat trailing fields (was nested under
+    `trailing_stop: TrailingStopConfig`). `adaptive_atr` kept as sub-config
+    — it is a cohesive feature set with 7 related parameters.
+    """
+
+    # ATR trailing multipliers (flat, was nested trailing_stop)
+    atr_trail_stock: float = 2.0  # CPCV 2026-02-13 converged
+    atr_trail_crypto: float = 2.0  # CPCV 2026-02-13 rerun
+    atr_trail_leveraged: float = 3.0
+    # Breakeven
+    breakeven_pct: float = 1.0  # CPCV 2026-02-13 converged
+    breakeven_buffer_multiplier: float = 1.2
+    breakeven_ceiling_pct: float = 2.0
+    # Tiered trailing
+    tiered_enabled: bool = True
+    tier1_profit_pct: float = 2.0
+    tier1_multiplier: float = 1.2
+    tier2_profit_pct: float = 4.0
+    tier2_multiplier: float = 0.85
+    # Adaptive ATR (sub-config: cohesive feature with 7 params)
     adaptive_atr: AdaptiveAtrConfig = field(default_factory=AdaptiveAtrConfig)
 
 
@@ -162,16 +180,25 @@ class CircuitBreakerConfig:
     var_multiplier: float = 2.0
 
 
-@dataclass
+@dataclass(frozen=True)
 class CooldownConfig:
-    """Smart cooldown system settings (Enhanced B2)."""
+    """Smart cooldown system settings (Enhanced B2).
+
+    Consolidated in v3.132.2: single frozen definition. breakeven_range
+    (list[float] pair) is now breakeven_range_low / breakeven_range_high
+    (two separate floats). YAML key stays `breakeven_range: [low, high]`
+    — loader parses the list into the pair at construction time. The
+    actual consumer (entry_pipeline.py) always reads .low/.high; the
+    list form was vestigial.
+    """
 
     enabled: bool = True
     consecutive_losses_threshold: int = 3
     min_loss_dollars: float = -3.0
     cooldown_duration_minutes: int = 30
     exclude_breakeven: bool = True
-    breakeven_range: list[float] = field(default_factory=lambda: [-0.50, 0.50])
+    breakeven_range_low: float = -0.50
+    breakeven_range_high: float = 0.50
     loss_window_hours: float = 4.0
 
 
@@ -521,12 +548,25 @@ class CryptoFiltersConfig:
     min_efficiency_ratio: float = 0.30
 
 
-@dataclass
+@dataclass(frozen=True)
 class CryptoConfig:
-    """Crypto evaluation settings."""
+    """Crypto evaluation settings.
+
+    Consolidated in v3.132.2: flat structure (filters inlined).
+    CryptoFiltersConfig kept for YAML-loading helper but no longer a
+    sub-config. Production code (entry_filters, backtests) always reads
+    the flat fields directly — the nested form was decorative.
+    """
 
     correlation_threshold: float = 0.90
     max_hold_hours: int = 96
+    # Filter fields (formerly nested under CryptoFiltersConfig)
+    min_score: int = 55
+    min_rr_ratio: float = 1.1
+    momentum_bars: int = 1
+    volume_multiplier: float = 1.3
+    use_regime_filter: bool = False
+    min_efficiency_ratio: float = 0.30
     priority: list[str] = field(
         default_factory=lambda: [
             "BTC-USD",
@@ -543,7 +583,6 @@ class CryptoConfig:
             "SUI-USD",
         ]
     )
-    filters: CryptoFiltersConfig = field(default_factory=CryptoFiltersConfig)
 
 
 @dataclass(frozen=True)

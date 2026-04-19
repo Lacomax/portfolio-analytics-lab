@@ -22,7 +22,10 @@ from typing import TYPE_CHECKING, Any
 from src.config.dataclasses import (
     AutoBlacklistConfig,
     CfdLimits,
+    CooldownConfig,
+    CryptoConfig,
     EntryThresholds,
+    ExitConfig,
     ForexLimits,
     MarketExitOverrides,
     MaxEntryConfig,
@@ -35,14 +38,17 @@ from src.config.dataclasses import (
 )
 from src.core.commission import CommissionSchedule
 
-# Re-export consolidated config DTOs (v3.132.0 Phase 1b). Satisfies mypy
-# strict `implicit_reexport = False`; ruff's PLC0414 rejects `X as X` aliases
-# so we use `__all__` — the PEP-compliant alternative.
+# Re-export consolidated config DTOs (v3.132.0 Phase 1a+1b+1c). Satisfies
+# mypy strict `implicit_reexport = False`; ruff's PLC0414 rejects `X as X`
+# aliases so we use `__all__` — the PEP-compliant alternative.
 __all__ = [
     "AutoBlacklistConfig",
     "CfdLimits",
     "CommissionSchedule",
+    "CooldownConfig",
+    "CryptoConfig",
     "EntryThresholds",
+    "ExitConfig",
     "ForexLimits",
     "MarketExitOverrides",
     "MaxEntryConfig",
@@ -76,26 +82,6 @@ class PositionLimits:
     commission_threshold_pct: float = 1.5  # skip if round-trip commission > X% of value
     min_profit_fee_ratio: float = 3.0  # skip if expected target profit < Nx round-trip commission
     max_risk_at_stop_pct: float = 5.0  # skip if risk at stop > N% of equity
-
-
-@dataclass(frozen=True)
-class ExitConfig:
-    """ATR trailing stop multipliers and breakeven settings."""
-
-    # ATR trailing multipliers
-    atr_trail_stock: float = 2.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
-    atr_trail_crypto: float = 2.0  # CPCV 2026-02-13 rerun: 4/5 converge
-    atr_trail_leveraged: float = 3.0
-    # Breakeven
-    breakeven_pct: float = 1.0  # CPCV 2026-02-13 converged: majority 3/5 (SMART/CARVER/MAX)
-    breakeven_buffer_multiplier: float = 1.2
-    breakeven_ceiling_pct: float = 2.0
-    # Tiered trailing
-    tiered_enabled: bool = True
-    tier1_profit_pct: float = 2.0
-    tier1_multiplier: float = 1.2
-    tier2_profit_pct: float = 4.0
-    tier2_multiplier: float = 0.85
 
 
 @dataclass(frozen=True)
@@ -141,34 +127,6 @@ class CarverConfig:
     late_bear_rsi: float = 30.0
     late_bull_sma_extension: float = 1.05
     late_bear_sma_extension: float = 0.95
-
-
-@dataclass(frozen=True)
-class CryptoConfig:
-    """Crypto-specific filter overrides."""
-
-    max_hold_hours: int = 96
-    correlation_threshold: float = 0.90
-    min_score: int = 55
-    min_rr_ratio: float = 1.1
-    momentum_bars: int = 1
-    volume_multiplier: float = 1.3
-    use_regime_filter: bool = False
-    min_efficiency_ratio: float = 0.30
-
-
-@dataclass(frozen=True)
-class CooldownConfig:
-    """Smart cooldown system."""
-
-    enabled: bool = True
-    consecutive_losses_threshold: int = 3
-    min_loss_dollars: float = -3.0
-    cooldown_duration_minutes: int = 30
-    exclude_breakeven: bool = True
-    breakeven_range_low: float = -0.50
-    breakeven_range_high: float = 0.50
-    loss_window_hours: float = 4.0  # Only count losses within this window
 
 
 @dataclass(frozen=True)

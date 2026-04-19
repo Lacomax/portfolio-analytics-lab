@@ -24,7 +24,6 @@ from .dataclasses import (
     ConstantsConfig,
     CooldownConfig,
     CryptoConfig,
-    CryptoFiltersConfig,
     CurrencyConfig,
     DaemonConfig,
     DataSourceConfig,
@@ -76,7 +75,6 @@ from .dataclasses import (
     SmartConfig,
     TelegramConfig,
     TimingConfig,
-    TrailingStopConfig,
     USStocksEntryConfig,
     VixThresholdsConfig,
 )
@@ -288,19 +286,28 @@ class Config:
 
     @property
     def exit(self) -> ExitConfig:
+        """Exit parameters (flat trailing, consolidated in v3.132.2).
+
+        YAML still uses nested `exit.trailing_stop: {stock, crypto, leveraged}`
+        — loader flattens at construction time. Tiered params come from
+        `exit.trailing_stop.tiered` (YAML key unchanged).
+        """
         e = self._raw.get("exit", {})
         ts = e.get("trailing_stop", {})
+        tiered = ts.get("tiered", {})
         aa = ts.get("adaptive", {})
         return ExitConfig(
+            atr_trail_stock=ts.get("stock", 2.0),  # CPCV converged
+            atr_trail_crypto=ts.get("crypto", 2.0),  # CPCV 2026-02-13 rerun
+            atr_trail_leveraged=ts.get("leveraged", 3.0),
             breakeven_pct=e.get("breakeven_pct", 1.0),
-            # CPCV 2026-02-13 converged: globals updated to majority consensus
-            trailing_stop=TrailingStopConfig(
-                stock=ts.get("stock", 2.0),  # CPCV converged: SMART/CARVER/MAX=2.0
-                crypto=ts.get("crypto", 2.0),  # CPCV 2026-02-13 rerun: 4/5 converge
-                leveraged=ts.get("leveraged", 3.0),
-            ),
             breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
             breakeven_ceiling_pct=e.get("breakeven_ceiling_pct", 2.0),
+            tiered_enabled=tiered.get("enabled", True),
+            tier1_profit_pct=tiered.get("tier1_profit_pct", 2.0),
+            tier1_multiplier=tiered.get("tier1_multiplier", 1.2),
+            tier2_profit_pct=tiered.get("tier2_profit_pct", 4.0),
+            tier2_multiplier=tiered.get("tier2_multiplier", 0.85),
             adaptive_atr=AdaptiveAtrConfig(
                 enabled=aa.get("enabled", True),
                 recent_window=aa.get("recent_window", 5),
@@ -904,13 +911,15 @@ class Config:
     def cooldown(self) -> CooldownConfig:
         """Smart cooldown system settings (Enhanced B2)."""
         c = self._raw.get("cooldown", {})
+        br = c.get("breakeven_range", [-0.50, 0.50])
         return CooldownConfig(
             enabled=c.get("enabled", True),
             consecutive_losses_threshold=c.get("consecutive_losses_threshold", 3),
             min_loss_dollars=c.get("min_loss_dollars", -3.0),
             cooldown_duration_minutes=c.get("cooldown_duration_minutes", 30),
             exclude_breakeven=c.get("exclude_breakeven", True),
-            breakeven_range=c.get("breakeven_range", [-0.50, 0.50]),
+            breakeven_range_low=br[0] if len(br) >= 2 else -0.50,
+            breakeven_range_high=br[1] if len(br) >= 2 else 0.50,
             loss_window_hours=c.get("loss_window_hours", 4.0),
         )
 
@@ -945,22 +954,23 @@ class Config:
 
     @property
     def crypto(self) -> CryptoConfig:
-        """Crypto evaluation settings."""
+        """Crypto evaluation settings (flat structure, consolidated in v3.132.2)."""
         cr = self._raw.get("crypto", {})
         f = cr.get("filters", {})
-        return CryptoConfig(
-            correlation_threshold=cr.get("correlation_threshold", 0.90),
-            max_hold_hours=cr.get("max_hold_hours", 96),
-            priority=cr.get("priority", None),  # Uses default list in __post_init__
-            filters=CryptoFiltersConfig(
-                min_score=f.get("min_score", 55),
-                min_rr_ratio=f.get("min_rr_ratio", 1.1),
-                momentum_bars=f.get("momentum_bars", 1),
-                volume_multiplier=f.get("volume_multiplier", 1.3),
-                use_regime_filter=f.get("use_regime_filter", False),
-                min_efficiency_ratio=f.get("min_efficiency_ratio", 0.30),
-            ),
-        )
+        kwargs: dict[str, Any] = {
+            "correlation_threshold": cr.get("correlation_threshold", 0.90),
+            "max_hold_hours": cr.get("max_hold_hours", 96),
+            "min_score": f.get("min_score", 55),
+            "min_rr_ratio": f.get("min_rr_ratio", 1.1),
+            "momentum_bars": f.get("momentum_bars", 1),
+            "volume_multiplier": f.get("volume_multiplier", 1.3),
+            "use_regime_filter": f.get("use_regime_filter", False),
+            "min_efficiency_ratio": f.get("min_efficiency_ratio", 0.30),
+        }
+        priority_val = cr.get("priority")
+        if priority_val is not None:
+            kwargs["priority"] = priority_val
+        return CryptoConfig(**kwargs)
 
     @property
     def score_thresholds(self) -> ScoreThresholdsConfig:

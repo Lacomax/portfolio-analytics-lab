@@ -114,6 +114,8 @@ class TestExitConfigParity:
     # ExitConfig(cfg) has breakeven_pct, trailing_stop (sub-dataclass), breakeven_buffer, etc.
     # ExitConfig(tc) flattens those into atr_trail_stock/crypto/leveraged + breakeven_* + tiered_*
 
+    # v3.132.2: ExitConfig consolidated — cfg.ExitConfig IS tc.ExitConfig.
+    # Flat trailing + breakeven + tiered + adaptive_atr sub-config.
     EXPECTED_TC_FIELDS = {
         "atr_trail_stock",
         "atr_trail_crypto",
@@ -126,6 +128,7 @@ class TestExitConfigParity:
         "tier1_multiplier",
         "tier2_profit_pct",
         "tier2_multiplier",
+        "adaptive_atr",  # sub-config (cohesive feature with 7 params)
     }
 
     def test_all_expected_fields_exist(self):
@@ -219,40 +222,12 @@ class TestCarverConfigParity:
 
 
 # =============================================================================
-# 5.  CooldownConfig parity
+# 5.  CooldownConfig — consolidated in v3.132.2 (see commit d9f61f0+).
+#     cfg.CooldownConfig IS tc.CooldownConfig (same object).
+#     Original test verified the cfg.breakeven_range(list) vs
+#     tc.breakeven_range_low/high(pair) divergence — now the pair is
+#     canonical on both sides, so the parity test is obsolete.
 # =============================================================================
-
-
-class TestCooldownConfigParity:
-    """CooldownConfig fields must match between both config systems.
-
-    Note: src/config uses breakeven_range (list), trading_config splits into
-    breakeven_range_low and breakeven_range_high.
-    """
-
-    CFG_FIELDS = _field_names(cfg_module.CooldownConfig)
-    TC_FIELDS = _field_names(tc_module.CooldownConfig)
-
-    # breakeven_range in cfg -> breakeven_range_low + breakeven_range_high in tc
-    SHARED_FIELDS = {
-        "enabled",
-        "consecutive_losses_threshold",
-        "min_loss_dollars",
-        "cooldown_duration_minutes",
-        "exclude_breakeven",
-    }
-
-    def test_shared_fields_present_in_both(self):
-        """Shared scalar fields exist in both config systems."""
-        for f in self.SHARED_FIELDS:
-            assert f in self.CFG_FIELDS, f"CooldownConfig (src/config) missing '{f}'"
-            assert f in self.TC_FIELDS, f"CooldownConfig (trading_config) missing '{f}'"
-
-    def test_breakeven_range_mapping(self):
-        """cfg.breakeven_range -> tc.breakeven_range_low + tc.breakeven_range_high."""
-        assert "breakeven_range" in self.CFG_FIELDS
-        assert "breakeven_range_low" in self.TC_FIELDS
-        assert "breakeven_range_high" in self.TC_FIELDS
 
 
 # =============================================================================
@@ -268,6 +243,8 @@ class TestCryptoConfigParity:
     # The trading_config CryptoConfig flattens correlation_threshold,
     # max_hold_hours (from CryptoConfig top-level) and filter fields
     # (from CryptoFiltersConfig).
+    # v3.132.2: CryptoConfig consolidated — cfg.CryptoConfig IS tc.CryptoConfig
+    # (same object). Flat structure adopted; 'priority' added alongside filter fields.
     EXPECTED_TC_FIELDS = {
         "max_hold_hours",
         "correlation_threshold",
@@ -277,6 +254,7 @@ class TestCryptoConfigParity:
         "volume_multiplier",
         "use_regime_filter",
         "min_efficiency_ratio",
+        "priority",
     }
 
     def test_all_expected_fields(self):
@@ -518,13 +496,14 @@ class TestFromConfigYamlValues:
     # -- Exit config --
 
     def test_atr_trail_stock(self, trading_config, app_config):
-        assert trading_config.exit.atr_trail_stock == app_config.exit.trailing_stop.stock
+        # v3.132.2: consolidated — both sides have flat atr_trail_stock
+        assert trading_config.exit.atr_trail_stock == app_config.exit.atr_trail_stock
 
     def test_atr_trail_crypto(self, trading_config, app_config):
-        assert trading_config.exit.atr_trail_crypto == app_config.exit.trailing_stop.crypto
+        assert trading_config.exit.atr_trail_crypto == app_config.exit.atr_trail_crypto
 
     def test_atr_trail_leveraged(self, trading_config, app_config):
-        assert trading_config.exit.atr_trail_leveraged == app_config.exit.trailing_stop.leveraged
+        assert trading_config.exit.atr_trail_leveraged == app_config.exit.atr_trail_leveraged
 
     def test_breakeven_pct(self, trading_config, app_config):
         assert trading_config.exit.breakeven_pct == app_config.exit.breakeven_pct

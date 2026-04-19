@@ -171,7 +171,7 @@ class ConfigWatcher:
             # Log key values for verification
             logger.info(f"  - max_positions: {cfg.positions.max_total}")
             logger.info(f"  - breakeven_pct: {cfg.exit.breakeven_pct}")
-            logger.info(f"  - trailing_stop.stock: {cfg.exit.trailing_stop.stock}")
+            logger.info(f"  - atr_trail_stock: {cfg.exit.atr_trail_stock}")
 
         except Exception as e:
             logger.error(f"Failed to reload config: {e}")

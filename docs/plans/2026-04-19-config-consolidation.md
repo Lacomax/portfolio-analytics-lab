@@ -71,7 +71,46 @@ drop (Phase 1c cleanup) the delta will become strongly negative.
 
 ### Phase 1b — DONE ✓
 
-### Phase 1c — pending: DTOs with colliding structure (design decisions required)
+### 2026-04-19 — Phase 1c partial: 3 structural-collision DTOs consolidated
+
+User decision on 4 pairs of structural collisions; 3 executed this session
+(SignalAwareConfig deferred — 20+ production callsites make it a dedicated
+session). Remaining 2 (MaxConfig, RiskConfig) stay UNDECIDED pending
+design call.
+
+| DTO | Decision | Executed |
+|-----|----------|----------|
+| `CooldownConfig` | pair (low/high) over list | ✓ |
+| `CryptoConfig` | flat (filter fields inlined) | ✓ |
+| `ExitConfig` | flat trailing (atr_trail_*) over nested | ✓ |
+| `SignalAwareConfig` | separate (V1/V2 separate DTOs) | ⏸ deferred |
+| `MaxConfig` | flat vs nested sub-configs | ⏸ undecided |
+| `RiskConfig` | flat entry-merge vs keep separate | ⏸ undecided |
+
+**Executed canonical structures** (all `@dataclass(frozen=True)` in
+`src/config/dataclasses.py`):
+
+- `CooldownConfig`: `breakeven_range_low/high: float` (was `breakeven_range: list[float]`).
+  YAML key unchanged (`breakeven_range: [low, high]`); loader splits.
+- `CryptoConfig`: 9 fields flat (correlation_threshold, max_hold_hours,
+  min_score, min_rr_ratio, momentum_bars, volume_multiplier,
+  use_regime_filter, min_efficiency_ratio, priority). No more nested
+  `filters: CryptoFiltersConfig`. YAML key unchanged (filters nested);
+  loader flattens.
+- `ExitConfig`: flat `atr_trail_stock/crypto/leveraged` (was nested
+  `trailing_stop: TrailingStopConfig`) + tiered fields added +
+  `adaptive_atr: AdaptiveAtrConfig` kept as sub-config (cohesive 7-param
+  feature). YAML key unchanged; loader flattens trailing_stop.
+
+**LOC impact**: combined with the parity-test cleanup —
+`test_breakeven_range_mapping` deleted (obsolete divergence test),
+`test_crypto_filters_min_score` updated to flat access,
+`test_exit_trailing_stop_*` updated to `atr_trail_*`.
+
+Dead classes: `CryptoFiltersConfig` kept for one release (Backward
+compat; loader no longer uses it). `TrailingStopConfig` kept likewise.
+
+### Phase 1c — remaining (still pending)
 
 ### Phase 1c — pending: DTOs with colliding structure (design decisions required)
 

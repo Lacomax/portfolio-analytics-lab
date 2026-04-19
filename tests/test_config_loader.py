@@ -238,16 +238,16 @@ class TestConfigDefaults:
         assert self.cfg.exit.breakeven_pct == 1.0
 
     def test_exit_trailing_stop_stock(self):
-        """CPCV 2026-02-13: converged to 2.0 (SMART/CARVER/MAX consensus)."""
-        assert self.cfg.exit.trailing_stop.stock == 2.0
+        """CPCV 2026-02-13: converged to 2.0. v3.132.2: flat field."""
+        assert self.cfg.exit.atr_trail_stock == 2.0
 
     def test_exit_trailing_stop_crypto(self):
-        """CPCV 2026-02-13: converged to 2.0 (4/5 portfolios)."""
-        assert self.cfg.exit.trailing_stop.crypto == 2.0
+        """CPCV 2026-02-13: converged to 2.0. v3.132.2: flat field."""
+        assert self.cfg.exit.atr_trail_crypto == 2.0
 
     def test_exit_trailing_stop_leveraged(self):
-        """Was 2.5 in some versions, config.yaml says 3.0."""
-        assert self.cfg.exit.trailing_stop.leveraged == 3.0
+        """config.yaml: 3.0. v3.132.2: flat field."""
+        assert self.cfg.exit.atr_trail_leveraged == 3.0
 
     def test_exit_breakeven_buffer_multiplier(self):
         assert self.cfg.exit.breakeven_buffer_multiplier == 1.2
@@ -317,7 +317,8 @@ class TestConfigDefaults:
         assert self.cfg.crypto.max_hold_hours == 96
 
     def test_crypto_filters_min_score(self):
-        assert self.cfg.crypto.filters.min_score == 55
+        # v3.132.2: CryptoConfig flattened — filter fields now direct on crypto.
+        assert self.cfg.crypto.min_score == 55
 
     # -- VIX thresholds ------------------------------------------------------
     def test_vix_thresholds_ascending(self):
@@ -415,12 +416,13 @@ class TestConfigOverrides:
         assert cfg.positions.max_stocks == 9
 
     def test_exit_trailing_stop_override(self):
+        # v3.132.2: YAML key still nested trailing_stop, loader flattens.
         cfg = _config_from_dict(
             {"exit": {"trailing_stop": {"stock": 3.5, "crypto": 2.5, "leveraged": 4.0}}}
         )
-        assert cfg.exit.trailing_stop.stock == 3.5
-        assert cfg.exit.trailing_stop.crypto == 2.5
-        assert cfg.exit.trailing_stop.leveraged == 4.0
+        assert cfg.exit.atr_trail_stock == 3.5
+        assert cfg.exit.atr_trail_crypto == 2.5
+        assert cfg.exit.atr_trail_leveraged == 4.0
 
     def test_exit_breakeven_pct_override(self):
         cfg = _config_from_dict({"exit": {"breakeven_pct": 0.75}})
@@ -523,11 +525,12 @@ class TestConfigOverrides:
         assert cfg.vix_thresholds.panic == 40.0
 
     def test_crypto_override(self):
+        # v3.132.2: YAML key still "filters" (nested), but loader flattens into CryptoConfig.
         cfg = _config_from_dict(
             {"crypto": {"correlation_threshold": 0.85, "filters": {"min_score": 60}}}
         )
         assert cfg.crypto.correlation_threshold == 0.85
-        assert cfg.crypto.filters.min_score == 60
+        assert cfg.crypto.min_score == 60
 
     def test_futures_override(self):
         cfg = _config_from_dict(
