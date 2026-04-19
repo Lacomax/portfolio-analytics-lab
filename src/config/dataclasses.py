@@ -46,12 +46,6 @@ class AutoBlacklistConfig:
     cooldown_hours: float = 168.0  # 1 week
 
 
-@dataclass
-class EntryThresholds:
-    min_quality: str
-    min_score: int
-
-
 @dataclass(frozen=True)
 class SectorLimitsConfig:
     """Sector and asset-type position limits (CONSERVATIVE portfolio).
@@ -335,9 +329,12 @@ class CarverConfig:
 # =============================================================================
 
 
-@dataclass
-class MaxEntryAssetConfig:
-    """MAX portfolio entry thresholds for a single asset class."""
+@dataclass(frozen=True)
+class MaxEntryConfig:
+    """MAX portfolio entry thresholds for a single asset class.
+
+    Consolidated in v4.0.0 from MaxEntryAssetConfig (alias below).
+    """
 
     min_quality: str = "GOOD"
     min_score: int = 45  # Staged CPCV 2026-02-16
@@ -346,6 +343,10 @@ class MaxEntryAssetConfig:
     rr_normal_vol: float = 1.7  # CPCV 2026-02-14
     rr_low_vol: float = 1.2
     min_rr_ratio: float = 1.2
+
+
+# Backward-compat alias (deprecated — use MaxEntryConfig)
+MaxEntryAssetConfig = MaxEntryConfig
 
 
 @dataclass
@@ -545,13 +546,20 @@ class CryptoConfig:
     filters: CryptoFiltersConfig = field(default_factory=CryptoFiltersConfig)
 
 
-@dataclass
-class USStocksEntryConfig:
-    """US stocks stricter entry filters."""
+@dataclass(frozen=True)
+class USStocksConfig:
+    """US stocks stricter entry filters (due to poor 23.5% WR).
+
+    Consolidated in v4.0.0 from USStocksEntryConfig (alias below).
+    """
 
     min_score: int = 50
     min_efficiency_ratio: float = 0.20
     require_sector_regime: bool = True
+
+
+# Backward-compat alias (deprecated — use USStocksConfig)
+USStocksEntryConfig = USStocksConfig
 
 
 # =============================================================================
@@ -559,9 +567,14 @@ class USStocksEntryConfig:
 # =============================================================================
 
 
-@dataclass
-class MetFuturesConfig:
-    """CME Micro Ether Futures (MET) settings."""
+@dataclass(frozen=True)
+class MetFuturesLimits:
+    """CME Micro Ether Futures (MET) settings.
+
+    Consolidated in v4.0.0 from MetFuturesConfig (alias below).
+    ``max_hold_hours`` carried here (was on parent ``FuturesConfig``)
+    so the trading engine can read it directly.
+    """
 
     enabled: bool = True
     multiplier: float = 0.1  # ETH per contract
@@ -569,6 +582,11 @@ class MetFuturesConfig:
     commission_per_contract: float = 0.25  # Per side commission
     commission_min: float = 0.50  # Minimum commission per order
     roll_days_before_expiry: int = 5  # Auto-roll N days before expiry
+    max_hold_hours: int = 720  # Time exit for non-crypto futures
+
+
+# Backward-compat alias (deprecated — use MetFuturesLimits)
+MetFuturesConfig = MetFuturesLimits
 
 
 @dataclass
@@ -580,9 +598,12 @@ class FuturesConfig:
     met: MetFuturesConfig = field(default_factory=MetFuturesConfig)
 
 
-@dataclass
-class ForexConfig:
-    """Forex configuration."""
+@dataclass(frozen=True)
+class ForexLimits:
+    """Forex configuration.
+
+    Consolidated in v4.0.0 from ForexConfig (alias below).
+    """
 
     mode: str = "paper"  # "paper" or "live"
     commission_bps: float = 0.20  # Basis points on notional
@@ -591,15 +612,26 @@ class ForexConfig:
     trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
 
 
-@dataclass
-class CfdConfig:
-    """CFD index configuration."""
+# Backward-compat alias (deprecated — use ForexLimits)
+ForexConfig = ForexLimits
+
+
+@dataclass(frozen=True)
+class CfdLimits:
+    """CFD index configuration.
+
+    Consolidated in v4.0.0 from CfdConfig (alias below).
+    """
 
     mode: str = "paper"  # "paper" or "live"
     max_hold_hours: int = 720  # Time exit for CFD positions (v3.56.0: was 48)
     margin_buffer: float = 1.2  # Buffer multiplier for margin
     trailing_atr_multiplier: float = 2.0  # ATR trailing stop multiplier
     max_notional_pct: float = 100.0  # Cap notional at 100% of equity
+
+
+# Backward-compat alias (deprecated — use CfdLimits)
+CfdConfig = CfdLimits
 
 
 # =============================================================================
@@ -1007,11 +1039,19 @@ class IBExecutorConfig:
 
 
 @dataclass(frozen=True)
-class EntryPortfolioConfig:
-    """Entry thresholds for a single portfolio."""
+class EntryThresholds:
+    """Entry score/quality thresholds for a single portfolio.
+
+    Consolidated in v4.0.0 from EntryPortfolioConfig (alias below).
+    F031: defaults aligned with YAML + production 45 (not the looser 40).
+    """
 
     min_quality: str = "GOOD"
     min_score: int = 45
+
+
+# Backward-compat alias (deprecated — use EntryThresholds)
+EntryPortfolioConfig = EntryThresholds
 
 
 @dataclass(frozen=True)

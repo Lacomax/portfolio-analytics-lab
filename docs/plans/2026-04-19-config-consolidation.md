@@ -33,22 +33,45 @@ Consolidated the **5 DTOs that were structurally identical** between
 by 5-line import block). Parity tests for these 5 classes still pass but
 now trivially — they compare the class to itself.
 
-### Phase 1b — pending: DTOs with identical structure but different names
+### 2026-04-19 — Phase 1b executed (6 name-collision pairs)
 
-Consolidable with a single rename + alias per pair, but requires touching
-≈15-30 call sites each. Best as single focused commits:
+Consolidated the 6 DTO pairs with identical structure but divergent names.
+All renamed to the canonical name in `src/config/dataclasses.py` as
+`@dataclass(frozen=True)`, with one-line module-level aliases preserving
+the deprecated name for backward compat:
 
-| Pair | Current names | Proposed canonical |
-|------|---------------|---------------------|
-| Entry thresholds | `EntryThresholds` (tc) / `EntryPortfolioConfig` (cfg) | `EntryThresholds` |
-| US stocks filter | `USStocksConfig` (tc) / `USStocksEntryConfig` (cfg) | `USStocksConfig` |
-| MET Futures     | `MetFuturesLimits` (tc) / `MetFuturesConfig` (cfg) | `MetFuturesLimits` (tc adds `max_hold_hours`) |
-| Forex           | `ForexLimits` (tc) / `ForexConfig` (cfg) | `ForexLimits` |
-| CFD index       | `CfdLimits` (tc) / `CfdConfig` (cfg) | `CfdLimits` |
-| MAX entry asset | `MaxEntryConfig` (tc) / `MaxEntryAssetConfig` (cfg) | `MaxEntryConfig` |
+| Canonical (new) | Deprecated alias | Rename pattern |
+|-----------------|------------------|----------------|
+| `EntryThresholds` | `EntryPortfolioConfig` | Also: dead `EntryThresholds` (required-all-args) deleted |
+| `USStocksConfig` | `USStocksEntryConfig` | |
+| `MetFuturesLimits` | `MetFuturesConfig` | `max_hold_hours` carried up from parent `FuturesConfig` |
+| `ForexLimits` | `ForexConfig` | |
+| `CfdLimits` | `CfdConfig` | |
+| `MaxEntryConfig` | `MaxEntryAssetConfig` | |
 
-For each: rename in `dataclasses.py`, add `OldName = NewName` alias for one
-release, update call sites, delete alias in release +1.
+`src/core/trading_config.py` now re-imports all 6 (plus the 5 from Phase
+1a = 11 total) via a single import block + explicit `__all__` to satisfy
+mypy strict `implicit_reexport = False` without triggering ruff
+PLC0414 on `X as X` aliases.
+
+`src/config/__init__.py` exports both canonical and alias names for one
+release. Phase 1c cleanup will delete the aliases.
+
+**Actions**:
+- `src/config/dataclasses.py`: 6 classes renamed + frozen + alias each.
+- `src/core/trading_config.py`: 6 definitions deleted, replaced by single
+  import block from `dataclasses` + `__all__` re-export.
+- `src/config/__init__.py`: 5 canonical names added to imports + `__all__`.
+- Checks clean: `mypy --strict` 0 errors (97 source files), `ruff check`
+  all passed, `pytest -q` 3,410 passed.
+
+**LOC impact** (this commit): +98 / -92 = **+6 LOC net**. Slight positive
+because 6 aliases (1 line each) + frozen docstrings. When the aliases
+drop (Phase 1c cleanup) the delta will become strongly negative.
+
+### Phase 1b — DONE ✓
+
+### Phase 1c — pending: DTOs with colliding structure (design decisions required)
 
 ### Phase 1c — pending: DTOs with colliding structure (design decisions required)
 

@@ -21,25 +21,41 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.dataclasses import (
     AutoBlacklistConfig,
+    CfdLimits,
+    EntryThresholds,
+    ForexLimits,
     MarketExitOverrides,
+    MaxEntryConfig,
+    MetFuturesLimits,
     PortfolioExitOverrides,
     ScanMarkets,
     SectorLimitsConfig,
+    USStocksConfig,
     VixThresholdsConfig,
 )
 from src.core.commission import CommissionSchedule
 
+# Re-export consolidated config DTOs (v3.132.0 Phase 1b). Satisfies mypy
+# strict `implicit_reexport = False`; ruff's PLC0414 rejects `X as X` aliases
+# so we use `__all__` — the PEP-compliant alternative.
+__all__ = [
+    "AutoBlacklistConfig",
+    "CfdLimits",
+    "CommissionSchedule",
+    "EntryThresholds",
+    "ForexLimits",
+    "MarketExitOverrides",
+    "MaxEntryConfig",
+    "MetFuturesLimits",
+    "PortfolioExitOverrides",
+    "ScanMarkets",
+    "SectorLimitsConfig",
+    "USStocksConfig",
+    "VixThresholdsConfig",
+]
+
 if TYPE_CHECKING:
     from src.config import Config
-
-
-@dataclass(frozen=True)
-class USStocksConfig:
-    """US stocks stricter entry filters (due to poor 23.5% WR)."""
-
-    min_score: int = 50
-    min_efficiency_ratio: float = 0.20
-    require_sector_regime: bool = True
 
 
 @dataclass(frozen=True)
@@ -60,17 +76,6 @@ class PositionLimits:
     commission_threshold_pct: float = 1.5  # skip if round-trip commission > X% of value
     min_profit_fee_ratio: float = 3.0  # skip if expected target profit < Nx round-trip commission
     max_risk_at_stop_pct: float = 5.0  # skip if risk at stop > N% of equity
-
-
-@dataclass(frozen=True)
-class EntryThresholds:
-    """Entry score/quality thresholds for a single portfolio."""
-
-    min_quality: str = "GOOD"
-    # F031: aligned with YAML + src/config/dataclasses.py EntryPortfolioConfig default.
-    # Any ad-hoc `EntryThresholds()` (tests, optimizers) now sees the production 45,
-    # not the looser 40.
-    min_score: int = 45
 
 
 @dataclass(frozen=True)
@@ -167,20 +172,6 @@ class CooldownConfig:
 
 
 @dataclass(frozen=True)
-class MaxEntryConfig:
-    """MAX portfolio entry thresholds per asset class."""
-
-    min_quality: str = "GOOD"
-    min_score: int = 45  # Staged CPCV 2026-02-16: all markets converge on 45
-    # Dynamic R:R based on volatility
-    dynamic_rr: bool = True
-    rr_high_vol: float = 2.0  # R:R when volatility HIGH
-    rr_normal_vol: float = 1.7  # CPCV 2026-02-14: raised from 1.5 (MAX crypto)
-    rr_low_vol: float = 1.2  # R:R when volatility LOW
-    min_rr_ratio: float = 1.2  # Absolute minimum (fallback)
-
-
-@dataclass(frozen=True)
 class MaxConfig:
     """MAX portfolio specific settings (CPCV-optimized parameters).
 
@@ -230,41 +221,6 @@ class MaxConfig:
 
     # Sizing (same as CARVER)
     use_carver_sizing: bool = True
-
-
-@dataclass(frozen=True)
-class MetFuturesLimits:
-    """CME Micro Ether Futures limits (frozen for trading engine)."""
-
-    enabled: bool = True
-    multiplier: float = 0.1  # ETH per contract
-    margin_per_contract: float = 500.0  # Approximate initial margin USD
-    commission_per_contract: float = 0.25  # Per side commission
-    commission_min: float = 0.50  # Minimum commission per order
-    roll_days_before_expiry: int = 5  # Auto-roll N days before expiry
-    max_hold_hours: int = 720  # Time exit for non-crypto futures (v3.56.0: was 48)
-
-
-@dataclass(frozen=True)
-class ForexLimits:
-    """Forex trading limits (frozen for trading engine)."""
-
-    mode: str = "paper"  # "paper" or "live"
-    commission_bps: float = 0.20
-    commission_min: float = 2.00
-    max_hold_hours: int = 720  # v3.56.0: was 48
-    trailing_atr_multiplier: float = 2.0
-
-
-@dataclass(frozen=True)
-class CfdLimits:
-    """CFD index trading limits (frozen for trading engine)."""
-
-    mode: str = "paper"  # "paper" or "live"
-    max_hold_hours: int = 720  # v3.56.0: was 48
-    margin_buffer: float = 1.2
-    trailing_atr_multiplier: float = 2.0
-    max_notional_pct: float = 100.0  # Cap notional at 100% of equity
 
 
 @dataclass(frozen=True)

@@ -27,6 +27,7 @@ from .dataclasses import (
     # Portfolio: CARVER
     CarverConfig,
     CfdConfig,
+    CfdLimits,
     CircuitBreakerConfig,
     CommissionRates,
     ConstantsConfig,
@@ -45,6 +46,7 @@ from .dataclasses import (
     ExcludedSymbolsConfig,
     ExitConfig,
     ForexConfig,
+    ForexLimits,
     FuturesConfig,
     # Market Data & IB
     IBDataSourceConfig,
@@ -59,6 +61,7 @@ from .dataclasses import (
     MaxConfig,
     # Portfolio: MAX
     MaxEntryAssetConfig,
+    MaxEntryConfig,
     MaxPartialExitConfig,
     MaxSizingConfig,
     MaxTieredAssetConfig,
@@ -67,6 +70,7 @@ from .dataclasses import (
     MaxTrailingConfig,
     # Futures / Forex / CFD
     MetFuturesConfig,
+    MetFuturesLimits,
     OvernightCryptoConfig,
     OvernightFlatPositionConfig,
     OvernightHoldingConfig,
@@ -103,6 +107,7 @@ from .dataclasses import (
     TimingConfig,
     # Exit & Trailing
     TrailingStopConfig,
+    USStocksConfig,
     USStocksEntryConfig,
     VixThresholdsConfig,
 )
@@ -134,6 +139,7 @@ __all__ = [
     "BacktestWalkForwardConfig",
     "CarverConfig",
     "CfdConfig",
+    "CfdLimits",
     "CircuitBreakerConfig",
     "CommissionRates",
     # Core
@@ -153,6 +159,7 @@ __all__ = [
     "ExcludedSymbolsConfig",
     "ExitConfig",
     "ForexConfig",
+    "ForexLimits",
     "FuturesConfig",
     "IBDataSourceConfig",
     "IBKRConfig",
@@ -163,6 +170,7 @@ __all__ = [
     "MaxBreakevenConfig",
     "MaxConfig",
     "MaxEntryAssetConfig",
+    "MaxEntryConfig",
     "MaxPartialExitConfig",
     "MaxSizingConfig",
     "MaxTieredAssetConfig",
@@ -170,6 +178,7 @@ __all__ = [
     "MaxTimeExitsConfig",
     "MaxTrailingConfig",
     "MetFuturesConfig",
+    "MetFuturesLimits",
     "OvernightCryptoConfig",
     "OvernightFlatPositionConfig",
     "OvernightHoldingConfig",
@@ -195,6 +204,7 @@ __all__ = [
     "TelegramConfig",
     "TimingConfig",
     "TrailingStopConfig",
+    "USStocksConfig",
     "USStocksEntryConfig",
     "VixThresholdsConfig",
     "get_config",

@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.132.1 (2026-04-19) — Config trinity Phase 1b (6 name-collision consolidations)
+
+Continued from v3.132.0. Consolidates the 6 DTO pairs with identical
+structure but divergent names. See
+`docs/plans/2026-04-19-config-consolidation.md` for the audit + plan.
+
+### Renames to canonical name (with backward-compat alias)
+
+| Canonical | Deprecated alias |
+|-----------|------------------|
+| `EntryThresholds` | `EntryPortfolioConfig` |
+| `USStocksConfig` | `USStocksEntryConfig` |
+| `MetFuturesLimits` | `MetFuturesConfig` (+ `max_hold_hours` field) |
+| `ForexLimits` | `ForexConfig` |
+| `CfdLimits` | `CfdConfig` |
+| `MaxEntryConfig` | `MaxEntryAssetConfig` |
+
+All canonical classes are `@dataclass(frozen=True)` in
+`src/config/dataclasses.py`. `src/core/trading_config.py` now re-imports
+all 11 consolidated DTOs (5 from Phase 1a + 6 from Phase 1b) via single
+import block + explicit `__all__` (satisfies mypy strict
+`implicit_reexport = False` without triggering ruff's PLC0414 on `X as X`
+aliases).
+
+### Dead code removed
+
+- `src/config/dataclasses.py`: `EntryThresholds` with required-all-args
+  (lines 46-48 pre-commit) was never instantiated with required args
+  anywhere in the codebase — deleted. Canonical `EntryThresholds` with
+  defaults now lives where `EntryPortfolioConfig` used to be.
+
+### Verify
+
+- `mypy --strict src/`: 0 errors (97 source files)
+- `ruff check src/`: all passed
+- `pytest -q`: 3,410 passed in 37.24s (no regressions)
+
+### LOC impact
+
++98 / -92 = **+6 LOC net in code** (aliases add 1 line each; frozen
+docstrings add ~5 lines each). The aliases will drop in Phase 1c cleanup,
+shifting the final delta strongly negative.
+
+---
+
 ## v3.132.0 (2026-04-19) — Config trinity Phase 1a + process rules (moratorium + post-mortem)
 
 Architectural self-review + first-step consolidation. See
