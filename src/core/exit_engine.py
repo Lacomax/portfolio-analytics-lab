@@ -28,13 +28,8 @@ Design:
 import math
 from datetime import UTC, datetime
 
+from src.core.asset_class import AssetClass
 from src.core.commission import calculate_commission
-from src.core.symbol_registry import (
-    is_crypto,
-    is_crypto_futures,
-    is_forex,
-    is_futures,
-)
 from src.core.trading_config import TradingConfig
 from src.core.types import ExitDecision, ExitReason, Position
 
@@ -113,10 +108,12 @@ def evaluate_exit(
         if stop_result:
             return stop_result
 
+    asset_class = AssetClass.for_symbol(sym)
+
     # --- 2. Time-based exit for crypto + crypto futures (ALL portfolios) ---
     crypto_max_hold = config.crypto.max_hold_hours
     if (
-        (is_crypto(sym) or is_crypto_futures(sym))
+        asset_class.is_crypto_like
         and crypto_max_hold > 0
         and _check_time_exit(
             position,
@@ -134,7 +131,7 @@ def evaluate_exit(
 
     # --- 2b. Time-based exit for forex (ALL portfolios) ---
     if (
-        is_forex(sym)
+        asset_class == AssetClass.FOREX
         and config.forex.max_hold_hours > 0
         and _check_time_exit(
             position, config.forex.max_hold_hours, now, current_bar, bar_size_hours
@@ -147,7 +144,7 @@ def evaluate_exit(
         )
 
     # --- 2c. Time-based exit for non-crypto futures (config-driven) ---
-    if is_futures(sym) and not is_crypto_futures(sym):
+    if asset_class == AssetClass.FUTURES:
         futures_max_hold = config.met_futures.max_hold_hours
         if _check_time_exit(position, futures_max_hold, now, current_bar, bar_size_hours):
             return ExitDecision(
@@ -236,8 +233,9 @@ def check_smart_partial_exit(
     # Portfolio-aware threshold and fraction
     pf = portfolio_name.upper()
 
+    pos_asset_class = AssetClass.for_symbol(position.symbol)
     if pf == "MAX":
-        if is_crypto(position.symbol) or is_crypto_futures(position.symbol):
+        if pos_asset_class.is_crypto_like:
             threshold = config.max_portfolio.partial_exit_crypto_pct
         else:
             threshold = config.max_portfolio.partial_exit_stock_pct
@@ -250,7 +248,7 @@ def check_smart_partial_exit(
     if pnl_pct >= threshold:
         shares_to_close = position.shares * exit_fraction
         # L4 fix: Integer shares for non-crypto instruments
-        if not (is_crypto(position.symbol) or is_crypto_futures(position.symbol)):
+        if not pos_asset_class.is_crypto_like:
             shares_to_close = int(shares_to_close)
             if shares_to_close < 1:
                 return ExitDecision(should_exit=False)

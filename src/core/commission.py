@@ -17,14 +17,11 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 
+from src.core.asset_class import AssetClass
 from src.core.symbol_registry import (
     get_cfd_spec,
     get_contract_spec,
     get_forex_spec,
-    is_cfd_index,
-    is_crypto,
-    is_forex,
-    is_futures,
     is_leveraged_etf,
 )
 
@@ -179,8 +176,10 @@ def calculate_commission(
     else:
         size_ratio = value / schedule.typical_trade_size
 
-    if is_futures(symbol):
-        # All futures: flat per-contract commission from registry
+    asset_class = AssetClass.for_symbol(symbol)
+
+    # Futures (including crypto futures): flat per-contract from registry
+    if asset_class in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
         spec = get_contract_spec(symbol)
         if spec and spec.commission_per_side is not None:
             comm = shares * spec.commission_per_side
@@ -188,13 +187,12 @@ def calculate_commission(
                 spec.commission_min if spec.commission_min is not None else spec.commission_per_side
             )
             return max(comm_floor, comm)
-        # Fallback for unknown futures (shouldn't happen with registry)
         from src.core.trading_config import MetFuturesLimits
 
         met = MetFuturesLimits()
         return max(met.commission_min, shares * met.commission_per_contract)
 
-    if is_forex(symbol):
+    if asset_class == AssetClass.FOREX:
         # Forex: basis-point commission on notional value
         forex_spec = get_forex_spec(symbol)
         if (
@@ -206,15 +204,15 @@ def calculate_commission(
             return max(forex_spec.commission_min, comm)
         return max(2.00, value * 0.00002)  # fallback: 0.20 bps, $2 min
 
-    if is_cfd_index(symbol):
+    if asset_class == AssetClass.CFD_INDEX:
         # CFD indices: spread-based cost (no explicit IBKR commission)
         cfd_spec = get_cfd_spec(symbol)
         if cfd_spec and cfd_spec.spread_bps is not None:
             return value * (cfd_spec.spread_bps / 10000)
         return value * 0.0001  # fallback: 1 bps
 
-    if is_crypto(symbol):
-        # Crypto: flat percentage
+    if asset_class == AssetClass.CRYPTO:
+        # Spot crypto: flat percentage (crypto futures handled above)
         cfg = schedule.crypto
         if cfg.rate_pct > 0:
             return max(cfg.min_usd, value * cfg.rate_pct)
@@ -381,13 +379,14 @@ def calculate_overnight_fee(
     if nights <= 0 or notional_value <= 0:
         return 0.0
 
-    if is_futures(symbol):
+    asset_class = AssetClass.for_symbol(symbol)
+    if asset_class in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
         bps = futures_bps
-    elif is_forex(symbol):
+    elif asset_class == AssetClass.FOREX:
         bps = forex_bps
-    elif is_cfd_index(symbol):
+    elif asset_class == AssetClass.CFD_INDEX:
         bps = cfd_bps
-    elif is_crypto(symbol):
+    elif asset_class == AssetClass.CRYPTO:
         bps = crypto_bps
     else:
         bps = stocks_bps
