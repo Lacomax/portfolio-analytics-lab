@@ -43,9 +43,9 @@ from src.core import (
     can_enter_max,
     can_enter_smart,
     get_transition_multiplier,
-    is_crypto,
     is_leveraged_etf,
 )
+from src.core.asset_class import AssetClass
 from src.core.entry_filters import EntryDecision
 from src.core.position_sizer import (
     calculate_cfd_size,
@@ -58,10 +58,6 @@ from src.core.symbol_registry import (
     get_forex_spec,
     get_fx_rate,
     get_price_in_usd,
-    is_cfd_index,
-    is_crypto_futures,
-    is_forex,
-    is_futures,
 )
 from src.paper_trading.constants import (
     MAX_CRYPTO_DYNAMIC_RR,
@@ -355,10 +351,10 @@ class EntryPipeline:
         # entry also checks is_market_open() and live price availability.
         # CFDs are NOT exempt: they follow underlying exchange hours
         # (e.g., IBJP225-CFD follows TSE 09:00-15:00 JST). Bug fix v3.55.2.
-        from src.core.symbol_registry import is_forex, is_futures
-
-        _eod_exempt = (
-            is_crypto(symbol) or is_crypto_futures(symbol) or is_futures(symbol) or is_forex(symbol)
+        _eod_asset = AssetClass.for_symbol(symbol)
+        _eod_exempt = _eod_asset.is_crypto_like or _eod_asset in (
+            AssetClass.FUTURES,
+            AssetClass.FOREX,
         )
         if not _eod_exempt:
             # Market-open guard (catches weekends, after-hours, holidays)
@@ -410,16 +406,17 @@ class EntryPipeline:
         # Then adds minimum commission to get total floor.
         price = signal.get("entry_price", signal.get("price", 0))
         if price > 0:
-            is_crypto_sym = is_crypto(symbol)
+            cash_asset = AssetClass.for_symbol(symbol)
+            is_crypto_sym = cash_asset == AssetClass.CRYPTO
             price_usd = get_price_in_usd(price, symbol)
-            if is_cfd_index(symbol):
+            if cash_asset == AssetClass.CFD_INDEX:
                 # CFDs: only need margin deposit, not full notional
                 _cfd = get_cfd_spec(symbol)
                 margin_pct = _cfd.margin_pct if _cfd and _cfd.margin_pct is not None else 5.0
                 min_cost = price_usd * (margin_pct / 100)
-            elif is_futures(symbol):
+            elif cash_asset in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
                 # Futures: fixed margin per contract
-                if is_crypto_futures(symbol):
+                if cash_asset == AssetClass.CRYPTO_FUTURES:
                     min_cost = self.config.met_futures.margin_per_contract
                 else:
                     _fspec = get_contract_spec(symbol)
@@ -428,7 +425,7 @@ class EntryPipeline:
                         if _fspec and _fspec.margin_per_contract is not None
                         else price_usd
                     )
-            elif is_forex(symbol):
+            elif cash_asset == AssetClass.FOREX:
                 # Forex: margin-based cost for min lot.
                 # For XXX/USD pairs (EURUSD), notional = price * min_lot.
                 # For USD/XXX pairs (USDJPY), price is ~150 (JPY per USD),
@@ -464,12 +461,11 @@ class EntryPipeline:
         """Sector regime + calendar checks (shared by all portfolios)."""
         direction = "long" if score > 0 else "short"
 
-        if (
-            not is_crypto(symbol)
-            and not is_futures(symbol)
-            and not is_forex(symbol)
-            and not is_cfd_index(symbol)
-        ):
+        # Sector/calendar checks apply to equities only (stocks + leveraged ETFs).
+        # Crypto/futures/forex/CFD trade their own hours and have no sector.
+        is_equity_only = AssetClass.for_symbol(symbol).is_equity_like
+
+        if is_equity_only:
             try:
                 can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(
                     symbol, direction
@@ -480,12 +476,7 @@ class EntryPipeline:
                 self._logger.warning(f"Sector regime check error for {symbol}: {e}")
                 return False, "Sector check error (fail-close)"
 
-        if (
-            not is_crypto(symbol)
-            and not is_futures(symbol)
-            and not is_forex(symbol)
-            and not is_cfd_index(symbol)
-        ):
+        if is_equity_only:
             try:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
@@ -823,16 +814,18 @@ class EntryPipeline:
                 return False
 
         # Futures/Forex/CFD: integer contract sizing (overrides all other sizing)
-        is_futures_sym = is_futures(symbol)
-        is_forex_sym = is_forex(symbol)
-        is_cfd_sym = is_cfd_index(symbol)
+        asset_class = AssetClass.for_symbol(symbol)
+        is_futures_sym = asset_class in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES)
+        is_forex_sym = asset_class == AssetClass.FOREX
+        is_cfd_sym = asset_class == AssetClass.CFD_INDEX
+        is_spot_crypto = asset_class == AssetClass.CRYPTO
 
         # Determine multiplier for notional value calculations
         multiplier = 1.0  # default for stocks/crypto
         _futures_margin: float = 0.0  # captured for diagnostic logging
         if is_futures_sym:
             equity = portfolio.get_equity()
-            if is_crypto_futures(symbol):
+            if asset_class == AssetClass.CRYPTO_FUTURES:
                 # MET-FUT: use MET-specific config
                 met_cfg = self.config.met_futures
                 multiplier = met_cfg.multiplier
@@ -928,7 +921,7 @@ class EntryPipeline:
             # F006: SMART returns float (base * {0.25, 0.5, 0.75, 1.0}); stocks/ETFs
             # must round to int to match IB executor's int() cast (bug #6 pattern).
             # Crypto keeps fractional.
-            if not is_crypto(symbol):
+            if not is_spot_crypto:
                 shares = float(int(shares))
 
         # CARVER: ATR-based volatility targeting + Kelly + Transition states
@@ -951,7 +944,7 @@ class EntryPipeline:
                 transition_mult,
             )
             # F006: CARVER returns float; stocks/ETFs must match IB's int() cast.
-            if not is_crypto(symbol):
+            if not is_spot_crypto:
                 shares = float(int(shares))
             if shares <= 0:
                 self.last_reject_reason = (
@@ -968,7 +961,7 @@ class EntryPipeline:
             if _cfd_spec and _cfd_spec.margin_pct is not None:
                 margin_cost_unit = entry_price * multiplier * (_cfd_spec.margin_pct / 100)
         elif is_futures_sym:
-            if is_crypto_futures(symbol):
+            if asset_class == AssetClass.CRYPTO_FUTURES:
                 margin_cost_unit = self.config.met_futures.margin_per_contract
             else:
                 _fspec = get_contract_spec(symbol)
@@ -985,7 +978,7 @@ class EntryPipeline:
         position_cost = shares * cash_per_unit
         if position_cost > max_position_value > 0:
             shares = max_position_value / cash_per_unit
-            if is_futures_sym or is_cfd_sym or not is_crypto(symbol):
+            if is_futures_sym or is_cfd_sym or not is_spot_crypto:
                 shares = int(shares)
             self._logger.info(
                 f"Capped {symbol} to 20%% equity: {shares} units (${max_position_value:.0f})"
@@ -1004,18 +997,17 @@ class EntryPipeline:
 
         # If not enough cash, reduce shares to fit
         if total_cost > portfolio.cash:
-            is_crypto_sym = is_crypto(symbol)
             available_for_shares = portfolio.cash * 0.98
             max_affordable_shares = available_for_shares / cash_per_unit
 
             if is_futures_sym or is_cfd_sym:
                 shares = int(max_affordable_shares)
-            elif is_crypto_sym:
+            elif is_spot_crypto:
                 shares = max_affordable_shares
             else:
                 shares = int(max_affordable_shares)
 
-            if shares < (0.01 if is_crypto_sym and not is_futures_sym else 1):
+            if shares < (0.01 if is_spot_crypto and not is_futures_sym else 1):
                 self._logger.debug(f"Insufficient cash for even 1 share of {symbol}")
                 return False
 

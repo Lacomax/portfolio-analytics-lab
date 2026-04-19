@@ -95,12 +95,15 @@ def test_rr_ratio_consistent_with_distances(
     # Preconditions of a valid long trade
     assert stop < entry < target
     # Invariant: implied R:R = (target - entry) / (entry - stop)
-    # Use approx equality — float subtraction can introduce tiny drift
-    # (e.g. (1.0 + 0.01) - 1.0 != 0.01 in IEEE 754).
+    # IEEE 754 subtraction on mismatched magnitudes (large entry + small
+    # distance) introduces rounding drift proportional to eps(entry).
+    # Use rel=1e-6 which is ~10× larger than the worst observed drift
+    # but still orders-of-magnitude tighter than any meaningful trading
+    # precision (we care about bps, not parts per billion).
     risk = entry - stop
     reward = target - entry
     implied_rr = reward / risk
-    assert implied_rr == pytest.approx(target_distance / stop_distance, rel=1e-9)
+    assert implied_rr == pytest.approx(target_distance / stop_distance, rel=1e-6)
 
 
 # =============================================================================
