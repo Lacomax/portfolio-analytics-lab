@@ -16,5 +16,6 @@ implementation until that migration is complete.
 from __future__ import annotations
 
 from .base import BaseScorer, ScorerResult
+from .trend import TrendScorer
 
-__all__ = ["BaseScorer", "ScorerResult"]
+__all__ = ["BaseScorer", "ScorerResult", "TrendScorer"]

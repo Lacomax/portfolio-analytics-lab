@@ -61,3 +61,63 @@ class TestBaseScorerProtocol:
         r = scorer.score(pd.DataFrame())
         assert r.score == 42.0
         assert r.details == {"from": "test"}
+
+
+class TestTrendScorerEquivalence:
+    """TrendScorer output must match UnifiedSignalScorer.score_trend exactly.
+
+    This is the regression canary for the Task #7 step 2 extraction:
+    if the TrendScorer module drifts from the legacy score_trend method,
+    this test surfaces it on CI. Once all scorers are extracted and the
+    legacy methods become thin wrappers, this test can be retired.
+    """
+
+    def _sample_df(self) -> pd.DataFrame:
+        """A plausible DataFrame with all indicators TrendScorer reads."""
+        # One-row DF is enough; TrendScorer only reads df.iloc[-1].
+        return pd.DataFrame(
+            [
+                {
+                    "close": 105.0,
+                    "ema_fast": 104.0,
+                    "ema_slow": 103.0,
+                    "ema_trend": 100.0,
+                    "kama": 102.0,
+                    "kama_slope": 0.5,
+                    "adx": 30.0,
+                    "plus_di": 25.0,
+                    "minus_di": 15.0,
+                }
+            ]
+        )
+
+    def test_trend_scorer_matches_unified_score_trend(self) -> None:
+        from src.signals.scorers import TrendScorer
+        from src.signals.unified_scorer import UnifiedSignalScorer
+
+        df = self._sample_df()
+        unified_score, unified_details = UnifiedSignalScorer().score_trend(df)
+        result = TrendScorer().score(df)
+        assert result.score == unified_score
+        assert result.details == unified_details
+
+    def test_trend_scorer_returns_in_range(self) -> None:
+        from src.signals.scorers import TrendScorer
+
+        result = TrendScorer().score(self._sample_df())
+        assert -100.0 <= result.score <= 100.0
+
+    def test_trend_scorer_details_has_expected_keys(self) -> None:
+        from src.signals.scorers import TrendScorer
+
+        result = TrendScorer().score(self._sample_df())
+        for key in (
+            "ema_alignment",
+            "kama",
+            "kama_slope",
+            "kama_position_pct",
+            "adx",
+            "di_diff",
+            "ema_distance_pct",
+        ):
+            assert key in result.details

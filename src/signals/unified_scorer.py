@@ -612,102 +612,17 @@ class UnifiedSignalScorer:
         return pd.Series(kama_values, index=close.index)
 
     def score_trend(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
+        """Score trend strength (-100 to +100).
+
+        v3.132.20: delegated to :class:`src.signals.scorers.trend.TrendScorer`.
+        API preserved (returns legacy ``(float, dict)`` tuple); internal
+        implementation now lives in a dedicated module per the god-class
+        split plan (Task #7 step 2).
         """
-        Score trend strength (-100 to +100).
+        from src.signals.scorers.trend import TrendScorer
 
-        Bullish when:
-        - Price above EMAs and KAMA
-        - EMAs aligned (fast > slow > trend)
-        - ADX high with +DI > -DI
-        - KAMA slope positive (adaptive trend confirmation)
-
-        Args:
-            df: DataFrame with calculated indicators (from calculate_indicators)
-
-        Returns:
-            Tuple of (score, details_dict) where score is -100 to +100
-        """
-        row = df.iloc[-1]
-        details: dict[str, object] = {}
-
-        score: float = 0
-
-        # EMA alignment (30% of trend score) - reduced from 40% to make room for KAMA
-        if row["close"] > row["ema_fast"] > row["ema_slow"] > row["ema_trend"]:
-            ema_score = 30
-            details["ema_alignment"] = "bullish_aligned"
-        elif row["close"] < row["ema_fast"] < row["ema_slow"] < row["ema_trend"]:
-            ema_score = -30
-            details["ema_alignment"] = "bearish_aligned"
-        elif row["close"] > row["ema_trend"]:
-            ema_score = 12
-            details["ema_alignment"] = "above_trend"
-        elif row["close"] < row["ema_trend"]:
-            ema_score = -12
-            details["ema_alignment"] = "below_trend"
-        else:
-            ema_score = 0
-            details["ema_alignment"] = "mixed"
-
-        score += ema_score
-
-        # KAMA position and slope (25% of trend score) - NEW adaptive trend
-        # KAMA is smarter than EMA: fast in trends, slow in chop
-        kama = row["kama"] if not np.isnan(row.get("kama", np.nan)) else row["ema_trend"]
-        kama_slope = row["kama_slope"] if not np.isnan(row.get("kama_slope", np.nan)) else 0
-
-        # Price position relative to KAMA
-        # Guard against zero and NaN values
-        kama_position = (row["close"] - kama) / kama * 100 if kama > 0 and not np.isnan(kama) else 0
-
-        # KAMA contribution: position (15 pts max) + slope (10 pts max)
-        # Position: above/below KAMA
-        kama_pos_score = float(np.clip(kama_position * 5, -15, 15))
-
-        # Slope: KAMA direction (positive slope = uptrend)
-        kama_slope_score = float(np.clip(kama_slope * 5, -10, 10))
-
-        kama_score = kama_pos_score + kama_slope_score
-        score += kama_score
-
-        details["kama"] = round(kama, 4)
-        details["kama_slope"] = round(kama_slope, 4)
-        details["kama_position_pct"] = round(kama_position, 2)
-
-        # ADX strength (25% of trend score) - reduced from 30%
-        adx = row["adx"] if not np.isnan(row["adx"]) else 20
-        # Check both plus_di and minus_di for NaN
-        plus_di_val = row["plus_di"]
-        minus_di_val = row["minus_di"]
-        di_diff = (
-            plus_di_val - minus_di_val
-            if not np.isnan(plus_di_val) and not np.isnan(minus_di_val)
-            else 0
-        )
-
-        # ADX > 25 indicates strong trend (industry standard threshold)
-        # ADX normalized to 0-1 range (divided by 50, as ADX rarely exceeds 50)
-        if adx > 25:
-            adx_score = 25 * np.sign(di_diff) * min(adx / 50, 1)
-        else:
-            adx_score = 8 * np.sign(di_diff) if adx > 15 else 0
-
-        score += adx_score
-        details["adx"] = round(adx, 1)
-        details["di_diff"] = round(di_diff, 1)
-
-        # Price distance from EMA (20% of trend score) - reduced from 30%
-        # Guard against division by zero
-        ema_trend_val = row["ema_trend"]
-        if abs(ema_trend_val) < 1e-9 or np.isnan(ema_trend_val):
-            ema_dist = 0
-        else:
-            ema_dist = (row["close"] - ema_trend_val) / ema_trend_val * 100
-        dist_score = float(np.clip(ema_dist * 8, -20, 20))
-        score += dist_score
-        details["ema_distance_pct"] = round(ema_dist, 2)
-
-        return float(np.clip(score, -100, 100)), details
+        result = TrendScorer().score(df)
+        return result.score, result.details
 
     def score_momentum(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
         """
