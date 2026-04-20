@@ -25,10 +25,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from src.core.symbol_registry import (
-    is_crypto,
-    is_crypto_futures,
-)
+from src.core.asset_class import AssetClass
 from src.core.trading_config import TradingConfig
 
 # Lazy-load config to avoid crash when config.yaml is missing at import time
@@ -177,7 +174,7 @@ def compute_conservative_flag(
     if entry_quality not in ("EXCELLENT", "GOOD"):
         return False
 
-    _is_crypto = is_crypto(symbol) or is_crypto_futures(symbol)
+    _is_crypto = AssetClass.for_symbol(symbol).is_crypto_like
 
     # R:R check (relaxed for crypto)
     rr_threshold = 1.1 if _is_crypto else 1.2
@@ -219,7 +216,7 @@ def compute_smart_flag(
     ):
         return False
 
-    _is_crypto = is_crypto(symbol) or is_crypto_futures(symbol)
+    _is_crypto = AssetClass.for_symbol(symbol).is_crypto_like
 
     # A2: Momentum (production defaults: stocks=0 disabled, crypto=2)
     if closes is not None:
@@ -283,7 +280,7 @@ def compute_hybrid_flag(
     if entry_quality not in ("EXCELLENT", "GOOD"):
         return False
 
-    _is_crypto = is_crypto(symbol) or is_crypto_futures(symbol)
+    _is_crypto = AssetClass.for_symbol(symbol).is_crypto_like
 
     if _is_crypto:
         # Crypto path — Phase 1 uses floor R:R (most permissive grid combo)
@@ -364,7 +361,7 @@ def compute_max_flag(
     if entry_quality not in ("EXCELLENT", "GOOD"):
         return False
 
-    _is_crypto = is_crypto(symbol) or is_crypto_futures(symbol)
+    _is_crypto = AssetClass.for_symbol(symbol).is_crypto_like
 
     # Dynamic R:R — Phase 1 uses floor values (most permissive grid combo)
     # Per-combo R:R checked in Phase 2 vectorized
