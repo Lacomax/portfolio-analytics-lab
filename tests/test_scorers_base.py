@@ -121,3 +121,37 @@ class TestTrendScorerEquivalence:
             "ema_distance_pct",
         ):
             assert key in result.details
+
+
+class TestMomentumScorerEquivalence:
+    """MomentumScorer output must match UnifiedSignalScorer.score_momentum."""
+
+    def _sample_df(self) -> pd.DataFrame:
+        return pd.DataFrame(
+            [
+                {
+                    "rsi": 65.0,
+                    "macd_hist": 0.5,
+                    "atr": 1.5,
+                    "roc_5": 1.2,
+                    "roc_10": 2.1,
+                    "roc_20": 3.5,
+                }
+            ]
+        )
+
+    def test_momentum_scorer_matches_unified(self) -> None:
+        from src.signals.scorers import MomentumScorer
+        from src.signals.unified_scorer import UnifiedSignalScorer
+
+        df = self._sample_df()
+        unified_score, unified_details = UnifiedSignalScorer().score_momentum(df)
+        result = MomentumScorer().score(df)
+        assert result.score == unified_score
+        assert result.details == unified_details
+
+    def test_momentum_scorer_returns_in_range(self) -> None:
+        from src.signals.scorers import MomentumScorer
+
+        result = MomentumScorer().score(self._sample_df())
+        assert -100.0 <= result.score <= 100.0
