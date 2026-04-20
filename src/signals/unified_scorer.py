@@ -636,63 +636,14 @@ class UnifiedSignalScorer:
         return result.score, result.details
 
     def score_volatility(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
+        """Score volatility context (-100 to +100).
+
+        v3.132.22: delegates to :class:`VolatilityScorer` (Task #7 step 4).
         """
-        Score volatility context (-100 to +100).
+        from src.signals.scorers.volatility import VolatilityScorer
 
-        High volatility = more extreme scores (trend continuation).
-        Low volatility = muted scores (breakout potential).
-
-        Args:
-            df: DataFrame with calculated indicators (from calculate_indicators)
-
-        Returns:
-            Tuple of (score, details_dict) where score is -100 to +100
-        """
-        row = df.iloc[-1]
-        details = {}
-
-        # ATR percentile (compare current ATR to recent history)
-        atr_history = df["atr"].dropna()
-        if len(atr_history) >= 20:
-            atr_percentile = (atr_history < row["atr"]).mean() * 100
-        else:
-            atr_percentile = 50
-
-        details["atr_percentile"] = round(atr_percentile, 1)
-
-        # Bollinger width percentile
-        bb_history = df["bb_width"].dropna()
-        if len(bb_history) >= 20:
-            bb_percentile = (bb_history < row["bb_width"]).mean() * 100
-        else:
-            bb_percentile = 50
-
-        details["bb_width_percentile"] = round(bb_percentile, 1)
-
-        # Score based on Bollinger position
-        bb_pos = row["bb_position"] if not np.isnan(row["bb_position"]) else 0
-
-        # When at extremes of BB, score moves in that direction
-        if bb_pos > 0.5:  # Upper half of bands
-            score = 30 + (bb_pos - 0.5) * 80  # 30 to 70
-        elif bb_pos < -0.5:  # Lower half of bands
-            score = -30 + (bb_pos + 0.5) * 80  # -30 to -70
-        else:
-            score = bb_pos * 60  # -30 to 30
-
-        # Modify based on volatility regime
-        if atr_percentile > 75:  # High volatility
-            score *= 1.2  # Amplify signals
-            details["volatility_regime"] = "HIGH"
-        elif atr_percentile < 25:  # Low volatility
-            score *= 0.8  # Dampen signals
-            details["volatility_regime"] = "LOW"
-        else:
-            details["volatility_regime"] = "NORMAL"
-
-        details["bb_position"] = round(bb_pos, 2)
-
-        return float(np.clip(score, -100, 100)), details
+        result = VolatilityScorer().score(df)
+        return result.score, result.details
 
     def score_volume(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
         """

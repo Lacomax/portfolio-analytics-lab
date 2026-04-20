@@ -18,5 +18,12 @@ from __future__ import annotations
 from .base import BaseScorer, ScorerResult
 from .momentum import MomentumScorer
 from .trend import TrendScorer
+from .volatility import VolatilityScorer
 
-__all__ = ["BaseScorer", "MomentumScorer", "ScorerResult", "TrendScorer"]
+__all__ = [
+    "BaseScorer",
+    "MomentumScorer",
+    "ScorerResult",
+    "TrendScorer",
+    "VolatilityScorer",
+]
