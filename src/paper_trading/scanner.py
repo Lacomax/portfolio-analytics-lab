@@ -32,7 +32,6 @@ import pandas as pd
 
 from src.core import (
     TradingConfig,
-    is_crypto,
     is_leveraged_etf,
 )
 from src.core.asset_class import AssetClass
@@ -44,10 +43,6 @@ from src.core.symbol_registry import (
     CORRELATED_PAIRS,
     get_market_group,
     get_price_in_usd,
-    is_cfd_index,
-    is_forex,
-    is_futures,
-    is_international,
 )
 from src.ib_live.constants import IB_EXCLUDE_SYMBOLS
 from src.indicators.core import atr_scalar, efficiency_ratio_from_df
@@ -362,7 +357,7 @@ class Scanner:
     @staticmethod
     def _is_international(symbol: str) -> bool:
         """Check if symbol is an international (non-US) stock."""
-        return is_international(symbol)
+        return AssetClass.for_symbol(symbol).is_international
 
     def sort_symbols_by_priority(self, symbols: list[str]) -> list[str]:
         """Sort symbols by market priority: international > leveraged > crypto > US."""
@@ -670,7 +665,8 @@ class Scanner:
                         # Calculate shares (max_position_pct is stored as 20.0 = 20%)
                         # Futures/forex/CFDs use margin-based sizing in entry_pipeline,
                         # so scanner provides placeholder shares=1 to pass the early check.
-                        if is_futures(symbol) or is_forex(symbol) or is_cfd_index(symbol):
+                        asset_class = AssetClass.for_symbol(symbol)
+                        if asset_class.is_derivative:
                             # Margin instruments: entry_pipeline recalculates proper size
                             signal["shares"] = 1
                         else:
@@ -682,7 +678,7 @@ class Scanner:
                             if signal_price > 0:
                                 price_usd = get_price_in_usd(signal_price, symbol)
                                 shares = max_position / price_usd
-                                is_crypto_sym = is_crypto(symbol)
+                                is_crypto_sym = asset_class is AssetClass.CRYPTO
                                 if not is_crypto_sym:
                                     shares = int(shares)
                                 # TSE (.T) requires 100-share board lots (IB Error 388)
@@ -717,7 +713,8 @@ class Scanner:
 
         for sig in signals:
             sym = str(sig.get("symbol", ""))
-            is_crypto_sym = is_crypto(sym)
+            sig_class = AssetClass.for_symbol(sym)
+            is_crypto_sym = sig_class is AssetClass.CRYPTO
             direction = sig.get("direction", "")
             quality = sig.get("entry_quality", "POOR")
             _raw_score = sig.get("score", 0)
@@ -737,7 +734,7 @@ class Scanner:
                 else:
                     regime_ok = regime in ["BEAR", "SIDEWAYS"]
 
-            _prefetch_min = 20 if is_forex(sym) else 40
+            _prefetch_min = 20 if sig_class is AssetClass.FOREX else 40
             if (
                 regime_ok
                 and quality in ("EXCELLENT", "GOOD")
@@ -892,7 +889,7 @@ class Scanner:
             # slightly (e.g. no cash/correlation/cooldown checks here).
             _portfolio_criteria: dict[str, bool] = {}
             _base_ok = regime_ok and sector_regime_ok and quality in ("EXCELLENT", "GOOD")
-            _is_fx = is_forex(sym)
+            _is_fx = is_forex_sym
             for _pn in self.portfolios:
                 if not _base_ok:
                     _portfolio_criteria[_pn] = False
