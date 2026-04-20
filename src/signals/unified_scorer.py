@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import inspect
 import logging
-import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -35,6 +34,7 @@ import pandas as pd
 
 from src.config import get_config
 from src.core.asset_class import AssetClass
+from src.signals.indicator_pipeline import IndicatorPipeline
 from src.signals.macro_scorer import MacroScorer
 
 
@@ -308,9 +308,29 @@ class UnifiedSignalScorer:
         self.weights_trending = weights_trending or DEFAULT_WEIGHTS_TRENDING.copy()
         self.weights_ranging = weights_ranging or DEFAULT_WEIGHTS_RANGING.copy()
 
-        # Indicator cache for repeated calculations (M2)
-        self._indicator_cache: dict[int, pd.DataFrame] = {}
-        self._cache_lock = threading.Lock()
+        # Indicator calculation + cache extracted to IndicatorPipeline.
+        self._indicator_pipeline = IndicatorPipeline(
+            ema_fast=ema_fast,
+            ema_slow=ema_slow,
+            ema_trend=ema_trend,
+            rsi_period=rsi_period,
+            macd_fast=macd_fast,
+            macd_slow=macd_slow,
+            macd_signal=macd_signal,
+            atr_period=atr_period,
+            bb_period=bb_period,
+            bb_std=bb_std,
+            adx_period=adx_period,
+            roc_short=roc_short,
+            roc_medium=roc_medium,
+            roc_long=roc_long,
+            volume_avg_bars=volume_avg_bars,
+            obv_ema_period=obv_ema_period,
+            er_period=er_period,
+            kama_fast=kama_fast,
+            kama_slow=kama_slow,
+            kama_slope_bars=kama_slope_bars,
+        )
 
         # Cross-asset macro scorer (AUDUSD-FX only)
         self._macro_scorer = MacroScorer()
@@ -344,272 +364,19 @@ class UnifiedSignalScorer:
         return cls(**filtered)
 
     def clear_cache(self) -> None:
-        """Clear the indicator cache (M2). Useful for testing or memory management."""
-        with self._cache_lock:
-            self._indicator_cache.clear()
-
-    def _validate_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
-        """
-        Validate DataFrame has required structure and return a normalized copy (M4, M6).
-
-        IMPORTANT: Returns a copy to avoid mutating the caller's DataFrame.
-
-        Args:
-            df: DataFrame to validate
-
-        Returns:
-            Validated and normalized copy of the DataFrame
-
-        Raises:
-            TypeError: If df is not a DataFrame or has wrong index type
-            ValueError: If required columns are missing or DataFrame is empty
-        """
-        if not isinstance(df, pd.DataFrame):
-            raise TypeError(f"Expected DataFrame, got {type(df).__name__}")
-
-        if df.empty:
-            raise ValueError("DataFrame is empty")
-
-        # Make a copy to avoid mutating the caller's DataFrame
-        df = df.copy()
-
-        # Validate DatetimeIndex (M4)
-        if not isinstance(df.index, pd.DatetimeIndex):
-            # Try to convert if possible, otherwise warn
-            try:
-                df.index = pd.to_datetime(df.index)
-            except (ValueError, TypeError):
-                logger.warning(
-                    f"DataFrame index is {type(df.index).__name__}, not DatetimeIndex. "
-                    "Some time-based operations may fail."
-                )
-
-        # Normalize column names to lowercase
-        df.columns = df.columns.str.lower()
-
-        # Validate required columns exist
-        required_columns = ["open", "high", "low", "close", "volume"]
-        missing_columns = [col for col in required_columns if col not in df.columns]
-        if missing_columns:
-            raise ValueError(f"Missing required OHLCV columns: {missing_columns}")
-
-        return df
-
-    def _get_cache_key(self, df: pd.DataFrame, symbol: str = "") -> int:
-        """
-        Generate cache key from DataFrame shape, last timestamp, and symbol (M2).
-
-        Includes symbol in the cache key to prevent collisions when scanning
-        multiple symbols with identical DataFrame shapes and timestamps.
-        """
-        last_idx = str(df.index[-1]) if len(df) > 0 else ""
-        # Include first close price too for additional uniqueness
-        first_close = df["close"].iloc[0] if len(df) > 0 else 0
-        last_close = df["close"].iloc[-1] if len(df) > 0 else 0
-        return hash((symbol, len(df), last_idx, first_close, last_close))
+        """Clear the indicator cache. Delegates to the underlying pipeline."""
+        self._indicator_pipeline.clear_cache()
 
     def calculate_indicators(
         self, df: pd.DataFrame, use_cache: bool = True, symbol: str = ""
     ) -> pd.DataFrame:
+        """Calculate all required technical indicators (back-compat shim).
+
+        Delegates to :class:`IndicatorPipeline`. The facade is kept so tests
+        and backtests that instantiate UnifiedSignalScorer directly continue
+        to work unchanged.
         """
-        Calculate all required technical indicators.
-
-        Args:
-            df: DataFrame with OHLCV data
-            use_cache: Whether to use cached results if available (M2)
-            symbol: Symbol name for cache key uniqueness (prevents collisions)
-
-        Returns:
-            DataFrame with calculated indicators
-
-        Raises:
-            TypeError: If df is not a DataFrame
-            ValueError: If required columns are missing
-        """
-        # Validate input and get normalized copy (M4, M6)
-        # _validate_dataframe returns a copy, so we don't need df.copy() here
-        df = self._validate_dataframe(df)
-
-        # Check cache (M2) - now includes symbol for unique keys
-        cache_key = 0
-        if use_cache:
-            cache_key = self._get_cache_key(df, symbol)
-            with self._cache_lock:
-                if cache_key in self._indicator_cache:
-                    return self._indicator_cache[cache_key].copy()
-
-        # EMAs
-        df["ema_fast"] = df["close"].ewm(span=self.ema_fast, adjust=False).mean()
-        df["ema_slow"] = df["close"].ewm(span=self.ema_slow, adjust=False).mean()
-        df["ema_trend"] = df["close"].ewm(span=self.ema_trend, adjust=False).mean()
-
-        # RSI
-        delta = df["close"].diff()
-        gain = (delta.where(delta > 0, 0)).rolling(window=self.rsi_period).mean()
-        loss = (-delta.where(delta < 0, 0)).rolling(window=self.rsi_period).mean()
-        rs = gain / loss.replace(0, np.nan)  # pyright: ignore[reportAttributeAccessIssue]  # Avoid division by zero
-        df["rsi"] = 100 - (100 / (1 + rs))
-        df["rsi"] = df["rsi"].fillna(50)  # Default to neutral RSI when undefined
-
-        # MACD (using instance params)
-        ema_fast_macd = df["close"].ewm(span=self.macd_fast, adjust=False).mean()
-        ema_slow_macd = df["close"].ewm(span=self.macd_slow, adjust=False).mean()
-        df["macd"] = ema_fast_macd - ema_slow_macd
-        df["macd_signal"] = df["macd"].ewm(span=self.macd_signal, adjust=False).mean()
-        df["macd_hist"] = df["macd"] - df["macd_signal"]
-
-        # ATR
-        high_low = df["high"] - df["low"]
-        high_close = np.abs(df["high"] - df["close"].shift())
-        low_close = np.abs(df["low"] - df["close"].shift())
-        tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-        df["atr"] = tr.ewm(
-            alpha=1.0 / self.atr_period, min_periods=self.atr_period, adjust=False
-        ).mean()
-        df["atr_pct"] = df["atr"] / df["close"].replace(0, np.nan) * 100
-
-        # Bollinger Bands
-        df["bb_middle"] = df["close"].rolling(window=self.bb_period).mean()
-        bb_std = df["close"].rolling(window=self.bb_period).std()
-        df["bb_upper"] = df["bb_middle"] + (self.bb_std * bb_std)
-        df["bb_lower"] = df["bb_middle"] - (self.bb_std * bb_std)
-        df["bb_width"] = (df["bb_upper"] - df["bb_lower"]) / df["bb_middle"].replace(0, np.nan)
-        df["bb_width"] = df["bb_width"].fillna(0)
-
-        # Bollinger position (-1 to +1, where -1 = at lower band, +1 = at upper band)
-        bb_range = (df["bb_upper"] - df["bb_lower"]).replace(0, np.nan)
-        df["bb_position"] = (df["close"] - df["bb_lower"]) / bb_range * 2 - 1
-        df["bb_position"] = df["bb_position"].fillna(0)
-
-        # IBS (Internal Bar Strength) - where close falls within the day's range
-        # IBS = (Close - Low) / (High - Low)
-        # 0 = closed at low, 1 = closed at high, 0.5 = midpoint
-        hl_range = df["high"] - df["low"]
-        df["ibs"] = ((df["close"] - df["low"]) / hl_range.replace(0, np.nan)).fillna(0.5)
-
-        # ADX (simplified)
-        plus_dm = df["high"].diff()
-        minus_dm = -df["low"].diff()
-        plus_dm = plus_dm.where((plus_dm > minus_dm) & (plus_dm > 0), 0)
-        minus_dm = minus_dm.where((minus_dm > plus_dm) & (minus_dm > 0), 0)
-
-        tr_smooth = tr.rolling(window=self.adx_period).sum().replace(0, np.nan)  # pyright: ignore[reportAttributeAccessIssue]
-        plus_di = 100 * (plus_dm.rolling(window=self.adx_period).sum() / tr_smooth)
-        minus_di = 100 * (minus_dm.rolling(window=self.adx_period).sum() / tr_smooth)
-        dx = 100 * np.abs(plus_di - minus_di) / (plus_di + minus_di).replace(0, np.nan)  # pyright: ignore[reportAttributeAccessIssue]
-        df["adx"] = dx.rolling(window=self.adx_period).mean()
-        df["plus_di"] = plus_di
-        df["minus_di"] = minus_di
-
-        # Rate of Change (protect against division by zero for shifted values)
-        shifted_short = df["close"].shift(self.roc_short).replace(0, np.nan)
-        shifted_medium = df["close"].shift(self.roc_medium).replace(0, np.nan)
-        shifted_long = df["close"].shift(self.roc_long).replace(0, np.nan)
-        df["roc_5"] = ((df["close"] / shifted_short) - 1) * 100
-        df["roc_10"] = ((df["close"] / shifted_medium) - 1) * 100
-        df["roc_20"] = ((df["close"] / shifted_long) - 1) * 100
-
-        # Volume indicators (using instance params)
-        df["volume_sma"] = df["volume"].rolling(window=self.volume_avg_bars).mean()
-        df["volume_ratio"] = df["volume"] / df["volume_sma"].replace(0, np.nan)
-
-        # OBV (fill NaN on first row from diff with 0)
-        df["obv"] = (np.sign(df["close"].diff()).fillna(0) * df["volume"]).cumsum()  # pyright: ignore[reportAttributeAccessIssue]
-        df["obv_ema"] = df["obv"].ewm(span=self.obv_ema_period, adjust=False).mean()
-
-        # Efficiency Ratio (Kaufman) - using instance params
-        # ER = |Price Change| / Sum(|Daily Changes|)
-        # High ER (>0.3) = strong trend, use momentum strategies
-        # Low ER (<0.2) = choppy market, use mean reversion or skip
-        price_change = np.abs(df["close"] - df["close"].shift(self.er_period))
-        volatility_sum = df["close"].diff().abs().rolling(window=self.er_period).sum()
-        df["efficiency_ratio"] = price_change / volatility_sum.replace(0, np.nan)  # pyright: ignore[reportAttributeAccessIssue]
-        df["efficiency_ratio"] = df["efficiency_ratio"].fillna(0)
-
-        # ER trend classification
-        # 0.0-0.2 = CHOPPY, 0.2-0.3 = MIXED, 0.3-0.5 = TRENDING, >0.5 = STRONG_TREND
-        df["er_regime"] = pd.cut(
-            df["efficiency_ratio"],
-            bins=[-np.inf, 0.2, 0.3, 0.5, np.inf],
-            labels=["CHOPPY", "MIXED", "TRENDING", "STRONG_TREND"],
-        )
-
-        # KAMA (Kaufman Adaptive Moving Average)
-        # Adapts smoothing based on Efficiency Ratio:
-        # - High ER (trending): acts like fast EMA (2-period)
-        # - Low ER (choppy): acts like slow SMA (30-period)
-        df["kama"] = self._calculate_kama(df["close"], df["efficiency_ratio"])  # pyright: ignore[reportArgumentType]
-
-        # KAMA slope (% change over N bars) - indicates trend direction/strength
-        kama_prev = df["kama"].shift(self.kama_slope_bars)
-        df["kama_slope"] = ((df["kama"] - kama_prev) / kama_prev.replace(0, np.nan)) * 100
-        df["kama_slope"] = df["kama_slope"].fillna(0)
-
-        # Store in cache (M2)
-        if use_cache:
-            with self._cache_lock:
-                # Limit cache size to prevent memory issues
-                # 100 entries = ~100 symbols * ~50KB each = ~5MB max memory usage
-                if len(self._indicator_cache) > 100:
-                    self._indicator_cache.clear()
-                self._indicator_cache[cache_key] = df.copy()
-
-        return df
-
-    def _calculate_kama(
-        self,
-        close: pd.Series,
-        efficiency_ratio: pd.Series,
-        fast_period: int | None = None,
-        slow_period: int | None = None,
-    ) -> pd.Series:
-        """
-        Calculate Kaufman Adaptive Moving Average (KAMA).
-
-        KAMA adapts its smoothing constant based on the Efficiency Ratio:
-        - In trending markets (high ER): KAMA moves fast like a 2-period EMA
-        - In choppy markets (low ER): KAMA moves slow like a 30-period SMA
-
-        Args:
-            close: Close prices
-            efficiency_ratio: Pre-calculated ER values (0-1)
-            fast_period: Fast EMA equivalent period (default: self.kama_fast)
-            slow_period: Slow EMA equivalent period (default: self.kama_slow)
-
-        Returns:
-            KAMA series
-        """
-        if fast_period is None:
-            fast_period = self.kama_fast
-        if slow_period is None:
-            slow_period = self.kama_slow
-        # Smoothing constants
-        fast_sc = 2 / (fast_period + 1)  # ~0.667
-        slow_sc = 2 / (slow_period + 1)  # ~0.065
-
-        # Calculate adaptive smoothing constant
-        # SC = (ER * (fast_sc - slow_sc) + slow_sc)^2
-        # Squaring amplifies the difference between trending and choppy markets
-        sc = (efficiency_ratio * (fast_sc - slow_sc) + slow_sc) ** 2
-
-        # PERF FIX: Use numpy arrays directly instead of pandas .iloc accessor
-        # This is ~10x faster for typical DataFrame sizes (200-500 rows)
-        close_values = close.values.astype(float)
-        sc_values = sc.values
-        kama_values = np.empty_like(close_values)
-        kama_values[0] = close_values[0]
-
-        # Calculate KAMA iteratively using numpy arrays
-        # KAMA[i] = KAMA[i-1] + SC[i] * (Close[i] - KAMA[i-1])
-        for i in range(1, len(close_values)):
-            if not np.isnan(sc_values[i]):
-                kama_values[i] = kama_values[i - 1] + sc_values[i] * (
-                    close_values[i] - kama_values[i - 1]
-                )
-            else:
-                kama_values[i] = kama_values[i - 1]
-
-        return pd.Series(kama_values, index=close.index)
+        return self._indicator_pipeline.calculate(df, symbol=symbol, use_cache=use_cache)
 
     def score_trend(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
         """Score trend strength (-100 to +100).
