@@ -723,17 +723,14 @@ class UnifiedSignalScorer:
         recommendation = self._generate_recommendation(
             direction,
             entry_quality,
-            confidence,
             composite_score,
             trend_details,
             momentum_details,
         )
 
-        # Calculate volatility regime and position size multiplier
-        atr_pct = (atr / price) * 100 if price > 0 else 0  # ATR as % of price
-        volatility_regime, position_size_mult = self._calculate_volatility_regime(
-            atr_percentile, atr_pct
-        )
+        # Calculate volatility regime; atr_pct still referenced below for volatility_pct field
+        atr_pct = (atr / price) * 100 if price > 0 else 0
+        volatility_regime, position_size_mult = self._calculate_volatility_regime(atr_percentile)
 
         # Get Efficiency Ratio (Kaufman) for trend quality
         er_value = (
@@ -783,7 +780,6 @@ class UnifiedSignalScorer:
         self,
         direction: str,
         entry_quality: str,
-        _confidence: float,
         score: float,
         trend_details: dict[str, Any],
         momentum_details: dict[str, Any],
@@ -810,40 +806,19 @@ class UnifiedSignalScorer:
 
         return f"{action}. {details}. Score: {score:+.0f}"
 
-    def _calculate_volatility_regime(
-        self, atr_percentile: float, _atr_pct: float
-    ) -> tuple[str, float]:
-        """
-        Calculate volatility regime and position size multiplier.
+    def _calculate_volatility_regime(self, atr_percentile: float) -> tuple[str, float]:
+        """Map ATR percentile to (regime_name, position_size_multiplier).
 
-        Args:
-            atr_percentile: Current ATR percentile (0-100)
-            atr_pct: ATR as percentage of price
-
-        Returns:
-            Tuple of (regime_name, position_size_multiplier)
+        Thresholds: 85th = EXTREME (0.5x), 70th = HIGH (0.7x), 30th = NORMAL
+        (1.0x), below = LOW (1.2x, boost to capitalize on compressed vol).
         """
-        # Classify volatility regime based on ATR percentile
-        # ATR percentile tells us how current volatility compares to recent history
-        # Thresholds: 85th = extreme, 70th = high, 30th = low (statistical percentiles)
         if atr_percentile >= 85:
-            # Extreme volatility (top 15%) - significantly reduce position size
-            regime = "EXTREME"
-            multiplier = 0.5  # 50% position to limit risk in volatile conditions
-        elif atr_percentile >= 70:
-            # High volatility (top 30%) - reduce position size
-            regime = "HIGH"
-            multiplier = 0.7  # 70% position for elevated but manageable volatility
-        elif atr_percentile >= 30:
-            # Normal volatility (middle 40%) - standard position size
-            regime = "NORMAL"
-            multiplier = 1.0  # Full position in normal conditions
-        else:
-            # Low volatility (bottom 30%) - can increase position size, breakout may be coming
-            regime = "LOW"
-            multiplier = 1.2  # 120% position to capitalize on compressed volatility
-
-        return regime, multiplier
+            return "EXTREME", 0.5
+        if atr_percentile >= 70:
+            return "HIGH", 0.7
+        if atr_percentile >= 30:
+            return "NORMAL", 1.0
+        return "LOW", 1.2
 
 
 def scan_with_unified_scorer(
