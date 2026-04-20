@@ -13,16 +13,13 @@ Usage:
 
 from __future__ import annotations
 
-from src.core.symbol_registry import (
-    is_asian,
-    is_cfd_index,
-    is_crypto,
-    is_crypto_futures,
-    is_european,
-    is_forex,
-    is_futures,
-    is_international,
-)
+from src.core.asset_class import AssetClass
+
+_TIMEFRAME_BY_ASSET_CLASS: dict[AssetClass, str] = {
+    AssetClass.ASIAN_STOCK: "1h",
+    AssetClass.US_STOCK: "5m",
+    AssetClass.LEVERAGED_ETF: "5m",
+}
 
 
 def get_timeframe(symbol: str, validated_symbols: dict[str, str]) -> str:
@@ -30,7 +27,7 @@ def get_timeframe(symbol: str, validated_symbols: dict[str, str]) -> str:
 
     Resolution order:
     1. Explicit mapping in validated_symbols dict (highest priority)
-    2. Asset type classification fallback
+    2. Asset-class dispatch (ASIAN=1h, US/LEVERAGED=5m, everything else=4h)
 
     Args:
         symbol: Trading symbol (e.g., 'AAPL', 'BTC-USD', 'MES', '8306.T')
@@ -41,18 +38,4 @@ def get_timeframe(symbol: str, validated_symbols: dict[str, str]) -> str:
     """
     if symbol in validated_symbols:
         return validated_symbols[symbol]
-    if is_crypto(symbol) or is_crypto_futures(symbol):
-        return "4h"
-    if is_futures(symbol):
-        return "4h"
-    if is_forex(symbol):
-        return "4h"
-    if is_cfd_index(symbol):
-        return "4h"
-    if is_european(symbol):
-        return "4h"
-    if is_asian(symbol):
-        return "1h"
-    if is_international(symbol):
-        return "4h"
-    return "5m"
+    return _TIMEFRAME_BY_ASSET_CLASS.get(AssetClass.for_symbol(symbol), "4h")
