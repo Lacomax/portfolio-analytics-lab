@@ -114,20 +114,12 @@ def _init_gpu() -> bool:
         return False
 
 
+from src.core.asset_class import AssetClass
 from src.core.commission import CommissionSchedule, calculate_commission
 from src.core.constants import SECTOR_MAP
 from src.core.symbol_registry import (
     CORRELATED_PAIRS,
-    is_asian,
-    is_cfd_index,
-    is_crypto,
-    is_crypto_futures,
-    is_emerging,
-    is_european,
-    is_forex,
-    is_futures,
     is_leveraged_etf,
-    is_us_stock,
 )
 
 # src/core imports for parity with paper_trader_v4
@@ -449,55 +441,55 @@ class PortfolioState:
             return False, "Already have position"
 
         # Max total positions (European symbols get +1 slot)
-        max_pos = MAX_TOTAL_POSITIONS + 1 if is_european(symbol) else MAX_TOTAL_POSITIONS
+        _max_pos_ac = AssetClass.for_symbol(symbol)
+        max_pos = (
+            MAX_TOTAL_POSITIONS + 1
+            if _max_pos_ac == AssetClass.EUROPEAN_STOCK
+            else MAX_TOTAL_POSITIONS
+        )
         if self.num_positions >= max_pos:
             return False, "Max positions reached"
 
+        asset_class = AssetClass.for_symbol(symbol)
+
         # Crypto limit (spot + crypto futures share same pool)
-        _is_crypto_pool = is_crypto(symbol) or is_crypto_futures(symbol)
-        if _is_crypto_pool and self.num_crypto >= MAX_CRYPTO_POSITIONS:
+        if asset_class.is_crypto_like and self.num_crypto >= MAX_CRYPTO_POSITIONS:
             return False, f"Max crypto positions ({MAX_CRYPTO_POSITIONS})"
 
-        # Futures limit (separate pool from stocks)
-        _is_futures_non_crypto = is_futures(symbol) and not is_crypto_futures(symbol)
-        if _is_futures_non_crypto:
+        # Futures limit (separate pool from stocks, excludes crypto futures)
+        if asset_class == AssetClass.FUTURES:
             max_futures = getattr(_CONFIG.positions, "max_futures", 4)
             if self.num_futures >= max_futures:
                 return False, f"Max futures positions ({max_futures})"
 
         # Forex limit (separate pool)
-        if is_forex(symbol):
+        if asset_class == AssetClass.FOREX:
             max_forex = getattr(_CONFIG.positions, "max_forex", 3)
             if self.num_forex >= max_forex:
                 return False, f"Max forex positions ({max_forex})"
 
         # US stocks limit
-        if is_us_stock(symbol) and self.num_us_stocks >= MAX_US_STOCK_POSITIONS:
+        if asset_class == AssetClass.US_STOCK and self.num_us_stocks >= MAX_US_STOCK_POSITIONS:
             return False, f"Max US stock positions ({MAX_US_STOCK_POSITIONS})"
 
         # International limit
-        if is_european(symbol) or is_asian(symbol) or is_emerging(symbol):
-            if self.num_international >= MAX_INTERNATIONAL_POSITIONS:
-                return (
-                    False,
-                    f"Max international positions ({MAX_INTERNATIONAL_POSITIONS})",
-                )
+        if asset_class.is_international and self.num_international >= MAX_INTERNATIONAL_POSITIONS:
+            return (
+                False,
+                f"Max international positions ({MAX_INTERNATIONAL_POSITIONS})",
+            )
 
-        # Total stock limit (excludes crypto, futures, forex)
-        _is_stock = (
-            not is_crypto(symbol)
-            and not is_crypto_futures(symbol)
-            and not is_futures(symbol)
-            and not is_forex(symbol)
-            and not is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
-        )
-        if _is_stock and self.num_stocks >= MAX_STOCKS_TOTAL:
+        # Total stock limit (excludes crypto, futures, forex, leveraged)
+        if (
+            asset_class.is_equity_like
+            and asset_class != AssetClass.LEVERAGED_ETF
+            and self.num_stocks >= MAX_STOCKS_TOTAL
+        ):
             return False, "Max total stock positions"
 
         # Leveraged ETF limit
-        if is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
-            if self.num_leveraged >= MAX_LEVERAGED:
-                return False, f"Max leveraged ETF positions ({MAX_LEVERAGED})"
+        if asset_class == AssetClass.LEVERAGED_ETF and self.num_leveraged >= MAX_LEVERAGED:
+            return False, f"Max leveraged ETF positions ({MAX_LEVERAGED})"
 
         # Sector concentration limit
         sector = SECTOR_MAP.get(symbol)
@@ -516,20 +508,21 @@ class PortfolioState:
         """Record opening a position."""
         self.open_symbols.append(symbol)
         self.num_positions += 1
+        asset_class = AssetClass.for_symbol(symbol)
 
-        if is_crypto(symbol) or is_crypto_futures(symbol):
+        if asset_class.is_crypto_like:
             self.num_crypto += 1
-        elif is_futures(symbol):
+        elif asset_class == AssetClass.FUTURES:
             self.num_futures += 1
-        elif is_forex(symbol):
+        elif asset_class == AssetClass.FOREX:
             self.num_forex += 1
-        elif is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
+        elif asset_class == AssetClass.LEVERAGED_ETF:
             self.num_leveraged += 1
         else:
             self.num_stocks += 1
-            if is_us_stock(symbol):
+            if asset_class == AssetClass.US_STOCK:
                 self.num_us_stocks += 1
-            elif is_european(symbol) or is_asian(symbol) or is_emerging(symbol):
+            elif asset_class.is_international:
                 self.num_international += 1
 
         # Update sector count
@@ -543,19 +536,20 @@ class PortfolioState:
             self.open_symbols.remove(symbol)
             self.num_positions -= 1
 
-            if is_crypto(symbol) or is_crypto_futures(symbol):
+            asset_class = AssetClass.for_symbol(symbol)
+            if asset_class.is_crypto_like:
                 self.num_crypto -= 1
-            elif is_futures(symbol):
+            elif asset_class == AssetClass.FUTURES:
                 self.num_futures -= 1
-            elif is_forex(symbol):
+            elif asset_class == AssetClass.FOREX:
                 self.num_forex -= 1
-            elif is_leveraged_etf(symbol, _CONFIG.leveraged_etfs):
+            elif asset_class == AssetClass.LEVERAGED_ETF:
                 self.num_leveraged -= 1
             else:
                 self.num_stocks -= 1
-                if is_us_stock(symbol):
+                if asset_class == AssetClass.US_STOCK:
                     self.num_us_stocks -= 1
-                elif is_european(symbol) or is_asian(symbol) or is_emerging(symbol):
+                elif asset_class.is_international:
                     self.num_international -= 1
 
             # Update sector count
@@ -649,7 +643,7 @@ def check_risk_reward(signal: PrecomputedSignal, symbol: str) -> tuple[bool, str
     Uses relaxed threshold for crypto (same as src/core/entry_filters.py).
     """
     rr = signal.risk_reward
-    is_c = is_crypto(symbol)
+    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
     threshold = MIN_RR_RATIO_CRYPTO if is_c else MIN_RR_RATIO_STOCK
 
     if rr > 0 and rr < threshold:
@@ -664,7 +658,7 @@ def check_efficiency_ratio(signal: PrecomputedSignal, symbol: str) -> tuple[bool
     Same logic as src/core/entry_filters.py.
     """
     er = signal.efficiency_ratio
-    is_c = is_crypto(symbol)
+    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
     threshold = MIN_EFFICIENCY_RATIO_CRYPTO if is_c else MIN_EFFICIENCY_RATIO_STOCK
 
     if er < threshold:
@@ -1289,7 +1283,9 @@ def _vectorized_comm(
     usd_price = local_price * fx
     value = shares_arr * usd_price
 
-    if is_futures(symbol):
+    _comm_ac = AssetClass.for_symbol(symbol)
+
+    if _comm_ac in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
         from src.core.symbol_registry import get_contract_spec
 
         spec = get_contract_spec(symbol)
@@ -1297,7 +1293,7 @@ def _vectorized_comm(
             return np.maximum(spec.commission_per_side, shares_arr * spec.commission_per_side) / fx
         return (shares_arr * 1.25) / fx
 
-    if is_forex(symbol):
+    if _comm_ac == AssetClass.FOREX:
         from src.core.symbol_registry import get_forex_spec
 
         forex_spec = get_forex_spec(symbol)
@@ -1311,7 +1307,7 @@ def _vectorized_comm(
             )
         return np.maximum(2.0, value * 0.00002) / fx
 
-    if is_cfd_index(symbol):
+    if _comm_ac == AssetClass.CFD_INDEX:
         from src.core.symbol_registry import get_cfd_spec
 
         cfd_spec = get_cfd_spec(symbol)
@@ -1319,7 +1315,7 @@ def _vectorized_comm(
             return (value * (cfd_spec.spread_bps / 10000)) / fx
         return (value * 0.0001) / fx
 
-    if is_crypto(symbol) or is_crypto_futures(symbol):
+    if _comm_ac.is_crypto_like:
         cfg = _COMMISSION_SCHEDULE.crypto
         return np.maximum(cfg.min_usd, value * cfg.rate_pct) / fx
 
@@ -1389,14 +1385,14 @@ def batch_simulate_entries(
     symbol = fold.symbol
 
     # Step 4: Pre-classify symbol ONCE (avoids repeated classifier calls per combo)
-    # NOTE: must happen before `is_crypto = fold.is_crypto` shadows the imported fn
-    _sym_is_crypto_pool = is_crypto(symbol) or is_crypto_futures(symbol)
-    _sym_is_futures = is_futures(symbol) and not is_crypto_futures(symbol)
-    _sym_is_forex = is_forex(symbol)
-    _sym_is_us = is_us_stock(symbol)
-    _sym_is_intl = is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
-    _sym_is_european = is_european(symbol)
-    _sym_is_lev = is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
+    _sym_ac = AssetClass.for_symbol(symbol)
+    _sym_is_crypto_pool = _sym_ac.is_crypto_like
+    _sym_is_futures = _sym_ac == AssetClass.FUTURES
+    _sym_is_forex = _sym_ac == AssetClass.FOREX
+    _sym_is_us = _sym_ac == AssetClass.US_STOCK
+    _sym_is_intl = _sym_ac.is_international
+    _sym_is_european = _sym_ac == AssetClass.EUROPEAN_STOCK
+    _sym_is_lev = _sym_ac == AssetClass.LEVERAGED_ETF
     _sym_is_stock = not (_sym_is_crypto_pool or _sym_is_futures or _sym_is_forex or _sym_is_lev)
     _sym_sector = SECTOR_MAP.get(symbol)
     _sym_correlated = CORRELATED_PAIRS.get(symbol, set())
@@ -1950,13 +1946,14 @@ def batch_simulate_portfolio(
     symbol = fold.symbol
 
     # Step 4: Pre-classify symbol ONCE (avoids repeated classifier calls per combo)
-    _is_crypto_pool = is_crypto(symbol) or is_crypto_futures(symbol)
-    _is_futures_non_crypto = is_futures(symbol) and not is_crypto_futures(symbol)
-    _is_forex = is_forex(symbol)
-    _sym_is_us = is_us_stock(symbol)
-    _sym_is_intl = is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
-    _sym_is_european = is_european(symbol)
-    _sym_is_lev = is_leveraged_etf(symbol, _CONFIG.leveraged_etfs)
+    _sym_ac2 = AssetClass.for_symbol(symbol)
+    _is_crypto_pool = _sym_ac2.is_crypto_like
+    _is_futures_non_crypto = _sym_ac2 == AssetClass.FUTURES
+    _is_forex = _sym_ac2 == AssetClass.FOREX
+    _sym_is_us = _sym_ac2 == AssetClass.US_STOCK
+    _sym_is_intl = _sym_ac2.is_international
+    _sym_is_european = _sym_ac2 == AssetClass.EUROPEAN_STOCK
+    _sym_is_lev = _sym_ac2 == AssetClass.LEVERAGED_ETF
     _sym_is_stock = not (_is_crypto_pool or _is_futures_non_crypto or _is_forex or _sym_is_lev)
     _sym_sector = SECTOR_MAP.get(symbol)
     _sym_correlated = CORRELATED_PAIRS.get(symbol, set())
