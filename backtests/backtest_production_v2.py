@@ -78,20 +78,13 @@ from src.core import (
 from src.core import (
     is_crypto as is_crypto_symbol,
 )
+from src.core.asset_class import AssetClass
 from src.core.symbol_registry import (
     get_cfd_spec,
     get_contract_spec,
     get_forex_spec,
     get_market_group,
     get_region,
-    is_asian,
-    is_cfd_index,
-    is_emerging,
-    is_european,
-    is_forex,
-    is_futures,
-    is_leveraged_etf,
-    is_us_stock,
 )
 from src.core.types import Position, Trade
 from src.indicators.core import atr as calculate_atr
@@ -182,14 +175,15 @@ def _get_market_for_symbol(symbol: str) -> str:
     - Forex: Sun 17:00 - Fri 17:00 ET (24/5)
     - CFD: depends on underlying market
     """
-    if is_futures(symbol):
+    _eod_ac = AssetClass.for_symbol(symbol)
+    if _eod_ac in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
         spec = get_contract_spec(symbol)
         if spec and spec.ib_exchange == "EUREX":
             return "EUREX"
         return "CME"  # Nearly 24h, daily break 17:00-18:00 ET
-    if is_forex(symbol):
+    if _eod_ac == AssetClass.FOREX:
         return "FOREX"  # 24/5, Sun 17:00 - Fri 17:00 ET
-    if is_cfd_index(symbol):
+    if _eod_ac == AssetClass.CFD_INDEX:
         cfd_spec = get_cfd_spec(symbol)
         if cfd_spec:
             # Map CFD market to exchange code
@@ -355,18 +349,19 @@ def _build_snapshot(
     num_stocks = sum(
         1
         for s in open_syms
-        if not is_crypto_symbol(s)
-        and not is_leveraged_etf(s, config.leveraged_etfs)
-        and not is_futures(s)
-        and not is_forex(s)
-        and not is_cfd_index(s)
+        if AssetClass.for_symbol(s).is_equity_like
+        and AssetClass.for_symbol(s) != AssetClass.LEVERAGED_ETF
     )
-    num_us = sum(1 for s in open_syms if is_us_stock(s))
-    num_intl = sum(1 for s in open_syms if is_european(s) or is_asian(s) or is_emerging(s))
-    num_lev = sum(1 for s in open_syms if is_leveraged_etf(s, config.leveraged_etfs))
-    num_futures = sum(1 for s in open_syms if is_futures(s))
-    num_forex = sum(1 for s in open_syms if is_forex(s))
-    num_cfds = sum(1 for s in open_syms if is_cfd_index(s))
+    num_us = sum(1 for s in open_syms if AssetClass.for_symbol(s) == AssetClass.US_STOCK)
+    num_intl = sum(1 for s in open_syms if AssetClass.for_symbol(s).is_international)
+    num_lev = sum(1 for s in open_syms if AssetClass.for_symbol(s) == AssetClass.LEVERAGED_ETF)
+    num_futures = sum(
+        1
+        for s in open_syms
+        if AssetClass.for_symbol(s) in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES)
+    )
+    num_forex = sum(1 for s in open_syms if AssetClass.for_symbol(s) == AssetClass.FOREX)
+    num_cfds = sum(1 for s in open_syms if AssetClass.for_symbol(s) == AssetClass.CFD_INDEX)
 
     return PortfolioSnapshot(
         name=pf_name,
@@ -609,13 +604,14 @@ class ProductionBacktesterV2:
         EURUSD-FX, IBUS500-CFD) that don't match Yahoo. The registry holds
         the correct Yahoo ticker for each.
         """
-        if is_futures(symbol):
+        _yhoo_ac = AssetClass.for_symbol(symbol)
+        if _yhoo_ac in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
             spec = get_contract_spec(symbol)
             return spec.yahoo_ticker if spec else symbol
-        if is_forex(symbol):
+        if _yhoo_ac == AssetClass.FOREX:
             spec = get_forex_spec(symbol)
             return spec.yahoo_ticker if spec else symbol
-        if is_cfd_index(symbol):
+        if _yhoo_ac == AssetClass.CFD_INDEX:
             spec = get_cfd_spec(symbol)
             return spec.yahoo_ticker if spec else symbol
         return symbol
