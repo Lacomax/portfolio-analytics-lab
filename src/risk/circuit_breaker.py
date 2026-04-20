@@ -20,12 +20,18 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
+from src.persistence.store import StateStore
 from src.risk.var_calculator import (
     calculate_cvar,
     calculate_dynamic_threshold,
     calculate_historical_var,
 )
-from src.utils.file_io import safe_read_json, safe_write_json
+from src.utils.file_io import safe_read_json
+
+# StateStore namespace for circuit-breaker persistence.
+_BREAKERS_STORE = StateStore()
+_BREAKERS_NAMESPACE = "breakers"
+_BREAKERS_SCHEMA_VERSION = 1
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -661,16 +667,34 @@ class CircuitBreakerManager:
         }
 
     def _load_state(self) -> None:
-        """Load state from file with file locking to prevent race conditions."""
-        if not self.state_file or not self.state_file.exists():
+        """Load state via StateStore with one-shot migration from legacy path."""
+        if not self.state_file:
             return
 
+        key = self.state_file.stem  # e.g. "circuit_breaker_state" or "circuit_breaker_ib_carver"
+
+        # One-shot migration from legacy data/<key>.json into StateStore.
+        if self.state_file.exists():
+            try:
+                legacy = safe_read_json(self.state_file, timeout=10.0, default=None)
+            except Exception as e:
+                logger.warning("Legacy circuit breaker file unreadable (%s); skipping.", e)
+                legacy = None
+            if isinstance(legacy, dict):
+                _BREAKERS_STORE.write(
+                    _BREAKERS_NAMESPACE, key, legacy, schema_version=_BREAKERS_SCHEMA_VERSION
+                )
+                try:
+                    self.state_file.unlink()
+                except OSError as e:
+                    logger.warning("Could not remove legacy %s: %s", self.state_file, e)
+
         try:
-            # Use safe_read_json with file locking to prevent race conditions
-            data = safe_read_json(self.state_file, timeout=10.0, default=None)
+            data = _BREAKERS_STORE.read(
+                _BREAKERS_NAMESPACE, key, schema_version=_BREAKERS_SCHEMA_VERSION
+            )
 
             if data is None:
-                logger.warning(f"Could not read circuit breaker state from {self.state_file}")
                 return
 
             self.state.day_start_equity = data.get("day_start_equity", self.state.day_start_equity)
@@ -713,15 +737,13 @@ class CircuitBreakerManager:
             logger.warning(f"Failed to load circuit breaker state: {e}")
 
     def _save_state(self) -> None:
-        """Save state to file with file locking to prevent race conditions."""
+        """Save state via StateStore (atomic + per-file lock)."""
         if not self.state_file:
             return
 
+        key = self.state_file.stem
         try:
-            # Ensure directory exists
-            self.state_file.parent.mkdir(parents=True, exist_ok=True)
-
-            data = {
+            data: dict[str, Any] = {
                 "day_start_equity": self.state.day_start_equity,
                 "week_start_equity": self.state.week_start_equity,
                 "peak_equity": self.state.peak_equity,
@@ -739,12 +761,9 @@ class CircuitBreakerManager:
                 "trip_history": self.state.trip_history,
                 "saved_at": datetime.now(tz=UTC).isoformat(),
             }
-
-            # Use safe_write_json with file locking to prevent race conditions
-            success = safe_write_json(self.state_file, data, timeout=10.0, indent=2)
-            if not success:
-                logger.error(f"Failed to save circuit breaker state to {self.state_file}")
-
+            _BREAKERS_STORE.write(
+                _BREAKERS_NAMESPACE, key, data, schema_version=_BREAKERS_SCHEMA_VERSION
+            )
         except Exception as e:
             logger.error(f"Failed to save circuit breaker state: {e}")
 

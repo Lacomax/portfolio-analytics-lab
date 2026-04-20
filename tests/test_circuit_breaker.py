@@ -71,6 +71,32 @@ class MockCircuitBreakerConfig:
 # ============================================================================
 
 
+@pytest.fixture(autouse=True)
+def _isolate_breakers_store(tmp_path, monkeypatch):
+    """Redirect circuit_breaker StateStore to tmp_path for test isolation.
+
+    Circuit breaker state was migrated from data/circuit_breaker_state.json
+    (direct filesystem) to StateStore (data/state/breakers/<stem>.json).
+    Without this fixture every test would read/write production state.
+    """
+    from src.persistence.store import StateStore
+
+    monkeypatch.setattr(
+        "src.risk.circuit_breaker._BREAKERS_STORE",
+        StateStore(tmp_path / "state"),
+    )
+
+
+def _store_path(tmp_path: Path, state_file: Path) -> Path:
+    """Resolve the StateStore-backed file that backs ``state_file``.
+
+    CircuitBreakerManager derives the StateStore key from
+    ``state_file.stem``, so the persisted file lives at
+    ``tmp_path/state/breakers/<stem>.json`` under the test fixture.
+    """
+    return tmp_path / "state" / "breakers" / f"{state_file.stem}.json"
+
+
 @pytest.fixture
 def config():
     """Create a mock configuration."""
@@ -1159,96 +1185,92 @@ class TestMultipleBreakers:
 class TestStatePersistence:
     """Tests for save/load of circuit breaker state."""
 
-    def test_save_creates_file(self):
-        with TemporaryDirectory() as tmpdir:
-            state_file = Path(tmpdir) / "cb_state.json"
-            cfg = MockCircuitBreakerConfig(persist_state=True)
-            mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
-            mgr._save_state()
-            assert state_file.exists()
+    def test_save_creates_file(self, tmp_path):
+        state_file = tmp_path / "cb_state.json"
+        cfg = MockCircuitBreakerConfig(persist_state=True)
+        mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
+        mgr._save_state()
+        assert _store_path(tmp_path, state_file).exists()
 
-    def test_save_load_roundtrip(self):
+    def test_save_load_roundtrip(self, tmp_path):
         """State should survive save/load cycle."""
-        with TemporaryDirectory() as tmpdir:
-            state_file = Path(tmpdir) / "cb_state.json"
-            cfg = MockCircuitBreakerConfig(persist_state=True)
+        state_file = tmp_path / "cb_state.json"
+        cfg = MockCircuitBreakerConfig(persist_state=True)
 
-            # Create and modify state
-            mgr1 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
-            mgr1.state.day_start_equity = 9800.0
-            mgr1.state.week_start_equity = 9500.0
-            mgr1.state.peak_equity = 10500.0
-            mgr1.state.halt_reason = "test halt"
-            mgr1.state.halted_until = datetime(2026, 2, 1, 14, 0, 0, tzinfo=UTC)
-            mgr1._save_state()
+        # Create and modify state
+        mgr1 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
+        mgr1.state.day_start_equity = 9800.0
+        mgr1.state.week_start_equity = 9500.0
+        mgr1.state.peak_equity = 10500.0
+        mgr1.state.halt_reason = "test halt"
+        mgr1.state.halted_until = datetime(2026, 2, 1, 14, 0, 0, tzinfo=UTC)
+        mgr1._save_state()
 
-            # Load into new manager
-            mgr2 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
-            assert mgr2.state.day_start_equity == 9800.0
-            assert mgr2.state.week_start_equity == 9500.0
-            assert mgr2.state.peak_equity == 10500.0
-            assert mgr2.state.halt_reason == "test halt"
-            assert mgr2.state.halted_until is not None
+        # Load into new manager
+        mgr2 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
+        assert mgr2.state.day_start_equity == 9800.0
+        assert mgr2.state.week_start_equity == 9500.0
+        assert mgr2.state.peak_equity == 10500.0
+        assert mgr2.state.halt_reason == "test halt"
+        assert mgr2.state.halted_until is not None
 
-    def test_load_with_trip_history(self):
+    def test_load_with_trip_history(self, tmp_path):
         """Trip history should persist."""
-        with TemporaryDirectory() as tmpdir:
-            state_file = Path(tmpdir) / "cb_state.json"
-            cfg = MockCircuitBreakerConfig(persist_state=True)
+        state_file = tmp_path / "cb_state.json"
+        cfg = MockCircuitBreakerConfig(persist_state=True)
 
-            mgr1 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
-            mgr1.state.trip_history = [
-                {
-                    "type": "vix_halt",
-                    "value": 40.0,
-                    "threshold": 35.0,
-                    "timestamp": "2026-01-15T10:00:00",
-                    "resume_time": None,
-                },
-                {
-                    "type": "daily_loss",
-                    "value": 3.0,
-                    "threshold": 2.0,
-                    "timestamp": "2026-01-15T14:00:00",
-                    "resume_time": "2026-01-16T14:00:00",
-                },
-            ]
-            mgr1._save_state()
+        mgr1 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
+        mgr1.state.trip_history = [
+            {
+                "type": "vix_halt",
+                "value": 40.0,
+                "threshold": 35.0,
+                "timestamp": "2026-01-15T10:00:00",
+                "resume_time": None,
+            },
+            {
+                "type": "daily_loss",
+                "value": 3.0,
+                "threshold": 2.0,
+                "timestamp": "2026-01-15T14:00:00",
+                "resume_time": "2026-01-16T14:00:00",
+            },
+        ]
+        mgr1._save_state()
 
-            mgr2 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
-            assert len(mgr2.state.trip_history) == 2
-            assert mgr2.state.trip_history[0]["type"] == "vix_halt"
+        mgr2 = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
+        assert len(mgr2.state.trip_history) == 2
+        assert mgr2.state.trip_history[0]["type"] == "vix_halt"
 
-    def test_persist_on_check(self):
+    def test_persist_on_check(self, tmp_path):
         """check_all should auto-save when persist_state=True."""
-        with TemporaryDirectory() as tmpdir:
-            state_file = Path(tmpdir) / "cb_state.json"
-            cfg = MockCircuitBreakerConfig(persist_state=True)
-            mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
+        state_file = tmp_path / "cb_state.json"
+        cfg = MockCircuitBreakerConfig(persist_state=True)
+        mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
 
-            mgr.check_all(equity=10500.0, vix=20.0, positions={})
+        mgr.check_all(equity=10500.0, vix=20.0, positions={})
 
-            # File should exist and contain updated peak
-            assert state_file.exists()
-            data = json.loads(state_file.read_text(encoding="utf-8"))
-            assert data["peak_equity"] == 10500.0
+        # File should exist and contain updated peak
+        store_file = _store_path(tmp_path, state_file)
+        assert store_file.exists()
+        data = json.loads(store_file.read_text(encoding="utf-8"))
+        assert data["peak_equity"] == 10500.0
 
-    def test_persist_on_trip(self):
+    def test_persist_on_trip(self, tmp_path):
         """Tripping a breaker should auto-save when persist_state=True."""
-        with TemporaryDirectory() as tmpdir:
-            state_file = Path(tmpdir) / "cb_state.json"
-            cfg = MockCircuitBreakerConfig(
-                persist_state=True,
-                check_daily_loss=True,
-                check_vix=False,
-                check_heat=False,
-            )
-            mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
-            mgr.check_all(equity=9700.0, vix=20.0, positions={})
+        state_file = tmp_path / "cb_state.json"
+        cfg = MockCircuitBreakerConfig(
+            persist_state=True,
+            check_daily_loss=True,
+            check_vix=False,
+            check_heat=False,
+        )
+        mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
+        mgr.check_all(equity=9700.0, vix=20.0, positions={})
 
-            data = json.loads(state_file.read_text(encoding="utf-8"))
-            assert data["halt_breaker"] == "daily_loss"
-            assert len(data["trip_history"]) == 1
+        data = json.loads(_store_path(tmp_path, state_file).read_text(encoding="utf-8"))
+        assert data["halt_breaker"] == "daily_loss"
+        assert len(data["trip_history"]) == 1
 
 
 # ============================================================================
@@ -1445,15 +1467,14 @@ class TestEquityUpdates:
         assert manager.state.week_start_equity == 10800.0
         assert manager.state.week_start_timestamp is not None
 
-    def test_update_day_persists_state(self):
-        with TemporaryDirectory() as tmpdir:
-            state_file = Path(tmpdir) / "cb_state.json"
-            cfg = MockCircuitBreakerConfig(persist_state=True)
-            mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
-            mgr.update_day_start(equity=10200.0)
+    def test_update_day_persists_state(self, tmp_path):
+        state_file = tmp_path / "cb_state.json"
+        cfg = MockCircuitBreakerConfig(persist_state=True)
+        mgr = CircuitBreakerManager(config=cfg, initial_capital=10000.0, state_file=state_file)
+        mgr.update_day_start(equity=10200.0)
 
-            data = json.loads(state_file.read_text(encoding="utf-8"))
-            assert data["day_start_equity"] == 10200.0
+        data = json.loads(_store_path(tmp_path, state_file).read_text(encoding="utf-8"))
+        assert data["day_start_equity"] == 10200.0
 
 
 # ============================================================================
