@@ -18,7 +18,7 @@ import functools
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 
 def _parse_datetime(value: object) -> datetime | None:
@@ -39,6 +39,54 @@ def _parse_datetime(value: object) -> datetime | None:
 # Fields that should be parsed as datetime in from_dict()
 _POSITION_DATETIME_FIELDS = {"entry_time", "last_reset_time"}
 _TRADE_DATETIME_FIELDS = {"entry_time", "exit_time"}
+
+
+class SignalDict(TypedDict):
+    """In-flight trading signal shape as it flows through the pipeline.
+
+    Built by the scanner's ``_fetch_and_score_signals``, then consumed by
+    ``entry_filters`` and ``entry_pipeline``. Required keys are present
+    *after* ``validate_signal()`` passes (scanner.py:650) — before that
+    point the dict is partially built, but that transient phase is private
+    to the scanner.
+
+    **Required fields** are the ones that must exist before any entry
+    filter or entry pipeline function is called. **NotRequired fields**
+    are optional enrichments (price from current quote, scanner-local
+    caching fields, forex-only signal_price, etc.).
+
+    **Not included by design**:
+      - Scanner workspace fields (``_df``, ``_cache_time``): these leak
+        pandas into the type layer and are only read inside the scanner.
+        Callers that set them do so via dict subscript on a superset type.
+
+    Replacement of ``dict[str, Any]`` parameter annotations in
+    ``src/core/entry_filters.py`` — each key's type is now visible to
+    type-checkers, eliminating the need for ``Any`` in signal signatures.
+    """
+
+    # Required after scanner's TradingSignal -> dict build (line 633 in scanner.py)
+    symbol: str
+    score: float
+    direction: str  # "STRONG_LONG" / "LONG" / "NEUTRAL" / "SHORT" / "STRONG_SHORT"
+    entry_quality: str  # "EXCELLENT" / "GOOD" / "FAIR" / "POOR"
+    entry_price: float  # Price at which the signal was generated
+    stop_loss: float
+    target: float
+    risk_reward: float
+    # Required after the scanner's ER + ATR augmentation (lines 645-647)
+    efficiency_ratio: float
+    atr: float
+    # Optional — populated only if get_current_price() returned a quote
+    price: NotRequired[float]
+    # Optional — scanner may set for forex symbols
+    signal_price: NotRequired[float]
+    # Optional — set by entry_pipeline during sizing
+    shares: NotRequired[float]
+    # Optional — set by the TradingSignal when known, absent otherwise
+    confidence: NotRequired[float]
+    volatility_regime: NotRequired[str]  # "HIGH" / "NORMAL" / "LOW"
+    timestamp: NotRequired[datetime | str | None]
 
 
 class ExitReason(str, Enum):  # noqa: UP042

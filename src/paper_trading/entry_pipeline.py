@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 import math
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from src.core import (
     BULL_ETFS,
@@ -86,6 +86,7 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
+    from src.core.types import SignalDict
     from src.paper_trading.portfolio import Portfolio
     from src.paper_trading.state_manager import StateManager
 
@@ -275,7 +276,7 @@ class EntryPipeline:
     def _check_circuit_breakers(
         self,
         portfolio: Portfolio,
-        signal: dict[str, Any] | None = None,  # noqa: ARG002
+        signal: SignalDict | None = None,  # noqa: ARG002
     ) -> tuple[bool, str]:
         """Check circuit breakers using check_all API.
 
@@ -311,7 +312,7 @@ class EntryPipeline:
 
     def check_base_entry_criteria(
         self,
-        signal: dict[str, Any],
+        signal: SignalDict,
         portfolio: Portfolio,
         cycle_entries: list[str] | None = None,
     ) -> tuple[bool, str]:
@@ -499,7 +500,7 @@ class EntryPipeline:
 
     def can_enter_conservative(
         self,
-        signal: dict[str, Any],
+        signal: SignalDict,
         portfolio: Portfolio,
         cycle_entries: list[str] | None = None,
     ) -> EntryDecision:
@@ -534,7 +535,7 @@ class EntryPipeline:
 
     def can_enter_hybrid(
         self,
-        signal: dict[str, Any],
+        signal: SignalDict,
         portfolio: Portfolio,
         df: pd.DataFrame | None = None,
         cycle_entries: list[str] | None = None,
@@ -572,7 +573,7 @@ class EntryPipeline:
 
     def can_enter_smart(
         self,
-        signal: dict[str, Any],
+        signal: SignalDict,
         portfolio: Portfolio,
         df: pd.DataFrame | None = None,
         cycle_entries: list[str] | None = None,
@@ -610,7 +611,7 @@ class EntryPipeline:
 
     def can_enter_carver(
         self,
-        signal: dict[str, Any],
+        signal: SignalDict,
         portfolio: Portfolio,
         cycle_entries: list[str] | None = None,
     ) -> EntryDecision:
@@ -645,7 +646,7 @@ class EntryPipeline:
 
     def can_enter_max(
         self,
-        signal: dict[str, Any],
+        signal: SignalDict,
         portfolio: Portfolio,
         df: pd.DataFrame | None = None,
         cycle_entries: list[str] | None = None,
@@ -690,7 +691,7 @@ class EntryPipeline:
     # DYNAMIC R:R (MAX portfolio)
     # =========================================================================
 
-    def get_dynamic_rr_threshold(self, signal: dict[str, Any], is_crypto_sym: bool) -> float:
+    def get_dynamic_rr_threshold(self, signal: SignalDict, is_crypto_sym: bool) -> float:
         """Calculate dynamic R:R threshold based on volatility regime."""
         vol_regime = signal.get("volatility_regime", "NORMAL")
 
@@ -721,7 +722,7 @@ class EntryPipeline:
     def enter_position(
         self,
         portfolio: Portfolio,
-        signal: dict[str, Any],
+        signal: SignalDict,
         use_smart_sizing: bool = False,
         use_carver_sizing: bool = False,
         df: pd.DataFrame | None = None,  # noqa: ARG002 — caller passes df= by name
@@ -761,14 +762,15 @@ class EntryPipeline:
         if fx_rate != 1.0:
             entry_price = entry_price * fx_rate
             # Copy signal to avoid mutating the original, convert all prices
-            signal = dict(signal)
+            signal = cast("SignalDict", dict(signal))
             signal["entry_price"] = entry_price
             signal["stop_loss"] = signal["stop_loss"] * fx_rate
             signal["target"] = signal["target"] * fx_rate
             if signal.get("atr") is not None:  # Bug Monkey H1: 0.0 is falsy
                 signal["atr"] = signal["atr"] * fx_rate
-            if signal.get("signal_price"):
-                signal["signal_price"] = signal["signal_price"] * fx_rate
+            _sig_price = signal.get("signal_price")
+            if _sig_price:
+                signal["signal_price"] = _sig_price * fx_rate
 
         # Stop ATR minimum floor (v3.56.0): Widen stop to per-portfolio minimum
         # if signal's stop distance is too tight. Recalculates target to maintain R:R.
@@ -779,7 +781,7 @@ class EntryPipeline:
             current_stop_dist = abs(entry_price - signal["stop_loss"])
             min_stop_dist = stop_atr_min * atr_val
             if current_stop_dist < min_stop_dist:
-                signal = dict(signal)  # Copy to avoid mutating shared signal
+                signal = cast("SignalDict", dict(signal))  # Copy to avoid mutating shared signal
                 rr = signal.get("risk_reward", 1.5)
                 if direction == "long":
                     signal["stop_loss"] = entry_price - min_stop_dist

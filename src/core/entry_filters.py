@@ -43,7 +43,6 @@ Composition example:
 
 import math
 from dataclasses import dataclass
-from typing import Any
 
 import pandas as pd
 
@@ -54,7 +53,7 @@ from src.core.trading_config import (
     MaxEntryConfig,
     TradingConfig,
 )
-from src.core.types import PortfolioSnapshot
+from src.core.types import PortfolioSnapshot, SignalDict
 
 # Forex scores are halved by TECHNICAL_SCALE (0.5x) in forex_scorer.py.
 # Entry min_score thresholds must scale proportionally.
@@ -88,7 +87,7 @@ class EntryDecision:
 
 
 def check_quality(
-    signal: dict[str, Any],
+    signal: SignalDict,
     min_quality: str = "GOOD",
 ) -> tuple[bool, str]:
     """Check signal quality meets minimum threshold.
@@ -103,7 +102,7 @@ def check_quality(
 
 
 def check_score(
-    signal: dict[str, Any],
+    signal: SignalDict,
     min_score: int,
 ) -> tuple[bool, str]:
     """Check signal score meets minimum threshold."""
@@ -113,14 +112,14 @@ def check_score(
     return True, "OK"
 
 
-def check_neutral_guard(signal: dict[str, Any]) -> tuple[bool, str]:
+def check_neutral_guard(signal: SignalDict) -> tuple[bool, str]:
     """Guard against NEUTRAL signals (score=0)."""
     if signal.get("score", 0) == 0:
         return False, "NEUTRAL signal (score=0)"
     return True, "OK"
 
 
-def get_direction(signal: dict[str, Any]) -> str:
+def get_direction(signal: SignalDict) -> str:
     """Get trade direction from signal score.
 
     F036: score == 0 now returns "" (not "long"). Callers MUST filter
@@ -138,11 +137,11 @@ def get_direction(signal: dict[str, Any]) -> str:
 
 
 def apply_vix_score_penalty(
-    score: int,
+    score: float,
     vix_level: float,
     vix_high_threshold: float = 25.0,
     vix_very_high_threshold: float = 30.0,
-) -> tuple[int, int]:
+) -> tuple[float, int]:
     """Apply graduated VIX penalty to signal score.
 
     Reduces signal score during elevated VIX periods (soft filter).
@@ -264,7 +263,7 @@ def check_existing_position(
 
 
 def check_risk_reward(
-    signal: dict[str, Any],
+    signal: SignalDict,
     min_rr: float,
     is_crypto_symbol: bool = False,
     crypto_min_rr: float = 1.1,
@@ -287,7 +286,7 @@ def check_risk_reward(
 
 
 def check_efficiency_ratio(
-    signal: dict[str, Any],
+    signal: SignalDict,
     min_er: float,
     is_crypto_symbol: bool = False,
     crypto_min_er: float = 0.10,
@@ -332,7 +331,7 @@ def check_sector_limit(
 
 
 def check_commission_viable(
-    signal: dict[str, Any],
+    signal: SignalDict,
     position_value: float,
     symbol: str,
     config: TradingConfig,
@@ -545,7 +544,7 @@ def _fmt(label: str, reason: str) -> str:
 
 
 def _common_entry_checks(
-    signal: dict[str, Any],
+    signal: SignalDict,
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     label: str,
@@ -697,7 +696,7 @@ def _check_a2_a3(
 
 
 def _check_dynamic_rr(
-    signal: dict[str, Any],
+    signal: SignalDict,
     min_rr: float,
     label: str = "",
     vix_level: float = 0.0,
@@ -760,7 +759,7 @@ def get_dynamic_rr(
 
 
 def can_enter_conservative(
-    signal: dict[str, Any],
+    signal: SignalDict,
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
@@ -846,7 +845,7 @@ def can_enter_conservative(
 
 
 def can_enter_smart(
-    signal: dict[str, Any],
+    signal: SignalDict,
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
@@ -931,7 +930,7 @@ def can_enter_smart(
 
 
 def can_enter_hybrid(
-    signal: dict[str, Any],
+    signal: SignalDict,
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
@@ -1013,7 +1012,7 @@ def can_enter_hybrid(
 
 
 def can_enter_carver(
-    signal: dict[str, Any],
+    signal: SignalDict,
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
@@ -1096,7 +1095,7 @@ def can_enter_carver(
 
 
 def can_enter_max(
-    signal: dict[str, Any],
+    signal: SignalDict,
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
