@@ -162,7 +162,6 @@ async def test_cmd_close_single_paper(
 
     with (
         patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
-        patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
 
@@ -210,7 +209,6 @@ async def test_cmd_close_single_ib(mock_update, mock_context, mock_bot, tmp_path
 
     with (
         patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
-        patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
         patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
@@ -234,7 +232,6 @@ async def test_cmd_close_all_portfolio(mock_update, mock_context, mock_bot, mock
 
     with (
         patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
-        patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)
 
@@ -286,7 +283,6 @@ async def test_cmd_close_all_ib(mock_update, mock_context, mock_bot, tmp_path):
 
     with (
         patch("src.telegram.commands_actions.asyncio.to_thread", side_effect=run_directly),
-        patch("src.telegram.commands_actions.FILE_LOCK_AVAILABLE", False),
         patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
     ):
         await cmd_close(mock_update, mock_context, mock_bot)

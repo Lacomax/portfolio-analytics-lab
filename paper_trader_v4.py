@@ -29,7 +29,6 @@ This file is the thin orchestrator: __init__, run_cycle, run, and main().
 
 import argparse
 import atexit
-import json
 import logging
 import os
 import signal
@@ -535,29 +534,11 @@ class PaperTraderV4:
                     lines.append("\nAuto-closing orphans when markets open.")
                     self.telegram.send("\n".join(lines))
 
-                    # Write close requests (deduplicate against existing)
+                    # Write close requests (dedup by symbol inside append_ib_close_requests)
                     if orphan_close_reqs:
-                        orphan_file = Path("data/ib_close_requests.json")
-                        _lock: Any = (
-                            filelock.FileLock(str(orphan_file) + ".lock", timeout=5)
-                            if FILE_LOCK_AVAILABLE
-                            else nullcontext()
-                        )
-                        with _lock:
-                            existing_reqs: list[dict[str, Any]] = []
-                            if orphan_file.exists():
-                                try:
-                                    _raw = orphan_file.read_text(encoding="utf-8").strip()
-                                    existing_reqs = json.loads(_raw) if _raw else []
-                                except (json.JSONDecodeError, OSError):
-                                    existing_reqs = []
-                            existing_syms = {r.get("symbol") for r in existing_reqs}
-                            for creq in orphan_close_reqs:
-                                if creq["symbol"] not in existing_syms:
-                                    existing_reqs.append(creq)
-                            orphan_file.write_text(
-                                json.dumps(existing_reqs, indent=2), encoding="utf-8"
-                            )
+                        from src.utils.close_queue import append_ib_close_requests
+
+                        append_ib_close_requests(orphan_close_reqs)
                         self._logger.info(
                             "Auto-queued %d orphan close requests", len(orphan_close_reqs)
                         )
@@ -842,54 +823,35 @@ class PaperTraderV4:
             if not new_orphans:
                 return
 
-            close_file = Path("data/ib_close_requests.json")
-            lock_ctx: Any = (
-                filelock.FileLock(str(close_file) + ".lock", timeout=5)
-                if FILE_LOCK_AVAILABLE
-                else nullcontext()
-            )
-            with lock_ctx:
-                existing_reqs: list[dict[str, Any]] = []
-                if close_file.exists():
-                    try:
-                        _raw = close_file.read_text(encoding="utf-8").strip()
-                        existing_reqs = json.loads(_raw) if _raw else []
-                    except (json.JSONDecodeError, OSError):
-                        existing_reqs = []
-                existing_syms = {r.get("symbol") for r in existing_reqs}
+            from src.core.symbol_registry import parse_symbol
+            from src.utils.close_queue import append_ib_close_requests
 
-                queued = 0
-                lines = ["<b>IB ORPHAN (runtime)</b>\n"]
-                for sym, ib_data in new_orphans:
-                    from src.core.symbol_registry import parse_symbol
+            new_requests: list[dict[str, Any]] = []
+            lines = ["<b>IB ORPHAN (runtime)</b>\n"]
+            for sym, ib_data in new_orphans:
+                try:
+                    ib_sym = parse_symbol(sym).get("symbol", sym)
+                except Exception:
+                    ib_sym = sym.split(".")[0].split("-")[0]
+                shares = ib_data.get("shares", 0)
+                new_requests.append(
+                    {
+                        "symbol": ib_sym,
+                        "shares": float(shares),
+                        "requested_at": now.isoformat(),
+                        "reason": "DEFERRED_ORPHAN",
+                        "retry_count": 0,
+                    }
+                )
+                lines.append(f"  {sym}: {shares} shares (auto-close queued)")
 
-                    try:
-                        ib_sym = parse_symbol(sym).get("symbol", sym)
-                    except Exception:
-                        ib_sym = sym.split(".")[0].split("-")[0]
-                    if ib_sym in existing_syms:
-                        continue
-                    shares = ib_data.get("shares", 0)
-                    existing_reqs.append(
-                        {
-                            "symbol": ib_sym,
-                            "shares": float(shares),
-                            "requested_at": now.isoformat(),
-                            "reason": "DEFERRED_ORPHAN",
-                            "retry_count": 0,
-                        }
-                    )
-                    existing_syms.add(ib_sym)
-                    lines.append(f"  {sym}: {shares} shares (auto-close queued)")
-                    queued += 1
-
-                if queued > 0:
-                    close_file.write_text(json.dumps(existing_reqs, indent=2), encoding="utf-8")
-                    self.telegram.send("\n".join(lines))
-                    self._logger.warning(
-                        "Periodic reconciliation: %d new orphan(s) queued for close",
-                        queued,
-                    )
+            if new_requests:
+                append_ib_close_requests(new_requests)  # dedup by symbol is built-in
+                self.telegram.send("\n".join(lines))
+                self._logger.warning(
+                    "Periodic reconciliation: %d orphan(s) queued for close",
+                    len(new_requests),
+                )
         except Exception as e:
             self._logger.debug("Periodic IB reconciliation error: %s", e, exc_info=True)
 
@@ -907,27 +869,17 @@ class PaperTraderV4:
     def _process_ib_close_requests(self) -> None:
         """Process IB-specific close requests from Telegram.
 
-        Reads data/ib_close_requests.json (written by /close SYM IB or /close ALL IB),
-        calls IBExecutor.flatten_position() for each, clears the file, and sends
-        a Telegram notification with results.
+        Drains the ``ipc_queue/close_ib`` StateStore queue (written by
+        /close SYM IB or /close ALL IB), calls IBExecutor.flatten_position()
+        for each, and sends a Telegram notification with results.
         """
-        close_file = Path("data/ib_close_requests.json")
-        if not close_file.exists():
-            return
+        from src.utils.close_queue import drain_ib_close_requests
+
         try:
-            lock_ctx: Any = (
-                filelock.FileLock(str(close_file) + ".lock", timeout=5)
-                if FILE_LOCK_AVAILABLE
-                else nullcontext()
-            )
-            # Read + clear atomically under single lock to avoid TOCTOU
-            with lock_ctx:
-                raw = close_file.read_text(encoding="utf-8").strip()
-                requests: list[dict[str, Any]] = json.loads(raw) if raw else []
-                if not requests:
-                    return
-                # Clear immediately — new requests written after this are safe
-                close_file.write_text("[]", encoding="utf-8")
+            # Atomic read + clear via StateStore.transact (no TOCTOU)
+            requests: list[dict[str, Any]] = drain_ib_close_requests()
+            if not requests:
+                return
 
             # Filter stale requests (1h manual, 24h deferred)
             now = datetime.now(tz=UTC)
@@ -1075,26 +1027,9 @@ class PaperTraderV4:
 
             # Re-queue deferred requests that still can't execute
             if deferred:
-                requeue_file = Path("data/ib_close_requests.json")
-                requeue_lock: Any = (
-                    filelock.FileLock(str(requeue_file) + ".lock", timeout=5)
-                    if FILE_LOCK_AVAILABLE
-                    else nullcontext()
-                )
-                with requeue_lock:
-                    existing: list[dict[str, Any]] = []
-                    if requeue_file.exists():
-                        try:
-                            raw2 = requeue_file.read_text(encoding="utf-8").strip()
-                            existing = json.loads(raw2) if raw2 else []
-                        except (json.JSONDecodeError, OSError):
-                            existing = []
-                    existing_syms = {r.get("symbol") for r in existing}
-                    for req in deferred:
-                        if req.get("symbol") not in existing_syms:
-                            existing.append(req)
-                            existing_syms.add(req.get("symbol"))
-                    requeue_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+                from src.utils.close_queue import append_ib_close_requests
+
+                append_ib_close_requests(deferred)
 
             # Notify via Telegram
             if results:

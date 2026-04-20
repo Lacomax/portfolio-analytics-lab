@@ -21,22 +21,9 @@ Created: 2026-02-07
 
 from __future__ import annotations
 
-import json
 import logging
-from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-try:
-    import filelock
-
-    FILE_LOCK_AVAILABLE = True
-except ImportError:
-    import types as _types
-
-    filelock = _types.ModuleType("filelock")  # stub for type checker
-    FILE_LOCK_AVAILABLE = False
 
 from src.config import get_config
 from src.core import (
@@ -319,33 +306,20 @@ class ExitPipeline:
             self._logger.debug("IB exit notification error: %s", e)
 
     def _queue_ib_close_request(self, symbol: str, reason: str) -> None:
-        """Write a deferred close request to ib_close_requests.json."""
-        close_file = Path("data/ib_close_requests.json")
-        lock_ctx: Any = (
-            filelock.FileLock(str(close_file) + ".lock", timeout=5)
-            if FILE_LOCK_AVAILABLE
-            else nullcontext()
-        )
+        """Queue a deferred IB close request (dedup by symbol)."""
+        from src.utils.close_queue import append_ib_close_requests
+
         try:
-            with lock_ctx:
-                existing: list[dict[str, Any]] = []
-                if close_file.exists():
-                    try:
-                        raw = close_file.read_text(encoding="utf-8").strip()
-                        existing = json.loads(raw) if raw else []
-                    except (json.JSONDecodeError, OSError):
-                        existing = []
-                if any(r.get("symbol") == symbol for r in existing):
-                    return
-                existing.append(
+            append_ib_close_requests(
+                [
                     {
                         "symbol": symbol,
                         "requested_at": datetime.now(tz=UTC).isoformat(),
                         "reason": f"DEFERRED_{reason}",
                         "retry_count": 0,
                     }
-                )
-                close_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+                ]
+            )
         except Exception as e:
             self._logger.debug("Failed to queue IB close request: %s", e, exc_info=True)
 
@@ -1303,35 +1277,20 @@ class ExitPipeline:
                         self._logger.debug(f"Sector check error for {symbol}: {e}")
 
     def process_close_requests(self) -> None:
-        """Process manual close requests from Telegram via data/close_requests.json.
+        """Process manual close requests from Telegram via StateStore.
 
-        The Telegram /close command writes requests to close_requests.json.
+        The Telegram /close command queues requests under ipc_queue/close_paper.
         Each request has: {symbol, portfolio, requested_at, reason}.
         If portfolio is specified, close from that portfolio only.
         Otherwise, close from all portfolios.
         """
-        close_file = Path("data/close_requests.json")
-        if not close_file.exists():
-            return
+        from src.utils.close_queue import drain_paper_close_requests
 
         try:
-            lock = (
-                filelock.FileLock(str(close_file) + ".lock", timeout=5)
-                if FILE_LOCK_AVAILABLE
-                else nullcontext()
-            )
-
-            # Atomic read+clear under single lock (TOCTOU fix v3.113.1):
-            # Read requests and immediately clear the file so no gap exists
-            # where a concurrent writer's new request could be lost.
-            with lock:
-                raw = close_file.read_text(encoding="utf-8").strip()
-                requests = json.loads(raw) if raw else []
-                if not requests:
-                    return
-                # Clear immediately — if we crash mid-processing,
-                # exit_position is idempotent so no harm from lost requests
-                close_file.write_text("[]", encoding="utf-8")
+            # Atomic read+clear via StateStore.transact (no TOCTOU)
+            requests = drain_paper_close_requests()
+            if not requests:
+                return
 
             # Filter out stale requests (older than 1 hour) — guards against
             # OneDrive sync conflicts or crashes restoring old file contents
@@ -1416,9 +1375,4 @@ class ExitPipeline:
                         )
 
         except Exception as e:
-            if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
-                self._logger.warning(
-                    "Could not acquire lock for close_requests.json - will retry next cycle"
-                )
-            else:
-                self._logger.error("Error processing close requests: %s", e)
+            self._logger.error("Error processing close requests: %s", e)

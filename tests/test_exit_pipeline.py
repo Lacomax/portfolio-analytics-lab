@@ -18,7 +18,6 @@ Created: 2026-02-12
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
@@ -413,23 +412,40 @@ class TestPartialExitPosition:
 # =============================================================================
 
 
+@pytest.fixture
+def _isolate_close_queue(tmp_path, monkeypatch):
+    """Redirect close_queue StateStore to tmp_path for test isolation."""
+    from src.persistence.store import StateStore
+
+    monkeypatch.setattr("src.utils.close_queue._STORE", StateStore(tmp_path / "state"))
+    monkeypatch.setattr(
+        "src.utils.close_queue._LEGACY_PAPER_FILE", tmp_path / "close_requests.json"
+    )
+    monkeypatch.setattr(
+        "src.utils.close_queue._LEGACY_IB_FILE", tmp_path / "ib_close_requests.json"
+    )
+
+
+def _queue_paper_request(request: dict) -> None:
+    """Test helper: enqueue a paper close request via the public API."""
+    from src.utils.close_queue import append_paper_close_requests
+
+    append_paper_close_requests([request])
+
+
 class TestProcessCloseRequests:
     """Tests for ExitPipeline.process_close_requests (Telegram IPC)."""
 
-    def test_no_file_no_action(self, tmp_path):
-        """No close_requests.json file -> no action."""
+    def test_no_file_no_action(self, _isolate_close_queue):
+        """Empty close queue -> no action."""
         portfolio = _make_portfolio("SMART")
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
 
-        # Point to a non-existent file
-        with patch("src.paper_trading.exit_pipeline.Path") as mock_path:
-            mock_path.return_value.exists.return_value = False
-            pipeline.process_close_requests()
+        pipeline.process_close_requests()
 
-        # No trades should have happened
         assert len(portfolio.trades) == 0
 
-    def test_file_with_matching_symbol_triggers_exit(self, tmp_path):
+    def test_file_with_matching_symbol_triggers_exit(self, _isolate_close_queue):
         """Close request for a held symbol triggers exit."""
         portfolio = _make_portfolio("SMART")
         pos = _make_position(symbol="AAPL", current_price=155.0)
@@ -439,28 +455,21 @@ class TestProcessCloseRequests:
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
         pipeline.scanner.get_current_price.return_value = 155.0
 
-        close_file = tmp_path / "close_requests.json"
-        close_file.write_text(
-            json.dumps(
-                [
-                    {
-                        "symbol": "AAPL",
-                        "portfolio": "smart",
-                        "requested_at": "2026-02-12T10:00:00",
-                    }
-                ]
-            )
+        _queue_paper_request(
+            {
+                "symbol": "AAPL",
+                "portfolio": "smart",
+                "requested_at": "2026-02-12T10:00:00",
+            }
         )
 
-        with patch("src.paper_trading.exit_pipeline.Path", return_value=close_file):
-            with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", False):
-                pipeline.process_close_requests()
+        pipeline.process_close_requests()
 
         assert "AAPL" not in portfolio.positions
         assert len(portfolio.trades) == 1
         assert portfolio.trades[0].exit_reason == "MANUAL_TELEGRAM"
 
-    def test_file_with_nonmatching_symbol_no_exit(self, tmp_path):
+    def test_file_with_nonmatching_symbol_no_exit(self, _isolate_close_queue):
         """Close request for a symbol NOT held triggers no exit."""
         portfolio = _make_portfolio("SMART")
         pos = _make_position(symbol="AAPL")
@@ -468,39 +477,32 @@ class TestProcessCloseRequests:
 
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
 
-        close_file = tmp_path / "close_requests.json"
-        close_file.write_text(
-            json.dumps(
-                [
-                    {
-                        "symbol": "MSFT",
-                        "portfolio": "smart",
-                        "requested_at": "2026-02-12T10:00:00",
-                    }
-                ]
-            )
+        _queue_paper_request(
+            {
+                "symbol": "MSFT",
+                "portfolio": "smart",
+                "requested_at": "2026-02-12T10:00:00",
+            }
         )
 
-        with patch("src.paper_trading.exit_pipeline.Path", return_value=close_file):
-            with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", False):
-                pipeline.process_close_requests()
+        pipeline.process_close_requests()
 
         # AAPL should still be there, MSFT was never held
         assert "AAPL" in portfolio.positions
         assert len(portfolio.trades) == 0
 
-    def test_corrupted_json_handled_gracefully(self, tmp_path):
-        """Corrupted JSON in close_requests.json does not crash."""
+    def test_corrupted_json_handled_gracefully(self, _isolate_close_queue, tmp_path):
+        """Corrupted StateStore file does not crash process_close_requests."""
         portfolio = _make_portfolio("SMART")
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
 
-        close_file = tmp_path / "close_requests.json"
-        close_file.write_text("{invalid json!!")
+        # Write garbage into the StateStore-backed file path.
+        store_file = tmp_path / "state" / "ipc_queue" / "close_paper.json"
+        store_file.parent.mkdir(parents=True, exist_ok=True)
+        store_file.write_text("{invalid json!!")
 
-        with patch("src.paper_trading.exit_pipeline.Path", return_value=close_file):
-            with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", False):
-                # Should not raise
-                pipeline.process_close_requests()
+        # Should not raise
+        pipeline.process_close_requests()
 
 
 # =============================================================================
@@ -1302,14 +1304,15 @@ class TestCfdEodClose:
 
 
 class TestCloseRequestsTOCTOU:
-    """Verify close_requests.json read+clear is atomic under single lock."""
+    """Verify the close-queue read+clear is atomic (now via StateStore.transact)."""
 
-    def test_exit_pipeline_toctou_atomic(self, tmp_path):
-        """Read and clear happen under the same lock acquisition.
+    def test_exit_pipeline_toctou_atomic(self, _isolate_close_queue, tmp_path):
+        """After process_close_requests finishes, the queue is empty.
 
-        After process_close_requests finishes, the file should be empty
-        (cleared inside the lock) and processing should have happened.
-        No gap between read and clear where concurrent writes could be lost.
+        Atomicity is now provided by StateStore.transact (single lock
+        acquisition around read-modify-write) — this test verifies the
+        visible invariant: processing happened, queue is empty, no TOCTOU
+        gap where a concurrent write could be lost.
         """
         portfolio = _make_portfolio("SMART")
         pos = _make_position(symbol="AAPL", current_price=155.0)
@@ -1319,56 +1322,21 @@ class TestCloseRequestsTOCTOU:
         pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
         pipeline.scanner.get_current_price.return_value = 155.0
 
-        close_file = tmp_path / "close_requests.json"
-        close_file.write_text(
-            json.dumps(
-                [
-                    {
-                        "symbol": "AAPL",
-                        "portfolio": "smart",
-                        "requested_at": datetime.now(tz=UTC).isoformat(),
-                    }
-                ]
-            )
+        _queue_paper_request(
+            {
+                "symbol": "AAPL",
+                "portfolio": "smart",
+                "requested_at": datetime.now(tz=UTC).isoformat(),
+            }
         )
 
-        lock_acquisitions = []
-
-        # Track how many times the lock context is entered
-        # to verify read+clear happens in a SINGLE acquisition
-        try:
-            import filelock as _fl
-
-            class TrackingLock(_fl.FileLock):
-                def __enter__(self):
-                    lock_acquisitions.append("acquire")
-                    return super().__enter__()
-
-            with (
-                patch("src.paper_trading.exit_pipeline.Path", return_value=close_file),
-                patch("src.paper_trading.exit_pipeline.filelock") as mock_fl,
-            ):
-                mock_fl.FileLock = TrackingLock
-                mock_fl.Timeout = _fl.Timeout
-                with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", True):
-                    pipeline.process_close_requests()
-        except ImportError:
-            # filelock not installed — fall back to verifying behavior without lock tracking
-            with patch("src.paper_trading.exit_pipeline.Path", return_value=close_file):
-                with patch("src.paper_trading.exit_pipeline.FILE_LOCK_AVAILABLE", False):
-                    pipeline.process_close_requests()
+        pipeline.process_close_requests()
 
         # The position should have been closed
         assert "AAPL" not in portfolio.positions
         assert len(portfolio.trades) == 1
 
-        # The file should have been cleared (inside the lock, atomically with read)
-        remaining = json.loads(close_file.read_text())
-        assert remaining == []
+        # The StateStore queue should be empty (items list cleared)
+        from src.utils.close_queue import drain_paper_close_requests
 
-        # If filelock was available, only ONE lock acquisition should have happened
-        # (read+clear in same `with lock:` block, not separate acquisitions)
-        if lock_acquisitions:
-            assert len(lock_acquisitions) == 1, (
-                f"Expected 1 lock acquisition (atomic read+clear), got {len(lock_acquisitions)}"
-            )
+        assert drain_paper_close_requests() == []

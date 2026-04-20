@@ -14,7 +14,6 @@ TradingTelegramBot instance that holds state, config, and helper methods.
 
 import asyncio
 import html
-import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,41 +36,24 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 
-# File lock import (same as telegram_daemon)
-try:
-    import filelock
-
-    FILE_LOCK_AVAILABLE = True
-except ImportError:
-    FILE_LOCK_AVAILABLE = False
-
 
 def _locked_json_update(filepath: Path, updater_fn: "Callable[[list[Any]], list[Any]]") -> None:
-    """Read a JSON list file, apply updater_fn, and write back -- with file locking.
+    """Read a close-queue, apply updater_fn, write back — atomic via StateStore.
 
-    Args:
-        filepath: Path to the JSON file (must contain a JSON array).
-        updater_fn: Function that receives the current list and returns the updated list.
+    Dispatches by filepath stem: ``close_requests`` -> paper queue,
+    anything else (including ``ib_close_requests``) -> IB queue. The
+    updater_fn runs inside a single ``StateStore.transact`` so no
+    concurrent writer can interleave.
     """
+    from src.utils.close_queue import (
+        transact_ib_close_requests,
+        transact_paper_close_requests,
+    )
 
-    def _read_existing() -> list[Any]:
-        if filepath.exists():
-            try:
-                result: list[Any] = json.loads(filepath.read_text(encoding="utf-8"))
-                return result
-            except json.JSONDecodeError:
-                return []
-        return []
-
-    def _write(data: list[Any]) -> None:
-        filepath.write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-    if FILE_LOCK_AVAILABLE:
-        lock = filelock.FileLock(str(filepath) + ".lock", timeout=5)  # pyright: ignore[reportPossiblyUnboundVariable]
-        with lock:
-            _write(updater_fn(_read_existing()))
+    if filepath.stem == "close_requests":
+        transact_paper_close_requests(updater_fn)
     else:
-        _write(updater_fn(_read_existing()))
+        transact_ib_close_requests(updater_fn)
 
 
 def _build_ib_to_yahoo_map(  # pyright: ignore[reportUnusedFunction]  # used by tests
