@@ -59,11 +59,7 @@ from src.core.symbol_registry import (
     classify_asset,
     get_price_in_usd,
     get_region,
-    is_asian,
-    is_crypto,
-    is_european,
     is_leveraged_etf,
-    is_us_stock,
     validate_correlated_pairs,
 )
 from src.core.trading_config import TradingConfig
@@ -115,11 +111,7 @@ __all__ = [
     "get_price_in_usd",
     "get_region",
     "get_transition_multiplier",
-    "is_asian",
-    "is_crypto",
-    "is_european",
     "is_leveraged_etf",
-    "is_us_stock",
     "validate_correlated_pairs",
     "validate_currency_rates",
 ]

@@ -175,6 +175,7 @@ ignore = [
     "FBT",      # boolean trap in test calls
     "FURB",     # refurb suggestions
     "PLW",      # pylint warnings
+    "TID251",   # tests intentionally exercise the legacy predicate layer
 ]
 "backtests/*" = [
     "T20",      # print in backtests is fine
@@ -226,12 +227,33 @@ ignore = [
 "daemon_watchdog.py" = ["T20", "INP001", "S603", "S607"]
 "src/market_data/hybrid_fetcher.py" = ["E402"]
 "src/telegram/commands_market.py" = ["E402"]
+# AssetClass is the single canonical layer that consumes the predicate impls.
+"src/core/asset_class.py" = ["TID251"]
+# Deprecated classifier module (kept for generation script + parity tests only).
+"src/core/symbol_classifier.py" = ["TID251"]
+"scripts/generate_symbol_registry.py" = ["TID251"]
 # IB modules have CamelCase callback params from ib_async API
 "src/ibkr/*" = ["N803", "ARG002"]
 "src/ib_live/*" = ["N803", "ARG002"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["src"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# Legacy symbol_registry predicates replaced by AssetClass.for_symbol(s).*.
+# New code must use AssetClass; these predicates remain only because AssetClass
+# itself implements for_symbol on top of them (src/core/asset_class.py is
+# ignored below via per-file-ignores).
+"src.core.symbol_registry.is_crypto" = { msg = "Use AssetClass.for_symbol(s) is AssetClass.CRYPTO instead." }
+"src.core.symbol_registry.is_crypto_futures" = { msg = "Use AssetClass.for_symbol(s) is AssetClass.CRYPTO_FUTURES instead." }
+"src.core.symbol_registry.is_futures" = { msg = "Use AssetClass.for_symbol(s) in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES) instead." }
+"src.core.symbol_registry.is_forex" = { msg = "Use AssetClass.for_symbol(s) is AssetClass.FOREX instead." }
+"src.core.symbol_registry.is_cfd_index" = { msg = "Use AssetClass.for_symbol(s) is AssetClass.CFD_INDEX instead." }
+"src.core.symbol_registry.is_european" = { msg = "Use AssetClass.for_symbol(s) is AssetClass.EUROPEAN_STOCK instead." }
+"src.core.symbol_registry.is_asian" = { msg = "Use AssetClass.for_symbol(s) is AssetClass.ASIAN_STOCK instead." }
+"src.core.symbol_registry.is_emerging" = { msg = "Use AssetClass.for_symbol(s) is AssetClass.EMERGING_STOCK instead." }
+"src.core.symbol_registry.is_us_stock" = { msg = "Use AssetClass.for_symbol(s) is AssetClass.US_STOCK instead." }
+"src.core.symbol_registry.is_international" = { msg = "Use AssetClass.for_symbol(s).is_international instead." }
 
 [tool.ruff.lint.pylint]
 max-args = 10          # Trading functions naturally have many params
