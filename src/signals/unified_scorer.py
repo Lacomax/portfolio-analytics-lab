@@ -576,8 +576,6 @@ class UnifiedSignalScorer:
             ValueError: If DataFrame is missing required columns
         """
         if len(df) < MIN_BARS_REQUIRED:
-            # Return neutral signal for insufficient data (M6: consistent return, not exception)
-            # Safely get price - check column exists and df not empty
             try:
                 price = df["close"].iloc[-1] if not df.empty and "close" in df.columns else 0
             except (KeyError, IndexError):
@@ -655,7 +653,7 @@ class UnifiedSignalScorer:
         # Calculate stop loss and target with volatility-adjusted ATR
         # Default ATR = 2% of price when not available (typical daily volatility for stocks)
         price = row["close"]
-        # H1 fix: Guard against NaN/zero price before ATR fallback
+        # Guard against NaN/zero price before ATR fallback
         if price <= 0 or np.isnan(price):
             return TradingSignal(
                 symbol=symbol,
@@ -946,43 +944,3 @@ def print_scan_results(signals: list[TradingSignal]) -> None:
         )
 
     print("=" * 80 + "\n")
-
-
-if __name__ == "__main__":
-    # Demo with synthetic data
-    import numpy as np
-
-    print("Testing Unified Signal Scorer with synthetic data...")
-
-    # Create test data
-    np.random.seed(42)
-    n = 200
-    prices = 100 + np.cumsum(np.random.randn(n) * 0.5)
-
-    df = pd.DataFrame(
-        {
-            "open": prices - np.abs(np.random.randn(n) * 0.2),
-            "high": prices + np.abs(np.random.randn(n) * 0.5),
-            "low": prices - np.abs(np.random.randn(n) * 0.5),
-            "close": prices,
-            "volume": np.random.randint(1000, 10000, n),
-        }
-    )
-
-    scorer = UnifiedSignalScorer()
-    signal = scorer.generate_signal(df, "TEST")
-
-    print(f"\nSignal: {signal.direction}")
-    print(f"Score: {signal.score:.1f}")
-    print(f"Confidence: {signal.confidence:.0%}")
-    print(f"Entry Quality: {signal.entry_quality}")
-    print(f"Recommendation: {signal.recommendation}")
-    print("\nComponents:")
-    for comp, score in signal.components.items():
-        print(f"  {comp}: {score:.1f}")
-
-    print("\nTrade Setup:")
-    print(f"  Entry: ${signal.price:.2f}")
-    print(f"  Stop: ${signal.stop_loss:.2f}")
-    print(f"  Target: ${signal.target:.2f}")
-    print(f"  R:R: {signal.risk_reward:.1f}x")
