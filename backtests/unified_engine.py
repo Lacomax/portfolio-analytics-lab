@@ -49,8 +49,6 @@ from src.core.symbol_registry import (
     CORRELATED_PAIRS,
     get_cfd_spec,
     get_contract_spec,
-    is_cfd_index,
-    is_forex,
     is_leveraged_etf,
 )
 from src.core.trading_config import (
@@ -752,9 +750,10 @@ class UnifiedSimulator:
 
         # B6. Score filter (forex: scale min_score by 0.5x to match TECHNICAL_SCALE)
         score = abs(signal.get("score", 0))
+        _is_fx = AssetClass.for_symbol(symbol) is AssetClass.FOREX
         effective_min_score = (
             int(market_params.min_score * FOREX_MIN_SCORE_SCALE)
-            if is_forex(symbol)
+            if _is_fx
             else market_params.min_score
         )
         if score < effective_min_score:
@@ -959,8 +958,9 @@ class UnifiedSimulator:
                 )
             return (0.0, 0.0, 1.0)
 
+        asset_class = AssetClass.for_symbol(symbol)
         # CFD: dual-cap sizing (margin + notional)
-        if is_cfd_index(symbol):
+        if asset_class is AssetClass.CFD_INDEX:
             spec = get_cfd_spec(symbol)
             if spec:
                 contracts = calculate_cfd_size(
@@ -975,7 +975,7 @@ class UnifiedSimulator:
             return (0.0, 0.0, 1.0)
 
         # Forex: ATR-based sizing
-        if is_forex(symbol):
+        if asset_class is AssetClass.FOREX:
             units = calculate_forex_size(
                 equity,
                 entry_price,
