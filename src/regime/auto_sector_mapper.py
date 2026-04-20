@@ -8,9 +8,12 @@ Created: 2026-01-21
 Purpose: Extend sector-aware regime detection to all 408 symbols
 """
 
+import json
 import logging
 import time
 from pathlib import Path
+
+from src.persistence.store import StateStore
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +22,13 @@ _sector_cache: dict[str, tuple[str | None, float]] = {}
 _SECTOR_CACHE_TTL = 86400  # 24 hours (sector mappings are stable)
 _NEGATIVE_CACHE_TTL = 21600  # 6 hours (symbols with no sector data, e.g. ETFs)
 
-# Persistent disk cache file
+# StateStore backing (namespace "cache", key "sector").
+_CACHE_STORE = StateStore()
+_CACHE_NAMESPACE = "cache"
+_CACHE_KEY = "sector"
+_CACHE_SCHEMA_VERSION = 1
+
+# Legacy disk cache file — kept for one-shot migration only.
 _DISK_CACHE_FILE = Path(__file__).parent.parent.parent / "data" / "sector_cache.json"
 
 # IB-format suffixes that will never have Yahoo sector data
@@ -74,18 +83,47 @@ YFINANCE_INDUSTRY_TO_ETF = {
 }
 
 
+def _migrate_legacy_cache() -> None:
+    """One-shot migration: copy data/sector_cache.json into StateStore, then delete."""
+    if not _DISK_CACHE_FILE.exists():
+        return
+    existing = _CACHE_STORE.read(_CACHE_NAMESPACE, _CACHE_KEY, schema_version=_CACHE_SCHEMA_VERSION)
+    if existing is not None:
+        # StateStore already has the cache — legacy file is stale.
+        try:
+            _DISK_CACHE_FILE.unlink()
+        except OSError as e:
+            logger.debug("Could not remove stale legacy sector cache: %s", e)
+        return
+    try:
+        raw = _DISK_CACHE_FILE.read_text(encoding="utf-8").strip()
+        data = json.loads(raw) if raw else {}
+    except (json.JSONDecodeError, OSError) as e:
+        logger.debug("Skipping migration of corrupt legacy sector cache: %s", e)
+        return
+    if not isinstance(data, dict):
+        return
+    _CACHE_STORE.write(_CACHE_NAMESPACE, _CACHE_KEY, data, schema_version=_CACHE_SCHEMA_VERSION)
+    logger.info("StateStore migration: sector_cache.json -> cache/sector.json")
+    try:
+        _DISK_CACHE_FILE.unlink()
+    except OSError as e:
+        logger.debug("Could not remove legacy sector cache after migration: %s", e)
+
+
 def _load_disk_cache() -> None:
     """Load persistent disk cache into memory on startup.
 
-    Reads ``data/sector_cache.json`` and populates the in-memory
+    Reads StateStore ``cache/sector`` and populates the in-memory
     ``_sector_cache`` dict. Entries older than ``_SECTOR_CACHE_TTL``
-    are silently discarded.
+    are silently discarded. Legacy ``data/sector_cache.json`` is
+    migrated once on first load.
     """
-    from src.utils.file_io import safe_read_json
+    _migrate_legacy_cache()
 
     try:
-        data: dict[str, object] | None = safe_read_json(str(_DISK_CACHE_FILE), default=None)
-        if not data or not isinstance(data, dict):
+        data = _CACHE_STORE.read(_CACHE_NAMESPACE, _CACHE_KEY, schema_version=_CACHE_SCHEMA_VERSION)
+        if not data:
             return
 
         now = time.time()
@@ -110,34 +148,17 @@ def _load_disk_cache() -> None:
 
 
 def _save_to_disk_cache(symbol: str, etf: str, timestamp: float) -> None:
-    """Persist a single sector mapping to disk cache.
+    """Persist a single sector mapping via StateStore.transact.
 
-    Merges the new entry into the existing disk file. Thread-safe
-    via ``safe_write_json`` file locking.
+    transact() holds one lock across the read-modify-write sequence,
+    fixing the TOCTOU bug (#13) that the legacy safe_file_lock +
+    read + write dance was prone to.
     """
-    # F044: bug #13 TOCTOU pattern. safe_read_json + safe_write_json each
-    # acquire their own FileLock on {path}.lock separately; two concurrent
-    # daemons (paper_trader + telegram + dashboard) could read the same
-    # pre-write state and then overwrite each other's entry. Hold a single
-    # lock across the read-modify-write to make the sequence atomic.
-    import json
-
-    from src.utils.file_io import safe_file_lock
-
     try:
-        with safe_file_lock(str(_DISK_CACHE_FILE)):
-            data: dict[str, object] = {}
-            if _DISK_CACHE_FILE.exists():
-                try:
-                    raw = _DISK_CACHE_FILE.read_text(encoding="utf-8").strip()
-                    parsed = json.loads(raw) if raw else {}
-                    if isinstance(parsed, dict):
-                        data = parsed
-                except (json.JSONDecodeError, OSError) as e:
-                    logger.debug("Sector disk cache corrupt, resetting: %s", e)
+        with _CACHE_STORE.transact(
+            _CACHE_NAMESPACE, _CACHE_KEY, schema_version=_CACHE_SCHEMA_VERSION
+        ) as data:
             data[symbol] = {"etf": etf, "timestamp": timestamp}
-            _DISK_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            _DISK_CACHE_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     except Exception as e:
         logger.debug("Failed to save sector disk cache entry: %s", e)
 

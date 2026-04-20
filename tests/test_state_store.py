@@ -83,15 +83,22 @@ class TestTransact:
     def test_transact_modifies_existing_value(self, store: StateStore) -> None:
         store.write("portfolio", "smart", {"num_positions": 3}, schema_version=1)
         with store.transact("portfolio", "smart", schema_version=1) as pf:
-            assert pf is not None
             pf["num_positions"] += 1
         after = store.read("portfolio", "smart", schema_version=1)
         assert after == {"num_positions": 4}
 
-    def test_transact_on_missing_yields_none(self, store: StateStore) -> None:
+    def test_transact_on_missing_yields_empty_dict(self, store: StateStore) -> None:
+        """Missing key yields a fresh mutable dict; no-mutation => no write."""
         with store.transact("portfolio", "missing", schema_version=1) as pf:
-            assert pf is None
+            assert pf == {}
+        # Untouched: file should still not exist.
         assert store.read("portfolio", "missing", schema_version=1) is None
+
+    def test_transact_populates_missing_key(self, store: StateStore) -> None:
+        """Mutating the yielded empty dict for a missing key creates the file."""
+        with store.transact("portfolio", "new", schema_version=1) as pf:
+            pf["num_positions"] = 7
+        assert store.read("portfolio", "new", schema_version=1) == {"num_positions": 7}
 
 
 class TestListAndDelete:

@@ -238,16 +238,24 @@ class StateStore:
     ) -> Any:
         """Atomic read-modify-write under a single lock acquisition.
 
-        Yields the loaded payload dict (or None if missing/mismatch).
-        The caller mutates the dict in place; the updated value is written
-        back on context exit. If the context exits with an exception the
-        write is skipped.
+        Yields a mutable dict representing the current payload. If the
+        key does not yet exist (or was stored under a different schema
+        version), yields an empty dict so the caller can populate it
+        directly via ``data[key] = ...`` without a None check.
+
+        The value is written back on context exit. If the dict is empty
+        AND the key did not exist before, nothing is written — this
+        preserves the invariant that transacting over a missing key
+        with no mutation is a no-op.
+
+        Important: the caller must mutate the yielded dict in place.
+        Reassigning (``data = {...}``) has no effect on the persisted
+        value because the local variable doesn't propagate out of the
+        ``with`` block.
 
         Usage::
 
             with store.transact("heartbeat", "paper_v4") as hb:
-                if hb is None:
-                    hb = {}
                 hb["timestamp"] = datetime.now().isoformat()
                 hb["status"] = "running"
                 # written on context exit
@@ -257,7 +265,7 @@ class StateStore:
 
         with self._locked(path):
             # Read under lock
-            data: dict[str, Any] | None = None
+            loaded: dict[str, Any] | None = None
             if path.exists():
                 try:
                     with path.open(encoding="utf-8") as f:
@@ -265,17 +273,20 @@ class StateStore:
                     if isinstance(raw, dict):
                         stored_version = raw.get(_SCHEMA_VERSION_KEY)
                         if stored_version == schema_version:
-                            data = {k: v for k, v in raw.items() if k != _SCHEMA_VERSION_KEY}
+                            loaded = {k: v for k, v in raw.items() if k != _SCHEMA_VERSION_KEY}
                 except (json.JSONDecodeError, OSError) as e:
                     logger.warning("StateStore.transact(%s/%s): read error: %s", namespace, key, e)
 
-            # Yield to caller for mutation
-            yield data
+            # Yield a dict the caller can mutate (empty if missing).
+            mutable: dict[str, Any] = loaded if loaded is not None else {}
+            yield mutable
 
-            # Re-load post-mutation value (caller may have reassigned)
-            if data is None:
-                return  # caller left value as None; nothing to write
-            payload = dict(data)
+            # Skip write if the key did not exist AND the caller did not
+            # populate anything — keeps transact() over a missing key a
+            # true no-op.
+            if loaded is None and not mutable:
+                return
+            payload = dict(mutable)
             payload[_SCHEMA_VERSION_KEY] = schema_version
 
             tmp_fd, tmp_path = tempfile.mkstemp(
