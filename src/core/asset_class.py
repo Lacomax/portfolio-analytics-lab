@@ -1,19 +1,20 @@
 """
-AssetClass — polymorphic asset classification.
+AssetClass — polymorphic asset classification (canonical).
 
-Replaces the 139+ inline ``is_crypto(symbol)`` / ``is_forex(symbol)`` /
-``is_cfd_index(symbol)`` dispatches scattered across entry_filters, exit_pipeline,
-scanner, and backtests with a single polymorphic enum carrying per-asset
-defaults and predicates.
+Single source of truth for asset-class dispatch across entry_filters,
+exit_pipeline, scanner, signals, and backtests. Replaces the inline
+``is_crypto(symbol)`` / ``is_forex(symbol)`` / ``is_cfd_index(symbol)``
+predicate ladders that used to be scattered across the codebase.
 
-**Migration status**: the enum + factory are in place; inline predicate
-migration is deferred to follow-up commits (139 call sites — see task #5
-in the 2026-04-19 critique and the ``still pending`` section of
-``docs/plans/2026-04-19-config-consolidation.md``). The existing
-``src/core/symbol_registry.py`` predicates (``is_crypto``, ``is_forex``, etc.)
-remain canonical for now; this module sits on top of them.
+**Migration status**: complete. All production call-sites have been migrated
+off the legacy ``src/core/symbol_registry.py`` predicates, and those
+predicates are now guarded by a ruff ``TID251`` banned-api rule
+(``[tool.ruff.lint.flake8-tidy-imports.banned-api]`` in ``pyproject.toml``).
+This module is the only production consumer and is explicitly whitelisted.
+New code MUST use ``AssetClass.for_symbol(symbol)`` — importing the legacy
+predicates will fail pre-commit.
 
-Usage (the canonical pattern for new code):
+Usage (the canonical pattern):
 
     from src.core.asset_class import AssetClass
 
@@ -22,7 +23,7 @@ Usage (the canonical pattern for new code):
         ...
     max_hold = cls.default_max_hold_hours  # 96 for crypto
 
-The anti-pattern to replace (existing sites will be migrated incrementally):
+Instead of the old predicate ladder::
 
     if is_crypto(symbol):
         max_hold = 96
@@ -33,7 +34,7 @@ The anti-pattern to replace (existing sites will be migrated incrementally):
     else:
         max_hold = 720  # stocks
 
-Becomes::
+Use the polymorphic property::
 
     max_hold = AssetClass.for_symbol(symbol).default_max_hold_hours
 """
