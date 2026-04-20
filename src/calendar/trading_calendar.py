@@ -1038,22 +1038,11 @@ class TradingCalendar:
             warnings=warnings,
         )
 
-    def should_hold_overnight(self, symbol: str, _config: Any = None) -> tuple[bool, str]:
-        """
-        Determine if position should be held overnight.
+    def should_hold_overnight(self, symbol: str) -> tuple[bool, str]:
+        """Determine if position should be held overnight.
 
-        Logic:
-        - Crypto: Always hold (24/7 market, no gaps)
-        - Stocks Mon-Thu: Hold overnight (capture overnight gains)
-        - Stocks Friday: DO NOT hold (weekend gap risk)
-        - Weekend: DO NOT hold (should already be closed)
-
-        Args:
-            symbol: Stock symbol to check
-            config: Optional OvernightHoldingConfig (uses defaults if None)
-
-        Returns:
-            (should_hold: bool, reason: str)
+        Crypto holds always (24/7). Stocks hold Mon-Thu; Fri and weekends close.
+        Returns ``(should_hold, reason)``.
         """
         market = get_market_for_symbol(symbol)
 
