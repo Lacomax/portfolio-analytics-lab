@@ -46,6 +46,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
@@ -211,23 +212,7 @@ class StateStore:
         payload[_SCHEMA_VERSION_KEY] = schema_version
 
         with self._locked(path):
-            # Atomic write: tmp file in same dir, then os.replace
-            tmp_fd, tmp_path = tempfile.mkstemp(
-                prefix=f".{key}.", suffix=".tmp", dir=str(path.parent)
-            )
-            try:
-                with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
-                    json.dump(payload, f, indent=2, default=str)
-                    f.flush()
-                    os.fsync(f.fileno())
-                Path(tmp_path).replace(path)
-            except Exception:
-                # Clean up tmp on any failure
-                try:
-                    Path(tmp_path).unlink()
-                except FileNotFoundError:
-                    pass
-                raise
+            self._atomic_write(path, key, payload)
 
     @contextmanager
     def transact(
@@ -288,7 +273,31 @@ class StateStore:
                 return
             payload = dict(mutable)
             payload[_SCHEMA_VERSION_KEY] = schema_version
+            self._atomic_write(path, key, payload)
 
+    def _atomic_write(
+        self,
+        path: Path,
+        key: str,
+        payload: dict[str, Any],
+        *,
+        max_retries: int = 3,
+    ) -> None:
+        """Write ``payload`` JSON to ``path`` via tmp + ``os.replace`` with
+        retry-with-backoff on transient ``OSError``.
+
+        Windows + cloud-sync filter drivers (cldflt, Dropbox, Google Drive)
+        can hold brief handles on dot-prefixed ``.tmp`` files or the target
+        during real-time scanning / placeholder reconciliation, causing
+        ``os.replace`` to fail with ``WinError 5`` even when no user-space
+        writer is racing. Retrying with 50ms/100ms/200ms backoff covers the
+        99% case without masking real bugs (3 consecutive failures still
+        raise the underlying ``OSError``).
+
+        Caller is responsible for acquiring the per-path lock via
+        :meth:`_locked` before invoking this.
+        """
+        for attempt in range(max_retries):
             tmp_fd, tmp_path = tempfile.mkstemp(
                 prefix=f".{key}.", suffix=".tmp", dir=str(path.parent)
             )
@@ -298,6 +307,21 @@ class StateStore:
                     f.flush()
                     os.fsync(f.fileno())
                 Path(tmp_path).replace(path)
+                return
+            except OSError as e:
+                try:
+                    Path(tmp_path).unlink()
+                except FileNotFoundError:
+                    pass
+                if attempt == max_retries - 1:
+                    raise
+                logger.debug(
+                    "StateStore._atomic_write(%s) attempt %d failed: %s — retrying",
+                    path.name,
+                    attempt + 1,
+                    e,
+                )
+                time.sleep(0.05 * (2**attempt))  # 50ms, 100ms, 200ms
             except Exception:
                 try:
                     Path(tmp_path).unlink()

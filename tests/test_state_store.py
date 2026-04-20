@@ -149,3 +149,50 @@ class TestSchemaVersioning:
             raw = json.load(f)
         assert raw["_schema_version"] == 3
         assert raw["field"] == "value"
+
+
+class TestAtomicWriteRetry:
+    """`_atomic_write` retries transient OSError (Windows cloud-sync /
+    antivirus interference on `os.replace`). 3 retries, exponential backoff."""
+
+    def test_write_retries_on_transient_oserror(self, store: StateStore, monkeypatch) -> None:
+        """First two os.replace calls raise OSError; third succeeds."""
+        calls = {"n": 0}
+        original = Path.replace
+
+        def flaky_replace(self_path: Path, target: Path) -> Path:
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise OSError(5, "Access is denied (simulated)")
+            return original(self_path, target)
+
+        monkeypatch.setattr(Path, "replace", flaky_replace)
+        store.write("ns", "k", {"v": 1}, schema_version=1)
+        assert calls["n"] == 3
+        assert store.read("ns", "k", schema_version=1) == {"v": 1}
+
+    def test_write_raises_after_exhausting_retries(self, store: StateStore, monkeypatch) -> None:
+        """All 3 attempts fail → the last OSError propagates."""
+
+        def always_fails(self_path: Path, target: Path) -> Path:
+            raise OSError(5, "Permanent access denial")
+
+        monkeypatch.setattr(Path, "replace", always_fails)
+        with pytest.raises(OSError, match="Permanent access denial"):
+            store.write("ns", "k", {"v": 1}, schema_version=1)
+
+    def test_write_does_not_retry_non_oserror(self, store: StateStore, monkeypatch) -> None:
+        """TypeError (bug, not transient) raises immediately, no retry."""
+        calls = {"n": 0}
+        real_dump = __import__("json").dump
+
+        def counting_dump(obj, fp, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise TypeError("not a transient error")
+            return real_dump(obj, fp, **kwargs)
+
+        monkeypatch.setattr("src.persistence.store.json.dump", counting_dump)
+        with pytest.raises(TypeError, match="not a transient"):
+            store.write("ns", "k", {"v": 1}, schema_version=1)
+        assert calls["n"] == 1  # No retry on non-OSError
