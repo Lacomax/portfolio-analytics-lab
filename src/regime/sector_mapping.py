@@ -14,9 +14,7 @@ from typing import Any
 # Canonical symbol classification functions from the single source of truth.
 # sector_mapping enhances these with sector-config lookups (SECTOR_CONFIG)
 # before falling back to the canonical suffix/set-based checks.
-from src.core.symbol_registry import is_asian as _base_is_asian
-from src.core.symbol_registry import is_crypto as _base_is_crypto
-from src.core.symbol_registry import is_european as _base_is_european
+from src.core.asset_class import AssetClass
 
 # Sector definitions with proxy ETFs/indices
 SECTOR_CONFIG = {
@@ -293,42 +291,42 @@ def is_crypto(symbol: str) -> bool:
     """Check if symbol is a cryptocurrency.
 
     Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
-    to a crypto sector, returns True immediately. Otherwise delegates to the
-    canonical is_crypto() from src.utils.symbol_utils.
+    to a crypto sector, returns True immediately. Otherwise delegates to
+    AssetClass.for_symbol(symbol).
     """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("crypto")
-    # Fallback: canonical suffix/set check from symbol_utils
-    return _base_is_crypto(symbol)
+    # Fallback: canonical classification
+    return AssetClass.for_symbol(symbol) is AssetClass.CRYPTO
 
 
 def is_european(symbol: str) -> bool:
     """Check if symbol is a European stock.
 
     Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
-    to a eu_ sector, returns True immediately. Otherwise delegates to the
-    canonical is_european() from src.utils.symbol_utils.
+    to a eu_ sector, returns True immediately. Otherwise delegates to
+    AssetClass.for_symbol(symbol).
     """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("eu_")
-    # Fallback: canonical set/suffix check from symbol_utils
-    return _base_is_european(symbol)
+    # Fallback: canonical classification
+    return AssetClass.for_symbol(symbol) is AssetClass.EUROPEAN_STOCK
 
 
 def is_asian(symbol: str) -> bool:
     """Check if symbol is an Asian stock.
 
     Enhanced with sector-config lookup: if the symbol is mapped in SECTOR_CONFIG
-    to an asia_ sector, returns True immediately. Otherwise delegates to the
-    canonical is_asian() from src.utils.symbol_utils.
+    to an asia_ sector, returns True immediately. Otherwise delegates to
+    AssetClass.for_symbol(symbol).
     """
     sector = get_sector(symbol)
     if sector is not None:
         return sector.startswith("asia_")
-    # Fallback: canonical set/suffix check from symbol_utils
-    return _base_is_asian(symbol)
+    # Fallback: canonical classification
+    return AssetClass.for_symbol(symbol) is AssetClass.ASIAN_STOCK
 
 
 def get_region(symbol: str) -> str:
