@@ -827,7 +827,7 @@ def _score_at_bar(
     Returns:
         Composite score in [-100, 100].
     """
-    from src.core.symbol_registry import is_cfd_index, is_forex
+    from src.core.asset_class import AssetClass
     from src.signals.cfd_scorer import CFD_WEIGHTS
     from src.signals.unified_scorer import (
         CHOPPY_MARKET_MULT,
@@ -986,7 +986,9 @@ def _score_at_bar(
     # ================================================================
     # 3. SCORE_VOLATILITY (matches score_volatility in unified_scorer.py:740-797)
     # ================================================================
-    is_cfd = is_cfd_index(symbol)
+    asset_class = AssetClass.for_symbol(symbol)
+    is_cfd = asset_class is AssetClass.CFD_INDEX
+    is_fx = asset_class is AssetClass.FOREX
 
     # ATR percentile (expanding, pre-computed in IndicatorCache)
     atr_pctl = ic.get_atr_percentile(symbol, atr_adx_p)[bar_idx]
@@ -1111,7 +1113,7 @@ def _score_at_bar(
     # Weight selection
     if is_cfd:
         weights = CFD_WEIGHTS
-    elif is_forex(symbol):
+    elif is_fx:
         weights = FOREX_WEIGHTS
     elif adx > adx_threshold:
         weights = DEFAULT_WEIGHTS_TRENDING
@@ -1139,7 +1141,7 @@ def _score_at_bar(
         trend_aligned = (major_trend_up and composite > 0) or (not major_trend_up and composite < 0)
         if major_trend_strength > 0.3 and trend_aligned:
             composite *= 1.05
-    elif not is_forex(symbol):
+    elif not is_fx:
         # Major trend: compare ema_trend at bar_idx vs bar_idx-9
         ema_trend_prev_idx = max(bar_idx - 9, 0)
         ema_trend_prev = ema_trend_arr[ema_trend_prev_idx]
@@ -1208,7 +1210,7 @@ def _score_all_bars(
     Returns:
         Array of scores aligned with bar_indices.
     """
-    from src.core.symbol_registry import is_cfd_index, is_forex
+    from src.core.asset_class import AssetClass
     from src.signals.cfd_scorer import CFD_WEIGHTS
     from src.signals.unified_scorer import (
         CHOPPY_MARKET_MULT,
@@ -1224,7 +1226,9 @@ def _score_all_bars(
     if xp is None:
         xp = np
 
-    is_cfd = is_cfd_index(symbol)
+    asset_class = AssetClass.for_symbol(symbol)
+    is_cfd = asset_class is AssetClass.CFD_INDEX
+    is_fx = asset_class is AssetClass.FOREX
 
     # Helper: move NumPy array to xp device (no-op when xp is np)
     _a = xp.asarray
@@ -1491,7 +1495,6 @@ def _score_all_bars(
     # ================================================================
     # 6. WEIGHTED COMPOSITE + TREND FILTER (vectorized)
     # ================================================================
-    is_fx = is_forex(symbol)
     if is_cfd:
         w = CFD_WEIGHTS
         composite = (
