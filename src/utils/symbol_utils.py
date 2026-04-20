@@ -1,35 +1,16 @@
 #!/usr/bin/env python3
 """
-Symbol Classification Utilities
-================================
-Re-exports pure classification functions from src.core.symbol_registry.
-Adds config-aware is_leveraged_etf() and display helpers (get_market_prefix).
+Symbol utility helpers.
+
+Holds config-aware is_leveraged_etf() and get_market_prefix() display helper.
+Classification predicates have been migrated to AssetClass (src.core.asset_class) —
+import from there instead for new code.
 
 Usage:
-    from src.utils.symbol_utils import is_crypto, is_leveraged_etf, get_market_prefix
+    from src.utils.symbol_utils import is_leveraged_etf, get_market_prefix
 """
 
 import logging
-
-# Re-export all from symbol_registry (canonical source)
-from src.core.symbol_registry import (  # noqa: F401
-    ASIAN_SYMBOLS,
-    CORRELATED_PAIRS,
-    CRYPTO_BASE_SYMBOLS,
-    CRYPTO_FUTURES_SYMBOLS,
-    EMERGING_SYMBOLS,
-    EUROPEAN_SYMBOLS,
-    get_region,
-    is_asian,
-    is_cfd_index,
-    is_crypto,
-    is_crypto_futures,
-    is_emerging,
-    is_european,
-    is_forex,
-    is_futures,
-    is_us_stock,
-)
 
 logger = logging.getLogger(__name__)
 
