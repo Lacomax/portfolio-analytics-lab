@@ -506,3 +506,56 @@ def test_all_component_scorers_respect_score_range(n: int, seed: int) -> None:
         assert -100.0 <= result.score <= 100.0, (
             f"{type(scorer).__name__}.score={result.score} out of range"
         )
+
+
+# =============================================================================
+# INVARIANT 12: VaR / CVaR / dynamic-threshold relationships
+# =============================================================================
+
+
+_RETURNS = st.lists(
+    st.floats(min_value=-0.20, max_value=0.20, allow_nan=False, allow_infinity=False),
+    min_size=10,
+    max_size=500,
+)
+_CONFIDENCE = st.floats(min_value=0.80, max_value=0.995, allow_nan=False)
+
+
+@_SETTINGS
+@given(returns=_RETURNS, confidence=_CONFIDENCE)
+def test_cvar_at_least_var(returns: list[float], confidence: float) -> None:
+    """CVaR (expected loss beyond VaR) ≥ VaR. Module docstring contract."""
+    from src.risk.var_calculator import calculate_cvar, calculate_historical_var
+
+    assert calculate_cvar(returns, confidence) >= calculate_historical_var(returns, confidence)
+
+
+@_SETTINGS
+@given(returns=_RETURNS, c_lo=_CONFIDENCE, c_hi=_CONFIDENCE)
+def test_var_nondecreasing_in_confidence(returns: list[float], c_lo: float, c_hi: float) -> None:
+    """VaR at higher confidence ≥ VaR at lower confidence (deeper tail = worse loss)."""
+    from src.risk.var_calculator import calculate_historical_var
+
+    lo, hi = sorted([c_lo, c_hi])
+    assert calculate_historical_var(returns, hi) >= calculate_historical_var(returns, lo)
+
+
+@_SETTINGS
+@given(
+    returns=_RETURNS,
+    static_threshold=st.floats(min_value=0.5, max_value=10.0, allow_nan=False),
+    var_multiplier=st.floats(min_value=1.0, max_value=5.0, allow_nan=False),
+)
+def test_dynamic_threshold_never_below_static(
+    returns: list[float], static_threshold: float, var_multiplier: float
+) -> None:
+    """Dynamic circuit-breaker threshold never halts more aggressively than the
+    static config value. Module docstring: static acts as a floor.
+    """
+    from src.risk.var_calculator import calculate_dynamic_threshold
+
+    threshold, mode = calculate_dynamic_threshold(
+        returns, static_threshold, confidence=0.95, var_multiplier=var_multiplier
+    )
+    assert threshold >= static_threshold
+    assert mode in ("static", "dynamic")
