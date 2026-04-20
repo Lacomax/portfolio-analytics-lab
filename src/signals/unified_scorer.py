@@ -50,6 +50,69 @@ def _as_float(value: Any, fallback: float = 0.0) -> float:
     return fallback
 
 
+def _compute_trendiness(adx: float, recent_closes: np.ndarray) -> float:
+    """0-100: ADX + directional consistency. Returns 50.0 if insufficient data."""
+    num_closes = len(recent_closes)
+    if num_closes >= 2:
+        up_moves = int(np.sum(np.diff(recent_closes) > 0))
+        num_moves = num_closes - 1
+        consistency = max(up_moves, num_moves - up_moves) / num_moves * 100
+    else:
+        consistency = 50.0
+    trendiness = (adx / 50 * 50) + (consistency / 100 * 50)
+    return float(min(max(trendiness, 0.0), 100.0))
+
+
+def _classify_direction(composite_score: float) -> str:
+    if composite_score >= 40:
+        return "STRONG_LONG"
+    if composite_score >= 15:
+        return "LONG"
+    if composite_score <= -40:
+        return "STRONG_SHORT"
+    if composite_score <= -15:
+        return "SHORT"
+    return "NEUTRAL"
+
+
+def _compute_confidence(component_scores: list[float], composite_score: float) -> float:
+    """Confidence in [0.0, 1.0] from sign-agreement. 1.2x boost if |score| > 50."""
+    if not component_scores:
+        return 0.0
+    same_sign = sum(1 for s in component_scores if np.sign(s) == np.sign(composite_score))
+    confidence = same_sign / len(component_scores)
+    if abs(composite_score) > 50:
+        confidence = min(confidence * 1.2, 1.0)
+    return float(confidence)
+
+
+def _compute_stop_target(
+    price: float,
+    atr: float,
+    stop_multiplier: float,
+    target_multiplier: float,
+    is_long: bool,
+    is_forex: bool,
+) -> tuple[float, float, float]:
+    """Returns (stop_loss, target, risk_reward). Non-forex uses 0.5%-of-price floor."""
+    if is_forex:
+        min_stop_distance = stop_multiplier * atr
+    else:
+        min_stop_distance = max(stop_multiplier * atr, price * 0.005)
+
+    if is_long:
+        stop_loss = min(price - (stop_multiplier * atr), price - min_stop_distance)
+        target = price + (target_multiplier * atr)
+    else:
+        stop_loss = max(price + (stop_multiplier * atr), price + min_stop_distance)
+        target = price - (target_multiplier * atr)
+
+    risk = abs(price - stop_loss)
+    reward = abs(target - price)
+    risk_reward = reward / risk if risk > 0 else 0.0
+    return float(stop_loss), float(target), float(risk_reward)
+
+
 logger = logging.getLogger(__name__)
 
 # Load config values (lazy-safe — fallback to defaults if config.yaml unavailable)
@@ -379,54 +442,35 @@ class UnifiedSignalScorer:
         return self._indicator_pipeline.calculate(df, symbol=symbol, use_cache=use_cache)
 
     def score_trend(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
-        """Score trend strength (-100 to +100).
-
-        v3.132.20: delegated to :class:`src.signals.scorers.trend.TrendScorer`.
-        API preserved (returns legacy ``(float, dict)`` tuple); internal
-        implementation now lives in a dedicated module per the god-class
-        split plan (Task #7 step 2).
-        """
+        """Score trend strength (-100 to +100). Delegates to TrendScorer."""
         from src.signals.scorers.trend import TrendScorer
 
         result = TrendScorer().score(df)
         return result.score, result.details
 
     def score_momentum(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
-        """Score momentum (-100 to +100).
-
-        v3.132.21: delegates to :class:`MomentumScorer` (Task #7 step 3).
-        API preserved (returns legacy ``(float, dict)`` tuple).
-        """
+        """Score momentum (-100 to +100). Delegates to MomentumScorer."""
         from src.signals.scorers.momentum import MomentumScorer
 
         result = MomentumScorer().score(df)
         return result.score, result.details
 
     def score_volatility(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
-        """Score volatility context (-100 to +100).
-
-        v3.132.22: delegates to :class:`VolatilityScorer` (Task #7 step 4).
-        """
+        """Score volatility context (-100 to +100). Delegates to VolatilityScorer."""
         from src.signals.scorers.volatility import VolatilityScorer
 
         result = VolatilityScorer().score(df)
         return result.score, result.details
 
     def score_volume(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
-        """Score volume confirmation (-100 to +100).
-
-        v3.132.23: delegates to :class:`VolumeScorer` (Task #7 step 5).
-        """
+        """Score volume confirmation (-100 to +100). Delegates to VolumeScorer."""
         from src.signals.scorers.volume import VolumeScorer
 
         result = VolumeScorer(roc_short=self.roc_short).score(df)
         return result.score, result.details
 
     def score_mean_reversion(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
-        """Score mean reversion potential (-100 to +100).
-
-        v3.132.24: delegates to :class:`MeanReversionScorer` (Task #7 step 6).
-        """
+        """Score mean reversion (-100 to +100). Delegates to MeanReversionScorer."""
         from src.signals.scorers.mean_reversion import MeanReversionScorer
 
         result = MeanReversionScorer().score(df)
@@ -568,21 +612,9 @@ class UnifiedSignalScorer:
             major_trend_strength = 0
 
         # Calculate "trendiness" score (0-100) - higher = more trending, lower = more choppy
-        # Uses ADX and directional consistency
         adx = row["adx"] if not np.isnan(row["adx"]) else 20
         recent_closes = df["close"].iloc[-20:].values
-        num_closes = len(recent_closes)
-        if num_closes >= 2:
-            up_moves = np.sum(np.diff(recent_closes) > 0)
-            # Use actual number of moves (num_closes - 1) instead of hardcoded 19
-            num_moves = num_closes - 1
-            consistency = (
-                max(up_moves, num_moves - up_moves) / num_moves * 100
-            )  # How consistent is direction?
-        else:
-            consistency = 50  # Neutral if insufficient data
-        trendiness = (adx / 50 * 50) + (consistency / 100 * 50)  # ADX + consistency combined
-        trendiness = min(max(trendiness, 0), 100)
+        trendiness = _compute_trendiness(adx, recent_closes)
 
         # Score each component
         trend_score, trend_details = self.score_trend(df)
@@ -611,25 +643,11 @@ class UnifiedSignalScorer:
         )
 
         # Determine direction
-        if composite_score >= 40:
-            direction = "STRONG_LONG"
-        elif composite_score >= 15:
-            direction = "LONG"
-        elif composite_score <= -40:
-            direction = "STRONG_SHORT"
-        elif composite_score <= -15:
-            direction = "SHORT"
-        else:
-            direction = "NEUTRAL"
+        direction = _classify_direction(composite_score)
 
         # Calculate confidence based on component agreement
         component_scores = [trend_score, momentum_score, volatility_score, volume_score]
-        same_sign = sum(1 for s in component_scores if np.sign(s) == np.sign(composite_score))
-        confidence = same_sign / len(component_scores)
-
-        # Boost confidence if score is extreme
-        if abs(composite_score) > 50:
-            confidence = min(confidence * 1.2, 1.0)
+        confidence = _compute_confidence(component_scores, composite_score)
 
         # Determine entry quality (hook: overridable per market type)
         entry_quality = self._classify_quality(confidence, abs(composite_score))
@@ -683,43 +701,20 @@ class UnifiedSignalScorer:
             # Also give more room to run in aligned trends
             target_multiplier *= TREND_MOMENTUM_BOOST
 
-        # DEBUG: Log multipliers for diagnosis (2026-01-21)
-        # F041: gate on isEnabledFor so a 400-symbol scan doesn't build
-        # 800 formatted strings per cycle when DEBUG is off.
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 f"{symbol} target_multiplier={target_multiplier:.2f}, stop_multiplier={stop_multiplier:.2f}, atr_pct={atr_percentile:.0f}"
             )
 
-        # Minimum stop distance: ATR-relative to preserve R:R ratio
-        # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
-        # Use stop_multiplier (not hardcoded 2.5) to preserve intended R:R
-        # v3.50.0 fix: hardcoded 2.5 capped R:R at 1.68 max, blocking MAX portfolio
-        # v3.58.3: Forex skips price floor entirely (reliable ATR, tight spreads)
-        # v3.59.4: Reduced floor 2%→0.5% for stocks. 2% was 8.6x wider than ATR
-        # for low-vol Japanese stocks (9432.T R:R=0.35 always rejected). Bug #70.
-        if _is_fx:
-            min_stop_distance = stop_multiplier * atr
-        else:
-            min_stop_distance = max(stop_multiplier * atr, price * 0.005)
+        stop_loss, target, risk_reward = _compute_stop_target(
+            price=price,
+            atr=atr,
+            stop_multiplier=stop_multiplier,
+            target_multiplier=target_multiplier,
+            is_long=composite_score > 0,
+            is_forex=_is_fx,
+        )
 
-        if composite_score > 0:  # Long setup
-            stop_loss = price - (stop_multiplier * atr)
-            # Enforce minimum stop distance
-            stop_loss = min(stop_loss, price - min_stop_distance)
-            target = price + (target_multiplier * atr)
-        else:  # Short setup
-            stop_loss = price + (stop_multiplier * atr)
-            # Enforce minimum stop distance
-            stop_loss = max(stop_loss, price + min_stop_distance)
-            target = price - (target_multiplier * atr)
-
-        risk = abs(price - stop_loss)
-        reward = abs(target - price)
-        risk_reward = reward / risk if risk > 0 else 0
-
-        # DEBUG: Log final stop/target calculation (2026-01-21)
-        # F041: same isEnabledFor gate as the multipliers log above.
         if logger.isEnabledFor(logging.DEBUG):
             stop_dist_atr = abs(price - stop_loss) / atr if atr > 0 else 0
             target_dist_atr = abs(target - price) / atr if atr > 0 else 0
