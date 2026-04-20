@@ -28,25 +28,27 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-try:
-    import filelock
-
-    _HAS_FILELOCK = True
-except ImportError:
-    import types as _types
-
-    filelock = _types.ModuleType("filelock")  # stub for type checker
-    _HAS_FILELOCK = False
+from src.persistence.store import StateStore
 
 logger = logging.getLogger(__name__)
 
-# File paths
-PAUSED_FILE = Path("data/paused_portfolios.json")
-_LOCK_FILE = Path("data/paused_portfolios.json.lock")
+# StateStore namespace + keys (replaces two separate JSON files)
+_STORE = StateStore()
+_NAMESPACE = "pause"
+_KEY_PAUSED = "portfolios"
+_KEY_OVERRIDES = "drawdown_overrides"
+_SCHEMA_VERSION = 1
 
-# Drawdown override: after /resume, don't re-halt unless drawdown worsens by this much
-OVERRIDE_FILE = Path("data/drawdown_overrides.json")
-_OVERRIDE_LOCK_FILE = Path("data/drawdown_overrides.json.lock")
+# Legacy paths — kept for one-shot migration. Once data/paused_portfolios.json
+# and data/drawdown_overrides.json have been moved to data/state/pause/ these
+# can be deleted entirely.
+_LEGACY_PAUSED_FILE = Path("data/paused_portfolios.json")
+_LEGACY_OVERRIDE_FILE = Path("data/drawdown_overrides.json")
+
+# Public alias (back-compat for callers that referenced PAUSED_FILE as a path).
+PAUSED_FILE = _LEGACY_PAUSED_FILE
+OVERRIDE_FILE = _LEGACY_OVERRIDE_FILE
+
 DRAWDOWN_RE_HALT_BUFFER = 5.0  # percentage points
 
 # Regex to extract drawdown % from halt reason string
@@ -77,24 +79,51 @@ def _resolve_name(name: str) -> str:
     return _SHORT_TO_FULL.get(name.upper(), name.lower())
 
 
-def _read_paused_unlocked() -> dict[str, Any]:
-    """Read paused portfolios from JSON file.
+def _migrate_legacy(legacy_path: Path, store_key: str) -> None:
+    """One-shot migration: copy legacy JSON file into StateStore, then delete.
 
-    F040: Caller MUST hold `_get_lock()` — the name suffix makes the
-    precondition explicit. All in-module callers wrap this in
-    ``with _get_lock():`` before the read to ensure the sequence is
-    atomic with any subsequent write.
+    No-op if legacy file is absent or StateStore already has a value for
+    this key (idempotent on repeated daemon starts).
     """
-    if not PAUSED_FILE.exists():
-        return {}
+    if not legacy_path.exists():
+        return
+    existing = _STORE.read(_NAMESPACE, store_key, schema_version=_SCHEMA_VERSION)
+    if existing is not None:
+        # StateStore already has the key → legacy file is stale; delete it.
+        try:
+            legacy_path.unlink()
+        except OSError as e:
+            logger.warning("Could not remove stale legacy file %s: %s", legacy_path, e)
+        return
     try:
-        data = json.loads(PAUSED_FILE.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return {}
-        return data
+        raw = json.loads(legacy_path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as e:
-        logger.warning("Failed to read paused_portfolios.json: %s", e)
-        return {}
+        logger.warning("Skipping migration of corrupt legacy file %s: %s", legacy_path, e)
+        return
+    if not isinstance(raw, dict):
+        return
+    _STORE.write(_NAMESPACE, store_key, raw, schema_version=_SCHEMA_VERSION)
+    logger.info(
+        "StateStore migration: %s -> pause/%s.json (%d entries)",
+        legacy_path,
+        store_key,
+        len(raw),
+    )
+    try:
+        legacy_path.unlink()
+    except OSError as e:
+        logger.warning("Could not remove legacy file %s after migration: %s", legacy_path, e)
+
+
+def _read_paused_unlocked() -> dict[str, Any]:
+    """Read paused portfolios via StateStore.
+
+    On first call, migrates data/paused_portfolios.json (if present) into
+    data/state/pause/portfolios.json. Subsequent reads hit StateStore only.
+    """
+    _migrate_legacy(_LEGACY_PAUSED_FILE, _KEY_PAUSED)
+    data = _STORE.read(_NAMESPACE, _KEY_PAUSED, schema_version=_SCHEMA_VERSION)
+    return data or {}
 
 
 # Backwards-compat alias (remove after external callers migrate).
@@ -102,15 +131,19 @@ _read_paused = _read_paused_unlocked
 
 
 def _write_paused(data: dict[str, Any]) -> None:
-    """Write paused portfolios to JSON file."""
-    PAUSED_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PAUSED_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    """Write paused portfolios via StateStore (atomic + per-file lock)."""
+    _STORE.write(_NAMESPACE, _KEY_PAUSED, data, schema_version=_SCHEMA_VERSION)
 
 
 def _get_lock() -> Any:
-    """Get a FileLock context manager (or nullcontext if filelock unavailable)."""
-    if _HAS_FILELOCK:
-        return filelock.FileLock(str(_LOCK_FILE), timeout=5)
+    """No-op context manager.
+
+    StateStore acquires its own per-file lock on every read/write/transact,
+    so wrapping with an outer lock here is redundant. Kept as a nullcontext
+    to preserve the `with _get_lock():` call-site pattern for now — the
+    transact() ctxmgr in StateStore is the right primitive for atomic RMW
+    sequences if we ever need one.
+    """
     from contextlib import nullcontext
 
     return nullcontext()
@@ -250,32 +283,22 @@ def get_paused_display() -> str:
 
 
 def _get_override_lock() -> Any:
-    """Get lock for drawdown overrides file."""
-    if _HAS_FILELOCK:
-        return filelock.FileLock(str(_OVERRIDE_LOCK_FILE), timeout=5)
+    """No-op context manager — StateStore handles locking internally."""
     from contextlib import nullcontext
 
     return nullcontext()
 
 
 def _read_overrides() -> dict[str, Any]:
-    """Read drawdown overrides from JSON file."""
-    if not OVERRIDE_FILE.exists():
-        return {}
-    try:
-        data = json.loads(OVERRIDE_FILE.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return {}
-        return data
-    except (json.JSONDecodeError, OSError) as e:
-        logger.warning("Failed to read drawdown_overrides.json: %s", e)
-        return {}
+    """Read drawdown overrides via StateStore (with one-shot legacy migration)."""
+    _migrate_legacy(_LEGACY_OVERRIDE_FILE, _KEY_OVERRIDES)
+    data = _STORE.read(_NAMESPACE, _KEY_OVERRIDES, schema_version=_SCHEMA_VERSION)
+    return data or {}
 
 
 def _write_overrides(data: dict[str, Any]) -> None:
-    """Write drawdown overrides to JSON file."""
-    OVERRIDE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    OVERRIDE_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    """Write drawdown overrides via StateStore."""
+    _STORE.write(_NAMESPACE, _KEY_OVERRIDES, data, schema_version=_SCHEMA_VERSION)
 
 
 def set_drawdown_override(name: str, drawdown_pct: float) -> None:

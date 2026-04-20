@@ -343,11 +343,13 @@ async def test_cmd_pause_creates_file(mock_update, mock_context, mock_bot, tmp_p
     stop_file = tmp_path / "STOP_TRADING"
     paused_file = tmp_path / "paused_portfolios.json"
 
-    # Patch PROJECT_ROOT and pause_manager file so both are in tmp_path
+    # Patch PROJECT_ROOT and point StateStore at tmp_path
+    from src.persistence.store import StateStore
+
     with (
         patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
-        patch("src.utils.pause_manager.PAUSED_FILE", paused_file),
-        patch("src.utils.pause_manager._LOCK_FILE", tmp_path / "paused.lock"),
+        patch("src.utils.pause_manager._STORE", StateStore(tmp_path / "state")),
+        patch("src.utils.pause_manager._LEGACY_PAUSED_FILE", paused_file),
     ):
         await cmd_pause(mock_update, mock_context, mock_bot)
 
@@ -363,17 +365,18 @@ async def test_cmd_pause_creates_file(mock_update, mock_context, mock_bot, tmp_p
 @pytest.mark.asyncio
 async def test_cmd_resume_removes_file(mock_update, mock_context, mock_bot, tmp_path):
     """cmd_resume should remove STOP_TRADING file when it exists."""
+    from src.persistence.store import StateStore
     from src.telegram.commands_actions import cmd_resume
 
     stop_file = tmp_path / "STOP_TRADING"
     stop_file.write_text("PAUSED via test")
     paused_file = tmp_path / "paused_portfolios.json"
 
-    # Patch PROJECT_ROOT and pause_manager file
+    # Patch PROJECT_ROOT and point StateStore at tmp_path
     with (
         patch("src.telegram.commands_actions.PROJECT_ROOT", tmp_path),
-        patch("src.utils.pause_manager.PAUSED_FILE", paused_file),
-        patch("src.utils.pause_manager._LOCK_FILE", tmp_path / "paused.lock"),
+        patch("src.utils.pause_manager._STORE", StateStore(tmp_path / "state")),
+        patch("src.utils.pause_manager._LEGACY_PAUSED_FILE", paused_file),
     ):
         await cmd_resume(mock_update, mock_context, mock_bot)
 

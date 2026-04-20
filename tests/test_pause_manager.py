@@ -24,15 +24,28 @@ from src.utils.pause_manager import (
 
 @pytest.fixture(autouse=True)
 def _isolate_pause_files(tmp_path, monkeypatch):
-    """Redirect pause_manager files to tmp_path for test isolation."""
-    paused_file = tmp_path / "paused_portfolios.json"
-    lock_file = tmp_path / "paused_portfolios.json.lock"
-    override_file = tmp_path / "drawdown_overrides.json"
-    override_lock = tmp_path / "drawdown_overrides.json.lock"
-    monkeypatch.setattr("src.utils.pause_manager.PAUSED_FILE", paused_file)
-    monkeypatch.setattr("src.utils.pause_manager._LOCK_FILE", lock_file)
-    monkeypatch.setattr("src.utils.pause_manager.OVERRIDE_FILE", override_file)
-    monkeypatch.setattr("src.utils.pause_manager._OVERRIDE_LOCK_FILE", override_lock)
+    """Redirect pause_manager state to tmp_path for test isolation.
+
+    StateStore is swapped in-place so every read/write lands under
+    ``tmp_path/state/pause/``. Legacy paths are also redirected so the
+    one-shot migration helper can be exercised without touching
+    ``data/`` on the real filesystem.
+    """
+    from src.persistence.store import StateStore
+
+    monkeypatch.setattr("src.utils.pause_manager._STORE", StateStore(tmp_path / "state"))
+    monkeypatch.setattr(
+        "src.utils.pause_manager._LEGACY_PAUSED_FILE", tmp_path / "paused_portfolios.json"
+    )
+    monkeypatch.setattr(
+        "src.utils.pause_manager._LEGACY_OVERRIDE_FILE", tmp_path / "drawdown_overrides.json"
+    )
+    # Back-compat aliases still pointed at the legacy paths for tests that
+    # probe them directly (migration tests).
+    monkeypatch.setattr("src.utils.pause_manager.PAUSED_FILE", tmp_path / "paused_portfolios.json")
+    monkeypatch.setattr(
+        "src.utils.pause_manager.OVERRIDE_FILE", tmp_path / "drawdown_overrides.json"
+    )
 
 
 class TestResolveNames:
@@ -127,24 +140,41 @@ class TestPausedDisplay:
 class TestPersistence:
     def test_data_persists(self, tmp_path):
         pause_portfolio("SMT", "persist test")
-        # Read raw JSON
-        import src.utils.pause_manager as pm
-
-        raw = json.loads(pm.PAUSED_FILE.read_text())
+        # Read raw JSON from the StateStore-backed path.
+        store_file = tmp_path / "state" / "pause" / "portfolios.json"
+        raw = json.loads(store_file.read_text())
         assert "smart" in raw
         assert raw["smart"]["reason"] == "persist test"
         assert "time" in raw["smart"]
+        assert raw["_schema_version"] == 1  # StateStore tags every payload
 
-    def test_corrupt_file_handled(self, tmp_path):
-        import src.utils.pause_manager as pm
-
-        pm.PAUSED_FILE.write_text("not valid json")
+    def test_corrupt_store_handled(self, tmp_path):
+        # Corrupt the StateStore file directly.
+        store_file = tmp_path / "state" / "pause" / "portfolios.json"
+        store_file.parent.mkdir(parents=True, exist_ok=True)
+        store_file.write_text("not valid json")
         # Should not raise, returns empty
         assert get_paused_portfolios() == {}
 
     def test_missing_file_handled(self):
         # File doesn't exist yet — should return empty
         assert get_paused_portfolios() == {}
+
+    def test_legacy_file_migrated_on_first_read(self, tmp_path):
+        """Legacy data/paused_portfolios.json contents migrate into StateStore."""
+        import src.utils.pause_manager as pm
+
+        legacy = pm._LEGACY_PAUSED_FILE
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        legacy.write_text(json.dumps({"smart": {"reason": "legacy halt", "time": "t0"}}))
+        # First read triggers migration
+        data = get_paused_portfolios()
+        assert data == {"smart": {"reason": "legacy halt", "time": "t0"}}
+        # Legacy file is removed
+        assert not legacy.exists()
+        # StateStore file now has the payload
+        store_file = tmp_path / "state" / "pause" / "portfolios.json"
+        assert store_file.exists()
 
 
 class TestDrawdownOverride:
@@ -232,13 +262,13 @@ class TestDrawdownOverride:
         assert get_drawdown_override("carver") == 15.1
 
     def test_override_persists_in_json(self, tmp_path):
-        """Override data is written to JSON file."""
-        import src.utils.pause_manager as pm
-
+        """Override data is written via StateStore."""
         set_drawdown_override("smart", 10.3)
-        raw = json.loads(pm.OVERRIDE_FILE.read_text())
+        store_file = tmp_path / "state" / "pause" / "drawdown_overrides.json"
+        raw = json.loads(store_file.read_text())
         assert raw["smart"]["acknowledged_drawdown"] == 10.3
         assert "time" in raw["smart"]
+        assert raw["_schema_version"] == 1
 
     def test_short_name_resolution(self):
         """Override functions accept short portfolio names."""
