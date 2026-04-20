@@ -245,33 +245,3 @@ def validate_ohlcv(df: pd.DataFrame, symbol: str = "UNKNOWN") -> ValidationResul
 def validate_signal(signal: dict[str, Any]) -> ValidationResult:
     """Quick validation of a trading signal."""
     return SignalValidator().validate(signal)
-
-
-if __name__ == "__main__":
-    # Test OHLCV validation
-    print("Testing OHLCV Validation...")
-    df = pd.DataFrame(
-        {
-            "open": [100, 101, 102, 103, 104],
-            "high": [102, 103, 104, 105, 106],
-            "low": [99, 100, 101, 102, 103],
-            "close": [101, 102, 103, 104, 105],
-            "volume": [1000, 1100, 1200, 1300, 1400],
-        }
-    )
-    result = validate_ohlcv(df, "TEST")
-    print(result)
-
-    # Test signal validation
-    print("\nTesting Signal Validation...")
-    signal = {
-        "symbol": "AAPL",
-        "score": 75,
-        "direction": "LONG",
-        "entry_price": 150.0,
-        "stop_loss": 145.0,
-        "target": 160.0,
-        "risk_reward": 2.0,
-    }
-    result = validate_signal(signal)
-    print(result)

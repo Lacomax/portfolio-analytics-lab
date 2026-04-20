@@ -388,23 +388,3 @@ def print_sector_mapping() -> None:
 
 if __name__ == "__main__":
     print_sector_mapping()
-
-    # Test lookups
-    test_symbols = [
-        "IONQ",
-        "BTC-USD",
-        "BA.L",
-        "VALE",
-        "9984.T",
-        "D05.SI",
-        "1810.HK",
-        "UNKNOWN",
-    ]
-    print("\nTest lookups:")
-    for symbol in test_symbols:
-        info = get_sector_info(symbol)
-        region = get_region(symbol)
-        global_proxy = get_global_proxy_for_region(region)
-        print(
-            f"  {symbol}: region={region}, global={global_proxy}, sector_proxy={info['proxy']}, sector={info['sector']}"
-        )
