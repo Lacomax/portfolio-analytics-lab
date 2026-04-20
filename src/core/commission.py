@@ -15,6 +15,7 @@ Pure function: no I/O, no config access. All parameters passed in.
 import math
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from src.core.asset_class import AssetClass
@@ -318,39 +319,43 @@ def calculate_dynamic_breakeven_pct(
 
 
 def count_overnights(
-    entry_time: Any,
-    exit_time: Any = None,
+    entry_time: datetime | str | None,
+    exit_time: datetime | str | None = None,
 ) -> int:
     """Count calendar overnights between entry and exit (or now).
 
     Each calendar day boundary crossed = 1 overnight.
     Pure function: no I/O, no config access.
+
+    Accepts datetime, ISO-formatted string, or None. Non-parseable strings
+    or None entry_time yield 0.
     """
-    from datetime import UTC, datetime
+    from datetime import UTC
 
     if entry_time is None:
         return 0
+    entry_dt: datetime
     if isinstance(entry_time, str):
         try:
-            entry_time = datetime.fromisoformat(entry_time)
+            entry_dt = datetime.fromisoformat(entry_time)
         except (ValueError, TypeError):
             return 0
-    if not isinstance(entry_time, datetime):
-        return 0
+    else:
+        entry_dt = entry_time
 
+    exit_dt: datetime
     if exit_time is None:
-        exit_time = datetime.now(tz=UTC)
+        exit_dt = datetime.now(tz=UTC)
     elif isinstance(exit_time, str):
         try:
-            exit_time = datetime.fromisoformat(exit_time)
+            exit_dt = datetime.fromisoformat(exit_time)
         except (ValueError, TypeError):
-            exit_time = datetime.now(tz=UTC)
+            exit_dt = datetime.now(tz=UTC)
+    else:
+        exit_dt = exit_time
 
-    if not isinstance(exit_time, datetime):
-        return 0
-
-    entry_date = entry_time.date()
-    exit_date = exit_time.date()
+    entry_date = entry_dt.date()
+    exit_date = exit_dt.date()
     return max(0, (exit_date - entry_date).days)
 
 
