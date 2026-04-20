@@ -76,17 +76,12 @@ from backtests.cpcv_portfolio_grids import (
 )
 
 # Import futures/forex registry for symbol universe
+from src.core.asset_class import AssetClass
 from src.core.symbol_registry import (
     get_cfd_spec,
     get_contract_spec,
     get_forex_spec,
     get_market_group,
-    is_cfd_index,
-    is_crypto,
-    is_crypto_futures,
-    is_european,
-    is_forex,
-    is_futures,
 )
 
 # =============================================================================
@@ -925,7 +920,6 @@ def _staged_precompute_worker(args_tuple):
     import numpy as np
 
     from backtests.unified_engine import SymbolData
-    from src.core.symbol_registry import is_cfd_index, is_forex
     from src.indicators.core import atr as calculate_atr
     from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -948,11 +942,12 @@ def _staged_precompute_worker(args_tuple):
     timestamps = [ts.to_pydatetime() for ts in idx]
 
     # Generate signals — use market-specific scorer (matches production scanner)
-    if is_forex(symbol):
+    _scan_ac = AssetClass.for_symbol(symbol)
+    if _scan_ac == AssetClass.FOREX:
         from src.signals.forex_scorer import ForexScorer
 
         scorer = ForexScorer(**(indicator_params or {}))
-    elif is_cfd_index(symbol):
+    elif _scan_ac == AssetClass.CFD_INDEX:
         from src.signals.cfd_scorer import CfdIndexScorer
 
         scorer = CfdIndexScorer(**(indicator_params or {}))
@@ -1350,24 +1345,25 @@ def run_staged_cpcv(
 
 
 def _get_category_for_symbol(symbol: str) -> str:
-    """Determine category for staged CPCV symbol data."""
-    from src.core.symbol_registry import is_asian, is_emerging
+    """Determine category for staged CPCV symbol data.
 
-    if is_crypto(symbol) or is_crypto_futures(symbol):
-        return "crypto"
-    if is_futures(symbol):
-        return "futures"
-    if is_forex(symbol):
-        return "forex"
-    if is_cfd_index(symbol):
-        return "cfd_index"
-    if is_european(symbol):
-        return "european"
-    if is_asian(symbol):
-        return "asian"
-    if is_emerging(symbol):
-        return "emerging"
-    return "us_stock"
+    v3.132.14: migrated to AssetClass dispatch. Note the output category
+    strings differ slightly from AssetClass.market_category -- CPCV uses
+    "cfd_index" (not "cfd") and "us_stock" (same). A dedicated dispatch
+    keeps the CPCV category namespace stable.
+    """
+    return {
+        AssetClass.CRYPTO: "crypto",
+        AssetClass.CRYPTO_FUTURES: "crypto",
+        AssetClass.FUTURES: "futures",
+        AssetClass.FOREX: "forex",
+        AssetClass.CFD_INDEX: "cfd_index",
+        AssetClass.EUROPEAN_STOCK: "european",
+        AssetClass.ASIAN_STOCK: "asian",
+        AssetClass.EMERGING_STOCK: "emerging",
+        AssetClass.LEVERAGED_ETF: "us_stock",
+        AssetClass.US_STOCK: "us_stock",
+    }.get(AssetClass.for_symbol(symbol), "us_stock")
 
 
 # =============================================================================
