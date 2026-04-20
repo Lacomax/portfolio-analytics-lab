@@ -646,123 +646,24 @@ class UnifiedSignalScorer:
         return result.score, result.details
 
     def score_volume(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
+        """Score volume confirmation (-100 to +100).
+
+        v3.132.23: delegates to :class:`VolumeScorer` (Task #7 step 5).
         """
-        Score volume confirmation (-100 to +100).
+        from src.signals.scorers.volume import VolumeScorer
 
-        Volume should confirm price direction.
-
-        Args:
-            df: DataFrame with calculated indicators (from calculate_indicators)
-
-        Returns:
-            Tuple of (score, details_dict) where score is -100 to +100
-        """
-        row = df.iloc[-1]
-        details = {}
-
-        # Volume ratio
-        vol_ratio = row["volume_ratio"] if not np.isnan(row["volume_ratio"]) else 1
-        details["volume_ratio"] = round(vol_ratio, 2)
-
-        # Price direction (using roc_short bars, with length check)
-        lookback = self.roc_short + 1
-        if len(df) >= lookback:
-            close_prev = df["close"].iloc[-lookback]
-            # Guard against zero or near-zero prices
-            if abs(close_prev) > 1e-9:
-                price_change = (df["close"].iloc[-1] - close_prev) / close_prev * 100
-            else:
-                price_change = 0
-        else:
-            # Fallback for short dataframes
-            price_change = 0
-
-        # OBV trend
-        obv_trend = row["obv"] - row["obv_ema"] if not np.isnan(row["obv_ema"]) else 0
-
-        # Score based on volume confirming price
-        if price_change > 0:  # Price up
-            score = (50 + min(vol_ratio - 1, 1) * 50) if vol_ratio > 1.2 else 25
-        elif price_change < 0:  # Price down
-            score = (-50 - min(vol_ratio - 1, 1) * 50) if vol_ratio > 1.2 else -25
-        else:
-            score = 0
-
-        # OBV confirmation (multipliers from config)
-        if np.sign(obv_trend) == np.sign(price_change):
-            score *= OBV_CONFIRM_MULT
-            details["obv_confirms"] = True
-        else:
-            score *= OBV_DIVERGE_MULT
-            details["obv_confirms"] = False
-
-        return float(np.clip(score, -100, 100)), details
+        result = VolumeScorer(roc_short=self.roc_short).score(df)
+        return result.score, result.details
 
     def score_mean_reversion(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
+        """Score mean reversion potential (-100 to +100).
+
+        v3.132.24: delegates to :class:`MeanReversionScorer` (Task #7 step 6).
         """
-        Score mean reversion potential (-100 to +100).
+        from src.signals.scorers.mean_reversion import MeanReversionScorer
 
-        Contrarian signal - high when price is extended from mean.
-
-        Args:
-            df: DataFrame with calculated indicators (from calculate_indicators)
-
-        Returns:
-            Tuple of (score, details_dict) where score is -100 to +100
-        """
-        row = df.iloc[-1]
-        details: dict[str, object] = {}
-
-        # Distance from 20-period SMA (guard against division by zero)
-        bb_middle = row["bb_middle"]
-        if abs(bb_middle) < 1e-9 or np.isnan(bb_middle):
-            sma_dist = 0
-        else:
-            sma_dist = (row["close"] - bb_middle) / bb_middle * 100
-        details["sma_distance_pct"] = round(sma_dist, 2)
-
-        # Bollinger position
-        bb_pos = row["bb_position"] if not np.isnan(row["bb_position"]) else 0
-
-        # RSI for extremes
-        rsi = row["rsi"] if not np.isnan(row["rsi"]) else 50
-
-        # Mean reversion score (opposite to extended direction)
-        score: float
-        if bb_pos > 0.9:  # Near upper band
-            score = -50 - (bb_pos - 0.9) * 500  # -50 to -100
-            details["condition"] = "OVERBOUGHT"
-        elif bb_pos < -0.9:  # Near lower band
-            score = 50 + (-0.9 - bb_pos) * 500  # 50 to 100
-            details["condition"] = "OVERSOLD"
-        else:
-            # Mild reversion tendency
-            score = -bb_pos * 30
-            details["condition"] = "NORMAL"
-
-        # Amplify if RSI confirms
-        if (rsi > 70 and bb_pos > 0.5) or (rsi < 30 and bb_pos < -0.5):
-            score *= 1.3
-            details["rsi_confirms"] = True
-        else:
-            details["rsi_confirms"] = False
-
-        # IBS (Internal Bar Strength) component: ±10 points
-        # Only fires when both IBS extreme AND Bollinger position confirms
-        # Research: Sharpe 2.11 over 25 years when combined with BB (Connors)
-        ibs = row["ibs"] if not np.isnan(row["ibs"]) else 0.5
-        ibs_modifier = 0.0
-        if ibs < 0.2 and bb_pos < -0.3:
-            # Closed near low + below lower BB → strong oversold reversal signal
-            ibs_modifier = 10.0
-        elif ibs > 0.8 and bb_pos > 0.3:
-            # Closed near high + above upper BB → overbought, expect pullback
-            ibs_modifier = -10.0
-        score += ibs_modifier
-        details["ibs"] = round(ibs, 3)
-        details["ibs_modifier"] = ibs_modifier
-
-        return float(np.clip(score, -100, 100)), details
+        result = MeanReversionScorer().score(df)
+        return result.score, result.details
 
     # ─── Overridable hooks (Template Method pattern) ────────────────────
     # Subclasses (e.g. CfdIndexScorer) override these to customize scoring

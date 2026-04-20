@@ -16,14 +16,18 @@ implementation until that migration is complete.
 from __future__ import annotations
 
 from .base import BaseScorer, ScorerResult
+from .mean_reversion import MeanReversionScorer
 from .momentum import MomentumScorer
 from .trend import TrendScorer
 from .volatility import VolatilityScorer
+from .volume import VolumeScorer
 
 __all__ = [
     "BaseScorer",
+    "MeanReversionScorer",
     "MomentumScorer",
     "ScorerResult",
     "TrendScorer",
     "VolatilityScorer",
+    "VolumeScorer",
 ]
