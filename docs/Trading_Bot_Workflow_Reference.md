@@ -102,7 +102,7 @@ run_cycle() Step Order:
   1. Update Regime   (SPY-based market regime + BTC crypto regime)
   2. Update VIX      (^VIX level for circuit breakers + R:R scaling)
   3. IB Reconcile    (Periodic runtime reconciliation every 30min, v3.126.0)
-  4. Close Requests  (Process /close + deferred IB close from data/ib_close_requests.json)
+  4. Close Requests  (Process /close + deferred IB close — v3.133.0+: StateStore data/state/ipc_queue/close_ib.json)
   5. Exit Check      (Run exit pipeline on ALL open positions)
   6. Sector Check    (Force-close on major sector moves > 1.5%)
   7. Save State      (Flush portfolio state to data/paper_trading_v4.json)
@@ -1146,7 +1146,7 @@ Logic: When trail stop hit, check for opposing signal. If NO opposing signal (ab
 | **B5: Emergency DD** | -10.0% | YES (per-portfolio) | Per-portfolio | Pause portfolio via `pause_manager` (v3.116.0) |
 
 **Per-Portfolio Kill Switches (v3.116.0)**: Emergency drawdown halt (B5) now pauses ONLY the
-affected portfolio via `src/utils/pause_manager.py` (`data/paused_portfolios.json`). Other
+affected portfolio via `src/utils/pause_manager.py` (v3.133.0+: StateStore `pause/` namespace). Other
 portfolios continue trading. Previously, B5 triggered a global halt for all 5 portfolios.
 Resume via `/resume SMT` (Telegram) or `resume_portfolio("smart")` (API). `/status` shows
 paused portfolios with `!` prefix. `/pause ALL` and `/resume ALL` also available.
@@ -1291,7 +1291,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 +-----------------------------------------------------------------------------+
 
   STATE: data/paper_trading_v4.json  |  DECISIONS: data/v4_decisions.jsonl
-  SIGNALS: data/v4_signals.json      |  CONFIG: config.yaml (single source)
+  SIGNALS: data/state/signals/v4.json | CONFIG: config.yaml (single source)
 ```
 
 ---
@@ -1382,7 +1382,7 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 
 **IB primaryExchange by Country of Registration (v3.100.1)**: IB assigns `primaryExchange` based on ISIN country prefix, not listing exchange. Stellantis NV (NL ISIN) routes to AEB (Amsterdam), not BVME (Milan), despite trading on Borsa Italiana. Same pattern: EXOR NV→AEB, ASML→AEB. Fix: `ib_exchange: "AEB"` in symbol_registry.json for cross-listed stocks whose ISIN differs from listing country (Bug #114).
 
-**Heartbeat IB Status (v3.103.0 / v3.104.0)**: Paper trader heartbeat (`data/heartbeat_v4.json`) includes an `ib_executor` section with connection state and live account snapshot:
+**Heartbeat IB Status (v3.103.0 / v3.104.0, StateStore-backed v3.133.0)**: Paper trader heartbeat (`data/state/heartbeat/paper_v4.json`, migrated from `data/heartbeat_v4.json`) includes an `ib_executor` section with connection state and live account snapshot:
 
 ```json
 {
@@ -1405,7 +1405,7 @@ When `use_native_trailing: true` (default), entry creates IB native `TRAIL` orde
 - **Telegram `/daily` and `/metrics` IB column (v3.115.0)**: Both commands now show a 6th **IB** column aggregating trades with `ib_execution` from all portfolios (v3.118.6: excludes `status: "FAILED"` — paper-only trades that never reached IB). Previously 5 columns (CON/HYB/SMT/CVR/MAX only).
 - **Telegram `/positions` IB section (v3.115.0, updated v3.119.0)**: Shows real IB fill price (`ib_execution["fill_price"]`, USD-normalized) as entry price when available, falling back to paper entry price. Previously (v3.115.0) showed normalized `avg_cost / multiplier` which could diverge from actual fill price. Also shows market price and multiplier indicator (`x5`, `x10`) for futures.
 - **Telegram alerts (v3.114.8)**: Sends immediate notifications on IB disconnect, reconnect, and entry failure. Critical for operator awareness during live trading.
-- The legacy fallback to `heartbeat_ib_live_v4.json` was **removed in v3.108.0**. `heartbeat_v4.json` is now the sole heartbeat source.
+- The legacy fallback to `heartbeat_ib_live_v4.json` was **removed in v3.108.0**. `data/state/heartbeat/paper_v4.json` (v3.133.0 StateStore path) is now the sole heartbeat source.
 
 **Dashboard IB data (v3.104.0)**: `serve_dashboard.py` reads `data/heartbeat_v4.json` for live IB account data. The IB equity curve on the dashboard **combines** trades from `data/ib_live_v4.json` (legacy, pre-v3.103.0 standalone daemon fills) **and** the unified executor trades in `data/paper_trading_v4.json` (positions with `ib_execution` dict set and `status != "FAILED"`). `data/ib_live_v4.json` itself is stale (no longer written) --- it is read once at startup for historical continuity only.
 

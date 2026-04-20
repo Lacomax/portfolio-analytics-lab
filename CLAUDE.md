@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **190 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **191 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -139,17 +139,24 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `src/paper_trading/paper_executor.py` | PaperExecutor adapter (JSON state behind BaseExecutor) |
 | `src/ib_live/reconciler.py` | Startup IB <-> paper position reconciliation |
 | `src/utils/ib_status.py` | **Shared IB heartbeat status reader** (single source of truth) |
-| `src/utils/pause_manager.py` | **Per-portfolio pause state** (data/paused_portfolios.json) |
+| `src/utils/pause_manager.py` | **Per-portfolio pause state** (StateStore `pause/` namespace — v3.133.0) |
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
 | `scripts/dashboard_static/index.html` | Static HTML shell (client-side rendering) |
 | `scripts/dashboard_static/app.js` | Client-side dashboard renderer (~1,850 LOC) |
 | `config.yaml` | **Single source of truth** - all constants |
 | `src/config/` | Config package (78 dataclasses + loader + validation) |
-| `data/paper_trading_v4.json` | V4 portfolio state |
+| `data/paper_trading_v4.json` | V4 portfolio state (legacy authoritative; StateStore shadow at `data/state/portfolio/v4.json` since v3.133.0 — C1 dual-write only) |
 | `data/ib_live_v4.json` | IB Live V4 state (DEPRECATED -- legacy reads only) |
-| `data/v4_signals.json` | Real-time scanned signals |
-| `data/v4_decisions.jsonl` | V4 decisions log |
+| `data/state/signals/v4.json` | Real-time scanned signals (migrated from `data/v4_signals.json` in v3.133.0) |
+| `data/state/heartbeat/` | Per-daemon heartbeats (`paper_v4.json`, `telegram.json`, `dashboard.json`) — migrated from `data/heartbeat_*.json` in v3.133.0 |
+| `data/state/pause/` | Per-portfolio pause + drawdown overrides (migrated in v3.133.0) |
+| `data/state/breakers/` | Circuit breaker state (migrated from `data/circuit_breaker_state.json` in v3.133.0) |
+| `data/state/cache/sector.json` | Sector regime TTL cache (migrated in v3.133.0) |
+| `data/state/ipc_queue/` | Telegram IPC: `close_paper.json`, `close_ib.json`, `pending.json` (migrated in v3.133.0) |
+| `data/v4_decisions.jsonl` | V4 decisions log (append-only — NOT migrated to StateStore) |
+| `src/persistence/store.py` | **StateStore**: namespace-partitioned JSON state + schema versioning + atomic RMW |
+| `src/signals/indicator_pipeline.py` | **IndicatorPipeline**: extracted from UnifiedSignalScorer (Task #7, v3.133.0) |
 | `data/validated_watchlist.json` | Validated symbols (424 total, 421 active) |
 | `data/symbol_registry.json` | **Centralized symbol metadata** (424 symbols, 421 active) |
 | `src/core/symbol_registry.py` | **Symbol registry loader** (~784 LOC, replaces 7 old modules) |
@@ -240,7 +247,7 @@ US Stocks (110+4 ADRs), Crypto (9), Crypto Futures (MET-FUT), Futures (43 active
 
 ```bash
 # Is it running?
-python daemon_watchdog.py --status && cat data/heartbeat_v4.json
+python daemon_watchdog.py --status && cat data/state/heartbeat/paper_v4.json
 
 # Why no entries?
 tail -20 data/v4_decisions.jsonl
@@ -260,10 +267,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-16**: v3.128.0 — Fix main loop hang during TWS server reset. 5-min cooldown after Error 1100 prevents reconnect cycling. `isConnected()` guards in `modify_order()`/`modify_trailing_amount()`. `_sync_ib_stop()` connection check.
-**2026-04-17**: v3.129.0 — Audit cleanup Phases 1–3b (37/64 findings). CRIT NaN-price bypass + 12 HIGH + 24 MED/LOW fixes. −9,209 LOC (archived 7 ib_live legacy modules + ParquetCache). `CircuitBreakerConfigLike` / `SignalLike` Protocols. `exclude: "^archive/"` at pre-commit top level.
-**2026-04-17**: v3.130.0 — Audit cleanup complete (64/64 findings). IB executor hot-path (F016-F018, F037: `is_connected()` guards, authoritative fill_shares via `trade.orderStatus.filled`, `_last_flatten_result` dict replaces free-text). Plus market_regime cast(pd.Series) + signal_store `_coerce_finite` polish.
-**Bug prevention**: #190 (IB close request dedup: queue + re-queue paths must dedup by symbol to prevent unbounded growth).
+**2026-04-17**: v3.130.0 — Audit cleanup complete (64/64 findings). IB executor hot-path (`is_connected()` guards, authoritative fill_shares via `trade.orderStatus.filled`, `_last_flatten_result` dict replaces free-text). Plus market_regime cast(pd.Series) + signal_store `_coerce_finite` polish.
+**2026-04-19**: v3.132.x — Config trinity Phase 1a-1c closed (4-file sync reduced to 2: config.yaml + `src/config/dataclasses.py`). `loader.py` bridges, `trading_config.py` re-imports. AssetClass polymorphic enum replaces `is_crypto()`/`is_forex()`/`is_leveraged_etf()` predicates. −1,086 LOC parity tests replaced by 7 Hypothesis property invariants.
+**2026-04-20**: v3.133.0 — StateStore migrations (Tasks #6/#9). 6 of 7 namespaces migrated to `data/state/`: `pause/`, `breakers/`, `cache/`, `heartbeat/`, `ipc_queue/`, `signals/`. Portfolio C1 dual-write only (legacy authoritative). Task #7 signal-scorer decomposition: `IndicatorPipeline` extracted + 4 pure helpers at module level. Task #10: 23 Hypothesis property tests. Dead-code sweep: 5 `__main__` demo blocks deleted.
+**Bug prevention**: #191 (CARVER sizing missed `max_position_pct` cap — discovered by Hypothesis, FIXED).
 
 ---
 
@@ -362,7 +369,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 ---
 
-## Bug Prevention (Top 15 — full 190-item guide in `docs/BUG_PREVENTION.md`)
+## Bug Prevention (Top 15 — full 191-item guide in `docs/BUG_PREVENTION.md`)
 
 1. **Config sync (2 files)**: config.yaml + src/config/dataclasses.py. Loader bridges; trading_config re-imports (v3.132.5).
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info

@@ -1,15 +1,15 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-04-17
+**Last Updated:** 2026-04-20
 
 ---
 
-## Current State (v3.130.0)
+## Current State (v3.133.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.130.0 |
-| **Tests** | 3,416 passing / ~98s dev loop (9 slow-deselected) |
+| **Version** | v3.133.0 |
+| **Tests** | 3,373 passing / ~122s parallel full suite (7 slow-deselected) |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=80%) |
@@ -307,7 +307,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + per-portfolio IB | 5 + unified executor | Done |
-| **Tests Passing** | 100% | 100% (3,416 v3.130.0, ~98s dev loop) | Done |
+| **Tests Passing** | 100% | 100% (3,373 v3.133.0, ~122s parallel) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes + v3.114.0: 118 findings) | Done |
 | **Test Coverage** | 80%+ | ~78% (80% enforced in CI) | Close |
@@ -315,7 +315,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | Unified executor (v3.103.0), archived ib_live_v4 (v3.108.0), IB display parity (v3.115.0), kill switches (v3.116.0), futures expiry validator (v3.117.2), IB always visible (v3.117.5), max_risk_at_stop_pct + /positions fill_price (v3.119.0) | Done |
-| **Bug Patterns** | 30+ | 164 in `docs/BUG_PREVENTION.md` | Done |
+| **Bug Patterns** | 30+ | 191 in `docs/BUG_PREVENTION.md` | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |

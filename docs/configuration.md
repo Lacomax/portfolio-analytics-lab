@@ -1496,7 +1496,7 @@ On startup with `ib_executor.enabled: true`, the reconciler compares paper posit
 | SYNC | Has position | Has position | Normal — verify sizes match |
 | CLOSE_PAPER | Has position | No position | Close paper position (IB already exited) |
 | PAPER_ONLY | Has position (no IB execution) | No position | Leave as paper-only, no action needed |
-| ORPHAN_IB | No position | Has position | Auto-queue to `ib_close_requests.json` as `DEFERRED_ORPHAN` (v3.125.0) |
+| ORPHAN_IB | No position | Has position | Auto-queue to `data/state/ipc_queue/close_ib.json` (v3.133.0 path) as `DEFERRED_ORPHAN` (v3.125.0) |
 
 **IB Close Request Lifecycle (v3.125.0+)**: Failed close attempts are auto-retried (max 5, 24h TTL). Market-closed re-queues renew TTL. Telegram alert on max retries exhausted.
 

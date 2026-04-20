@@ -259,14 +259,17 @@ sys.path.insert(0, ...)  # PROHIBITED
 
 | File | Purpose | Persistence |
 |------|---------|-------------|
-| `paper_trading_v4.json` | V4 portfolio state (5 portfolios: CON, HYB, SMART, CARVER, MAX) | FileLock protected |
-| `ib_live_v4.json` | IB Live V4 state | FileLock protected |
-| `v4_signals.json` | Cached signal scan results | Refreshed every 5 min |
+| `paper_trading_v4.json` | V4 portfolio state (5 portfolios: CON, HYB, SMART, CARVER, MAX) — legacy authoritative; StateStore shadow at `data/state/portfolio/v4.json` (v3.133.0 C1 dual-write) | FileLock protected |
+| `ib_live_v4.json` | IB Live V4 state (legacy reads only) | FileLock protected |
+| `data/state/signals/v4.json` | Cached signal scan results (v3.133.0 migration) | Refreshed every 5 min |
 | `v4_decisions.jsonl` | Decision audit log (ENTER/SKIP/EXIT) | Append-only, rotated |
 | `validated_watchlist.json` | 424 validated tradeable symbols (421 active) | Weekly refresh |
 | `symbol_registry.json` | Centralized symbol metadata (424 symbols, all fields) | Regenerated on change |
-| `heartbeat_v4.json` | Daemon health check | Updated every cycle |
-| `circuit_breaker_state.json` | Risk limits state | Per circuit breaker |
+| `data/state/heartbeat/paper_v4.json` | Daemon health check (v3.133.0 migration; also `telegram.json`, `dashboard.json`) | Updated every cycle |
+| `data/state/breakers/circuit_breaker_state.json` | Risk limits state (v3.133.0 migration) | Per circuit breaker |
+| `data/state/pause/` | Per-portfolio pause + drawdown overrides (v3.133.0 migration) | FileLock protected |
+| `data/state/cache/sector.json` | Sector regime TTL cache (v3.133.0 migration) | TTL 10 min |
+| `data/state/ipc_queue/` | Telegram IPC queues — `close_paper.json`, `close_ib.json`, `pending.json` (v3.133.0 migration) | FileLock protected |
 
 ### Databases
 

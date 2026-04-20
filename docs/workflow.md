@@ -19,19 +19,21 @@ The trading bot runs as 3 independent daemons coordinated through file-based IPC
     +---------------+-------------------------------------------+
     |               data/                                       |
     |                                                           |
-    |  paper_trading_v4.json  -- 5-portfolio state              |
+    |  paper_trading_v4.json  -- 5-portfolio state (authoritative;|
+    |                            v3.133.0 shadow at state/portfolio/v4.json) |
     |  ib_live_v4.json        -- IB Live state (legacy reads)    |
-    |  v4_signals.json        -- scanned signals (all symbols)  |
-    |  close_requests.json    -- Telegram close requests        |
-    |  ib_close_requests.json -- Telegram IB close requests     |
-    |  heartbeat_v4.json      -- paper trader heartbeat         |
-    |  heartbeat_ib_live_v4.json -- IB heartbeat                |
-    |  heartbeat_telegram.json   -- Telegram heartbeat          |
-    |  heartbeat_dashboard.json  -- Dashboard heartbeat         |
     |  v4_decisions.jsonl     -- decision audit log (append)    |
     |  telegram_sent.log      -- Telegram debug log             |
-    |  circuit_breaker_state.json  -- paper CB state            |
-    |  circuit_breaker_ib_carver.json -- IB CB state            |
+    |  circuit_breaker_ib_carver.json -- IB CB state (legacy)    |
+    |                                                           |
+    |  data/state/  (v3.133.0 StateStore — Task #6/#9 migration) |
+    |    portfolio/v4.json    -- portfolio shadow (C1 dual-write)|
+    |    signals/v4.json      -- scanned signals                 |
+    |    heartbeat/paper_v4.json, telegram.json, dashboard.json |
+    |    breakers/circuit_breaker_state.json                    |
+    |    pause/portfolios.json, drawdown_overrides.json         |
+    |    cache/sector.json                                      |
+    |    ipc_queue/close_paper.json, close_ib.json, pending.json |
     |                                                           |
     +-----------------------------------------------------------+
                     |
@@ -195,12 +197,12 @@ The exit engine polls every ~60 seconds and manages stops in-process.
 
 2. IB PERIODIC RECONCILIATION (every 30 min, v3.126.0)
    - Compare ib.positions() vs paper portfolios
-   - New orphans auto-queued to ib_close_requests.json as DEFERRED_ORPHAN
+   - New orphans auto-queued to data/state/ipc_queue/close_ib.json as DEFERRED_ORPHAN (v3.133.0: StateStore)
    - Telegram alert for each new orphan detected
 
 3. PROCESS CLOSE REQUESTS
-   - Read data/close_requests.json (from Telegram /close command)
-   - Read data/ib_close_requests.json (Telegram + deferred retries + orphan auto-close)
+   - Read data/state/ipc_queue/close_paper.json (from Telegram /close command; v3.133.0+)
+   - Read data/state/ipc_queue/close_ib.json (Telegram + deferred retries + orphan auto-close; v3.133.0+)
    - Execute closes, auto-retry failures (max 5, 24h TTL), clear processed requests
 
 4. EXIT PIPELINE
@@ -216,9 +218,9 @@ The exit engine polls every ~60 seconds and manages stops in-process.
 
 5. SCAN FOR SIGNALS
    - Batch-fetch OHLCV for all 416 active symbols via HybridFetcher
-   - Score each symbol with UnifiedSignalScorer
+   - Score each symbol with UnifiedSignalScorer (v3.133.0: IndicatorPipeline extracted)
    - Build signal flags per portfolio (for Telegram /signals)
-   - Write data/v4_signals.json
+   - Write data/state/signals/v4.json (v3.133.0 StateStore path)
 
 6. SORT SIGNALS
    - Priority: highest absolute score first
@@ -238,8 +240,8 @@ The exit engine polls every ~60 seconds and manages stops in-process.
    - Execute entry, record decision
 
 8. SAVE STATE (final)
-   - Write paper_trading_v4.json
-   - Write heartbeat_v4.json
+   - Write paper_trading_v4.json (+ v3.133.0 shadow to data/state/portfolio/v4.json)
+   - Write data/state/heartbeat/paper_v4.json (v3.133.0 StateStore path)
    - Append decisions to v4_decisions.jsonl
 
 9. SLEEP (5 min - cycle_duration)
@@ -263,24 +265,29 @@ All daemons are **separate OS processes** communicating exclusively through JSON
 - Makes state inspectable (just read the JSON files)
 - Uses `FileLock` for atomic writes (prevents corruption during concurrent access)
 
-**Trade-off**: State updates are **eventual**. A Telegram `/close` command writes to `close_requests.json`, which the paper trader reads on its next cycle (up to 5 minutes later).
+**Trade-off**: State updates are **eventual**. A Telegram `/close` command writes to `state/ipc_queue/close_paper.json` (v3.133.0 StateStore path), which the paper trader reads on its next cycle (up to 5 minutes later).
 
 ### IPC File Map
 
-| File | Writer | Reader | Purpose |
-|------|--------|--------|---------|
-| `paper_trading_v4.json` | paper_trader | telegram, dashboard | Portfolio state |
+**v3.133.0 note**: 6 of 7 state namespaces migrated to StateStore (`data/state/`). Legacy paths below are shown in parentheses for grep-ability. Portfolio file is C1 dual-write (legacy still authoritative).
+
+| StateStore path | Writer | Reader | Purpose |
+|-----------------|--------|--------|---------|
+| `paper_trading_v4.json` (+ `state/portfolio/v4.json` shadow) | paper_trader | telegram, dashboard | Portfolio state (C1 dual-write) |
 | `ib_live_v4.json` | (legacy) | telegram, dashboard | IB Live state (legacy reads only) |
-| `v4_signals.json` | paper_trader | telegram | Signal flags for `/signals` |
-| `close_requests.json` | telegram | paper_trader | Paper close commands |
-| `ib_close_requests.json` | telegram, paper_trader, exit_pipeline | paper_trader (unified executor) | IB close + deferred retries + orphan auto-close |
-| `heartbeat_v4.json` | paper_trader | watchdog, telegram | Liveness check |
-| `heartbeat_ib_live_v4.json` | (legacy) | watchdog | Liveness check (legacy) |
-| `heartbeat_telegram.json` | telegram | watchdog | Liveness check |
-| `heartbeat_dashboard.json` | dashboard | watchdog | Liveness check |
-| `v4_decisions.jsonl` | paper_trader | (audit) | Decision log (append-only) |
+| `state/signals/v4.json` (was `v4_signals.json`) | paper_trader | telegram | Signal flags for `/signals` |
+| `state/ipc_queue/close_paper.json` (was `close_requests.json`) | telegram | paper_trader | Paper close commands |
+| `state/ipc_queue/close_ib.json` (was `ib_close_requests.json`) | telegram, paper_trader, exit_pipeline | paper_trader (unified executor) | IB close + deferred retries + orphan auto-close |
+| `state/ipc_queue/pending.json` (was `notification_queue.json`) | paper_trader, ib_executor | telegram_daemon | Outbound Telegram queue |
+| `state/heartbeat/paper_v4.json` (was `heartbeat_v4.json`) | paper_trader | watchdog, telegram | Liveness check |
+| `state/heartbeat/telegram.json` | telegram | watchdog | Liveness check |
+| `state/heartbeat/dashboard.json` | dashboard | watchdog | Liveness check |
+| `state/breakers/circuit_breaker_state.json` | paper_trader | paper_trader | CB halt state |
+| `state/pause/portfolios.json` (was `paused_portfolios.json`) | telegram_daemon | paper_trader | Per-portfolio pause toggles |
+| `state/pause/drawdown_overrides.json` | telegram_daemon | paper_trader | Drawdown override state |
+| `state/cache/sector.json` (was `sector_cache.json`) | paper_trader | paper_trader | Regime cache (TTL 10 min) |
+| `v4_decisions.jsonl` | paper_trader | (audit) | Decision log (append-only — NOT migrated) |
 | `telegram_sent.log` | telegram | (debug) | Outgoing message log |
-| `circuit_breaker_state.json` | paper_trader | paper_trader | CB halt state |
 | `circuit_breaker_ib_carver.json` | (legacy) | (legacy) | IB CB halt state (legacy) |
 
 ---
@@ -357,7 +364,7 @@ python daemon_watchdog.py --kill-zombies
 python daemon_watchdog.py --status
 
 # Check heartbeats
-cat data/heartbeat_v4.json
+cat data/state/heartbeat/paper_v4.json   # v3.133.0+ StateStore path
 
 # Why no entries?
 tail -20 data/v4_decisions.jsonl

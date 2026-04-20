@@ -5,7 +5,8 @@
 ### Is the bot running?
 ```bash
 python daemon_watchdog.py --status
-cat data/heartbeat_v4.json
+# v3.133.0+: heartbeat moved to StateStore under data/state/heartbeat/
+cat data/state/heartbeat/paper_v4.json
 ```
 
 ### Why no entries?
@@ -175,7 +176,7 @@ ib.disconnect()
 ```bash
 # NOTE (v3.103.0): ib_live_v4.py is DEPRECATED and archived to archive/ib_live_v4.py.
 # IB execution is now handled by paper_trader_v4.py with executor: both.
-# IB status is in heartbeat_v4.json under the "ib_executor" key.
+# IB status is in the paper_v4 heartbeat under the "ib_executor" key.
 
 # v3.30.1 resilience: The daemon should NEVER die silently.
 # - Infinite retry on IB connection failure (exponential backoff, no max attempts)
@@ -185,8 +186,8 @@ ib.disconnect()
 # - Windows SIGBREAK support (SIGTERM does not work on Windows)
 # - Heartbeat reports status: running / connecting / reconnecting / error
 
-# Check heartbeat status (IB account data is in the "ib_executor" / "account" section):
-cat data/heartbeat_v4.json
+# Check heartbeat status (v3.133.0+: StateStore path; IB account data is in the "ib_executor" / "account" section):
+cat data/state/heartbeat/paper_v4.json
 
 # NOTE: data/heartbeat_ib_live_v4.json is a LEGACY file no longer written (archived v3.103.0).
 
@@ -236,8 +237,8 @@ tail -100 logs/paper_trader_v4.log | grep "ORPHAN\|DEFERRED_ORPHAN"
 # Close retry exhaustion (max 5 retries per symbol):
 tail -100 logs/paper_trader_v4.log | grep "max retries"
 
-# Check pending close requests:
-cat data/ib_close_requests.json
+# Check pending close requests (v3.133.0+: StateStore path):
+cat data/state/ipc_queue/close_ib.json
 
 # Manual check: compare state vs IB positions via Telegram
 # /positions   ← shows both paper and IB columns
@@ -253,8 +254,8 @@ cat data/ib_close_requests.json
 # so historical equity/trades remain visible. You also receive Telegram alerts on
 # IB disconnect/reconnect/entry failure (v3.114.8).
 
-# Check heartbeat for IB connection state:
-cat data/heartbeat_v4.json | python -m json.tool | grep connected
+# Check heartbeat for IB connection state (v3.133.0+: StateStore path):
+cat data/state/heartbeat/paper_v4.json | python -m json.tool | grep connected
 
 # If "connected": false — TWS/Gateway is not running or not reachable.
 # The IB column still appears with historical data (trades, equity, win rate).
@@ -263,7 +264,7 @@ cat data/heartbeat_v4.json | python -m json.tool | grep connected
 # Log messages to look for:
 tail -50 logs/paper_trader_v4.log | grep "IB disconnected\|IB reconnected\|ensure_connected"
 
-# If the "ib_executor" section is ENTIRELY MISSING from heartbeat_v4.json,
+# If the "ib_executor" section is ENTIRELY MISSING from data/state/heartbeat/paper_v4.json,
 # no portfolio has executor: ib or executor: both configured.
 # Fix: in config.yaml, set executor: both (or ib) for at least one portfolio:
 #   entry:
@@ -278,8 +279,8 @@ tail -50 logs/paper_trader_v4.log | grep "IB disconnected\|IB reconnected\|ensur
 # you never actually opened. This means data/ib_close_requests.json was contaminated —
 # most commonly by test runs that write mock close requests to the live data file.
 
-# Check the file (may contain DEFERRED_ORPHAN or DEFERRED_* entries from auto-retry):
-cat data/ib_close_requests.json
+# Check the file (v3.133.0+: StateStore path; may contain DEFERRED_ORPHAN or DEFERRED_* entries):
+cat data/state/ipc_queue/close_ib.json
 
 # Note: since v3.125.0, legitimate DEFERRED entries appear here from:
 #   - Failed close retries (DEFERRED_STOP_LOSS, DEFERRED_TRAILING_STOP, etc.)
@@ -289,7 +290,7 @@ cat data/ib_close_requests.json
 # the corresponding IB positions have been manually closed.
 
 # Fix (only if truly phantom / test contamination): clear it to an empty list
-echo "[]" > data/ib_close_requests.json
+echo "[]" > data/state/ipc_queue/close_ib.json
 
 # To avoid recurrence: ensure tests use tmp_path or mock the file path, not the real data/ file.
 ```
@@ -355,7 +356,7 @@ tail -100 logs/paper_trader_v4.log | grep "PAPER_ONLY"
 
 ### IB entries all fail with "IB not connected" but heartbeat shows connected=true? (v3.114.1)
 ```bash
-# Symptom: heartbeat_v4.json shows connected: true, but ALL IB entries fail
+# Symptom: data/state/heartbeat/paper_v4.json shows connected: true, but ALL IB entries fail
 # with "IB not connected" or "IB not operational" errors.
 #
 # Root cause (pre-v3.114.1): is_operational required order_manager to be set,
@@ -977,7 +978,7 @@ python daemon_watchdog.py --status
 tail -50 logs/telegram_daemon.log | grep ERROR
 
 # Check heartbeat
-cat data/heartbeat_telegram.json
+cat data/state/heartbeat/telegram.json   # v3.133.0+ StateStore path
 ```
 
 **Common Causes**:

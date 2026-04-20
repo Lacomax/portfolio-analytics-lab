@@ -41,9 +41,11 @@ tradebot/
       app.js                            # Client-side renderer (~1,800 LOC)
       style.css                         # Styles: dynamic classes, pagination, a11y (147 LOC)
   data/
-    paper_trading_v4.json               # V4 portfolio state
-    ib_live_v4.json                     # IB Live portfolio state
-    v4_signals.json                     # Real-time scanned signals
+    paper_trading_v4.json               # V4 portfolio state (legacy authoritative)
+    ib_live_v4.json                     # IB Live portfolio state (legacy)
+    state/signals/v4.json               # Real-time scanned signals (v3.133.0 StateStore)
+    state/heartbeat/paper_v4.json       # Daemon heartbeat (v3.133.0 StateStore)
+    state/portfolio/v4.json             # Portfolio shadow (v3.133.0 C1 dual-write)
     v4_ohlcv_cache.json                 # (legacy, now fetched live by server)
     symbol_names.json                   # Human-readable symbol names
 ```
@@ -208,9 +210,9 @@ Reusable table component used by Positions, Trades, and Signals sections.
 The dashboard reads from:
 - `data/paper_trading_v4.json` - V4 portfolio state (equity, positions, trades)
 - `data/ib_live_v4.json` - IB Live portfolio state (legacy, read-only for historical equity curve)
-- `data/v4_signals.json` - Real-time signal scanner results
+- `data/state/signals/v4.json` - Real-time signal scanner results (v3.133.0 StateStore path; was `data/v4_signals.json`)
 - `data/symbol_names.json` - Human-readable symbol names
-- `data/heartbeat_v4.json` - IB executor connection status + account data (v3.103.0+)
+- `data/state/heartbeat/paper_v4.json` - IB executor connection status + account data (v3.103.0+; v3.133.0 StateStore path)
 
 Live OHLCV candles are fetched from Yahoo Finance by the server (15-min interval, 5-day lookback, 5-min cache per symbol).
 

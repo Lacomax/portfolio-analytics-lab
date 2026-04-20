@@ -5,6 +5,107 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.133.0 (2026-04-20) — StateStore migrations + signal-scorer decomposition + property tests
+
+Tasks #6/#9 (StateStore) and Task #7 (signal-scorer decomposition) land together with
+Task #10 property tests and a dead-code sweep. Delete-first policy observed: this
+bundle is net-negative LOC.
+
+### Task #6/#9 — StateStore migrations (6 of 7 namespaces)
+
+Six `data/*.json` state files migrated to the `StateStore` abstraction
+(`src/persistence/store.py`, namespace-partitioned + schema-versioned + atomic RMW).
+Each migration is a single commit with one-shot legacy → StateStore copy on first read:
+
+- **`pause/`** (commit `0323dbf`) — `data/paused_portfolios.json` + `drawdown_overrides.json`
+  → `data/state/pause/portfolios.json` + `drawdown_overrides.json`. `src/utils/pause_manager.py`.
+- **`breakers/`** (commit `683f74e`) — `data/circuit_breaker_state.json`
+  → `data/state/breakers/circuit_breaker_state.json`. `src/risk/circuit_breaker.py`.
+- **`cache/`** (commit `fbfb02d`) — `data/sector_cache.json` → `data/state/cache/sector.json`.
+  Plus `StateStore.transact()` fix for missing keys (returned None, now initializes).
+- **`ipc_queue/`** — `notification_queue.json` (commit `ea2ee6f`) → `state/ipc_queue/pending.json`;
+  `close_requests.json` + `ib_close_requests.json` (commit `6a967ca`) → `state/ipc_queue/close_paper.json`
+  + `close_ib.json`. `src/utils/close_queue.py` + `src/utils/notification_queue.py`.
+- **`heartbeat/`** (commit `bf4b5d9`) — 4 files (`heartbeat_v4.json`, `heartbeat_ib_live_v4.json`,
+  `heartbeat_telegram.json`, `heartbeat_dashboard.json`) → `state/heartbeat/` with producer keys
+  (`paper_v4`, `ib_executor`, `telegram`, `dashboard`). `src/utils/heartbeats.py`.
+- **`signals/`** (commit `88c65a3`) — `data/v4_signals.json` → `data/state/signals/v4.json`.
+
+### Task #9 — Portfolio C1 dual-write (commit `3795842`)
+
+`data/paper_trading_v4.json` (the hottest state file, 5 portfolios × 1.5 MB) receives
+C1 dual-write only: `StateManager._save_state_internal` writes legacy + StateStore shadow
+at `data/state/portfolio/v4.json` in parallel. **Legacy file remains authoritative.**
+All 15+ readers are unchanged this session. C2-C5 (reader flips, one-shot migration,
+legacy deletion) explicitly deferred to dedicated sessions due to live-daemon risk.
+Design doc: `docs/plans/2026-04-20-portfolio-statestore-migration.md`.
+
+### Task #7 — Signal-scorer decomposition (steps 7-9)
+
+**Step 7 — IndicatorPipeline extraction (commit `5ebbb7f`)**: technical-indicator
+calculation extracted from `UnifiedSignalScorer.calculate_indicators` into
+`src/signals/indicator_pipeline.py`. Owns EMA/RSI/MACD/ATR/BB/IBS/ADX/RoC/OBV/KAMA
++ per-instance cache. Logic bit-identical — pure structural move. UnifiedSignalScorer
+now composes the pipeline.
+
+**Step 8 — Pure scoring helpers (commit `e2f2b56`)**: 4 helpers extracted to module
+level in `src/signals/unified_scorer.py`: `_compute_trendiness`, `_classify_direction`,
+`_compute_confidence`, `_compute_stop_target`. Type-safe, no class state dependencies.
+
+**Step 9 — Dead-param cleanup** (commits `b52f8e6`, `63b8125`, `f050bbe`): removed
+dead params from 3 private helpers — `_generate_recommendation`,
+`_calculate_volatility_regime`, `should_hold_overnight._config`.
+
+### Task #7 — SignalDict TypedDict foundation
+
+`dict[str, Any]` replaced with `SignalDict` TypedDict (`src/core/types.py`) for
+in-flight signal shape. Propagated through `BaseExecutor` protocol (commits `f6349dd`,
+`7ba2ba1`). 32 remaining `Any` sites in `src/core` + `src/signals` are all legitimate
+boundaries (JSON/YAML loaders, `**kwargs`, arbitrary-input validators) — **Task #7
+closed as at-floor**. `count_overnights` Any params narrowed to `datetime | str | None`
+(commit `7d450a9`).
+
+### Task #10 — Hypothesis property invariants (+16 tests)
+
+`tests/test_property_invariants.py` grew from 7 (v3.132.9) to 23 tests:
+- Extracted scoring helpers (commit `afb89d2`): trendiness/direction/confidence invariants.
+- IndicatorPipeline invariants (commit `458afef`): indicator value ranges, NaN handling.
+- ScorerResult range contract (commit `96a1736`): composite score ∈ [-100, +100].
+- VaR/CVaR invariants (commit `68ec462`): CVaR ≤ VaR, monotonic on α, well-defined.
+
+### Dead-code sweep
+
+`__main__` demo blocks removed from 5 modules (commits `39eacd1`, `bc817d8`):
+`src/signals/unified_scorer.py` (also archaeological tags), `src/ibkr/exceptions.py`,
+`src/regime/sector_mapping.py`, `src/risk/circuit_breaker.py`, `src/utils/validation.py`.
+
+### AssetClass migration finalized
+
+Per `d2213e7`: `AssetClass` migration status marked complete.
+`9e78d7d` adds a lint ban on symbol_registry predicate imports. 4 single-callsite
+files + 3 backtests/unified_engine callsites migrated (commits `5f5e467`, `fe8911f`).
+
+### Design docs (docs/plans/)
+
+- `2026-04-20-portfolio-statestore-migration.md` (C1 landed, C2-C5 deferred; annotated `f5cf8c7`)
+- `2026-04-20-signalcomposer-design.md` (commit `50ca097`; SignalComposer extraction —
+  deferred to dedicated session)
+- `2026-04-20-paper_trader_v4-decomposition.md` (commit `6481185`; deferred plan)
+
+### Verify
+
+- `pytest -m "" -n auto`: 3,373 tests passed in ~122s (parallel)
+- `mypy --strict src/`: 0 errors
+- `ruff check src/ cli/ scripts/`: clean
+- `pyright src/`: 0 errors
+
+### Net-negative LOC
+
+Delete-first policy respected: dead-code sweep + extracted modules reduce LOC while
+the new state/signals organization moves code to clearer homes rather than adding it.
+
+---
+
 ## v3.132.10 (2026-04-19) — AssetClass migration: get_atr_trail_multiplier + get_breakeven_pct
 
 Task #5 incremental progress — migrated 2 high-traffic `TradingConfig`
