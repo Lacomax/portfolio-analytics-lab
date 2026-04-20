@@ -20,7 +20,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=80%)
-- **3,373 Tests** - 100% pass rate (+ 23 Hypothesis property invariants), ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
+- **3,373 Tests** - 100% pass rate (+ 26 Hypothesis property invariants), ~78% coverage, strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -267,7 +267,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 191 recurring bug patterns |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 192 recurring bug patterns |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -291,7 +291,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
-- **v3.133.0** (2026-04-20): StateStore migrations — 6 of 7 namespaces under `data/state/` (pause/breakers/cache/heartbeat/ipc_queue/signals), portfolio C1 dual-write only. Signal-scorer decomposition (IndicatorPipeline + pure helpers). +23 Hypothesis property tests.
+- **v3.133.0** (2026-04-20): StateStore migrations — 6 of 7 namespaces under `data/state/` (pause/breakers/cache/heartbeat/ipc_queue/signals), portfolio C1 dual-write only. Signal-scorer decomposition (IndicatorPipeline + pure helpers). +26 Hypothesis property tests (incl. 3 circuit-breaker state-machine invariants).
 - **v3.132.x** (2026-04-19): Config trinity Phase 1a-1c closed (4-file sync → 2), AssetClass polymorphic enum, −1,086 LOC parity tests replaced by property invariants
 - **v3.130.0** (2026-04-17): Audit cleanup complete — 64/64 findings fixed, IB executor hot-path guards, NaN/falsy data-path hardening
 - **v3.128.0** (2026-04-16): Fix main loop hang during TWS server reset — 5-min cooldown after Error 1100, `isConnected()` guards

@@ -30,6 +30,8 @@ seed so CI is reproducible.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -559,3 +561,134 @@ def test_dynamic_threshold_never_below_static(
     )
     assert threshold >= static_threshold
     assert mode in ("static", "dynamic")
+
+
+# =============================================================================
+# INVARIANT 13-15: CircuitBreakerManager state machine
+# =============================================================================
+#
+# Covers three load-bearing rules from check_all() that must never regress:
+#   - Drawdown halt references ``initial_capital`` (bug #57 pattern, F008 fix)
+#   - VIX halt fires deterministically on ``vix >= vix_halt_level``
+#   - Portfolio heat is non-negative (σ of per-position risk$ / equity)
+
+
+@dataclass
+class _PropCBConfig:
+    """Local mock config implementing ``CircuitBreakerConfigLike`` for property
+    tests. Mirrors the shape of ``MockCircuitBreakerConfig`` in
+    ``tests/test_circuit_breaker.py`` but private to this file so the invariant
+    suite stays self-contained.
+    """
+
+    enabled: bool = True
+    daily_loss_pct: float = 2.0
+    weekly_loss_pct: float = 5.0
+    max_drawdown_pct: float = 10.0
+    vix_halt_level: float = 35.0
+    portfolio_heat_max_pct: float = 6.0
+    daily_reset_hour_utc: int = 14
+    weekly_reset_day: int = 0
+    persist_state: bool = False
+    check_daily_loss: bool = False
+    check_weekly_loss: bool = False
+    check_max_drawdown: bool = False
+    check_vix: bool = True
+    check_heat: bool = True
+
+
+@_SETTINGS
+@given(
+    initial_capital=st.floats(min_value=1000.0, max_value=1_000_000.0, allow_nan=False),
+    max_dd_pct=st.floats(min_value=1.0, max_value=50.0, allow_nan=False),
+    loss_over_threshold=st.floats(min_value=0.01, max_value=2.0, allow_nan=False),
+)
+def test_drawdown_halt_triggered_by_initial_capital_not_peak(
+    initial_capital: float,
+    max_dd_pct: float,
+    loss_over_threshold: float,
+) -> None:
+    """F008/bug #57: max_drawdown uses initial_capital as reference, NOT peak.
+
+    Property: for any (initial, max_dd%), once equity drops below
+    initial * (1 - max_dd%/100) by any margin, check_all must trip.
+    Uses ``state_file=None`` + ``persist_state=False`` to bypass StateStore
+    entirely (no isolation fixture needed).
+    """
+    from src.risk.circuit_breaker import CircuitBreakerManager
+
+    cfg = _PropCBConfig(max_drawdown_pct=max_dd_pct, check_max_drawdown=True)
+    mgr = CircuitBreakerManager(config=cfg, initial_capital=initial_capital, state_file=None)
+
+    equity_at_threshold = initial_capital * (1 - max_dd_pct / 100)
+    equity = equity_at_threshold - loss_over_threshold
+
+    can_trade, reason = mgr.check_all(equity=equity, vix=10.0, positions={})
+    assert not can_trade
+    assert "drawdown" in reason.lower() or "halted" in reason.lower()
+
+
+@_SETTINGS
+@given(
+    vix_halt=st.floats(min_value=15.0, max_value=80.0, allow_nan=False),
+    vix_over=st.floats(min_value=0.01, max_value=30.0, allow_nan=False),
+    equity=st.floats(min_value=1_000.0, max_value=1_000_000.0, allow_nan=False),
+)
+def test_vix_halt_fires_monotonically(
+    vix_halt: float,
+    vix_over: float,
+    equity: float,
+) -> None:
+    """VIX halt is a hard threshold: ``vix >= vix_halt_level`` ⇒ no trading.
+
+    Property: independent of equity or positions, any VIX reading at or above
+    the configured halt level must block entries.
+    """
+    from src.risk.circuit_breaker import CircuitBreakerManager
+
+    cfg = _PropCBConfig(vix_halt_level=vix_halt, check_vix=True)
+    mgr = CircuitBreakerManager(config=cfg, initial_capital=10_000.0, state_file=None)
+
+    can_trade, reason = mgr.check_all(equity=equity, vix=vix_halt + vix_over, positions={})
+    assert not can_trade
+    assert "vix" in reason.lower() or "halted" in reason.lower()
+
+
+@_SETTINGS
+@given(
+    equity=st.floats(min_value=1_000.0, max_value=1_000_000.0, allow_nan=False),
+    n_positions=st.integers(min_value=0, max_value=10),
+    entry=st.floats(min_value=1.0, max_value=500.0, allow_nan=False),
+    stop_pct=st.floats(min_value=0.01, max_value=0.20, allow_nan=False),
+    shares=st.floats(min_value=1.0, max_value=1000.0, allow_nan=False),
+)
+def test_portfolio_heat_is_non_negative(
+    equity: float,
+    n_positions: int,
+    entry: float,
+    stop_pct: float,
+    shares: float,
+) -> None:
+    """Portfolio heat = Σ(|entry-stop|·shares) / equity. Always ≥ 0.
+
+    Heat feeds into a hard gate at ``portfolio_heat_max_pct``; any negative
+    value would be a calculation bug that silently disables the gate.
+    """
+    from src.risk.circuit_breaker import CircuitBreakerManager, PositionDict
+
+    cfg = _PropCBConfig()
+    mgr = CircuitBreakerManager(config=cfg, initial_capital=equity, state_file=None)
+
+    stop_loss = entry * (1 - stop_pct)
+    positions: dict[str, PositionDict] = {
+        f"SYM{i}": PositionDict(entry_price=entry, stop_loss=stop_loss, shares=shares)
+        for i in range(n_positions)
+    }
+
+    heat = mgr._calculate_portfolio_heat(equity=equity, positions=positions)
+    assert heat >= 0.0
+    # With no positions, heat is exactly zero; with positions, strictly positive.
+    if n_positions == 0:
+        assert heat == 0.0
+    else:
+        assert heat > 0.0

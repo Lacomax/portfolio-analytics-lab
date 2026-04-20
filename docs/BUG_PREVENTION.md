@@ -2075,3 +2075,28 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
 - **Rule**: ANY sizing function must clamp to the **global** `positions.max_position_pct` at the return, not just its portfolio-specific cap. Kelly/ATR/Carver formulas can produce arbitrarily large shares for low-vol or low-priced instruments.
 - **Canary test**: `test_carver_size_never_exceeds_equity_cap` stays as a strict Hypothesis property test — any future regression (a new sizing path that drops the global-cap min) will surface on CI.
+
+## 192. StateStore Migration Without Autouse Fixture → Tests Write to Production (v3.133.0 — discovered 2026-04-20)
+
+- **Pattern**: When migrating a namespace from direct filesystem (`data/foo.json`) to `StateStore`, the test suite must get an `autouse=True` fixture that monkeypatches `_DEFAULT_ROOT` (or the specific module-level `_STORE` singleton) to `tmp_path` — **before** the migration commit lands. If the fixture lands after the first `pytest` run, tests write real module state to `data/state/<namespace>/<key>.json` in production. The daemon then reads that fixture data on next startup (or a Telegram `/signals`-style reader reads it live), producing silent staleness bugs.
+- **Examples**:
+  - `data/state/breakers/test_state.json` with `trip_history: [vix_halt]` at `peak_equity=10500` (fixture shape) — created 09:31:39 during a pytest run, 5 minutes BEFORE commit `683f74e` added `@pytest.fixture(autouse=True) _isolate_breakers_store`.
+  - `data/state/signals/v4.json` was previously polluted by `_seed_signals()` in `test_telegram_commands_market.py` → caused the "Scan: hace 93583m" bug in Telegram `/signals` for 6h on 2026-04-20 until the daemon's next scan cycle overwrote it. Fixed by adding `_isolate_signals_store` autouse fixture.
+- **Collateral pattern (logs)**: the same test-isolation hole also manifests in `logs/paper_trader_v4.log` — test runs emit literal strings like `PaperExecutor.enter(AAPL) failed: boom`, `TEST: Negative cash detected`, `State save failed: Disk full`. Not a production bug per se (the daemon's log rotation absorbs them), but it is a confound for any post-restart audit that greps `[ERROR]` for root causes.
+- **Fix (canonical)**: every StateStore migration commit MUST include, in the test file touching the migrated module:
+  ```python
+  @pytest.fixture(autouse=True)
+  def _isolate_<namespace>_store(tmp_path, monkeypatch):
+      from src.persistence import store as store_mod
+      monkeypatch.setattr(store_mod, "_DEFAULT_ROOT", tmp_path / "state")
+      # OR, if the module caches a singleton at import:
+      monkeypatch.setattr("src.<module>._<NS>_STORE", StateStore(tmp_path / "state"))
+  ```
+- **Rule**: **The autouse fixture is part of the migration commit, not a follow-up.** A StateStore migration without paired test isolation is a half-migration — any `pytest` run between the two commits writes real fixture state to production that will be read as authoritative by the next daemon start.
+- **Audit check after any migration restart** (from `feedback_restart_audit.md`):
+  ```bash
+  # Files the daemon should be actively updating
+  find data/state -mmin +60 -name "*.json" -type f
+  ```
+  Any StateStore file older than its expected write cadence (heartbeat ~60s, signals/portfolio ~5min) means either the daemon isn't writing OR a test fixture leaked in. Inspect the payload shape — literal `test_*` keys or round-number `peak_equity=10500` values are smoking-gun test artifacts.
+- **Related**: bug #10 (test IPC file isolation — same shape, different vector), Golden Rule #7 (restart after changes).
