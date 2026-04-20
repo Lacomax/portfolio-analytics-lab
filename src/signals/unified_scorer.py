@@ -781,8 +781,8 @@ class UnifiedSignalScorer:
         direction: str,
         entry_quality: str,
         score: float,
-        trend_details: dict[str, Any],
-        momentum_details: dict[str, Any],
+        trend_details: dict[str, object],
+        momentum_details: dict[str, object],
     ) -> str:
         """Generate human-readable recommendation."""
         if direction == "NEUTRAL":
@@ -799,12 +799,10 @@ class UnifiedSignalScorer:
         else:
             action = f"Avoid - poor {dir_word} setup"
 
-        rsi = momentum_details.get("rsi", 50)
-        ema = trend_details.get("ema_alignment", "mixed")
+        rsi = _as_float(momentum_details.get("rsi", 50), 50.0)
+        ema = str(trend_details.get("ema_alignment", "mixed"))
 
-        details = f"RSI: {rsi:.0f}, EMA: {ema}"
-
-        return f"{action}. {details}. Score: {score:+.0f}"
+        return f"{action}. RSI: {rsi:.0f}, EMA: {ema}. Score: {score:+.0f}"
 
     def _calculate_volatility_regime(self, atr_percentile: float) -> tuple[str, float]:
         """Map ATR percentile to (regime_name, position_size_multiplier).
