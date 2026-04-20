@@ -474,3 +474,35 @@ def test_pipeline_ema_finite_at_tail(n: int, seed: int) -> None:
     out = _default_pipeline().calculate(df, symbol=f"SYNTH_{seed}", use_cache=False)
     for col in ("ema_fast", "ema_slow", "ema_trend"):
         assert np.isfinite(out[col].iloc[-1]), f"{col} not finite at tail (n={n}, seed={seed})"
+
+
+# =============================================================================
+# INVARIANT 11: per-dimension scorers respect ScorerResult [-100, 100] range
+# =============================================================================
+
+
+@_SETTINGS
+@given(n=st.integers(100, 500), seed=st.integers(0, 1_000))
+def test_all_component_scorers_respect_score_range(n: int, seed: int) -> None:
+    """Each of the 5 component scorers returns a ScorerResult with score in
+    [-100, 100]. Enforced at construction by ``ScorerResult.__post_init__``,
+    so the test raises at the offending scorer if any leak occurs.
+    """
+    from src.signals.scorers.mean_reversion import MeanReversionScorer
+    from src.signals.scorers.momentum import MomentumScorer
+    from src.signals.scorers.trend import TrendScorer
+    from src.signals.scorers.volatility import VolatilityScorer
+    from src.signals.scorers.volume import VolumeScorer
+
+    df = _default_pipeline().calculate(_synth_ohlcv(n, seed), use_cache=False)
+    for scorer in (
+        TrendScorer(),
+        MomentumScorer(),
+        VolatilityScorer(),
+        VolumeScorer(),
+        MeanReversionScorer(),
+    ):
+        result = scorer.score(df)
+        assert -100.0 <= result.score <= 100.0, (
+            f"{type(scorer).__name__}.score={result.score} out of range"
+        )
