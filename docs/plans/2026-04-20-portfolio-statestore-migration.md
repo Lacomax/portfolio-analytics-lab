@@ -1,10 +1,23 @@
 # Portfolio StateStore migration — execution plan
 
 **Date**: 2026-04-20
-**Status**: Design only — execution deferred to a dedicated session
+**Status**: **C1 landed (commit 3795842). C2-C5 pending, dedicated sessions required.**
 **Est. effort**: 1-2 focused sessions (~3-5 commits)
 **Risk**: HIGH — main paper-trading state file, 15+ consumer files, live daemon impact
 **Prereq**: 6/7 StateStore namespaces already migrated
+
+## Execution log
+
+- **2026-04-20 — C1 landed (3795842)**: Dual-write only. No one-shot
+  migration, no reader flips. `StateManager._save_state_internal` now
+  writes legacy + StateStore shadow in parallel. Legacy file remains
+  authoritative; all 15+ readers unchanged. Safe indefinite pause
+  state. User explicitly skipped C2 (live-daemon risk) this session.
+- **Next session**: start C2 cold. First action should be
+  `python paper_trader_v4.py --status && python telegram_daemon.py
+  --status` to confirm StateStore is populated (not empty), then add
+  the one-shot legacy → StateStore copy in `load_state` before
+  touching any reader.
 
 ## Scope
 
