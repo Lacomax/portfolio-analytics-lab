@@ -30,11 +30,18 @@ seed so CI is reproducible.
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from src.core.asset_class import AssetClass
+from src.signals.unified_scorer import (
+    _classify_direction,
+    _compute_confidence,
+    _compute_stop_target,
+    _compute_trendiness,
+)
 
 # Global conservative settings so hypothesis doesn't blow out CI runtime.
 # Each test draws 100 cases; total ~500 cases across this file.
@@ -342,3 +349,52 @@ def test_carver_size_never_exceeds_equity_cap(
         f"CARVER notional ${notional:.2f} exceeds cap ${cap:.2f} "
         f"(equity={equity}, max_pct={max_pct}, atr={atr}, entry={entry}, shares={shares})"
     )
+
+
+# =============================================================================
+# INVARIANT 9: UnifiedSignalScorer pure helpers bounded + monotonic
+# =============================================================================
+
+_SCORE = st.floats(min_value=-100.0, max_value=100.0, allow_nan=False)
+_DIR_RANK = {"STRONG_SHORT": 0, "SHORT": 1, "NEUTRAL": 2, "LONG": 3, "STRONG_LONG": 4}
+
+
+@_SETTINGS
+@given(adx=st.floats(min_value=0.0, max_value=100.0, allow_nan=False), n=st.integers(0, 100))
+def test_compute_trendiness_bounded(adx: float, n: int) -> None:
+    """``_compute_trendiness`` always returns a value in [0, 100]."""
+    closes = np.linspace(100.0, 110.0, n) if n else np.array([])
+    assert 0.0 <= _compute_trendiness(adx, closes) <= 100.0
+
+
+@_SETTINGS
+@given(a=_SCORE, b=_SCORE)
+def test_classify_direction_monotonic(a: float, b: float) -> None:
+    """``_classify_direction`` rank is nondecreasing in composite_score."""
+    lo, hi = sorted([a, b])
+    assert _DIR_RANK[_classify_direction(lo)] <= _DIR_RANK[_classify_direction(hi)]
+
+
+@_SETTINGS
+@given(scores=st.lists(_SCORE, min_size=1, max_size=10), composite=_SCORE)
+def test_compute_confidence_bounded(scores: list[float], composite: float) -> None:
+    """``_compute_confidence`` always returns a value in [0.0, 1.0]."""
+    assert 0.0 <= _compute_confidence(scores, composite) <= 1.0
+
+
+@_SETTINGS
+@given(
+    price=st.floats(min_value=1.0, max_value=1e5, allow_nan=False),
+    atr=st.floats(min_value=0.01, max_value=1000.0, allow_nan=False),
+    sm=st.floats(min_value=0.5, max_value=5.0, allow_nan=False),
+    tm=st.floats(min_value=0.5, max_value=10.0, allow_nan=False),
+    is_long=st.booleans(),
+    is_forex=st.booleans(),
+)
+def test_compute_stop_target_invariants(
+    price: float, atr: float, sm: float, tm: float, is_long: bool, is_forex: bool
+) -> None:
+    """``_compute_stop_target`` rr ≥ 0 and stop sits on the correct side of price."""
+    stop, target, rr = _compute_stop_target(price, atr, sm, tm, is_long, is_forex)
+    assert rr >= 0.0
+    assert (stop < price < target) if is_long else (target < price < stop)

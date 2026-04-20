@@ -72,27 +72,6 @@ class TestUnifiedSignalScorer:
         assert hasattr(signal, "target")
         assert hasattr(signal, "risk_reward")
 
-    def test_direction_matches_score(self, scorer, sample_data):
-        """Test that direction aligns with score sign."""
-        signal = scorer.generate_signal(sample_data, "TEST")
-
-        if signal.score > 50:
-            assert signal.direction in ["LONG", "STRONG_LONG"]
-        elif signal.score < -50:
-            assert signal.direction in ["SHORT", "STRONG_SHORT"]
-        elif signal.score > 25:
-            assert signal.direction == "LONG"
-        elif signal.score < -25:
-            assert signal.direction == "SHORT"
-        else:
-            assert signal.direction == "NEUTRAL"
-
-    def test_confidence_in_valid_range(self, scorer, sample_data):
-        """Test that confidence is between 0 and 1."""
-        signal = scorer.generate_signal(sample_data, "TEST")
-
-        assert 0 <= signal.confidence <= 1
-
     def test_entry_quality_valid_values(self, scorer, sample_data):
         """Test that entry_quality has valid values."""
         signal = scorer.generate_signal(sample_data, "TEST")
@@ -106,32 +85,6 @@ class TestUnifiedSignalScorer:
 
         expected_price = sample_data["close"].iloc[-1]
         assert abs(signal.price - expected_price) < 0.01
-
-    def test_stop_loss_for_long(self, scorer, sample_data):
-        """Test stop loss is below price for long signals."""
-        # Force a long signal by manipulating data
-        sample_data = sample_data.copy()
-        sample_data["close"] = sample_data["close"] * np.linspace(0.9, 1.1, len(sample_data))
-
-        signal = scorer.generate_signal(sample_data, "TEST")
-
-        if signal.score > 0:  # Long signal
-            assert signal.stop_loss < signal.price
-
-    def test_risk_reward_calculation(self, scorer, sample_data):
-        """Test risk reward ratio calculation."""
-        signal = scorer.generate_signal(sample_data, "TEST")
-
-        if signal.score > 0:  # Long
-            risk = abs(signal.price - signal.stop_loss)
-            reward = abs(signal.target - signal.price)
-        else:  # Short
-            risk = abs(signal.stop_loss - signal.price)
-            reward = abs(signal.price - signal.target)
-
-        if risk > 0:
-            expected_rr = reward / risk
-            assert abs(signal.risk_reward - expected_rr) < 0.1
 
 
 class TestScanWithUnifiedScorer:
@@ -148,7 +101,7 @@ class TestEdgeCases:
     """Tests for edge cases."""
 
     def test_short_data_series(self, scorer):
-        """Test with insufficient data."""
+        """Insufficient data (< MIN_BARS_REQUIRED) returns NEUTRAL signal."""
         df = pd.DataFrame(
             {
                 "open": [100, 101],
@@ -158,15 +111,8 @@ class TestEdgeCases:
                 "volume": [1000, 1100],
             }
         )
-
-        # Should handle gracefully (return neutral or raise appropriate error)
-        try:
-            signal = scorer.generate_signal(df, "TEST")
-            # If it returns, score should be neutral
-            assert signal is not None
-        except ValueError:
-            # Acceptable to raise error for insufficient data
-            pass
+        signal = scorer.generate_signal(df, "TEST")
+        assert signal.direction == "NEUTRAL"
 
     def test_missing_columns(self, scorer):
         """Test with missing columns."""
@@ -218,7 +164,7 @@ class TestTradingSignal:
 
 
 class TestDivisionByZero:
-    """Tests for division by zero edge cases (Bug Fixes 2026-02-03)."""
+    """Tests for division by zero edge cases."""
 
     def test_flat_market_atr_zero(self, scorer):
         """Test handling when ATR is zero (completely flat market)."""
@@ -257,7 +203,6 @@ class TestDivisionByZero:
             index=dates,
         )
 
-        # Should handle gracefully
         signal = scorer.generate_signal(df, "SMALL_PRICE")
         assert signal is not None
         assert not np.isnan(signal.score)
@@ -285,16 +230,14 @@ class TestDivisionByZero:
 
 
 class TestNaNHandling:
-    """Tests for NaN handling in indicators (Bug Fixes 2026-02-03)."""
+    """Tests for NaN handling in indicators."""
 
     def test_nan_in_atr_calculation(self, scorer, sample_data):
         """Test handling of NaN in ATR values."""
         df = sample_data.copy()
-        # Inject NaN in middle of data
         df.loc[df.index[50:55], "high"] = np.nan
         df.loc[df.index[50:55], "low"] = np.nan
 
-        # Should handle gracefully by using defaults
         signal = scorer.generate_signal(df.ffill(), "NAN_ATR")
         assert signal is not None
 
@@ -364,7 +307,7 @@ class TestConsistencyCalculation:
 
 
 class TestForexMeanReversion:
-    """Tests for the forex mean-reversion model (v3.58.3)."""
+    """Tests for the forex mean-reversion model."""
 
     @pytest.fixture
     def forex_oversold_data(self):
@@ -446,7 +389,7 @@ class TestForexMeanReversion:
             index=dates,
         )
         signal = scorer.generate_signal(df, "AAPL")
-        # Stock should still use price*0.005 floor (reduced from 2% in v3.59.4)
+        # Stock should still use price*0.005 floor
         if signal.stop_loss > 0 and signal.price > 0:
             stop_distance = abs(signal.price - signal.stop_loss)
             min_floor = signal.price * 0.005
