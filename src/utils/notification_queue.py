@@ -5,72 +5,70 @@ Telegram Notification Queue - Shared between paper_trader_v3 and telegram_daemon
 This module provides a file-based queue for proactive notifications.
 paper_trader_v3 writes notifications, telegram_daemon reads and sends them.
 
-Locking convention (F056) -- notification_queue owns its own FileLock
-(`_get_lock()`, a lock file at NOTIFICATION_FILE.with_suffix(".json.lock")).
-To prevent double-lock on the same path:
-
-- Read-modify-write sequences over NOTIFICATION_FILE (`add_notification`,
-  `get_pending_notifications`) hold `_get_lock()` across the whole operation
-  and use RAW I/O (Path.read_text / write_text / json.loads) plus
-  `atomic_write_json` INSIDE the held lock. `atomic_write_json` does NOT
-  acquire its own lock, so nesting is safe. Do NOT use `safe_read_json` /
-  `safe_write_json` here -- those acquire a FileLock on the same path and
-  would deadlock.
-
-- Read-modify-write sequences over UNSENT_FILE (`get_unsent_notifications`)
-  follow the same rule (raw I/O under `_get_lock()`).
-
-- Simple append-only operations on UNSENT_FILE (`persist_unsent_notification`)
-  use `safe_read_json` + `safe_write_json`, each of which handles its own
-  FileLock internally. These operations do NOT hold `_get_lock()`.
-
-If you extend this module, pick the appropriate strategy based on whether
-the operation is a simple append (safe_*) or a read-modify-write sequence
-that needs to be atomic as a whole (raw I/O under `_get_lock()`).
+Persistence (v3.133.0): migrated to ``StateStore`` under the ``ipc_queue``
+namespace — ``pending`` (telegram notifications) and ``unsent`` (retry queue).
+StateStore.transact() makes every RMW sequence atomic under a single lock
+acquisition, eliminating the previous locking-convention footguns (nested
+lock / separate-lock TOCTOU) documented in prior versions of this module.
 """
 
 import json
 import logging
-from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from src.utils.file_io import atomic_write_json, safe_read_json, safe_write_json
+from src.persistence.store import StateStore
+from src.utils.file_io import safe_read_json
 from src.utils.symbol_utils import get_market_prefix
-
-# File locking for safe concurrent access
-try:
-    import filelock
-
-    FILE_LOCK_AVAILABLE = True
-except ImportError:
-    import types as _types
-
-    filelock = _types.ModuleType("filelock")  # stub for type checker
-    FILE_LOCK_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 
-# Notification file path
-NOTIFICATION_FILE = Path(__file__).parent.parent.parent / "data" / "telegram_notifications.json"
+# StateStore backing: namespace "ipc_queue", keys "pending" and "unsent".
+_NQ_STORE = StateStore()
+_NQ_NAMESPACE = "ipc_queue"
+_KEY_PENDING = "pending"  # telegram_notifications.json -> {"pending": [...], "sent": [...]}
+_KEY_UNSENT = "unsent"  # unsent_notifications.json -> {"items": [...]}
+_NQ_SCHEMA_VERSION = 1
 
-# Unsent notifications persistence file (retry after reconnect)
+# Legacy file paths (kept for one-shot migration + external path probes).
+NOTIFICATION_FILE = Path(__file__).parent.parent.parent / "data" / "telegram_notifications.json"
 UNSENT_FILE = Path(__file__).parent.parent.parent / "data" / "unsent_notifications.json"
 
 # Max age for retrying unsent notifications (1 hour)
 _UNSENT_MAX_AGE_SECONDS = 3600
 
 
-def _get_lock() -> AbstractContextManager[Any]:
-    """Get file lock for notification file."""
-    if FILE_LOCK_AVAILABLE:
-        lock_file = NOTIFICATION_FILE.with_suffix(".json.lock")
-        return filelock.FileLock(lock_file, timeout=5)
-    from contextlib import nullcontext
-
-    return nullcontext()
+def _migrate_legacy(legacy_path: Path, store_key: str, default_shape: dict[str, Any]) -> None:
+    """One-shot migration: copy a legacy JSON file into StateStore, then delete."""
+    if not legacy_path.exists():
+        return
+    if _NQ_STORE.read(_NQ_NAMESPACE, store_key, schema_version=_NQ_SCHEMA_VERSION) is not None:
+        try:
+            legacy_path.unlink()
+        except OSError as e:
+            logger.debug("Could not remove stale legacy file %s: %s", legacy_path, e)
+        return
+    try:
+        raw = legacy_path.read_text(encoding="utf-8").strip()
+        parsed = json.loads(raw) if raw else None
+    except (json.JSONDecodeError, OSError) as e:
+        logger.debug("Skipping migration of corrupt legacy file %s: %s", legacy_path, e)
+        return
+    if isinstance(parsed, dict):
+        payload = parsed
+    elif isinstance(parsed, list):
+        # Legacy unsent file shape was a bare list; wrap for StateStore dict requirement.
+        payload = {**default_shape, "items": parsed}
+    else:
+        return
+    _NQ_STORE.write(_NQ_NAMESPACE, store_key, payload, schema_version=_NQ_SCHEMA_VERSION)
+    logger.info("StateStore migration: %s -> ipc_queue/%s.json", legacy_path, store_key)
+    try:
+        legacy_path.unlink()
+    except OSError as e:
+        logger.debug("Could not remove legacy file %s after migration: %s", legacy_path, e)
 
 
 def persist_unsent_notification(message_text: str) -> bool:
@@ -80,62 +78,47 @@ def persist_unsent_notification(message_text: str) -> bool:
     (e.g. network outage). The notification is stored with a timestamp
     so stale messages (>1 hour) can be discarded.
 
-    Args:
-        message_text: The formatted HTML message that failed to send.
-
-    Returns:
-        True if persisted successfully.
+    Returns True if persisted successfully.
     """
     try:
-        data: list[dict[str, Any]] = safe_read_json(str(UNSENT_FILE), default=[]) or []
-        data.append(
-            {
-                "message": message_text,
-                "failed_at": datetime.now(tz=UTC).isoformat(),
-            }
-        )
-        return safe_write_json(str(UNSENT_FILE), data)
+        _migrate_legacy(UNSENT_FILE, _KEY_UNSENT, {"items": []})
+        with _NQ_STORE.transact(
+            _NQ_NAMESPACE, _KEY_UNSENT, schema_version=_NQ_SCHEMA_VERSION
+        ) as data:
+            items = data.setdefault("items", [])
+            items.append(
+                {
+                    "message": message_text,
+                    "failed_at": datetime.now(tz=UTC).isoformat(),
+                }
+            )
     except Exception as e:
         logger.error("Failed to persist unsent notification: %s", e)
         return False
+    return True
 
 
 def get_unsent_notifications() -> list[dict[str, Any]]:
     """Retrieve unsent notifications that are still within the max age window.
 
-    Reads ``data/unsent_notifications.json``, filters out entries older
-    than ``_UNSENT_MAX_AGE_SECONDS``, and clears the file.  The caller
-    is responsible for attempting to send each message and calling
-    ``persist_unsent_notification`` again for any that still fail.
-
-    Returns:
-        List of dicts with ``message`` and ``failed_at`` keys.
+    Atomically reads the unsent queue, clears it, and returns only items
+    younger than ``_UNSENT_MAX_AGE_SECONDS``. The caller is responsible
+    for retrying each message and calling ``persist_unsent_notification``
+    again for any that still fail.
     """
     try:
-        # Atomic read+clear under single lock (TOCTOU fix v3.113.1):
-        # Separate safe_read_json + safe_write_json would release the lock
-        # between read and write, allowing a concurrent persist_unsent to
-        # write a new entry that gets immediately cleared.
-        lock = _get_lock()
-        with lock:
-            data: list[dict[str, Any]] = []
-            if UNSENT_FILE.exists():
-                try:
-                    raw = UNSENT_FILE.read_text(encoding="utf-8").strip()
-                    parsed = json.loads(raw) if raw else []
-                    if isinstance(parsed, list):
-                        data = parsed
-                except (json.JSONDecodeError, OSError) as e:
-                    logger.warning("Unsent file corrupt: %s", e)
-            if not data:
-                return []
-            # Clear immediately while still holding the lock
-            UNSENT_FILE.write_text("[]", encoding="utf-8")
+        _migrate_legacy(UNSENT_FILE, _KEY_UNSENT, {"items": []})
+        with _NQ_STORE.transact(
+            _NQ_NAMESPACE, _KEY_UNSENT, schema_version=_NQ_SCHEMA_VERSION
+        ) as data:
+            items = list(data.get("items", []))
+            data["items"] = []  # clear while still holding the lock
+        if not items:
+            return []
 
-        # Filter out stale notifications (older than 1 hour)
         now = datetime.now(tz=UTC)
         valid: list[dict[str, Any]] = []
-        for entry in data:
+        for entry in items:
             failed_at_str = entry.get("failed_at", "")
             if not failed_at_str:
                 continue
@@ -156,11 +139,11 @@ def get_unsent_notifications() -> list[dict[str, Any]]:
                 logger.debug("Skipping unsent entry with invalid timestamp")
                 continue
 
-        if len(data) != len(valid):
+        if len(items) != len(valid):
             logger.info(
                 "Unsent notifications: %d valid, %d expired/invalid (discarded)",
                 len(valid),
-                len(data) - len(valid),
+                len(items) - len(valid),
             )
         return valid
     except Exception as e:
@@ -169,108 +152,43 @@ def get_unsent_notifications() -> list[dict[str, Any]]:
 
 
 def add_notification(notification: dict[str, Any]) -> bool:
-    """
-    Add a notification to the queue.
-
-    Args:
-        notification: Dict with keys like:
-            - type: "ENTRY" or "EXIT"
-            - portfolio: "CONSERVATIVE", "HYBRID", "SMART", "CARVER", or "MAX"
-            - symbol: Stock/crypto symbol
-            - price: Entry/exit price
-            - shares: Number of shares
-            - pnl: P&L (for EXIT only)
-            - pnl_pct: P&L percentage (for EXIT only)
-            - reason: Exit reason (for EXIT only)
-            - stop_loss: Stop loss price (for ENTRY only)
-
-    Returns:
-        True if notification was added successfully.
-    """
+    """Add a notification to the queue (atomic via StateStore.transact)."""
     try:
-        # Ensure timestamp
         if "timestamp" not in notification:
             notification["timestamp"] = datetime.now(tz=UTC).isoformat()
-
-        with _get_lock():
-            # Read existing notifications (raw I/O within held lock to avoid deadlock)
-            data: dict[str, Any] = {"pending": [], "sent": []}
-            if NOTIFICATION_FILE.exists():
-                try:
-                    raw = NOTIFICATION_FILE.read_text(encoding="utf-8").strip()
-                    parsed = json.loads(raw) if raw else {}
-                    if isinstance(parsed, dict):
-                        data = parsed
-                except (json.JSONDecodeError, OSError) as e:
-                    logger.warning("Notification file corrupt, pending may be lost: %s", e)
-
-            # Ensure structure
-            if "pending" not in data:
-                data["pending"] = []
-
-            # Add notification
-            data["pending"].append(notification)
-
-            # Keep only last 100 sent notifications (for history)
-            if "sent" in data:
-                data["sent"] = data["sent"][-100:]
-
-            # Write back (atomic via temp-file + rename)
-            NOTIFICATION_FILE.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_json(str(NOTIFICATION_FILE), data)
-
-        return True
-
+        _migrate_legacy(NOTIFICATION_FILE, _KEY_PENDING, {"pending": [], "sent": []})
+        with _NQ_STORE.transact(
+            _NQ_NAMESPACE, _KEY_PENDING, schema_version=_NQ_SCHEMA_VERSION
+        ) as data:
+            pending = data.setdefault("pending", [])
+            pending.append(notification)
+            # Trim sent history to last 100
+            sent = data.get("sent", [])
+            if sent:
+                data["sent"] = sent[-100:]
     except Exception as e:
-        if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
-            logger.warning("Could not acquire lock for notification file")
-        else:
-            logger.error(f"Error adding notification: {e}")
+        logger.error("Error adding notification: %s", e)
         return False
+    return True
 
 
 def get_pending_notifications() -> list[dict[str, Any]]:
-    """
-    Get all pending notifications and clear them from the queue.
-
-    Returns:
-        List of notification dicts.
-    """
+    """Get all pending notifications and move them into ``sent`` (atomic)."""
     try:
-        with _get_lock():
-            # Read within held lock (raw I/O to avoid nested lock deadlock)
-            data: dict[str, Any] = {"pending": [], "sent": []}
-            if NOTIFICATION_FILE.exists():
-                try:
-                    raw = NOTIFICATION_FILE.read_text(encoding="utf-8").strip()
-                    parsed = json.loads(raw) if raw else {}
-                    if isinstance(parsed, dict):
-                        data = parsed
-                except (json.JSONDecodeError, OSError) as e:
-                    logger.warning("Notification file corrupt: %s", e)
-
-            pending: list[dict[str, Any]] = data.get("pending", [])
+        _migrate_legacy(NOTIFICATION_FILE, _KEY_PENDING, {"pending": [], "sent": []})
+        with _NQ_STORE.transact(
+            _NQ_NAMESPACE, _KEY_PENDING, schema_version=_NQ_SCHEMA_VERSION
+        ) as data:
+            pending: list[dict[str, Any]] = list(data.get("pending", []))
             if not pending:
                 return []
-
-            # Move pending to sent and clear pending
-            if "sent" not in data:
-                data["sent"] = []
-            data["sent"].extend(pending)
+            sent = data.setdefault("sent", [])
+            sent.extend(pending)
+            data["sent"] = sent[-100:]
             data["pending"] = []
-
-            # Keep only last 100 sent
-            data["sent"] = data["sent"][-100:]
-
-            atomic_write_json(str(NOTIFICATION_FILE), data)
-
             return pending
-
     except Exception as e:
-        if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
-            logger.warning("Could not acquire lock for notification file")
-        else:
-            logger.error(f"Error getting notifications: {e}")
+        logger.error("Error getting notifications: %s", e)
         return []
 
 

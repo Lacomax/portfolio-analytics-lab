@@ -47,10 +47,22 @@ from src.utils.notification_queue import (
 
 @pytest.fixture
 def tmp_notification_file(tmp_path):
-    """Override NOTIFICATION_FILE to use a temporary path."""
-    notif_file = tmp_path / "telegram_notifications.json"
-    with patch("src.utils.notification_queue.NOTIFICATION_FILE", notif_file):
-        yield notif_file
+    """Override StateStore + NOTIFICATION_FILE to use a temporary path.
+
+    Yields the StateStore-backed path (``data/state/ipc_queue/pending.json``
+    under ``tmp_path``) so tests can read the on-disk payload directly.
+    The legacy NOTIFICATION_FILE is also redirected so migration tests
+    don't touch production.
+    """
+    from src.persistence.store import StateStore
+
+    legacy = tmp_path / "telegram_notifications.json"
+    store_file = tmp_path / "state" / "ipc_queue" / "pending.json"
+    with (
+        patch("src.utils.notification_queue._NQ_STORE", StateStore(tmp_path / "state")),
+        patch("src.utils.notification_queue.NOTIFICATION_FILE", legacy),
+    ):
+        yield store_file
 
 
 # =============================================================================
@@ -103,9 +115,15 @@ class TestAddNotification:
 
     def test_sent_rotation_caps_at_100(self, tmp_notification_file):
         """Sent list should be capped at 100 entries."""
-        # Pre-populate with 120 sent entries
-        data = {"pending": [], "sent": [{"type": "OLD", "idx": i} for i in range(120)]}
-        tmp_notification_file.write_text(json.dumps(data), encoding="utf-8")
+        # Pre-populate with 120 sent entries via StateStore (handles dirs + schema).
+        import src.utils.notification_queue as nq
+
+        nq._NQ_STORE.write(
+            nq._NQ_NAMESPACE,
+            nq._KEY_PENDING,
+            {"pending": [], "sent": [{"type": "OLD", "idx": i} for i in range(120)]},
+            schema_version=nq._NQ_SCHEMA_VERSION,
+        )
 
         add_notification({"type": "ENTRY", "symbol": "AAPL"})
 
@@ -114,6 +132,7 @@ class TestAddNotification:
 
     def test_handles_corrupt_json(self, tmp_notification_file):
         """Should recover from corrupt JSON file."""
+        tmp_notification_file.parent.mkdir(parents=True, exist_ok=True)
         tmp_notification_file.write_text("not valid json", encoding="utf-8")
 
         result = add_notification({"type": "SYSTEM", "message": "test"})
@@ -123,12 +142,14 @@ class TestAddNotification:
         assert len(data["pending"]) == 1
 
     def test_creates_directory_if_missing(self, tmp_path):
-        """Should create parent directory if it doesn't exist."""
-        deep_path = tmp_path / "sub" / "dir" / "notifications.json"
-        with patch("src.utils.notification_queue.NOTIFICATION_FILE", deep_path):
+        """Should create StateStore directory tree if it doesn't exist."""
+        from src.persistence.store import StateStore
+
+        deep_root = tmp_path / "sub" / "dir" / "state"
+        with patch("src.utils.notification_queue._NQ_STORE", StateStore(deep_root)):
             result = add_notification({"type": "SYSTEM", "message": "test"})
             assert result is True
-            assert deep_path.exists()
+            assert (deep_root / "ipc_queue" / "pending.json").exists()
 
 
 # =============================================================================
@@ -390,12 +411,18 @@ class TestGetPendingNotifications:
 
     def test_sent_capped_at_100(self, tmp_notification_file):
         """Sent list should stay capped at 100 after get_pending."""
-        # Pre-populate with 99 sent and 5 pending
-        data = {
-            "pending": [{"type": "NEW", "idx": i} for i in range(5)],
-            "sent": [{"type": "OLD", "idx": i} for i in range(99)],
-        }
-        tmp_notification_file.write_text(json.dumps(data), encoding="utf-8")
+        import src.utils.notification_queue as nq
+
+        # Pre-populate with 99 sent and 5 pending via StateStore.
+        nq._NQ_STORE.write(
+            nq._NQ_NAMESPACE,
+            nq._KEY_PENDING,
+            {
+                "pending": [{"type": "NEW", "idx": i} for i in range(5)],
+                "sent": [{"type": "OLD", "idx": i} for i in range(99)],
+            },
+            schema_version=nq._NQ_SCHEMA_VERSION,
+        )
 
         pending = get_pending_notifications()
         assert len(pending) == 5
@@ -921,76 +948,96 @@ class TestQueueCycle:
 # =============================================================================
 
 
+@pytest.fixture
+def tmp_unsent_store(tmp_path):
+    """Redirect the StateStore for unsent queue tests.
+
+    Yields the StateStore-backed ``unsent.json`` path under ``tmp_path``.
+    """
+    from src.persistence.store import StateStore
+
+    legacy = tmp_path / "unsent_notifications.json"
+    store_file = tmp_path / "state" / "ipc_queue" / "unsent.json"
+    with (
+        patch("src.utils.notification_queue._NQ_STORE", StateStore(tmp_path / "state")),
+        patch("src.utils.notification_queue.UNSENT_FILE", legacy),
+    ):
+        yield store_file
+
+
 class TestUnsentNotificationsAtomic:
     """Verify unsent notification read+clear is atomic under single lock."""
 
-    def test_notification_queue_atomic(self, tmp_path):
-        """get_unsent_notifications reads and clears under a single lock.
-
-        After calling get_unsent_notifications, the file should be empty
-        and the returned data should contain all valid entries.
-        """
+    def test_notification_queue_atomic(self, tmp_unsent_store):
+        """get_unsent_notifications reads and clears atomically."""
         from datetime import UTC, datetime
 
-        from src.utils.notification_queue import get_unsent_notifications
+        import src.utils.notification_queue as nq
 
-        unsent_file = tmp_path / "unsent_notifications.json"
+        now = datetime.now(tz=UTC).isoformat()
+        nq._NQ_STORE.write(
+            nq._NQ_NAMESPACE,
+            nq._KEY_UNSENT,
+            {
+                "items": [
+                    {"message": "Test msg 1", "failed_at": now},
+                    {"message": "Test msg 2", "failed_at": now},
+                ]
+            },
+            schema_version=nq._NQ_SCHEMA_VERSION,
+        )
 
-        with patch("src.utils.notification_queue.UNSENT_FILE", unsent_file):
-            # Write some unsent notifications
-            now = datetime.now(tz=UTC).isoformat()
-            data = [
-                {"message": "Test msg 1", "failed_at": now},
-                {"message": "Test msg 2", "failed_at": now},
-            ]
-            unsent_file.write_text(json.dumps(data), encoding="utf-8")
+        result = nq.get_unsent_notifications()
+        assert len(result) == 2
+        assert result[0]["message"] == "Test msg 1"
+        assert result[1]["message"] == "Test msg 2"
 
-            # Read them — should return both and clear the file
-            result = get_unsent_notifications()
+        # Store has been cleared (items list empty)
+        stored = nq._NQ_STORE.read(
+            nq._NQ_NAMESPACE, nq._KEY_UNSENT, schema_version=nq._NQ_SCHEMA_VERSION
+        )
+        assert stored == {"items": []}
 
-            assert len(result) == 2
-            assert result[0]["message"] == "Test msg 1"
-            assert result[1]["message"] == "Test msg 2"
+    def test_notification_queue_atomic_empty_file(self, tmp_unsent_store):
+        """Empty unsent queue returns empty list without error."""
+        import src.utils.notification_queue as nq
 
-            # File should be cleared
-            remaining = json.loads(unsent_file.read_text(encoding="utf-8"))
-            assert remaining == []
+        nq._NQ_STORE.write(
+            nq._NQ_NAMESPACE,
+            nq._KEY_UNSENT,
+            {"items": []},
+            schema_version=nq._NQ_SCHEMA_VERSION,
+        )
+        assert nq.get_unsent_notifications() == []
 
-    def test_notification_queue_atomic_empty_file(self, tmp_path):
-        """Empty unsent file returns empty list without error."""
-        from src.utils.notification_queue import get_unsent_notifications
-
-        unsent_file = tmp_path / "unsent_notifications.json"
-        unsent_file.write_text("[]", encoding="utf-8")
-
-        with patch("src.utils.notification_queue.UNSENT_FILE", unsent_file):
-            result = get_unsent_notifications()
-            assert result == []
-
-    def test_notification_queue_atomic_stale_filtered(self, tmp_path):
+    def test_notification_queue_atomic_stale_filtered(self, tmp_unsent_store):
         """Stale notifications (>1h) are filtered out, fresh ones returned."""
         from datetime import timedelta
 
-        from src.utils.notification_queue import get_unsent_notifications
+        import src.utils.notification_queue as nq
 
-        unsent_file = tmp_path / "unsent_notifications.json"
         now = datetime.now(tz=UTC)
         old = (now - timedelta(hours=2)).isoformat()
         fresh = now.isoformat()
 
-        data = [
-            {"message": "Old msg", "failed_at": old},
-            {"message": "Fresh msg", "failed_at": fresh},
-        ]
-        unsent_file.write_text(json.dumps(data), encoding="utf-8")
+        nq._NQ_STORE.write(
+            nq._NQ_NAMESPACE,
+            nq._KEY_UNSENT,
+            {
+                "items": [
+                    {"message": "Old msg", "failed_at": old},
+                    {"message": "Fresh msg", "failed_at": fresh},
+                ]
+            },
+            schema_version=nq._NQ_SCHEMA_VERSION,
+        )
 
-        with patch("src.utils.notification_queue.UNSENT_FILE", unsent_file):
-            result = get_unsent_notifications()
+        result = nq.get_unsent_notifications()
+        assert len(result) == 1
+        assert result[0]["message"] == "Fresh msg"
 
-            # Only the fresh one should be returned
-            assert len(result) == 1
-            assert result[0]["message"] == "Fresh msg"
-
-            # File should still be cleared (even stale entries removed)
-            remaining = json.loads(unsent_file.read_text(encoding="utf-8"))
-            assert remaining == []
+        # Store cleared regardless of stale entries.
+        stored = nq._NQ_STORE.read(
+            nq._NQ_NAMESPACE, nq._KEY_UNSENT, schema_version=nq._NQ_SCHEMA_VERSION
+        )
+        assert stored == {"items": []}
