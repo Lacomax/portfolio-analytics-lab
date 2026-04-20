@@ -34,7 +34,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import get_config
-from src.core.symbol_registry import is_forex
+from src.core.asset_class import AssetClass
 from src.signals.macro_scorer import MacroScorer
 
 
@@ -676,7 +676,7 @@ class UnifiedSignalScorer:
 
         Base implementation: zeros volume for forex only (Yahoo OTC volume meaningless).
         """
-        if is_forex(symbol):
+        if AssetClass.for_symbol(symbol) is AssetClass.FOREX:
             volume_details["neutralized"] = True
             return 0.0
         return volume_score
@@ -686,7 +686,7 @@ class UnifiedSignalScorer:
 
         Base implementation: forex weights, trending weights (ADX>30), or ranging weights.
         """
-        if is_forex(symbol):
+        if AssetClass.for_symbol(symbol) is AssetClass.FOREX:
             return FOREX_WEIGHTS
         if adx > ADX_TREND_THRESHOLD:
             return self.weights_trending
@@ -705,7 +705,7 @@ class UnifiedSignalScorer:
         Returns (adjusted_score, macro_score) so macro_score can be stored in components.
         Base implementation: counter-trend penalty, trend-aligned boost, choppy filter, macro overlay.
         """
-        if not is_forex(symbol):
+        if AssetClass.for_symbol(symbol) is not AssetClass.FOREX:
             if major_trend_strength > 0.1 and (
                 (major_trend_up and composite_score < 0)
                 or (not major_trend_up and composite_score > 0)
@@ -892,7 +892,8 @@ class UnifiedSignalScorer:
         # Multipliers loaded from config.yaml scoring.volatility_stops section
         _atr_pctl = volatility_details.get("atr_percentile", 50)
         atr_percentile = float(_atr_pctl) if isinstance(_atr_pctl, (int, float)) else 50.0
-        if is_forex(symbol):  # Forex: fixed ATR-based stops for mean-reversion
+        _is_fx = AssetClass.for_symbol(symbol) is AssetClass.FOREX
+        if _is_fx:  # Forex: fixed ATR-based stops for mean-reversion
             stop_multiplier = FOREX_STOP_MULT
             target_multiplier = FOREX_TARGET_MULT
         elif atr_percentile > 75:  # High volatility - wider stops
@@ -930,7 +931,7 @@ class UnifiedSignalScorer:
         # v3.58.3: Forex skips price floor entirely (reliable ATR, tight spreads)
         # v3.59.4: Reduced floor 2%→0.5% for stocks. 2% was 8.6x wider than ATR
         # for low-vol Japanese stocks (9432.T R:R=0.35 always rejected). Bug #70.
-        if is_forex(symbol):
+        if _is_fx:
             min_stop_distance = stop_multiplier * atr
         else:
             min_stop_distance = max(stop_multiplier * atr, price * 0.005)
