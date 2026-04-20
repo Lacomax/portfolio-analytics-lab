@@ -49,10 +49,7 @@ import pandas as pd
 
 from src.core.asset_class import AssetClass
 from src.core.commission import calculate_commission
-from src.core.symbol_registry import (
-    is_forex,
-    is_leveraged_etf,
-)
+from src.core.symbol_registry import is_leveraged_etf
 from src.core.trading_config import (
     MaxEntryConfig,
     TradingConfig,
@@ -579,7 +576,8 @@ def _common_entry_checks(
         return EntryDecision(False, _fmt(label, reason))
 
     # Forex scores are halved by TECHNICAL_SCALE (0.5x) — scale threshold down
-    effective_min_score = int(min_score * FOREX_MIN_SCORE_SCALE) if is_forex(symbol) else min_score
+    _is_fx = AssetClass.for_symbol(symbol) is AssetClass.FOREX
+    effective_min_score = int(min_score * FOREX_MIN_SCORE_SCALE) if _is_fx else min_score
 
     # Check score against penalized version
     if abs(penalized_score) < effective_min_score:
@@ -806,7 +804,9 @@ def can_enter_conservative(
 
     symbol = signal.get("symbol", "")
     direction = get_direction(signal)
-    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
+    _ac = AssetClass.for_symbol(symbol)
+    is_c = _ac is AssetClass.CRYPTO
+    is_fx = _ac is AssetClass.FOREX
 
     # R:R and ER
     ok, reason = check_risk_reward(
@@ -819,7 +819,7 @@ def can_enter_conservative(
         config.get_er("conservative", False),
         is_c,
         config.get_er("conservative", True),
-        is_forex_symbol=is_forex(symbol),
+        is_forex_symbol=is_fx,
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -883,7 +883,9 @@ def can_enter_smart(
 
     symbol = signal.get("symbol", "")
     direction = get_direction(signal)
-    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
+    _ac = AssetClass.for_symbol(symbol)
+    is_c = _ac is AssetClass.CRYPTO
+    is_fx = _ac is AssetClass.FOREX
 
     # R:R and ER
     ok, reason = check_risk_reward(
@@ -896,7 +898,7 @@ def can_enter_smart(
         config.get_er("smart", False),
         is_c,
         config.get_er("smart", True),
-        is_forex_symbol=is_forex(symbol),
+        is_forex_symbol=is_fx,
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -963,7 +965,9 @@ def can_enter_hybrid(
 
     symbol = signal.get("symbol", "")
     direction = get_direction(signal)
-    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
+    _ac = AssetClass.for_symbol(symbol)
+    is_c = _ac is AssetClass.CRYPTO
+    is_fx = _ac is AssetClass.FOREX
 
     # R:R and ER
     ok, reason = check_risk_reward(
@@ -976,7 +980,7 @@ def can_enter_hybrid(
         config.get_er("hybrid", False),
         is_c,
         config.get_er("hybrid", True),
-        is_forex_symbol=is_forex(symbol),
+        is_forex_symbol=is_fx,
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -1045,7 +1049,9 @@ def can_enter_carver(
 
     symbol = signal.get("symbol", "")
     direction = get_direction(signal)
-    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
+    _ac = AssetClass.for_symbol(symbol)
+    is_c = _ac is AssetClass.CRYPTO
+    is_fx = _ac is AssetClass.FOREX
 
     # R:R and ER
     ok, reason = check_risk_reward(
@@ -1058,7 +1064,7 @@ def can_enter_carver(
         config.get_er("carver", False),
         is_c,
         config.get_er("carver", True),
-        is_forex_symbol=is_forex(symbol),
+        is_forex_symbol=is_fx,
     )
     if not ok:
         return EntryDecision(False, reason)
@@ -1134,7 +1140,9 @@ def can_enter_max(
         EntryDecision with allowed status, reason, and direction
     """
     symbol = signal.get("symbol", "")
-    is_c = AssetClass.for_symbol(symbol) == AssetClass.CRYPTO
+    _ac = AssetClass.for_symbol(symbol)
+    is_c = _ac is AssetClass.CRYPTO
+    is_fx = _ac is AssetClass.FOREX
 
     # Get asset-class-specific config
     entry_cfg = config.max_portfolio.entry_crypto if is_c else config.max_portfolio.entry_stock
@@ -1165,7 +1173,7 @@ def can_enter_max(
         config.get_er("max", False),
         is_c,
         config.get_er("max", True),
-        is_forex_symbol=is_forex(symbol),
+        is_forex_symbol=is_fx,
     )
     if not ok:
         return EntryDecision(False, _fmt("MAX", reason))
