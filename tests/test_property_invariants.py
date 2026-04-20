@@ -303,18 +303,6 @@ def test_market_category_roundtrip_through_classify_market(symbol: str) -> None:
 # =============================================================================
 
 
-@pytest.mark.xfail(
-    reason=(
-        "Hypothesis-found bug (2026-04-20): CARVER sizing formula does not "
-        "apply max_position_pct cap at the end; ATR-based shares can exceed "
-        "equity * max_pct/100 when max_pct is low (e.g., 1%). Reproduces with "
-        "equity=1000, max_pct=1, atr=0.5, entry=1.0 → 13.33 shares ($13.33 "
-        "notional vs $10 cap). Production max_pct=15 masks this. "
-        "Fix: apply min(shares, cap/entry) at calculate_carver_size return. "
-        "Tracked as follow-up; test kept as xfail canary."
-    ),
-    strict=False,
-)
 @_SETTINGS
 @given(
     equity=st.floats(min_value=1000.0, max_value=1e7, allow_nan=False),
@@ -326,7 +314,11 @@ def test_carver_size_never_exceeds_equity_cap(
     equity: float, max_pct: float, atr: float, entry: float
 ) -> None:
     """CARVER ATR-based sizing must never produce a position whose notional
-    exceeds ``equity * max_pct / 100``. Currently xfail — see decorator.
+    exceeds ``equity * max_pct / 100``.
+
+    Bug #191 (BUG_PREVENTION.md): discovered by Hypothesis; fixed by taking
+    min(CarverConfig.max_position_pct, PositionLimits.max_position_pct) at
+    the end of calculate_carver_size. Test was previously xfail; now strict.
     """
     from src.core.position_sizer import calculate_carver_size
     from src.core.trading_config import CarverConfig, PositionLimits, TradingConfig

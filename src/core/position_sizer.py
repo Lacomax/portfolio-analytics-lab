@@ -136,8 +136,13 @@ def calculate_carver_size(
     # Apply transition multiplier
     final_shares = adjusted_shares * transition_multiplier
 
-    # Cap at max position size
-    max_value = equity * (carver.max_position_pct / 100)
+    # Cap at max position size — take the *more restrictive* of CarverConfig
+    # and global PositionLimits (bug #191: CarverConfig alone allowed sizing
+    # to exceed the global cap when max_position_pct was tuned low in CPCV).
+    carver_cap_pct = carver.max_position_pct
+    global_cap_pct = config.positions.max_position_pct
+    effective_cap_pct = min(carver_cap_pct, global_cap_pct)
+    max_value = equity * (effective_cap_pct / 100)
     max_shares = max_value / entry_price
 
     return min(final_shares, max_shares)
