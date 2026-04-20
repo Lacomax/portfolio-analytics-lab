@@ -31,11 +31,13 @@ seed so CI is reproducible.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from src.core.asset_class import AssetClass
+from src.signals.indicator_pipeline import IndicatorPipeline
 from src.signals.unified_scorer import (
     _classify_direction,
     _compute_confidence,
@@ -398,3 +400,77 @@ def test_compute_stop_target_invariants(
     stop, target, rr = _compute_stop_target(price, atr, sm, tm, is_long, is_forex)
     assert rr >= 0.0
     assert (stop < price < target) if is_long else (target < price < stop)
+
+
+# =============================================================================
+# INVARIANT 10: IndicatorPipeline preserves shape, is idempotent, finite at tail
+# =============================================================================
+
+
+def _synth_ohlcv(n: int, seed: int) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    close = 100.0 + np.cumsum(rng.standard_normal(n) * 0.5)
+    return pd.DataFrame(
+        {
+            "open": close - np.abs(rng.standard_normal(n) * 0.2),
+            "high": close + np.abs(rng.standard_normal(n) * 0.5),
+            "low": close - np.abs(rng.standard_normal(n) * 0.5),
+            "close": close,
+            "volume": rng.integers(1_000, 10_000, n),
+        }
+    )
+
+
+def _default_pipeline() -> IndicatorPipeline:
+    return IndicatorPipeline(
+        ema_fast=9,
+        ema_slow=21,
+        ema_trend=50,
+        rsi_period=14,
+        macd_fast=12,
+        macd_slow=26,
+        macd_signal=9,
+        atr_period=14,
+        bb_period=20,
+        bb_std=2.0,
+        adx_period=14,
+        roc_short=5,
+        roc_medium=10,
+        roc_long=20,
+        volume_avg_bars=21,
+        obv_ema_period=20,
+        er_period=10,
+        kama_fast=2,
+        kama_slow=30,
+        kama_slope_bars=5,
+    )
+
+
+@_SETTINGS
+@given(n=st.integers(100, 500), seed=st.integers(0, 1_000))
+def test_pipeline_preserves_row_count(n: int, seed: int) -> None:
+    """``calculate`` returns a DataFrame with the same row count as the input."""
+    df = _synth_ohlcv(n, seed)
+    out = _default_pipeline().calculate(df, symbol=f"SYNTH_{seed}", use_cache=False)
+    assert len(out) == n
+
+
+@_SETTINGS
+@given(n=st.integers(100, 500), seed=st.integers(0, 1_000))
+def test_pipeline_idempotent(n: int, seed: int) -> None:
+    """Two calls with the same input produce equal outputs (cache + determinism)."""
+    df = _synth_ohlcv(n, seed)
+    pipeline = _default_pipeline()
+    first = pipeline.calculate(df, symbol=f"SYNTH_{seed}")
+    second = pipeline.calculate(df, symbol=f"SYNTH_{seed}")
+    pd.testing.assert_frame_equal(first, second)
+
+
+@_SETTINGS
+@given(n=st.integers(100, 500), seed=st.integers(0, 1_000))
+def test_pipeline_ema_finite_at_tail(n: int, seed: int) -> None:
+    """Given ≥ ema_trend bars of finite OHLCV, EMAs are finite at the last bar."""
+    df = _synth_ohlcv(n, seed)
+    out = _default_pipeline().calculate(df, symbol=f"SYNTH_{seed}", use_cache=False)
+    for col in ("ema_fast", "ema_slow", "ema_trend"):
+        assert np.isfinite(out[col].iloc[-1]), f"{col} not finite at tail (n={n}, seed={seed})"
