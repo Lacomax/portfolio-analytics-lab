@@ -38,6 +38,7 @@ from typing import Any
 import numpy as np
 
 from backtests.market_params import MarketParams, SimConfig
+from src.core.asset_class import AssetClass
 from src.core.commission import calculate_commission
 
 # Lazy imports moved to module level (were inside function bodies)
@@ -48,16 +49,9 @@ from src.core.symbol_registry import (
     CORRELATED_PAIRS,
     get_cfd_spec,
     get_contract_spec,
-    is_asian,
     is_cfd_index,
-    is_crypto,
-    is_crypto_futures,
-    is_emerging,
-    is_european,
     is_forex,
-    is_futures,
     is_leveraged_etf,
-    is_us_stock,
 )
 from src.core.trading_config import (
     PortfolioExitOverrides,
@@ -172,54 +166,64 @@ class SimulationState:
             daily_pnl=sum(self.daily_pnl.values()),
         )
 
-    def _update_counters_for_open(self, symbol: str, leveraged_etfs: frozenset[str]) -> None:
+    def _update_counters_for_open(
+        self,
+        symbol: str,
+        leveraged_etfs: frozenset[str],  # noqa: ARG002 — kept for API parity
+    ) -> None:
         """Increment position counters when opening a position."""
         self.num_positions += 1
         self.open_symbols.add(symbol)
+        asset_class = AssetClass.for_symbol(symbol)
 
-        if is_crypto(symbol) and not is_crypto_futures(symbol):
+        if asset_class == AssetClass.CRYPTO:  # spot only
             self.num_crypto += 1
-        elif is_futures(symbol) or is_crypto_futures(symbol):
+        elif asset_class in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
             self.num_futures += 1
-        elif is_forex(symbol):
+        elif asset_class == AssetClass.FOREX:
             self.num_forex += 1
-        elif is_cfd_index(symbol):
+        elif asset_class == AssetClass.CFD_INDEX:
             self.num_cfds += 1
-        elif is_leveraged_etf(symbol, leveraged_etfs):
+        elif asset_class == AssetClass.LEVERAGED_ETF:
             self.num_leveraged += 1
         else:
             self.num_stocks += 1
-            if is_us_stock(symbol):
+            if asset_class == AssetClass.US_STOCK:
                 self.num_us_stocks += 1
-            elif is_european(symbol) or _is_intl(symbol):
+            elif asset_class == AssetClass.EUROPEAN_STOCK or _is_intl(symbol):
                 self.num_international += 1
 
-    def _update_counters_for_close(self, symbol: str, leveraged_etfs: frozenset[str]) -> None:
+    def _update_counters_for_close(
+        self,
+        symbol: str,
+        leveraged_etfs: frozenset[str],  # noqa: ARG002 — kept for API parity
+    ) -> None:
         """Decrement position counters when closing a position."""
         self.num_positions = max(0, self.num_positions - 1)
         self.open_symbols.discard(symbol)
+        asset_class = AssetClass.for_symbol(symbol)
 
-        if is_crypto(symbol) and not is_crypto_futures(symbol):
+        if asset_class == AssetClass.CRYPTO:
             self.num_crypto = max(0, self.num_crypto - 1)
-        elif is_futures(symbol) or is_crypto_futures(symbol):
+        elif asset_class in (AssetClass.FUTURES, AssetClass.CRYPTO_FUTURES):
             self.num_futures = max(0, self.num_futures - 1)
-        elif is_forex(symbol):
+        elif asset_class == AssetClass.FOREX:
             self.num_forex = max(0, self.num_forex - 1)
-        elif is_cfd_index(symbol):
+        elif asset_class == AssetClass.CFD_INDEX:
             self.num_cfds = max(0, self.num_cfds - 1)
-        elif is_leveraged_etf(symbol, leveraged_etfs):
+        elif asset_class == AssetClass.LEVERAGED_ETF:
             self.num_leveraged = max(0, self.num_leveraged - 1)
         else:
             self.num_stocks = max(0, self.num_stocks - 1)
-            if is_us_stock(symbol):
+            if asset_class == AssetClass.US_STOCK:
                 self.num_us_stocks = max(0, self.num_us_stocks - 1)
-            elif is_european(symbol) or _is_intl(symbol):
+            elif asset_class == AssetClass.EUROPEAN_STOCK or _is_intl(symbol):
                 self.num_international = max(0, self.num_international - 1)
 
 
 def _is_intl(symbol: str) -> bool:
     """Check if symbol is international (non-US stock)."""
-    return is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
+    return AssetClass.for_symbol(symbol).is_international
 
 
 # =============================================================================
@@ -943,8 +947,8 @@ class UnifiedSimulator:
         # entry_price is already USD-converted by caller
         usd_price = entry_price
 
-        # Futures: margin-based sizing
-        if is_futures(symbol) and not is_crypto_futures(symbol):
+        # Futures (non-crypto): margin-based sizing
+        if AssetClass.for_symbol(symbol) == AssetClass.FUTURES:
             spec = get_contract_spec(symbol)
             if spec and spec.margin_per_contract > 0:
                 contracts = int(max_value / spec.margin_per_contract)
@@ -987,7 +991,7 @@ class UnifiedSimulator:
         shares = max_value / usd_price if usd_price > 0 else 0.0
 
         # Integer shares for non-crypto
-        if not (is_crypto(symbol) or is_crypto_futures(symbol)):
+        if not AssetClass.for_symbol(symbol).is_crypto_like:
             shares = float(int(shares))
 
         return (shares, 0.0, 1.0)
