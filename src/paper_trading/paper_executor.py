@@ -9,9 +9,12 @@ Implements BaseExecutor protocol by delegating to:
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.core.executor import ExecutorResult
+
+if TYPE_CHECKING:
+    from src.core.types import SignalDict
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +44,7 @@ class PaperExecutor:
         entry_price: float,  # noqa: ARG002 — required by BaseExecutor protocol
         stop_loss: float,  # noqa: ARG002 — required by BaseExecutor protocol
         target: float,  # noqa: ARG002 — required by BaseExecutor protocol
-        signal: dict[str, Any],
+        signal: SignalDict,
         **ctx: Any,
     ) -> ExecutorResult:
         """Enter position via paper portfolio (sync, writes to JSON state)."""

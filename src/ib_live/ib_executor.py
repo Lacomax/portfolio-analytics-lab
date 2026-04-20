@@ -13,9 +13,12 @@ from __future__ import annotations
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.core.executor import ExecutorResult
+
+if TYPE_CHECKING:
+    from src.core.types import SignalDict
 
 logger = logging.getLogger(__name__)
 
@@ -489,7 +492,7 @@ class IBExecutor:
         entry_price: float,
         stop_loss: float,
         target: float,
-        signal: dict[str, Any],
+        signal: SignalDict,
         **ctx: Any,
     ) -> ExecutorResult:
         """Enter position via IB bracket order."""
@@ -631,7 +634,7 @@ class IBExecutor:
         entry_price: float,
         stop_loss: float,
         target: float,
-        signal: dict[str, Any],
+        signal: SignalDict,
         **ctx: Any,
     ) -> ExecutorResult:
         """Place a MKT order to enter a position on IB.
