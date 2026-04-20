@@ -63,7 +63,7 @@ def load_validated_symbols_for_ib() -> dict[str, str]:
         Dict mapping symbol -> timeframe (e.g., {"AAPL": "5m", "BTC-USD": "4h"}).
     """
     from src.config import get_config
-    from src.core.symbol_registry import is_crypto, is_crypto_futures
+    from src.core.asset_class import AssetClass
 
     symbols = load_validated_symbols()
     total = len(symbols)
@@ -72,7 +72,7 @@ def load_validated_symbols_for_ib() -> dict[str, str]:
     cfg = get_config()
     pos_limits = cfg.positions
     if pos_limits.max_crypto <= 0 and pos_limits.max_crypto_weekend <= 0:
-        crypto_syms = [s for s in symbols if is_crypto(s) or is_crypto_futures(s)]
+        crypto_syms = [s for s in symbols if AssetClass.for_symbol(s).is_crypto_like]
         for s in crypto_syms:
             del symbols[s]
         if crypto_syms:

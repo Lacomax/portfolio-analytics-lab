@@ -35,7 +35,8 @@ from datetime import UTC, datetime
 import numpy as np
 import pandas as pd
 
-from src.core.symbol_registry import get_all_forex_symbols, is_forex
+from src.core.asset_class import AssetClass
+from src.core.symbol_registry import get_all_forex_symbols
 from src.signals.macro_scorer import _fetch_ticker_data, _rolling_zscore
 
 logger = logging.getLogger(__name__)
@@ -187,7 +188,7 @@ class CarryScorer:
 
     def get_carry_score(self, symbol: str) -> float:
         """Return carry+momentum score for a forex symbol. Non-forex returns 0.0."""
-        if not is_forex(symbol):
+        if AssetClass.for_symbol(symbol) is not AssetClass.FOREX:
             return 0.0
 
         with self._lock:

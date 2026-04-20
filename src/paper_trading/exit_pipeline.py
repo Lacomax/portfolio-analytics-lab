@@ -49,10 +49,7 @@ from src.core import (
     evaluate_exit,
 )
 from src.core.asset_class import AssetClass
-from src.core.symbol_registry import (
-    get_price_in_usd,
-    is_futures,
-)
+from src.core.symbol_registry import get_price_in_usd
 from src.utils.automation import get_adaptive_atr_multiplier
 from src.utils.notification_queue import (
     add_exit_notification,
@@ -1152,8 +1149,12 @@ class ExitPipeline:
 
             for symbol, position in list(portfolio.positions.items()):
                 try:
-                    # Auto-roll futures positions before expiry
-                    if is_futures(symbol) and position.contract_month:
+                    # Auto-roll futures positions before expiry (crypto + other futures)
+                    _is_future = AssetClass.for_symbol(symbol) in (
+                        AssetClass.FUTURES,
+                        AssetClass.CRYPTO_FUTURES,
+                    )
+                    if _is_future and position.contract_month:
                         from src.core.futures_roll import should_roll
                         from src.core.symbol_registry import get_contract_spec
 

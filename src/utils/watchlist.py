@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from src.core.symbol_registry import is_crypto
+from src.core.asset_class import AssetClass
 from src.utils.file_io import safe_read_json
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,7 @@ def load_validated_symbols(
     symbols: dict[str, str] = {}
     for key, timeframe in _WATCHLIST_KEYS:
         for sym in data.get(key, []):
-            if skip_crypto and is_crypto(sym):
+            if skip_crypto and AssetClass.for_symbol(sym) is AssetClass.CRYPTO:
                 continue
             symbols[sym] = timeframe
     return symbols
