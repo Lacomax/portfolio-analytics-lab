@@ -60,10 +60,8 @@ except ImportError:
 # Core imports
 from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
-from src.core import (
-    TradingConfig,
-    is_crypto,
-)
+from src.core import TradingConfig
+from src.core.asset_class import AssetClass
 from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
 
 # Paper trading module imports
@@ -901,12 +899,8 @@ class PaperTraderV4:
 
     def _is_market_open_for_close(self, symbol: str) -> bool:
         """Check if the market is open for a symbol (derivatives always True)."""
-        from src.core.symbol_registry import is_cfd_index
-        from src.core.symbol_registry import is_crypto as _is_crypto
-        from src.core.symbol_registry import is_forex as _is_forex
-        from src.core.symbol_registry import is_futures as _is_futures
-
-        if _is_crypto(symbol) or _is_futures(symbol) or _is_forex(symbol) or is_cfd_index(symbol):
+        asset_class = AssetClass.for_symbol(symbol)
+        if asset_class.is_crypto_like or asset_class.is_derivative:
             return True
         return bool(self.calendar.is_market_open(symbol))
 
@@ -1277,7 +1271,7 @@ class PaperTraderV4:
                             # Resolve sizing flags (HYBRID uses sentinel strings)
                             smart_flag = pcfg["smart"]
                             carver_flag = pcfg["carver"]
-                            crypto = is_crypto(symbol)
+                            crypto = AssetClass.for_symbol(symbol) is AssetClass.CRYPTO
                             use_smart = smart_flag is True or (smart_flag == "crypto" and crypto)
                             use_carver = carver_flag is True or (
                                 carver_flag == "stock" and not crypto
