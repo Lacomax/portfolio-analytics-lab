@@ -12,7 +12,6 @@ Verifies:
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -143,9 +142,14 @@ def test_get_ib_positions_filters_zero_shares():
 # ---------------------------------------------------------------------------
 
 
-def test_write_heartbeat_includes_ib_positions(tmp_path: Path):
-    """StateManager.write_heartbeat() includes ib_executor positions in JSON."""
+def test_write_heartbeat_includes_ib_positions(tmp_path: Path, monkeypatch):
+    """StateManager.write_heartbeat() includes ib_executor positions (via StateStore)."""
     from src.paper_trading.state_manager import StateManager
+    from src.persistence.store import StateStore
+    from src.utils import heartbeats as hb_mod
+
+    # Redirect heartbeats StateStore to tmp_path.
+    monkeypatch.setattr(hb_mod, "_STORE", StateStore(tmp_path / "state"))
 
     sm = StateManager(
         state_file=tmp_path / "state.json",
@@ -163,7 +167,8 @@ def test_write_heartbeat_includes_ib_positions(tmp_path: Path):
 
     sm.write_heartbeat(status="running", portfolios={}, ib_executor=ib_exec)
 
-    hb = json.loads((tmp_path / "heartbeat.json").read_text(encoding="utf-8"))
+    hb = hb_mod.read_heartbeat("paper_v4")
+    assert hb is not None
     assert "ib_executor" in hb
     assert hb["ib_executor"]["connected"] is True
     assert len(hb["ib_executor"]["positions"]) == 1
@@ -176,42 +181,38 @@ def test_write_heartbeat_includes_ib_positions(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 
-def test_check_ib_v4_heartbeat_returns_positions(tmp_path: Path):
+def test_check_ib_v4_heartbeat_returns_positions(tmp_path: Path, monkeypatch):
     """_check_ib_v4_heartbeat includes positions list in returned dict.
 
-    Tests the real method by writing a heartbeat file and patching the path.
+    Writes via the heartbeats module so check_ib_heartbeat reads the
+    StateStore payload (post-migration).
     """
     import telegram_daemon
+    from src.persistence.store import StateStore
+    from src.utils import heartbeats as hb_mod
 
-    # Write a valid heartbeat file
-    hb_data = {
-        "daemon": "paper_trader_v4",
-        "status": "running",
-        "timestamp": datetime.now(tz=UTC).isoformat(),
-        "ib_executor": {
-            "connected": True,
-            "dry_run": False,
-            "positions": [
-                {"symbol": "GLEN", "shares": 100, "unrealized_pnl": 30},
-                {"symbol": "MYM", "shares": 2, "unrealized_pnl": 400},
-            ],
+    monkeypatch.setattr(hb_mod, "_STORE", StateStore(tmp_path / "state"))
+
+    hb_mod.write_heartbeat(
+        "paper_v4",
+        {
+            "daemon": "paper_trader_v4",
+            "status": "running",
+            "timestamp": datetime.now(tz=UTC).isoformat(),
+            "ib_executor": {
+                "connected": True,
+                "dry_run": False,
+                "positions": [
+                    {"symbol": "GLEN", "shares": 100, "unrealized_pnl": 30},
+                    {"symbol": "MYM", "shares": 2, "unrealized_pnl": 400},
+                ],
+            },
         },
-    }
-    hb_path = tmp_path / "data" / "heartbeat_v4.json"
-    hb_path.parent.mkdir(parents=True, exist_ok=True)
-    hb_path.write_text(json.dumps(hb_data), encoding="utf-8")
+    )
 
-    # Create a real bot instance with mocked init
     bot = MagicMock(spec=telegram_daemon.TradingTelegramBot)
-    # Call the unbound method with tmp_path as __file__ parent
     original_method = telegram_daemon.TradingTelegramBot._check_ib_v4_heartbeat
-
-    # Patch Path(__file__) to resolve to tmp_path
-    with patch(
-        "telegram_daemon.Path",
-        side_effect=lambda x: tmp_path / Path(x).name if x == telegram_daemon.__file__ else Path(x),
-    ):
-        connected, info = original_method(bot)
+    connected, info = original_method(bot)
 
     assert connected is True
     assert info is not None
@@ -678,36 +679,34 @@ def test_process_ib_close_requests(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 
-def test_ib_heartbeat_stale_returns_dict(tmp_path: Path):
+def test_ib_heartbeat_stale_returns_dict(tmp_path: Path, monkeypatch):
     """Stale heartbeat preserves last-known positions/account for display."""
-    # Write a heartbeat that is 10 minutes old (stale)
     from datetime import timedelta
 
     import telegram_daemon
+    from src.persistence.store import StateStore
+    from src.utils import heartbeats as hb_mod
 
-    hb_data = {
-        "daemon": "paper_trader_v4",
-        "status": "running",
-        "timestamp": (datetime.now(tz=UTC) - timedelta(minutes=10)).isoformat(),
-        "ib_executor": {
-            "connected": True,
-            "dry_run": False,
-            "positions": [{"symbol": "GLEN", "shares": 100, "unrealized_pnl": 30}],
-            "account": {"gross_position_value": 5000},
+    monkeypatch.setattr(hb_mod, "_STORE", StateStore(tmp_path / "state"))
+
+    hb_mod.write_heartbeat(
+        "paper_v4",
+        {
+            "daemon": "paper_trader_v4",
+            "status": "running",
+            "timestamp": (datetime.now(tz=UTC) - timedelta(minutes=10)).isoformat(),
+            "ib_executor": {
+                "connected": True,
+                "dry_run": False,
+                "positions": [{"symbol": "GLEN", "shares": 100, "unrealized_pnl": 30}],
+                "account": {"gross_position_value": 5000},
+            },
         },
-    }
-    hb_path = tmp_path / "data" / "heartbeat_v4.json"
-    hb_path.parent.mkdir(parents=True, exist_ok=True)
-    hb_path.write_text(json.dumps(hb_data), encoding="utf-8")
+    )
 
     bot = MagicMock(spec=telegram_daemon.TradingTelegramBot)
     original_method = telegram_daemon.TradingTelegramBot._check_ib_v4_heartbeat
-
-    with patch(
-        "telegram_daemon.Path",
-        side_effect=lambda x: tmp_path / Path(x).name if x == telegram_daemon.__file__ else Path(x),
-    ):
-        connected, info = original_method(bot)
+    connected, info = original_method(bot)
 
     assert connected is False
     assert info is not None
@@ -719,29 +718,28 @@ def test_ib_heartbeat_stale_returns_dict(tmp_path: Path):
     assert info["account"]["gross_position_value"] == 5000
 
 
-def test_ib_heartbeat_stale_no_ib_returns_none(tmp_path: Path):
+def test_ib_heartbeat_stale_no_ib_returns_none(tmp_path: Path, monkeypatch):
     """Stale heartbeat without ib_executor returns (False, None)."""
     from datetime import timedelta
 
     import telegram_daemon
+    from src.persistence.store import StateStore
+    from src.utils import heartbeats as hb_mod
 
-    hb_data = {
-        "daemon": "paper_trader_v4",
-        "status": "running",
-        "timestamp": (datetime.now(tz=UTC) - timedelta(minutes=10)).isoformat(),
-    }
-    hb_path = tmp_path / "data" / "heartbeat_v4.json"
-    hb_path.parent.mkdir(parents=True, exist_ok=True)
-    hb_path.write_text(json.dumps(hb_data), encoding="utf-8")
+    monkeypatch.setattr(hb_mod, "_STORE", StateStore(tmp_path / "state"))
+
+    hb_mod.write_heartbeat(
+        "paper_v4",
+        {
+            "daemon": "paper_trader_v4",
+            "status": "running",
+            "timestamp": (datetime.now(tz=UTC) - timedelta(minutes=10)).isoformat(),
+        },
+    )
 
     bot = MagicMock(spec=telegram_daemon.TradingTelegramBot)
     original_method = telegram_daemon.TradingTelegramBot._check_ib_v4_heartbeat
-
-    with patch(
-        "telegram_daemon.Path",
-        side_effect=lambda x: tmp_path / Path(x).name if x == telegram_daemon.__file__ else Path(x),
-    ):
-        connected, info = original_method(bot)
+    connected, info = original_method(bot)
 
     assert connected is False
     assert info is None

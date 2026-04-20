@@ -556,8 +556,7 @@ class TradingTelegramBot:
         """
         from src.utils.ib_status import check_ib_heartbeat
 
-        hb_path = Path(__file__).parent / "data" / "heartbeat_v4.json"
-        ib = check_ib_heartbeat(hb_path)
+        ib = check_ib_heartbeat()
         if not ib.configured:
             return False, None
         # Map status to legacy "running" string for backward compat
@@ -1812,17 +1811,19 @@ class TradingTelegramBot:
         await _scheduler.send_startup_status(context, self)
 
     def _update_heartbeat(self, status: str = "running") -> None:
-        """Update heartbeat file so watchdog knows daemon is alive."""
+        """Update heartbeat entry so watchdog knows daemon is alive."""
         try:
-            heartbeat_file = Path(__file__).parent / "data" / "heartbeat_telegram.json"
-            heartbeat_file.parent.mkdir(parents=True, exist_ok=True)
-            data = {
-                "timestamp": datetime.now(tz=UTC).isoformat(),
-                "status": status,
-                "daemon": "telegram_daemon",
-                "pid": os.getpid(),
-            }
-            atomic_write_json(heartbeat_file, data)
+            from src.utils.heartbeats import write_heartbeat
+
+            write_heartbeat(
+                "telegram",
+                {
+                    "timestamp": datetime.now(tz=UTC).isoformat(),
+                    "status": status,
+                    "daemon": "telegram_daemon",
+                    "pid": os.getpid(),
+                },
+            )
         except Exception as e:
             logger.debug(f"Failed to update heartbeat: {e}")
 
@@ -1917,8 +1918,9 @@ class TradingTelegramBot:
 
 def _print_status() -> None:
     """Show Telegram daemon status and exit (no polling started)."""
+    from src.utils.heartbeats import read_heartbeat
+
     base_dir = Path(__file__).parent / "data"
-    hb_file = base_dir / "heartbeat_telegram.json"
 
     print("=" * 50)
     print("TELEGRAM DAEMON V4 — STATUS")
@@ -1931,10 +1933,9 @@ def _print_status() -> None:
     print(f"  Chat ID configured: {'Yes' if chat_id else 'NO (missing TELEGRAM_CHAT_ID)'}")
 
     # Heartbeat
-    if hb_file.exists():
+    hb = read_heartbeat("telegram")
+    if hb is not None:
         try:
-            with hb_file.open(encoding="utf-8") as f:
-                hb = json.load(f)
             ts = hb.get("timestamp", "")
             pid = hb.get("pid", "?")
             status = hb.get("status", "?")

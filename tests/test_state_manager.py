@@ -774,12 +774,26 @@ class TestRotateDecisionsFile:
 
 
 class TestWriteHeartbeat:
-    def test_heartbeat_creation(self, sm: StateManager, portfolios: dict, state_paths: dict):
-        """Heartbeat file is created with correct structure."""
+    @pytest.fixture(autouse=True)
+    def _isolate_heartbeats(self, tmp_path: Path, monkeypatch):
+        """Point the heartbeats StateStore at tmp_path."""
+        from src.persistence.store import StateStore
+        from src.utils import heartbeats as hb_mod
+
+        monkeypatch.setattr(hb_mod, "_STORE", StateStore(tmp_path / "state"))
+
+    def _read_hb(self) -> dict:
+        from src.utils.heartbeats import read_heartbeat
+
+        hb = read_heartbeat("paper_v4")
+        assert hb is not None
+        return hb
+
+    def test_heartbeat_creation(self, sm: StateManager, portfolios: dict):
+        """Heartbeat entry is created with correct structure."""
         sm.write_heartbeat("running", portfolios)
 
-        assert state_paths["heartbeat_file"].exists()
-        data = json.loads(state_paths["heartbeat_file"].read_text(encoding="utf-8"))
+        data = self._read_hb()
         assert data["daemon"] == "paper_trader_v4"
         assert data["status"] == "running"
         assert "timestamp" in data
@@ -788,7 +802,7 @@ class TestWriteHeartbeat:
         assert data["conservative"]["positions"] == 0
         assert data["conservative"]["equity"] == 10000.0
 
-    def test_heartbeat_with_positions(self, sm: StateManager, portfolios: dict, state_paths: dict):
+    def test_heartbeat_with_positions(self, sm: StateManager, portfolios: dict):
         """Heartbeat includes position counts."""
         portfolios["conservative"].positions["AAPL"] = Position(
             symbol="AAPL",
@@ -803,33 +817,33 @@ class TestWriteHeartbeat:
 
         sm.write_heartbeat("running", portfolios)
 
-        data = json.loads(state_paths["heartbeat_file"].read_text(encoding="utf-8"))
+        data = self._read_hb()
         assert data["conservative"]["positions"] == 1
 
-    def test_heartbeat_ib_configured_preserves_prior_data(
-        self, sm: StateManager, portfolios: dict, state_paths: dict
-    ):
+    def test_heartbeat_ib_configured_preserves_prior_data(self, sm: StateManager, portfolios: dict):
         """When ib_configured=True but no executor, preserve prior heartbeat IB data."""
-        # Write initial heartbeat with IB data (simulating a connected state)
-        hb_file = state_paths["heartbeat_file"]
+        from src.utils.heartbeats import write_heartbeat
+
         prior_ib = {
             "connected": True,
             "dry_run": False,
             "positions": [{"symbol": "ES", "shares": 1, "unrealized_pnl": 100.0}],
             "account": {"gross_position_value": 5200.0, "net_liquidation": 125000.0},
         }
-        prior_data = {
-            "daemon": "paper_trader_v4",
-            "status": "running",
-            "timestamp": datetime.now(tz=UTC).isoformat(),
-            "ib_executor": prior_ib,
-        }
-        hb_file.write_text(json.dumps(prior_data), encoding="utf-8")
+        write_heartbeat(
+            "paper_v4",
+            {
+                "daemon": "paper_trader_v4",
+                "status": "running",
+                "timestamp": datetime.now(tz=UTC).isoformat(),
+                "ib_executor": prior_ib,
+            },
+        )
 
         # Now write heartbeat with ib_configured=True but no executor (disconnected)
         sm.write_heartbeat("running", portfolios, ib_configured=True)
 
-        data = json.loads(hb_file.read_text(encoding="utf-8"))
+        data = self._read_hb()
         assert "ib_executor" in data
         assert data["ib_executor"]["connected"] is False
         # Prior positions and account preserved
@@ -837,13 +851,11 @@ class TestWriteHeartbeat:
         assert data["ib_executor"]["positions"][0]["symbol"] == "ES"
         assert data["ib_executor"]["account"]["gross_position_value"] == 5200.0
 
-    def test_heartbeat_ib_configured_no_prior_heartbeat(
-        self, sm: StateManager, portfolios: dict, state_paths: dict
-    ):
+    def test_heartbeat_ib_configured_no_prior_heartbeat(self, sm: StateManager, portfolios: dict):
         """When ib_configured=True, no prior heartbeat exists — returns empty."""
         sm.write_heartbeat("running", portfolios, ib_configured=True)
 
-        data = json.loads(state_paths["heartbeat_file"].read_text(encoding="utf-8"))
+        data = self._read_hb()
         assert "ib_executor" in data
         assert data["ib_executor"]["connected"] is False
         assert data["ib_executor"]["positions"] == []

@@ -31,7 +31,7 @@ from typing import Any
 
 PROJECT_ROOT = Path(__file__).parent.parent
 
-from src.utils.file_io import safe_read_json, safe_write_json
+from src.utils.file_io import safe_read_json
 
 DATA_DIR = PROJECT_ROOT / "data"
 STATE_FILE = DATA_DIR / "paper_trading_v4.json"
@@ -395,7 +395,7 @@ def collect_data() -> dict:
     # Extract IB data from heartbeat (shared module — single source of truth)
     from src.utils.ib_status import check_ib_heartbeat
 
-    ib_hb = check_ib_heartbeat(V4_HEARTBEAT_FILE)
+    ib_hb = check_ib_heartbeat()
 
     ib_positions: list[dict] = []
 
@@ -742,19 +742,23 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
 
 def _heartbeat_loop(port: int) -> None:
-    """Write heartbeat file every 30s so daemon_watchdog can detect us."""
+    """Write heartbeat entry every 30s so daemon_watchdog can detect us."""
     import os
+
+    from src.utils.heartbeats import write_heartbeat
 
     while True:
         try:
-            data = {
-                "daemon": "dashboard",
-                "status": "running",
-                "timestamp": datetime.now(tz=UTC).isoformat(),
-                "pid": os.getpid(),
-                "port": port,
-            }
-            safe_write_json(str(HEARTBEAT_FILE), data)
+            write_heartbeat(
+                "dashboard",
+                {
+                    "daemon": "dashboard",
+                    "status": "running",
+                    "timestamp": datetime.now(tz=UTC).isoformat(),
+                    "pid": os.getpid(),
+                    "port": port,
+                },
+            )
         except Exception:
             logging.getLogger(__name__).debug("Failed to write dashboard heartbeat", exc_info=True)
         time.sleep(30)
@@ -783,9 +787,11 @@ def main():
     except KeyboardInterrupt:
         print("\nShutting down...")
         server.server_close()
-        # Clean up heartbeat file
+        # Clean up heartbeat entry
         try:
-            HEARTBEAT_FILE.unlink(missing_ok=True)
+            from src.utils.heartbeats import delete_heartbeat
+
+            delete_heartbeat("dashboard")
         except Exception:
             pass
 

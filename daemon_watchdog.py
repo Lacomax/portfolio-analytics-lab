@@ -97,11 +97,47 @@ CHECK_INTERVAL = _watchdog_cfg["check_interval"]
 
 # Heartbeat monitoring
 HEARTBEAT_TIMEOUT = _watchdog_cfg["heartbeat_timeout"]  # From config.yaml, default 2 minutes
-HEARTBEAT_FILES = {
-    "paper_trader_v4": Path(__file__).parent / "data" / "heartbeat_v4.json",
-    "telegram_daemon": Path(__file__).parent / "data" / "heartbeat_telegram.json",
-    "dashboard": Path(__file__).parent / "data" / "heartbeat_dashboard.json",
+
+# Daemon name -> heartbeat producer (for src.utils.heartbeats). Paths are
+# derived at call time via heartbeat_path() so they track the StateStore root.
+_HEARTBEAT_PRODUCERS = {
+    "paper_trader_v4": "paper_v4",
+    "telegram_daemon": "telegram",
+    "dashboard": "dashboard",
 }
+
+
+def _heartbeat_path_for(daemon: str) -> Path | None:
+    """Resolve the StateStore-backed heartbeat file path for ``daemon``."""
+    producer = _HEARTBEAT_PRODUCERS.get(daemon)
+    if producer is None:
+        return None
+    from src.utils.heartbeats import heartbeat_path
+
+    return heartbeat_path(producer)
+
+
+class _HeartbeatFiles:
+    """Dict-like view over StateStore-backed heartbeat paths (back-compat shim)."""
+
+    def __contains__(self, daemon: str) -> bool:
+        return daemon in _HEARTBEAT_PRODUCERS
+
+    def get(self, daemon: str, default: Path | None = None) -> Path | None:
+        path = _heartbeat_path_for(daemon)
+        return path if path is not None else default
+
+    def __getitem__(self, daemon: str) -> Path:
+        path = _heartbeat_path_for(daemon)
+        if path is None:
+            raise KeyError(daemon)
+        return path
+
+    def items(self) -> list[tuple[str, Path]]:
+        return [(d, p) for d in _HEARTBEAT_PRODUCERS if (p := _heartbeat_path_for(d)) is not None]
+
+
+HEARTBEAT_FILES = _HeartbeatFiles()
 
 # Kill switch file
 KILL_SWITCH_FILE = Path(__file__).parent / "STOP_TRADING"

@@ -1,8 +1,9 @@
 """Shared IB heartbeat status reader — single source of truth.
 
-Centralizes the logic for reading ``data/heartbeat_v4.json`` and
-determining the IB executor status. Previously duplicated in
-``telegram_daemon.py`` and ``scripts/serve_dashboard.py``.
+Centralizes the logic for reading the paper-trader heartbeat (now under
+``heartbeat/paper_v4`` in StateStore) and determining the IB executor
+status. Previously duplicated in ``telegram_daemon.py`` and
+``scripts/serve_dashboard.py``.
 """
 
 from __future__ import annotations
@@ -10,10 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
 
@@ -56,15 +54,12 @@ class IbHeartbeatStatus:
 
 
 def check_ib_heartbeat(
-    heartbeat_path: Path,
     stale_threshold: int = STALE_THRESHOLD_SECS,
 ) -> IbHeartbeatStatus:
-    """Read heartbeat_v4.json and determine IB status.
+    """Read the paper-trader heartbeat via StateStore and derive IB status.
 
     Parameters
     ----------
-    heartbeat_path:
-        Path to ``heartbeat_v4.json``.
     stale_threshold:
         Seconds after which heartbeat is considered stale. Default 300.
 
@@ -73,13 +68,10 @@ def check_ib_heartbeat(
     IbHeartbeatStatus
         Immutable status snapshot.
     """
-    if not heartbeat_path.exists():
-        return IbHeartbeatStatus()
-
     try:
-        from src.utils.file_io import safe_read_json
+        from src.utils.heartbeats import read_heartbeat
 
-        hb_data = safe_read_json(heartbeat_path)
+        hb_data = read_heartbeat("paper_v4")
         if hb_data is None:
             return IbHeartbeatStatus()
     except Exception as exc:
