@@ -32,7 +32,18 @@ from src.paper_trading.constants import (
     CURRENT_SCHEMA_VERSION,
     FILE_LOCK_TIMEOUT,
 )
+from src.persistence.store import StateStore
 from src.utils.file_io import append_jsonl, atomic_write_json
+
+# StateStore namespace for portfolio state (Task #9 C1: shadow write).
+# Legacy atomic_write_json to self.state_file remains primary; this adds a
+# parallel write to data/state/portfolio/v4.json. Readers still use the
+# legacy path — switchover happens in C2-C4 per
+# docs/plans/2026-04-20-portfolio-statestore-migration.md.
+_PORTFOLIO_STORE = StateStore()
+_PORTFOLIO_NAMESPACE = "portfolio"
+_PORTFOLIO_KEY = "v4"
+_PORTFOLIO_SCHEMA_VERSION = 1
 
 if TYPE_CHECKING:
     import threading
@@ -517,6 +528,20 @@ class StateManager:
                         pass
 
             atomic_write_json(str(self.state_file), state)
+
+        # Task #9 C1: parallel shadow write to StateStore. Legacy file
+        # above remains primary until readers migrate in C2-C4. Failures
+        # here are logged but must NEVER break the save — the legacy file
+        # already holds authoritative state.
+        try:
+            _PORTFOLIO_STORE.write(
+                _PORTFOLIO_NAMESPACE,
+                _PORTFOLIO_KEY,
+                state,
+                schema_version=_PORTFOLIO_SCHEMA_VERSION,
+            )
+        except Exception as e:
+            self._logger.warning("StateStore shadow write failed (legacy save succeeded): %s", e)
 
     # =========================================================================
     # SIGNALS & DECISIONS

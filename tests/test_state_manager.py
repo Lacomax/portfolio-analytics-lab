@@ -701,6 +701,47 @@ class TestSaveState:
         assert result is True
         assert call_count == 2
 
+    def test_save_also_writes_to_statestore_shadow(
+        self,
+        sm: StateManager,
+        portfolios: dict,
+        state_paths: dict,
+        tmp_path: Path,
+        monkeypatch,
+    ):
+        """Task #9 C1: save writes both the legacy file AND a StateStore shadow.
+
+        Legacy file remains the authoritative source for readers; StateStore
+        is a parallel shadow that C2-C4 will flip readers over to.
+        """
+        from src.persistence import store as store_mod
+        from src.persistence.store import StateStore
+
+        monkeypatch.setattr(store_mod, "_DEFAULT_ROOT", tmp_path / "state")
+        # State manager captures the store at import time — rebuild after patch
+        monkeypatch.setattr("src.paper_trading.state_manager._PORTFOLIO_STORE", StateStore())
+
+        portfolios["conservative"].cash = 7777.0
+        sm.save_state(
+            portfolios=portfolios,
+            scan_count=3,
+            current_regime="BULL",
+            crypto_regime="UNKNOWN",
+            current_vix=17.0,
+            last_scan_time=datetime.now(),
+        )
+
+        # Legacy primary write
+        assert state_paths["state_file"].exists()
+        legacy = json.loads(state_paths["state_file"].read_text(encoding="utf-8"))
+        assert legacy["portfolios"]["conservative"]["cash"] == 7777.0
+
+        # StateStore shadow write
+        shadow = StateStore().read("portfolio", "v4", schema_version=1)
+        assert shadow is not None
+        assert shadow["portfolios"]["conservative"]["cash"] == 7777.0
+        assert shadow["metadata"]["scan_count"] == 3
+
 
 # =============================================================================
 # _validate_portfolio_integrity
