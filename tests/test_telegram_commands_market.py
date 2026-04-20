@@ -26,6 +26,15 @@ def mock_async_read_json(mock_telegram_daemon):
     return mock_telegram_daemon
 
 
+@pytest.fixture(autouse=True)
+def _isolate_signals_store(tmp_path, monkeypatch):
+    """Redirect StateStore default root to tmp_path so /signals doesn't read
+    production-scan data that would leak between test cases."""
+    from src.persistence import store as store_mod
+
+    monkeypatch.setattr(store_mod, "_DEFAULT_ROOT", tmp_path / "state")
+
+
 SAMPLE_SIGNALS_DATA = {
     "timestamp": "2026-02-14T15:30:00",
     "regime": "BULL",
@@ -137,13 +146,20 @@ SAMPLE_STATE = {
 # ===========================================================================
 
 
+def _seed_signals(data: dict) -> None:
+    """Write a signals payload to StateStore (replaces legacy file-based fixture)."""
+    from src.persistence.store import StateStore
+
+    StateStore().write("signals", "v4", data, schema_version=1)
+
+
 @pytest.mark.asyncio
 async def test_cmd_signals_success(mock_update, mock_context, mock_bot, mock_async_read_json):
     """cmd_signals with valid signals data should display formatted output."""
     from src.telegram.commands_market import cmd_signals
 
-    # First call returns signals, second call returns state
-    mock_async_read_json.side_effect = [SAMPLE_SIGNALS_DATA, SAMPLE_STATE]
+    _seed_signals(SAMPLE_SIGNALS_DATA)
+    mock_async_read_json.return_value = SAMPLE_STATE
 
     # Mock _get_market_state_for_signal to return OPEN for all markets
     # (otherwise US section is hidden when test runs outside US market hours)
@@ -180,7 +196,8 @@ async def test_cmd_signals_with_positions(
     """cmd_signals should show position flags for held symbols."""
     from src.telegram.commands_market import cmd_signals
 
-    mock_async_read_json.side_effect = [SAMPLE_SIGNALS_DATA, SAMPLE_STATE]
+    _seed_signals(SAMPLE_SIGNALS_DATA)
+    mock_async_read_json.return_value = SAMPLE_STATE
 
     # Mock _get_market_state_for_signal to return OPEN for all markets
     with patch(
@@ -228,7 +245,8 @@ async def test_cmd_signals_closed_market_hidden(
         ],
     }
 
-    mock_async_read_json.side_effect = [europe_only_signals, SAMPLE_STATE]
+    _seed_signals(europe_only_signals)
+    mock_async_read_json.return_value = SAMPLE_STATE
 
     with patch(
         "src.telegram.commands_market._get_market_state_for_signal",
@@ -250,7 +268,8 @@ async def test_cmd_signals_fomc_warning(mock_update, mock_context, mock_bot, moc
     cal = mock_bot._get_trading_calendar()
     cal.is_fomc_day = MagicMock(return_value=True)
 
-    mock_async_read_json.side_effect = [SAMPLE_SIGNALS_DATA, SAMPLE_STATE]
+    _seed_signals(SAMPLE_SIGNALS_DATA)
+    mock_async_read_json.return_value = SAMPLE_STATE
 
     await cmd_signals(mock_update, mock_context, mock_bot)
 

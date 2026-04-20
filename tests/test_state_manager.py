@@ -868,8 +868,13 @@ class TestWriteHeartbeat:
 
 
 class TestSignalsAndDecisions:
-    def test_save_signals(self, sm: StateManager, state_paths: dict):
-        """Signals are saved to JSON file."""
+    def test_save_signals(self, sm: StateManager, tmp_path: Path, monkeypatch):
+        """Signals are saved via StateStore (signals/v4)."""
+        from src.persistence import store as store_mod
+        from src.persistence.store import StateStore
+
+        monkeypatch.setattr(store_mod, "_DEFAULT_ROOT", tmp_path / "state")
+
         signals = [
             {"symbol": "AAPL", "score": 55, "direction": "LONG"},
             {"symbol": "BTC-USD", "score": 60, "direction": "STRONG_LONG"},
@@ -883,8 +888,8 @@ class TestSignalsAndDecisions:
             total_scanned=79,
         )
 
-        assert state_paths["signals_file"].exists()
-        data = json.loads(state_paths["signals_file"].read_text(encoding="utf-8"))
+        data = StateStore().read("signals", "v4", schema_version=1)
+        assert data is not None
         assert data["scan_count"] == 5
         assert len(data["signals"]) == 2
 

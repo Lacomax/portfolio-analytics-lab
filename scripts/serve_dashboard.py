@@ -386,8 +386,14 @@ def _count_consecutive_losses(trades: list[dict[str, Any]]) -> int:
 
 def collect_data() -> dict:
     """Read all JSON files and aggregate into a single dict for the API."""
+    from src.persistence.store import StateStore
+
     state = load_json(STATE_FILE)
-    signals = load_json(SIGNALS_FILE)
+
+    # Signals live in StateStore signals/v4; fall back to legacy path on miss.
+    signals = StateStore().read("signals", "v4", schema_version=1)
+    if signals is None:
+        signals = load_json(SIGNALS_FILE)
 
     portfolios = state.get("portfolios", state)
     metadata = state.get("metadata", {})

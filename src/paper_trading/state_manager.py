@@ -32,7 +32,7 @@ from src.paper_trading.constants import (
     CURRENT_SCHEMA_VERSION,
     FILE_LOCK_TIMEOUT,
 )
-from src.utils.file_io import append_jsonl, atomic_write_json, safe_write_json
+from src.utils.file_io import append_jsonl, atomic_write_json
 
 if TYPE_CHECKING:
     import threading
@@ -531,7 +531,9 @@ class StateManager:
         current_vix: float,
         total_scanned: int = 0,
     ) -> None:
-        """Save scanned signals to JSON file (v4 separate file)."""
+        """Save scanned signals (StateStore ``signals/v4``)."""
+        from src.persistence.store import StateStore
+
         try:
             data = {
                 "timestamp": datetime.now(tz=UTC).isoformat(),
@@ -542,7 +544,13 @@ class StateManager:
                 "vix": current_vix,
                 "signals": signals,
             }
-            safe_write_json(str(self.signals_file), data)
+            StateStore().write("signals", "v4", data, schema_version=1)
+            # One-shot cleanup of the legacy path on any successful write.
+            if self.signals_file.exists():
+                try:
+                    self.signals_file.unlink()
+                except OSError:
+                    pass
         except Exception as e:
             self._logger.error(f"Error saving signals: {e}")
 

@@ -466,10 +466,25 @@ async def cmd_signals(
     if not await bot._check_rate_limit(update):
         return
     try:
+        from src.persistence.store import StateStore
         from telegram_daemon import async_read_json
 
-        signals_file = Path(__file__).parent.parent.parent / "data" / "v4_signals.json"
-        data = await async_read_json(signals_file)
+        data = StateStore().read("signals", "v4", schema_version=1)
+        # One-shot legacy migration: promote a lingering v4_signals.json only
+        # when the store is still empty. Skipping migration when the store
+        # already has fresh data avoids overwriting it with stale legacy
+        # content.
+        if data is None:
+            legacy = Path(__file__).parent.parent.parent / "data" / "v4_signals.json"
+            if legacy.exists():
+                legacy_data = await async_read_json(legacy)
+                if isinstance(legacy_data, dict):
+                    StateStore().write("signals", "v4", legacy_data, schema_version=1)
+                    data = legacy_data
+                try:
+                    legacy.unlink()
+                except OSError:
+                    pass
 
         if data is None:
             await bot._safe_reply(update, "V4 no ha escaneado aun. Espera al proximo ciclo.")
