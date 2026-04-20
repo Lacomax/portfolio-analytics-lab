@@ -219,3 +219,134 @@ def test_default_max_hold_hours_reasonable(symbol: str) -> None:
     """
     cls = AssetClass.for_symbol(symbol)
     assert 1 <= cls.default_max_hold_hours <= 8760
+
+
+# =============================================================================
+# INVARIANT 6: Commission non-negativity
+# =============================================================================
+
+
+@_SETTINGS
+@given(
+    symbol=_KNOWN_SYMBOLS,
+    shares=st.floats(min_value=0.01, max_value=10000.0, allow_nan=False),
+    price=st.floats(min_value=0.01, max_value=1e6, allow_nan=False),
+)
+def test_commission_never_negative(symbol: str, shares: float, price: float) -> None:
+    """``calculate_commission`` must never return a negative value for any
+    valid (symbol, shares, price) triple. A negative commission would be a
+    P&L injection — catastrophic silent bug.
+    """
+    from src.core.commission import CommissionSchedule, calculate_commission
+
+    schedule = CommissionSchedule.from_production()
+    leveraged_set = frozenset(["TQQQ", "SOXL", "SQQQ"])
+    commission = calculate_commission(shares, price, symbol, schedule, leveraged_set)
+    assert commission >= 0.0, f"Negative commission for {symbol}: {commission}"
+
+
+@_SETTINGS
+@given(
+    symbol=_KNOWN_SYMBOLS,
+    shares=st.floats(min_value=0.01, max_value=10000.0, allow_nan=False),
+    price=st.floats(min_value=0.01, max_value=1e6, allow_nan=False),
+)
+def test_commission_scales_with_size(symbol: str, shares: float, price: float) -> None:
+    """Round-trip commission for 2× shares is never less than for 1× shares.
+    Monotonicity catches bugs where size discounts or rebates invert sign.
+    """
+    from src.core.commission import CommissionSchedule, calculate_commission
+
+    schedule = CommissionSchedule.from_production()
+    leveraged_set = frozenset(["TQQQ", "SOXL", "SQQQ"])
+    comm_1x = calculate_commission(shares, price, symbol, schedule, leveraged_set)
+    comm_2x = calculate_commission(shares * 2, price, symbol, schedule, leveraged_set)
+    assert comm_2x >= comm_1x, (
+        f"{symbol}: comm(2×shares)={comm_2x} < comm(1×shares)={comm_1x} "
+        f"(shares={shares}, price={price})"
+    )
+
+
+# =============================================================================
+# INVARIANT 7: AssetClass classification is deterministic
+# =============================================================================
+
+
+@_SETTINGS
+@given(symbol=_KNOWN_SYMBOLS)
+def test_for_symbol_is_deterministic(symbol: str) -> None:
+    """Calling ``AssetClass.for_symbol`` twice with the same symbol returns
+    the same enum member. Caching or registry mutation would break this.
+    """
+    first = AssetClass.for_symbol(symbol)
+    second = AssetClass.for_symbol(symbol)
+    assert first is second
+
+
+@_SETTINGS
+@given(symbol=_KNOWN_SYMBOLS)
+def test_market_category_roundtrip_through_classify_market(symbol: str) -> None:
+    """``AssetClass.for_symbol(s).market_category`` matches the legacy
+    ``_classify_market`` output. Critical invariant because
+    ``portfolio_exit_overrides.market_overrides`` uses these strings as
+    lookup keys — divergence silently skips all market-level overrides.
+    """
+    from src.core.trading_config import _classify_market
+
+    via_enum = AssetClass.for_symbol(symbol).market_category
+    via_legacy = _classify_market(symbol)
+    assert via_enum == via_legacy
+
+
+# =============================================================================
+# INVARIANT 8: Position sizing respects max_position_pct (CARVER bug detected)
+# =============================================================================
+
+
+@pytest.mark.xfail(
+    reason=(
+        "Hypothesis-found bug (2026-04-20): CARVER sizing formula does not "
+        "apply max_position_pct cap at the end; ATR-based shares can exceed "
+        "equity * max_pct/100 when max_pct is low (e.g., 1%). Reproduces with "
+        "equity=1000, max_pct=1, atr=0.5, entry=1.0 → 13.33 shares ($13.33 "
+        "notional vs $10 cap). Production max_pct=15 masks this. "
+        "Fix: apply min(shares, cap/entry) at calculate_carver_size return. "
+        "Tracked as follow-up; test kept as xfail canary."
+    ),
+    strict=False,
+)
+@_SETTINGS
+@given(
+    equity=st.floats(min_value=1000.0, max_value=1e7, allow_nan=False),
+    max_pct=st.floats(min_value=1.0, max_value=100.0, allow_nan=False),
+    atr=st.floats(min_value=0.01, max_value=50.0, allow_nan=False),
+    entry=st.floats(min_value=1.0, max_value=1e5, allow_nan=False),
+)
+def test_carver_size_never_exceeds_equity_cap(
+    equity: float, max_pct: float, atr: float, entry: float
+) -> None:
+    """CARVER ATR-based sizing must never produce a position whose notional
+    exceeds ``equity * max_pct / 100``. Currently xfail — see decorator.
+    """
+    from src.core.position_sizer import calculate_carver_size
+    from src.core.trading_config import CarverConfig, PositionLimits, TradingConfig
+
+    config = TradingConfig(
+        positions=PositionLimits(max_position_pct=max_pct),
+        carver=CarverConfig(atr_risk_pct=1.0, kelly_default_fraction=0.02),
+    )
+    shares = calculate_carver_size(
+        equity=equity,
+        entry_price=entry,
+        atr=atr,
+        trades_pnl=[],
+        config=config,
+        transition_multiplier=1.0,
+    )
+    notional = shares * entry
+    cap = equity * (max_pct / 100.0)
+    # Allow 0.1% slack for float rounding in sizing formulas
+    assert notional <= cap * 1.001, (
+        f"CARVER notional ${notional:.2f} exceeds cap ${cap:.2f} "
+        f"(equity={equity}, max_pct={max_pct}, atr={atr}, entry={entry}, shares={shares})"
+    )

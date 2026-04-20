@@ -2061,3 +2061,16 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Pattern**: `_queue_ib_close_request` appended without checking if the symbol was already queued. When multiple portfolios exit the same symbol in the same cycle, each appends a separate entry. Combined with `_process_ib_close_requests` re-queue logic that extends (not deduplicates), entries grow unbounded. Production accumulated 23 phantom AAPL entries.
 - **Fix**: Dedup check `if any(r.get("symbol") == symbol for r in existing): return` in both `_queue_ib_close_request` (exit_pipeline.py) and the re-queue path (paper_trader_v4.py).
 - **Rule**: Any IPC file queue that grows by appending MUST dedup against existing entries before writing. Check both the queue path AND the re-queue/retry path.
+
+## 191. CARVER Sizing Misses max_position_pct Cap (v3.132.15 — discovered by Hypothesis)
+
+- **Pattern**: `calculate_carver_size(equity, entry, atr, ...)` computes shares = `risk_amount / atr` + Kelly scaling + transition multiplier, but **does not apply a final `min(shares, equity * max_position_pct / entry)` cap**. When `max_position_pct` is low (1-5% territory tested by CPCV), a low-ATR symbol produces a notional that exceeds the equity cap — silently, because the cap was assumed applied downstream.
+- **Discovery**: `tests/test_property_invariants.py::test_carver_size_never_exceeds_equity_cap` (hypothesis). Falsifying example: equity=1000, max_pct=1%, atr=0.5, entry=1.0 → 13.33 shares ($13.33 notional vs $10 cap). Production max_pct=15% masks this; the bug only bites at CPCV grid corners.
+- **Fix (pending)**: add a final clamp at the end of `calculate_carver_size`:
+  ```python
+  max_notional = equity * (config.positions.max_position_pct / 100.0)
+  max_shares = max_notional / entry_price if entry_price > 0 else shares
+  return min(shares, max_shares)
+  ```
+- **Rule**: ANY sizing function must clamp to `max_position_pct` at the return, not rely on caller enforcement. Kelly/ATR/Carver formulas can produce arbitrarily large shares for low-vol or low-priced instruments.
+- **Also**: kept as a Hypothesis `xfail` canary so re-runs surface regressions.
