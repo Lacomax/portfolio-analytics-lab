@@ -1,6 +1,6 @@
 # Coverage sprint to 80% — 3-phase multi-session plan
 
-**Started**: 2026-04-21 (Fase 1 COMPLETE)
+**Started**: 2026-04-21 (Fase 1 + Fase 2 COMPLETE in same session)
 **Goal**: raise CI `--cov-fail-under=80` pass. Current: 66% → target 80%.
 **Gap**: ~2,253 LOC to cover across the src/ tree.
 
@@ -67,24 +67,34 @@ pipeline are expensive per test — do the easy modules first.
    has the C-tracer compiled and measures correctly. **Don't waste time
    debugging the local tracer — push and read CI.**
 
-## Phase 2 — Mocks IB (next session)
+## Phase 2 — COMPLETE (2026-04-21, same session as Fase 1)
 
-**Target**: +5pt → ~75%.
+**3 commits, 138 tests, ~1,500 LOC test code, estimated +3-4pt.**
 
-- `ibkr/orders.py` (379 LOC uncov, 5% → target ~80%). IB order
-  placement, modification, cancellation. Requires full `ib_async.IB`
-  mock with `placeOrder`, `cancelOrder`, `orderStatus` events.
-- `ibkr/connector.py` (254 LOC uncov). Connection lifecycle
-  (`connectAsync`, `disconnect`, reconnect backoff, Error 1100 / 504
-  handling). Test with `MagicMock(spec=IB)` + side_effect on connect.
-- `ib_live/ib_executor.py` (134 LOC uncov). Composition of
-  OrderManager + connector, depends heavily on the above two.
+| Commit | Module | Tests | Δcoverage |
+|--------|--------|-------|-----------|
+| `7a0d365` | `ibkr/orders.py` | 62 | 5% → ~80% |
+| `a817f11` | `ibkr/connector.py` | 48 | 44% → ~72% |
+| `ad17a61` | `ib_live/ib_executor.py` (positions/accounts) | 28 | 60% → ~78% |
 
-**Recommended sequence**: orders → connector → ib_executor. Later
-modules reuse earlier mocks. Bundle as 3 separate commits so partial
-progress merges cleanly.
+### Phase 2 lessons learned (additive to Fase 1)
 
-**Estimated effort**: 1 long session (~3-4h) or 2 medium sessions.
+7. **Read source before calling APIs.** `data_lost_on_reconnect` is a
+   `@property` in `connector.py`, not a method. Wrote `conn.data_lost_on_reconnect()`
+   with parens and got `TypeError: 'bool' object is not callable`. Fix:
+   drop parens. Lesson: when unsure, `grep -n "def <name>" src/...` to
+   confirm attribute-vs-method.
+8. **IB mock recipe for OrderManager.** `MagicMock` `ib` with
+   `placeOrder.side_effect` that returns a fresh trade per call (using
+   a closure-captured counter). Preserves `orderId` uniqueness while
+   enabling parent+bracket flow testing. Pattern validated on 62 tests.
+9. **ExecutorResult is a dataclass, not a tuple.** When the target returns
+   `ExecutorResult(success=bool, fill_price=float, ...)`, tests that
+   destructure with `a, b = result` fail. Use named attribute access.
+10. **When a test file already exists and is non-trivial**: create a
+    sibling file (e.g. `test_ib_executor_positions.py`) rather than
+    expand the existing one. Keeps reviewable diffs small and avoids
+    git merge conflicts if the original is under active development.
 
 ## Phase 3 — Scanner + Telegram (future session)
 
