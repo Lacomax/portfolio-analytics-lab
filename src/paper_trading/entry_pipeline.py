@@ -51,6 +51,7 @@ from src.core.position_sizer import (
     calculate_cfd_size,
     calculate_forex_size,
     calculate_futures_size,
+    round_shares_to_lot,
 )
 from src.core.symbol_registry import (
     get_cfd_spec,
@@ -58,6 +59,7 @@ from src.core.symbol_registry import (
     get_forex_spec,
     get_fx_rate,
     get_price_in_usd,
+    get_registry,
 )
 from src.paper_trading.constants import (
     MAX_CRYPTO_DYNAMIC_RR,
@@ -1029,6 +1031,30 @@ class EntryPipeline:
                 return False
 
             self._logger.info(f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f}")
+
+        # Round DOWN to exchange lot size. TSE Japan requires lot_size=100
+        # (IB error 461); most other exchanges are lot_size=1 (no-op). Applied
+        # AFTER all equity/cash/cap adjustments so a valid pre-round position
+        # isn't reinflated by later logic.
+        if not is_futures_sym and not is_forex_sym and not is_cfd_sym and not is_spot_crypto:
+            _entry = get_registry().get(symbol)
+            _lot = _entry.lot_size if _entry else 1
+            if _lot > 1:
+                _pre = shares
+                shares = round_shares_to_lot(shares, _lot)
+                if shares == 0:
+                    self._logger.info(
+                        "[%s] %s: SKIP — %.0f shares < lot_size %d (insufficient budget)",
+                        portfolio.name,
+                        symbol,
+                        _pre,
+                        _lot,
+                    )
+                    return False
+                if shares < _pre:
+                    self._logger.debug(
+                        "Rounded %s to lot %d: %.0f → %.0f", symbol, _lot, _pre, shares
+                    )
 
         # Reject positions too small to overcome fees
         position_value = shares * entry_price * multiplier

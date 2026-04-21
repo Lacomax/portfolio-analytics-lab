@@ -318,7 +318,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "4519.T": {
     "name": "Chugai Pharma",
@@ -333,7 +334,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "4661.T": {
     "name": "Oriental Land",
@@ -348,7 +350,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "6098.T": {
     "name": "Recruit",
@@ -363,7 +366,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "6367.T": {
     "name": "Daikin",
@@ -378,7 +382,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "6501.T": {
     "name": "Hitachi",
@@ -393,7 +398,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "6758.T": {
     "name": "Sony",
@@ -408,7 +414,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "6902.T": {
     "name": "Denso",
@@ -423,7 +430,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "6A-FUT": {
     "name": "Australian Dollar",
@@ -577,7 +585,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "7267.T": {
     "name": "Honda",
@@ -592,7 +601,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "7974.T": {
     "name": "Nintendo",
@@ -607,7 +617,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "8035.T": {
     "name": "Tokyo Electron",
@@ -622,7 +633,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "8058.T": {
     "name": "Mitsubishi Corp",
@@ -637,7 +649,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "8306.T": {
     "name": "MUFG",
@@ -652,7 +665,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "9432.T": {
     "name": "NTT",
@@ -667,7 +681,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "9433.T": {
     "name": "KDDI",
@@ -682,7 +697,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "9618.HK": {
     "name": "JD.com",
@@ -727,7 +743,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "9984.T": {
     "name": "SoftBank",
@@ -742,7 +759,8 @@
     "market_hours": "JP",
     "timeframe": "1h",
     "fallback_fx_rate": 0.0067,
-    "exchange_suffix": ".T"
+    "exchange_suffix": ".T",
+    "lot_size": 100
   },
   "9988.HK": {
     "name": "Alibaba",

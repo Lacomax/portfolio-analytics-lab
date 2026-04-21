@@ -54,6 +54,7 @@ class SymbolEntry:
     # Stock-specific
     exchange_suffix: str | None = None
     leveraged_etf: bool = False
+    lot_size: int = 1  # Min share multiple (TSE Japan=100, most exchanges=1)
     # Derivative-specific (futures / forex / CFD)
     multiplier: float | None = None
     margin_per_contract: float | None = None  # USD per contract (futures)
@@ -144,6 +145,7 @@ def _load_registry() -> dict[str, SymbolEntry]:
             fallback_fx_rate=data.get("fallback_fx_rate", 1.0),
             exchange_suffix=data.get("exchange_suffix"),
             leveraged_etf=data.get("leveraged_etf", False),
+            lot_size=data.get("lot_size", 1),
             multiplier=data.get("multiplier"),
             margin_per_contract=data.get("margin"),  # JSON "margin" → field "margin_per_contract"
             margin_pct=data.get("margin_pct"),

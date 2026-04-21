@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **192 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **193 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -270,7 +270,7 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 **2026-04-17**: v3.130.0 — Audit cleanup complete (64/64 findings). IB executor hot-path (`is_connected()` guards, authoritative fill_shares via `trade.orderStatus.filled`, `_last_flatten_result` dict replaces free-text). Plus market_regime cast(pd.Series) + signal_store `_coerce_finite` polish.
 **2026-04-19**: v3.132.x — Config trinity Phase 1a-1c closed (4-file sync reduced to 2: config.yaml + `src/config/dataclasses.py`). `loader.py` bridges, `trading_config.py` re-imports. AssetClass polymorphic enum replaces `is_crypto()`/`is_forex()`/`is_leveraged_etf()` predicates. −1,086 LOC parity tests replaced by 7 Hypothesis property invariants.
 **2026-04-20**: v3.133.0 — StateStore migrations (Tasks #6/#9). 6 of 7 namespaces migrated to `data/state/`: `pause/`, `breakers/`, `cache/`, `heartbeat/`, `ipc_queue/`, `signals/`. Portfolio C1 dual-write only (legacy authoritative). Task #7 signal-scorer decomposition: `IndicatorPipeline` extracted + 4 pure helpers at module level. Task #10: 26 Hypothesis property tests (+3 circuit-breaker invariants). Dead-code sweep: 5 `__main__` demo blocks deleted.
-**Bug prevention**: #192 (StateStore migration without paired autouse fixture → tests write to production `data/state/` — discovered via stale `breakers/test_state.json` and "hace 93583m" Telegram signals staleness, FIXED by paired `_isolate_<ns>_store` autouse fixtures in every migration commit).
+**Bug prevention**: #193 (TSE Japan stocks require `lot_size=100`, IB error 461 — discovered 2026-04-21 via live 7267.T entry failure, FIXED by adding `lot_size` field to SymbolEntry + 18 TSEJ symbols + `round_shares_to_lot` helper in entry pipeline).
 
 ---
 
@@ -369,7 +369,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 ---
 
-## Bug Prevention (Top 15 — full 192-item guide in `docs/BUG_PREVENTION.md`)
+## Bug Prevention (Top 15 — full 193-item guide in `docs/BUG_PREVENTION.md`)
 
 1. **Config sync (2 files)**: config.yaml + src/config/dataclasses.py. Loader bridges; trading_config re-imports (v3.132.5).
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info

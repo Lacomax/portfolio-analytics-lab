@@ -692,3 +692,29 @@ def test_portfolio_heat_is_non_negative(
         assert heat == 0.0
     else:
         assert heat > 0.0
+
+
+# =============================================================================
+# INVARIANT 16: round_shares_to_lot respects exchange lot sizes (bug #193)
+# =============================================================================
+#
+# TSE Japan requires lot_size=100. IB rejects non-multiples with error 461.
+# Property: result is always a multiple of lot_size AND never exceeds input.
+
+
+@_SETTINGS
+@given(
+    shares=st.floats(min_value=0.0, max_value=100_000.0, allow_nan=False, allow_infinity=False),
+    lot_size=st.integers(min_value=1, max_value=1000),
+)
+def test_round_shares_is_multiple_of_lot(shares: float, lot_size: int) -> None:
+    """Output is always a whole multiple of lot_size and <= input."""
+    from src.core.position_sizer import round_shares_to_lot
+
+    result = round_shares_to_lot(shares, lot_size)
+    assert result <= shares  # Never inflates
+    assert result >= 0
+    if lot_size > 1:
+        assert int(result) % lot_size == 0  # Exact multiple
+    else:
+        assert result == shares  # No-op for lot_size=1

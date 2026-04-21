@@ -2100,3 +2100,17 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   ```
   Any StateStore file older than its expected write cadence (heartbeat ~60s, signals/portfolio ~5min) means either the daemon isn't writing OR a test fixture leaked in. Inspect the payload shape — literal `test_*` keys or round-number `peak_equity=10500` values are smoking-gun test artifacts.
 - **Related**: bug #10 (test IPC file isolation — same shape, different vector), Golden Rule #7 (restart after changes).
+
+## 193. TSE Japan Stocks Require lot_size=100 (IB Error 461, v3.133.1 — discovered 2026-04-21 in live paper trading)
+
+- **Pattern**: TSE Japan exchange (TSEJ) rejects stock orders whose share count is not a multiple of 100. `position_sizer` computes shares via ATR/Kelly/CARVER math and rounds to int, but never aligns to the exchange lot size. Paper trader accepts the position (simulated), but `IBExecutor.enter()` on the real market returns IB error 461: `"Order size X is not correct; it should be a multiple of 100"`.
+- **Example**: 7267.T (Honda Motor) under CARVER. Sizer → 176 shares. IB → `Error 461, reqId 45631: BUY 176 7267 TSEJ: Order size 176 is not correct; it should be a multiple of 100`. Paper position stood, IB order cancelled.
+- **Root cause**: (1) `data/symbol_registry.json` had no `lot_size` field; (2) `SymbolEntry` dataclass in `src/core/symbol_registry.py` had no `lot_size` attribute; (3) `src/paper_trading/entry_pipeline.py` applied `int()` casts for stocks but no lot-size rounding. Only `calculate_forex_size` used `lot_size` (for forex-specific pip math, unrelated).
+- **Fix (v3.133.1)**:
+  1. Added `lot_size: int = 1` to `SymbolEntry` + `_load_registry` reads it from JSON.
+  2. Populated `lot_size: 100` on all 18 TSEJ symbols (via JSON round-trip script).
+  3. Added `round_shares_to_lot(shares, lot_size)` helper in `src/core/position_sizer.py` — rounds DOWN, returns 0 when `shares < lot_size`.
+  4. In `entry_pipeline.py`, after cash adjustments and before `min_position_value` check, apply the round; skip entry with an explicit log when `shares == 0`.
+  5. Hypothesis invariant `test_round_shares_is_multiple_of_lot`: output is always `<= shares` AND a multiple of lot_size.
+- **Rule**: **Every sizing path for exchange-traded stocks must respect `SymbolEntry.lot_size`.** Non-US exchanges have surprisingly diverse lot rules (TSE=100 always, HKEX=variable by price, ASX=no lot, SGX=typically 100). If adding a new exchange to the registry, look up its lot convention and populate `lot_size` in the JSON — a missing field defaults to 1 (no-op), not a broker error.
+- **Blast radius if not fixed**: 18 TSE symbols (4063, 4519, 4661, 6098, 6367, 6501, 6758, 6902, 7203, 7267, 7974, 8035, 8058, 8306, 9432, 9433, 9983, 9984) — every IB entry signal fails silently (paper is fine, IB rejected). Discovered only because the user read the Telegram `/signals` error; no structural alarm existed.

@@ -289,6 +289,19 @@ def calculate_forex_size(
     return max(0, int(units))
 
 
+def round_shares_to_lot(shares: float, lot_size: int) -> float:
+    """Round shares DOWN to a multiple of ``lot_size``.
+
+    TSE Japan stocks require lot_size=100 (IB error 461 otherwise).
+    Most other exchanges use lot_size=1 (no effect). Returns 0.0 when the
+    calculated shares are below a single lot — caller should skip the entry.
+    """
+    if lot_size <= 1:
+        return shares
+    lots = int(shares) // lot_size
+    return float(lots * lot_size)
+
+
 def get_transition_multiplier(
     transition_state: str,
     config: TradingConfig,

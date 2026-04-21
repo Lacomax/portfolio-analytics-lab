@@ -1120,9 +1120,13 @@ class TestEnterPosition:
 
     @patch("src.paper_trading.entry_pipeline.get_fx_rate", return_value=0.0053)
     def test_fx_conversion_for_international_stock(self, mock_fx):
-        """International stock prices are converted via FX rate."""
+        """International stock prices are converted via FX rate.
+
+        shares=150 so the TSE lot_size=100 constraint on .T stocks (bug #193
+        fix) leaves a valid lot after round_shares_to_lot: 150 → 100.
+        """
         pipeline = _make_pipeline()
-        portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
+        portfolio = Portfolio("CONSERVATIVE", initial_capital=30000.0)
         # .T stock priced in JPY: 8000 JPY * 0.0053 ~= $42.4
         signal = _make_signal(
             symbol="9984.T",
@@ -1130,7 +1134,7 @@ class TestEnterPosition:
             stop_loss=7500.0,
             target=9000.0,
             score=55,
-            shares=10,
+            shares=150,
             atr=200.0,
         )
 
@@ -1141,6 +1145,8 @@ class TestEnterPosition:
         pos = portfolio.positions["9984.T"]
         # Price should have been converted: 8000 * 0.0053 = 42.4
         assert pos.entry_price == pytest.approx(8000.0 * 0.0053, rel=0.01)
+        # TSE lot_size=100 is enforced (shares must be a multiple of 100)
+        assert pos.shares % 100 == 0
 
     @patch("src.paper_trading.entry_pipeline.get_fx_rate", return_value=1.0)
     def test_futures_sizing_uses_registry(self, mock_fx):
