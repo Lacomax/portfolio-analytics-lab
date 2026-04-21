@@ -1,15 +1,15 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-04-20
+**Last Updated:** 2026-04-21
 
 ---
 
-## Current State (v3.133.0)
+## Current State (v3.133.1)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.133.0 |
-| **Tests** | 3,373 passing / ~122s parallel full suite (7 slow-deselected) |
+| **Version** | v3.133.1 |
+| **Tests** | 3,682 passing / ~130s parallel full suite (7 slow-deselected). Coverage sprint Fase 1+2 added +306 tests in v3.133.1. |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=80%) |
@@ -307,15 +307,15 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + per-portfolio IB | 5 + unified executor | Done |
-| **Tests Passing** | 100% | 100% (3,373 v3.133.0, ~122s parallel) | Done |
+| **Tests Passing** | 100% | 100% (3,682 v3.133.1, ~130s parallel) | Done |
 | **Known Bugs** | 0 CRIT | 0 | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes + v3.114.0: 118 findings) | Done |
-| **Test Coverage** | 80%+ | ~78% (80% enforced in CI) | Close |
+| **Test Coverage** | 80%+ | ~73-74% post-Fase 1+2 (v3.133.1, +7-8pt from 66% baseline). 80% CI gate failing since `0ad106d` — Fase 3 (scanner + telegram commands, +5pt) deferred to dedicated session. | In Progress |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | Unified executor (v3.103.0), archived ib_live_v4 (v3.108.0), IB display parity (v3.115.0), kill switches (v3.116.0), futures expiry validator (v3.117.2), IB always visible (v3.117.5), max_risk_at_stop_pct + /positions fill_price (v3.119.0) | Done |
-| **Bug Patterns** | 30+ | 191 in `docs/BUG_PREVENTION.md` | Done |
+| **Bug Patterns** | 30+ | 193 in `docs/BUG_PREVENTION.md` (+#192 StateStore test pollution, +#193 TSE lot_size in v3.133.1) | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
@@ -393,3 +393,19 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 ---
 
 **Next Review:** End of April (Apr 30, 2026)
+
+---
+
+## ~~v3.133.1 — TSE lot_size fix + Coverage Sprint Fase 1+2~~ [Done 2026-04-21]
+
+Shipped in one session:
+- **Bug #193** — TSE Japan stocks need `lot_size=100` to avoid IB error 461. `SymbolEntry.lot_size` field + 18 TSEJ symbols populated + `round_shares_to_lot` helper + entry pipeline rounding + Hypothesis invariant 16.
+- **Bug #192 post-mortem** — StateStore migration without autouse fixture → tests writing real state to `data/state/`. Added 3 circuit-breaker state-machine invariants.
+- **StateStore hardening** — 3-retry exponential backoff (50/100/200ms) on `_atomic_write` for Windows cldflt `WinError 5` flakes.
+- **Coverage sprint Fase 1 (5 commits, 168 tests)**: live_fetcher, sector_ranking, signal_store, order_monitor, ib_live/helpers. Module coverage lifted from 11-19% to 85-92%.
+- **Coverage sprint Fase 2 (3 commits, 138 tests)**: IB-heavy modules — orders (OrderManager 62 tests), connector (IBKRConnector 48 tests), ib_executor (positions 28 tests).
+- **Test count**: 3,373 → 3,682 (+309).
+- **Coverage**: 66% → ~73-74%. 80% CI gate still failing; Fase 3 (scanner + telegram commands, ~5pt) deferred to dedicated future session.
+- **TODO closed**: COV-2 (live_fetcher 17% → 70%).
+
+Plan: `docs/plans/2026-04-21-coverage-sprint.md`.

@@ -267,10 +267,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-17**: v3.130.0 — Audit cleanup complete (64/64 findings). IB executor hot-path (`is_connected()` guards, authoritative fill_shares via `trade.orderStatus.filled`, `_last_flatten_result` dict replaces free-text). Plus market_regime cast(pd.Series) + signal_store `_coerce_finite` polish.
 **2026-04-19**: v3.132.x — Config trinity Phase 1a-1c closed (4-file sync reduced to 2: config.yaml + `src/config/dataclasses.py`). `loader.py` bridges, `trading_config.py` re-imports. AssetClass polymorphic enum replaces `is_crypto()`/`is_forex()`/`is_leveraged_etf()` predicates. −1,086 LOC parity tests replaced by 7 Hypothesis property invariants.
 **2026-04-20**: v3.133.0 — StateStore migrations (Tasks #6/#9). 6 of 7 namespaces migrated to `data/state/`: `pause/`, `breakers/`, `cache/`, `heartbeat/`, `ipc_queue/`, `signals/`. Portfolio C1 dual-write only (legacy authoritative). Task #7 signal-scorer decomposition: `IndicatorPipeline` extracted + 4 pure helpers at module level. Task #10: 26 Hypothesis property tests (+3 circuit-breaker invariants). Dead-code sweep: 5 `__main__` demo blocks deleted.
-**Bug prevention**: #193 (TSE Japan stocks require `lot_size=100`, IB error 461 — discovered 2026-04-21 via live 7267.T entry failure, FIXED by adding `lot_size` field to SymbolEntry + 18 TSEJ symbols + `round_shares_to_lot` helper in entry pipeline).
+**2026-04-21**: v3.133.1 — TSE lot_size fix (bug #193 — IB error 461 on 7267.T live entry: 18 TSEJ symbols now carry `lot_size: 100`; `round_shares_to_lot` in `src/core/position_sizer.py`; applied in `entry_pipeline.py` before `min_position_value` check). Coverage sprint Fase 1+2: +306 tests across 8 modules (live_fetcher, sector_ranking, signal_store, order_monitor, ib_live/helpers, orders, connector, ib_executor). StateStore atomic-write 3-retry on Windows WinError 5. Bug #192 documented (StateStore migration without autouse fixture → tests write to prod). Tests 3,373 → 3,682. Coverage 66% → ~73-74% (below 80% CI gate; Fase 3 deferred).
+**Bug prevention**: #193 (TSE lot_size=100 — discovered via live Telegram /signals error, fix touches `SymbolEntry` + 18 JSON entries + `round_shares_to_lot` + entry pipeline). #192 (StateStore test pollution — `_seed_signals()` leak caused Telegram "Scan: hace 93583m" for ~6h until daemon next scan cycle).
 
 ---
 

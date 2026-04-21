@@ -1,11 +1,11 @@
 # Trading Bot Architecture
 
-**Last Updated**: 2026-04-17
+**Last Updated**: 2026-04-21
 **Architecture Grade**: A++ (verified by 18-agent audit + Deep Audit v8 + audit backlog closure v3.130.0)
-**Version**: v3.130.0
-**Tests**: 3,416 passing (dev loop), 7 slow-deselected
+**Version**: v3.133.1
+**Tests**: 3,682 passing (dev loop), 7 slow-deselected
 **Type Checking**: ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0
-**Pre-commit**: 12 hooks | **CI/CD**: 4 jobs (ruff, mypy, pyright, pytest+coverage>=80%)
+**Pre-commit**: 12 hooks | **CI/CD**: 4 jobs (ruff, mypy, pyright, pytest+coverage>=80% — coverage job failing since `0ad106d`, ~73-74% post-Fase 1+2)
 
 ## System Overview
 
@@ -94,8 +94,8 @@
 | `src/config/` | Config loader + 78 dataclass definitions | All modules |
 | `src/utils/` | File I/O, notifications, retry, timeout wrapper | All modules |
 | `src/analytics/` | Transaction cost analysis (TCA) | Backtests, Telegram |
-| `src/paper_trading/` | V4 paper trading extracted modules (8 modules) | paper_trader_v4.py |
-| `src/ib_live/` | IB Live V4 extracted modules (15 .py files, incl ib_executor + reconciler + expiry_validator) | paper_trader_v4.py (unified executor) |
+| `src/paper_trading/` | V4 paper trading extracted modules (8 .py files) | paper_trader_v4.py |
+| `src/ib_live/` | IB Live V4 extracted modules (6 .py files incl. ib_executor + reconciler + helpers + expiry_validator; remainder archived v3.129.0) | paper_trader_v4.py (unified executor) |
 | `src/telegram/` | Telegram bot extracted modules (7 modules) | telegram_daemon.py |
 | `src/dashboard/` | Dashboard data generation | serve_dashboard.py |
 | `scripts/serve_dashboard.py` | Dashboard server (port 8050, static + JSON API) | Browser |
@@ -332,7 +332,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 3,416 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
+4. **Testability**: 3,682 tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
 
 ---
 
@@ -381,5 +381,5 @@ PaperTraderV4(
 
 ---
 
-*Last Updated: 2026-03-10*
+*Last Updated: 2026-04-21*
 *Architecture Grade: A++*

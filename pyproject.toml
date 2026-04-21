@@ -1,6 +1,6 @@
 [project]
 name = "tradebot"
-version = "3.133.0"
+version = "3.133.1"
 description = "Multi-portfolio algorithmic trading bot with paper trading, IB Live execution, and Telegram monitoring"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -28,7 +28,7 @@ dependencies = [
     "requests>=2.32.0",
     # File locking (concurrent state access)
     "filelock>=3.16.0",
-    # Parquet cache engine (src/persistence/parquet_cache + src/market_data/ohlcv_cache)
+    # Parquet cache engine (src/market_data/ohlcv_cache)
     "pyarrow>=18.0.0",
     # Process management (daemon_watchdog, telegram_daemon)
     "psutil>=6.0.0",

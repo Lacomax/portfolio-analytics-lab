@@ -22,7 +22,7 @@ requests>=2.32.0
 # File locking (concurrent state access)
 filelock>=3.16.0
 
-# Parquet cache engine (used by src/persistence/parquet_cache + src/market_data/ohlcv_cache)
+# Parquet cache engine (used by src/market_data/ohlcv_cache)
 pyarrow>=18.0.0
 
 # Process management (daemon_watchdog, telegram_daemon)

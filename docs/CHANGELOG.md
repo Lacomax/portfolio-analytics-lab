@@ -5,6 +5,112 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.133.1 (2026-04-21) — TSE lot_size fix (bug #193) + coverage sprint Fase 1+2 + StateStore robustness
+
+One-day session mixing a production bug fix, a test-suite pollution post-mortem, a
+StateStore Windows-retry hardening, and a two-phase coverage sprint. All 12 commits
+land under v3.133.1. Test count 3,373 → 3,682 (+309).
+
+### Bug #193 — TSE Japan stocks require lot_size=100 (commit `72055da`)
+
+Discovered in live paper trading when 7267.T (Honda) CARVER sizing produced 176
+shares. IB rejected with `Error 461, reqId 45631: BUY 176 7267 TSEJ: Order size 176
+is not correct; it should be a multiple of 100`. Paper position stood, IB order
+cancelled — silent divergence.
+
+Fix touches 4 production files + 2 test files:
+
+- **`src/core/symbol_registry.py`**: added `lot_size: int = 1` field to `SymbolEntry`
+  dataclass. `_load_registry` reads it from JSON (defaults to 1 for backward compat).
+- **`data/symbol_registry.json`**: populated `lot_size: 100` on all 18 TSEJ symbols
+  (4063, 4519, 4661, 6098, 6367, 6501, 6758, 6902, 7203, 7267, 7974, 8035, 8058,
+  8306, 9432, 9433, 9983, 9984). Other exchanges stay at default 1.
+- **`src/core/position_sizer.py`**: new `round_shares_to_lot(shares, lot_size)`
+  helper — rounds DOWN, returns 0.0 when `shares < lot_size`. `lot_size <= 1` is
+  no-op (preserves float type for crypto path).
+- **`src/paper_trading/entry_pipeline.py`**: applies the round AFTER equity/cash
+  caps and BEFORE the `min_position_value` check, only for stock path. Skips entry
+  with explicit log when `shares == 0`.
+- **`tests/test_property_invariants.py`**: invariant 16 —
+  `test_round_shares_is_multiple_of_lot` asserts output is always `<= shares` AND
+  a multiple of lot_size for any Hypothesis-generated input.
+- **`tests/test_entry_pipeline.py::test_fx_conversion_for_international_stock`**:
+  capital bumped 10k → 30k (so 7203.T sizing clears the 100-share minimum at
+  post-FX cash check); expected `shares` updated 10 → 150.
+
+Documented as bug pattern #193 in `docs/BUG_PREVENTION.md`.
+
+### Bug #192 — StateStore migration test pollution (commit `4212002`)
+
+Earlier the same day: post-mortem + 3 Hypothesis circuit-breaker state-machine
+invariants. Pattern: when migrating a namespace to `StateStore`, the test suite
+must gain an `autouse=True` fixture monkeypatching `_DEFAULT_ROOT` or the
+module-level `_STORE` singleton to `tmp_path` **in the same commit as the
+migration**. Fixtures landing after the first post-migration `pytest` run write
+real fixture state to production under `data/state/<namespace>/<key>.json`, which
+the daemon then reads as authoritative on next restart.
+
+Observed artifacts: `data/state/breakers/test_state.json` (fixture-shape
+`trip_history` + `peak_equity=10500` round-number) and `data/state/signals/v4.json`
+(`_seed_signals()` leak that caused the Telegram "Scan: hace 93583m" bug for ~6h
+on 2026-04-20 until the daemon's next scan cycle overwrote).
+
+Full write-up in bug pattern #192 (`docs/BUG_PREVENTION.md`). Same commit also
+added 3 circuit-breaker invariants (VIX → tripped transition, daily/weekly/DD
+idempotence, state round-trip).
+
+### StateStore atomic-write robustness (commit `2c69845`)
+
+Windows cldflt driver sporadically returns `WinError 5` (access denied) on
+`os.rename()` during `_atomic_write` despite the target being free of holders.
+Fix: `_atomic_write` helper gains 3-retry exponential backoff (50/100/200ms)
+before surfacing the error. Pure addition — no behavior change on success path.
+
+### Coverage sprint Fase 1 + Fase 2 (8 commits, 306 new tests)
+
+Commit `0ad106d` (2026-04-17) bumped CI `--cov-fail-under` 65 → 80. Every push
+since has failed the coverage job. Pragmatic alternative — lowering the threshold
+— rejected by the user in favour of real coverage work. Session delivered Fase 1
+(easy modules) and Fase 2 (IB-heavy modules) back-to-back.
+
+**Fase 1 (5 commits, 168 tests):**
+
+| Commit | Module | Tests | Δ coverage |
+|--------|--------|-------|------------|
+| `913ab86` | `src/market_data/live_fetcher.py` | 37 | 17% → ~85% |
+| `050493e` | `src/regime/sector_ranking.py` | 24 | 13% → ~85% |
+| `52a373d` | `src/persistence/signal_store.py` | 44 | 18% → ~90% |
+| `c81b6c2` | `src/ibkr/order_monitor.py` | 26 | 19% → ~92% |
+| `8b9ed81` | `src/ib_live/helpers.py` | 37 | 11% → ~92% |
+
+**Fase 2 (3 commits, 138 tests):**
+
+| Commit | Module | Tests | Δ coverage |
+|--------|--------|-------|------------|
+| `7a0d365` | `src/ibkr/orders.py` (OrderManager) | 62 | 5% → ~80% |
+| `a817f11` | `src/ibkr/connector.py` (IBKRConnector) | 48 | 44% → ~72% |
+| `ad17a61` | `src/ib_live/ib_executor.py` (positions/accounts) | 28 | 60% → ~78% |
+
+Baseline 66%. Estimated Fase 1+2 delta +7-8pt → ~73-74%. **Still below the 80% CI
+gate.** Fase 3 (scanner + commands_market + commands_analytics, ~5pt) deferred to
+a dedicated future session. Plan: `docs/plans/2026-04-21-coverage-sprint.md`.
+
+TODO item `COV-2` (live_fetcher 17% → 70%) is **closed**. See `TODO.md`.
+
+### Bug prevention guide grows to 193 entries
+
+`docs/BUG_PREVENTION.md`: +#192 (StateStore test pollution) and +#193 (TSE lot_size).
+README/CLAUDE.md/ROADMAP links bumped from 191 → 193 patterns.
+
+### Verify
+
+- `pytest --collect-only`: 3,682/3,689 tests collected (7 deselected by `-m "not slow"`)
+- `mypy --strict src/`: 0 errors
+- `ruff check src/ cli/ scripts/`: clean
+- `pyright src/`: 0 errors
+
+---
+
 ## v3.133.0 (2026-04-20) — StateStore migrations + signal-scorer decomposition + property tests
 
 Tasks #6/#9 (StateStore) and Task #7 (signal-scorer decomposition) land together with

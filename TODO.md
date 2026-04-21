@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-04-20 — v3.133.0
+**Updated**: 2026-04-21 — v3.133.1
 
 ---
 
@@ -66,7 +66,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | ~~SEC-1~~ | ~~**Min Trail Distance Floor**~~ — **CLOSED 2026-04-17** (commit `804e0c6`): trail distance now floored at 5 bps of entry in `exit_engine._update_trailing_stop`. |
 | ~~SEC-2~~ | ~~**OHLCV Cache Auto-Cleanup**~~ — **CLOSED 2026-04-17** (commit `bfaa94b`): `cleanup_lru()` auto-triggered every 100 `put()` calls. |
 | ~~COV-1~~ | ~~**src/market_data/ coverage 48% → 75%**~~ — **CLOSED 2026-04-17**: measurement artifact (scope-limited). Actual package coverage is 75% via full test scope (hybrid_fetcher 94%, ohlcv_cache 80%, live_fetcher 17%). |
-| COV-2 | **src/market_data/live_fetcher.py 17% → 70%** — wraps `yfinance.Ticker` and `yfinance.download` with a 60s in-memory cache (NOT IB — earlier TODO claim was wrong). Needs yfinance-response mocks for `get_intraday_data`, `get_daily_data`, `get_quote`, `get_batch_quotes`, `get_market_momentum`, `scan_momentum`. Estimated ~4-6h (same pattern as existing `test_hybrid_fetcher_batch.py`). |
+| ~~COV-2~~ | ~~**src/market_data/live_fetcher.py 17% → 70%**~~ — **CLOSED 2026-04-21** (commit `913ab86`): 37 tests added, module now ~85% covered. Part of coverage sprint Fase 1. |
+| COV-3 | **Coverage sprint Fase 3** — `paper_trading/scanner.py` (435 LOC uncov, full pipeline mock), `telegram/commands_market.py` + `commands_analytics.py` (636 LOC combined, Bot framework + IB mocks). Estimated +5pt → 80%. Plan: `docs/plans/2026-04-21-coverage-sprint.md`. |
 | ~~DASH-1~~ | ~~**Chart X-axis CET Timestamps**~~ — **DONE** (v3.74.0): Dashboard client-side rendering rewrite includes CET timestamp handling. |
 
 ---
@@ -86,6 +87,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.133.1: Bug #193 TSE `lot_size=100` (IB error 461 on live 7267.T). Coverage sprint Fase 1+2 (+306 tests, 66% → ~73-74%). Bug #192 post-mortem (StateStore test pollution). StateStore atomic-write 3-retry (Windows WinError 5). | v3.133.1 |
+| — | v3.133.0: StateStore migrations 6/7 namespaces (pause/breakers/cache/heartbeat/ipc_queue/signals) + portfolio C1 dual-write. Signal-scorer decomposition (IndicatorPipeline + pure helpers). +26 Hypothesis property tests. | v3.133.0 |
 | — | v3.130.0: Audit cleanup complete (64 of 64 findings). IB executor hot-path (F016-F018, F037). market_regime cast(pd.Series) + signal_store _coerce_finite polish. | v3.130.0 |
 | — | v3.129.0: Audit cleanup Phases 1–3b (37 of 64 findings). CRIT NaN-price bypass + 12 HIGH + 24 MED/LOW fixes. -9,209 LOC (archived 7 ib_live legacy modules + ParquetCache). | v3.129.0 |
 | — | v3.125.0-v3.128.0: Auto-retry IB close requests + orphan auto-close, robust IB orphan lifecycle (retry-all + periodic reconciliation), TSE 100-share board lot, TWS reset main loop hang fix (5-min cooldown after Error 1100). | v3.128.0 |
