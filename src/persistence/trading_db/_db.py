@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
 from src.persistence.trading_db.connection import create_connection
 from src.persistence.trading_db.migrations import apply_pending
+from src.persistence.trading_db.reconcile import ReconcileService
 from src.persistence.trading_db.repositories.breaker_events import BreakerEventsRepo
 from src.persistence.trading_db.repositories.cash_events import CashEventsRepo
 from src.persistence.trading_db.repositories.decisions import DecisionsRepo
@@ -98,6 +99,7 @@ class TradingDB:
         self.position_events = PositionEventsRepo(factory)
         self.signals = SignalsRepo(factory)
         self.breaker_events = BreakerEventsRepo(factory)
+        self.reconcile = ReconcileService(factory)
 
     def _initialize_schema(self) -> None:
         conn = create_connection(self._path)
